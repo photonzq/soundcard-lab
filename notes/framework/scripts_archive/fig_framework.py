@@ -21,10 +21,12 @@ flow_style.ROLES.update({
     "python": ("Python", COLORS["primary"], _tint(COLORS["primary"], 0.88), "-"),
     "ui": ("Interface (window or web page, open)", COLORS["purple_accent"], _tint(COLORS["purple_accent"], 0.88), "-"),
     "file": ("File on disk", COLORS["brown_accent"], _tint(COLORS["brown_accent"], 0.86), "-"),
+    "dut": ("Device under test", COLORS["neutral"], "#FFFFFF", "--"),
 })
 flow_style.LINES["data"] = ("Samples, results or commands",) + flow_style.LINES["data"][1:]
 flow_style.LINES["optional"] = ("Optional or later",) + flow_style.LINES["optional"][1:]
 flow_style.LINES["control"] = ("Branch",) + flow_style.LINES["control"][1:]
+flow_style.LINES["info"] = ("Settings or a measured offset",) + flow_style.LINES["control"][1:]
 
 GRID = dict(cell_w=1.02, cell_h=0.86, gap_x=0.16, gap_y=0.42, legend_rows=2, legend_ncol=3)
 
@@ -136,6 +138,57 @@ def recording_rf64():
     return d
 
 
+def reference_from_index():
+    d = Diagram(cols=5, rows=2, verdict="Limited: exact only while the offset is known: one clock, no glitches, "
+                                         "re-measured per session", verdict_kind="limited",
+                **{**GRID, "gap_x": 0.30, "top_extra": 0.30})
+    d.block("gen", 0, 0, "Generator", ["sine from the", "64-bit oscillator,", "output index"], role="native")
+    d.block("dac", 1, 0, "Output", ["DAC of the", "interface"], role="hw")
+    d.block("dut", 2, 0, "Device", ["under test"], role="dut")
+    d.block("adc", 3, 0, "Input 1", ["ADC, the same", "clock as the DAC"], role="hw")
+    d.block("li", 4, 0, "Lock-in", ["reference at", "the output index", "minus the offset"], role="native")
+    chain(d, ["gen", "dac", "dut", "adc", "li"])
+    d.block("lb", 3, 1, "Loopback probe", ["measures the", "offset per pair", "of sessions"], role="native")
+    li, lb, gen = d.blocks["li"], d.blocks["lb"], d.blocks["gen"]
+    d.link("lb", "li", sa="r", sb="b", kind="info")
+    y_top = li.y + li.h + 0.18
+    d.link("gen", "li", sa="t", sb="t", kind="info",
+           via=[(gen.x + gen.w / 2, y_top), (li.x + li.w / 2, y_top)], label="settings", label_at=1)
+    return d
+
+
+def reference_recorded():
+    d = Diagram(cols=5, rows=2, verdict="Planned for frequency responses: the reference is measured, so offset "
+                                         "and glitches cancel", verdict_kind="good",
+                **{**GRID, "gap_x": 0.30})
+    d.block("gen", 0, 0, "Generator", ["any stimulus,", "output index"], role="native")
+    d.block("dac", 1, 0, "Output", ["DAC of the", "interface"], role="hw")
+    d.block("dut", 2, 0, "Device", ["under test"], role="dut")
+    d.block("adc1", 3, 0, "Input 1", ["ADC: the", "response"], role="hw")
+    d.block("li", 4, 0, "Lock-in", ["or response:", "input 1 against", "input 2"], role="native")
+    chain(d, ["gen", "dac", "dut", "adc1", "li"])
+    d.block("adc2", 3, 1, "Input 2", ["ADC: the", "stimulus, by", "cable"], role="hw")
+    d.link("dac", "adc2", sa="b", sb="l")
+    d.link("adc2", "li", sa="r", sb="b")
+    return d
+
+
+def output_path():
+    d = Diagram(cols=5, rows=2, verdict="Planned: the output is a function of its index, written ahead and "
+                                         "recorded", verdict_kind="good", **{**GRID, "gap_x": 0.30})
+    d.block("cmd", 0, 0, "Commands", ["settings at a", "given output", "index"], role="native")
+    d.block("gen", 1, 0, "Generator", ["frame from its", "output index"], role="native")
+    d.block("rt", 2, 0, "Render thread", ["level limit,", "ramps; writes", "ahead"], role="native")
+    d.block("buf", 3, 0, "Endpoint buffer", ["frames queued", "(padding)"], role="os")
+    d.block("dac", 4, 0, "Output", ["DAC of the", "interface"], role="hw")
+    chain(d, ["cmd", "gen", "rt", "buf", "dac"])
+    d.block("ring", 2, 1, "Output ring", ["frames sent,", "block records"], role="native")
+    d.block("cl", 3, 1, "Clients", ["reference,", "recording"], role="python")
+    d.link("rt", "ring", sa="b", sb="t")
+    d.link("ring", "cl")
+    return d
+
+
 def milestones():
     d = Diagram(cols=5, rows=3, verdict="Planned order: capture and recording first, processing in Python next, "
                                          "native processing last", verdict_kind="good", **GRID)
@@ -166,6 +219,9 @@ FIGURES = {
     "framework_recording_raw": recording_raw,
     "framework_recording_rf64": recording_rf64,
     "framework_milestones": milestones,
+    "framework_reference_from_index": reference_from_index,
+    "framework_reference_recorded": reference_recorded,
+    "framework_output_path": output_path,
 }
 
 if __name__ == "__main__":

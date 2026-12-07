@@ -7,7 +7,7 @@ text, and records to `../research_records/`.
 | Script | Purpose | Output |
 |---|---|---|
 | `flow_style.py` | Block-diagram helper with a layout checker (text fit, overlaps, lines through blocks); a copy of the one in `../../scripts_archive/`. | Imported by `fig_framework.py` |
-| `fig_framework.py` | The plan's diagrams: data path, capture loop, shared-memory layout, the two recording formats, control path and order of work, with verdict badges and the layout check. | Figures 1–7, `framework_*` |
+| `fig_framework.py` | The plan's diagrams: data path, capture loop, shared-memory layout, the two recording formats, control path, order of work, the two ways to obtain the reference and the output path, with verdict badges and the layout check. | Figures 1–7 and 11–13, `framework_*` |
 | `framework_numbers.py` | Check runner (instant): the raw data rate and hours per terabyte (Eq. 1), the ring memory for 2, 10 and 60 s (Eq. 2), the duration a plain WAV file can hold (Eq. 9), and the exactness of all 24-bit codes after scaling to 32-bit float. | Printed; `../research_records/framework_numbers_output.txt` |
 | `position_diagnostics.py` | Reads the block log of an FFT-demo run (`fft_demo --out DIR --blocks`): position residuals of Eq. (10), repeats dropped, positions corrected, sessions, and the engine index minus the clock. | Printed; with `--json`, a summary file |
 | `archive_first_build.py` | Copies the outputs of the first demo runs into `../research_records/first_build/` without the raw frames and without the endpoint identifier, runs `engine/checks/welch_reference_check.py` on each run and `position_diagnostics.py` on the copies, and saves both outputs. | `../research_records/first_build/` |

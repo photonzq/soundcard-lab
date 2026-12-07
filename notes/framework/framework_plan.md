@@ -94,9 +94,9 @@ and the rules each follows.
 | Recorder | Above normal | Read the ring with its own count and write the recording files in large chunks | File writes | Hold the capture back for longer than the ring allows (Section 4) |
 | Control | Normal | Serve the client connections, turn each command into a fixed-size record for the thread that applies it, send replies | Client I/O, with time-outs | Block on a client that does not read |
 
-The playback of a stimulus adds a render thread with the same rules as the capture thread, and native processing later
-adds processing threads that read the ring like the recorder. The MMCSS call needs `avrt.h` and `Avrt.lib` from the
-Windows SDK [W8]; Microsoft's own exclusive-mode example uses the task name "Pro Audio" [W9].
+The playback of a stimulus adds a render thread with the same rules as the capture thread (Section 18), and native
+processing later adds processing threads that read the ring like the recorder. The MMCSS call needs `avrt.h` and
+`Avrt.lib` from the Windows SDK [W8]; Microsoft's own exclusive-mode example uses the task name "Pro Audio" [W9].
 
 The capture thread's rules follow from its deadline. Memory is allocated once, when a stream is opened; the thread
 reports what happens only through the event ring of Section 5, which the main thread writes into the text log; and
@@ -585,6 +585,8 @@ Table 14 lists the files, those that exist and those planned.
 | `src/control.cpp`, `.h` | Planned | The control server and the command queue |
 | `src/engine_main.cpp` | Planned | The engine executable: start-up, threads, text log |
 | `src/shm_access.cpp` | Planned | The helper library for Python: acquire load and release store of 64-bit counts |
+| `src/generator.cpp`, `.h` | Planned | Output signals as functions of the output index: sine, multitone, stepped and swept sine, noise, maximum-length sequence; level limit and ramps (Section 18) |
+| `src/wasapi_render.cpp`, `.h` | Planned | The render stream in exclusive or shared mode, event- or timer-driven, the render loop and the detection of a late render thread (Section 18) |
 | `tools/device_lister.cpp` | Exists | The device lister of step 2 (Section 13) |
 | `apps/fft_demo.cpp` | Exists | The acquire-and-FFT console demo (Section 16) |
 | `checks/core_checks.cpp` | Exists | The check runner of the portable core (Table 15) |
@@ -656,7 +658,7 @@ algorithms. Drawing:
 | 1. Build | Toolchain installed; core checks built in the debug and AddressSanitizer presets | All core checks pass in both |
 | 2. Device lister | Every capture and render endpoint with identifier and name, the formats accepted in exclusive mode [W5], default and minimum periods [W4], and the longest buffer each waiting mode is granted [W3] | It describes the interfaces at hand and shows whether each grants the long buffer of the default timer-driven mode (Section 4) |
 | 3. Capture probe | Control and stream mappings, the capture thread, the test source, the event ring and the acquire-and-FFT demo (done, Section 16); then the recorder and the text log, run from the command line | With the test source, a reader inside the engine finds every sample equal to its index and every injected fault where it was injected; the gapless run, the stalled-capture and the stalled-recorder checks pass |
-| 4. Loopback probe | A render thread playing a stimulus from the 64-bit oscillator, recorded on both inputs | The loopback check passes; the offsets are written into the sidecar of every recording |
+| 4. Loopback probe | The output of Section 18: the render thread with the generator, level limit, ramps and output ring; the detection of a late render thread; a stimulus recorded on both inputs through a cable | The loopback check passes; the offset $\Delta$ of Eq. (14) is constant over hours and written into the sidecar of every recording; a render thread held back on purpose is detected at the right output index |
 | 4a. ASIO host probe (optional) | The same logging through ASIO, built with the ASIO option | The gapless run passes through ASIO |
 | 5. Shared-memory reader and control | The engine's control server; the Python package's `layout`, `shm`, `connection` and `ring_reader` | Layout check, two-process check and slow-reader check pass; every command of Table 9 works from Python |
 | 6. Measurements in Python | Spectra, averaged spectra, lock-in and frequency response; results mappings | Replay equivalence holds; results appear in shared memory |
@@ -683,6 +685,7 @@ its cases and the step before which it is needed.
 | Starting the engine | By hand, or started by the interface as a child process | Step 8 |
 | Interface | PySide6 window or one web page | Step 8 |
 | Names | Python package, engine executable, prefix of mapping and connection names | Step 3 |
+| The output's decisions | Section 18 | Step 4 |
 
 ## 15. Parameters set in software
 
@@ -707,6 +710,9 @@ and leaves the values to the time of building and testing (Table 18).
 | Client poll interval | 5, 10 or 20 ms | Latency added to each result (Table 11) |
 | Reopen attempts after device loss | On device notification only, or also at a fixed interval | Recovery when notifications are missed, against repeated attempts on a device that stays away |
 | Result slots | Number and size per results mapping | Memory of the results mapping |
+| Output queue (timer-driven render) | 20 ms, 100 ms, 200 ms | How long the render thread may be late before the output runs dry, against the output latency of Eq. (16), which matters only for a feedback output |
+| Output ramp | 2 ms, 10 ms, 50 ms | Shorter ramps follow parameter changes faster; longer ramps make smaller clicks at start, stop and steps |
+| Output level limit | $-20$, $-6$ or 0 dBFS | Protection of loudspeakers, amplifiers and the device under test, against the largest stimulus available |
 
 ## 16. The first build and its tests
 
@@ -930,6 +936,166 @@ latency and 199 ms of slack if the driver honours the period. The second is to b
 slack; the first remains the way when a driver does not honour a short period with a long buffer. Either way the
 lock-in has to run in the engine.
 
+## 18. The output: stimuli and the render path
+
+Several of the planned measurements need an output: a frequency response needs a stimulus, a lock-in can make its
+own reference, a loopback test drives the converters, a signal generator is a tool in itself, and a feedback loop
+drives an actuator. The output mirrors the capture with different rules. Its samples are known before they play, so
+for most uses its latency does not matter; a late render thread is heard as a glitch and, unless it is noticed,
+silently shifts the stimulus against the input; and it drives real loads, so its level needs limits. This section
+plans the output as the capture was planned in Sections 3 to 9.
+
+**The uses set the requirements.** Table 23 lists what each use needs. Only the feedback output needs low latency;
+every other use can generate its samples well ahead.
+
+*Table 23. The uses of the output and what each needs.*
+
+| Use | Signal | What must hold | Latency |
+|---|---|---|---|
+| Frequency response | Stepped or swept sine, multitone, noise or maximum-length sequence | The stimulus is known for every output frame, and its relation to the input frames is known | Irrelevant: generated ahead |
+| Lock-in with its own reference | Sine at the reference frequency | As above | Irrelevant, unless the lock-in closes a loop |
+| Loopback and interface tests | Sine, two tones, silence | Output-to-input delay, delay between channels, distortion of the converters | Irrelevant |
+| Signal generator | Sine, square, noise, a file | Level; no clicks when settings change | Short enough to follow a setting |
+| Feedback output | Computed from a lock-in's or filter's output | The whole loop delay of Eq. (13) | Critical |
+
+**On one interface, one offset links output and input.** The converters of one interface normally run from its
+single sample clock. Output and input frames then keep a fixed relation: the input frame that records the output frame
+of index $n_\mathrm{out}$ has the index
+
+$$
+n_\mathrm{in} = n_\mathrm{out} + \Delta, \tag{14}
+$$
+
+with $\Delta$ the loopback delay in frames: the time the frame spends in the output's buffers and converter, the
+cable or the device under test, and the input's converter, plus the difference between the two streams' starts. The
+loopback probe measures $\Delta$, to a fraction of a frame by cross-correlation, and checks that it stays constant
+over hours; a drifting $\Delta$ would show that the two directions do not share a clock. $\Delta$ belongs to a pair of
+sessions: it changes when either stream restarts, when the render thread is late (below), and after an input gap whose
+length is known only to within the position jitter (Section 17).
+
+**The reference comes from the output index or from a second input.** With $\Delta$ known, the reference phase of a
+lock-in or of a frequency response at input frame $n_\mathrm{in}$ is the generator's phase at output frame
+$n_\mathrm{in} - \Delta$,
+
+$$
+\varphi(n_\mathrm{in}) = \frac{2\pi f_r\,(n_\mathrm{in} - \Delta)}{f_s} + \varphi_0, \tag{15}
+$$
+
+computed from the 64-bit oscillator of `src/nco.h`, with $f_r$ the generator's frequency and $\varphi_0$ its phase at
+output frame 0. This needs no extra input, but it is exact only while $\Delta$ is (Figure 11). The alternative records
+the output itself on a second input, through a cable from the output to that input: the reference is then measured
+with the same clock, converter and index as the signal, so $\Delta$, index errors and glitches of the output all
+cancel (Figure 12). Outputs and inputs on two different devices run from two clocks, so $\Delta$ drifts, and the
+reference must be recorded on an input of the capture device.
+
+![Figure 11](figures/framework_reference_from_index.png)
+
+*Figure 11. The reference from the output index: the lock-in computes the generator's phase at the output frame
+$n_\mathrm{in} - \Delta$ (Eq. 15), with $\Delta$ measured by the loopback probe for each pair of sessions. Drawing:
+`scripts_archive/fig_framework.py`.*
+
+![Figure 12](figures/framework_reference_recorded.png)
+
+*Figure 12. The reference recorded on a second input: a cable brings the output to input 2, and the lock-in or the
+frequency response compares input 1 with input 2, so the offset, index errors and output glitches cancel. Drawing:
+`scripts_archive/fig_framework.py`.*
+
+**The render path writes a function of the output index.** Figure 13 shows the path. A generator gives each output
+frame as a function of its index $n_\mathrm{out}$ and of its settings: a sine from the 64-bit oscillator, a sum of
+sines for a multitone, a sequence of sines with a dwell and a settling time for a stepped sine, an exponential sweep,
+noise from a seeded generator, or a maximum-length sequence. Because every signal is a function of the index, any
+client can recompute the stimulus of any frame from the settings alone. The render thread, with the same rules as the
+capture thread (Table 2), applies the level limit and the ramps, writes the frames into the endpoint buffer, and also
+writes them into an output ring in shared memory. That ring has the layout of the stream mapping (Table 4) and the
+same kind of block records, with the render position and time of each packet, so that clients can read the exact
+stimulus and a recording can include it with no new code. Settings change at a given output index, applied by the
+render thread between two packets, from the same kind of command queue as the capture's (Section 7). Arbitrary
+waveforms, such as files or signals made by a client, come later through a playback ring that a client fills and the
+render thread reads.
+
+![Figure 13](figures/framework_output_path.png)
+
+*Figure 13. The render path: settings arrive through the command queue, the generator computes each frame from its
+output index, the render thread limits, ramps and writes ahead into the endpoint buffer, and a copy of every frame
+goes to the output ring for clients and the recording. Drawing: `scripts_archive/fig_framework.py`.*
+
+**The output waits like the capture, with the opposite deadline.** The render thread must write each frame before the
+hardware reads it. In event-driven exclusive mode the stream again has two buffers of one period, and the first is
+filled before the stream starts [W3]; each event asks for one period of frames. In timer-driven mode the thread keeps
+the queue near a target: the padding that `IAudioClient::GetCurrentPadding` reports is the number of frames queued and
+not yet read, and the free space is the buffer size minus the padding [W15; W16]. The output's latency is the time a
+frame waits in that queue plus the converter's own delay,
+
+$$
+L_\mathrm{out} = \frac{N_\mathrm{queue}}{f_s} + \tau_\mathrm{DAC}, \tag{16}
+$$
+
+with $N_\mathrm{queue}$ the frames queued and $\tau_\mathrm{DAC}$ the delay of the converter's digital filter. For a
+stimulus, $L_\mathrm{out}$ only adds to $\Delta$, which is measured, so the queue can be deep, 100 to 200 ms, and the
+render thread gains the same slack as the timer-driven capture; that is the default. For a feedback output, the loop
+delay of Eq. (13) is $L_c$ of Eq. (11) plus the processing time plus $L_\mathrm{out}$, so the queue must be short, and
+event-driven exclusive output at the minimum period, or timer-driven output with a short queue and a short device
+period, is the case to use.
+
+**A late render thread shifts the stimulus.** If the render thread fails to write a frame before the hardware needs
+it, the stream glitches [W9], and from then on the stimulus plays later than its index says, by the frames the device
+had to play without new data. Two measurements reveal it. In timer-driven mode, a padding of 0 at a wake-up means the
+queue ran dry. In any mode, `IAudioClock::GetPosition` reports the device position of the frame now playing, in
+units given by `IAudioClock::GetFrequency`, so that the position divided by the frequency is the time from the start of
+the stream [W17; W18]; when that time passes the time of the frames written, the output ran dry, and the difference
+gives the frames missed. Table 24 gives the two ways to go on.
+
+*Table 24. The two ways to continue after the render thread was late by $k$ frames.*
+
+| Case | The generator's next frame | Offset $\Delta$ | The stimulus |
+|---|---|---|---|
+| Continue by index | The next index, as if nothing happened | Grows by $k$ from then on; an event records the change | Continuous in itself, but $k$ frames late against the input |
+| Skip with the device | The index $k$ frames further on, so that the stimulus keeps the device's time line | Unchanged | A jump of $k$ frames at the glitch, as a sine generator's phase follows the index |
+
+Skipping keeps Eq. (15) valid without re-measuring $\Delta$; continuing keeps the stimulus free of jumps. With the
+reference recorded on a second input, either serves. Every late write leaves an event and a flag in the output ring's
+block records, so a reader knows which stretch of the stimulus was not played as written. The stalled-render test,
+like the stalled-capture test of Table 15, holds the render thread for longer than its slack and checks that the
+event comes at the right output index and with the right length.
+
+**The output drives real loads, so its level is limited.** Six rules protect loudspeakers, amplifiers and the device
+under test:
+
+1. A level limit in the render thread, after the generator, which no setting can exceed (Table 18).
+2. Ramps at start, stop and every change of level or frequency, a raised cosine of a few milliseconds, so that no step
+   makes a click (Table 18).
+3. Silence when the output stops, on any error and whenever the generator has nothing to play; the render client's
+   silent flag lets the engine send silence without writing zeros [W19].
+4. No direct current unless a setting asks for it.
+5. Exclusive mode for stimuli: in shared mode the Windows volume and the audio engine's processing objects act on the
+   output [W14], so the program cannot know the level at the connector. Shared mode serves listening and the signal
+   generator.
+6. The level at the connector for a full-scale sine is measured once per interface, through the loopback or with a
+   voltmeter, and stored with the device's settings, so that levels can be given in volts.
+
+On the laptop used for the first tests, the output is the built-in loudspeakers, a few centimetres from the
+microphone: a test there is audible and closes an acoustic loop, so it waits for the user's consent each time.
+
+**Duplex streams and the parts that are reused.** Capture and render are opened on two endpoints of the same device;
+their start order does not matter, because $\Delta$ is measured for each pair of sessions. The render path reuses the
+engine's modules: the ring, the block records, the events and the readers carry the output ring unchanged, the
+oscillator gives the sines, and the test source has a mirror for checks without hardware: a software loopback that
+feeds the generator's frames, delayed by a chosen $\Delta$ and with chosen glitches, into the capture ingest, so that
+the offset, the reference of Eq. (15) and both cases of Table 24 can be checked.
+
+**The output's own decisions.** Table 25 lists what has to be decided before step 4 is built.
+
+*Table 25. Open decisions for the output.*
+
+| Decision | Cases |
+|---|---|
+| Uses in the first version | Stimuli for frequency response and lock-in, the signal generator, the feedback output, or a subset |
+| Devices | Output and input on the same interface only, or on different devices with the reference always recorded |
+| Reference | From the output index with $\Delta$ (Figure 11), recorded on a second input (Figure 12), or both, chosen per measurement |
+| After a late render thread | Continue by index or skip with the device (Table 24) |
+| The output ring | The frames themselves, or only the settings and indices from which any client recomputes them |
+| Generators first | Sine and stepped sine only, or also sweep, multitone, noise and maximum-length sequence |
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -963,6 +1129,17 @@ lock-in has to run in the engine.
   https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea
 - [W14] Microsoft, Audio Processing Object Architecture (effects processing in the Windows audio engine).
   https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/audio-processing-object-architecture
+- [W15] Microsoft, IAudioClient::GetCurrentPadding (frames of valid, unread data in the endpoint buffer).
+  https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-getcurrentpadding
+- [W16] Microsoft, Rendering a Stream (free space = buffer size minus padding; example of a render loop).
+  https://learn.microsoft.com/en-us/windows/win32/coreaudio/rendering-a-stream
+- [W17] Microsoft, IAudioClock::GetPosition (position of the frame now playing or being recorded, with its
+  performance-counter time; units given by GetFrequency).
+  https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclock-getposition
+- [W18] Microsoft, IAudioClock::GetFrequency (position divided by frequency is the time from the start of the
+  stream). https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclock-getfrequency
+- [W19] Microsoft, IAudioRenderClient::ReleaseBuffer (the silent flag makes the engine treat a packet as silence).
+  https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudiorenderclient-releasebuffer
 - [P1] Python documentation, mmap: memory-mapped file support (`tagname` on Windows).
   https://docs.python.org/3/library/mmap.html
 - [P2] Python documentation, multiprocessing.shared_memory (attaching with `create=False`; on Windows a block is
