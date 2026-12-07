@@ -1,8 +1,9 @@
 # Engine prototype
 
 The native part of the measurement program: capture, the ring buffer that keeps every sample's index, and the
-streaming processing. The design is in `../notes/Soundcard_measurement_apps_survey.md`, Sections 13.5 to 13.13. The
-code is C++ written close to C: plain structures and functions, memory allocated once at start-up, the standard
+streaming processing. The design is in `../notes/Soundcard_measurement_apps_survey.md`, Sections 13.5 to 13.13, and
+the structure the code follows (processes, threads, shared memory, commands, errors, checks and the order of work) in
+`../notes/framework_plan.md`. The code is C++ written close to C: plain structures and functions, memory allocated once at start-up, the standard
 library where it helps (`std::vector`, `std::atomic`, `std::thread`).
 
 ## What is here

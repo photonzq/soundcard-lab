@@ -1,0 +1,12 @@
+raw rate R = 2 x 4 B x 192000 /s = 1536000 B/s = 1.536 MB/s = 5.53 GB/h
+  ok   raw rate (MB/s): value 1.536, reference 1.536, error 0, tolerance 1e-09
+  ok   hours per terabyte: value 180.845, reference 180.845, error 9.3e-05, tolerance 0.001
+plain WAV limit T = 2^32 / R = 2796.2 s = 46.6 min
+  ok   WAV limit (min): value 46.6034, reference 46.603, error 0.00038, tolerance 0.001
+ring of   2 s:    3.07 MB
+ring of  10 s:   15.36 MB
+ring of  60 s:   92.16 MB
+  ok   ring of 10 s (MB): value 15.36, reference 15.36, error 0, tolerance 1e-09
+  ok   24-bit codes not recovered exactly after float32 scaling (count): value 0, reference 0, error 0, tolerance 0
+float32 significand bits (numpy): 24
+all checks passed
