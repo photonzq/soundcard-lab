@@ -153,8 +153,9 @@ exclusive and in shared mode alike. Three reasons decide it.
 
 One cost has to be handled: the time stamps of timer-driven packets carry the poll interval's jitter, so a sample
 rate measured from them needs a long baseline or a fit over many packets (Section 16). Event-driven waiting stays
-available for two cases: a use that needs the last milliseconds of latency, and a driver that refuses a long buffer
-in exclusive mode, which the device lister shows (step 2 of Section 13). The rules for repeated packets and
+available for two cases: a use that needs the last milliseconds of latency, such as a lock-in inside a feedback loop
+(Section 17), and a driver that refuses a long buffer in exclusive mode, which the device lister shows (step 2 of
+Section 13). The rules for repeated packets and
 jittering positions below apply in every mode, so a driver that misbehaves in either way is handled whichever mode
 it is used in. The decision is for WASAPI; ASIO, when it comes, hands over its buffers in a scheme of its own. It is
 to be checked again on the first USB audio interface.
@@ -816,6 +817,118 @@ each of the four ways of capturing (Hann window, $N = 16\,384$, 50 % overlap, 57
 recording format (Table 17); the ThreadSanitizer build in WSL2; and a run on a USB audio interface, whose driver may
 behave differently from the built-in one in all of the respects above. The records of these runs are in
 `research_records/first_build/`, without the raw frames.
+
+## 17. Overruns, latency and the lock-in
+
+The lock-in is the measurement most exposed to both subjects of this section: a lost stretch of samples shifts its
+reference phase, and when its output drives a feedback loop, its delay limits that loop. This section states what the
+engine detects and handles now, what is still missing, and how much the waiting mode adds to a lock-in's latency.
+
+**Overruns are detected at every level and handled without stopping anything.** Table 21 lists the places where
+frames can be lost or overtaken, as the engine stands after the first build. In every case the capture continues, the
+loss is marked at its index, and a reader starts its averaging or phase-sensitive processing again after it.
+
+*Table 21. Overruns and losses at each level of the engine after the first build.*
+
+| Where | Cause | Detected by | Handled by | Checked |
+|---|---|---|---|---|
+| Endpoint buffer in the driver | The capture thread was later than its deadline and the hardware overwrote frames | The next packet's position, Eq. (4), and the driver's discontinuity flag, which Microsoft describes as usable for glitch detection since Windows 7 [W1] | Zeros and a gap record, so that later samples keep their index, or a new session beyond $g_\mathrm{max}$; an event and counters; readers start again after the gap | With synthetic gaps of the test source; not yet with a real stall of the capture thread |
+| Engine ring, recording running | The recorder fell behind | No room for the packet | Refusal, then the gap filled when room is made (`AFTER_REFUSAL`) | Core checks |
+| Engine ring, any other reader | The reader fell behind | Eq. (7) | Missed frames counted; the next piece of data starts after a break | Core checks, with a reader that stalls |
+| Block records | A reader fell behind the block ring | Its copy does not reach back to the frames it reads | Treated as a break | Built into the reader |
+| Event ring | A reader fell behind the events | The records' sequence numbers | The overwritten events are skipped | Core checks |
+| Device stops delivering | The driver or the device stalls | Not yet: the capture loop waits again after each time-out of 500 ms | None yet | No |
+| Device removed or reconfigured | Unplugged, format changed, sleep | `AUDCLNT_E_DEVICE_INVALIDATED` [W6] | The loop ends with an event; reopening is not built yet | No |
+
+Four pieces are missing and belong to step 3:
+
+1. **The stalled-capture test** of Table 15: a debug command that holds the capture thread for longer than its
+   deadline, on the real device in each mode, to see that the driver reports the loss and that the gap record has the
+   length of the stall.
+2. **A watchdog** that counts the wait's time-outs and records an event, and the state "no data", when no packet has
+   arrived for a set time.
+3. **The capture thread's margin**: at each packet, the time since its first frame was captured (the performance
+   counter now minus the packet's time stamp), compared with the deadline, with its largest value per second in the
+   state record. It shows how close the thread comes to an overrun before one happens, which matters most in
+   event-driven mode.
+4. **Reopening after a device loss**, as Section 9 plans.
+
+**After a gap, the absolute index can be off by the position jitter.** With a driver whose positions are exact, a
+gap is filled with exactly the number of frames lost. With the built-in microphone in exclusive event-driven mode,
+the gap's length is known only to within the position jitter, $\pm 38$ frames, and every later index may be off by as
+much. A lock-in whose reference phase comes from the index, $\delta\varphi = 2\pi f_r k / f_s$ for an index error of
+$k$ frames, would then be off by $2\pi \times 1000\ \mathrm{Hz} \times 38 / 48\,000\ \mathrm{Hz} = 4.97$ rad at
+$f_r = 1$ kHz, most of a cycle. Without gaps the jitter does no harm, because the frames themselves are counted
+exactly. A lock-in therefore either starts its reference phase again at every break, or takes its phase from the
+reference signal recorded on a second input, which shifts with the measured channel and cancels any index error.
+
+**The waiting mode adds less to the latency than the device period does.** The time from the first frame of a packet
+being captured to the capture thread holding it is
+
+$$
+L_c = T_p + T_w, \tag{11}
+$$
+
+with $T_p$ the device period, during which the packet fills, and $T_w$ the wait until the thread wakes after the
+packet is complete: only the scheduling delay in event-driven mode, and between 0 and the poll interval
+$T_\mathrm{poll}$ in timer-driven mode. Event-driven waiting therefore saves at most one poll interval. The larger term is the device
+period, and in exclusive mode a stream can request a shorter period in timer-driven mode too: `IAudioClient::Initialize`
+takes the requested period as a separate argument in exclusive mode, clamps it to the device's range, and requires it
+to equal the buffer duration only in event-driven exclusive mode [W3]. Table 22 and Figure 10 compare the options. The
+last timer-driven row, at the minimum period with a 1-ms poll interval, would give 2 to 3 ms of latency with 199 ms of
+slack, if the driver honours the shorter period with a long buffer; it has not been tried yet, and the engine cannot
+request a period in timer-driven mode yet.
+
+*Table 22. Capture latency $L_c$ (Eq. 11) and slack (how late the capture thread may be) for the ways of capturing on
+the built-in microphone; device period 10 ms by default and 2 ms at the minimum, buffer 200 ms where it is long.*
+
+| Way of capturing | $T_p$ | $T_w$ | $L_c$ | Slack | On the built-in microphone |
+|---|---|---|---|---|---|
+| Exclusive, event-driven, default period | 10 ms | Scheduling only | About 10 ms | About 10 ms | Repeats and jitter, handled by the ingest |
+| Exclusive, event-driven, minimum period | 2 ms | Scheduling only | About 2 ms | About 2 ms | Granted (96 frames); not run |
+| Exclusive, timer-driven, default period, 2-ms poll | 10 ms | 0 to 2 ms | 10 to 12 ms | 198 ms | Exact |
+| Exclusive, timer-driven, minimum period, 1-ms poll | 2 ms, if honoured | 0 to 1 ms | 2 to 3 ms | 199 ms | Not tried |
+| Shared, event-driven | 10 ms | Scheduling only | About 10 ms | 12 ms (22-ms buffer) | Exact |
+| Shared, timer-driven, 2-ms poll | 10 ms | 0 to 2 ms | 10 to 12 ms | 198 ms | Exact |
+
+![Figure 10](figures/framework_latency_options.png)
+
+*Figure 10. Capture latency and slack of the ways of capturing in Table 22, on a logarithmic scale; the row at the
+minimum period in timer-driven mode is not tried yet. Drawing: `scripts_archive/fig_latency_options.py`.*
+
+**Whether the capture's latency matters depends on the lock-in's bandwidth.** A lock-in's low-pass filter of $n$
+poles at the corner frequency $f_c$ delays its output, at low frequency, by the group delay
+
+$$
+\tau_\mathrm{LP} = \frac{n}{2\pi f_c}, \tag{12}
+$$
+
+each pole contributing $1/(2\pi f_c)$. For four poles, $\tau_\mathrm{LP} = 4/(2\pi \times 10\ \mathrm{Hz}) = 63.7$ ms
+at a 10 Hz bandwidth, 6.4 ms at 100 Hz and 0.64 ms at 1 kHz. At 10 Hz, the usual bandwidth of a lock-in read by eye or
+recorded, the choice between 2 ms and 12 ms of capture latency hardly changes the total; at 100 Hz it is comparable to
+the filter; at 1 kHz it dominates. In a feedback loop the delay $\tau$ of the whole path costs the phase
+$360^\circ f \tau$ at the frequency $f$, so a loop that may spend $45^\circ$ on delay reaches at most
+
+$$
+f_{45} = \frac{1}{8\,\tau}, \tag{13}
+$$
+
+which is $1/(8 \times 12\ \mathrm{ms}) = 10.4$ Hz for 12 ms and 41.7 Hz for 3 ms of delay. A lock-in that closes a loop,
+for example one that stabilises a laser or an interferometer through the sound card's output, gains a factor of four
+in loop bandwidth from the shorter path, before the output side, whose buffer adds its own delay, is counted.
+
+**The capture is not the largest delay in the first version.** In the first version the lock-in runs in Python,
+which notices new data by polling every 5 to 20 ms (Table 11) and adds pauses of its own. That alone exceeds the
+difference between the waiting modes. A low-latency lock-in therefore runs in the engine, woken for every packet; the
+waiting mode is worth choosing only once it does.
+
+**The cases for a lock-in.** A lock-in read by eye, recorded or averaged keeps the timer-driven default: its capture
+latency of 10 to 12 ms is small against its filter and the display. A lock-in inside a feedback loop needs the short
+path: either event-driven exclusive capture at the minimum period, with 2 ms of slack and the repeat and jitter
+handling of Section 4, or timer-driven capture at the minimum period with a 1-ms poll interval, with nearly the same
+latency and 199 ms of slack if the driver honours the period. The second is to be tried first, because it keeps the
+slack; the first remains the way when a driver does not honour a short period with a long buffer. Either way the
+lock-in has to run in the engine.
 
 ## References
 
