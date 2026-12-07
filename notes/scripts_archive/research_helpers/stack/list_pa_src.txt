@@ -1,0 +1,5 @@
+lib_portaudio pa_win_wasapi_c https://raw.githubusercontent.com/PortAudio/portaudio/master/src/hostapi/wasapi/pa_win_wasapi.c
+lib_portaudio pa_asio_cpp https://raw.githubusercontent.com/PortAudio/portaudio/master/src/hostapi/asio/pa_asio.cpp
+lib_portaudio pa_win_wdmks_c https://raw.githubusercontent.com/PortAudio/portaudio/master/src/hostapi/wdmks/pa_win_wdmks.c
+lib_portaudio pa_win_wmme_c https://raw.githubusercontent.com/PortAudio/portaudio/master/src/hostapi/wmme/pa_win_wmme.c
+lib_portaudio pa_win_ds_c https://raw.githubusercontent.com/PortAudio/portaudio/master/src/hostapi/dsound/pa_win_ds.c

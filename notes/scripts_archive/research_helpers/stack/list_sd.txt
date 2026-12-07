@@ -1,0 +1,5 @@
+lib_sounddevice install_doc https://python-sounddevice.readthedocs.io/en/latest/installation.html
+lib_sounddevice platform_doc https://python-sounddevice.readthedocs.io/en/latest/api/platform-specific-settings.html
+lib_sounddevice streams_doc https://python-sounddevice.readthedocs.io/en/latest/api/streams.html
+lib_sounddevice news https://raw.githubusercontent.com/spatialaudio/python-sounddevice/master/NEWS.rst
+lib_sounddevice sounddevice_py https://raw.githubusercontent.com/spatialaudio/python-sounddevice/master/sounddevice.py

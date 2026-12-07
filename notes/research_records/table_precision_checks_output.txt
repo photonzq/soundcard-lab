@@ -1,0 +1,16 @@
+Python 3.13.9 | numpy 2.3.5 | numba 0.62.1 | CPU: Intel64 Family 6 Model 140 Stepping 1, GenuineIntel
+200 reference frequencies, log-uniform over 10 Hz to 20 kHz, f_s = 192000 Hz, 262144 samples each
+variant                       worst spur  median spur  worst amp. error  worst phase error
+table 4096, truncated           -72.2 dBc    -72.4 dBc          1.91e-06       7.68e-04 rad
+table 4096, rounded             -72.2 dBc    -72.4 dBc          1.92e-06       9.02e-07 rad
+table 4096, interpolated       -144.5 dBc   -144.6 dBc          1.96e-07       1.46e-10 rad
+table 65536, rounded            -96.3 dBc    -96.4 dBc          1.74e-07       1.15e-07 rad
+mixing core, ns per sample (numba, fastest of 7 over 10 s at 192 kHz):
+   table 4096, rounded            1.43 ns  (0.027 % of one core)
+   table 4096, interpolated       1.96 ns  (0.038 % of one core)
+   table 65536, rounded           1.30 ns  (0.025 % of one core)
+   sin and cos                   18.30 ns  (0.351 % of one core)
+checks:
+   truncation phase bias against pi/4096 = 7.6699e-04 rad: worst 7.6808e-04, median 7.6699e-04
+   rounding removes the bias: worst phase error 9.02e-07 rad (ok if below pi/4096/10 = 7.67e-05): ok
+   interpolation error bound (pi/4096)^2 / 2 = 2.941e-07 = -130.6 dB; worst measured spur -144.5 dBc

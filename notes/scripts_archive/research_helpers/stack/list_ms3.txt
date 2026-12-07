@@ -1,0 +1,3 @@
+ms ds_capture_getpos https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee418166(v=vs.85)
+ms ds_fullduplex https://learn.microsoft.com/en-us/previous-versions/windows/desktop/ee416768(v=vs.85)
+ms mmtime2 https://learn.microsoft.com/en-us/windows/win32/api/mmsyscom/ns-mmsyscom-mmtime

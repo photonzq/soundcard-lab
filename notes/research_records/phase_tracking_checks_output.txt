@@ -1,0 +1,26 @@
+f_s = 192000 Hz, f_r requested = 1234.5678 Hz
+64-bit NCO: D = 118613313792930416, frequency 1234.567800000000034 Hz (resolution f_s/2^64 = 1.041e-14 Hz)
+32-bit NCO: D = 27616814, frequency 1234.567791224 Hz (resolution f_s/2^32 = 4.470e-05 Hz), offset from the 64-bit NCO -8.776e-06 Hz
+
+Frame counters: time to wrap at 192 kHz, T = 2^B / f_s
+   32-bit: 22369.6 s = 6.21 h
+   64-bit: 3.044e+06 years
+
+check runner
+  ok   32-bit counter wrap time (h): value 6.21378, reference 6.2138, error 1.6e-05, tolerance 0.001
+  ok   worst 32-bit NCO frequency error f_s/2^33 (Hz): value 2.23517e-05, reference 2.2352e-05, error 2.6e-10, tolerance 1e-08
+  ok   this case's 32-bit NCO offset, against the bound f_s/2^33 (Hz): value 8.77647e-06, reference 0, error 8.8e-06, tolerance 2.2e-05
+  ok   64-bit NCO offset from the request, against the bound f_s/2^65 (Hz): value 0, reference 0, error 0, tolerance 5.2e-15
+
+Phase error against the 64-bit NCO (rad)
+    time (s)    float32 acc    float64 acc     32-bit NCO  float64 direct
+         1.3      8.863e-03      3.185e-11      7.144e-05       3.890e-13
+        10.3      7.015e-02      2.521e-10      5.654e-04       4.246e-12
+        81.1      5.552e-01      1.995e-09      4.474e-03       8.809e-11
+       642.1      1.889e+00      1.579e-08      3.541e-02       2.675e-10
+      3600.0      4.970e-01      8.851e-08      1.985e-01       6.286e-10
+     86400.0      (not run)      (not run)      1.519e+00       1.509e-08
+
+  ok   32-bit NCO error after 1 h equals 2 pi |df| t (rad): value 0.198519, reference 0.198519, error 3.3e-10, tolerance 1e-06
+
+saved phase_error_growth.png | checks passed

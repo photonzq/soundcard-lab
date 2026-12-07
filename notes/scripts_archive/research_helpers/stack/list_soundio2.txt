@@ -1,0 +1,1 @@
+lib_libsoundio soundio_h https://raw.githubusercontent.com/andrewrk/libsoundio/master/soundio/soundio.h

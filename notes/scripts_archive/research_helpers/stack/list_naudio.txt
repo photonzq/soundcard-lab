@@ -1,0 +1,3 @@
+lib_naudio LICENSE https://raw.githubusercontent.com/naudio/NAudio/main/LICENSE
+lib_naudio docs_list https://api.github.com/repos/naudio/NAudio/contents/Docs
+lib_naudio RELEASE_NOTES https://raw.githubusercontent.com/naudio/NAudio/main/RELEASE_NOTES.md

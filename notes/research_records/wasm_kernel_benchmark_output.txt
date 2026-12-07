@@ -1,0 +1,19 @@
+Python 3.13.9 | numpy 2.3.5 | numba 0.62.1 | Node v24.20.0 (V8 13.6.233.17-node.53) | CPU: Intel64 Family 6 Model 140 Stepping 1, GenuineIntel
+Kernel: pole-zero trapezoid, per-sample loop, k = 4, l = 5, M = 9.6, n = 192000 (one second at 192 kHz), 64-bit floats; module size 207 bytes
+implementation                              min (ms)  median (ms)  first call (ms)  load at 192 kHz
+WebAssembly (hand-assembled), Node/V8          0.440        0.580              1.7           0.058 %
+JavaScript loop, Node/V8                       0.792        0.953              3.9           0.095 %
+numba loop, Python                             0.643        0.691            794.4           0.069 %
+NumPy vectorised, Python                       2.883        5.579              nan           0.558 %
+checks:
+   max |WebAssembly - JavaScript| = 0.000e+00
+   max |numba - NumPy| = 0.000e+00
+   last output: WebAssembly 22.7908434696, NumPy 22.7908434709, relative difference 5.47e-11
+   sum of outputs: WebAssembly 38716.4773949, NumPy 38716.477453
+
+Earlier run of the same script, same day:
+implementation                              min (ms)  median (ms)  first call (ms)  load at 192 kHz
+WebAssembly (hand-assembled), Node/V8          0.355        0.368              2.6           0.037 %
+JavaScript loop, Node/V8                       0.792        0.852              4.3           0.085 %
+numba loop, Python                             0.472        0.513           1210.1           0.051 %
+NumPy vectorised, Python                       2.623        3.054              nan           0.305 %

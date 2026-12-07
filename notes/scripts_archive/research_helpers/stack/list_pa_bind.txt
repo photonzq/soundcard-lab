@@ -1,0 +1,2 @@
+lib_portaudio bindings https://api.github.com/repos/PortAudio/portaudio/contents/bindings
+lib_portaudio bindings_java https://api.github.com/repos/PortAudio/portaudio/contents/bindings/java

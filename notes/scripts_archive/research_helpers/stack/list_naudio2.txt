@@ -1,0 +1,4 @@
+lib_naudio WasapiRecorder https://raw.githubusercontent.com/naudio/NAudio/main/Docs/WasapiRecorder.md
+lib_naudio AsioRecording https://raw.githubusercontent.com/naudio/NAudio/main/Docs/AsioRecording.md
+lib_naudio AsioDuplex https://raw.githubusercontent.com/naudio/NAudio/main/Docs/AsioDuplex.md
+lib_naudio AsioDriverReset https://raw.githubusercontent.com/naudio/NAudio/main/Docs/AsioDriverReset.md

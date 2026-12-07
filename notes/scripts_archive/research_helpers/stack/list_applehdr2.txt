@@ -1,0 +1,1 @@
+apple_hdr_mirror CoreAudioBaseTypes_h https://raw.githubusercontent.com/phracker/MacOSX-SDKs/master/MacOSX11.3.sdk/System/Library/Frameworks/CoreAudioTypes.framework/Versions/A/Headers/CoreAudioBaseTypes.h

@@ -1,0 +1,217 @@
+# id|file|phrase
+A1|daqarta_home.txt|Daqarta v12.0.0
+A2|daqarta_home.txt|Now totally FREE - FOREVER
+A3|daqarta_home.txt|EIGHT independent output channels
+A4|dw_0rrr.txt|Daqarta v12.0.0 - 15 February 2026
+A5|dw_0r0h.txt|v11.7.0 - 15 June 2023
+A6|about.txt|In 1989, an intense development effort
+A7|about.txt|made its debut in mid-1997
+A8|about.txt|was released as freeware in early 2004
+A9|about.txt|version (3.00) was released in early 2007
+A10|dw_0r00.txt|Initial Daqarta for Windows release
+A11|dqdown.txt|9,522,167 bytes
+A12|dqdown.txt|from XP onward
+A13|dqdown.txt|no longer digitally signed
+A14|dqdown.txt|from XP through Windows 11
+A15|dw_ii33.txt|owned and copyrighted by Interstellar Research
+A16|dw_ii33.txt|Washtenaw County, Michigan
+A17|art_tm01.txt|Chief Engineer, Interstellar Research
+A18|daqarta_home.txt|Over 45 Years of Innovative Instrumentation
+A19|daqarta_home.txt|over 950 in all
+A20|dw_ii0p.txt|Daqarta never connects to the Internet
+A21|dos_intro.txt|Shareware/Freeware for Legacy ISA-Bus Systems
+A22|dos_intro.txt|lab-grade boards
+A23|dos_intro.txt|consumer-grade boards
+A24|dos_intro.txt|100% pure assembly
+A25|dos_intro.txt|real-mode DOS ONLY
+A26|dos_intro.txt|FREE license included for personal / hobby / academic users
+A27|dos_00bbdrvr.txt|Data Translation DT2821 family
+A28|dos_00bbdrvr.txt|DAS-16, DAS-16F
+A29|dos_00bbdrvr.txt|"low-level" compatible
+A30|dos_download.txt|Daqarta for DOS v2.21
+A31|dos_download.txt|will not run on Windows NT, XP,
+A32|dw_0rnn.txt|Daqarta v11.0.0 - 5 March 2020
+A33|dw_0rnn.txt|New [Port](dw_rrpp.htm) macro command set
+A34|dw_0rnn.txt|(Open source - may be used with other software
+A35|dw_ii00.txt|Fast on any CPU
+A36|dw_ii00.txt|Real-time display of up to 2 input and 8 output channels
+A37|dw_ii00.txt|viewed live, rather than after
+B1|dw_0rrr.txt|There is no longer a trial
+B2|dw_ii22.txt|All features are FREE, FOREVER with installation
+B3|purchase.txt|Donations are completely voluntary
+B4|daqarta_home.txt|US $29.00
+B5|daqarta_home.txt|in genuine pixels
+B6|daqarta_home.txt|But whether you donate or not
+B7|dw_ii11.txt|You no longer need to purchase a Daqarta license
+B8|dw_ii33.txt|You may not reverse engineer
+B9|dw_ii33.txt|the original unaltered setup file
+B10|dw_ii33.txt|may not be distributed for profit
+B11|dw_ii33.txt|wrap the Software within another software package
+B12|dw_ii33.txt|Unpublished-All rights reserved
+B13|wb_purchase_2024.txt|30 sessions or 30 days
+B14|wb_purchase_2024.txt|are disabled unless you purchase a license
+B15|wb_purchase_2024.txt|signal generation and file analysis without any time limits
+B16|wb_purchase_2024.txt|Site license for 5 users
+B17|wb_purchase_2024.txt|Single-user license
+B18|wb_purchase_2024.txt|US $70.00
+B19|dw_gen.txt|30-day / 30-session
+B20|about.txt|continues to work after the Daqarta trial period expires
+B21|dw_macro.txt|Pro-level
+B22|dw_limit.txt|Daqarta trial and
+B23|daqarta_home.txt|now with all Professional features enabled
+C1|dw_ooxx.txt|source code in assembly language
+C2|dw_ooxx.txt|DqaCmd.ASM source code and reassembling
+C3|dw_oo0k.txt|The assembly-language source code for
+C4|dw_ii44.txt|Program Files (x86)
+C5|gg_kpSZjGWzN04.txt|happy camper using MASM32
+C6|gg_UImAxvq3XGI.txt|my project is
+C7|gg_UImAxvq3XGI.txt|over 300k
+C8|gg_UImAxvq3XGI.txt|from Win95 through Vista32
+C9|gg_UImAxvq3XGI.txt|allow self-modification
+C10|gg_UImAxvq3XGI.txt|DAQARTA v4.51
+C11|gg_pointer_to_struct_tasm.txt|large project in pure assembly
+C12|gg_pointer_to_struct_tasm.txt|no other libs than standard
+C13|gg_pointer_to_struct_tasm.txt|DAQARTA v6.02
+C14|gg_pointer_to_struct_tasm.txt|predominantly (>90%)
+C15|gg_iU1KD73hupc.txt|138,000 lines
+C16|dw_0r77.txt|Daqarta now works with 64-bit Windows versions
+C17|gg_UImAxvq3XGI.txt|my XP development system
+C18|gg_-8JIpzRg_14.txt|DAQARTA v3.50
+C19|gg_M3PiSuItS5U.txt|MASM32 heartily recommended
+D1|dw_0r77.txt|waveInGetPosition
+D2|dw_0r77.txt|46 or 92 minutes
+D3|dw_0r77.txt|failed to find a 16-bit sound card
+D4|gg_win32_El3G8Cp3r28.txt|use waveOutOpen with CALLBACK_EVENT
+D5|gg_win32_El3G8Cp3r28.txt|internal pacer
+D6|gg_win32_IemSIjkBpQk.txt|(Win9x, 2K, XP)
+D7|nk_wavein_waveout_distortion.txt|un- and re-prepare on each block
+D8|dw_0i00.txt|standard Windows mixer
+D9|dw_0r66.txt|saves all sound card settings it finds on entry
+D10|dw_0m0z.txt|In XP mode, all inputs are always available
+D11|dw_0m0z.txt|only a single input line is recognized at a time
+D12|dw_0m0z.txt|"virtualized"
+D13|dw_0m0z.txt|192 steps
+D14|dw_0pnn.txt|you should always set them to refer to devices on the same card
+D15|dw_0p0n.txt|Daqarta accepts O:n and I:n
+D16|dw_0p0u.txt|the USB card becomes Device 0
+D17|dw_0xrr.txt|176400, and 192000 Hz
+D18|dw_0xrr.txt|The default is 48000 samples per second
+D19|daqarta_home.txt|up to 256 kHz are supported
+D20|dw_0xrr.txt|it just simulates them using sample rate conversion
+D21|dw_0xaa.txt|only reports whether a given value is accepted
+D22|dw_0xaa.txt|Windows assumes all rates are exact integers
+D23|dw_0x0s.txt|down to one sample per day or slower
+D24|dw_0gbb.txt|maximum resolution Daqarta supports
+D25|dw_0o66.txt|currently only acquires and loads 16-bit files
+D26|dw_0m0k.txt|Daqarta currently only uses 16 bits
+D27|dw_gguu.txt|select "16 bit" at your chosen sample rate
+D28|dw_0gmm.txt|Windows will combine the selected channels
+D29|dw_0fdd.txt|Up to 4 active channels
+D30|dw_0fdd.txt|You cannot record [multi-channel outputs](dw_0gmm.htm)
+D31|dw_0p0y.txt|Windows offers no means to accomplish this
+D32|dw_0p0y.txt|start in a particular order
+D33|dw_0udd.txt|two separate processes
+D34|dw_0udd.txt|high for 16 samples
+D35|dw_0udd.txt|+/-4096 samples
+D36|dw_0udd.txt|up to 4 different
+D37|dw_0udd.txt|integer sub-multiples of 48000 Hz
+D38|dw_0u0d.txt|may sync only at 48000 Hz
+D39|dw_0u0d.txt|simply not rely on there being any
+D40|dw_0u0d.txt|always in perfect sync and alignment
+D41|dw_0pbb.txt|You can select 4,
+D42|dw_0pbb.txt|always 256 KB
+D43|dw_0pbb.txt|smaller buffers allow quicker
+D44|dw_0pbb.txt|Windows-related latency problems
+D45|dw_0xrr.txt|Daqarta acquires 1024 samples per display
+D46|dw_0xuu.txt|defaults to 10 msec
+D47|dw_trig.txt|circulating memory
+D48|dw_0o0e.txt|each frame has about 50% prior data
+D49|dw_0m0v.txt|lock out all other processes
+D50|dw_0r77.txt|at the cost of a stutter in the output sound
+D51|dw_gguu.txt|neither the X-Fi nor Xonar U7 allow Daqarta
+D52|dw_gguu.txt|"feature" of the Windows Driver Model
+D53|dw_gg0d.txt|must have full-duplex capabilities
+D54|dw_0xaa.txt|except at specific values like 48000 Hz
+D55|dw_0m0z.txt|fully close all other applications
+D56|dw_rroo.txt|1024-sample bursts
+D57|dw_0r77.txt|(10 msec for Win9x.)
+E1|dw_0tdd.txt|1024-sample window onto the set of all samples
+E2|dw_0xrr.txt|become 512 spectral lines
+E3|dw_0sff.txt|six radio buttons
+E4|dw_000r.txt|interpolate from the adjacent spectral lines
+E5|dw_00mm.txt|There are 256 colors available
+E6|dw_0gii.txt|simply play back a static buffer
+E7|dw_0gii.txt|resolution [0.0001 Hz]
+E8|dw_0gii.txt|over 6 million years
+E9|dw_0gii.txt|up to 4 independent
+E10|dw_0gii.txt|up to 8
+E11|dw_0rqq.txt|total of 47 waveform Arbs
+E12|dw_0qqq.txt|a random noise source replaces the Input
+E13|dw_ll0m.txt|over an integer number of waveform cycles
+E14|dw_kk0f.txt|counts the total number of samples that elapse
+E15|dw_kk0f.txt|interpolation of the trigger time
+E16|dw_kk0f.txt|better than 0.001 Hz
+E17|dw_ll11.txt|weighting curves
+E18|dw_0d0t.txt|THD+N is computed by integrating the energy
+E19|dw_0d0t.txt|THD+N reads 0.0012%
+E20|dw_0d0t.txt|0.1335% and 0.0180%
+E21|dw_0d0t.txt|by a factor of 32, or 15 dB
+E22|dw_0d0d.txt|approximately 1200 Hz wide
+E23|dw_0d0d.txt|at the lowest common period
+E24|dw_0ass.txt|Spectrum Averaging](dw_0v0f.htm) in [Peak]
+E25|dw_0ass.txt|Flat-Top
+E26|dw_0a0i.txt|only one sample wide
+E27|dw_0a0i.txt|decay essentially
+E28|dw_0vww.txt|square root of the number of frames
+E29|dw_0vjj.txt|will not be included in the waveform
+E30|dw_0fqq.txt|stored as 64-bit data
+E31|dw_0tgg.txt|the effective trigger is computed
+E32|dw_0o0h.txt|frequency, pulse width, and duty cycle
+E33|dw_0aee.txt|only if the spectral content between the Spectrum cursors
+E34|dw_0vhh.txt|512 bins wide
+E35|dw_0vhh.txt|statistical record of the individual values
+E36|dw_0vpp.txt|percent of frames that contained a threshold event
+E37|dw_0o0e.txt|can't obtain data that is not captured for display
+E38|dw_0o0e.txt|no absolute guarantee
+E39|dw_oo0q.txt|acts on the raw sound card data independently
+E40|dw_0fdd.txt|up to the 4 GB limit
+E41|dw_00uu.txt|relative sizes of the attenuator steps
+E42|dw_00uu.txt|convert volts to any unit of your choice
+E43|dw_0o0z.txt|sending a sine wave test signal
+E44|dw_0x0s.txt|allow any sound card to accept DC signals
+E45|dw_0akk.txt|Arbitrary Spectrum Response
+E46|dw_0uoo.txt|192 steps
+E47|dw_0r44.txt|separate [Pos and Neg](dw_ll0p.htm) peaks
+F1|dw_oooo.txt|accessed directly via mnemonic names
+F2|dw_macro.txt|nested up to 16 levels deep
+F3|dw_oooo.txt|up to 16 levels deep
+F4|dw_oo0q.txt|Up to 16
+F5|dw_oo0q.txt|tasks run only when the display is updated
+F6|dw_oo0i.txt|using the A: parameter
+F7|dw_oo0i.txt|and then exit Daqarta
+F8|dw_oo0k.txt|COPYDATASTRUCT
+F9|dw_oo0k.txt|limited to
+F10|dw_oo0k.txt|lParam set to 0x100
+F11|dw_oo0e.txt|does not return to the command prompt until
+F12|dw_oo0e.txt|errorlevel
+F13|dw_ooxx.txt|(four tilde characters)
+F14|dw_rrpp.txt|including USB virtual COM ports
+F15|dw_iiaa.txt|paste it into an Instant Macro
+F16|dw_0fqq.txt|enhancement of the standard [.WAV](dw_0fww.htm)
+F17|dw_0fww.txt|always stored in standard signed 16-bit format
+F18|dw_0f0a.txt|(8, 12 Low, 12 High, 16)
+F19|dw_0ftt.txt|it is not comma-separated
+F20|dw_0foo.txt|1, 2, 4, or 8 channels
+F21|dw_0foo.txt|Up to 1024 values of text data
+F22|dw_oojj.txt|DqaLog.TXT
+F23|dw_0fww.txt|fractional-Hz sample rates
+F24|dw_0x0s.txt|4 GB limit imposed by the Microsoft RIFF
+F25|dw_0fdd.txt|padded with silence
+G1|dw_0p11.txt|Start Preferences only take effect during Daqarta startup
+G2|dw_hh0c.txt|Right-click on any control to jump to its Help topic
+G3|dw_0puu.txt|briefly connect to the Internet
+H1|dw_0gii.txt|38 non-standard waveforms
+I1|author.txt|Gut-Level Fourier Transforms
+I2|author.txt|(6-14-1999)
+I3|author.txt|(1-31-2000)
+I4|author.txt|Science , 7 October 1983

@@ -1,0 +1,4 @@
+lib_juce spdx https://raw.githubusercontent.com/juce-framework/JUCE/master/JUCE.spdx.json
+lib_juce CHANGE_LIST https://raw.githubusercontent.com/juce-framework/JUCE/master/CHANGE_LIST.md
+lib_juce BREAKING_CHANGES https://raw.githubusercontent.com/juce-framework/JUCE/master/BREAKING_CHANGES.md
+lib_juce asio_LICENSE https://raw.githubusercontent.com/juce-framework/JUCE/master/modules/juce_audio_devices/native/asio/LICENSE.txt

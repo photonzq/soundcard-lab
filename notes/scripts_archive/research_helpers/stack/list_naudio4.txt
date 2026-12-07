@@ -1,0 +1,2 @@
+lib_naudio AsioDriverExt_cs https://raw.githubusercontent.com/naudio/NAudio/main/src/NAudio.Asio/AsioDriverExt.cs
+lib_naudio AsioDevice_cs https://raw.githubusercontent.com/naudio/NAudio/main/src/NAudio.Asio/AsioDevice.cs

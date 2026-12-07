@@ -1,0 +1,55 @@
+X1|gg_IBmVf-ZbFqc.txt|combined code and data
+X2|dw_0p0y.txt|That causes a double click
+X3|dw_0udd.txt|all combinations of 1 and 2 outputs and inputs
+X4|dw_0m0o.txt|only control [multi-channel sliders]
+X5|dw_0o66.txt|8, 20, 24, or 32 bits
+X6|dw_0xuu.txt|Win9x systems default to 55 msec
+X7|dw_0x0s.txt|Decimate Lock
+X8|dw_0gii.txt|one of 8 loaded
+X9|dw_0d0t.txt|The default setting is 25
+X10|dw_0d0d.txt|in a 4:1 ratio
+X11|dw_00uu.txt|Daqarta0.ATN
+X12|dw_0uoo.txt|about 0.75 second per attenuation step
+X13|dw_0foo.txt|Daqarta regards it as a DDisk file
+X14|dw_0fqq.txt|4-channel data
+X15|dw_rroo.txt|1, 2, or 4 simultaneous 0-5 VDC analog
+X16|dw_0vpp.txt|Reverse Correlation
+X17|dw_oo0q.txt|Task="*_MyMacro"
+X18|dw_0ftt.txt|Spectrum files have 512 lines
+X19|dw_oo0k.txt|WM_USER message
+X20|dw_oo0e.txt|DqaCmd #
+X21|dw_0rrr.txt|no longer digitally signed
+X22|dw_0rkk.txt|same way in Windows XP and Win9x
+X23|dw_0r11.txt|10 msec for WinNT, 2000,
+X24|dw_0o0e.txt|X=Buf0?E
+X25|dw_ooqq.txt|pkB(N) returns the most-positive value
+X26|dw_0aee.txt|Sound-Activated Auto_Recorder Mini-App
+X27|dw_0xaa.txt|multiply the indicated
+X28|dw_0xaa.txt|48000 / N
+X29|dw_0d0t.txt|uses [decimation](dw_0x0s.htm) to effectively reduce
+X30|dw_0d0d.txt|SMPTE - Line Lock
+X31|dw_0udd.txt|You can activate this dialog
+X32|dw_0gmm.txt|clipping even though the
+X33|dw_0xrr.txt|46.88
+X34|dw_0p0n.txt|N:n
+X35|dw_0pnn.txt|cumbersome dual-control method
+X36|dw_0m0z.txt|Volume Mixer
+X37|dw_gguu.txt|Five [USB devices]
+X38|dw_0rrr.txt|Phase_Meter
+X39|dw_0r44.txt|Daqarta v3.50 - 1 October 2007
+X40|dw_0r66.txt|Extensive modifications for Vista compatibility
+X41|dw_0r77.txt|Daqarta v5.00 - 1 December 2009
+X42|dw_0rcc.txt|Digital Signature
+X43|gg_win32_El3G8Cp3r28.txt|unprepare and re-prepare the header there
+X44|gg_UImAxvq3XGI.txt|Vista64
+X45|gg_UImAxvq3XGI.txt|includelib
+X46|dw_0vhh.txt|Histograms are generally most useful with random signals
+X47|dw_0fdd.txt|Write PreStart
+X48|dw_0o0z.txt|ground impedance Zg
+X49|dw_oojj.txt|LogName
+X50|dw_ii44.txt|Remote control utility programs will be in
+X51|about.txt|leading
+X52|dw_0akk.txt|Stepped Sweep Response
+X53|dw_0aww.txt|Decimate [Factor]
+X54|dw_00aa.txt|There are two distinct averagers
+X55|dw_0vww.txt|Gen Sync

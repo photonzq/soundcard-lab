@@ -1,0 +1,18 @@
+Python 3.13.9 | numpy 2.3.5 | aiohttp 3.13.2 | CPU: Intel64 Family 6 Model 140 Stepping 1, GenuineIntel
+1. Encoding one snapshot (median of 200)
+   two 4096-point spectra, float32    raw bytes + 24-byte header        0.003 ms      32.0 kB
+   two 4096-point spectra, float32    JSON, standard library            5.833 ms     188.3 kB
+   two 4096-point spectra, float32    orjson, NumPy option              0.221 ms     111.3 kB
+   two 4096-point spectra, float32    MessagePack of the raw bytes      0.003 ms      32.0 kB
+   8192-channel histogram, uint32     raw bytes + 24-byte header        0.003 ms      32.0 kB
+   8192-channel histogram, uint32     JSON, standard library            0.477 ms      32.0 kB
+   8192-channel histogram, uint32     orjson, NumPy option              0.013 ms      24.0 kB
+   8192-channel histogram, uint32     MessagePack of the raw bytes      0.003 ms      32.0 kB
+2. WebSocket frame, server process -> client process on this PC, aiohttp (latency from before the encoding to after the client's decoding into a NumPy array)
+   binary  spectrum frame, one per 2 ms: median   0.419  p99   1.401  p99.9   1.742  max   2.150 ms  (n = 1000)
+   json    spectrum frame, one per 20 ms: median  17.623  p99  37.458  p99.9  38.839  max  39.008 ms  (n = 300)
+
+First run of the same day (before the JSON test was paced at 20 ms): encoding of the two spectra 0.006 ms raw,
+6.524 ms JSON, 0.222 ms orjson; histogram 0.003 / 0.489 / 0.014 ms. Binary frames one per 2 ms: median 0.436 ms,
+p99 1.696, p99.9 3.371, max 4.090 ms. JSON frames were then also sent one per 2 ms, faster than the sender could
+encode them, so their 12 ms median latency measured a queue; the script now paces JSON at 20 ms.

@@ -1,0 +1,1 @@
+lib_qt qwindowsaudioutils_cpp https://raw.githubusercontent.com/qt/qtmultimedia/dev/src/multimedia/windows/qwindowsaudioutils.cpp

@@ -1,0 +1,5 @@
+steinberg asiosdk_page https://www.steinberg.net/asiosdk
+steinberg developers_page https://www.steinberg.net/developers/
+steinberg forum_faq https://forums.steinberg.net/t/asio-sdk-proprietary-licensing-faq/1044024
+steinberg pr_2025-10-15_obs https://ocl-steinberg-live.steinberg.net/_storage/asset/808575/storage/master/Press%20Release%20-%202025-10-15%20-%20OBS%20Partnership-%20EN.pdf
+steinberg pr_2025-10-29_vst38 https://ocl-steinberg-live.steinberg.net/_storage/asset/819253/storage/master/Press%20Release%20-%202025-10-29%20-%20VST%203.8%20-%20EN.pdf

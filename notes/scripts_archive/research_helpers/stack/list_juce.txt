@@ -1,0 +1,2 @@
+lib_juce get_juce https://juce.com/get-juce/
+lib_juce juce9_eula https://juce.com/legal/juce-9-licence/

@@ -1,0 +1,192 @@
+W01|ms/umac.txt|The audio engine mixes the streams from these applications
+W02|ms/umac.txt|In exclusive mode, the client can choose to open the stream in any audio format
+W03|ms/umac.txt|In shared mode, the client must open the stream in the mix format
+W04|ms/umac.txt|For exclusive mode, the endpoint buffer resides in memory
+W05|ms/devfmt.txt|automatically converts between the stream formats used by the application
+W06|ms/devfmt.txt|can rely on the audio engine to perform only limited format conversions
+W07|ms/devfmt.txt|without intervention by the audio engine
+W08|ms/devfmt.txt|will convert the floating-point samples in the output mix to 16-bit integers
+W09|ms/devfmt.txt|Some device drivers will report that they support a 1-channel or 2-channel PCM format
+W10|ms/excl.txt|hard requirement for bit-exact output or custom sample rates
+W11|ms/excl.txt|users can disable it per-device
+W12|ms/excl.txt|have no effect on exclusive-mode streams
+W13|ms/excl.txt|signaling of the event handle is tied to the DMA-transfer notifications
+W14|ms/excl.txt|USB audio devices rely on system software to transport data
+W15|ms/endpointvol.txt|bypassing the software controls
+W16|ms/init.txt|then hnsPeriodicity must be nonzero and equal to hnsBufferDuration
+W17|ms/init.txt|for pull mode must not be greater than 5000 milliseconds
+W18|ms/init.txt|depends directly on the buffer size
+W19|ms/init.txt|referred to as "ping-ponging"
+W20|ms/init.txt|AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED for a render or a capture device
+W21|ms/streamflags.txt|A channel matrixer and a sample rate converter are inserted
+W22|ms/streamflags.txt|better quality than the default conversion
+W23|ms/streamoptions.txt|bypasses
+W24|ms/streamoptions.txt|will match this format only if the format is supported
+W25|ms/apoarch.txt|An endpoint effect is always applied, even to raw streams
+W26|ms/apoarch.txt|Windows 10 loads RAW MFX but not RAW SFX
+W27|ms/sigproc.txt|The only audio processing permitted in raw capture is linear equalization
+W28|ms/lowlat.txt|the data bypasses the audio engine and goes directly
+W29|ms/lowlat.txt|the latency has been reduced to 1.3 ms for all applications
+W30|ms/lowlat.txt|will use 10-ms buffers to render and capture audio
+W31|ms/lowlat.txt|between 128 samples
+W32|ms/lowlat.txt|AudioGraph adds one buffer of latency in the capture side
+W33|ms/lowlat.txt|ASIO \(Audio Stream Input/Output\) model, which utilizes exclusive mode
+W34|ms/lowlat.txt|without any resampling by the audio engine
+W35|ms/lowlat.txt|Raw mode bypasses all the signal processing that has been chosen by the OEM
+W36|ms/getbuffer.txt|this flag can be used for glitch detection
+W37|ms/getbuffer.txt|The device position is expressed as the number of audio frames from the start of the stream
+W38|ms/getbuffer.txt|recorded the device position of the first audio frame in the data packet
+W39|ms/getbuffer.txt|risk losing sample data
+W40|ms/getbuffer.txt|GetBuffer can return the AUDCLNT_E_BUFFER_ERROR error code
+W41|ms/bufferflags.txt|not correlated with the previous packet's device position
+W42|ms/bufferflags.txt|The time at which the device's stream position was recorded is uncertain
+W43|ms/clockgetpos.txt|the device position increments at a uniform rate
+W44|ms/clockgetpos.txt|Successive device readings are monotonically increasing
+W45|ms/clockgetpos.txt|can return S_FALSE instead of S_OK
+W46|ms/getfrequency.txt|ignores such variations and simply reports a constant frequency
+W47|ms/iaudioclock2.txt|This method only applies to shared-mode streams
+W48|ms/iac3init.txt|pMinPeriodInFrames = 48 frames
+W49|ms/getdeviceperiod.txt|minimum scheduling period for an exclusive-mode stream
+W50|ms/legacy.txt|are, in fact, audio endpoint devices that are implemented by the core audio APIs
+W51|ms/coreaudioapis.txt|serve as the foundation for higher-level audio APIs
+W52|ms/audiosessions.txt|typically assign the audio streams that they create to default, process-specific sessions
+W53|ms/endpointvol.txt|collections of shared-mode audio streams
+W54|ms/waveformaudio.txt|strongly recommends that new code use WASAPI and Audio Graphs
+W55|ms/waveingetpos.txt|no longer supported for use as of Windows Vista
+W56|ms/waveinopen.txt|the ACM driver does not perform conversions
+W57|ms/waveinaddbuffer.txt|WHDR_DONE bit is set
+W58|ms/dsound.txt|superseded by XAudio2 and Audio Graphs
+W59|ms/ds_capture_getpos.txt|is not necessarily valid data
+W60|ms/ds_capture_getpos.txt|of the capture cursor
+W61|ms/winaudioarch.txt|DirectSound
+W62|ms/winaudioarch.txt|Signal processing can also be implemented in the H/W
+W63|ms/wavert.txt|The main client of the WaveRT port driver is the audio engine running in shared mode
+W64|ms/understandwavert.txt|with direct access to the data buffer
+W65|ms/ksaudiopos.txt|DirectSound uses the KSPROPERTY_AUDIO_POSITION property
+W66|ms/rtposreg.txt|does not include the delay through the codec
+W67|ms/rtclockreg.txt|Software uses clock registers to synchronize
+W68|ms/rtgetreadpacket.txt|In the case of capture overflow
+W69|ms/rtpacketcount.txt|STATUS_DATA_OVERRUN
+W70|ms/vistaengine.txt|audio stream latency is higher than it is in exclusive mode
+W71|ms/capturing.txt|causes the program to wait for a half second
+W72|ms/usermodewdm.txt|translate the WinMM API calls into kernel-streaming I/O requests
+S01|steinberg/developers_page.html|GNU license \(ASIO
+S02|steinberg/asiosdk_open.html|available in open source form under a GNU General Public License
+S03|steinberg/asiosdk_open.html|name and logo are official trademarks of Steinberg
+S04|steinberg/asiosdk_open.html|this is not covered by the GNU License
+S05|steinberg/asiosdk_open.html|including source code disclosure
+S06|steinberg/asiosdk_open.html|in company or product names
+S07|steinberg/asiosdk_open.html|Format: zip, 5.70 MB
+S08|asio_mirror/LICENSE.txt|or alternatively under the terms of the General Public License
+S09|asio_mirror/LICENSE.txt|you need to obtain a copy
+S10|asio_mirror/changes.txt.txt|new DUAL licensing
+S11|asio_mirror/changes.txt.txt|drop-out detection capabilities
+S12|asio_mirror/README.md.md|Non-compliance with logo guidelines does not affect your
+S13|asio_mirror/asio_h.src|the driver is responsible for precise time stamps
+S14|asio_mirror/asio_h.src|on windows, must be derived from timeGetTime
+S15|asio_mirror/asio_h.src|kAsioCanReportOverload
+S16|asio_mirror/asio_h.src|Refers to buffering that goes beyond the double buffer
+L01|lib_portaudio/LICENSE.txt|non-binding requests
+L02|lib_portaudio/CMakeLists.txt|option\(PA_USE_ASIO
+L03|lib_portaudio/CMakeLists.txt|not allowed to be redistributed
+L04|lib_portaudio/portaudio_h.src|captured at the ADC input
+L05|lib_portaudio/portaudio_h.src|was discarded due to an
+L06|lib_portaudio/portaudio_h.src|monotonically increasing and have unspecified origin
+L07|lib_portaudio/pa_win_wasapi_h.src|bypassing software mixing
+L08|lib_portaudio/pa_win_wasapi_h.src|For the Shared mode latency can not be lower than 20 ms
+L09|lib_portaudio/pa_win_wasapi_h.src|allow API to insert system-level channel matrix mixer
+L10|lib_portaudio/pa_win_wasapi_c.src|IAudioCaptureClient_GetBuffer\(stream->captureClient, &deviceBuffer
+L11|lib_portaudio/pa_win_wasapi_c.src|timeInfo.inputBufferAdcTime = timeInfo.currentTime - pending_time
+L12|lib_portaudio/pa_asio_cpp.src|buffer slip detection doesn't work
+L13|lib_portaudio/pa_asio_cpp.src|this is a reentered buffer, we missed processing it on time
+L14|lib_portaudio/pa_win_wdmks_c.src|below the usual KMIXER component
+L15|lib_portaudio/pa_win_wmme_c.src|This is an
+L16|lib_rtaudio/LICENSE.txt|not a binding provision
+L17|lib_rtaudio/README.md.md|necessary for ASIO, DS & OSS compilation
+L18|lib_rtaudio/include_asio_h.src|1997 - 2013
+L19|lib_rtaudio/asioinfo.txt|licensing agreement can be found
+L20|lib_rtaudio/RtAudio_h.src|Note that this is not possible with all supported audio APIs
+L21|lib_rtaudio/rtaudio_cpp.src|we need a means of converting sample rate
+L22|lib_rtaudio/rtaudio_cpp.src|AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY \? RTAUDIO_INPUT_OVERFLOW
+L23|lib_rtaudio/rtaudio_cpp.src|stream_.streamTime \+=
+L24|lib_rtaudio/rtaudio_cpp.src|176400, 192000
+L25|lib_juce/LICENSE.md.txt|dual-licensed under the
+L26|lib_juce/CHANGE_LIST.md|Included the ASIO SDK source files directly
+L27|lib_juce/juce_audio_devices_h.src|must adhere to
+L28|lib_juce/spdx.html|LicenseRef-Steinberg-ASIO OR GPL-3.0-only
+L29|lib_juce/juce_AudioIODevice_h.src|Returns the number of under- or over runs
+L30|lib_juce/juce_WASAPI_cpp.src|xruns\+\+
+L31|lib_juce/juce_ASIO_cpp.src|case kAsioOverload
+L32|lib_juce/juce_WASAPI_cpp.src|Windows Audio \(Exclusive Mode\)
+L33|lib_juce/README.md.md|AI assistants
+L34|lib_miniaudio/LICENSE.txt|ALTERNATIVE 2 - MIT No Attribution
+L35|lib_miniaudio/miniaudio_h.src|There have been reports that indicate
+L36|lib_miniaudio/miniaudio_h.src|Low-latency shared mode will be disabled
+L37|lib_naudio/README.md.md|Minimum target framework
+L38|lib_naudio/WasapiRecorder.md|qpcPosition
+L39|lib_naudio/RELEASE_NOTES.md|IASIO vtable is bound with typed function pointers
+L40|lib_naudio/AsioDriverReset.md|clock dropout / xrun
+L41|lib_cscore/README.md.md|Licensed under the MS-PL
+L42|lib_cscore/README.md.md|exclusive mode available
+L43|lib_sounddevice/install_doc.txt|with and without ASIO support
+L44|lib_sounddevice/platform_doc.txt|class sounddevice.WasapiSettings
+L45|lib_pyaudio/homepage.txt|They do not
+L46|lib_pyaudio/homepage.txt|distributed under the MIT License
+L47|lib_jasiohost/README.md.md|cannot be distributed here due to licensing restrictions
+L48|lib_jasiohost/README.md.md|Lesser Gnu Public License
+L49|lib_java/targetdataline.txt|oldest queued data is discarded
+L50|lib_java/dataline.txt|measures the number of sample frames captured by
+L51|lib_java/jdk_license.txt|CLASSPATH" EXCEPTION TO THE GPL
+L52|lib_libsoundio/README.md.md|Raw devices give you the best
+L53|lib_libsoundio/soundio_h.src|Raw devices do not perform automatic
+L54|lib_libsoundio/soundio_h.src|This is never fired for PulseAudio
+L55|lib_libsoundio/site.txt|2.0.0 2019-02-20
+L56|lib_cubeb/README.md.md|Tier-1: Actively maintained
+L57|lib_cpal/README.md.md|bypassing the Windows audio stack
+L58|lib_cpal/README.md.md|download it from
+L59|lib_cpal/CHANGELOG.md.md|Capture xruns are now reported
+L60|lib_qt/qwindowsaudioutils_cpp.src|AUDCLNT_SHAREMODE_SHARED
+L61|lib_soundcard/README.rst.html|currently experimental
+F01|lib_flexasio/LICENSE.txt|only applies to the source code of FlexASIO itself
+F02|lib_flexasio/README.md.md|intermediate library called
+F03|lib_flexasio/BACKENDS.md.md|MME goes through the entire Windows audio pipeline
+F04|lib_flexasio/BACKENDS.md.md|just thin wrappers implemented on top of WASAPI Shared
+F05|lib_flexasio/BACKENDS.md.md|underestimated by at least 10
+F06|lib_flexasio/BACKENDS.md.md|effective minimum buffer size of 31.25 ms
+F07|lib_flexasio/BACKENDS.md.md|Windows audio engine is itself a
+F08|lib_flexasio/BACKENDS.md.md|this mode can be used for "bit-perfect" operation
+F09|lib_flexasio/FAQ.md.md|which is never bit-perfect
+F10|lib_flexasio/FAQ.md.md|guarantees no sample type conversions
+F11|lib_flexasio/FAQ.md.md|PortAudio does sample type conversions
+F12|lib_flexasio/BACKENDS.md.md|it is the default host API used on Windows
+A01|asio4all/about.txt|uses WDM Kernel-Streaming
+A02|asio4all/about.txt|Commercial exploitation
+A03|asio4all/faq.txt|including for commercial purposes
+A04|asio4all/resample.txt|Resampling will automatically take place
+A05|asio4all/aggregation.txt|same clock source
+A06|asio4all/download_page.txt|Minimum OS required
+M01|apple/coreaudio_overview_hal.txt|32-bit floating-point, linear PCM format
+M02|apple/tn2091.txt|the device sample rate must match the desired sample rate
+M03|apple_hdr_mirror/AudioHardware_h.src|run past its deadline
+M04|apple_hdr_mirror/AudioHardware_h.src|the HAL will automatically take hog mode
+M05|apple_hdr_mirror/AudioHardwareBase_h.src|in which all IOProcs for the owning AudioDevice will perform IO
+M06|apple_hdr_mirror/AudioHardwareBase_h.src|in which the hardware for the owning AudioDevice performs its IO
+M07|apple_hdr_mirror/CoreAudioBaseTypes_h.src|The ratio of actual host ticks per sample frame
+X01|linux/alsa_pcm_plugins.txt|raw communication without any conversions
+X02|linux/alsa_pcm_plugins.txt|converts channels, rate and format on request
+X03|linux/alsa_pcm.txt|This error means xrun
+X04|linux/alsa_pcm.txt|ADC over-range count
+X05|linux/alsa_pcm.txt|cannot guarantee the synchronization
+X06|linux/kernel_timestamping.txt|The link time can be directly measured
+X07|linux/kernel_timestamping.txt|track long-term drifts between audio
+X08|linux/jack_server_ctl.txt|as set by the user when jackd was started
+X09|linux/jack_time.txt|Unless there was an xrun
+X10|linux/jack_callbacks.txt|whenever there is a xrun
+X11|linux/pw_conf.txt|switched when devices are idle
+X12|linux/pw_props.txt|adaptive resampling is done in all cases by default
+X13|linux/pw_props.txt|no resampling will happen when linked together
+X14|linux/pw_props.txt|Disable the resampler entirely
+X15|linux/pw_props.txt|24 bits precission
+X16|linux/pw_time.txt|caused by xruns
+X17|linux/pw_jack.txt|reimplementation of the JACK client libraries
+X18|lib_cpal/README.md.md|holds the ALSA `default` device exclusively

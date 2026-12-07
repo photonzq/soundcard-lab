@@ -1,0 +1,7 @@
+S13|asio_mirror/asio_h.src|responsible for precise time stamps
+L07|lib_portaudio/pa_win_wasapi_h.src|directly to hardware bypassing
+L08|lib_portaudio/pa_win_wasapi_h.src|Shared mode latency can not be
+L14|lib_portaudio/pa_win_wdmks_c.src|below the usual KMIXER
+F12|lib_flexasio/BACKENDS.md.md|default host API used on Windows
+M05|apple_hdr_mirror/AudioHardwareBase_h.src|IOProcs for the owning AudioDevice will perform IO
+P01|lib_portaudio/pa_win_wasapi_h.src|Lowest possible latency for this mode is

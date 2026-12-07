@@ -1,0 +1,10 @@
+apple audiodeviceioproc https://developer.apple.com/tutorials/data/documentation/coreaudio/audiodeviceioproc.json
+apple processoroverload https://developer.apple.com/tutorials/data/documentation/coreaudio/kaudiodeviceprocessoroverload.json
+apple audiotimestamp https://developer.apple.com/tutorials/data/documentation/coreaudiotypes/audiotimestamp.json
+apple physicalformat https://developer.apple.com/tutorials/data/documentation/coreaudio/kaudiostreampropertyphysicalformat.json
+apple virtualformat https://developer.apple.com/tutorials/data/documentation/coreaudio/kaudiostreampropertyvirtualformat.json
+apple hogmode https://developer.apple.com/tutorials/data/documentation/coreaudio/kaudiodevicepropertyhogmode.json
+apple nominalrate https://developer.apple.com/tutorials/data/documentation/coreaudio/kaudiodevicepropertynominalsamplerate.json
+apple tn2091 https://developer.apple.com/library/archive/technotes/tn2091/_index.html
+apple coreaudio_overview_hal https://developer.apple.com/library/archive/documentation/MusicAudio/Conceptual/CoreAudioOverview/WhatisCoreAudio/WhatisCoreAudio.html
+apple tn2274 https://developer.apple.com/library/archive/technotes/tn2274/_index.html

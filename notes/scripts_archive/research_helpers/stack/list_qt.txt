@@ -1,0 +1,5 @@
+lib_qt index https://doc.qt.io/qt-6/qtmultimedia-index.html
+lib_qt qaudiosource https://doc.qt.io/qt-6/qaudiosource.html
+lib_qt windows https://doc.qt.io/qt-6/qtmultimedia-windows.html
+lib_qt qaudio_ns https://doc.qt.io/qt-6/qaudio.html
+lib_qt linux https://doc.qt.io/qt-6/qtmultimedia-linux.html

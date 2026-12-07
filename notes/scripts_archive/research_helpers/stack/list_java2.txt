@@ -1,0 +1,1 @@
+lib_java jdk_linux_jsound https://api.github.com/repos/openjdk/jdk/contents/src/java.desktop/linux/native/libjsound

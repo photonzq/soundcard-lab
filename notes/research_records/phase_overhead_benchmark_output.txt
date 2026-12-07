@@ -1,0 +1,21 @@
+Python 3.13.9 | numba 0.62.1 | numpy 2.3.5 | CPU: Intel64 Family 6 Model 140 Stepping 1, GenuineIntel
+1920000 samples (10 s of one channel at 192 kHz), f_r = 1234.5678 Hz; fastest of 7 runs
+variant                                         ns/sample   share of one core at 192 kHz
+baseline: loop and memory only                       1.06                         0.020 %
+float64 accumulator, sin and cos                    11.62                         0.223 %
+64-bit integer NCO, sin and cos                     14.03                         0.269 %
+float64 from the sample index, sin and cos          20.98                         0.403 %
+64-bit integer NCO, 4096-entry table                 1.06                         0.020 %
+checks (I and Q sums against the float64-from-index variant):
+   ok   float64 accumulator, sin and cos: max difference 1.127e-04, tolerance 1.920e+00 (I = 9.169969e+05, Q = -2.835992e+05)
+   ok   64-bit integer NCO, sin and cos: max difference 9.954e-09, tolerance 1.920e+00 (I = 9.169969e+05, Q = -2.835992e+05)
+   ok   float64 from the sample index, sin and cos: max difference 0.000e+00, tolerance 1.920e+00 (I = 9.169969e+05, Q = -2.835992e+05)
+   ok   64-bit integer NCO, 4096-entry table: max difference 7.032e+02, tolerance 3.840e+03 (I = 9.167790e+05, Q = -2.843025e+05)
+
+Earlier run of the same script, same day:
+variant                                         ns/sample   share of one core at 192 kHz
+baseline: loop and memory only                       1.05                         0.020 %
+float64 accumulator, sin and cos                    11.59                         0.222 %
+64-bit integer NCO, sin and cos                     13.99                         0.269 %
+float64 from the sample index, sin and cos          20.94                         0.402 %
+64-bit integer NCO, 4096-entry table                 1.06                         0.020 %

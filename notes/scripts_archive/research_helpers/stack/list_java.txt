@@ -1,0 +1,6 @@
+lib_java targetdataline https://docs.oracle.com/en/java/javase/25/docs/api/java.desktop/javax/sound/sampled/TargetDataLine.html
+lib_java dataline https://docs.oracle.com/en/java/javase/25/docs/api/java.desktop/javax/sound/sampled/DataLine.html
+lib_java jdk_win_jsound https://api.github.com/repos/openjdk/jdk/contents/src/java.desktop/windows/native/libjsound
+lib_java jdk_unix_jsound https://api.github.com/repos/openjdk/jdk/contents/src/java.desktop/unix/native/libjsound
+lib_java jdk_mac_jsound https://api.github.com/repos/openjdk/jdk/contents/src/java.desktop/macosx/native/libjsound
+lib_java jdk_license https://raw.githubusercontent.com/openjdk/jdk/master/LICENSE

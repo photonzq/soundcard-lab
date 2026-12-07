@@ -1,0 +1,7 @@
+# Text files are stored with LF line endings in the repository and checked out as the local settings ask.
+* text=auto
+
+# Binary files
+*.png binary
+*.pdf binary
+*.wasm binary

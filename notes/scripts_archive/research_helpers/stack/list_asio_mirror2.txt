@@ -1,0 +1,3 @@
+asio_mirror common_contents https://api.github.com/repos/jcelerier/asio-2/contents/common
+asio_mirror common_LICENSE https://raw.githubusercontent.com/jcelerier/asio-2/main/common/LICENSE.txt
+asio_mirror asio_h https://raw.githubusercontent.com/jcelerier/asio-2/main/common/asio.h

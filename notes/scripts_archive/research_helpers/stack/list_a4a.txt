@@ -1,0 +1,3 @@
+asio4all home https://asio4all.org/
+asio4all about https://asio4all.org/about/
+asio4all download_page https://asio4all.org/about/download-asio4all/

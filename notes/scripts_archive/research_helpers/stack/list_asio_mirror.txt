@@ -1,0 +1,8 @@
+asio_mirror LICENSE https://raw.githubusercontent.com/jcelerier/asio-2/main/LICENSE.txt
+asio_mirror README.md https://raw.githubusercontent.com/jcelerier/asio-2/main/README.md
+asio_mirror changes.txt https://raw.githubusercontent.com/jcelerier/asio-2/main/changes.txt
+asio_mirror asio_licensing_agreement_mirror.pdf https://raw.githubusercontent.com/jcelerier/asio-2/main/Steinberg%20ASIO%20Licensing%20Agreement.pdf
+asio_mirror asio_sdk_2.3.pdf https://raw.githubusercontent.com/jcelerier/asio-2/main/Steinberg%20ASIO%20SDK%202.3.pdf
+asio_mirror asio_usage_guidelines.pdf https://raw.githubusercontent.com/jcelerier/asio-2/main/Steinberg%20ASIO%20Usage%20Guidelines.pdf
+asio_mirror repo_meta https://api.github.com/repos/jcelerier/asio-2
+asio_mirror commits https://api.github.com/repos/jcelerier/asio-2/commits?per_page=10

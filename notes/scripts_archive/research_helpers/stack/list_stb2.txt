@@ -1,0 +1,2 @@
+steinberg asiosdk_open https://www.steinberg.net/developers/asiosdk-open/
+steinberg proprietary_sdk https://www.steinberg.net/developers/prorietary-sdk/

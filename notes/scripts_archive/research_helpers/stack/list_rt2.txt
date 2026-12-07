@@ -1,0 +1,4 @@
+lib_rtaudio asioinfo https://raw.githubusercontent.com/thestk/rtaudio/master/include/asioinfo.txt
+lib_rtaudio include_asio_h https://raw.githubusercontent.com/thestk/rtaudio/master/include/asio.h
+lib_rtaudio install_txt https://raw.githubusercontent.com/thestk/rtaudio/master/install.txt
+lib_rtaudio rtaudio_cpp https://raw.githubusercontent.com/thestk/rtaudio/master/RtAudio.cpp

@@ -1,0 +1,4 @@
+asio4all manual https://asio4all.org/help/instruction-manual/
+asio4all faq https://asio4all.org/help/frequently-asked-questions/
+asio4all v222 https://asio4all.org/version-2-22/
+asio4all devres https://asio4all.org/about/developer-resources/

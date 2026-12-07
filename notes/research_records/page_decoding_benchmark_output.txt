@@ -1,0 +1,18 @@
+Node v24.20.0 (V8 13.6.233.17-node.53)
+1. Float32Array view on the frame (no copy)                      median    0.0002  max    0.0099 ms
+2. DataView, explicit little-endian, into a new Float32Array     median    0.0195  max    0.7968 ms
+3. unpack 1 s of 2-channel 24-bit samples (1.152 MB) to float32  median    1.3949  max    5.9438 ms; check sample 1000: 0.802489 vs 0.802489
+4. DecompressionStream("deflate"), 63.7 kB -> 512 kB snapshot    median    2.8482  max   38.2295 ms; output identical: true
+5. JSON.parse of the two spectra as JSON (181 kB)                median    0.4191  max    2.0758 ms
+6. min-max reduction of 192 000 samples to 1600 columns          median    0.3208  max    1.4179 ms
+7. colour mapping of 1024 x 512 8-bit pixels through a 256-entry table median    0.7865  max    2.1658 ms
+check: a Float64Array view at byte offset 4 is refused with a RangeError: true
+
+Earlier run of the same script, same day:
+1. Float32Array view on the frame (no copy)                      median    0.0002  max    0.0120 ms
+2. DataView, explicit little-endian, into a new Float32Array     median    0.0274  max    0.8452 ms
+3. unpack 1 s of 2-channel 24-bit samples (1.152 MB) to float32  median    1.3758  max    4.3798 ms; check sample 1000: 0.802489 vs 0.802489
+4. DecompressionStream("deflate"), 63.7 kB -> 512 kB snapshot    median    2.7741  max   84.5598 ms; output identical: true
+5. JSON.parse of the two spectra as JSON (181 kB)                median    0.4098  max    1.8955 ms
+6. min-max reduction of 192 000 samples to 1600 columns          median    0.3475  max    1.6747 ms
+7. colour mapping of 1024 x 512 8-bit pixels through a 256-entry table median    0.8087  max    2.6924 ms

@@ -1,0 +1,11 @@
+linux alsa_pcm_plugins https://www.alsa-project.org/alsa-doc/alsa-lib/pcm_plugins.html
+linux alsa_pcm https://www.alsa-project.org/alsa-doc/alsa-lib/pcm.html
+linux kernel_timestamping https://www.kernel.org/doc/html/latest/sound/designs/timestamping.html
+linux jack_time https://jackaudio.org/api/group__TimeFunctions.html
+linux jack_callbacks https://jackaudio.org/api/group__ClientCallbacks.html
+linux jack_server_ctl https://jackaudio.org/api/group__ServerControl.html
+linux jack_faq_license https://jackaudio.org/faq/license.html
+linux pw_conf https://docs.pipewire.org/page_man_pipewire_conf_5.html
+linux pw_stream https://docs.pipewire.org/group__pw__stream.html
+linux pw_props https://docs.pipewire.org/page_man_pipewire-props_7.html
+linux pw_jack https://docs.pipewire.org/page_man_pw-jack_1.html

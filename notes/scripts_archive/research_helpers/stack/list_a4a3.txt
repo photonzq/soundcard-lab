@@ -1,0 +1,3 @@
+asio4all resample https://asio4all.org/always-resample-44-1-48-khz/
+asio4all aggregation https://asio4all.org/device-aggregation/
+asio4all altsync https://asio4all.org/alternative-buffer-synchronization/

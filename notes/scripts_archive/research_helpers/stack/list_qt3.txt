@@ -1,0 +1,1 @@
+lib_qt qwindowsaudiosource_cpp https://raw.githubusercontent.com/qt/qtmultimedia/dev/src/multimedia/windows/qwindowsaudiosource.cpp

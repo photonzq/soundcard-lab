@@ -1,0 +1,34 @@
+Python 3.13.9 | numpy 2.3.5 | PySide6 6.9.2 | pyqtgraph 0.14.0 | CPU: Intel64 Family 6 Model 140 Stepping 1, GenuineIntel
+
+A. Stream worker in Python, 10 ms blocks, 2 channels at 192 kHz
+   per-block processing time (block period 10 ms)                  median    0.258  p99    1.145  p99.9    2.583  max    3.789 ms  (n = 2000)
+   cyclic garbage-collector pauses during the run                  median    0.150  p99    0.292  p99.9    0.295  max    0.295 ms  (n = 2)
+   load: 3.70 % of one core
+B. Full garbage collection with about two million container objects alive
+   gc.collect()                                                    median  178.889  p99  184.010  p99.9  184.104  max  184.114 ms  (n = 3)
+C. Wake-up inside one process
+   threading.Event set -> waiting thread runs                      median    0.009  p99    0.027  p99.9    0.070  max    0.080 ms  (n = 2000)
+   actual duration of time.sleep(1 ms)                             median    1.685  p99    1.990  p99.9    2.084  max    2.101 ms  (n = 300)
+D. Between two processes
+   10 ms block via shared memory + pipe notice, one way incl. copy median    0.127  p99    0.206  p99.9    0.396  max    0.617 ms  (n = 2000)
+   blocks overwritten before they were read: 0 of 2000 (ring of 64 slots, blocks sent every 1 ms, ten times the real rate)
+   copy 1 s of 2-channel 32-bit audio (1.5 MB) out of shared memory median    0.269  p99    0.332  p99.9    0.336  max    0.337 ms  (n = 20)
+   round trip, 64-byte message, multiprocessing pipe               median    0.021  p99    0.076  p99.9    0.140  max    0.231 ms  (n = 1999)
+   round trip, 64-byte message, localhost TCP (no Nagle delay)     median    0.030  p99    0.098  p99.9    0.153  max    0.164 ms  (n = 2000)
+   round trip, 64-byte message, ZeroMQ 4.3.5 REQ/REP over localhost TCP median    0.081  p99    0.262  p99.9    0.423  max   16.881 ms  (n = 2000)
+E. PyQtGraph on PySide6, offscreen software raster, 800 x 400 pixels: set data and paint
+   two 4096-point spectra                                          median    6.088  p99    8.222  p99.9    8.474  max    8.502 ms  (n = 60)
+   8192-channel histogram, filled steps                            median   17.948  p99   23.382  p99.9   26.620  max   26.980 ms  (n = 60)
+   8192-channel histogram, steps without fill                      median    5.506  p99    8.366  p99.9    8.455  max    8.465 ms  (n = 60)
+   one second of a 192 kHz trace, peak downsampling                median   11.088  p99   13.659  p99.9   13.766  max   13.778 ms  (n = 30)
+
+Earlier run of the same script on the same machine, same day (before the unfilled-histogram case was added;
+the note quotes the range of both runs):
+A per-block median 0.235 ms, p99 0.989, p99.9 1.474, max 1.981; GC pauses max 0.300 ms (2 passes); load 3.48 %
+B gc.collect() with ~2 million container objects: median 178.9 ms, max 179.6 ms
+C Event wake median 0.009 ms, max 0.067 ms; time.sleep(1 ms) median 1.648 ms, max 2.499 ms
+D shared memory + pipe one way median 0.122 ms, p99.9 0.225, max 0.248, 0 overwritten; copy 1 s audio median 0.351 ms;
+  pipe round trip median 0.022 ms, max 0.119; TCP median 0.029 ms, max 0.234; ZeroMQ median 0.082 ms, max 20.819 ms
+E spectra median 5.894 ms, max 9.438; filled histogram median 18.009 ms, max 28.924; trace median 10.818 ms, max 12.517
+A first attempt before these two runs failed: the consumer started after the producer and read overwritten
+slots; the script now waits for the consumer's "ready" message before sending.

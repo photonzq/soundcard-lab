@@ -1,0 +1,1 @@
+gh juce_releases40 https://api.github.com/repos/juce-framework/JUCE/releases?per_page=40
