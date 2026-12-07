@@ -1,0 +1,121 @@
+// Event ring: fixed 64-byte records written by any engine thread, read by any process (framework plan, Section 5).
+// A writer reserves its slot with one fetch-and-add, writes the record, and then stores the record's own sequence
+// number (its event count plus one). No writer waits for another; a reader accepts a record only when its sequence
+// number matches before and after the copy.
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+
+enum EventCode : uint32_t {
+    EV_NONE = 0,
+    EV_SESSION_START = 1,    // arg0: device position of the first packet
+    EV_GAP = 2,              // arg0: frames filled with zeros
+    EV_REFUSED = 3,          // first packet refused because the lossless reader was behind
+    EV_DISCONTINUITY = 4,    // driver flag on a packet whose position followed on
+    EV_POSITION_BACK = 5,    // arg0: device position, arg1: frames it went back
+    EV_LONG_GAP = 6,         // arg0: frames missing (more than the limit), a new session follows
+    EV_TIMESTAMP_ERROR = 7,  // driver flag
+    EV_DEVICE_LOST = 8,      // arg0: HRESULT
+    EV_STREAM_OPEN = 9,
+    EV_STREAM_START = 10,
+    EV_STREAM_STOP = 11,
+    EV_ERROR = 12,  // arg0: error code
+    EV_MARK = 13,
+    EV_REPEAT_DROPPED = 14,  // first repeated packet dropped in a session; arg0: device position
+};
+
+struct EventRecord {
+    std::atomic<uint64_t> seq;  // event count + 1 once complete, 0 while being written
+    uint64_t index;             // sample index at the event
+    uint64_t qpc_100ns;         // time, 100-ns units (0 if not known)
+    uint32_t code;              // EventCode
+    uint32_t session;
+    uint64_t arg0;
+    uint64_t arg1;
+    char text[16];  // short text, zero-terminated if shorter
+};
+static_assert(sizeof(EventRecord) == 64, "the event record is 64 bytes");
+
+struct EventRingHeader {
+    uint64_t capacity;  // records, a power of two
+    uint64_t mask;
+    alignas(64) std::atomic<uint64_t> count;  // events reserved so far
+};
+
+// Copy of an event, as a reader sees it.
+struct EventData {
+    uint64_t number;  // event count of this event
+    uint64_t index;
+    uint64_t qpc_100ns;
+    uint32_t code;
+    uint32_t session;
+    uint64_t arg0;
+    uint64_t arg1;
+    char text[16];
+};
+
+struct EventRing {
+    EventRingHeader* hdr;
+    EventRecord* recs;
+};
+
+inline void event_write(EventRing* e, uint32_t code, uint64_t index, uint64_t qpc_100ns, uint32_t session,
+                        uint64_t arg0, uint64_t arg1, const char* text) {
+    if (e == nullptr || e->hdr == nullptr) return;
+    uint64_t i = e->hdr->count.fetch_add(1, std::memory_order_acq_rel);
+    EventRecord* r = &e->recs[i & e->hdr->mask];
+    r->seq.store(0, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    r->index = index;
+    r->qpc_100ns = qpc_100ns;
+    r->code = code;
+    r->session = session;
+    r->arg0 = arg0;
+    r->arg1 = arg1;
+    std::memset(r->text, 0, sizeof(r->text));
+    if (text != nullptr) {
+        size_t n = std::strlen(text);
+        std::memcpy(r->text, text, n < sizeof(r->text) ? n : sizeof(r->text));
+    }
+    r->seq.store(i + 1, std::memory_order_release);
+}
+
+inline uint64_t event_count(const EventRing* e) { return e->hdr->count.load(std::memory_order_acquire); }
+
+// Copy event number i. Returns false if it is not complete yet or was overwritten.
+inline bool event_read(const EventRing* e, uint64_t i, EventData* out) {
+    const EventRecord* r = &e->recs[i & e->hdr->mask];
+    if (r->seq.load(std::memory_order_acquire) != i + 1) return false;
+    out->number = i;
+    out->index = r->index;
+    out->qpc_100ns = r->qpc_100ns;
+    out->code = r->code;
+    out->session = r->session;
+    out->arg0 = r->arg0;
+    out->arg1 = r->arg1;
+    std::memcpy(out->text, r->text, sizeof(out->text));
+    std::atomic_thread_fence(std::memory_order_acquire);
+    return r->seq.load(std::memory_order_relaxed) == i + 1;
+}
+
+inline const char* event_name(uint32_t code) {
+    switch (code) {
+    case EV_SESSION_START: return "session start";
+    case EV_GAP: return "gap";
+    case EV_REFUSED: return "refused";
+    case EV_DISCONTINUITY: return "discontinuity";
+    case EV_POSITION_BACK: return "position back";
+    case EV_LONG_GAP: return "long gap";
+    case EV_TIMESTAMP_ERROR: return "timestamp error";
+    case EV_DEVICE_LOST: return "device lost";
+    case EV_STREAM_OPEN: return "stream open";
+    case EV_STREAM_START: return "stream start";
+    case EV_STREAM_STOP: return "stream stop";
+    case EV_ERROR: return "error";
+    case EV_MARK: return "mark";
+    case EV_REPEAT_DROPPED: return "repeat dropped";
+    default: return "?";
+    }
+}

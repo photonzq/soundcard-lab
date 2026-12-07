@@ -1,14 +1,15 @@
 # Scripts of the sound-card measurement survey
 
-Every script behind the figures, numbers and checks of `../Soundcard_measurement_apps_survey.md` and
-`../framework_plan.md`. Run each from this folder with the Anaconda interpreter (`python <script>`); figures go to
-`../figures/` as a 600 dpi PNG and a PDF with editable text. All are current unless marked otherwise.
+Every script behind the figures, numbers and checks of `../Soundcard_measurement_apps_survey.md`. Run each from this
+folder with the Anaconda interpreter (`python <script>`); figures go to `../figures/` as a 600 dpi PNG and a PDF with
+editable text. All are current unless marked otherwise. The scripts of the framework plan are in
+`../framework/scripts_archive/`.
 
 ## Figures and numbers
 
 | Script | Purpose | Output |
 |---|---|---|
-| `flow_style.py` | Block-diagram helper with a layout checker (text fit, overlaps, lines through blocks). A copy of the helper of the Rigol OOS notes with roles for audio software and drivers. | Imported by `fig_windows_audio_paths.py`, `fig_soundcard_mca_chain.py`, `fig_software_stacks.py`, `fig_process_layouts.py`, `fig_image_paths.py`, `fig_wasm_designs.py`, `fig_engine_threads.py`, `fig_phase_ring.py` and `fig_framework.py` |
+| `flow_style.py` | Block-diagram helper with a layout checker (text fit, overlaps, lines through blocks). A copy of the helper of the Rigol OOS notes with roles for audio software and drivers. | Imported by `fig_windows_audio_paths.py`, `fig_soundcard_mca_chain.py`, `fig_software_stacks.py`, `fig_process_layouts.py`, `fig_image_paths.py`, `fig_wasm_designs.py`, `fig_engine_threads.py` and `fig_phase_ring.py` |
 | `fig_windows_audio_paths.py` | The six Windows audio interfaces and their paths to the hardware. | Figure 1, `windows_audio_paths` |
 | `fig_program_matrix.py` | The five programs against audio interfaces and capabilities; also holds `draw_matrix()`, the dot-matrix drawing shared with the next script. | Figure 2, `program_matrix` |
 | `fig_library_matrix.py` | Audio libraries against interfaces, operating systems, WASAPI gap reporting and licence type. | Figure 3, `library_matrix` |
@@ -56,16 +57,9 @@ Every script behind the figures, numbers and checks of `../Soundcard_measurement
 | `table_precision_checks.py` | Check runner (a few seconds): spur level and lock-in bias of cosine tables (4096 truncated, rounded, linearly interpolated; 65 536 rounded) driven by a 64-bit oscillator, for 200 reference frequencies, against exact sine and cosine; numba timing of each mixing core. | Table 24, Figure 35, `table_spurs`; `../research_records/table_precision_checks_output.txt` |
 | `research_helpers/software_stack/find_passages.py` | Prints the passages of saved pages (HTML, or base64 source from googlesource) around given phrases; used to read the specifications, Chromium source and licence pages in `../sources/software_stack/`. | Printed |
 
-### The framework plan (`../framework_plan.md`)
-
-| Script | Purpose | Output |
-|---|---|---|
-| `framework_numbers.py` | Check runner (instant): the raw data rate and hours per terabyte (Eq. 1), the ring memory for 2, 10 and 60 s (Eq. 2), the duration a plain WAV file can hold (Eq. 9), and the exactness of all 24-bit codes after scaling to 32-bit float. | Printed; `../research_records/framework_numbers_output.txt` |
-| `fig_framework.py` | The seven diagrams of the plan: data path, capture loop, shared-memory layout, the two recording formats, control path and order of work, with verdict badges; uses `flow_style.py` and its layout check. | Figures 1–7 of the plan, `framework_*` |
-
 ## Checks of the note
 
-Each check takes the path of the note it checks, so the same scripts run on `../framework_plan.md`.
+Each check takes the path of the note it checks, so the same scripts also check `../framework/framework_plan.md`.
 
 | Script | Purpose |
 |---|---|

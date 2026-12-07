@@ -1,0 +1,39 @@
+control mapping: Local\scm-ctl-23620-134411593252366129
+source: Surface Stereo Microphones (Surface High Definition Audio)
+  exclusive mode, timer-driven, int24-in-32, 48000 Hz, 2 channels (24 valid bits)
+  buffer 9728 frames = 202.667 ms, period 10.000 ms
+  poll every 2 ms
+stream mapping: Local\scm-str-23620-134411593252366129-1 (ring 524288 frames = 10.92 s, 32768 block records)
+spectrum: hann window, nfft 16384 (bin 2.930 Hz), hop 8192
+  event: session start at index 0 (session 1, 0, 0)
+t= 1.1 s  packets 107  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47987.22 Hz  segments 5
+    ch0  peak     41.02 Hz  -64.93 dBFS   floor  -133.8 dB re FS^2/Hz   total  -64.44 dBFS
+    ch1  peak     41.02 Hz  -62.55 dBFS   floor  -132.7 dB re FS^2/Hz   total  -62.08 dBFS
+t= 2.0 s  packets 197  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47968.46 Hz  segments 10
+    ch0  peak     41.02 Hz  -64.37 dBFS   floor  -134.1 dB re FS^2/Hz   total  -63.94 dBFS
+    ch1  peak     41.02 Hz  -62.01 dBFS   floor  -133.0 dB re FS^2/Hz   total  -61.59 dBFS
+t= 3.0 s  packets 300  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47975.04 Hz  segments 16
+    ch0  peak     41.02 Hz  -64.50 dBFS   floor  -132.5 dB re FS^2/Hz   total  -64.05 dBFS
+    ch1  peak     41.02 Hz  -62.13 dBFS   floor  -130.7 dB re FS^2/Hz   total  -61.68 dBFS
+t= 4.1 s  packets 403  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47985.23 Hz  segments 22
+    ch0  peak     41.02 Hz  -64.50 dBFS   floor  -132.8 dB re FS^2/Hz   total  -64.02 dBFS
+    ch1  peak     41.02 Hz  -62.13 dBFS   floor  -131.1 dB re FS^2/Hz   total  -61.65 dBFS
+t= 5.1 s  packets 504  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47983.19 Hz  segments 28
+    ch0  peak     41.02 Hz  -64.50 dBFS   floor  -130.4 dB re FS^2/Hz   total  -63.36 dBFS
+    ch1  peak     41.02 Hz  -62.14 dBFS   floor  -127.2 dB re FS^2/Hz   total  -61.00 dBFS
+t= 6.1 s  packets 606  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47983.49 Hz  segments 34
+    ch0  peak     41.02 Hz  -64.44 dBFS   floor  -130.5 dB re FS^2/Hz   total  -63.36 dBFS
+    ch1  peak     41.02 Hz  -62.10 dBFS   floor  -127.4 dB re FS^2/Hz   total  -61.02 dBFS
+t= 7.1 s  packets 707  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47994.31 Hz  segments 40
+    ch0  peak     41.02 Hz  -64.46 dBFS   floor  -131.0 dB re FS^2/Hz   total  -63.44 dBFS
+    ch1  peak     41.02 Hz  -62.12 dBFS   floor  -128.0 dB re FS^2/Hz   total  -61.11 dBFS
+t= 8.1 s  packets 808  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47988.97 Hz  segments 46
+    ch0  peak     41.02 Hz  -64.44 dBFS   floor  -129.7 dB re FS^2/Hz   total  -63.11 dBFS
+    ch1  peak     41.02 Hz  -62.11 dBFS   floor  -126.4 dB re FS^2/Hz   total  -60.78 dBFS
+t= 9.1 s  packets 907  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47994.30 Hz  segments 52
+    ch0  peak     41.02 Hz  -64.58 dBFS   floor  -130.0 dB re FS^2/Hz   total  -63.30 dBFS
+    ch1  peak     41.02 Hz  -62.26 dBFS   floor  -126.8 dB re FS^2/Hz   total  -60.98 dBFS
+t=10.0 s  packets 998  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 47994.84 Hz  segments 57
+    ch0  peak     41.02 Hz  -64.70 dBFS   floor  -130.3 dB re FS^2/Hz   total  -63.45 dBFS
+    ch1  peak     41.02 Hz  -62.37 dBFS   floor  -127.1 dB re FS^2/Hz   total  -61.12 dBFS
+wrote excl_timer/spectrum.csv and summary.json and frames.f32

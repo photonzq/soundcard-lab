@@ -1,0 +1,8 @@
+excl_timer: 480000 frames in 1 pieces, nfft 16384, hop 8192, window hann
+  ok   frames in the pieces equal frames saved: value 480000, reference 480000, error 0, tolerance 0
+  ok   segments: value 57, reference 57, error 0, tolerance 0
+  ok   channel 0: largest difference relative to the spectrum's maximum: value 4.83451e-08, reference 0, error 4.83e-08, tolerance 1e-05
+  ok   channel 0: median relative difference over bins above 1e-9 of the maximum: value 1.86618e-07, reference 0, error 1.87e-07, tolerance 0.0001
+  ok   channel 1: largest difference relative to the spectrum's maximum: value 7.19873e-08, reference 0, error 7.2e-08, tolerance 1e-05
+  ok   channel 1: median relative difference over bins above 1e-9 of the maximum: value 1.89906e-07, reference 0, error 1.9e-07, tolerance 0.0001
+all checks passed

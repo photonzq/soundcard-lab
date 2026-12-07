@@ -23,7 +23,9 @@ if(ENGINE_WITH_ASIO)
 endif()
 
 if(MSVC)
-    add_compile_options(/W4 /permissive- /utf-8 /EHsc)
+    # C4324: padding from alignas is intended (counts on their own cache lines).
+    add_compile_options(/W4 /permissive- /utf-8 /EHsc /wd4324)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
     if(ENGINE_ASAN)
         # AddressSanitizer cannot be combined with /RTC, /ZI, incremental linking or edit-and-continue.
         add_compile_options(/fsanitize=address)
@@ -43,10 +45,35 @@ endif()
 
 find_package(Threads REQUIRED)
 
-# The portable core: ring buffer and oscillator (headers only).
-add_library(engine_core INTERFACE)
-target_include_directories(engine_core INTERFACE src)
+# The portable core: ring, block records, events, shared-memory layout, packet ingest, test source, FFT and
+# spectrum. It uses no operating-system interface, so it also builds on Linux (the linux-tsan preset).
+add_library(engine_core STATIC
+    src/sample.cpp
+    src/ingest.cpp
+    src/test_source.cpp
+    src/fft.cpp
+    src/spectrum.cpp)
+target_include_directories(engine_core PUBLIC src)
+# pocketfft (BSD-3), vendored at a fixed upstream commit; see third_party/pocketfft/README.md.
+target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
+target_link_libraries(engine_core PUBLIC Threads::Threads)
 
 # Check runner for the core.
 add_executable(core_checks checks/core_checks.cpp)
-target_link_libraries(core_checks PRIVATE engine_core Threads::Threads)
+target_link_libraries(core_checks PRIVATE engine_core)
+
+# The Windows parts: named mappings, the engine host, WASAPI devices and streams.
+if(WIN32)
+    add_library(engine_win STATIC
+        src/shm_win.cpp
+        src/engine_host.cpp
+        src/wasapi_devices.cpp
+        src/wasapi_stream.cpp)
+    target_link_libraries(engine_win PUBLIC engine_core ole32 avrt)
+
+    add_executable(device_lister tools/device_lister.cpp)
+    target_link_libraries(device_lister PRIVATE engine_win)
+
+    add_executable(fft_demo apps/fft_demo.cpp)
+    target_link_libraries(fft_demo PRIVATE engine_win)
+endif()

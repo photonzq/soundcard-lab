@@ -1,0 +1,19 @@
+// Real FFT behind a small C-style interface: make a plan once, transform many blocks with it. The implementation is
+// pocketfft (third_party/pocketfft, BSD-3), the same library NumPy uses for numpy.fft, so the engine's spectra can be
+// compared with a NumPy reference directly. Another library (FFTW, for example) can replace it behind this interface.
+//
+// A plan may be used by several threads at once; each thread passes its own work and output arrays.
+#pragma once
+
+#include <cstdint>
+
+struct FftReal;  // opaque plan
+
+// Plan a forward transform of n real samples. Returns null if n is 0 or memory runs out.
+FftReal* fft_real_create(uint32_t n);
+void fft_real_destroy(FftReal* f);
+uint32_t fft_real_length(const FftReal* f);
+
+// X_k = sum_{n=0}^{N-1} x_n exp(-2 pi i k n / N) for k = 0 ... N/2. out holds 2 * (N/2 + 1) floats as (re, im) pairs;
+// work holds N floats. Returns 0, or -1 if the transform could not run (out is then zero).
+int fft_real_forward(const FftReal* f, const float* in, float* out, float* work);

@@ -141,7 +141,7 @@ def milestones():
                                          "native processing last", verdict_kind="good", **GRID)
     d.block("build", 0, 0, "Build", ["toolchain and", "core checks"], role="native")
     d.block("list", 1, 0, "Device lister", ["endpoints,", "formats, periods"], role="native")
-    d.block("cap", 2, 0, "Capture probe", ["gapless test,", "recorder"], role="native")
+    d.block("cap", 2, 0, "Capture probe", ["FFT demo,", "gapless test,", "recorder"], role="native")
     d.block("loop", 3, 0, "Loopback probe", ["playback, offsets,", "channel delay"], role="native")
     d.block("asio", 4, 0, "ASIO host probe", ["same logging,", "GPLv3 build"], role="native")
     chain(d, ["build", "list", "cap", "loop"])

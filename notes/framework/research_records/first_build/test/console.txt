@@ -1,0 +1,40 @@
+control mapping: Local\scm-ctl-11596-134411593564375858
+source: test source, 48000 Hz, 2 channels, 2 tones, noise rms 1e-05
+stream mapping: Local\scm-str-11596-134411593564375858-1 (ring 524288 frames = 10.92 s, 4096 block records)
+spectrum: hann window, nfft 16384 (bin 2.930 Hz), hop 8192
+  event: session start at index 0 (session 1, 0, 0)
+t= 1.1 s  packets 109  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 5
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -144.1 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -144.0 dB re FS^2/Hz   total  -12.03 dBFS
+t= 2.0 s  packets 200  gaps 0 (0 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 10
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -143.9 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -143.9 dB re FS^2/Hz   total  -12.03 dBFS
+  event: gap at index 144000 (session 1, 2400, 0)
+t= 3.0 s  packets 303  gaps 1 (2400 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 16
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -143.9 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -143.9 dB re FS^2/Hz   total  -12.03 dBFS
+t= 4.1 s  packets 407  gaps 1 (2400 frames)  refused 0  discont. 0  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 21
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -143.9 dB re FS^2/Hz   total  -12.03 dBFS
+  event: discontinuity at index 240000 (session 1, 0, 0)
+t= 5.0 s  packets 500  gaps 1 (2400 frames)  refused 0  discont. 1  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 26
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -143.9 dB re FS^2/Hz   total  -12.03 dBFS
+t= 6.0 s  packets 601  gaps 1 (2400 frames)  refused 0  discont. 1  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 31
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+  event: position back at index 336000 (session 1, 335520, 480)
+  event: session start at index 336000 (session 2, 335520, 0)
+t= 7.1 s  packets 706  gaps 1 (2400 frames)  refused 0  discont. 1  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 36
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+t= 8.1 s  packets 808  gaps 1 (2400 frames)  refused 0  discont. 1  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 41
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+t= 9.0 s  packets 900  gaps 1 (2400 frames)  refused 0  discont. 1  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 47
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+t=10.0 s  packets 999  gaps 1 (2400 frames)  refused 0  discont. 1  repeats 0  corrections 0 (max 0)  rate 48000.00 Hz  segments 52
+    ch0  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+    ch1  peak    999.02 Hz  -12.04 dBFS   floor  -143.8 dB re FS^2/Hz   total  -12.03 dBFS
+wrote test/spectrum.csv and summary.json and frames.f32

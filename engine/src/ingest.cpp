@@ -1,0 +1,205 @@
+#include "ingest.h"
+
+#include <cstdlib>
+#include <cstring>
+
+bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, SampleFormat format, uint32_t channels,
+                 uint32_t sample_rate, uint64_t largest_write, uint64_t gap_max) {
+    in->ring = ring;
+    in->blocks = blocks;
+    in->events = events;
+    in->format = format;
+    in->channels = channels;
+    in->sample_rate = sample_rate;
+    in->largest_write = largest_write;
+    uint64_t limit = ring->capacity - largest_write;
+    in->gap_max = gap_max < limit ? gap_max : limit;
+    in->session_offset = 0;
+    in->session = 0;
+    in->session_open = false;
+    in->refusal_pending = false;
+    in->position_tolerance = 0;
+    in->drop_repeats = true;
+    in->repeat_reported = false;
+    in->prev_raw =
+        static_cast<uint8_t*>(std::malloc(static_cast<size_t>(largest_write) * format_bytes(format) * channels));
+    in->prev_frames = 0;
+    in->prev_qpc = 0;
+    in->has_prev = false;
+    IngestCounters* c = &in->counters;
+    std::atomic<uint64_t>* all[] = {&c->packets,         &c->frames,          &c->gap_events,
+                                    &c->gap_frames,      &c->refused_packets, &c->discontinuities,
+                                    &c->timestamp_errors, &c->silent_packets, &c->sessions,
+                                    &c->position_back,   &c->long_gaps,       &c->repeats_dropped,
+                                    &c->position_corrections, &c->largest_correction};
+    for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
+    return in->prev_raw != nullptr;
+}
+
+void ingest_free(Ingest* in) {
+    std::free(in->prev_raw);
+    in->prev_raw = nullptr;
+}
+
+void ingest_set_policy(Ingest* in, uint64_t position_tolerance, bool drop_repeats) {
+    in->position_tolerance = position_tolerance;
+    in->drop_repeats = drop_repeats;
+}
+
+void ingest_end_session(Ingest* in) {
+    in->session_open = false;
+    in->has_prev = false;
+}
+
+static void bump(std::atomic<uint64_t>* a, uint64_t n = 1) {
+    a->store(a->load(std::memory_order_relaxed) + n, std::memory_order_relaxed);  // one writer: no read-modify-write
+}
+
+// Start a session whose first packet, at device position p, gets index w.
+static void start_session(Ingest* in, uint64_t p, uint64_t w, uint64_t qpc) {
+    in->session_offset = w - p;  // modulo 2^64, like all index arithmetic
+    in->session_open = true;
+    in->repeat_reported = false;
+    ++in->session;
+    bump(&in->counters.sessions);
+    event_write(in->events, EV_SESSION_START, w, qpc, in->session, p, 0, nullptr);
+}
+
+// Write n device-format samples' frames into the ring at the write count, in pieces of at most K frames, publishing
+// each piece. src may be null for zeros.
+static void write_frames(Ingest* in, const uint8_t* src, uint64_t n) {
+    Ring* r = in->ring;
+    const uint64_t frame_bytes = uint64_t{format_bytes(in->format)} * in->channels;
+    uint64_t w = ring_write_count(r);
+    while (n > 0) {
+        uint64_t piece = n < in->largest_write ? n : in->largest_write;
+        uint64_t done = 0;
+        while (done < piece) {
+            uint64_t span = piece - done;
+            uint64_t contiguous = ring_contiguous(r, w + done);
+            if (span > contiguous) span = contiguous;
+            sample_t* dst = ring_frame(r, w + done);
+            if (src != nullptr)
+                convert_to_samples(in->format, src, dst, span * in->channels);
+            else
+                std::memset(dst, 0, static_cast<size_t>(span * in->channels) * sizeof(sample_t));
+            if (src != nullptr) src += span * frame_bytes;
+            done += span;
+        }
+        w += piece;
+        ring_publish(r, w);
+        n -= piece;
+    }
+}
+
+// A repeat: the same frames as the previous packet, with a time stamp that advanced by less than half of that
+// packet's duration, which no packet of new frames can have.
+static bool is_repeat(const Ingest* in, const void* data, uint32_t frames, uint64_t qpc_100ns, uint32_t flags) {
+    if (!in->drop_repeats || !in->has_prev || data == nullptr || (flags & BLK_SILENT) || frames != in->prev_frames)
+        return false;
+    if (qpc_100ns == 0 || in->prev_qpc == 0 || qpc_100ns < in->prev_qpc || in->sample_rate == 0) return false;
+    double elapsed_frames = static_cast<double>(qpc_100ns - in->prev_qpc) * 1e-7 * in->sample_rate;
+    if (elapsed_frames >= 0.5 * frames) return false;
+    size_t bytes = static_cast<size_t>(frames) * format_bytes(in->format) * in->channels;
+    return std::memcmp(data, in->prev_raw, bytes) == 0;
+}
+
+int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device_position, uint64_t qpc_100ns,
+                  uint32_t flags) {
+    uint64_t w = ring_write_count(in->ring);
+    if (is_repeat(in, data, frames, qpc_100ns, flags)) {
+        bump(&in->counters.repeats_dropped);
+        if (!in->repeat_reported)
+            event_write(in->events, EV_REPEAT_DROPPED, w, qpc_100ns, in->session, device_position, frames, nullptr);
+        in->repeat_reported = true;
+        BlockRecord rec = {w, device_position, qpc_100ns, 0, BLK_REPEAT_DROPPED};
+        blocks_append(in->blocks, &rec);
+        return INGEST_DROPPED_REPEAT;
+    }
+    uint32_t session_flag = 0;
+    if (!in->session_open) {
+        start_session(in, device_position, w, qpc_100ns);
+        session_flag = BLK_SESSION_START;
+    }
+    uint64_t n = device_position + in->session_offset;  // Eq. (3)
+    int64_t g = static_cast<int64_t>(n - w);              // Eq. (4)
+    uint64_t mag = g < 0 ? static_cast<uint64_t>(-g) : static_cast<uint64_t>(g);
+    if (g != 0 && mag <= in->position_tolerance) {  // jitter: follow on and re-base
+        in->session_offset = w - device_position;
+        bump(&in->counters.position_corrections);
+        if (mag > in->counters.largest_correction.load(std::memory_order_relaxed))
+            in->counters.largest_correction.store(mag, std::memory_order_relaxed);
+        flags |= BLK_POSITION_CORRECTED;
+        g = 0;
+    }
+    if (g < 0) {
+        bump(&in->counters.position_back);
+        event_write(in->events, EV_POSITION_BACK, w, qpc_100ns, in->session, device_position,
+                    static_cast<uint64_t>(-g), nullptr);
+        start_session(in, device_position, w, qpc_100ns);
+        session_flag = BLK_SESSION_START;
+        g = 0;
+    } else if (static_cast<uint64_t>(g) > in->gap_max) {
+        bump(&in->counters.long_gaps);
+        event_write(in->events, EV_LONG_GAP, w, qpc_100ns, in->session, static_cast<uint64_t>(g), 0, nullptr);
+        start_session(in, device_position, w, qpc_100ns);
+        session_flag = BLK_SESSION_START;
+        g = 0;
+    }
+    uint64_t gap = static_cast<uint64_t>(g);
+
+    // Refuse the whole packet, gap included, if the lossless reader has not made room for it.
+    if (gap + frames > ring_space(in->ring)) {
+        bump(&in->counters.refused_packets);
+        if (!in->refusal_pending)
+            event_write(in->events, EV_REFUSED, w, qpc_100ns, in->session, device_position, frames, nullptr);
+        in->refusal_pending = true;
+        // A session that would have started with this packet starts with the next one instead, so that its first
+        // record still carries BLK_SESSION_START.
+        if (session_flag != 0) in->session_open = false;
+        return INGEST_REFUSED;
+    }
+
+    if (gap > 0) {
+        BlockRecord rec;
+        rec.first_index = w;
+        rec.device_position = device_position - gap;
+        rec.qpc_100ns = 0;
+        rec.frames = static_cast<uint32_t>(gap < 0xFFFFFFFFu ? gap : 0xFFFFFFFFu);
+        rec.flags = BLK_GAP | session_flag | (in->refusal_pending ? BLK_AFTER_REFUSAL : 0u);
+        session_flag = 0;
+        blocks_append(in->blocks, &rec);  // published before the zeros, so readers find it with them
+        write_frames(in, nullptr, gap);
+        bump(&in->counters.gap_events);
+        bump(&in->counters.gap_frames, gap);
+        event_write(in->events, EV_GAP, w, qpc_100ns, in->session, gap, in->refusal_pending ? 1 : 0, nullptr);
+        w += gap;
+    }
+    in->refusal_pending = false;
+
+    BlockRecord rec;
+    rec.first_index = w;
+    rec.device_position = device_position;
+    rec.qpc_100ns = qpc_100ns;
+    rec.frames = frames;
+    rec.flags = flags | session_flag;
+    blocks_append(in->blocks, &rec);
+    write_frames(in, (flags & BLK_SILENT) ? nullptr : static_cast<const uint8_t*>(data), frames);
+
+    bump(&in->counters.packets);
+    bump(&in->counters.frames, frames);
+    if (flags & BLK_DISCONTINUITY) {
+        bump(&in->counters.discontinuities);
+        if (session_flag == 0) event_write(in->events, EV_DISCONTINUITY, w, qpc_100ns, in->session, 0, 0, nullptr);
+    }
+    if (flags & BLK_TIMESTAMP_ERROR) bump(&in->counters.timestamp_errors);
+    if (flags & BLK_SILENT) bump(&in->counters.silent_packets);
+    // Keep this packet for the repeat test of the next one.
+    in->has_prev = data != nullptr && !(flags & BLK_SILENT) && frames <= in->largest_write && in->prev_raw;
+    if (in->has_prev) {
+        std::memcpy(in->prev_raw, data, static_cast<size_t>(frames) * format_bytes(in->format) * in->channels);
+        in->prev_frames = frames;
+        in->prev_qpc = qpc_100ns;
+    }
+    return INGEST_WRITTEN;
+}

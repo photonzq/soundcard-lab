@@ -1,0 +1,110 @@
+{
+  "source": "test source",
+  "test_source": true,
+  "share_mode": "exclusive",
+  "wait_mode": "event",
+  "device_format": "float32",
+  "sample_rate": 48000,
+  "channels": 2,
+  "buffer_frames": 0,
+  "period_ms": 0.0,
+  "nfft": 16384,
+  "hop": 8192,
+  "window": "hann",
+  "detrend_mean": true,
+  "segments": 52,
+  "averaged_first_index": 0,
+  "averaged_end_index": 475264,
+  "packets": 1001,
+  "frames_written": 482880,
+  "gap_events": 1,
+  "gap_frames": 2400,
+  "refused_packets": 0,
+  "discontinuities": 1,
+  "timestamp_errors": 0,
+  "silent_packets": 0,
+  "repeated_packets": 0,
+  "position_corrections": 0,
+  "largest_correction": 0,
+  "position_tolerance_ms": 1.0,
+  "sessions": 2,
+  "reader_missed_frames": 0,
+  "reader_breaks": 4,
+  "measured_rate_hz": 48000.0,
+  "raw_pieces": [
+    {
+      "first_index": 0,
+      "frames": 144000
+    },
+    {
+      "first_index": 146400,
+      "frames": 93600
+    },
+    {
+      "first_index": 240000,
+      "frames": 96000
+    },
+    {
+      "first_index": 336000,
+      "frames": 146880
+    }
+  ],
+  "events": [
+    {
+      "event": "stream open",
+      "index": 0,
+      "session": 0,
+      "arg0": 48000,
+      "arg1": 2
+    },
+    {
+      "event": "stream start",
+      "index": 0,
+      "session": 0,
+      "arg0": 0,
+      "arg1": 0
+    },
+    {
+      "event": "session start",
+      "index": 0,
+      "session": 1,
+      "arg0": 0,
+      "arg1": 0
+    },
+    {
+      "event": "gap",
+      "index": 144000,
+      "session": 1,
+      "arg0": 2400,
+      "arg1": 0
+    },
+    {
+      "event": "discontinuity",
+      "index": 240000,
+      "session": 1,
+      "arg0": 0,
+      "arg1": 0
+    },
+    {
+      "event": "position back",
+      "index": 336000,
+      "session": 1,
+      "arg0": 335520,
+      "arg1": 480
+    },
+    {
+      "event": "session start",
+      "index": 336000,
+      "session": 2,
+      "arg0": 335520,
+      "arg1": 0
+    },
+    {
+      "event": "stream stop",
+      "index": 482880,
+      "session": 0,
+      "arg0": 0,
+      "arg1": 0
+    }
+  ]
+}

@@ -4,8 +4,8 @@ This plan fixes the structure that the first code will follow: which process own
 native engine, how a packet travels from the driver into the ring buffer, how the shared memory is laid out, how
 commands reach the engine, what happens on every kind of error, how each part is checked, and in which order the parts
 are built. Where a choice is still open, the plan lists the cases and what each implies, so that the choice can be made
-when the part is written. Section 14 collects these open decisions, and Section 15 the parameters that are set in
-software and can change at any time.
+when the part is written. Section 14 collects these open decisions, Section 15 the parameters that are set in
+software and can change at any time, and Section 16 the first build and what its tests showed.
 
 The plan rests on four requirements: no dead time in the capture, an interface that stays responsive whatever the
 processing does, a short path from the converter to the display, and a licence that may be GPLv3, which allows ASIO
@@ -17,17 +17,21 @@ Python, and it keeps the formats such that processing can later move into the en
 The first version has to prove the part that cannot be repaired afterwards, the gapless capture with an exact sample
 index, before any measurement is built on it. Its scope is therefore narrow:
 
-- **Windows 10 and 11, WASAPI in exclusive mode.** A USB interface is reached through its maker's driver or, if the
-  maker provides none, through the USB Audio 2.0 class driver `usbaudio2.sys` that Windows ships since Windows 10
-  version 1703 [W10]. ASIO follows as a build option under the ASIO SDK's GPLv3 option [L1].
-- **Any channel count and rate the interface offers in exclusive mode**, tested first with two channels at 192 kHz.
+- **Windows 10 and 11, WASAPI in exclusive mode and in shared mode.** Exclusive mode delivers the converter's codes
+  unchanged and is the mode for measurements. Shared mode is supported natively as well, so that the program also
+  runs on a device that another program is using or whose exclusive mode is switched off; it delivers the Windows mix
+  format, normally 32-bit floats, after the Windows audio engine. A USB interface is reached through its maker's
+  driver or, if the maker provides none, through the USB Audio 2.0 class driver `usbaudio2.sys` that Windows ships
+  since Windows 10 version 1703 [W10]. ASIO follows as a build option under the ASIO SDK's GPLv3 option [L1].
+- **Any channel count and rate the interface offers**, tested first with two channels at 192 kHz.
 - **Lossless recording** of the raw stream, with a record of every packet.
 - **All processing in Python** in its own process: spectra and averaged spectra (Welch), lock-in, frequency response,
   and the pulse processing of the multichannel analyser (MCA).
 - **One interface**, a PySide6 window or a web page; which one is open (Section 14).
 
-Not in the first version: Linux (ALSA), ASIO, native processing, remote access over the LAN, and several devices at
-once. The playback of a stimulus enters with the loopback probe of Section 13.
+Not in the first version: Linux (ALSA), ASIO, native processing apart from the averaged spectrum of the first demo
+(Section 16), remote access over the LAN, and several devices at once. The playback of a stimulus enters with the
+loopback probe of Section 13.
 
 Two numbers size most of what follows. The data rate of the raw stream is
 
@@ -111,19 +115,23 @@ device position, time stamp and flags, compares the position with its own 64-bit
 block record (after zeros and a gap record if samples are missing), publishes the count, and releases the packet. A
 lost device ends the loop through the error path. Drawing: `scripts_archive/fig_framework.py`.*
 
-**Waiting for data.** WASAPI offers two ways for a capture stream in exclusive mode, and the engine supports both,
-chosen when the stream is opened (Table 3). In the event-driven mode the buffer duration must equal the device period,
-and `IAudioClient::Initialize` then allocates two buffers of that duration [W3], so the thread has about one period to
-respond. Outside the event-driven mode the buffer length is not tied to the period; Microsoft gives upper limits of
-2 s and 5 s for an exclusive-mode buffer, which it states for what it calls push mode and pull mode [W3]. Whether a
-particular driver grants a long buffer is one of the things the device lister of Section 13 measures.
+**Waiting for data.** A capture stream is opened in exclusive or in shared mode, and in either mode it is
+event-driven or timer-driven, so the engine supports four ways, chosen when the stream is opened (Table 3). In the
+event-driven exclusive mode the buffer duration must equal the device period, and `IAudioClient::Initialize` then
+allocates two buffers of that duration [W3], so the thread has about one period to respond. Outside the event-driven
+exclusive mode the buffer length is not tied to the period; Microsoft gives upper limits of 2 s and 5 s for an
+exclusive-mode buffer, which it states for what it calls push mode and pull mode [W3], and in shared mode the period
+argument must be 0 [W3]. Whether a particular driver grants a long buffer is one of the things the device lister of
+Section 13 measures.
 
-*Table 3. The two ways of waiting for capture data; the choice is a setting of the stream (Section 15).*
+*Table 3. The four ways of capturing; the choice is a setting of the stream (Section 15).*
 
-| Mode | Buffer | Time the thread may be late | Latency added | Packet sizes |
+| Mode | Samples delivered | Buffer | Time the thread may be late | Latency added |
 |---|---|---|---|---|
-| Event-driven | One device period, allocated twice [W3] | About one device period, a few milliseconds | One period | One period each |
-| Timer-driven with a long buffer | Up to the limit the driver grants [W3] | The buffer length minus the poll interval | Up to one poll interval | Whatever has arrived since the last poll |
+| Exclusive, event-driven | The converter's codes, in a format the device accepts | One device period, allocated twice [W3] | About one device period, a few milliseconds | One period |
+| Exclusive, timer-driven | As above | Up to the limit the driver grants [W3] | The buffer length minus the poll interval | Up to one poll interval |
+| Shared, event-driven | The Windows mix format, normally 32-bit float, after the audio engine | The requested duration | The buffer length minus one period | One period |
+| Shared, timer-driven | As above | The requested duration | The buffer length minus the poll interval | Up to one poll interval |
 
 **Taking a packet.** `IAudioCaptureClient::GetBuffer` returns the number of frames in the packet, flags, the device
 position of the first frame, "expressed as the number of audio frames from the start of the stream" in a 64-bit
@@ -150,14 +158,26 @@ g = p + o_s - w. \tag{4}
 $$
 
 - If $g = 0$, the packet follows the previous one and is written.
-- If $0 < g \leq g_\mathrm{max}$, $g$ frames were lost in the driver. The thread writes $g$ zero frames and a block
-  record marked as a gap, so that $w$ again equals the device's index, and then writes the packet. The limit
+- If $0 < |g| \leq g_\mathrm{tol}$, a tolerance that is a setting (Section 15) and can be 0 for a driver whose
+  positions are exact, the difference is taken as jitter of the reported position: the packet is written at $w$, so
+  that it follows on from the previous one, $o_s$ is re-based to $w - p$ so that the jitter does not accumulate, and
+  the block record carries the flag `POSITION_CORRECTED` (Section 5).
+- If $g_\mathrm{tol} < g \leq g_\mathrm{max}$, $g$ frames were lost in the driver. The thread writes $g$ zero
+  frames and a block record marked as a gap, so that $w$ again equals the device's index, and then writes the
+  packet. The limit
   $g_\mathrm{max}$ is a setting of at most $C - K$ frames (Section 15), since more zeros would only overwrite the whole
   ring.
 - If $g > g_\mathrm{max}$, the thread records the gap's length in an event and starts a new session, as in the next
   case, instead of writing the zeros.
-- If $g < 0$, the device position went backwards, which should not happen. The thread records a fault and starts a
-  new session with a new offset $o_s$, such that the packet's index equals the current $w$; the index never goes back.
+- If $g < -g_\mathrm{tol}$, the device position went backwards, which should not happen. The thread records a fault
+  and starts a new session with a new offset $o_s$, such that the packet's index equals the current $w$; the index
+  never goes back.
+
+**Repeated packets.** A packet whose frames are bit-identical to those of the previous packet, and whose time stamp
+advanced by less than half of that packet's duration, cannot hold new frames. The thread drops it, counts it, and
+leaves a zero-length block record with the flag `REPEAT_DROPPED`, so that the block log still shows it. The rule and
+the tolerance above both come from the first tests, in which a built-in microphone delivered such repeats and
+jittering positions in exclusive event-driven mode (Section 16).
 
 A packet whose discontinuity flag is set is recorded with the flag even when $g = 0$, because the flag may report a
 glitch that the position does not show. Every count is 64-bit: a $B$-bit count of frames wraps after
@@ -182,7 +202,7 @@ overwrite samples that the recorder has not yet written. If a packet does not fi
 the packet without writing it, records the refusal, and carries on. The next packet's position then shows the missing
 range as a gap, which is filled with zeros as soon as the recorder has made room. With a ring of ten seconds this
 happens only if the disk stalls for that long. While no recording runs, the capture thread moves the recorder's count
-along with its own, so the ring simply overwrites its oldest samples. The prototype `../engine/src/ring.h` implements
+along with its own, so the ring simply overwrites its oldest samples. The prototype `../../engine/src/ring.h` implements
 the refusal and the gap filling.
 
 **Commands between packets.** Commands that act on the running stream, such as starting a recording at a given index,
@@ -214,7 +234,7 @@ integer.*
 | Mapping | Region | Contents | Written by |
 |---|---|---|---|
 | Control (engine's lifetime) | Header | 8-byte magic value, layout version, sizes and offsets of the regions, engine process ID and start time, a heartbeat count that the main thread increments at a fixed interval | Main thread |
-| | State record | A sequence count (Eq. 8), the stream state, the stream generation and session numbers, the device and format, the counts of packets, gaps, gap frames, refused packets and flags, the recording's state and file name, the measured sample rate, the last error, the name of the current stream mapping, and the names of registered results mappings | Main thread only, at each heartbeat, from the counts that the other threads keep |
+| | State record | A sequence count (Eq. 8), the stream state, the stream generation and session numbers, the device and format, the counts of packets, gaps, gap frames, refused packets, repeated packets, position corrections (with the largest) and flags, the recording's state and file name, the measured sample rate, the last error, the name of the current stream mapping, and the names of registered results mappings | Main thread only, at each heartbeat, from the counts that the other threads keep |
 | | Event ring | Fixed 64-byte records with index, time, event code and arguments: gaps, refusals, faults, device loss and return, sessions, recording start and stop, marks, commands applied | Any engine thread; each record carries its own sequence number |
 | Stream (one per opened stream) | Stream header | Generation number, channels, sample format, rate, ring capacity $C$, largest write $K$, block-ring capacity | Main thread, when the stream is opened |
 | | Block records | One 32-byte record per packet (Table 5), with its own 64-bit count | Capture thread |
@@ -261,6 +281,8 @@ records, takes $16\,384 \times 32\ \mathrm{B} = 512$ KiB.
 | 3 | `GAP` | Engine | The record covers zeros written for missing frames (Eq. 4) |
 | 4 | `AFTER_REFUSAL` | Engine | The gap was caused by a packet the engine refused because the recorder was behind |
 | 5 | `SESSION_START` | Engine | First record of a session; phase-sensitive readers start again here |
+| 6 | `POSITION_CORRECTED` | Engine | The device position was off by no more than $g_\mathrm{tol}$ and was taken as jitter; the packet follows on |
+| 7 | `REPEAT_DROPPED` | Engine | A repeat of the previous packet was dropped; the record covers no frames |
 
 **Counts across processes.** The counts are `std::atomic<uint64_t>` objects placed in the mapping. The engine checks at
 compile time that `std::atomic<uint64_t>::is_always_lock_free` holds [C2]. The C++ standard recommends that lock-free
@@ -470,6 +492,9 @@ engine's response.
 | Disk full or write error | The recorder's file write | Recording stopped, error in the state record | Capture and readers continue |
 | Client disconnected | Its connection | Connection closed | Nothing |
 | Engine stopped or crashed | The heartbeat in the header stops | None | Clients report the engine as gone and reattach when a new engine runs |
+| Jittering device position | Eq. (4) gives $0 < \lvert g \rvert \leq g_\mathrm{tol}$ | Packet written at $w$, offset re-based, counted | `POSITION_CORRECTED`; the data are continuous |
+| Repeated packet | Same frames as the previous packet, time stamp less than half a packet later | Packet dropped, counted, zero-length record | `REPEAT_DROPPED`; no frames |
+| Stale first packet after a start | The second packet steps back by more than $g_\mathrm{tol}$ | New session at the second packet | `SESSION_START` at the second packet |
 
 Microsoft documents `AUDCLNT_E_DEVICE_INVALIDATED` as the error that WASAPI methods return when the endpoint device
 has been unplugged, reconfigured, disabled or removed, and states that an application can often recover by releasing
@@ -513,22 +538,31 @@ Table 14 lists the files, those that exist and those planned.
 
 | File | Status | Content |
 |---|---|---|
-| `src/ring.h` | Exists | Sample ring with 64-bit counts, refusal and gap filling; to gain a variant that works on memory supplied by the caller, so that it runs on the stream mapping |
+| `src/sample.h`, `.cpp` | Exists | The ring's sample type `sample_t` (32-bit float until the decision of Table 7) and the conversions from the device formats |
+| `src/ring.h` | Exists | Sample ring on caller-supplied memory, with 64-bit counts, hold and refusal, gap filling and the lossy copy of Eq. (7) |
+| `src/block_log.h` | Exists | Block records and flags (Tables 5 and 6), their ring, the lossy copy, and the split of a range into continuous pieces of data |
+| `src/events.h` | Exists | The event ring with several writers |
+| `src/seqlock.h` | Exists | The sequence-count update and read of Eq. (8) |
+| `src/shm_layout.h` | Exists | The shared structures of Table 4, placed and checked in a block of memory |
+| `src/shm_win.cpp`, `.h` | Exists | Creating and opening named mappings on Windows |
+| `src/ingest.cpp`, `.h` | Exists | Everything done with a packet: Eqs. (3) and (4), tolerance, repeats, gaps, refusal, sessions, block records |
+| `src/test_source.cpp`, `.h` | Exists | Synthetic packets with tones, noise, jittering positions and injected gaps, flags, steps back and repeats |
+| `src/fft.cpp`, `.h` | Exists | Real FFT behind a C-style plan-and-execute interface, implemented with pocketfft |
+| `src/spectrum.cpp`, `.h` | Exists | Streaming averaged spectrum (Welch) with the conventions of `scipy.signal.welch` |
+| `src/stream_reader.h` | Exists | The reader of a stream mapping that the writer does not wait for: new frames, missed frames and continuous pieces |
+| `src/engine_host.cpp`, `.h` | Exists | Control and stream mappings, ingest set-up, heartbeat and state record |
+| `src/wasapi_devices.cpp`, `.h` | Exists | Endpoints, mix format, device periods, formats accepted in exclusive mode |
+| `src/wasapi_stream.cpp`, `.h` | Exists | Opening a stream in exclusive or shared mode, event- or timer-driven, and the capture loop |
 | `src/nco.h` | Exists | 64-bit integer oscillator and the interpolated cosine table |
-| `src/shm_layout.h` | Planned | The shared structures of Tables 4 to 6 with size and offset checks |
-| `src/shm_win.cpp`, `.h` | Planned | Creating and opening named mappings on Windows |
-| `src/seqlock.h` | Planned | The sequence-count update and read of Eq. (8) |
-| `src/events.h` | Planned | The event ring |
-| `src/wasapi_devices.cpp`, `.h` | Planned | Endpoints, formats in exclusive mode, device periods |
-| `src/wasapi_stream.cpp`, `.h` | Planned | Opening, starting and stopping a stream, and the capture loop |
-| `src/test_source.cpp`, `.h` | Planned | A source of synthetic packets with chosen gaps, flags and restarts, used in place of a device |
 | `src/recorder.cpp`, `.h` | Planned | The recorder thread and the recording formats |
 | `src/control.cpp`, `.h` | Planned | The control server and the command queue |
-| `src/engine_main.cpp` | Planned | Start-up, threads, heartbeat, text log |
+| `src/engine_main.cpp` | Planned | The engine executable: start-up, threads, text log |
 | `src/shm_access.cpp` | Planned | The helper library for Python: acquire load and release store of 64-bit counts |
-| `tools/device_lister.cpp` | Planned | The device lister of step 2 (Section 13) |
-| `checks/core_checks.cpp` | Exists | Ring and oscillator checks |
-| `checks/layout_checks.cpp` | Planned | Prints and checks sizes and offsets of the shared structures |
+| `tools/device_lister.cpp` | Exists | The device lister of step 2 (Section 13) |
+| `apps/fft_demo.cpp` | Exists | The acquire-and-FFT console demo (Section 16) |
+| `checks/core_checks.cpp` | Exists | The check runner of the portable core (Table 15) |
+| `checks/welch_reference_check.py` | Exists | The demo's spectrum against `scipy.signal.welch` on the same frames |
+| `third_party/pocketfft/` | Exists | pocketfft's header and licence, at a fixed upstream commit |
 
 The rules:
 
@@ -543,8 +577,11 @@ The rules:
 6. The Windows-specific parts stay in the files named `wasapi_*` and `shm_win*`, so that Linux later replaces those
    files and not the rest.
 
-Each engine thread that calls WASAPI initialises COM for itself. The native processing that comes later can use
-pocketfft, a C++11 library under the 3-clause BSD licence [L2].
+Each engine thread that calls WASAPI initialises COM for itself. The FFT is pocketfft, a C++11 library under the
+3-clause BSD licence [L2], kept at a fixed upstream commit behind the interface of `src/fft.h`, so that FFTW or
+another library can replace it later without changes elsewhere. The NumPy installed here (2.3.5) computes `numpy.fft`
+with pocketfft as well (its module `numpy.fft._pocketfft_umath`), which makes the comparison with a Python reference
+direct.
 
 ## 12. Checks
 
@@ -556,7 +593,8 @@ check runner: each prints its value, reference, error and tolerance.
 
 | Check | What it shows | Runs |
 |---|---|---|
-| Core checks (exist) | Ring wrap-around, counts above $2^{32}$, gap filling, two threads, oscillator frequency, table error | Debug and AddressSanitizer builds [T1]; ThreadSanitizer build in WSL2 [T2; T3] |
+| Core checks (exist) | Layout sizes; ring wrap-around, hold and counts above $2^{32}$; every ingest path (gaps, steps back, long gaps, refusal, silent packets, jitter, repeats); the lossy reader of Eq. (7) against a writer that never waits; the event ring with four writers; the sequence count; FFT against a direct DFT; spectrum scaling; an end-to-end run of the test source through the reader and the spectrum; oscillator and table | Debug and AddressSanitizer builds [T1]; ThreadSanitizer build in WSL2 [T2; T3] |
+| Spectrum against SciPy (exists) | The demo's averaged spectrum equals `scipy.signal.welch` on the frames it analysed | After any change of `spectrum.cpp` or `fft.cpp`, on test-source and device runs |
 | Layout check | C++ sizes and offsets equal the Python types | After every change of `shm_layout.h` |
 | Two processes on the test source | Every sample read in Python has the value of its index; every injected gap, flag and restart is found at its index, and nothing else | Faster than real time, for hours of data |
 | Slow reader | A Python reader stalled on purpose for longer than the ring reports the exact missed count from Eq. (7), while the recording stays complete | Test source and device |
@@ -577,7 +615,8 @@ Figure 7 shows the order, and Table 16 says when each step is done.
 
 ![Figure 7](figures/framework_milestones.png)
 
-*Figure 7. The order of work: build and core checks, device lister, capture probe, loopback probe and, as an option,
+*Figure 7. The order of work: build and core checks, device lister, capture probe with the acquire-and-FFT demo,
+loopback probe and, as an option,
 an ASIO host probe; from the capture probe the Python reader of the shared memory together with the control
 connection, the measurements and the MCA in Python, then the interface and, last, native code for the settled
 algorithms. Drawing:
@@ -589,7 +628,7 @@ algorithms. Drawing:
 |---|---|---|
 | 1. Build | Toolchain installed; core checks built in the debug and AddressSanitizer presets | All core checks pass in both |
 | 2. Device lister | Every capture and render endpoint with identifier and name, the formats accepted in exclusive mode [W5], default and minimum periods [W4], and the longest buffer each waiting mode is granted [W3] | It describes the interfaces at hand, and the waiting mode for each is chosen (Table 3) |
-| 3. Capture probe | Control and stream mappings, the capture thread, the recorder, the test source, the event ring and the text log, run from the command line | With the test source, a reader inside the engine finds every sample equal to its index and every injected fault where it was injected; the gapless run, the stalled-capture and the stalled-recorder checks pass |
+| 3. Capture probe | Control and stream mappings, the capture thread, the test source, the event ring and the acquire-and-FFT demo (done, Section 16); then the recorder and the text log, run from the command line | With the test source, a reader inside the engine finds every sample equal to its index and every injected fault where it was injected; the gapless run, the stalled-capture and the stalled-recorder checks pass |
 | 4. Loopback probe | A render thread playing a stimulus from the 64-bit oscillator, recorded on both inputs | The loopback check passes; the offsets are written into the sidecar of every recording |
 | 4a. ASIO host probe (optional) | The same logging through ASIO, built with the ASIO option | The gapless run passes through ASIO |
 | 5. Shared-memory reader and control | The engine's control server; the Python package's `layout`, `shm`, `connection` and `ring_reader` | Layout check, two-process check and slow-reader check pass; every command of Table 9 works from Python |
@@ -607,7 +646,7 @@ its cases and the step before which it is needed.
 
 | Decision | Cases | Needed before |
 |---|---|---|
-| Sample format in the ring and the recording | 32-bit float or 32-bit integer (Table 7) | Step 3 |
+| Sample format in the ring and the recording | 32-bit float or 32-bit integer (Table 7); the code uses float through one typedef until this is decided | The recorder of step 3 |
 | Recording format | Three plain files, one RF64 file, or plain files converted on request (Table 8) | Step 3 |
 | Recording across a new session (a device's return, a long gap or a fault) | Continue the same files with a session record, or start new files | Step 3 |
 | Control transport | Named pipe or TCP on 127.0.0.1 (Table 10) | Step 5 |
@@ -630,6 +669,8 @@ and leaves the values to the time of building and testing (Table 18).
 | Ring length $T_\mathrm{ring}$ | 2 s, 10 s, 60 s | 3.07, 15.36 or 92.16 MB at 1.536 MB/s (Eq. 2); how long the recorder and the readers may stall, and how far back a recording can start |
 | Waiting mode | Event-driven, or timer-driven with a long buffer (Table 3) | How late the capture thread may be, against the latency added |
 | Poll interval (timer-driven mode) | 1, 2 or 5 ms | Latency added, against wake-ups per second |
+| Position tolerance $g_\mathrm{tol}$ | 0, 1 ms, 2 ms of frames | 0 demands exact positions and cuts a jittering stream into gaps and sessions (Section 16); 1 ms (48 frames at 48 kHz) covers the jitter of up to 38 frames seen on the built-in microphone; a real loss shorter than the tolerance would go unnoticed, while losses in the driver come as whole packets of at least one period |
+| Dropping repeated packets | On, off | On removes bit-identical repeats whose time stamps show they hold no new frames; off keeps every packet as the driver delivered it, for diagnosis |
 | Longest gap filled with zeros $g_\mathrm{max}$ | $C - K$, or a few seconds of frames | Up to it the index stays equal to the device's, with zeros in the ring and the recording; beyond it a new session starts (Section 4) |
 | Block-ring size $N_b$ | From Eq. (6) | 512 KiB for 10 s at packets of 1 ms |
 | Recorder chunk | 0.1 s or 1 s of data | 154 kB or 1.54 MB per write at 1.536 MB/s; fewer calls against more data not yet on disk |
@@ -638,6 +679,115 @@ and leaves the values to the time of building and testing (Table 18).
 | Client poll interval | 5, 10 or 20 ms | Latency added to each result (Table 11) |
 | Reopen attempts after device loss | On device notification only, or also at a fixed interval | Recovery when notifications are missed, against repeated attempts on a device that stays away |
 | Result slots | Number and size per results mapping | Memory of the results mapping |
+
+## 16. The first build and its tests
+
+The first build had to test the plan's assumptions against a real driver before anything else is built on them. One
+assumption failed: that every packet's device position advances by exactly the previous packet's frame count. This
+section reports what was built, what the checks show, and what the laptop's built-in microphone did in the four ways of
+capturing; the rules for jittering positions and repeated packets in Section 4 come from it.
+
+**What was built.** The tools are Visual Studio Community 2026 (version 18.12) with MSVC 14.52, the CMake and Ninja
+that come with it, and Windows SDK 10.0.28000. The engine's portable core and its Windows part (Table 14) build without
+warnings at `/W4`. Two programs use them: the device lister of step 2, and an acquire-and-FFT console demo built only
+from the engine's modules, so that its code carries over into the engine executable. In the demo the engine host
+creates the control and stream mappings, a capture thread feeds the ingest from WASAPI or from the test source, and the
+main thread reads the stream mapping through the same reader that the Python side will follow, averages spectra with
+the Welch estimator, and prints the peak, level, noise floor and capture counters once per second. With `--out` it
+writes the averaged spectrum, a summary with every event, the block log and the frames it analysed.
+
+**Checks.** All 66 checks of the check runner pass in the debug build and under AddressSanitizer. Among them, the FFT
+agrees with a direct DFT in double precision within $1.6 \times 10^{-7}$ of the largest component for $N$ = 64, 60, 97,
+1000 and 4096; a bin-centred sine reads $A^2/2$ in the power spectrum within $1.2 \times 10^{-7}$; white noise of
+standard deviation $\sigma$ reads the density $2\sigma^2/f_s$ within 0.19 %; and the reader of Eq. (7), copying behind a
+writer that never waits and stalling now and then, returned received plus missed frames equal to the 4 000 000 frames
+written, with no frame other than its index. The demo's spectrum equals `scipy.signal.welch` on the frames it analysed
+within $2 \times 10^{-7}$ of the spectrum's maximum in all five runs reported below. ThreadSanitizer in WSL2 has not run
+yet.
+
+**The built-in microphone.** The device lister reports the facts of Table 19. The capture endpoint accepts only two
+channels at 48 kHz in exclusive mode, so the runs use that format.
+
+*Table 19. The laptop's built-in microphone ("Surface Stereo Microphones"), from the device lister.*
+
+| Property | Value |
+|---|---|
+| Shared-mode mix format | 48 kHz, 2 channels, 32-bit float |
+| Device period | default 10 ms, minimum 2 ms |
+| Formats accepted in exclusive mode | 2 channels, int16 or int24-in-32, 48 kHz only |
+| Event-driven exclusive at the minimum period | buffer of 96 frames (2 ms) |
+| Timer-driven exclusive buffer granted | 2005 ms when 2000 ms is requested |
+
+To see whether positions advance as Eq. (4) assumes, the block log gives for every written packet the position
+residual
+
+$$
+r_k = p_k - (p_{k-1} + N_{k-1}), \tag{10}
+$$
+
+with $p_k$ the device position of packet $k$ and $N_{k-1}$ the frame count of the packet written before it; $r_k = 0$
+when positions are exact. The script `scripts_archive/position_diagnostics.py` computes it, together with the engine
+index minus the performance-counter time times $f_s$, which stays near 0 when no frame is lost or repeated.
+
+**Exclusive event-driven mode repeats packets and jitters positions.** In timer-driven exclusive mode and in both shared
+modes, $r_k = 0$ for every packet after the second. In exclusive event-driven mode, with a period of 10 ms, two things
+happened (Figure 8). About a quarter to a third of the packets were bit-identical repeats of the packet before them,
+delivered only 0.2 ms later but with a position 480 frames further on. And once the repeats are set aside, the positions
+of the genuine packets scatter by up to $\pm 38$ frames around an exact count, while their time stamps show that they
+deliver exactly the clock's number of frames: the index minus the clock stays between $-24$ and $+13$ frames and ends
+0.6 frame from zero after 10 s. The frames that overlap after a step back are never identical, and the steps across
+packet boundaries are no larger than those within packets, so the data are continuous and only the reported positions
+jitter. Event-driven exclusive mode works with two buffers of one period [W3]; the repeats look like one of them
+being handed over again before it has been refilled, an interpretation that the data support but that no driver
+documentation confirms. Before the rules of Section 4 existed, the first 10-s run produced 1003 sessions and 666 240
+frames for 10 s of sound, 1.39 times too many, because the repeats were kept and every step back started a session.
+With the rules, the run of Table 20 dropped 387 repeats, corrected 1000 positions by at most 38 frames, and gave a
+sample rate of 48 000.06 Hz over the session.
+
+![Figure 8](figures/framework_position_residuals.png)
+
+*Figure 8. The position residual of Eq. (10) of every packet written in exclusive event-driven mode on the built-in
+microphone, against time, with the packets dropped as repeats marked at the top, and the same residual in exclusive
+timer-driven mode, which is 0 throughout. The dashed lines are the position tolerance of 1 ms (48 frames). Drawing:
+`scripts_archive/fig_first_build.py`.*
+
+**The first packet after a start can be stale.** In the exclusive event-driven and the shared timer-driven runs the
+second packet's position was only 217 and 185 frames after the first, which had 480: the first packet held frames from
+before the start. The engine treats the step back as a new session at the second packet, so a phase-sensitive reader
+starts there.
+
+**Time stamps in timer-driven mode carry the poll interval.** In timer-driven exclusive mode the engine index minus the
+clock reached 94 frames, about 2 ms, the poll interval, so a sample rate measured from the first and last time stamps
+of a 10-s run is off by up to $2\ \mathrm{ms}/10\ \mathrm{s} = 2 \times 10^{-4}$, here 4.6 Hz; the other modes stay
+within $\pm 24$ frames. A rate measurement in timer-driven mode needs a long baseline or a fit over many packets.
+
+*Table 20. The five runs of 10 s: the four ways of capturing on the built-in microphone and the test source with an
+injected gap, discontinuity and step back. The rate is the index advance over the time-stamp interval of the last
+session; the spectrum check is the largest difference from `scipy.signal.welch`, relative to the spectrum's maximum.*
+
+| Run | Packets written | Repeats dropped | Positions corrected (largest) | Gaps | Sessions | Index minus clock at the end (frames) | Rate (Hz) | Spectrum against SciPy |
+|---|---|---|---|---|---|---|---|---|
+| Exclusive, event-driven | 1002 | 387 | 1000 (38 frames) | 0 | 2 | 0.6 | 48 000.06 | $6.2 \times 10^{-8}$ |
+| Exclusive, timer-driven | 1000 | 0 | 0 | 0 | 1 | 46.2 | 48 004.63 | $7.2 \times 10^{-8}$ |
+| Shared, event-driven | 1001 | 0 | 0 | 0 | 1 | 2.6 | 48 000.26 | $7.1 \times 10^{-8}$ |
+| Shared, timer-driven | 1000 | 0 | 0 | 0 | 2 | 1.5 | 48 000.15 | $1.9 \times 10^{-7}$ |
+| Test source | 1002 | 0 | 0 | 1 (2400 frames) | 2 | 0.0 | 48 000.00 | $8.0 \times 10^{-8}$ |
+
+**Spectra in the four modes.** Figure 9 shows the averaged spectra of room sound in the four modes. The runs followed
+each other, so the room was not the same in each, and shared mode delivers the stream after the Windows audio engine,
+in which audio processing objects may apply effects [W14]; the figure shows that the whole chain works in every mode,
+not a comparison of the modes. Measurements use exclusive mode, which delivers the converter's codes.
+
+![Figure 9](figures/framework_first_spectra.png)
+
+*Figure 9. Averaged power spectral density of channel 0 of the built-in microphone, recording room sound for 10 s in
+each of the four ways of capturing (Hann window, $N = 16\,384$, 50 % overlap, 57 segments). Drawing:
+`scripts_archive/fig_first_build.py`.*
+
+**What remains for step 3.** The recorder and the text log, which wait for the decisions on the sample format and the
+recording format (Table 17); the ThreadSanitizer build in WSL2; and a run on a USB audio interface, whose driver may
+behave differently from the built-in one in all of the respects above. The records of these runs are in
+`research_records/first_build/`, without the raw frames.
 
 ## References
 
@@ -670,6 +820,8 @@ and leaves the values to the time of building and testing (Table 18).
 - [W13] Microsoft, CreateNamedPipeA function (`PIPE_ACCEPT_REMOTE_CLIENTS` is the default value 0;
   `PIPE_REJECT_REMOTE_CLIENTS` rejects remote clients).
   https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createnamedpipea
+- [W14] Microsoft, Audio Processing Object Architecture (effects processing in the Windows audio engine).
+  https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/audio-processing-object-architecture
 - [P1] Python documentation, mmap: memory-mapped file support (`tagname` on Windows).
   https://docs.python.org/3/library/mmap.html
 - [P2] Python documentation, multiprocessing.shared_memory (attaching with `create=False`; on Windows a block is

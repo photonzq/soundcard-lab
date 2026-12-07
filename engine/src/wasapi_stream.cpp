@@ -1,0 +1,258 @@
+#include "wasapi_stream.h"
+
+#include <cstdio>
+#include <cstring>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <audioclient.h>
+#include <avrt.h>
+#include <mmdeviceapi.h>
+#include <mmreg.h>
+#include <propsys.h>
+
+#include "wasapi_devices.h"
+
+static const PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}},
+                                          14};
+
+template <typename T> static void release(T** p) {
+    if (*p) {
+        (*p)->Release();
+        *p = nullptr;
+    }
+}
+
+static IMMDevice* dev_of(WasapiStream* s) { return static_cast<IMMDevice*>(s->device); }
+static IAudioClient* client_of(WasapiStream* s) { return static_cast<IAudioClient*>(s->client); }
+static IAudioCaptureClient* capture_of(WasapiStream* s) { return static_cast<IAudioCaptureClient*>(s->capture); }
+
+static int fail(char* err, size_t errlen, const char* what, HRESULT hr) {
+    std::snprintf(err, errlen, "%s failed, HRESULT 0x%08lx", what, static_cast<unsigned long>(hr));
+    return -1;
+}
+
+void wasapi_close(WasapiStream* s) {
+    IAudioCaptureClient* cap = capture_of(s);
+    IAudioClient* cl = client_of(s);
+    IMMDevice* dev = dev_of(s);
+    release(&cap);
+    release(&cl);
+    release(&dev);
+    if (s->event) CloseHandle(static_cast<HANDLE>(s->event));
+    if (s->timer) CloseHandle(static_cast<HANDLE>(s->timer));
+    std::memset(s, 0, sizeof(*s));
+}
+
+// Initialize the client for one format; in exclusive event mode, repeat once with an aligned period if asked to.
+static HRESULT init_client(WasapiStream* s, const WAVEFORMATEX* wfx, DWORD flags, REFERENCE_TIME buffer,
+                           REFERENCE_TIME period) {
+    AUDCLNT_SHAREMODE mode = s->share == SHARE_EXCLUSIVE ? AUDCLNT_SHAREMODE_EXCLUSIVE : AUDCLNT_SHAREMODE_SHARED;
+    IAudioClient* cl = client_of(s);
+    HRESULT hr = cl->Initialize(mode, flags, buffer, period, wfx, nullptr);
+    if (hr == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED) {
+        // The documented remedy: take the aligned buffer size, convert it to a duration, and initialise a fresh
+        // client with that duration.
+        UINT32 frames = 0;
+        cl->GetBufferSize(&frames);
+        REFERENCE_TIME aligned =
+            static_cast<REFERENCE_TIME>(10000000.0 * frames / wfx->nSamplesPerSec + 0.5);
+        release(&cl);
+        s->client = nullptr;
+        hr = dev_of(s)->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&cl));
+        if (FAILED(hr)) return hr;
+        s->client = cl;
+        hr = cl->Initialize(mode, flags, aligned, s->wait == WAIT_EVENT && s->share == SHARE_EXCLUSIVE ? aligned : period,
+                            wfx, nullptr);
+    }
+    return hr;
+}
+
+int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errlen) {
+    std::memset(s, 0, sizeof(*s));
+    s->share = cfg->share;
+    s->wait = cfg->wait;
+    s->poll_ms = cfg->poll_ms ? cfg->poll_ms : 2;
+    IMMDeviceEnumerator* en = nullptr;
+    IMMDevice* dev = nullptr;
+    IAudioClient* cl = nullptr;
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
+                                  reinterpret_cast<void**>(&en));
+    if (FAILED(hr)) return fail(err, errlen, "CoCreateInstance(MMDeviceEnumerator)", hr);
+    hr = cfg->device_id ? en->GetDevice(cfg->device_id, &dev) : en->GetDefaultAudioEndpoint(eCapture, eConsole, &dev);
+    release(&en);
+    if (FAILED(hr)) return fail(err, errlen, "opening the capture endpoint", hr);
+    s->device = dev;
+    wchar_t* id = nullptr;
+    if (SUCCEEDED(dev->GetId(&id))) {
+        wcsncpy_s(s->id, id, _TRUNCATE);
+        CoTaskMemFree(id);
+    }
+    IPropertyStore* props = nullptr;
+    if (SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &props))) {
+        PROPVARIANT v;
+        PropVariantInit(&v);
+        if (SUCCEEDED(props->GetValue(kFriendlyName, &v)) && v.vt == VT_LPWSTR)
+            WideCharToMultiByte(CP_UTF8, 0, v.pwszVal, -1, s->name, sizeof(s->name), nullptr, nullptr);
+        PropVariantClear(&v);
+        release(&props);
+    }
+    hr = dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&cl));
+    if (FAILED(hr)) {
+        wasapi_close(s);
+        return fail(err, errlen, "IMMDevice::Activate(IAudioClient)", hr);
+    }
+    s->client = cl;
+
+    WAVEFORMATEX* mix = nullptr;
+    hr = cl->GetMixFormat(&mix);
+    if (FAILED(hr)) {
+        wasapi_close(s);
+        return fail(err, errlen, "GetMixFormat", hr);
+    }
+    uint32_t mix_rate = 0, mix_channels = 0, mix_bits = 0;
+    SampleFormat mix_format = FMT_UNKNOWN;
+    wasapi_parse_format(mix, &mix_rate, &mix_channels, &mix_format, &mix_bits);
+    REFERENCE_TIME def_period = 0, min_period = 0;
+    cl->GetDevicePeriod(&def_period, &min_period);
+    const uint32_t rate = cfg->rate ? cfg->rate : mix_rate;
+    const uint32_t channels = cfg->channels ? cfg->channels : mix_channels;
+
+    WAVEFORMATEXTENSIBLE fmt;
+    DWORD flags = (s->wait == WAIT_EVENT) ? AUDCLNT_STREAMFLAGS_EVENTCALLBACK : 0;
+    REFERENCE_TIME buffer = static_cast<REFERENCE_TIME>(cfg->buffer_100ns), period = 0;
+    if (s->share == SHARE_EXCLUSIVE) {
+        if (s->wait == WAIT_EVENT) {
+            if (buffer == 0) buffer = def_period;
+            if (buffer < min_period) buffer = min_period;
+            period = buffer;  // event-driven exclusive: buffer duration equal to the period [W3]
+        } else {
+            if (buffer == 0) buffer = 2000000;  // 200 ms
+            period = 0;                         // the default device period
+        }
+        const SampleFormat order[] = {FMT_I24_IN_32, FMT_I32, FMT_I24, FMT_I16, FMT_F32};
+        bool found = false;
+        for (SampleFormat f : order) {
+            if (cfg->format != FMT_UNKNOWN && f != cfg->format) continue;
+            wasapi_make_format(&fmt, rate, channels, f);
+            if (cl->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, reinterpret_cast<WAVEFORMATEX*>(&fmt), nullptr) ==
+                S_OK) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            CoTaskMemFree(mix);
+            wasapi_close(s);
+            std::snprintf(err, errlen, "no format accepted in exclusive mode at %u Hz, %u channels", rate, channels);
+            return -1;
+        }
+    } else {
+        // Shared mode: the mix format, converted by Windows if another rate or channel count is asked for.
+        std::memcpy(&fmt, mix, mix->cbSize + sizeof(WAVEFORMATEX) <= sizeof(fmt) ? mix->cbSize + sizeof(WAVEFORMATEX)
+                                                                                  : sizeof(fmt));
+        if (rate != mix_rate || channels != mix_channels) {
+            wasapi_make_format(&fmt, rate, channels, FMT_F32);
+            flags |= AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        }
+        if (buffer == 0) buffer = (s->wait == WAIT_EVENT) ? 200000 : 2000000;  // 20 ms or 200 ms
+        period = 0;  // must be 0 in shared mode [W3]
+    }
+    CoTaskMemFree(mix);
+
+    hr = init_client(s, reinterpret_cast<WAVEFORMATEX*>(&fmt), flags, buffer, period);
+    if (FAILED(hr)) {
+        wasapi_close(s);
+        return fail(err, errlen, s->share == SHARE_EXCLUSIVE ? "IAudioClient::Initialize (exclusive)"
+                                                             : "IAudioClient::Initialize (shared)",
+                    hr);
+    }
+    cl = client_of(s);
+    UINT32 frames = 0;
+    cl->GetBufferSize(&frames);
+    s->buffer_frames = frames;
+    wasapi_parse_format(&fmt, &s->rate, &s->channels, &s->format, &s->valid_bits);
+    s->buffer_100ns = static_cast<uint64_t>(10000000.0 * frames / s->rate + 0.5);
+    s->period_100ns = (s->share == SHARE_EXCLUSIVE && s->wait == WAIT_EVENT) ? s->buffer_100ns
+                                                                              : static_cast<uint64_t>(def_period);
+
+    if (s->wait == WAIT_EVENT) {
+        HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        s->event = ev;
+        hr = cl->SetEventHandle(ev);
+        if (FAILED(hr)) {
+            wasapi_close(s);
+            return fail(err, errlen, "SetEventHandle", hr);
+        }
+    } else {
+        HANDLE t = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (t == nullptr) t = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+        s->timer = t;
+    }
+    IAudioCaptureClient* cap = nullptr;
+    hr = cl->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(&cap));
+    if (FAILED(hr)) {
+        wasapi_close(s);
+        return fail(err, errlen, "GetService(IAudioCaptureClient)", hr);
+    }
+    s->capture = cap;
+    return 0;
+}
+
+int wasapi_start(WasapiStream* s) {
+    if (s->timer) {
+        LARGE_INTEGER due;
+        due.QuadPart = -static_cast<LONGLONG>(s->poll_ms) * 10000;
+        SetWaitableTimer(static_cast<HANDLE>(s->timer), &due, static_cast<LONG>(s->poll_ms), nullptr, nullptr, FALSE);
+    }
+    return SUCCEEDED(client_of(s)->Start()) ? 0 : -1;
+}
+
+int wasapi_stop(WasapiStream* s) {
+    if (s->timer) CancelWaitableTimer(static_cast<HANDLE>(s->timer));
+    return SUCCEEDED(client_of(s)->Stop()) ? 0 : -1;
+}
+
+int wasapi_capture_loop(WasapiStream* s, Ingest* in, std::atomic<int>* stop, long* hr_out) {
+    DWORD task_index = 0;
+    HANDLE task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task_index);
+    IAudioCaptureClient* cap = capture_of(s);
+    HANDLE wait = static_cast<HANDLE>(s->event ? s->event : s->timer);
+    int end = LOOP_STOPPED;
+    *hr_out = 0;
+    while (stop->load(std::memory_order_relaxed) == 0) {
+        DWORD w = WaitForSingleObject(wait, 500);
+        if (w != WAIT_OBJECT_0 && w != WAIT_TIMEOUT) {
+            end = LOOP_ERROR;
+            *hr_out = static_cast<long>(GetLastError());
+            break;
+        }
+        for (;;) {
+            BYTE* data = nullptr;
+            UINT32 frames = 0;
+            DWORD flags = 0;
+            UINT64 position = 0, qpc = 0;
+            HRESULT hr = cap->GetBuffer(&data, &frames, &flags, &position, &qpc);
+            if (hr == AUDCLNT_S_BUFFER_EMPTY) break;
+            if (FAILED(hr)) {
+                *hr_out = hr;
+                end = (hr == AUDCLNT_E_DEVICE_INVALIDATED) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+                break;
+            }
+            uint32_t bf = 0;
+            if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) bf |= BLK_DISCONTINUITY;
+            if (flags & AUDCLNT_BUFFERFLAGS_SILENT) bf |= BLK_SILENT;
+            if (flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) bf |= BLK_TIMESTAMP_ERROR;
+            if (frames > 0) ingest_packet(in, data, frames, position, qpc, bf);
+            cap->ReleaseBuffer(frames);  // a refused packet is released too: the next position shows the gap
+        }
+        if (end != LOOP_STOPPED) break;
+    }
+    if (end == LOOP_DEVICE_LOST)
+        event_write(in->events, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
+                    static_cast<uint64_t>(static_cast<uint32_t>(*hr_out)), 0, nullptr);
+    if (task) AvRevertMmThreadCharacteristics(task);
+    return end;
+}

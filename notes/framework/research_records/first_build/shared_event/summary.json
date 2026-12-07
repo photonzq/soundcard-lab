@@ -1,0 +1,70 @@
+{
+  "source": "Surface Stereo Microphones (Surface High Definition Audio)",
+  "test_source": false,
+  "share_mode": "shared",
+  "wait_mode": "event",
+  "device_format": "float32",
+  "sample_rate": 48000,
+  "channels": 2,
+  "buffer_frames": 1056,
+  "period_ms": 10.0,
+  "nfft": 16384,
+  "hop": 8192,
+  "window": "hann",
+  "detrend_mean": true,
+  "segments": 57,
+  "averaged_first_index": 0,
+  "averaged_end_index": 475136,
+  "packets": 1001,
+  "frames_written": 480480,
+  "gap_events": 0,
+  "gap_frames": 0,
+  "refused_packets": 0,
+  "discontinuities": 1,
+  "timestamp_errors": 0,
+  "silent_packets": 0,
+  "repeated_packets": 0,
+  "position_corrections": 0,
+  "largest_correction": 0,
+  "position_tolerance_ms": 1.0,
+  "sessions": 1,
+  "reader_missed_frames": 0,
+  "reader_breaks": 1,
+  "measured_rate_hz": 48000.2015,
+  "raw_pieces": [
+    {
+      "first_index": 0,
+      "frames": 480480
+    }
+  ],
+  "events": [
+    {
+      "event": "stream open",
+      "index": 0,
+      "session": 0,
+      "arg0": 48000,
+      "arg1": 2
+    },
+    {
+      "event": "stream start",
+      "index": 0,
+      "session": 0,
+      "arg0": 0,
+      "arg1": 0
+    },
+    {
+      "event": "session start",
+      "index": 0,
+      "session": 1,
+      "arg0": 0,
+      "arg1": 0
+    },
+    {
+      "event": "stream stop",
+      "index": 480480,
+      "session": 0,
+      "arg0": 0,
+      "arg1": 0
+    }
+  ]
+}

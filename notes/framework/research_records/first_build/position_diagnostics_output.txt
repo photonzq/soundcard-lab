@@ -1,0 +1,20 @@
+excl_event: exclusive, event-driven, int24-in-32, buffer 480 frames
+  packets written 1002, repeats dropped 387, positions corrected 1000, sessions 2
+  position residual between written packets: 0 for 0 of 1001, range -263 to 38 frames
+  index minus clock over the last session: -23.6 to 12.9 frames, 0.6 at the end; rate 48000.06 Hz
+excl_timer: exclusive, timer-driven, int24-in-32, buffer 9728 frames
+  packets written 1000, repeats dropped 0, positions corrected 0, sessions 1
+  position residual between written packets: 0 for 999 of 999, range 0 to 0 frames
+  index minus clock over the last session: -27.4 to 94.4 frames, 46.2 at the end; rate 48004.63 Hz
+shared_event: shared, event-driven, float32, buffer 1056 frames
+  packets written 1001, repeats dropped 0, positions corrected 0, sessions 1
+  position residual between written packets: 0 for 1000 of 1000, range 0 to 0 frames
+  index minus clock over the last session: -1.2 to 3.4 frames, 2.6 at the end; rate 48000.26 Hz
+shared_timer: shared, timer-driven, float32, buffer 9600 frames
+  packets written 1000, repeats dropped 0, positions corrected 0, sessions 2
+  position residual between written packets: 0 for 998 of 999, range -295 to 0 frames
+  index minus clock over the last session: -2.0 to 2.5 frames, 1.5 at the end; rate 48000.15 Hz
+test: test source, float32, buffer 0 frames
+  packets written 1002, repeats dropped 0, positions corrected 0, sessions 2
+  position residual between written packets: 0 for 1000 of 1001, range -480 to 0 frames
+  index minus clock over the last session: 0.0 to 0.0 frames, 0.0 at the end; rate 48000.00 Hz
