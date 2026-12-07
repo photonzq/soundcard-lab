@@ -68,10 +68,10 @@ def control_path():
 
 
 def capture_loop():
-    d = Diagram(cols=5, rows=2, verdict="Planned: the capture thread keeps its count equal to the device position "
-                                         "and never waits for a reader", verdict_kind="good",
+    d = Diagram(cols=5, rows=2, verdict="Planned: the thread follows the device position within a tolerance and "
+                                         "never waits for a reader", verdict_kind="good",
                 **{**GRID, "gap_x": 0.40, "top_extra": 0.30})
-    d.block("wait", 0, 0, "Wait", ["for the event,", "or poll every", "few milliseconds"], role="native")
+    d.block("wait", 0, 0, "Wait", ["poll every few", "milliseconds, or", "wait for the event"], role="native")
     d.block("get", 1, 0, "Get packet", ["frames, device", "position, time,", "flags"], role="os")
     d.block("cmp", 2, 0, "Compare", ["position with", "the write count"], role="native")
     d.block("wr", 3, 0, "Write", ["samples and a", "block record;", "publish count"], role="native")

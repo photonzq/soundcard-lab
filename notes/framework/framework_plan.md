@@ -90,7 +90,7 @@ and the rules each follows.
 | Thread | Priority | Work | May block on | Must never |
 |---|---|---|---|---|
 | Main | Normal | Start-up, configuration, creating the shared memory, starting and stopping the other threads, the heartbeat, refreshing the state record from the other threads' counts at each heartbeat, writing the text log from the event ring | Anything | Touch the device while the capture runs |
-| Capture | MMCSS task "Pro Audio" [W8; W9] | The loop of Section 4: take a packet, check its position, write samples and a block record, apply commands between packets | The WASAPI event, or a short sleep in the timer-driven mode | Allocate memory, take a lock, write a file or the console, wait for a reader |
+| Capture | MMCSS task "Pro Audio" [W8; W9] | The loop of Section 4: take a packet, check its position, write samples and a block record, apply commands between packets | Its timer, every few milliseconds in the default timer-driven mode, or the WASAPI event | Allocate memory, take a lock, write a file or the console, wait for a reader |
 | Recorder | Above normal | Read the ring with its own count and write the recording files in large chunks | File writes | Hold the capture back for longer than the ring allows (Section 4) |
 | Control | Normal | Serve the client connections, turn each command into a fixed-size record for the thread that applies it, send replies | Client I/O, with time-outs | Block on a client that does not read |
 
@@ -110,10 +110,11 @@ phase is wrong, and if it waits for anything other than the driver, it misses pa
 
 ![Figure 2](figures/framework_capture_loop.png)
 
-*Figure 2. The capture loop: the thread waits for the driver's event or polls a long buffer, takes a packet with its
-device position, time stamp and flags, compares the position with its own 64-bit write count, writes samples and a
-block record (after zeros and a gap record if samples are missing), publishes the count, and releases the packet. A
-lost device ends the loop through the error path. Drawing: `scripts_archive/fig_framework.py`.*
+*Figure 2. The capture loop: the thread polls a long buffer every few milliseconds (the default, timer-driven) or
+waits for the driver's event, takes a packet with its device position, time stamp and flags, compares the position
+with its own 64-bit write count, writes samples and a block record (after zeros and a gap record if samples are
+missing), publishes the count, and releases the packet. A lost device ends the loop through the error path. Drawing:
+`scripts_archive/fig_framework.py`.*
 
 **Waiting for data.** A capture stream is opened in exclusive or in shared mode, and in either mode it is
 event-driven or timer-driven, so the engine supports four ways, chosen when the stream is opened (Table 3). In the
@@ -124,7 +125,8 @@ exclusive-mode buffer, which it states for what it calls push mode and pull mode
 argument must be 0 [W3]. Whether a particular driver grants a long buffer is one of the things the device lister of
 Section 13 measures.
 
-*Table 3. The four ways of capturing; the choice is a setting of the stream (Section 15).*
+*Table 3. The four ways of capturing; the choice is a setting of the stream (Section 15), and timer-driven waiting
+is the default.*
 
 | Mode | Samples delivered | Buffer | Time the thread may be late | Latency added |
 |---|---|---|---|---|
@@ -132,6 +134,30 @@ Section 13 measures.
 | Exclusive, timer-driven | As above | Up to the limit the driver grants [W3] | The buffer length minus the poll interval | Up to one poll interval |
 | Shared, event-driven | The Windows mix format, normally 32-bit float, after the audio engine | The requested duration | The buffer length minus one period | One period |
 | Shared, timer-driven | As above | The requested duration | The buffer length minus the poll interval | Up to one poll interval |
+
+**Timer-driven waiting is the default.** The engine opens a stream timer-driven unless it is asked otherwise, in
+exclusive and in shared mode alike. Three reasons decide it.
+
+1. **The deadline.** In timer-driven mode the thread may be late by the buffer length minus the poll interval,
+   $200\ \mathrm{ms} - 2\ \mathrm{ms} = 198$ ms with the buffer of the first tests and nearly 2 s with the longest
+   buffer the built-in microphone granted (Section 16). In event-driven exclusive mode it has about one period, 10 ms
+   by default and 2 ms at the minimum. A pause of the capture thread longer than that loses frames, and the first
+   rule of the program is to lose none.
+2. **The drivers seen so far.** On the built-in microphone, timer-driven capture gave exact positions and no repeated
+   packets in both modes, while event-driven exclusive capture repeated packets and jittered positions (Section 16).
+3. **The costs are small.** The latency added is at most one poll interval, 2 ms, far below the tens to hundreds of
+   milliseconds of data that one spectrum or one lock-in value needs. The thread wakes 500 times per second at a
+   2 ms poll interval, against 100 times at a 10 ms event period, and does little at each wake-up. The packets
+   stay one device period long, as in the tests, because the hardware's rhythm does not change; the long buffer is
+   only a reservoir.
+
+One cost has to be handled: the time stamps of timer-driven packets carry the poll interval's jitter, so a sample
+rate measured from them needs a long baseline or a fit over many packets (Section 16). Event-driven waiting stays
+available for two cases: a use that needs the last milliseconds of latency, and a driver that refuses a long buffer
+in exclusive mode, which the device lister shows (step 2 of Section 13). The rules for repeated packets and
+jittering positions below apply in every mode, so a driver that misbehaves in either way is handled whichever mode
+it is used in. The decision is for WASAPI; ASIO, when it comes, hands over its buffers in a scheme of its own. It is
+to be checked again on the first USB audio interface.
 
 **Taking a packet.** `IAudioCaptureClient::GetBuffer` returns the number of frames in the packet, flags, the device
 position of the first frame, "expressed as the number of audio frames from the start of the stream" in a 64-bit
@@ -627,7 +653,7 @@ algorithms. Drawing:
 | Step | Content | Done when |
 |---|---|---|
 | 1. Build | Toolchain installed; core checks built in the debug and AddressSanitizer presets | All core checks pass in both |
-| 2. Device lister | Every capture and render endpoint with identifier and name, the formats accepted in exclusive mode [W5], default and minimum periods [W4], and the longest buffer each waiting mode is granted [W3] | It describes the interfaces at hand, and the waiting mode for each is chosen (Table 3) |
+| 2. Device lister | Every capture and render endpoint with identifier and name, the formats accepted in exclusive mode [W5], default and minimum periods [W4], and the longest buffer each waiting mode is granted [W3] | It describes the interfaces at hand and shows whether each grants the long buffer of the default timer-driven mode (Section 4) |
 | 3. Capture probe | Control and stream mappings, the capture thread, the test source, the event ring and the acquire-and-FFT demo (done, Section 16); then the recorder and the text log, run from the command line | With the test source, a reader inside the engine finds every sample equal to its index and every injected fault where it was injected; the gapless run, the stalled-capture and the stalled-recorder checks pass |
 | 4. Loopback probe | A render thread playing a stimulus from the 64-bit oscillator, recorded on both inputs | The loopback check passes; the offsets are written into the sidecar of every recording |
 | 4a. ASIO host probe (optional) | The same logging through ASIO, built with the ASIO option | The gapless run passes through ASIO |
@@ -667,7 +693,8 @@ and leaves the values to the time of building and testing (Table 18).
 | Parameter | Cases | Consequence |
 |---|---|---|
 | Ring length $T_\mathrm{ring}$ | 2 s, 10 s, 60 s | 3.07, 15.36 or 92.16 MB at 1.536 MB/s (Eq. 2); how long the recorder and the readers may stall, and how far back a recording can start |
-| Waiting mode | Event-driven, or timer-driven with a long buffer (Table 3) | How late the capture thread may be, against the latency added |
+| Waiting mode | Timer-driven, the default (Section 4), or event-driven (Table 3) | Timer-driven: the buffer length minus the poll interval of slack, 198 ms at 200 ms and 2 ms, and up to one poll interval of latency; event-driven: about one period of slack and one period of latency |
+| Buffer length (timer-driven) | 200 ms, 1 s, 2 s (the most the built-in microphone grants) | How long the capture thread may stall without losing frames; the latency does not grow with it, since packets are read as they arrive |
 | Poll interval (timer-driven mode) | 1, 2 or 5 ms | Latency added, against wake-ups per second |
 | Position tolerance $g_\mathrm{tol}$ | 0, 1 ms, 2 ms of frames | 0 demands exact positions and cuts a jittering stream into gaps and sessions (Section 16); 1 ms (48 frames at 48 kHz) covers the jitter of up to 38 frames seen on the built-in microphone; a real loss shorter than the tolerance would go unnoticed, while losses in the driver come as whole packets of at least one period |
 | Dropping repeated packets | On, off | On removes bit-identical repeats whose time stamps show they hold no new frames; off keeps every packet as the driver delivered it, for diagnosis |
@@ -742,7 +769,8 @@ being handed over again before it has been refilled, an interpretation that the 
 documentation confirms. Before the rules of Section 4 existed, the first 10-s run produced 1003 sessions and 666 240
 frames for 10 s of sound, 1.39 times too many, because the repeats were kept and every step back started a session.
 With the rules, the run of Table 20 dropped 387 repeats, corrected 1000 positions by at most 38 frames, and gave a
-sample rate of 48 000.06 Hz over the session.
+sample rate of 48 000.06 Hz over the session. These results, together with the deadlines of Table 3, are why
+timer-driven waiting is the engine's default (Section 4).
 
 ![Figure 8](figures/framework_position_residuals.png)
 
