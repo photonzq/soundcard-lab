@@ -2,7 +2,8 @@
 (framework_plan.md, Section 24): the loop delay of Eq. (41) from the measured rows of Table 27, the crossover a loop
 with that delay allows (Eq. 42), the filter's delay and its attenuation of the 2f term in an example, the part of the
 offset that the time stamps do not see (Eq. 43), the phase errors of an offset error (Eqs. 44 and 45), and the phase
-walk between two clocks (Eq. 46).
+walk between two clocks (Eq. 46), and the phase of an AC-coupling high-pass that a constant offset cannot
+remove (cases).
 
 Every result is printed with its inputs; the output goes to ../research_records/feedback_delta_numbers_output.txt.
 Run:  python feedback_delta_numbers.py
@@ -87,6 +88,13 @@ say(f"  delta = {coarse_frames:.0f} frames (a Delta from time stamps alone, {coa
 for df in (1.0, 10.0):
     d = 2 * math.pi * df * coarse_frames / FS
     say(f"    f_2 - f_1 = {df:.0f} Hz: {d:.3f} rad = {math.degrees(d):.1f} deg")
+say()
+
+# ---- what a constant offset cannot remove: the phase of an AC-coupling high-pass (cases, not measured) -----------
+say("Phase lead of a first-order high-pass, arctan(f_hp / f); corners are cases, not measured on this laptop")
+for f_hp in (2.0, 20.0):
+    parts = [f"{f:.0f} Hz: {math.degrees(math.atan(f_hp / f)):.2f} deg" for f in (20.0, 100.0, 1000.0)]
+    say(f"  f_hp = {f_hp:.0f} Hz: " + ", ".join(parts))
 say()
 
 # ---- Eq. (46): two clocks ---------------------------------------------------------------------------------------------

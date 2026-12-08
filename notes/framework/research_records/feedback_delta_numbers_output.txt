@@ -34,6 +34,10 @@ Eq. (45) after auto-phase at f_1, the error at f_2: dtheta = 2 pi h (f_2 - f_1) 
     f_2 - f_1 = 1 Hz: 0.163 rad = 9.4 deg
     f_2 - f_1 = 10 Hz: 1.634 rad = 93.6 deg
 
+Phase lead of a first-order high-pass, arctan(f_hp / f); corners are cases, not measured on this laptop
+  f_hp = 2 Hz: 20 Hz: 5.71 deg, 100 Hz: 1.15 deg, 1000 Hz: 0.11 deg
+  f_hp = 20 Hz: 20 Hz: 45.00 deg, 100 Hz: 11.31 deg, 1000 Hz: 1.15 deg
+
 Eq. (46) d theta / dt = 2 pi h f epsilon (h = 1, f = 1000 Hz)
   epsilon = 5.00e-08 (one clock, the largest change in Table 27 (0.05 ppm)): 3.142e-04 rad/s = 0.018 deg/s; offset drift epsilon f_s = 0.0024 frames/s
   epsilon = 1.00e-05 (case: 10 ppm): 6.283e-02 rad/s = 3.6 deg/s; offset drift epsilon f_s = 0.48 frames/s

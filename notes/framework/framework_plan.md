@@ -2585,10 +2585,21 @@ For two devices, 10 ppm and 100 ppm are cases, not measurements: $3.6^\circ$/s a
 With two clocks a generator reference cannot hold a phase; the PLL on a recorded reference (Table 36) or the ratio to a
 second input does.
 
+A constant offset removes a pure delay and nothing else. The hardware also shifts the phase in ways that are no
+delay: an AC-coupling high-pass of corner $f_\mathrm{hp}$ leads by $\arctan(f_\mathrm{hp}/f)$, and minimum-phase
+converter filters bend the phase near the band edge. The corners of this laptop's inputs are not known here; for
+corners of 2 Hz and 20 Hz, cases, the lead is $5.7^\circ$ and $45^\circ$ at 20 Hz and $0.11^\circ$ and $1.1^\circ$ at
+1 kHz. So a single-channel phase against the generator is absolute only up to the measuring system's own phase,
+for the session pair, channel and sample rate of the offset. This matters little in practice: the amplitude does
+not depend on it, a change of phase over time or with a parameter is unaffected because the system's phase is
+constant, and an absolute phase comes from the ratio to a reference channel (below) or from a loopback
+calibration of the system's response at the frequencies used.
+
 The ratio to a reference channel removes $\Delta$ altogether. If the output feeds both the device under test and,
 by a cable, a second input, a demodulator on the device's channel divided by one on the cable's channel shares the
-same $\Delta$ in numerator and denominator, and their phase difference is the device's alone, with any delay common to
-both channels cancelled, that of the converters included. This needs a second input but no measurement of $\Delta$; Section 24.5 is for
+same $\Delta$ in numerator and denominator, and their phase difference is the device's alone, with any delay or phase
+common to both channels cancelled, that of the converters included; what remains is the two channels' own difference
+(component tolerances), which one signal fed to both inputs measures. This needs a second input but no measurement of $\Delta$; Section 24.5 is for
 the single-channel case.
 
 ### 24.5 Measuring the offset from the page
