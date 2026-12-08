@@ -853,6 +853,7 @@ function showState(m) {
     if (m.last_error) e += `<div class="status-error">${esc(m.last_error)}</div>`;
     e += `<div>Accent colour from ${m.accent_source === "UISettings" ? "Windows settings" : "the fallback value"}</div>`;
     $("engine").innerHTML = e;
+    $("counters-msg").textContent = m.counters_message || "";
     showProcessing(m);
     showDevices(m);
     showSummaries(m);
@@ -1005,6 +1006,7 @@ function connect() {
 
 // ---- controls -----------------------------------------------------------------------------------------------------------
 
+$("counters-reset").addEventListener("click", () => send({type: "counters", action: "reset", streams: "input"}));
 $("ttype").addEventListener("change", triggerFields);
 $("tmode").addEventListener("change", triggerFields);
 ["span", "tmode", "tlevel", "tchan", "tslope", "tpos", "tholdoff", "ttype", "thyst", "twlow", "twhigh", "twwhen", "tpneg",

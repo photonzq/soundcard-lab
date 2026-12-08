@@ -27,6 +27,8 @@ bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, ui
     std::atomic<uint64_t>* all[] = {&o->counters.packets, &o->counters.frames, &o->counters.underruns,
                                     &o->counters.skipped_frames, &o->counters.clipped_samples};
     for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
+    o->counters.reset_request.store(0, std::memory_order_relaxed);
+    o->counters.reset_done.store(0, std::memory_order_relaxed);
     output_new_session(o);
     return o->scratch != nullptr;
 }
@@ -42,7 +44,20 @@ static void bump(std::atomic<uint64_t>* a, uint64_t n = 1) {
     a->store(a->load(std::memory_order_relaxed) + n, std::memory_order_relaxed);  // one writer
 }
 
+// A reset of the counters asked for by another thread, applied here by their one writer; the first clip after it is
+// reported again.
+static void apply_counter_reset(Output* o) {
+    OutputCounters* c = &o->counters;
+    const uint32_t rq = c->reset_request.load(std::memory_order_acquire);
+    if (rq == c->reset_done.load(std::memory_order_relaxed)) return;
+    std::atomic<uint64_t>* reset[] = {&c->packets, &c->underruns, &c->skipped_frames, &c->clipped_samples};
+    for (std::atomic<uint64_t>* a : reset) a->store(0, std::memory_order_relaxed);
+    o->clip_reported = false;
+    c->reset_done.store(rq, std::memory_order_release);
+}
+
 const float* output_render(Output* o, uint32_t frames, uint64_t play_position, uint64_t qpc_100ns, uint32_t flags) {
+    apply_counter_reset(o);
     if (frames > o->largest_write) frames = static_cast<uint32_t>(o->largest_write);
     const uint64_t n0 = ring_write_count(o->ring);
     if (o->commands != nullptr) gen_commands_apply(o->commands, o->gen, n0);

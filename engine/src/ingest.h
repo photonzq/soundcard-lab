@@ -49,6 +49,11 @@ struct IngestCounters {
     std::atomic<uint64_t> position_corrections;
     std::atomic<uint64_t> largest_correction;  // frames
     std::atomic<uint64_t> time_mismatches;     // packets dropped by the time rule
+    // A reset of the counts above except frames and sessions (CMD_COUNTERS_RESET): another thread increments
+    // reset_request; the capture thread, their one writer, zeroes them at its next packet and copies reset_request into
+    // reset_done.
+    std::atomic<uint32_t> reset_request;
+    std::atomic<uint32_t> reset_done;
 };
 
 struct FastLockin;

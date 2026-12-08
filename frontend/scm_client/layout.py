@@ -121,6 +121,8 @@ RECORD_SEQ = 0
 RECORD_STATUS = 8
 
 CMD_PING, CMD_TONE_SET, CMD_TONE_OFF, CMD_SHUTDOWN = 1, 20, 21, 99
+# the streams' health counters back to zero: iargs[0] bit 0 input, bit 1 output (interfaces.md, Section 8)
+CMD_COUNTERS_RESET = 66
 # The live oscilloscope and spectrum (interfaces.md, Section 11.3) and the generator's sources (Sections 5 and 12).
 CMD_SCOPE_SET, CMD_SCOPE_ARM, CMD_SCOPE_OFF = 30, 31, 32
 CMD_SPECTRUM_SET, CMD_SPECTRUM_CLEAR, CMD_DELTA_SET, CMD_SPECTRUM_OFF = 33, 34, 35, 36

@@ -42,6 +42,8 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
                                     &c->position_back,   &c->long_gaps,       &c->repeats_dropped,
                                     &c->position_corrections, &c->largest_correction, &c->time_mismatches};
     for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
+    c->reset_request.store(0, std::memory_order_relaxed);
+    c->reset_done.store(0, std::memory_order_relaxed);
     return in->prev_raw != nullptr;
 }
 
@@ -117,8 +119,24 @@ static bool is_repeat(const Ingest* in, const void* data, uint32_t frames, uint6
     return std::memcmp(data, in->prev_raw, bytes) == 0;
 }
 
+// A reset of the counters asked for by another thread: zeroed here, by their one writer, so that no count is lost.
+// The first repeat after it is reported again.
+static void apply_counter_reset(Ingest* in) {
+    IngestCounters* c = &in->counters;
+    const uint32_t rq = c->reset_request.load(std::memory_order_acquire);
+    if (rq == c->reset_done.load(std::memory_order_relaxed)) return;
+    std::atomic<uint64_t>* reset[] = {&c->packets, &c->gap_events, &c->gap_frames, &c->refused_packets,
+                                      &c->discontinuities, &c->timestamp_errors, &c->silent_packets, &c->position_back,
+                                      &c->long_gaps, &c->repeats_dropped, &c->position_corrections,
+                                      &c->largest_correction, &c->time_mismatches};
+    for (std::atomic<uint64_t>* a : reset) a->store(0, std::memory_order_relaxed);
+    in->repeat_reported = false;
+    c->reset_done.store(rq, std::memory_order_release);
+}
+
 int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device_position, uint64_t qpc_100ns,
                   uint32_t flags) {
+    apply_counter_reset(in);
     uint64_t w = ring_write_count(in->ring);
     if (is_repeat(in, data, frames, qpc_100ns, flags)) {
         bump(&in->counters.repeats_dropped);

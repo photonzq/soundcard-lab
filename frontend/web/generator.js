@@ -277,6 +277,7 @@ function showDiagram(m) {
         (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.") + (msgs.length ? " " + msgs.join(" ") : "");
     if (m.output) {
         $("out-sum").textContent = `Output stream: ${m.output.device}, ${m.output.state}`;
+        $("out-counters-msg").textContent = m.counters_message || "";
         const c = m.output.counters;
         $("out-table").innerHTML = Object.keys(c).map(k =>
             `<tr><td>${k.replace(/_/g, " ")}</td><td class="num">${c[k]}</td></tr>`).join("") +
@@ -586,6 +587,7 @@ function connect() {
 
 // ---- controls ------------------------------------------------------------------------------------------------------
 
+$("out-counters-reset").addEventListener("click", () => send({type: "counters", action: "reset", streams: "output"}));
 $("d-kind").addEventListener("change", () => { showFields("kind", $("d-kind").value); send(dialogMessage()); });
 // A changed setting goes to the gateway at once: a source that plays changes (with a cross-fade); one that does not
 // keeps it for its next start, and the diagram shows it.

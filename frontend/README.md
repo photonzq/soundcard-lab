@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, and the Meters page `meters.html` with `meters.js` |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py` |
 
 ## Running it
 
@@ -358,6 +358,14 @@ setpoint up by 6 dB and back (settling, $R$ against the setpoint, the amplitude 
 when the fast demodulator stops, and the last amplitude kept when the controller stops. It plays sound (the burst, and
 a tone of about 25 s at -30 dBFS, at most -14 dBFS); without an accepted offset it references the fast demodulator to
 a fixed oscillator at the tone's frequency.
+
+```powershell
+python frontend\checks\counters_reset_check.py
+```
+
+starts the engine and the gateway (the output renders silence, nothing is played) and checks the Reset counters
+command: after a reset of the input's counters its packet count falls back to what arrived since while the output's
+keeps rising, the same for the output, both at once, and the gateway's reply in the state.
 
 ```powershell
 node frontend\checks\meters_page_check.js

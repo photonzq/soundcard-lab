@@ -44,6 +44,10 @@ enum CommandCode : uint32_t {
     // The statistics of every demodulator: args[0] the window (s; 0 keeps it), iargs[0] bit 0 starts them again.
     // The filters keep running; a window that changes keeps the newest outputs that fit.
     CMD_LOCKIN_STATS = 65,
+    // The streams' health counters (packets, gaps, discontinuities, time-stamp errors, repeats, corrections, clipped
+    // samples, ...) back to zero: iargs[0] bit 0 the input stream, bit 1 the output stream (0: both). Each stream's own
+    // thread zeroes them at its next packet or block; frames written, sessions and the ring's write count stay.
+    CMD_COUNTERS_RESET = 66,
     // Feedback (Section 16.6): fast demodulators in the capture thread, the controller in the render thread.
     CMD_FAST_SET = 56,
     CMD_FAST_OFF = 57,

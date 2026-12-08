@@ -216,6 +216,7 @@ class Gateway:
         self.sent_spec = None
         self.state_dirty = True
         self.tasks = set()
+        self.counters_message = ""  # the last reset of the streams' counters (command 66), as the pages show it
         self.lockin = LK.Lockin()
         self.lockin_cfg = {"demods": [{"on": False, "input": "single", "a": 0, "b": 1, "ref": "oscillator",
                                      "ref_index": 0, "freq_hz": 1000.0, "harmonic": 1, "phase_deg": 0.0,
@@ -768,6 +769,7 @@ class Gateway:
              "delta": self._delta_state(),
              "lockin": dict(self.lockin_cfg, **self.files.lockin_history_state()), "fra_available": self.results is not None and "fra" in self.results.slots, "fra_phase": self.fra_phase,
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
+             "counters_message": self.counters_message,
              "input_message": self.input_message, "output_message": self.output_message,
              "devices": self.device_view}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
@@ -813,6 +815,21 @@ class Gateway:
             return
         self.meters_seen = self.results.published("meters")
         await self._broadcast(json.dumps(MT.decode(r)), "meters")
+
+    async def _counters_message(self, m):
+        """Page message {type: "counters", action: "reset", streams: "input", "output" or "both"}: the streams' health
+        counters (packets, gaps, discontinuities, time-stamp errors, repeats, corrections, underruns, clipped samples)
+        back to zero, each zeroed by its stream's own thread at the next packet (command 66). The reply is kept in the
+        state as counters_message."""
+        if m.get("action") != "reset":
+            return
+        streams = m.get("streams", "both")
+        which = {"input": 1, "output": 2}.get(streams, 3)
+        r = await self._cmd(L.CMD_COUNTERS_RESET, iargs=(which,))
+        name = {1: "input", 2: "output", 3: "input and output"}[which]
+        self.counters_message = (f"{name} counters reset at {time.strftime('%H:%M:%S')}" if self._ok(r)
+                                 else f"{name} counters: {r['reply']}")
+        self.state_dirty = True
 
     async def _meters_message(self, m):
         """Page message {type: "meters", interval_s} sets the update interval (0 switches the meters off), and
@@ -1305,6 +1322,8 @@ class Gateway:
             await self._delta_message(m)
         elif kind == "meters":
             await self._meters_message(m)
+        elif kind == "counters":
+            await self._counters_message(m)
         elif kind == "fra":
             await self._fra_message(m)
         elif kind == "run":

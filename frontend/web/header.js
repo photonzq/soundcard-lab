@@ -70,7 +70,7 @@
         if (c.last !== null && n > c.last) c.at = now;
         c.last = n;
         badge.hidden = now - c.at > HOLD_MS;
-        badge.title = `${n} clipped samples since the ${dir} stream opened`;
+        badge.title = `${n} clipped samples since the ${dir} stream opened or its counters were reset`;
     }
     let lastState = null;
     function show(m) {

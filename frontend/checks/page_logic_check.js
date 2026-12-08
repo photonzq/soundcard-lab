@@ -624,5 +624,15 @@ check("spectrum table shows Multitone TD+N row when present (1 = yes)",
 check("spectrum table shows Crosstalk row when present (1 = yes)",
       elements["m-spec"].innerHTML.includes("Crosstalk (dB)") && elements["m-spec"].innerHTML.includes("-80.0") ? 1 : 0, 1, 0);
 
+// ---- Reset counters in the Engine panel (command 66 through the gateway's counters message) ---------------------------
+fire("counters-reset");
+const cr = sent.filter(m => m.type === "counters").pop();
+check("Reset counters sends a counters reset for the input (1 = yes)",
+      cr && cr.action === "reset" && cr.streams === "input" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)),
+                                     {counters_message: "input counters reset at 12:00:00"})));
+check("the gateway's reply shows under the button (1 = yes)",
+      elements["counters-msg"].textContent === "input counters reset at 12:00:00" ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

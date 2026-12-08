@@ -71,6 +71,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
     case CMD_LOCKIN_RESET: return "LOCKIN_RESET";
     case CMD_LOCKIN_STATS: return "LOCKIN_STATS";
+    case CMD_COUNTERS_RESET: return "COUNTERS_RESET";
     case CMD_PLL_SET: return "PLL_SET";
     case CMD_PLL_OFF: return "PLL_OFF";
     case CMD_FAST_SET: return "FAST_SET";
@@ -1132,6 +1133,28 @@ int main(int argc, char** argv) {
                     reply(r, 0, "phase offset set");
                 }
                 live_lockin_snapshot(&live);
+                break;
+            }
+            case CMD_COUNTERS_RESET: {  // the streams' health counters, zeroed by each stream's own thread
+                const uint64_t which = r->iargs[0] & 3 ? static_cast<uint64_t>(r->iargs[0]) & 3 : 3;
+                uint32_t asked = 0;
+                for (uint32_t i = 0; i < kMaxStreams; ++i) {
+                    StreamSlot* sl = &host.slots[i];
+                    if (!sl->open) continue;
+                    if (sl->direction == DIR_CAPTURE && (which & 1)) {
+                        sl->ingest.counters.reset_request.fetch_add(1, std::memory_order_release);
+                        ++asked;
+                    } else if (sl->direction != DIR_CAPTURE && (which & 2)) {
+                        sl->output.counters.reset_request.fetch_add(1, std::memory_order_release);
+                        ++asked;
+                    }
+                }
+                if (asked == 0) {
+                    fail(r, &status, 1, "no such stream open");
+                    break;
+                }
+                r->results[0] = asked;
+                reply(r, 0, "counters reset at each stream's next packet");
                 break;
             }
             case CMD_LOCKIN_STATS: {  // every demodulator's statistics window, and a new start of the statistics

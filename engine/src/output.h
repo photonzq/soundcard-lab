@@ -23,6 +23,10 @@ struct OutputCounters {
     std::atomic<uint64_t> underruns;
     std::atomic<uint64_t> skipped_frames;
     std::atomic<uint64_t> clipped_samples;
+    // A reset of packets, underruns, skipped frames and clipped samples (CMD_COUNTERS_RESET), applied by the render
+    // thread at its next block as for IngestCounters.
+    std::atomic<uint32_t> reset_request;
+    std::atomic<uint32_t> reset_done;
 };
 
 struct Output {

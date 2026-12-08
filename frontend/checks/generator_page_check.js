@@ -361,5 +361,15 @@ elements["pv-fullscale"].checked = false;
 fire(elements["pv-fullscale"], "change");
 check("unticking ±1 FS returns pv-vrange to auto (1 = yes)", elements["pv-vrange"].value === "auto" ? 1 : 0, 1, 0);
 
+// ---- Reset counters in the output box (command 66 through the gateway's counters message) ----------------------------
+fire(elements["out-counters-reset"], "click");
+const cr = sent.filter(m => m.type === "counters").pop();
+check("Reset counters sends a counters reset for the output (1 = yes)",
+      cr && cr.action === "reset" && cr.streams === "output" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), srcs)),
+                                     {counters_message: "output counters reset at 12:00:00"})));
+check("the gateway's reply shows under the button (1 = yes)",
+      elements["out-counters-msg"].textContent === "output counters reset at 12:00:00" ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

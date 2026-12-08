@@ -181,6 +181,23 @@ static void check_ingest() {
     check("silent packet written as zeros (largest value)", peak, 0, 0);
     uint64_t ev = event_count(&cv.events);
     check("events recorded (sessions, gaps, refusal, long gap, step back)", ev >= 7, 1, 0);
+
+    // A reset of the counters (CMD_COUNTERS_RESET): asked for, applied by the writer at the next packet.
+    const uint64_t frames_before = in.counters.frames.load(), sessions_before = in.counters.sessions.load();
+    in.counters.reset_request.fetch_add(1);
+    check("reset asked: the counts stay until the next packet (gap events)", in.counters.gap_events.load() > 0, 1, 0);
+    ingest_packet(&in, packet.data(), 100, p + 200, 0, 0);
+    check("reset at the next packet: gap events", static_cast<double>(in.counters.gap_events.load()), 0, 0);
+    check("reset: gap frames", static_cast<double>(in.counters.gap_frames.load()), 0, 0);
+    check("reset: refused packets", static_cast<double>(in.counters.refused_packets.load()), 0, 0);
+    check("reset: long gaps", static_cast<double>(in.counters.long_gaps.load()), 0, 0);
+    check("reset: packets counted again from the packet that applied it", static_cast<double>(in.counters.packets.load()),
+          1, 0);
+    check("reset: frames written are kept (frames)", static_cast<double>(in.counters.frames.load()),
+          static_cast<double>(frames_before + 100), 0);
+    check("reset: sessions are kept", static_cast<double>(in.counters.sessions.load()),
+          static_cast<double>(sessions_before), 0);
+    check("reset acknowledged", in.counters.reset_done.load() == in.counters.reset_request.load(), 1, 0);
     ingest_free(&in);
     block_free(&cmem);
     block_free(&t.mem);
@@ -724,6 +741,38 @@ static void check_generator() {
     }
 }
 
+// ---- a reset of the output counters -----------------------------------------------------------------------------
+
+// CMD_COUNTERS_RESET on the output: the render thread zeroes packets, underruns, skipped frames and clipped samples at
+// its next block. A tone beyond full scale in the first block only, an underrun, then a reset applied by a silent block.
+static void check_output_counter_reset() {
+    std::printf("output counters: a reset applied at the next block\n");
+    const uint32_t fs = 48000;
+    const uint64_t K = 480;
+    Generator g;
+    gen_init(&g, 1, fs);
+    gen_add_tone(&g, 1, 100.0, 2.0, 0.0, 0, 480, 10);
+    TestStream out;
+    test_stream(&out, 1 << 14, 1, K, 256);
+    Output o;
+    output_init(&o, &out.v.ring, &out.v.blocks, nullptr, 1, 1, fs, K, &g, -1.0);
+    output_render(&o, 480, 0, 0, 0);
+    output_skip(&o, 1000, 0, 0);
+    check("before: samples clipped in the first block", o.counters.clipped_samples.load() > 0, 1, 0);
+    check("before: frames skipped", static_cast<double>(o.counters.skipped_frames.load()), 1000, 0);
+    o.counters.reset_request.fetch_add(1);
+    check("reset asked: the counts stay until the next block", o.counters.clipped_samples.load() > 0, 1, 0);
+    output_render(&o, 480, 0, 0, 0);  // the tone has ended: nothing clips
+    check("reset at the next block: clipped samples", static_cast<double>(o.counters.clipped_samples.load()), 0, 0);
+    check("reset: frames skipped", static_cast<double>(o.counters.skipped_frames.load()), 0, 0);
+    check("reset: underruns", static_cast<double>(o.counters.underruns.load()), 0, 0);
+    check("reset: the first clip after it is reported again", !o.clip_reported, 1, 0);
+    check("reset acknowledged", o.counters.reset_done.load() == o.counters.reset_request.load(), 1, 0);
+    output_free(&o);
+    gen_free(&g);
+    block_free(&out.mem);
+}
+
 // ---- output ring and a software loopback ------------------------------------------------------------------------
 
 static void check_output_loopback() {
@@ -1070,6 +1119,7 @@ int main() {
     check_time_rule();
     check_generator();
     check_output_loopback();
+    check_output_counter_reset();
     check_live();
     check_oscillator();
     check_sysfx_journal();
