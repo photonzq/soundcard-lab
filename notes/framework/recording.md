@@ -320,9 +320,9 @@ is set, and either a refused `ring_write` handled in the render path or a rule t
 ## 6. The recorder as built
 
 The recorder process of Section 3.3 now exists in `frontend/recorder/`, outside the gateway and the client package so
-that it changes no file another part of the front end owns. It runs from a terminal or a script today; the page's
-Record control and the gateway's part, which start it and show its status, are requested in `interfaces.md`,
-Section 15. Where Section 5 leaves a decision open, the recorder takes the simplest case so that it can run, and each
+that it changes no file another part of the front end owns. It runs from a terminal or a script, and from the page's
+Record panel, through which the gateway starts it and shows its status as `interfaces.md`, Section 15.5, describes.
+Where Section 5 leaves a decision open, the recorder takes the simplest case so that it can run, and each
 such choice is named below as one case among those of Section 5, not as the decision.
 
 ### 6.1 What it is made of and how it is used
@@ -337,7 +337,9 @@ Four files make up the recorder:
 - `export.py` turns a recording's raw frames into a WAV file of 32-bit float samples or, past the WAV limit of Eq. (2),
   into an RF64 file with its `ds64` chunk as EBU Tech 3306 defines it [R1]; the sample rate and the channels come from
   the sidecar.
-- `recorder_checks.py` and `recorder_live_check.py` are the checks of Section 6.3.
+- `recorder_checks.py`, `recorder_live_check.py` and `guide_check.py` are the checks of Section 6.3.
+- `recording_guide.md` is the users' guide: making a recording from the page or a terminal, the settings, the files,
+  reading them in Python and MATLAB, missing frames, lining up the input with the output, and exporting.
 
 A recording of the input and the output for 10 s, starting 2 s in the past, is made by
 
@@ -431,14 +433,24 @@ stopped through the named event after about 2 s, and a recording of the input du
 | Recording stopped with `record.py --stop` | ended `stopped`, 2.06 s, registry file removed |
 | Recording during `INPUT_REOPEN` | ended `stream reopened` after 1.75 s, nothing missed |
 
+**How well the time stamps line up the two streams.** `guide_check.py` records the input and the output while white
+noise of rms 0.05 of full scale plays for 2 s, measures the offset $\Delta$ between the streams by cross-correlating
+them frame by frame, and compares it with the offset that the block records' performance-counter times alone give.
+In three starts of the engine, on the built-in speakers and microphones in shared mode at 48 kHz, the offset from the
+time stamps moved by at most 4.1 frames (85 µs) over 4 to 5 s within each recording, with no drift beyond 1.4 ppm,
+but the delay it leaves out, the part of the path the device positions do not report, was 6.0 ms, 9.3 ms and 15.8 ms.
+The time stamps therefore line up the streams to within some 10 to 20 ms in shared mode, and frame-exact alignment
+needs $\Delta$ measured in the same session. `frontend/recorder/recording_guide.md`, the users' guide to recording,
+gives the equations, the code and these numbers.
+
 ### 6.4 What is not built yet
 
-Four parts of Section 5 are still missing. The recorder starts only now or from a time in the past; a start at the
-index of a scope trigger or at a set time, and a stop at an index, need the gateway's part, which knows those indices.
-The generator's changes and the offset $\Delta$ are not in the sidecar, since the engine does not yet publish them
-(`interfaces.md`, Section 15). The process runs at normal priority. Finally, the gateway does not yet start, list or
-stop recordings, and the page has no Record control; both belong to the gateway's and the page's owner, to whom
-`interfaces.md`, Section 15, states what the recorder offers them.
+Three parts of Section 5 are still missing. The recorder starts only now or from a time in the past; a start at the
+index of a scope trigger or at a set time, and a stop at an index, need an option for a first or stop index that the
+gateway, which knows those indices, has not yet asked for. The generator's changes and the offset $\Delta$ are not in
+the sidecar, since the engine does not yet publish them (`interfaces.md`, Section 15). The process runs at normal
+priority. The gateway's part and the page's Record panel exist since commit b2390c5 of their owner: the gateway
+starts, lists, stops and exports recordings, and the page shows them.
 
 ## References
 
