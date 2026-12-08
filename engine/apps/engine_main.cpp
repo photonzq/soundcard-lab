@@ -8,9 +8,11 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <cwchar>
 #include <thread>
 #include <vector>
@@ -33,6 +35,70 @@
 #include "wasapi_sysfx.h"
 
 static std::atomic<int> g_stop{0};
+
+static void log_status(const char* fmt, ...) {
+    SYSTEMTIME st = {};
+    GetLocalTime(&st);
+    std::printf("[%02u:%02u:%02u] [engine] ", st.wHour, st.wMinute, st.wSecond);
+    va_list ap;
+    va_start(ap, fmt);
+    std::vprintf(fmt, ap);
+    va_end(ap);
+    std::printf("\n");
+    std::fflush(stdout);
+}
+
+static const char* command_code_name(uint32_t code) {
+    switch (code) {
+    case CMD_PING: return "PING";
+    case CMD_TONE_SET: return "TONE_SET";
+    case CMD_TONE_OFF: return "TONE_OFF";
+    case CMD_SCOPE_SET: return "SCOPE_SET";
+    case CMD_SCOPE_ARM: return "SCOPE_ARM";
+    case CMD_SCOPE_OFF: return "SCOPE_OFF";
+    case CMD_SPECTRUM_SET: return "SPECTRUM_SET";
+    case CMD_SPECTRUM_CLEAR: return "SPECTRUM_CLEAR";
+    case CMD_DELTA_SET: return "DELTA_SET";
+    case CMD_SPECTRUM_OFF: return "SPECTRUM_OFF";
+    case CMD_SPECTRUM_CROSS: return "SPECTRUM_CROSS";
+    case CMD_SPECTRUM_HOLD: return "SPECTRUM_HOLD";
+    case CMD_SOURCE_SET: return "SOURCE_SET";
+    case CMD_SOURCE_OFF: return "SOURCE_OFF";
+    case CMD_SOURCE_BURST: return "SOURCE_BURST";
+    case CMD_SOURCE_STATUS: return "SOURCE_STATUS";
+    case CMD_LOCKIN_SET: return "LOCKIN_SET";
+    case CMD_LOCKIN_OFF: return "LOCKIN_OFF";
+    case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
+    case CMD_LOCKIN_RESET: return "LOCKIN_RESET";
+    case CMD_PLL_SET: return "PLL_SET";
+    case CMD_PLL_OFF: return "PLL_OFF";
+    case CMD_INPUT_REOPEN: return "INPUT_REOPEN";
+    case CMD_SYSFX_DISABLE: return "SYSFX_DISABLE";
+    case CMD_SYSFX_RESTORE: return "SYSFX_RESTORE";
+    case CMD_DEVICES_REFRESH: return "DEVICES_REFRESH";
+    case CMD_OUTPUT_REOPEN: return "OUTPUT_REOPEN";
+    case CMD_FRA_START: return "FRA_START";
+    case CMD_FRA_CANCEL: return "FRA_CANCEL";
+    case CMD_FRA_STATUS: return "FRA_STATUS";
+    case CMD_FRA_SWEEP_START: return "FRA_SWEEP_START";
+    case CMD_RESUME: return "RESUME";
+    case CMD_SHUTDOWN: return "SHUTDOWN";
+    default: return "UNKNOWN";
+    }
+}
+
+static const char* fra_state_name(FraRunState st) {
+    switch (st) {
+    case FRA_IDLE: return "idle";
+    case FRA_ALIGNING: return "aligning";
+    case FRA_MEASURING: return "measuring";
+    case FRA_ANALYZING: return "analyzing";
+    case FRA_COMPLETE: return "complete";
+    case FRA_CANCELLED: return "cancelled";
+    case FRA_FAILED: return "failed";
+    default: return "?";
+    }
+}
 
 static BOOL WINAPI on_ctrl(DWORD) {
     g_stop.store(1);
@@ -575,6 +641,9 @@ int main(int argc, char** argv) {
     if (in.slot >= 0) input_start(&in, &host);
     if (rslot >= 0) render_start();
     std::printf("running; Ctrl+C or the SHUTDOWN command stops the engine\n");
+    std::fflush(stdout);
+    FraRunState last_fra_state = FRA_IDLE;
+    uint64_t last_gaps = 0, last_repeats = 0, last_time_mm = 0, last_clipped = 0;
 
     // ---- main loop: commands, live processing, heartbeat, clients --------------------------------------------------
     const double limit = std::pow(10.0, o.limit_dbfs / 20.0);
@@ -596,7 +665,7 @@ int main(int argc, char** argv) {
             for (int& owner : tone_owner) owner = -1;
             for (int& owner : source_owner) owner = -1;
         }
-        return requested != urgent->stop_resumed.load(std::memory_order_acquire);
+        return queue && queue->stop_seen.load(std::memory_order_acquire) != seen_stop;
     };
     int fra_owner = -1;
     auto fail = [](CommandRecord* r, uint32_t* status, int32_t code, const char* text) {
@@ -622,10 +691,10 @@ int main(int argc, char** argv) {
         uint64_t number = 0;
         while (CommandRecord* r = command_next(&cmd, t, 1000, &since, &number)) {
             uint32_t status = CS_DONE;
-            const bool stopped = observe_stop();
-            if (stopped && (r->code == CMD_TONE_SET || r->code == CMD_SOURCE_SET ||
-                            r->code == CMD_FRA_START || r->code == CMD_FRA_SWEEP_START)) {
-                fail(r, &status, 6, "Stopped. Resume first.");
+            const bool settling = observe_stop();
+            if (settling && (r->code == CMD_TONE_SET || r->code == CMD_SOURCE_SET ||
+                             r->code == CMD_FRA_START || r->code == CMD_FRA_SWEEP_START)) {
+                fail(r, &status, 6, "Stop still settling. Try again.");
                 command_finish(&cmd, r, number, status);
                 continue;
             }
@@ -1225,22 +1294,8 @@ int main(int argc, char** argv) {
                 reply(r, 0, "Cancellation requested.");
                 break;
             case CMD_RESUME:
-                if (static_cast<uint64_t>(r->iargs[0]) != seen_stop) {
-                    fail(r, &status, 6, "A newer Stop was requested.");
-                    break;
-                }
-                if (stopped && (fra.worker.joinable() ||
-                    (queue && (queue->stop_seen.load(std::memory_order_acquire) != seen_stop ||
-                               queue->head.load(std::memory_order_acquire) != queue->tail.load(std::memory_order_acquire))))) {
-                    fail(r, &status, 6, "Stop still settling. Try again.");
-                    break;
-                }
-                if (stopped && live_ready) {
-                    live.reader.next_index = ring_write_count(&live.in->ring);
-                    live.reader.pending_break = true;
-                }
                 urgent->stop_resumed.store(seen_stop, std::memory_order_release);
-                reply(r, 0, "Analysis resumed.");
+                reply(r, 0, "Output ready.");
                 break;
             case CMD_FRA_STATUS: {
                 // Publish the data before reporting completion, even if the worker finished during the command loop.
@@ -1270,9 +1325,24 @@ int main(int argc, char** argv) {
                 status = CS_UNKNOWN;
                 break;
             }
+            const bool quiet = (r->code == CMD_PING || r->code == CMD_SOURCE_STATUS || r->code == CMD_FRA_STATUS) &&
+                               status == CS_DONE;
+            if (!quiet) {
+                log_status("cmd %s (target %u): %s%s%s", command_code_name(r->code), r->target,
+                           status == CS_DONE ? "ok" : "error",
+                           r->reply[0] ? " - " : "", r->reply);
+            }
             command_finish(&cmd, r, number, status);
         }
-        if (live_ready && !observe_stop()) {
+        {
+            const FraRunState cur_fra = fra.state.load(std::memory_order_acquire);
+            if (cur_fra != last_fra_state) {
+                last_fra_state = cur_fra;
+                log_status("FRA state -> %s%s%s", fra_state_name(cur_fra),
+                           fra.message && fra.message[0] ? ": " : "", fra.message ? fra.message : "");
+            }
+        }
+        if (live_ready) {
             // The generator trigger follows its tone: when the render thread has published a new reference for it
             // (a new frequency, or the tone started or stopped), the scope is set again.
             if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
@@ -1314,13 +1384,16 @@ int main(int argc, char** argv) {
                     continue;
                 }
                 uint64_t beat = c->heartbeat.load(std::memory_order_acquire);
+                if (beat_seen_ms[i] == 0) {
+                    log_status("client %u (%s, pid %u) connected", i, c->name, c->pid);
+                }
                 if (beat != last_beat[i] || beat_seen_ms[i] == 0) {
                     last_beat[i] = beat;
                     beat_seen_ms[i] = t;
                 }
                 if (t - beat_seen_ms[i] > 3000 || !process_alive(c->pid)) {
                     if (fra_owner == static_cast<int>(i)) fra_cancel(fra, queue);
-                    std::printf("client %u (%s) stopped; its slot is freed\n", i, c->name);
+                    log_status("client %u (%s) stopped; its slot is freed", i, c->name);
                     for (uint32_t k = 0; k < kMaxTones; ++k)
                         if (tone_owner[k] == static_cast<int>(i)) {
                             GenCommand off = {};
@@ -1347,6 +1420,28 @@ int main(int argc, char** argv) {
                     }
                     c->in_use.store(0, std::memory_order_release);
                     beat_seen_ms[i] = 0;
+                }
+            }
+            if (in.slot >= 0) {
+                const StreamStatus* st = host_status(&host, in.slot);
+                if (st->gap_events != last_gaps || st->repeated_packets != last_repeats ||
+                    st->time_mismatches != last_time_mm) {
+                    log_status("input warnings: gaps=%llu repeated=%llu time_mismatches=%llu",
+                               static_cast<unsigned long long>(st->gap_events),
+                               static_cast<unsigned long long>(st->repeated_packets),
+                               static_cast<unsigned long long>(st->time_mismatches));
+                    last_gaps = st->gap_events;
+                    last_repeats = st->repeated_packets;
+                    last_time_mm = st->time_mismatches;
+                }
+            }
+            if (rslot >= 0) {
+                const uint64_t cl = host.slots[rslot].output.counters.clipped_samples.load(std::memory_order_relaxed);
+                if (cl != last_clipped) {
+                    log_status("output level limit clipped %llu samples (+%llu)",
+                               static_cast<unsigned long long>(cl),
+                               static_cast<unsigned long long>(cl - last_clipped));
+                    last_clipped = cl;
                 }
             }
         }

@@ -55,6 +55,10 @@ SEND_QUEUE = 64  # messages waiting for one page, about two seconds of its trace
 SEND_TIMEOUT_S = 5.0  # a page that takes longer than this to take one message is closed
 
 
+def _log(msg):
+    print(f"[{time.strftime('%H:%M:%S')}] [gateway] {msg}", flush=True)
+
+
 class PageSender:
     """The messages waiting for one page and the task that writes them to its WebSocket.
 
@@ -317,6 +321,7 @@ class Gateway:
         if (text, level) != (self.status, self.level):
             self.status, self.level = text, level
             self.state_dirty = True
+            _log(f"status ({level}): {text}")
 
     def _input_slot(self):
         for i in range(int(self.state["stream_count"]) if self.state is not None else 0):
@@ -364,6 +369,7 @@ class Gateway:
             self._configure_spectrogram()
             self.sent_scope = self.sent_spec = None
             self.state_dirty = True
+            _log(f"input stream attached: {_text(s['device_name'])} ({self.stream.rate} Hz, {self.stream.channels} ch)")
         rname = _text(st["results_mapping"])
         if rname != self.results_name:
             self._close_results()
@@ -372,6 +378,7 @@ class Gateway:
                     self.results = ResultsMapping(rname)
                     self.results_name = rname
                     self._spawn(self._engine_setup())
+                    _log(f"results mapping attached: {rname}")
                 except (FileNotFoundError, ValueError):
                     self.results = None  # not complete yet: tried again at the next check
             self.state_dirty = True
@@ -722,7 +729,6 @@ class Gateway:
             self.scope.run_state if self.scope is not None else "running")
         if self.engine is not None:
             m["engine"] = {"pid": self.engine.pid, "heartbeat_ms": self.engine.heartbeat_ms}
-        m["engine_stopped"] = self.engine is not None and self.engine.stop_state()[1]
         if self.state is not None:
             i, s = self._input_slot()
             if i is not None:
@@ -872,11 +878,7 @@ class Gateway:
         if action == "gate":
             impulse = self.impulse
             revision = m.get("revision")
-            engine = self.engine
-            stop_state = engine.stop_state() if engine is not None else None
-            if not stop_state or stop_state[1]:
-                result = {"type": "fra_gate", "error": "Analysis stopped. Resume first."}
-            elif impulse is None or impulse.run != m.get("run"):
+            if impulse is None or impulse.run != m.get("run"):
                 result = {"type": "fra_gate", "error": "The impulse response is no longer available."}
             else:
                 try:
@@ -885,8 +887,6 @@ class Gateway:
                                                      m.get("at_peak") is True)
                 except ValueError as e:
                     result = {"type": "fra_gate", "error": str(e)}
-                if engine is not self.engine or engine.stop_state() != stop_state:
-                    result = {"type": "fra_gate", "error": "Analysis stopped."}
             await self._broadcast(json.dumps({**result, "revision": revision}, allow_nan=False), sockets=[ws])
             return
         if action == "cancel":
@@ -945,13 +945,7 @@ class Gateway:
                             self.results is not None and "fra" in self.results.slots):
                         t_fra = t + 0.25
                         self._spawn(self._poll_fra())
-                    analysis_stopped = self.engine.stop_state()[1]
-                    if analysis_stopped:
-                        for reader in (self.reader, self.outmon.reader if self.outmon is not None else None):
-                            if reader is not None:
-                                reader.start_at(reader.s.write_count())
-                                reader.pending_break = True
-                    if not analysis_stopped and self.reader is not None:
+                    if self.reader is not None:
                         self._read()
                         if self.running and self.sockets:
                             await self._send_traces()
@@ -960,7 +954,7 @@ class Gateway:
                         if self.sockets and t >= t_readout:
                             t_readout = t + 0.2
                             await self._broadcast(self._readout())
-                    if not analysis_stopped and self.outmon is not None:
+                    if self.outmon is not None:
                         self.outmon.poll()
                         await self._send_preview()
                         if t >= t_out:
@@ -1213,8 +1207,14 @@ class Gateway:
             t["on"] = on
             t["applied_dbfs"] = 20.0 * math.log10(r["results"][1]) if on and r["results"][1] > 0 else None
             t["message"] = r["reply"]
+            if on:
+                bin_s = f" (bin {t['fft_bin']})" if t["lock_fft_bin"] and t["fft_bin"] is not None else ""
+                _log(f"tone on: {t['freq_hz']:.3f} Hz{bin_s}, {t['dbfs']:.1f} dBFS, mask={t['channels']}")
+            else:
+                _log("tone off")
         else:
             t["message"] = r["reply"] or f"status {r['status']}"
+            _log(f"tone error: {t['message']}")
 
     async def _input(self, m):
         """The page's requests about Windows' processing of the input (interfaces.md Section 17.3)."""
@@ -1423,23 +1423,22 @@ def make_app(gw):
         engine = gw.engine
         if engine is None:
             return web.json_response({"message": "Engine disconnected."}, status=503)
-        if request.path == "/stop":
-            generation = engine.stop_now()
-            gw.tone.update(on=False, applied_dbfs=None)
-            for source in gw.sources:
-                source.update(on=False, applied_db=None)
-            gw.source_playing = 0
-            gw.state_dirty = True
-            return web.json_response({"generation": generation, "message": "Stop sent."})
-        generation, _ = engine.stop_state()
-        reply = await gw._cmd(L.CMD_RESUME, iargs=(generation,))
+        generation = engine.stop_now()
+        gw.tone.update(on=False, applied_dbfs=None)
+        for source in gw.sources:
+            source.update(on=False, applied_db=None)
+        gw.source_playing = 0
         gw.state_dirty = True
-        return web.json_response({"message": reply["reply"]}, status=200 if gw._ok(reply) else 409)
+        if not gw.fra_polling and gw._wanted("fra") and gw.results is not None and "fra" in gw.results.slots:
+            gw._spawn(gw._poll_fra())
+        _log(f"stop output sent (generation {generation})")
+        return web.json_response({"generation": generation, "message": "Output stopped."})
 
     async def ws_handler(request):
         ws = web.WebSocketResponse(heartbeat=10.0, max_msg_size=1 << 16)
         await ws.prepare(request)
         gw._add_socket(ws, request.transport)
+        _log(f"page connected ({len(gw.sockets)} open)")
         gw.state_dirty = True
         gw.sent_scope = gw.sent_spec = None
         for view in ("scope", "spectrum"):  # the latest traces, so that a new page does not wait for the next ones
@@ -1462,6 +1461,7 @@ def make_app(gw):
             sender = gw._drop_socket(ws)
             if sender is not None:
                 sender.stop()
+            _log(f"page disconnected ({len(gw.sockets)} open)")
         return ws
 
     @web.middleware
@@ -1477,7 +1477,6 @@ def make_app(gw):
     app.router.add_get("/lockin", lockin_page)
     app.router.add_get("/fra", fra_page)
     app.router.add_post("/stop", stop_control)
-    app.router.add_post("/resume", stop_control)
     app.router.add_get("/fra/impulse/{run}", impulse_data)
     app.router.add_get("/theme.css", theme)
     app.router.add_get("/favicon.ico", lambda request: web.Response(status=204))  # no icon; spares a 404
@@ -1507,7 +1506,7 @@ def main():
     ap.add_argument("--fps", type=float, default=30.0, help="trace updates per second")
     a = ap.parse_args()
     gw = Gateway(a.fps)
-    print(f"accent {gw.accent['AccentDark1']} ({gw.accent['source']}); open http://{a.host}:{a.port}/")
+    _log(f"accent {gw.accent['AccentDark1']} ({gw.accent['source']}); open http://{a.host}:{a.port}/")
     web.run_app(make_app(gw), host=a.host, port=a.port, print=None)
 
 
