@@ -16,3 +16,8 @@ struct DelayEstimate {
 // the capture or render threads.
 DelayEstimate estimate_delay(const float* x, uint64_t nx, const float* y, uint64_t ny, int64_t min_lag,
                              int64_t max_lag);
+
+// The same, and the correlation r[l] / sqrt(sum x^2 sum y^2) for every lag min_lag .. max_lag in curve (which holds
+// max_lag - min_lag + 1 values; lags outside the possible range get 0), to inspect peaks that lie close together.
+DelayEstimate estimate_delay_curve(const float* x, uint64_t nx, const float* y, uint64_t ny, int64_t min_lag,
+                                   int64_t max_lag, double* curve);

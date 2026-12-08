@@ -183,8 +183,11 @@ int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errl
     s->buffer_frames = frames;
     wasapi_parse_format(&fmt, &s->rate, &s->channels, &s->format, &s->valid_bits);
     s->buffer_100ns = static_cast<uint64_t>(10000000.0 * frames / s->rate + 0.5);
-    s->period_100ns = (s->share == SHARE_EXCLUSIVE && s->wait == WAIT_EVENT) ? s->buffer_100ns
-                                                                              : static_cast<uint64_t>(def_period);
+    // The period in use: the buffer duration in event-driven exclusive mode, the requested period (as Windows may
+    // clamp it, the packet sizes show the period granted) or the default otherwise.
+    if (s->share == SHARE_EXCLUSIVE && s->wait == WAIT_EVENT) s->period_100ns = s->buffer_100ns;
+    else if (s->share == SHARE_EXCLUSIVE && cfg->period_100ns > 0) s->period_100ns = cfg->period_100ns;
+    else s->period_100ns = static_cast<uint64_t>(def_period);
 
     if (s->wait == WAIT_EVENT) {
         HANDLE ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -362,7 +365,10 @@ int wasapi_render_loop(WasapiStream* s, Output* out, std::atomic<int>* stop, lon
                 end = (hr == AUDCLNT_E_DEVICE_INVALIDATED) ? LOOP_DEVICE_LOST : LOOP_ERROR;
                 break;
             }
-            if (padding == 0)  // the queue was found empty: the device ran dry or is about to
+            // The queue found empty while the play position has caught up with the frames written: the device ran
+            // dry or is about to. (A padding of 0 alone is not enough: some drivers take frames into a buffer of their
+            // own ahead of playing them, which empties the endpoint buffer while much is still queued.)
+            if (padding == 0 && written <= play + cfg->tolerance_frames)
                 event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), qpc, out->session, 0,
                             play, "empty");
             if (padding < target) n = target - padding;

@@ -195,18 +195,57 @@ static bool coarse_offset(StreamViews* rv, StreamViews* cv, uint32_t rate, doubl
     return true;
 }
 
+// Statistics of the block records: the output queue at each write (output index minus play position) and the size of
+// the input packets (the device period actually used).
+struct Stats {
+    double min, median, max;
+    uint64_t n;
+};
+
+static Stats stats_of(std::vector<double> v) {
+    Stats st = {0, 0, 0, v.size()};
+    if (v.empty()) return st;
+    std::sort(v.begin(), v.end());
+    st.min = v.front();
+    st.max = v.back();
+    st.median = v[v.size() / 2];
+    return st;
+}
+
+static std::vector<BlockRecord> all_blocks(StreamViews* v) {
+    std::vector<BlockRecord> r(v->blocks.capacity);
+    bool complete = false;
+    uint64_t n = blocks_copy_since(&v->blocks, 0, r.data(), r.size(), &complete);
+    r.resize(static_cast<size_t>(n));
+    return r;
+}
+
+static void write_blocks(const std::string& path, const std::vector<BlockRecord>& r) {
+    FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) return;
+    std::fprintf(f, "first_index,device_position,qpc_100ns,frames,flags\n");
+    for (const BlockRecord& b : r)
+        std::fprintf(f, "%llu,%llu,%llu,%u,%u\n", static_cast<unsigned long long>(b.first_index),
+                     static_cast<unsigned long long>(b.device_position), static_cast<unsigned long long>(b.qpc_100ns),
+                     b.frames, b.flags);
+    std::fclose(f);
+}
+
 struct Burst {
     uint64_t start, frames;
 };
 
 static DelayEstimate fine_offset(const std::vector<float>& out, const std::vector<float>& in, const Burst& b,
-                                 double coarse, int64_t window) {
+                                 double coarse, int64_t window, std::vector<double>* curve, int64_t* curve_from) {
     // Output frames of the burst's middle against input frames around where the coarse offset puts them.
     uint64_t a = b.start + b.frames / 4, len = b.frames / 2;
     int64_t from = static_cast<int64_t>(a) + static_cast<int64_t>(std::llround(coarse)) - window;
     DelayEstimate bad = {false, 0, 0, 0};
     if (from < 0 || a + len > out.size() || static_cast<uint64_t>(from) + len + 2 * window > in.size()) return bad;
-    DelayEstimate d = estimate_delay(out.data() + a, len, in.data() + from, len + 2 * window, 0, 2 * window);
+    curve->assign(static_cast<size_t>(2 * window + 1), 0.0);
+    DelayEstimate d =
+        estimate_delay_curve(out.data() + a, len, in.data() + from, len + 2 * window, 0, 2 * window, curve->data());
+    *curve_from = from - static_cast<int64_t>(a);  // the offset of curve[0]
     d.lag += static_cast<double>(from) - static_cast<double>(a);
     return d;
 }
@@ -376,14 +415,49 @@ int main(int argc, char** argv) {
         return 1;
     }
     const int64_t window = fs / 4;
-    DelayEstimate da = fine_offset(out, in, first, coarse, window);
-    DelayEstimate db = fine_offset(out, in, last, coarse, window);
+    std::vector<double> curve_a, curve_b;
+    int64_t from_a = 0, from_b = 0;
+    DelayEstimate da = fine_offset(out, in, first, coarse, window, &curve_a, &from_a);
+    DelayEstimate db = fine_offset(out, in, last, coarse, window, &curve_b, &from_b);
     const double span_s = static_cast<double>(last.start - first.start) / fs;
-    const double drift_ppm = (da.ok && db.ok) ? (db.lag - da.lag) / (span_s * fs) * 1e6 : 0.0;
-    std::printf("offset Delta: coarse %.1f frames from the time stamps; first burst %.3f (quality %.3f), last burst %.3f "
-                "(quality %.3f); change %.3f frames over %.1f s (%.2f ppm)\n",
-                coarse, da.lag, da.quality, db.lag, db.quality, db.lag - da.lag, span_s, drift_ppm);
+    // The change of the offset from the shapes of the two correlation curves: each curve is taken +-200 frames around
+    // its own highest peak, and the shift that lines the second up with the first corrects the difference of the
+    // peaks. Through a room, several peaks of nearly equal height lie a few frames apart, so the highest peak alone
+    // can jump between them; the whole shape does not.
+    double shape_change = 0.0, shape_quality = 0.0;
+    if (da.ok && db.ok) {
+        const int64_t centre = static_cast<int64_t>(std::llround(da.lag)), half = 200;
+        const int64_t centre_b = static_cast<int64_t>(std::llround(db.lag));
+        std::vector<float> ca(2 * half + 1), cb(2 * half + 1);
+        for (int64_t d = -half; d <= half; ++d) {
+            int64_t ia = centre + d - from_a, ib = centre_b + d - from_b;
+            ca[d + half] = (ia >= 0 && ia < static_cast<int64_t>(curve_a.size())) ? static_cast<float>(curve_a[ia]) : 0.f;
+            cb[d + half] = (ib >= 0 && ib < static_cast<int64_t>(curve_b.size())) ? static_cast<float>(curve_b[ib]) : 0.f;
+        }
+        DelayEstimate dc = estimate_delay(ca.data(), ca.size(), cb.data(), cb.size(), -50, 50);
+        shape_change = static_cast<double>(centre_b - centre) + dc.lag;
+        shape_quality = dc.quality;
+    }
+    const double drift_ppm = shape_change / (span_s * fs) * 1e6;
+    std::printf("offset Delta: coarse %.1f frames from the time stamps; highest peak %.3f at the first burst (quality "
+                "%.3f), %.3f at the last (quality %.3f)\n",
+                coarse, da.lag, da.quality, db.lag, db.quality);
+    std::printf("change of the offset from the curves' shapes: %.3f frames over %.1f s (%.2f ppm, shape match %.3f)\n",
+                shape_change, span_s, drift_ppm, shape_quality);
 
+    std::vector<BlockRecord> rblocks = all_blocks(&rsl->views), cblocks = all_blocks(&csl->views);
+    std::vector<double> queue, packets;
+    for (const BlockRecord& b : rblocks)
+        if (b.qpc_100ns != 0 && b.frames > 0 && !(b.flags & BLK_GAP) && b.first_index >= b.device_position)
+            queue.push_back(static_cast<double>(b.first_index - b.device_position));
+    for (const BlockRecord& b : cblocks)
+        if (b.frames > 0 && !(b.flags & BLK_GAP)) packets.push_back(static_cast<double>(b.frames));
+    const Stats qs = stats_of(queue), ps = stats_of(packets);
+    const double hidden_ms = (da.lag - coarse) / fs * 1e3;
+    std::printf("output queue at each write: %.0f / %.0f / %.0f frames (min / median / max) = %.1f / %.1f / %.1f ms\n",
+                qs.min, qs.median, qs.max, qs.min / fs * 1e3, qs.median / fs * 1e3, qs.max / fs * 1e3);
+    std::printf("input packets: %.0f / %.0f / %.0f frames (min / median / max)\n", ps.min, ps.median, ps.max);
+    std::printf("latency outside the time stamps (measured offset minus coarse offset): %.2f ms\n", hidden_ms);
     std::vector<double> gain(o.steps), phase(o.steps), gain_rec(o.steps), phase_rec(o.steps);
     for (uint32_t k = 0; k < o.steps; ++k) {
         double f;
@@ -391,7 +465,7 @@ int main(int argc, char** argv) {
         gen_step_info(&gen, sweep, k, &f, &step, &st, &ws, &wl);
         // The offset at this step, interpolated between the two bursts (constant if the clocks are one).
         double frac = static_cast<double>(st - first.start) / static_cast<double>(last.start - first.start);
-        double dk = da.lag + frac * (db.lag - da.lag);
+        double dk = da.lag + frac * shape_change;
         int64_t di = static_cast<int64_t>(std::llround(dk));
         DemodRef ref = {st + di, 0, step, -2.0 * kPi * f * (dk - di) / fs};
         Demod d;
@@ -443,13 +517,17 @@ int main(int argc, char** argv) {
             std::fprintf(f,
                          "  \"delta_coarse\": %.3f,\n  \"delta_first\": %.4f,\n  \"delta_first_quality\": %.4f,\n"
                          "  \"delta_last\": %.4f,\n  \"delta_last_quality\": %.4f,\n  \"burst_span_s\": %.4f,\n"
+                         "  \"shape_change_frames\": %.4f,\n  \"shape_match\": %.4f,\n"
                          "  \"drift_ppm\": %.4f,\n  \"render_stall_at_s\": %.3f,\n  \"render_stall_ms\": %.1f,\n"
                          "  \"output_frames\": %llu,\n  \"output_underruns\": %llu,\n  \"output_skipped_frames\": %llu,\n"
                          "  \"output_clipped_samples\": %llu,\n  \"output_rate_hz\": %.3f,\n  \"input_frames\": %llu,\n"
                          "  \"input_gaps\": %llu,\n  \"input_repeats_dropped\": %llu,\n"
                          "  \"input_positions_corrected\": %llu,\n  \"input_sessions\": %u,\n  \"input_rate_hz\": %.3f,\n"
-                         "  \"steps\": %u,\n  \"recorded_reference\": %s\n}\n",
-                         coarse, da.lag, da.quality, db.lag, db.quality, span_s, drift_ppm, o.stall_at_s, o.stall_ms,
+                         "  \"steps\": %u,\n  \"recorded_reference\": %s,\n"
+                         "  \"queue_frames_min\": %.0f,\n  \"queue_frames_median\": %.0f,\n  \"queue_frames_max\": %.0f,\n"
+                         "  \"input_packet_frames_median\": %.0f,\n  \"latency_outside_timestamps_ms\": %.3f\n}\n",
+                         coarse, da.lag, da.quality, db.lag, db.quality, span_s, shape_change, shape_quality, drift_ppm,
+                         o.stall_at_s, o.stall_ms,
                          static_cast<unsigned long long>(rst->write_count),
                          static_cast<unsigned long long>(rst->gap_events),
                          static_cast<unsigned long long>(rst->gap_frames),
@@ -458,10 +536,25 @@ int main(int argc, char** argv) {
                          static_cast<unsigned long long>(cst->gap_events),
                          static_cast<unsigned long long>(cst->repeated_packets),
                          static_cast<unsigned long long>(cst->position_corrections), cst->session,
-                         cst->measured_rate_hz, o.steps, o.recorded_ref ? "true" : "false");
+                         cst->measured_rate_hz, o.steps, o.recorded_ref ? "true" : "false", qs.min, qs.median,
+                         qs.max, ps.median, hidden_ms);
             std::fclose(f);
         }
-        std::printf("wrote %s/response.csv and summary.json\n", o.out_dir);
+        write_blocks(dir + "/blocks_output.csv", rblocks);
+        f = std::fopen((dir + "/correlation.csv").c_str(), "w");  // around the peaks: +-200 frames
+        if (f && !curve_a.empty() && !curve_b.empty()) {
+            std::fprintf(f, "offset_frames,first_burst,last_burst\n");
+            int64_t centre = static_cast<int64_t>(std::llround(da.lag));
+            for (int64_t d = centre - 200; d <= centre + 200; ++d) {
+                int64_t ia = d - from_a, ib = d - from_b;
+                double va = (ia >= 0 && ia < static_cast<int64_t>(curve_a.size())) ? curve_a[ia] : 0.0;
+                double vb = (ib >= 0 && ib < static_cast<int64_t>(curve_b.size())) ? curve_b[ib] : 0.0;
+                std::fprintf(f, "%lld,%.6e,%.6e\n", static_cast<long long>(d), va, vb);
+            }
+        }
+        if (f) std::fclose(f);
+        write_blocks(dir + "/blocks_input.csv", cblocks);
+        std::printf("wrote %s/response.csv, summary.json and the block logs\n", o.out_dir);
     }
     host_close(&host);
     gen_free(&gen);

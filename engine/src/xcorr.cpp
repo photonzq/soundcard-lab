@@ -7,6 +7,11 @@
 
 DelayEstimate estimate_delay(const float* x, uint64_t nx, const float* y, uint64_t ny, int64_t min_lag,
                              int64_t max_lag) {
+    return estimate_delay_curve(x, nx, y, ny, min_lag, max_lag, nullptr);
+}
+
+DelayEstimate estimate_delay_curve(const float* x, uint64_t nx, const float* y, uint64_t ny, int64_t min_lag,
+                                   int64_t max_lag, double* curve) {
     DelayEstimate res = {false, 0.0, 0.0, 0.0};
     if (nx == 0 || ny == 0) return res;
     uint64_t n = 1;
@@ -37,6 +42,13 @@ DelayEstimate estimate_delay(const float* x, uint64_t nx, const float* y, uint64
     auto at = [&](int64_t l) -> double { return l >= 0 ? r[static_cast<size_t>(l)] : r[static_cast<size_t>(n + l)]; };
     int64_t lo = min_lag > -static_cast<int64_t>(nx - 1) ? min_lag : -static_cast<int64_t>(nx - 1);
     int64_t hi = max_lag < static_cast<int64_t>(ny - 1) ? max_lag : static_cast<int64_t>(ny - 1);
+    if (curve != nullptr) {
+        double ey = 0.0;
+        for (uint64_t i = 0; i < ny; ++i) ey += double{y[i]} * y[i];
+        double norm = (ex > 0 && ey > 0) ? 1.0 / std::sqrt(ex * ey) : 0.0;
+        for (int64_t l = min_lag; l <= max_lag; ++l)
+            curve[l - min_lag] = (l >= lo && l <= hi) ? at(l) * norm : 0.0;
+    }
     if (lo > hi) return res;
     int64_t best = lo;
     for (int64_t l = lo; l <= hi; ++l)
