@@ -4,8 +4,6 @@ The spectrum follows the conventions of engine/src/spectrum.h, which are those o
 windows, the mean of each segment removed, segments of nfft samples advanced by nfft / 2, and the one-sided power
 spectrum, in which a sine of amplitude A centred on a bin reads A^2 / 2 (full scale = sample value 1). It is shown in
 dB relative to full scale with a full-scale sine at 0 dBFS (AES17), that is 10 log10(P / 0.5)."""
-from collections import deque
-
 import numpy as np
 
 WINDOWS = {  # cosine-sum coefficients, as in scipy.signal.windows and engine/src/spectrum.cpp
@@ -313,7 +311,7 @@ class Spectrogram:
         self.acc += p
         self.acc_n += 1
         if self.acc_n == self.average:
-            row = 10.0 * np.log10(np.maximum(self.acc / self.average, 1e-30) / 0.5)
+            row = 10.0 * np.log10(np.maximum(self.acc / self.average, 0.5e-30) / 0.5)
             self.rows.append(row.astype(np.float32))
             self.flags.append(1 if self.after_break else 0)
             self.times.append(end_index / self.rate)
@@ -338,58 +336,146 @@ class Spectrogram:
         return rows, flags, t0
 
 
+AVERAGE_MODES = ("linear", "exponential", "peak", "none")
+LENGTHS = ("unbounded", "count", "seconds")
+CROSS_KINDS = ("off", "magnitude", "real")
+
+
+def segments_for_seconds(seconds, rate, nfft, hop):
+    """Segments whose data lie within `seconds` of continuous data: max(1, floor((T fs - nfft) / hop) + 1)."""
+    return max(1, int(np.floor((seconds * rate - nfft) / hop)) + 1)
+
+
 class Spectrum:
-    """Averaged spectrum of every channel, from continuous pieces of data; the partial segment is dropped at a break
-    and the average keeps the newest `averages` segments."""
+    """Averaged spectrum of every channel and, if asked, the averaged cross-spectrum of a pair of channels.
+
+    Segments of nfft samples advance by nfft / 2; at a break the partial segment is dropped and the average goes on.
+    The averaging follows engine/src/spectrum.cpp (process_segment, welch_feed) step for step:
+
+    - 'linear': the mean of the segments since the last clear; with a length N > 0 it stops at N segments
+      (complete) and later segments are formed but not added;
+    - 'exponential': the mean up to N segments, then each new segment weighted by 1/N (time constant N segments);
+    - 'peak': the largest value of each bin;
+    - 'none': the latest segment.
+
+    The length is unbounded (linear only: the average runs until it is stopped), a number of segments, or a duration
+    converted to segments with segments_for_seconds. `hold` stops adding segments without clearing.
+
+    The cross-spectrum of channels a and b is G_ab = conj(X_a) X_b, averaged as a complex number with the same
+    weights (peak hold averages it linearly, as engine/src/xspectrum.cpp does), in the one-sided power scaling of
+    the spectrum: the same sine of amplitude A on both channels reads A^2 / 2. Noise that the two channels do not
+    share averages out of it as 1 / sqrt(N) in magnitude, while what they share stays (E. Rubiola, F. Vernotte, "The
+    cross-spectrum experimental method", arXiv:1003.0113, Section 3). It is shown as |G_ab| or as max(Re G_ab, 0+),
+    the real part of the average with negative values replaced by the smallest positive number (Section 6.6)."""
 
     def __init__(self, rate, channels):
         self.rate = rate
         self.channels = channels
-        self.configure(nfft=8192, window_kind="flattop", averages=4)
+        self.nfft, self.window_kind = 8192, "flattop"
+        self.mode, self.length_by, self.count, self.seconds = "linear", "unbounded", 100, 1.0
+        self.cross, self.pair = "off", (0, min(1, channels - 1))
+        self.hold = False
+        self.version = 0
+        self._setup()
 
-    def configure(self, nfft=None, window_kind=None, averages=None):
-        changed = False
+    def configure(self, nfft=None, window_kind=None, mode=None, length_by=None, count=None, seconds=None, cross=None,
+                  pair=None):
+        setup = clear = False
         if nfft is not None:
             nfft = int(nfft)
-            if nfft & (nfft - 1) == 0 and 256 <= nfft <= 1 << 18:
-                changed |= nfft != getattr(self, "nfft", None)
-                self.nfft = nfft
-        if window_kind in WINDOWS:
-            changed |= window_kind != getattr(self, "window_kind", None)
-            self.window_kind = window_kind
-        if averages is not None:
-            self.averages = int(min(max(averages, 1), 1000))
-            if hasattr(self, "segs"):
-                while len(self.segs) > self.averages:
-                    self.segs.popleft()
-        if changed or not hasattr(self, "segs"):
-            self.w = window(self.window_kind, self.nfft)
-            self.sum_w = self.w.sum()
-            self.enbw_bins = self.nfft * np.sum(self.w ** 2) / self.sum_w ** 2
-            self.seg = np.zeros((self.nfft, self.channels), dtype=np.float64)
-            self.fill = 0
-            self.next_index = None
-            self.segs = deque()
-            self.total = 0  # segments completed since this configuration
-            self.version = getattr(self, "version", 0) + 1
+            if nfft & (nfft - 1) == 0 and 256 <= nfft <= 1 << 18 and nfft != self.nfft:
+                self.nfft, setup = nfft, True
+        if window_kind in WINDOWS and window_kind != self.window_kind:
+            self.window_kind, setup = window_kind, True
+        if mode in AVERAGE_MODES and mode != self.mode:
+            self.mode, clear = mode, True
+        if length_by in LENGTHS:
+            self.length_by = length_by
+        if count is not None:
+            self.count = int(min(max(int(count), 1), 10 ** 7))
+        if seconds is not None:
+            self.seconds = float(min(max(float(seconds), 1e-3), 86400.0))
+        if cross in CROSS_KINDS and cross != self.cross:
+            self.cross, clear = cross, True
+        if pair is not None:
+            a, b = (int(pair[0]), int(pair[1]))
+            if 0 <= a < self.channels and 0 <= b < self.channels and a != b and (a, b) != self.pair:
+                self.pair, clear = (a, b), True
+        if self.channels < 2:
+            self.cross = "off"  # a cross-spectrum needs two channels
+        if setup:
+            self._setup()
+        elif clear:
+            self.clear()
+
+    def _setup(self):
+        self.w = window(self.window_kind, self.nfft)
+        self.sum_w = self.w.sum()
+        self.enbw_bins = self.nfft * np.sum(self.w ** 2) / self.sum_w ** 2
+        self.hop = self.nfft // 2
+        self.seg = np.zeros((self.nfft, self.channels), dtype=np.float64)
+        self.fill = 0
+        self.next_index = None
+        scale = np.full(self.nfft // 2 + 1, 2.0 / self.sum_w ** 2)
+        scale[0] = scale[-1] = 1.0 / self.sum_w ** 2  # DC and Nyquist are not doubled
+        self.scale = scale
+        self.clear()
 
     def clear(self):
-        self.segs.clear()
-        self.fill = 0
+        """Drop the average (the partial segment is kept, as the data still follow on)."""
+        self.acc = None
+        self.accx = None
+        self.segments = 0
+        self.total = 0  # segments added since the last clear (as segments, but counting on in 'none')
+        self.hold = False
         self.version += 1
 
+    @property
+    def target(self):
+        """N, the engine's average_count: 0 for an unbounded linear average."""
+        if self.length_by == "seconds":
+            return segments_for_seconds(self.seconds, self.rate, self.nfft, self.hop)
+        if self.length_by == "unbounded" and self.mode == "linear":
+            return 0
+        return self.count
+
+    @property
+    def complete(self):
+        return self.mode == "linear" and self.target > 0 and self.segments >= self.target
+
+    @property
+    def data_seconds(self):
+        """Length of continuous data the averaged segments span (without breaks)."""
+        return 0.0 if self.segments == 0 else ((self.segments - 1) * self.hop + self.nfft) / self.rate
+
     def _segment_done(self):
-        x = self.seg - self.seg.mean(axis=0)
-        X = np.fft.rfft(x * self.w[:, None], axis=0)
-        p = (np.abs(X) ** 2) / self.sum_w ** 2
-        p[1:-1] *= 2.0  # one-sided; the Nyquist bin of an even nfft is not doubled
-        self.segs.append(p.T.copy())
-        self.total += 1
-        while len(self.segs) > self.averages:
-            self.segs.popleft()
-        hop = self.nfft // 2
-        self.seg[:hop] = self.seg[hop:]
-        self.fill = hop
+        if not (self.complete or self.hold):
+            x = self.seg - self.seg.mean(axis=0)
+            X = np.fft.rfft(x * self.w[:, None], axis=0)  # bins x channels
+            p = (X.real ** 2 + X.imag ** 2).T  # channels x bins, not yet scaled (as the engine's accumulator)
+            m, n = self.segments, self.target
+            w = 1.0 / (m + 1)  # the mean of m + 1 segments
+            if self.mode == "exponential" and n > 0 and m + 1 > n:
+                w = 1.0 / n
+            replace = self.mode == "none" or m == 0
+            if replace:
+                self.acc = p
+            elif self.mode == "peak":
+                np.maximum(self.acc, p, out=self.acc)
+            else:
+                self.acc += (p - self.acc) * w
+            if self.cross != "off":
+                a, b = self.pair
+                c = np.conj(X[:, a]) * X[:, b]
+                if replace:
+                    self.accx = c
+                else:
+                    self.accx += (c - self.accx) * w
+            self.segments = 1 if self.mode == "none" else m + 1
+            self.total += 1
+        keep = self.nfft - self.hop
+        self.seg[:keep] = self.seg[self.hop:]
+        self.fill = keep
 
     def feed(self, first_index, data, pieces):
         for p_first, p_frames, after_break in pieces:
@@ -408,16 +494,29 @@ class Spectrum:
             self.next_index = p_first + p_frames
 
     def power(self):
-        """Mean one-sided power spectrum, channels x bins (FS^2), or None before the first segment."""
-        if not self.segs:
+        """One-sided power spectrum of every channel, channels x bins (FS^2), or None before the first segment."""
+        if self.acc is None:
             return None
-        return np.mean(np.stack(self.segs), axis=0)
+        return self.acc * self.scale
+
+    def cross_power(self):
+        """Averaged cross-spectrum G_ab of the pair, complex, bins (FS^2), or None."""
+        if self.accx is None or self.cross == "off":
+            return None
+        return self.accx * self.scale
 
     def dbfs(self):
+        """dBFS of every channel, and as a last row the cross-spectrum if it is on: (rows x bins float32, cross?)."""
         p = self.power()
         if p is None:
-            return None
-        return (10.0 * np.log10(np.maximum(p, 1e-30) / 0.5)).astype(np.float32)
+            return None, False
+        rows = [p]
+        g = self.cross_power()
+        if g is not None:
+            v = np.abs(g) if self.cross == "magnitude" else np.maximum(g.real, 0.0)
+            rows.append(v[None, :])
+        db = 10.0 * np.log10(np.maximum(np.vstack(rows), 0.5e-30) / 0.5)
+        return db.astype(np.float32), g is not None
 
     def peak(self, p, channel, skip_hz=10.0):
         """Largest tone of a channel above skip_hz: frequency (power-weighted centre of its main lobe) and level in

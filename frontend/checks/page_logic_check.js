@@ -32,7 +32,11 @@ function mockContext(canvas) {
             if (k in t) return t[k];
             return (...args) => { calls[k] = (calls[k] || 0) + 1; };
         },
-        set(t, k, v) { t[k] = v; return true; },
+        set(t, k, v) {
+            if (k === "strokeStyle") (t.strokes = t.strokes || []).push(v);  // which colours drew lines
+            t[k] = v;
+            return true;
+        },
     });
     ctx.calls = calls;
     return ctx;
@@ -93,7 +97,7 @@ const sandbox = {
         querySelectorAll: () => [],
         documentElement: {},
     },
-    getComputedStyle: () => ({getPropertyValue: () => "#000000"}),
+    getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
     ResizeObserver: class { observe() {} },
     requestAnimationFrame: cb => cb(),
     setTimeout: () => {},
@@ -119,7 +123,8 @@ deliver(JSON.stringify({type: "state", status: "running", level: "ok", running: 
     tone: {on: false, freq_hz: 1000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
     scope: {span: 0.01, mode: "auto", level: 0, channel: 0, slope: "rising", position: 0.1, holdoff: 0, pixels: 1200,
             run_state: "running"},
-    spectrum: {nfft: 8192, window: "flattop", averages: 4, bin_hz: 5.859375},
+    spectrum: {nfft: 8192, window: "flattop", average: "linear", length_by: "unbounded", count: 100, seconds: 1,
+               cross: "off", pair: [0, 1], bin_hz: 5.859375, target: 0, hold: false, complete: false},
     spectrogram: {nfft: 2048, window: "hann", overlap: 0.75, channel: 0, bin_hz: 23.4375, bins: 1025,
                   row_interval_s: 512 / 48000, rows_averaged: 1},
     events: [{number: 0, code: 9, name: "stream open", stream: 0, index: 0, session: 0, arg0: 0, arg1: 0}],
@@ -138,7 +143,33 @@ function frame(kind, channels, points, flags, x0, dx, values) {
 }
 const scopeVals = new Float32Array(2 * 480).map((_, i) => Math.sin(i / 10));
 deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));
-deliver(frame(2, 2, 4097, 0, 0, 48000 / 8192, new Float32Array(2 * 4097).fill(-120)));
+deliver(frame(2, 3, 4097, 2, 0, 48000 / 8192, new Float32Array(3 * 4097).fill(-120)));  // flag 2: cross row
+check("spectrum with the cross-spectrum flag: the last row drawn in --cross (1 = yes)",
+      elements.spectrum.getContext("2d").strokes.includes("--cross") ? 1 : 0, 1, 0);
+check("spectrum: the two channel rows drawn in --ch1 and --ch2 (1 = yes)",
+      elements.spectrum.getContext("2d").strokes.includes("--ch1") && elements.spectrum.getContext("2d").strokes.includes("--ch2") ? 1 : 0, 1, 0);
+elements.avg.value = "linear:count";
+fire("avg");
+let sm = sent.filter(m => m.type === "spectrum").pop();
+check("averaging set to 100 FFT frames: message carries linear, count, 100 (1 = yes)",
+      sm.average === "linear" && sm.length_by === "count" && sm.count === 100 ? 1 : 0, 1, 0);
+check("only the frame count can be edited then (1 = seconds disabled, count enabled)",
+      elements["avg-seconds"].disabled && !elements["avg-count"].disabled ? 1 : 0, 1, 0);
+elements.cross.value = "real";
+fire("cross");
+sm = sent.filter(m => m.type === "spectrum").pop();
+check("cross-spectrum switched on: message carries real part and pair 0, 1 (1 = yes)",
+      sm.cross === "real" && sm.pair[0] === 0 && sm.pair[1] === 1 ? 1 : 0, 1, 0);
+for (const id of ["avg-restart", "avg-stop", "avg-continue"]) fire(id);
+check("Restart, Stop and Continue sent as spectrum actions (count)",
+      sent.filter(m => m.type === "spectrum" && ["restart", "stop", "continue"].includes(m.action)).length, 3, 0);
+run("state").spectrum.cross = "real";
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: false, missed_frames: 0, segments: 100, target: 0,
+                        complete: false, hold: false, data_seconds: 1.08, run_state: "running"}));
+check("readout with the cross-spectrum on: 100 FFT frames give 10.0 dB (1 = text says so)",
+      elements["cross-info"].textContent.includes("about 10.0 dB below") ? 1 : 0, 1, 0);
+check("readout: averaging state shown (1 = text names 100 FFT frames)",
+      elements["avg-state"].textContent.includes("100 FFT frames") ? 1 : 0, 1, 0);
 
 // Spectrogram rows: row 1 at the bottom of the colour scale and below, row 2 at the top, row 3 a ramp.
 const bins = 1025, nrows = 3, pad = (4 - nrows % 4) % 4;

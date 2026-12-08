@@ -61,11 +61,21 @@ otherwise in the build folders of the presets `msvc-release`, `msvc-debug` and `
   and complex waveforms. Run, Stop (the trace stays) and Single (the first trigger after pressing it, then stop; in
   free-running mode the first full span). Spans longer than two samples per pixel are drawn as minimum-maximum pairs
   per pixel. The trigger runs in the gateway, so its settings are shared by every page of one gateway.
-- **Spectrum**: FFT length from 1024 to 262144, window (flat top, Blackman-Harris, Hann, rectangular), number of
-  segments averaged, logarithmic or linear frequency axis, bottom of the dB scale. The scale is dB relative to full
-  scale with a full-scale sine at 0 dBFS. Below the settings the largest tone of each channel is shown with its
-  frequency and level; the level is taken from the power in the window's main lobe, so it does not depend on where
-  the tone falls between bins.
+- **Spectrum**: FFT length from 1024 to 262144, window (flat top, Blackman-Harris, Hann, rectangular), bottom of
+  the dB scale. The scale is dB relative to full scale with a full-scale sine at 0 dBFS. Averaging, with the rules of
+  the engine's spectrum: linear until stopped, linear over a number of FFT frames (segments) or a duration, after
+  which the average is complete and stays; exponential with a time constant in FFT frames or seconds; peak hold; or
+  the latest FFT frame only. Restart drops the average, Stop keeps it and adds nothing, Continue adds again. The line
+  under the buttons shows how many FFT frames are in the average and how much data they span. Below it the largest
+  tone of each channel is shown with its frequency and level; the level is taken from the power in the window's main
+  lobe, so it does not depend on where the tone falls between bins.
+- **Cross-spectrum**: with two input channels carrying the same signal (for example a device's output split to both
+  inputs), the averaged cross-spectrum of the pair is drawn as a third trace. Noise that the two channels do not
+  share falls in it by 5 dB for every tenfold more FFT frames (10 dB after 100, 20 dB after 10 000), while what they
+  share stays: the signal, but also crosstalk and the noise of a voltage reference, clock or supply common to both
+  channels of the converter. The real part (preferred) is unbiased by the uncorrelated noise but needs the signal in
+  phase on both channels; the magnitude does not, but keeps a bias. The method and the requests it makes to the
+  engine are in `notes/framework/interfaces.md`, Section 14.
 - **Spectrogram**: input channel, FFT length (256 to 16384), window, overlap (none, 50, 75 or 87.5 %), orientation
   (waterfall: frequency across on the same axis as the spectrum, newest row at the top; classic: time across with the
   newest row at the right, frequency up), history (5 to 60 s), colour map (viridis, magma, inferno, cividis) and the
@@ -95,7 +105,9 @@ compiled headers.
 ```
 
 checks the spectrum (levels of bin-centred and off-bin sines, agreement with `scipy.signal.welch`, segments dropped at
-a break), the scope (trigger at both slopes, trigger position, holdoff on bursts of pulses, Single and Stop), the
+a break), the averaging rules against a direct computation (a linear average of a count or a duration, exponential,
+peak hold, latest, stop and continue), the cross-spectrum (agreement with `scipy.signal.csd`, a common tone, and the
+fall of uncorrelated noise by 10 dB from 4 to 400 FFT frames), the scope (trigger at both slopes, trigger position, holdoff on bursts of pulses, Single and Stop), the
 spectrogram rows (their number and interval, levels, averaging of fast segments, flags at a break), and the reader
 (data across the end of the ring, missed frames when the reader falls behind, pieces around gaps and
 discontinuities), on synthetic data.

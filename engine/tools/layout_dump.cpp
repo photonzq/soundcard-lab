@@ -40,7 +40,8 @@ int main() {
     F(StateRecord, seq); F(StateRecord, fields);
     end();
     begin("StateFields", sizeof(StateFields));
-    F(StateFields, stream_count); F(StateFields, last_error); F(StateFields, last_error_text); F(StateFields, streams);
+    F(StateFields, stream_count); F(StateFields, last_error); F(StateFields, last_error_text);
+    F(StateFields, results_mapping); F(StateFields, streams);
     end();
     begin("StreamStatus", sizeof(StreamStatus));
     F(StreamStatus, in_use); F(StreamStatus, direction); F(StreamStatus, stream_state); F(StreamStatus, generation);

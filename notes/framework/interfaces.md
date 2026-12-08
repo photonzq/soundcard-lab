@@ -268,7 +268,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `type` | Fields |
 |---|---|
 | `scope` | `span` (s, 0.0001 to 1), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `slope` (`rising` or `falling`), `position` (fraction of the span before the trigger, 0 to 1), `holdoff` (s, 0 to 1: after an accepted trigger, crossings within this time are ignored; triggers are accepted in time order over all the data), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs), `action` (`run`; `stop`, which keeps the last trace; `single`, which arms the scope, shows the first trigger after the arming and stops; in free-running mode `single` takes the first full span after the arming) |
-| `spectrum` | `nfft` (a power of two from 256 to 262144), `window` (`rect`, `hann`, `blackmanharris` or `flattop`), `averages` (segments in the average, 1 to 1000), `clear` (true: drop the average) |
+| `spectrum` | `nfft` (a power of two from 256 to 262144), `window` (`rect`, `hann`, `blackmanharris` or `flattop`), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 10^7), `seconds`, `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
 | `tone` | `on` (true or false), `freq_hz`, `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all) |
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `views` | `scope`, `spectrum`, `spectrogram` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with all three |
@@ -278,8 +278,8 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 
 | `type` | When | Fields |
 |---|---|---|
-| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `bin_hz`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one) |
-| `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average) |
+| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `bin_hz`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one) |
+| `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span) |
 
 Scope traces are sent at the gateway's update rate (30 per second by default) when a new trace exists; a spectrum is
 sent when a new segment has entered the average, with every bin from 0 Hz to half the sample rate. Spectrogram rows
@@ -295,12 +295,14 @@ header, little-endian:
 | 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
-| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count) |
+| 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
 
 For a scope or a spectrum the header is followed by `channels` × `points` 32-bit floats, channel after channel:
-sample values (full scale = 1) for the scope, dB relative to full scale for the spectrum.
+sample values (full scale = 1) for the scope, dB relative to full scale for the spectrum. The cross-spectrum row holds
+$10 \log_{10}(|G_{ab}|/0.5)$ or $10 \log_{10}(\max(\mathrm{Re}\,G_{ab}, 0^+)/0.5)$ with $G_{ab}$ in the one-sided power
+scaling (Section 14.1); a value of $-300$ stands for a value that is not positive, as in Section 10.
 
 For spectrogram rows `channels` is 1, `points` is the number of bins (`nfft / 2 + 1`), `x0` is 0 and `dx` the bin
 width in Hz, and the header continues:
@@ -345,6 +347,7 @@ colour has a source:
 | Trace, channel 2 | `#E3008C` | Fluent charting palette, qualitative 2 [U4] |
 | Trace, channel 3 | `#2AA0A4` | Fluent charting palette, qualitative 3 [U4] |
 | Trace, channel 4 | `#9373C0` | Fluent charting palette, qualitative 4 [U4] |
+| Trace, cross-spectrum | `#13A10E` | Fluent charting palette, qualitative 5 [U4] |
 | Trigger level and markers, breaks in the spectrogram | `#CA5010` | Fluent charting palette, qualitative 7 [U4] |
 | Spectrogram colour maps | `viridis` (default), `magma`, `inferno`, `cividis`: 256 RGB entries each | Copied unchanged from matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` [U8], into `frontend/web/colormaps.js` by `frontend/tools/make_colormaps.py`; each value v (0 to 1) is shown as round(255 v). viridis, magma and inferno by N. J. Smith and S. van der Walt (viridis also E. Firing), released under CC0 [U6]; cividis by J. R. Nuñez, C. R. Anderton and R. S. Renslow, derived from viridis, released under CC0 [U7] |
 
@@ -583,6 +586,122 @@ $\Delta$, or the recorded reference on a second input. A frequency-response resu
 frequency in Hz, $|H|$ in dB, the phase in radians and the coherence or the distortion, as four channels of a result of
 kind 3.
 
+## 14. Requests from the front end to the engine: averaging and the cross-spectrum
+
+The page offers the averages of Section 11.2 with a length set as a number of segments, as a duration, or open until
+the user stops it, and the cross-spectrum of two input channels, which lowers the floor of noise that the two
+channels do not share. The gateway computes both in Python today (`frontend/scm_client/processing.py`, class
+`Spectrum`), following `spectrum.cpp` step for step; these requests let the engine's live spectrum (Sections 10 and
+11) produce the same results, so that the gateway can forward them and keep its code as the reference. Each request
+ends with the check that shows it is met.
+
+### 14.1 Why two channels lower the floor
+
+Two inputs carry the same signal $c$, for example the output of a device under test split to both inputs, and each
+adds its own noise, $a$ and $b$:
+
+$$x(t) = c(t) + a(t), \qquad y(t) = c(t) + b(t).$$
+
+With $X_k$ and $Y_k$ the transforms of the windowed segment $k$ of the two channels ($k = 1, \ldots, m$) and $w_i$ the
+window, the averaged cross-spectrum in the one-sided power scaling of `welch_power` is
+
+$$\hat G_{xy} = \frac{2}{\left(\sum_i w_i\right)^2}\,\frac{1}{m}\sum_{k=1}^{m} X_k^{*}\,Y_k,$$
+
+without the factor 2 at 0 Hz and at half the sample rate, so that the same sine of amplitude $A$ on both channels
+reads $A^2/2$, as in the power spectrum. When $a$, $b$ and $c$ are independent, the products that contain $a$ or $b$
+have zero mean, and $\hat G_{xy}$ converges to the power spectrum of $c$ alone [X1, Eqs. (10) and (11)]. What is left
+of $a$ and $b$ falls as $1/\sqrt{m}$: for uncorrelated noise alone the expected magnitude is
+
+$$E\,|\hat G_{xy}| = \sqrt{\frac{\pi}{4m}}\,\sqrt{G_{aa}\,G_{bb}}$$
+
+[X1, Section 6.2.1], 5 dB lower for every tenfold increase of $m$ [X1, Section 3.1]. Noise that both channels share
+is part of $c$ for this estimator and does not fall [X1, Section 3.2]: crosstalk between the channels, and, in a
+stereo converter, noise of the common voltage reference, clock or supply, or a field that acts on both inputs.
+
+The page shows the cross-spectrum in one of two forms. $|\hat G_{xy}|$ is never negative but carries the residue of
+the uncorrelated noise as a bias. $\max(\mathrm{Re}\,\hat G_{xy}, 0^+)$ takes the real part of the average, which the
+uncorrelated noise does not bias, and replaces negative values by the smallest positive number so that it can be
+drawn in decibels; Rubiola and Vernotte prefer it [X1, Section 6.6]. The real part assumes that the common signal
+arrives in phase on both channels: a delay $\tau$ between them multiplies it by $\cos(2\pi f \tau)$.
+
+**How long it takes.** To bring the uncorrelated floor $\Delta L$ dB below one channel's own floor takes
+$m = 10^{\Delta L/5}$ segments. With $n_\mathrm{fft} = 8192$ at $f_s = 48$ kHz and 50 % overlap a segment comes every
+$h = 4096$ frames, $h/f_s = 4096/48000 = 85.3$ ms, so
+
+- $\Delta L = 10$ dB: $m = 10^{2} = 100$ segments, $100 \times 85.3\ \mathrm{ms} = 8.5$ s;
+- $\Delta L = 20$ dB: $m = 10^{4}$ segments, $10^{4} \times 85.3\ \mathrm{ms} = 853$ s, about 14 minutes;
+- $\Delta L = 30$ dB: $m = 10^{6}$ segments, $10^{6} \times 85.3\ \mathrm{ms} = 8.5 \times 10^{4}$ s, about 24 hours.
+
+The method is therefore practical for 10 to 20 dB. On synthetic data (a common tone and independent white noise on
+two channels, Hann window, 50 % overlap) the Python reference gives a fall of 9.9 dB from $m = 4$ to $m = 400$ and a
+floor within 0.2 dB of $\sqrt{\pi/(4m)}$ at $m = 400$ (`frontend/checks/processing_checks.py`). Overlapping
+segments are not fully independent, so the gain per segment is a little smaller than for separate segments.
+
+### 14.2 The cross-spectrum in the live spectrum
+
+`xspectrum.h` already averages $G_{xy}$ as a complex number with the weights of `spectrum.cpp` and takes channels from
+an interleaved buffer through its strides, which is what the method needs; it outputs the frequency responses, the
+coherence and the densities, but not $G_{xy}$ itself, and it keeps only $\sum w_i^2$, not $\sum w_i$. Requested:
+
+1. The live spectrum computes, when it is switched on, the averaged cross-spectrum of a pair of input channels $a$
+   and $b$, $G_{ab} = X_a^{*} X_b$, with the averaging rules of Section 11.2 (peak hold averages it linearly, as
+   `xspectrum.cpp` does). It can be accumulated in `process_segment` of `spectrum.cpp` from the transforms already
+   made for the channels, which avoids transforming the two channels a second time; that choice is the engine's.
+2. The spectrum result then carries one more row after the channels: $|G_{ab}|$ or $\max(\mathrm{Re}\,G_{ab}, 0^+)$
+   in the result's scaling (power: $10 \log_{10}(2|G_{ab}|)$ with $G_{ab}$ one-sided in FS², so that it compares
+   with the channels' rows; density: the same with the density's normalisation), $-300$ where the value is not
+   positive. A new flag bit, for example bit 5 `RESF_CROSS`, says that the last row is the cross-spectrum and that
+   `channels` counts it; new header fields after offset 128 give the form (0 off, 1 magnitude, 2 real part) and the
+   two channel numbers. The spectrum slot needs `max_channels` of one more than the stream's channels.
+3. A command sets it, for example code 37 `SPECTRUM_CROSS` with `iargs[0]` the form, `iargs[1]` channel $a$ and
+   `iargs[2]` channel $b$, and starts the average again. (The four `iargs` of code 33 are in use; a separate code
+   leaves their meaning unchanged.)
+
+Check: on the same frames, the engine's $G_{ab}$ agrees with `Spectrum.cross_power` of the Python reference and with
+`scipy.signal.csd` (same window, `detrend="constant"`, `scaling="spectrum"`) within $10^{-5}$ relative, in a check like
+`engine/checks/welch_reference_check.py`; and for independent noise on the two channels $|G_{ab}|/\sqrt{G_{aa}G_{bb}}$
+falls by 10 dB from 4 to 400 segments, within 1.5 dB.
+
+### 14.3 Stopping and continuing an average
+
+"Until stopped" is a linear average with $N = 0$ that the user stops and later continues without clearing. Requested:
+`live_spectrum_hold(Live*, bool)` and a command, for example code 38 `SPECTRUM_HOLD` with `iargs[0]` 1 to stop and 0
+to continue. While stopped, segments are still formed on the hop grid but not added, as `welch_feed` does once
+`welch_complete` holds, the last result stays published, and a flag bit, for example bit 6 `RESF_HELD`, says so. The
+same applies to the cross-spectrum. Check: 10 segments, stop, 10 more segments of data, continue, 10 more: the average
+holds 20 segments and equals the mean of segments 1 to 10 and 21 to 30.
+
+### 14.4 A duration as the length of an average
+
+The page converts a duration $T$ into a count with the hop $h = \mathrm{round}(n_\mathrm{fft}(1 - \mathrm{overlap}))$:
+
+$$N = \max\left(1,\ \left\lfloor \frac{T f_s - n_\mathrm{fft}}{h} \right\rfloor + 1\right),$$
+
+the number of segments whose data lie within $T$ seconds of continuous data. For example $T = 0.1$ s at $f_s = 48$ kHz
+with $n_\mathrm{fft} = 1024$ and $h = 512$: $N = \lfloor (4800 - 1024)/512 \rfloor + 1 = 7 + 1 = 8$. Requested: the engine
+derives the hop from the overlap of code 33 with the same rounding, and states it in Section 11.3, so that a count the
+page sends covers the duration the user set.
+
+### 14.5 The equivalent number of averages of the exponential average
+
+The page states how far the uncorrelated noise has fallen, $5 \log_{10} m$ dB after $m$ segments. For the exponential
+average it uses its equivalent count. With the weight $\alpha = 1/N$ the average of independent segment estimates of
+variance $\sigma^2$ settles at the variance
+
+$$\sigma_\infty^2 = \frac{\alpha}{2 - \alpha}\,\sigma^2 = \frac{1/N}{2 - 1/N}\,\sigma^2 = \frac{\sigma^2}{2N - 1},$$
+
+the variance of a linear mean of $m = 2N - 1$ segments; while fewer than $N$ segments have come it is the linear mean
+of those. Requested: the same statement next to `AVG_EXPONENTIAL` in `spectrum.h` and in Section 11.2, so that the
+engine's readers and the page agree.
+
+### 14.6 On the front end's side
+
+Section 11.4 asks the command path to wire the live processor and commands 30 to 36 into the engine executable, and
+Section 10 asks `layout_dump` to print the results structures; both are the command path's files (Section 1). Once
+they are done, the gateway reads the results mapping and forwards the engine's scope and spectrum, keeping its NumPy
+code for the checks. The layout of the state record changed to version 4 with `results_mapping`; the Python mirror
+follows it (`frontend/scm_client/layout.py`), and `layout_dump` prints the new field.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme
@@ -605,6 +724,10 @@ kind 3.
   https://doi.org/10.1371/journal.pone.0199239
 - [U8] matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` (the installed copy; the tables `_viridis_data`,
   `_magma_data`, `_inferno_data`, `_cividis_data`). https://github.com/matplotlib/matplotlib
+- [X1] E. Rubiola, F. Vernotte, "The cross-spectrum experimental method", arXiv:1003.0113v1 (2010): Section 3
+  (Eqs. (10) and (11)), Section 3.1 (5 dB per tenfold averaging), Section 3.2 (the hardware limit set by correlated
+  noise), Section 6.2.1 (the magnitude estimator for uncorrelated noise), Section 6.6 (the real part with negative
+  values replaced by 0+, p. 21). https://arxiv.org/abs/1003.0113
 - [A1] Microsoft, "Interlocked Variable Access" (Win32 synchronization), paragraphs 2 and 3, and "Synchronization and
   Multiprocessor Issues", section "Memory Ordering".
   https://learn.microsoft.com/en-us/windows/win32/sync/interlocked-variable-access

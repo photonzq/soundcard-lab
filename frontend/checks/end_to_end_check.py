@@ -109,7 +109,7 @@ class Page:
 
     async def fresh_spectrum(self, segments):
         """Wait until the average holds `segments` new segments, and return the newest spectrum."""
-        await self.send(type="spectrum", clear=True)
+        await self.send(type="spectrum", action="restart")
         n0 = self.spectra
         await self.wait(lambda: self.spectra >= n0 + segments, 10, "spectra")
         return self.spectrum
@@ -147,7 +147,7 @@ async def run(args):
         r = await http.get(page_url + "/")
         check("page served (HTTP status)", r.status, 200, 0)
         await page.send(type="scope", span=0.01, mode="free", pixels=1000)
-        await page.send(type="spectrum", nfft=8192, window="flattop", averages=2)
+        await page.send(type="spectrum", nfft=8192, window="flattop", average="linear", length_by="unbounded")
         await page.wait(lambda: page.scope is not None and page.scope["points"] == 480, 5, "scope frame")
         sc = page.scope
         rate = inp["rate"]
@@ -157,6 +157,35 @@ async def run(args):
         sp = await page.fresh_spectrum(3)
         check("spectrum: bins", sp["points"], 8192 // 2 + 1, 0)
         check("spectrum: bin width (Hz)", sp["dx"], rate / 8192, 1e-9)
+        print("spectrum averaging and cross-spectrum")
+
+        async def readout_where(cond, what):
+            n = page.readouts
+            await page.wait(lambda: page.readouts > n and cond(page.readout), 10, what)
+            return page.readout
+
+        await page.send(type="spectrum", average="linear", length_by="count", count=5, action="restart")
+        r = await readout_where(lambda r: r.get("complete"), "a complete average")
+        check("linear, 5 FFT frames: complete with 5 segments", r["segments"], 5, 0)
+        n0 = page.spectra
+        await asyncio.sleep(1.0)
+        check("complete: no new spectrum sent in 1 s (count)", page.spectra - n0, 0, 0)
+        await page.send(type="spectrum", average="linear", length_by="unbounded", action="restart")
+        await readout_where(lambda r: r["segments"] >= 2, "a running average")
+        await page.send(type="spectrum", action="stop")
+        r = await readout_where(lambda r: r.get("hold"), "a stopped average")
+        seg_stop = r["segments"]
+        await asyncio.sleep(0.5)
+        r = await readout_where(lambda r: True, "a readout")
+        check("stop: the average does not grow (segments)", r["segments"], seg_stop, 0)
+        await page.send(type="spectrum", action="continue")
+        r = await readout_where(lambda r: r["segments"] > seg_stop, "the average growing again")
+        check("continue: the average grows again (1 = yes)", float(r["segments"] > seg_stop), 1.0, 0)
+        if inp["channels"] >= 2:
+            await page.send(type="spectrum", cross="real", pair=[0, 1], action="restart")
+            await page.wait(lambda: page.spectrum is not None and page.spectrum["flags"] & 2, 5, "cross row")
+            check("cross-spectrum on: rows = channels + 1", page.spectrum["channels"], inp["channels"] + 1, 0)
+            await page.send(type="spectrum", cross="off", action="restart")
         print("spectrogram")
         await page.send(type="spectrogram", nfft=2048, window="hann", overlap=0.75, channel=inp["channels"] - 1)
         await page.wait(lambda: page.sgram is not None and page.sgram["bins"] == 1025 and

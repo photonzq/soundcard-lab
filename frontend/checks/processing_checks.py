@@ -10,7 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
-from scm_client.processing import Scope, Spectrogram, Spectrum, window  # noqa: E402
+from scm_client.processing import Scope, Spectrogram, Spectrum, segments_for_seconds, window  # noqa: E402
 
 FAILED = []
 
@@ -31,12 +31,12 @@ def check_spectrum():
     t = np.arange(rate * 2) / rate
     for kind in ("hann", "blackmanharris", "flattop"):
         sp = Spectrum(rate, 1)
-        sp.configure(nfft=n, window_kind=kind, averages=8)
+        sp.configure(nfft=n, window_kind=kind, mode="linear", length_by="unbounded")
         x = (1.0 * np.sin(2 * np.pi * 100 * df * t)).astype(np.float32)[:, None]
         sp.feed(0, x, [(0, len(x), True)])
-        check(f"{kind}: full-scale sine centred on bin 100, peak bin in dBFS", float(sp.dbfs()[0, 100]), 0.0, 1e-4)
+        check(f"{kind}: full-scale sine centred on bin 100, peak bin in dBFS", float(sp.dbfs()[0][0, 100]), 0.0, 1e-4)
         x = (0.1 * np.sin(2 * np.pi * (123.5 * df) * t)).astype(np.float32)[:, None]
-        sp.configure(nfft=n, window_kind=kind, averages=8)
+        sp.configure(nfft=n, window_kind=kind, mode="linear", length_by="unbounded")
         sp.clear()
         sp.feed(0, x, [(0, len(x), True)])
         pk = sp.peak(sp.power(), 0)
@@ -49,22 +49,133 @@ def check_spectrum():
         rng = np.random.default_rng(1)
         x = rng.standard_normal((n * 6, 2)).astype(np.float32) * 0.01
         sp = Spectrum(rate, 2)
-        sp.configure(nfft=n, window_kind="hann", averages=1000)
+        sp.configure(nfft=n, window_kind="hann")
         sp.feed(0, x, [(0, len(x), True)])
         f, p = welch(x[:, 1].astype(np.float64), fs=rate, window=window("hann", n), nperseg=n, noverlap=n // 2,
                      detrend="constant", scaling="spectrum", return_onesided=True)
         mine = sp.power()[1]
         check("noise, Hann: largest relative difference from scipy.signal.welch", float(np.max(np.abs(mine / p - 1))),
               0.0, 1e-5)
-        check("segments averaged (2 per nfft with 50 % overlap, minus 1)", len(sp.segs), 11, 0)
+        check("segments averaged (2 per nfft with 50 % overlap, minus 1)", sp.segments, 11, 0)
     except ImportError:
         print("  (scipy not available; comparison skipped)")
     # A break drops the partial segment: two pieces of 0.75 nfft each, after a break, make no segment.
     sp = Spectrum(rate, 1)
-    sp.configure(nfft=n, window_kind="hann", averages=4)
+    sp.configure(nfft=n, window_kind="hann")
     x = np.zeros((2 * n, 1), dtype=np.float32)
     sp.feed(0, x, [(0, 3 * n // 4, True), (n, 3 * n // 4, True)])
     check("segments after two short pieces separated by a break", sp.total, 0, 0)
+
+
+def check_averaging():
+    """The averaging rules of engine/src/spectrum.cpp, against a direct computation of the same segments."""
+    print("spectrum averaging")
+    rate, n = 48000, 1024
+    hop = n // 2
+    rng = np.random.default_rng(2)
+    x = rng.standard_normal((hop * 41, 1)).astype(np.float32)  # 40 segments
+    w = window("hann", n)
+    segs = []
+    for k in range(40):
+        s0 = x[k * hop:k * hop + n, 0].astype(np.float64)
+        X = np.fft.rfft((s0 - s0.mean()) * w)
+        p = (X.real ** 2 + X.imag ** 2) / w.sum() ** 2
+        p[1:-1] *= 2.0
+        segs.append(p)
+    segs = np.array(segs)
+
+    def run(**cfg):
+        sp = Spectrum(rate, 1)
+        sp.configure(nfft=n, window_kind="hann", **cfg)
+        sp.feed(0, x, [(0, len(x), True)])
+        return sp
+
+    sp = run(mode="linear", length_by="count", count=10)
+    check("linear, 10 FFT frames: segments in the average", sp.segments, 10, 0)
+    check("linear, 10 FFT frames: complete (1 = yes)", float(sp.complete), 1.0, 0)
+    check("linear, 10 FFT frames: equals the mean of the first 10 segments (largest relative difference)",
+          float(np.max(np.abs(sp.power()[0] / segs[:10].mean(axis=0) - 1))), 0.0, 1e-9)
+    secs = 0.1
+    nt = segments_for_seconds(secs, rate, n, hop)
+    check("duration 0.1 s at nfft 1024: segments (floor((4800 - 1024) / 512) + 1)", nt, 8, 0)
+    sp = run(mode="linear", length_by="seconds", seconds=secs)
+    check("linear, 0.1 s: segments in the average", sp.segments, 8, 0)
+    sp = run(mode="linear", length_by="unbounded")
+    check("linear, until stopped: all 40 segments", sp.segments, 40, 0)
+    ref = segs[0].copy()
+    for m in range(1, 40):
+        wt = 1.0 / (m + 1) if m + 1 <= 5 else 1.0 / 5
+        ref += (segs[m] - ref) * wt
+    sp = run(mode="exponential", length_by="count", count=5)
+    check("exponential, time constant 5: equals the engine's recursion (largest relative difference)",
+          float(np.max(np.abs(sp.power()[0] / ref - 1))), 0.0, 1e-9)
+    sp = run(mode="peak")
+    check("peak hold: equals the largest value of each bin (largest relative difference)",
+          float(np.max(np.abs(sp.power()[0] / segs.max(axis=0) - 1))), 0.0, 1e-12)
+    sp = run(mode="none")
+    check("none: equals the latest segment (largest relative difference)",
+          float(np.max(np.abs(sp.power()[0] / segs[-1] - 1))), 0.0, 1e-9)
+    sp = Spectrum(rate, 1)
+    sp.configure(nfft=n, window_kind="hann", mode="linear", length_by="unbounded")
+    sp.feed(0, x[:hop * 11], [(0, hop * 11, True)])  # 10 segments
+    sp.hold = True
+    sp.feed(hop * 11, x[hop * 11:hop * 21], [(hop * 11, hop * 10, False)])
+    check("stop: no segment added while stopped", sp.segments, 10, 0)
+    sp.hold = False
+    sp.feed(hop * 21, x[hop * 21:hop * 31], [(hop * 21, hop * 10, False)])
+    check("continue: segments added again (10 more)", sp.segments, 20, 0)
+
+
+def check_cross_spectrum():
+    print("cross-spectrum")
+    rate, n = 48000, 1024
+    hop = n // 2
+    rng = np.random.default_rng(3)
+    m_total = 400
+    t = np.arange(hop * (m_total + 1)) / rate
+    tone = 0.01 * np.sin(2 * np.pi * 200 * rate / n * t)  # common to both channels, on bin 200
+    a = tone + 0.001 * rng.standard_normal(len(t))
+    b = tone + 0.001 * rng.standard_normal(len(t))
+    x = np.stack([a, b], axis=1).astype(np.float32)
+    sp = Spectrum(rate, 2)
+    sp.configure(nfft=n, window_kind="hann", mode="linear", length_by="unbounded", cross="magnitude", pair=(0, 1))
+    sp.feed(0, x, [(0, len(x), True)])
+    try:
+        from scipy.signal import csd
+        f, g = csd(x[:, 0].astype(np.float64), x[:, 1].astype(np.float64), fs=rate, window=window("hann", n),
+                   nperseg=n, noverlap=n // 2, detrend="constant", scaling="spectrum")
+        check("cross-spectrum against scipy.signal.csd (largest relative difference)",
+              float(np.max(np.abs(sp.cross_power() / g - 1))), 0.0, 1e-5)
+    except ImportError:
+        print("  (scipy not available; comparison skipped)")
+    g = sp.cross_power()
+    check("common tone of amplitude 0.01 on bin 200: |G| in dBFS (20 log10 0.01)",
+          float(10 * np.log10(abs(g[200]) / 0.5)), -40.0, 0.05)
+    db, cross = sp.dbfs()
+    check("dBFS rows: two channels and the cross-spectrum (rows)", db.shape[0], 3, 0)
+
+    def floor_ratio(m):
+        s2 = Spectrum(rate, 2)
+        s2.configure(nfft=n, window_kind="hann", mode="linear", length_by="count", count=m, cross="magnitude",
+                     pair=(0, 1))
+        s2.feed(0, x, [(0, len(x), True)])
+        p, g2 = s2.power(), s2.cross_power()
+        k = np.r_[20:180, 220:500]  # bins of noise only
+        return float(np.median(np.abs(g2[k]) / np.sqrt(p[0, k] * p[1, k])))
+
+    r4, r400 = floor_ratio(4), floor_ratio(m_total)
+    check("uncorrelated noise: |G| / sqrt(Pxx Pyy) falls by 10 dB from 4 to 400 segments (5 dB per decade, dB)",
+          10 * np.log10(r4 / r400), 10.0, 1.5)
+    check("uncorrelated noise after 400 segments, against sqrt(pi / (4 m)) for independent segments (dB)",
+          10 * np.log10(r400 / np.sqrt(np.pi / (4 * m_total))), 0.0, 1.5)
+    sp.configure(cross="real")
+    sp.feed(len(x), x[:n * 4], [(len(x), n * 4, True)])
+    db, cross = sp.dbfs()
+    check("real part: values that are not positive shown at -300 dBFS (present)",
+          float(np.min(db[2]) < -290), 1.0, 0)
+    mono = Spectrum(rate, 1)
+    mono.configure(cross="real")
+    check("one channel: the cross-spectrum stays off (1 = off)", float(mono.cross == "off"), 1.0, 0)
 
 
 def check_scope():
@@ -250,6 +361,8 @@ def check_reader():
 
 def main():
     check_spectrum()
+    check_averaging()
+    check_cross_spectrum()
     check_scope()
     check_scope_controls()
     check_spectrogram()

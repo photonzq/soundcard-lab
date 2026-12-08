@@ -6,7 +6,7 @@
 const $ = id => document.getElementById(id);
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const TRACES = ["--ch1", "--ch2", "--ch3", "--ch4"];
-const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, FLAG_MINMAX = 1;
+const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, FLAG_MINMAX = 1, FLAG_CROSS = 2;
 const FONT = '12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';  // small, 12/16 [U5]
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
@@ -221,9 +221,10 @@ function drawSpectrum() {
     P.clip();
     if (specFrame) {
         const f = specFrame;
+        const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;  // the cross-spectrum comes last
         for (let ch = 0; ch < f.channels; ch++) {
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-            c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
+            c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
             c.beginPath();
             // Several bins in one pixel column: draw the column's lowest and highest value; otherwise join the bins.
@@ -457,8 +458,19 @@ function sendScope(action) {
 }
 
 function sendSpectrum(extra) {
+    const [average, lengthBy] = $("avg").value.split(":");
     send(Object.assign({type: "spectrum", nfft: parseInt($("nfft").value, 10), window: $("window").value,
-                        averages: parseInt($("averages").value, 10) || 1}, extra || {}));
+                        average, length_by: lengthBy, count: parseInt($("avg-count").value, 10) || 1,
+                        seconds: parseFloat($("avg-seconds").value) || 1, cross: $("cross").value,
+                        pair: [parseInt($("cross-a").value || "0", 10), parseInt($("cross-b").value || "1", 10)]},
+                       extra || {}));
+}
+
+// Only the length the chosen averaging uses can be edited.
+function averagingInputs() {
+    const lengthBy = $("avg").value.split(":")[1];
+    $("avg-count").disabled = lengthBy !== "count";
+    $("avg-seconds").disabled = lengthBy !== "seconds";
 }
 
 function sendSpectrogram() {
@@ -543,7 +555,12 @@ function showState(m) {
         $("tholdoff").value = m.scope.holdoff * 1000;
         $("nfft").value = String(m.spectrum.nfft);
         $("window").value = m.spectrum.window;
-        $("averages").value = m.spectrum.averages;
+        const avg = m.spectrum.average, by = (avg === "peak" || avg === "none") ? "unbounded" : m.spectrum.length_by;
+        $("avg").value = avg + ":" + (avg === "exponential" && by === "unbounded" ? "count" : by);
+        $("avg-count").value = m.spectrum.count;
+        $("avg-seconds").value = m.spectrum.seconds;
+        $("cross").value = m.spectrum.cross;
+        averagingInputs();
         $("sg-nfft").value = String(m.spectrogram.nfft);
         $("sg-window").value = m.spectrogram.window;
         $("sg-overlap").value = String(m.spectrogram.overlap);
@@ -557,6 +574,12 @@ function showState(m) {
     const nin = m.input ? m.input.channels : 0;
     setOptions($("tchan"), nin, i => "Channel " + (i + 1));
     setOptions($("sg-chan"), nin, i => "Channel " + (i + 1));
+    if ($("cross-a").options.length !== nin) {
+        setOptions($("cross-a"), nin, i => String(i + 1));
+        setOptions($("cross-b"), nin, i => String(i + 1));
+        if (nin >= 2) { $("cross-a").value = String(m.spectrum.pair[0]); $("cross-b").value = String(m.spectrum.pair[1]); }
+    }
+    for (const id of ["cross", "cross-a", "cross-b"]) $(id).disabled = nin < 2;
     if (m.input && String(m.scope.channel) !== $("tchan").value) $("tchan").value = String(m.scope.channel);
     if (m.input && String(m.spectrogram.channel) !== $("sg-chan").value) $("sg-chan").value = String(m.spectrogram.channel);
     $("scope-state").textContent = m.scope.run_state ? "Scope " + RUN_STATES[m.scope.run_state] : "";
@@ -598,6 +621,30 @@ function showReadout(m) {
     else si = $("tmode").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
     if (m.missed_frames) si += `, ${m.missed_frames} frames missed by the gateway`;
     $("scope-info").textContent = si;
+    // Averaging and, with the cross-spectrum on, how far noise the two channels do not share has gone down.
+    const sp = state ? state.spectrum : null;
+    if (!sp) return;
+    const n = m.segments, N = m.target, secs = m.data_seconds !== undefined ? m.data_seconds.toFixed(1) : "?";
+    let as;
+    if (sp.average === "none") as = "Latest FFT frame only";
+    else if (sp.average === "peak") as = `Peak hold over ${n} FFT frames`;
+    else if (sp.average === "exponential") as = `Exponential, time constant ${N} FFT frames; ${n} so far`;
+    else if (N > 0) as = `Linear: ${n} of ${N} FFT frames (${secs} s of data)`;
+    else as = `Linear: ${n} FFT frames (${secs} s of data), until stopped`;
+    if (m.complete) as += ", complete";
+    else if (m.hold) as += ", stopped";
+    $("avg-state").textContent = as;
+    let ci = "";
+    if (sp.cross !== "off" && n > 0) {
+        // Equivalent number of averages: the linear mean of n segments; an exponential average of time constant N
+        // settles at 2N - 1. The uncorrelated part falls as 1 / sqrt(m), 5 dB per tenfold more segments.
+        const mEq = sp.average === "none" ? 1 : (sp.average === "exponential" && n > N ? 2 * N - 1 : n);
+        ci = `Cross-spectrum of channels ${sp.pair[0] + 1} and ${sp.pair[1] + 1} (${sp.cross === "real" ? "real part" : "magnitude"}): ` +
+             `noise the two channels do not share is about ${(5 * Math.log10(mEq)).toFixed(1)} dB below one channel's ` +
+             `own floor after ${mEq} FFT frames (5 dB for every tenfold more; a little less with the 50 % overlap). ` +
+             `Noise they share stays.`;
+    }
+    $("cross-info").textContent = ci;
 }
 
 function connect() {
@@ -637,8 +684,12 @@ $("scope-single").addEventListener("click", () => sendScope("single"));
 $("vrange").addEventListener("change", requestDraw);
 $("xaxis").addEventListener("change", requestDraw);
 $("ybottom").addEventListener("change", requestDraw);
-["nfft", "window", "averages"].forEach(id => $(id).addEventListener("change", () => sendSpectrum()));
-$("clear").addEventListener("click", () => sendSpectrum({clear: true}));
+["nfft", "window", "avg-count", "avg-seconds", "cross", "cross-a", "cross-b"].forEach(id =>
+    $(id).addEventListener("change", () => sendSpectrum()));
+$("avg").addEventListener("change", () => { averagingInputs(); sendSpectrum(); });
+$("avg-restart").addEventListener("click", () => sendSpectrum({action: "restart"}));
+$("avg-stop").addEventListener("click", () => sendSpectrum({action: "stop"}));
+$("avg-continue").addEventListener("click", () => sendSpectrum({action: "continue"}));
 ["sg-nfft", "sg-window", "sg-overlap", "sg-chan"].forEach(id => $(id).addEventListener("change", sendSpectrogram));
 $("sg-history").addEventListener("change", () => {
     if (sg.bins) sgReset(sg.bins, sg.dx, sg.rowInterval, sg.channel);  // a new length starts empty
@@ -659,5 +710,6 @@ $("tone-on").addEventListener("click", () => sendTone(true));
 $("tone-off").addEventListener("click", () => sendTone(false));
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
 
+averagingInputs();
 connect();
 requestDraw();

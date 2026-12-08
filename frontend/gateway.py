@@ -21,7 +21,7 @@ from aiohttp import WSMsgType, web
 from scm_client import layout as L
 from scm_client.accent import read_accent
 from scm_client.engine import Engine, EngineGone, StreamMapping
-from scm_client.processing import WINDOWS, Scope, Spectrogram, Spectrum
+from scm_client.processing import AVERAGE_MODES, CROSS_KINDS, LENGTHS, WINDOWS, Scope, Spectrogram, Spectrum
 from scm_client.reader import StreamReader
 
 WEB = pathlib.Path(__file__).resolve().parent / "web"
@@ -30,6 +30,7 @@ SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row inte
 KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM = 1, 2, 3
 VIEWS = ("scope", "spectrum", "spectrogram")
 FLAG_MINMAX = 1
+FLAG_CROSS = 2  # spectrum: the last row is the cross-spectrum of the pair
 SCOPE_KEYS = ("span", "mode", "level", "channel", "slope", "position", "holdoff")
 
 
@@ -65,7 +66,8 @@ class Gateway:
         self.scope_cfg = {"span": 0.01, "mode": "auto", "level": 0.0, "channel": 0, "slope": "rising",
                           "position": 0.1, "holdoff": 0.0, "pixels": 1200}
         self.sgram_cfg = {"nfft": 2048, "window": "hann", "overlap": 0.75, "channel": 0}
-        self.spec_cfg = {"nfft": 8192, "window": "flattop", "averages": 4}
+        self.spec_cfg = {"nfft": 8192, "window": "flattop", "average": "linear", "length_by": "unbounded",
+                         "count": 100, "seconds": 1.0, "cross": "off", "pair": [0, 1]}
         self.tone = {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None,
                      "message": ""}
         self.status, self.level = "looking for the engine", "error"
@@ -145,7 +147,7 @@ class Gateway:
             self.scope = Scope(self.stream.rate, self.stream.channels)
             self.scope.configure(**{k: self.scope_cfg[k] for k in SCOPE_KEYS})
             self.spectrum = Spectrum(self.stream.rate, self.stream.channels)
-            self.spectrum.configure(self.spec_cfg["nfft"], self.spec_cfg["window"], self.spec_cfg["averages"])
+            self._configure_spectrum()
             self.spectrogram = Spectrogram(self.stream.rate, self.stream.channels)
             self._configure_spectrogram()
             self.sent_scope = self.sent_spec = None
@@ -180,6 +182,14 @@ class Gateway:
 
     # ---- messages to the page ---------------------------------------------------------------------------------------
 
+    def _configure_spectrum(self):
+        c = self.spec_cfg
+        sp = self.spectrum
+        sp.configure(nfft=c["nfft"], window_kind=c["window"], mode=c["average"], length_by=c["length_by"],
+                     count=c["count"], seconds=c["seconds"], cross=c["cross"], pair=c["pair"])
+        c.update(nfft=sp.nfft, window=sp.window_kind, average=sp.mode, length_by=sp.length_by, count=sp.count,
+                 seconds=sp.seconds, cross=sp.cross, pair=list(sp.pair))
+
     def _configure_spectrogram(self):
         c = self.sgram_cfg
         self.spectrogram.configure(c["nfft"], c["window"], c["overlap"], c["channel"])
@@ -211,11 +221,12 @@ class Gateway:
             await self._broadcast(HEADER.pack(KIND_SCOPE, ch, pts, FLAG_MINMAX if mm else 0, x0, dx) +
                                   np.ascontiguousarray(v, dtype="<f4").tobytes(), "scope")
         key = (self.spectrum.version, self.spectrum.total)
-        if self.spectrum.segs and key != self.sent_spec and self._wanted("spectrum"):
+        if self.spectrum.segments and key != self.sent_spec and self._wanted("spectrum"):
             self.sent_spec = key
-            db = self.spectrum.dbfs()
+            db, cross = self.spectrum.dbfs()
             ch, pts = db.shape
-            await self._broadcast(HEADER.pack(KIND_SPECTRUM, ch, pts, 0, 0.0, self.spectrum.rate / self.spectrum.nfft) +
+            await self._broadcast(HEADER.pack(KIND_SPECTRUM, ch, pts, FLAG_CROSS if cross else 0, 0.0,
+                                              self.spectrum.rate / self.spectrum.nfft) +
                                   np.ascontiguousarray(db, dtype="<f4").tobytes(), "spectrum")
         rows = self.spectrogram.take()  # taken even without a viewer, so that rows do not pile up
         if rows is not None and self._wanted("spectrogram"):
@@ -230,7 +241,9 @@ class Gateway:
         out = {"type": "readout", "peaks": [], "triggered": False, "missed_frames": 0, "segments": 0}
         if self.spectrum is not None:
             p = self.spectrum.power()
-            out["segments"] = len(self.spectrum.segs)
+            sp = self.spectrum
+            out.update(segments=sp.segments, target=sp.target, complete=sp.complete, hold=sp.hold,
+                       data_seconds=sp.data_seconds)
             if p is not None:
                 for c in range(p.shape[0]):
                     pk = self.spectrum.peak(p, c)
@@ -259,7 +272,8 @@ class Gateway:
             if int(self.state["last_error"]):
                 m["last_error"] = _text(self.state["last_error_text"])
         if self.spectrum is not None:
-            m["spectrum"]["bin_hz"] = self.spectrum.rate / self.spectrum.nfft
+            m["spectrum"].update(bin_hz=self.spectrum.rate / self.spectrum.nfft, target=self.spectrum.target,
+                                 hold=self.spectrum.hold, complete=self.spectrum.complete)
         if self.scope is not None:
             m["scope"]["run_state"] = self.scope.run_state
         if self.spectrogram is not None:
@@ -347,18 +361,32 @@ class Gateway:
                 self.views[ws] = {v for v in VIEWS if m.get(v, True)}
                 self.sent_scope = self.sent_spec = None
         elif kind == "spectrum":
+            c = self.spec_cfg
             if "nfft" in m:
-                n = int(m["nfft"])
-                if n & (n - 1) == 0 and 256 <= n <= 1 << 18:
-                    self.spec_cfg["nfft"] = n
+                c["nfft"] = int(m["nfft"])
             if m.get("window") in WINDOWS:
-                self.spec_cfg["window"] = m["window"]
-            if "averages" in m:
-                self.spec_cfg["averages"] = int(min(max(int(m["averages"]), 1), 1000))
+                c["window"] = m["window"]
+            if m.get("average") in AVERAGE_MODES:
+                c["average"] = m["average"]
+            if m.get("length_by") in LENGTHS:
+                c["length_by"] = m["length_by"]
+            if "count" in m:
+                c["count"] = int(m["count"])
+            if "seconds" in m:
+                c["seconds"] = float(m["seconds"])
+            if m.get("cross") in CROSS_KINDS:
+                c["cross"] = m["cross"]
+            if "pair" in m:
+                c["pair"] = [int(m["pair"][0]), int(m["pair"][1])]
             if self.spectrum is not None:
-                self.spectrum.configure(self.spec_cfg["nfft"], self.spec_cfg["window"], self.spec_cfg["averages"])
-                if m.get("clear"):
+                self._configure_spectrum()
+                action = m.get("action")
+                if action == "restart":
                     self.spectrum.clear()
+                elif action == "stop":
+                    self.spectrum.hold = True
+                elif action == "continue":
+                    self.spectrum.hold = False
         elif kind == "tone":
             await self._tone(m)
         elif kind == "run":

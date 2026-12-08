@@ -15,7 +15,7 @@ MAGIC_CONTROL = b"SCMCTL01"
 MAGIC_STREAM = b"SCMSTR01"
 MAGIC_DIRECTORY = b"SCMDIR01"
 MAGIC_COMMAND = b"SCMCMD01"
-LAYOUT_VERSION = 3  # control and stream mappings (kLayoutVersion)
+LAYOUT_VERSION = 4  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 1
 MAX_STREAMS = 8
@@ -39,7 +39,7 @@ STREAM_STATUS = _struct([
 
 STATE_FIELDS = _struct([
     ("stream_count", "<u4", 0), ("last_error", "<i4", 4), ("last_error_text", "S128", 8),
-    ("streams", (STREAM_STATUS, (MAX_STREAMS,)), 136)], 5064)
+    ("results_mapping", "S64", 136), ("streams", (STREAM_STATUS, (MAX_STREAMS,)), 200)], 5128)
 STATE_RECORD_SEQ = 0
 STATE_RECORD_FIELDS = 8
 
@@ -122,6 +122,6 @@ EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic wor
     ("ClientSlot", "in_use"): CLIENT_IN_USE, ("ClientSlot", "heartbeat"): CLIENT_HEARTBEAT,
     ("CommandRecord", "seq"): RECORD_SEQ, ("CommandRecord", "status"): RECORD_STATUS,
 }
-SIZES = {"StateRecord": 5072, "RingCounts": 128}
+SIZES = {"StateRecord": 5136, "RingCounts": 128}
 CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VERSION,
              "command_version": COMMAND_VERSION, "max_streams": MAX_STREAMS, "sample_type_float32": SAMPLE_TYPE_FLOAT32}
