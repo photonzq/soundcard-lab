@@ -109,6 +109,8 @@ const g = (v, n) => Number.isFinite(v) ? v.toPrecision(n || 5).replace("-", "−
 const dbfs = v => v > 0 ? (20 * Math.log10(v)).toFixed(2).replace("-", "−") : "−∞";
 const strip = new Plot($("li-strip"), 14);
 const polar = new Plot($("li-polar"), 14);
+const phasor = new Plot($("li-phasor"), 8);
+phasor.m = {l: 8, r: 8, t: 8, b: 8};
 
 // ---- messages -------------------------------------------------------------------------------------------------------
 
@@ -318,10 +320,38 @@ function drawStrip() {
     $("li-chart-info").textContent = holding ? "held" : `${t.length} points`;
 }
 
+// The square plot area of a plot: the largest square inside its margins, centred; background and frame in it only.
+function square(P) {
+    const side = Math.max(1, Math.min(P.pw, P.ph));
+    const sq = {side, ox: P.m.l + (P.pw - side) / 2, oy: P.m.t + (P.ph - side) / 2};
+    const c = P.ctx;
+    c.clearRect(0, 0, P.w, P.h);
+    c.fillStyle = cssVar("--plot");
+    c.fillRect(sq.ox, sq.oy, side, side);
+    c.font = FONT;
+    return sq;
+}
+
+function squareFrame(P, sq) {
+    const c = P.ctx;
+    c.strokeStyle = cssVar("--frame"); c.lineWidth = 1;
+    c.strokeRect(Math.round(sq.ox) + 0.5, Math.round(sq.oy) + 0.5, Math.round(sq.side) - 1, Math.round(sq.side) - 1);
+}
+
+function squareMessage(P, sq, text) {
+    const c = P.ctx;
+    c.fillStyle = cssVar("--text-disabled"); c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText(text, sq.ox + sq.side / 2, sq.oy + sq.side / 2);
+}
+
+// Colour of demodulator number k among those on: that of its first line in the strip chart.
+const demodColour = k => cssVar(COLOURS[(show2() ? 2 * k : k) % COLOURS.length]);
+
+// X against Y over the strip chart's span, equal scales on both axes, the newest point marked.
 function drawPolar() {
     const P = polar, t = chart.t, v = chart.v, on = enabled();
-    P.begin();
-    if (t.length < 2 || !on.length) { P.message("no output yet"); P.frame("X", "Y"); return; }
+    const sq = square(P), c = P.ctx;
+    if (t.length < 2 || !on.length) { squareMessage(P, sq, "no output yet"); squareFrame(P, sq); return; }
     const t0 = t[t.length - 1] - num("li-span", 30);
     let r = 0;
     for (let i = 0; i < t.length; i++) {
@@ -329,19 +359,21 @@ function drawPolar() {
         for (const j of on) r = Math.max(r, Math.abs(v[i][2 * j]), Math.abs(v[i][2 * j + 1]));
     }
     r = (r || 1e-6) * 1.1;
-    // equal scales on both axes: the square of the smaller side, centred
-    const side = Math.min(P.pw, P.ph), ox = P.m.l + (P.pw - side) / 2, oy = P.m.t + (P.ph - side) / 2;
-    const X = x => ox + (x + r) / (2 * r) * side, Y = y => oy + (r - y) / (2 * r) * side;
+    const X = x => sq.ox + (x + r) / (2 * r) * sq.side, Y = y => sq.oy + (r - y) / (2 * r) * sq.side;
     const s = niceStep(2 * r, 4);
+    c.lineWidth = 1;
     for (let q = Math.ceil(-r / s) * s; q <= r; q += s) {
-        P.gridX(X(q) - P.m.l, fmt(q, s));
-        P.gridY(Y(q) - P.m.t, fmt(q, s));
+        const px = Math.round(X(q)) + 0.5, py = Math.round(Y(q)) + 0.5;
+        c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
+        c.beginPath(); c.moveTo(px, sq.oy); c.lineTo(px, sq.oy + sq.side); c.stroke();
+        c.beginPath(); c.moveTo(sq.ox, py); c.lineTo(sq.ox + sq.side, py); c.stroke();
+        c.fillStyle = cssVar("--text2");
+        c.textAlign = "center"; c.textBaseline = "top"; c.fillText(fmt(q, s), px, sq.oy + sq.side + 6);
+        c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(fmt(q, s), sq.ox - 6, py);
     }
-    P.clip();
-    const c = P.ctx;
+    c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip();
     on.forEach((j, k) => {
-        c.strokeStyle = cssVar(COLOURS[(show2() ? 2 * k : k) % COLOURS.length]);
-        c.lineWidth = 1;
+        c.strokeStyle = demodColour(k);
         c.beginPath();
         let started = false;
         for (let i = 0; i < t.length; i++) {
@@ -354,8 +386,61 @@ function drawPolar() {
         c.fillStyle = c.strokeStyle;
         c.beginPath(); c.arc(X(last[2 * j]), Y(last[2 * j + 1]), 3, 0, 2 * Math.PI); c.fill();
     });
-    P.unclip();
-    P.frame("X (FS rms)", "Y");
+    c.restore();
+    squareFrame(P, sq);
+    c.fillStyle = cssVar("--text2"); c.textBaseline = "top";
+    c.textAlign = "left"; c.fillText("Y (FS rms)", sq.ox, Math.max(2, sq.oy - 18));
+    c.textAlign = "right"; c.fillText("X", sq.ox + sq.side, sq.oy + sq.side + 18);
+}
+
+// The phasors R∠θ of the demodulators that are on, from the newest snapshot, on circles of constant R and spokes
+// every 30°; 0° points along +X, angles grow anticlockwise.
+function drawPhasor() {
+    const P = phasor, c = P.ctx, on = enabled();
+    const sq = square(P);
+    const cx = sq.ox + sq.side / 2, cy = sq.oy + sq.side / 2, rad = Math.max(10, sq.side / 2 - 22);  // room for the angles
+    let rmax = 0;
+    for (const j of on) rmax = Math.max(rmax, snap.demods[j].r);
+    // the scale: the next grid step above the largest R, so that every arrow ends inside the outer circle
+    const step = niceStep((rmax || 1e-6) * 1.05, 4), rs = Math.ceil((rmax || 1e-6) * 1.05 / step) * step;
+    c.lineWidth = 1;
+    for (let q = step; q <= rs * (1 + 1e-9); q += step) {
+        c.strokeStyle = cssVar(q >= rs * (1 - 1e-9) ? "--frame" : "--grid");
+        c.beginPath(); c.arc(cx, cy, q / rs * rad, 0, 2 * Math.PI); c.stroke();
+        c.fillStyle = cssVar("--text2"); c.textAlign = "left"; c.textBaseline = "bottom";
+        c.fillText(fmt(q, step), cx + q / rs * rad * Math.cos(Math.PI / 3) + 3, cy - q / rs * rad * Math.sin(Math.PI / 3));  // along 60 deg
+    }
+    for (let a = 0; a < 360; a += 30) {
+        const ca = Math.cos(a * Math.PI / 180), sa = Math.sin(a * Math.PI / 180);
+        c.strokeStyle = cssVar(a % 90 ? "--grid" : "--frame");
+        c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + rad * ca, cy - rad * sa); c.stroke();
+        if (a % 90 === 0) {
+            c.fillStyle = cssVar("--text2");
+            c.textAlign = a === 0 ? "left" : a === 180 ? "right" : "center";
+            c.textBaseline = a === 90 ? "bottom" : a === 270 ? "top" : "middle";
+            c.fillText(`${a > 180 ? a - 360 : a}°`.replace("-", "−"), cx + (rad + 4) * ca, cy - (rad + 4) * sa);  // outside the circle
+        }
+    }
+    if (!on.length) { squareMessage(P, sq, "no demodulator on"); return; }
+    on.forEach((j, k) => {
+        const d = snap.demods[j], L = d.r / rs * rad;
+        const ex = cx + L * Math.cos(d.phase), ey = cy - L * Math.sin(d.phase);
+        c.strokeStyle = c.fillStyle = demodColour(k);
+        c.lineWidth = 2;
+        c.beginPath(); c.moveTo(cx, cy); c.lineTo(ex, ey); c.stroke();
+        if (L > 8) {  // arrowhead
+            const hd = 8, a = Math.atan2(cy - ey, ex - cx);
+            c.beginPath(); c.moveTo(ex, ey);
+            c.lineTo(ex - hd * Math.cos(a - 0.4), ey + hd * Math.sin(a - 0.4));
+            c.lineTo(ex - hd * Math.cos(a + 0.4), ey + hd * Math.sin(a + 0.4));
+            c.closePath(); c.fill();
+        }
+        c.textAlign = "left"; c.textBaseline = "top";
+        c.fillText(`${j + 1}`, sq.ox + 4, sq.oy + 4 + 16 * k);
+    });
+    c.lineWidth = 1;
+    c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "top";
+    c.fillText("R (FS rms)", sq.ox + sq.side, sq.oy + 4);
 }
 
 const show2 = () => $("li-quantity").value === "xy";  // colours of the X-Y plot follow the strip chart's first line
@@ -363,7 +448,7 @@ const show2 = () => $("li-quantity").value === "xy";  // colours of the X-Y plot
 function requestDraw() {
     if (drawPending) return;
     drawPending = true;
-    requestAnimationFrame(() => { drawPending = false; drawStrip(); drawPolar(); });
+    requestAnimationFrame(() => { drawPending = false; drawStrip(); drawPolar(); drawPhasor(); });
 }
 
 // ---- connection -----------------------------------------------------------------------------------------------------

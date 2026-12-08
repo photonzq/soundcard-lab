@@ -33,9 +33,15 @@
                 <div class="plot-head"><h2>Strip chart</h2><span id="li-chart-info" class="small"></span></div>
                 <canvas id="li-strip"></canvas>
             </div>
-            <div class="panel plot" style="flex: 1; min-width: 0">
-                <div class="plot-head"><h2>X against Y</h2></div>
-                <canvas id="li-polar"></canvas>
+            <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px">
+                <div class="panel" style="flex: none; display: flex; flex-direction: column">
+                    <div class="plot-head"><h2>X against Y</h2></div>
+                    <canvas id="li-polar" style="flex: none; aspect-ratio: 1; max-height: 55vh"></canvas>
+                </div>
+                <div class="panel plot">
+                    <div class="plot-head"><h2>Phasors</h2><span class="small">R and θ now</span></div>
+                    <canvas id="li-phasor"></canvas>
+                </div>
             </div>
         </div>
     </section>
