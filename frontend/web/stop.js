@@ -2,11 +2,11 @@
     "use strict";
     const message = document.querySelector(".stop-message");
     let request = 0;
-    async function control(action) {
+    async function stopOutput() {
         const id = ++request;
-        message.textContent = action === "stop" ? "Sending Stop…" : "Resuming…";
+        message.textContent = "Stopping output…";
         try {
-            const response = await fetch("/" + action, {
+            const response = await fetch("/stop", {
                 method: "POST", headers: {"Content-Type": "application/json"}, body: "{}",
             });
             const result = await response.json();
@@ -15,6 +15,5 @@
             if (id === request) message.textContent = "Could not reach the engine.";
         }
     }
-    document.querySelector(".stop-engine").addEventListener("click", () => control("stop"));
-    document.querySelector(".resume-engine").addEventListener("click", () => control("resume"));
+    document.querySelector(".stop-engine").addEventListener("click", stopOutput);
 })();

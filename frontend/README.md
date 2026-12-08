@@ -55,9 +55,10 @@ otherwise in the build folders of the presets `msvc-release`, `msvc-debug` and `
 
 ## Frequency response
 
-**Stop analysis** is available from every page. It latches independently of the ordinary command queue, silences
-new render buffers, cancels an active FRA run and pauses live processing. Audio already buffered by Windows or the
-device can finish playing. **Resume** restarts live processing and allows new generator and measurement requests.
+**Stop output** is available from every page. It acts independently of the ordinary command queue, immediately
+silences all generator tones and sources on the next render buffer, and cancels any active FRA run while leaving live
+scope, spectrum and lock-in running. Audio already buffered by Windows or the device can finish playing. No resume step
+is required before starting a new tone, source or measurement.
 
 Open [FRA](http://127.0.0.1:8765/fra) from the scope, generator or lock-in page. Configure the audio devices from
 Scope and spectrum, stop any playing generator sources, choose the stimulus output and response input, and press

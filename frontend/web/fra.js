@@ -62,7 +62,7 @@ function showState() {
     const incompatible = available && !external && ins.rate !== outs.rate;
     const insufficient = paired && (ins?.channels ?? 0) < 2;
     el("settings").disabled = !available || active || pending;
-    start.disabled = !available || deviceState.engine_stopped || active || pending || incompatible || insufficient;
+    start.disabled = !available || active || pending || incompatible || insufficient;
     cancel.disabled = !available || !active || pending;
     progress.max = status.total || 1;
     progress.value = status.done;

@@ -45,9 +45,9 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
     const uint64_t n0 = ring_write_count(o->ring);
     if (o->commands != nullptr) gen_commands_apply(o->commands, o->gen, n0);
     const auto stopped = [&]() {
-        if (!o->stop_requested) return false;
+        if (!o->stop_requested || !o->commands) return false;
         const uint64_t generation = o->stop_requested->load(std::memory_order_acquire);
-        if (generation == o->stop_resumed->load(std::memory_order_acquire)) return false;
+        if (generation == o->commands->stop_seen.load(std::memory_order_relaxed)) return false;
         gen_commands_stop(o->commands, o->gen, n0, generation);
         return true;
     };
