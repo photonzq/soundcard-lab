@@ -13,8 +13,7 @@
     <span id="status" class="status-error">connecting to the gateway</span>
     <a id="to-main" href="/" target="scm-main">Scope and spectrum</a>
     <a href="/fra" target="scm-fra">FRA</a>
-    <button type="button" class="stop-engine">Stop analysis</button>
-    <button type="button" class="resume-engine">Resume</button>
+    <button type="button" class="stop-engine">Stop output</button>
     <span class="stop-message small" role="status"></span>
 </header>
 <main class="generator">
@@ -89,9 +88,9 @@
                     </select>
                     <label for="pv-avg">Averaging</label>
                     <select id="pv-avg">
-                        <option value="0">None (latest FFT frame)</option>
+                        <option value="0" selected>None (latest FFT frame)</option>
                         <option value="4">Exponential, 4 FFT frames</option>
-                        <option value="8" selected>Exponential, 8 FFT frames</option>
+                        <option value="8">Exponential, 8 FFT frames</option>
                         <option value="32">Exponential, 32 FFT frames</option>
                     </select>
                     <label for="pv-xaxis">Frequency axis</label>

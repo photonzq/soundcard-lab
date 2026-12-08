@@ -187,7 +187,7 @@ class Gateway:
         self.source_playing = 0
         # The generator page's preview of the output (scm_client.monitor): open only while a page shows it.
         self.prev_cfg = {"span": 0.005, "trigger": "auto", "channel": 0, "level": 0.0, "nfft": 8192,
-                         "window": "blackmanharris7", "average": 8, "pixels": 1000}
+                         "window": "blackmanharris7", "average": 0, "pixels": 1000}
         self.outmon = None
         self.outmon_key = None
         self.status, self.level = "looking for the engine", "error"
