@@ -35,10 +35,10 @@ Changes the engine core asks of the other parts:
   packets dropped by the capture's time rule) to the stream status after `clipped_samples`; version 4 added
   `results_mapping` (64 bytes, zero-terminated) to the state record after `last_error_text`. The state record is now
   5136 bytes. A client built for an older version refuses the mapping at rule 1 of Section 2.
-- Lock-in (Section 16): the engine core is implementing the demodulator bank, the PLLs, the lock-in stream and the
-  snapshot slot now, in `engine/src/lockin.cpp`, `.h`, `engine/src/pll.cpp`, `.h` and the live processor
-  (`live.cpp`, `.h`); the command path's codes 50 to 55 and the front end's lock-in panel can be built against
-  Section 16, which will be brought up to date as the parts are finished.
+- Lock-in (Section 16): the engine core has built the demodulator bank, the PLLs, the lock-in stream and the snapshot
+  slot (`engine/src/lockin.cpp`, `.h`, `engine/src/pll.cpp`, `.h`, the live processor and
+  `host_create_lockin_stream`). Still to do: codes 50 to 55 in the engine executable (the command path) and the
+  front end's lock-in panel, both against Section 16 as it now stands.
 
 ## 2. The mappings that exist
 
@@ -791,11 +791,11 @@ device, the index moves on, and a gap record marks the frames missing from the r
 output ring is never held. Only the designs that hold a ring need it (`recording.md`, Sections 3.1 and 3.4). Check: a
 held output ring that fills keeps the output index equal to the device's play position.
 
-## 16. The lock-in (proposed, not built)
+## 16. The lock-in
 
-This section proposes the interfaces of the lock-in, so that the engine, the command path and the front end can be
-built against them; the design and its numbers are in the framework plan's lock-in section. Nothing here is built
-yet, and the codes and layouts may still change until the first part of each is.
+This section gives the interfaces of the lock-in; the design and its numbers are in the framework plan's lock-in
+section. The engine core's part is built (`engine/src/lockin.h`, `pll.h`, `live.h`; commits 4579064 and 84460f6) and
+checked (`dsp_checks`, `core_checks`); the commands of Section 16.4 and the front end's part are not built yet.
 
 ### 16.1 What a demodulator is set to
 
@@ -808,7 +808,7 @@ The engine runs a bank of up to 8 demodulators on one capture stream. Each takes
 | Harmonic | $h = 1, 2, 3, \ldots$: the demodulator uses $h$ times the reference phase |
 | Phase offset | $\varphi_0$, subtracted from the result's phase; auto-phase sets it so that $Y = 0$ |
 | Low-pass filter | 1 to 4 cascaded first-order sections of time constant $\tau$, or a mean over whole periods of the reference (the synchronous filter) |
-| Output rate | The rate of the lock-in stream; the engine decimates by an integer factor $D$ of the input rate |
+| Output rate | One rate for the whole bank: $f_s/D$ with $D$ a divisor of $f_s$, so that the rate is a whole number, chosen as the lowest such rate at or above the rate asked for and, for every demodulator, at or above the rate at which its filter is 40 dB down at half the rate |
 | Ratio | None, or another demodulator whose result divides this one's (amplitude ratio and phase difference) |
 
 The outputs are $X$ and $Y$, the in-phase and quadrature parts of the component at $h$ times the reference frequency,
@@ -819,28 +819,33 @@ as $\sqrt{X^2 + Y^2}$ and $\mathrm{atan2}(Y, X)$.
 ### 16.2 The lock-in stream
 
 The engine publishes the demodulators' outputs as a stream mapping with the layout of Section 2 (stream header, block
-records, ring of interleaved 32-bit floats), under a fresh name for each set of demodulators, with its name and
-generation in the snapshot below. A frame holds $X$ and $Y$ of each enabled demodulator in the order of their numbers,
-so `channels` is twice the number enabled. The stream header's `sample_rate` is the output rate. In each block record,
-`first_index` counts lock-in frames and `device_position` holds the capture stream's index of the block's first frame,
-so that lock-in frame $k$ of the block lies at capture index $\mathrm{device\_position} + kD$; a break in the capture
-stream starts a new session of the lock-in stream, as gaps do in a capture stream. Readers use the same reader as for
-a capture stream, and the recorder can record it like one.
+records, ring of interleaved 32-bit floats), created by `host_create_lockin_stream` under a fresh name whenever the
+bank's output rate changes, with its name and generation in the snapshot below. A frame holds $X$ and $Y$ of all 8
+demodulators in the order of their numbers, zero for those that are off, so `channels` is 16 and a change of the
+demodulators' settings needs no new mapping. The stream header's `sample_rate` is the output rate. Each batch of
+outputs gets one block record, whose `first_index` counts lock-in frames and whose `device_position` holds the
+capture stream's index of the batch's first output, so that lock-in frame $k$ of the batch lies at capture index
+$\mathrm{device\_position} + kD$; outputs come at the capture indices that are multiples of $D$. The first batch
+after a break in the capture stream carries `SESSION_START`. If a reader holds the ring and it is full, a batch is
+dropped and the next one starts a session. Readers use the same reader as for a capture stream, and the recorder
+can record it like one.
 
 ### 16.3 The lock-in snapshot
 
-The results mapping (Section 10) gains slot `lockin` of kind 4. Its values are **64-bit floats**, `points` counting
-them per row; row $j < 8$ belongs to demodulator $j$ and rows 8 and 9 to PLLs 0 and 1:
+The results mapping (Section 10) has a third slot, `lockin`, of kind 4, with `max_channels` 10 and `max_points` 32
+(counted in 32-bit units). Its values are **64-bit floats**, `points` (16) counting them per row; row $j < 8$
+belongs to demodulator $j$ and rows 8 and 9 to PLLs 0 and 1, rows of what is off being zero. The engine publishes it
+at most ten times per second of capture and once after a settings change:
 
 | Column | Demodulator row | PLL row |
 |---|---|---|
 | 0 | Flags: bit 0 enabled, bit 1 settled (the time since the last change exceeds the filter's settling to 99 %), bit 2 input overload, bit 3 reference missing | Flags: bit 0 enabled, bit 1 locked |
 | 1, 2 | Latest $X$, $Y$ (FS rms) | Frequency (Hz, on the capture stream's clock), phase error rms (rad) |
-| 3, 4 | Latest $R$ (FS rms), $\theta$ (rad) | Reference amplitude (FS rms), loop noise bandwidth (Hz) |
+| 3, 4 | Latest $R$ (FS rms), $\theta$ (rad) | Reference amplitude (FS rms, averaged over $1/B_L$), loop noise bandwidth (Hz) |
 | 5, 6 | Mean of $X$, $Y$ over the statistics window | Input channel, harmonic used for lock detection (1) |
-| 7, 8 | Standard deviation of $X$, $Y$ over the window | Time locked (s) |
+| 7, 8 | Standard deviation of $X$, $Y$ over the window | Time locked (s), — |
 | 9 | Reference frequency $h f_r$ (Hz) | — |
-| 10, 11 | $\tau$ (s), poles (0 for the synchronous filter) | — |
+| 10, 11 | $\tau$ (s), or the length of the synchronous mean (s); poles (0 for the synchronous mean) | — |
 | 12 | Equivalent noise bandwidth (Hz) | — |
 | 13 | Output rate (Hz) | — |
 | 14 | Capture index of the latest output | Capture index of the latest update |
@@ -853,7 +858,7 @@ the header fields that only scopes and spectra use stay zero.
 
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
-| 50 | `LOCKIN_SET` | demodulator 0 to 7 | `iargs[0]` = input mode (0 one channel, 1 difference) + 256 × channel $a$ + 65536 × channel $b$; `iargs[1]` = reference (0 generator tone, 1 fixed oscillator, 2 PLL) + 256 × tone or PLL number; `iargs[2]` = harmonic + 256 × poles (0 synchronous filter) ; `iargs[3]` ratio demodulator (−1 none); `args[0]` oscillator frequency (Hz), `args[1]` phase offset (rad), `args[2]` $\tau$ (s), `args[3]` output rate (Hz), `args[4]` statistics window (s) | `results[0]` equivalent noise bandwidth (Hz), `results[1]` settling to 99 % (s), `results[2]` output rate used (Hz), `results[3]` decimation factor $D$ | Sets the demodulator and starts its filter again |
+| 50 | `LOCKIN_SET` | demodulator 0 to 7 | `iargs[0]` = input mode (0 one channel, 1 difference) + 256 × channel $a$ + 65536 × channel $b$; `iargs[1]` = reference (0 generator tone, 1 fixed oscillator, 2 PLL) + 256 × tone or PLL number; `iargs[2]` = harmonic + 256 × poles (0 synchronous mean) + 65536 × periods of the synchronous mean; `iargs[3]` ratio demodulator (−1 none); `args[0]` oscillator frequency (Hz), `args[1]` phase offset (rad), `args[2]` $\tau$ (s), `args[3]` the bank's output rate asked for (Hz), `args[4]` statistics window (s) | `results[0]` equivalent noise bandwidth (Hz), `results[1]` settling to 99 % (s), `results[2]` the bank's output rate (Hz), `results[3]` decimation factor $D$ | Sets the demodulator (`lockin_set_demod`, with the tone's `ToneState` for a generator reference) and starts its filter again; if the bank's rate changed, the engine creates a new lock-in stream (`host_create_lockin_stream`, `live_lockin_stream`) |
 | 51 | `LOCKIN_OFF` | demodulator | none | none | Removes it from the bank |
 | 52 | `LOCKIN_AUTOPHASE` | demodulator | none | `results[0]` the new phase offset (rad) | Sets the phase offset to the mean phase over the statistics window |
 | 53 | `LOCKIN_RESET` | demodulator, or −1 for all | none | none | Starts the filters again |
