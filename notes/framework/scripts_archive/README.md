@@ -93,3 +93,4 @@ to edit as their argument.
 | `edit_docs_trend.py` | `../interfaces.md` (Section 19.4), `../framework_plan.md` (Section 23, Figure 37, Tables 41 and 42) and `frontend/README.md`: the trend plot. | Historical |
 | `edit_docs_meters_save.py` | `../interfaces.md` (Section 19.4) and `frontend/README.md`: the Meters toolbar's Snapshot button and Save CSV link. The toolbar markup itself, its checks and the stand-in's camel-case data attributes were short snippets run once. | Historical |
 | `edit_plan_calibrator_math.py` | `../framework_plan.md`, Section 23: the calibrator's level as one inline-math span on one line (a backslash at a line end had split it). | Historical |
+| `edit_meters_render_diag.py` | `frontend/checks/meters_page_render_check.py`: the browser must show the Meters page before Default panels is pressed, and the click's or its handler's exception text is reported. | Historical |

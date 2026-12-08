@@ -63,8 +63,24 @@ async def run(args, out):
                        deviceScaleFactor=1, mobile=False)
         await cdp.call("Page.navigate", url=f"http://127.0.0.1:{args.port}/meters")
         await asyncio.sleep(4.0)
-        await cdp.js("localStorage.removeItem('scm.meters.v1'); document.getElementById('mt-default').click()")
+        # The page must be the Meters page: on Edge's error page (a gateway that did not start, or another one on the
+        # port) reading localStorage throws, and no element of this page exists.
+        where = await cdp.js("location.href + ' | ' + document.title + ' | default button: ' + "
+                             "!!document.getElementById('mt-default')")
+        here = where.startswith(f"http://127.0.0.1:{args.port}/meters |") and where.endswith("true")
+        prc.check("the browser shows the Meters page", here, where)
+        if not here:
+            prc.check("no JavaScript errors", not cdp.errors, "; ".join(cdp.errors[:3]))
+            task.cancel()
+            return
+        n_err = len(cdp.errors)
+        err = await cdp.js("(() => { try { localStorage.removeItem('scm.meters.v1'); "
+                           "document.getElementById('mt-default').click(); return ''; } "
+                           "catch (e) { return String((e && e.stack) || e); } })()")
         await asyncio.sleep(1.0)
+        # an exception in the button's handler does not reach the caller; the browser reports it as an error event
+        prc.check("Default panels runs without an error", err == "" and len(cdp.errors) == n_err,
+                  err or "; ".join(cdp.errors[n_err:n_err + 3]))
 
         print("meters arrive")
         s = await snap(cdp)
