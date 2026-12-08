@@ -2097,6 +2097,10 @@ The interfaces between these parts are proposed in Section 16 of `notes/framewor
 | Where the bank runs | The processing thread; also the capture thread, for feedback | Latency against work in the capture thread |
 | Units | FS only, or volts after a calibration per interface | Readouts in volts need the level at the connector (Section 18, rule 6) |
 
+Section 24 plans the two extensions asked for after the lock-in was built: a fast demodulator in the capture thread for
+feedback (the case "also the capture thread" of Table 38), and the offset $\Delta$ shown, measured and set on the
+lock-in page.
+
 ## 23. The meters
 
 A meter tells how large a signal is over time: the true rms value of every sample, the sound level with a frequency
@@ -2327,6 +2331,272 @@ strongest line lay near 60 Hz.
 | Setting | Cases | Consequence |
 |---|---|---|
 | Length of a panel's history line (`HISTORY` in `meters.js`, 300 values now) | 300 values; or more, such as 3000 | 300 values span 15 s at a 50 ms interval and 5 min at 1 s; more values show a longer stretch but draw more points at every update |
+
+## 24. Feedback from the lock-in, and the offset on the lock-in page
+
+Two extensions of the lock-in were asked for: a lock-in fast enough to close a feedback loop through the program's own
+output, and a way to see, measure and set the offset $\Delta$ of Eq. (14) on the lock-in page. Both are plans in this
+section; nothing of it is built. The first is decided by a number that the program cannot change, the delay of the
+loop through the audio interface, so the section starts there. The second matters wherever a demodulator takes its
+reference from the generator, because $\Delta$ fixes what zero phase means.
+
+### 24.1 The loop through the interface sets the bandwidth of any feedback
+
+A feedback loop through the program runs from a change of the generator to the moment the lock-in reports its effect.
+Its delay is the sum of five parts:
+
+$$
+T_\mathrm{loop} = T_q + T_x + T_c + T_p + T_f, \tag{41}
+$$
+
+where $T_q$ is the time from the frame the generator writes to the frame playing (the queue measured in Table 27,
+which holds the render queue and the driver's own reserve), $T_x$ the latency outside the time stamps (converters, the
+path from the output to the input, and the capture driver; Table 27), $T_c$ the wait of the capture thread for the next
+poll (at most its interval, 2 ms by default, `--poll-ms`), $T_p$ the wait of the processing loop, which sleeps 2 ms
+between passes while the live processing runs (`engine_main.cpp`), and $T_f$ the delay of the demodulator's filter,
+$n\tau$ at low frequency for $n$ equal poles of time constant $\tau$. A demodulator in the capture thread removes $T_p$
+and nothing else; the bank in the processing thread already sees each packet within one pass.
+
+For the filter, an example that rejects the $2f_r$ term of a reference at $f_r = 1$ kHz: two poles of $\tau = 0.5$ ms
+give $T_f = 2 \times 0.5\ \mathrm{ms} = 1.0$ ms and attenuate $2f_r = 2$ kHz by
+$2 \times 10 \log_{10}[1 + (2\pi \times 2000\ \mathrm{Hz} \times 0.5\ \mathrm{ms})^2] = 32.1$ dB.
+
+With the measured rows of Table 27 the loop is long. In exclusive event-driven mode with a 10 ms buffer,
+$T_q + T_x = 103.5 + 26.0 = 129.5$ ms, and Eq. (41) gives $T_\mathrm{loop} = 129.5 + 2 + 2 + 1.0 = 134.5$ ms with the bank
+in the processing thread and 132.5 ms with it in the capture thread. In shared timer-driven mode
+$T_q + T_x = 104.0 + 57.8 = 161.8$ ms and $T_\mathrm{loop} = 166.8$ or 164.8 ms; in exclusive timer-driven mode with a
+20 ms queue, $59.1 + 87.5 = 146.6$ ms and 151.6 or 149.6 ms. Moving the demodulator saves 2.0 ms, which is
+$2.0/134.5 = 1.5$ %, $2.0/166.8 = 1.2$ % and $2.0/151.6 = 1.3$ % of these loops (Figure 38).
+
+The delay limits how fast a loop can follow. A controller with an integrator in a loop with a pure delay $T_\mathrm{loop}$
+has the phase $-90^\circ - 360^\circ f\, T_\mathrm{loop}$, so for a phase margin $\varphi_m$ its crossover frequency is
+at most
+
+$$
+f_c = \frac{90^\circ - \varphi_m}{360^\circ\, T_\mathrm{loop}}. \tag{42}
+$$
+
+For $\varphi_m = 45^\circ$, $f_c = 1/(8\, T_\mathrm{loop})$: $1/(8 \times 0.1345\ \mathrm{s}) = 0.93$ Hz on the best measured
+row, 0.94 Hz with the demodulator in the capture thread, and 0.75 Hz in shared mode. Feedback through this laptop's
+built-in loudspeakers and microphone can therefore follow changes of about 1 Hz at most, wherever the demodulator runs.
+The deciding part is $T_q$: the exclusive driver keeps a reserve of its own (Section 18), so even a 10 ms buffer gave a
+queue of 103.5 ms.
+
+On an interface whose measured $T_q + T_x$ is short the picture changes. For 10 ms, a condition and not a measurement
+on this computer, Eq. (41) gives 15.0 ms in the processing thread and 13.0 ms in the capture thread, and Eq. (42)
+8.3 Hz against 9.6 Hz; for 5 ms, 10.0 against 8.0 ms and 12.5 against 15.6 Hz. The saving is then 13 to 20 % of the
+loop. The fast demodulator is worth its risk only together with a short loop, which means an interface and driver
+that measure so, and an actuator path that does not wait for a long output queue. The records are in
+`research_records/feedback_delta_numbers_output.txt`.
+
+![Figure 38](figures/framework_feedback_loop_delay.png)
+
+*Figure 38. The loop delay of Eq. (41) on the three measured rows of Table 27 (left) and for two interfaces with short
+loops, whose $T_q + T_x$ is a condition (right). The share that a demodulator in the capture thread removes is the
+processing loop's poll $T_p$. Drawing: `scripts_archive/fig_feedback_delta.py`.*
+
+### 24.2 Where the fast demodulator and the controller run
+
+Four places were considered, besides the bank as built (Figure 29), which stays for measurement and display.
+
+The chosen design (Figure 39) runs one or two fast demodulators in the capture thread, on each packet right after it
+has been ingested, reading the float frames that `ingest_packet` has just written to the input ring, so that no format
+is converted twice. A fast demodulator is the bank's demodulator with one or two poles, no statistics and no ratio;
+its newest output is published with its input index through one atomic record, and every output also goes to a
+results ring with one writer and one reader, from which the processing thread fills the lock-in stream and the
+snapshot. The controller runs in the render thread when it fills the output: it reads the newest fast output, computes
+the actuator value (a tone's amplitude, phase or frequency), and applies it from the first frame it writes. The
+actuator thus waits for no command and no poll, and the controller sees data as fresh as $T_c$ allows. The work in the
+capture thread stays small: one demodulator is a few operations per frame, about one eighth of the estimate of 3.8 %
+of a core at 192 kHz for eight demodulators in Table 38; what has to be guarded is not the arithmetic but that the
+capture thread never waits, allocates or takes a lock.
+
+The limited design (Figure 40) runs the fast demodulator in the capture thread and only displays its results. It saves
+$T_p$ of a loop that nothing closes, so it buys nothing until a controller acts on it.
+
+The rejected design (Figure 41) closes the loop in the gateway: it reads the lock-in stream, runs the controller in
+Python and sets the generator by commands. The gateway's own polling, the Python interpreter's pauses and the engine's
+command poll join the loop. It is adequate only for slow corrections, such as following a drift over minutes, and that
+needs no new code in the engine.
+
+The open design (Figure 42) puts the fast demodulator and the controller in one callback that receives the input
+buffer and fills the output buffer of the same period, as ASIO drivers offer. It is the shortest path and needs no
+cross-thread record, but WASAPI has no such callback; it waits for ASIO support (the engine's build has an option for it,
+`ENGINE_WITH_ASIO`, under the ASIO SDK's GPLv3 licence; Section 1).
+
+![Figure 39](figures/framework_feedback_render.png)
+
+*Figure 39. The chosen design for feedback: the fast demodulator in the capture thread, on every packet, and the
+controller in the render thread, which applies its value from the next frame written; the processing thread forwards
+the fast results to the lock-in stream and the page. Drawing: `scripts_archive/fig_feedback_delta.py`.*
+
+![Figure 40](figures/framework_feedback_capture.png)
+
+*Figure 40. The limited design: the fast demodulator in the capture thread, its results only displayed. Drawing:
+`scripts_archive/fig_feedback_delta.py`.*
+
+![Figure 41](figures/framework_feedback_gateway.png)
+
+*Figure 41. The rejected design for feedback: the controller in the gateway, acting through commands. Drawing:
+`scripts_archive/fig_feedback_delta.py`.*
+
+![Figure 42](figures/framework_feedback_duplex.png)
+
+*Figure 42. The open design: the fast demodulator and the controller in one callback for input and output, as ASIO
+offers. Drawing: `scripts_archive/fig_feedback_delta.py`.*
+
+The work for the chosen design, in order:
+
+1. **Measure the loop first.** An open-loop step of the generator's amplitude, applied by the render thread at a known
+   output index and seen by a fast demodulator at a known input index, measures $T_\mathrm{loop}$ of Eq. (41) on each
+   interface and mode. The plan proceeds only on an interface whose measured loop is short enough for the bandwidth
+   wanted (Eq. 42).
+2. **The fast demodulators.** A second `LockinBank` with at most two demodulators, fed from a hook that the capture loop
+   calls after `ingest_packet` (frames, first index, count); the atomic newest-output record; the results ring to the
+   processing thread. Commands in the free range of codes 56 to 59: set and stop a fast demodulator, set and stop the
+   controller.
+3. **The controller.** A proportional-integral controller on $X$, on $R$ or on the phase, in the render thread, with an
+   actuator of a tone's amplitude, phase or frequency; limits on the level (the output's level limit, Section 18) and
+   on the rate of change; a hold when the fast demodulator reports an overload or a missing reference.
+4. **The page.** The fast demodulators' readouts and the controller's settings and state on the lock-in page, and the
+   messages in `interfaces.md` once built.
+
+Table 43 lists the choices this path leaves open; they are settings of the program, to be chosen when it is built.
+
+*Table 43. Parameters of the feedback path, their cases and their consequences; none is chosen yet.*
+
+| Parameter | Cases | Consequence |
+|---|---|---|
+| Fast demodulators | 1, 2 | Work and risk in the capture thread against two quantities controlled at once |
+| Fast filter | 1 or 2 poles, $\tau$ from 0.1 to 10 ms | Rejection of $2f_r$ against $T_f = n\tau$ in Eq. (41) |
+| Fast output | The newest value only; or every packet into the results ring | What the controller needs against what the page can show |
+| Controller | None (fast readout only); PI on $X$; PI on $R$; PI on the phase | The quantity held, and whether the loop needs the reference's phase |
+| Actuator | A tone's amplitude, phase or frequency; a DC output | What the device under test is driven with |
+| Safety | Level limit only; level and slew limits; hold on overload | Protection of the device and the loudspeakers against a loop that runs away |
+| Crossover target | Set from the measured $T_\mathrm{loop}$ by Eq. (42), or by hand | A stable loop against a fast one |
+
+### 24.3 The offset decides what zero phase means
+
+A demodulator with the generator as reference multiplies the input at index $n_\mathrm{in}$ by the tone's phase at
+$n_\mathrm{in} - \Delta$ (Eq. 15). An error $\delta$ in $\Delta$ turns the measured phase by
+
+$$
+\delta\theta = \frac{2\pi h f\, \delta}{f_s}, \tag{43}
+$$
+
+with $h$ the harmonic and $f$ the tone's frequency. Rounding $\Delta$ to whole frames, $\delta = 0.5$, gives
+$2\pi \times 1000\ \mathrm{Hz} \times 0.5 / 48\,000\ \mathrm{Hz} = 0.065$ rad $= 3.75^\circ$ at 1 kHz, $37.5^\circ$ at
+10 kHz and $75^\circ$ at 20 kHz, so the fraction of a frame matters. The largest change of $\Delta$ over 9.2 s in 14 of
+the 15 output tests, 0.02 frames (Table 27), gives $0.15^\circ$ at 1 kHz and $1.5^\circ$ at 10 kHz; an accuracy of
+$0.1^\circ$ at 20 kHz would need $\delta \le 0.1^\circ/360^\circ \times 48\,000/20\,000 = 6.7 \times 10^{-4}$ frames.
+
+Auto-phase hides an error at one frequency only. After it, at $f_1$, a demodulator retuned to $f_2$ shows
+
+$$
+\delta\theta = \frac{2\pi h (f_2 - f_1)\, \delta}{f_s}. \tag{44}
+$$
+
+A $\Delta$ taken from the time stamps alone misses the latency outside them, at least 26.0 ms in Table 27, or
+$0.026\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}} = 1248$ frames; retuning by 1 Hz then turns the phase by
+$2\pi \times 1\ \mathrm{Hz} \times 1248/48\,000\ \mathrm{Hz} = 0.163$ rad $= 9.4^\circ$, and by 10 Hz by $93.6^\circ$.
+
+Two clocks make $\Delta$ drift. With input and output on different devices whose clocks differ by the fraction
+$\epsilon$, $\Delta$ moves by $\epsilon f_s$ frames per second and the phase walks at
+
+$$
+\frac{d\theta}{dt} = 2\pi h f \epsilon. \tag{45}
+$$
+
+On one device the output tests found at most 0.05 ppm (Table 27), which gives
+$2\pi \times 1000\ \mathrm{Hz} \times 5 \times 10^{-8} = 3.1 \times 10^{-4}$ rad/s, or $0.018^\circ$/s, at 1 kHz.
+For two devices, 10 ppm and 100 ppm are cases, not measurements: $3.6^\circ$/s and $36^\circ$/s at 1 kHz. With two clocks a generator reference cannot hold a phase; the
+PLL on a recorded reference (Table 36) or the ratio to a second input does.
+
+The ratio to a reference channel removes $\Delta$ altogether. If the output feeds both the device under test and,
+by a cable, a second input, a demodulator on the device's channel divided by one on the cable's channel shares the
+same $\Delta$ in numerator and denominator, and their phase difference is the device's alone, including any delay of
+the converters common to both channels. This needs a second input but no measurement of $\Delta$; Section 24.4 is for
+the single-channel case.
+
+### 24.4 Measuring the offset from the page
+
+What exists: the engine takes $\Delta$ in frames with a fraction by code 35 (`DELTA_SET`), for the generator trigger
+and the lock-in together (`lockin_set_delta`); the gateway sends it with the scope's settings (the `delta` field of the
+page's `scope` message, 0 by default); and the loopback probe in the diagnostics archive measures it offline (Section
+18). The lock-in page neither shows nor sets it, and nothing tells the user when it no longer belongs to the streams:
+$\Delta$ holds for one pair of sessions (Section 18), and every reopen of the input or the output starts a new one.
+
+The chosen method (Figure 43) is the loopback probe's, run by the gateway. On the user's command it starts a short
+noise burst on the chosen outputs with the generator's noise source, reads the output ring and the input ring, takes a
+coarse $\Delta$ from the block records' time stamps of the two rings (the input index and the output index of the same
+instant), cross-correlates output and input by FFT in a window round the coarse value, and takes the fraction of a
+frame from a parabola through the highest peak and its neighbours. Table 27 validates the method: the fine value
+differed from the coarse one by 26.0 to 98.6 ms and, in 14 of the 15 runs without a stall, stayed within
+0.02 frames over 9.2 s. The result goes to the engine
+by code 35 and into the gateway's state with the two sessions it belongs to and the ratio of the highest peak to the
+next, as a measure of trust. Reading the output ring makes the result independent of where the burst starts, since
+both rings carry their own indices.
+
+Three other methods were weighed. The impulse response of an FRA sweep through a loopback (Figure 44) gives the same
+offset from its peak and costs no extra sound when a sweep is run anyway, but it needs that sweep. The phase slope of
+two generator-referenced demodulators at two frequencies (Figure 45) refines the fraction by Eq. (44) read backwards,
+$\delta = \delta\theta\, f_s / [2\pi h (f_2 - f_1)]$, with an ambiguity of $f_s/(f_2 - f_1)$ frames, so it can only
+refine a known offset; measured through a device, the device's own group delay adds in, which is wrong for an offset
+meant to describe the measuring system and right only if the device's delay is to be removed. The time stamps alone
+(Figure 46) miss the latency outside them, 26.0 to 98.6 ms in Table 27, and are rejected except as the centre of the
+correlation's window.
+
+![Figure 43](figures/framework_delta_correlation.png)
+
+*Figure 43. The chosen way to measure the offset: the gateway plays a short noise burst through a loopback (a cable, or
+the room), reads both rings, and finds the offset by correlation in a window round the coarse value from the time
+stamps, with a parabola for the fraction of a frame; the result goes to the engine and into the state with its
+sessions. Drawing: `scripts_archive/fig_feedback_delta.py`.*
+
+![Figure 44](figures/framework_delta_fra.png)
+
+*Figure 44. The limited alternative: the peak of the impulse response of an FRA sweep through a loopback. Drawing:
+`scripts_archive/fig_feedback_delta.py`.*
+
+![Figure 45](figures/framework_delta_slope.png)
+
+*Figure 45. The limited refinement: the fraction of a frame from the phase slope of two generator-referenced
+demodulators. Drawing: `scripts_archive/fig_feedback_delta.py`.*
+
+![Figure 46](figures/framework_delta_stamps.png)
+
+*Figure 46. The rejected method: the offset from the time stamps alone, kept only to centre the correlation's window.
+Drawing: `scripts_archive/fig_feedback_delta.py`.*
+
+The work, in order:
+
+1. **One offset in the gateway.** A record `delta` in the gateway's state, replacing the `delta` field of the scope's
+   settings: the value in frames with its fraction, its source (measured, set by hand, or not set), the input and
+   output sessions it belongs to, when it was measured and the peak ratio. It is stale when either session differs
+   from the streams' present ones; the scope's generator trigger and the lock-in use the same value, as the engine
+   does.
+2. **The measurement in the gateway.** The burst, the reading of both rings, the coarse value, the correlation and the
+   parabola, in Python with NumPy, then code 35. It plays sound, so it runs only on the user's command.
+3. **The lock-in page.** A folded section for the offset: the value in frames and in milliseconds, its source and
+   whether it belongs to the present streams (in the status colours), a field to set it by hand, and a Measure button
+   with the level and the outputs of the burst. A demodulator with the generator as reference shows "offset not set"
+   or "offset stale" in its row, as the page now flags other disagreements.
+4. **The messages.** A page message `delta` with an action `measure` or `set` and the state record, in `interfaces.md`
+   Section 8 once built. The engine needs no change.
+
+Table 44 lists the choices of the measurement, likewise left open.
+
+*Table 44. Parameters of the offset's measurement, their cases and their consequences; none is chosen yet.*
+
+| Parameter | Cases | Consequence |
+|---|---|---|
+| Burst | White noise; a maximum-length sequence | Noise needs no period; a sequence gives a cleaner correlation with an ambiguity of its period |
+| Length | 0.25, 0.5, 1 s | Processing gain and robustness against room noise, against sound played |
+| Level | $-30$, $-20$ dBFS | Signal over the room's noise, against loudness and the device's level limit |
+| Search window | $\pm 0.25$ s round the coarse value, widened to $\pm 1$ s when the peak lies at its edge (as the probe does) | Time to compute against the chance of missing the peak |
+| Acceptance | Peak over the next peak at least 2, 3 or 5 | A wrong offset against a refused measurement in a reverberant room |
+| When to measure | On the user's command only; or offered after each reopen | No unexpected sound against an offset that is always current |
+| Refinement | None; the phase slope of Eq. (44) through a loopback | A fraction to about 0.02 frames (Table 27) against a finer one at high frequencies |
 
 ## References
 
