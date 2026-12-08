@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), and the generator page `generator.html` with `generator.js` |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py` |
 
 ## Running it
 
@@ -155,13 +155,29 @@ contains the development checks and records.
   (−6 dBFS by default) and reports the level it applied. Stopping the gateway with Ctrl+C switches the tone off; if the
   gateway ends without doing so, the engine switches the tone off at its next check of the clients (once a second),
   and if the gateway hangs, after three seconds without its heartbeat.
-- **Record**: starts the recorder (`frontend/recorder/record.py`, a process of its own that outlives the gateway)
-  for the input, the output or both, until stopped or for a set time, from up to the ring's length before the start,
-  into a folder; lists the recordings that run with their length so far, missed frames and queue and a Stop button
-  each, and the newest finished recordings of the folder with an Export button (WAV or, past 4 GB, RF64). The settings
-  sit in a folded box whose summary states them. The panel is `record.js`, with its own connection to the gateway.
+- **Save CSV and Snapshot**: each plot's Save CSV link downloads its current result with its settings (the scope as
+  the input's samples of the trace shown, at full rate); Snapshot, in the Display panel, keeps every result with all
+  settings, listed on the Files page.
 - **Engine and events**: the devices and formats, the counters of the input stream (gaps, discontinuities, repeated
   packets and the others), and the newest engine events.
+
+## The Files page
+
+`http://127.0.0.1:8765/files`, linked from the main page's header, holds what is kept on disk, after Zurich
+Instruments' LabOne (its plots' Save CSV, its history lists and its File Manager; `notes/framework/interfaces.md`,
+Section 8.2).
+
+- **Record**: starts the recorder (`frontend/recorder/record.py`, a process of its own that outlives the gateway) for
+  the input, the output or both, until stopped or for a set time, from up to the ring's length before the start, into
+  the data folder; lists the recordings that run with their length so far, missed frames and queue and a Stop button
+  each. The settings sit in a folded box whose summary states them.
+- **Snapshots**: Take a snapshot keeps every result with all settings; the newest 20 stay in a list with Save and
+  Discard, and each is saved to the data folder at once unless that is switched off, as CSV files with the settings as
+  JSON and one HDF5 file.
+- **Current results as CSV**: a link for each result the gateway has now.
+- **Data folder**: the recordings (per stream its length, rate and channels, a WAV link that exports first if needed,
+  a zip of the raw files, Delete) and the saved snapshots (each file, a zip, Delete). Downloads go to the browser's
+  download folder. Delete asks first and removes the files from the disk.
 
 ## The generator page
 
@@ -266,6 +282,14 @@ block's text overflows, opens a dialog, and saves screenshots.
 
 checks the gateway's sending with stand-in pages: a page that stops reading holds up neither the broadcasts nor the
 other pages, misses only its own messages, and is given up after the send timeout.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\files_check.py
+```
+
+checks the Files page's gateway side without the engine: the CSV of each result against synthetic signals, snapshots
+in CSV and HDF5 read back, the history's Save and Discard, the folder's listing, the zips of a recording and of a
+snapshot read back, the WAV export on download, names that would leave the data folder, and Delete.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\recordings_check.py

@@ -13,6 +13,7 @@
     <span id="status" class="status-error">connecting to the gateway</span>
     <a id="to-generator" href="/generator" target="scm-generator">Generator</a>
     <a id="to-lockin" href="/lockin" target="scm-lockin">Lock-in</a>
+    <a id="to-files" href="/files" target="scm-files">Files</a>
     <a href="/fra" target="scm-fra">FRA</a>
     <button type="button" class="stop-engine">Stop output</button>
     <span class="stop-message small" role="status"></span>
@@ -20,11 +21,11 @@
 <main>
     <section class="plots">
         <div class="panel plot" id="scope-panel">
-            <div class="plot-head"><h2>Scope</h2><span id="scope-info" class="small"></span><span class="caption" data-panel="scope"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
+            <div class="plot-head"><h2>Scope</h2><span id="scope-info" class="small"></span><a class="small" href="/api/trace/scope.csv" download title="The input's samples of the trace shown, with the settings">Save CSV</a><span class="caption" data-panel="scope"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
             <canvas id="scope"></canvas>
         </div>
         <div class="panel plot" id="spectrum-panel">
-            <div class="plot-head"><h2>Spectrum</h2><span id="spec-info" class="small"></span><span class="caption" data-panel="spectrum"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
+            <div class="plot-head"><h2>Spectrum</h2><span id="spec-info" class="small"></span><a class="small" href="/api/trace/spectrum.csv" download title="The spectrum shown, in dBFS, with the settings">Save CSV</a><span class="caption" data-panel="spectrum"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
             <canvas id="spectrum"></canvas>
         </div>
         <div class="panel plot" id="spectrogram-panel">
@@ -96,7 +97,8 @@
                     <option value="lin">Linear</option>
                 </select>
             </div>
-            <div class="buttons"><button id="run">Hold</button></div>
+            <div class="buttons"><button id="run">Hold</button><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
+            <p class="small" data-snapshot-msg></p>
         </div>
         <div class="panel">
             <h2>Scope</h2>
@@ -362,6 +364,7 @@
         </div>
         <div class="panel">
             <h2>Measurements</h2>
+            <p class="small" style="margin-top: 0"><a class="small" href="/api/trace/measurements.csv" download title="The tables below, with the band">Save CSV</a></p>
             <details id="m-settings">
                 <summary id="m-sum">Band: 20 to 20000 Hz, 9 harmonics</summary>
                 <div class="form">
@@ -500,7 +503,6 @@
             </details>
             <p id="src-state" class="small"></p>
         </div>
-        <div class="panel" id="rec-panel"></div>
         <div class="panel">
             <h2>Engine</h2>
             <div id="engine" class="small"></div>
@@ -514,7 +516,7 @@
 <script src="/static/colormaps.js"></script>
 <script src="/static/plot.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/save.js"></script>
 <script src="/static/stop.js"></script>
-<script src="/static/record.js"></script>
 </body>
 </html>

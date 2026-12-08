@@ -169,6 +169,8 @@
             d.addEventListener("toggle", () => sessionStorage.setItem(k, d.open ? "1" : "0"));
         });
     }
+    // A page that lists the folder itself (the Files page) leaves out the panel's list of finished recordings.
+    if (root.dataset.finished === "off") $r("rec-done-box").hidden = true;
     fields();
     connect();
 })();

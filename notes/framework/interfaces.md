@@ -21,7 +21,8 @@ another part's files is listed here before it is made.
 The command path and the front end are edited by one line of work, which owns these files: the engine executable and
 the render-time queue, the gateway (`frontend/gateway.py`), the client package (`frontend/scm_client/`), the pages
 (`frontend/web/index.html`, `app.js`, `style.css`, the generator page `generator.html` and `generator.js`, and
-`plot.js`, the drawing both pages share, and the Record panel `record.js`) and the front end's checks. Another line of work that needs a change
+`plot.js`, the drawing both pages share, the Files page `files.html` and `files.js`, the Record panel `record.js`
+and the Snapshot buttons' `save.js`) and the front end's checks. Another line of work that needs a change
 in one of them, such as the layout rules of Section 9.1 applied to a panel, waits until the owner has committed its
 edits, makes its change in its own commit, and says here what it changed; the two never edit the same file at the same
 time.
@@ -374,8 +375,9 @@ measurements of Section 18 with NumPy, serves the page and its files over HTTP, 
 127.0.0.1 unless told otherwise.
 
 The gateway is `frontend/gateway.py`; it uses the client package `frontend/scm_client` (Sections 3 to 7) and serves
-`frontend/web` at `/static/`, the page at `/`, the generator page at `/generator` (Section 8.1), the lock-in page at
-`/lockin` (Section 16.5), the accent colours at
+`frontend/web` at `/static/`, the page at `/`, the generator page at `/generator` (Section 8.1), the Files page at
+`/files` and its downloads under `/api/` (Section 8.2), the lock-in page at `/lockin` (Section 16.5), the accent
+colours at
 `/theme.css` (Section 9) and the WebSocket at `/ws`. Settings are shared by every page connected to one gateway, except the views each page shows. The gateway
 uses tone 0 of the generator; other clients can use tones 1 to 3.
 
@@ -393,6 +395,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `out_scope`, `out_spectrum` and `lockin` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`), `default_dir` |
+| `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message`, `level` |
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none), `window` (statistics window, s); for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives |
 | `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
@@ -499,6 +502,52 @@ The engine does not report its level limit yet (Section 15.4), so the sum block 
 engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
 `generator_render_check.py` (headless Edge against a stand-in gateway, no engine), the output monitor in
 `processing_checks.py`, and `end_to_end_check.py --quiet-output` (the output stream open, nothing played).
+
+### 8.2 The Files page and the data folder
+
+The Files page, `frontend/web/files.html` with `files.js`, holds what is kept on disk, after Zurich Instruments'
+LabOne: its plots' Save CSV icon, its tools' history lists with Save All and Save Selected, and its File Manager tab,
+which downloads files of the data folder through the browser ([L1], [L2]). The gateway's side is
+`frontend/scm_client/filesweb.py` with `datafiles.py`.
+
+- **The data folder** is the recorder's folder (Section 15.5; `soundcard-recordings` in the user's home folder unless
+  the Record panel names another). Recordings lie at its top level as the recorder writes them, snapshots in
+  `snapshots/NAME/`. Nothing outside it is listed, read or deleted: every name a page sends is matched against these
+  patterns (letters, digits, dots, hyphens and underscores) and resolved inside the folder.
+- **Record** is the panel of Section 15.5, moved here from the main page; on this page it leaves the folder's list to
+  the page.
+- **Snapshots.** A snapshot keeps every result the gateway has at that moment, as traces: the scope's samples (the
+  input frames of the trace shown, at full rate, with the time from the trigger), the spectrum (dBFS, with a cross
+  row if on), the measurements, the generator page's preview (the output's trace and spectrum) while it is open, the
+  frequency response, and the lock-in's snapshot; with the whole `state` message except the events as its settings.
+  The newest 20 stay in a history in the gateway's memory; each is saved to the data folder when taken (by default)
+  or later with Save, as `settings.json` (the time, the names of the traces, the formats and the settings), one CSV
+  per trace and, where h5py is installed, `snapshot.h5`. The Snapshot buttons on the main page and the generator page
+  (`save.js`) take one with `POST /api/snapshot`, which answers `message` and `level`.
+- **A trace as CSV**: comment lines beginning with `#` (the trace's title, its unit, and an `info` line holding as JSON
+  what it was made with), one header line, then one line per point: `time_s` or `frequency_hz` followed by a column
+  per channel (`ch1`, `ch2`, … for the input, `out1`, … for the output, `cross`); a table (measurements, frequency
+  response, lock-in) has its own columns. An empty field is a value that does not exist.
+- **The HDF5 file** has the settings as JSON in the root's attribute `settings_json`, `name` and `time_utc`, and one
+  group per trace with the datasets `x` (s or Hz, attribute `x_unit`) and `values` (rows × points, the rows named by
+  the attribute `columns` as JSON), or for a table a text dataset `rows` (JSON); `title`, `unit` and `info_json` are
+  attributes of the group. LabOne reads its own HDF5 files back into its history; loading ours back is not offered.
+
+The HTTP routes, all answering 404 for a name that is not there:
+
+| Route | Answer |
+|---|---|
+| `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
+| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, `lockin`) as CSV, as a download; the plots' Save CSV links |
+| `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
+| `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
+| `GET /api/wav/NAME_STREAM.json` | A finished recording's stream as WAV (RF64 past 4 GB), exported beside the recording first if it has not been |
+| `POST /api/snapshot` | Takes a snapshot, as the `files` message's `snapshot` |
+
+Delete asks first in the page and removes the files from the disk; a recording that runs is not deleted. Checks:
+`frontend/checks/files_check.py` (the routes with aiohttp's test server and a gateway whose loop is not started,
+synthetic results and a stand-in recording: the CSVs against the signals, a snapshot's CSV and HDF5 files, the zips
+read back, the WAV, names that would leave the folder, Delete).
 
 ## 9. Colours and fonts of the page
 
@@ -1079,7 +1128,8 @@ is what `record.py --stop PID` does), a file `DIR/NAME.stop`, Ctrl+C in its cons
 then lack the final sidecar). The recorder ends a stream's recording by itself when the engine stops or when the
 stream is reopened.
 
-**The gateway and the page** (their owner, Section 1). The Record panel on the main page (`frontend/web/record.js`)
+**The gateway and the page** (their owner, Section 1). The Record panel on the Files page (`frontend/web/record.js`,
+Section 8.2)
 and the gateway's `frontend/scm_client/recordings.py` offer what this section asked for, with the `record` message of
 Section 8:
 
@@ -1491,6 +1541,12 @@ flat-top window's flat top matters, with either (`frontend/checks/processing_che
 - [U9] Microsoft, "Segoe Fluent Icons font" (the icon table with ChromeMinimize, ChromeMaximize, ChromeRestore
   and ChromeClose; the font comes with Windows 11, and Segoe MDL2 Assets is still available).
   https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font
+- [L1] Zurich Instruments, MFLI User Manual, "Saving and Loading Data": the plots' Save CSV icon, the History
+  sub-tab (the last 100 measurements, Save All, Save Sel, loading HDF5 back), autosave, the file formats.
+  https://docs.zhinst.com/mfli_user_manual/functional_description/saving_data.html
+- [L2] Zurich Instruments, MFIA User Manual, "File Manager Tab": a directory tree, the files of a folder and the
+  content of one, with New Folder, Rename, Delete, Copy, Cut, Paste, Upload and Download.
+  https://docs.zhinst.com/mfia_user_manual/functional_description/file_manager.html
 - [U10] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml`, at
   commit `43873f24f230a3825ce324b708fd7f32acdfd5ea` (MIT licence): in the `Light` dictionary, `HyperlinkButtonForeground`
   is `AccentTextFillColorPrimaryBrush` (line 20).
