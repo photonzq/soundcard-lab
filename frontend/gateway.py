@@ -56,7 +56,9 @@ SPECTRUM_PUBLISH_S = 1.0 / 30.0  # the shortest time between two spectra the eng
 SOURCE_SLOTS = 8
 # The offset's measurement (framework_plan.md, Table 44: the cases chosen for the first version)
 DELTA_WINDOWS_S = (0.25, 1.0)  # search round the coarse offset, widened when the peak lies at the edge
-DELTA_GUARD_S = 0.0005  # the main lobe: lags within this of the peak do not count as the next peak
+DELTA_GUARD_S = 0.002  # lags within this of the peak belong to it: through the room the same sound arrives again
+# 0.5 to 1 ms later (a loudspeaker's ringing, a reflection a few tens of centimetres longer), which a narrower guard
+# would count as a competing peak; a cable gives one clean peak either way
 DELTA_ACCEPT_RATIO = 3.0  # the peak over the next peak, at least
 DELTA_SEED = 4321
 RMS_KINDS = ("white", "pink", "periodic")  # their level is an rms value; the others' a peak value
@@ -942,19 +944,24 @@ class Gateway:
                 while in_s.write_count() < need and time.monotonic() - t0 < 5.0:
                     await asyncio.sleep(0.05)
                 res = delta_est.fine_offset(out_s, in_s, out_ch, c["input"], start, frames, coarse, window, guard)
-                if res is not None and not res["at_edge"]:
+                # widen when the peak is at the edge or not clear: a peak far outside the window leaves only noise
+                # inside it, whose largest value need not lie at the edge
+                if res is not None and not res["at_edge"] and res["ratio"] >= DELTA_ACCEPT_RATIO:
                     break
             if res is None:
                 self.delta["message"] = "the burst's frames were not found in both rings"
                 return
             if res["at_edge"]:
-                self.delta["message"] = "no clear peak within 1 s of the coarse offset; is the output connected?"
+                self.delta["message"] = "the peak lies more than 1 s from the coarse offset; is the output connected?"
                 return
-            info = dict(quality=res["quality"], ratio=res["ratio"], coarse=coarse)
+            info = dict(quality=res["quality"], ratio=res["ratio"], coarse=coarse,
+                        next_ms=1e3 * res["next_from_peak"] / rate)
             if res["ratio"] < DELTA_ACCEPT_RATIO:
                 self.delta.update(info)
                 self.delta["message"] = (f"not accepted: the peak is {res['ratio']:.2f} times the next, below "
-                                         f"{DELTA_ACCEPT_RATIO:g}; offset unchanged")
+                                         f"{DELTA_ACCEPT_RATIO:g}, at {res['delta']:.3f} frames, "
+                                         f"{(res['delta'] - coarse) / rate * 1e3:.1f} ms beyond the time stamps; the "
+                                         f"next peak lies {info['next_ms']:+.2f} ms from it; offset unchanged")
                 return
             t_q = delta_est.output_queue(out_s, rate)
             if t_q is not None:  # the loop delay of Eq. (41) and the crossover of Eq. (42) (Section 24.1)

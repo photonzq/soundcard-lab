@@ -478,7 +478,7 @@ function drawPolar() {
     }
     r = (r || 1e-6) * 1.1;
     const X = x => sq.ox + (x + r) / (2 * r) * sq.side, Y = y => sq.oy + (r - y) / (2 * r) * sq.side;
-    const s = niceStep(2 * r, 4);
+    const s = niceStep(2 * r, sq.side < 260 ? 3 : 4);  // fewer labels on a narrow plot, so that they do not touch
     c.lineWidth = 1;
     for (let q = Math.ceil(-r / s) * s; q <= r; q += s) {
         const px = Math.round(X(q)) + 0.5, py = Math.round(Y(q)) + 0.5;
@@ -627,6 +627,13 @@ $("li-hist").addEventListener("change", () => {
 $("li-hold").addEventListener("click", () => {
     holding = !holding;
     $("li-hold").textContent = holding ? "Run" : "Hold";
+    requestDraw();
+});
+// Clear: the page's history behind the strip chart and the X-Y plot starts again from the next frames (the phasor
+// diagram shows the present values only; the gateway's history for Save CSV is not touched)
+$("li-clear").addEventListener("click", () => {
+    chart.t = [];
+    chart.v = [];
     requestDraw();
 });
 ["li-quantity", "li-span"].forEach(id => $(id).addEventListener("change", requestDraw));

@@ -2616,7 +2616,10 @@ The chosen method (Figure 43) is the loopback probe's, run by the gateway. On th
 noise burst on the chosen outputs with the generator's noise source, reads the output ring and the input ring, takes a
 coarse $\Delta$ from the block records' time stamps of the two rings (the input index and the output index of the same
 instant), cross-correlates output and input by FFT in a window round the coarse value, and takes the fraction of a
-frame from a parabola through the highest peak and its neighbours. Table 27 validates the method: the fine value
+frame from the slope of the cross-spectrum's phase once the integer lag is removed. The probe's parabola through the
+highest peak and its neighbours is biased for broadband noise, whose correlation peak is about one frame wide: on
+synthetic signals it missed a delay of 1234.3 frames by 0.12 frames, where the phase slope missed it by 0.004. Table 27
+validates the method: the fine value
 differed from the coarse one by 26.0 to 98.6 ms and, in 14 of the 15 runs without a stall, stayed within
 0.02 frames over 9.2 s. The result goes to the engine
 by code 35 and into the gateway's state with the two sessions it belongs to and the ratio of the highest peak to the
@@ -2656,8 +2659,19 @@ Drawing: `scripts_archive/fig_feedback_delta.py`.*
 
 The work, in order. Items 1 to 4 are built (`frontend/scm_client/delta.py`, the gateway's `delta` record and
 message, the lock-in page's folded section, and `interfaces.md` Section 8), with the cases of Table 44 marked
-below as the first version's; `frontend/checks/delta_check.py` checks the estimator on synthetic signals. Nothing
-of it has run on the hardware yet.
+below as the first version's; `frontend/checks/delta_check.py` checks the estimator on synthetic signals and
+`delta_end_to_end_check.py` the whole path through the engine and the gateway.
+
+The first runs through the room, on this laptop's loudspeakers and microphone with the input opened raw in shared
+mode, showed three things. The offset repeats: six measurements in one session lay within 617.87 to 618.01
+frames, a spread of 0.13 frames, and two in another session 0.31 frames apart. The same sound arrives again
+0.54 or 0.98 ms after the main peak (the loudspeaker's ringing, or a reflection some 20 to 35 cm longer), so with
+a guard of 0.5 ms round the peak the ratio to the next peak was only 2.5 to 3.3 and most measurements were
+refused; a guard of 2 ms, which counts those arrivals as part of the peak, gave a ratio of 7.0. And the fine offset
+lay $-0.7$ to 10.2 ms beyond the coarse one from session to session, less than the 26.0 to 98.6 ms of Table 27,
+whose runs opened the streams differently; the coarse value from one block record jitters by several
+milliseconds here, which is enough to centre the window. The loop estimate came to 128.5 and 133.8 ms, a
+crossover of 0.93 Hz, in line with Section 24.1.
 
 1. **One offset in the gateway.** A record `delta` in the gateway's state, replacing the `delta` field of the scope's
    settings: the value in frames with its fraction, its source (measured, set by hand, or not set), the input and

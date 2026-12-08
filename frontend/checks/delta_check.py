@@ -83,11 +83,11 @@ def main():
 
     print("offset through fine_offset on stand-in rings")
     burst = rng.standard_normal(FS // 2)
-    out = np.zeros(3 * FS)
-    start = FS // 4
+    out = np.zeros(4 * FS)  # the real rings hold 10 s; this one holds 4 s, room for a 1 s window
+    start = 3 * FS // 2
     out[start:start + len(burst)] = burst
     true_delta = 4900.6
-    inp = delayed(out, true_delta, 3 * FS) + 0.05 * rng.standard_normal(3 * FS)
+    inp = delayed(out, true_delta, 4 * FS) + 0.05 * rng.standard_normal(4 * FS)
     o, i = Ring(out), Ring(inp)
     res = D.fine_offset(o, i, 0, 0, start, len(burst), coarse=4890.0, window=int(0.25 * FS), guard=24)
     check("offset (frames)", res["delta"], true_delta, 0.05)
@@ -105,8 +105,13 @@ def main():
           1.0, 0)
 
     print("a peak outside the window")
-    res = D.fine_offset(o, i, 0, 0, start, len(burst), coarse=4900.0 - 0.4 * FS, window=int(0.25 * FS), guard=24)
-    check("reported at the window's edge (1 = at the edge)", float(res["at_edge"]), 1.0, 0)
+    coarse_off = 4900.0 + 0.4 * FS  # 0.4 s from the true offset: outside a 0.25 s window, inside 1 s
+    res = D.fine_offset(o, i, 0, 0, start, len(burst), coarse=coarse_off, window=int(0.25 * FS), guard=24)
+    refused = res["at_edge"] or res["ratio"] < 3.0
+    print(f"  within 0.25 s: peak ratio {res['ratio']:.2f}, at the edge {res['at_edge']}")
+    check("not accepted within 0.25 s (1 = refused: at the edge or ratio below 3)", float(refused), 1.0, 0)
+    res = D.fine_offset(o, i, 0, 0, start, len(burst), coarse=coarse_off, window=FS, guard=24)
+    check("found within 1 s (frames)", res["delta"], true_delta, 0.05)
 
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
     return 1 if FAILED else 0

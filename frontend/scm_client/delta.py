@@ -58,7 +58,9 @@ def loop_estimate(t_q, t_x, polls=0.004, margin_deg=45.0):
 
 def correlate(x, y, min_lag, max_lag, guard):
     """Cross-correlation r[l] = sum_m x[m] y[m + l] over the lags min_lag .. max_lag (FFT, no circular wrap). Returns a
-    dict: lag (frames, with a parabola through the peak and its neighbours on the signed correlation), peak, quality
+    dict: lag (frames; the fraction of a frame from the slope of the cross-spectrum's phase once the integer lag is
+    removed, which a parabola through the correlation's peak would bias by up to about a tenth of a frame for
+    broadband noise; the parabola is the fallback), peak, quality
     (|peak| over sqrt(sum x^2 sum y^2), y over the frames that line up with x: 1 for a scaled, delayed copy), and
     ratio (|peak| over the largest |r| more than `guard` lags away from it), or None if no lag can be searched."""
     x = np.asarray(x, dtype=np.float64)
@@ -69,7 +71,8 @@ def correlate(x, y, min_lag, max_lag, guard):
     n = 1
     while n < nx + ny:
         n <<= 1
-    r = np.fft.irfft(np.conj(np.fft.rfft(x, n)) * np.fft.rfft(y, n), n)
+    S = np.conj(np.fft.rfft(x, n)) * np.fft.rfft(y, n)
+    r = np.fft.irfft(S, n)
     lo, hi = max(min_lag, -(nx - 1)), min(max_lag, ny - 1)
     if lo > hi:
         return None
@@ -84,6 +87,9 @@ def correlate(x, y, min_lag, max_lag, guard):
         den = a - 2.0 * b + c
         if den < 0.0:
             frac = 0.5 * (a - c) / den
+    slope = phase_slope_fraction(S, best, n)
+    if slope is not None:
+        frac = slope
     peak = float(vals[j])
     m = np.arange(nx)
     jj = m + best
@@ -92,10 +98,32 @@ def correlate(x, y, min_lag, max_lag, guard):
     ex = float(np.sum(x ** 2))
     quality = abs(peak) / np.sqrt(ex * ey) if ex > 0 and ey > 0 else 0.0
     away = np.abs(lags - best) > guard
-    second = float(np.max(np.abs(vals[away]))) if np.any(away) else 0.0
+    if np.any(away):
+        ja = int(np.argmax(np.where(away, np.abs(vals), -1.0)))
+        second, second_lag = float(abs(vals[ja])), int(lags[ja])
+    else:
+        second, second_lag = 0.0, best
     ratio = abs(peak) / second if second > 0 else float("inf")
     return {"lag": best + frac, "peak": peak, "quality": float(quality), "ratio": float(ratio),
-            "at_edge": j == 0 or j == len(vals) - 1}
+            "next_from_peak": second_lag - best, "at_edge": j == 0 or j == len(vals) - 1}
+
+
+def phase_slope_fraction(S, lag, n, rel=0.1):
+    """The fraction of a frame beyond the integer `lag` from the cross-spectrum S (rfft length n): with the integer lag
+    removed the phase is -2 pi k frac / n, which cannot wrap for |frac| <= 0.5; a least-squares slope through the origin
+    over the bins whose magnitude is at least `rel` of the largest, weighted by the magnitude. None if too few bins or
+    the slope lies beyond half a frame."""
+    k = np.arange(len(S))
+    R = S * np.exp(2j * np.pi * k * lag / n)
+    mag = np.abs(R)
+    use = (k > 0) & (mag >= rel * mag.max())
+    if np.count_nonzero(use) < 8:
+        return None
+    phi = np.angle(R[use])
+    w, kk = mag[use], k[use].astype(np.float64)
+    slope = np.sum(w * kk * phi) / np.sum(w * kk * kk)  # radians per bin
+    frac = -slope * n / (2 * np.pi)
+    return float(frac) if abs(frac) <= 0.5 else None
 
 
 def fine_offset(out_stream, in_stream, out_channel, in_channel, start, frames, coarse, window, guard):
