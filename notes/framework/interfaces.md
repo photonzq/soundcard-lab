@@ -447,7 +447,9 @@ followed by `rows` × `points` 32-bit floats in dBFS, row after row, the oldest 
 its own that writes them to the page's WebSocket (`PageSender` in `frontend/gateway.py`); a broadcast only puts the
 message in the queues. A page whose queue is full misses the newest messages, and only that page: the next `state`
 carries every setting again within a second and the next trace replaces a missed one, while missed spectrogram rows
-leave a gap in that page's history. A page that takes more than 5 s to take one message is given up and its connection
+leave a gap in that page's history. On the lock-in page a missed `lockin` snapshot is replaced within 0.1 s, and a
+missed batch of kind-4 frames leaves a short gap in the strip chart: the page clears its buffer only when `x0` goes
+back (a new lock-in stream), so a forward jump draws on. A page that takes more than 5 s to take one message is given up and its connection
 closed (aborted if the close is not taken within a second), so a frozen tab or a stalled connection holds up neither
 the gateway's loop nor the other pages. Check: `frontend/checks/gateway_send_check.py`.
 
