@@ -69,7 +69,7 @@ AREAS = [
         ("Noise or periodic-noise response",     "Y Y Y Y  Y Y Y Y N  P P P  Y P N Y", "B"),
         ("MLS response",                         "N Y N N  N N Y N N  N N N  P N N P", "B"),
         ("Windows, phase, group delay",          "P Y N Y  N N N P P  N N P  P N N P", "B"),
-        ("Fractional-octave smoothing",          "N Y N Y  N N Y Y N  N N Y  Y N P Y", "T"),
+        ("Fractional-octave smoothing",          "N Y N Y  N N Y Y N  N N Y  Y N P Y", "B"),
         ("Decay views (waterfall, burst)",       "P Y N Y  N Y Y P N  N N P  N N N Y", "T"),
         ("Clock-drift correction",               "N N P Y  N N N N N  Y N N  N N N N", "T"),
         ("Loopback calibration of the card",     "Y P P Y  N P P P Y  P N N  P N N Y", "T"),

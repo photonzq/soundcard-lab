@@ -277,6 +277,41 @@ function unwrapPhase(values, anchor) {
     return phase;
 }
 
+function smoothFractionalOctave(freqs, values, bandsPerOctave) {
+    const b = Number(bandsPerOctave);
+    if (!(b > 0) || freqs.length < 2) return values;
+    const idx = [];
+    for (let i = 0; i < freqs.length; ++i) {
+        if (freqs[i] > 0 && Number.isFinite(values[i])) idx.push(i);
+    }
+    if (idx.length < 2) return values;
+    const n = idx.length;
+    const u = new Float64Array(n), p = new Float64Array(n), du = new Float64Array(n);
+    for (let i = 0; i < n; ++i) {
+        u[i] = Math.log2(freqs[idx[i]]);
+        p[i] = Math.pow(10, values[idx[i]] / 10);
+    }
+    du[0] = Math.max(u[1] - u[0], 1e-12);
+    du[n - 1] = Math.max(u[n - 1] - u[n - 2], 1e-12);
+    for (let i = 1; i < n - 1; ++i) du[i] = Math.max(0.5 * (u[i + 1] - u[i - 1]), 1e-12);
+    const out = values.slice();
+    const half = 0.5 / b;
+    let lo = 0, hi = 0;
+    for (let i = 0; i < n; ++i) {
+        const ui = u[i];
+        while (lo < n && u[lo] < ui - half) ++lo;
+        while (hi < n && u[hi] <= ui + half) ++hi;
+        let num = 0, den = 0;
+        for (let j = lo; j < hi; ++j) {
+            const w = 0.5 * (1 + Math.cos(Math.PI * (u[j] - ui) / half)) * du[j];
+            num += w * p[j];
+            den += w;
+        }
+        out[idx[i]] = 10 * Math.log10(Math.max(den > 0 ? num / den : p[i], 1e-30));
+    }
+    return out;
+}
+
 function redraw() {
     for (const item of plots) {
         const p = item.plot;
@@ -293,9 +328,12 @@ function redraw() {
         const dual = result.reference >= 0 && !swept;
         const phase = item.id === "phase";
         const wrapped = phase && el("wrap-phase").checked;
+        const smooth = item.id === "magnitude" ? Number(el("smooth")?.value || 0) : 0;
         const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
-        const traces = item.rows.slice(0, dual ? 2 : 1).map(row =>
-            phase && !wrapped ? (result.unwrapped_phase_deg ?? unwrapPhase(rows[row], anchor)) : rows[row]);
+        const traces = item.rows.slice(0, dual ? 2 : 1).map(row => {
+            if (phase && !wrapped) return result.unwrapped_phase_deg ?? unwrapPhase(rows[row], anchor);
+            return smooth > 0 ? smoothFractionalOctave(frequencies, rows[row], smooth) : rows[row];
+        });
         const values = traces.flat().filter(Number.isFinite);
         const fMin = swept ? result.low_hz : frequencies[0], fMax = swept ? result.high_hz : frequencies.at(-1);
         const lo = Math.log10(fMin), hi = Math.log10(fMax);
@@ -514,6 +552,7 @@ impulsePlot.canvas.addEventListener("pointerup", endGateDrag);
 impulsePlot.canvas.addEventListener("pointercancel", endGateDrag);
 el("normalize").addEventListener("change", showState);
 el("wrap-phase").addEventListener("change", redraw);
+el("smooth")?.addEventListener("change", redraw);
 el("excitation").addEventListener("change", showState);
 form.addEventListener("submit", event => {
     event.preventDefault();
