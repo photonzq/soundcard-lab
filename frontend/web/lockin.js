@@ -138,6 +138,15 @@ function sendDemod(action, extra) {
 
 function loadDemod(j) {
     if (!cfg) return;
+    if (engineOnly(j)) {  // fill what the snapshot holds; the rest stays as the gateway has it
+        const e = snap.demods[j];
+        $("li-freq").value = e.ref_hz; $("li-harm").value = 1;
+        if (e.poles > 0) { $("li-poles").value = e.poles; $("li-tau").value = e.tau; }
+        else { $("li-poles").value = 0; }
+        $("li-msg").textContent = `Demodulator ${j + 1} was set before this gateway started. Its reference frequency ` +
+            `(${g(e.ref_hz, 8)} Hz, shown as harmonic 1), filter and time constant come from the engine; its input, ` +
+            "reference kind, harmonic and phase are not known here. Check them before Set.";
+    }
     const d = cfg.demods[j];
     $("li-input").value = d.input; $("li-a").value = d.a + 1; $("li-b").value = d.b + 1;
     $("li-ref").value = d.ref; $("li-refn").value = d.ref_index + 1; $("li-freq").value = d.freq_hz;
@@ -168,8 +177,22 @@ function fields() {
     $("li-periods").disabled = !sync;
 }
 
+// A demodulator the engine runs but the gateway holds no settings for: set before this gateway started (the gateway
+// keeps the settings only in its memory, filled from the page's commands; interfaces.md, Section 8).
+const engineOnly = j => !!(snap && cfg && snap.demods[j].enabled && !cfg.demods[j].on);
+// A demodulator divided by another one (ratio_to): its R, X and Y are ratios, not FS rms.
+const isRatio = j => !!(cfg && cfg.demods[j].on && cfg.demods[j].ratio_to >= 0);
+const unitOf = j => isRatio(j) ? "ratio" : "FS rms";
+
+// The unit of a plot's values for the demodulators shown.
+function plotUnit(on) {
+    const ratios = on.filter(isRatio).length;
+    return ratios === 0 ? "FS rms" : ratios === on.length ? "ratio" : "FS rms or ratio";
+}
+
 function describe(j) {
     if (!cfg) return "";
+    if (engineOnly(j)) return "set before this gateway started: input and reference not known here";
     const d = cfg.demods[j];
     const inp = d.input === "difference" ? `in ${d.a + 1} − in ${d.b + 1}` : `in ${d.a + 1}`;
     const ref = d.ref === "oscillator" ? `oscillator ${g(d.freq_hz, 7)} Hz` :
@@ -226,10 +249,11 @@ function showSnapshot(m) {
         any = true;
         const st = d.ref_missing ? ["no reference", "status-error"] : d.overload ? ["overload", "status-error"] :
             d.settled ? ["settled", "status-ok"] : ["settling", "status-warning"];
+        const unit = isRatio(j) ? "ratio; dB" : "FS rms; dBFS";
         const cells = [[`${j + 1}`, ""], [g(d.r), "num"], [dbfs(d.r), "num"], [(d.phase * 180 / Math.PI).toFixed(2), "num"],
                        [g(d.x), "num"], [g(d.y), "num"], [`${g(d.mean_x, 4)} ± ${g(d.std_x, 2)}`, "num"],
                        [`${g(d.mean_y, 4)} ± ${g(d.std_y, 2)}`, "num"], [g(d.ref_hz, 8), "num"], [g(d.enbw, 3), "num"],
-                       [describe(j), ""], [st[0], st[1]]];
+                       [unit, ""], [describe(j), engineOnly(j) ? "status-warning" : ""], [st[0], st[1]]];
         const tr = document.createElement("tr");
         for (const [text, cls] of cells) {
             const td = document.createElement("td");
@@ -241,9 +265,23 @@ function showSnapshot(m) {
     }
     if (!any) {
         const tr = document.createElement("tr"), td = document.createElement("td");
-        td.colSpan = 12; td.className = "small"; td.textContent = "No demodulator is on: set one in the panel on the right.";
+        td.colSpan = 13; td.className = "small"; td.textContent = "No demodulator is on: set one in the panel on the right.";
         tr.appendChild(td); tb.appendChild(tr);
     }
+    // (1) the gateway's settings against the engine: demodulators the engine runs that the gateway does not know, and
+    // ones the gateway thinks are on that the engine does not run (the engine was restarted)
+    const unknown = [], gone = [];
+    for (let j = 0; j < LI_DEMODS; j++) {
+        if (engineOnly(j)) unknown.push(j + 1);
+        else if (cfg && cfg.demods[j].on && !m.demods[j].enabled) gone.push(j + 1);
+    }
+    const sync = [];
+    if (unknown.length) sync.push(`Demodulator${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")} run in the engine ` +
+        "but were set before this gateway started: their input and reference are not known here; check them before Set.");
+    if (gone.length) sync.push(`Demodulator${gone.length > 1 ? "s" : ""} ${gone.join(", ")} are on in the gateway's ` +
+        "settings but not running in the engine (it may have been restarted): Set them again.");
+    $("li-sync").textContent = sync.join(" ");
+    $("li-sync").hidden = sync.length === 0;
     const pl = $("li-pll-read");
     pl.textContent = "";
     for (let p = 0; p < LI_PLLS; p++) {
@@ -324,10 +362,11 @@ function drawStrip() {
         c.lineWidth = 1.25;
         c.beginPath();
         let started = false;
+        const gap = 1.5 / chart.rate;  // frames further apart than this lie on either side of missed frames
         for (let i = 0; i < t.length; i++) {
             if (t[i] < t0) continue;
             const px = P.m.l + X(t[i]), py = P.m.t + Y(value(v[i], j, w));
-            if (started) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
+            if (started && t[i] - t[i - 1] <= gap) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
         }
         c.stroke();
     });
@@ -338,7 +377,7 @@ function drawStrip() {
         c.fillStyle = cssVar(COLOURS[k % COLOURS.length]);
         c.fillText(`${name[w]} ${j + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k);
     });
-    P.frame("s (0: latest)", show === "theta" ? "θ (°)" : "FS rms");
+    P.frame("s (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on));
     $("li-chart-info").textContent = holding ? "held" : `${t.length} points`;
 }
 
@@ -398,10 +437,11 @@ function drawPolar() {
         c.strokeStyle = demodColour(k);
         c.beginPath();
         let started = false;
+        const gap = 1.5 / chart.rate;
         for (let i = 0; i < t.length; i++) {
             if (t[i] < t0) continue;
             const px = X(v[i][2 * j]), py = Y(v[i][2 * j + 1]);
-            if (started) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
+            if (started && t[i] - t[i - 1] <= gap) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
         }
         c.stroke();
         const last = v[v.length - 1];
@@ -411,7 +451,7 @@ function drawPolar() {
     c.restore();
     squareFrame(P, sq);
     c.fillStyle = cssVar("--text2"); c.textBaseline = "top";
-    c.textAlign = "left"; c.fillText("Y (FS rms)", sq.ox, Math.max(2, sq.oy - 18));
+    c.textAlign = "left"; c.fillText(`Y (${plotUnit(on)})`, sq.ox, Math.max(2, sq.oy - 18));
     c.textAlign = "right"; c.fillText("X", sq.ox + sq.side, sq.oy + sq.side + 18);
 }
 
@@ -462,7 +502,7 @@ function drawPhasor() {
     });
     c.lineWidth = 1;
     c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "top";
-    c.fillText("R (FS rms)", sq.ox + sq.side, sq.oy + 4);
+    c.fillText(`R (${plotUnit(on)})`, sq.ox + sq.side, sq.oy + 4);
 }
 
 const show2 = () => $("li-quantity").value === "xy";  // colours of the X-Y plot follow the strip chart's first line

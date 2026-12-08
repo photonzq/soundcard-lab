@@ -33,13 +33,14 @@
             <div class="plot-head"><h2>Demodulators</h2><span id="li-info" class="small"></span><a class="small" href="/api/trace/lockin.csv" download title="The newest readouts of the demodulators and PLLs, with the settings">Save CSV</a></div>
             <div style="overflow-x: auto">
                 <table class="counters">
-                    <thead><tr><th>#</th><th class="num">R (FS rms)</th><th class="num">R (dBFS)</th>
-                        <th class="num">θ (°)</th><th class="num">X (FS rms)</th><th class="num">Y (FS rms)</th>
+                    <thead><tr><th>#</th><th class="num">R</th><th class="num">R (dB)</th>
+                        <th class="num">θ (°)</th><th class="num">X</th><th class="num">Y</th>
                         <th class="num">X mean ± std</th><th class="num">Y mean ± std</th><th class="num">Ref. (Hz)</th>
-                        <th class="num">ENBW (Hz)</th><th>Input, reference</th><th>State</th></tr></thead>
+                        <th class="num">ENBW (Hz)</th><th>Unit</th><th>Input, reference</th><th>State</th></tr></thead>
                     <tbody id="li-read"></tbody>
                 </table>
             </div>
+            <p id="li-sync" class="small status-warning" hidden></p>
             <div id="li-pll-read" class="small"></div>
         </div>
         <div style="flex: 1; min-height: 0; display: flex; gap: 12px">
