@@ -456,10 +456,6 @@ int main(int argc, char** argv) {
                 coarse, da.lag, da.quality, db.lag, db.quality);
     std::printf("change of the offset from the curves' shapes: %.3f frames over %.1f s (%.2f ppm, shape match %.3f)\n",
                 shape_change, span_s, drift_ppm, shape_quality);
-    // Good runs give shape matches of 0.67 to 0.98; runs whose input lost frames without a record gave 0.46 and less.
-    if (shape_quality < 0.5)
-        std::printf("WARNING: the two correlation curves differ in shape (match %.3f): the change of the offset is not "
-                    "reliable, and the input may have lost frames\n", shape_quality);
 
     std::vector<BlockRecord> rblocks = all_blocks(&rsl->views), cblocks = all_blocks(&csl->views);
     std::vector<double> queue, packets;

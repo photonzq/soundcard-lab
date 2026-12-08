@@ -1,0 +1,20 @@
+run,output_mode,input_mode,queue_target_ms,output_buffer_frames,queue_median_frames,queue_median_ms,input_packet_frames,latency_outside_timestamps_ms,offset_change_frames,shape_match,underruns,skipped_frames,input_repeats_dropped,input_positions_corrected,input_time_mismatches,input_sessions
+excl_timer_q100,"exclusive, timer","exclusive, timer",100.0,9728,9662,201.3,480,31.98,0.005,0.45,0,0,0,0,,1
+excl_timer_q50,"exclusive, timer","exclusive, timer",50.0,9728,7056,147.0,480,36.33,-0.002,0.725,0,0,0,0,,1
+excl_timer_q20,"exclusive, timer","exclusive, timer",20.0,9728,2657,55.4,480,97.73,-0.011,0.913,0,0,0,0,0,1
+excl_timer_2ms_q20,"exclusive, timer","exclusive, timer",20.0,9728,2837,59.1,96,87.53,-0.0,0.619,0,0,0,0,,1
+excl_event,"exclusive, event","exclusive, event",100.0,480,4968,103.5,480,25.99,0.006,0.929,0,0,482,1229,,2
+shared_timer,"shared, timer","shared, timer",100.0,9600,4990,104.0,480,57.83,-0.005,0.961,0,0,0,0,,2
+excl_timer_stall,"exclusive, timer","exclusive, timer",100.0,9728,9449,196.9,480,31.9,237.987,0.93,1,10247,0,0,,1
+excl_timer_q20_stale_buffer,"exclusive, timer","exclusive, timer",20.0,9728,2703,56.3,480,-249.69,16747.123,0.078,0,0,0,2,,1
+excl_timer_q20_rule1_a,"exclusive, timer","exclusive, timer",20.0,9728,2656,55.3,480,110.04,-1256.944,0.461,0,0,0,0,26,27
+excl_timer_q20_rule1_b,"exclusive, timer","exclusive, timer",20.0,9728,2655,55.3,480,104.34,-912.002,0.455,0,0,0,0,13,14
+excl_timer_q20_rule2_a,"exclusive, timer","exclusive, timer",20.0,9728,2751,57.3,480,97.47,0.02,0.97,0,0,0,0,0,1
+excl_timer_q20_rule2_b,"exclusive, timer","exclusive, timer",20.0,9728,2750,57.3,480,96.58,0.006,0.833,0,0,0,0,0,1
+excl_timer_q20_rule2_c,"exclusive, timer","exclusive, timer",20.0,9728,2751,57.3,480,96.84,0.007,0.852,0,0,0,0,0,1
+excl_timer_q20_rule2_d,"exclusive, timer","exclusive, timer",20.0,9728,2798,58.3,480,95.7,-2.013,0.673,0,0,0,0,0,1
+excl_timer_q20_rule2_e,"exclusive, timer","exclusive, timer",20.0,9728,2799,58.3,480,96.3,0.005,0.904,0,0,0,0,0,1
+excl_timer_q20_rule2_f,"exclusive, timer","exclusive, timer",20.0,9728,2702,56.3,480,96.74,-0.002,0.977,0,0,0,0,0,1
+excl_timer_q20_rule2_g,"exclusive, timer","exclusive, timer",20.0,9728,2704,56.3,480,98.64,0.004,0.841,0,0,0,0,0,1
+excl_timer_q20_interfere_lister,"exclusive, timer","exclusive, timer",20.0,9728,2802,58.4,480,95.59,-0.002,0.744,0,0,0,0,0,1
+excl_timer_q20_interfere_open,"exclusive, timer","exclusive, timer",20.0,9728,3058,63.7,480,90.48,-0.0,0.812,0,0,0,0,0,1

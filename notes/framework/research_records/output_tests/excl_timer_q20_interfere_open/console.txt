@@ -1,0 +1,38 @@
+output: Surface Omnisonic Speakers (Surface High Definition Audio)
+  exclusive mode, timer-driven, int24-in-32, 48000 Hz, 2 channels; buffer 9728 frames = 202.667 ms, period 10.000 ms
+input: Surface Stereo Microphones (Surface High Definition Audio)
+  exclusive mode, timer-driven, int24-in-32, 48000 Hz, 2 channels; buffer 9728 frames = 202.667 ms, period 10.000 ms
+programme: noise 2.0 s, 24 steps from 100 to 16000 Hz at -20.0 dBFS, noise 2.0 s; 12.1 s in all
+  event, stream 1: session start at index 0 (0, 0)
+output: 586336 frames, 0 underruns (0 frames skipped), 0 samples held at the limit
+input: 587520 frames, 0 gaps, 0 repeats dropped, 0 positions corrected, 0 packets dropped by the time rule, 1 sessions
+offset Delta: coarse 4404.1 frames from the time stamps; highest peak 8746.985 at the first burst (quality 0.112), 8746.975 at the last (quality 0.068)
+change of the offset from the curves' shapes: -0.000 frames over 9.2 s (-0.00 ppm, shape match 0.812)
+output queue at each write: 960 / 3058 / 3114 frames (min / median / max) = 20.0 / 63.7 / 64.9 ms
+input packets: 480 / 480 / 480 frames (min / median / max)
+latency outside the time stamps (measured offset minus coarse offset): 90.48 ms
+     100.0 Hz   -63.79 dB    149.8 deg
+     124.7 Hz   -55.09 dB     67.9 deg
+     155.5 Hz   -48.63 dB    -10.8 deg
+     193.9 Hz   -46.09 dB   -153.7 deg
+     241.7 Hz   -51.41 dB     19.4 deg
+     301.4 Hz   -47.56 dB    -55.6 deg
+     375.8 Hz   -43.65 dB   -174.2 deg
+     468.6 Hz   -43.03 dB     92.1 deg
+     584.3 Hz   -44.17 dB     -5.6 deg
+     728.6 Hz   -57.36 dB    -52.2 deg
+     908.5 Hz   -44.33 dB    -82.4 deg
+    1132.8 Hz   -44.99 dB   -138.9 deg
+    1412.5 Hz   -43.17 dB   -130.5 deg
+    1761.2 Hz   -48.30 dB    131.7 deg
+    2196.0 Hz   -53.64 dB    169.8 deg
+    2738.2 Hz   -56.93 dB     82.2 deg
+    3414.3 Hz   -67.47 dB    162.4 deg
+    4257.3 Hz   -56.91 dB   -164.3 deg
+    5308.4 Hz   -52.03 dB    -83.6 deg
+    6619.0 Hz   -45.11 dB    -75.7 deg
+    8253.3 Hz   -47.41 dB   -162.5 deg
+   10291.0 Hz   -43.52 dB    161.6 deg
+   12831.8 Hz   -49.12 dB    133.4 deg
+   16000.0 Hz   -63.25 dB   -102.2 deg
+wrote excl_timer_q20_interfere_open/response.csv, summary.json and the block logs

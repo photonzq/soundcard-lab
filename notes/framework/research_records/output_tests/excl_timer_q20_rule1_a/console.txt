@@ -1,0 +1,90 @@
+output: Surface Omnisonic Speakers (Surface High Definition Audio)
+  exclusive mode, timer-driven, int24-in-32, 48000 Hz, 2 channels; buffer 9728 frames = 202.667 ms, period 10.000 ms
+input: Surface Stereo Microphones (Surface High Definition Audio)
+  exclusive mode, timer-driven, int24-in-32, 48000 Hz, 2 channels; buffer 9728 frames = 202.667 ms, period 10.000 ms
+programme: noise 2.0 s, 24 steps from 100 to 16000 Hz at -20.0 dBFS, noise 2.0 s; 12.1 s in all
+  event, stream 1: session start at index 0 (0, 0)
+  event, stream 1: time mismatch at index 10560 (520, 9728)
+  event, stream 1: session start at index 10560 (20339, 0)
+  event, stream 1: time mismatch at index 19680 (517, 9728)
+  event, stream 1: session start at index 19680 (39234, 0)
+  event, stream 1: time mismatch at index 25440 (516, 9728)
+  event, stream 1: session start at index 25440 (54764, 0)
+  event, stream 1: time mismatch at index 45600 (571, 9728)
+  event, stream 1: session start at index 45600 (84754, 0)
+  event, stream 1: time mismatch at index 69120 (566, 9728)
+  event, stream 1: session start at index 69120 (118097, 0)
+  event, stream 1: time mismatch at index 96000 (516, 9728)
+  event, stream 1: session start at index 96000 (154748, 0)
+  event, stream 1: time mismatch at index 123840 (476, 9728)
+  event, stream 1: session start at index 123840 (192322, 0)
+  event, stream 1: time mismatch at index 138240 (564, 9728)
+  event, stream 1: session start at index 138240 (216540, 0)
+  event, stream 1: time mismatch at index 180000 (573, 9728)
+  event, stream 1: session start at index 180000 (268128, 0)
+  event, stream 1: time mismatch at index 240000 (569, 9728)
+  event, stream 1: session start at index 240000 (337951, 0)
+  event, stream 1: time mismatch at index 255840 (520, 9728)
+  event, stream 1: session start at index 255840 (363569, 0)
+  event, stream 1: time mismatch at index 273600 (519, 9728)
+  event, stream 1: session start at index 273600 (391106, 0)
+  event, stream 1: time mismatch at index 290880 (567, 9728)
+  event, stream 1: session start at index 290880 (418209, 0)
+  event, stream 1: time mismatch at index 339360 (519, 9728)
+  event, stream 1: session start at index 339360 (476466, 0)
+  event, stream 1: time mismatch at index 347040 (566, 9728)
+  event, stream 1: session start at index 347040 (493971, 0)
+  event, stream 1: time mismatch at index 415680 (565, 9728)
+  event, stream 1: session start at index 415680 (572434, 0)
+  event, stream 1: time mismatch at index 425760 (518, 9728)
+  event, stream 1: session start at index 425760 (592290, 0)
+  event, stream 1: time mismatch at index 430080 (566, 9728)
+  event, stream 1: session start at index 430080 (606431, 0)
+  event, stream 1: time mismatch at index 458880 (569, 9728)
+  event, stream 1: session start at index 458880 (645057, 0)
+  event, stream 1: time mismatch at index 468000 (519, 9728)
+  event, stream 1: session start at index 468000 (663954, 0)
+  event, stream 1: time mismatch at index 479520 (563, 9728)
+  event, stream 1: session start at index 479520 (685292, 0)
+  event, stream 1: time mismatch at index 484320 (573, 9728)
+  event, stream 1: session start at index 484320 (699921, 0)
+  event, stream 1: time mismatch at index 511680 (519, 9728)
+  event, stream 1: session start at index 511680 (737058, 0)
+  event, stream 1: time mismatch at index 522240 (562, 9728)
+  event, stream 1: session start at index 522240 (757436, 0)
+  event, stream 1: time mismatch at index 558240 (524, 9728)
+  event, stream 1: session start at index 558240 (803218, 0)
+  event, stream 1: time mismatch at index 585120 (566, 9728)
+  event, stream 1: session start at index 585120 (839921, 0)
+output: 589680 frames, 0 underruns (0 frames skipped), 0 samples held at the limit
+input: 589920 frames, 0 gaps, 0 repeats dropped, 0 positions corrected, 26 packets dropped by the time rule, 27 sessions
+offset Delta: coarse 3723.0 frames from the time stamps; highest peak 9004.933 at the first burst (quality 0.047), 7752.981 at the last (quality 0.072)
+change of the offset from the curves' shapes: -1256.944 frames over 9.2 s (-2844.80 ppm, shape match 0.461)
+output queue at each write: 893 / 2656 / 2694 frames (min / median / max) = 18.6 / 55.3 / 56.1 ms
+input packets: 480 / 480 / 480 frames (min / median / max)
+latency outside the time stamps (measured offset minus coarse offset): 110.04 ms
+     100.0 Hz   -66.90 dB      4.6 deg
+     124.7 Hz   -62.06 dB    -38.7 deg
+     155.5 Hz   -61.44 dB    170.6 deg
+     193.9 Hz   -59.19 dB    -29.2 deg
+     241.7 Hz   -63.48 dB     -7.7 deg
+     301.4 Hz   -61.89 dB     92.2 deg
+     375.8 Hz   -61.56 dB   -177.0 deg
+     468.6 Hz   -62.31 dB    144.4 deg
+     584.3 Hz   -62.75 dB     85.2 deg
+     728.6 Hz   -63.44 dB   -129.2 deg
+     908.5 Hz   -58.89 dB   -100.6 deg
+    1132.8 Hz   -58.49 dB   -144.5 deg
+    1412.5 Hz   -55.99 dB    157.5 deg
+    1761.2 Hz   -59.52 dB    107.6 deg
+    2196.0 Hz   -63.49 dB     10.3 deg
+    2738.2 Hz   -59.86 dB    104.7 deg
+    3414.3 Hz   -68.55 dB    177.0 deg
+    4257.3 Hz   -59.25 dB    -77.8 deg
+    5308.4 Hz   -59.28 dB    -94.2 deg
+    6619.0 Hz   -50.87 dB     51.9 deg
+    8253.3 Hz   -54.27 dB    -93.4 deg
+   10291.0 Hz   -59.39 dB     55.5 deg
+   12831.8 Hz   -56.64 dB     97.5 deg
+   16000.0 Hz   -63.75 dB    110.5 deg
+wrote excl_timer_q20_rule1_a/response.csv, summary.json and the block logs
