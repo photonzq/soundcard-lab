@@ -213,7 +213,6 @@ class Gateway:
                            "rate": 100.0, "message": ""}
         self.t_lockin = 0.0
         self.fra_polling = False
-        self.fra_phase = "idle"  # the last FRA status read (FRA_STATES), for the pages' headers
         self.fra_result_number = 0
         self.fra_result = None
         self.impulse_number = 0
@@ -729,7 +728,7 @@ class Gateway:
              "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "measure": dict(self.meas_cfg),
              "sources": sources, "engine_live": self.results is not None, "preview": dict(self.prev_cfg),
              "record": self.recordings.state(), "files": self.files.state(),
-             "lockin": self.lockin_cfg, "fra_available": self.results is not None and "fra" in self.results.slots, "fra_phase": self.fra_phase,
+             "lockin": self.lockin_cfg, "fra_available": self.results is not None and "fra" in self.results.slots,
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "input_message": self.input_message, "output_message": self.output_message,
              "devices": self.device_view}
@@ -853,9 +852,6 @@ class Gateway:
             if mapping is not self.results or not self._ok(reply):
                 return
             run, phase, done, total = map(int, reply["results"])
-            if FRA_STATES[phase] != self.fra_phase:
-                self.fra_phase = FRA_STATES[phase]
-                self.state_dirty = True
             status = json.dumps({"type": "fra_status", "run": run, "phase": FRA_STATES[phase],
                                  "done": done, "total": total, "message": reply["reply"]})
             result = mapping.read("fra", self.fra_result_number)
