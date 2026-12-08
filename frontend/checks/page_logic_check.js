@@ -43,9 +43,11 @@ function mockContext(canvas) {
 }
 
 function mockCanvas(w, h) {
-    const c = {width: 0, height: 0, offsetParent: {}, getBoundingClientRect: () => ({width: w, height: h})};
+    const c = {width: 0, height: 0, offsetParent: {}, getBoundingClientRect: () => ({left: 0, top: 0, width: w, height: h})};
     c.getContext = () => (c.ctx = c.ctx || mockContext(c));
-    c.addEventListener = () => {};
+    c._listeners = {};
+    c.addEventListener = (type, fn) => { (c._listeners[type] = c._listeners[type] || []).push(fn); };
+    c.dispatch = (type, ev) => { for (const fn of (c._listeners[type] || [])) fn(ev); };
     c.style = {};
     return c;
 }
@@ -535,6 +537,40 @@ const trigSpecMsg = sent.filter(m => m.type === "spectrum").pop();
 check("ticking trigger with scope sends triggered: true (1 = yes)",
       trigSpecMsg && trigSpecMsg.triggered === true ? 1 : 0, 1, 0);
 check("spec-info notes triggered (1 = yes)", elements["spec-info"].textContent.includes("triggered") ? 1 : 0, 1, 0);
+
+// ---- scope auto-scale from current min/max ---------------------------------------------------------------------------
+elements["vrange"].value = "auto";
+const bAuto = sandbox.scopeYBounds({data: new Float32Array([-0.2, 0.4, 0.1])});
+check("auto-scale ymin = min - 10% span", bAuto.ymin, -0.26, 1e-6);
+check("auto-scale ymax = max + 10% span", bAuto.ymax, 0.46, 1e-6);
+const bFlat = sandbox.scopeYBounds({data: new Float32Array([0.0, 0.0, 0.0])});
+check("auto-scale flat zero trace has positive span (1 = yes)", bFlat.ymax > bFlat.ymin ? 1 : 0, 1, 0);
+elements["vrange"].value = "1";
+fire("vrange");
+
+// ---- dragging on scope canvas to set trigger level -------------------------------------------------------------------
+elements["tmode"].value = "auto";
+elements["ttype"].value = "edge";
+elements["tlevel"].value = "0";
+// Scope canvas is 800x300 with margins t=10, b=30 -> ph=260, l=60, r=14 -> pw=726.
+// With vrange=1 (ymin=-1, ymax=1), y = t + 0.25 * ph = 10 + 65 = 75 corresponds to +0.5 FS.
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: 75, pointerId: 1});
+check("pointerdown at 25% height sets tlevel to +0.5 FS", parseFloat(elements["tlevel"].value), 0.5, 1e-4);
+// Drag to 75% height: y = 10 + 195 = 205 corresponds to -0.5 FS.
+elements["scope"].dispatch("pointermove", {clientX: 200, clientY: 205, pointerId: 1});
+elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 205, pointerId: 1});
+check("dragging to 75% height updates tlevel to -0.5 FS", parseFloat(elements["tlevel"].value), -0.5, 1e-4);
+const dragMsg = sent.filter(m => m.type === "scope").pop();
+check("trigger drag sends updated level to gateway", dragMsg.level, -0.5, 1e-4);
+
+// Window trigger drag moves the closer bound (twlow or twhigh).
+elements["ttype"].value = "window";
+elements["twlow"].value = "-0.5";
+elements["twhigh"].value = "0.5";
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: 42.5, pointerId: 2});  // +0.75 FS -> closer to twhigh
+elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 42.5, pointerId: 2});
+check("window trigger drag adjusts twhigh to +0.75 FS", parseFloat(elements["twhigh"].value), 0.75, 1e-4);
+check("window trigger drag leaves twlow unchanged", parseFloat(elements["twlow"].value), -0.5, 1e-4);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

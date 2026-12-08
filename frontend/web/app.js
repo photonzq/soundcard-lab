@@ -32,36 +32,76 @@ function inputRate() {
     return state && state.input ? state.input.rate : 48000;
 }
 
+let lastScopeY = {ymin: -1, ymax: 1};
+let dragTrig = null;  // null, "tlevel", "twlow", or "twhigh"
+let dragTrigLastSend = 0;
+
+function scopeYBounds(frame) {
+    const mode = $("vrange").value;
+    if (mode !== "auto") {
+        const vr = parseFloat(mode) || 1;
+        return {ymin: -vr, ymax: vr};
+    }
+    if (!frame || !frame.data || frame.data.length === 0) return {ymin: -1, ymax: 1};
+    let lo = Infinity, hi = -Infinity;
+    const d = frame.data;
+    for (let i = 0; i < d.length; i++) {
+        const v = d[i];
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+    }
+    if (!isFinite(lo) || !isFinite(hi)) return {ymin: -1, ymax: 1};
+    const span = hi - lo;
+    if (span < 1e-6) {
+        const mid = 0.5 * (lo + hi);
+        const pad = Math.max(1e-5, Math.abs(mid) * 0.1);
+        return {ymin: mid - pad, ymax: mid + pad};
+    }
+    const pad = 0.1 * span;
+    return {ymin: lo - pad, ymax: hi + pad};
+}
+
 function drawScope() {
     const P = scopePlot, c = P.ctx;
     if (!P.visible) return;
     P.begin();
-    const vr = parseFloat($("vrange").value);
+    const {ymin, ymax} = scopeYBounds(scopeFrame);
+    lastScopeY = {ymin, ymax};
     const span = parseFloat($("span").value);
     const x0 = scopeFrame ? scopeFrame.x0 : -parseFloat($("tpos").value) * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
     const X = t => (t - x0) / span * P.pw;
-    const Y = v => (1 - (v + vr) / (2 * vr)) * P.ph;
+    const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
     for (let i = 0; i <= 10; i++) {
         const t = x0 + i * span / 10;
         P.gridX(X(t), i % 2 === 0 ? fmt(t * xs, span * xs / 10) : null);
     }
+    const ystep = (ymax - ymin) / 8;
     for (let i = 0; i <= 8; i++) {
-        const v = -vr + i * vr / 4;
-        P.gridY(Y(v), i % 2 === 0 ? fmt(v, vr / 4) : null);
+        const v = ymin + i * ystep;
+        P.gridY(Y(v), i % 2 === 0 ? fmt(v, ystep) : null);
     }
     P.clip();
     if ($("tmode").value !== "free") {  // trigger time, and the trigger's level or window
         c.strokeStyle = cssVar("--marker");
+        c.fillStyle = cssVar("--marker");
         c.lineWidth = 1;
         const tx = Math.round(P.m.l + X(0)) + 0.5;
         c.beginPath(); c.moveTo(tx, P.m.t); c.lineTo(tx, P.m.t + P.ph); c.stroke();
         const type = $("ttype").value;
-        const levels = type === "window" ? [num("twlow", -0.5), num("twhigh", 0.5)]
-                     : type === "generator" ? [] : [num("tlevel", 0)];
-        for (const lv of levels) {
+        const levels = type === "window" ? [["twlow", num("twlow", -0.5)], ["twhigh", num("twhigh", 0.5)]]
+                     : type === "generator" ? [] : [["tlevel", num("tlevel", 0)]];
+        for (const [id, lv] of levels) {
             const ty = Math.round(P.m.t + Y(lv)) + 0.5;
+            c.lineWidth = dragTrig === id ? 2 : 1;
             c.beginPath(); c.moveTo(P.m.l, ty); c.lineTo(P.m.l + P.pw, ty); c.stroke();
+            // Small drag handle on the left edge of the trigger level line.
+            c.beginPath();
+            c.moveTo(P.m.l, ty - 4);
+            c.lineTo(P.m.l + 7, ty);
+            c.lineTo(P.m.l, ty + 4);
+            c.closePath();
+            c.fill();
         }
     }
     if (scopeFrame) {
@@ -1033,6 +1073,89 @@ $("out-device").addEventListener("change", sendOutput);
 for (const id of ["in-refresh", "out-refresh"]) $(id).addEventListener("click", () => send({type: "devices", action: "refresh"}));
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
 $("tone-lock-bin").addEventListener("change", () => sendTone(!!(state && state.tone.on)));
+
+// ---- drag on scope canvas to adjust trigger level --------------------------------------------------------------------
+function scopeEventY(e) {
+    const r = scopePlot.canvas.getBoundingClientRect();
+    return {x: e.clientX - (r.left || 0), y: e.clientY - (r.top || 0)};
+}
+
+function scopeYToValue(y) {
+    const P = scopePlot, {ymin, ymax} = lastScopeY;
+    const raw = ymax - (y - P.m.t) / P.ph * (ymax - ymin);
+    return Math.max(-1, Math.min(1, raw));
+}
+
+function setDraggedTrigger(id, v) {
+    let val = Math.round(v * 10000) / 10000;
+    if (id === "twlow") val = Math.min(val, num("twhigh", 0.5));
+    else if (id === "twhigh") val = Math.max(val, num("twlow", -0.5));
+    $(id).value = String(val);
+}
+
+function scopeTriggerDraggable() {
+    return $("tmode").value !== "free" && $("ttype").value !== "generator";
+}
+
+function scopePointerInPlot(pt) {
+    const P = scopePlot;
+    return pt.x >= P.m.l && pt.x <= P.m.l + P.pw && pt.y >= P.m.t && pt.y <= P.m.t + P.ph;
+}
+
+scopePlot.canvas.style.touchAction = "none";
+scopePlot.canvas.addEventListener("pointerdown", e => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (!scopeTriggerDraggable()) return;
+    const pt = scopeEventY(e);
+    if (!scopePointerInPlot(pt)) return;
+    const v = scopeYToValue(pt.y);
+    if ($("ttype").value === "window") {
+        const lo = num("twlow", -0.5), hi = num("twhigh", 0.5);
+        dragTrig = Math.abs(v - lo) <= Math.abs(v - hi) ? "twlow" : "twhigh";
+    } else {
+        dragTrig = "tlevel";
+    }
+    if (scopePlot.canvas.setPointerCapture && e.pointerId !== undefined)
+        scopePlot.canvas.setPointerCapture(e.pointerId);
+    setDraggedTrigger(dragTrig, v);
+    dragTrigLastSend = Date.now();
+    sendScope();
+    requestDraw();
+});
+
+scopePlot.canvas.addEventListener("pointermove", e => {
+    const pt = scopeEventY(e);
+    if (dragTrig) {
+        setDraggedTrigger(dragTrig, scopeYToValue(pt.y));
+        const now = Date.now();
+        if (now - dragTrigLastSend >= 30) {
+            dragTrigLastSend = now;
+            sendScope();
+        }
+        requestDraw();
+        return;
+    }
+    if (!scopeTriggerDraggable() || !scopePointerInPlot(pt)) {
+        scopePlot.canvas.style.cursor = "";
+        return;
+    }
+    const P = scopePlot, {ymin, ymax} = lastScopeY;
+    const Y = v => P.m.t + (ymax - v) / (ymax - ymin) * P.ph;
+    const levels = $("ttype").value === "window" ? [num("twlow", -0.5), num("twhigh", 0.5)] : [num("tlevel", 0)];
+    scopePlot.canvas.style.cursor = levels.some(lv => Math.abs(pt.y - Y(lv)) <= 8) ? "ns-resize" : "";
+});
+
+function endTriggerDrag(e) {
+    if (!dragTrig) return;
+    if (scopePlot.canvas.releasePointerCapture && e && e.pointerId !== undefined) {
+        try { scopePlot.canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+    dragTrig = null;
+    sendScope();
+    requestDraw();
+}
+scopePlot.canvas.addEventListener("pointerup", endTriggerDrag);
+scopePlot.canvas.addEventListener("pointercancel", endTriggerDrag);
 
 averagingInputs();
 crossFields();
