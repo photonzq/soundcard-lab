@@ -245,7 +245,9 @@ async def run(args):
             task.cancel()
             await ws.close()
             return
-        f1, f2 = 1000.0, 1500.0
+        # 1.5 and 2 kHz rather than 1 kHz: on a laptop's built-in speakers and microphone the path near 1 kHz can be
+        # weak with room noise close to the tone, which fails the rise for reasons of the room, not of the program.
+        f1, f2 = 1500.0, 2000.0
         off1, off2 = page.level_at(sp, f1), page.level_at(sp, f2)
         print(f"tone at {args.dbfs} dBFS from the speakers to the microphone")
         print(f"  tone off: {off1:.1f} dBFS at {f1:.0f} Hz, {off2:.1f} dBFS at {f2:.0f} Hz")

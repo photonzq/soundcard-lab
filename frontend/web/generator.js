@@ -207,9 +207,14 @@ function sourceSummary(s) {
     return t;
 }
 
+// The tone's frequency: while it is locked to an FFT bin, to 0.001 Hz with the bin, since the snap moves it by at most
+// half a bin (2.93 Hz at 8192 points and 48 kHz), which the four significant figures of hz() would often hide.
+function toneFreq(t) {
+    return (t.lock_fft_bin && t.fft_bin != null) ? `${Number(t.freq_hz).toFixed(3)} Hz (bin ${t.fft_bin})` : hz(t.freq_hz);
+}
+
 function toneSummary(t) {
-    const bin = (t.lock_fft_bin && t.fft_bin != null) ? ` (bin ${t.fft_bin})` : "";
-    return `Sine, ${hz(t.freq_hz)}${bin}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS`;
+    return `Sine, ${toneFreq(t)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS`;
 }
 
 function toggleRow(i, cb) {
@@ -354,7 +359,7 @@ function showDialogs() {
     $("t-lock-bin").checked = !!t.lock_fft_bin;
     $("t-start").textContent = t.on ? "Stop" : "Start";
     $("t-state").textContent = (t.on ? `Playing: ${toneSummary(t)}` :
-        (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${hz(t.freq_hz)})` : "Off")) +
+        (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${Number(t.freq_hz).toFixed(3)} Hz)` : "Off")) +
         (t.message ? ` (${t.message})` : "");
 }
 

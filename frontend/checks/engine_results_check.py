@@ -26,6 +26,10 @@ from scm_client.reader import copy_range  # noqa: E402
 from scm_client.results import ResultsMapping  # noqa: E402
 
 FAILED = []
+# The tone of the room-path checks. At 1 kHz the built-in speakers and microphone of a laptop can give a weak path with
+# room noise close to the tone (a floor of -71 dBFS there against -87 dBFS at 1.5 kHz, and low-frequency lines near
+# -48 dBFS, on the computer these checks were written on), which fails the time-domain checks for reasons of the room.
+TONE_HZ = 1500.0
 
 
 def check(name, value, reference, tolerance):
@@ -169,7 +173,7 @@ def run(rig, silent):
     if silent:
         return
     print("tone, edge trigger and generator trigger")
-    rig.cmd(L.CMD_TONE_SET, target=0, args=(1000.0, 0.1), iargs=(0,))
+    rig.cmd(L.CMD_TONE_SET, target=0, args=(TONE_HZ, 0.1), iargs=(0,))
     time.sleep(0.5)
     rig.cmd(L.CMD_SCOPE_SET, args=(0.005, 0.1, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0), iargs=(code, 0, 1000, 0))
     rig.fresh("scope")
@@ -198,12 +202,12 @@ def run(rig, silent):
     r = rig.spectrum()
     p = rig.power(r)
     m = measure.spectrum(p[0], fs, int(r.nfft), float(r.enbw_bins), measure.LOBE_BY_CODE[int(r.window)])
-    check("spectrum measurement: fundamental of the received tone (Hz)", m["f1_hz"], 1000.0, 0.5)
+    check("spectrum measurement: fundamental of the received tone (Hz)", m["f1_hz"], TONE_HZ, 0.5)
     if x is not None:
         # As the gateway does: the spectrum's fundamental tells the waveform's frequency which line to follow, so
         # the room's slow disturbances do not move the crossings (notes/framework/interfaces.md, Section 18).
         w = measure.waveform(x, fs, [m["f1_hz"] if m else None])[0]
-        check("waveform measurement: frequency of the received tone (Hz)", w["freq_hz"] or 0.0, 1000.0, 5.0)
+        check("waveform measurement: frequency of the received tone (Hz)", w["freq_hz"] or 0.0, TONE_HZ, 5.0)
     rig.cmd(L.CMD_TONE_OFF, target=0)
     time.sleep(0.3)
 

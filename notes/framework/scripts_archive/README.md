@@ -73,4 +73,6 @@ to edit as their argument.
 | `edit_interfaces_generator.py` | `../interfaces.md`: the generator page (Sections 1, 8, 8.1, 9, 15.4, reference U10) and the sending rule. | Historical |
 | `edit_readme_generator.py` | `frontend/README.md`: the generator page, the output monitor, `plot.js`, the sending rule and the new checks. | Historical |
 | `debug_gateway.py`, `debug_hold.py` | Started the engine and the gateway to find why the readout never showed a held average (the cause: results published before the settings command; fixed by `edit_gateway_stale.py`). | Historical |
+| `render_record_panel.py` | Rendered the Record panel alone in a headless Edge (fresh profile) against a stand-in gateway that sends one state with running and finished recordings, to look at its layout in the 320 px sidebar. Arguments: the repository root and the PNG to write. | Current |
+| `edit_docs_record.py` | `../interfaces.md` (Sections 1, 8, 15.5) and `frontend/README.md`: the Record panel and the gateway's side of the recorder. Argument: the repository root. | Historical |
 | `vsbuild.cmd` | Runs a command inside the Visual Studio x64 developer environment, from the `engine` folder (used for the engine's builds). | Current |

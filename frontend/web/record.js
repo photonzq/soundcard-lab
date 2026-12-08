@@ -1,0 +1,174 @@
+// The Record panel (notes/framework/interfaces.md, Sections 8 and 15.5): starts the recorder with the streams, the
+// length, the time before the start and the folder; lists the recordings that run, with their length so far, missed
+// frames and queue, and a Stop button each; and lists the finished recordings of the folder with an Export button.
+//
+// The panel fills the element with id "rec-panel" and keeps its own WebSocket to the gateway, which sends it the
+// state (field `record`) and none of the traces, so it needs nothing from the page's other scripts and can sit on any
+// page. Its settings are shared by every page of the gateway. It follows Section 9.1: the settings sit in a folded box
+// whose summary states them, a field shows only where it applies, and the boxes keep their open state for the session.
+"use strict";
+
+(function () {
+    const root = document.getElementById("rec-panel");
+    if (!root) return;
+    const $r = id => document.getElementById(id);
+    let sock = null, rstate = null, recSynced = false;
+
+    root.innerHTML = `
+        <h2>Record</h2>
+        <details id="rec-box">
+            <summary id="rec-sum">Recording: input, until stopped</summary>
+            <div class="form">
+                <label for="rec-streams">Streams</label>
+                <select id="rec-streams">
+                    <option value="input" selected>Input</option>
+                    <option value="output">Output</option>
+                    <option value="input,output">Input and output</option>
+                </select>
+                <label for="rec-length">Length</label>
+                <select id="rec-length">
+                    <option value="stop" selected>Until stopped</option>
+                    <option value="time">A set time</option>
+                </select>
+                <label for="rec-seconds" data-reclen="time">Length (s)</label>
+                <input id="rec-seconds" data-reclen="time" type="number" min="0.1" step="any" value="10">
+                <label for="rec-pre">Start in the past (s)</label>
+                <input id="rec-pre" type="number" min="0" step="any" value="0">
+                <label for="rec-dir">Folder</label>
+                <input id="rec-dir" type="text">
+                <label for="rec-name">Name (empty: date and time)</label>
+                <input id="rec-name" type="text">
+            </div>
+        </details>
+        <div class="buttons"><button id="rec-start">Record</button></div>
+        <p id="rec-msg" class="small"></p>
+        <div id="rec-running"></div>
+        <details id="rec-done-box">
+            <summary id="rec-done-sum">Finished recordings: none</summary>
+            <div id="rec-done"></div>
+        </details>`;
+
+    const esc = t => String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
+    const fix = (v, d) => v === null || v === undefined ? "–" : Number(v).toFixed(d);
+    const STREAM_NAMES = {"input": "input", "output": "output", "input,output": "input and output"};
+
+    function send(m) {
+        if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(m));
+    }
+
+    function settings() {
+        const pre = parseFloat($r("rec-pre").value), sec = parseFloat($r("rec-seconds").value);
+        return {type: "record", streams: $r("rec-streams").value,
+                seconds: $r("rec-length").value === "time" && isFinite(sec) && sec > 0 ? sec : null,
+                pre: isFinite(pre) && pre > 0 ? pre : 0, dir: $r("rec-dir").value};
+    }
+
+    // Only the length's field where a length is set; the summary states what a recording started now would be.
+    function fields() {
+        const timed = $r("rec-length").value === "time";
+        root.querySelectorAll("[data-reclen]").forEach(el => { el.hidden = !timed; });
+        const s = settings();
+        let t = `Recording: ${STREAM_NAMES[s.streams]}, ` + (s.seconds ? `${s.seconds} s` : "until stopped");
+        if (s.pre > 0) t += `, from ${s.pre} s before the start`;
+        if (s.dir) t += `, to ${s.dir}`;
+        $r("rec-sum").textContent = t;
+    }
+
+    // A recording's line: its name and its button, side by side (layout only), then a small line per stream.
+    const LINE = 'style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px"';
+    const line = (name, act) => `<div ${LINE}><span>${name}</span>${act}</div>`;
+
+    function showRunning(list, starting) {
+        const out = [];
+        for (const r of list) {
+            out.push(line(esc(r.name), r.alive ? `<button data-act="stop" data-pid="${r.pid}">Stop</button>`
+                                               : `<button data-act="forget" data-pid="${r.pid}">Forget</button>`));
+            if (!r.alive) {
+                out.push(`<div class="small">ended without removing its status file</div>`);
+                continue;
+            }
+            for (const s of r.streams) {
+                const what = (s.file || "").split("_").pop();
+                let st = s.ended ? s.ended :
+                    `${fix(s.seconds, 1)} s, ${s.frames_missed || 0} missed, queue ${fix(s.queue_seconds, 2)} s`;
+                if (s.error) st += `; ${s.error}`;
+                out.push(`<div class="small">${esc(what)}: ${esc(st)}</div>`);
+            }
+        }
+        for (const name of starting) out.push(line(esc(name), "<span class=\"small\">starting</span>"));
+        $r("rec-running").innerHTML = out.join("");
+    }
+
+    function showFinished(list, dir) {
+        $r("rec-done-sum").textContent = list.length ?
+            `Finished recordings: the newest ${list.length} in ${dir}` : `Finished recordings: none in ${dir}`;
+        $r("rec-done").innerHTML = list.map(f => {
+            let act;
+            if (f.exporting) act = `<span class="small">exporting</span>`;
+            else if (f.exported) act = `<span class="small">${esc(f.exported)}</span>`;
+            else act = `<button data-act="export" data-file="${esc(f.file)}">Export</button>`;
+            let info = `${fix(f.seconds, 2)} s, ${f.sample_rate} Hz, ${f.channels} channels, ${f.ended || ""}`;
+            if (f.frames_missed) info += `, ${f.frames_missed} frames missed`;
+            return line(`${esc(f.name)}, ${esc(f.stream)}`, act) +
+                   `<div class="small" title="${esc(f.device)}">${esc(info)}</div>`;
+        }).join("");
+    }
+
+    function showRecord(rec) {
+        rstate = rec;
+        if (!recSynced) {
+            const c = rec.settings;
+            $r("rec-streams").value = c.streams;
+            $r("rec-length").value = c.seconds ? "time" : "stop";
+            if (c.seconds) $r("rec-seconds").value = c.seconds;
+            $r("rec-pre").value = c.pre;
+            $r("rec-dir").value = c.dir;
+            recSynced = true;
+            fields();
+        }
+        const msg = $r("rec-msg");
+        msg.textContent = rec.message || "";
+        msg.className = "small" + (rec.level === "error" ? " status-error" : "");
+        showRunning(rec.running, rec.starting || []);
+        showFinished(rec.finished, rec.settings.dir);
+    }
+
+    // The buttons of the two lists.
+    function onListClick(ev) {
+        const b = ev.target;
+        if (!b || !b.dataset || !b.dataset.act) return;
+        if (b.dataset.act === "export") send({type: "record", action: "export", file: b.dataset.file});
+        else send({type: "record", action: b.dataset.act, pid: parseInt(b.dataset.pid, 10)});
+    }
+
+    function connect() {
+        sock = new WebSocket(`ws://${location.host}/ws`);
+        sock.onopen = () => {
+            recSynced = false;
+            send({type: "views", scope: false, spectrum: false, spectrogram: false});  // the state only
+        };
+        sock.onmessage = ev => {
+            if (typeof ev.data !== "string") return;
+            const m = JSON.parse(ev.data);
+            if (m.type === "state" && m.record) showRecord(m.record);
+        };
+        sock.onclose = () => setTimeout(connect, 1000);
+    }
+
+    ["rec-streams", "rec-seconds", "rec-pre", "rec-dir"].forEach(id =>
+        $r(id).addEventListener("change", () => { fields(); send(settings()); }));
+    $r("rec-length").addEventListener("change", () => { fields(); send(settings()); });
+    $r("rec-start").addEventListener("click", () =>
+        send(Object.assign(settings(), {action: "start", name: $r("rec-name").value.trim()})));
+    $r("rec-running").addEventListener("click", onListClick);
+    $r("rec-done").addEventListener("click", onListClick);
+    if (typeof sessionStorage !== "undefined") {
+        ["rec-box", "rec-done-box"].forEach(id => {
+            const d = $r(id), k = "open:" + id;
+            if (sessionStorage.getItem(k) !== null) d.open = sessionStorage.getItem(k) === "1";
+            d.addEventListener("toggle", () => sessionStorage.setItem(k, d.open ? "1" : "0"));
+        });
+    }
+    fields();
+    connect();
+})();
