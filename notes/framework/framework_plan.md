@@ -715,6 +715,10 @@ algorithms. Drawing:
 | 8. Interface | The window or the web page | Requires the decision of Section 14 |
 | 9. Native code | Settled algorithms ported into the engine | Each port matches its Python reference on recordings |
 
+Section 20 proposes how the work continues after step 5: a common base and then two tracks, one that brings the analyser
+to the features of the established programs and one for the MCA. Steps 6 to 9 above stand until that proposal is
+accepted.
+
 ## 14. Decisions still open
 
 These choices change the code that is written, but none of them changes the structure above. Table 17 lists each with
@@ -1146,7 +1150,7 @@ interfaces the reference is recorded (Figure 12).
 **The generator is a set of sources, built to grow into a signal generator.** Each source computes the frame of
 output index $n$ from its settings alone, is added to the output channels in its channel mask, and has its own start
 and stop index with raised-cosine ramps; the output is the sum of the sources, held below the level limit. Table 25
-lists the kinds. Three exist, and each further kind is one more case in the function that computes a source's frame,
+lists the kinds. All but the playback ring exist, and each further kind is one more case in the function that computes a source's frame,
 so the render path, the output ring and the clients stay as they are when it is added. Signals that a client
 computes, such as a Python function, a one-liner or a file, cannot be functions of the index inside the engine. They
 come through a playback ring in shared memory that the client fills ahead of the play position, and the render thread
@@ -1161,9 +1165,9 @@ generator and every change happens at a known output index.
 | Tone | A sine from the 64-bit phase accumulator of `src/nco.h` (direct digital synthesis); a multitone is several tone sources | Frequency, amplitude, phase, channels, start, stop, ramp; a frequency change at a chosen index keeps the phase continuous | Exists |
 | Stepped sine | A schedule of tones; each step has a settling time, a measuring window, ramps and a gap, and starts at phase 0 | Frequencies, amplitude, settling time, measuring window, ramp, gap, start | Exists |
 | Noise | White noise, uniform or Gaussian, from a counter-based generator, so that any frame can be recomputed from its index | Level (root mean square), seed, channels | Exists |
-| Sweep | Exponential sine sweep | Start and stop frequency, duration | To come |
-| Maximum-length sequence | A binary sequence of period $2^m - 1$ | Order $m$, level | To come |
-| Sampled waveform | A table uploaded by a client, played by a phase accumulator with linear or higher-order interpolation | Table, frequency or rate, interpolation | To come |
+| Sweep | Exponential, synchronized exponential or linear sine sweep, once or repeated | Start and stop frequency, length, fades, period | Exists |
+| Maximum-length sequence | A binary sequence of period $2^m - 1$, orders 2 to 20 | Order $m$, level | Exists |
+| Sampled waveform | A table played frame by frame, or as one cycle at any frequency by synthesis of its harmonics below $0.45 f_s$ (linear and cubic interpolation for previews only) | Table, play mode, frequency | Exists |
 | Playback ring | Frames that a client writes ahead, from a Python function, a one-liner or a file | The ring's name and format | To come |
 
 **The decisions for the output.** Table 26 records the decisions that this section left open, with the reason for
@@ -1317,8 +1321,8 @@ run of the whole path from the capture ring through the live processor to a read
 
 | Part | Content | Checked |
 |---|---|---|
-| Generator (`src/generator.cpp`) | Tones, stepped sine, white and pink noise, band-limited square, pulse, triangle and sawtooth, DC, exponential, synchronized and linear sweeps, tables played natively or interpolated, periodic noise, multitones on FFT bins, maximum-length sequences, bursts; every frame a function of its index | Harmonics of the square, triangle and sawtooth within $6 \times 10^{-5}$ dB of their Fourier series; the largest line between the harmonics of a 1234.5 Hz square at $-94.0$ dB of the fundamental, against $-27.7$ dB without the band-limiting corrections; pink noise falling 3.16 dB per octave from 100 Hz to 10 kHz (3.01 expected), within 0.86 dB of the fitted line; periodic noise flat to $6 \times 10^{-7}$ in its band; multitone crest factors 4.10 with Schroeder phases, 4.13 with random and 7.75 with zero phases; maximum-length sequences of orders 2 to 20 with the full period and an exact autocorrelation |
-| Spectrum averages (`src/spectrum.cpp`) | Linear up to a count, exponential, peak hold, latest segment | Each mode against its formula, to the float precision of the frames ($10^{-7}$ relative) |
+| Generator (`src/generator.cpp`) | Tones, stepped sine, white and pink noise, band-limited square, pulse, triangle and sawtooth, DC, exponential, synchronized and linear sweeps, tables played natively or interpolated, periodic noise, multitones on FFT bins, maximum-length sequences, bursts; every frame a function of its index | Harmonics of the square, triangle and sawtooth within $6 \times 10^{-5}$ dB of their Fourier series; the largest line between the harmonics of a 1234.5 Hz square at $-176.9$ dB of the fundamental, against $-27.8$ dB without the band-limiting corrections, measured with a 7-term Blackman-Harris window and a double-precision FFT (the 4-term window, whose sidelobes stop at $-92$ dB, had shown $-94.0$ dB); a tone within float32 rounding of the exact sine, its largest other line at $-176.2$ dB; a table played by harmonic synthesis within $5.6 \times 10^{-8}$ ($-139$ dB) of its waveform, aliases below $-175$ dB; the floor between the lines of a multitone at $-172$ dB of a tone; pink noise falling 3.16 dB per octave from 100 Hz to 10 kHz (3.01 expected), within 0.86 dB of the fitted line; periodic noise flat to $6 \times 10^{-7}$ in its band; multitone crest factors 4.10 with Schroeder phases, 4.13 with random and 7.75 with zero phases; maximum-length sequences of orders 2 to 20 with the full period and an exact autocorrelation |
+| Spectrum averages (`src/spectrum.cpp`) | Linear up to a count, exponential, peak hold, latest segment; holding; the cross-spectrum of a channel pair; a 7-term Blackman-Harris window | Each mode against its formula; in double precision, the channels agree with `scipy.signal.welch` to about $10^{-10}$ and the cross-spectrum of a pair with `scipy.signal.csd` to $1.7 \times 10^{-13}$; holding, the hop rule and the equivalent count of the exponential average as their checks require |
 | Cross-spectra (`src/xspectrum.cpp`) | $H_1 = G_{xy}/G_{xx}$, $H_2$, coherence, removal of a known delay | A two-tap filter with noise at a tenth of the signal: $H_1$ within 0.15 dB and 0.022 rad over 54 bins, coherence 0.984 against $S/(S + N) = 0.990$ |
 | Trigger (`src/trigger.cpp`) | Edge, window, pulse width and generator triggers; auto, normal, single and free-running modes, holdoff, pre-trigger frames | One trigger per period on a noisy 1 kHz sine with hysteresis (1005 without); crossings within 0.0033 frames of the exact ones; pulse width, window and generator triggers at their exact times |
 | Frequency responses (`src/fra.cpp`) | Swept-sine deconvolution and windowed responses, harmonic positions, stepped-sine points with harmonic levels | Through a two-tap filter with a squared term, the swept-sine $\lvert H \rvert$ within 0.009 dB from 200 Hz to 10 kHz and the second harmonic's response within 3.3 frames of $L \ln 2$; the stepped sine's $\lvert H \rvert$ and harmonic levels within $10^{-5}$ |
@@ -1335,6 +1339,750 @@ the new commands, and the gateway has to forward the engine's results instead of
 Section 1 of the interface note for the parts that own those files. The frequency-response measurements need their
 commands and their result slot, the generator its playback ring for signals computed by a client, and the trigger and
 the spectrum a test on the hardware.
+
+## 20. Feature parity with the established programs
+
+The program is meant to replace the established sound-card analysers, not only to add a pulse-height analyser. The
+plan therefore needs three things: the list of what those programs measure, the state of each measurement here, and an
+order in which to build the rest. The MCA is one track of that work, beside an analyser track that reaches the other
+programs' features. This section gives the list in Figure 17 and Table 29, the common requirements behind most of its
+rows, and the proposed tracks in Figure 18 and Table 30; Section 21 works out the distortion and noise measurements in
+detail.
+
+**The programs compared.** The comparison covers 16 programs in four groups. The first are the four analysers
+that the survey read in full: Visual Analyser 27.06 [M1], ARTA, STEPS and LIMP 1.9.8 [M2; M3; M4], Daqarta 12.0.0 [M5]
+and REW 5.31.3 with the 5.40 beta [M6; M7; M8]. Then come five commercial or freeware programs, SIGVIEW 9.1 [M9],
+SpectraPLUS-SC 5.3.3.5 [M10], Multi-Instrument 3.9.17 [M11], Smaart 9.6 [M12] and RightMark Audio Analyzer 6.4.5
+[M13]; two hobby programs and one application of dedicated analyser hardware, Spectrum Lab 3.1 [M14], Soundcard
+Oscilloscope 1.47 [M15] and the QA40x application 1.224 [M16]; and four open-source programs, Open Sound Meter 1.5.2
+[M17], Friture 0.54 [M18], HiFiScan 1.5.2 [M19] and MATAA [M20]. Each was read from its own documentation, or its
+source code for the open programs, on 7 December 2026. A feature counts as offered when that documentation describes
+it. A feature that a program offers only partly, indirectly (for example as a macro rather than a built-in
+measurement) or only in a paid edition is marked as partly offered. A feature the documentation does not mention is
+marked as absent, which may understate a program. The sound-card MCAs are left out of the matrix, because the MCA has
+its own track.
+
+![Figure 17](figures/framework_feature_parity.png)
+
+*Figure 17. The 59 features of 16 established programs, by area, with the state of each in this program as committed
+up to a394ddd: built and offered to the user, present in the engine as code but not yet offered, or still to build. The
+columns are grouped as in the text: the four programs surveyed in full, five commercial or freeware programs, two hobby
+programs and one analyser application, and four open-source programs. The marks follow the documentation cited in
+Table 29 [M1–M20]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
+
+**Where the program stands.** Figure 17 shows the result. Of the 59 features, 5 are built and offered to the user: the
+oscilloscope, the averaged spectrum, the spectrogram, the simulated input of the test source, and the report of lost
+input buffers that the capture's gap records give (Section 4). Another 17 exist in the engine as code but are not yet
+offered, because no command or page reaches them: most of the generator, the frequency-response methods of
+`src/fra.cpp` and `src/xspectrum.cpp`, the harmonic levels of the stepped sine, the interpolated crossings of the
+trigger, from which a frequency counter follows, and the delay from a cross-correlation. The remaining 37 are still to
+build. Half of the 16 programs or more offer 36 of the features, at least in part; at least three of the four programs
+surveyed in full offer 34. Those are the core of parity. One feature appears in none of the 16, the pulse-height
+spectrum, and one in a single program, the dynamic range measured with a $-60$ dBFS tone in RightMark. Four of the 16
+report lost input buffers (Multi-Instrument, Spectrum Lab, the QA40x application and Friture) and two in part (REW and
+MATAA); none of them is documented to mark the loss at its sample index, as this program's capture does.
+
+Table 29 cites the place in the documentation for the four programs surveyed in full. The marks of the other twelve
+rest on their own documentation [M9–M20], cited at page or section in the research records
+`../research_records/sigview_findings.md`, `commercial_analysers_findings.md`, `speclab_scope_qa40x_findings.md` and
+`open_source_analysers_findings.md`, and are listed by program in `scripts_archive/parity_data.py`.
+
+*Table 29. The features of the established programs, the programs among the four surveyed in full that offer them
+with the place in their documentation, and the state of each feature in this program. "Partly" means partly, indirectly or in a paid tier.
+Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5] by their file name under
+`https://www.daqarta.com/`, and pages of [M6] by their file name under the help's `html/` folder.*
+
+| Feature | Offered by | Here | Builds on |
+|---|---|---|---|
+| **Live instruments** | | | |
+| Oscilloscope with trigger | VA [M1, oscilloscope]; Daqarta [M5, dw_trig, dw_0tdd]; REW [M6, scope.html] | Built | `src/trigger.cpp`, `src/live.cpp`, the page |
+| Measurements on the trace (frequency, RMS, peak to peak, crest factor) | VA [M1, oscilloscope]; partly Daqarta, as cursor readouts and a macro [M5, dw_000r, dw_0o0h]; partly REW, as cursors and a math channel [M6, scope.html] | To build | The scope trace in the results mapping |
+| Averaged FFT spectrum with a choice of windows | VA [M1, spectrum]; ARTA [M2, §2, pp. 26–33]; Daqarta [M5, dw_0sff]; REW [M6, spectrum.html] | Built | `src/spectrum.cpp` |
+| Fractional-octave bands | VA, 1/1 to 1/24 octave [M1, spectrum]; ARTA [M2, §4.1, p. 66]; REW, 1/1 to 1/48 octave [M6, spectrum.html] | To build | `src/spectrum.cpp` |
+| Zoom FFT or analysis at chosen frequencies | VA, a zoom FFT and a Goertzel filter bank [M1, spectrum, custom-spectrum]; partly Daqarta, by decimation [M5, dw_0x0s] | To build | `src/fft.cpp`, `src/demod.cpp` |
+| Spectrogram or waterfall | VA [M1, spectrum]; partly ARTA, of an impulse response [M2, §6]; Daqarta [M5, dw_00mm]; REW [M6, spectrum.html] | Built | The gateway's spectrogram rows, the page |
+| Frequency counter | VA [M1, oscilloscope]; Daqarta, reciprocal with interpolated crossings [M5, dw_kk00, dw_kk0f]; REW, reciprocal [M7] | In the engine | The trigger's crossings, interpolated between samples |
+| True-RMS voltmeter | VA [M1, calibration]; ARTA [M2, §§9.2–9.6]; Daqarta [M5, dw_ll0m]; partly REW, as level meters [M8, slide 12] | To build | Calibration in volts |
+| Sound level meter with A, C and Z weighting | VA [M1, level-meter]; ARTA [M2, §9.2, p. 170]; Daqarta [M5, dw_ll11]; REW [M6, splmeter.html] | To build | Weighting filters, microphone calibration |
+| **Generator** | | | |
+| Standard waveforms and noise | VA [M1, generator]; ARTA [M2, §2, pp. 26–27]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | In the engine | `src/generator.cpp`; only tones reach a command |
+| Sweeps | VA [M1, generator]; ARTA [M2, §5, p. 83]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | In the engine | `src/generator.cpp` |
+| Multitone and periodic noise | VA [M1, generator]; ARTA [M2, §2.7, p. 45]; partly Daqarta, as a stimulus of any spectrum [M5, dw_0akk]; REW [M6, siggen.html] | In the engine | `src/generator.cpp` |
+| Maximum-length sequence | ARTA [M2, §5, p. 86] | In the engine | `src/generator.cpp` |
+| Arbitrary waveform from a file or a table | VA [M1, generator]; Daqarta [M5, dw_0gii] | In the engine | Tables in `src/generator.cpp`; the playback ring is to come |
+| Modulation and bursts | Partly VA, amplitude modulation [M1, generator]; Daqarta [M5, dw_0gii]; partly REW, tone bursts [M6, siggen.html] | In the engine | The burst gate; AM and FM are to build |
+| Tone locked to an FFT bin | Partly VA, in the impedance meter [M1, zrlc]; Daqarta [M5, dw_0d0t]; REW [M6, siggen.html] | To build | The tone source (Section 21) |
+| Dither and test signals (J-test, jitter) | VA, dither [M1, generator]; ARTA, dither and a jitter signal [M2, §2, pp. 26–27]; partly Daqarta, fewer output bits [M5, dw_0gbb]; REW, J-test [M6, siggen.html] | To build | `src/generator.cpp` |
+| **Distortion and noise** | | | |
+| THD and harmonic levels | VA [M1, distortion]; ARTA [M2, §2, p. 32]; Daqarta [M5, dw_0d0t]; REW [M6, spectrum.html] | In the engine | Harmonic levels of `fra_stepped_point` |
+| THD+N | As for THD | To build | Section 21 |
+| SNR, SINAD, ENOB and noise level | Partly ARTA, the noise floor [M2, §4.2, p. 68]; REW [M6, spectrum.html] | To build | Section 21 |
+| Dynamic range with a $-60$ dBFS tone | None of the four | To build | Section 21 |
+| Intermodulation: SMPTE and DIN | VA [M1, distortion]; ARTA [M2, pp. 48–50]; Daqarta [M5, dw_0d0d]; REW [M6, spectrum.html] | To build | Section 21 |
+| Intermodulation: CCIF, DFD and MD | Partly VA, presets for viewing only [M1, distortion]; ARTA [M2, pp. 48–50]; Daqarta, CCIF [M5, dw_0d0d]; REW [M6, spectrum.html] | To build | Section 21 |
+| Dynamic intermodulation (DIM) | ARTA [M2, p. 50]; REW, 5.40 beta [M6, spectrum.html] | To build | Section 21 |
+| Multitone TD+N | ARTA [M2, pp. 50–53]; REW [M6, spectrum.html] | To build | Section 21 |
+| Distortion against frequency, stepped | VA, THD sweeps [M1, distortion]; STEPS [M3, p. 6]; REW [M6, spectrum.html] | In the engine | `fra_stepped_point` |
+| Harmonic responses from a sweep | ARTA [M2, §6.1.8, pp. 104–107]; REW [M6, graph_distortion.html] | In the engine | `fra_sweep_deconvolve`, harmonic positions |
+| Distortion against level | STEPS [M3, §3.4, pp. 44–45]; REW [M6, spectrum.html] | To build | Section 21 |
+| Crosstalk between channels | None of the four | To build | Section 21 |
+| **Frequency and impulse response** | | | |
+| Impulse response from a logarithmic sweep | VA [M1, frequency-response]; ARTA [M2, §5, p. 83]; REW [M6, makingmeasurements.html] | In the engine | `fra_sweep_deconvolve` |
+| Transfer function against a reference channel, with coherence | Partly VA, a stored calibration of the card's own path [M1, frequency-response]; ARTA [M2, §3.1–3.2, pp. 59–60]; partly Daqarta, the loopback as a timing aid [M5, dw_0u0d]; REW, loopback timing reference and cross-correlation averaging [M6, makingmeasurements.html, spectrum.html] | In the engine | `src/xspectrum.cpp` |
+| Stepped-sine response | STEPS [M3, §1.3, p. 5]; Daqarta [M5, dw_0akk]; REW [M6, spectrum.html] | In the engine | `fra_stepped_point`, the loopback probe |
+| Response to noise or periodic noise | VA [M1, frequency-response]; ARTA [M2, §4.1, p. 64]; Daqarta [M5, dw_0aww]; REW [M6, spectrum.html] | In the engine | Noise sources, `src/xspectrum.cpp` |
+| Response to a maximum-length sequence | ARTA [M2, §5, p. 86] | To build | The MLS source; a Hadamard transform |
+| Windows, minimum phase, group delay | Partly VA, gating [M1, frequency-response]; ARTA [M2, §6, pp. 93–96]; REW [M6, analysis.html, minimumphase.html, graph_groupdelay.html] | In the engine | Windowed responses of `fra_ir_to_response`; the phase views are to build |
+| Fractional-octave smoothing | ARTA [M2, §4.1, p. 66]; REW [M6, analysis.html] | To build | |
+| Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses |
+| Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12 |
+| Loopback calibration of the interface | VA, an ESS calibration through a cable [M1, frequency-response]; partly ARTA, which cancels it in the ratio [M2, §3.1]; partly Daqarta, gain steps and delay only [M5, dw_0uoo]; REW [M6, calfiles.html] | To build | The loopback probe |
+| **Impedance** | | | |
+| Impedance with a reference resistor and calibration | VA [M1, zrlc]; LIMP [M4, §2.1, p. 4; §4.7, pp. 27–28]; Daqarta [M5, dw_0o0z]; REW [M6, impedancemeasurement.html] | To build | `src/xspectrum.cpp`, stepped sine |
+| Component values (L, C, Q, D) | VA [M1, zrlc]; partly LIMP [M4, §6, p. 44]; Daqarta [M5, dw_0o0z]; partly REW, model fits [M6, impedancemeasurement.html] | To build | The impedance |
+| Loudspeaker Thiele–Small parameters | LIMP [M4, pp. 33–36]; REW [M6, thielesmall.html] | To build | The impedance |
+| **Acoustics** | | | |
+| Microphone correction and SPL calibration | VA [M1, calibration]; ARTA [M2, pp. 21–22]; Daqarta [M5, dw_00uu]; REW [M6, calfiles.html] | To build | Calibration in volts |
+| Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | To build | Impulse responses |
+| Speech intelligibility (STI) | ARTA [M2, §8]; partly REW, Pro only [M6, sti.html] | To build | Impulse responses |
+| Equaliser design | VA [M1, equalization]; REW [M6, eqwindow.html] | To build | Frequency responses |
+| Directivity and polar plots | ARTA [M2, §9.1] | To build | Frequency responses |
+| **Calibration, data and automation** | | | |
+| Calibration in volts, per input and output | VA [M1, calibration]; ARTA [M2, §1.5, pp. 19–21]; Daqarta [M5, dw_00uu]; REW [M6, inputcal.html, calfiles.html] | To build | Rule 6 of Section 18 |
+| Recording and offline analysis | VA [M1, recorder]; partly ARTA, time records [M2, §4.6]; Daqarta [M5, dw_0fdd]; REW [M6, offlinemeasurements.html] | To build | The recorder (Section 6) |
+| Export and import of results | VA [M1, frequency-response]; ARTA [M2, §4.6, pp. 76–79]; Daqarta [M5, dw_0ftt, dw_0foo]; REW [M6, file.html, dataimport.html] | To build | |
+| Automation interface | Daqarta, macros and remote control [M5, dw_oooo, dw_oo0k]; partly REW, sweeps need Pro [M6, api.html] | In the engine | The command ring and the Python package; few commands yet |
+| Simulated input | VA [M1, uncertainty] | Built | The test source |
+| Uncertainty estimates | VA [M1, uncertainty] | To build | |
+| Pulse-height spectrum | None of the four | To build | The MCA track |
+| **Robustness, processing and test runs** | | | |
+| Reports lost input buffers | Partly REW, which takes a clock adjustment above 250 ppm as a sign of dropouts [M6, analysis.html] | Built | Gap records and events of the capture (Section 4) |
+| Digital filters on the signal | VA [M1, filters] | To build | |
+| Delay finder between two signals | Partly VA, a normalised cross-correlation [M1, spectrum]; ARTA [M2, §4.5, p. 75]; partly Daqarta, a calibrated duplex delay [M5, dw_0udd]; REW [M6, makingmeasurements.html, graph_allspl.html] | In the engine | `src/xcorr.cpp`, the loopback probe |
+| Long-term logging with alarms | VA [M1, recorder]; partly ARTA, SPL logging [M2, §9.2, p. 170]; Daqarta [M5, dw_oojj]; partly REW, the SPL logger [M6, splmeter.html] | To build | The recorder, the results mapping |
+| Automated test runs and reports | Partly Daqarta, macros [M5, dw_oooo]; partly REW, through its API [M6, api.html] | To build | The command ring; Section 21 for the interface test |
+
+**What most rows need first.** Three requirements recur in every program and stand behind most rows of Table 29, so
+they come before the measurements themselves.
+
+1. **Calibration in volts.** Every one of the four programs maps digital full scale to volts for each input and output
+   [M1, calibration; M2, §1.5, pp. 19–21; M5, dw_00uu; M6, inputcal.html]. ARTA's manual notes that its calibration
+   holds only while the mixer controls stay untouched [M2, §1.5, pp. 19–21], so the calibration belongs to an
+   interface, a channel, a sample rate and a gain setting together, and is stored with those.
+2. **A measurement as a record.** A frequency response, an impedance curve or a distortion sweep is a stimulus
+   programme, the response captured at known indices, the analysis and its result, kept so that it can be overlaid,
+   compared, exported and analysed again. REW keeps such records in a list [M6, file.html] and ARTA in its `.pir`
+   files [M2, §4.6.1, pp. 76–77]. Here the output ring already holds the exact stimulus (Section 18), so a measurement
+   record needs only the two index ranges, the settings and the result; with the recorder it can also keep the raw
+   frames.
+3. **Exchange formats.** Frequency responses travel as FRD text, impedances as ZMA text and impulse responses as WAV
+   files between all of these programs [M2, §4.6.2, p. 78; M6, file.html, dataimport.html]. Writing and reading them
+   lets the program's results be checked in REW or ARTA, and lets the user carry old measurements over.
+
+**The order of work, in tracks.** Steps 1 to 5 of Table 16 build the engine, its capture and output, and the reading
+of its shared memory; most of that exists (Sections 16 to 19). From there the work splits into three tracks
+(Figure 18, Table 30): a common base that every measurement needs, the analyser track that reaches parity, and the MCA
+track. Within the analyser track the foundations of the list above come first. Distortion and noise follow, because
+they are the standard test of an interface or an amplifier and need little more than the generator and the spectrum
+that exist; the meters, the responses, the impedance and the acoustic tools come after. The two tracks touch different
+files, so they can be worked on side by side once the common base and the foundations exist.
+
+![Figure 18](figures/framework_tracks.png)
+
+*Figure 18. The proposed tracks of work after step 5 of Table 16: a common base, then the analyser track and the MCA
+track. Each block is a step of Table 30; an arrow means that a step builds on the one before it. Drawing:
+`scripts_archive/fig_parity_distortion.py`.*
+
+*Table 30. The proposed steps of the three tracks, with what each builds on and when it is done.*
+
+| Step | Track | Content | Builds on | Done when |
+|---|---|---|---|---|
+| C1. Recorder | Common | The recorder thread, the recording files with the block log and the sidecar, recordings that start in the past, and a replay that feeds a recording to the same processing as live data | `src/ring.h` (refusal and gap filling); the decisions of Table 17 on the sample and recording formats | The stalled-recorder check passes, and a recording replayed gives the live results |
+| C2. Commands | Common | Listing and querying devices, opening, starting, stopping and closing streams, recording and marks (Table 9), and commands for every generator source | The command ring (`notes/framework/interfaces.md`) | Every command works from the Python package |
+| C3. Robustness | Common | The watchdog, the capture margin, the stalled-capture test and reopening after a device is lost (Section 17) | C2 | The stalled-capture and device-lost checks of Table 15 pass |
+| C4. USB interface | Common | A gapless run of hours and the loopback through a cable on a USB audio interface | C3; an interface and a cable | $\Delta$ stays constant over hours and across restarts (Section 18) |
+| A1. Foundations | Analyser | Calibration in volts per input and output, measurement records, export and import of FRD, ZMA, WAV and CSV | C2 | A sine of known voltage reads its value; an exported response opens in REW and ARTA with the same values |
+| A2. Meters | Analyser | Voltmeter, frequency counter, measurements on the trace, fractional-octave bands, sound level meter with A, C and Z weighting | A1; `src/spectrum.cpp`, `src/trigger.cpp` | Each meter reads a synthetic signal of known value within its stated tolerance |
+| A3. Distortion and noise | Analyser | The measurements of Section 21 | A1; `src/generator.cpp`, `src/spectrum.cpp`, `src/fra.cpp` | The checks of Section 21 pass on synthetic signals and on the loopback |
+| A4. Responses | Analyser | Sweep, reference channel, stepped sine, periodic noise and MLS responses; windows, smoothing, minimum phase, group delay and decay views; loopback calibration; drift correction for two devices | A1; `src/fra.cpp`, `src/xspectrum.cpp` | Each method returns the response of a known digital filter, and two methods agree on the loopback |
+| A5. Impedance and acoustics | Analyser | Impedance with calibration, component values and Thiele–Small parameters; microphone correction, SPL calibration, room parameters, STI, equaliser design and directivity | A4 | Known resistor and capacitor networks read within their tolerance; reverberation times of synthetic decays are recovered |
+| M1. Pulser source | MCA | A generator source of exponential-tail pulses with random arrival times and known heights, every frame a function of its index | C2; `src/generator.cpp` | The pulses' heights and arrival rate equal the programmed ones |
+| M2. MCA in Python | MCA | Pole-zero correction, trapezoidal shaping, baseline, pile-up rejection, live time and the histogram, on recordings | C1, M1 | Replay equivalence holds; resolution and throughput match their models on the pulser |
+| M3. MCA view | MCA | Histogram, regions, count rate and dead time, rejection counters and a pulse viewer in the page | M2 | The end-to-end check on the pulser passes |
+| M4. Bench tests | MCA | Gapless capture, the step response, the noise at the chosen shaping, gain against temperature and time, and linearity, with a detector or a pulser | C4, M2 | Each test leaves its record |
+| M5. Native port | MCA | The settled parts of M2 in the engine | M4 | Each port matches its Python reference on recordings |
+
+**What this section leaves to the user.** Table 31 lists the choices that change what is built; none of them changes
+the structure of Sections 2 to 19.
+
+*Table 31. Decisions for the parity work.*
+
+| Decision | Cases | Consequence |
+|---|---|---|
+| Scope of parity | Every row of Table 29; or the rows that at least three programs offer (32 rows) first and the rest later; or leave out the acoustic tools that only one or two programs offer (room parameters, STI, equaliser design, directivity) | The first is the full replacement; the second reaches the core sooner; the third keeps the program an electronics instrument |
+| Where a measurement computes | In the engine, with the Python code as the reference for checks, as Section 19 decided for the scope and the spectrum; or in Python, as Section 1 first planned | The engine serves the page, recordings and scripts with one implementation; Python is faster to write and to change |
+| Order of the tracks | The analyser and the MCA side by side after C2 and A1; or one before the other | Side by side needs two owners of separate files (interface note, Section 1) |
+| Exchange formats first | FRD, ZMA, WAV and CSV; also ARTA's documented `.pir` [M2, §4.6.1, pp. 76–77]; REW's `.mdat` is undocumented [M6, file.html] | Which programs' files can be read and written |
+| Interface for scripts | The Python package over the command ring only; or also a local HTTP interface, as REW offers on port 4735 [M6, api.html] | An HTTP interface serves any language, but must stay on 127.0.0.1 and needs its own access rule |
+
+## 21. Distortion and noise measurements
+
+Distortion and noise figures are how an audio interface, an amplifier or a converter is compared with another, and
+every one of the four established programs offers them (Table 29). They are also where a sound-card program meets its
+own limits: the figures of a good interface lie near $-110$ dB, so the analysis must add nothing above that, and the
+interface's own distortion is part of every measurement. This program has an advantage the others lack in this
+respect: the generator and the capture share the interface's clock, and every output and input frame has an exact
+index (Sections 4 and 18), so the stimulus can be placed exactly on the analysis grid. This section defines the
+figures, derives the floor that the analysis sets, compares the ways to estimate them, and lists what exists, what is
+to build and what the user decides.
+
+**The figures.** A tone of frequency $f_0$ through a device under test comes back as
+
+$$
+y(t) = A_1 \cos(2\pi f_0 t + \varphi_1) + \sum_{k=2}^{K} A_k \cos(2\pi k f_0 t + \varphi_k) + n(t), \tag{17}
+$$
+
+with $A_1$ the amplitude of the fundamental, $A_k$ that of harmonic $k$ up to the highest harmonic $K$ counted, and
+$n(t)$ the noise and every other component. The total harmonic distortion is
+
+$$
+\mathrm{THD}_F = \frac{\sqrt{\sum_{k=2}^{K} A_k^2}}{A_1}, \tag{18}
+$$
+
+relative to the fundamental, or $\mathrm{THD}_R$ relative to the root-mean-square value of fundamental and harmonics
+together, $\mathrm{THD}_R = \mathrm{THD}_F/\sqrt{1 + \mathrm{THD}_F^2}$; IEEE 1241 uses the first [A1, §8.8.1, p. 51], and ARTA offers both [M2, §2.2, pp. 32–33]. The two differ by a factor
+$1/\sqrt{1 + 0.01^2} = 0.99995$ at 1 % and $1/\sqrt{1 + 0.1^2} = 0.995$ at 10 %, so the choice matters only for a
+device driven into clipping. THD plus noise, THD+N, replaces the harmonics by everything except the fundamental within
+a measurement band $[f_\mathrm{lo}, f_\mathrm{hi}]$:
+
+$$
+\mathrm{THD{+}N} = \sqrt{\frac{P_\mathrm{band} - P_1}{P_1}}, \tag{19}
+$$
+
+with $P_\mathrm{band}$ the power of $y$ in the band and $P_1 = A_1^2/2$ that of the fundamental [A1, §9.2, pp. 65–66; A2, p. 3]. The
+signal-to-noise-and-distortion ratio is the same quantity inverted and in decibels,
+$\mathrm{SINAD} = -20 \log_{10} \mathrm{THD{+}N}$, and the signal-to-noise ratio SNR leaves the harmonics out of the
+denominator as well [A2, pp. 5–6; A3, p. 116]. An ideal converter of $B$ bits sets a floor to all of these: its quantisation step is
+$q = 2 V_\mathrm{FS}/2^{B}$ for a full scale of $\pm V_\mathrm{FS}$, its quantisation noise has the power $q^2/12$, and a
+full-scale sine has the power $V_\mathrm{FS}^2/2$, so
+
+$$
+\mathrm{SNR}_\mathrm{ideal} = 10 \log_{10} \frac{V_\mathrm{FS}^2/2}{q^2/12} = 10 \log_{10}\!\left(\tfrac{3}{2}\,2^{2B}\right) = 6.02\,B + 1.76\ \mathrm{dB}, \tag{20}
+$$
+
+98.09 dB for 16 bits and 146.26 dB for 24 bits. Turned around, a measured SINAD gives the effective number of bits,
+
+$$
+\mathrm{ENOB} = \frac{\mathrm{SINAD} - 1.76\ \mathrm{dB}}{6.02\ \mathrm{dB}}, \tag{21}
+$$
+
+so that an interface with a SINAD of 110 dB has $(110 - 1.76)/6.02 = 18.0$ effective bits [A2, equation 1, p. 5; A1, §9.4, equation 71, p. 67]. The script
+`scripts_archive/distortion_floor.py` checks Eq. (20) against the quantisation noise $q/\sqrt{12}$.
+
+**Tones on bin centres.** A record of $N$ frames analysed by an FFT sees a tone without leakage when the tone makes a
+whole number $k_0$ of periods in the record, that is when it lies on a bin centre,
+
+$$
+f_0 = \frac{k_0 f_s}{N}, \tag{22}
+$$
+
+with $f_s$ the sample rate. The generator makes this exact. Its tone is a 64-bit phase accumulator advanced by
+$D = f_0\,2^{64}/f_s$ per frame (Section 10), and with Eq. (22) that is $D = k_0\,2^{64}/N$, an integer whenever $N$ is
+a power of two, so the generated tone has exactly $k_0$ periods in every $N$ consecutive frames. The capture runs from
+the same clock, which the output tests confirmed to 0.05 ppm (Section 18), so the recorded tone lies on the same bin
+centre, and any $N$ consecutive input frames hold exactly $k_0$ of its periods after the device has settled. The
+standard test frequency of 997 Hz [A7, p. 21; A10, p. 18] becomes $k_0 = 1361$ at $f_s/N = 48\,000/65\,536$ Hz, a tone of 996.826 Hz,
+and the same $k_0$ serves at 96 and 192 kHz with $N$ = 131 072 and 262 144; at 44.1 kHz and $N$ = 65 536 it is
+$k_0 = 1481$, 996.584 Hz. Both numbers are prime, so the tone passes through $N$ different phases in a record and
+exercises many converter codes, the reason a test frequency is chosen with no common factor with the record length [A1, §5.4.1, p. 29].
+A tone command should therefore accept the bin number $k_0$ and the record length $N$ and set $D$ as an integer,
+rather than a frequency in hertz that is rounded on the way. The tone of exactly 997 Hz is also on a bin centre, of a
+record of $f_s$ frames: the 64-bit increment rounded once drifts by $9 \times 10^{-16}$ of a cycle over 48 000 frames,
+and the THD+N floor of such a record lies at $-299$ dB (`scripts_archive/distortion_floor.py`). Figure 19 shows the chain.
+
+![Figure 19](figures/framework_distortion_bin_locked.png)
+
+*Figure 19. The chosen chain for the program's own stimuli: the generator places one or more tones on bin centres of
+the analysis record (Eq. 22); output and input share the interface's clock, so the recorded tones stay on those
+centres; after the device has settled, whole records are analysed by an FFT without a window. Drawing:
+`scripts_archive/fig_parity_distortion.py`.*
+
+Two details follow from the bin centres. A harmonic $k$ of a tone on bin $k_0$ lies on bin $k k_0$, or, above half the
+sample rate, on its alias $N - k k_0$; but the input converter's decimation filter, fixed digital hardware in the
+converter chip, removes everything above its passband (about $0.45 f_s$) before the samples reach the program, so the
+harmonics counted are those below that edge, harmonics 2 to 21 of a 1 kHz tone at 48 kHz. And successive records of the same tone are coherent, so their complex spectra can be averaged
+with the phase taken from the index: the harmonics keep their value and the noise per bin falls by
+$10 \log_{10} M$ for $M$ records, which lets a harmonic be measured below the noise floor of one record. REW offers
+coherent averaging for the same purpose [M6, spectrum.html].
+
+**The floor that the analysis sets.** When the tone is not on a bin centre, its power leaks into every bin, and the
+window decides how much. Figure 20 shows the THD+N that the estimator of Eq. (19) returns for a pure tone, against the
+tone's distance from a bin centre, for the usual windows, with each window's main lobe excluded together with the
+fundamental. Table 32 gives the values and the floors set by the number formats.
+
+![Figure 20](figures/framework_leakage_floor.png)
+
+*Figure 20. The THD+N floor of the FFT estimator for a pure full-scale tone near 1 kHz ($f_s$ = 48 kHz,
+$N$ = 65 536, band 20 Hz to 20 kHz), against the tone's distance from a bin centre, with the main lobe of each window
+excluded; the band marks the distance that a clock difference of 100 ppm gives at 1 kHz (Eq. 23), and the dashed and
+dotted lines the floors of ideal 16- and 24-bit converters (Eq. 20). On a bin centre every window lies below
+$-250$ dB. Data: `scripts_archive/distortion_floor.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
+
+A tone on another clock, from an external generator or from a second interface, drifts off the bin centre by
+
+$$
+\delta = \frac{\epsilon f_0 N}{f_s} \tag{23}
+$$
+
+bins, with $\epsilon$ the fractional difference of the two clocks: $\delta = 10^{-4} \times 1000\ \mathrm{Hz} \times
+65\,536 / 48\,000\ \mathrm{Hz} = 0.137$ bins for 100 ppm at 1 kHz. At that distance the rectangular window leaves a
+floor of $-16.3$ dB, the Hann window $-42.8$ dB, the 4-term Blackman–Harris window $-94.4$ dB and SciPy's flat-top
+window $-87.3$ dB, all above the floor of a good interface. The windows' highest sidelobes, $-13.3$, $-31.5$ and
+$-92.0$ dB for the rectangular, Hann and 4-term Blackman–Harris windows [A4, Table 2, p. 29], set these floors. Only the 7-term Blackman–Harris window, whose sidelobes lie
+near $-180$ dB, keeps the floor at $-169.1$ dB. REW offers that window and a 9-term window for this reason
+[M6, spectrum.html], and the engine's spectrum has used the 7-term window since commit 22c2bce.
+
+*Table 32. The floors that the analysis sets, for a pure full-scale tone near 1 kHz at $f_s$ = 48 kHz and
+$N$ = 65 536, band 20 Hz to 20 kHz. Computed by `scripts_archive/distortion_floor.py`; its output is in
+`research_records/distortion_floor_output.txt`.*
+
+| Case | Main lobe excluded | Floor on a bin centre | Floor 0.137 bins off (100 ppm) | Floor 0.5 bins off |
+|---|---|---|---|---|
+| Rectangular window | $\pm 1$ bin | Below $-250$ dB | $-16.3$ dB | $-7.7$ dB |
+| Hann window | $\pm 2$ bins | Below $-250$ dB | $-42.8$ dB | $-33.0$ dB |
+| 4-term Blackman–Harris window | $\pm 4$ bins | Below $-250$ dB | $-94.4$ dB | $-86.5$ dB |
+| SciPy's flat-top window | $\pm 5$ bins | Below $-250$ dB | $-87.3$ dB | $-79.7$ dB |
+| 7-term Blackman–Harris window | $\pm 7$ bins | Below $-250$ dB | $-169.1$ dB | $-161.5$ dB |
+| Samples rounded to 32-bit float, transform in double precision | $\pm 1$ bin | $-154.5$ dB | | |
+| Samples and transform in 32-bit float | $\pm 1$ bin | $-136.7$ dB | | |
+| Ideal 24-bit converter (Eq. 20) | | $-146.3$ dB | | |
+
+The last rows decide the arithmetic. The ring's 32-bit float samples cost nothing, since their rounding lies at
+$-154.5$ dB, below an ideal 24-bit converter, and codes of up to 24 bits are exact in them anyway (Section 6). A
+transform in 32-bit float, however, stops at $-136.7$ dB, which a harmonic measured with coherent averaging can
+reach. The spectrum has computed its window, transform and averages in double precision since commit 22c2bce, and the
+distortion analysis uses the same path.
+
+**Four ways to estimate, one chosen.** Besides the bin-centred tone with an FFT without a window (Figure 19), three
+estimators were considered. A tone on another clock needs a window (Figure 21): the 7-term Blackman–Harris window
+reaches far enough (Table 32), but its main lobe of $\pm 7$ bins hides components closer than that to the
+fundamental, and its equivalent noise bandwidth raises the noise per bin. A least-squares fit of the fundamental,
+whose residual is noise and distortion together (Figure 22), needs no window and serves any tone; with the frequency
+known it is a linear fit of three parameters (the cosine and sine amplitudes and the offset), otherwise an iterated
+fit of four [A1, §5.3, p. 29; §9.2.1, p. 65]. Visual Analyser computes THD+N this way [M1, distortion]. For a bin-centred tone over whole records
+the fit and the FFT bin are the same projection, so the fit adds nothing there; it serves an external tone, and its
+residual still needs an FFT to give the harmonics one by one. A notch filter in software, the digital copy of the
+analog notch in a hardware analyser (Figure 23), is rejected: in hardware the notch removes the fundamental before
+the converter so that the converter's range serves the residual, but after the converter the residual is already
+fixed, and a digital notch adds its own settling time and attenuates the components near the tone without lowering
+any floor.
+
+![Figure 21](figures/framework_distortion_windowed.png)
+
+*Figure 21. A tone on another clock: an external generator or a second interface drives the device, and the record is
+analysed with a 7-term Blackman–Harris window, whose main lobe is excluded with the fundamental (Table 32). Drawing:
+`scripts_archive/fig_parity_distortion.py`.*
+
+![Figure 22](figures/framework_distortion_sine_fit.png)
+
+*Figure 22. THD+N from the residual of a sine fit: the fundamental is fitted by least squares and subtracted, and the
+residual, limited to the measurement band, gives THD+N and SINAD; the harmonics need an FFT of the residual. Drawing:
+`scripts_archive/fig_parity_distortion.py`.*
+
+![Figure 23](figures/framework_distortion_notch.png)
+
+*Figure 23. A software notch filter at the tone followed by the band filter and an RMS value, the design rejected
+here. Drawing: `scripts_archive/fig_parity_distortion.py`.*
+
+**Noise, and why THD reads lower than THD+N.** White noise of total power $P_n$ in the band spreads over the
+$M_\mathrm{band}$ bins of the band, so one bin holds about $P_n/M_\mathrm{band}$ without a window. THD sums only the
+$K - 1$ harmonic bins, so noise alone gives a THD of
+
+$$
+\mathrm{THD}_\mathrm{noise} = \mathrm{THD{+}N}\,\sqrt{\frac{K - 1}{M_\mathrm{band}}}, \tag{24}
+$$
+
+far below THD+N when the record is long; the same spreading puts the noise floor of a spectrum
+$10 \log_{10}(N/2)$ below the total noise [A2, p. 1]. Daqarta's documentation gives a check [M5, dw_0d0t]: a tone locked to bin 21
+of a 1024-point record at 48 kHz (984.375 Hz) and measured digitally reads 0.0012 % THD+N and 0.0002 % THD. An ideal
+16-bit full-scale tone gives $10^{-98.09/20} = 0.00125$ % by Eq. (20), and Eq. (24) with the 23 harmonics below
+24 kHz and the 510 other bins gives $0.00125\ \% \times \sqrt{23/510} = 0.0003$ %, the right size for both published
+values.
+
+**Intermodulation and multitone.** Two or more tones expose nonlinearities that one tone hides, and each method in
+Table 33 places its tones and reads its products at fixed frequencies. With the tones on bin centres every product
+$m f_1 + n f_2$ lies on a bin centre too, so all of them are read without a window. Daqarta's documentation shows what
+that is worth: with its tones locked to spectral lines the digital floor of the SMPTE reading falls from 0.1310 % to
+0.0019 %, of the DIN reading from 0.1236 % to 0.0017 % and of the CCIF reading from 0.0462 % to 0.0003 % [M5,
+dw_0d0d]. Figure 24 shows the tones and the products each method reads, for a test nonlinearity
+$y = x + 10^{-3} x^2 + 10^{-3} x^3$. For SMPTE, the root-sum-square of the four sidebands over the upper tone reads
+0.1318 % from the FFT and 0.1318 % from the analytic products, $10^{-3} A_1 A_2$ at $f_2 \pm f_1$ and
+$\tfrac34\,10^{-3} A_1^2 A_2$ at $f_2 \pm 2 f_1$ (`scripts_archive/distortion_floor.py`).
+
+*Table 33. The intermodulation and multitone methods, with the tones, the products read and the figure reported. The
+standards themselves (SMPTE RP120, DIN 45403, IEC 60268-3, AES17) were not read; the definitions come from the
+sources given.*
+
+| Method | Tones | Products read | Figure | Sources |
+|---|---|---|---|---|
+| SMPTE | 60 Hz and 7 kHz, amplitudes 4:1 | $f_2 \pm f_1$, $f_2 \pm 2 f_1$ | Root-sum-square of the sidebands over the upper tone | [A3, pp. 36–38; A7, §5.3, p. 18] |
+| DIN | 250 Hz and 8 kHz (also 70 Hz and 7 kHz), 4:1 | As SMPTE | As SMPTE; ARTA adds the upper and lower sideband amplitudes of each order before the root-sum-square [M2, §2.8.1, p. 49] | [A3, pp. 36–38] |
+| AES17 modulation distortion | 41 Hz and 7993 Hz, 4:1, full scale | As SMPTE | As SMPTE | [A7, p. 18; A10, p. 21] |
+| CCIF twin tone (difference-frequency distortion) | 19 and 20 kHz, 1:1 (13 and 14 kHz for systems limited to 15 kHz) | $d_2$ at $f_2 - f_1$; $d_3$ at $2f_1 - f_2$ and $2f_2 - f_1$ | $d_2$ over the sum of the two tones' amplitudes; $d_3$ adds the two third-order products | [A3, pp. 38–40; M2, p. 49; A7, §5.4, p. 19] |
+| AES17 difference-frequency distortion | 18 and 20 kHz, 1:1, peak $-1$ dBFS | 2 kHz; 16 and 22 kHz | Root-sum-square of the second- and third-order products, in dBFS | [A10, p. 22; M6, spectrum.html] |
+| Dynamic intermodulation (DIM 30, DIM 100) | 3.15 kHz square through a single pole at 30 or 100 kHz, plus a 15 kHz sine at a quarter of its amplitude | Nine products from 0.75 to 13.35 kHz ($5f_q - f_s$ to $9f_q - f_s$ and $f_s - 4f_q$ to $f_s - f_q$) | Root-sum-square of the nine over the 15 kHz sine | [A7, §5.5, pp. 20–21; A3, pp. 41–42; M11, §3.3.2.8.3.11] |
+| Multitone TD+N | Fifteen or more tones on bin centres, with empty bins between them | Every bin that holds no tone | Root of the power in the empty bins over the power in the tones | [A3, pp. 74–75; M2, p. 51; M6, spectrum.html] |
+
+The sources disagree on one convention: whether the sidebands of one order are added as amplitudes (ARTA, and the
+analog demodulator) or as powers (REW, Multi-Instrument, Rohde & Schwarz). For two equal sidebands the amplitude sum
+reads $\sqrt{2}$, or 3 dB, higher. The program should state which it reports, and can report both.
+
+![Figure 24](figures/framework_imd_methods.png)
+
+*Figure 24. The tones and the products that three intermodulation methods read, for tones on bin centres through the
+test nonlinearity $y = x + 10^{-3} x^2 + 10^{-3} x^3$: (a) SMPTE, around the upper tone; (b) the CCIF twin tone;
+(c) DIM 30 at 96 kHz. The nonlinearity acts on a signal oversampled four times, so that products above half the sample
+rate do not fold back, as they would not after a real converter's filter. Drawing:
+`scripts_archive/fig_parity_distortion.py`.*
+
+**Distortion against frequency and level.** Two designs exist in the engine already and are kept. The synchronised
+exponential sweep gives, after deconvolution, the impulse response of each harmonic $k$ ahead of the linear response,
+at the time $L \ln k$ before it, with $L$ the sweep's rate constant (`fra_harmonic_delay` in `src/fra.h`); windowing
+each harmonic response and transforming it gives the harmonic's level against the excitation frequency in one run
+(Figure 25) [A5, p. 6; A6, equations 10, 33 and 34]. ARTA and REW derive their distortion graphs from sweeps in the same way [M2, §6.1.8, pp. 104–107; M6,
+graph_distortion.html]. The stepped sine (Figure 26) places each step on a bin centre, waits for the device to settle,
+and reads the fundamental and the harmonics from one or more whole records per step; it is slower and more accurate,
+as ARTA's STEPS claims at least 30 dB more dynamic range than its FFT methods [M3, pp. 3–5]. The engine's
+`fra_stepped_point` already returns the harmonic levels 2 to 9 of each step against an exact reference phase (Table 28,
+Section 19); THD+N per step and steps of level instead of frequency are to add.
+
+![Figure 25](figures/framework_distortion_sweep.png)
+
+*Figure 25. Harmonic responses from a synchronised exponential sweep: the deconvolution places each harmonic's impulse
+response at its own delay ahead of the linear response, and each windowed harmonic response gives that harmonic's
+level against frequency. Drawing: `scripts_archive/fig_parity_distortion.py`.*
+
+![Figure 26](figures/framework_distortion_stepped.png)
+
+*Figure 26. The stepped sine with each step on a bin centre: one record or more per step after the device has
+settled, analysed without a window; the steps run over frequency or over level. Drawing:
+`scripts_archive/fig_parity_distortion.py`.*
+
+**The interface's own distortion.** Every measurement includes the distortion of the interface's output and input,
+which a cable from output to input measures alone. Visual Analyser once subtracted the loopback spectrum from the
+device's spectrum and gave that up, because the two contributions add or cancel with their phases [M1, distortion];
+it now shows the loopback curve beside the device's. The same holds here: the harmonics of the device and of the
+interface add as vectors, $|A_k^\mathrm{total}| = |A_k^\mathrm{device} + A_k^\mathrm{interface}|$, so a difference of
+powers can even turn negative. The chosen design measures the loopback with the same stimulus and estimator and shows
+it beside the device's result (Figure 27); the rejected design subtracts it (Figure 28). REW's 5.40 beta goes further
+and compensates the interface's distortion with a parallel Hammerstein model [M6, distcomp.html]; that remains a later
+option.
+
+![Figure 27](figures/framework_distortion_loopback_beside.png)
+
+*Figure 27. The chosen treatment of the interface's own distortion: the same stimulus is measured through the device
+and through a cable, with the same estimator, and both results are shown side by side. Drawing:
+`scripts_archive/fig_parity_distortion.py`.*
+
+![Figure 28](figures/framework_distortion_loopback_subtract.png)
+
+*Figure 28. The rejected treatment: the loopback's harmonic powers are subtracted from the device's, which fails
+because the two distortions add with their phases. Drawing: `scripts_archive/fig_parity_distortion.py`.*
+
+**Noise in the standard tests.** AES17 measures THD+N at $-1$ dBFS and $-20$ dBFS [A7, p. 17], and its dynamic range
+as the THD+N of a 997 Hz tone at $-60$ dBFS plus 60 dB, so that the converter keeps working and its quantisation noise
+is measured under signal [A3, pp. 137–138; A9, p. 10]. The weighting is reported differently by the secondary
+sources: unweighted and A-weighted with a 20 kHz low-pass [A10, p. 19], or the curve of ITU-R BS.468 normalised to
+0 dB at 2 kHz and read with an RMS detector [A7, p. 23; A8, Table 1]. The program can compute all of them from one
+record, since weighting is a gain per bin. The A-weighting reads white noise 2.05 dB lower than a flat band from 20 Hz
+to 20 kHz, from its noise bandwidth of 12 467 Hz computed with the published pole frequencies of IEC 61672-1
+[A11]; the standard itself was not read, so its table is the check still to make.
+
+**Crosstalk and the interface test.** Crosstalk is the level that a tone in one channel leaves in another, relative to
+the tone, at each test frequency; RightMark Audio Analyzer measures it at 100 Hz, 1 kHz and 10 kHz in both directions
+[M13, p. 2]. With the tone on a bin centre and coherent averaging, the crosstalk bin can be read below the noise of a
+single record. RightMark's test list, frequency response, noise level, dynamic range, THD and THD+N at $-3$ dBFS,
+intermodulation, crosstalk and swept intermodulation, with the analysis limited to 20 Hz to 20 kHz [M13, pp. 2 and 7],
+is also the natural content of a one-button interface test of this program, run through a cable from the outputs to
+the inputs.
+
+**What exists and what is to build.** Table 34 lists the measurements with the parts that exist and the check that
+shows each one works. The checks run on synthetic signals first, then through the software loopback of the test
+source, and last through a cable on a real interface.
+
+*Table 34. The distortion and noise measurements: what exists in the engine, what is to build, and the check of each.*
+
+| Measurement | Exists | To build | Check |
+|---|---|---|---|
+| THD and harmonic levels | Tone source; double-precision spectrum with the 7-term window (commit 22c2bce); harmonic levels 2 to 9 of `fra_stepped_point` | Tone command by bin number $k_0$ and record length $N$ (Eq. 22); harmonics up to the converter's passband; THD in both conventions | A bin-centred tone with a $-100$ dB second harmonic reads $-100$ dB (done in `distortion_floor.py`; to port to the C++ checks) |
+| THD+N, SINAD, ENOB, SNR | Spectrum | Band sums with the main lobe excluded; THD+N relative to the fundamental and to the total; SNR without the harmonics | White noise of known level reads its THD+N within 0.1 dB (done in Python) |
+| Noise and dynamic range | Spectrum | Idle-channel noise; THD+N at $-60$ dBFS plus 60 dB; A-weighting and BS.468 as gains per bin | A-weighting against the table of IEC 61672-1; the ideal 16-bit floor of Eq. (20) for a quantised tone |
+| Intermodulation (Table 33) | Tones and the multitone source on FFT bins | Presets for each method; both sideband conventions | The test nonlinearity reads the analytic sidebands (done for SMPTE; the other methods to add) |
+| Multitone TD+N | Multitone on FFT bins with empty bins | Sum over the empty bins | A known nonlinearity against its products in the empty bins |
+| Distortion against frequency, from a sweep | `fra_sweep_deconvolve`, `fra_harmonic_delay` | Harmonic responses $\lvert H_k(kf)\rvert / \lvert H_1(f)\rvert$ against $f$ [A6, equations 10 and 34] | The existing two-tap filter with a squared term (Table 28) |
+| Distortion against frequency and level, stepped | `fra_stepped_point` | Steps on bin centres; THD+N per step; steps of level | Known nonlinearity at each step |
+| Crosstalk | Spectrum per channel | Ratio per test frequency, both directions | Synthetic coupling between two channels |
+| Interface test | All of the above | A programme and a report | A run through a cable, compared with REW or ARTA on the same interface |
+
+**Decisions for the user.** Table 35 lists the choices that change what the program reports.
+
+*Table 35. Decisions for the distortion and noise measurements.*
+
+| Decision | Cases | Consequence |
+|---|---|---|
+| THD and THD+N reference | Relative to the fundamental (IEEE 1241 [A1, §8.8.1, p. 51], MT-003 [A2, p. 3], Daqarta, ARTA's default) or to the total signal (REW, Multi-Instrument, Audio Precision, IEC 60268 as reported by [A7, §5.1, p. 15]); or both | Equal within 0.5 % below 10 % distortion (Eq. 18); only a clipping device shows the difference |
+| Harmonics counted | Up to the converter's passband; a fixed number (IEEE 1241: 2 to 10 [A1, p. 52]; STEPS 2 to 12 [M3, p. 6]; Visual Analyser 2 to 10; Daqarta 25; REW up to 50) | A fixed number makes results comparable with another program's |
+| THD+N band | 20 Hz to 20 kHz (as in [A10, p. 18] and RightMark [M13, p. 7]); 22 Hz to 22 kHz [A3, p. 15]; up to half the sample rate [A7, p. 17] | Out-of-band converter noise above 20 kHz counts only in the wider bands |
+| Test frequency | 997 Hz on a record of $f_s$ frames; or the nearest bin of a power-of-two record (996.826 Hz at 48 kHz) | The first matches AES17 exactly and needs a transform of $f_s$ points; the second keeps power-of-two transforms |
+| Noise weighting | Unweighted; A-weighted; BS.468 at 2 kHz with an RMS detector; all three | Which figure compares with a datasheet |
+| Sideband convention for intermodulation | Powers (root-sum-square) or amplitudes per order; or both | 3 dB between the two for equal sidebands |
+
+## 22. The lock-in
+
+A lock-in measures the amplitude and phase of one frequency component of a signal in a bandwidth that can be a small
+fraction of a hertz, far below what a spectrum resolves, and it is the measurement most often asked of a sound card
+used as an instrument. Three ways of giving it its reference were asked for: one input against another, one or several
+oscillators at fixed frequencies, and oscillators locked to an external reference by a phase-locked loop (PLL). This
+section designs the lock-in from the parts the engine already has (the 64-bit oscillator, the generator's phase, the
+offset $\Delta$ between output and input, the stream mapping and the results mapping) and lists what the engine and the
+user interface each need. The numbers come from `scripts_archive/lockin_numbers.py`, which checks each against an
+independent computation (`research_records/lockin_numbers_output.txt`).
+
+**A demodulator multiplies by the reference and filters.** With $x[n]$ the input at index $n$, $\varphi[n]$ the
+reference phase, $h$ the harmonic and $\varphi_0$ a phase offset, the demodulator's output is
+
+$$
+Z = X + iY = \sqrt{2}\,\mathrm{LP}\left\{x[n]\,e^{-i(h\varphi[n] + \varphi_0)}\right\}, \tag{25}
+$$
+
+with LP the low-pass filter described below. For an input $x = A\cos(h\varphi + \theta)$ the product is
+$(A/2)\,e^{i(\theta - \varphi_0)} + (A/2)\,e^{-i(2h\varphi + \theta + \varphi_0)}$; the filter removes the second term,
+at twice the reference frequency, and the factor $\sqrt{2}$ makes $|Z| = A/\sqrt{2}$ the component's root-mean-square
+amplitude, as commercial lock-ins report it. $R = |Z|$ and the phase $\arg Z$ follow. The reference phase is a 64-bit
+phase whose sine and cosine are computed exactly in double precision, as for the generator's tones (Section 19), so
+the demodulator adds no error that a 24-bit converter could show.
+
+**The reference has four sources.** Table 36 lists them, and Figure 29 shows the demodulator with its inputs and
+reference sources.
+
+*Table 36. The sources of a demodulator's reference.*
+
+| Source | Reference phase | Use | Limit |
+|---|---|---|---|
+| Generator tone | The tone's phase at the input index minus $\Delta$ (Eq. 15) | A stimulus played by the same interface: exact, one clock | $\Delta$ must be known for the pair of sessions; an underrun moved it by about 5 ms in the tests (Section 18) |
+| Fixed oscillator | A 64-bit phase on the input index, at a set frequency | Signals at a frequency known on the interface's own clock; several at once | A source on another clock walks against it (below) |
+| PLL | The phase of an oscillator locked to a reference on an input channel | An external reference, such as a chopper or a function generator | Needs a clean enough reference; settles in about the inverse of its bandwidth |
+| Ratio to a second demodulator | Any of the above, the result divided by that of a demodulator on the reference channel | One input against another: amplitude ratio and phase difference of two channels | Twice the work; the reference channel's noise adds to the ratio's |
+
+![Figure 29](figures/framework_lockin_bank.png)
+
+*Figure 29. The demodulator bank: each demodulator takes one input channel or the difference of two, multiplies by
+the phasor of its reference (a generator tone through the offset, a fixed oscillator or a PLL, at a harmonic and with a
+phase offset), filters and decimates, and publishes into the lock-in stream and the snapshot; a demodulator's result
+can be divided by another's. Drawing: `scripts_archive/fig_lockin.py`.*
+
+A fixed oscillator runs on the interface's clock. A source driven by another clock differs from it in frequency by
+$\delta f = f\epsilon$ for a relative offset $\epsilon$ between the clocks: at $f = 1$ kHz and $\epsilon = 50$ ppm,
+$\delta f = 1000\ \mathrm{Hz} \times 50 \times 10^{-6} = 0.05$ Hz, so $X$ and $Y$ rotate once every 20 s, and a filter
+with $\tau = 1$ s and four poles passes the offset frequency at only
+$|H(0.05\ \mathrm{Hz})| = (1 + (2\pi \times 0.05 \times 1)^2)^{-2} = 0.83$, 1.6 dB low. Such a source needs the PLL or
+the ratio.
+
+**"One input against another" is two measurements, and both are offered.** With the ratio, one channel carries the
+reference (for example the stimulus, brought to it by a cable) and the other the response; both are demodulated with
+the same reference and filter, and the ratio $Z_1/Z_2$ gives the amplitude ratio and phase difference. The reference's
+own amplitude and phase drift, the clock offset of a source on another clock and an index error after a gap all cancel
+in it, because both channels share the converter's clock and the index (Figure 12). With the difference input, the
+demodulator takes $x = x_1 - x_2$, which rejects interference common to both leads, such as hum picked up on a balanced
+pair. The rejection is limited by how well the two channels' gains match: gains $g(1 + \epsilon/2)$ and
+$g(1 - \epsilon/2)$ leave a common signal at $\epsilon$ of its size, a rejection of $20 \log_{10}(1/\epsilon)$, which is
+38.7 dB for gains matched to 0.1 dB ($\epsilon = 0.0116$) and 58.8 dB for 0.01 dB, so using it includes calibrating
+the gains.
+
+**The filter sets the bandwidth, the noise and the time to settle.** The low-pass filter is a cascade of $n$
+first-order sections of time constant $\tau$,
+
+$$
+H(f) = (1 + i\,2\pi f\tau)^{-n}, \tag{26}
+$$
+
+each implemented as $y \leftarrow y + \alpha\,(u - y)$ with $\alpha = 1 - e^{-1/(f_s\tau)}$, $f_s$ being the sample
+rate. Its one-sided equivalent noise bandwidth is
+
+$$
+B_\mathrm{ENBW} = \int_0^\infty |H(f)|^2\,df = \frac{\Gamma(n - 1/2)}{4\sqrt{\pi}\,\Gamma(n)\,\tau}, \tag{27}
+$$
+
+which is $1/(4\tau)$, $1/(8\tau)$, $3/(32\tau)$ and $5/(64\tau)$ for one to four poles. For an input with a white noise
+density $S$ (one-sided, FS²/Hz) near the reference frequency, each of $X$ and $Y$ then scatters by
+
+$$
+\sigma_X = \sqrt{S\,B_\mathrm{ENBW}}, \tag{28}
+$$
+
+which a simulated demodulator reproduced to 0.2 %. If, for example, the input's floor is $S = 10^{-15}$ FS²/Hz
+($-150$ dB re FS²/Hz), $\tau = 1$ s and four poles give
+$\sigma_X = \sqrt{10^{-15} \times 5/64} = 8.8 \times 10^{-9}$ FS, or $-161.1$ dBFS. The filter delays its output by
+$n\tau$ at low frequency (Eq. 12 with $f_c = 1/(2\pi\tau)$) and settles to 99 % of a step in 4.61, 6.64, 8.41 and 10.05
+time constants for one to four poles (Table 37 and Figure 30, panel a). The term at twice the reference frequency $f_r$ is
+attenuated by
+
+$$
+|H(2f_r)| = \left(1 + (4\pi f_r \tau)^2\right)^{-n/2}, \tag{29}
+$$
+
+which is $-167.9$ dB at $f_r = 1$ kHz with $\tau = 10$ ms and four poles, but only $-88.0$ dB at $f_r = 10$ Hz with
+$\tau = 0.1$ s and four poles, and $-44.0$ dB with two (Figure 30, panel b). At low reference frequencies the filter therefore
+also offers a synchronous mean over a whole number $m$ of periods of $h f_r$, a moving average of length
+$T = m/(h f_r)$ whose response has zeros at $2hf_r$ and all multiples of $1/T$, so the term vanishes whatever the
+length.
+
+*Table 37. The low-pass filters of a demodulator.*
+
+| Filter | $B_\mathrm{ENBW}$ | Settling to 99 % | Settling to 99.9 % | Slope beyond the corner |
+|---|---|---|---|---|
+| 1 pole | $1/(4\tau)$ | $4.61\tau$ | $6.91\tau$ | 6 dB per octave |
+| 2 poles | $1/(8\tau)$ | $6.64\tau$ | $9.23\tau$ | 12 dB per octave |
+| 3 poles | $3/(32\tau)$ | $8.41\tau$ | $11.23\tau$ | 18 dB per octave |
+| 4 poles | $5/(64\tau)$ | $10.05\tau$ | $13.06\tau$ | 24 dB per octave |
+| Synchronous mean over $T = m/(hf_r)$ | $1/(2T)$ | $T$ | $T$ | Zeros at the multiples of $1/T$, among them $2hf_r$ |
+
+![Figure 30](figures/framework_lockin_filters.png)
+
+*Figure 30. The low-pass filters of one to four poles: (a) the response to a step, with 99 % dashed; (b) the
+attenuation of the term at twice the reference frequency against $2f_r\tau$. Drawing: `scripts_archive/fig_lockin.py`.*
+
+**The output rate follows from the filter.** After the filter the demodulator keeps every $D$-th value, an output rate
+$f_\mathrm{out} = f_s/D$. Noise above $f_\mathrm{out}/2$ folds back; requiring the filter to be 40 dB down at
+$f_\mathrm{out}/2$, $(1 + (\pi f_\mathrm{out}\tau)^2)^{-n/2} = 10^{-2}$, gives
+
+$$
+f_\mathrm{out} \geq \frac{\sqrt{100^{2/n} - 1}}{\pi\,\tau}, \tag{30}
+$$
+
+which is $31.8/\tau$, $3.17/\tau$, $1.44/\tau$ and $0.955/\tau$ for one to four poles: for $\tau = 0.1$ s and four poles,
+$0.955/0.1\ \mathrm{s} = 9.6$ Hz is enough. The engine takes the rate the user sets, raises it to this bound if it is
+lower, and reports the rate it uses.
+
+**Several demodulators run at once.** A bank of up to 8 demodulators on one capture stream serves a multitone stimulus
+(one demodulator per tone), harmonics of one reference ($h = 2, 3$ for distortion), several external sources at
+different frequencies, and the pairs the ratio needs. Each costs per input frame one sine and cosine in double
+precision, two multiplications and $n$ complex filter steps, about 25 ns by estimate; 8 demodulators at 192 kHz then
+take $8 \times 192\,000\ \mathrm{s^{-1}} \times 25\ \mathrm{ns} = 38$ ms per second, 3.8 % of one core, which the first
+build is to measure.
+
+**A phase-locked loop follows an external reference.** Figure 31 shows the loop. Its oscillator's phase advances
+each frame by $\delta_0 + k_p e + k_i \sum e$ cycles, where $e$ is the phase error in radians, the angle of the
+reference channel multiplied by the oscillator's phasor and filtered. In continuous time this reads
+$d\theta/dt = \omega_0 + K_p e + K_i \int e\,dt$ with $K_p = 2\pi f_s k_p$ and $K_i = 2\pi f_s^2 k_i$, a second-order
+loop with an integrator whose characteristic equation is $s^2 + K_p s + K_i = 0$, so a frequency offset leaves no phase
+error once the loop has settled. For a damping $\zeta$ and a one-sided loop noise bandwidth $B_L$ in hertz,
+
+$$
+\omega_n = \frac{2B_L}{\zeta + 1/(4\zeta)}, \qquad k_p = \frac{2\zeta\,\omega_n}{2\pi f_s}, \qquad
+k_i = \frac{\omega_n^2}{2\pi f_s^2}, \tag{31}
+$$
+
+which for $\zeta = 1/\sqrt{2}$, $B_L = 1$ Hz and $f_s = 48$ kHz gives $\omega_n = 2/(0.707 + 0.354) = 1.886$ rad/s,
+$k_p = 8.84 \times 10^{-6}$ cycles per frame and radian, and $k_i = 2.46 \times 10^{-10}$. A simulation of this loop
+pulled in a frequency step of 0.05 Hz with a largest phase error of 0.076 rad and left $6 \times 10^{-13}$ rad after
+20 s. Noise of one-sided density $N_0$ on the reference channel makes the locked oscillator's phase scatter by
+
+$$
+\sigma_\theta^2 = \frac{N_0 B_L}{P_r}, \tag{32}
+$$
+
+with $P_r = A_r^2/2$ the power of a reference of amplitude $A_r$: the detector's quadrature noise has the one-sided
+density $N_0/2$, which divided by $(A_r/2)^2$ becomes a phase-noise density $2N_0/A_r^2$, and the loop passes it in
+$B_L$. A simulated loop on a noisy reference gave 6.5 % more than Eq. (32), within the scatter of the simulation and
+the effect of the detector's own filter. For $N_0 = 10^{-15}$ FS²/Hz, $B_L = 1$ Hz and $A_r = 0.5$,
+$\sigma_\theta = \sqrt{10^{-15} \times 1/0.125} = 8.9 \times 10^{-8}$ rad. A real reference, such as a mechanical
+chopper, carries far more phase noise of its own, and the loop bandwidth trades following it against passing it on.
+The loop pulls in only offsets of the order of its bandwidth, so it starts from a frequency measured from the
+reference's zero crossings over a short window, and it reports itself locked while its phase error's rms stays below a
+limit and the reference's amplitude above a minimum (Table 38). Demodulators that use the PLL take $h$ times its
+phase, so their harmonics come from one clean phase.
+
+![Figure 31](figures/framework_lockin_pll.png)
+
+*Figure 31. The phase-locked loop: the phase detector multiplies the reference input by the oscillator's phasor,
+filters and takes the angle; a proportional-plus-integral loop filter sets the oscillator's frequency; the
+demodulators take the oscillator's phase times their harmonic. A lock detector watches the amplitude and the phase
+error, and the first frequency comes from the input's zero crossings. Drawing: `scripts_archive/fig_lockin.py`.*
+
+**Multiplying by the recorded reference is rejected.** Figure 32 shows the alternative of using the reference
+channel's waveform itself: the signal times the reference and times a 90-degree copy made by a Hilbert filter. A
+reference that is not a pure sine, such as the square wave of a chopper, then makes the lock-in respond at each of its
+harmonics in proportion to their amplitudes (1/3, 1/5 and so on of the fundamental for a square wave), and the
+90-degree copy needs a long filter with its own delay and ripple. The PLL gives a clean sine and cosine at any harmonic
+of the reference's fundamental, and the ratio keeps the advantage of a recorded reference without multiplying by its
+waveform.
+
+![Figure 32](figures/framework_lockin_direct.png)
+
+*Figure 32. The rejected design: the signal multiplied by the recorded reference waveform and by its 90-degree copy
+from a Hilbert filter. Drawing: `scripts_archive/fig_lockin.py`.*
+
+**Breaks, changes and latency.** At a break in the capture stream (a gap, a new session or missed frames) each
+demodulator starts its filter again and clears its "settled" flag until its settling time has passed, and a
+demodulator whose reference comes from the generator through $\Delta$ is marked as needing $\Delta$ again after an
+underrun of the output. A retune of a generator tone keeps its phase continuous and does not restart the filter, but
+the component moves and settles anew. The bank runs in the engine's processing thread, which polls the capture stream;
+its delay is the capture latency of Eq. (11), the poll interval and the filter's $n\tau$. That serves a lock-in read by
+eye or recorded. For a feedback loop, Eq. (13) and the output's own queue (35 to 100 ms beyond the request on the
+built-in loudspeakers, Section 18) set the limit, and the bank can later run in the capture thread right after the
+ingest, at a cost of a few microseconds per packet.
+
+**What the engine needs.**
+
+1. `src/lockin.cpp`, `.h`: the bank, with the input selection, the reference phase of each source, the mixing, the
+   filters (1 to 4 poles and the synchronous mean), the decimation, the statistics over a window, the settled and
+   overload flags, and the restart at breaks.
+2. `src/pll.cpp`, `.h`: the loop of Eq. (31) with its detector, its first frequency and its lock detector.
+3. The lock-in stream (a stream mapping per set of demodulators) and the snapshot slot in the results mapping, created
+   by the host, with the live processor feeding the bank from the same pieces as the scope and the spectrum.
+4. Commands 50 to 55 in the engine executable, the command path's part, with $\Delta$ from command 35.
+5. Checks: a synthetic tone gives $X$ and $Y$ to the precision of the floats; the scatter of $X$ follows Eq. (28) for
+   one to four poles; the term at $2f_r$ follows Eq. (29); settling follows Table 37; the PLL locks to a tone
+   50 ppm off within its expected time, leaves no phase error and reads its frequency; the ratio cancels a drifting
+   reference amplitude; a gap restarts the filters; and on the hardware, a cable from the output to an input with the
+   generator's tone.
+
+**What is built.** The engine core's part is built and checked (`src/lockin.h`, `src/pll.h` and the live
+processor). With a generator reference through an offset of 123.25 frames, $X$ and $Y$ agree with the true component
+to $7 	imes 10^{-9}$ FS; an oscillator reference at the second harmonic gives the phase to $10^{-8}$ rad; for noise
+alone the scatter of $X$ is 0.976 of Eq. (28); the synchronous mean leaves no ripple at $2f_r$ for $f_r = 10$ Hz,
+where two poles of 0.1 s leave $-44.0$ dB, as Eq. (29) says; the difference input removes a common hum to
+$2 	imes 10^{-10}$ FS; a ratio stays within $5 	imes 10^{-8}$ while both channels drift by 30 %; and a PLL locks to
+a reference 50 ppm above 1 kHz, reads its frequency within $10^{-6}$ Hz and lets a demodulator on it measure a phase
+within $2 	imes 10^{-6}$ rad. In live processing a 1 kHz tone gives 100 outputs per second in the lock-in stream with
+the expected $X$, $Y$ and phase, and the snapshot carries them. The commands of the engine executable and the front
+end's panel are still to do.
+
+**What the user interface needs.** Per demodulator, controls for its input (one channel or a difference), reference
+(generator tone, fixed oscillator or PLL), harmonic, phase offset with an auto-phase button, filter and output rate,
+with the noise bandwidth and the settling time shown beside the time constant; readouts of $X$, $Y$, $R$ and the phase
+in FS rms, dBFS or, after a calibration of the interface, volts, with the mean and standard deviation over a window;
+per PLL, its state (locked or not, in the status colours), frequency and phase error; a strip chart of the lock-in
+stream ($X$ and $Y$, or $R$ and the phase, against time) and optionally a polar plot of $X$ against $Y$; and recording
+of the lock-in stream. The gateway forwards the snapshot at the readout rate and the lock-in stream in binary chunks.
+The interfaces between these parts are proposed in Section 16 of `notes/framework/interfaces.md`.
+
+**Settings left to the user.** The lock-in has the software parameters of Table 38; as for the other parameters
+(Section 15), the plan states their cases and leaves the values to the time of building and testing.
+
+*Table 38. Parameters of the lock-in, their cases and their consequences.*
+
+| Parameter | Cases | Consequence |
+|---|---|---|
+| Number of demodulators | 4, 8, 16 | About 1.9, 3.8 or 7.6 % of one core at 192 kHz by estimate, and the size of the snapshot |
+| Filters offered | 1 to 4 poles and the synchronous mean; or up to 8 poles | Steeper filters reject the $2f_r$ term and neighbouring tones better but settle more slowly (Table 37) |
+| Output rate | 10 Hz, 100 Hz, 1 kHz, never below Eq. (30) | Time resolution of the lock-in stream against the load on disk and display |
+| Statistics window | 1 s, 10 s, 100 s | How steady the mean and standard deviation are against how fast they follow a change |
+| PLL loop bandwidth $B_L$ | 0.1, 1, 10 Hz | Following a drifting reference against passing on its phase noise (Eq. 32); pull-in of the order of $1/B_L$ |
+| PLL lock limits | Phase error rms 0.01 or 0.1 rad; amplitude $-60$ or $-40$ dBFS | A false "locked" against a late one |
+| Where the bank runs | The processing thread; also the capture thread, for feedback | Latency against work in the capture thread |
+| Units | FS only, or volts after a calibration per interface | Readouts in volts need the level at the connector (Section 18, rule 6) |
 
 ## References
 
@@ -1399,3 +2147,61 @@ the spectrum a test on the hardware.
 - [T1] Microsoft, AddressSanitizer for MSVC. https://learn.microsoft.com/en-us/cpp/sanitizers/asan
 - [T2] LLVM, ThreadSanitizer (supported platforms). https://clang.llvm.org/docs/ThreadSanitizer.html
 - [T3] Microsoft, Install WSL. https://learn.microsoft.com/en-us/windows/wsl/install
+- [M1] SillanumSoft (A. Accattatis), Visual Analyser 27 documentation, the pages oscilloscope, spectrum,
+  custom-spectrum, generator, distortion, frequency-response, zrlc, calibration, level-meter, recorder, equalization
+  and uncertainty, each at https://www.sillanumsoft.org/en/<page>.html (read 7 December 2026).
+- [M2] I. Mateljan, ARTA User Manual, version 1.9.8, ARTALABS, December 2024.
+  https://www.artalabs.hr/download/ARTA-user-manual.pdf
+- [M3] I. Mateljan, STEPS User Manual, version 1.9.8, ARTALABS, December 2024.
+  https://www.artalabs.hr/download/STEPS-user-manual.pdf
+- [M4] I. Mateljan, LIMP User Manual, version 1.9.8, ARTALABS, December 2024.
+  https://www.artalabs.hr/download/LIMP-user-manual.pdf
+- [M5] Interstellar Research, Daqarta 12 help, the topics named in Table 29, each at
+  https://www.daqarta.com/<topic>.htm (read 7 December 2026).
+- [M6] J. Mulcahy, REW 5.40 beta help, the pages named in Table 29, each at
+  https://www.roomeqwizard.com/betahelp/help/html/<page> (read 7 December 2026).
+- [M7] J. Mulcahy, "V5.20.10 Early Access", developer's post on AV Nirvana, 30 July 2022 (the frequency meter's
+  reciprocal counting). https://www.avnirvana.com/threads/v5-20-10-early-access.10787/
+- [M8] J. Mulcahy, "Room EQ Wizard: What is it, how did it come to be and where is it going?", AES Melbourne,
+  8 August 2022, slide 12. https://www.aesmelbourne.org.au/wp-content/media/AESMelb_REW_August2022.pdf
+- [M9] SignalLab e.K., SIGVIEW User Manual, version 9.1.0, September 2026. https://sigview.com/SigviewUserManual.pdf
+- [M10] Pioneer Hill Software, SpectraPLUS-SC 5.3.3.5 help and product pages. https://www.spectraplus.com/
+- [M11] Virtins Technology, Multi-Instrument 3.9.17 Manual, 2026. https://www.virtins.com/Multi-Instrument-Manual.pdf
+- [M12] Rational Acoustics, Smaart LE v9.1 User Guide, Smaart v8 User Guide (release 8.5) and the Smaart v9 support
+  articles. https://www.rationalacoustics.com/
+- [M13] A. Lukin, M. Liadov, M. Gilyazetdinov, RightMark Audio Analyzer 6.0 User's Guide, 2007, and the program's news
+  pages (version 6.4.5, 21 July 2018). https://audio.rightmark.org/
+- [M14] W. Büscher (DL4YHF), Spectrum Lab help, version 3.1. https://www.qsl.net/dl4yhf/speclab/
+- [M15] C. Zeitnitz, Soundcard Oscilloscope 1.47 manual, November 2019, read from the Internet Archive capture of
+  25 November 2024. https://www.zeitnitz.eu/getfile?name=scope%2Fmanual_scope_v147.pdf
+- [M16] QuantAsylum, QA40x User's Manual, Rev 1.20, February 2022, with the QA40x wiki and release notes.
+  https://github.com/QuantAsylum/QA40x
+- [M17] P. Smokotnin, Open Sound Meter 1.5.2, source code and "Overview v1.5". https://github.com/psmokotnin/osm
+- [M18] T. Lecomte, Friture 0.54, source code. https://github.com/tlecomte/friture
+- [M19] E. de Wit, HiFiScan 1.5.2, source code. https://github.com/erdewit/HiFiScan
+- [M20] M. S. Brennwald, MATAA, source code at commit e3450217 and manual. https://github.com/mbrennwa/mataa
+- [A1] IEEE Std 1241-2010, IEEE Standard for Terminology and Test Methods for Analog-to-Digital Converters, 2011.
+  doi:10.1109/IEEESTD.2011.5692956
+- [A2] W. Kester, "Understand SINAD, ENOB, SNR, THD, THD + N, and SFDR so You Don't Get Lost in the Noise Floor",
+  Analog Devices tutorial MT-003, Rev. A, October 2008.
+  https://www.analog.com/media/en/training-seminars/tutorials/MT-003.pdf
+- [A3] B. Metzler, Audio Measurement Handbook, 2nd edition, Audio Precision, January 2005 (document 0058.0003 r1).
+  https://www.ap.com/download/the-audio-measurement-handbook-2
+- [A4] G. Heinzel, A. Rüdiger, R. Schilling, "Spectrum and spectral density estimation by the Discrete Fourier
+  transform (DFT), including a comprehensive list of window functions and some new flat-top windows",
+  Max-Planck-Institut für Gravitationsphysik, 15 February 2002. https://holometer.fnal.gov/GH_FFT.pdf
+- [A5] A. Farina, "Simultaneous measurement of impulse response and distortion with a swept-sine technique", 108th AES
+  Convention, Paris, February 2000, preprint 5093. http://www.angelofarina.it/Public/Papers/134-AES00.PDF
+- [A6] A. Novak, L. Simon, P. Lotton, "Synchronized Swept-Sine: Theory, Application, and Implementation", J. Audio
+  Eng. Soc. 63(10), 786–798 (2015). doi:10.17743/jaes.2015.0071
+- [A7] K. Schiffner, "Collection of Setups for Measurements with the R&S UPV and R&S UPP Audio Analyzers", Rohde &
+  Schwarz application note 1GA64_1E, 2014.
+  https://scdn.rohde-schwarz.com/ur/pws/dl_downloads/dl_application/application_notes/1ga64/1GA64_1E.pdf
+- [A8] ITU-R Recommendation BS.468-4, Measurement of audio-frequency noise voltage level in sound broadcasting, 1986.
+  https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.468-4-198607-I!!PDF-E.pdf
+- [A9] C. Neesgaard, "Digital Audio Measurements", Texas Instruments application report SLAA114, January 2001.
+  https://www.ti.com/lit/pdf/slaa114
+- [A10] Federal Agencies Digitization Guidelines Initiative, "ADC Performance Testing Report on Project Development
+  During 2015", 16 February 2016. https://www.digitizationguidelines.gov/audio-visual/documents/ADC-report_20160216.pdf
+- [A11] IEC 61672-1:2013, Electroacoustics — Sound level meters — Part 1: Specifications, Table 3 and Annex E (the
+  standard's text was not read).
