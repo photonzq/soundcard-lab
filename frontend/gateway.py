@@ -25,6 +25,7 @@ from scm_client import layout as L
 from scm_client import measure
 from scm_client.accent import read_accent
 from scm_client.engine import DeviceList, Engine, EngineGone, StreamMapping
+from scm_client.monitor import OutputMonitor
 from scm_client.processing import (AVERAGE_MODES, CROSS_KINDS, LENGTHS, LOBE_HALF_WIDTH, WINDOWS, Scope, Spectrogram,
                                    Spectrum, hop_from_overlap, segments_for_seconds)
 from scm_client.reader import StreamReader, copy_range
@@ -34,7 +35,10 @@ WEB = pathlib.Path(__file__).resolve().parent / "web"
 HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (interfaces.md, Section 8)
 SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
 KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM = 1, 2, 3
-VIEWS = ("scope", "spectrum", "spectrogram")
+KIND_OUT_SCOPE, KIND_OUT_SPECTRUM = 5, 6  # the generator page's preview (kind 4 is the lock-in's)
+VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum")
+DEFAULT_VIEWS = ("scope", "spectrum", "spectrogram")  # what a page gets until it says otherwise
+OUT_VIEWS = ("out_scope", "out_spectrum")
 FLAG_MINMAX = 1
 FLAG_CROSS = 2  # spectrum: the last row is the cross-spectrum of the pair
 SCOPE_KEYS = ("span", "mode", "level", "channel", "slope", "position", "holdoff")  # the Python reference's settings
@@ -124,6 +128,11 @@ class Gateway:
         self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
         self.sources = [_source_defaults() for _ in range(SOURCE_SLOTS)]
         self.source_playing = 0
+        # The generator page's preview of the output (scm_client.monitor): open only while a page shows it.
+        self.prev_cfg = {"span": 0.005, "trigger": "auto", "channel": 0, "level": 0.0, "nfft": 8192,
+                         "window": "blackmanharris7", "average": 8, "pixels": 1000}
+        self.outmon = None
+        self.outmon_key = None
         self.status, self.level = "looking for the engine", "error"
         self.state = None
         self.events = deque(maxlen=30)
@@ -150,6 +159,7 @@ class Gateway:
         self._close_stream()
         self._close_results()
         self._close_devices()
+        self._close_monitor()
         if self.engine is not None:
             try:
                 self.engine.close()
@@ -203,6 +213,32 @@ class Gateway:
         self.results_name = ""
         self.res_scope_n = self.res_spec_n = 0
         self.scope_res = self.spec_res = None
+
+    def _close_monitor(self):
+        if self.outmon is not None:
+            self.outmon.reader = None
+            self.outmon.stream.close()
+        self.outmon = self.outmon_key = None
+
+    def _check_output(self):
+        """Open the output monitor while a page shows the preview and the engine has an output stream; close it
+        otherwise, so that the gateway reads the output ring only for a page that asks for it."""
+        o, s = self._output_slot() if self.state is not None else (None, None)
+        if o is None or not any(self._wanted(v) for v in OUT_VIEWS):
+            if self.outmon is not None:
+                self._close_monitor()
+                self.state_dirty = True
+            return
+        key = (_text(s["stream_mapping"]), int(s["generation"]))
+        if key != self.outmon_key:
+            self._close_monitor()
+            try:
+                self.outmon = OutputMonitor(StreamMapping(key[0]))
+            except (FileNotFoundError, ValueError):
+                return  # the stream is being opened: tried again at the next check
+            self.outmon_key = key
+            self.outmon.configure(self.prev_cfg)
+            self.state_dirty = True
 
     def _set_status(self, text, level):
         if (text, level) != (self.status, self.level):
@@ -485,6 +521,29 @@ class Gateway:
                                   SGRAM.pack(len(flags), sg.channel, sg.row_interval, t0) + flags.tobytes() +
                                   bytes(pad) + np.ascontiguousarray(r, dtype="<f4").tobytes(), "spectrogram")
 
+    async def _send_preview(self):
+        """The output monitor's trace and spectrum, as kinds 5 and 6 (the layout of kinds 1 and 2)."""
+        mon = self.outmon
+        tr = mon.scope_trace(int(self.prev_cfg["pixels"]))
+        if tr is not None:
+            x0, dx, v, mm = tr
+            ch, pts = v.shape
+            await self._send_frame("out_scope", HEADER.pack(KIND_OUT_SCOPE, ch, pts, FLAG_MINMAX if mm else 0, x0, dx) +
+                                   np.ascontiguousarray(v, dtype="<f4").tobytes())
+        db = mon.spectrum_rows()
+        if db is not None:
+            ch, pts = db.shape
+            await self._send_frame("out_spectrum", HEADER.pack(KIND_OUT_SPECTRUM, ch, pts, 0, 0.0,
+                                                               mon.rate / mon.spectrum.nfft) +
+                                   np.ascontiguousarray(db, dtype="<f4").tobytes())
+
+    def _out_readout(self):
+        m = {"type": "out_readout", "channels": [], "seconds": 0.0, "triggered": False, "segments": 0,
+             "missed_frames": 0}
+        if self.outmon is not None:
+            m.update(self.outmon.readout())
+        return json.dumps(m)
+
     def _spectrum_power(self):
         """(power rows of the channels in FS^2 per bin, nfft, enbw in bins, main-lobe half width, segments info) of the
         spectrum shown, or None."""
@@ -558,7 +617,7 @@ class Gateway:
         m = {"type": "state", "status": self.status, "level": self.level, "running": self.running,
              "engine": None, "input": None, "output": None, "tone": self.tone, "scope": dict(self.scope_cfg),
              "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "measure": dict(self.meas_cfg),
-             "sources": sources, "engine_live": self.results is not None,
+             "sources": sources, "engine_live": self.results is not None, "preview": dict(self.prev_cfg),
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "input_message": self.input_message, "output_message": self.output_message,
              "devices": self.device_view}
@@ -582,6 +641,10 @@ class Gateway:
                                  hop=hop_from_overlap(c["nfft"], c["overlap"]))
             if self.results is None and self.spectrum is not None:
                 m["spectrum"].update(hold=self.spectrum.hold, complete=self.spectrum.complete)
+        if self.outmon is not None:
+            m["preview"].update(open=True, rate=self.outmon.rate, bin_hz=self.outmon.rate / self.outmon.spectrum.nfft)
+        else:
+            m["preview"]["open"] = False
         if self.spectrogram is not None:
             sg = self.spectrogram
             m["spectrogram"].update(bin_hz=sg.rate / sg.nfft, bins=sg.bins, row_interval_s=sg.row_interval,
@@ -603,7 +666,7 @@ class Gateway:
                 self.state_dirty = True
 
     async def pump(self):
-        t_retry = t_state = t_readout = t_check = t_sources = 0.0
+        t_retry = t_state = t_readout = t_check = t_sources = t_out = 0.0
         while True:
             t = time.monotonic()
             try:
@@ -617,6 +680,7 @@ class Gateway:
                     if t >= t_check:
                         t_check = t + 0.25
                         self._check_stream()
+                        self._check_output()
                         self._read_events()
                     if t >= t_sources and self._output_slot()[0] is not None:
                         t_sources = t + 1.0
@@ -628,6 +692,13 @@ class Gateway:
                         if self.sockets and t >= t_readout:
                             t_readout = t + 0.2
                             await self._broadcast(self._readout())
+                    if self.outmon is not None:  # the preview is not held by the Run and Hold of the main page
+                        self.outmon.poll()
+                        await self._send_preview()
+                        if t >= t_out:
+                            t_out = t + 0.2
+                            out_socks = [ws for ws in self.sockets if self.views.get(ws, set()) & set(OUT_VIEWS)]
+                            await self._broadcast(self._out_readout(), sockets=out_socks)
             except (EngineGone, FileNotFoundError, ValueError) as e:
                 self._disconnect(str(e))
             if self.sockets and (self.state_dirty or t >= t_state):
@@ -655,8 +726,15 @@ class Gateway:
         elif kind == "views":
             ws = m.get("_socket")
             if ws is not None:
-                self.views[ws] = {v for v in VIEWS if m.get(v, True)}
+                old = self.views.get(ws, set())
+                self.views[ws] = {v for v in VIEWS if m.get(v, v in DEFAULT_VIEWS)}
                 self.sent_scope = self.sent_spec = None
+                for v in self.views[ws] - old:  # the latest trace of a view just asked for, at once
+                    if v in self.cached and v != "spectrogram":
+                        await self._broadcast(self.cached[v], sockets=[ws])
+                self._check_output()
+        elif kind == "preview":
+            self._preview_message(m)
         elif kind == "spectrum":
             await self._spectrum_message(m)
         elif kind == "measure":
@@ -677,6 +755,30 @@ class Gateway:
         elif kind == "run":
             self.running = bool(m.get("running", True))
         self.state_dirty = True
+
+    def _preview_message(self, m):
+        c = self.prev_cfg
+        if "span" in m:
+            c["span"] = min(max(_num(m["span"], c["span"]), 1e-4), 1.0)
+        if m.get("trigger") in ("auto", "free"):
+            c["trigger"] = m["trigger"]
+        if "channel" in m:
+            c["channel"] = int(min(max(_num(m["channel"], c["channel"]), 0), 63))
+        if "level" in m:
+            c["level"] = min(max(_num(m["level"], c["level"]), -1.0), 1.0)
+        if "nfft" in m:
+            n = int(_num(m["nfft"], c["nfft"]))
+            if n & (n - 1) == 0 and 256 <= n <= 1 << 16:
+                c["nfft"] = n
+        if m.get("window") in WINDOWS:
+            c["window"] = m["window"]
+        if "average" in m:
+            c["average"] = int(min(max(_num(m["average"], c["average"]), 0), 1000))
+        if "pixels" in m:
+            c["pixels"] = int(min(max(_num(m["pixels"], c["pixels"]), 100), 4000))
+        if self.outmon is not None:
+            self.outmon.configure(c)
+            self.outmon.resend()
 
     async def _scope_message(self, m):
         c = self.scope_cfg
@@ -980,6 +1082,9 @@ def make_app(gw):
     async def index(request):
         return web.FileResponse(WEB / "index.html", headers={"Cache-Control": "no-store"})
 
+    async def generator(request):
+        return web.FileResponse(WEB / "generator.html", headers={"Cache-Control": "no-store"})
+
     async def theme(request):
         a = gw.accent
         css = ("/* The user's Windows accent, read with UISettings.GetColorValue when the gateway started\n"
@@ -996,7 +1101,7 @@ def make_app(gw):
         ws = web.WebSocketResponse(heartbeat=10.0, max_msg_size=1 << 16)
         await ws.prepare(request)
         gw.sockets.add(ws)
-        gw.views[ws] = set(VIEWS)
+        gw.views[ws] = set(DEFAULT_VIEWS)
         gw.state_dirty = True
         gw.sent_scope = gw.sent_spec = None
         for view in ("scope", "spectrum"):  # the latest traces, so that a new page does not wait for the next ones
@@ -1029,6 +1134,7 @@ def make_app(gw):
 
     app = web.Application(middlewares=[no_cache])
     app.router.add_get("/", index)
+    app.router.add_get("/generator", generator)
     app.router.add_get("/theme.css", theme)
     app.router.add_get("/favicon.ico", lambda request: web.Response(status=204))  # no icon; spares a 404
     app.router.add_get("/ws", ws_handler)
