@@ -374,7 +374,10 @@ function addFrames(buf) {
         chart.t.push(x0 + k * dx);
         chart.v.push(v);
     }
-    const keep = Math.min(LI_MAX_FRAMES, Math.ceil(num("li-span", 30) * chart.rate) + 1);
+    // the history the plots need: the strip chart's span or the X-Y persistence, whichever is longer (0: everything)
+    const persist = num("li-persist", 10);
+    const seconds = persist > 0 ? Math.max(num("li-span", 30), persist) : Infinity;
+    const keep = Math.min(LI_MAX_FRAMES, Number.isFinite(seconds) ? Math.ceil(seconds * chart.rate) + 1 : LI_MAX_FRAMES);
     if (chart.t.length > keep) {
         chart.t.splice(0, chart.t.length - keep);
         chart.v.splice(0, chart.v.length - keep);
@@ -468,11 +471,21 @@ function squareMessage(P, sq, text) {
 const demodColour = k => cssVar(COLOURS[(show2() ? 2 * k : k) % COLOURS.length]);
 
 // X against Y over the strip chart's span, equal scales on both axes, the newest point marked.
+// The X-Y trail's persistence: points older than `persist` seconds are not drawn (0: all kept since Clear), and the
+// rest fade with age, linearly to nothing at `persist` or exponentially with a third of it as the time constant.
+const FADE_STEPS = 12;  // the trail is drawn in this many bands of opacity
+function trailAlpha(age, persist, fade) {
+    if (fade === "none" || persist <= 0) return 1;
+    if (fade === "exponential") return Math.exp(-3 * age / persist);
+    return Math.max(0, 1 - age / persist);
+}
+
 function drawPolar() {
     const P = polar, t = chart.t, v = chart.v, on = enabled();
     const sq = square(P), c = P.ctx;
     if (t.length < 2 || !on.length) { squareMessage(P, sq, "no output yet"); squareFrame(P, sq); return; }
-    const t0 = t[t.length - 1] - num("li-span", 30);
+    const persist = num("li-persist", 10), fade = $("li-fade").value, tNow = t[t.length - 1];
+    const t0 = persist > 0 ? tNow - persist : -Infinity;
     let r = 0;
     for (let i = 0; i < t.length; i++) {
         if (t[i] < t0) continue;
@@ -494,15 +507,25 @@ function drawPolar() {
     c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip();
     on.forEach((j, k) => {
         c.strokeStyle = demodColour(k);
-        c.beginPath();
-        let started = false;
         const gap = 1.5 / chart.rate;
+        // one path per band of opacity: a new band starts at the point where the age crosses into it
+        let band = -1, px0 = 0, py0 = 0, have = false;
         for (let i = 0; i < t.length; i++) {
             if (t[i] < t0) continue;
             const px = X(v[i][2 * j]), py = Y(v[i][2 * j + 1]);
-            if (started && t[i] - t[i - 1] <= gap) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
+            const b = Math.min(FADE_STEPS - 1, Math.floor(trailAlpha(tNow - t[i], persist, fade) * FADE_STEPS));
+            const joined = have && t[i] - t[i - 1] <= gap;
+            if (b !== band) {
+                if (band >= 0) c.stroke();
+                band = b;
+                c.globalAlpha = (b + 1) / FADE_STEPS;
+                c.beginPath();
+                if (joined) { c.moveTo(px0, py0); c.lineTo(px, py); } else c.moveTo(px, py);
+            } else if (joined) c.lineTo(px, py); else c.moveTo(px, py);
+            px0 = px; py0 = py; have = true;
         }
-        c.stroke();
+        if (band >= 0) c.stroke();
+        c.globalAlpha = 1;
         const last = v[v.length - 1];
         c.fillStyle = c.strokeStyle;
         c.beginPath(); c.arc(X(last[2 * j]), Y(last[2 * j + 1]), 3, 0, 2 * Math.PI); c.fill();
@@ -732,7 +755,7 @@ $("li-clear").addEventListener("click", () => {
     chart.v = [];
     requestDraw();
 });
-["li-quantity", "li-span"].forEach(id => $(id).addEventListener("change", requestDraw));
+["li-quantity", "li-span", "li-persist", "li-fade"].forEach(id => $(id).addEventListener("change", requestDraw));
 fields();
 connect();
 requestDraw();

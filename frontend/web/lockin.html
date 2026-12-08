@@ -241,6 +241,14 @@
                 </select>
                 <label for="li-span">Time span (s)</label>
                 <input id="li-span" type="number" min="1" step="any" value="30">
+                <label for="li-persist" title="How long a point stays on the X-Y plot; 0 keeps everything until Clear">X-Y persistence (s, 0: until Clear)</label>
+                <input id="li-persist" type="number" min="0" step="any" value="10">
+                <label for="li-fade">X-Y fading</label>
+                <select id="li-fade">
+                    <option value="linear" selected>Linear with age</option>
+                    <option value="exponential">Exponential with age</option>
+                    <option value="none">None</option>
+                </select>
                 <label for="li-hold">Plotting</label>
                 <span class="buttons"><button id="li-hold">Hold</button><button id="li-clear"
                     title="Empties the history of the strip chart and the X-Y plot; the gateway's history for Save CSV is kept">Clear</button></span>

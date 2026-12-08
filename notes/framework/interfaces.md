@@ -1324,7 +1324,7 @@ row per demodulator that is on: $R$ in FS rms and dBFS, $\theta$, $X$, $Y$, the 
 deviation, reference frequency, ENBW, input and reference, and the state in the status colours: settled, settling,
 overload or no reference), a line per PLL that is on (locked or not, frequency, phase error, amplitude, time locked),
 a strip chart of the time span set (30 s at first; at most 100 000 frames are kept) ($R$, $X$ and $Y$, or $\theta$), a
-square $X$-$Y$ plot of the same span with equal scales, below it a phasor diagram of each demodulator's present
+square $X$-$Y$ plot with equal scales, whose trail has a persistence of its own (seconds, or 0 to keep everything until Clear) and fades with age linearly, exponentially or not at all, a Clear button that empties both plots' history, below it a phasor diagram of each demodulator's present
 $R\angle\theta$ (circles of constant $R$, spokes every 30°, 0° along $+X$, angles anticlockwise), and a side column
 with one demodulator's settings (chosen by number; the controls that do not apply are disabled), the output rate, the
 PLL settings and the plot choices. Auto-phase writes the new offset into the phase field. The page's plot helpers are
