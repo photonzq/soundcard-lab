@@ -15,6 +15,63 @@
 
 #include "wasapi_devices.h"
 
+// System.Devices.AudioDevice.RawProcessingSupported (propkey.h).
+static const PROPERTYKEY kRawSupported = {{0x8943B373, 0x388C, 0x4395, {0xB5, 0x57, 0xBC, 0x6D, 0xBA, 0xFF, 0xAF, 0xDB}},
+                                          2};
+
+const char* effect_bit_name(uint32_t k) {
+    static const char* names[] = {"echo cancellation", "noise suppression", "gain control", "beamforming",
+                                  "constant tone removal", "equalizer", "loudness equalizer", "bass boost",
+                                  "virtual surround", "virtual headphones", "speaker fill", "room correction",
+                                  "bass management", "environmental effects", "speaker protection",
+                                  "speaker compensation", "dynamic range compression", "far-field beamforming",
+                                  "deep noise suppression"};
+    if (k < 19) return names[k];
+    return k == 31 ? "other" : "?";
+}
+
+// The bit of an effect type: the AUDIO_EFFECT_TYPE GUIDs of ksmedia.h differ only in their first field, from
+// 6f64adbe (acoustic echo cancellation) to 6f64add0 (deep noise suppression).
+static uint32_t effect_bit(const GUID& g) {
+    static const unsigned char tail[8] = {0x8c, 0x70, 0x2c, 0x27, 0xd7, 0xf0, 0x01, 0xfa};
+    if (g.Data2 == 0x8211 && g.Data3 == 0x11e2 && std::memcmp(g.Data4, tail, 8) == 0 && g.Data1 >= 0x6f64adbe &&
+        g.Data1 <= 0x6f64add0)
+        return 1u << (g.Data1 - 0x6f64adbe);
+    return EFF_OTHER;
+}
+
+// List the stream's effects; with `switch_off`, switch off those the stream may switch, then list again.
+static void survey_effects(WasapiStream* s, bool switch_off) {
+    IAudioEffectsManager* m = nullptr;
+    if (FAILED(static_cast<IAudioClient*>(s->client)->GetService(__uuidof(IAudioEffectsManager),
+                                                              reinterpret_cast<void**>(&m))))
+        return;  // before Windows 11, or a driver without the interface: unknown
+    for (int pass = 0; pass < 2; ++pass) {
+        AUDIO_EFFECT* e = nullptr;
+        UINT32 n = 0;
+        if (FAILED(m->GetAudioEffects(&e, &n))) break;
+        s->effects_known = true;
+        s->effects_on = 0;
+        s->effects_fixed = 0;
+        bool switched = false;
+        for (UINT32 i = 0; i < n; ++i) {
+            if (e[i].state != AUDIO_EFFECT_STATE_ON) continue;
+            const uint32_t b = effect_bit(e[i].id);
+            if (pass == 0 && switch_off && e[i].canSetState &&
+                SUCCEEDED(m->SetAudioEffectState(e[i].id, AUDIO_EFFECT_STATE_OFF))) {
+                s->effects_switched_off |= b;
+                switched = true;
+                continue;
+            }
+            s->effects_on |= b;
+            if (!e[i].canSetState) s->effects_fixed |= b;
+        }
+        CoTaskMemFree(e);
+        if (!switched) break;  // read back only after a change
+    }
+    m->Release();
+}
+
 static const PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}},
                                           14};
 
@@ -105,6 +162,8 @@ int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errl
         if (SUCCEEDED(props->GetValue(kFriendlyName, &v)) && v.vt == VT_LPWSTR)
             WideCharToMultiByte(CP_UTF8, 0, v.pwszVal, -1, s->name, sizeof(s->name), nullptr, nullptr);
         PropVariantClear(&v);
+        if (SUCCEEDED(props->GetValue(kRawSupported, &v)) && v.vt == VT_BOOL) s->raw_supported = v.boolVal != 0;
+        PropVariantClear(&v);
         release(&props);
     }
     hr = dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&cl));
@@ -113,6 +172,18 @@ int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errl
         return fail(err, errlen, "IMMDevice::Activate(IAudioClient)", hr);
     }
     s->client = cl;
+    // Raw mode is a property of the stream, set before Initialize; it needs IAudioClient2 (Windows 8.1 and later).
+    if (cfg->share == SHARE_SHARED && cfg->processing == PROC_RAW && s->raw_supported) {
+        IAudioClient2* c2 = nullptr;
+        if (SUCCEEDED(cl->QueryInterface(__uuidof(IAudioClient2), reinterpret_cast<void**>(&c2)))) {
+            AudioClientProperties p = {};
+            p.cbSize = sizeof(p);
+            p.eCategory = AudioCategory_Other;
+            p.Options = AUDCLNT_STREAMOPTIONS_RAW;
+            s->raw_active = SUCCEEDED(c2->SetClientProperties(&p));
+            c2->Release();
+        }
+    }
 
     WAVEFORMATEX* mix = nullptr;
     hr = cl->GetMixFormat(&mix);
@@ -178,6 +249,7 @@ int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errl
                     hr);
     }
     cl = client_of(s);
+    if (cfg->share == SHARE_SHARED) survey_effects(s, cfg->processing == PROC_RAW);
     UINT32 frames = 0;
     cl->GetBufferSize(&frames);
     s->buffer_frames = frames;

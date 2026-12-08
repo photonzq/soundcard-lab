@@ -49,6 +49,7 @@ struct Options {
     double overlap;
     WindowKind window;
     int cross_a, cross_b;  // -1: no cross-spectrum
+    ProcessingMode processing;
     double seconds;
     double ring_seconds;
     double position_tolerance_ms;
@@ -74,6 +75,7 @@ static void usage() {
         "  --overlap X        segment overlap, 0 to 0.9 (default 0.5)\n"
         "  --window hann|flattop|blackman-harris|blackman-harris-7|rect (default hann)\n"
         "  --cross A,B        also average the cross-spectrum conj(X_A) X_B of input channels A and B\n"
+        "  --processing raw|default  shared mode: bypass Windows' signal processing (raw, the default) or keep it\n"
         "  --seconds S        run time (default 10; Ctrl+C stops earlier)\n"
         "  --ring-seconds T   ring length (default 10)\n"
         "  --position-tolerance-ms X  device positions off by no more than X ms count as jitter (default 1;\n"
@@ -105,6 +107,7 @@ static bool parse(int argc, char** argv, Options* o) {
     o->overlap = 0.5;
     o->window = WIN_HANN;
     o->cross_a = -1;
+    o->processing = PROC_RAW;
     o->cross_b = -1;
     o->seconds = 10;
     o->ring_seconds = 10;
@@ -142,6 +145,12 @@ static bool parse(int argc, char** argv, Options* o) {
         else if (!std::strcmp(a, "--poll-ms")) o->poll_ms = static_cast<uint32_t>(std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--nfft")) o->nfft = static_cast<uint32_t>(std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--overlap")) o->overlap = std::atof(argv[++i]);
+        else if (!std::strcmp(a, "--processing")) {
+            const char* m = argv[++i];
+            if (!std::strcmp(m, "raw")) o->processing = PROC_RAW;
+            else if (!std::strcmp(m, "default")) o->processing = PROC_DEFAULT;
+            else return false;
+        }
         else if (!std::strcmp(a, "--cross")) {
             if (std::sscanf(argv[++i], "%d,%d", &o->cross_a, &o->cross_b) != 2) return false;
         }
@@ -259,6 +268,7 @@ int main(int argc, char** argv) {
         }
         StreamConfig sc = {id,          o.share, o.wait, o.rate, o.channels, o.format,
                            static_cast<uint64_t>(o.buffer_ms * 1e4), o.poll_ms};
+        sc.processing = o.processing;
         if (wasapi_open(&ws, &sc, err, sizeof(err)) != 0) {
             std::printf("opening the stream: %s\n", err);
             host_close(&host);
@@ -276,6 +286,21 @@ int main(int argc, char** argv) {
                     ws.channels, ws.valid_bits, ws.buffer_frames, ws.buffer_100ns / 1e4, ws.period_100ns / 1e4,
                     ws.wait == WAIT_TIMER ? "" : "");
         if (ws.wait == WAIT_TIMER) std::printf("  poll every %u ms\n", ws.poll_ms);
+        if (ws.share == SHARE_SHARED) {
+            std::printf("  Windows processing: raw mode %s (endpoint %s it)", ws.raw_active ? "on" : "off",
+                        ws.raw_supported ? "supports" : "does not state");
+            if (!ws.effects_known) std::printf(", effects unknown\n");
+            else {
+                std::printf(", effects on:");
+                if (!ws.effects_on) std::printf(" none");
+                for (uint32_t k = 0; k < 32; ++k)
+                    if (ws.effects_on & (1u << k))
+                        std::printf(" %s%s", effect_bit_name(k), (ws.effects_fixed & (1u << k)) ? " (fixed)" : "");
+                for (uint32_t k = 0; k < 32; ++k)
+                    if (ws.effects_switched_off & (1u << k)) std::printf("; switched off: %s", effect_bit_name(k));
+                std::printf("\n");
+            }
+        }
     }
     const int slot = host_open_capture(&host, &sz, err, sizeof(err));
     if (slot < 0) {

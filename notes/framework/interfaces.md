@@ -870,6 +870,87 @@ frequency and phase error. Its plots are a strip chart of the lock-in stream ($X
 time) and optionally a polar plot of $X$ against $Y$. The gateway reads the snapshot at the readout rate and sends the
 lock-in stream to the page in binary chunks; the message kinds and fields are the front end's to define in Section 8.
 
+## 17. Windows' processing on a shared-mode input
+
+In shared mode Windows can pass an input through the endpoint's audio processing objects before the engine sees it:
+noise suppression, echo cancellation, automatic gain control, beamforming and others. For a measurement each of these
+is a fault: noise suppression lowers the floor where there is no signal and gates small tones, gain control changes the
+level with the signal, and echo cancellation subtracts what the output plays. Exclusive-mode streams bypass this
+processing. This section states what the engine does about it, what it reports, and how the page asks the user when
+the engine cannot avoid it alone.
+
+### 17.1 What the built-in microphone does
+
+A probe of the computer's built-in microphone ("Surface Stereo Microphones") found that the endpoint states raw
+processing as supported, and that a shared-mode stream lists three effects, in the category "other" and in
+"communications" alike: noise suppression on and not switchable by the stream, beamforming off and acoustic echo
+cancellation off. The same stream opened in raw mode lists no effects. The engine's shared-mode streams did not ask for
+raw mode before this section, so the shared-mode measurements made until then (the shared-mode spectra of the first
+build and the shared-mode loopback run) went through noise suppression.
+
+### 17.2 What the engine does on its own
+
+These steps act on the engine's own stream only and change no setting of the system, so there is nothing to restore
+afterwards (`engine/src/wasapi_stream.h`, `ProcessingMode`):
+
+1. A shared-mode stream asks for raw mode (`AudioClientProperties.Options = AUDCLNT_STREAMOPTIONS_RAW` through
+   `IAudioClient2::SetClientProperties`, before `Initialize`) when the endpoint states
+   `System.Devices.AudioDevice.RawProcessingSupported`. This is the default; `PROC_DEFAULT` keeps Windows' processing,
+   for comparison.
+2. After opening, the stream lists its effects through `IAudioEffectsManager` (Windows 11) and, where raw mode was not
+   available, switches off with `SetAudioEffectState` those that the stream may switch.
+3. The stream records what is left: whether raw mode is supported and active, whether the effects could be listed,
+   and which effects are still on and which of those the stream may not switch off (`raw_supported`, `raw_active`,
+   `effects_known`, `effects_on`, `effects_fixed`, `effects_switched_off`; one bit per effect type, from acoustic echo
+   cancellation at bit 0 to deep noise suppression at bit 18).
+
+With the built-in microphone, step 1 alone leaves no effect on. Step 2 matters for an endpoint without raw mode whose
+effects are switchable. Processing inside the converter or its driver, below the audio processing objects, is out of
+reach of all of these; only a measurement shows it (Section 17.5).
+
+### 17.3 When effects remain: what the user is asked
+
+If `effects_on` is not zero on an input in use (or `effects_known` is false on an endpoint without raw mode), the page
+shows a warning on that input, naming the effects, and offers three ways out:
+
+1. **Use exclusive mode for this input.** It bypasses the processing and changes no setting, but takes the device away
+   from other programs while the engine runs, and needs a format the device accepts exclusively.
+2. **Open Windows' sound settings for this device**, where the user switches "Audio enhancements" off. The engine
+   changes nothing itself and needs no rights; the warning clears when the reopened stream reports no effects.
+3. **Switch the device's enhancements off while measuring.** This changes a setting of the system that affects every
+   program using the device, so the page explains exactly that and asks each time; only on the user's yes does the
+   engine read and keep the endpoint's current value of `PKEY_AudioEndpoint_Disable_SysFx`
+   (`ENDPOINT_SYSFX_ENABLED` 0, `ENDPOINT_SYSFX_DISABLED` 1), set it to 1 and reopen the stream. It restores the kept
+   value when the stream closes, when the engine stops, and, if it stopped without restoring, at its next start from a
+   file in which it noted the change before making it. Writing an endpoint's properties is expected to need
+   administrator rights, which the engine does not have; until that is tried, this third way is to be built only if
+   the first two do not suffice.
+
+While a setting of the system is changed, the page shows it permanently next to the input, with a button that
+restores it at once.
+
+### 17.4 Proposed interfaces
+
+Proposed, not built:
+
+- **State record**: the six fields of Section 17.2 in each stream's status, and a flag "system setting changed by the
+  engine"; this changes the control mapping's layout (version 5).
+- **Event**: `EV_EFFECTS_CHANGED` with the new `effects_on` in `arg0`, from an `IAudioEffectsChangedNotificationClient`
+  registered on the stream, because another program or the user can switch an effect while the engine runs.
+- **Commands** (codes for the command path to assign): reopen an input with a processing mode (raw or default) or in
+  exclusive mode; switch the endpoint's enhancements off with the user's consent, and restore them. The engine refuses
+  the switch unless the command says that the user agreed in this session.
+- **Page**: the warning of Section 17.3 with its three buttons, the confirmation for the third, and the permanent
+  indicator while a system setting is changed.
+
+### 17.5 How to tell from a measurement
+
+The comparison is a pair of shared-mode captures of the same input, with `fft_demo --processing raw` and
+`--processing default`: noise suppression shows as a lower and more uneven floor in the default capture, gain control
+as a level that follows the signal. On the built-in microphone the raw capture read a floor of $-123.4$ and
+$-119.5$ dB re FS²/Hz on its two channels; the capture with Windows' processing could not be made at the same time,
+because another program held the microphone in exclusive mode, and is still to be run.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme

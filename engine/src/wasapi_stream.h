@@ -20,6 +20,25 @@
 enum ShareMode : uint32_t { SHARE_EXCLUSIVE = 0, SHARE_SHARED = 1 };
 enum WaitMode : uint32_t { WAIT_EVENT = 0, WAIT_TIMER = 1 };
 
+// Windows' own signal processing on a shared-mode stream (noise suppression, echo cancellation, gain control,
+// beamforming and the like, applied by the audio processing objects of the endpoint). Exclusive-mode streams bypass
+// it anyway. PROC_RAW asks for raw mode (AUDCLNT_STREAMOPTIONS_RAW) where the endpoint supports it, and otherwise
+// switches off on this stream the effects that may be switched (IAudioEffectsManager, Windows 11); both act on this
+// stream only and change no setting of the system. PROC_DEFAULT leaves the processing as Windows applies it.
+enum ProcessingMode : uint32_t { PROC_RAW = 0, PROC_DEFAULT = 1 };
+
+// The effects reported for a stream, one bit each (bit k: the k-th AUDIO_EFFECT_TYPE of ksmedia.h, from acoustic echo
+// cancellation = 0 to deep noise suppression = 18; bit 31: an effect of another type).
+enum EffectBit : uint32_t {
+    EFF_ECHO_CANCELLATION = 1u << 0,
+    EFF_NOISE_SUPPRESSION = 1u << 1,
+    EFF_GAIN_CONTROL = 1u << 2,
+    EFF_BEAMFORMING = 1u << 3,
+    EFF_DEEP_NOISE_SUPPRESSION = 1u << 18,
+    EFF_OTHER = 1u << 31,
+};
+const char* effect_bit_name(uint32_t bit_index);
+
 struct StreamConfig {
     const wchar_t* device_id;  // null: the default endpoint of the direction
     ShareMode share;
@@ -33,6 +52,7 @@ struct StreamConfig {
     uint32_t poll_ms;        // timer-driven: interval between polls
     bool render;             // false: capture stream, true: render stream
     uint64_t period_100ns;   // timer-driven exclusive: requested device period, clamped by Windows [W3]; 0: default
+    ProcessingMode processing;  // shared mode: PROC_RAW (the zero default) or PROC_DEFAULT
 };
 
 struct WasapiStream {
@@ -57,6 +77,13 @@ struct WasapiStream {
     uint64_t buffer_100ns;
     char name[128];
     wchar_t id[256];
+    // Shared mode: Windows' processing on this stream after opening.
+    bool raw_supported;      // the endpoint states System.Devices.AudioDevice.RawProcessingSupported
+    bool raw_active;         // the stream was opened in raw mode
+    bool effects_known;      // the effects could be listed (IAudioEffectsManager, Windows 11)
+    uint32_t effects_on;     // EffectBit: effects still on
+    uint32_t effects_fixed;  // EffectBit: effects on that the stream may not switch off
+    uint32_t effects_switched_off;  // EffectBit: effects this stream switched off
 };
 
 int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errlen);
