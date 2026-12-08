@@ -78,3 +78,50 @@ class ImpulseResponse:
         cue = struct.pack("<4sIIII4sIII", b"cue ", 28, 1, 1, zero, b"data", 0, 0, zero)
         chunks = fmt + fact + cue + struct.pack("<4sI", b"data", len(data))
         return struct.pack("<4sI4s", b"RIFF", 4 + len(chunks) + len(data), b"WAVE") + chunks + data
+
+
+def smooth_fractional_octave(freqs, mag_db, bands_per_octave):
+    """Constant-Q fractional-octave power smoothing of a frequency response (magnitude in dB).
+
+    Uses a raised-cosine (Hann) window of width 1 / bands_per_octave in log2-frequency, weighted by local
+    log-frequency spacing so non-uniformly spaced points (such as linear FFT bins) remain unbiased.
+    """
+    f = np.asarray(freqs, dtype=np.float64)
+    db = np.asarray(mag_db, dtype=np.float64)
+    out = db.copy()
+    b = float(bands_per_octave)
+    if b <= 0 or f.size < 2:
+        return out
+    valid = np.isfinite(f) & (f > 0) & np.isfinite(db)
+    idx = np.flatnonzero(valid)
+    if idx.size < 2:
+        return out
+    u = np.log2(f[idx])
+    p = np.power(10.0, db[idx] / 10.0)
+    # Local log-frequency spacing per point (trapezoidal quadrature weights).
+    du = np.empty_like(u)
+    du[0] = u[1] - u[0]
+    du[-1] = u[-1] - u[-2]
+    if u.size > 2:
+        du[1:-1] = 0.5 * (u[2:] - u[:-2])
+    du = np.maximum(du, 1e-12)
+    half = 0.5 / b
+    lo = 0
+    hi = 0
+    n = u.size
+    smoothed = np.empty_like(p)
+    for i in range(n):
+        ui = u[i]
+        while lo < n and u[lo] < ui - half:
+            lo += 1
+        while hi < n and u[hi] <= ui + half:
+            hi += 1
+        seg_u = u[lo:hi]
+        w = 0.5 * (1.0 + np.cos(np.pi * (seg_u - ui) / half)) * du[lo:hi]
+        wsum = float(w.sum())
+        if wsum > 0:
+            smoothed[i] = float(np.dot(w, p[lo:hi])) / wsum
+        else:
+            smoothed[i] = p[i]
+    out[idx] = 10.0 * np.log10(np.maximum(smoothed, 1e-30))
+    return out

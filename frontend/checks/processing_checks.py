@@ -11,6 +11,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
+from scm_client.fra import smooth_fractional_octave  # noqa: E402
 from scm_client.monitor import OutputMonitor  # noqa: E402
 from scm_client.processing import (Scope, Spectrogram, Spectrum, fractional_octave_bands, segments_for_seconds,
                                    snap_to_fft_bin, window, window_enbw_bins)  # noqa: E402
@@ -681,6 +682,29 @@ def check_triggered_spectrum():
     check("segments unchanged after rejected block", sp.segments, 1, 0)
 
 
+def check_fra_smoothing():
+    print("FRA fractional-octave smoothing")
+    freqs = np.geomspace(20.0, 20000.0, 1000)
+    flat = np.full_like(freqs, -3.5)
+    check("smoothing 0 leaves response unchanged (max diff)",
+          float(np.max(np.abs(smooth_fractional_octave(freqs, flat, 0) - flat))), 0.0, 1e-12)
+    check("1/3-oct smoothing of flat -3.5 dB stays -3.5 dB (max diff)",
+          float(np.max(np.abs(smooth_fractional_octave(freqs, flat, 3) - flat))), 0.0, 1e-12)
+    # Narrow high-Q peak at 1 kHz: 1/3-oct attenuates it more than 1/24-oct.
+    peak = 12.0 * np.exp(-0.5 * (np.log2(freqs / 1000.0) / 0.01) ** 2)
+    s24 = smooth_fractional_octave(freqs, peak, 24)
+    s3 = smooth_fractional_octave(freqs, peak, 3)
+    i1k = int(np.argmin(np.abs(freqs - 1000.0)))
+    check("1/24-oct reduces narrow 12 dB peak (1 = yes)", float(0.0 < s24[i1k] < 12.0), 1.0, 0.0)
+    check("1/3-oct reduces narrow peak more than 1/24-oct (1 = yes)", float(s3[i1k] < s24[i1k]), 1.0, 0.0)
+    # NaN entries stay NaN without poisoning neighbours.
+    with_nan = flat.copy()
+    with_nan[500] = np.nan
+    s_nan = smooth_fractional_octave(freqs, with_nan, 6)
+    check("NaN stays NaN (1 = yes)", float(np.isnan(s_nan[500])), 1.0, 0.0)
+    check("neighbour of NaN stays -3.5 dB", float(s_nan[501]), -3.5, 1e-12)
+
+
 def main():
     check_spectrum()
     check_averaging()
@@ -688,6 +712,7 @@ def main():
     check_tone_bin_lock()
     check_fractional_octave()
     check_triggered_spectrum()
+    check_fra_smoothing()
     check_scope()
     check_scope_controls()
     check_spectrogram()
