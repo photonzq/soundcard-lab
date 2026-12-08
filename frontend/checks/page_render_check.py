@@ -40,7 +40,9 @@ FAILED = []
 def check(name, ok, detail=""):
     if not ok:
         FAILED.append(name)
-    print(f"  {'ok  ' if ok else 'FAIL'} {name}{': ' + detail if detail else ''}")
+    line = f"  {'ok  ' if ok else 'FAIL'} {name}{': ' + detail if detail else ''}"
+    enc = sys.stdout.encoding or "utf-8"  # a console that cannot show a character (such as theta) gets "?"
+    print(line.encode(enc, "replace").decode(enc))
 
 
 def engine_bin():

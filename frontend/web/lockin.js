@@ -10,7 +10,7 @@ const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot te
 const KIND_LOCKIN = 4;
 const LI_DEMODS = 8, LI_PLLS = 2, LI_MAX_FRAMES = 100000;
 const COLOURS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
-const INPUT_TEXT = {single: "", difference: "−"};
+const INPUT_TEXT = {single: "", difference: "-"};
 
 let ws = null;
 let delta = null, outChannels = 0;  // the gateway's offset record (state field delta) and the output's channels
@@ -98,16 +98,85 @@ function niceStep(range, n) {
 
 function fmt(v, step) {
     const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-    return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d).replace("-", "−");
+    return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d);
 }
+
+// Fixed-width numbers (interfaces.md, Section 9): a live value goes in a box `width` characters of the monospaced font
+// wide, right-aligned, so that it holds still as the value changes. The box adds no characters, so a copied value is
+// just the number; numbers use ASCII only (the hyphen-minus, "-" for a missing value, "inf").
+function fw(text, width) {
+    return `<span class="fw" style="width:${width}ch">${text}</span>`;
+}
+
+function fixedText(v, dec) {
+    if (v === null || v === undefined || Number.isNaN(v)) return "-";
+    if (!Number.isFinite(v)) return v > 0 ? "inf" : "-inf";
+    const t = v.toFixed(dec);
+    return /^-0(\.0*)?$/.test(t) ? t.slice(1) : t;  // no "-0.00"
+}
+
+// v with `dec` decimals in a box wide enough for `int` integer digits and, if `signed`, a sign.
+function fnum(v, int, dec, signed) {
+    const t = fixedText(v, dec);
+    return fw(t, Math.max((signed ? 1 : 0) + int + (dec > 0 ? dec + 1 : 0), t.length));
+}
+
+// Scientific notation of a fixed width for values that span many decades: sign, mantissa with `dec` decimals and a
+// signed two-digit exponent, "-3.2010e-04" (dec 4: 11 characters).
+function sciText(v, dec = 4) {
+    if (v === null || v === undefined || Number.isNaN(v)) return "-";
+    if (!Number.isFinite(v)) return v > 0 ? "inf" : "-inf";
+    const [m, e] = v.toExponential(dec).split("e");
+    const n = parseInt(e, 10);
+    return `${m}e${n < 0 ? "-" : "+"}${String(Math.abs(n)).padStart(2, "0")}`;
+}
+
+function fsci(v, dec = 4) {
+    return fw(sciText(v, dec), dec + 7);
+}
+
+// Automatic axis ranges in nice steps, with hysteresis, as in plot.js: niceCeil rounds up to 1, 2 or 5 times a power
+// of ten; niceRange gives `div` grid steps of one such size, centred on the data, holding lo to hi with some room, and
+// keeps the previous range `prev` while it still holds the data and the data fill at least a third of it.
+function niceCeil(x) {
+    const p = Math.pow(10, Math.floor(Math.log10(x)));
+    const m = x / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+}
+
+function niceRange(lo, hi, div, prev) {
+    if (!(hi - lo > 1e-9 * Math.max(1, Math.abs(lo)))) {
+        const pad = lo !== 0 ? Math.abs(lo) * 0.01 : 1e-5;  // a flat trace: 1 % of its value either side
+        lo -= pad; hi += pad;
+    }
+    if (prev && prev.ymin <= lo && prev.ymax >= hi && hi - lo >= (prev.ymax - prev.ymin) / 3) return prev;
+    let step = niceCeil((hi - lo) * 1.1 / div);
+    for (let k = 0; k < 8; k++) {
+        const ymin = step * Math.round((lo + hi) / 2 / step - div / 2), ymax = ymin + div * step;
+        if (ymin <= lo && ymax >= hi) return {ymin, ymax};
+        step = niceCeil(step * 1.01);  // the next of 1, 2, 5, 10
+    }
+    return {ymin: lo, ymax: hi};
+}
+
+// HTML (numbers in fixed-width boxes) as a node to append to a line built from text and status tags.
+function htmlSpan(html) {
+    const sp = document.createElement("span");
+    sp.innerHTML = html;
+    return sp;
+}
+
 
 function num(id, d) {
     const v = parseFloat($(id).value);
     return isFinite(v) ? v : d;
 }
 
-const g = (v, n) => Number.isFinite(v) ? v.toPrecision(n || 5).replace("-", "−") : "—";
-const dbfs = v => v > 0 ? (20 * Math.log10(v)).toFixed(2).replace("-", "−") : "−∞";
+const g = (v, n) => Number.isFinite(v) ? v.toPrecision(n || 5) : "-";  // settings and messages, not live values
+const dbfs = v => v > 0 ? (20 * Math.log10(v)).toFixed(2) : "-inf";
+const dbOf = v => v > 0 ? 20 * Math.log10(v) : -Infinity;  // for fnum: fixedText shows -Infinity as "-inf"
+const deg = rad => rad * 180 / Math.PI;
+let stripAuto = null, polarAuto = null, phasorAuto = null;  // automatic ranges last drawn, kept while they fit
 const strip = new Plot($("li-strip"), 14);
 const polar = new Plot($("li-polar"), 14);
 const phasor = new Plot($("li-phasor"), 8);
@@ -203,7 +272,7 @@ function describe(j) {
     if (engineOnly(j)) return "set before this gateway started: input and reference not known here";
     const dp = deltaProblem(j);
     const d = cfg.demods[j];
-    const inp = d.input === "difference" ? `in ${d.a + 1} − in ${d.b + 1}` : `in ${d.a + 1}`;
+    const inp = d.input === "difference" ? `in ${d.a + 1} - in ${d.b + 1}` : `in ${d.a + 1}`;
     const ref = d.ref === "oscillator" ? `oscillator ${g(d.freq_hz, 7)} Hz` :
         d.ref === "generator" ? `tone ${d.ref_index + 1}` : `PLL ${d.ref_index + 1}`;
     return `${inp}, ${ref}` + (d.harmonic > 1 ? `, harmonic ${d.harmonic}` : "") +
@@ -290,8 +359,8 @@ function showHistory() {
     const frames = cfg.history_frames, kept = cfg.history_kept;
     const parts = [];
     if (frames) parts.push(`room for ${frames} frames`);
-    if (kept !== undefined && kept !== null) parts.push(`${kept} kept so far`);
-    $("li-hist-info").textContent = parts.join(", ") + (cfg.history_capped ? " (shortened by the gateway's frame limit)" : "");
+    if (kept !== undefined && kept !== null) parts.push(`${fnum(kept, 8, 0, false)} kept so far`);
+    $("li-hist-info").innerHTML = parts.join(", ") + (cfg.history_capped ? " (shortened by the gateway's frame limit)" : "");
 }
 
 // ---- readouts -------------------------------------------------------------------------------------------------------
@@ -309,9 +378,13 @@ function showSnapshot(m) {
         const st = d.ref_missing ? ["no reference", "status-error"] : d.overload ? ["overload", "status-error"] :
             d.settled ? ["settled", "status-ok"] : ["settling", "status-warning"];
         const unit = isRatio(j) ? "ratio; dB" : "FS rms; dBFS";
-        const cells = [[`${j + 1}`, ""], [g(d.r), "num"], [dbfs(d.r), "num"], [(d.phase * 180 / Math.PI).toFixed(2), "num"],
-                       [g(d.x), "num"], [g(d.y), "num"], [`${g(d.mean_x, 4)} ± ${g(d.std_x, 2)}`, "num"],
-                       [`${g(d.mean_y, 4)} ± ${g(d.std_y, 2)}`, "num"], [g(d.ref_hz, 8), "num"], [g(d.enbw, 3), "num"],
+        // R, X, Y, means and deviations in scientific notation of one width; dB and degrees with 2 decimals, the
+        // reference and ENBW in hertz with 4 (interfaces.md, Section 9)
+        const cells = [[`${j + 1}`, ""], [sciText(d.r), "num"], [fixedText(dbOf(d.r), 2), "num"],
+                       [fixedText(deg(d.phase), 2), "num"], [sciText(d.x), "num"], [sciText(d.y), "num"],
+                       [`${sciText(d.mean_x)} +/- ${sciText(d.std_x, 1)}`, "num"],
+                       [`${sciText(d.mean_y)} +/- ${sciText(d.std_y, 1)}`, "num"], [fixedText(d.ref_hz, 4), "num"],
+                       [fixedText(d.enbw, 4), "num"],
                        [unit, ""], [describe(j), engineOnly(j) || deltaProblem(j) ? "status-warning" : ""], [st[0], st[1]]];
         const tr = document.createElement("tr");
         for (const [text, cls] of cells) {
@@ -349,9 +422,10 @@ function showSnapshot(m) {
         const line = document.createElement("p"), tag = document.createElement("span");
         tag.textContent = q.locked ? "locked" : "not locked";
         tag.className = q.locked ? "status-ok" : "status-warning";
-        line.append(`PLL ${p + 1} on input ${q.channel + 1}: `, tag,
-                    `, ${g(q.freq_hz, 10)} Hz, phase error ${g(q.phase_err, 2)} rad rms, amplitude ${dbfs(q.amplitude)} dBFS` +
-                    (q.locked ? `, locked for ${q.locked_s.toFixed(1)} s` : ""));
+        line.append(`PLL ${p + 1} on input ${q.channel + 1}: `, tag, htmlSpan(
+                    `, ${fnum(q.freq_hz, 5, 4, false)} Hz, phase error ${fnum(q.phase_err, 1, 4, false)} rad rms, ` +
+                    `amplitude ${fnum(dbOf(q.amplitude), 3, 2, true)} dBFS` +
+                    (q.locked ? `, locked for ${fnum(q.locked_s, 6, 1, false)} s` : "")));
         pl.appendChild(line);
     }
     const on = m.demods.find(d => d.enabled);
@@ -409,14 +483,18 @@ function drawStrip() {
             if (t[i] < t0) continue;
             for (const [j, w] of lines) { const y = value(v[i], j, w); if (y < lo) lo = y; if (y > hi) hi = y; }
         }
-        if (!(hi > lo)) { const c = Number.isFinite(lo) ? lo : 0, d = Math.abs(c) * 1e-3 || 1e-6; lo = c - d; hi = c + d; }
-        const pad = (hi - lo) * 0.05; lo -= pad; hi += pad;
+        if (!Number.isFinite(lo)) { lo = 0; hi = 0; }
+        const key = show + lines.map(([j, w]) => `${j}${w}`).join(",");
+        if (!stripAuto || stripAuto.key !== key) stripAuto = null;  // other quantities: a fresh range
+        const r = niceRange(lo, hi, 5, stripAuto);
+        stripAuto = {ymin: r.ymin, ymax: r.ymax, key};
+        lo = r.ymin; hi = r.ymax;
     }
     const X = s => (s - t0) / (t1 - t0) * P.pw, Y = y => (hi - y) / (hi - lo) * P.ph;
     const sx = niceStep(t1 - t0, 6);
     for (let s = Math.ceil((t0 - t1) / sx) * sx; s <= 0; s += sx) P.gridX(X(t1 + s), fmt(s, sx));
-    const sy = show === "theta" ? 45 : niceStep(hi - lo, 5);
-    for (let y = Math.ceil(lo / sy) * sy; y <= hi; y += sy) P.gridY(Y(y), fmt(y, sy));
+    const sy = show === "theta" ? 45 : (hi - lo) / 5;
+    for (let y = Math.ceil(lo / sy - 1e-9) * sy; y <= hi + sy * 1e-9; y += sy) P.gridY(Y(y), fmt(y, sy));
     P.clip();
     const c = P.ctx;
     lines.forEach(([j, w], k) => {
@@ -440,7 +518,7 @@ function drawStrip() {
         c.fillText(`${name[w]} ${j + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k);
     });
     P.frame("s (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on));
-    $("li-chart-info").textContent = holding ? "held" : `${t.length} points`;
+    $("li-chart-info").innerHTML = holding ? "held" : `${fnum(t.length, 7, 0, false)} points`;
 }
 
 // The square plot area of a plot: the largest square inside its margins, centred; background and frame in it only.
@@ -491,17 +569,22 @@ function drawPolar() {
         if (t[i] < t0) continue;
         for (const j of on) r = Math.max(r, Math.abs(v[i][2 * j]), Math.abs(v[i][2 * j + 1]));
     }
-    r = (r || 1e-6) * 1.1;
+    const div = sq.side < 260 ? 2 : 4;  // fewer labels on a narrow plot, so that they do not touch
+    polarAuto = niceRange(-(r || 1e-6), r || 1e-6, div, polarAuto);
+    r = polarAuto.ymax;
     const X = x => sq.ox + (x + r) / (2 * r) * sq.side, Y = y => sq.oy + (r - y) / (2 * r) * sq.side;
-    const s = niceStep(2 * r, sq.side < 260 ? 3 : 4);  // fewer labels on a narrow plot, so that they do not touch
+    const s = 2 * r / div;
     c.lineWidth = 1;
-    for (let q = Math.ceil(-r / s) * s; q <= r; q += s) {
+    for (let q = Math.ceil(-r / s - 1e-9) * s; q <= r + s * 1e-9; q += s) {
         const px = Math.round(X(q)) + 0.5, py = Math.round(Y(q)) + 0.5;
         c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
         c.beginPath(); c.moveTo(px, sq.oy); c.lineTo(px, sq.oy + sq.side); c.stroke();
         c.beginPath(); c.moveTo(sq.ox, py); c.lineTo(sq.ox + sq.side, py); c.stroke();
         c.fillStyle = cssVar("--text2");
-        c.textAlign = "center"; c.textBaseline = "top"; c.fillText(fmt(q, s), px, sq.oy + sq.side + 6);
+        // the bottom labels centred on their grid lines, but kept inside the canvas: the range ends on a grid line
+        const lab = fmt(q, s), half = c.measureText(lab).width / 2 + 2;
+        c.textAlign = "center"; c.textBaseline = "top";
+        c.fillText(lab, Math.max(half, Math.min(P.w - half, px)), sq.oy + sq.side + 6);
         c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(fmt(q, s), sq.ox - 6, py);
     }
     c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip();
@@ -546,7 +629,11 @@ function drawPhasor() {
     let rmax = 0;
     for (const j of on) rmax = Math.max(rmax, snap.demods[j].r);
     // the scale: the next grid step above the largest R, so that every arrow ends inside the outer circle
-    const step = niceStep((rmax || 1e-6) * 1.05, 4), rs = Math.ceil((rmax || 1e-6) * 1.05 / step) * step;
+    if (!phasorAuto || rmax > phasorAuto.rs || rmax < phasorAuto.rs / 3) {
+        const st = niceStep((rmax || 1e-6) * 1.05, 4);
+        phasorAuto = {step: st, rs: Math.ceil((rmax || 1e-6) * 1.05 / st) * st};
+    }
+    const {step, rs} = phasorAuto;
     c.lineWidth = 1;
     for (let q = step; q <= rs * (1 + 1e-9); q += step) {
         c.strokeStyle = cssVar(q >= rs * (1 - 1e-9) ? "--frame" : "--grid");
@@ -564,7 +651,7 @@ function drawPhasor() {
             c.fillStyle = cssVar("--text2");
             c.textAlign = a === 0 ? "left" : a === 180 ? "right" : "center";
             c.textBaseline = a === 90 ? "bottom" : a === 270 ? "top" : "middle";
-            c.fillText(`${a > 180 ? a - 360 : a}°`.replace("-", "−"), cx + (rad + 4) * ca, cy - (rad + 4) * sa);  // outside the circle
+            c.fillText(`${a > 180 ? a - 360 : a}°`, cx + (rad + 4) * ca, cy - (rad + 4) * sa);  // outside the circle
         }
     }
     if (!on.length) { squareMessage(P, sq, "no demodulator on"); return; }
@@ -705,8 +792,9 @@ function showFeedbackSnapshot(m) {
         const line = document.createElement("div"), tag = document.createElement("span");
         tag.textContent = f.valid ? "valid" : "settling";
         tag.className = f.valid ? "status-ok" : "status-warning";
-        line.append(`Fast ${j + 1}: R ${g(f.r)} (${dbfs(f.r)} dBFS), θ ${(f.phase * 180 / Math.PI).toFixed(2)}°, ` +
-                    `X ${g(f.x)}, Y ${g(f.y)}, ENBW ${g(f.enbw, 3)} Hz; `, tag);
+        line.append(htmlSpan(`Fast ${j + 1}: R ${fsci(f.r)} (${fnum(dbOf(f.r), 3, 2, true)} dBFS), ` +
+                    `θ ${fnum(deg(f.phase), 3, 2, true)}°, X ${fsci(f.x)}, Y ${fsci(f.y)}, ` +
+                    `ENBW ${fnum(f.enbw, 3, 4, false)} Hz; `), tag);
         fr.appendChild(line);
     });
     const c = m.ctl, cr = $("li-c-read");
@@ -718,8 +806,8 @@ function showFeedbackSnapshot(m) {
     tag.textContent = txt;
     tag.className = cls;
     const unit = c.quantity === "phase" ? "rad" : "FS rms";
-    cr.append(tag, `; measured ${g(c.measured)} ${unit}, error ${g(c.error)} ${unit}, ` +
-              `${c.actuator} ${g(c.output)} ${ACT_UNITS[c.actuator]}`);
+    cr.append(tag, htmlSpan(`; measured ${fsci(c.measured)} ${unit}, error ${fsci(c.error)} ${unit}, ` +
+              `${c.actuator} ${fsci(c.output)} ${ACT_UNITS[c.actuator]}`));
 }
 
 $("li-f-n").addEventListener("change", () => loadFast(fbIndex()));
@@ -755,6 +843,7 @@ $("li-hold").addEventListener("click", () => {
 $("li-clear").addEventListener("click", () => {
     chart.t = [];
     chart.v = [];
+    stripAuto = polarAuto = null;  // the axes start afresh with the new history
     requestDraw();
 });
 ["li-quantity", "li-span", "li-persist", "li-fade"].forEach(id => $(id).addEventListener("change", requestDraw));

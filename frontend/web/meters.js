@@ -123,7 +123,15 @@ function valueOf(p) {
 }
 
 function format(v, digits) {
-    return v === null ? "–" : v.toFixed(digits).replace("-", "−");
+    return v === null ? "-" : fixedText(v, digits);
+}
+
+// The panel's value in a fixed-width box (interfaces.md, Section 9): integer digits and sign by the unit's range, the
+// panel's own decimals, so that the number holds still; a value beyond the range widens the box.
+const UNIT_WIDTH = {dBFS: [3, true], dB: [3, true], FS: [1, true], ratio: [3, false], Hz: [5, false], "%": [3, false]};
+function valueBox(v, unit, digits) {
+    const [int, signed] = UNIT_WIDTH[unit] || [4, true];
+    return fnum(v, int, digits, signed);
 }
 
 function addPanel(p, store = true) {
@@ -141,7 +149,7 @@ function addPanel(p, store = true) {
             <button type="button" class="meter-set" title="Settings" aria-label="Settings">⚙</button>
             <button type="button" class="meter-close" title="Close" aria-label="Close">✕</button>
         </div>
-        <div class="meter-value"><span class="num">–</span><span class="unit small"></span></div>
+        <div class="meter-value"><span class="num">-</span><span class="unit small"></span></div>
         <canvas hidden></canvas>
         <div class="meter-settings small" hidden>
             <label>Channel</label><select data-f="ch"></select>
@@ -242,7 +250,7 @@ function drawHistory(p) {
 
 function render(p) {
     const v = valueOf(p);
-    p.el.querySelector(".meter-value .num").textContent = format(v, p.digits);
+    p.el.querySelector(".meter-value .num").innerHTML = valueBox(v, p.unit, p.digits);
     drawHistory(p);
 }
 
@@ -272,8 +280,8 @@ function showMeters(m) {
         refillChannels();
     }
     const c = m.channels.find(x => x.clipped);
-    $("mt-info").textContent = `${channels} input channel${channels === 1 ? "" : "s"}; interval ` +
-        `${(m.interval_s * 1000).toFixed(0)} ms; Leq over ${m.channels.length ? m.channels[0].leq_seconds.toFixed(1) : 0} s` +
+    $("mt-info").innerHTML = `${channels} input channel${channels === 1 ? "" : "s"}; interval ` +
+        `${(m.interval_s * 1000).toFixed(0)} ms; Leq over ${fnum(m.channels.length ? m.channels[0].leq_seconds : 0, 6, 1, false)} s` +
         (c ? "; a channel reached full scale" : "") + (m.channels.some(x => x.break) ? "; a break in the data" : "");
     onUpdate("meters");
 }
@@ -422,6 +430,8 @@ function tracePath(P, X, Y, tr, i0) {
     flush();
 }
 
+const trendAuto = new Map();  // unit -> the automatic range last drawn
+
 function drawTrend() {
     const P = trendPlot;
     if (!P || !P.visible) return;
@@ -441,15 +451,17 @@ function drawTrend() {
     const k = span >= 300 ? 60 : 1, xs = niceStep(span / k, 6);
     const X = t => (t - t0) / span * P.pw;
     for (let u = -Math.floor(span / k / xs + 1e-9) * xs; u <= 1e-9; u += xs) P.gridX(X(now + u * k), fmt(u, xs));
+    // each unit's axis in 5 nice steps, kept while its traces still fit (niceRange in plot.js)
     const scales = axes.map(a => {
         if (!(a.hi >= a.lo)) return null;  // no value in the span yet
-        const pad = a.hi > a.lo ? 0.05 * (a.hi - a.lo) : Math.max(Math.abs(a.hi) * 0.01, 1e-6);
-        const lo = a.lo - pad, hi = a.hi + pad, step = niceStep(hi - lo, 5);
+        const r = niceRange(a.lo, a.hi, 5, trendAuto.get(a.unit));
+        trendAuto.set(a.unit, r);
+        const lo = r.ymin, hi = r.ymax, step = (hi - lo) / 5;
         return {lo, hi, step, Y: v => P.ph - (v - lo) / (hi - lo) * P.ph};
     });
     const ticks = s => {
         const out = [];
-        for (let v = Math.ceil(s.lo / s.step) * s.step; v <= s.hi + 1e-12; v += s.step) out.push(v);
+        for (let k = Math.ceil(s.lo / s.step - 1e-6); k * s.step <= s.hi + s.step * 1e-6; k++) out.push(k * s.step);
         return out;
     };
     if (scales[0]) for (const v of ticks(scales[0])) P.gridY(scales[0].Y(v), fmt(v, scales[0].step));

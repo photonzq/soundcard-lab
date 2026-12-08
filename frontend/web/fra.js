@@ -98,9 +98,10 @@ function showStatus(next) {
     if (next.run < status.run) return;
     status = next;
     const missing = result?.run === next.run ? result.rows[1].filter(value => value === null).length : 0;
-    message.textContent = next.phase === "measuring" && next.message === "Measuring stepped sine." ?
-        "Measured " + next.done + " of " + next.total + " steps." :
-        (next.message || "") + (missing ? " " + missing + " points had insufficient signal." : "");
+    // the step counts in fixed-width boxes (interfaces.md, Section 9); the gateway's own messages stay text
+    if (next.phase === "measuring" && next.message === "Measuring stepped sine.")
+        message.innerHTML = "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps.";
+    else message.textContent = (next.message || "") + (missing ? " " + missing + " points had insufficient signal." : "");
     message.className = "small" + (next.phase === "failed" ? " status-error" : "");
     showState();
 }
@@ -421,10 +422,12 @@ function redraw() {
             const val = traces.map((trace, i) => {
                 const value = trace[cursor];
                 const label = item.labels ? item.labels[i] : (dual && traces.length > 1 ? "H" + (i + 1) + " " : "");
-                return label + (Number.isFinite(value) ? value.toFixed(2) + " " + item.unit : "unavailable");
+                return label + fnum(Number.isFinite(value) ? value : null, 4, 2, true) + " " + item.unit;
             });
-            item.readout.textContent = frequencies[cursor].toPrecision(5) + " Hz · " + val.join(" · ");
-        } else item.readout.textContent = "";
+            // fixed-width fields (interfaces.md, Section 9): hertz with one decimal, values with two, "-" where a
+            // point has no value
+            item.readout.innerHTML = fnum(frequencies[cursor], 5, 1, false) + " Hz, " + val.join(", ");
+        } else item.readout.innerHTML = "";
         p.unclip();
     }
 }

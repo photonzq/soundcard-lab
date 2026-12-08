@@ -34,16 +34,23 @@ function inputRate() {
 }
 
 let lastScopeY = {ymin: -1, ymax: 1};
+let scopeAuto = null;  // the automatic range last drawn, kept while it still fits (niceRange)
 let dragTrig = null;  // null, "tlevel", "twlow", or "twhigh"
 let dragTrigLastSend = 0;
 
 function scopeYBounds(frame) {
     const mode = $("vrange").value;
     if (mode !== "auto") {
+        scopeAuto = null;
         const vr = parseFloat(mode) || 1;
         return {ymin: -vr, ymax: vr};
     }
-    if (!frame || !frame.data || frame.data.length === 0) return {ymin: -1, ymax: 1};
+    scopeAuto = scopeAutoRange(frame);
+    return scopeAuto;
+}
+
+function scopeAutoRange(frame) {
+    if (!frame || !frame.data || frame.data.length === 0) return scopeAuto || {ymin: -1, ymax: 1};
     let lo = Infinity, hi = -Infinity;
     const d = frame.data;
     for (let i = 0; i < d.length; i++) {
@@ -51,15 +58,8 @@ function scopeYBounds(frame) {
         if (v < lo) lo = v;
         if (v > hi) hi = v;
     }
-    if (!isFinite(lo) || !isFinite(hi)) return {ymin: -1, ymax: 1};
-    const span = hi - lo;
-    if (span < 1e-6) {
-        const mid = 0.5 * (lo + hi);
-        const pad = Math.max(1e-5, Math.abs(mid) * 0.1);
-        return {ymin: mid - pad, ymax: mid + pad};
-    }
-    const pad = 0.1 * span;
-    return {ymin: lo - pad, ymax: hi + pad};
+    if (!isFinite(lo) || !isFinite(hi)) return scopeAuto || {ymin: -1, ymax: 1};
+    return niceRange(lo, hi, 8, scopeAuto);  // 8 grid steps, as drawScope draws them
 }
 
 function drawScope() {
@@ -755,13 +755,13 @@ function showState(m) {
     if (!synced) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;
-        $("tlevel").value = m.scope.level;
+        $("tlevel").value = fixedText(m.scope.level, 3);
         $("tslope").value = m.scope.slope;
         $("tpos").value = String(m.scope.position);
         $("tholdoff").value = m.scope.holdoff * 1000;
         $("ttype").value = m.scope.type;
         $("thyst").value = m.scope.hysteresis;
-        $("twlow").value = m.scope.low; $("twhigh").value = m.scope.high; $("twwhen").value = m.scope.window_when;
+        $("twlow").value = fixedText(m.scope.low, 3); $("twhigh").value = fixedText(m.scope.high, 3); $("twwhen").value = m.scope.window_when;
         $("tpneg").value = m.scope.pulse_negative ? "1" : "0"; $("tpcond").value = m.scope.pulse_condition;
         $("tpmin").value = m.scope.width_min * 1000; $("tpmax").value = m.scope.width_max * 1000;
         $("tgtone").value = String(m.scope.gen_tone); $("tgphase").value = m.scope.gen_phase_deg;
@@ -855,50 +855,58 @@ function showReadout(m) {
     const dec = Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(bin))));
     $("peaks").innerHTML = m.peaks.map(p =>
         `<p><span style="color: var(${TRACES[p.channel % TRACES.length]})">Channel ${p.channel + 1}</span>: largest ` +
-        `tone ${p.freq_hz.toFixed(dec)} Hz, ${p.level_dbfs.toFixed(2).replace("-", "−")} dBFS</p>`).join("");
+        `tone ${fnum(p.freq_hz, 5, dec, false)} Hz, ${fnum(p.level_dbfs, 3, 2, true)} dBFS</p>`).join("");
     let si;
     if (m.run_state === "stopped") si = "stopped";
     else if (m.run_state === "armed") si = "single: waiting for a trigger";
     else si = $("tmode").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
-    if (m.missed_frames) si += `, ${m.missed_frames} frames missed by the gateway`;
-    $("scope-info").textContent = si;
-    // Averaging and, with the cross-spectrum on, how far noise the two channels do not share has gone down.
+    if (m.missed_frames) si += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
+    $("scope-info").innerHTML = si;
+    // Averaging and, with the cross-spectrum on, how far noise the two channels do not share has gone down. The counts
+    // and seconds sit in fixed-width boxes (interfaces.md, Section 9).
     const sp = state ? state.spectrum : null;
     if (!sp) return;
-    const n = m.segments, N = m.target, secs = m.data_seconds !== undefined ? m.data_seconds.toFixed(1) : "?";
-    let as;
-    if (sp.average === "none") as = "Latest FFT frame only";
-    else if (sp.average === "peak") as = `Peak hold over ${n} FFT frames`;
-    else if (sp.average === "exponential") as = `Exponential, time constant ${N} FFT frames; ${n} so far`;
-    else if (N > 0) as = `Linear: ${n} of ${N} FFT frames (${secs} s of data)`;
-    else as = `Linear: ${n} FFT frames (${secs} s of data), until stopped`;
-    if (m.complete) as += ", complete";
-    else if (m.hold) as += ", stopped";
-    $("avg-state").textContent = as;
-    $("avg-sum").textContent = "Averaging: " + as.replace(/^Linear: /, "linear, ").replace(/^./, ch => ch.toLowerCase());
+    // The boxes are as wide as the target count (4 digits without one), so that the sentence has no wide gaps; the
+    // folded box's summary line, in the system font, gets the same text without boxes.
+    const cw = m.target > 0 ? String(Math.round(m.target)).length : 4;
+    const avgText = box => {
+        const n = box(m.segments, cw, 0), N = box(m.target, cw, 0), secs = box(m.data_seconds, 3, 1);
+        let t;
+        if (sp.average === "none") t = "Latest FFT frame only";
+        else if (sp.average === "peak") t = `Peak hold over ${n} FFT frames`;
+        else if (sp.average === "exponential") t = `Exponential, time constant ${N} FFT frames; ${n} so far`;
+        else if (m.target > 0) t = `Linear: ${n} of ${N} FFT frames (${secs} s of data)`;
+        else t = `Linear: ${n} FFT frames (${secs} s of data), until stopped`;
+        if (m.complete) t += ", complete";
+        else if (m.hold) t += ", stopped";
+        return t;
+    };
+    const as = avgText((v, int, dec) => fnum(v, int, dec, false)), plain = avgText((v, int, dec) => fixedText(v, dec));
+    $("avg-state").innerHTML = as;
+    $("avg-sum").textContent = "Averaging: " + plain.replace(/^Linear: /, "linear, ").replace(/^./, ch => ch.toLowerCase());
     lastHold = !!m.hold;
     $("avg-hold").textContent = lastHold ? "Continue" : "Stop";
     $("avg-hold").hidden = !!m.complete;  // a complete average takes no more segments: only Restart applies
     let ci = "";
-    if (sp.cross !== "off" && n > 0) {
-        // Equivalent number of averages: the linear mean of n segments; an exponential average of time constant N
-        // settles at 2N - 1. The uncorrelated part falls as 1 / sqrt(m), 5 dB per tenfold more segments.
-        const mEq = sp.average === "none" ? 1 : (sp.average === "exponential" && n > N ? 2 * N - 1 : n);
+    const nSeg = m.segments, nTarget = m.target;
+    // Equivalent number of averages: the linear mean of n segments; an exponential average of time constant N
+    // settles at 2N - 1. The uncorrelated part falls as 1 / sqrt(m), 5 dB per tenfold more segments.
+    const mEq = sp.average === "none" ? 1 : (sp.average === "exponential" && nSeg > nTarget ? 2 * nTarget - 1 : nSeg);
+    if (sp.cross !== "off" && nSeg > 0) {
         ci = `Cross-spectrum of channels ${sp.pair[0] + 1} and ${sp.pair[1] + 1} (${sp.cross === "real" ? "real part" : "magnitude"}): ` +
-             `noise the two channels do not share is about ${(5 * Math.log10(mEq)).toFixed(1)} dB below one channel's ` +
-             `own floor after ${mEq} FFT frames (5 dB for every tenfold more; a little less with overlapping segments). ` +
-             `Noise they share stays.`;
+             `noise the two channels do not share is about ${fnum(5 * Math.log10(mEq), 2, 1, false)} dB below one channel's ` +
+             `own floor after ${fnum(mEq, 6, 0, false)} FFT frames (5 dB for every tenfold more; a little less with ` +
+             `overlapping segments). Noise they share stays.`;
     }
-    $("cross-info").textContent = ci;
+    $("cross-info").innerHTML = ci;
     if (ci) {
-        const mEq = sp.average === "none" ? 1 : (sp.average === "exponential" && n > N ? 2 * N - 1 : n);
         crossFields(`; uncorrelated noise about ${(5 * Math.log10(mEq)).toFixed(1)} dB down`);
     }
     showMeasurements(m);
 }
 
 function cell(v, digits) {
-    return v === null || v === undefined ? "–" : Number(v).toFixed(digits).replace("-", "−");
+    return v === null || v === undefined ? "-" : fixedText(Number(v), digits);
 }
 
 // Intermodulation rows of the spectrum table, shown when a channel holds two tones (notes/framework/interfaces.md,
@@ -941,7 +949,7 @@ function showMeasurements(m) {
         row("Noise, A-weighted (dBFS)", sp, x => cell(x.noise_a_dbfs, 1)) +
         row("SNR, A-weighted (dB)", sp, x => cell(x.snr_a_db, 1)) +
         (sp.some(x => x && x.dynamic_range_db != null) ?
-            row("Dynamic range, tone at −60 dBFS (dB)", sp, x => cell(x.dynamic_range_db, 1)) +
+            row("Dynamic range, tone at -60 dBFS (dB)", sp, x => cell(x.dynamic_range_db, 1)) +
             row("Dynamic range, A-weighted (dB)", sp, x => cell(x.dynamic_range_a_db, 1)) : "") +
         row("H2 (dBc)", sp, h(2)) + row("H3 (dBc)", sp, h(3)) + row("H4 (dBc)", sp, h(4)) + row("H5 (dBc)", sp, h(5)) +
         (sp.some(x => x && x.intermod) ? intermodRows(row, sp) : "") +
@@ -1120,10 +1128,10 @@ function scopeYToValue(y) {
 }
 
 function setDraggedTrigger(id, v) {
-    let val = Math.round(v * 10000) / 10000;
+    let val = Math.round(v * 1000) / 1000;  // three decimals of full scale, shown as such (interfaces.md, Section 9)
     if (id === "twlow") val = Math.min(val, num("twhigh", 0.5));
     else if (id === "twhigh") val = Math.max(val, num("twlow", -0.5));
-    $(id).value = String(val);
+    $(id).value = fixedText(val, 3);
 }
 
 function scopeTriggerDraggable() {
@@ -1195,8 +1203,9 @@ scopePlot.canvas.addEventListener("pointercancel", endTriggerDrag);
 // trace's value there. The draw functions record their axis mapping (scopeMap, specMap, sgMap), so that the readout
 // reads the axes exactly as they were drawn.
 let hover = null;  // {plot: "scope" | "spectrum" | "spectrogram", x, y}, in CSS pixels of the canvas
-const minus = t => t.replace(/-/g, "\u2212");
-const hzText = f => f >= 1000 ? (f / 1000).toPrecision(5) + " kHz" : f.toPrecision(4) + " Hz";
+// Each number sits in a fixed-width box (fnum), frequencies always in hertz with one decimal, levels in dBFS with one
+// decimal, so the readout holds still while the pointer moves; fields are separated by commas.
+const hzField = f => fnum(f, 5, 1, false) + " Hz";
 
 function crosshair(P) {
     const c = P.ctx;
@@ -1215,60 +1224,61 @@ function crosshair(P) {
 
 function scopeCursor() {
     const out = $("scope-cursor");
-    if (!hover || hover.plot !== "scope" || !scopeMap) { out.textContent = ""; return; }
+    if (!hover || hover.plot !== "scope" || !scopeMap) { out.innerHTML = ""; return; }
     const P = scopePlot, {x0, span, ymin, ymax, xs, xUnit} = scopeMap;
     crosshair(P);
     const t = x0 + (hover.x - P.m.l) / P.pw * span, v = ymax - (hover.y - P.m.t) / P.ph * (ymax - ymin);
-    const parts = [(t * xs).toFixed(Math.max(0, 3 - Math.floor(Math.log10(span * xs)))) + " " + xUnit,
-                   v.toPrecision(4) + " FS"];
+    // The time takes its decimals from the span (fixed for one span), the values four decimals of full scale.
+    const parts = [fnum(t * xs, 4, Math.max(0, 3 - Math.floor(Math.log10(span * xs))), true) + " " + xUnit,
+                   fnum(v, 1, 4, true) + " FS"];
     const f = scopeFrame;
     if (f) {
         for (let ch = 0; ch < f.channels; ch++) {
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
             if (f.flags & 1) {  // minimum-maximum pairs
                 const n = f.points / 2, i = Math.max(0, Math.min(n - 1, Math.floor((t - f.x0) / f.dx)));
-                parts.push(`Ch ${ch + 1} ${d[2 * i].toPrecision(4)} to ${d[2 * i + 1].toPrecision(4)}`);
+                parts.push(`Ch ${ch + 1} ${fnum(d[2 * i], 1, 4, true)} to ${fnum(d[2 * i + 1], 1, 4, true)}`);
             } else {
                 const i = Math.max(0, Math.min(f.points - 1, Math.round((t - f.x0) / f.dx)));
-                parts.push(`Ch ${ch + 1} ${d[i].toPrecision(4)}`);
+                parts.push(`Ch ${ch + 1} ${fnum(d[i], 1, 4, true)}`);
             }
         }
     }
-    out.textContent = minus(parts.join(" · "));
+    out.innerHTML = parts.join(", ");
 }
 
 function specCursor() {
     const out = $("spec-cursor");
-    if (!hover || hover.plot !== "spectrum" || !specMap) { out.textContent = ""; return; }
+    if (!hover || hover.plot !== "spectrum" || !specMap) { out.innerHTML = ""; return; }
     const P = specPlot, {ax, top, bottom} = specMap;
     crosshair(P);
     const fr = ax.at((hover.x - P.m.l) / P.pw), db = top - (hover.y - P.m.t) / P.ph * (top - bottom);
-    const parts = [hzText(fr), db.toFixed(1) + " dBFS"];
+    const parts = [hzField(fr), fnum(db, 3, 1, true) + " dBFS"];
     const f = specFrame;
     if (f) {
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;
         const i = Math.max(0, Math.min(f.points - 1, Math.round((fr - f.x0) / f.dx)));
         for (let ch = 0; ch < f.channels; ch++)
-            parts.push(`${ch === crossRow ? "Cross" : "Ch " + (ch + 1)} ${f.data[ch * f.points + i].toFixed(1)} dBFS`);
+            parts.push(`${ch === crossRow ? "Cross" : "Ch " + (ch + 1)} ${fnum(f.data[ch * f.points + i], 3, 1, true)} dBFS`);
     }
-    out.textContent = minus(parts.join(" · "));
+    out.innerHTML = parts.join(", ");
 }
 
 function sgCursor() {
     const out = $("sgram-cursor");
-    if (!hover || hover.plot !== "spectrogram" || !sgMap) { out.textContent = ""; return; }
+    if (!hover || hover.plot !== "spectrogram" || !sgMap) { out.innerHTML = ""; return; }
     const P = sgramPlot, {waterfall, ax, span} = sgMap;
     crosshair(P);
     const u = waterfall ? (hover.x - P.m.l) / P.pw : 1 - (hover.y - P.m.t) / P.ph;
     const age = (waterfall ? (hover.y - P.m.t) / P.ph : 1 - (hover.x - P.m.l) / P.pw) * span;
-    const fr = ax.at(u), parts = [hzText(fr), (-age).toFixed(2) + " s"];
+    const fr = ax.at(u), parts = [hzField(fr), fnum(-age, 3, 2, true) + " s"];
     const k = Math.floor(age / sg.rowInterval);
     if (sg.count > 0 && k >= 0 && k < sg.count) {
         const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
         const bin = Math.max(0, Math.min(sg.bins - 1, Math.round(fr / sg.dx)));
-        parts.push(sg.rows[slot * sg.bins + bin].toFixed(1) + " dBFS");
+        parts.push(fnum(sg.rows[slot * sg.bins + bin], 3, 1, true) + " dBFS");
     }
-    out.textContent = minus(parts.join(" · "));
+    out.innerHTML = parts.join(", ");
 }
 
 for (const [name, P] of [["scope", scopePlot], ["spectrum", specPlot], ["spectrogram", sgramPlot]]) {

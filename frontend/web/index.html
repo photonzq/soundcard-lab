@@ -161,13 +161,13 @@
                     <option value="either">Either</option>
                 </select>
                 <label for="tlevel" data-trig="edge pulse">Trigger level (FS)</label>
-                <input id="tlevel" data-trig="edge pulse" type="number" min="-1" max="1" step="0.01" value="0">
+                <input id="tlevel" data-trig="edge pulse" type="number" min="-1" max="1" step="0.001" value="0.000">
                 <label for="thyst" data-trig="edge window pulse">Hysteresis (FS)</label>
                 <input id="thyst" data-trig="edge window pulse" type="number" min="0" max="1" step="0.001" value="0">
                 <label for="twlow" data-trig="window">Window low (FS)</label>
-                <input id="twlow" data-trig="window" type="number" min="-1" max="1" step="0.01" value="-0.5">
+                <input id="twlow" data-trig="window" type="number" min="-1" max="1" step="0.001" value="-0.500">
                 <label for="twhigh" data-trig="window">Window high (FS)</label>
-                <input id="twhigh" data-trig="window" type="number" min="-1" max="1" step="0.01" value="0.5">
+                <input id="twhigh" data-trig="window" type="number" min="-1" max="1" step="0.001" value="0.500">
                 <label for="twwhen" data-trig="window">Fires when the signal</label>
                 <select id="twwhen" data-trig="window">
                     <option value="exit" selected>leaves the window</option>

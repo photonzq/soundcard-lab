@@ -49,7 +49,9 @@
         </details>`;
 
     const esc = t => String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
-    const fix = (v, d) => v === null || v === undefined ? "–" : Number(v).toFixed(d);
+    const fix = (v, d) => v === null || v === undefined ? "-" : Number(v).toFixed(d);
+    // a live number in a fixed-width box of the monospaced font, adding no characters (interfaces.md, Section 9)
+    const box = (t, w) => `<span class="fw" style="width:${w}ch">${t}</span>`;
     const STREAM_NAMES = {"input": "input", "output": "output", "input,output": "input and output"};
 
     function send(m) {
@@ -89,10 +91,10 @@
             }
             for (const s of r.streams) {
                 const what = (s.file || "").split("_").pop();
-                let st = s.ended ? s.ended :
-                    `${fix(s.seconds, 1)} s, ${s.frames_missed || 0} missed, queue ${fix(s.queue_seconds, 2)} s`;
-                if (s.error) st += `; ${s.error}`;
-                out.push(`<div class="small">${esc(what)}: ${esc(st)}</div>`);
+                let st = s.ended ? esc(s.ended) : `${box(fix(s.seconds, 1), 7)} s, ${box(s.frames_missed || 0, 6)} ` +
+                    `missed, queue ${box(fix(s.queue_seconds, 2), 5)} s`;
+                if (s.error) st += `; ${esc(s.error)}`;
+                out.push(`<div class="small">${esc(what)}: ${st}</div>`);
             }
         }
         for (const name of starting) out.push(line(esc(name), "<span class=\"small\">starting</span>"));

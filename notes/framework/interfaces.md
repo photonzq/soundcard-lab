@@ -688,6 +688,46 @@ values have it already. The canvases take the same list (`FONT` in `plot.js` and
 headings and explanations keep the system font. A new page or readout follows the same rule: a value goes in an
 element of class `value` (or a readout table), and canvas text uses `FONT`.
 
+A live number also keeps a fixed number of digits, so that it does not move as it changes. The user set three
+conditions: no padding characters (spaces or zeros added to fill a width would travel with a copied value into other
+programs), ASCII wherever possible, and three decimals for the trigger level. The page meets them as follows.
+
+- **The width comes from a box, not from characters.** `fw(text, width)` in `plot.js` (copied in `lockin.js`) puts the
+  text in a `span` of class `fw`, an inline block `width` characters of the monospaced font wide, with the text
+  right-aligned. `fnum(v, int, dec, signed)` gives `v` with `dec` decimals in a box wide enough for `int` integer digits
+  and, if `signed`, a sign; a value that needs more room widens its box rather than being cut. Copying the value copies
+  only the number.
+- **ASCII only in numbers.** The minus is the hyphen-minus `-` (no U+2212), a missing value is `-`, an infinite one
+  `inf` or `-inf` (`fixedText`), and `-0.00` is shown as `0.00`. Separators between fields in a readout are commas.
+- **Values that span many decades** (the lock-in's R, X, Y, their means and deviations, the controller's measured value,
+  error and output) use scientific notation of one width, `sciText` and `fsci`: sign, mantissa with four decimals and a
+  signed two-digit exponent, such as `-3.2010e-04`.
+- **Readout tables** (`td.num`) are right-aligned already; a fixed format per column (`fixedText` or `sciText`) keeps the
+  column still without boxes.
+- **Formats per display.**
+
+  | Display | Format |
+  | --- | --- |
+  | Trigger level, window low and high (fields and dragging) | 3 decimals of full scale, step 0.001 |
+  | Main page, largest tone | Hz with decimals from the bin width (5 integer digits); dBFS with 2 decimals, signed |
+  | Scope cursor | time with decimals from the span; values with 4 decimals of full scale, signed |
+  | Spectrum and spectrogram cursors | always Hz with 1 decimal; dBFS with 1 decimal; seconds with 2 decimals |
+  | Averaging and missed-frame counts | integers in boxes of 6 digits; seconds of data with 1 decimal |
+  | Lock-in table | R, X, Y in `sciText`; dB and degrees with 2 decimals; reference and ENBW in Hz with 4 |
+  | Lock-in PLL line | Hz with 4 decimals; phase error with 4; amplitude in dBFS with 2; locked time with 1 |
+  | Fast demodulators and controller | `fsci` for R, X, Y and the controller's values; dB and degrees with 2 |
+  | Frequency-response cursor | Hz with 1 decimal; each value with 2 decimals, signed, `-` where a point has none |
+  | Meters panel | the panel's own decimals; integer digits by unit (dBFS and dB 3 signed, FS 1 signed, Hz 5, % 3) |
+  | Files page | sizes always in MB with 1 decimal; a running recording's seconds, misses and queue in boxes |
+  | Gateway messages on lock-in settings | ENBW in Hz with 4 decimals, settling time in s with 2, output rate with 1 |
+
+- **Automatic axes in nice steps, with hysteresis.** An automatic axis (the scope, the generator's preview, the lock-in
+  strip chart and X-Y plot, the meters' trend axes) takes its range from `niceRange(lo, hi, div, prev)`: `div` grid
+  steps of 1, 2 or 5 times a power of ten, centred on the data, holding them with some room. The previous range stays
+  while it still holds the data and the data fill at least a third of it, so the axis and its labels (whose decimals
+  come from the step) change only when the signal really grows or shrinks. The phasor diagram keeps its outer circle
+  under the same rule. Clear on the lock-in page starts the strip and X-Y ranges afresh.
+
 ### 9.1 Controls that appear only where they apply
 
 The user set this rule for the page's settings panels: settings that are not always needed sit in folded boxes, and a

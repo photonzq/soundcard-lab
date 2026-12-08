@@ -99,7 +99,66 @@ function niceStep(range, n) {
 
 function fmt(v, step) {
     const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-    return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d).replace("-", "−");
+    return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d);
+}
+
+// Fixed-width numbers (interfaces.md, Section 9): a live value goes in a box `width` characters of the monospaced font
+// wide, right-aligned, so that it holds still as the value changes. The box adds no characters, so a copied value is
+// just the number; numbers use ASCII only (the hyphen-minus, "-" for a missing value, "inf").
+function fw(text, width) {
+    return `<span class="fw" style="width:${width}ch">${text}</span>`;
+}
+
+function fixedText(v, dec) {
+    if (v === null || v === undefined || Number.isNaN(v)) return "-";
+    if (!Number.isFinite(v)) return v > 0 ? "inf" : "-inf";
+    const t = v.toFixed(dec);
+    return /^-0(\.0*)?$/.test(t) ? t.slice(1) : t;  // no "-0.00"
+}
+
+// v with `dec` decimals in a box wide enough for `int` integer digits and, if `signed`, a sign.
+function fnum(v, int, dec, signed) {
+    const t = fixedText(v, dec);
+    return fw(t, Math.max((signed ? 1 : 0) + int + (dec > 0 ? dec + 1 : 0), t.length));
+}
+
+// Scientific notation of a fixed width for values that span many decades: sign, mantissa with `dec` decimals and a
+// signed two-digit exponent, "-3.2010e-04" (dec 4: 11 characters).
+function sciText(v, dec = 4) {
+    if (v === null || v === undefined || Number.isNaN(v)) return "-";
+    if (!Number.isFinite(v)) return v > 0 ? "inf" : "-inf";
+    const [m, e] = v.toExponential(dec).split("e");
+    const n = parseInt(e, 10);
+    return `${m}e${n < 0 ? "-" : "+"}${String(Math.abs(n)).padStart(2, "0")}`;
+}
+
+function fsci(v, dec = 4) {
+    return fw(sciText(v, dec), dec + 7);
+}
+
+// Automatic axis ranges in nice steps, with hysteresis (interfaces.md, Section 9). niceCeil rounds up to 1, 2 or 5
+// times a power of ten. niceRange gives `div` grid steps of one such size, centred on the data, that hold lo to hi with
+// some room. The previous range `prev` stays while it still holds the data and the data fill at least a third of it,
+// so the axis and its labels, which take their decimals from the step, do not change with every frame.
+function niceCeil(x) {
+    const p = Math.pow(10, Math.floor(Math.log10(x)));
+    const m = x / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+}
+
+function niceRange(lo, hi, div, prev) {
+    if (!(hi - lo > 1e-9 * Math.max(1, Math.abs(lo)))) {
+        const pad = lo !== 0 ? Math.abs(lo) * 0.01 : 1e-5;  // a flat trace: 1 % of its value either side
+        lo -= pad; hi += pad;
+    }
+    if (prev && prev.ymin <= lo && prev.ymax >= hi && hi - lo >= (prev.ymax - prev.ymin) / 3) return prev;
+    let step = niceCeil((hi - lo) * 1.1 / div);
+    for (let k = 0; k < 8; k++) {
+        const ymin = step * Math.round((lo + hi) / 2 / step - div / 2), ymax = ymin + div * step;
+        if (ymin <= lo && ymax >= hi) return {ymin, ymax};
+        step = niceCeil(step * 1.01);  // the next of 1, 2, 5, 10
+    }
+    return {ymin: lo, ymax: hi};
 }
 
 // A frequency axis from 0 (linear) or 20 Hz (logarithmic) to half the sample rate: range, position of a frequency as a

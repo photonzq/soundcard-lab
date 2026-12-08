@@ -20,11 +20,9 @@ function send(m) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
 }
 
+// Sizes always in MB with one decimal, so that a column of them lines up and keeps its unit (interfaces.md, Section 9).
 function size(b) {
-    if (b >= 1e9) return (b / 1e9).toFixed(2) + " GB";
-    if (b >= 1e6) return (b / 1e6).toFixed(1) + " MB";
-    if (b >= 1e3) return (b / 1e3).toFixed(0) + " kB";
-    return b + " B";
+    return (b / 1e6).toFixed(1) + " MB";
 }
 
 function link(href, text) {

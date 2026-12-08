@@ -126,8 +126,9 @@ deliver(stateMsg({
                 exported: "rec-b_input.wav", exporting: false}],
     message: "Recording take-1 (process 4242) to D:\\rec."}));
 const run = $("rec-running").innerHTML, done = $("rec-done").innerHTML;
+const runText = run.replace(/<[^>]*>/g, "");  // the numbers sit in fixed-width boxes
 check("running: take-1's two streams with their time, misses and queue (1 = yes)",
-      run.includes("take-1") && run.includes("input: 2.0 s, 3 missed, queue 0.25 s") && run.includes("output: 2.0 s, 0 missed") ? 1 : 0, 1, 0);
+      run.includes("take-1") && runText.includes("input: 2.0 s, 3 missed, queue 0.25 s") && runText.includes("output: 2.0 s, 0 missed") ? 1 : 0, 1, 0);
 check("running: one Stop button for take-1, a Forget button for the recorder that is gone (1 = yes)",
       (run.match(/data-act="stop" data-pid="4242"/g) || []).length === 1 && run.includes('data-act="forget" data-pid="99"') ? 1 : 0, 1, 0);
 check("running: a recorder still starting is listed (1 = yes)", run.includes("take-2") && run.includes("starting") ? 1 : 0, 1, 0);

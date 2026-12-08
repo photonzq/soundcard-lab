@@ -139,7 +139,7 @@ async def run(args, out):
                 prc.check(f"{n}: the largest Z Fast level is at least the present one", lv["zfmax"] >= lv["zf"] - 1e-4,
                           f"max {lv['zfmax']:.3f}, now {lv['zf']:.3f} dB")
         rms0 = m["channels"][0]["rms"]
-        want = "–" if rms0 <= 0 else f"{20 * math.log10(rms0 * math.sqrt(2)):.2f}".replace("-", "−")
+        want = "-" if rms0 <= 0 else f"{20 * math.log10(rms0 * math.sqrt(2)):.2f}"  # ASCII hyphen-minus
         prc.check("the first panel shows channel 1's newest rms in dBFS as the page formats it",
                   s["firstTitle"] == "Ch 1 · RMS" and s["first"] == want, f"'{s['first']}' against '{want}'")
         prc.check("the four default panels", s["panels"] == 4, str(s["panels"]))

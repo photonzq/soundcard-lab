@@ -1015,8 +1015,8 @@ class Gateway:
                 if self._ok(r):
                     d["on"] = True
                     res = r["results"]
-                    c["message"] = (f"demodulator {j + 1}: ENBW {res[0]:.4g} Hz, settles in {res[1]:.3g} s, "
-                                    f"output rate {res[2]:.6g} Sa/s")
+                    c["message"] = (f"demodulator {j + 1}: ENBW {res[0]:.4f} Hz, settles in {res[1]:.2f} s, "
+                                    f"output rate {res[2]:.1f} Sa/s")
                 else:
                     c["message"] = f"demodulator {j + 1}: {r['reply']}"
             else:
@@ -1052,7 +1052,7 @@ class Gateway:
                 r = await self._cmd(LK.CMD_FAST_SET, j, args, iargs)
                 if self._ok(r):
                     res = r["results"]
-                    c["message"] = (f"fast demodulator {j + 1}: ENBW {res[0]:.4g} Hz, settles in {res[1]:.3g} s")
+                    c["message"] = (f"fast demodulator {j + 1}: ENBW {res[0]:.4f} Hz, settles in {res[1]:.2f} s")
                 else:
                     c["message"] = f"fast demodulator {j + 1}: {r['reply']}"
             else:

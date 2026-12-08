@@ -68,7 +68,7 @@ function element(id, props) {
         querySelectorAll: () => [], append() {}}, props);
     Object.defineProperty(el, "innerHTML", {
         get() { return this._html || ""; },
-        set(v) { this._html = v; if (v === "") this.options = []; },
+        set(v) { this._html = v; this.textContent = String(v).replace(/<[^>]*>/g, ""); if (v === "") this.options = []; },
     });
     elements[id] = el;
     return el;
@@ -343,7 +343,7 @@ deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_fram
                                enob: 9.4, noise_dbfs: -95, noise_density_db: -138, band_hz: [20, 10000]}]}}));
 check("waveform table shows the frequency (1 = yes)", elements["m-wave"].innerHTML.includes("1000.02") ? 1 : 0, 1, 0);
 check("spectrum table shows the THD and H2 (1 = yes)",
-      elements["m-spec"].innerHTML.includes("0.0860") && elements["m-spec"].innerHTML.includes("−61.3") ? 1 : 0, 1, 0);
+      elements["m-spec"].innerHTML.includes("0.0860") && elements["m-spec"].innerHTML.includes("-61.3") ? 1 : 0, 1, 0);
 check("measurement source named (1 = engine)", elements["m-source"].textContent.includes("engine") ? 1 : 0, 1, 0);
 check("no intermodulation or dynamic-range rows for a single tone (1 = none)",
       !elements["m-spec"].innerHTML.includes("Intermodulation") &&
@@ -366,7 +366,7 @@ check("intermodulation rows: method, tones and IMD shown (1 = yes)",
       1, 0);
 check("dynamic range and A-weighted noise shown (1 = yes)",
       elements["m-spec"].innerHTML.includes("100.0") && elements["m-spec"].innerHTML.includes("102.3") &&
-      elements["m-spec"].innerHTML.includes("−103.2") ? 1 : 0, 1, 0);
+      elements["m-spec"].innerHTML.includes("-103.2") ? 1 : 0, 1, 0);
 
 // Signal sources: their fields and messages.
 elements["src-kind"].value = "sweep";
@@ -538,11 +538,20 @@ check("ticking trigger with scope sends triggered: true (1 = yes)",
       trigSpecMsg && trigSpecMsg.triggered === true ? 1 : 0, 1, 0);
 check("spec-info notes triggered (1 = yes)", elements["spec-info"].textContent.includes("triggered") ? 1 : 0, 1, 0);
 
-// ---- scope auto-scale from current min/max ---------------------------------------------------------------------------
+// ---- scope auto-scale: 8 grid steps of 1, 2 or 5 times a power of ten, kept while the data fit (niceRange) ----------
+// Data -0.2 to 0.4: 1.1 x 0.6 / 8 = 0.0825 rounds up to a step of 0.1, centred on 0.1: -0.3 to 0.5.
+elements["vrange"].value = "1";
+fire("vrange");
 elements["vrange"].value = "auto";
 const bAuto = sandbox.scopeYBounds({data: new Float32Array([-0.2, 0.4, 0.1])});
-check("auto-scale ymin = min - 10% span", bAuto.ymin, -0.26, 1e-6);
-check("auto-scale ymax = max + 10% span", bAuto.ymax, 0.46, 1e-6);
+check("auto-scale ymin, nice step 0.1 centred on the data", bAuto.ymin, -0.3, 1e-6);
+check("auto-scale ymax, nice step 0.1 centred on the data", bAuto.ymax, 0.5, 1e-6);
+const bKeep = sandbox.scopeYBounds({data: new Float32Array([-0.1, 0.2])});  // 0.3 of 0.8: more than a third, kept
+check("auto-scale keeps the range while the data fill a third of it (ymin)", bKeep.ymin, -0.3, 1e-6);
+const bShrink = sandbox.scopeYBounds({data: new Float32Array([-0.05, 0.05])});  // 0.1 of 0.8: shrinks to step 0.02
+check("auto-scale shrinks when the data fill less than a third (ymax)", bShrink.ymax, 0.08, 1e-6);
+const bGrow = sandbox.scopeYBounds({data: new Float32Array([-0.2, 0.6])});  // outside: grows to step 0.2, -0.6 to 1.0
+check("auto-scale grows when the data leave the range (ymax)", bGrow.ymax, 1.0, 1e-6);
 const bFlat = sandbox.scopeYBounds({data: new Float32Array([0.0, 0.0, 0.0])});
 check("auto-scale flat zero trace has positive span (1 = yes)", bFlat.ymax > bFlat.ymin ? 1 : 0, 1, 0);
 elements["vrange"].value = "1";
@@ -611,9 +620,9 @@ deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_fram
          multitone: null, crosstalk: {from_channel: 0, freq_hz: 1000, db: -80.0}, band_hz: [20, 20000]}
     ]}}));
 check("spectrum table shows Multitone TD+N row when present (1 = yes)",
-      elements["m-spec"].innerHTML.includes("Multitone TD+N (dB)") && elements["m-spec"].innerHTML.includes("−70.0") ? 1 : 0, 1, 0);
+      elements["m-spec"].innerHTML.includes("Multitone TD+N (dB)") && elements["m-spec"].innerHTML.includes("-70.0") ? 1 : 0, 1, 0);
 check("spectrum table shows Crosstalk row when present (1 = yes)",
-      elements["m-spec"].innerHTML.includes("Crosstalk (dB)") && elements["m-spec"].innerHTML.includes("−80.0") ? 1 : 0, 1, 0);
+      elements["m-spec"].innerHTML.includes("Crosstalk (dB)") && elements["m-spec"].innerHTML.includes("-80.0") ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

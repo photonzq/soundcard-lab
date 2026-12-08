@@ -61,7 +61,7 @@ function makeElement(tag, props) {
         get textContent() { return this._text + this.children.map(c => typeof c === "string" ? c : c.textContent).join(""); },
         set textContent(v) { this._text = String(v); this.children = []; },
         get innerHTML() { return this._html || ""; },
-        set innerHTML(v) { this._html = v; if (v === "") { this.options = []; this.children = []; } },
+        set innerHTML(v) { this._html = v; this.textContent = String(v).replace(/<[^>]*>/g, ""); if (v === "") { this.options = []; this.children = []; } },
         get firstChild() { return this.children[0] || null; },
         setAttribute(k, v) { this.attrs[k] = v; if (k === "class") this.className = v; },
         getAttribute(k) { return this.attrs[k]; },
@@ -207,9 +207,9 @@ check("one On box per row", onBoxes.length, 9, 0);
 check("On boxes ticked for the playing sources 3 and 5 only (1 = yes)",
       onBoxes.map((b, i) => b.checked === (i === 3 || i === 5)).every(x => x) ? 1 : 0, 1, 0);
 const texts = all.filter(e => e.className === "small block-text");
-check("source 3's block reads 'Square, 1 kHz, −20.0 dBFS' (1 = yes)",
-      texts[3].textContent === "Square, 1 kHz, −20.0 dBFS" ? 1 : 0, 1, 0);
-check("source 5's block reads 'Pink noise, −30.0 dBFS' (1 = yes)", texts[5].textContent === "Pink noise, −30.0 dBFS" ? 1 : 0, 1, 0);
+check("source 3's block reads 'Square, 1 kHz, -20.0 dBFS' (1 = yes)",
+      texts[3].textContent === "Square, 1 kHz, -20.0 dBFS" ? 1 : 0, 1, 0);
+check("source 5's block reads 'Pink noise, -30.0 dBFS' (1 = yes)", texts[5].textContent === "Pink noise, -30.0 dBFS" ? 1 : 0, 1, 0);
 const svg = all.find(e => e.tagName === "SVG");
 const lines = svg.children.filter(e => e.tagName === "LINE");
 const liveLines = lines.filter(e => e.attrs.class === "wire live");
@@ -311,7 +311,7 @@ deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true, segm
                {rms_dbfs: -30.0, peak: 0.12, crest: 3.8, mean: 0.0001, freq_hz: null, tone_hz: 2400, tone_dbfs: -61}]}));
 const table = elements["pv-table"].innerHTML;
 check("the readout table has a column per output and the rms of output 1 (1 = yes)",
-      table.includes("Out 1") && table.includes("Out 2") && table.includes("−20.00") ? 1 : 0, 1, 0);
+      table.includes("Out 1") && table.includes("Out 2") && table.includes("-20.00") ? 1 : 0, 1, 0);
 check("the time plot's line says triggered (1 = yes)", elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
 elements["pv-trig"].value = "free";
 fire(elements["pv-trig"], "change");
@@ -350,8 +350,9 @@ check("unlocked tone: summary keeps four significant figures (1 = yes)",
 check("preview defaults to auto-zoom (pv-fullscale unticked, pv-vrange auto) (1 = yes)",
       !elements["pv-fullscale"].checked && elements["pv-vrange"].value === "auto" ? 1 : 0, 1, 0);
 const bAuto = run("previewYBounds({data: new Float32Array([-0.1, 0.1])})");
-check("preview auto-zoom ymin = -0.12", bAuto.ymin, -0.12, 1e-6);
-check("preview auto-zoom ymax = +0.12", bAuto.ymax, 0.12, 1e-6);
+// 1.1 x 0.2 / 8 = 0.0275 rounds up to a grid step of 0.05: 8 steps centred on 0 run from -0.2 to 0.2 (niceRange).
+check("preview auto-zoom ymin, nice step 0.05", bAuto.ymin, -0.2, 1e-6);
+check("preview auto-zoom ymax, nice step 0.05", bAuto.ymax, 0.2, 1e-6);
 elements["pv-fullscale"].checked = true;
 fire(elements["pv-fullscale"], "change");
 const bFs = run("previewYBounds({data: new Float32Array([-0.1, 0.1])})");

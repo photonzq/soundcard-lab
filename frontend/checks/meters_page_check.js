@@ -88,6 +88,7 @@ class El {
         this.options = [];
         this.selectedIndex = -1;
         parseInto(this, html);
+        this.textContent = String(html).replace(/<[^>]*>/g, "");  // as a browser: the text of the children too
     }
     appendChild(c) {
         c.remove();

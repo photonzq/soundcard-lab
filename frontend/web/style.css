@@ -54,6 +54,20 @@ button, input, select {
     font-family: var(--mono);
 }
 
+/* A live number's box (fw in plot.js and lockin.js): a fixed width in characters, the number right-aligned in it,
+   so that it holds still while the value changes and copies without padding characters. */
+.fw {
+    display: inline-block;
+    text-align: right;
+    font-family: var(--mono);
+    white-space: nowrap;
+}
+
+/* A number in a readout table is never broken across lines (the browser would break "7.9219e-05" after the "-"). */
+td.num {
+    white-space: nowrap;
+}
+
 h1 {
     font-size: 20px;
     line-height: 28px;

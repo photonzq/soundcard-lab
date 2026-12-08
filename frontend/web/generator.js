@@ -50,7 +50,7 @@ function esc(t) {
 }
 
 function cell(v, digits) {
-    return v === null || v === undefined ? "–" : Number(v).toFixed(digits).replace("-", "−");
+    return v === null || v === undefined ? "-" : fixedText(Number(v), digits);
 }
 
 function hz(f) {
@@ -58,7 +58,7 @@ function hz(f) {
 }
 
 function db(v) {
-    return Number(v).toFixed(1).replace("-", "−");
+    return fixedText(Number(v), 1);
 }
 
 // ---- the block diagram ---------------------------------------------------------------------------------------------
@@ -254,7 +254,7 @@ function showDiagram(m) {
     }
     if (m.output) {
         const o = m.output, clipped = o.counters.clipped_samples;
-        sumLines[0].textContent = `Clipped samples: ${clipped}`;
+        sumLines[0].innerHTML = `Clipped samples: ${fnum(clipped, 9, 0, false)}`;
         sumLines[0].className = "small block-text" + (clipped > 0 ? " status-warning" : "");
         sumLines[1].textContent = "Limit: set when the engine starts";
         outLines[0].textContent = o.device;
@@ -398,14 +398,23 @@ function outputRate() {
     return state && state.output ? state.output.rate : 48000;
 }
 
+// The automatic range in nice steps, kept while the trace still fits it (niceRange in plot.js).
+let previewAuto = null;
+
 function previewYBounds(frame) {
-    if ($("pv-fullscale").checked) return {ymin: -1, ymax: 1};
+    if ($("pv-fullscale").checked) { previewAuto = null; return {ymin: -1, ymax: 1}; }
     const mode = $("pv-vrange").value;
     if (mode !== "auto") {
+        previewAuto = null;
         const vr = parseFloat(mode) || 1;
         return {ymin: -vr, ymax: vr};
     }
-    if (!frame || !frame.data || frame.data.length === 0) return {ymin: -1, ymax: 1};
+    previewAuto = previewAutoRange(frame);
+    return previewAuto;
+}
+
+function previewAutoRange(frame) {
+    if (!frame || !frame.data || frame.data.length === 0) return previewAuto || {ymin: -1, ymax: 1};
     let lo = Infinity, hi = -Infinity;
     const d = frame.data;
     for (let i = 0; i < d.length; i++) {
@@ -413,16 +422,9 @@ function previewYBounds(frame) {
         if (v < lo) lo = v;
         if (v > hi) hi = v;
     }
-    if (!isFinite(lo) || !isFinite(hi)) return {ymin: -1, ymax: 1};
-    const span = hi - lo;
-    if (span < 1e-6) {
-        if (Math.abs(lo) < 1e-6) return {ymin: -1, ymax: 1};
-        const mid = 0.5 * (lo + hi);
-        const pad = Math.max(1e-5, Math.abs(mid) * 0.1);
-        return {ymin: mid - pad, ymax: mid + pad};
-    }
-    const pad = 0.1 * span;
-    return {ymin: lo - pad, ymax: hi + pad};
+    if (!isFinite(lo) || !isFinite(hi)) return previewAuto || {ymin: -1, ymax: 1};
+    if (hi - lo < 1e-6 && Math.abs(lo) < 1e-6) return {ymin: -1, ymax: 1};  // silence: full scale
+    return niceRange(lo, hi, 8, previewAuto);  // 8 grid steps, as drawTime draws them
 }
 
 function drawTime() {
@@ -510,12 +512,13 @@ function showOutReadout(m) {
         row("Crest factor", x => cell(x.crest, 3)) + row("DC (FS)", x => cell(x.mean, 5)) +
         row("Frequency (Hz)", x => cell(x.freq_hz, 2)) + row("Largest tone (Hz)", x => cell(x.tone_hz, 2)) +
         row("Largest tone (dBFS)", x => cell(x.tone_dbfs, 2)) : "";
-    $("pv-meas-note").textContent = ch.length ? `Measured over the newest ${m.seconds.toFixed(2)} s of output; the ` +
+    $("pv-meas-note").innerHTML = ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output; the ` +
         "largest tone is the strongest line of the spectrum above 10 Hz, in dBFS of a sine's peak." : "";
     let ti = $("pv-trig").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
-    if (m.missed_frames) ti += `, ${m.missed_frames} frames missed by the gateway`;
-    $("pt-info").textContent = ti;
-    if (m.bin_hz) $("pf-info").textContent = `bin width ${m.bin_hz.toFixed(3)} Hz, ${m.segments} FFT frames averaged`;
+    if (m.missed_frames) ti += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
+    $("pt-info").innerHTML = ti;
+    if (m.bin_hz) $("pf-info").innerHTML = `bin width ${m.bin_hz.toFixed(3)} Hz, ${fnum(m.segments, 6, 0, false)} FFT ` +
+        "frames averaged";
 }
 
 // ---- messages ------------------------------------------------------------------------------------------------------
