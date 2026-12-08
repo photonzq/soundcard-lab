@@ -353,6 +353,7 @@ colour has a source:
 | Trace, channel 4 | `#9373C0` | Fluent charting palette, qualitative 4 [U4] |
 | Trace, cross-spectrum | `#13A10E` | Fluent charting palette, qualitative 5 [U4] |
 | Trigger level and markers, breaks in the spectrogram | `#CA5010` | Fluent charting palette, qualitative 7 [U4] |
+| Window controls of the plot panels | The browser's own buttons showing the caption glyphs ChromeMinimize U+E921, ChromeMaximize U+E922, ChromeRestore U+E923 and ChromeClose U+E8BB of the Windows icon font, `"Segoe Fluent Icons", "Segoe MDL2 Assets"`, at 10 px; no colour of their own | Microsoft, Segoe Fluent Icons font [U9] |
 | Spectrogram colour maps | `viridis` (default), `magma`, `inferno`, `cividis`: 256 RGB entries each | Copied unchanged from matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` [U8], into `frontend/web/colormaps.js` by `frontend/tools/make_colormaps.py`; each value v (0 to 1) is shown as round(255 v). viridis, magma and inferno by N. J. Smith and S. van der Walt (viridis also E. Firing), released under CC0 [U6]; cividis by J. R. Nuñez, C. R. Anderton and R. S. Renslow, derived from viridis, released under CC0 [U7] |
 
 On this computer the accent read at start-up is `#0078D4`, with dark shades `#0067C0` and `#003E92`. Colours with
@@ -891,6 +892,9 @@ lock-in stream to the page in binary chunks; the message kinds and fields are th
   https://doi.org/10.1371/journal.pone.0199239
 - [U8] matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` (the installed copy; the tables `_viridis_data`,
   `_magma_data`, `_inferno_data`, `_cividis_data`). https://github.com/matplotlib/matplotlib
+- [U9] Microsoft, "Segoe Fluent Icons font" (the icon table with ChromeMinimize, ChromeMaximize, ChromeRestore
+  and ChromeClose; the font comes with Windows 11, and Segoe MDL2 Assets is still available).
+  https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font
 - [X1] E. Rubiola, F. Vernotte, "The cross-spectrum experimental method", arXiv:1003.0113v1 (2010): Section 3
   (Eqs. (10) and (11)), Section 3.1 (5 dB per tenfold averaging), Section 3.2 (the hardware limit set by correlated
   noise), Section 6.2.1 (the magnitude estimator for uncorrelated noise), Section 6.6 (the real part with negative

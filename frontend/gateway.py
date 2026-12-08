@@ -154,8 +154,11 @@ class Gateway:
             self.state_dirty = True
         state = L.STREAM_STATES.get(int(s["stream_state"]), "?")
         c = s
-        warn = int(c["gap_events"]) + int(c["discontinuities"]) + int(c["repeated_packets"]) + \
-            int(c["time_mismatches"]) + int(c["refused_packets"])
+        # The first packet of every session carries the driver's discontinuity flag in shared mode, so only
+        # discontinuities beyond one per session count as breaks.
+        extra_disc = max(0, int(c["discontinuities"]) - max(1, int(c["session"])))
+        warn = int(c["gap_events"]) + extra_disc + int(c["repeated_packets"]) + int(c["time_mismatches"]) + \
+            int(c["refused_packets"])
         if state != "running":
             self._set_status(f"input stream {state}", "warning")
         elif warn:
@@ -489,6 +492,7 @@ def make_app(gw):
     app = web.Application(middlewares=[no_cache])
     app.router.add_get("/", index)
     app.router.add_get("/theme.css", theme)
+    app.router.add_get("/favicon.ico", lambda request: web.Response(status=204))  # no icon; spares a 404
     app.router.add_get("/ws", ws_handler)
     app.router.add_static("/static/", WEB)
 

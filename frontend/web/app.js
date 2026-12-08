@@ -238,6 +238,12 @@ function drawSpectrum() {
             for (let i = 0; i < f.points; i++) {
                 const fr = f.x0 + i * f.dx;
                 if (fr < ax.fmin || fr > ax.fmax) continue;
+                if (ch === crossRow && d[i] <= -299) {  // not positive (real part): leave a gap, not a plunge
+                    flush();
+                    col = null;
+                    started = false;
+                    continue;
+                }
                 const xc = Math.floor(X(fr));
                 if (xc !== col) { flush(); col = xc; lo = hi = d[i]; }
                 else { lo = Math.min(lo, d[i]); hi = Math.max(hi, d[i]); }
@@ -696,10 +702,61 @@ $("sg-history").addEventListener("change", () => {
     requestDraw();
 });
 ["sg-orient", "sg-cmap", "sg-top", "sg-bottom"].forEach(id => $(id).addEventListener("change", requestDraw));
-["scope", "spectrum", "spectrogram"].forEach(v => $("show-" + v).addEventListener("change", () => {
-    $(v + "-panel").style.display = $("show-" + v).checked ? "" : "none";
+// ---- window controls of the plot panels ------------------------------------------------------------------------------
+//
+// Minimize keeps a panel subscribed, so its data keep arriving (the spectrogram stores its rows and paints them on
+// restore); Maximize gives one panel the whole plot area while the others keep running unseen; Close unsubscribes, so
+// the gateway stops sending that plot. Only the spectrogram keeps data in the page that a close would lose, so closing
+// it asks first. The Show boxes of the Display panel open and close the panels too.
+const PANELS = ["scope", "spectrum", "spectrogram"];
+const GLYPH = {min: "\uE921", max: "\uE922", restore: "\uE923"};  // Segoe Fluent Icons [U9]
+let maxed = null;
+const panelEl = v => $(v + "-panel");
+const capButton = (v, act) => document.querySelector(`.caption[data-panel="${v}"] button[data-act="${act}"]`);
+
+function label(b, glyph, text) {
+    if (!b) return;
+    b.textContent = glyph;
+    b.title = text;
+    b.setAttribute("aria-label", text);
+}
+
+function setMinimized(v, on) {
+    panelEl(v).classList.toggle("minimized", on);
+    label(capButton(v, "min"), on ? GLYPH.restore : GLYPH.min, on ? "Restore" : "Minimize (keeps receiving data)");
+    requestDraw();
+}
+
+function setMaximized(v) {
+    maxed = maxed === v ? null : v;
+    document.querySelector(".plots").classList.toggle("maximized", maxed !== null);
+    for (const p of PANELS) {
+        panelEl(p).classList.toggle("maxed", p === maxed);
+        label(capButton(p, "max"), p === maxed ? GLYPH.restore : GLYPH.max, p === maxed ? "Restore" : "Maximize");
+    }
+    if (maxed !== null) setMinimized(maxed, false);
+    requestDraw();
+}
+
+function setOpen(v, open) {
+    if (!open && v === "spectrogram" && sg.count > 0 &&
+        !confirm("Closing the spectrogram drops its history. Minimize keeps it running. Close the spectrogram?")) {
+        $("show-" + v).checked = true;
+        return;
+    }
+    $("show-" + v).checked = open;
+    panelEl(v).style.display = open ? "" : "none";
+    if (!open && maxed === v) setMaximized(v);
     sendViews();
     requestDraw();
+}
+
+PANELS.forEach(v => $("show-" + v).addEventListener("change", () => setOpen(v, $("show-" + v).checked)));
+document.querySelectorAll(".caption button").forEach(b => b.addEventListener("click", () => {
+    const v = b.closest(".caption").dataset.panel, act = b.dataset.act;
+    if (act === "min") setMinimized(v, !panelEl(v).classList.contains("minimized"));
+    else if (act === "max") setMaximized(v);
+    else if (act === "close") setOpen(v, false);
 }));
 $("run").addEventListener("click", () => {
     const running = $("run").textContent !== "Hold";

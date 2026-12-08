@@ -119,6 +119,33 @@ aside {
     gap: 12px;
 }
 
+/* Window controls of the plot panels: the browser's own buttons showing the caption glyphs of the Windows icon font,
+   Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10) [U9]. */
+.plot-head .caption {
+    margin-left: auto;
+    display: flex;
+    gap: 4px;
+}
+
+.caption button {
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-size: 10px;
+    line-height: 16px;
+    min-width: 28px;
+}
+
+.panel.minimized {
+    flex: none;
+}
+
+.panel.minimized canvas {
+    display: none;
+}
+
+.plots.maximized > .panel:not(.maxed) {
+    display: none;
+}
+
 canvas {
     flex: 1;
     min-height: 0;
@@ -139,7 +166,8 @@ canvas {
     box-sizing: border-box;
 }
 
-.form .pair select {
+.form .pair select,
+.form input[type="checkbox"] {
     width: auto;
 }
 

@@ -1,0 +1,297 @@
+"""Renders the page in a headless Microsoft Edge against a running engine and gateway, operates its controls, and
+saves screenshots, so that the drawing can be looked at and JavaScript errors are caught.
+
+It starts the engine (both streams in shared mode, so it plays through the default output), the gateway, and Edge
+with a fresh temporary profile and its debugging port, drives the page over the DevTools protocol (set a tone, switch
+on the cross-spectrum, switch the spectrogram's orientation, stop the tone), collects console errors and uncaught
+exceptions, reads a few values from the page, and saves a screenshot after each step. At the end it stops Edge, the
+gateway, and the engine with the SHUTDOWN command.
+
+    python frontend/checks/page_render_check.py [--out DIR] [--dbfs -30] [--freq 1000] [--silent]
+
+With --silent the engine opens no output stream and no tone is played."""
+import argparse
+import asyncio
+import base64
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from aiohttp import ClientSession, WSMsgType
+
+FRONTEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(FRONTEND))
+from scm_client import layout as L  # noqa: E402
+from scm_client.engine import Engine, EngineGone  # noqa: E402
+
+EDGE = Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / \
+    "msedge.exe"
+FAILED = []
+
+
+def check(name, ok, detail=""):
+    if not ok:
+        FAILED.append(name)
+    print(f"  {'ok  ' if ok else 'FAIL'} {name}{': ' + detail if detail else ''}")
+
+
+def engine_bin():
+    env = os.environ.get("SCM_ENGINE_BIN")
+    if env:
+        return Path(env)
+    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
+    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
+        if (root / name / "engine.exe").is_file():
+            return root / name
+    raise FileNotFoundError("engine.exe not found")
+
+
+class Cdp:
+    """A minimal client of the DevTools protocol for one page target."""
+
+    def __init__(self, ws):
+        self.ws = ws
+        self.next_id = 0
+        self.pending = {}
+        self.errors = []
+
+    async def pump(self):
+        async for msg in self.ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            m = json.loads(msg.data)
+            if "id" in m and m["id"] in self.pending:
+                self.pending.pop(m["id"]).set_result(m)
+            elif m.get("method") == "Runtime.exceptionThrown":
+                d = m["params"]["exceptionDetails"]
+                self.errors.append("exception: " + d.get("exception", {}).get("description", d.get("text", "")))
+            elif m.get("method") == "Runtime.consoleAPICalled" and m["params"]["type"] in ("error", "assert"):
+                self.errors.append("console: " + " ".join(str(a.get("value", a.get("description", "")))
+                                                           for a in m["params"]["args"]))
+            elif m.get("method") == "Log.entryAdded" and m["params"]["entry"]["level"] == "error":
+                self.errors.append("log: " + m["params"]["entry"]["text"])
+
+    async def call(self, method, **params):
+        self.next_id += 1
+        fut = asyncio.get_running_loop().create_future()
+        self.pending[self.next_id] = fut
+        await self.ws.send_str(json.dumps({"id": self.next_id, "method": method, "params": params}))
+        r = await asyncio.wait_for(fut, 30)
+        if "error" in r:
+            raise RuntimeError(f"{method}: {r['error']}")
+        return r.get("result", {})
+
+    async def js(self, expr):
+        r = await self.call("Runtime.evaluate", expression=expr, returnByValue=True, awaitPromise=True)
+        if "exceptionDetails" in r:
+            raise RuntimeError(f"page script failed: {expr[:60]}: {r['exceptionDetails'].get('text')}")
+        return r["result"].get("value")
+
+    async def shot(self, path):
+        r = await self.call("Page.captureScreenshot", format="png")
+        Path(path).write_bytes(base64.b64decode(r["data"]))
+        print(f"  screenshot {path}")
+
+
+SET = """(function (id, value) { const el = document.getElementById(id); el.value = value;
+  el.dispatchEvent(new Event('change')); return el.value; })"""
+
+# The largest value of either channel within three bins of a frequency in the newest spectrum (dBFS).
+AT = """(function (hz) { const f = specFrame; const k = Math.round(hz / f.dx); let m = -1e9;
+  for (let c = 0; c < 2 && c < f.channels; c++) for (let j = k - 3; j <= k + 3; j++)
+    m = Math.max(m, f.data[c * f.points + j]); return m; })"""
+
+
+async def fresh_level(cdp, hz, seconds=2.0):
+    """Restart the spectrum's average, let it run, and read the level near hz."""
+    await cdp.js("document.getElementById('avg-restart').click()")
+    await asyncio.sleep(seconds)
+    return await cdp.js(f"{AT}({hz})")
+
+
+async def run(args, out):
+    async with ClientSession() as http:
+        t0 = time.monotonic()
+        while True:
+            try:
+                targets = await (await http.get(f"http://127.0.0.1:{args.cdp_port}/json/list")).json()
+                page = next(t for t in targets if t.get("type") == "page")
+                break
+            except (OSError, StopIteration, ValueError):
+                if time.monotonic() - t0 > 20:
+                    raise
+                await asyncio.sleep(0.3)
+        ws = await http.ws_connect(page["webSocketDebuggerUrl"], max_msg_size=64 * 1024 * 1024)
+        cdp = Cdp(ws)
+        task = asyncio.create_task(cdp.pump())
+        await cdp.call("Runtime.enable")
+        await cdp.call("Log.enable")
+        await cdp.call("Page.enable")
+        await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
+                       deviceScaleFactor=1, mobile=False)
+        url = f"http://127.0.0.1:{args.port}/"
+        print(f"page {url}")
+        await cdp.call("Page.navigate", url=url)
+        t0 = time.monotonic()
+        while not await cdp.js("typeof state !== 'undefined' && state !== null && state.input !== null"):
+            if time.monotonic() - t0 > 20:
+                raise TimeoutError("no state with an input stream reached the page")
+            await asyncio.sleep(0.2)
+        await asyncio.sleep(2.5)
+        status = await cdp.js("document.getElementById('status').textContent")
+        check("status shown", bool(status), status)
+        await cdp.shot(out / "1_start.png")
+        before = await fresh_level(cdp, args.freq)
+        if not args.silent:
+            await cdp.js(f"{SET}('freq', '{args.freq}')")
+            await cdp.js(f"{SET}('level', '{args.dbfs}')")
+            await cdp.js("document.getElementById('tone-on').click()")
+            await asyncio.sleep(0.5)
+            tone = await cdp.js("document.getElementById('tone-state').textContent")
+            check("tone playing", tone.startswith("Playing"), tone)
+        await cdp.js(f"{SET}('cross', 'real')")
+        await cdp.js(f"{SET}('tmode', 'auto')")
+        await asyncio.sleep(4.0)
+        peaks = await cdp.js("document.getElementById('peaks').textContent")
+        print(f"  peaks: {peaks}")
+        if not args.silent:
+            during = await fresh_level(cdp, args.freq)
+            check(f"level near {args.freq} Hz rises with the tone by at least 10 dB",
+                  during - before >= 10, f"{before:.1f} dBFS before, {during:.1f} dBFS with the tone")
+        sg = await cdp.js("({count: sg.count, cap: sg.cap, bins: sg.bins, F: sg.F})")
+        check("spectrogram rows painted", sg and sg["count"] > 10, json.dumps(sg))
+        frames = await cdp.js("({scope: scopeFrame && scopeFrame.points, spec: specFrame && specFrame.channels, "
+                              "cross: specFrame && (specFrame.flags & 2)})")
+        check("scope and spectrum frames received", bool(frames and frames["scope"] and frames["spec"]),
+              json.dumps(frames))
+        check("cross-spectrum row received", bool(frames and frames["cross"]), json.dumps(frames))
+        await cdp.shot(out / "2_tone_cross_waterfall.png")
+        await cdp.js(f"{SET}('sg-orient', 'classic')")
+        await cdp.js(f"{SET}('sg-cmap', 'magma')")
+        await cdp.js(f"{SET}('span', '0.005')")
+        await asyncio.sleep(2.0)
+        await cdp.shot(out / "3_classic_magma.png")
+        await cdp.js(f"{SET}('avg', 'linear:count')")
+        await cdp.js(f"{SET}('avg-count', '20')")
+        await cdp.js("document.getElementById('avg-restart').click()")
+        await asyncio.sleep(3.0)
+        avg = await cdp.js("document.getElementById('avg-state').textContent")
+        check("linear average of 20 FFT frames completes", "complete" in avg, avg)
+        if not args.silent:
+            await cdp.js("document.getElementById('tone-off').click()")
+            await asyncio.sleep(0.6)
+            tone = await cdp.js("document.getElementById('tone-state').textContent")
+            check("tone off", tone.startswith("Off"), tone)
+        await cdp.shot(out / "4_after.png")
+        # Window controls: a minimized spectrogram keeps storing rows; maximize shows one panel; close unsubscribes.
+        cap = "document.querySelector('.caption[data-panel=\"{}\"] button[data-act=\"{}\"]').click()"
+        head0 = await cdp.js("sg.head")
+        await cdp.js(cap.format("spectrogram", "min"))
+        await asyncio.sleep(1.5)
+        st = await cdp.js("({min: document.getElementById('spectrogram-panel').classList.contains('minimized'), "
+                          "hidden: document.getElementById('spectrogram').offsetParent === null, head: sg.head})")
+        check("minimized spectrogram: canvas hidden, rows still stored",
+              st["min"] and st["hidden"] and st["head"] != head0, json.dumps(st))
+        await cdp.shot(out / "5_spectrogram_minimized.png")
+        await cdp.js(cap.format("spectrogram", "min"))
+        await cdp.js(cap.format("spectrum", "max"))
+        await asyncio.sleep(1.0)
+        st = await cdp.js("({scope: document.getElementById('scope').offsetParent === null, "
+                          "sgram: document.getElementById('spectrogram').offsetParent === null, "
+                          "spec: document.getElementById('spectrum').offsetParent !== null})")
+        check("maximized spectrum: the other panels hidden", st["scope"] and st["sgram"] and st["spec"], json.dumps(st))
+        await cdp.shot(out / "6_spectrum_maximized.png")
+        await cdp.js(cap.format("spectrum", "max"))
+        await cdp.js(cap.format("scope", "close"))
+        await asyncio.sleep(0.5)
+        await cdp.js("window.__frameBefore = scopeFrame")
+        await asyncio.sleep(1.0)
+        st = await cdp.js("({unchecked: !document.getElementById('show-scope').checked, "
+                          "hidden: document.getElementById('scope-panel').style.display === 'none', "
+                          "same: window.__frameBefore === scopeFrame})")
+        check("closed scope: unticked, hidden, no new frames", st["unchecked"] and st["hidden"] and st["same"],
+              json.dumps(st))
+        await cdp.js("(() => { const b = document.getElementById('show-scope'); b.checked = true; "
+                     "b.dispatchEvent(new Event('change')); })()")
+        await asyncio.sleep(1.0)
+        st = await cdp.js("({shown: document.getElementById('scope').offsetParent !== null, "
+                          "fresh: window.__frameBefore !== scopeFrame})")
+        check("reopened scope: shown, frames again", st["shown"] and st["fresh"], json.dumps(st))
+        check("no JavaScript errors", not cdp.errors, "; ".join(cdp.errors[:5]))
+        task.cancel()
+        await ws.close()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=None, help="folder for the screenshots (default: a new temporary folder)")
+    ap.add_argument("--port", type=int, default=8767)
+    ap.add_argument("--cdp-port", type=int, default=9333)
+    ap.add_argument("--freq", type=int, default=1000)
+    ap.add_argument("--dbfs", type=float, default=-30.0)
+    ap.add_argument("--width", type=int, default=1600)
+    ap.add_argument("--height", type=int, default=1000)
+    ap.add_argument("--silent", action="store_true", help="no output stream and no tone")
+    args = ap.parse_args()
+    out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="scm-page-"))
+    out.mkdir(parents=True, exist_ok=True)
+    bindir = engine_bin()
+    profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
+    logs = Path(tempfile.mkdtemp(prefix="scm-page-logs-"))
+    print(f"engine {bindir / 'engine.exe'}; screenshots in {out}")
+    eargs = ["--capture-shared", "--no-render"] if args.silent else ["--capture-shared", "--render-shared"]
+    elog, glog = open(logs / "engine.txt", "w"), open(logs / "gateway.txt", "w")
+    eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)
+    gw = edge = None
+    try:
+        t0 = time.monotonic()
+        while True:
+            try:
+                Engine("page-check-probe").connect().close()
+                break
+            except EngineGone:
+                if eng.poll() is not None or time.monotonic() - t0 > 10:
+                    raise RuntimeError("the engine did not start")
+                time.sleep(0.2)
+        gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(args.port)], stdout=glog,
+                              stderr=subprocess.STDOUT)
+        edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
+                                 "--no-default-browser-check", "--disable-extensions", "--mute-audio",
+                                 f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
+                                 f"--window-size={args.width},{args.height}", "about:blank"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        asyncio.run(run(args, out))
+    finally:
+        if edge is not None:
+            edge.terminate()
+            try:
+                edge.wait(10)
+            except subprocess.TimeoutExpired:
+                edge.kill()
+        if gw is not None:
+            gw.terminate()
+            gw.wait(5)
+        try:
+            e = Engine("page-check-stop").connect()
+            e.command(L.CMD_SHUTDOWN)
+            e.close()
+            eng.wait(10)
+        except Exception:
+            eng.terminate()
+        elog.close()
+        glog.close()
+        time.sleep(0.5)
+        shutil.rmtree(profile, ignore_errors=True)
+        if not FAILED:
+            shutil.rmtree(logs, ignore_errors=True)
+    print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}; logs in {logs}")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -16,7 +16,7 @@ the page are specified in `notes/framework/interfaces.md`; the design is in `not
 | Gateway | `frontend/gateway.py` | Serves the page, sends it the traces over a WebSocket, and turns its tone settings into commands |
 | Page | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls) |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `end_to_end_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `end_to_end_check.py` |
 
 ## Running it
 
@@ -54,6 +54,10 @@ otherwise in the build folders of the presets `msvc-release`, `msvc-debug` and `
 
 - **Display**: which of the three plots are shown (a hidden plot is not sent by the gateway), the frequency axis of
   the spectrum and the spectrogram (logarithmic or linear), and Hold, which stops all traces.
+- **Window controls**: each plot panel has the Windows caption buttons. Minimize folds the panel to its title and
+  keeps it receiving data, so the spectrogram's history goes on growing; Maximize gives the panel the whole plot area
+  while the others keep running unseen; Close stops the gateway sending that plot (the Show boxes reopen it).
+  Only the spectrogram keeps data in the page that a close would lose, so closing it asks first.
 - **Scope**: time span from 1 ms to 1 s, vertical range, trigger mode (auto, normal, free running), slope (rising or
   falling), trigger level and channel, trigger position (0 to 100 % of the span before the trigger) and holdoff. The
   trigger crossing is located between samples, so the trace does not jitter by a sample. Holdoff works as on an
@@ -121,6 +125,16 @@ them the gateway's messages, and checks that the spectrogram paints the colours 
 of orientation or colour map, and that the scope's actions and the views reach the gateway. No browser is used.
 
 ```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\page_render_check.py
+```
+
+starts the engine and the gateway, opens the page in a headless Microsoft Edge with a fresh temporary profile, and
+drives it over the DevTools protocol: a tone from the speakers, the cross-spectrum, both spectrogram orientations, a
+linear average of 20 FFT frames, and the window controls (a minimized spectrogram keeps storing rows, a maximized
+panel hides the others, a closed scope gets no frames until it is reopened). It fails on any JavaScript error and
+saves a screenshot after each step; `--silent` plays nothing.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\end_to_end_check.py --silent
 ```
 
@@ -128,4 +142,6 @@ starts the engine (input only, shared mode) and the gateway, connects as the pag
 spectrum and spectrogram messages, the rate of spectrogram rows, that a hidden view is not sent, and the scope's run
 states. Nothing is played. Without `--silent` the engine also opens the output and the check plays a tone at
 −36 dBFS from the speakers to the microphone for about four seconds: the level at its frequency with the tone on and
-off, and after a change of frequency. Either way it stops the engine with the `shutdown` command at the end.
+off, and after a change of frequency. With `--exclusive-input` the input is opened in exclusive mode, which
+bypasses the processing Windows may apply to a shared input; the output stays shared. Either way it stops the
+engine with the `shutdown` command at the end.

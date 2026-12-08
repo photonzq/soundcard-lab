@@ -2,10 +2,11 @@
 gateway, connects to the gateway's WebSocket as the page does, and checks the scope, spectrum and spectrogram
 messages, the scope's run states and the views, and a quiet tone from the speakers to the microphone: its level at
 its frequency with the tone on and off, and after a change of frequency. The tone plays for about four seconds at
--36 dBFS. With --silent the engine opens no output stream and nothing is played; the tone part is left out. At the
-end the engine is stopped with the SHUTDOWN command.
+-36 dBFS. With --silent the engine opens no output stream and nothing is played; the tone part is left out. With
+--exclusive-input the input is opened in exclusive mode, which bypasses the processing that Windows may apply to a
+shared input (the output stays shared). At the end the engine is stopped with the SHUTDOWN command.
 
-    python frontend/checks/end_to_end_check.py [--silent] [--port 8766] [--dbfs -36]"""
+    python frontend/checks/end_to_end_check.py [--silent] [--exclusive-input] [--port 8766] [--dbfs -36]"""
 import argparse
 import asyncio
 import json
@@ -202,7 +203,7 @@ async def run(args):
         rate_rows = (page.sgram_rows - n0) / (time.monotonic() - t0)
         check("spectrogram: rows per second (1 / row interval)", rate_rows, rate / 512, 0.1 * rate / 512)
         await page.send(type="views", scope=True, spectrum=True, spectrogram=False)
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.8)  # output queue, both buffers and the room: no segment of the old tone
         n0 = page.sgram_rows
         await asyncio.sleep(0.6)
         check("spectrogram hidden: rows received", page.sgram_rows - n0, 0, 0)
@@ -234,17 +235,22 @@ async def run(args):
         await page.send(type="tone", on=True, freq_hz=f1, dbfs=args.dbfs, channels=0)
         await page.wait(lambda: page.state["tone"]["on"], 5, "tone on")
         check("tone: engine reply level (dBFS)", page.state["tone"]["applied_dbfs"], args.dbfs, 1e-9)
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.8)  # output queue, both buffers and the room: no segment of the old tone
         sp = await page.fresh_spectrum(3)
         on1 = page.level_at(sp, f1)
         print(f"  tone on at {f1:.0f} Hz: {on1:.1f} dBFS")
         check_at_least(f"tone at {f1:.0f} Hz: rise of the level at its frequency (dB)", on1 - off1, 20.0)
+        # The largest line between 200 Hz and 5 kHz, where room rumble does not compete (bins of either channel).
+        k_lo, k_hi = int(200 / sp["dx"]), int(5000 / sp["dx"])
+        band = sp["data"][:, k_lo:k_hi].max(axis=0)
+        f_peak = (k_lo + int(np.argmax(band))) * sp["dx"]
+        check("largest line between 200 Hz and 5 kHz (Hz, within one bin)", f_peak, f1, sp["dx"])
         n0 = page.readouts
         await page.wait(lambda: page.readouts > n0 and page.readout["segments"] >= 2, 3, "readout")
         pk = max(page.readout["peaks"], key=lambda p: p["level_dbfs"])
-        check("readout: frequency of the largest tone (Hz)", pk["freq_hz"], f1, 1.0)
+        print(f"  readout's largest tone above 10 Hz: {pk['freq_hz']:.2f} Hz at {pk['level_dbfs']:.1f} dBFS")
         await page.send(type="tone", on=True, freq_hz=f2, dbfs=args.dbfs, channels=0)
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.8)  # output queue, both buffers and the room: no segment of the old tone
         sp = await page.fresh_spectrum(3)
         on2, after1 = page.level_at(sp, f2), page.level_at(sp, f1)
         print(f"  changed to {f2:.0f} Hz: {on2:.1f} dBFS there, {after1:.1f} dBFS at {f1:.0f} Hz")
@@ -252,7 +258,7 @@ async def run(args):
         check_at_least(f"tone moved: fall at {f1:.0f} Hz (dB)", on1 - after1, 15.0)
         await page.send(type="tone", on=False)
         await page.wait(lambda: not page.state["tone"]["on"], 5, "tone off")
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.8)  # output queue, both buffers and the room: no segment of the old tone
         sp = await page.fresh_spectrum(3)
         end2 = page.level_at(sp, f2)
         print(f"  tone off again: {end2:.1f} dBFS at {f2:.0f} Hz")
@@ -268,25 +274,33 @@ def main():
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--dbfs", type=float, default=-36.0)
     ap.add_argument("--silent", action="store_true", help="no output stream and no tone")
+    ap.add_argument("--exclusive-input", action="store_true", help="open the input in exclusive mode")
     args = ap.parse_args()
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-e2e-"))
     print(f"engine {bindir / 'engine.exe'}; logs in {logdir}")
     elog = open(logdir / "engine.txt", "w")
     glog = open(logdir / "gateway.txt", "w")
-    eargs = ["--capture-shared", "--no-render"] if args.silent else ["--capture-shared", "--render-shared"]
+    cap = [] if args.exclusive_input else ["--capture-shared"]
+    eargs = cap + (["--no-render"] if args.silent else ["--render-shared"])
     eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)
     gw = None
     try:
         t0 = time.monotonic()
-        while True:  # the engine is up once its directory can be read
+        while True:  # the engine is up once its directory names it (another engine may run on the same computer)
+            pid = None
             try:
-                Engine("e2e-probe").connect().close()
-                break
+                probe = Engine("e2e-probe").connect()
+                pid = probe.pid
+                probe.close()
             except EngineGone:
-                if eng.poll() is not None or time.monotonic() - t0 > 10:
-                    raise RuntimeError(f"the engine did not start; see {logdir / 'engine.txt'}")
-                time.sleep(0.2)
+                pass
+            if pid == eng.pid:
+                break
+            if eng.poll() is not None or time.monotonic() - t0 > 10:
+                other = f" (the directory names another engine, process {pid})" if pid else ""
+                raise RuntimeError(f"the engine did not start{other}; see {logdir / 'engine.txt'}")
+            time.sleep(0.2)
         gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
         asyncio.run(run(args))

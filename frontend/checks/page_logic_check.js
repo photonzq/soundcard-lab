@@ -55,8 +55,12 @@ const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
 const elements = {};
 const listeners = {};
 function element(id, props) {
+    const classes = new Set();
     const el = Object.assign({id, value: "", checked: false, textContent: "", innerHTML: "", className: "", style: {},
-        options: [], offsetParent: {},
+        options: [], offsetParent: {}, title: "",
+        classList: {toggle(c, on) { if (on === undefined ? !classes.has(c) : on) classes.add(c); else classes.delete(c); },
+                    contains: c => classes.has(c)},
+        setAttribute() {},
         addEventListener(type, fn) { (listeners[id] = listeners[id] || []).push(fn); },
         add(opt) { this.options.push(opt); if (this.options.length === 1) this.value = opt.value; },
         querySelectorAll: () => [], append() {}}, props);
@@ -80,6 +84,8 @@ elements.spectrum = Object.assign(elements.spectrum, mockCanvas(800, 300));
 elements.spectrogram = Object.assign(elements.spectrogram, mockCanvas(800, 300));
 
 const sent = [];
+const confirms = [];
+const selected = {};  // document.querySelector results, one stand-in per selector
 class FakeSocket {
     constructor() { this.readyState = 1; }
     send(m) { sent.push(JSON.parse(m)); }
@@ -95,6 +101,7 @@ const sandbox = {
         getElementById: id => elements[id] || element(id),
         createElement: tag => (tag === "canvas" ? mockCanvas(0, 0) : element("created-" + Math.random(), {})),
         querySelectorAll: () => [],
+        querySelector: sel => selected[sel] || (selected[sel] = element("query " + sel)),
         documentElement: {},
     },
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
@@ -103,6 +110,7 @@ const sandbox = {
     setTimeout: () => {},
     WebSocket: FakeSocket,
     Option: function (text, value) { this.text = text; this.value = value; },
+    confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
 for (const f of ["colormaps.js", "app.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
@@ -218,6 +226,26 @@ elements["show-spectrogram"].checked = false;
 fire("show-spectrogram");
 const v = sent.filter(m => m.type === "views").pop();
 check("hiding the spectrogram tells the gateway (1 = spectrogram off)", v.spectrogram === false ? 1 : 0, 1, 0);
+
+// Window controls: maximize and restore one panel; closing the spectrogram with rows in it asks first.
+run("setMaximized('spectrum')");
+check("maximize: the plot area and the spectrum panel are marked (1 = yes)",
+      selected[".plots"].classList.contains("maximized") && elements["spectrum-panel"].classList.contains("maxed") ? 1 : 0,
+      1, 0);
+run("setMaximized('spectrum')");
+check("maximize again restores (1 = no marks left)",
+      !selected[".plots"].classList.contains("maximized") && !elements["spectrum-panel"].classList.contains("maxed") ? 1 : 0,
+      1, 0);
+run("setMinimized('scope', true)");
+check("minimize marks the scope panel (1 = yes)", elements["scope-panel"].classList.contains("minimized") ? 1 : 0, 1, 0);
+run("setMinimized('scope', false)");
+elements["show-spectrogram"].checked = true;
+fire("show-spectrogram");
+deliver(buf);  // rows again, so that the spectrogram holds history
+run("setOpen('spectrogram', false)");
+check("closing the spectrogram with history asks first (prompts)", confirms.length, 1, 0);
+check("then it tells the gateway (1 = spectrogram off)",
+      sent.filter(m => m.type === "views").pop().spectrogram === false ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);
