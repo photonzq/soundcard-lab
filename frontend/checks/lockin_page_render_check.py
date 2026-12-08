@@ -5,7 +5,8 @@ It starts the engine (both streams in shared mode), the gateway, and Edge with a
 debugging port. A second WebSocket client turns on a quiet tone (it plays through the default output for about ten
 seconds). On the page it sets demodulator 1 to the generator tone, starts PLL 1 on input 1, sets demodulator 2 to the
 PLL, runs auto-phase on demodulator 1, and switches the strip chart between R, X and Y, and θ, with a screenshot after
-each step; it reads the readout table's rows and collects console errors and uncaught exceptions. At the end it stops
+each step; it reads the readout table's rows, downloads the readouts and the history as CSV, takes a
+snapshot with the page's button, sets the length of the gateway's history, and collects console errors and uncaught exceptions. At the end it stops
 Edge, the gateway and the engine.
 
     python frontend/checks/lockin_page_render_check.py [--out DIR] [--dbfs -30] [--freq 1500] [--silent]"""
@@ -97,6 +98,31 @@ async def run(args, out):
             check("auto-phase: the phase field holds the new offset", phase not in ("", "0"), phase)
         rows = await cdp.js("document.getElementById('li-read').rows.length")
         check("readout rows (one per demodulator on)", rows == (1 if args.silent else 2), str(rows))
+        # the downloads and the snapshot (interfaces.md, Section 8.2): the readouts, the gateway's history of the
+        # lock-in stream, and a snapshot taken with the page's button
+        base = f"http://127.0.0.1:{args.port}"
+        for key, what in (("lockin", "readouts"), ("lockin_stream", "history")):
+            href = await cdp.js(f"!!document.querySelector('a[href=\"/api/trace/{key}.csv\"]')")
+            check(f"Save CSV link of the {what} on the page", bool(href))
+            async with http.get(f"{base}/api/trace/{key}.csv") as resp:
+                body = await resp.text()
+                lines = [ln for ln in body.splitlines() if ln.strip()]
+                check(f"{what} CSV: HTTP 200 with lines", resp.status == 200 and len(lines) > 2,
+                      f"status {resp.status}, {len(lines)} lines")
+                print(f"  {what} CSV, first lines:", " | ".join(lines[:3])[:240].encode("ascii", "replace").decode())
+        await cdp.js("document.querySelector('[data-snapshot]').click()")
+        await asyncio.sleep(2.0)
+        snap = await cdp.js("document.querySelector('[data-snapshot-msg]').textContent")
+        print("  snapshot reply:", snap.encode("ascii", "replace").decode())
+        check("Snapshot button: the gateway replied", bool(snap.strip()) and "fail" not in snap.lower(), snap)
+        # the history's length, set in the folded section of the Plots panel and read back from the gateway's state
+        await cdp.js("document.getElementById('li-hist-box').open = true")
+        await cdp.js(f"{SET}('li-hist', '120')")
+        await asyncio.sleep(1.5)
+        hist = await cdp.js("cfg && cfg.history_s")
+        summary = await cdp.js("document.getElementById('li-hist-sum').textContent")
+        print("  history setting:", summary.encode("ascii", "replace").decode())
+        check("history length set from the page: 120 s in the gateway's state", hist == 120, str(hist))
         pll = await cdp.js("document.getElementById('li-pll-read').textContent")
         print("  PLL line:", pll.encode("ascii", "replace").decode())
         await cdp.shot(out / "lockin_2_r.png")
@@ -135,6 +161,15 @@ def main():
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="scm-lockin-page-"))
     out.mkdir(parents=True, exist_ok=True)
     bindir = engine_bin()
+    try:  # only one engine can run on a computer: never start a second one or stop another program's
+        probe = Engine("lockin-page-probe")
+        probe.connect()
+        pid = probe.pid
+        probe.close()
+        print(f"an engine is already running (process {pid}); not started. Run this check when no engine runs.")
+        sys.exit(2)
+    except (EngineGone, FileNotFoundError, ValueError, OSError):
+        pass
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
     logs = Path(tempfile.mkdtemp(prefix="scm-lockin-page-logs-"))
     print(f"engine {bindir / 'engine.exe'}; screenshots in {out}")
@@ -172,11 +207,13 @@ def main():
             gw.wait(5)
         try:
             e = Engine("lockin-page-stop").connect()
-            e.command(L.CMD_SHUTDOWN)
+            if e.pid == eng.pid:  # SHUTDOWN only to the engine this check started
+                e.command(L.CMD_SHUTDOWN)
             e.close()
             eng.wait(10)
         except Exception:
-            eng.terminate()
+            if eng.poll() is None:
+                eng.terminate()
         elog.close()
         glog.close()
         time.sleep(0.5)

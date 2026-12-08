@@ -47,6 +47,14 @@ def check_at_least(name, value, minimum):
     print(f"  {'ok  ' if ok else 'FAIL'} {name}: value {value:.4g}, at least {minimum:.4g}")
 
 
+def engines_running():
+    """Process numbers of every engine.exe that runs now, whoever started it: the engine's directory name is fixed,
+    so a second engine would take the directory from the first and disturb another session's checks."""
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq engine.exe", "/FO", "CSV", "/NH"], capture_output=True,
+                         text=True).stdout
+    return [int(row.split('","')[1]) for row in out.splitlines() if row.lower().startswith('"engine.exe"')]
+
+
 def load(base):
     side = json.loads(base.with_name(base.name + ".json").read_text(encoding="utf-8"))
     d = np.fromfile(base.with_name(base.name + ".f32"), dtype="<f4").reshape(-1, int(side["channels"]))
@@ -93,6 +101,9 @@ def main():
     ap.add_argument("--dbfs", type=float, default=-20.0)
     ap.add_argument("--freq", type=float, default=1000.0)
     a = ap.parse_args()
+    others = engines_running()
+    if others:
+        raise SystemExit(f"an engine runs already (process {', '.join(map(str, others))}): wait until it has stopped")
     bindir = engine_bin()
     work = Path(tempfile.mkdtemp(prefix="scm-rec-"))
     print(f"engine {bindir / 'engine.exe'}; files in {work}")
