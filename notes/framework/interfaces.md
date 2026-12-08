@@ -634,9 +634,20 @@ fields that the gateway also stores (the scope's, the spectrum's, the band's, th
 the main page) follow the gateway's values whenever they are not being edited, so that a value the gateway clamped or
 another window changed shows, and a click never sends an old value back.
 
+The engine's refusals name the setting at fault, for example "the time constant must be above 0", "channel A is not
+an input channel of the stream", "the amplitude limits must lie within 0 to 1 FS peak" or "overlap out of range (0 to
+0.875 of a segment)". For the lock-in demodulators, the PLLs, the fast demodulators and the controller, the reason
+comes from a problem function that the setter itself uses (`lockin_demod_problem`, `lockin_pll_problem`,
+`fast_problem`, `ctl_problem`), so that the check and its message cannot drift apart; the scope, spectrum,
+cross-spectrum and burst refusals of `engine_main.cpp` are split by cause.
+
 On the main page, a trigger level or window edge is dragged on the scope only from within 8 px of its line. A level
 outside the visible vertical range is drawn as a triangle at that edge of the plot with its value ("0.500 above"),
-and a press within 8 px of that marker brings it to the pointer; a drag keeps the level within the visible range.
+moved to the right of the trigger-time line when its label would cross it, and a press within 8 px of that marker
+brings it to the pointer; a drag keeps the level within the visible range.
+
+The plots of `plot.js` (main page, generator, FRA, meters) draw the y unit above the plot area at the axis, as the
+lock-in page does, with a top margin of 22 px, so that a wide top tick label such as "0.010" cannot touch it.
 
 Checks: `frontend/checks/header_check.js` (header.js in Node with stand-ins: the marked link, the indicators,
 the clipping hold, the Stop reply cleared, a folding box kept), `page_logic_check.js` (the summaries and the

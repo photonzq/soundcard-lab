@@ -264,7 +264,7 @@ check("ramp row: colour index rises with frequency (green at the right minus at 
 
 elements["sg-orient"].value = "classic";
 fire("sg-orient");
-check("classic: image width = plot height in pixels (300 - 10 - 30)", sg.F, 260, 0);
+check("classic: image width = plot height in pixels (300 - top margin - 30)", sg.F, 300 - run("sgramPlot.m.t") - 30, 0);
 check("classic: top row repainted with viridis[255] (1 = yes)", same(px(1, 100), vir[255]), 1, 0);
 elements["sg-cmap"].value = "magma";
 fire("sg-cmap");
@@ -564,17 +564,18 @@ fire("vrange");
 elements["tmode"].value = "auto";
 elements["ttype"].value = "edge";
 elements["tlevel"].value = "0";
-// Scope canvas is 800x300 with margins t=10, b=30 -> ph=260, l=60, r=14 -> pw=726.
-// With vrange=1 (ymin=-1, ymax=1), y = t + 0.25 * ph = 10 + 65 = 75 corresponds to +0.5 FS, the level 0 lies at
-// y = 140. A press far from the level line leaves the trigger alone; a press within 8 px grabs the line.
-elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: 75, pointerId: 1});
-elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 75, pointerId: 1});
-check("a press 65 px from the level line leaves tlevel at 0", parseFloat(elements["tlevel"].value), 0, 0);
-elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: 143, pointerId: 1});
-check("a press 3 px from the line grabs it (y 143 is -0.023 FS)", parseFloat(elements["tlevel"].value), -0.023, 1e-4);
-// Drag to 75% height: y = 10 + 195 = 205 corresponds to -0.5 FS.
-elements["scope"].dispatch("pointermove", {clientX: 200, clientY: 205, pointerId: 1});
-elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 205, pointerId: 1});
+// Scope canvas is 800x300 with margins t, b=30 -> ph = 270 - t, l=60, r=14 -> pw=726; the heights below follow t.
+const T = run("scopePlot.m.t"), PH = 300 - T - 30, yOf = v => T + (1 - v) / 2 * PH;  // vrange 1: ymin -1, ymax 1
+// A press far from the level line (at +0.5 FS) leaves the trigger alone; a press within 8 px grabs the line.
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: yOf(0.5), pointerId: 1});
+elements["scope"].dispatch("pointerup", {clientX: 200, clientY: yOf(0.5), pointerId: 1});
+check("a press far from the level line leaves tlevel at 0", parseFloat(elements["tlevel"].value), 0, 0);
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: yOf(0) + 3, pointerId: 1});
+check("a press 3 px from the line grabs it (FS)", parseFloat(elements["tlevel"].value),
+      Math.round(-3 / PH * 2 * 1000) / 1000, 1e-4);
+// Drag to -0.5 FS.
+elements["scope"].dispatch("pointermove", {clientX: 200, clientY: yOf(-0.5), pointerId: 1});
+elements["scope"].dispatch("pointerup", {clientX: 200, clientY: yOf(-0.5), pointerId: 1});
 check("dragging to 75% height updates tlevel to -0.5 FS", parseFloat(elements["tlevel"].value), -0.5, 1e-4);
 const dragMsg = sent.filter(m => m.type === "scope").pop();
 check("trigger drag sends updated level to gateway", dragMsg.level, -0.5, 1e-4);
@@ -583,9 +584,9 @@ check("trigger drag sends updated level to gateway", dragMsg.level, -0.5, 1e-4);
 elements["ttype"].value = "window";
 elements["twlow"].value = "-0.5";
 elements["twhigh"].value = "0.5";
-elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: 73, pointerId: 2});  // 2 px from twhigh at y 75
-elements["scope"].dispatch("pointermove", {clientX: 200, clientY: 42.5, pointerId: 2});  // to +0.75 FS
-elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 42.5, pointerId: 2});
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: yOf(0.5) - 2, pointerId: 2});  // by twhigh
+elements["scope"].dispatch("pointermove", {clientX: 200, clientY: yOf(0.75), pointerId: 2});  // to +0.75 FS
+elements["scope"].dispatch("pointerup", {clientX: 200, clientY: yOf(0.75), pointerId: 2});
 check("window trigger drag adjusts twhigh to +0.75 FS", parseFloat(elements["twhigh"].value), 0.75, 1e-4);
 check("window trigger drag leaves twlow unchanged", parseFloat(elements["twlow"].value), -0.5, 1e-4);
 
@@ -596,14 +597,18 @@ elements["tlevel"].value = "0.500";
 elements["vrange"].value = "0.1";
 fire("vrange");
 const offMarks = sandbox.scopeLevelMarks();
-check("a level above the range is marked at the top edge (1 = above, at y 10)",
-      offMarks[0].off === "above" && offMarks[0].y === 10 ? 1 : 0, 1, 0);
-elements["scope"].dispatch("pointerdown", {button: 0, clientX: 400, clientY: 14, pointerId: 3});
-elements["scope"].dispatch("pointerup", {clientX: 400, clientY: 14, pointerId: 3});
+check("a level above the range is marked at the top edge (1 = above, at the plot's top)",
+      offMarks[0].off === "above" && offMarks[0].y === T ? 1 : 0, 1, 0);
+check("its label keeps clear of the trigger-time line (1 = clear)", (() => {
+    const sm = run("scopeMap"), tx = 60 + (0 - sm.x0) / sm.span * 726;
+    return tx < offMarks[0].x - 8 || tx > offMarks[0].x + offMarks[0].w + 6 ? 1 : 0;
+})(), 1, 0);
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 700, clientY: T + 4, pointerId: 3});
+elements["scope"].dispatch("pointerup", {clientX: 700, clientY: T + 4, pointerId: 3});
 check("a press at the top edge away from the marker leaves the level (FS)", parseFloat(elements["tlevel"].value), 0.5, 0);
-elements["scope"].dispatch("pointerdown", {button: 0, clientX: 60 + 30, clientY: 14, pointerId: 4});  // on its label
-check("a press on the edge marker grabs the level into view (FS, y 14 is 0.097)", parseFloat(elements["tlevel"].value),
-      0.097, 1e-4);
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: offMarks[0].x + 20, clientY: T + 4, pointerId: 4});
+check("a press on the edge marker grabs the level into view (FS, 4 px below the top of +-0.1)",
+      parseFloat(elements["tlevel"].value), Math.round((0.1 - 4 / PH * 0.2) * 1000) / 1000, 1e-4);
 elements["scope"].dispatch("pointermove", {clientX: 90, clientY: -40, pointerId: 4});  // dragged far above the plot
 elements["scope"].dispatch("pointerup", {clientX: 90, clientY: -40, pointerId: 4});
 check("a drag past the edge stops at the visible range (FS)", parseFloat(elements["tlevel"].value), 0.1, 1e-9);
@@ -627,7 +632,7 @@ check(`spectrum readout: frequency and levels ("${spc}") (1 = yes)`, /Hz/.test(s
 elements.spectrum.dispatch("pointerleave", {});
 // The newest rows: at the top in the waterfall orientation, at the right in the classic one (plot area 60 to 730 by
 // 10 to 270 on the 800 by 300 stand-in canvas).
-const newest = elements["sg-orient"].value === "waterfall" ? {clientX: 400, clientY: 11} : {clientX: 729, clientY: 100};
+const newest = elements["sg-orient"].value === "waterfall" ? {clientX: 400, clientY: T + 1} : {clientX: 729, clientY: 100};
 elements.spectrogram.dispatch("pointermove", newest);
 const sgc = elements["sgram-cursor"].textContent;
 check(`spectrogram readout: frequency, time and level ("${sgc}") (1 = yes)`,

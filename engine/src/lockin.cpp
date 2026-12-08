@@ -110,12 +110,31 @@ static uint64_t phase_of_rad(double rad) {
     return static_cast<uint64_t>(cycles * kTwoTo64);
 }
 
+const char* lockin_demod_problem(const LockinBank* k, uint32_t j, const DemodConfig* c) {
+    if (j >= kMaxDemods) return "no such demodulator";
+    if (c->a >= k->channels) return "channel A is not an input channel of the stream";
+    if (c->input == LI_DIFFERENCE && c->b >= k->channels) return "channel B is not an input channel of the stream";
+    if (c->input == LI_DIFFERENCE && c->b == c->a) return "channels A and B are the same";
+    if (c->harmonic == 0) return "the harmonic must be 1 or more";
+    if (c->poles > 4) return "the filter must have 0 to 4 poles";
+    if (c->poles > 0 && !(c->tau > 0.0)) return "the time constant must be above 0";
+    if (c->ref > REF_PLL) return "the reference kind is out of range";
+    if (c->ref == REF_PLL && c->pll >= kMaxPlls) return "no such PLL for the reference";
+    if (c->ref == REF_OSCILLATOR && !(c->freq > 0.0)) return "the oscillator frequency must be above 0";
+    if (c->ratio_to >= 0 && static_cast<uint32_t>(c->ratio_to) == j) return "a demodulator cannot be a ratio to itself";
+    if (c->ratio_to >= 0 && static_cast<uint32_t>(c->ratio_to) >= kMaxDemods) return "no such demodulator for the ratio";
+    return nullptr;
+}
+
+const char* lockin_pll_problem(const LockinBank* k, uint32_t p, const PllConfig* c) {
+    if (p >= kMaxPlls) return "no such PLL";
+    if (c->channel >= k->channels) return "the channel is not an input channel of the stream";
+    if (!(c->bandwidth > 0.0)) return "the loop bandwidth must be above 0";
+    return nullptr;
+}
+
 bool lockin_set_demod(LockinBank* k, uint32_t j, const DemodConfig* c, double* enbw, double* settle) {
-    if (j >= kMaxDemods || c->a >= k->channels || (c->input == LI_DIFFERENCE && (c->b >= k->channels || c->b == c->a)) ||
-        c->harmonic == 0 || c->poles > 4 || (c->poles > 0 && !(c->tau > 0.0)) || c->ref > REF_PLL ||
-        (c->ref == REF_PLL && c->pll >= kMaxPlls) || (c->ref == REF_OSCILLATOR && !(c->freq > 0.0)) ||
-        (c->ratio_to >= 0 && (static_cast<uint32_t>(c->ratio_to) >= kMaxDemods || static_cast<uint32_t>(c->ratio_to) == j)))
-        return false;
+    if (lockin_demod_problem(k, j, c)) return false;
     Demodulator* d = &k->d[j];
     free_demod(d);
     std::memset(d, 0, sizeof(*d));
@@ -155,7 +174,7 @@ void lockin_demod_off(LockinBank* k, uint32_t j) {
 }
 
 bool lockin_set_pll(LockinBank* k, uint32_t p, const PllConfig* c) {
-    if (p >= kMaxPlls || c->channel >= k->channels || !(c->bandwidth > 0.0)) return false;
+    if (lockin_pll_problem(k, p, c)) return false;
     pll_init(&k->pll[p], c, k->fs);
     k->pll_on[p] = true;
     return true;

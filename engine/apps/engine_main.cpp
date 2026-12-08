@@ -786,9 +786,16 @@ int main(int argc, char** argv) {
                 const uint64_t code = static_cast<uint64_t>(r->iargs[0]);
                 const uint32_t type = code & 0xFF, slope = (code >> 8) & 0xFF, mode = (code >> 16) & 0xFF;
                 const uint32_t sub = (code >> 24) & 0xFF, negative = (code >> 32) & 1;
-                if (span < 2 || span > max_trace || type > TRIG_GENERATOR || slope > SLOPE_EITHER ||
-                    mode > TRIG_FREE || sub > PULSE_OUTSIDE) {
-                    fail(r, &status, 3, "scope settings out of range");
+                if (span < 2 || span > max_trace) {
+                    fail(r, &status, 3, "scope span out of range for the trace buffer");
+                    break;
+                }
+                if (type > TRIG_GENERATOR || slope > SLOPE_EITHER || mode > TRIG_FREE || sub > PULSE_OUTSIDE) {
+                    fail(r, &status, 3, "scope trigger type, slope, mode or condition out of range");
+                    break;
+                }
+                if (static_cast<uint32_t>(r->iargs[1]) >= live.channels) {
+                    fail(r, &status, 3, "trigger channel out of range: not an input channel of the stream");
                     break;
                 }
                 double pre = r->args[1];
@@ -821,7 +828,7 @@ int main(int argc, char** argv) {
                         text = "scope set; the trigger's tone does not play";
                 }
                 if (!live_set_scope(&live, &s)) {
-                    fail(r, &status, 3, "scope settings out of range");
+                    fail(r, &status, 3, "scope span or point count out of range for the results mapping");
                     break;
                 }
                 scope.set = true;
@@ -851,10 +858,20 @@ int main(int argc, char** argv) {
                 const uint32_t window = static_cast<uint32_t>(r->iargs[1]);
                 const uint32_t average = r->iargs[2] & 0xFF, scaling = (r->iargs[2] >> 8) & 0xFF;
                 const bool triggered = (r->iargs[2] & (1u << 16)) != 0;
-                if (c.nfft < 16 || c.nfft > kMaxNfft || !(overlap >= 0.0 && overlap <= 0.875) ||
-                    window > WIN_BLACKMAN_HARRIS_7 || average > AVG_NONE || scaling > SCALE_DENSITY_DB ||
-                    r->iargs[3] < 0) {
-                    fail(r, &status, 3, "spectrum settings out of range");
+                if (c.nfft < 16 || c.nfft > kMaxNfft) {
+                    fail(r, &status, 3, "FFT length out of range");
+                    break;
+                }
+                if (!(overlap >= 0.0 && overlap <= 0.875)) {
+                    fail(r, &status, 3, "overlap out of range (0 to 0.875 of a segment)");
+                    break;
+                }
+                if (window > WIN_BLACKMAN_HARRIS_7 || average > AVG_NONE || scaling > SCALE_DENSITY_DB) {
+                    fail(r, &status, 3, "window, averaging or scaling out of range");
+                    break;
+                }
+                if (r->iargs[3] < 0) {
+                    fail(r, &status, 3, "averaging count out of range");
                     break;
                 }
                 c.hop = welch_hop_from_overlap(c.nfft, overlap);
@@ -864,7 +881,7 @@ int main(int argc, char** argv) {
                 c.average_count = static_cast<uint32_t>(r->iargs[3]);
                 if (!live_set_spectrum(&live, &c, static_cast<SpectrumScaling>(scaling), frames_of(r->args[1], fs_in),
                                        triggered)) {
-                    fail(r, &status, 3, "spectrum settings out of range");
+                    fail(r, &status, 3, "FFT length out of range for the results mapping");
                     break;
                 }
                 r->results[0] = fs_in / c.nfft;
@@ -891,10 +908,23 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, "no input stream");
                     break;
                 }
-                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_REAL || r->iargs[1] < 0 || r->iargs[2] < 0 ||
-                    !live_spectrum_cross(&live, static_cast<CrossForm>(r->iargs[0]), static_cast<uint32_t>(r->iargs[1]),
+                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_REAL) {
+                    fail(r, &status, 3, "cross-spectrum form out of range");
+                    break;
+                }
+                if (r->iargs[0] != CROSS_OFF &&
+                    (r->iargs[1] < 0 || r->iargs[2] < 0 || static_cast<uint32_t>(r->iargs[1]) >= live.channels ||
+                     static_cast<uint32_t>(r->iargs[2]) >= live.channels)) {
+                    fail(r, &status, 3, "cross-spectrum channel out of range: not an input channel of the stream");
+                    break;
+                }
+                if (r->iargs[0] != CROSS_OFF && r->iargs[1] == r->iargs[2]) {
+                    fail(r, &status, 3, "cross-spectrum pair out of range: the two channels are the same");
+                    break;
+                }
+                if (!live_spectrum_cross(&live, static_cast<CrossForm>(r->iargs[0]), static_cast<uint32_t>(r->iargs[1]),
                                          static_cast<uint32_t>(r->iargs[2]))) {
-                    fail(r, &status, 3, "cross-spectrum settings out of range, or no spectrum set");
+                    fail(r, &status, 3, "no spectrum set, or no room for a cross-spectrum row in the results mapping");
                     break;
                 }
                 reply(r, 0, r->iargs[0] == CROSS_OFF ? "cross-spectrum off" : "cross-spectrum set");
@@ -1016,7 +1046,7 @@ int main(int argc, char** argv) {
                     c.burst_period = frames_of(r->args[0], fs_out);
                     c.burst_on = frames_of(r->args[1], fs_out);
                     if (c.burst_period > 0 && (c.burst_on == 0 || c.burst_on > c.burst_period)) {
-                        fail(r, &status, 3, "burst settings out of range");
+                        fail(r, &status, 3, "burst on time out of range: above 0 and at most the period");
                         break;
                     }
                 }
@@ -1073,7 +1103,8 @@ int main(int argc, char** argv) {
                 if (r->args[3] > 0.0) lockin_set_rate(live_lockin(&live), r->args[3]);
                 double enbw = 0.0, settle = 0.0;
                 if (!lockin_set_demod(live_lockin(&live), j, &c, &enbw, &settle)) {
-                    fail(r, &status, 3, "demodulator settings out of range");
+                    fail(r, &status, 3, lockin_demod_problem(live_lockin(&live), j, &c) ? lockin_demod_problem(live_lockin(&live), j, &c)
+                                                                         : "demodulator settings out of range");
                     break;
                 }
                 lockin_keep[j] = {true, c, ref_number};
@@ -1198,7 +1229,7 @@ int main(int argc, char** argv) {
                     c.phase_offset = r->args[1];
                     c.tau = r->args[2];
                     if (!fast_set(g_fast, j, &c)) {
-                        fail(r, &status, 3, "fast demodulator settings out of range");
+                        fail(r, &status, 3, fast_problem(g_fast, j, &c) ? fast_problem(g_fast, j, &c) : "fast demodulator settings out of range");
                         break;
                     }
                     lockin_filter_figures(c.poles, c.tau, 0.0, &r->results[0], &r->results[1]);
@@ -1230,7 +1261,7 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (!ctl_set(g_ctl, &c)) {
-                        fail(r, &status, 3, "controller settings out of range");
+                        fail(r, &status, 3, ctl_problem(g_ctl, &c) ? ctl_problem(g_ctl, &c) : "controller settings out of range");
                         break;
                     }
                     reply(r, 0, "controller set");
@@ -1255,7 +1286,8 @@ int main(int argc, char** argv) {
                     pc.lock_phase_rms = r->args[2] > 0.0 ? r->args[2] : 0.05;
                     pc.min_amplitude = r->args[3] > 0.0 ? r->args[3] : 1e-4;
                     if (!lockin_set_pll(live_lockin(&live), r->target, &pc)) {
-                        fail(r, &status, 3, "PLL settings out of range");
+                        fail(r, &status, 3, lockin_pll_problem(live_lockin(&live), r->target, &pc) ? lockin_pll_problem(live_lockin(&live), r->target, &pc)
+                                                                                       : "PLL settings out of range");
                         break;
                     }
                     r->results[0] = pc.f_start;

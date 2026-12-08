@@ -1299,20 +1299,29 @@ function scopeYToValue(y) {
 }
 
 // The trigger's level lines: per field its value, its height in CSS pixels of the canvas, and for a level outside the
-// visible range `off` ("above" or "below") with the height of that edge and the x of its marker there.
-const OFF_MARK_X = [24, 130];  // the markers' x from the plot's left edge: the first and, for a window, the second
+// visible range `off` ("above" or "below") with the height of that edge, the x of its marker there and the width of
+// marker and label. The markers start 24 px into the plot, one after the other, and a marker whose label would cross
+// the trigger-time line moves to the right of it.
 function scopeLevelMarks() {
     const P = scopePlot, {ymin, ymax} = lastScopeY;
     const type = $("ttype").value;
     if (type === "generator") return [];
     const ids = type === "window" ? ["twlow", "twhigh"] : ["tlevel"];
+    const tx = scopeMap && $("tmode").value !== "free" ? P.m.l + (0 - scopeMap.x0) / scopeMap.span * P.pw : null;
+    P.ctx.font = FONT;
+    const textWidth = t => { const m = P.ctx.measureText(t); return m && m.width > 0 ? m.width : 7.2 * t.length; };
     const marks = [];
-    let offCount = 0;
+    let nextX = P.m.l + 24;
     for (const id of ids) {
         const v = num(id, id === "twlow" ? -0.5 : id === "twhigh" ? 0.5 : 0);
         const off = v > ymax ? "above" : v < ymin ? "below" : null;
         const y = off === "above" ? P.m.t : off === "below" ? P.m.t + P.ph : P.m.t + (ymax - v) / (ymax - ymin) * P.ph;
-        marks.push({id, v, y, off, x: off ? P.m.l + OFF_MARK_X[offCount++ % 2] : P.m.l});
+        if (!off) { marks.push({id, v, y, off, x: P.m.l, w: 0}); continue; }
+        const w = 9 + textWidth(`${fixedText(v, 3)} ${off}`);
+        let x = nextX;
+        if (tx !== null && tx > x - 8 && tx < x + w + 6) x = tx + 14;  // clear of the trigger-time line
+        marks.push({id, v, y, off, x, w});
+        nextX = x + w + 16;
     }
     return marks;
 }
@@ -1398,7 +1407,7 @@ scopePlot.canvas.addEventListener("pointermove", e => {
 function scopeLevelNear(pt) {
     let best = null, dist = 8;
     for (const mk of scopeLevelMarks()) {
-        if (mk.off && (pt.x < mk.x - 8 || pt.x > mk.x + 90)) continue;
+        if (mk.off && (pt.x < mk.x - 8 || pt.x > mk.x + mk.w + 4)) continue;
         const d = Math.abs(pt.y - mk.y);
         if (d <= dist) { best = mk.id; dist = d; }
     }

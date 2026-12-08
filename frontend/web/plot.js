@@ -29,7 +29,7 @@ class Plot {
     constructor(canvas, marginRight, onResize) {
         this.canvas = canvas;
         this.ctx = canvas.getContext("2d");
-        this.m = {l: 60, r: marginRight, t: 10, b: 30};
+        this.m = {l: 60, r: marginRight, t: 22, b: 30};  // the unit of y above the plot area, clear of the tick labels
         new ResizeObserver(() => { this.resize(); if (onResize) onResize(); }).observe(canvas);
         this.resize();
     }
@@ -86,9 +86,10 @@ class Plot {
         c.lineWidth = 1;
         c.strokeRect(this.m.l + 0.5, this.m.t + 0.5, this.pw - 1, this.ph - 1);
         c.fillStyle = cssVar("--text2");
-        c.textAlign = "left"; c.textBaseline = "top";
-        c.fillText(yUnit, 4, this.m.t);
-        c.textAlign = "right";
+        // the y unit above the plot area at the axis, where no tick label can reach it (the lock-in page's layout)
+        c.textAlign = "left"; c.textBaseline = "bottom";
+        c.fillText(yUnit, this.m.l, this.m.t - 5);
+        c.textAlign = "right"; c.textBaseline = "top";  // the x unit below the tick labels, as before
         c.fillText(xUnit, this.m.l + this.pw, this.m.t + this.ph + 18);
     }
 
