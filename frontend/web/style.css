@@ -78,6 +78,8 @@ header {
 /* Windows' processing of the input (interfaces.md Section 17.3): the caution colour labels the warning. */
 .proc-warning p, .proc-changed p { color: var(--warning); margin: 0.3em 0 0.6em; }
 .proc-buttons { flex-wrap: wrap; }
+#proc-fold > summary { cursor: default; }
+#proc-fold > summary h2 { display: inline; }
 
 main {
     flex: 1;

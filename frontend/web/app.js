@@ -543,6 +543,8 @@ function streamText(s, title) {
 
 // Windows' processing of a shared-mode input (interfaces.md Section 17). The panel is shown only while an input is
 // open; the warning and its ways out only while Windows still applies an effect to the stream (Section 9.1).
+let procProblem = null;  // whether the panel last showed a problem; it opens or folds itself when this changes
+
 function showProcessing(m) {
     const s = m.input, p = s ? s.processing : null;
     $("proc-panel").hidden = !s;
@@ -574,6 +576,20 @@ function showProcessing(m) {
     $("proc-shared").hidden = !exclusive;
     $("proc-default").hidden = !(p && !exclusive && p.raw_active);
     $("proc-reply").textContent = m.input_message || "";
+    // Folded to one line while nothing needs the user; open by itself when an effect appears or the setting is
+    // changed. Between those changes the user's own opening or folding stands.
+    const problem = on.length > 0 || !!(p && p.sysfx_changed);
+    if (problem !== procProblem) $("proc-fold").open = problem;
+    procProblem = problem;
+    const sum = $("proc-summary");
+    if (problem) {
+        sum.textContent = on.length ? on.join(", ") + " on" : "Windows setting changed";
+        sum.className = "small status-warning";
+    } else {
+        sum.textContent = exclusive ? "exclusive, no processing" : (p && p.raw_active ? "raw, no processing"
+                          : (p && p.effects_known ? "no effect on" : "shared"));
+        sum.className = "small";
+    }
 }
 
 function sendInput(action) {

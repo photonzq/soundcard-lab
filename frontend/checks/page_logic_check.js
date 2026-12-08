@@ -257,6 +257,7 @@ const proc = {raw_supported: true, raw_active: false, effects_known: true, effec
 check("a state without processing hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
 deliver(JSON.stringify(withProcessing(proc)));
 check("an effect that is on shows the warning (1 = shown)", elements["proc-warning"].hidden ? 0 : 1, 1, 0);
+check("and opens the folded panel (1 = open)", elements["proc-fold"].open ? 1 : 0, 1, 0);
 check("the warning names the effect (1 = yes)",
       elements["proc-effects"].textContent.includes("noise suppression") ? 1 : 0, 1, 0);
 check("a device with a raw input offers it (1 = shown)", elements["proc-raw"].hidden ? 0 : 1, 1, 0);
@@ -264,6 +265,11 @@ check("and not the system-wide switch (1 = hidden)", elements["proc-sysfx"].hidd
 deliver(JSON.stringify(withProcessing(Object.assign({}, proc, {raw_active: true, effects_on: [], effects_fixed: [],
                                                                    mode: "raw"}))));
 check("the raw input hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+check("and folds the panel (1 = folded)", elements["proc-fold"].open ? 0 : 1, 1, 0);
+elements["proc-fold"].open = true;  // the user opens it
+deliver(JSON.stringify(withProcessing(Object.assign({}, proc, {raw_active: true, effects_on: [], effects_fixed: [],
+                                                                   mode: "raw"}))));
+check("while nothing changes, the user's opening stands (1 = open)", elements["proc-fold"].open ? 1 : 0, 1, 0);
 check("and offers Windows' processing back (1 = shown)", elements["proc-default"].hidden ? 0 : 1, 1, 0);
 const noRaw = Object.assign({}, proc, {raw_supported: false});
 deliver(JSON.stringify(withProcessing(noRaw)));

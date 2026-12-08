@@ -1004,6 +1004,10 @@ requests to the engine (Section 8). The page's panel "Input processing" is shown
 4. On an exclusive input it offers "Use shared mode" (shared and raw); on a raw input, "Allow Windows' processing",
    for the comparison of Section 17.5.
 5. The engine's reply to the last request is shown under the buttons.
+6. While no effect is on and the setting is not changed, the panel is folded to its title and a one-line summary
+   ("raw, no processing", "exclusive, no processing", "no effect on"). It opens by itself when an effect appears or
+   the setting is changed, with the effects named in the caution colour beside the title, and folds again when the
+   problem is gone; between those changes, the user's own opening or folding stands.
 
 The gateway asks the engine to restore the setting when the gateway stops, if it was the gateway that asked for the
 change; the engine restores it in any case when the client's heartbeat stops, when it shuts down, and at its next
