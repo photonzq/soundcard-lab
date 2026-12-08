@@ -11,7 +11,8 @@
 // The caller aligns x with y to a whole frame (the output index n_out = n_in - Delta, plan Eq. 14) and passes the
 // remaining fraction of Delta, or any known delay, to xspec_response, which removes it as a linear phase. With a
 // periodic stimulus of period nfft (periodic noise or a multitone, generator.h) use the rectangular window and
-// hop = nfft: every segment then holds whole periods and there is no leakage.
+// hop = nfft: every segment then holds whole periods and there is no leakage. The window, the transforms and the
+// averages are in double precision.
 #pragma once
 
 #include <cstdint>
@@ -21,16 +22,16 @@
 
 struct XSpectrum {
     WelchConfig cfg;  // channels is ignored: one stimulus and one response
-    FftReal* fft;
-    float* window;
+    FftRealD* fft;
+    double* window;
     double sum_w2;
     float* xseg;  // nfft frames of x and of y
     float* yseg;
     uint32_t fill;
-    float* buf;
-    float* work;
-    float* xs;  // nfft + 2: spectrum of x
-    float* ys;  // nfft + 2: spectrum of y
+    double* buf;
+    double* work;
+    double* xs;  // nfft + 2: spectrum of x
+    double* ys;  // nfft + 2: spectrum of y
     double* gxx;  // nfft / 2 + 1
     double* gyy;
     double* gxy;  // 2 * (nfft / 2 + 1): re, im

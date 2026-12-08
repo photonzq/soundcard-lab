@@ -20,7 +20,7 @@
 #include <cstring>
 
 constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
-constexpr uint32_t kResultsLayoutVersion = 1;
+constexpr uint32_t kResultsLayoutVersion = 2;
 constexpr uint32_t kMaxResultSlots = 8;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
@@ -33,6 +33,8 @@ enum ResultFlags : uint32_t {
     RESF_BREAK = 1u << 2,       // the frames used contain a break (gap, new session or missed frames)
     RESF_COMPLETE = 1u << 3,    // spectrum: the linear average has reached its count
     RESF_STOPPED = 1u << 4,     // scope: single mode has taken its trace and waits to be armed
+    RESF_CROSS = 1u << 5,       // spectrum: the last row is the cross-spectrum of a channel pair; channels counts it
+    RESF_HELD = 1u << 6,        // spectrum: the average is held; this result stays until it continues
 };
 
 enum SpectrumScaling : uint32_t {
@@ -92,10 +94,16 @@ struct ResultBuffer {  // 256 bytes, then the values
     uint32_t nfft;              // spectrum: segment length
     uint32_t trigger_channel;   // scope
     uint64_t trace_frames;      // scope: frames in the trace before any reduction to min-max pairs
-    uint8_t pad[256 - 128];
+    uint32_t cross_form;        // spectrum: 0 no cross row, 1 |G_ab|, 2 max(Re G_ab, 0+) (CrossForm, spectrum.h)
+    uint32_t cross_a;           // spectrum: the pair's channels, G_ab = conj(X_a) X_b
+    uint32_t cross_b;
+    uint32_t hop;               // spectrum: frames between segment starts
+    double equivalent_segments; // spectrum: the equivalent count of averaged segments (2N - 1 for a settled exponential)
+    uint8_t pad[256 - 152];
 };
 static_assert(sizeof(ResultBuffer) == kResultBufferHeaderBytes, "result buffer size");
 static_assert(offsetof(ResultBuffer, trace_frames) == 120, "result buffer layout");
+static_assert(offsetof(ResultBuffer, equivalent_segments) == 144, "result buffer layout");
 
 struct ResultSlotRequest {
     ResultKind kind;

@@ -25,13 +25,15 @@ bool live_init(Live* L, StreamViews* in, void* results, uint32_t scope_slot, uin
     if (!reader_init(&L->reader, in, in->ring.capacity)) return false;
     L->trace = static_cast<float*>(std::malloc(static_cast<size_t>(max_trace_frames) * L->channels * sizeof(float)));
     L->bins = static_cast<double*>(std::malloc((max_nfft / 2 + 1) * sizeof(double)));
-    return L->trace && L->bins;
+    L->cross = static_cast<double*>(std::malloc(2 * (max_nfft / 2 + 1) * sizeof(double)));
+    return L->trace && L->bins && L->cross;
 }
 
 void live_free(Live* L) {
     reader_free(&L->reader);
     std::free(L->trace);
     std::free(L->bins);
+    std::free(L->cross);
     if (L->welch_ready) welch_free(&L->welch);
     std::memset(L, 0, sizeof(*L));
 }
@@ -61,6 +63,7 @@ bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling,
     L->scaling = scaling;
     L->min_publish_frames = min_publish_frames;
     L->published_segments = 0;
+    L->last_spectrum_end = 0;  // a restarted average publishes even over the same frames
     L->spectrum_on = true;
     return true;
 }
@@ -68,9 +71,28 @@ bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling,
 void live_spectrum_clear(Live* L) {
     if (L->welch_ready) welch_clear(&L->welch);
     L->published_segments = 0;
+    L->last_spectrum_end = 0;
 }
 
 void live_spectrum_off(Live* L) { L->spectrum_on = false; }
+
+bool live_spectrum_cross(Live* L, CrossForm form, uint32_t a, uint32_t b) {
+    if (!L->welch_ready) return false;
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
+    if (form != CROSS_OFF && h->slots[L->spectrum_slot].max_channels < L->channels + 1) return false;
+    if (!welch_set_cross(&L->welch, form, a, b)) return false;
+    L->published_segments = 0;
+    L->last_spectrum_end = 0;
+    return true;
+}
+
+static void publish_spectrum(Live* L);
+
+void live_spectrum_hold(Live* L, bool held) {
+    if (!L->welch_ready) return;
+    welch_hold(&L->welch, held);
+    if (held && L->welch.segments > 0) publish_spectrum(L);  // the held average, flagged, stays published
+}
 
 static void publish_scope(Live* L, const ScopeTrace* t) {
     const uint32_t ch = L->channels;
@@ -141,10 +163,30 @@ static void publish_spectrum(Live* L) {
             v[k * bins + i] = static_cast<float>(p > 1e-30 ? 10.0 * std::log10(p) : -300.0);
         }
     }
+    uint32_t rows = ch, flags = welch_complete(w) ? RESF_COMPLETE : 0u;
+    if (w->held) flags |= RESF_HELD;
+    if (w->cross_form != CROSS_OFF) {
+        // The cross row: |G_ab| or max(Re G_ab, 0+), in the same scaling as the channels' rows.
+        const bool density = L->scaling == SCALE_DENSITY_DB;
+        welch_cross(w, density, L->cross);
+        for (uint32_t i = 0; i < bins; ++i) {
+            const double re = L->cross[2 * i], im = L->cross[2 * i + 1];
+            double g = w->cross_form == CROSS_MAGNITUDE ? std::sqrt(re * re + im * im) : re;
+            if (!density) g *= 2.0;
+            v[ch * bins + i] = static_cast<float>(g > 1e-30 ? 10.0 * std::log10(g) : -300.0);
+        }
+        rows = ch + 1;
+        flags |= RESF_CROSS;
+    }
     b->kind = RES_SPECTRUM;
-    b->channels = ch;
+    b->channels = rows;
     b->points = bins;
-    b->flags = welch_complete(w) ? RESF_COMPLETE : 0u;
+    b->flags = flags;
+    b->cross_form = w->cross_form;
+    b->cross_a = w->cross_a;
+    b->cross_b = w->cross_b;
+    b->hop = w->cfg.hop;
+    b->equivalent_segments = welch_equivalent_segments(w);
     b->first_index = w->acc_first_index;
     b->end_index = w->acc_end_index;
     b->trigger_time = 0.0;

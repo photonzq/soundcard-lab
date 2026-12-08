@@ -14,12 +14,18 @@
 //   SRC_PINK          pink noise, Voss-McCartney with counter-based rows, so still a function of the index.
 //   SRC_WAVE          square, pulse, triangle and sawtooth, band-limited: every discontinuity of the waveform or of
 //                     its slope gets a windowed-sinc correction placed at its exact time, which the 64-bit phase
-//                     gives, so harmonics above the kernel's cutoff do not alias (about -90 dB).
+//                     gives, so harmonics above fs / 2 fold back only at about -140 dB; the passband reaches about
+//                     0.40 fs.
 //   SRC_DC            a constant, only on request (plan, Section 18, rule 4).
 //   SRC_SWEEP         exponential, synchronized exponential or linear sine sweep, once or repeated.
 //   SRC_TABLE         a table played either sample by sample at the table's own rate (exact; periodic noise, a
-//                     multitone on FFT bins, a maximum-length sequence) or by a DDS phase at any frequency with
-//                     linear or cubic interpolation (an arbitrary waveform of one cycle).
+//                     multitone on FFT bins, a maximum-length sequence) or at any frequency as one cycle of an
+//                     arbitrary waveform: by harmonic synthesis (precise, alias-free) or, for previews, by linear
+//                     or cubic interpolation.
+//
+// Precision. Every source is computed in double and rounded once to the float32 output (about -150 dB of the
+// amplitude): sines come from std::sin of the 64-bit phase, tables built from spectra use the double-precision
+// inverse FFT, and the band-limiting kernel of the waves stops at about -140 dB.
 // Still to come: SRC_STREAM, frames that a client writes ahead into a playback ring (Python functions, one-liners,
 // files).
 //
@@ -60,9 +66,13 @@ enum SweepKind : uint32_t {
 };
 
 enum TablePlay : uint32_t {
-    TABLE_NATIVE = 0,  // frame n plays table[(n - start) mod length]: exact, any length
-    TABLE_LINEAR = 1,  // DDS phase over one table cycle, linear interpolation
-    TABLE_CUBIC = 2,   // DDS phase, 4-point cubic (Catmull-Rom) interpolation
+    TABLE_NATIVE = 0,    // frame n plays table[(n - start) mod length]: exact, any length
+    TABLE_LINEAR = 1,    // DDS phase over one table cycle, linear interpolation: low precision, for previews
+                         // (a 64-point sine errs by 1.1e-3, -59 dB)
+    TABLE_CUBIC = 2,     // DDS phase, 4-point cubic (Catmull-Rom): low precision, for previews (1.2e-5, -98 dB)
+    TABLE_HARMONIC = 3,  // the table's harmonics, synthesised exactly from the DDS phase in double and limited to
+                         // 0.45 fs at the current frequency: no aliasing, error near float32 rounding; costs about
+                         // two nanoseconds per harmonic per frame. The table's mean is left out (use SRC_DC).
 };
 
 enum MultitonePhases : uint32_t { PHASES_SCHROEDER = 0, PHASES_RANDOM = 1, PHASES_ZERO = 2 };
@@ -114,6 +124,8 @@ struct Source {
     uint32_t gaussian;      // SRC_NOISE: 1 Gaussian, 0 uniform
     SweepState sweep;       // SRC_SWEEP
     float* table;           // SRC_TABLE; owned by the generator
+    double* coef;           // SRC_TABLE, TABLE_HARMONIC: C_k = A_k - i B_k for k = 1 .. n_coef (re, im pairs); owned
+    uint32_t n_coef;
     uint32_t table_len;
     TablePlay table_play;
 };

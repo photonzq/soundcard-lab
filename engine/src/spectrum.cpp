@@ -12,34 +12,55 @@ const char* window_name(WindowKind w) {
     case WIN_HANN: return "hann";
     case WIN_BLACKMAN_HARRIS: return "blackman-harris";
     case WIN_FLATTOP: return "flattop";
+    case WIN_BLACKMAN_HARRIS_7: return "blackman-harris-7";
     default: return "unknown";
     }
 }
 
 // Sum of cosines a0 - a1 cos(x) + a2 cos(2x) - ..., x = 2 pi n / N (periodic, as scipy.signal.get_window with
 // fftbins=True).
-static void cosine_sum(const double* a, int terms, uint32_t n, float* w) {
+static void cosine_sum(const double* a, int terms, uint32_t n, double* w) {
     for (uint32_t i = 0; i < n; ++i) {
         double x = 2.0 * kPi * i / n, v = 0.0;
         for (int k = 0; k < terms; ++k) v += ((k % 2) ? -a[k] : a[k]) * std::cos(k * x);
-        w[i] = static_cast<float>(v);
+        w[i] = v;
     }
 }
 
-bool window_fill(WindowKind kind, uint32_t n, float* w) {
-    // Coefficients as in scipy.signal.windows (hann; blackmanharris; flattop).
+bool window_fill_d(WindowKind kind, uint32_t n, double* w) {
+    // Coefficients as in scipy.signal.windows (hann; blackmanharris; flattop), and the 7-term Blackman-Harris window
+    // of H.-H. Albrecht, "A family of cosine-sum windows for high-resolution measurements", ICASSP 2001.
     static const double hann[2] = {0.5, 0.5};
     static const double bh[4] = {0.35875, 0.48829, 0.14128, 0.01168};
     static const double ft[5] = {0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368};
+    static const double bh7[7] = {0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803,
+                                  0.01081174209837, 0.00077658482522, 0.00001388721735};
     switch (kind) {
     case WIN_RECT:
-        for (uint32_t i = 0; i < n; ++i) w[i] = 1.0f;
+        for (uint32_t i = 0; i < n; ++i) w[i] = 1.0;
         return true;
     case WIN_HANN: cosine_sum(hann, 2, n, w); return true;
     case WIN_BLACKMAN_HARRIS: cosine_sum(bh, 4, n, w); return true;
     case WIN_FLATTOP: cosine_sum(ft, 5, n, w); return true;
+    case WIN_BLACKMAN_HARRIS_7: cosine_sum(bh7, 7, n, w); return true;
     default: return false;
     }
+}
+
+bool window_fill(WindowKind kind, uint32_t n, float* w) {
+    double* d = static_cast<double*>(std::malloc(size_t{n} * sizeof(double)));
+    bool ok = d && window_fill_d(kind, n, d);
+    if (ok)
+        for (uint32_t i = 0; i < n; ++i) w[i] = static_cast<float>(d[i]);
+    std::free(d);
+    return ok;
+}
+
+uint32_t welch_hop_from_overlap(uint32_t nfft, double overlap) {
+    double h = std::round(nfft * (1.0 - overlap));
+    if (h < 1.0) h = 1.0;
+    if (h > nfft) h = nfft;
+    return static_cast<uint32_t>(h);
 }
 
 bool welch_init(Welch* s, const WelchConfig* cfg) {
@@ -48,38 +69,45 @@ bool welch_init(Welch* s, const WelchConfig* cfg) {
         return false;
     s->cfg = *cfg;
     const uint32_t n = cfg->nfft, bins = n / 2 + 1;
-    s->fft = fft_real_create(n);
-    s->window = static_cast<float*>(std::malloc(n * sizeof(float)));
+    s->fft = fft_reald_create(n);
+    s->window = static_cast<double*>(std::malloc(n * sizeof(double)));
     s->segment = static_cast<float*>(std::malloc(size_t{n} * cfg->channels * sizeof(float)));
-    s->buf = static_cast<float*>(std::malloc(n * sizeof(float)));
-    s->work = static_cast<float*>(std::malloc(n * sizeof(float)));
-    s->spec = static_cast<float*>(std::malloc((n + 2) * sizeof(float)));
+    s->buf = static_cast<double*>(std::malloc(n * sizeof(double)));
+    s->work = static_cast<double*>(std::malloc(n * sizeof(double)));
+    s->spec = static_cast<double*>(std::malloc((n + 2) * sizeof(double)));
+    s->spec_a = static_cast<double*>(std::malloc((n + 2) * sizeof(double)));
+    s->spec_b = static_cast<double*>(std::malloc((n + 2) * sizeof(double)));
     s->acc = static_cast<double*>(std::calloc(size_t{bins} * cfg->channels, sizeof(double)));
-    if (!s->fft || !s->window || !s->segment || !s->buf || !s->work || !s->spec || !s->acc ||
-        !window_fill(cfg->window, n, s->window)) {
+    s->xacc = static_cast<double*>(std::calloc(2 * size_t{bins}, sizeof(double)));
+    if (!s->fft || !s->window || !s->segment || !s->buf || !s->work || !s->spec || !s->spec_a || !s->spec_b ||
+        !s->acc || !s->xacc || !window_fill_d(cfg->window, n, s->window)) {
         welch_free(s);
         return false;
     }
     for (uint32_t i = 0; i < n; ++i) {
         s->sum_w += s->window[i];
-        s->sum_w2 += double{s->window[i]} * s->window[i];
+        s->sum_w2 += s->window[i] * s->window[i];
     }
     return true;
 }
 
 void welch_free(Welch* s) {
-    fft_real_destroy(s->fft);
+    fft_reald_destroy(s->fft);
     std::free(s->window);
     std::free(s->segment);
     std::free(s->buf);
     std::free(s->work);
     std::free(s->spec);
+    std::free(s->spec_a);
+    std::free(s->spec_b);
     std::free(s->acc);
+    std::free(s->xacc);
     std::memset(s, 0, sizeof(*s));
 }
 
 void welch_clear(Welch* s) {
     std::memset(s->acc, 0, size_t{welch_bins(s)} * s->cfg.channels * sizeof(double));
+    std::memset(s->xacc, 0, 2 * size_t{welch_bins(s)} * sizeof(double));
     s->segments = 0;
     s->fill = 0;
     s->have_index = false;
@@ -87,9 +115,15 @@ void welch_clear(Welch* s) {
 
 void welch_break(Welch* s) { s->fill = 0; }
 
-// Window, transform and accumulate the full segment of every channel, then keep its last nfft - hop samples.
+// Window, transform and accumulate the full segment of every channel (and the cross-spectrum of the pair).
 static void process_segment(Welch* s) {
     const uint32_t n = s->cfg.nfft, bins = n / 2 + 1;
+    const AverageMode mode = s->cfg.average;
+    // Weight of the new segment: 1/(m + 1) for the mean of m + 1 segments, at least 1/N for the exponential.
+    double w = 1.0 / static_cast<double>(s->segments + 1);
+    if (mode == AVG_EXPONENTIAL && s->cfg.average_count > 0 && s->segments + 1 > s->cfg.average_count)
+        w = 1.0 / s->cfg.average_count;
+    const bool replace = mode == AVG_NONE || s->segments == 0;
     for (uint32_t c = 0; c < s->cfg.channels; ++c) {
         const float* x = s->segment + size_t{c} * n;
         double mean = 0.0;
@@ -97,32 +131,37 @@ static void process_segment(Welch* s) {
             for (uint32_t i = 0; i < n; ++i) mean += x[i];
             mean /= n;
         }
-        for (uint32_t i = 0; i < n; ++i) s->buf[i] = static_cast<float>((x[i] - mean) * s->window[i]);
-        fft_real_forward(s->fft, s->buf, s->spec, s->work);
+        for (uint32_t i = 0; i < n; ++i) s->buf[i] = (x[i] - mean) * s->window[i];
+        fft_reald_forward(s->fft, s->buf, s->spec, s->work);
         double* a = s->acc + size_t{c} * bins;
-        const AverageMode mode = s->cfg.average;
-        // Weight of the new segment: 1/(m + 1) for the mean of m + 1 segments, at least 1/N for the exponential.
-        double w = 1.0 / static_cast<double>(s->segments + 1);
-        if (mode == AVG_EXPONENTIAL && s->cfg.average_count > 0 && s->segments + 1 > s->cfg.average_count)
-            w = 1.0 / s->cfg.average_count;
         for (uint32_t k = 0; k < bins; ++k) {
             double re = s->spec[2 * k], im = s->spec[2 * k + 1], p = re * re + im * im;
-            if (mode == AVG_NONE || s->segments == 0) a[k] = p;
+            if (replace) a[k] = p;
             else if (mode == AVG_PEAK_HOLD) a[k] = p > a[k] ? p : a[k];
             else a[k] += (p - a[k]) * w;
         }
+        if (s->cross_form != CROSS_OFF) {
+            if (c == s->cross_a) std::memcpy(s->spec_a, s->spec, (n + 2) * sizeof(double));
+            if (c == s->cross_b) std::memcpy(s->spec_b, s->spec, (n + 2) * sizeof(double));
+        }
     }
-    if (s->segments == 0 || s->cfg.average == AVG_NONE) s->acc_first_index = s->seg_first_index;
+    if (s->cross_form != CROSS_OFF) {  // conj(X_a) X_b, averaged linearly under peak hold
+        for (uint32_t k = 0; k < bins; ++k) {
+            const double ar = s->spec_a[2 * k], ai = s->spec_a[2 * k + 1], br = s->spec_b[2 * k], bi = s->spec_b[2 * k + 1];
+            const double gr = ar * br + ai * bi, gi = ar * bi - ai * br;
+            if (replace) {
+                s->xacc[2 * k] = gr;
+                s->xacc[2 * k + 1] = gi;
+            } else {
+                s->xacc[2 * k] += (gr - s->xacc[2 * k]) * w;
+                s->xacc[2 * k + 1] += (gi - s->xacc[2 * k + 1]) * w;
+            }
+        }
+    }
+    if (s->segments == 0 || mode == AVG_NONE) s->acc_first_index = s->seg_first_index;
     s->acc_end_index = s->seg_first_index + n;
-    if (s->cfg.average == AVG_NONE) s->segments = 1;
+    if (mode == AVG_NONE) s->segments = 1;
     else ++s->segments;
-    const uint32_t keep = n - s->cfg.hop;
-    for (uint32_t c = 0; c < s->cfg.channels; ++c) {
-        float* x = s->segment + size_t{c} * n;
-        std::memmove(x, x + s->cfg.hop, keep * sizeof(float));
-    }
-    s->fill = keep;
-    s->seg_first_index += s->cfg.hop;
 }
 
 uint32_t welch_feed(Welch* s, const sample_t* frames, uint64_t n_frames, uint64_t first_index) {
@@ -136,35 +175,36 @@ uint32_t welch_feed(Welch* s, const sample_t* frames, uint64_t n_frames, uint64_
         const sample_t* fr = frames + f * ch;
         for (uint32_t c = 0; c < ch; ++c) s->segment[size_t{c} * n + s->fill] = fr[c];
         if (++s->fill == n) {
-            if (welch_complete(s)) {  // the linear average is full: keep segmenting, add nothing
-                const uint32_t keep = n - s->cfg.hop;
-                for (uint32_t c = 0; c < ch; ++c) {
-                    float* x = s->segment + size_t{c} * n;
-                    std::memmove(x, x + s->cfg.hop, keep * sizeof(float));
-                }
-                s->fill = keep;
-                s->seg_first_index += s->cfg.hop;
-                continue;
+            if (!s->held && !welch_complete(s)) {
+                process_segment(s);
+                ++done;
             }
-            process_segment(s);
-            ++done;
+            // Keep the last nfft - hop samples: the segments stay on the hop grid whether or not they were added.
+            const uint32_t keep = n - s->cfg.hop;
+            for (uint32_t c = 0; c < ch; ++c) {
+                float* x = s->segment + size_t{c} * n;
+                std::memmove(x, x + s->cfg.hop, keep * sizeof(float));
+            }
+            s->fill = keep;
+            s->seg_first_index += s->cfg.hop;
         }
     }
     return done;
 }
 
+static double one_sided(const Welch* s, uint32_t k) {
+    const uint32_t n = s->cfg.nfft;
+    return ((k == 0) || (n % 2 == 0 && k == n / 2)) ? 1.0 : 2.0;  // DC and Nyquist are not doubled
+}
+
 static void spectrum_out(const Welch* s, uint32_t channel, double scale, double* out) {
-    const uint32_t n = s->cfg.nfft, bins = n / 2 + 1;
+    const uint32_t bins = welch_bins(s);
     if (s->segments == 0) {
         std::memset(out, 0, bins * sizeof(double));
         return;
     }
     const double* a = s->acc + size_t{channel} * bins;
-    const double k0 = scale;
-    for (uint32_t k = 0; k < bins; ++k) {
-        bool edge = (k == 0) || (n % 2 == 0 && k == n / 2);  // DC and Nyquist are not doubled
-        out[k] = a[k] * k0 * (edge ? 1.0 : 2.0);
-    }
+    for (uint32_t k = 0; k < bins; ++k) out[k] = a[k] * scale * one_sided(s, k);
 }
 
 void welch_density(const Welch* s, uint32_t channel, double* out) {
@@ -180,3 +220,31 @@ bool welch_complete(const Welch* s) {
 }
 
 double welch_enbw_bins(const Welch* s) { return s->cfg.nfft * s->sum_w2 / (s->sum_w * s->sum_w); }
+
+double welch_equivalent_segments(const Welch* s) {
+    const uint64_t m = s->segments, N = s->cfg.average_count;
+    if (s->cfg.average == AVG_EXPONENTIAL && N > 0 && m >= N) return 2.0 * N - 1.0;
+    return static_cast<double>(m);
+}
+
+void welch_hold(Welch* s, bool held) { s->held = held; }
+
+bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b) {
+    if (form != CROSS_OFF && (a >= s->cfg.channels || b >= s->cfg.channels || a == b || form > CROSS_REAL))
+        return false;
+    s->cross_form = form;
+    s->cross_a = a;
+    s->cross_b = b;
+    welch_clear(s);
+    return true;
+}
+
+void welch_cross(const Welch* s, bool density, double* out) {
+    const uint32_t bins = welch_bins(s);
+    const double scale = density ? 1.0 / (s->cfg.sample_rate * s->sum_w2) : 1.0 / (s->sum_w * s->sum_w);
+    for (uint32_t k = 0; k < bins; ++k) {
+        const double f = (s->segments == 0 || s->cross_form == CROSS_OFF) ? 0.0 : scale * one_sided(s, k);
+        out[2 * k] = s->xacc[2 * k] * f;
+        out[2 * k + 1] = s->xacc[2 * k + 1] * f;
+    }
+}

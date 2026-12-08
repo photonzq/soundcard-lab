@@ -11,28 +11,28 @@ bool xspec_init(XSpectrum* s, const WelchConfig* cfg) {
     if (cfg->nfft < 4 || cfg->hop == 0 || cfg->hop > cfg->nfft) return false;
     s->cfg = *cfg;
     const uint32_t n = cfg->nfft, bins = n / 2 + 1;
-    s->fft = fft_real_create(n);
-    s->window = static_cast<float*>(std::malloc(n * sizeof(float)));
+    s->fft = fft_reald_create(n);
+    s->window = static_cast<double*>(std::malloc(n * sizeof(double)));
     s->xseg = static_cast<float*>(std::malloc(n * sizeof(float)));
     s->yseg = static_cast<float*>(std::malloc(n * sizeof(float)));
-    s->buf = static_cast<float*>(std::malloc(n * sizeof(float)));
-    s->work = static_cast<float*>(std::malloc(n * sizeof(float)));
-    s->xs = static_cast<float*>(std::malloc((n + 2) * sizeof(float)));
-    s->ys = static_cast<float*>(std::malloc((n + 2) * sizeof(float)));
+    s->buf = static_cast<double*>(std::malloc(n * sizeof(double)));
+    s->work = static_cast<double*>(std::malloc(n * sizeof(double)));
+    s->xs = static_cast<double*>(std::malloc((n + 2) * sizeof(double)));
+    s->ys = static_cast<double*>(std::malloc((n + 2) * sizeof(double)));
     s->gxx = static_cast<double*>(std::calloc(bins, sizeof(double)));
     s->gyy = static_cast<double*>(std::calloc(bins, sizeof(double)));
     s->gxy = static_cast<double*>(std::calloc(2 * size_t{bins}, sizeof(double)));
     if (!s->fft || !s->window || !s->xseg || !s->yseg || !s->buf || !s->work || !s->xs || !s->ys || !s->gxx ||
-        !s->gyy || !s->gxy || !window_fill(cfg->window, n, s->window)) {
+        !s->gyy || !s->gxy || !window_fill_d(cfg->window, n, s->window)) {
         xspec_free(s);
         return false;
     }
-    for (uint32_t i = 0; i < n; ++i) s->sum_w2 += static_cast<double>(s->window[i]) * s->window[i];
+    for (uint32_t i = 0; i < n; ++i) s->sum_w2 += s->window[i] * s->window[i];
     return true;
 }
 
 void xspec_free(XSpectrum* s) {
-    fft_real_destroy(s->fft);
+    fft_reald_destroy(s->fft);
     std::free(s->window);
     std::free(s->xseg);
     std::free(s->yseg);
@@ -56,15 +56,15 @@ void xspec_clear(XSpectrum* s) {
     s->have_index = false;
 }
 
-static void transform(XSpectrum* s, const float* seg, float* out) {
+static void transform(XSpectrum* s, const float* seg, double* out) {
     const uint32_t n = s->cfg.nfft;
     double mean = 0.0;
     if (s->cfg.detrend_mean) {
         for (uint32_t i = 0; i < n; ++i) mean += seg[i];
         mean /= n;
     }
-    for (uint32_t i = 0; i < n; ++i) s->buf[i] = static_cast<float>((seg[i] - mean) * s->window[i]);
-    fft_real_forward(s->fft, s->buf, out, s->work);
+    for (uint32_t i = 0; i < n; ++i) s->buf[i] = (seg[i] - mean) * s->window[i];
+    fft_reald_forward(s->fft, s->buf, out, s->work);
 }
 
 static void process_segment(XSpectrum* s) {

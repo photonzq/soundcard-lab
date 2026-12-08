@@ -6,10 +6,26 @@
 // (sample value 1); welch_power gives the one-sided power spectrum in FS^2, in which a sine of amplitude A centred on a
 // bin reads A^2 / 2.
 //
+// Precision: the window, the transform (double-precision FFT) and the averages are in double, so the analysis adds a
+// floor far below that of a 24-bit converter; the frames themselves are float32, which holds 24-bit samples exactly.
+// The 4-term Blackman-Harris window's sidelobes reach -92 dB, which can hide distortion products near a strong tone;
+// the 7-term Blackman-Harris window (Albrecht 2001) has sidelobes below -180 dB at the cost of a wider main lobe.
+//
 // Averaging (WelchConfig.average): AVG_LINEAR is the mean of the segments since the last clear, and with
 // average_count = N > 0 it stops at N segments (welch_complete); AVG_EXPONENTIAL starts as the mean and then weights
 // each new segment by 1/N, a time constant of N segments; AVG_PEAK_HOLD keeps the largest value of each bin;
 // AVG_NONE shows the latest segment. A zero-initialised configuration gives the unbounded linear mean.
+// The equivalent number of averaged segments (welch_equivalent_segments): the count itself for the linear mean; for
+// the exponential average the count while fewer than N segments have come, and then 2N - 1, because weighting
+// independent segment estimates of variance s^2 by a = 1/N settles at the variance a / (2 - a) s^2 = s^2 / (2N - 1),
+// that of a linear mean of 2N - 1 segments.
+//
+// Holding (welch_hold): while held, segments are still formed on the hop grid but not added, and the average stays as
+// it was; continuing adds again, so "until stopped" is a linear average with N = 0 that the user holds and continues.
+//
+// Cross-spectrum (welch_set_cross): the average of G_ab = conj(X_a) X_b of two of the channels, from the transforms
+// already made, with the same weights (peak hold averages it linearly). Noise that the two channels do not share
+// averages away as 1 / sqrt(m) (Rubiola and Vernotte, arXiv:1003.0113, Sections 3 and 6).
 //
 // Data must be continuous: welch_feed compares each call's first index with the index expected after the previous
 // call and starts a new segment if they differ. The caller starts one as well at a break that the block records show
@@ -21,12 +37,19 @@
 #include "fft.h"
 #include "sample.h"
 
-enum WindowKind : uint32_t { WIN_RECT = 0, WIN_HANN = 1, WIN_BLACKMAN_HARRIS = 2, WIN_FLATTOP = 3 };
+enum WindowKind : uint32_t {
+    WIN_RECT = 0,
+    WIN_HANN = 1,
+    WIN_BLACKMAN_HARRIS = 2,    // 4 terms (Harris 1978), sidelobes -92 dB
+    WIN_FLATTOP = 3,
+    WIN_BLACKMAN_HARRIS_7 = 4,  // 7 terms (Albrecht 2001), sidelobes below -180 dB
+};
 enum AverageMode : uint32_t { AVG_LINEAR = 0, AVG_EXPONENTIAL = 1, AVG_PEAK_HOLD = 2, AVG_NONE = 3 };
+enum CrossForm : uint32_t { CROSS_OFF = 0, CROSS_MAGNITUDE = 1, CROSS_REAL = 2 };
 
 struct WelchConfig {
     uint32_t nfft;
-    uint32_t hop;  // samples between segment starts; nfft / 2 for 50 % overlap
+    uint32_t hop;  // samples between segment starts; nfft / 2 for 50 % overlap (see welch_hop_from_overlap)
     uint32_t channels;
     WindowKind window;
     double sample_rate;
@@ -37,17 +60,23 @@ struct WelchConfig {
 
 struct Welch {
     WelchConfig cfg;
-    FftReal* fft;
-    float* window;    // nfft
+    FftRealD* fft;
+    double* window;   // nfft
     double sum_w;     // sum of the window
     double sum_w2;    // sum of its squares
     float* segment;   // channels * nfft, channel c at segment + c * nfft
     uint32_t fill;    // samples per channel in the segment
-    float* buf;       // nfft: one windowed channel
-    float* work;      // nfft
-    float* spec;      // nfft + 2: complex spectrum of one channel
+    double* buf;      // nfft: one windowed channel
+    double* work;     // nfft
+    double* spec;     // nfft + 2: complex spectrum of one channel
+    double* spec_a;   // nfft + 2: the spectrum of cross channel a in the current segment
+    double* spec_b;   // nfft + 2: of channel b
     double* acc;      // channels * (nfft / 2 + 1): the running average of |X_k|^2
-    uint64_t segments;  // segments in the average (linear: at most average_count)
+    double* xacc;     // 2 * (nfft / 2 + 1): the running average of conj(X_a) X_b (re, im)
+    CrossForm cross_form;
+    uint32_t cross_a, cross_b;
+    bool held;
+    uint64_t segments;    // segments in the average (linear: at most average_count)
     uint64_t next_index;  // index expected at the next call
     bool have_index;
     uint64_t seg_first_index;  // index of segment[0]
@@ -56,28 +85,26 @@ struct Welch {
 };
 
 const char* window_name(WindowKind w);
-
 // Fill w[0 .. n-1] with the periodic window; returns false for an unknown kind.
 bool window_fill(WindowKind kind, uint32_t n, float* w);
+bool window_fill_d(WindowKind kind, uint32_t n, double* w);
+
+// The hop for an overlap given as a fraction of the segment: round(nfft (1 - overlap)), at least 1 and at most nfft.
+// The engine and the page use the same rule, so a count of segments covers the same duration on both sides.
+uint32_t welch_hop_from_overlap(uint32_t nfft, double overlap);
 
 bool welch_init(Welch* s, const WelchConfig* cfg);
 void welch_free(Welch* s);
-
 // Drop the average and the partial segment.
 void welch_clear(Welch* s);
-
 // Drop the partial segment only, because the next data do not follow on.
 void welch_break(Welch* s);
-
-// Feed n_frames interleaved frames whose first frame has index first_index; returns the segments completed.
+// Feed n_frames interleaved frames whose first frame has index first_index; returns the segments added.
 uint32_t welch_feed(Welch* s, const sample_t* frames, uint64_t n_frames, uint64_t first_index);
-
 inline uint32_t welch_bins(const Welch* s) { return s->cfg.nfft / 2 + 1; }
 inline double welch_bin_hz(const Welch* s) { return s->cfg.sample_rate / s->cfg.nfft; }
-
 // One-sided power spectral density of a channel, FS^2/Hz, welch_bins values. Zero before the first segment.
 void welch_density(const Welch* s, uint32_t channel, double* out);
-
 // One-sided power spectrum of a channel, FS^2 (a bin-centred sine of amplitude A reads A^2 / 2).
 void welch_power(const Welch* s, uint32_t channel, double* out);
 
@@ -86,3 +113,16 @@ bool welch_complete(const Welch* s);
 
 // The equivalent noise bandwidth of the window in bins: N sum(w^2) / (sum w)^2.
 double welch_enbw_bins(const Welch* s);
+
+// The equivalent number of averaged segments (see above).
+double welch_equivalent_segments(const Welch* s);
+
+// Hold (true) or continue (false) the average.
+void welch_hold(Welch* s, bool held);
+
+// Average the cross-spectrum of channels a and b (form CROSS_MAGNITUDE or CROSS_REAL), or stop (CROSS_OFF); the
+// average starts again. Returns false for a channel out of range or a = b.
+bool welch_set_cross(Welch* s, CrossForm form, uint32_t a, uint32_t b);
+// The averaged cross-spectrum, one-sided, in the power scaling (density = false: FS^2, so that a sine common to both
+// channels of amplitude A reads A^2 / 2) or the density scaling (FS^2/Hz), as welch_bins (re, im) pairs.
+void welch_cross(const Welch* s, bool density, double* out);

@@ -924,6 +924,28 @@ static void check_live() {
     }
     check("scope, min-max: every pair spans the tone (smallest of -min, FS)", lo, 0.25, 1e-3);
     check("scope, min-max: time per pair (s)", hdr.dx, 96.0 / 48000.0, 1e-12);
+
+    // The cross-spectrum row: the test source puts the tone on channel 1 pi/4 after channel 0, so G_01 = |X|^2 e^(i pi/4);
+    // its magnitude reads 20 log10 0.25, its real part 10 log10(cos(pi/4)) = 1.505 dB lower.
+    live_scope_off(&L);
+    check("cross row set (real part)", live_spectrum_cross(&L, CROSS_REAL, 0, 1), 1, 0);
+    reader_start_at(&L.reader, 0);
+    live_poll(&L);
+    results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("spectrum with the cross row: rows", hdr.channels, 3, 0);
+    check("spectrum with the cross row: flagged", (hdr.flags & RESF_CROSS) != 0, 1, 0);
+    check("cross row, real part at 1 kHz (dB)", vals[2 * 2401 + 100],
+          20.0 * std::log10(0.25) + 10.0 * std::log10(std::cos(3.14159265358979323846 / 4.0)), 1e-3);
+    live_spectrum_cross(&L, CROSS_MAGNITUDE, 0, 1);
+    reader_start_at(&L.reader, 0);
+    live_poll(&L);
+    results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("cross row, magnitude at 1 kHz (dB)", vals[2 * 2401 + 100], 20.0 * std::log10(0.25), 1e-3);
+    check("spectrum: equivalent segments of the linear average", hdr.equivalent_segments, 19, 0);
+    const uint64_t before = hdr.number;
+    live_spectrum_hold(&L, true);
+    uint64_t after = results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("hold: published once more, flagged as held", (after == before + 1) && (hdr.flags & RESF_HELD) != 0, 1, 0);
     live_free(&L);
     ingest_free(&in);
     block_free(&mem);

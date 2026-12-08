@@ -7,8 +7,8 @@
 // feeds each continuous piece to the trigger and the spectrum, starting both again at each break, and publishes:
 //   - a scope trace whenever the trigger state machine has one (at most one per call): the frames of the trace,
 //     reduced to minimum-maximum pairs if they are more than max_points, with x0 = (first_index - trigger_time) / fs;
-//   - the spectrum of every channel, in the chosen scaling, when new segments have entered the average, at most once
-//     every min_publish_frames frames.
+//   - the spectrum of every channel, and the cross-spectrum of a pair if asked, in the chosen scaling, when new
+//     segments have entered the average, at most once every min_publish_frames frames.
 #pragma once
 
 #include <cstdint>
@@ -47,6 +47,7 @@ struct Live {
     uint64_t published_segments;
     uint64_t last_spectrum_end;
     uint64_t min_publish_frames;
+    double* cross;  // 2 * (max_nfft / 2 + 1): the cross-spectrum before scaling to dB
 };
 
 // The results slots must exist in the mapping: scope_slot of kind RES_SCOPE with max_points >= the largest
@@ -66,6 +67,11 @@ void live_scope_off(Live* L);
 bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling, uint64_t min_publish_frames);
 void live_spectrum_clear(Live* L);
 void live_spectrum_off(Live* L);
+// The cross-spectrum of channels a and b as one more row of the spectrum (form CROSS_MAGNITUDE or CROSS_REAL), or
+// none (CROSS_OFF); the average starts again. The spectrum slot needs max_channels of the stream's channels plus 1.
+bool live_spectrum_cross(Live* L, CrossForm form, uint32_t a, uint32_t b);
+// Hold (true) or continue (false) the average; holding publishes the current average once with RESF_HELD.
+void live_spectrum_hold(Live* L, bool held);
 
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
@@ -74,5 +80,5 @@ uint32_t live_poll(Live* L);
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
                                ResultSlotRequest out[2]) {
     out[0] = {RES_SCOPE, stream_slot, channels, max_scope_points, "scope"};
-    out[1] = {RES_SPECTRUM, stream_slot, channels, max_nfft / 2 + 1, "spectrum"};
+    out[1] = {RES_SPECTRUM, stream_slot, channels + 1, max_nfft / 2 + 1, "spectrum"};  // + 1: the cross row
 }

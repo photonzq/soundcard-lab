@@ -46,15 +46,18 @@ static double amplitude_at(const std::vector<float>& x, double f) {
     return a;
 }
 
-// Power spectrum of one block of n frames (n a power of two) with a Blackman-Harris window, FS^2 per bin.
+// Power spectrum of one block of n frames, |X_k|^2, with the 7-term Blackman-Harris window and a double-precision
+// FFT: its sidelobes lie below -180 dB, so the measurement shows the generator's floor rather than its own (the 4-term
+// window stops at -92 dB).
 static std::vector<double> power_spectrum(const std::vector<float>& x, uint32_t n) {
-    Welch w;
-    WelchConfig cfg = {n, n, 1, WIN_BLACKMAN_HARRIS, static_cast<double>(kFs), true};
-    welch_init(&w, &cfg);
-    welch_feed(&w, x.data(), n, 0);
-    std::vector<double> p(welch_bins(&w));
-    welch_power(&w, 0, p.data());
-    welch_free(&w);
+    std::vector<double> w(n), xd(n), X(n + 2), work(n);
+    window_fill_d(WIN_BLACKMAN_HARRIS_7, n, w.data());
+    for (uint32_t i = 0; i < n; ++i) xd[i] = x[i] * w[i];
+    FftRealD* f = fft_reald_create(n);
+    fft_reald_forward(f, xd.data(), X.data(), work.data());
+    fft_reald_destroy(f);
+    std::vector<double> p(n / 2 + 1);
+    for (uint32_t k = 0; k <= n / 2; ++k) p[k] = X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1];
     return p;
 }
 
@@ -91,16 +94,16 @@ static void check_waves() {
         check(what, 20.0 * std::log10(amplitude_at(sq, k * f0) / (4.0 * A / (kPiD * k))), 0.0, 0.01);
     }
     std::vector<double> p = power_spectrum(sq, n);
-    double bl = largest_alias_db(p, n, f0, 0.39 * kFs, 8);
+    double bl = largest_alias_db(p, n, f0, 0.39 * kFs, 10);
     // The same square without the corrections, for comparison.
     std::vector<float> naive(n);
     for (uint32_t i = 0; i < n; ++i) {
         double ph = f0 * i / kFs;
         naive[i] = static_cast<float>((ph - std::floor(ph)) < 0.5 ? A : -A);
     }
-    double nv = largest_alias_db(power_spectrum(naive, n), n, f0, 0.39 * kFs, 8);
+    double nv = largest_alias_db(power_spectrum(naive, n), n, f0, 0.39 * kFs, 10);
     std::printf("  (largest line between the harmonics: %.1f dB band-limited, %.1f dB without the corrections)\n", bl, nv);
-    check("square: aliases below -80 dB of the fundamental", bl < -80.0, 1, 0);
+    check("square: aliases below -130 dB of the fundamental", bl < -130.0, 1, 0);
 
     gen_init(&g, 1, kFs);
     gen_add_wave(&g, 1, WAVE_TRIANGLE, f0, A, 0.5, 0.0, 0, UINT64_MAX, 0);
@@ -111,9 +114,9 @@ static void check_waves() {
         std::snprintf(what, sizeof(what), "triangle: harmonic %d against 8A/(pi k)^2 (dB)", k);
         check(what, 20.0 * std::log10(amplitude_at(tri, k * f0) / (8.0 * A / (kPiD * kPiD * k * k))), 0.0, 0.01);
     }
-    double tl = largest_alias_db(power_spectrum(tri, n), n, f0, 0.39 * kFs, 8);
+    double tl = largest_alias_db(power_spectrum(tri, n), n, f0, 0.39 * kFs, 10);
     std::printf("  (triangle: largest line between the harmonics %.1f dB)\n", tl);
-    check("triangle: aliases below -80 dB", tl < -80.0, 1, 0);
+    check("triangle: aliases below -130 dB", tl < -130.0, 1, 0);
 
     gen_init(&g, 1, kFs);
     gen_add_wave(&g, 1, WAVE_SAWTOOTH, f0, A, 0.5, 0.0, 0, UINT64_MAX, 0);
@@ -124,9 +127,9 @@ static void check_waves() {
         std::snprintf(what, sizeof(what), "sawtooth: harmonic %d against 2A/(pi k) (dB)", k);
         check(what, 20.0 * std::log10(amplitude_at(saw, k * f0) / (2.0 * A / (kPiD * k))), 0.0, 0.01);
     }
-    double sl = largest_alias_db(power_spectrum(saw, n), n, f0, 0.39 * kFs, 8);
+    double sl = largest_alias_db(power_spectrum(saw, n), n, f0, 0.39 * kFs, 10);
     std::printf("  (sawtooth: largest line between the harmonics %.1f dB)\n", sl);
-    check("sawtooth: aliases below -80 dB", sl < -80.0, 1, 0);
+    check("sawtooth: aliases below -130 dB", sl < -130.0, 1, 0);
 
     // A pulse of duty 0.2 has zero mean, and its harmonic k has amplitude (4A/(pi k)) |sin(pi k d)|.
     gen_init(&g, 1, kFs);
@@ -665,6 +668,195 @@ static void check_fra() {
     check("stepped sine: 3rd harmonic / fundamental", sp.harmonic[1], a3 / a1, 1e-5);
 }
 
+// ---- precision of the generator, and the high-dynamic-range window -------------------------------------------------
+
+static void check_precision() {
+    std::printf("precision for a high dynamic range\n");
+    const uint32_t n = 1u << 16;
+    // The 7-term Blackman-Harris window's largest sidelobe, from a 16-times zero-padded transform of the window.
+    {
+        const uint32_t m = 4096, pad = 16 * m;
+        std::vector<double> w(m), x(pad, 0.0), X(pad + 2), work(pad);
+        window_fill_d(WIN_BLACKMAN_HARRIS_7, m, w.data());
+        for (uint32_t i = 0; i < m; ++i) x[i] = w[i];
+        FftRealD* f = fft_reald_create(pad);
+        fft_reald_forward(f, x.data(), X.data(), work.data());
+        fft_reald_destroy(f);
+        double peak = X[0] * X[0], side = 0.0;
+        for (uint32_t k = 8 * 16; k <= pad / 2; ++k) side = std::max(side, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
+        check("7-term Blackman-Harris: largest sidelobe beyond 8 bins (dB)", 10.0 * std::log10(side / peak) < -178.0, 1, 0);
+        std::printf("  (largest sidelobe %.1f dB)\n", 10.0 * std::log10(side / peak));
+    }
+    // A tone: every frame against the exact sine, and the largest line that is not the tone.
+    {
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_tone(&g, 1, 1234.5, 0.5, 0.0, 0, UINT64_MAX, 0);
+        std::vector<float> x = render(&g, n);
+        gen_free(&g);
+        const uint64_t step = nco_step(1234.5, kFs);
+        double worst = 0.0;
+        for (uint32_t i = 0; i < n; ++i)
+            worst = std::max(worst, std::fabs(x[i] - 0.5 * std::sin(nco_radians(static_cast<uint64_t>(i) * step))));
+        check("tone: largest difference from the exact sine (FS, float32 rounding is 3e-8 at 0.5)", worst, 0.0, 3.1e-8);
+        double spur = largest_alias_db(power_spectrum(x, n), n, 1234.5, 0.5 * kFs, 10);
+        std::printf("  (tone: largest other line %.1f dB of the tone)\n", spur);
+        check("tone: no other line above -150 dB", spur < -150.0, 1, 0);
+    }
+    // Harmonic playback of a 64-point table holding harmonics 1 to 5: every frame against the exact sum.
+    {
+        const double amp[5] = {0.5, 0.1, 0.05, 0.02, 0.01}, ph[5] = {0.0, 0.3, 1.1, 2.0, 0.7};
+        std::vector<float> tab(64);
+        for (int i = 0; i < 64; ++i) {
+            double v = 0.0;
+            for (int k = 0; k < 5; ++k) v += amp[k] * std::cos(2.0 * kPiD * (k + 1) * i / 64.0 + ph[k]);
+            tab[i] = static_cast<float>(v);
+        }
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_table(&g, 1, tab.data(), 64, TABLE_HARMONIC, 1234.5, 1.0, 0, UINT64_MAX, 0);
+        std::vector<float> x = render(&g, n);
+        gen_free(&g);
+        const uint64_t step = nco_step(1234.5, kFs);
+        double worst = 0.0;
+        for (uint32_t i = 0; i < n; ++i) {
+            double phi = nco_radians(static_cast<uint64_t>(i) * step), v = 0.0;
+            for (int k = 0; k < 5; ++k) v += amp[k] * std::cos((k + 1) * phi + ph[k]);
+            worst = std::max(worst, std::fabs(x[i] - v));
+        }
+        std::printf("  (harmonic playback of a 64-point table: largest error %.2e, i.e. %.1f dB of the fundamental)\n",
+                    worst, 20.0 * std::log10(worst / 0.5));
+        check("table, harmonic playback: largest error (the table's own float32 rounding allows 1e-7)", worst, 0.0, 2e-7);
+        // A square of 256 points (harmonics to 127) at 1234.5 Hz: the harmonics above 0.45 fs are left out, so nothing
+        // folds back.
+        std::vector<float> sq(256);
+        for (int i = 0; i < 256; ++i) sq[i] = i < 128 ? 0.5f : -0.5f;
+        gen_init(&g, 1, kFs);
+        gen_add_table(&g, 1, sq.data(), 256, TABLE_HARMONIC, 1234.5, 1.0, 0, UINT64_MAX, 0);
+        std::vector<float> y = render(&g, n);
+        gen_free(&g);
+        double al = largest_alias_db(power_spectrum(y, n), n, 1234.5, 0.5 * kFs, 10);
+        std::printf("  (harmonic playback of a 256-point square: largest line between the harmonics %.1f dB)\n", al);
+        check("table, harmonic playback: no aliases above -140 dB", al < -140.0, 1, 0);
+    }
+    // A multitone table built with the double-precision inverse FFT: the floor between its lines.
+    {
+        const uint32_t M = 65536;
+        std::vector<double> fr(30), am(30, 0.02);
+        for (int i = 0; i < 30; ++i) fr[i] = 50.0 * std::pow(15000.0 / 50.0, i / 29.0);
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_multitone(&g, 1, M, fr.data(), am.data(), 30, PHASES_SCHROEDER, 0, 0, UINT64_MAX, 0, nullptr);
+        std::vector<float> x = render(&g, M);
+        gen_free(&g);
+        std::vector<double> xd(x.begin(), x.end()), X(M + 2), work(M);
+        FftRealD* f = fft_reald_create(M);
+        fft_reald_forward(f, xd.data(), X.data(), work.data());
+        fft_reald_destroy(f);
+        std::vector<char> tone(M / 2 + 1, 0);
+        for (int i = 0; i < 30; ++i) tone[std::lround(fr[i] * M / kFs)] = 1;
+        double floor_ = 0.0;
+        for (uint32_t k = 1; k < M / 2; ++k)
+            if (!tone[k]) floor_ = std::max(floor_, std::hypot(X[2 * k], X[2 * k + 1]) * 2.0 / M);
+        std::printf("  (multitone: largest bin between the lines %.1f dB of a tone)\n", 20.0 * std::log10(floor_ / 0.02));
+        check("multitone: floor between the lines below -140 dB of a tone", 20.0 * std::log10(floor_ / 0.02) < -140.0, 1, 0);
+    }
+}
+
+// ---- the cross-spectrum in the spectrum, holding, the hop rule ----------------------------------------------------
+
+static void check_spectrum_requests() {
+    std::printf("spectrum: cross-spectrum, holding, hop and equivalent count\n");
+    check("hop for nfft 1024, overlap 0.5", welch_hop_from_overlap(1024, 0.5), 512, 0);
+    check("hop for nfft 8192, overlap 0.875", welch_hop_from_overlap(8192, 0.875), 1024, 0);
+    check("hop for nfft 1000, overlap 1/3", welch_hop_from_overlap(1000, 1.0 / 3.0), 667, 0);
+    // Independent white noise on two channels: |G_ab| / sqrt(G_aa G_bb) falls 10 dB from 4 to 400 segments.
+    {
+        const uint32_t nfft = 1024, hop = 512;
+        Generator g;
+        gen_init(&g, 2, kFs);
+        gen_add_noise(&g, 1, 0.1, 21, true, 0, UINT64_MAX, 0);
+        gen_add_noise(&g, 2, 0.1, 22, true, 0, UINT64_MAX, 0);
+        double level[2];
+        const uint32_t counts[2] = {4, 400};
+        for (int r = 0; r < 2; ++r) {
+            const uint32_t frames = nfft + (counts[r] - 1) * hop;
+            std::vector<float> x = render(&g, frames);
+            Welch w;
+            WelchConfig cfg = {nfft, hop, 2, WIN_HANN, static_cast<double>(kFs), true};
+            welch_init(&w, &cfg);
+            welch_set_cross(&w, CROSS_MAGNITUDE, 0, 1);
+            welch_feed(&w, x.data(), frames, 0);
+            const uint32_t bins = welch_bins(&w);
+            std::vector<double> pa(bins), pb(bins), xg(2 * bins);
+            welch_power(&w, 0, pa.data());
+            welch_power(&w, 1, pb.data());
+            welch_cross(&w, false, xg.data());
+            double acc = 0.0;
+            for (uint32_t k = 10; k < bins - 10; ++k) acc += std::hypot(xg[2 * k], xg[2 * k + 1]) / std::sqrt(pa[k] * pb[k]);
+            level[r] = 10.0 * std::log10(acc / (bins - 20));
+            check(r == 0 ? "segments in the average (4)" : "segments in the average (400)", static_cast<double>(w.segments),
+                  counts[r], 0);
+            welch_free(&w);
+        }
+        gen_free(&g);
+        std::printf("  (uncorrelated floor: %.2f dB at 4 segments, %.2f dB at 400)\n", level[0], level[1]);
+        check("cross-spectrum: the uncorrelated floor falls 10 dB from 4 to 400 segments (dB)", level[0] - level[1], 10.0, 1.5);
+    }
+    // A sine common to both channels reads A^2 / 2 in the cross-spectrum, as in the power spectrum.
+    {
+        const uint32_t nfft = 4800;
+        std::vector<float> x(2 * 48000);
+        for (uint32_t i = 0; i < 48000; ++i) {
+            double v = 0.25 * std::sin(2.0 * kPiD * 1000.0 * i / kFs);
+            x[2 * i] = static_cast<float>(v);
+            x[2 * i + 1] = static_cast<float>(v);
+        }
+        Welch w;
+        WelchConfig cfg = {nfft, nfft / 2, 2, WIN_HANN, static_cast<double>(kFs), true};
+        welch_init(&w, &cfg);
+        welch_set_cross(&w, CROSS_REAL, 0, 1);
+        welch_feed(&w, x.data(), 48000, 0);
+        std::vector<double> xg(2 * welch_bins(&w));
+        welch_cross(&w, false, xg.data());
+        check("cross-spectrum: a common sine of amplitude 0.25 reads A^2 / 2 (FS^2)", xg[200], 0.25 * 0.25 / 2.0, 1e-9);
+        welch_free(&w);
+    }
+    // Holding: 10 segments, hold, 10 more, continue, 10 more: the mean of segments 1 to 10 and 21 to 30.
+    {
+        const uint32_t n = 1024;
+        Welch w;
+        WelchConfig cfg = {n, n, 1, WIN_RECT, static_cast<double>(kFs), false};
+        welch_init(&w, &cfg);
+        double expect = 0.0;
+        for (int i = 0; i < 30; ++i) {
+            if (i == 10) welch_hold(&w, true);
+            if (i == 20) welch_hold(&w, false);
+            double a = 0.01 * (i + 1);
+            std::vector<float> x(n);
+            for (uint32_t j = 0; j < n; ++j) x[j] = static_cast<float>(a * std::sin(2.0 * kPiD * 64.0 * j / n));
+            welch_feed(&w, x.data(), n, static_cast<uint64_t>(i) * n);
+            if (i < 10 || i >= 20) expect += a * a / 2.0;
+        }
+        std::vector<double> p(welch_bins(&w));
+        welch_power(&w, 0, p.data());
+        check("hold: segments in the average", static_cast<double>(w.segments), 20, 0);
+        check("hold: the mean of segments 1 to 10 and 21 to 30 (FS^2)", p[64], expect / 20.0, 1e-6 * expect / 20.0);
+        welch_free(&w);
+    }
+    {
+        Welch w;
+        WelchConfig cfg = {256, 256, 1, WIN_HANN, static_cast<double>(kFs), true, AVG_EXPONENTIAL, 4};
+        welch_init(&w, &cfg);
+        std::vector<float> x(256 * 10, 0.1f);
+        welch_feed(&w, x.data(), 256 * 3, 0);
+        check("exponential average, N = 4, after 3 segments: equivalent count", welch_equivalent_segments(&w), 3, 0);
+        welch_feed(&w, x.data(), 256 * 7, 256 * 3);
+        check("exponential average, N = 4, settled: equivalent count 2N - 1", welch_equivalent_segments(&w), 7, 0);
+        welch_free(&w);
+    }
+}
+
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
@@ -674,6 +866,8 @@ int main() {
     check_cross_spectrum();
     check_trigger();
     check_fra();
+    check_precision();
+    check_spectrum_requests();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }

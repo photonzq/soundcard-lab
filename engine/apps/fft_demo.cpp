@@ -48,6 +48,7 @@ struct Options {
     uint32_t nfft;
     double overlap;
     WindowKind window;
+    int cross_a, cross_b;  // -1: no cross-spectrum
     double seconds;
     double ring_seconds;
     double position_tolerance_ms;
@@ -71,7 +72,8 @@ static void usage() {
         "  --poll-ms P        poll interval in timer-driven mode (default 2)\n"
         "  --nfft N           FFT length (default 16384)\n"
         "  --overlap X        segment overlap, 0 to 0.9 (default 0.5)\n"
-        "  --window hann|flattop|blackman-harris|rect (default hann)\n"
+        "  --window hann|flattop|blackman-harris|blackman-harris-7|rect (default hann)\n"
+        "  --cross A,B        also average the cross-spectrum conj(X_A) X_B of input channels A and B\n"
         "  --seconds S        run time (default 10; Ctrl+C stops earlier)\n"
         "  --ring-seconds T   ring length (default 10)\n"
         "  --position-tolerance-ms X  device positions off by no more than X ms count as jitter (default 1;\n"
@@ -102,6 +104,8 @@ static bool parse(int argc, char** argv, Options* o) {
     o->nfft = 16384;
     o->overlap = 0.5;
     o->window = WIN_HANN;
+    o->cross_a = -1;
+    o->cross_b = -1;
     o->seconds = 10;
     o->ring_seconds = 10;
     o->position_tolerance_ms = 1.0;
@@ -138,11 +142,15 @@ static bool parse(int argc, char** argv, Options* o) {
         else if (!std::strcmp(a, "--poll-ms")) o->poll_ms = static_cast<uint32_t>(std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--nfft")) o->nfft = static_cast<uint32_t>(std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--overlap")) o->overlap = std::atof(argv[++i]);
+        else if (!std::strcmp(a, "--cross")) {
+            if (std::sscanf(argv[++i], "%d,%d", &o->cross_a, &o->cross_b) != 2) return false;
+        }
         else if (!std::strcmp(a, "--window")) {
             const char* w = argv[++i];
             if (!std::strcmp(w, "hann")) o->window = WIN_HANN;
             else if (!std::strcmp(w, "flattop")) o->window = WIN_FLATTOP;
             else if (!std::strcmp(w, "blackman-harris")) o->window = WIN_BLACKMAN_HARRIS;
+            else if (!std::strcmp(w, "blackman-harris-7")) o->window = WIN_BLACKMAN_HARRIS_7;
             else if (!std::strcmp(w, "rect")) o->window = WIN_RECT;
             else return false;
         } else if (!std::strcmp(a, "--seconds")) o->seconds = std::atof(argv[++i]);
@@ -299,8 +307,7 @@ int main(int argc, char** argv) {
     reader_init(&rd, &sl->views, sz.sample_rate);  // up to one second per poll
     WelchConfig wc;
     wc.nfft = o.nfft;
-    wc.hop = static_cast<uint32_t>(o.nfft * (1.0 - o.overlap) + 0.5);
-    if (wc.hop == 0) wc.hop = 1;
+    wc.hop = welch_hop_from_overlap(o.nfft, o.overlap);
     wc.channels = sz.channels;
     wc.window = o.window;
     wc.sample_rate = sz.sample_rate;
@@ -308,6 +315,12 @@ int main(int argc, char** argv) {
     Welch welch;
     if (!welch_init(&welch, &wc)) {
         std::printf("spectrum set-up failed\n");
+        return 1;
+    }
+    const bool cross = o.cross_a >= 0 && o.cross_b >= 0;
+    if (cross && !welch_set_cross(&welch, CROSS_MAGNITUDE, static_cast<uint32_t>(o.cross_a),
+                                  static_cast<uint32_t>(o.cross_b))) {
+        std::printf("cross-spectrum: channels %d and %d are not two different input channels\n", o.cross_a, o.cross_b);
         return 1;
     }
     std::printf("spectrum: %s window, nfft %u (bin %.3f Hz), hop %u\n", window_name(o.window), wc.nfft,
@@ -426,7 +439,10 @@ int main(int argc, char** argv) {
             std::fprintf(f, "frequency_hz");
             for (uint32_t c = 0; c < sz.channels; ++c) std::fprintf(f, ",psd_ch%u_fs2_per_hz", c);
             for (uint32_t c = 0; c < sz.channels; ++c) std::fprintf(f, ",power_ch%u_fs2", c);
+            if (cross) std::fprintf(f, ",cross_re_fs2,cross_im_fs2");
             std::fprintf(f, "\n");
+            std::vector<double> xg(2 * size_t{bins});
+            if (cross) welch_cross(&welch, false, xg.data());
             std::vector<std::vector<double>> d(sz.channels, std::vector<double>(bins)), p(sz.channels,
                                                                                           std::vector<double>(bins));
             for (uint32_t c = 0; c < sz.channels; ++c) {
@@ -437,6 +453,7 @@ int main(int argc, char** argv) {
                 std::fprintf(f, "%.6f", k * bin_hz);
                 for (uint32_t c = 0; c < sz.channels; ++c) std::fprintf(f, ",%.9e", d[c][k]);
                 for (uint32_t c = 0; c < sz.channels; ++c) std::fprintf(f, ",%.9e", p[c][k]);
+                if (cross) std::fprintf(f, ",%.12e,%.12e", xg[2 * k], xg[2 * k + 1]);
                 std::fprintf(f, "\n");
             }
             std::fclose(f);
@@ -478,8 +495,10 @@ int main(int argc, char** argv) {
                          sz.sample_rate, sz.channels, s->buffer_frames, s->period_100ns / 1e4);
             std::fprintf(f,
                          "  \"nfft\": %u,\n  \"hop\": %u,\n  \"window\": \"%s\",\n  \"detrend_mean\": true,\n"
+                         "  \"cross\": [%d, %d],\n"
                          "  \"segments\": %llu,\n  \"averaged_first_index\": %llu,\n  \"averaged_end_index\": %llu,\n",
-                         wc.nfft, wc.hop, window_name(wc.window), static_cast<unsigned long long>(welch.segments),
+                         wc.nfft, wc.hop, window_name(wc.window), cross ? o.cross_a : -1, cross ? o.cross_b : -1,
+                         static_cast<unsigned long long>(welch.segments),
                          static_cast<unsigned long long>(welch.acc_first_index),
                          static_cast<unsigned long long>(welch.acc_end_index));
             std::fprintf(f,

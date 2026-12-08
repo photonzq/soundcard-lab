@@ -11,23 +11,30 @@ static const double kPi = 3.14159265358979323846;
 // ---- the band-limited step and ramp ---------------------------------------------------------------------------------
 //
 // h(t): a windowed sinc with cutoff kFc (cycles per frame) and a Kaiser window of half-width kZ frames, normalised to
-// unit area. H(t) is its integral and Q(t) the integral of H, tabulated at kO points per frame. A step of height J at
-// time t_e becomes naive + J r(n - t_e) with r = H - u, and a change S of slope becomes naive + S q(n - t_e) with
-// q = Q - max(t, 0); both corrections vanish beyond kZ frames from the event. With kFc = 0.42, kZ = 48 and a Kaiser
-// beta of 9 the kernel passes up to about 0.39 fs and stops above about 0.45 fs at about -90 dB, so a harmonic above
-// fs / 2 folds back at about -90 dB below the step's own spectrum.
+// unit area. H(t) is its integral and Q(t) the integral of H. A step of height J at time t_e becomes
+// naive + J r(n - t_e) with r = H - u, and a change S of slope becomes naive + S q(n - t_e) with q = Q - max(t, 0); both
+// corrections vanish beyond kZ frames from the event.
+//
+// For a high dynamic range: kFc = 0.45, kZ = 48 and a Kaiser beta of 14.5 give a passband to about 0.40 fs and a
+// stopband from about 0.50 fs at about -140 dB (the Kaiser design rule A = 140 dB: beta = 0.1102 (A - 8.7) = 14.5,
+// transition (A - 7.95) / (14.36 * 2 kZ) = 0.096 fs), so a harmonic above fs / 2 folds back at about -140 dB below the
+// step's own spectrum. h, H and Q are tabulated at kO points per frame: H by 4-point Gauss-Legendre quadrature of h over
+// each interval, Q by the exact integral of the cubic Hermite interpolant of H, and both are read by cubic Hermite
+// interpolation with their known derivatives (H' = h, Q' = H), which keeps the tables' error near 1e-12, far below
+// the float32 output.
 static const int kZ = 48;
 static const int kO = 512;
 static const int kBlepN = 2 * kZ * kO + 1;
-static const double kFc = 0.42;
-static const double kBeta = 9.0;
+static const double kFc = 0.45;
+static const double kBeta = 14.5;
+static double s_h[kBlepN];
 static double s_H[kBlepN];
 static double s_Q[kBlepN];
 static bool s_blep_ready = false;
 
 static double bessel_i0(double x) {
     double sum = 1.0, term = 1.0, q = 0.25 * x * x;
-    for (int k = 1; k < 200; ++k) {
+    for (int k = 1; k < 500; ++k) {
         term *= q / (static_cast<double>(k) * k);
         sum += term;
         if (term < 1e-17 * sum) break;
@@ -35,43 +42,57 @@ static double bessel_i0(double x) {
     return sum;
 }
 
+static double kernel(double t, double i0b) {
+    if (t <= -kZ || t >= kZ) return 0.0;
+    double x = 2.0 * kFc * t;
+    double sinc = (x == 0.0) ? 1.0 : std::sin(kPi * x) / (kPi * x);
+    double r = t / kZ, arg = 1.0 - r * r;
+    return 2.0 * kFc * sinc * bessel_i0(kBeta * std::sqrt(arg > 0.0 ? arg : 0.0)) / i0b;
+}
+
 static void blep_init() {
     if (s_blep_ready) return;
-    const double i0b = bessel_i0(kBeta);
-    double* h = s_Q;  // the kernel's samples, overwritten by Q below
-    for (int j = 0; j < kBlepN; ++j) {
-        double t = -kZ + static_cast<double>(j) / kO;
-        double x = 2.0 * kFc * t;
-        double sinc = (x == 0.0) ? 1.0 : std::sin(kPi * x) / (kPi * x);
-        double r = t / kZ, arg = 1.0 - r * r;
-        double w = bessel_i0(kBeta * std::sqrt(arg > 0.0 ? arg : 0.0)) / i0b;
-        h[j] = 2.0 * kFc * sinc * w;
-    }
+    const double i0b = bessel_i0(kBeta), d = 1.0 / kO;
+    static const double gx[4] = {-0.8611363115940526, -0.3399810435848563, 0.3399810435848563, 0.8611363115940526};
+    static const double gw[4] = {0.3478548451374538, 0.6521451548625461, 0.6521451548625461, 0.3478548451374538};
+    for (int j = 0; j < kBlepN; ++j) s_h[j] = kernel(-kZ + j * d, i0b);
     s_H[0] = 0.0;
-    for (int j = 1; j < kBlepN; ++j) s_H[j] = s_H[j - 1] + 0.5 * (h[j - 1] + h[j]) / kO;
+    for (int j = 1; j < kBlepN; ++j) {
+        const double mid = -kZ + (j - 0.5) * d;
+        double acc = 0.0;
+        for (int g = 0; g < 4; ++g) acc += gw[g] * kernel(mid + 0.5 * d * gx[g], i0b);
+        s_H[j] = s_H[j - 1] + 0.5 * d * acc;
+    }
     const double area = s_H[kBlepN - 1];
-    for (int j = 0; j < kBlepN; ++j) s_H[j] /= area;
+    for (int j = 0; j < kBlepN; ++j) {
+        s_h[j] /= area;
+        s_H[j] /= area;
+    }
     s_Q[0] = 0.0;
-    for (int j = 1; j < kBlepN; ++j) s_Q[j] = s_Q[j - 1] + 0.5 * (s_H[j - 1] + s_H[j]) / kO;
+    for (int j = 1; j < kBlepN; ++j)  // the integral of the cubic Hermite interpolant of H over the interval
+        s_Q[j] = s_Q[j - 1] + 0.5 * d * (s_H[j - 1] + s_H[j]) + d * d / 12.0 * (s_h[j - 1] - s_h[j]);
     s_blep_ready = true;
 }
 
-static inline double table_at(const double* tab, double t) {
+// Cubic Hermite interpolation of a table f with derivative table df (per frame) at t.
+static inline double hermite(const double* f, const double* df, double t) {
     double x = (t + kZ) * kO;
     int j = static_cast<int>(x);
-    if (j >= kBlepN - 1) return tab[kBlepN - 1];
-    double f = x - j;
-    return tab[j] + f * (tab[j + 1] - tab[j]);
+    if (j >= kBlepN - 1) return f[kBlepN - 1];
+    const double u = x - j, d = 1.0 / kO;
+    const double u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * f[j] + (u3 - 2 * u2 + u) * d * df[j] + (-2 * u3 + 3 * u2) * f[j + 1] +
+           (u3 - u2) * d * df[j + 1];
 }
 
 static inline double blep_r(double t) {
     if (t <= -kZ || t >= kZ) return 0.0;
-    return table_at(s_H, t) - (t >= 0.0 ? 1.0 : 0.0);
+    return hermite(s_H, s_h, t) - (t >= 0.0 ? 1.0 : 0.0);
 }
 
 static inline double blep_q(double t) {
     if (t <= -kZ || t >= kZ) return 0.0;
-    return table_at(s_Q, t) - (t > 0.0 ? t : 0.0);
+    return hermite(s_Q, s_H, t) - (t > 0.0 ? t : 0.0);
 }
 
 double gen_blep_residual(double t) {
@@ -93,6 +114,7 @@ void gen_free(Generator* g) {
     for (uint32_t i = 0; i < g->n_sources; ++i) {
         std::free(g->src[i].steps);
         std::free(g->src[i].table);
+        std::free(g->src[i].coef);
     }
     g->n_sources = 0;
 }
@@ -230,7 +252,9 @@ int gen_add_sweep(Generator* g, uint32_t channel_mask, SweepKind kind, double f1
 
 int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint32_t length, TablePlay play,
                   double freq_hz, double amplitude, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames) {
-    if (length < 2 || play > TABLE_CUBIC || (play != TABLE_NATIVE && !(freq_hz > 0.0))) return -1;
+    if (length < 2 || play > TABLE_HARMONIC || (play != TABLE_NATIVE && !(freq_hz > 0.0)) ||
+        (play == TABLE_HARMONIC && length < 3))
+        return -1;
     float* copy = static_cast<float*>(std::malloc(static_cast<size_t>(length) * sizeof(float)));
     if (!copy) return -1;
     std::memcpy(copy, table, static_cast<size_t>(length) * sizeof(float));
@@ -243,6 +267,38 @@ int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint3
     s->table_len = length;
     s->table_play = play;
     if (play != TABLE_NATIVE) tone_init(&s->tone, start_index, 0.0, freq_hz, g->sample_rate);
+    if (play == TABLE_HARMONIC) {
+        // C_k = A_k - i B_k of t(phi) = sum_k A_k cos(2 pi k phi) + B_k sin(2 pi k phi), k = 1 .. (length - 1) / 2,
+        // from the double-precision FFT, X_k = sum_n t_n exp(-2 pi i k n / L) = (L / 2) C_k; the mean and the Nyquist
+        // term are left out.
+        const uint32_t K = (length - 1) / 2;
+        double* c = static_cast<double*>(std::malloc(2 * static_cast<size_t>(K) * sizeof(double)));
+        double* in = static_cast<double*>(std::malloc(static_cast<size_t>(length) * sizeof(double)));
+        double* work = static_cast<double*>(std::malloc(static_cast<size_t>(length) * sizeof(double)));
+        double* X = static_cast<double*>(std::malloc((static_cast<size_t>(length) + 2) * sizeof(double)));
+        FftRealD* f = fft_reald_create(length);
+        bool ok = c && in && work && X && f;
+        if (ok) {
+            for (uint32_t n = 0; n < length; ++n) in[n] = table[n];
+            ok = fft_reald_forward(f, in, X, work) == 0;
+        }
+        if (ok)
+            for (uint32_t k = 1; k <= K; ++k) {
+                c[2 * (k - 1)] = 2.0 * X[2 * k] / length;
+                c[2 * (k - 1) + 1] = 2.0 * X[2 * k + 1] / length;
+            }
+        fft_reald_destroy(f);
+        std::free(in);
+        std::free(work);
+        std::free(X);
+        if (!ok) {
+            std::free(c);
+            std::free(copy);
+            return -1;
+        }
+        s->coef = c;
+        s->n_coef = K;
+    }
     return static_cast<int>(g->n_sources++);
 }
 
@@ -256,16 +312,22 @@ static uint64_t mix64(uint64_t x) {
 
 static double unit_open(uint64_t x) { return (static_cast<double>(x >> 11) + 0.5) * (1.0 / 9007199254740992.0); }
 
-// A table of `length` frames from half a spectrum (bins 0 .. length / 2 as re, im pairs), by the inverse FFT.
-static float* table_from_spectrum(const float* half, uint32_t length) {
-    FftReal* f = fft_real_create(length);
+// A table of `length` frames from half a spectrum (bins 0 .. length / 2 as re, im pairs), by the inverse FFT in double
+// precision, rounded once to float; the float FFT's own rounding (about 1e-7 of the rms per bin) would otherwise set
+// the floor between the lines of a multitone.
+static float* table_from_spectrum(const double* half, uint32_t length) {
+    FftRealD* f = fft_reald_create(length);
+    double* tmp = static_cast<double*>(std::malloc(static_cast<size_t>(length) * sizeof(double)));
     float* out = static_cast<float*>(std::malloc(static_cast<size_t>(length) * sizeof(float)));
-    if (!f || !out || fft_real_inverse(f, half, out) != 0) {
-        fft_real_destroy(f);
+    bool ok = f && tmp && out && fft_reald_inverse(f, half, tmp) == 0;
+    if (ok)
+        for (uint32_t i = 0; i < length; ++i) out[i] = static_cast<float>(tmp[i]);
+    fft_reald_destroy(f);
+    std::free(tmp);
+    if (!ok) {
         std::free(out);
         return nullptr;
     }
-    fft_real_destroy(f);
     return out;
 }
 
@@ -279,13 +341,13 @@ int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length,
     if (k_lo < 1) k_lo = 1;
     if (k_hi > static_cast<int64_t>(length / 2) - 1) k_hi = length / 2 - 1;
     if (k_hi < k_lo) return -1;
-    float* half = static_cast<float*>(std::calloc(static_cast<size_t>(length) + 2, sizeof(float)));
+    double* half = static_cast<double*>(std::calloc(static_cast<size_t>(length) + 2, sizeof(double)));
     if (!half) return -1;
     for (int64_t k = k_lo; k <= k_hi; ++k) {
         double a = pink ? 1.0 / std::sqrt(static_cast<double>(k)) : 1.0;
         double ph = 2.0 * kPi * unit_open(mix64(seed ^ mix64(static_cast<uint64_t>(k))));
-        half[2 * k] = static_cast<float>(a * std::cos(ph));
-        half[2 * k + 1] = static_cast<float>(a * std::sin(ph));
+        half[2 * k] = a * std::cos(ph);
+        half[2 * k + 1] = a * std::sin(ph);
     }
     float* tab = table_from_spectrum(half, length);
     std::free(half);
@@ -307,7 +369,7 @@ int gen_add_multitone(Generator* g, uint32_t channel_mask, uint32_t length, cons
     double total = 0.0;
     for (uint32_t i = 0; i < n; ++i) total += amps[i] * amps[i];
     if (!(total > 0.0)) return -1;
-    float* half = static_cast<float*>(std::calloc(static_cast<size_t>(length) + 2, sizeof(float)));
+    double* half = static_cast<double*>(std::calloc(static_cast<size_t>(length) + 2, sizeof(double)));
     if (!half) return -1;
     double cum = 0.0, cum_weighted = 0.0;  // Schroeder: phi_k = -2 pi sum_{l<k} (k - l) p_l
     for (uint32_t i = 0; i < n; ++i) {
@@ -324,8 +386,8 @@ int gen_add_multitone(Generator* g, uint32_t channel_mask, uint32_t length, cons
         cum_weighted += static_cast<double>(i) * p;
         if (k < 1 || k > static_cast<int64_t>(length / 2) - 1) continue;  // DC, Nyquist and beyond are left out
         // A cosine of amplitude a at bin k: X_k = (N / 2) a e^{i phi}; tones on the same bin add.
-        half[2 * k] += static_cast<float>(0.5 * length * amps[i] * std::cos(ph));
-        half[2 * k + 1] += static_cast<float>(0.5 * length * amps[i] * std::sin(ph));
+        half[2 * k] += 0.5 * length * amps[i] * std::cos(ph);
+        half[2 * k + 1] += 0.5 * length * amps[i] * std::sin(ph);
     }
     float* tab = table_from_spectrum(half, length);
     std::free(half);
@@ -448,10 +510,12 @@ static double pink_value(const Source* s, uint64_t n) {
     return sum * 0.24253562503633297;  // 1 / sqrt(17)
 }
 
+// Exact sine of a 64-bit phase. The interpolated table of nco.h errs by up to 2.9e-7 (-131 dB), more than a
+// 24-bit converter's step; std::sin of the phase in double errs by about 1e-16, and the float32 output then sets the
+// floor (about -150 dB of the amplitude).
 static double tone_sin(const Generator* g, uint64_t phase) {
-    double c, s;
-    nco_cos_sin(&g->table, phase, &c, &s);
-    return s;
+    (void)g;
+    return std::sin(nco_radians(phase));
 }
 
 // Fold a pending retune into the tone once rendering has reached it.
@@ -534,10 +598,39 @@ static double sweep_value(const Generator* g, const Source* s, uint64_t n) {
     return s->amplitude * e * std::sin(gen_sweep_phase(sw, static_cast<double>(rel) / fs, fs));
 }
 
-static double table_value(const Source* s, uint64_t n) {
+// Harmonic playback: Re(sum_k w_k C_k z^k) with z = exp(i 2 pi phi), by Horner's rule in double, over the harmonics
+// below 0.45 fs at the current frequency; harmonics between 0.40 fs and 0.45 fs are faded by a raised cosine so that
+// a change of frequency moves none in or out abruptly. The result is the table's band-limited waveform, without
+// aliasing and with the precision of double arithmetic (about K * 1e-16 for K harmonics).
+static double harmonic_value(const Generator* g, const Source* s, uint64_t n) {
+    const uint64_t P = tone_phase_at(&s->tone, n), step = tone_step_at(&s->tone, n);
+    const double f = static_cast<double>(step) / kTwoTo64;  // cycles per frame
+    if (!(f > 0.0)) return 0.0;
+    uint32_t K = s->n_coef;
+    const double kmax = 0.45 / f;
+    if (kmax < K) K = static_cast<uint32_t>(kmax);
+    if (K == 0) return 0.0;
+    double zr, zi;
+    nco_cos_sin_exact(P, &zr, &zi);
+    const double* c = s->coef;
+    double ar = 0.0, ai = 0.0;
+    for (uint32_t k = K; k >= 1; --k) {
+        double w = 1.0, fk = k * f;
+        if (fk > 0.40) w = 0.5 + 0.5 * std::cos(kPi * (fk - 0.40) / 0.05);
+        double cr = w * c[2 * (k - 1)], ci = w * c[2 * (k - 1) + 1];
+        double tr = ar * zr - ai * zi + cr, ti = ar * zi + ai * zr + ci;
+        ar = tr;
+        ai = ti;
+    }
+    (void)g;
+    return ar * zr - ai * zi;  // Re(acc * z)
+}
+
+static double table_value(const Generator* g, const Source* s, uint64_t n) {
     const float* t = s->table;
     const uint32_t L = s->table_len;
     if (s->table_play == TABLE_NATIVE) return t[(n - s->start_index) % L];
+    if (s->table_play == TABLE_HARMONIC) return harmonic_value(g, s, n);
     double x = static_cast<double>(tone_phase_at(&s->tone, n)) / kTwoTo64 * L;
     uint32_t i = static_cast<uint32_t>(x);
     if (i >= L) i = L - 1;
@@ -593,7 +686,7 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
             case SRC_SWEEP: v = sweep_value(g, s, n); break;
             case SRC_TABLE: {
                 double e = envelope(s, n);
-                if (e != 0.0) v = s->amplitude * e * table_value(s, n);
+                if (e != 0.0) v = s->amplitude * e * table_value(g, s, n);
                 break;
             }
             case SRC_STEPPED_SINE: {
