@@ -32,6 +32,12 @@ pair and the noise line shown only where they apply, the cross-spectrum box hidd
 Stop and Continue as one button `avg-hold`), the tone's Start and Stop merged into one button `tone-toggle`, with
 `page_logic_check.js` and `page_render_check.py` following them, in the commit that adds this paragraph.
 
+The intermodulation, A-weighted noise and AES17 dynamic range of Section 18, made by the line of work that keeps
+the plan's Sections 20 and 21, in its own commit after e28679a: `scm_client/measure.py` (`intermod`,
+`a_weighting_power` and the new fields of `spectrum`), `intermodRows` and the new rows of `showMeasurements` in
+`web/app.js`, `check_intermod_and_weighting` in `checks/processing_checks.py`, and the two-tone readout in
+`checks/page_logic_check.js`.
+
 Windows' processing of the input (Section 17), made on the branch `input-processing-ui` and merged with the
 owner's commit 6b0b584 after it: in the engine executable, the input as a structure that can be reopened
 (`Input`, `input_open`, `input_reopen`), `--processing`, codes 60 to 62, the restore of the enhancements setting
@@ -388,7 +394,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `input_message` (the engine's reply to the page's last `input` request), `output_message` (to the last `output` request), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
 | `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply) |
 | `out_readout` | five times a second, to pages that show `out_scope` or `out_spectrum` | `channels` (per output channel: the waveform measurements of Section 18 over the newest `seconds` of output, `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`, with `peak`, the largest magnitude; and from the preview's spectrum `tone_hz` and `tone_dbfs`, the strongest line above 10 Hz as for `peaks` below), `seconds` (0.5 once that much output has been read), `triggered`, `segments` (FFT frames in the average), `missed_frames` (output frames the gateway's reader lost), `bin_hz`, `enbw_bins`. The preview's settings travel in `state`, field `preview`: the fields of the `preview` message, with `open` (true while the gateway reads the output ring for a page), `rate` and `bin_hz` while it is open |
-| `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `band_hz`; Section 18) |
+| `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `noise_a_dbfs`, `snr_a_db`, `dynamic_range_db`, `dynamic_range_a_db`, `intermod` (None, or `method`, `f_low_hz`, `f_high_hz`, `level_low_dbfs`, `level_high_dbfs`, `imd_pct`, `imd_db`, `d2_pct`, `d3_pct`, `products` [`freq_hz`, `order`, `dbc`]), `band_hz`; Section 18) |
 
 With the engine's results, the scope and spectrum messages carry the engine's values unchanged (Section 10: the
 pairs flag, `x0`, `dx`, the cross row with flag bit 1 of the page's header for flag bit 5 of the result), and a
@@ -1336,7 +1342,33 @@ bandwidth in bins and $h$ the half width of its main lobe in bins (1 rectangular
   to FS²/Hz;
 - ENOB referred to full scale, $(\mathrm{SINAD}_\mathrm{FS} - 1.76)/6.02$ with
   $\mathrm{SINAD}_\mathrm{FS} = 10 \log_{10}(0.5/(P_\mathrm{band} - P_1))$, which equals the usual ENOB for a full-scale
-  tone and refers a weaker tone's noise and distortion to full scale.
+  tone and refers a weaker tone's noise and distortion to full scale;
+- the noise A-weighted, every bin's $P_k$ times the power gain of the A-weighting at its frequency (the analytic
+  expression of IEC 61672-1, Annex E, with the pole frequencies 20.598997, 107.65265, 737.86223 and 12194.217 Hz,
+  normalised to 1 at 1 kHz). The bins left out of the noise are scaled up by the weighting's share of the band rather
+  than by their count, because they lie where the weighting is high; scaling by the count read 0.12 dB low for a
+  1 kHz tone with white noise. The SNR against it weights the fundamental too;
+- the dynamic range of AES17, measured with a tone at $-60$ dBFS: $10 \log_{10}(0.5/(P_\mathrm{band} - P_1))$, which
+  is THD+N in dB plus 60 dB referred to full scale, unweighted and A-weighted; `null` unless the fundamental lies
+  within 1 dB of $-60$ dBFS;
+- the intermodulation of the two largest tones, or `null` when no second tone lies within 20 dB of the largest (a line
+  at 2 to 5 times the largest tone's frequency is a harmonic, not a second tone). With $f_a < f_b$ the two tones, the
+  method follows their ratio as in ARTA's automatic choice. Above 7, modulation distortion (SMPTE 60 Hz and 7 kHz,
+  DIN 250 Hz and 8 kHz, AES17 41 Hz and 7993 Hz, 4:1): the sidebands $f_b \pm f_a$ and $f_b \pm 2 f_a$,
+  $\mathrm{IMD} = \sqrt{\sum P_\mathrm{sidebands}/P_b}$, and $d_2$, $d_3$ the same over each order's two sidebands,
+  as root-sum-squares (REW, Multi-Instrument and the R&S analysers; adding the two amplitudes instead reads 3 dB higher
+  for equal sidebands). Below 2, difference-frequency distortion (CCIF, 19 and 20 kHz, 1:1):
+  $d_2 = A(f_b - f_a)/(A_a + A_b)$ and $d_3 = (A(2f_a - f_b) + A(2f_b - f_a))/(A_a + A_b)$ with $A = \sqrt{2P}$, and
+  IMD the root-sum-square of the three products over $\sqrt{P_a + P_b}$. In between, the power method: IMD over
+  $P_a + P_b$ of the products of orders 2 and 3. A product whose lobe leaves the band or overlaps a tone's lobe is left
+  out and listed with `dbc` `null`.
+
+On the test nonlinearity $y = x + 10^{-3} x^2 + 10^{-3} x^3$ the SMPTE, DIN and CCIF figures equal their analytic
+values within $10^{-11}$ %, the A-weighted noise lies 2.07 dB below the flat noise for white noise from 20 Hz to
+20 kHz (2.05 dB from the weighting's noise bandwidth), and the dynamic range of a $-60$ dBFS tone with noise of rms
+$10^{-4}$ reads within 0.05 dB of $10 \log_{10}(0.5/P_N)$, flat and A-weighted (`check_intermod_and_weighting` in
+`frontend/checks/processing_checks.py`). The page shows the A-weighted noise and SNR always, the dynamic range only
+for a tone near $-60$ dBFS, and the intermodulation rows only when a channel holds two tones.
 
 **The window matters for noise.** On a tone of amplitude 0.5 (997 Hz) with harmonics of 0.005 and 0.0005 and white
 noise of rms $10^{-4}$, averaged over 4 s with $n_\mathrm{fft} = 16384$, the THD reads 1.00497 % (1.00499 % expected)

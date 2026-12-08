@@ -343,6 +343,28 @@ check("waveform table shows the frequency (1 = yes)", elements["m-wave"].innerHT
 check("spectrum table shows the THD and H2 (1 = yes)",
       elements["m-spec"].innerHTML.includes("0.0860") && elements["m-spec"].innerHTML.includes("−61.3") ? 1 : 0, 1, 0);
 check("measurement source named (1 = engine)", elements["m-source"].textContent.includes("engine") ? 1 : 0, 1, 0);
+check("no intermodulation or dynamic-range rows for a single tone (1 = none)",
+      !elements["m-spec"].innerHTML.includes("Intermodulation") &&
+      !elements["m-spec"].innerHTML.includes("Dynamic range") ? 1 : 0, 1, 0);
+
+// Two tones: the intermodulation rows; a tone at -60 dBFS: the dynamic range.
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 4, target: 0,
+    complete: false, hold: false, data_seconds: 0.4, run_state: "running", source: "engine",
+    measurements: {waveform: [],
+                   spectrum: [{f1_hz: 60.0, level_dbfs: -60.0, harmonics: [], thd_pct: 0.01, thd_db: -80,
+                               thdn_pct: 1, thdn_db: -40, sinad_db: 40, snr_db: 41, enob: 16, noise_dbfs: -101,
+                               noise_density_db: -144, noise_a_dbfs: -103.2, snr_a_db: 43.2,
+                               dynamic_range_db: 100.0, dynamic_range_a_db: 102.3, band_hz: [20, 20000],
+                               intermod: {method: "modulation", f_low_hz: 60, f_high_hz: 7000, level_low_dbfs: -60,
+                                          level_high_dbfs: -72, imd_pct: 0.0590, imd_db: -64.6, d2_pct: 0.0566,
+                                          d3_pct: 0.0170, products: []}}]}}));
+check("intermodulation rows: method, tones and IMD shown (1 = yes)",
+      elements["m-spec"].innerHTML.includes("Modulation (SMPTE, DIN)") &&
+      elements["m-spec"].innerHTML.includes("60.0 and 7000.0") && elements["m-spec"].innerHTML.includes("0.0590") ? 1 : 0,
+      1, 0);
+check("dynamic range and A-weighted noise shown (1 = yes)",
+      elements["m-spec"].innerHTML.includes("100.0") && elements["m-spec"].innerHTML.includes("102.3") &&
+      elements["m-spec"].innerHTML.includes("−103.2") ? 1 : 0, 1, 0);
 
 // Signal sources: their fields and messages.
 elements["src-kind"].value = "sweep";

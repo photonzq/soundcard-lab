@@ -339,6 +339,94 @@ def check_measurements():
           (10 * math.log10(0.5 / (p_h + p_n)) - 1.76) / 6.02, 0.02)
 
 
+def _measured(y, rate, nfft=16384, kind="blackmanharris7", f_hi=20000.0):
+    from scm_client import measure
+    from scm_client.processing import LOBE_HALF_WIDTH
+    sp = Spectrum(rate, 1)
+    sp.configure(nfft=nfft, window_kind=kind, mode="linear", length_by="unbounded")
+    sp.feed(0, y[:, None].astype(np.float64), [(0, len(y), True)])
+    return measure.spectrum(sp.power()[0], rate, sp.nfft, sp.enbw_bins, LOBE_HALF_WIDTH[kind], 20.0, f_hi, 9), sp
+
+
+def check_intermod_and_weighting():
+    """Intermodulation, A-weighted noise and the AES17 dynamic range of scm_client.measure, on signals whose answers
+    follow from the test nonlinearity y = x + a2 x^2 + a3 x^3 or from white noise of known level."""
+    print("intermodulation, A-weighting and dynamic range")
+    from scm_client import measure
+    rate = 48000
+    n = rate * 4
+    t = np.arange(n) / rate
+    a2, a3 = 1e-3, 1e-3
+
+    # Modulation distortion (SMPTE, 60 Hz and 7 kHz, 4:1): x^2 puts a2 A1 A2 at f2 +- f1, x^3 puts 3/4 a3 A1^2 A2 at
+    # f2 +- 2 f1, and the upper tone becomes A2 + 3/4 a3 A2^3 + 3/2 a3 A1^2 A2.
+    A1, A2 = 0.4, 0.1
+    x = A1 * np.sin(2 * np.pi * 60.0 * t) + A2 * np.sin(2 * np.pi * 7000.0 * t)
+    m, _ = _measured(x + a2 * x ** 2 + a3 * x ** 3, rate)
+    im = m["intermod"]
+    s2, s3 = a2 * A1 * A2, 0.75 * a3 * A1 ** 2 * A2
+    b = A2 + 0.75 * a3 * A2 ** 3 + 1.5 * a3 * A1 ** 2 * A2
+    check("SMPTE: method is modulation (1 = yes)", float(im["method"] == "modulation"), 1.0, 0.0)
+    check("SMPTE: lower tone (Hz)", im["f_low_hz"], 60.0, 0.01)
+    check("SMPTE: IMD, sqrt(2 s2^2 + 2 s3^2) / A2' (%)", im["imd_pct"],
+          100 * math.sqrt(2 * s2 ** 2 + 2 * s3 ** 2) / b, 2e-4)
+    check("SMPTE: d2, sqrt(2) a2 A1 A2 / A2' (%)", im["d2_pct"], 100 * math.sqrt(2) * s2 / b, 2e-4)
+    check("SMPTE: d3, sqrt(2) 3/4 a3 A1^2 A2 / A2' (%)", im["d3_pct"], 100 * math.sqrt(2) * s3 / b, 2e-4)
+
+    # Difference-frequency distortion (CCIF twin tone, 19 and 20 kHz, 1:1): a2 A1 A2 at f2 - f1, 3/4 a3 A1^2 A2 at
+    # 2 f1 - f2 and 3/4 a3 A1 A2^2 at 2 f2 - f1; each tone becomes A + 3/4 a3 A^3 + 3/2 a3 A A_other^2.
+    A1 = A2 = 0.25
+    x = A1 * np.sin(2 * np.pi * 19000.0 * t) + A2 * np.sin(2 * np.pi * 20000.0 * t)
+    m, _ = _measured(x + a2 * x ** 2 + a3 * x ** 3, rate, f_hi=22000.0)
+    im = m["intermod"]
+    ta = A1 + 0.75 * a3 * A1 ** 3 + 1.5 * a3 * A1 * A2 ** 2
+    tb = A2 + 0.75 * a3 * A2 ** 3 + 1.5 * a3 * A2 * A1 ** 2
+    check("CCIF: method is difference (1 = yes)", float(im["method"] == "difference"), 1.0, 0.0)
+    check("CCIF: d2, a2 A1 A2 / (A1' + A2') (%)", im["d2_pct"], 100 * a2 * A1 * A2 / (ta + tb), 2e-4)
+    check("CCIF: d3, 3/4 a3 (A1^2 A2 + A1 A2^2) / (A1' + A2') (%)", im["d3_pct"],
+          100 * 0.75 * a3 * (A1 ** 2 * A2 + A1 * A2 ** 2) / (ta + tb), 2e-4)
+
+    # DIN, 250 Hz and 8 kHz, 4:1: the upper tone is the 32nd harmonic of the lower one, and is still a second tone.
+    A1, A2 = 0.4, 0.1
+    x = A1 * np.sin(2 * np.pi * 250.0 * t) + A2 * np.sin(2 * np.pi * 8000.0 * t)
+    m, _ = _measured(x + a2 * x ** 2 + a3 * x ** 3, rate)
+    b = A2 + 0.75 * a3 * A2 ** 3 + 1.5 * a3 * A1 ** 2 * A2
+    check("DIN: d2, sqrt(2) a2 A1 A2 / A2' (%)", m["intermod"]["d2_pct"], 100 * math.sqrt(2) * a2 * A1 * A2 / b, 2e-4)
+
+    # A single tone has no intermodulation, even with a second harmonic only 15 dB down.
+    m, _ = _measured(0.5 * np.sin(2 * np.pi * 997.0 * t), rate)
+    check("single tone: intermod is None (1 = yes)", float(m["intermod"] is None), 1.0, 0.0)
+    m, _ = _measured(0.5 * np.sin(2 * np.pi * 997.0 * t) + 0.089 * np.sin(2 * np.pi * 1994.0 * t), rate)
+    check("single tone with H2 at -15 dBc: intermod is None (1 = yes)", float(m["intermod"] is None), 1.0, 0.0)
+
+    # A-weighting: 0 dB at 1 kHz and the usual table values (rounded to 0.1 dB in the tables).
+    for f, ref in ((1000.0, 0.0), (100.0, -19.1), (10000.0, -2.5)):
+        check(f"A-weighting at {f:g} Hz (dB)", 10 * math.log10(float(measure.a_weighting_power(f))), ref, 0.06)
+
+    # White noise next to a tone: the A-weighted noise lies below the flat noise by the weighting's noise bandwidth.
+    rng = np.random.default_rng(7)
+    sigma = 1e-4
+    y = 0.5 * np.sin(2 * np.pi * 997.0 * t) + sigma * rng.standard_normal(n)
+    m, sp = _measured(y, rate)
+    lo, hi = m["band_hz"]
+    fgrid = np.linspace(lo, hi, 400001)
+    enbw_a = float(np.trapezoid(measure.a_weighting_power(fgrid), fgrid))
+    check("A-weighted noise below flat noise, 10 log10((f_hi - f_lo) / ENBW_A) (dB)",
+          m["noise_dbfs"] - m["noise_a_dbfs"], 10 * math.log10((hi - lo) / enbw_a), 0.1)
+
+    # AES17 dynamic range: a tone at -60 dBFS with white noise; 10 log10(0.5 / noise in the band), flat and A-weighted.
+    y = 1e-3 * np.sin(2 * np.pi * 997.0 * t) + sigma * rng.standard_normal(n)
+    m, sp = _measured(y, rate)
+    lo, hi = m["band_hz"]
+    p_n = sigma ** 2 * (hi - lo + rate / sp.nfft) / (rate / 2)
+    fgrid = np.linspace(lo, hi, 400001)
+    p_na = sigma ** 2 / (rate / 2) * float(np.trapezoid(measure.a_weighting_power(fgrid), fgrid))
+    check("dynamic range, 10 log10(0.5 / P_N) (dB)", m["dynamic_range_db"], 10 * math.log10(0.5 / p_n), 0.1)
+    check("dynamic range, A-weighted (dB)", m["dynamic_range_a_db"], 10 * math.log10(0.5 / p_na), 0.1)
+    m, _ = _measured(0.5 * np.sin(2 * np.pi * 997.0 * t) + sigma * rng.standard_normal(n), rate)
+    check("dynamic range is None for a tone far from -60 dBFS (1 = yes)", float(m["dynamic_range_db"] is None), 1.0, 0.0)
+
+
 class FakeStream:
     """An in-process stand-in for StreamMapping: the reader only needs these attributes and methods."""
 
@@ -477,6 +565,7 @@ def main():
     check_scope_controls()
     check_spectrogram()
     check_measurements()
+    check_intermod_and_weighting()
     check_reader()
     check_output_monitor()
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")

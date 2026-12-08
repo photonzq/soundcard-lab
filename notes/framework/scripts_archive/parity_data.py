@@ -13,7 +13,8 @@ section or file):
   QA40x .............................. speclab_scope_qa40x_findings.md
   Open Sound Meter, Friture, HiFiScan,
   MATAA .............................. open_source_analysers_findings.md
-The status of this program follows the engine and front end as committed up to a394ddd.
+The status of this program follows the engine and front end as committed up to e28679a, with the gateway's
+intermodulation, A-weighted noise and dynamic range added after it.
 """
 
 PROGRAM_GROUPS = [
@@ -28,32 +29,32 @@ PROGRAMS = [p for _, ps in PROGRAM_GROUPS for p in ps]
 AREAS = [
     ("Live instruments", [
         ("Oscilloscope with trigger",            "Y N Y Y  P Y Y N N  Y Y P  N P N P", "B"),
-        ("Measurements on the trace",            "Y N P P  Y Y Y N N  N Y P  P N N N", "T"),
+        ("Measurements on the trace",            "Y N P P  Y Y Y N N  N Y P  P N N N", "B"),
         ("Averaged FFT spectrum",                "Y Y Y Y  Y Y Y Y P  Y P Y  Y P N Y", "B"),
         ("Fractional-octave bands",              "Y Y N Y  Y Y Y Y N  N N P  P Y N P", "T"),
         ("Zoom FFT or chosen frequencies",       "Y N P N  P P N N N  Y N P  N N N P", "T"),
         ("Spectrogram or waterfall",             "Y P Y Y  Y Y Y Y N  Y Y N  Y Y N Y", "B"),
-        ("Frequency counter",                    "Y N Y Y  P P Y P N  Y P P  N P N N", "E"),
+        ("Frequency counter",                    "Y N Y Y  P P Y P N  Y P P  N P N N", "B"),
         ("True-RMS voltmeter",                   "Y Y Y P  Y P Y N N  N P Y  P P N P", "T"),
         ("Sound level meter",                    "Y Y Y Y  P P P Y N  N N P  P N N N", "T"),
     ]),
     ("Generator", [
-        ("Waveforms and noise",                  "Y Y Y Y  Y Y Y P P  Y Y P  P P P Y", "E"),
-        ("Sweeps",                               "Y Y Y Y  Y Y Y Y Y  P Y Y  Y Y Y Y", "E"),
-        ("Multitone, periodic noise",            "Y Y P Y  N Y Y P Y  P P Y  N N N Y", "E"),
-        ("Maximum-length sequence",              "N Y N N  N N Y N N  N N N  Y N N Y", "E"),
+        ("Waveforms and noise",                  "Y Y Y Y  Y Y Y P P  Y Y P  P P P Y", "B"),
+        ("Sweeps",                               "Y Y Y Y  Y Y Y Y Y  P Y Y  Y Y Y Y", "B"),
+        ("Multitone, periodic noise",            "Y Y P Y  N Y Y P Y  P P Y  N N N Y", "B"),
+        ("Maximum-length sequence",              "N Y N N  N N Y N N  N N N  Y N N Y", "B"),
         ("Arbitrary waveform",                   "Y N Y N  P Y Y Y N  Y P Y  N N N Y", "E"),
         ("Modulation and bursts",                "P N Y P  N Y Y N N  Y P P  P P N P", "E"),
         ("Tone locked to an FFT bin",            "P N Y Y  N N Y P N  N N Y  N N N Y", "T"),
         ("Dither, J-test, jitter signal",        "Y Y P Y  N P Y N P  N N Y  N N N N", "T"),
     ]),
     ("Distortion and noise", [
-        ("THD and harmonic levels",              "Y Y Y Y  Y Y Y P Y  N P Y  N N N Y", "E"),
-        ("THD+N",                                "Y Y Y Y  Y Y Y N Y  N N Y  P N N Y", "T"),
-        ("SNR, SINAD, ENOB, noise",              "N P N Y  P Y Y N P  Y N Y  N N N N", "T"),
-        ("Dynamic range at -60 dBFS",            "N N N N  N N N N Y  N N N  N N N N", "T"),
-        ("IMD: SMPTE and DIN",                   "Y Y Y Y  N P Y N P  N N Y  N N N P", "T"),
-        ("IMD: CCIF, DFD, MD",                   "P Y Y Y  N N Y N P  P N Y  N N N P", "T"),
+        ("THD and harmonic levels",              "Y Y Y Y  Y Y Y P Y  N P Y  N N N Y", "B"),
+        ("THD+N",                                "Y Y Y Y  Y Y Y N Y  N N Y  P N N Y", "B"),
+        ("SNR, SINAD, ENOB, noise",              "N P N Y  P Y Y N P  Y N Y  N N N N", "B"),
+        ("Dynamic range at -60 dBFS",            "N N N N  N N N N Y  N N N  N N N N", "B"),
+        ("IMD: SMPTE and DIN",                   "Y Y Y Y  N P Y N P  N N Y  N N N P", "B"),
+        ("IMD: CCIF, DFD, MD",                   "P Y Y Y  N N Y N P  P N Y  N N N P", "B"),
         ("Dynamic IM (DIM)",                     "N Y N Y  N N Y N N  N N N  N N N N", "T"),
         ("Multitone TD+N",                       "N Y N Y  N N Y N N  N N N  N N N Y", "T"),
         ("Distortion vs frequency, stepped",     "Y Y N Y  N Y Y N Y  N N Y  N N N N", "E"),

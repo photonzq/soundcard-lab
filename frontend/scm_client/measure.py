@@ -18,6 +18,139 @@ def _db(x):
     return 10.0 * math.log10(x) if x > 0 else None
 
 
+# A-weighting: the analytic expression of IEC 61672-1, Annex E, with the pole frequencies as commonly published
+# (20.598997, 107.65265, 737.86223 and 12194.217 Hz), normalised to 0 dB at 1 kHz. The standard's own table is the
+# check still to make (notes/framework/framework_plan.md, Section 21).
+_A_POLES = (20.598997, 107.65265, 737.86223, 12194.217)
+
+
+def _a_ratio(f):
+    f1, f2, f3, f4 = _A_POLES
+    s = np.asarray(f, dtype=np.float64) ** 2
+    return (f4 ** 2 * s * s) / ((s + f1 ** 2) * np.sqrt((s + f2 ** 2) * (s + f3 ** 2)) * (s + f4 ** 2))
+
+
+_A_1K = float(_a_ratio(1000.0))
+
+
+def a_weighting_power(f):
+    """Power gain of the A-weighting at the frequencies f (Hz), 1 at 1 kHz."""
+    return (_a_ratio(f) / _A_1K) ** 2
+
+
+def _lobe_power(p, k, h, k_lo, k_hi, enbw_bins):
+    """Power of the line at bin k: the sum over its main lobe of 2 h + 1 bins, inside the band, over the window's
+    equivalent noise bandwidth; None if the lobe leaves the band."""
+    a, b = k - h, k + h + 1
+    if a < k_lo or b > k_hi + 1:
+        return None
+    return float(p[a:b].sum()) / enbw_bins
+
+
+def intermod(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, within_db=20.0):
+    """Intermodulation of the two largest tones in the band, or None when no second tone lies within `within_db` of
+    the largest (a harmonic of the largest, 2 to 5 times its frequency, does not count as a second tone).
+
+    With f_a < f_b the two tones and P_a, P_b their powers, the method follows the frequency ratio f_b / f_a, as in
+    ARTA's automatic choice:
+
+    - above 7, modulation distortion (SMPTE 60 Hz and 7 kHz, DIN 250 Hz and 8 kHz, AES17 41 Hz and 7993 Hz, all 4:1):
+      the sidebands f_b +- f_a (second order) and f_b +- 2 f_a (third order); IMD = sqrt(sum of the four sideband
+      powers / P_b), and d2, d3 the same over the two sidebands of each order (root-sum-square, as REW,
+      Multi-Instrument and the R&S analysers report; adding the two sideband amplitudes instead reads 3 dB higher for
+      equal sidebands);
+    - below 2, difference-frequency distortion (CCIF twin tone, 19 and 20 kHz, 1:1): d2 = A(f_b - f_a) / (A_a + A_b),
+      d3 = (A(2 f_a - f_b) + A(2 f_b - f_a)) / (A_a + A_b) with A = sqrt(2 P) the amplitudes, and IMD the
+      root-sum-square of the three products over sqrt(P_a + P_b);
+    - in between, the power method: IMD = sqrt(sum of the products of orders 2 and 3, f_b +- f_a, 2 f_a +- f_b and
+      2 f_b +- f_a, over P_a + P_b).
+
+    A product whose lobe leaves the band or overlaps a tone's lobe is left out and listed with dbc None."""
+    p = np.asarray(p, dtype=np.float64)
+    df = fs / nfft
+    k_lo = max(1, int(math.ceil(f_lo / df)))
+    k_hi = min(len(p) - 1, int(math.floor(min(f_hi, fs / 2) / df)))
+    h = int(lobe)
+    if k_hi - k_lo < 4 * h + 4:
+        return None
+    band = p[k_lo:k_hi + 1].copy()
+    i1 = int(np.argmax(band))
+    k1 = k_lo + i1
+    masked = band.copy()
+    masked[max(0, i1 - 2 * h):i1 + 2 * h + 1] = 0.0
+    for n in range(2, 6):  # harmonics of the largest tone are not a second tone
+        kn = int(round(n * k1))
+        a, b = kn - h - k_lo, kn + h + 1 - k_lo
+        if 0 <= a < len(masked):
+            masked[max(0, a):max(0, b)] = 0.0
+    i2 = int(np.argmax(masked))
+    k2 = k_lo + i2
+    p1 = _lobe_power(p, k1, h, k_lo, k_hi, enbw_bins)
+    p2 = _lobe_power(p, k2, h, k_lo, k_hi, enbw_bins)
+    if not p1 or not p2 or 10.0 * math.log10(p2 / p1) < -within_db:
+        return None
+
+    def centre(k):
+        seg = p[k - h:k + h + 1]
+        return float(np.sum(np.arange(k - h, k + h + 1) * seg) / seg.sum() * df)
+
+    (ka, pa, fa), (kb, pb, fb) = sorted([(k1, p1, centre(k1)), (k2, p2, centre(k2))], key=lambda x: x[2])
+    ratio = fb / fa
+    tones = {ka, kb}
+
+    def product(f):
+        k = int(round(f / df))
+        if any(abs(k - kt) <= 2 * h for kt in tones):
+            return None
+        return _lobe_power(p, k, h, k_lo, k_hi, enbw_bins)
+
+    out = {"f_low_hz": fa, "f_high_hz": fb, "level_low_dbfs": _db(2 * pa), "level_high_dbfs": _db(2 * pb),
+           "products": []}
+
+    def add(f, order, pw, ref):
+        out["products"].append({"freq_hz": f, "order": order, "dbc": _db(pw / ref) if pw else None})
+
+    if ratio > 7:
+        out["method"] = "modulation"
+        s2 = [product(fb - fa), product(fb + fa)]
+        s3 = [product(fb - 2 * fa), product(fb + 2 * fa)]
+        for f, pw in zip((fb - fa, fb + fa), s2):
+            add(f, 2, pw, pb)
+        for f, pw in zip((fb - 2 * fa, fb + 2 * fa), s3):
+            add(f, 3, pw, pb)
+        d2 = sum(x for x in s2 if x)
+        d3 = sum(x for x in s3 if x)
+        out["d2_pct"] = 100.0 * math.sqrt(d2 / pb)
+        out["d3_pct"] = 100.0 * math.sqrt(d3 / pb)
+        out["imd_pct"] = 100.0 * math.sqrt((d2 + d3) / pb)
+        out["imd_db"] = _db((d2 + d3) / pb)
+    elif ratio < 2:
+        out["method"] = "difference"
+        amp = math.sqrt(2 * pa) + math.sqrt(2 * pb)
+        q2 = product(fb - fa)
+        q3 = [product(2 * fa - fb), product(2 * fb - fa)]
+        add(fb - fa, 2, q2, pa + pb)
+        for f, pw in zip((2 * fa - fb, 2 * fb - fa), q3):
+            add(f, 3, pw, pa + pb)
+        out["d2_pct"] = 100.0 * math.sqrt(2 * q2) / amp if q2 else 0.0
+        out["d3_pct"] = 100.0 * sum(math.sqrt(2 * x) for x in q3 if x) / amp
+        tot = (q2 or 0.0) + sum(x for x in q3 if x)
+        out["imd_pct"] = 100.0 * math.sqrt(tot / (pa + pb))
+        out["imd_db"] = _db(tot / (pa + pb))
+    else:
+        out["method"] = "power"
+        tot = 0.0
+        for f, order in ((fb - fa, 2), (fb + fa, 2), (abs(2 * fa - fb), 3), (2 * fa + fb, 3), (2 * fb - fa, 3),
+                         (2 * fb + fa, 3)):
+            pw = product(f)
+            add(f, order, pw, pa + pb)
+            tot += pw or 0.0
+        out["d2_pct"] = out["d3_pct"] = None
+        out["imd_pct"] = 100.0 * math.sqrt(tot / (pa + pb))
+        out["imd_db"] = _db(tot / (pa + pb))
+    return out
+
+
 def crossing_frequency(y, fs):
     """Frequency from the rising crossings of the mean with a hysteresis of a tenth of the half peak-to-peak value,
     each crossing located between frames by linear interpolation: (crossings - 1) periods over the time from the
@@ -81,7 +214,13 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
     - ENOB = (SINAD_FS - 1.76) / 6.02, with SINAD_FS the ratio of a full-scale sine's power (0.5) to the band power
       outside the fundamental: the effective resolution referred to full scale (equal to the usual ENOB for a
       full-scale tone);
-    - the noise as an rms level in the band (dBFS) and as a mean one-sided density (dB relative to FS^2/Hz).
+    - the noise as an rms level in the band (dBFS) and as a mean one-sided density (dB relative to FS^2/Hz);
+    - the same noise A-weighted (every bin's power times the A-weighting's power gain), and the SNR against it with
+      the fundamental weighted too;
+    - the dynamic range of AES17, measured with a tone at -60 dBFS: 10 log10(0.5 / (band power - P1)), which is
+      THD+N in dB plus 60 dB referred to full scale, unweighted and A-weighted; None unless the fundamental lies
+      within 1 dB of -60 dBFS;
+    - the intermodulation of the two largest tones (intermod), None with a single tone.
 
     None if the band holds too few bins."""
     p = np.asarray(p, dtype=np.float64)
@@ -126,6 +265,22 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
     p_rest = p_band - p1  # harmonics and noise outside the fundamental's lobe
     bw = (k_hi - k_lo + 1) * df
     sinad_fs = _db(0.5 / p_rest) if p_rest > 0 else None
+    # A-weighted: every bin's power times the weighting's power gain at its frequency.
+    wa = a_weighting_power(np.arange(len(p)) * df)
+    pw = p * wa
+    band_a = pw[k_lo:k_hi + 1]
+    k1a, k1b = max(0, k1 - h), min(len(p), k1 + h + 1)
+    p_rest_a = (float(band_a.sum()) - float(pw[k1a:k1b].sum())) / enbw_bins
+    # The lobes and guards left out of the noise lie where the weighting is high (1 to 10 kHz for a 1 kHz tone), so
+    # the weighted noise is scaled up by the weighting's share of the band, not by the count of bins: exact for a
+    # white floor, where scaling by the count read 0.12 dB low.
+    wa_band = wa[k_lo:k_hi + 1]
+    w_free = float(wa_band[free].sum())
+    p_noise_a = float(band_a[free].sum()) / enbw_bins * (float(wa_band.sum()) / w_free) if w_free > 0 else 0.0
+    level = _db(2.0 * p1)
+    near_60 = level is not None and -61.0 <= level <= -59.0  # AES17: a tone at -60 dBFS
+    dyn = {"dynamic_range_db": sinad_fs if near_60 else None,
+           "dynamic_range_a_db": _db(0.5 / p_rest_a) if near_60 and p_rest_a > 0 else None}
     return {
         "f1_hz": f1, "level_dbfs": _db(2.0 * p1), "harmonics": hs,
         "thd_pct": 100.0 * math.sqrt(p_h / p1), "thd_db": _db(p_h / p1),
@@ -136,5 +291,9 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
         "enob": (sinad_fs - 1.76) / 6.02 if sinad_fs is not None else None,
         "noise_dbfs": _db(2.0 * p_noise) if p_noise > 0 else None,
         "noise_density_db": _db(p_noise / bw) if p_noise > 0 else None,
+        "noise_a_dbfs": _db(2.0 * p_noise_a) if p_noise_a > 0 else None,
+        "snr_a_db": _db(p1 * float(a_weighting_power(f1)) / p_noise_a) if p_noise_a > 0 else None,
+        **dyn,
+        "intermod": intermod(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
         "band_hz": [k_lo * df, k_hi * df],
     }

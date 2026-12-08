@@ -797,6 +797,19 @@ function cell(v, digits) {
     return v === null || v === undefined ? "–" : Number(v).toFixed(digits).replace("-", "−");
 }
 
+// Intermodulation rows of the spectrum table, shown when a channel holds two tones (notes/framework/interfaces.md,
+// Section 18): the method chosen from the tones' frequency ratio, the tones, and the figures of that method.
+const IM_METHOD = {modulation: "Modulation (SMPTE, DIN)", difference: "Difference frequency (CCIF)",
+                   power: "Power method"};
+function intermodRows(row, sp) {
+    const im = f => x => x.intermod ? f(x.intermod) : "–";
+    return row("Intermodulation", sp, im(i => IM_METHOD[i.method] || i.method)) +
+        row("Tones (Hz)", sp, im(i => `${cell(i.f_low_hz, 1)} and ${cell(i.f_high_hz, 1)}`)) +
+        row("IMD (%)", sp, im(i => cell(i.imd_pct, 4))) + row("IMD (dB)", sp, im(i => cell(i.imd_db, 1))) +
+        row("Second order, d2 (%)", sp, im(i => cell(i.d2_pct, 4))) +
+        row("Third order, d3 (%)", sp, im(i => cell(i.d3_pct, 4)));
+}
+
 // The measurements of the readout as two tables, one column per input channel.
 function showMeasurements(m) {
     const ms = m.measurements || {waveform: [], spectrum: []};
@@ -821,7 +834,13 @@ function showMeasurements(m) {
         row("SINAD (dB)", sp, x => cell(x.sinad_db, 1)) + row("SNR (dB)", sp, x => cell(x.snr_db, 1)) +
         row("ENOB, full scale (bits)", sp, x => cell(x.enob, 2)) + row("Noise in band (dBFS)", sp, x => cell(x.noise_dbfs, 1)) +
         row("Noise density (dB re FS²/Hz)", sp, x => cell(x.noise_density_db, 1)) +
-        row("H2 (dBc)", sp, h(2)) + row("H3 (dBc)", sp, h(3)) + row("H4 (dBc)", sp, h(4)) + row("H5 (dBc)", sp, h(5)) : "";
+        row("Noise, A-weighted (dBFS)", sp, x => cell(x.noise_a_dbfs, 1)) +
+        row("SNR, A-weighted (dB)", sp, x => cell(x.snr_a_db, 1)) +
+        (sp.some(x => x && x.dynamic_range_db != null) ?
+            row("Dynamic range, tone at −60 dBFS (dB)", sp, x => cell(x.dynamic_range_db, 1)) +
+            row("Dynamic range, A-weighted (dB)", sp, x => cell(x.dynamic_range_a_db, 1)) : "") +
+        row("H2 (dBc)", sp, h(2)) + row("H3 (dBc)", sp, h(3)) + row("H4 (dBc)", sp, h(4)) + row("H5 (dBc)", sp, h(5)) +
+        (sp.some(x => x && x.intermod) ? intermodRows(row, sp) : "") : "";
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
     $("m-source").textContent = (m.source === "engine" ? "From the engine's trace and spectrum" :
         "From the gateway's own trace and spectrum") + (band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz.` : ".");
