@@ -290,6 +290,51 @@ void live_lockin_snapshot(Live* L) {
         r[7] = q->locked ? static_cast<double>(k->next_index - q->locked_since) / k->fs : 0.0;
         r[14] = static_cast<double>(k->next_index);
     }
+    // the fast demodulators (feedback.h): settings from the command thread's own copy, values from the newest output
+    for (uint32_t j = 0; L->fast != nullptr && j < kFastDemods; ++j) {
+        double* r = v + (kMaxDemods + kMaxPlls + j) * kLockinColumns;
+        const FastConfig& c = L->fast->pending.cfg[j];
+        FastOut o;
+        if (!c.on || !fast_latest(L->fast, j, &o)) continue;
+        double enbw = 0.0;
+        lockin_filter_figures(c.poles, c.tau, 0.0, &enbw, nullptr);
+        r[0] = 1.0 + (o.valid ? 2.0 : 0.0);
+        r[1] = o.x;
+        r[2] = o.y;
+        r[3] = std::sqrt(o.x * o.x + o.y * o.y);
+        r[4] = std::atan2(o.y, o.x);
+        r[5] = c.input;
+        r[6] = c.ref;
+        r[7] = c.tone;
+        r[8] = c.harmonic;
+        r[9] = c.ref == FAST_OSCILLATOR ? c.freq * c.harmonic : 0.0;
+        r[10] = c.tau;
+        r[11] = c.poles;
+        r[12] = enbw;
+        r[14] = static_cast<double>(o.index);
+    }
+    if (L->ctl != nullptr) {  // the controller: its state and its settings
+        double* r = v + (kMaxDemods + kMaxPlls + kFastDemods) * kLockinColumns;
+        CtlState st;
+        CtlConfig cc;
+        if (ctl_latest(L->ctl, &st, &cc)) {
+            r[0] = st.flags;
+            r[1] = st.measured;
+            r[2] = st.error;
+            r[3] = st.output;
+            r[4] = cc.setpoint;
+            r[5] = cc.kp;
+            r[6] = cc.ki;
+            r[7] = cc.demod;
+            r[8] = cc.quantity;
+            r[9] = cc.actuator;
+            r[10] = cc.tone;
+            r[11] = cc.out_min;
+            r[12] = cc.out_max;
+            r[13] = cc.slew;
+            r[14] = static_cast<double>(st.index);
+        }
+    }
     b->kind = RES_LOCKIN;
     b->channels = kLockinRows;
     b->points = kLockinColumns;

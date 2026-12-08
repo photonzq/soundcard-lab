@@ -51,6 +51,8 @@ struct IngestCounters {
     std::atomic<uint64_t> time_mismatches;     // packets dropped by the time rule
 };
 
+struct FastLockin;
+
 struct Ingest {
     Ring* ring;
     BlockRing* blocks;
@@ -78,6 +80,8 @@ struct Ingest {
     bool has_last;
     bool exact_next;          // after a dropped stale packet: the next packet's gap is real, not jitter
     IngestCounters counters;
+    // The fast demodulators (feedback.h), fed in this thread after every packet written; null when not used.
+    FastLockin* fast;
 };
 
 // Set up for a stream; allocates the copy of the previous packet (the only allocation). gap_max is clamped to

@@ -9,7 +9,9 @@
 #include <vector>
 
 #include "demod.h"
+#include "feedback.h"
 #include "fft.h"
+#include "gen_commands.h"
 #include "generator.h"
 #include "lockin.h"
 #include "nco.h"
@@ -1103,6 +1105,168 @@ static void check_lockin() {
     }
 }
 
+// ---- feedback: fast demodulators and the controller (feedback.h; framework_plan.md, Section 24.2) ------------------
+
+// An input ring for the checks, with no lossless reader (its read count follows the writes).
+struct TestRing {
+    RingCounts counts;
+    std::vector<float> data;
+    Ring r;
+    TestRing(uint64_t capacity, uint32_t channels) : data(static_cast<size_t>(capacity) * channels) {
+        counts.write_count.store(0);
+        counts.read_count.store(0);
+        counts.hold.store(0);
+        ring_view(&r, &counts, data.data(), capacity, channels);
+    }
+    void write(const float* x, uint64_t n) {
+        ring_write(&r, x, n);
+        counts.read_count.store(counts.write_count.load());
+    }
+};
+
+// The 2f term that n equal poles of tau leave on a demodulator of a tone at f: (A / sqrt 2) |H(2 f)|^n, plus the
+// float32 rounding of the samples.
+static double ripple_bound(double A, double f, uint32_t poles, double tau) {
+    const double h = 1.0 / std::sqrt(1.0 + std::pow(2.0 * kPiD * 2.0 * f * tau, 2));
+    return A / std::sqrt(2.0) * std::pow(h, poles) + 1e-6;
+}
+
+static void check_feedback() {
+    std::printf("fast demodulators and the controller\n");
+    const double A = 0.5, phi = 0.7;
+    // 1. a fixed oscillator: a sine A sin(2 pi f n / fs + phi) gives X = A cos(phi) / sqrt 2, Y = A sin(phi) / sqrt 2
+    {
+        FastLockin* f = new FastLockin;
+        fast_init(f, kFs, nullptr);
+        FastConfig c = {true, 0, FAST_OSCILLATOR, 0, 1000.0, 1, 0.0, 2, 0.01};
+        check("fast demodulator: settings accepted (1 = yes)", fast_set(f, 0, &c) ? 1.0 : 0.0, 1.0, 0.0);
+        TestRing ring(1 << 16, 1);
+        fast_feed(f, &ring.r, 0);  // starts at index 0
+        std::vector<float> pkt(480);
+        for (uint64_t n0 = 0; n0 < kFs; n0 += 480) {
+            for (uint32_t i = 0; i < 480; ++i)
+                pkt[i] = static_cast<float>(A * std::sin(2.0 * kPiD * 1000.0 * static_cast<double>(n0 + i) / kFs + phi));
+            ring.write(pkt.data(), 480);
+            fast_feed(f, &ring.r, ring_write_count(&ring.r));
+        }
+        FastOut o;
+        fast_latest(f, 0, &o);
+        const double tol = 1.2 * ripple_bound(A, 1000.0, 2, 0.01);  // 2.6e-5: the 2f term after two poles
+        check("fast oscillator: X (FS rms)", o.x, A * std::cos(phi) / std::sqrt(2.0), tol);
+        check("fast oscillator: Y (FS rms)", o.y, A * std::sin(phi) / std::sqrt(2.0), tol);
+        check("fast oscillator: valid after settling (1 = yes)", o.valid ? 1.0 : 0.0, 1.0, 0.0);
+        check("fast oscillator: index of the newest frame", static_cast<double>(o.index), kFs - 1.0, 0.0);
+        delete f;
+    }
+    // 2. a generator reference retuned on the way, with a fractional offset: the history keeps the phase right
+    {
+        static RefHistory refs[kMaxTones];
+        for (auto& h : refs) h.count.store(0);
+        const uint64_t step1 = nco_step(1000.0, kFs), step2 = nco_step(1100.0, kFs), at = 50000;
+        const uint64_t phase_at = step1 * at;
+        refs[0].p[0] = {0, 0, step1};
+        refs[0].p[1] = {at, phase_at, step2};
+        refs[0].count.store(2);
+        uint64_t P = 0;
+        ref_phase_at(&refs[0], at + 10, &P);
+        check("reference history: phase after the retune (exact, 64-bit)", static_cast<double>(P - (phase_at + 10 * step2)),
+              0.0, 0.0);
+        FastLockin* f = new FastLockin;
+        fast_init(f, kFs, refs);
+        const double delta = 1234.25;
+        fast_set_delta(f, delta);
+        FastConfig c = {true, 0, FAST_GENERATOR, 0, 0.0, 1, 0.0, 2, 0.01};
+        fast_set(f, 0, &c);
+        TestRing ring(1 << 17, 1);
+        fast_feed(f, &ring.r, 0);
+        // the tone as it arrives: its phase at the output index m - delta, from the same steps
+        const auto tone_rad = [&](double nd) {
+            const double r1 = 2.0 * kPiD * nco_radians(step1) / (2.0 * kPiD);  // radians per frame
+            const double r2 = 2.0 * kPiD * nco_radians(step2) / (2.0 * kPiD);
+            return nd < static_cast<double>(at) ? r1 * nd : r1 * static_cast<double>(at) + r2 * (nd - static_cast<double>(at));
+        };
+        std::vector<float> pkt(480);
+        FastOut before = {};
+        for (uint64_t m0 = 0; m0 < 2 * kFs; m0 += 480) {
+            for (uint32_t i = 0; i < 480; ++i) {
+                const double nd = static_cast<double>(m0 + i) - delta;
+                pkt[i] = nd < 0.0 ? 0.0f : static_cast<float>(A * std::sin(tone_rad(nd)));
+            }
+            ring.write(pkt.data(), 480);
+            fast_feed(f, &ring.r, ring_write_count(&ring.r));
+            if (m0 + 480 == 48000) fast_latest(f, 0, &before);  // before the retune reaches the input
+        }
+        FastOut o;
+        fast_latest(f, 0, &o);
+        const double tol1 = 1.2 * ripple_bound(A, 1000.0, 2, 0.01), tol2 = 1.2 * ripple_bound(A, 1100.0, 2, 0.01);
+        check("generator reference before the retune: X (FS rms)", before.x, A / std::sqrt(2.0), tol1);
+        check("generator reference before the retune: Y (FS rms)", before.y, 0.0, tol1);
+        check("generator reference after the retune: X (FS rms)", o.x, A / std::sqrt(2.0), tol2);
+        check("generator reference after the retune: Y (FS rms)", o.y, 0.0, tol2);
+        delete f;
+    }
+    // 3. the controller in a simulated loop: the output, delayed by D frames and scaled by G, is the input; the
+    //    controller holds R of a fast demodulator on the tone at the setpoint through the tone's amplitude
+    {
+        const double G = 0.5, setpoint = 0.02;
+        const uint64_t D = 2400;  // 50 ms
+        Generator* g = new Generator;
+        gen_init(g, 1, kFs);
+        const int src = gen_add_tone(g, 1, 1000.0, 0.1, 0.0, 0, UINT64_MAX, 0);
+        GenCommandQueue* q = new GenCommandQueue;
+        gen_commands_init(q, 0);
+        q->source[0] = src;
+        q->freq[0] = 1000.0;
+        q->amplitude[0] = 0.1;
+        Controller* ctl = new Controller;
+        FastLockin* f = new FastLockin;
+        ctl_init(ctl, kFs, f, q);
+        fast_init(f, kFs, ctl->refs);
+        fast_set_delta(f, static_cast<double>(D));
+        FastConfig fc = {true, 0, FAST_GENERATOR, 0, 0.0, 1, 0.0, 1, 0.005};
+        fast_set(f, 0, &fc);
+        // integral control: R = G u / sqrt 2, so ki = k sqrt 2 / G gives a loop rate of k per second
+        const double k = 2.0;
+        CtlConfig cc = {true, 0, CTL_R, ACT_AMPLITUDE, 0, setpoint, 0.0, k * std::sqrt(2.0) / G, 0.0, 0.5, 0.0};
+        check("controller: settings accepted (1 = yes)", ctl_set(ctl, &cc) ? 1.0 : 0.0, 1.0, 0.0);
+        TestRing ring(1 << 17, 1);
+        fast_feed(f, &ring.r, 0);
+        std::vector<float> hist, out(480), in(480);
+        for (uint64_t n0 = 0; n0 < 10 * kFs; n0 += 480) {
+            ctl_render(ctl, g, n0, 480);
+            gen_render(g, n0, 480, out.data());
+            hist.insert(hist.end(), out.begin(), out.end());
+            for (uint32_t i = 0; i < 480; ++i) {
+                const uint64_t m = n0 + i;
+                in[i] = m >= D ? static_cast<float>(G * hist[m - D]) : 0.0f;
+            }
+            ring.write(in.data(), 480);
+            fast_feed(f, &ring.r, ring_write_count(&ring.r));
+        }
+        CtlState st;
+        CtlConfig got;
+        ctl_latest(ctl, &st, &got);
+        FastOut o;
+        fast_latest(f, 0, &o);
+        check("controller: R held at the setpoint (FS rms)", std::hypot(o.x, o.y), setpoint, 1e-4);
+        // the controller holds the measured R, 2f ripple included, so the amplitude may differ by the ripple's share
+        const double u_ref = setpoint * std::sqrt(2.0) / G;
+        const double share = ripple_bound(1.0, 1000.0, 1, 0.005) * std::sqrt(2.0);  // |H(2 f)| of one pole: 1.6 %
+        check("controller: the tone's amplitude (FS peak)", g->src[src].amplitude, u_ref, 1.2 * share * u_ref);
+        check("controller: acting, not held (flags 1 + 2)", static_cast<double>(st.flags & 7u), 3.0, 0.0);
+        ctl_off(ctl);
+        ctl_render(ctl, g, 10 * kFs, 480);
+        ctl_latest(ctl, &st, &got);
+        check("controller: off (flags 0)", static_cast<double>(st.flags), 0.0, 0.0);
+        gen_commands_free(q);
+        delete q;
+        gen_free(g);
+        delete g;
+        delete ctl;
+        delete f;
+    }
+}
+
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
@@ -1115,6 +1279,7 @@ int main() {
     check_precision();
     check_spectrum_requests();
     check_lockin();
+    check_feedback();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }

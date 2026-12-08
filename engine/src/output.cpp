@@ -1,5 +1,6 @@
 #include "output.h"
 
+#include "feedback.h"
 #include "gen_commands.h"
 
 #include <cmath>
@@ -9,6 +10,7 @@
 bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, uint32_t stream_id, uint32_t channels,
                  uint32_t sample_rate, uint64_t largest_write, Generator* gen, double level_limit_dbfs) {
     o->ring = ring;
+    o->feedback = nullptr;
     o->blocks = blocks;
     o->events = events;
     o->stream_id = stream_id;
@@ -44,6 +46,7 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
     if (frames > o->largest_write) frames = static_cast<uint32_t>(o->largest_write);
     const uint64_t n0 = ring_write_count(o->ring);
     if (o->commands != nullptr) gen_commands_apply(o->commands, o->gen, n0);
+    if (o->feedback != nullptr) ctl_render(o->feedback, o->gen, n0, frames);
     const auto stopped = [&]() {
         if (!o->stop_requested || !o->commands) return false;
         const uint64_t generation = o->stop_requested->load(std::memory_order_acquire);

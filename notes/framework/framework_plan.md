@@ -2347,7 +2347,7 @@ strongest line lay near 60 Hz.
 
 Two extensions of the lock-in were asked for: a lock-in fast enough to close a feedback loop through the program's own
 output, and a way to see, measure and set the offset $\Delta$ of Eq. (14) on the lock-in page. The offset on the lock-in page is
-built (Section 24.5); the feedback path is a plan. The first is decided by a number that the program cannot change, the delay of the
+built (Section 24.5); the feedback path is built in a first form (Section 24.2) and not yet run on the hardware. The first is decided by a number that the program cannot change, the delay of the
 loop through the audio interface, so the section starts there. The second matters wherever a demodulator takes its
 reference from the generator, because $\Delta$ fixes what zero phase means.
 
@@ -2464,15 +2464,18 @@ The work for the chosen design, in order:
    applied by the render thread at a known output index and seen by a fast demodulator at a known input index, would
    measure $T_\mathrm{loop}$ of Eq. (41) directly, filter included, on each interface and mode. The plan proceeds only on an interface whose measured loop is short enough for the bandwidth
    wanted (Eq. 42).
-2. **The fast demodulators.** A second `LockinBank` with at most two demodulators, fed from a hook that the capture loop
-   calls after `ingest_packet` (frames, first index, count); the atomic newest-output record; the results ring to the
-   processing thread. Commands in the free range of codes 56 to 59: set and stop a fast demodulator, set and stop the
+2. **The fast demodulators.** Built (`engine/src/feedback.h`, `.cpp`; `interfaces.md` Section 16.6): two fast
+   demodulators of their own (not a second bank), fed from a hook that the ingest calls after each packet written,
+   publishing their newest output through a sequence lock; the snapshot carries them, so no separate results ring
+   was needed. A generator reference reads the tone's phase at $n_\mathrm{in} - \Delta$ from a history of reference
+   points that the render thread keeps, so that it stays right when the tone is retuned. Commands in the free range of codes 56 to 59: set and stop a fast demodulator, set and stop the
    controller.
-3. **The controller.** A proportional-integral controller on $X$, on $R$ or on the phase, in the render thread, with an
+3. **The controller.** Built, with the checks of `dsp_checks.cpp` holding $R$ in a simulated loop of 50 ms; not yet
+   run on the hardware. A proportional-integral controller on $X$, $Y$, $R$ or the phase, in the render thread, with an
    actuator of a tone's amplitude, phase or frequency; limits on the level (the output's level limit, Section 18) and
    on the rate of change; a hold when the fast demodulator reports an overload or a missing reference.
-4. **The page.** The fast demodulators' readouts and the controller's settings and state on the lock-in page, and the
-   messages in `interfaces.md` once built.
+4. **The page.** Built: a folded Feedback panel on the lock-in page with the fast demodulators' and the controller's
+   settings, readouts and the loop estimate of the last offset measurement; messages in `interfaces.md` Section 8.
 
 Table 43 lists the choices this path leaves open; they are settings of the program, to be chosen when it is built.
 

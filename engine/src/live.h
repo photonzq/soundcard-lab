@@ -13,6 +13,7 @@
 
 #include <cstdint>
 
+#include "feedback.h"
 #include "lockin.h"
 #include "meters.h"
 #include "results_layout.h"
@@ -56,6 +57,8 @@ struct Live {
     double* cross;  // 2 * (max_nfft / 2 + 1): the cross-spectrum before scaling to dB
     // lock-in
     bool lockin_on;
+    const FastLockin* fast;  // the fast demodulators and the controller, for the snapshot's last rows (or null)
+    const Controller* ctl;
     LockinBank lockin;
     StreamViews* lockin_stream;  // 2 * kMaxDemods channels at the bank's output rate
     uint32_t lockin_slot;
@@ -120,7 +123,7 @@ uint32_t live_poll(Live* L);
 
 // Results of a capture stream, including the completed FRA run.
 constexpr uint32_t kLiveSlots = 6;
-constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls;
+constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
                                ResultSlotRequest out[kLiveSlots]) {

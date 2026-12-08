@@ -1,11 +1,14 @@
 #include "ingest.h"
 
+#include "feedback.h"
+
 #include <cstdlib>
 #include <cstring>
 
 bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, SampleFormat format, uint32_t channels,
                  uint32_t sample_rate, uint64_t largest_write, uint64_t gap_max) {
     in->ring = ring;
+    in->fast = nullptr;
     in->blocks = blocks;
     in->events = events;
     in->stream_id = 0;
@@ -236,5 +239,6 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
         in->prev_frames = frames;
         in->prev_qpc = qpc_100ns;
     }
+    if (in->fast != nullptr) fast_feed(in->fast, in->ring, ring_write_count(in->ring));  // feedback (feedback.h)
     return INGEST_WRITTEN;
 }

@@ -1,0 +1,164 @@
+// Feedback from the lock-in (notes/framework/framework_plan.md, Sections 24.1 and 24.2; interfaces.md, Section 16.6):
+//
+//   - fast demodulators that run in the capture thread on every packet, right after the ingest has written it to the
+//     input ring, with one or two poles and no statistics, publishing their newest X and Y through a sequence lock;
+//   - a history of each generator tone's reference points, written by the render thread, so that a fast demodulator
+//     referenced to a tone finds the tone's phase at n_in - Delta even when the tone was retuned since;
+//   - a proportional-integral controller that runs in the render thread when it fills the output, reads the newest fast
+//     output and sets a tone's amplitude, phase or frequency from the first frame it writes.
+//
+// Threads: settings come from the command thread (fast_set, ctl_set), are handed over through a sequence counter and
+// taken by the capture thread (fast_feed) or the render thread (ctl_render) at their next call. Nothing here allocates,
+// waits or takes a lock in the capture or render thread.
+#pragma once
+#include <atomic>
+#include <cstdint>
+
+#include "gen_commands.h"
+#include "generator.h"
+#include "ring.h"
+
+constexpr uint32_t kFastDemods = 2;
+constexpr uint32_t kRefHistory = 64;  // reference points kept per tone; a retune per render block at most
+
+// ---- the history of a tone's reference ---------------------------------------------------------------------------
+
+struct RefPoint {
+    uint64_t index0;  // output index from which this point holds
+    uint64_t phase0;  // 64-bit phase at index0 (2^64 = one cycle)
+    uint64_t step;    // phase step per frame
+};
+
+struct RefHistory {  // one writer (the render thread), any number of readers
+    RefPoint p[kRefHistory];
+    std::atomic<uint64_t> count;  // points written; p[(count - 1) % kRefHistory] is the newest
+};
+
+// The tone's phase at output index n from the newest point with index0 <= n; false if there is none (the tone was not
+// playing then, or the point has been overwritten).
+bool ref_phase_at(const RefHistory* h, uint64_t n, uint64_t* phase);
+
+// ---- fast demodulators ---------------------------------------------------------------------------------------------
+
+enum FastRef : uint32_t { FAST_OSCILLATOR = 0, FAST_GENERATOR = 1 };
+
+struct FastConfig {
+    bool on;
+    uint32_t input;       // input channel
+    uint32_t ref;         // FastRef
+    uint32_t tone;        // FAST_GENERATOR: the tone number
+    double freq;          // FAST_OSCILLATOR: Hz
+    uint32_t harmonic;    // 1 or more
+    double phase_offset;  // rad, subtracted from the measured phase
+    uint32_t poles;       // 1 or 2
+    double tau;           // s
+};
+
+struct FastOut {
+    uint64_t index;  // input index of the newest frame
+    double x, y;     // FS rms
+    bool valid;      // on, settled past one time constant, reference present
+};
+
+struct FastPending {  // the settings handed over in one piece
+    FastConfig cfg[kFastDemods];
+    double delta;
+};
+
+struct FastLockin {
+    double fs;
+    // handover from the command thread
+    FastPending pending;
+    std::atomic<uint64_t> cfg_seq;
+    uint64_t cfg_seen;
+    // capture thread
+    FastConfig cfg[kFastDemods];
+    double delta;
+    uint64_t osc_phase[kFastDemods];
+    uint64_t osc_step[kFastDemods];
+    uint64_t offset_phase[kFastDemods];
+    double alpha[kFastDemods];
+    double sr[kFastDemods][2], si[kFastDemods][2];  // filter states, one per pole
+    uint64_t frames_since_set[kFastDemods];
+    bool ref_missing[kFastDemods];
+    uint64_t next;  // next input index to process; UINT64_MAX: start at the next packet
+    const RefHistory* refs;  // kMaxTones histories (the controller's), or null
+    // output (sequence lock)
+    std::atomic<uint64_t> out_seq;
+    FastOut out[kFastDemods];
+};
+
+void fast_init(FastLockin* f, double fs, const RefHistory* refs);
+// Command thread: set or switch off demodulator j (false if j or the settings are out of range), and the offset.
+bool fast_set(FastLockin* f, uint32_t j, const FastConfig* c);
+void fast_off(FastLockin* f, uint32_t j);
+void fast_set_delta(FastLockin* f, double delta);
+// Before a capture thread starts on a new stream (no capture thread runs): its rate, and every setting applied again
+// at the first packet.
+void fast_restart(FastLockin* f, double fs);
+// Capture thread: process the input ring's frames up to end (exclusive). The first call starts at end.
+void fast_feed(FastLockin* f, const Ring* ring, uint64_t end);
+// Any thread: the newest output of demodulator j; false if no consistent copy was had.
+bool fast_latest(const FastLockin* f, uint32_t j, FastOut* out);
+
+// ---- the controller -------------------------------------------------------------------------------------------------
+
+enum CtlQuantity : uint32_t { CTL_X = 0, CTL_Y = 1, CTL_R = 2, CTL_PHASE = 3 };
+enum CtlActuator : uint32_t { ACT_AMPLITUDE = 0, ACT_PHASE = 1, ACT_FREQUENCY = 2 };
+
+struct CtlConfig {
+    bool on;
+    uint32_t demod;     // fast demodulator
+    uint32_t quantity;  // CtlQuantity
+    uint32_t actuator;  // CtlActuator
+    uint32_t tone;      // the tone it acts on
+    double setpoint;    // FS rms, or rad for the phase
+    double kp;          // actuator units per unit of error
+    double ki;          // actuator units per unit of error per second
+    double out_min, out_max;  // limits of the actuator (amplitude FS peak; phase rad; frequency Hz)
+    double slew;        // largest change of the actuator per second (0: no limit)
+};
+
+struct CtlState {
+    uint64_t index;    // input index of the fast output used last
+    double measured;   // the quantity
+    double error;      // setpoint - measured (phase wrapped to +-pi)
+    double output;     // the actuator's value
+    uint32_t flags;    // 1 on, 2 acting, 4 held (no valid fast output), 8 at a limit, 16 no tone to act on
+};
+
+struct Controller {
+    double fs;
+    // handover from the command thread
+    CtlConfig pending;
+    std::atomic<uint64_t> cfg_seq;
+    uint64_t cfg_seen;
+    // render thread
+    CtlConfig cfg;
+    bool started;      // the actuator's starting value has been taken from the tone
+    double u0;         // the actuator's value when the controller was switched on
+    double integ;      // integral term
+    double u;          // the actuator's present value
+    uint64_t last_index;
+    double phase_applied;  // ACT_PHASE: the phase jumps applied so far
+    const FastLockin* fast;
+    GenCommandQueue* queue;  // tone number -> generator source
+    // reference history of every tone (written here, read by the fast demodulators)
+    RefHistory refs[kMaxTones];
+    RefPoint last_ref[kMaxTones];
+    bool has_ref[kMaxTones];
+    // state and settings for the snapshot (sequence lock)
+    std::atomic<uint64_t> state_seq;
+    CtlState state;
+    CtlConfig state_cfg;
+};
+
+void ctl_init(Controller* c, double fs, const FastLockin* fast, GenCommandQueue* queue);
+// Command thread: set or switch off; false if the settings are out of range.
+bool ctl_set(Controller* c, const CtlConfig* cfg);
+void ctl_off(Controller* c);
+// Render thread, at each block before rendering (output_render): records the tones' reference points and, when on,
+// acts on the tone from output index n0.
+void ctl_render(Controller* c, Generator* g, uint64_t n0, uint32_t frames);
+// Any thread: the controller's present state and settings; false if no consistent copy was had.
+bool ctl_latest(const Controller* c, CtlState* s, CtlConfig* cfg);

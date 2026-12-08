@@ -72,6 +72,10 @@ static const char* command_code_name(uint32_t code) {
     case CMD_LOCKIN_RESET: return "LOCKIN_RESET";
     case CMD_PLL_SET: return "PLL_SET";
     case CMD_PLL_OFF: return "PLL_OFF";
+    case CMD_FAST_SET: return "FAST_SET";
+    case CMD_FAST_OFF: return "FAST_OFF";
+    case CMD_CTL_SET: return "CTL_SET";
+    case CMD_CTL_OFF: return "CTL_OFF";
     case CMD_INPUT_REOPEN: return "INPUT_REOPEN";
     case CMD_SYSFX_DISABLE: return "SYSFX_DISABLE";
     case CMD_SYSFX_RESTORE: return "SYSFX_RESTORE";
@@ -341,6 +345,11 @@ struct Input {
     ProcessingMode processing;
 };
 
+// The fast demodulators and the controller (feedback.h): made once, before the streams, so that every reopened stream
+// is handed the same ones.
+static FastLockin* g_fast = nullptr;
+static Controller* g_ctl = nullptr;
+
 static bool input_open(Input* in, EngineHost* host, const Options& o, const wchar_t* device, ShareMode share,
                        ProcessingMode processing, bool sysfx_held, char* err, size_t errlen) {
     if (!open_stream(&in->ws, false, device, share, processing, o, err, errlen)) return false;
@@ -360,6 +369,8 @@ static bool input_open(Input* in, EngineHost* host, const Options& o, const wcha
         wasapi_close(&in->ws);
         return false;
     }
+    fast_restart(g_fast, static_cast<double>(in->ws.rate));  // its capture thread has not started yet
+    host->slots[in->slot].ingest.fast = g_fast;  // the fast demodulators run in this stream's capture thread
     in->share = share;
     in->processing = processing;
     StreamStatus* st = host_status(host, in->slot);
@@ -453,6 +464,10 @@ int main(int argc, char** argv) {
     int sysfx_owner = -1;     // the client that asked for it
     Generator gen, staging;
     GenCommandQueue* queue = nullptr;  // on the heap: each of its records holds a whole source
+    g_ctl = new Controller;
+    ctl_init(g_ctl, 48000.0, nullptr, nullptr);
+    g_fast = new FastLockin;
+    fast_init(g_fast, 48000.0, g_ctl->refs);  // the rate is set again when the input opens
     bool have_gen = false;
     wchar_t cap_id[256], ren_id[256];
     if (!device_id_at(false, o.capture_device, cap_id, 256, err, sizeof(err)) ||
@@ -505,6 +520,8 @@ int main(int argc, char** argv) {
             return false;
         }
         host.slots[rslot].output.commands = queue;
+        ctl_init(g_ctl, static_cast<double>(rs.rate), g_fast, queue);  // the queue is new: so is the controller
+        host.slots[rslot].output.feedback = g_ctl;
         set_status(host_status(&host, rslot), rs);
         render_share = sh;
         all_channels = (rs.channels >= 32) ? 0xFFFFFFFFu : ((1u << rs.channels) - 1u);
@@ -601,6 +618,8 @@ int main(int argc, char** argv) {
             return false;
         }
         live_ready = true;
+        live.fast = g_fast;
+        live.ctl = g_ctl;
         if (live_lockin_init(&live, 2)) {  // the lock-in (Section 16), again after every reopen of the input
             lockin_set_rate(live_lockin(&live), 100.0);
             lockin_stream_rate = 0;
@@ -885,6 +904,7 @@ int main(int argc, char** argv) {
                 }
                 delta = r->args[0];
                 if (live_ready && live.lockin_on) lockin_set_delta(live_lockin(&live), delta);
+                fast_set_delta(g_fast, delta);
                 if (live_ready && scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
                     fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
                     live_set_scope(&live, &scope.s);
@@ -1111,6 +1131,68 @@ int main(int argc, char** argv) {
                     reply(r, 0, "phase offset set");
                 }
                 live_lockin_snapshot(&live);
+                break;
+            }
+            case CMD_FAST_SET:
+            case CMD_FAST_OFF: {
+                const uint32_t j = r->target;
+                if (j >= kFastDemods) {
+                    fail(r, &status, 1, "no such fast demodulator");
+                    break;
+                }
+                if (r->code == CMD_FAST_OFF) {
+                    fast_off(g_fast, j);
+                    reply(r, 0, "fast demodulator off");
+                } else {
+                    FastConfig c = {};
+                    const uint64_t i0 = static_cast<uint64_t>(r->iargs[0]), i1 = static_cast<uint64_t>(r->iargs[1]);
+                    c.input = static_cast<uint32_t>(i0 & 0xFF);
+                    c.ref = static_cast<uint32_t>((i0 >> 8) & 0xFF);
+                    c.tone = static_cast<uint32_t>((i0 >> 16) & 0xFF);
+                    c.harmonic = static_cast<uint32_t>(i1 & 0xFF);
+                    c.poles = static_cast<uint32_t>((i1 >> 8) & 0xFF);
+                    c.freq = r->args[0];
+                    c.phase_offset = r->args[1];
+                    c.tau = r->args[2];
+                    if (!fast_set(g_fast, j, &c)) {
+                        fail(r, &status, 3, "fast demodulator settings out of range");
+                        break;
+                    }
+                    lockin_filter_figures(c.poles, c.tau, 0.0, &r->results[0], &r->results[1]);
+                    reply(r, 0, "fast demodulator set");
+                }
+                if (live_ready && live.lockin_on) live_lockin_snapshot(&live);
+                break;
+            }
+            case CMD_CTL_SET:
+            case CMD_CTL_OFF: {
+                if (r->code == CMD_CTL_OFF) {
+                    ctl_off(g_ctl);
+                    reply(r, 0, "controller off");
+                } else {
+                    CtlConfig c = {};
+                    const uint64_t i0 = static_cast<uint64_t>(r->iargs[0]);
+                    c.demod = static_cast<uint32_t>(i0 & 0xFF);
+                    c.quantity = static_cast<uint32_t>((i0 >> 8) & 0xFF);
+                    c.actuator = static_cast<uint32_t>((i0 >> 16) & 0xFF);
+                    c.tone = static_cast<uint32_t>(r->iargs[1]);
+                    c.setpoint = r->args[0];
+                    c.kp = r->args[1];
+                    c.ki = r->args[2];
+                    c.out_min = r->args[3];
+                    c.out_max = r->args[4];
+                    c.slew = r->args[5];
+                    if (rslot < 0) {
+                        fail(r, &status, 1, "no output stream for the controller to act on");
+                        break;
+                    }
+                    if (!ctl_set(g_ctl, &c)) {
+                        fail(r, &status, 3, "controller settings out of range");
+                        break;
+                    }
+                    reply(r, 0, "controller set");
+                }
+                if (live_ready && live.lockin_on) live_lockin_snapshot(&live);
                 break;
             }
             case CMD_PLL_SET:

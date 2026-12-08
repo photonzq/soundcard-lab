@@ -147,6 +147,72 @@
             </details>
         </div>
         <div class="panel">
+            <details id="li-fb-box">
+                <summary id="li-fb-sum">Feedback: off</summary>
+                <p class="small">Fast demodulators run where the samples arrive; the controller sets a tone's amplitude,
+                    phase or frequency where the output is written. The loop through the interface limits how fast it
+                    can follow.</p>
+                <p id="li-fb-loop" class="small"></p>
+                <h2>Fast demodulator</h2>
+                <div class="form">
+                    <label for="li-f-n">Fast demodulator</label>
+                    <select id="li-f-n"><option value="0">1</option><option value="1">2</option></select>
+                    <label for="li-f-in">Input channel</label>
+                    <input id="li-f-in" type="number" min="1" max="32" step="1" value="1">
+                    <label for="li-f-ref">Reference</label>
+                    <select id="li-f-ref">
+                        <option value="generator">Generator tone</option>
+                        <option value="oscillator">Fixed oscillator</option>
+                    </select>
+                    <label for="li-f-tone">Tone number</label>
+                    <input id="li-f-tone" type="number" min="1" max="4" step="1" value="1">
+                    <label for="li-f-freq">Frequency (Hz)</label>
+                    <input id="li-f-freq" type="number" min="0" step="any" value="1000">
+                    <label for="li-f-harm">Harmonic</label>
+                    <input id="li-f-harm" type="number" min="1" step="1" value="1">
+                    <label for="li-f-phase">Phase offset (°)</label>
+                    <input id="li-f-phase" type="number" step="any" value="0">
+                    <label for="li-f-poles">Filter</label>
+                    <select id="li-f-poles"><option value="1">1 pole</option><option value="2">2 poles</option></select>
+                    <label for="li-f-tau">Time constant (s)</label>
+                    <input id="li-f-tau" type="number" min="0" step="any" value="0.005">
+                </div>
+                <div class="buttons"><button id="li-f-set">Set</button><button id="li-f-off">Off</button></div>
+                <div id="li-f-read" class="small"></div>
+                <h2>Controller</h2>
+                <div class="form">
+                    <label for="li-c-demod">Fast demodulator</label>
+                    <select id="li-c-demod"><option value="0">1</option><option value="1">2</option></select>
+                    <label for="li-c-q">Holds</label>
+                    <select id="li-c-q">
+                        <option value="r">R</option><option value="x">X</option><option value="y">Y</option>
+                        <option value="phase">θ</option>
+                    </select>
+                    <label for="li-c-act">By the tone's</label>
+                    <select id="li-c-act">
+                        <option value="amplitude">Amplitude</option><option value="phase">Phase</option>
+                        <option value="frequency">Frequency</option>
+                    </select>
+                    <label for="li-c-tone">Tone number</label>
+                    <input id="li-c-tone" type="number" min="1" max="4" step="1" value="1">
+                    <label for="li-c-sp" id="li-c-sp-label">Setpoint (FS rms)</label>
+                    <input id="li-c-sp" type="number" step="any" value="0.01">
+                    <label for="li-c-kp">Proportional gain</label>
+                    <input id="li-c-kp" type="number" step="any" value="0">
+                    <label for="li-c-ki">Integral gain (per s)</label>
+                    <input id="li-c-ki" type="number" step="any" value="1">
+                    <label for="li-c-min" id="li-c-min-label">Actuator minimum</label>
+                    <input id="li-c-min" type="number" step="any" value="0">
+                    <label for="li-c-max" id="li-c-max-label">Actuator maximum</label>
+                    <input id="li-c-max" type="number" step="any" value="0.5">
+                    <label for="li-c-slew">Slew limit (per s, 0: none)</label>
+                    <input id="li-c-slew" type="number" min="0" step="any" value="0">
+                </div>
+                <div class="buttons"><button id="li-c-set">Set</button><button id="li-c-off">Off</button></div>
+                <p id="li-c-read" class="small"></p>
+            </details>
+        </div>
+        <div class="panel">
             <h2>PLL</h2>
             <div class="form">
                 <label for="li-pll">PLL</label>

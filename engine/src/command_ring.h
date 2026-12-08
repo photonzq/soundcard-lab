@@ -41,6 +41,11 @@ enum CommandCode : uint32_t {
     CMD_LOCKIN_RESET = 53,
     CMD_PLL_SET = 54,
     CMD_PLL_OFF = 55,
+    // Feedback (Section 16.6): fast demodulators in the capture thread, the controller in the render thread.
+    CMD_FAST_SET = 56,
+    CMD_FAST_OFF = 57,
+    CMD_CTL_SET = 58,
+    CMD_CTL_OFF = 59,
     // Windows' processing of the input (interfaces.md, Section 17).
     CMD_INPUT_REOPEN = 60,   // iargs[0]: 0 shared, raw mode; 1 shared, Windows' default processing; 2 exclusive
     CMD_SYSFX_DISABLE = 61,  // iargs[0] = 1: the user agreed in this session; switch the endpoint's enhancements off

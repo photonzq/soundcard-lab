@@ -43,6 +43,9 @@ struct Output {
     // the queue at the first index of each block, before rendering (notes/framework/interfaces.md, Section 6).
     struct GenCommandQueue* commands;
     const std::atomic<uint64_t>* stop_requested;
+    // The feedback controller (feedback.h): records the tones' reference points and acts on a tone, at the first
+    // index of each block after the command queue; null when not used.
+    struct Controller* feedback;
     const std::atomic<uint64_t>* stop_resumed;
 };
 

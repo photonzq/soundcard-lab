@@ -112,7 +112,7 @@ Changes the engine core asks of the other parts:
   `host_create_lockin_stream`); the engine executable carries codes 50 to 55; the gateway forwards the snapshot and
   the stream and takes the page's `lockin` messages (Section 8); the lock-in has its own page at `/lockin`
   (Section 16.5), where the offset $\Delta$ for a generator reference is shown, measured and set (the `delta` message and
-  state record of Section 8). Checks: `frontend/checks/lockin_end_to_end_check.py` and `lockin_page_render_check.py`.
+  state record of Section 8); and the feedback path, fast demodulators and a controller (Section 16.6, codes 56 to 59). Checks: `frontend/checks/lockin_end_to_end_check.py` and `lockin_page_render_check.py`.
 
 ## 2. The mappings that exist
 
@@ -407,7 +407,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`), `default_dir` |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message`, `level` |
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
-| `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none), `window` (statistics window, s); for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives |
+| `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none), `window` (statistics window, s); for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl` |
 | `delta` | `action`: `measure` (the gateway plays a white-noise burst from a free source number on `outputs`, a channel mask with 0 for all, at `level_db` dBFS rms for `seconds`, and finds $\Delta$ by correlating the output ring's frames with the input ring's on channel `input`, from 0, in a window of 0.25 s round the coarse value from the two rings' time stamps, widened to 1 s when the peak lies at its edge or is not clear; the fraction of a frame comes from the slope of the cross-spectrum's phase once the integer lag is removed; the result is accepted when the peak is at least 3 times the largest correlation more than 2 ms away from it (through the room the same sound arrives again 0.5 to 1 ms after the main peak, which counts as part of it), and then goes to the engine by code 35), or `set` (`frames`, by hand). `level_db` ($-60$ to $-6$), `seconds` (0.1 to 2), `outputs` and `input` are kept for the next measurement. One offset serves the lock-in and the scope's generator trigger (framework_plan.md, Section 24.5) |
 | `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
 | `output` | `mode` (`shared` or `exclusive`), `device` (an endpoint identifier; empty: the same one): code 64; the tone and the sources stop. Section 17.6 |
@@ -1273,8 +1273,8 @@ can record it like one.
 
 ### 16.3 The lock-in snapshot
 
-The results mapping (Section 10) has a third slot, `lockin`, of kind 4, with `max_channels` 10 and `max_points` 32
-(counted in 32-bit units). Its values are **64-bit floats**, `points` (16) counting them per row; row $j < 8$
+The results mapping (Section 10) has a third slot, `lockin`, of kind 4, with `max_channels` 10 (13 with the feedback
+path of Section 16.6) and `max_points` 32 (counted in 32-bit units). Its values are **64-bit floats**, `points` (16) counting them per row; row $j < 8$
 belongs to demodulator $j$ and rows 8 and 9 to PLLs 0 and 1, rows of what is off being zero. The engine publishes it
 at most ten times per second of capture and once after a settings change:
 
@@ -1329,6 +1329,50 @@ $R\angle\theta$ (circles of constant $R$, spokes every 30°, 0° along $+X$, ang
 with one demodulator's settings (chosen by number; the controls that do not apply are disabled), the output rate, the
 PLL settings and the plot choices. Auto-phase writes the new offset into the phase field. The page's plot helpers are
 its own copy of those of `app.js`, so that the two pages change independently.
+
+### 16.6 Feedback: fast demodulators and the controller
+
+The feedback path of framework_plan.md, Section 24.2, as built (`engine/src/feedback.h`, `.cpp`). Up to two fast
+demodulators run in the capture thread: the ingest calls `fast_feed` after every packet it has written, and the fast
+demodulators read the new float frames from the input ring. Each has one or two poles, no statistics and no ratio, and
+publishes its newest $X$ and $Y$ with the input index of the newest frame through a sequence lock. Its reference is a
+fixed oscillator or a generator tone; for a tone it uses the tone's phase at the output index $n_\mathrm{in} - \Delta$,
+between the two frames around it, from a history of the tone's reference points (`RefHistory`) that the render thread
+keeps, so that the reference stays right when the tone is retuned (by the controller or by a command) after the frames
+that arrive now were played. The mixing follows the bank's convention (Section 16.1), so their $X$, $Y$ and $\theta$
+mean the same.
+
+The controller runs in the render thread: `output_render` calls `ctl_render` after the command queue and before
+rendering each block. It records the tones' reference points, and when on, reads the newest fast output and sets the
+actuator from the first frame of the block: a tone's amplitude (peak, FS), phase (a phase jump through `gen_retune`) or
+frequency (a phase-continuous retune). The control law is
+$u = u_0 + k_p e + k_i \int e\, dt$, with $u_0$ the actuator's value when the controller was switched on, $e$ the
+setpoint minus the quantity ($X$, $Y$, $R$ or $\theta$, the phase error wrapped to $\pm\pi$), the integral held where
+the output reaches a limit, and an optional limit on the change per second. It holds the actuator when the fast output
+is not valid (off, settling, or its reference missing). Settings reach both threads through sequence counters; neither
+thread waits, allocates or takes a lock. The bank's generator-referenced demodulators keep the tone reference they
+were set with, so they do not follow a tone that the controller retunes; a fast demodulator does.
+
+| Code | Name | Target | Arguments | Results |
+|---|---|---|---|---|
+| 56 | `FAST_SET` | fast demodulator 0 or 1 | `iargs[0]` = input channel + 256 × reference (0 oscillator, 1 generator tone) + 65536 × tone number; `iargs[1]` = harmonic + 256 × poles (1 or 2); `args[0]` oscillator frequency (Hz), `args[1]` phase offset (rad), `args[2]` $\tau$ (s) | `results[0]` equivalent noise bandwidth (Hz), `results[1]` settling to 99 % (s) |
+| 57 | `FAST_OFF` | fast demodulator 0 or 1 | none | none |
+| 58 | `CTL_SET` | 0 | `iargs[0]` = fast demodulator + 256 × quantity (0 $X$, 1 $Y$, 2 $R$, 3 $\theta$) + 65536 × actuator (0 amplitude, 1 phase, 2 frequency); `iargs[1]` tone number; `args[0]` setpoint (FS rms, or rad), `args[1]` $k_p$, `args[2]` $k_i$ (per s), `args[3]` and `args[4]` the actuator's minimum and maximum (FS peak, rad or Hz), `args[5]` the largest change per second (0: none). Refused without an output stream | none |
+| 59 | `CTL_OFF` | 0 | none; the actuator keeps its last value | none |
+
+The snapshot (Section 16.3) then has 13 rows. Rows 10 and 11 hold the fast demodulators: 0 flags (1 on, 2 valid),
+1 $X$, 2 $Y$, 3 $R$, 4 $\theta$, 5 input channel, 6 reference, 7 tone, 8 harmonic, 9 the oscillator's frequency times
+the harmonic (0 for a tone), 10 $\tau$, 11 poles, 12 ENBW, 14 input index of the newest frame. Row 12 holds the
+controller: 0 flags (1 on, 2 acting, 4 held, 8 at a limit, 16 no tone to act on), 1 the quantity measured, 2 the error,
+3 the actuator's value, 4 setpoint, 5 $k_p$, 6 $k_i$, 7 fast demodulator, 8 quantity, 9 actuator, 10 tone, 11 minimum,
+12 maximum, 13 slew limit, 14 input index of the fast output used last. A client reads the rows the header gives
+(`channels`), so it reads an engine without the feedback path as before.
+
+The gateway sends these in its `lockin` message as `fast` (two records: `enabled`, `valid`, `x`, `y`, `r`, `phase`,
+`input`, `ref`, `tone`, `harmonic`, `ref_hz`, `tau`, `poles`, `enbw`, `index`) and `ctl` (`on`, `acting`, `held`,
+`limited`, `no_tone`, `measured`, `error`, `output`, the settings and `index`); the page's actions are in Section 8.
+Checks: `check_feedback` in `dsp_checks.cpp` (a fixed oscillator, a generator reference retuned on the way with a
+fractional offset, and the controller holding $R$ in a simulated loop with a delay of 50 ms).
 
 ## 17. Windows' processing on a shared-mode input
 

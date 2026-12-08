@@ -225,6 +225,7 @@ function showState(m) {
     delta = m.delta || null;
     outChannels = m.output ? m.output.channels : 0;
     showDelta();
+    showFeedbackState();
 }
 
 // The offset: value in frames and milliseconds, where it came from, and whether it belongs to the present streams.
@@ -297,6 +298,7 @@ function showHistory() {
 
 function showSnapshot(m) {
     snap = m;
+    showFeedbackSnapshot(m);
     const tb = $("li-read");
     tb.textContent = "";
     let any = false;
@@ -615,6 +617,100 @@ $("li-pset").addEventListener("click", () => send({type: "lockin", action: "pll_
     settings: {channel: parseInt($("li-pch").value, 10) - 1, f_start: num("li-pf", 1000), bandwidth: num("li-pbw", 10),
                lock_limit: num("li-plock", 0.05), min_amplitude: num("li-pmin", 1e-4)}}));
 $("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_off", index: pllIndex()}));
+// ---- feedback (interfaces.md, Section 16.6) ---------------------------------------------------------------------------
+
+let fbLoaded = -1, ctlLoaded = false;
+const fbIndex = () => parseInt($("li-f-n").value, 10);
+const ACT_UNITS = {amplitude: "FS peak", phase: "rad", frequency: "Hz"};
+
+function fbFields() {
+    const gen = $("li-f-ref").value === "generator";
+    $("li-f-tone").disabled = !gen;
+    $("li-f-freq").disabled = gen;
+    const q = $("li-c-q").value, act = $("li-c-act").value;
+    $("li-c-sp-label").textContent = q === "phase" ? "Setpoint (°)" : "Setpoint (FS rms)";
+    $("li-c-min-label").textContent = `Actuator minimum (${ACT_UNITS[act]})`;
+    $("li-c-max-label").textContent = `Actuator maximum (${ACT_UNITS[act]})`;
+}
+
+function loadFast(j) {
+    if (!cfg || !cfg.fast) return;
+    const f = cfg.fast[j];
+    $("li-f-in").value = f.input + 1; $("li-f-ref").value = f.ref; $("li-f-tone").value = f.tone + 1;
+    $("li-f-freq").value = f.freq_hz; $("li-f-harm").value = f.harmonic; $("li-f-phase").value = f.phase_deg;
+    $("li-f-poles").value = f.poles; $("li-f-tau").value = f.tau;
+    fbLoaded = j;
+    fbFields();
+}
+
+function loadCtl() {
+    if (!cfg || !cfg.ctl) return;
+    const c = cfg.ctl;
+    $("li-c-demod").value = c.demod; $("li-c-q").value = c.quantity; $("li-c-act").value = c.actuator;
+    $("li-c-tone").value = c.tone + 1; $("li-c-sp").value = c.setpoint; $("li-c-kp").value = c.kp;
+    $("li-c-ki").value = c.ki; $("li-c-min").value = c.out_min; $("li-c-max").value = c.out_max;
+    $("li-c-slew").value = c.slew;
+    ctlLoaded = true;
+    fbFields();
+}
+
+function showFeedbackState() {
+    if (!cfg || !cfg.fast) {
+        $("li-fb-sum").textContent = "Feedback: not offered by this gateway";
+        return;
+    }
+    if (fbLoaded < 0) loadFast(fbIndex());
+    if (!ctlLoaded) loadCtl();
+    const on = cfg.fast.map((f, j) => f.on ? j + 1 : null).filter(x => x);
+    $("li-fb-sum").textContent = `Feedback: fast demodulators ${on.length ? on.join(", ") : "off"}; controller ` +
+        (cfg.ctl.on ? `holds ${cfg.ctl.quantity === "phase" ? "θ" : cfg.ctl.quantity.toUpperCase()} by the tone's ` +
+         cfg.ctl.actuator : "off");
+    $("li-fb-loop").textContent = delta && delta.loop_ms != null ?
+        `Last offset measurement: loop about ${delta.loop_ms.toFixed(1)} ms, a crossover of about ` +
+        `${g(delta.crossover_hz, 2)} Hz at a 45° margin (Eq. 42 of the plan).` :
+        "Measure the offset to see the loop through the interface and the crossover it allows.";
+}
+
+function showFeedbackSnapshot(m) {
+    const fr = $("li-f-read");
+    fr.textContent = "";
+    if (!m.fast) return;
+    m.fast.forEach((f, j) => {
+        if (!f.enabled) return;
+        const line = document.createElement("div"), tag = document.createElement("span");
+        tag.textContent = f.valid ? "valid" : "settling";
+        tag.className = f.valid ? "status-ok" : "status-warning";
+        line.append(`Fast ${j + 1}: R ${g(f.r)} (${dbfs(f.r)} dBFS), θ ${(f.phase * 180 / Math.PI).toFixed(2)}°, ` +
+                    `X ${g(f.x)}, Y ${g(f.y)}, ENBW ${g(f.enbw, 3)} Hz; `, tag);
+        fr.appendChild(line);
+    });
+    const c = m.ctl, cr = $("li-c-read");
+    cr.textContent = "";
+    if (!c || !c.on) return;
+    const tag = document.createElement("span");
+    const [txt, cls] = c.no_tone ? ["no tone to act on", "status-error"] : c.held ? ["held: no valid fast output",
+        "status-warning"] : c.limited ? ["at a limit", "status-warning"] : ["acting", "status-ok"];
+    tag.textContent = txt;
+    tag.className = cls;
+    const unit = c.quantity === "phase" ? "rad" : "FS rms";
+    cr.append(tag, `; measured ${g(c.measured)} ${unit}, error ${g(c.error)} ${unit}, ` +
+              `${c.actuator} ${g(c.output)} ${ACT_UNITS[c.actuator]}`);
+}
+
+$("li-f-n").addEventListener("change", () => loadFast(fbIndex()));
+["li-f-ref", "li-c-q", "li-c-act"].forEach(id => $(id).addEventListener("change", fbFields));
+$("li-f-set").addEventListener("click", () => send({type: "lockin", action: "fast_set", index: fbIndex(), settings: {
+    input: Math.max(0, Math.round(num("li-f-in", 1)) - 1), ref: $("li-f-ref").value,
+    tone: Math.max(0, Math.round(num("li-f-tone", 1)) - 1), freq_hz: num("li-f-freq", 1000),
+    harmonic: Math.max(1, Math.round(num("li-f-harm", 1))), phase_deg: num("li-f-phase", 0),
+    poles: parseInt($("li-f-poles").value, 10), tau: num("li-f-tau", 0.005)}}));
+$("li-f-off").addEventListener("click", () => send({type: "lockin", action: "fast_off", index: fbIndex()}));
+$("li-c-set").addEventListener("click", () => send({type: "lockin", action: "ctl_set", settings: {
+    demod: parseInt($("li-c-demod").value, 10), quantity: $("li-c-q").value, actuator: $("li-c-act").value,
+    tone: Math.max(0, Math.round(num("li-c-tone", 1)) - 1), setpoint: num("li-c-sp", 0.01), kp: num("li-c-kp", 0),
+    ki: num("li-c-ki", 1), out_min: num("li-c-min", 0), out_max: num("li-c-max", 0.5), slew: num("li-c-slew", 0)}}));
+$("li-c-off").addEventListener("click", () => send({type: "lockin", action: "ctl_off"}));
+
 $("li-d-measure").addEventListener("click", () => send({type: "delta", action: "measure",
     level_db: num("li-d-level", -20), seconds: num("li-d-sec", 0.5), outputs: parseInt($("li-d-out").value, 10),
     input: Math.max(0, Math.round(num("li-d-in", 1)) - 1)}));

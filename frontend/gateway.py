@@ -219,7 +219,14 @@ class Gateway:
                                     for _ in range(LK.MAX_DEMODS)],
                            "plls": [{"on": False, "channel": 0, "f_start": 1000.0, "bandwidth": 10.0,
                                    "lock_limit": 0.05, "min_amplitude": 1e-4} for _ in range(LK.MAX_PLLS)],
-                           "rate": 100.0, "message": ""}
+                           "rate": 100.0, "message": "",
+                           # feedback (Section 16.6): the fast demodulators and the controller
+                           "fast": [{"on": False, "input": 0, "ref": "generator", "tone": 0, "freq_hz": 1000.0,
+                                     "harmonic": 1, "phase_deg": 0.0, "poles": 1, "tau": 0.005}
+                                    for _ in range(LK.MAX_FAST)],
+                           "ctl": {"on": False, "demod": 0, "quantity": "r", "actuator": "amplitude", "tone": 0,
+                                   "setpoint": 0.01, "kp": 0.0, "ki": 1.0, "out_min": 0.0, "out_max": 0.5,
+                                   "slew": 0.0}}
         self.t_lockin = 0.0
         self.delta = {"frames": 0.0, "source": "none", "in_key": None, "out_key": None, "set_at": None,
                       "quality": None, "ratio": None, "coarse": None, "message": "", "measuring": False,
@@ -987,7 +994,8 @@ class Gateway:
 
     async def _lockin_message(self, m):
         """Page message {type: \"lockin\", action, index, settings}: action set, off, autophase or reset for
-        demodulator `index`, pll_set or pll_off for PLL `index` (commands 50 to 55)."""
+        demodulator `index`, pll_set or pll_off for PLL `index` (commands 50 to 55), fast_set or fast_off for fast
+        demodulator `index`, ctl_set or ctl_off for the controller (commands 56 to 59)."""
         c = self.lockin_cfg
         act = m.get("action")
         j = int(_num(m.get("index"), 0))
@@ -1034,6 +1042,37 @@ class Gateway:
             if self._ok(r):
                 p["on"] = act == "pll_set"
             c["message"] = f"PLL {j + 1}: {r['reply']}"
+        elif act in ("fast_set", "fast_off") and 0 <= j < LK.MAX_FAST:  # feedback (Section 16.6)
+            fs = c["fast"][j]
+            for k, v in st.items():
+                if k in fs and k != "on":
+                    fs[k] = v if isinstance(fs[k], str) else type(fs[k])(_num(v, fs[k]))
+            if act == "fast_set":
+                args, iargs = LK.fast_command(fs)
+                r = await self._cmd(LK.CMD_FAST_SET, j, args, iargs)
+                if self._ok(r):
+                    res = r["results"]
+                    c["message"] = (f"fast demodulator {j + 1}: ENBW {res[0]:.4g} Hz, settles in {res[1]:.3g} s")
+                else:
+                    c["message"] = f"fast demodulator {j + 1}: {r['reply']}"
+            else:
+                r = await self._cmd(LK.CMD_FAST_OFF, j)
+                c["message"] = f"fast demodulator {j + 1}: {r['reply']}"
+            if self._ok(r):
+                fs["on"] = act == "fast_set"
+        elif act in ("ctl_set", "ctl_off"):
+            cc = c["ctl"]
+            for k, v in st.items():
+                if k in cc and k != "on":
+                    cc[k] = v if isinstance(cc[k], str) else type(cc[k])(_num(v, cc[k]))
+            if act == "ctl_set":
+                args, iargs = LK.ctl_command(cc)
+                r = await self._cmd(LK.CMD_CTL_SET, 0, args, iargs)
+            else:
+                r = await self._cmd(LK.CMD_CTL_OFF, 0)
+            if self._ok(r):
+                cc["on"] = act == "ctl_set"
+            c["message"] = f"controller: {r['reply']}"
 
     # ---- the loop ---------------------------------------------------------------------------------------------------
 
