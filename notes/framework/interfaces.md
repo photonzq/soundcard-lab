@@ -35,8 +35,10 @@ Changes the engine core asks of the other parts:
   packets dropped by the capture's time rule) to the stream status after `clipped_samples`; version 4 added
   `results_mapping` (64 bytes, zero-terminated) to the state record after `last_error_text`. The state record is now
   5136 bytes. A client built for an older version refuses the mapping at rule 1 of Section 2.
-- Lock-in (proposed, Section 16): the engine core would add the demodulator bank, the PLLs, the lock-in stream and
-  the snapshot slot; the command path codes 50 to 55; the front end the lock-in panel, its readouts and plots.
+- Lock-in (Section 16): the engine core is implementing the demodulator bank, the PLLs, the lock-in stream and the
+  snapshot slot now, in `engine/src/lockin.cpp`, `.h`, `engine/src/pll.cpp`, `.h` and the live processor
+  (`live.cpp`, `.h`); the command path's codes 50 to 55 and the front end's lock-in panel can be built against
+  Section 16, which will be brought up to date as the parts are finished.
 
 ## 2. The mappings that exist
 
