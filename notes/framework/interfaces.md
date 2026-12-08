@@ -947,8 +947,8 @@ shows a warning on that input, naming the effects, and offers three ways out:
    engine read and keep the endpoint's current value of `PKEY_AudioEndpoint_Disable_SysFx`
    (`ENDPOINT_SYSFX_ENABLED` 0, `ENDPOINT_SYSFX_DISABLED` 1), set it to 1 and reopen the stream. It restores the kept
    value when the stream closes, when the engine stops, and, if it stopped without restoring, at its next start from a
-   file in which it noted the change before making it. Writing an endpoint's properties is expected to need
-   administrator rights, which the engine does not have; without them the write is refused and nothing changes.
+   file in which it noted the change before making it. On the development computer the write needed no
+   administrator rights; where it is refused, nothing changes and the page says so.
 
 While a setting of the system is changed, the page shows it permanently next to the input, with a button that
 restores it at once.
@@ -961,7 +961,7 @@ Windows' sound settings for the second way):
    in the journal, and only then writes 1 through the endpoint's property store (`IMMDevice::OpenPropertyStore` with
    `STGM_READWRITE`, `SetValue`, `Commit`). If the write fails, the note it made is removed and nothing has changed.
 2. `sysfx_restore` writes back the value noted for the endpoint and removes the note; a value that was not set is
-   written back as 0, which is what "not set" means.
+   removed again (an empty value written), so the endpoint ends exactly as it was.
 3. `sysfx_restore_all` puts back every value left in the journal.
 4. The journal is `%LOCALAPPDATA%\soundcard-engine\sysfx_journal.txt`, one line per endpoint (previous value, a tab,
    the endpoint's identifier), rewritten through a temporary file and a rename. The first value noted for an endpoint
@@ -972,8 +972,19 @@ The engine executable (the command path's part) calls `sysfx_restore_all` at sta
 change left by a crash is undone; restores every endpoint it changed when the client that asked for the change
 disconnects or its heartbeat stops (Section 4, rule 5) and when it shuts down; and reopens the input after each change,
 so that the stream's effects show the result. Whether a written value takes effect for a stream opened afterwards
-varies by driver, so the page trusts the reopened stream's `effects_on`, not the write. On the development computer
-the built-in microphone's value is not set (enhancements on), and the write itself has not been tried yet.
+varies by driver, so the page trusts the reopened stream's `effects_on`, not the write.
+
+**Tried on the built-in microphone, the switch does not remove its noise suppression.** `sysfx_tool disable 0` wrote
+the value without administrator rights and read it back as disabled, but streams opened afterwards, in the categories
+"other" and "communications", still listed noise suppression on and not switchable, while raw-mode streams listed no
+effect, as before. `sysfx_tool restore 0` then put the endpoint back as it was, with its value not set and the journal
+empty. On this device the third way therefore changes a setting of the system without helping; raw mode is what
+works. The third way stays in the page for devices on which the reopened stream shows that it helps, and the page
+offers it only if raw mode is not available; if the reopened stream still lists the effect, the engine restores the
+setting at once and the page says that the switch did not help on this device.
+
+**The page is not wired yet.** The engine executable's commands and the page's warning, buttons and indicator are the
+command path's and the front end's parts (Section 1) and are still to be built.
 
 ### 17.4 Proposed interfaces
 
@@ -995,9 +1006,20 @@ Proposed, not built:
 
 The comparison is a pair of shared-mode captures of the same input, with `fft_demo --processing raw` and
 `--processing default`: noise suppression shows as a lower and more uneven floor in the default capture, gain control
-as a level that follows the signal. On the built-in microphone the raw capture read a floor of $-123.4$ and
-$-119.5$ dB re FS²/Hz on its two channels; the capture with Windows' processing could not be made at the same time,
-because another program held the microphone in exclusive mode, and is still to be run.
+as a level that follows the signal. On the built-in microphone, two captures of 6 s (34 segments of 16384 frames)
+made one after the other in a quiet room gave, at their end:
+
+| Capture | Floor, channel 0 and 1 (dB re FS²/Hz) | Largest line, at 20.5 Hz (dBFS) | Total (dBFS) |
+|---|---|---|---|
+| Windows' processing on (noise suppression) | $-126.6$, $-122.6$ | $-68.3$, $-62.7$ | $-65.6$, $-62.6$ |
+| Raw mode | $-127.8$, $-124.3$ | $-43.6$, $-41.1$ | $-54.9$, $-52.5$ |
+
+The floor is the median of the one-sided density above 20 Hz. With the suppression it stayed within 2 dB of the raw
+capture's, but the low-frequency sound of the room, the largest line, was $-43.6 - (-68.3) = 24.7$ dB and
+$-41.1 - (-62.7) = 21.6$ dB weaker and the total level 10.7 and 10.1 dB lower: the suppression removes what it takes
+for steady noise, which in a measurement may be the signal. In the first second of the capture with processing the
+floor read 26 dB lower than in raw mode, while the suppression was still adapting, so a short capture can mislead in
+either direction. This is one pair of captures, and the room's sound differs between captures made minutes apart.
 
 ## References
 

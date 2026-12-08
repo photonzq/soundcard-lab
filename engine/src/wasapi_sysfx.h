@@ -23,7 +23,8 @@ int sysfx_get(const wchar_t* endpoint_id, int32_t* value, char* err, size_t errl
 // note is removed again. Returns 0, or -1 with a message (for example, administrator rights needed).
 int sysfx_disable(const wchar_t* endpoint_id, const char* journal, char* err, size_t errlen);
 
-// Put back the value noted for the endpoint and remove the note. Returns 0 (also if nothing was noted), or -1.
+// Put back the value noted for the endpoint (a value that was not set is removed again) and remove the note.
+// Returns 0 (also if nothing was noted), or -1.
 int sysfx_restore(const wchar_t* endpoint_id, const char* journal, char* err, size_t errlen);
 
 // Put back every value left in the journal, for example after a crash; returns the number restored, or -1 on the

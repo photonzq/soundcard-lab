@@ -81,9 +81,11 @@ static int put(const wchar_t* id, int32_t value, char* err, size_t errlen) {
     HRESULT hr = open_store(id, STGM_READWRITE, &ps);
     if (FAILED(hr)) return fail(err, errlen, "opening the endpoint's properties for writing", hr);
     PROPVARIANT v;
-    PropVariantInit(&v);
-    v.vt = VT_UI4;
-    v.ulVal = value == 1 ? 1u : 0u;  // "not set" is restored as enabled, which is what it means
+    PropVariantInit(&v);  // VT_EMPTY: for "not set", the value is removed again
+    if (value >= 0) {
+        v.vt = VT_UI4;
+        v.ulVal = value == 1 ? 1u : 0u;
+    }
     hr = ps->SetValue(kDisableSysFx, v);
     if (SUCCEEDED(hr)) hr = ps->Commit();
     ps->Release();
