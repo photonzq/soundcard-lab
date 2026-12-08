@@ -10,6 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scm_client import layout as L  # noqa: E402
+from scm_client import measure  # noqa: E402
 from scm_client import reader as R  # noqa: E402
 from scm_client.fra import smooth_fractional_octave  # noqa: E402
 from scm_client.monitor import OutputMonitor  # noqa: E402
@@ -705,6 +706,59 @@ def check_fra_smoothing():
     check("neighbour of NaN stays -3.5 dB", float(s_nan[501]), -3.5, 1e-12)
 
 
+def check_multitone_and_crosstalk():
+    print("multitone TD+N and crosstalk")
+    fs, nfft = 48000, 16384
+    t = np.arange(nfft * 8) / fs
+    rng = np.random.default_rng(7)
+    # 4 equal tones (amplitude 0.1 each -> P_tones = 4 * 0.005 = 0.02) + white noise (sigma = 1e-3).
+    freqs = [500.0, 1300.0, 2900.0, 6100.0]
+    sig = sum(0.1 * np.sin(2 * np.pi * f * t) for f in freqs)
+    sigma = 1e-3
+    y = (sig + sigma * rng.standard_normal(len(t))).astype(np.float32)[:, None]
+    sp = Spectrum(fs, 1)
+    sp.configure(nfft=nfft, window_kind="blackmanharris7", overlap=0.5)
+    sp.feed(0, y, [(0, len(y), False)])
+    p = sp.power()
+    lobe = 7
+    mt = measure.multitone_tdn(p[0], fs, nfft, sp.enbw_bins, lobe, 20.0, 20000.0)
+    check("4-tone multitone detected (tones)", mt["tones"] if mt else 0, 4, 0)
+    p_tones_ref = 4 * (0.1 ** 2 / 2.0)
+    p_noise_ref = sigma ** 2 * (20000.0 - 20.0) / (fs / 2.0)
+    ref_db = 10.0 * math.log10(p_noise_ref / p_tones_ref)
+    check("4-tone multitone TD+N (dB)", mt["tdn_db"], ref_db, 0.3)
+    # Single tone and pure white noise must not trigger multitone TD+N.
+    y1 = (0.5 * np.sin(2 * np.pi * 1000.0 * t)).astype(np.float32)[:, None]
+    sp.clear()
+    sp.feed(0, y1, [(0, len(y1), False)])
+    check("single tone: multitone is None (1 = yes)",
+          float(measure.multitone_tdn(sp.power()[0], fs, nfft, sp.enbw_bins, lobe) is None), 1.0, 0.0)
+    yn = (0.01 * rng.standard_normal(len(t))).astype(np.float32)[:, None]
+    sp.clear()
+    sp.feed(0, yn, [(0, len(yn), False)])
+    check("white noise alone: multitone is None (1 = yes)",
+          float(measure.multitone_tdn(sp.power()[0], fs, nfft, sp.enbw_bins, lobe) is None), 1.0, 0.0)
+    # Inter-channel crosstalk: Ch 0 at 0.5 FS, Ch 1 at -60 dB below Ch 0.
+    s0 = 0.5 * np.sin(2 * np.pi * 1000.0 * t)
+    s1 = 0.5e-3 * np.sin(2 * np.pi * 1000.0 * t)
+    y2 = np.stack([s0, s1], axis=1).astype(np.float32)
+    sp2 = Spectrum(fs, 2)
+    sp2.configure(nfft=nfft, window_kind="blackmanharris7", overlap=0.5)
+    sp2.feed(0, y2, [(0, len(y2), False)])
+    xt = measure.crosstalk(sp2.power(), fs, nfft, sp2.enbw_bins, lobe)
+    check("driven channel 0 has no crosstalk entry (1 = yes)", float(xt[0] is None), 1.0, 0.0)
+    check("quiet channel 1 crosstalk from channel 0 (1 = yes)",
+          float(xt[1] is not None and xt[1]["from_channel"] == 0), 1.0, 0.0)
+    check("quiet channel 1 crosstalk level (-60 dB)", xt[1]["db"], -60.0, 0.05)
+    # Equal-level stereo signal on both channels: no crosstalk reported.
+    y_eq = np.stack([s0, s0], axis=1).astype(np.float32)
+    sp2.clear()
+    sp2.feed(0, y_eq, [(0, len(y_eq), False)])
+    xt_eq = measure.crosstalk(sp2.power(), fs, nfft, sp2.enbw_bins, lobe)
+    check("equal-level channels report no crosstalk (1 = yes)",
+          float(xt_eq[0] is None and xt_eq[1] is None), 1.0, 0.0)
+
+
 def main():
     check_spectrum()
     check_averaging()
@@ -713,6 +767,7 @@ def main():
     check_fractional_octave()
     check_triggered_spectrum()
     check_fra_smoothing()
+    check_multitone_and_crosstalk()
     check_scope()
     check_scope_controls()
     check_spectrogram()

@@ -56,11 +56,11 @@ AREAS = [
         ("IMD: SMPTE and DIN",                   "Y Y Y Y  N P Y N P  N N Y  N N N P", "B"),
         ("IMD: CCIF, DFD, MD",                   "P Y Y Y  N N Y N P  P N Y  N N N P", "B"),
         ("Dynamic IM (DIM)",                     "N Y N Y  N N Y N N  N N N  N N N N", "T"),
-        ("Multitone TD+N",                       "N Y N Y  N N Y N N  N N N  N N N Y", "T"),
+        ("Multitone TD+N",                       "N Y N Y  N N Y N N  N N N  N N N Y", "B"),
         ("Distortion vs frequency, stepped",     "Y Y N Y  N Y Y N Y  N N Y  N N N N", "B"),
         ("Harmonics from a sweep",               "N Y N Y  N N N N N  N N P  N N N Y", "E"),
         ("Distortion vs level",                  "N Y N Y  N N Y N Y  N N Y  N N N N", "T"),
-        ("Crosstalk",                            "N N N N  N N Y N Y  N N Y  N N N N", "T"),
+        ("Crosstalk",                            "N N N N  N N Y N Y  N N Y  N N N N", "B"),
     ]),
     ("Frequency and impulse response", [
         ("Log-sweep impulse response",           "Y Y N Y  N N P Y P  N N Y  P N P Y", "B"),
