@@ -10,7 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
-from scm_client.processing import Scope, Spectrum, window  # noqa: E402
+from scm_client.processing import Scope, Spectrogram, Spectrum, window  # noqa: E402
 
 FAILED = []
 
@@ -93,6 +93,88 @@ def check_scope():
     check("1 s span: values per channel (2 per pixel)", v.shape[1], 2000, 0)
 
 
+def check_scope_controls():
+    print("scope: slope, position, holdoff, single and stop")
+    rate = 48000
+    t = np.arange(rate // 10) / rate
+    x = np.stack([np.sin(2 * np.pi * 997.0 * t), np.zeros_like(t)], axis=1).astype(np.float32)
+    sc = Scope(rate, 2)
+    sc.configure(span=0.005, mode="normal", level=0.2, channel=0, slope="falling", position=0.5)
+    sc.feed(0, x, [(0, len(x), True)])
+    x0, dx, v, mm = sc.trace(2000)
+    times = x0 + np.arange(v.shape[1]) * dx
+    check("falling slope: value at t = 0 (FS)", float(np.interp(0.0, times, v[0])), 0.2, 2e-3)
+    slope = float(np.interp(1e-5, times, v[0]) - np.interp(-1e-5, times, v[0]))
+    check("falling slope: falling at t = 0 (1 if the slope is negative)", float(slope < 0), 1.0, 0)
+    check("position 50 %: first time of the trace (s)", x0, -0.0025, 1.0 / rate)
+    # Holdoff: bursts every 10 ms of three pulses 1 ms apart (rising edges at 1, 2 and 3 ms of each period).
+    n = np.arange(rate // 5)
+    ph = (n % 480) / rate
+    pulses = (((ph >= 0.001) & (ph < 0.0012)) | ((ph >= 0.002) & (ph < 0.0022)) | ((ph >= 0.003) & (ph < 0.0032)))
+    y = np.stack([pulses.astype(np.float32), np.zeros(len(n), np.float32)], axis=1)
+    for hold, per_burst in ((0.0, 3), (0.005, 1)):
+        sc = Scope(rate, 2)
+        sc.configure(span=0.005, mode="normal", level=0.5, channel=0, slope="rising", position=0.1, holdoff=hold)
+        sc.feed(0, y, [(0, len(y), True)])
+        sc.trace(1000)
+        bursts = len(n) // 480
+        check(f"holdoff {hold * 1e3:.0f} ms: accepted triggers per burst", len(sc.accepted) / bursts, per_burst, 0)
+        if per_burst == 1:
+            phase = np.array([c for k, c in sc.accepted]) % 480
+            # A step from 0 to 1 between frames 47 and 48 crosses 0.5 at 47.5 frames, half a frame before 1 ms.
+            check("holdoff 5 ms: every accepted trigger is a burst's first edge (largest distance from 47.5 frames)",
+                  float(np.max(np.abs(phase - 47.5))), 0.0, 1e-9)
+    # Single: nothing before a trigger after the arming; then the first trigger after it, and the trace stays.
+    sc = Scope(rate, 2)
+    sc.configure(span=0.002, mode="normal", level=0.5, channel=0, slope="rising", position=0.1)
+    quiet = np.zeros((4800, 2), np.float32)
+    sc.feed(0, quiet, [(0, 4800, True)])
+    sc.single()
+    check("single: armed (1 = yes)", float(sc.run_state == "armed"), 1.0, 0)
+    check("single: no trace before a trigger (1 = none)", float(sc.trace(1000) is None), 1.0, 0)
+    burst = np.zeros((4800, 2), np.float32)
+    burst[1000:1010, 0] = 1.0  # one edge at frame 4800 + 1000
+    burst[3000:3010, 0] = 1.0  # a later edge, which must not be the one shown
+    sc.feed(4800, burst, [(4800, 4800, False)])
+    tr = sc.trace(1000)
+    check("single: stopped after the trigger (1 = yes)", float(sc.run_state == "stopped"), 1.0, 0)
+    first_value_after = int(np.argmax(tr[2][0] >= 0.5))  # trace index of the edge
+    n_pre = int(round(0.1 * 96))
+    check("single: the first edge after the arming is shown (trace index of the edge)", first_value_after, n_pre, 0)
+    sc.feed(9600, burst, [(9600, 4800, False)])
+    check("single: the trace stays after more data (1 = same trace)", float(sc.trace(1000) is tr), 1.0, 0)
+    sc.run()
+    sc.stop()
+    check("stop: the trace stays (1 = same trace)", float(sc.trace(1000) is sc.last), 1.0, 0)
+
+
+def check_spectrogram():
+    print("spectrogram")
+    rate = 48000
+    sg = Spectrogram(rate, 2)
+    sg.configure(nfft=2048, window_kind="hann", overlap=0.75, channel=1)
+    df = rate / 2048
+    t = np.arange(rate) / rate
+    x = np.stack([np.zeros_like(t), np.sin(2 * np.pi * 100 * df * t)], axis=1).astype(np.float32)
+    sg.feed(0, x, [(0, len(x), True)])
+    rows, flags, t0 = sg.take()
+    check("rows from 1 s (floor((48000 - 2048) / 512) + 1)", len(rows), 90, 0)
+    check("row interval (s)", sg.row_interval, 512 / rate, 1e-12)
+    check("full-scale sine on bin 100 of channel 2, Hann (dBFS)", float(np.median(rows[:, 100])), 0.0, 1e-3)
+    check("first row flagged as after a break (1 = yes)", float(flags[0]), 1.0, 0)
+    check("time of the first row (s, end of its data)", t0, 2048 / rate, 1e-12)
+    check("rows taken (none left)", float(sg.take() is None), 1.0, 0)
+    sg.configure(nfft=256, overlap=0.875)
+    check("short FFT: segments averaged per row (1500 per s down to 100 rows per s)", sg.average, 15, 0)
+    check("short FFT: row interval (s)", sg.row_interval, 0.01, 1e-12)
+    sg.configure(nfft=2048, overlap=0.75)
+    sg.feed(0, x[:3000], [(0, 3000, True)])
+    sg.feed(3000, x[3000:6000], [(3500, 2500, True)])  # a break: 500 frames of zeros left out
+    rows, flags, t0 = sg.take()
+    check("rows around a break (2 before, 1 after)", len(rows), 3, 0)
+    check("break flags (rows 1 and 3 flagged: 101 in binary)", int(flags[0]) * 4 + int(flags[1]) * 2 + int(flags[2]), 5, 0)
+
+
 class FakeStream:
     """An in-process stand-in for StreamMapping: the reader only needs these attributes and methods."""
 
@@ -169,6 +251,8 @@ def check_reader():
 def main():
     check_spectrum()
     check_scope()
+    check_scope_controls()
+    check_spectrogram()
     check_reader()
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
     return 1 if FAILED else 0

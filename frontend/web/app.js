@@ -1,12 +1,15 @@
-// The page: draws the scope and spectrum traces the gateway sends, and sends the settings back
-// (notes/framework/interfaces.md, Section 8). Colours are read from the CSS variables of style.css and theme.css.
+// The page: draws the scope, spectrum and spectrogram that the gateway sends, and sends the settings back
+// (notes/framework/interfaces.md, Section 8). Colours are read from the CSS variables of style.css and theme.css; the
+// spectrogram's colour maps come from colormaps.js.
 "use strict";
 
 const $ = id => document.getElementById(id);
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const TRACES = ["--ch1", "--ch2", "--ch3", "--ch4"];
-const KIND_SCOPE = 1, KIND_SPECTRUM = 2, FLAG_MINMAX = 1;
+const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, FLAG_MINMAX = 1;
 const FONT = '12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';  // small, 12/16 [U5]
+const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
+const SGRAM_MAX_ROWS = 4096;
 
 let ws = null;
 let synced = false;  // controls set from the gateway's first state message
@@ -17,10 +20,10 @@ let drawPending = false;
 // ---- plots ----------------------------------------------------------------------------------------------------------
 
 class Plot {
-    constructor(canvas) {
+    constructor(canvas, marginRight) {
         this.canvas = canvas;
         this.ctx = canvas.getContext("2d");
-        this.m = {l: 60, r: 14, t: 10, b: 30};
+        this.m = {l: 60, r: marginRight, t: 10, b: 30};
         new ResizeObserver(() => { this.resize(); onResize(); }).observe(canvas);
         this.resize();
     }
@@ -35,8 +38,9 @@ class Plot {
         this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     }
 
-    get pw() { return this.w - this.m.l - this.m.r; }
-    get ph() { return this.h - this.m.t - this.m.b; }
+    get pw() { return Math.max(1, this.w - this.m.l - this.m.r); }
+    get ph() { return Math.max(1, this.h - this.m.t - this.m.b); }
+    get visible() { return this.canvas.offsetParent !== null; }
 
     begin() {
         const c = this.ctx;
@@ -79,7 +83,7 @@ class Plot {
         c.textAlign = "left"; c.textBaseline = "top";
         c.fillText(yUnit, 4, this.m.t);
         c.textAlign = "right";
-        c.fillText(xUnit, this.w - this.m.r, this.m.t + this.ph + 6);
+        c.fillText(xUnit, this.m.l + this.pw, this.m.t + this.ph + 18);
     }
 
     clip() {
@@ -99,8 +103,11 @@ class Plot {
     }
 }
 
-const scopePlot = new Plot($("scope"));
-const specPlot = new Plot($("spectrum"));
+// The spectrum and the spectrogram share the right margin (the spectrogram's colour bar), so that in the waterfall
+// orientation their frequency axes line up.
+const scopePlot = new Plot($("scope"), 14);
+const specPlot = new Plot($("spectrum"), 70);
+const sgramPlot = new Plot($("spectrogram"), 70);
 
 function niceStep(range, n) {
     const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
@@ -112,12 +119,45 @@ function fmt(v, step) {
     return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d).replace("-", "−");
 }
 
+// The frequency axis shared by the spectrum and the spectrogram: range, position of a frequency as a fraction of the
+// axis, the frequency at a fraction, and the grid lines with their labels.
+function freqAxis(rate, df) {
+    const log = $("xaxis").value === "log";
+    const fmax = rate / 2, fmin = log ? Math.max(10, df) : 0;
+    const lmin = Math.log10(fmin), lmax = Math.log10(fmax);
+    const ax = {
+        log, fmin, fmax,
+        frac: f => log ? (Math.log10(f) - lmin) / (lmax - lmin) : (f - fmin) / (fmax - fmin),
+        at: u => log ? Math.pow(10, lmin + u * (lmax - lmin)) : fmin + u * (fmax - fmin),
+        ticks: [],
+    };
+    if (log) {
+        for (let dec = Math.floor(lmin); dec <= Math.ceil(lmax); dec++) {
+            for (let k = 1; k <= 9; k++) {
+                const f = k * Math.pow(10, dec);
+                if (f < fmin || f > fmax) continue;
+                ax.ticks.push({f, label: k === 1 ? (f >= 1000 ? (f / 1000) + "k" : String(f)) : null});
+            }
+        }
+    } else {
+        const st = niceStep(fmax - fmin, 10);
+        for (let f = 0; f <= fmax + 1e-9; f += st)
+            ax.ticks.push({f, label: f >= 1000 ? fmt(f / 1000, st / 1000) + "k" : fmt(f, st)});
+    }
+    return ax;
+}
+
+function inputRate() {
+    return state && state.input ? state.input.rate : 48000;
+}
+
 function drawScope() {
     const P = scopePlot, c = P.ctx;
+    if (!P.visible) return;
     P.begin();
     const vr = parseFloat($("vrange").value);
     const span = parseFloat($("span").value);
-    const x0 = scopeFrame ? scopeFrame.x0 : -0.1 * span;
+    const x0 = scopeFrame ? scopeFrame.x0 : -parseFloat($("tpos").value) * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (1 - (v + vr) / (2 * vr)) * P.ph;
@@ -130,8 +170,7 @@ function drawScope() {
         P.gridY(Y(v), i % 2 === 0 ? fmt(v, vr / 4) : null);
     }
     P.clip();
-    // trigger time and level
-    if ($("tmode").value !== "free") {
+    if ($("tmode").value !== "free") {  // trigger time and level
         c.strokeStyle = cssVar("--marker");
         c.lineWidth = 1;
         const tx = Math.round(P.m.l + X(0)) + 0.5, ty = Math.round(P.m.t + Y(parseFloat($("tlevel").value) || 0)) + 0.5;
@@ -169,28 +208,14 @@ function drawScope() {
 
 function drawSpectrum() {
     const P = specPlot, c = P.ctx;
+    if (!P.visible) return;
     P.begin();
-    const rate = state && state.input ? state.input.rate : 48000;
-    const fmax = rate / 2, log = $("xaxis").value === "log";
-    const df = specFrame ? specFrame.dx : rate / 8192;
-    const fmin = log ? Math.max(10, df) : 0;
+    const rate = inputRate();
+    const ax = freqAxis(rate, specFrame ? specFrame.dx : rate / 8192);
     const top = 0, bottom = parseFloat($("ybottom").value);
-    const lfmin = Math.log10(fmin), lfmax = Math.log10(fmax);
-    const X = f => log ? (Math.log10(f) - lfmin) / (lfmax - lfmin) * P.pw : (f - fmin) / (fmax - fmin) * P.pw;
+    const X = f => ax.frac(f) * P.pw;
     const Y = db => (top - db) / (top - bottom) * P.ph;
-    if (log) {
-        for (let dec = Math.floor(lfmin); dec <= Math.ceil(lfmax); dec++) {
-            for (let k = 1; k <= 9; k++) {
-                const f = k * Math.pow(10, dec);
-                if (f < fmin || f > fmax) continue;
-                const lab = k === 1 ? (f >= 1000 ? (f / 1000) + "k" : String(f)) : null;
-                P.gridX(X(f), lab);
-            }
-        }
-    } else {
-        const st = niceStep(fmax - fmin, 10);
-        for (let f = 0; f <= fmax + 1e-9; f += st) P.gridX(X(f), f >= 1000 ? fmt(f / 1000, st / 1000) + "k" : fmt(f, st));
-    }
+    for (const t of ax.ticks) P.gridX(X(t.f), t.label);
     const dy = (top - bottom) > 100 ? 20 : 10;
     for (let db = top; db >= bottom; db -= dy) P.gridY(Y(db), fmt(db, dy));
     P.clip();
@@ -211,7 +236,7 @@ function drawSpectrum() {
             };
             for (let i = 0; i < f.points; i++) {
                 const fr = f.x0 + i * f.dx;
-                if (fr < fmin || fr > fmax) continue;
+                if (fr < ax.fmin || fr > ax.fmax) continue;
                 const xc = Math.floor(X(fr));
                 if (xc !== col) { flush(); col = xc; lo = hi = d[i]; }
                 else { lo = Math.min(lo, d[i]); hi = Math.max(hi, d[i]); }
@@ -225,10 +250,189 @@ function drawSpectrum() {
     P.frame("Hz", "dBFS");
 }
 
+// ---- spectrogram ------------------------------------------------------------------------------------------------------
+//
+// The rows are kept as they arrive (dBFS per bin) in a ring of `cap` rows, and painted into an image of F frequency
+// pixels by `cap` rows, F being the plot's extent along the frequency axis in device pixels. A new row paints one image
+// row; a change of size, axis, colour map or colour scale repaints the image from the kept rows. Drawing puts the image
+// into the plot with a transform for the orientation: waterfall (frequency across, newest row at the top) or classic
+// (time across with the newest row at the right, frequency up).
+
+const sg = {
+    bins: 0, dx: 0, rowInterval: 0, channel: 0, cap: 0,
+    rows: null, flags: null, head: 0, count: 0,
+    img: document.createElement("canvas"), ictx: null, line: null,
+    F: 0, key: "", lo: null, hi: null, w: null, lut: null,
+};
+sg.ictx = sg.img.getContext("2d");
+
+function sgReset(bins, dx, rowInterval, channel) {
+    const want = Math.ceil(parseFloat($("sg-history").value) / rowInterval);
+    sg.cap = Math.max(16, Math.min(SGRAM_MAX_ROWS, want, Math.floor(SGRAM_MAX_BYTES / (4 * bins))));
+    sg.bins = bins; sg.dx = dx; sg.rowInterval = rowInterval; sg.channel = channel;
+    sg.rows = new Float32Array(sg.cap * bins);
+    sg.flags = new Uint8Array(sg.cap);
+    sg.head = 0; sg.count = 0;
+    sg.key = "";  // repaint
+}
+
+function sgLut() {
+    const map = COLORMAPS[$("sg-cmap").value] || COLORMAPS.viridis;
+    const lut = new Uint8ClampedArray(256 * 4);
+    for (let i = 0; i < 256; i++) {
+        lut[4 * i] = Math.round(255 * map[i][0]);
+        lut[4 * i + 1] = Math.round(255 * map[i][1]);
+        lut[4 * i + 2] = Math.round(255 * map[i][2]);
+        lut[4 * i + 3] = 255;
+    }
+    return lut;
+}
+
+// For each pixel column of the frequency axis: the bins whose centres fall in it (their largest value is shown), or,
+// where the bins are wider than a pixel, the two bins around the column's centre and the weight for interpolating.
+function sgColumns(F) {
+    const ax = freqAxis(inputRate(), sg.dx);
+    sg.lo = new Int32Array(F); sg.hi = new Int32Array(F); sg.w = new Float32Array(F);
+    for (let c = 0; c < F; c++) {
+        const fa = ax.at(c / F), fb = ax.at((c + 1) / F);
+        const ia = Math.ceil(fa / sg.dx), ib = Math.ceil(fb / sg.dx) - 1;
+        if (ib >= ia) {
+            sg.lo[c] = Math.max(0, ia); sg.hi[c] = Math.min(sg.bins - 1, ib);
+        } else {
+            const u = Math.min(sg.bins - 1.000001, Math.max(0, ax.at((c + 0.5) / F) / sg.dx));
+            sg.lo[c] = Math.floor(u); sg.hi[c] = -1; sg.w[c] = u - Math.floor(u);
+        }
+    }
+}
+
+function sgPaintRow(slot) {
+    const F = sg.F, d = sg.line.data, lut = sg.lut, b0 = slot * sg.bins, r = sg.rows;
+    const top = parseFloat($("sg-top").value), bottom = parseFloat($("sg-bottom").value), k = 255 / (top - bottom);
+    for (let c = 0; c < F; c++) {
+        let v;
+        if (sg.hi[c] >= 0) {
+            v = -Infinity;
+            for (let i = sg.lo[c]; i <= sg.hi[c]; i++) if (r[b0 + i] > v) v = r[b0 + i];
+        } else {
+            const i = sg.lo[c], w = sg.w[c];
+            v = (1 - w) * r[b0 + i] + w * r[b0 + i + 1];
+        }
+        const j = 4 * Math.max(0, Math.min(255, Math.round((v - bottom) * k)));
+        d[4 * c] = lut[j]; d[4 * c + 1] = lut[j + 1]; d[4 * c + 2] = lut[j + 2]; d[4 * c + 3] = 255;
+    }
+    sg.ictx.putImageData(sg.line, 0, slot);
+}
+
+function sgPrepare() {
+    const P = sgramPlot, waterfall = $("sg-orient").value === "waterfall";
+    const F = Math.max(1, Math.round((waterfall ? P.pw : P.ph) * P.dpr));
+    const key = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("sg-cmap").value, $("sg-top").value,
+                 $("sg-bottom").value, inputRate()].join(",");
+    if (key === sg.key) return;
+    sg.key = key;
+    sg.F = F;
+    sg.img.width = F;
+    sg.img.height = sg.cap;  // also clears the image
+    sg.line = sg.ictx.createImageData(F, 1);
+    sg.lut = sgLut();
+    sgColumns(F);
+    for (let j = 0; j < sg.count; j++) sgPaintRow((sg.head - sg.count + j + sg.cap) % sg.cap);
+}
+
+function sgAddRows(buf) {
+    const dv = new DataView(buf);
+    const bins = dv.getUint32(8, true), dx = dv.getFloat64(24, true);
+    const nrows = dv.getUint32(32, true), channel = dv.getUint32(36, true), rowInterval = dv.getFloat64(40, true);
+    const flags = new Uint8Array(buf, 56, nrows);
+    const data = new Float32Array(buf, 56 + nrows + ((4 - nrows % 4) % 4), nrows * bins);
+    if (bins !== sg.bins || dx !== sg.dx || rowInterval !== sg.rowInterval || channel !== sg.channel)
+        sgReset(bins, dx, rowInterval, channel);
+    const painted = sg.key !== "" && sgramPlot.visible;
+    for (let j = 0; j < nrows; j++) {
+        sg.rows.set(data.subarray(j * bins, (j + 1) * bins), sg.head * bins);
+        sg.flags[sg.head] = flags[j];
+        if (painted) sgPaintRow(sg.head);
+        sg.head = (sg.head + 1) % sg.cap;
+        sg.count = Math.min(sg.count + 1, sg.cap);
+    }
+    if (!painted) sg.key = "";
+}
+
+function drawColourBar(P) {
+    const c = P.ctx, x = P.m.l + P.pw + 10, w = 12, y0 = P.m.t, h = P.ph;
+    const lut = sgLut();  // the colour map chosen now, even before any row has been painted with it
+    for (let i = 0; i < 256; i++) {  // i = 255 at the top
+        c.fillStyle = `rgb(${lut[4 * i]}, ${lut[4 * i + 1]}, ${lut[4 * i + 2]})`;
+        const ya = y0 + h * (255 - i) / 256;
+        c.fillRect(x, Math.floor(ya), w, Math.ceil(h / 256) + 1);
+    }
+    c.strokeStyle = cssVar("--frame");
+    c.lineWidth = 1;
+    c.strokeRect(x + 0.5, y0 + 0.5, w - 1, h - 1);
+    const top = parseFloat($("sg-top").value), bottom = parseFloat($("sg-bottom").value);
+    const st = (top - bottom) > 100 ? 40 : 20;
+    c.fillStyle = cssVar("--text2");
+    c.textAlign = "left"; c.textBaseline = "middle";
+    for (let db = top; db >= bottom - 1e-9; db -= st) c.fillText(fmt(db, st), x + w + 4, y0 + (top - db) / (top - bottom) * h);
+    c.textBaseline = "top";
+    c.fillText("dBFS", x, y0 + h + 6);
+}
+
+function drawSpectrogram() {
+    const P = sgramPlot, c = P.ctx;
+    if (!P.visible) return;
+    P.begin();
+    const waterfall = $("sg-orient").value === "waterfall";
+    const ax = freqAxis(inputRate(), sg.dx || inputRate() / 2048);
+    const span = sg.cap ? sg.cap * sg.rowInterval : parseFloat($("sg-history").value);
+    if (sg.count > 0) {
+        sgPrepare();
+        c.save();
+        c.beginPath(); c.rect(P.m.l, P.m.t, P.pw, P.ph); c.clip();
+        c.imageSmoothingEnabled = false;
+        // Image coordinates (x: frequency pixel, y': row position, oldest 0 to newest cap - 1) to the screen.
+        if (waterfall) c.transform(P.pw / sg.F, 0, 0, -P.ph / sg.cap, P.m.l, P.m.t + P.ph);
+        else c.transform(0, -P.ph / sg.F, P.pw / sg.cap, 0, P.m.l, P.m.t + P.ph);
+        const blit = (s0, n, y0) => { if (n > 0) c.drawImage(sg.img, 0, s0, sg.F, n, 0, y0, sg.F, n); };
+        if (sg.count < sg.cap) blit(0, sg.count, sg.cap - sg.count);
+        else { blit(sg.head, sg.cap - sg.head, 0); blit(0, sg.head, sg.cap - sg.head); }
+        c.restore();
+    }
+    // Grid of the frequency axis and the time axis (seconds before the newest row).
+    const tst = niceStep(span, 5);
+    if (waterfall) {
+        for (const t of ax.ticks) P.gridX(ax.frac(t.f) * P.pw, t.label);
+        for (let t = 0; t <= span + 1e-9; t += tst) P.gridY(t / span * P.ph, fmt(-t, tst));
+    } else {
+        for (const t of ax.ticks) P.gridY((1 - ax.frac(t.f)) * P.ph, t.label);
+        for (let t = 0; t <= span + 1e-9; t += tst) P.gridX((1 - t / span) * P.pw, fmt(-t, tst));
+    }
+    // Breaks in the data: a short tick on the time axis before each row that does not follow on.
+    c.strokeStyle = cssVar("--marker");
+    c.lineWidth = 1;
+    for (let j = 0; j < sg.count; j++) {
+        const slot = (sg.head - sg.count + j + sg.cap) % sg.cap;
+        if (!sg.flags[slot] || j === 0) continue;
+        const age = (sg.count - j) / sg.cap;  // fraction of the span before the newest row
+        c.beginPath();
+        if (waterfall) { const y = Math.round(P.m.t + age * P.ph) + 0.5; c.moveTo(P.m.l, y); c.lineTo(P.m.l + 8, y); }
+        else { const x = Math.round(P.m.l + (1 - age) * P.pw) + 0.5; c.moveTo(x, P.m.t + P.ph); c.lineTo(x, P.m.t + P.ph - 8); }
+        c.stroke();
+    }
+    if (sg.count === 0) P.message("no data");
+    if (waterfall) P.frame("Hz", "s");
+    else P.frame("s", "Hz");
+    drawColourBar(P);
+    if (sg.cap) {
+        $("sgram-info").textContent = `channel ${sg.channel + 1}, a row every ${(sg.rowInterval * 1e3).toFixed(1)} ms, ` +
+            `bin width ${sg.dx.toFixed(2)} Hz, ${span.toFixed(1)} s shown`;
+    }
+}
+
 function requestDraw() {
     if (drawPending) return;
     drawPending = true;
-    requestAnimationFrame(() => { drawPending = false; drawScope(); drawSpectrum(); });
+    requestAnimationFrame(() => { drawPending = false; drawScope(); drawSpectrum(); drawSpectrogram(); });
 }
 
 function onResize() {
@@ -242,15 +446,29 @@ function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
 }
 
-function sendScope() {
-    send({type: "scope", span: parseFloat($("span").value), mode: $("tmode").value,
-          level: parseFloat($("tlevel").value) || 0, channel: parseInt($("tchan").value || "0", 10),
-          pixels: Math.max(100, Math.round(scopePlot.pw * scopePlot.dpr))});
+function sendScope(action) {
+    const m = {type: "scope", span: parseFloat($("span").value), mode: $("tmode").value,
+               level: parseFloat($("tlevel").value) || 0, channel: parseInt($("tchan").value || "0", 10),
+               slope: $("tslope").value, position: parseFloat($("tpos").value),
+               holdoff: (parseFloat($("tholdoff").value) || 0) / 1000,
+               pixels: Math.max(100, Math.round(scopePlot.pw * scopePlot.dpr))};
+    if (action) m.action = action;
+    send(m);
 }
 
 function sendSpectrum(extra) {
     send(Object.assign({type: "spectrum", nfft: parseInt($("nfft").value, 10), window: $("window").value,
                         averages: parseInt($("averages").value, 10) || 1}, extra || {}));
+}
+
+function sendSpectrogram() {
+    send({type: "spectrogram", nfft: parseInt($("sg-nfft").value, 10), window: $("sg-window").value,
+          overlap: parseFloat($("sg-overlap").value), channel: parseInt($("sg-chan").value || "0", 10)});
+}
+
+function sendViews() {
+    send({type: "views", scope: $("show-scope").checked, spectrum: $("show-spectrum").checked,
+          spectrogram: $("show-spectrogram").checked});
 }
 
 function outputMask() {
@@ -271,7 +489,7 @@ function parseFrame(buf) {
     const dv = new DataView(buf);
     const f = {kind: dv.getUint32(0, true), channels: dv.getUint32(4, true), points: dv.getUint32(8, true),
                flags: dv.getUint32(12, true), x0: dv.getFloat64(16, true), dx: dv.getFloat64(24, true)};
-    f.data = new Float32Array(buf, 32, f.channels * f.points);
+    if (f.kind === KIND_SCOPE || f.kind === KIND_SPECTRUM) f.data = new Float32Array(buf, 32, f.channels * f.points);
     return f;
 }
 
@@ -309,6 +527,8 @@ function esc(t) {
     return String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
 }
 
+const RUN_STATES = {running: "running", armed: "single: waiting for a trigger", stopped: "stopped"};
+
 function showState(m) {
     state = m;
     const st = $("status");
@@ -318,17 +538,28 @@ function showState(m) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;
         $("tlevel").value = m.scope.level;
+        $("tslope").value = m.scope.slope;
+        $("tpos").value = String(m.scope.position);
+        $("tholdoff").value = m.scope.holdoff * 1000;
         $("nfft").value = String(m.spectrum.nfft);
         $("window").value = m.spectrum.window;
         $("averages").value = m.spectrum.averages;
+        $("sg-nfft").value = String(m.spectrogram.nfft);
+        $("sg-window").value = m.spectrogram.window;
+        $("sg-overlap").value = String(m.spectrogram.overlap);
         $("freq").value = m.tone.freq_hz;
         $("level").value = m.tone.dbfs;
         $("run").textContent = m.running ? "Hold" : "Run";
         synced = true;
         sendScope();
+        sendViews();
     }
-    setOptions($("tchan"), m.input ? m.input.channels : 0, i => "Channel " + (i + 1));
+    const nin = m.input ? m.input.channels : 0;
+    setOptions($("tchan"), nin, i => "Channel " + (i + 1));
+    setOptions($("sg-chan"), nin, i => "Channel " + (i + 1));
     if (m.input && String(m.scope.channel) !== $("tchan").value) $("tchan").value = String(m.scope.channel);
+    if (m.input && String(m.spectrogram.channel) !== $("sg-chan").value) $("sg-chan").value = String(m.spectrogram.channel);
+    $("scope-state").textContent = m.scope.run_state ? "Scope " + RUN_STATES[m.scope.run_state] : "";
     setOutputs(m.output ? m.output.channels : 0);
     const t = m.tone;
     let ts = t.on ? `Playing ${t.freq_hz} Hz at ${t.applied_dbfs !== null ? t.applied_dbfs.toFixed(1) : t.dbfs} dBFS`
@@ -361,7 +592,10 @@ function showReadout(m) {
     $("peaks").innerHTML = m.peaks.map(p =>
         `<p><span style="color: var(${TRACES[p.channel % TRACES.length]})">Channel ${p.channel + 1}</span>: largest ` +
         `tone ${p.freq_hz.toFixed(dec)} Hz, ${p.level_dbfs.toFixed(2).replace("-", "−")} dBFS</p>`).join("");
-    let si = $("tmode").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
+    let si;
+    if (m.run_state === "stopped") si = "stopped";
+    else if (m.run_state === "armed") si = "single: waiting for a trigger";
+    else si = $("tmode").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
     if (m.missed_frames) si += `, ${m.missed_frames} frames missed by the gateway`;
     $("scope-info").textContent = si;
 }
@@ -379,6 +613,7 @@ function connect() {
             const f = parseFrame(ev.data);
             if (f.kind === KIND_SCOPE) scopeFrame = f;
             else if (f.kind === KIND_SPECTRUM) specFrame = f;
+            else if (f.kind === KIND_SPECTROGRAM) sgAddRows(ev.data);
             requestDraw();
         }
     };
@@ -392,14 +627,29 @@ function connect() {
 
 // ---- controls -----------------------------------------------------------------------------------------------------------
 
-["span", "tmode", "tlevel", "tchan"].forEach(id => $(id).addEventListener("change", () => {
-    scopeFrame = null; sendScope(); requestDraw();
+["span", "tmode", "tlevel", "tchan", "tslope", "tpos", "tholdoff"].forEach(id => $(id).addEventListener("change", () => {
+    if (!state || state.scope.run_state === "running") scopeFrame = null;
+    sendScope(); requestDraw();
 }));
+$("scope-run").addEventListener("click", () => sendScope("run"));
+$("scope-stop").addEventListener("click", () => sendScope("stop"));
+$("scope-single").addEventListener("click", () => sendScope("single"));
 $("vrange").addEventListener("change", requestDraw);
 $("xaxis").addEventListener("change", requestDraw);
 $("ybottom").addEventListener("change", requestDraw);
 ["nfft", "window", "averages"].forEach(id => $(id).addEventListener("change", () => sendSpectrum()));
 $("clear").addEventListener("click", () => sendSpectrum({clear: true}));
+["sg-nfft", "sg-window", "sg-overlap", "sg-chan"].forEach(id => $(id).addEventListener("change", sendSpectrogram));
+$("sg-history").addEventListener("change", () => {
+    if (sg.bins) sgReset(sg.bins, sg.dx, sg.rowInterval, sg.channel);  // a new length starts empty
+    requestDraw();
+});
+["sg-orient", "sg-cmap", "sg-top", "sg-bottom"].forEach(id => $(id).addEventListener("change", requestDraw));
+["scope", "spectrum", "spectrogram"].forEach(v => $("show-" + v).addEventListener("change", () => {
+    $(v + "-panel").style.display = $("show-" + v).checked ? "" : "none";
+    sendViews();
+    requestDraw();
+}));
 $("run").addEventListener("click", () => {
     const running = $("run").textContent !== "Hold";
     $("run").textContent = running ? "Hold" : "Run";

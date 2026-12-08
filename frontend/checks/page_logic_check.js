@@ -1,0 +1,192 @@
+// Runs the page's script (web/colormaps.js and web/app.js) in Node against a stand-in for the browser's document,
+// canvas and WebSocket, feeds it the gateway's messages (state, readout, scope, spectrum, spectrogram rows), and checks
+// that nothing fails and that the spectrogram paints the colours of its colour map. No browser is used; drawing calls
+// are recorded, not rendered.
+//
+//     node frontend/checks/page_logic_check.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const WEB = path.join(__dirname, "..", "web");
+const failed = [];
+function check(name, value, reference, tolerance) {
+    const err = Math.abs(value - reference), ok = err <= tolerance;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
+}
+
+// ---- stand-ins ----------------------------------------------------------------------------------------------------
+function mockContext(canvas) {
+    const calls = {};
+    const ctx = new Proxy({
+        canvas,
+        createImageData: (w, h) => ({width: w, height: h, data: new Uint8ClampedArray(w * h * 4)}),
+        putImageData(img, x, y) {  // keep the painted rows of an offscreen image for inspection
+            canvas.pixels = canvas.pixels || {};
+            canvas.pixels[y] = Uint8ClampedArray.from(img.data);
+        },
+    }, {
+        get(t, k) {
+            if (k in t) return t[k];
+            return (...args) => { calls[k] = (calls[k] || 0) + 1; };
+        },
+        set(t, k, v) { t[k] = v; return true; },
+    });
+    ctx.calls = calls;
+    return ctx;
+}
+
+function mockCanvas(w, h) {
+    const c = {width: 0, height: 0, offsetParent: {}, getBoundingClientRect: () => ({width: w, height: h})};
+    c.getContext = () => (c.ctx = c.ctx || mockContext(c));
+    c.addEventListener = () => {};
+    c.style = {};
+    return c;
+}
+
+// Element defaults from index.html: the selected option of every list, the value and state of every input.
+const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+const elements = {};
+const listeners = {};
+function element(id, props) {
+    const el = Object.assign({id, value: "", checked: false, textContent: "", innerHTML: "", className: "", style: {},
+        options: [], offsetParent: {},
+        addEventListener(type, fn) { (listeners[id] = listeners[id] || []).push(fn); },
+        add(opt) { this.options.push(opt); if (this.options.length === 1) this.value = opt.value; },
+        querySelectorAll: () => [], append() {}}, props);
+    Object.defineProperty(el, "innerHTML", {
+        get() { return this._html || ""; },
+        set(v) { this._html = v; if (v === "") this.options = []; },
+    });
+    elements[id] = el;
+    return el;
+}
+for (const m of html.matchAll(/<select id="([\w-]+)">([\s\S]*?)<\/select>/g)) {
+    const opts = [...m[2].matchAll(/<option value="([^"]*)"( selected)?/g)];
+    const sel = opts.find(o => o[2]) || opts[0];
+    element(m[1], {value: sel ? sel[1] : "", options: opts.map(o => ({value: o[1]}))});
+}
+for (const m of html.matchAll(/<input id="([\w-]+)"[^>]*?(?:value="([^"]*)")?[^>]*>/g)) element(m[1], {value: m[2] || ""});
+for (const m of html.matchAll(/<input type="checkbox" id="([\w-]+)"( checked)?>/g)) element(m[1], {checked: !!m[2]});
+for (const m of html.matchAll(/id="([\w-]+)"/g)) if (!elements[m[1]]) element(m[1]);
+elements.scope = Object.assign(elements.scope, mockCanvas(800, 300));
+elements.spectrum = Object.assign(elements.spectrum, mockCanvas(800, 300));
+elements.spectrogram = Object.assign(elements.spectrogram, mockCanvas(800, 300));
+
+const sent = [];
+class FakeSocket {
+    constructor() { this.readyState = 1; }
+    send(m) { sent.push(JSON.parse(m)); }
+}
+FakeSocket.OPEN = 1;
+
+const sandbox = {
+    console, Math, JSON, Object, Array, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Int32Array,
+    DataView, ArrayBuffer, Infinity, parseFloat, parseInt, String, Number, Proxy,
+    window: {devicePixelRatio: 1},
+    location: {host: "127.0.0.1:8765"},
+    document: {
+        getElementById: id => elements[id] || element(id),
+        createElement: tag => (tag === "canvas" ? mockCanvas(0, 0) : element("created-" + Math.random(), {})),
+        querySelectorAll: () => [],
+        documentElement: {},
+    },
+    getComputedStyle: () => ({getPropertyValue: () => "#000000"}),
+    ResizeObserver: class { observe() {} },
+    requestAnimationFrame: cb => cb(),
+    setTimeout: () => {},
+    WebSocket: FakeSocket,
+    Option: function (text, value) { this.text = text; this.value = value; },
+};
+vm.createContext(sandbox);
+for (const f of ["colormaps.js", "app.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+const run = code => vm.runInContext(code, sandbox);
+const deliver = data => run("ws").onmessage({data});
+const fire = id => (listeners[id] || []).forEach(fn => fn());
+
+// ---- messages from the gateway ---------------------------------------------------------------------------------------
+console.log("page logic");
+const counters = {packets: 10, gap_events: 0, gap_frames: 0, refused_packets: 0, discontinuities: 1, timestamp_errors: 0,
+                  silent_packets: 0, repeated_packets: 0, position_corrections: 0, clipped_samples: 0, time_mismatches: 0};
+const stream = dir => ({slot: dir === "input" ? 0 : 1, direction: dir, device: "test device", state: "running",
+                        share_mode: "shared", wait_mode: "timer", rate: 48000, channels: 2, format: "float32",
+                        buffer_frames: 9600, measured_rate_hz: 48000.1, session: 1, counters});
+run("ws").onopen();
+deliver(JSON.stringify({type: "state", status: "running", level: "ok", running: true, engine: {pid: 1, heartbeat_ms: 100},
+    input: stream("input"), output: stream("output"),
+    tone: {on: false, freq_hz: 1000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
+    scope: {span: 0.01, mode: "auto", level: 0, channel: 0, slope: "rising", position: 0.1, holdoff: 0, pixels: 1200,
+            run_state: "running"},
+    spectrum: {nfft: 8192, window: "flattop", averages: 4, bin_hz: 5.859375},
+    spectrogram: {nfft: 2048, window: "hann", overlap: 0.75, channel: 0, bin_hz: 23.4375, bins: 1025,
+                  row_interval_s: 512 / 48000, rows_averaged: 1},
+    events: [{number: 0, code: 9, name: "stream open", stream: 0, index: 0, session: 0, arg0: 0, arg1: 0}],
+    accent_source: "UISettings"}));
+check("after the first state: a scope message and a views message were sent (count)",
+      sent.filter(m => m.type === "scope" || m.type === "views").length >= 2 ? 1 : 0, 1, 0);
+deliver(JSON.stringify({type: "readout", peaks: [{channel: 0, freq_hz: 1000.01, level_dbfs: -20.0}], triggered: true,
+                        missed_frames: 0, segments: 4, run_state: "running"}));
+
+function frame(kind, channels, points, flags, x0, dx, values) {
+    const buf = new ArrayBuffer(32 + 4 * channels * points), dv = new DataView(buf);
+    dv.setUint32(0, kind, true); dv.setUint32(4, channels, true); dv.setUint32(8, points, true);
+    dv.setUint32(12, flags, true); dv.setFloat64(16, x0, true); dv.setFloat64(24, dx, true);
+    new Float32Array(buf, 32).set(values);
+    return buf;
+}
+const scopeVals = new Float32Array(2 * 480).map((_, i) => Math.sin(i / 10));
+deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));
+deliver(frame(2, 2, 4097, 0, 0, 48000 / 8192, new Float32Array(2 * 4097).fill(-120)));
+
+// Spectrogram rows: row 1 at the bottom of the colour scale and below, row 2 at the top, row 3 a ramp.
+const bins = 1025, nrows = 3, pad = (4 - nrows % 4) % 4;
+const buf = new ArrayBuffer(56 + nrows + pad + 4 * nrows * bins), dv = new DataView(buf);
+dv.setUint32(0, 3, true); dv.setUint32(4, 1, true); dv.setUint32(8, bins, true); dv.setUint32(12, 0, true);
+dv.setFloat64(16, 0, true); dv.setFloat64(24, 48000 / 2048, true);
+dv.setUint32(32, nrows, true); dv.setUint32(36, 0, true); dv.setFloat64(40, 512 / 48000, true); dv.setFloat64(48, 1.0, true);
+new Uint8Array(buf, 56, nrows).set([1, 0, 0]);
+const rows = new Float32Array(buf, 56 + nrows + pad, nrows * bins);
+rows.fill(-200, 0, bins);
+rows.fill(0, bins, 2 * bins);
+for (let i = 0; i < bins; i++) rows[2 * bins + i] = -140 + 140 * i / (bins - 1);
+deliver(buf);
+
+const sg = run("sg");
+const vir = run("COLORMAPS.viridis").map(c => c.map(v => Math.round(255 * v)));
+const px = (slot, col) => Array.from(sg.img.pixels[slot].slice(4 * col, 4 * col + 3));
+const same = (a, b) => (a[0] === b[0] && a[1] === b[1] && a[2] === b[2] ? 1 : 0);
+check("rows kept", sg.count, 3, 0);
+check("rows the history holds (10 s at 10.67 ms per row, rounded up)", sg.cap, Math.ceil(10 / (512 / 48000)), 0);
+check("waterfall: image width = plot width in pixels (800 - 60 - 70)", sg.F, 670, 0);
+check("row below the scale painted with viridis[0] (1 = yes)", same(px(0, 300), vir[0]), 1, 0);
+check("row at the top of the scale painted with viridis[255] (1 = yes)", same(px(1, 300), vir[255]), 1, 0);
+let mono = 1;
+for (let c = 1; c < sg.F; c++) if (sg.lo[c] < sg.lo[c - 1]) mono = 0;
+check("columns map to bins in increasing order (1 = yes)", mono, 1, 0);
+check("last column within the bins (1 = yes)", Math.max(sg.lo[sg.F - 1], sg.hi[sg.F - 1]) <= bins - 1 ? 1 : 0, 1, 0);
+const ramp = Array.from({length: sg.F}, (_, c) => sg.img.pixels[2][4 * c + 1]);  // green rises along viridis
+check("ramp row: colour index rises with frequency (green at the right minus at the left > 0)",
+      ramp[sg.F - 1] - ramp[0] > 0 ? 1 : 0, 1, 0);
+
+elements["sg-orient"].value = "classic";
+fire("sg-orient");
+check("classic: image width = plot height in pixels (300 - 10 - 30)", sg.F, 260, 0);
+check("classic: top row repainted with viridis[255] (1 = yes)", same(px(1, 100), vir[255]), 1, 0);
+elements["sg-cmap"].value = "magma";
+fire("sg-cmap");
+const mag = run("COLORMAPS.magma").map(c => c.map(v => Math.round(255 * v)));
+check("magma chosen: top row repainted with magma[255] (1 = yes)", same(px(1, 100), mag[255]), 1, 0);
+elements["sg-history"].value = "5";
+fire("sg-history");
+check("new history length: rows cleared", sg.count, 0, 0);
+for (const id of ["scope-single", "scope-stop", "scope-run"]) fire(id);
+check("Single, Stop and Run sent as scope actions (count)", sent.filter(m => m.type === "scope" && m.action).length, 3, 0);
+elements["show-spectrogram"].checked = false;
+fire("show-spectrogram");
+const v = sent.filter(m => m.type === "views").pop();
+check("hiding the spectrogram tells the gateway (1 = spectrogram off)", v.spectrogram === false ? 1 : 0, 1, 0);
+
+console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+process.exit(failed.length ? 1 : 0);

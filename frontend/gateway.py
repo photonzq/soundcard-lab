@@ -1,6 +1,6 @@
 """Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, Section 8).
 
-It finds the engine, reads its input stream, computes the scope and the spectrum, serves the page, and passes the
+It finds the engine, reads its input stream, computes the scope, the spectrum and the spectrogram rows, serves the page, and passes the
 page's tone settings to the engine as commands. Run it after the engine:
 
     python frontend/gateway.py [--host 127.0.0.1] [--port 8765]
@@ -21,13 +21,16 @@ from aiohttp import WSMsgType, web
 from scm_client import layout as L
 from scm_client.accent import read_accent
 from scm_client.engine import Engine, EngineGone, StreamMapping
-from scm_client.processing import WINDOWS, Scope, Spectrum
+from scm_client.processing import WINDOWS, Scope, Spectrogram, Spectrum
 from scm_client.reader import StreamReader
 
 WEB = pathlib.Path(__file__).resolve().parent / "web"
 HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (interfaces.md, Section 8)
-KIND_SCOPE, KIND_SPECTRUM = 1, 2
+SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
+KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM = 1, 2, 3
+VIEWS = ("scope", "spectrum", "spectrogram")
 FLAG_MINMAX = 1
+SCOPE_KEYS = ("span", "mode", "level", "channel", "slope", "position", "holdoff")
 
 
 def _text(b):
@@ -55,10 +58,13 @@ class Gateway:
         self.engine = None
         self.stream = None  # input StreamMapping
         self.stream_key = None
-        self.reader = self.scope = self.spectrum = None
+        self.reader = self.scope = self.spectrum = self.spectrogram = None
         self.sockets = set()
+        self.views = {}  # socket -> the views it shows
         self.running = True
-        self.scope_cfg = {"span": 0.01, "mode": "auto", "level": 0.0, "channel": 0, "pixels": 1200}
+        self.scope_cfg = {"span": 0.01, "mode": "auto", "level": 0.0, "channel": 0, "slope": "rising",
+                          "position": 0.1, "holdoff": 0.0, "pixels": 1200}
+        self.sgram_cfg = {"nfft": 2048, "window": "hann", "overlap": 0.75, "channel": 0}
         self.spec_cfg = {"nfft": 8192, "window": "flattop", "averages": 4}
         self.tone = {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None,
                      "message": ""}
@@ -99,7 +105,7 @@ class Gateway:
         if self.stream is not None:
             self.reader = None
             self.stream.close()
-        self.stream = self.stream_key = self.scope = self.spectrum = None
+        self.stream = self.stream_key = self.scope = self.spectrum = self.spectrogram = None
 
     def _set_status(self, text, level):
         if (text, level) != (self.status, self.level):
@@ -137,9 +143,11 @@ class Gateway:
             self.stream_key = key
             self.reader = StreamReader(self.stream, self.stream.rate)
             self.scope = Scope(self.stream.rate, self.stream.channels)
-            self.scope.configure(**{k: self.scope_cfg[k] for k in ("span", "mode", "level", "channel")})
+            self.scope.configure(**{k: self.scope_cfg[k] for k in SCOPE_KEYS})
             self.spectrum = Spectrum(self.stream.rate, self.stream.channels)
             self.spectrum.configure(self.spec_cfg["nfft"], self.spec_cfg["window"], self.spec_cfg["averages"])
+            self.spectrogram = Spectrogram(self.stream.rate, self.stream.channels)
+            self._configure_spectrogram()
             self.sent_scope = self.sent_spec = None
             self.state_dirty = True
         state = L.STREAM_STATES.get(int(s["stream_state"]), "?")
@@ -159,6 +167,7 @@ class Gateway:
             if len(r.data):
                 self.scope.feed(r.first_index, r.data, r.pieces)
                 self.spectrum.feed(r.first_index, r.data, r.pieces)
+                self.spectrogram.feed(r.first_index, r.data, r.pieces)
             if len(r.data) < self.reader.max_frames:
                 break
 
@@ -171,9 +180,18 @@ class Gateway:
 
     # ---- messages to the page ---------------------------------------------------------------------------------------
 
-    async def _broadcast(self, data):
+    def _configure_spectrogram(self):
+        c = self.sgram_cfg
+        self.spectrogram.configure(c["nfft"], c["window"], c["overlap"], c["channel"])
+        c.update(nfft=self.spectrogram.nfft, window=self.spectrogram.window_kind, overlap=self.spectrogram.overlap,
+                 channel=self.spectrogram.channel)
+
+    def _wanted(self, view):
+        return [ws for ws in self.sockets if view in self.views.get(ws, ())]
+
+    async def _broadcast(self, data, view=None):
         dead = []
-        for ws in self.sockets:
+        for ws in (list(self.sockets) if view is None else self._wanted(view)):
             try:
                 if isinstance(data, bytes):
                     await ws.send_bytes(data)
@@ -186,19 +204,27 @@ class Gateway:
 
     async def _send_traces(self):
         tr = self.scope.trace(int(self.scope_cfg["pixels"]))
-        if tr is not None and tr is not self.sent_scope:
+        if tr is not None and tr is not self.sent_scope and self._wanted("scope"):
             self.sent_scope = tr
             x0, dx, v, mm = tr
             ch, pts = v.shape
             await self._broadcast(HEADER.pack(KIND_SCOPE, ch, pts, FLAG_MINMAX if mm else 0, x0, dx) +
-                                  np.ascontiguousarray(v, dtype="<f4").tobytes())
+                                  np.ascontiguousarray(v, dtype="<f4").tobytes(), "scope")
         key = (self.spectrum.version, self.spectrum.total)
-        if self.spectrum.segs and key != self.sent_spec:
+        if self.spectrum.segs and key != self.sent_spec and self._wanted("spectrum"):
             self.sent_spec = key
             db = self.spectrum.dbfs()
             ch, pts = db.shape
             await self._broadcast(HEADER.pack(KIND_SPECTRUM, ch, pts, 0, 0.0, self.spectrum.rate / self.spectrum.nfft) +
-                                  np.ascontiguousarray(db, dtype="<f4").tobytes())
+                                  np.ascontiguousarray(db, dtype="<f4").tobytes(), "spectrum")
+        rows = self.spectrogram.take()  # taken even without a viewer, so that rows do not pile up
+        if rows is not None and self._wanted("spectrogram"):
+            r, flags, t0 = rows
+            sg = self.spectrogram
+            pad = (-len(flags)) % 4
+            await self._broadcast(HEADER.pack(KIND_SPECTROGRAM, 1, sg.bins, 0, 0.0, sg.rate / sg.nfft) +
+                                  SGRAM.pack(len(flags), sg.channel, sg.row_interval, t0) + flags.tobytes() +
+                                  bytes(pad) + np.ascontiguousarray(r, dtype="<f4").tobytes(), "spectrogram")
 
     def _readout(self):
         out = {"type": "readout", "peaks": [], "triggered": False, "missed_frames": 0, "segments": 0}
@@ -212,14 +238,15 @@ class Gateway:
                         out["peaks"].append({"channel": c, **pk})
         if self.scope is not None:
             out["triggered"] = bool(self.scope.triggered)
+            out["run_state"] = self.scope.run_state
         if self.reader is not None:
             out["missed_frames"] = int(self.reader.missed_total)
         return json.dumps(out)
 
     def _state_message(self):
         m = {"type": "state", "status": self.status, "level": self.level, "running": self.running,
-             "engine": None, "input": None, "output": None, "tone": self.tone, "scope": self.scope_cfg,
-             "spectrum": dict(self.spec_cfg), "events": list(self.events)[-12:], "accent_source": self.accent["source"]}
+             "engine": None, "input": None, "output": None, "tone": self.tone, "scope": dict(self.scope_cfg),
+             "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "events": list(self.events)[-12:], "accent_source": self.accent["source"]}
         if self.engine is not None:
             m["engine"] = {"pid": self.engine.pid, "heartbeat_ms": self.engine.heartbeat_ms}
         if self.state is not None:
@@ -233,6 +260,12 @@ class Gateway:
                 m["last_error"] = _text(self.state["last_error_text"])
         if self.spectrum is not None:
             m["spectrum"]["bin_hz"] = self.spectrum.rate / self.spectrum.nfft
+        if self.scope is not None:
+            m["scope"]["run_state"] = self.scope.run_state
+        if self.spectrogram is not None:
+            sg = self.spectrogram
+            m["spectrogram"].update(bin_hz=sg.rate / sg.nfft, bins=sg.bins, row_interval_s=sg.row_interval,
+                                    rows_averaged=sg.average)
         return json.dumps(m)
 
     # ---- the loop ---------------------------------------------------------------------------------------------------
@@ -273,19 +306,46 @@ class Gateway:
     async def handle(self, m):
         kind = m.get("type")
         if kind == "scope":
-            for k in ("span", "level"):
+            for k in ("span", "level", "position", "holdoff"):
                 if k in m:
                     self.scope_cfg[k] = float(m[k])
             if m.get("mode") in ("auto", "normal", "free"):
                 self.scope_cfg["mode"] = m["mode"]
+            if m.get("slope") in ("rising", "falling"):
+                self.scope_cfg["slope"] = m["slope"]
             if "channel" in m:
                 self.scope_cfg["channel"] = int(m["channel"])
             if "pixels" in m:
                 self.scope_cfg["pixels"] = int(min(max(int(m["pixels"]), 100), 4000))
             if self.scope is not None:
-                self.scope.configure(**{k: self.scope_cfg[k] for k in ("span", "mode", "level", "channel")})
-                self.scope.last = None
-                self.scope_cfg.update(span=self.scope.span, level=self.scope.level, channel=self.scope.channel)
+                sc = self.scope
+                sc.configure(**{k: self.scope_cfg[k] for k in SCOPE_KEYS})
+                action = m.get("action")
+                if action == "run":
+                    sc.run()
+                elif action == "stop":
+                    sc.stop()
+                elif action == "single":
+                    sc.single()
+                if sc.run_state == "running" and action is None:
+                    sc.last = None  # new settings: the next trace follows them
+                self.scope_cfg.update(span=sc.span, level=sc.level, channel=sc.channel, position=sc.position,
+                                      holdoff=sc.holdoff)
+        elif kind == "spectrogram":
+            for k in ("nfft", "channel"):
+                if k in m:
+                    self.sgram_cfg[k] = int(m[k])
+            if m.get("window") in WINDOWS:
+                self.sgram_cfg["window"] = m["window"]
+            if "overlap" in m:
+                self.sgram_cfg["overlap"] = float(m["overlap"])
+            if self.spectrogram is not None:
+                self._configure_spectrogram()
+        elif kind == "views":
+            ws = m.get("_socket")
+            if ws is not None:
+                self.views[ws] = {v for v in VIEWS if m.get(v, True)}
+                self.sent_scope = self.sent_spec = None
         elif kind == "spectrum":
             if "nfft" in m:
                 n = int(m["nfft"])
@@ -370,6 +430,7 @@ def make_app(gw):
         ws = web.WebSocketResponse(heartbeat=10.0, max_msg_size=1 << 16)
         await ws.prepare(request)
         gw.sockets.add(ws)
+        gw.views[ws] = set(VIEWS)
         gw.state_dirty = True
         gw.sent_scope = gw.sent_spec = None
         try:
@@ -380,12 +441,14 @@ def make_app(gw):
                     except ValueError:
                         continue
                     if isinstance(m, dict):
+                        m["_socket"] = ws
                         try:
                             await gw.handle(m)
                         except (TypeError, ValueError):
                             pass
         finally:
             gw.sockets.discard(ws)
+            gw.views.pop(ws, None)
         return ws
 
     @web.middleware

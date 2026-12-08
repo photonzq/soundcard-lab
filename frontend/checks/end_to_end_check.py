@@ -1,10 +1,11 @@
 """End-to-end check: starts the engine (both streams in shared mode, so other programs keep their devices) and the
-gateway, connects to the gateway's WebSocket as the page does, and checks the scope and spectrum messages and a quiet
-tone from the speakers to the microphone: its level at its frequency with the tone on and off, and after a change
-of frequency. The tone plays for about four seconds at -36 dBFS. At the end the engine is stopped with the SHUTDOWN
-command.
+gateway, connects to the gateway's WebSocket as the page does, and checks the scope, spectrum and spectrogram
+messages, the scope's run states and the views, and a quiet tone from the speakers to the microphone: its level at
+its frequency with the tone on and off, and after a change of frequency. The tone plays for about four seconds at
+-36 dBFS. With --silent the engine opens no output stream and nothing is played; the tone part is left out. At the
+end the engine is stopped with the SHUTDOWN command.
 
-    python frontend/checks/end_to_end_check.py [--port 8766] [--dbfs -36]"""
+    python frontend/checks/end_to_end_check.py [--silent] [--port 8766] [--dbfs -36]"""
 import argparse
 import asyncio
 import json
@@ -26,6 +27,7 @@ from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 
 HEADER = struct.Struct("<IIIIdd")
+SGRAM = struct.Struct("<IIdd")
 FAILED = []
 
 
@@ -64,6 +66,8 @@ class Page:
         self.state = self.readout = self.scope = self.spectrum = None
         self.spectra = 0
         self.readouts = 0
+        self.sgram_rows = 0
+        self.sgram = None
 
     async def send(self, **m):
         await self.ws.send_str(json.dumps(m))
@@ -79,6 +83,15 @@ class Page:
                     self.readouts += 1
             elif msg.type == WSMsgType.BINARY:
                 kind, ch, pts, flags, x0, dx = HEADER.unpack_from(msg.data)
+                if kind == 3:
+                    rows, channel, interval, t0 = SGRAM.unpack_from(msg.data, 32)
+                    off = 56 + rows + (-rows) % 4
+                    data = np.frombuffer(msg.data, dtype="<f4", offset=off).reshape(rows, pts)
+                    self.sgram = {"bins": pts, "dx": dx, "rows": rows, "channel": channel, "interval": interval,
+                                  "t0": t0, "data": data,
+                                  "flags": np.frombuffer(msg.data, dtype=np.uint8, count=rows, offset=56)}
+                    self.sgram_rows += rows
+                    continue
                 data = np.frombuffer(msg.data, dtype="<f4", offset=32).reshape(ch, pts)
                 frame = {"channels": ch, "points": pts, "flags": flags, "x0": x0, "dx": dx, "data": data}
                 if kind == 1:
@@ -127,7 +140,7 @@ async def run(args):
         print(f"  input: {inp['device']}, {inp['rate']} Hz, {inp['channels']} channels, {inp['share_mode']}")
         print(f"  output: {out['device'] if out else None}")
         check("input stream running (1 = yes)", float(inp["state"] == "running"), 1.0, 0)
-        check("output stream present (1 = yes)", float(out is not None), 1.0, 0)
+        check("output stream present (1 = yes; 0 with --silent)", float(out is not None), 0.0 if args.silent else 1.0, 0)
         r = await http.get(page_url + "/theme.css")
         css = await r.text()
         check("theme.css carries the accent variables (1 = yes)", float("--accent-dark1:" in css), 1.0, 0)
@@ -144,6 +157,47 @@ async def run(args):
         sp = await page.fresh_spectrum(3)
         check("spectrum: bins", sp["points"], 8192 // 2 + 1, 0)
         check("spectrum: bin width (Hz)", sp["dx"], rate / 8192, 1e-9)
+        print("spectrogram")
+        await page.send(type="spectrogram", nfft=2048, window="hann", overlap=0.75, channel=inp["channels"] - 1)
+        await page.wait(lambda: page.sgram is not None and page.sgram["bins"] == 1025 and
+                        page.sgram["channel"] == inp["channels"] - 1, 5, "spectrogram rows")
+        g = page.sgram
+        check("spectrogram: bins", g["bins"], 1025, 0)
+        check("spectrogram: bin width (Hz)", g["dx"], rate / 2048, 1e-9)
+        check("spectrogram: row interval (s)", g["interval"], 512 / rate, 1e-12)
+        check("spectrogram: channel (the last input channel)", g["channel"], inp["channels"] - 1, 0)
+        check("spectrogram: levels finite and below full scale (1 = yes)",
+              float(bool(np.all(np.isfinite(g["data"])) and np.all(g["data"] < 10))), 1.0, 0)
+        n0, t0 = page.sgram_rows, time.monotonic()
+        await asyncio.sleep(2.0)
+        rate_rows = (page.sgram_rows - n0) / (time.monotonic() - t0)
+        check("spectrogram: rows per second (1 / row interval)", rate_rows, rate / 512, 0.1 * rate / 512)
+        await page.send(type="views", scope=True, spectrum=True, spectrogram=False)
+        await asyncio.sleep(0.3)
+        n0 = page.sgram_rows
+        await asyncio.sleep(0.6)
+        check("spectrogram hidden: rows received", page.sgram_rows - n0, 0, 0)
+        await page.send(type="views", scope=True, spectrum=True, spectrogram=True)
+        print("scope run states")
+
+        async def run_state(want):
+            n = page.readouts
+            await page.wait(lambda: page.readouts > n and page.readout.get("run_state") == want, 3, want)
+            return page.readout["run_state"]
+
+        await page.send(type="scope", mode="normal", level=0.99, slope="rising", action="single")
+        check("single with a level never reached: armed (1 = yes)", float(await run_state("armed") == "armed"), 1.0, 0)
+        await page.send(type="scope", mode="free", action="single")
+        check("single, free running: stopped after one span (1 = yes)",
+              float(await run_state("stopped") == "stopped"), 1.0, 0)
+        await page.send(type="scope", action="run")
+        check("run: running again (1 = yes)", float(await run_state("running") == "running"), 1.0, 0)
+        if args.silent:
+            c = page.state["input"]["counters"]
+            print(f"  input counters: {c}; frames missed by the gateway: {page.readout['missed_frames']}")
+            task.cancel()
+            await ws.close()
+            return
         f1, f2 = 1000.0, 1500.0
         off1, off2 = page.level_at(sp, f1), page.level_at(sp, f2)
         print(f"tone at {args.dbfs} dBFS from the speakers to the microphone")
@@ -184,14 +238,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--dbfs", type=float, default=-36.0)
+    ap.add_argument("--silent", action="store_true", help="no output stream and no tone")
     args = ap.parse_args()
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-e2e-"))
     print(f"engine {bindir / 'engine.exe'}; logs in {logdir}")
     elog = open(logdir / "engine.txt", "w")
     glog = open(logdir / "gateway.txt", "w")
-    eng = subprocess.Popen([str(bindir / "engine.exe"), "--capture-shared", "--render-shared"], stdout=elog,
-                           stderr=subprocess.STDOUT)
+    eargs = ["--capture-shared", "--no-render"] if args.silent else ["--capture-shared", "--render-shared"]
+    eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)
     gw = None
     try:
         t0 = time.monotonic()

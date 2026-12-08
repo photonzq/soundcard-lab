@@ -14,18 +14,35 @@
 </header>
 <main>
     <section class="plots">
-        <div class="panel plot">
+        <div class="panel plot" id="scope-panel">
             <div class="plot-head"><h2>Scope</h2><span id="scope-info" class="small"></span></div>
             <canvas id="scope"></canvas>
         </div>
-        <div class="panel plot">
+        <div class="panel plot" id="spectrum-panel">
             <div class="plot-head"><h2>Spectrum</h2><span id="spec-info" class="small"></span></div>
             <canvas id="spectrum"></canvas>
+        </div>
+        <div class="panel plot" id="spectrogram-panel">
+            <div class="plot-head"><h2>Spectrogram</h2><span id="sgram-info" class="small"></span></div>
+            <canvas id="spectrogram"></canvas>
         </div>
     </section>
     <aside>
         <div class="panel">
             <h2>Display</h2>
+            <div class="form">
+                <span>Show</span>
+                <span>
+                    <label><input type="checkbox" id="show-scope" checked> Scope</label><br>
+                    <label><input type="checkbox" id="show-spectrum" checked> Spectrum</label><br>
+                    <label><input type="checkbox" id="show-spectrogram" checked> Spectrogram</label>
+                </span>
+                <label for="xaxis">Frequency axis</label>
+                <select id="xaxis">
+                    <option value="log" selected>Logarithmic</option>
+                    <option value="lin">Linear</option>
+                </select>
+            </div>
             <div class="buttons"><button id="run">Hold</button></div>
         </div>
         <div class="panel">
@@ -60,11 +77,32 @@
                     <option value="normal">Normal</option>
                     <option value="free">Free running</option>
                 </select>
+                <label for="tslope">Slope</label>
+                <select id="tslope">
+                    <option value="rising" selected>Rising</option>
+                    <option value="falling">Falling</option>
+                </select>
                 <label for="tlevel">Trigger level (FS)</label>
                 <input id="tlevel" type="number" min="-1" max="1" step="0.01" value="0">
                 <label for="tchan">Trigger channel</label>
                 <select id="tchan"></select>
+                <label for="tpos">Trigger position</label>
+                <select id="tpos">
+                    <option value="0">0 % (left edge)</option>
+                    <option value="0.1" selected>10 %</option>
+                    <option value="0.25">25 %</option>
+                    <option value="0.5">50 % (centre)</option>
+                    <option value="0.75">75 %</option>
+                    <option value="0.9">90 %</option>
+                    <option value="1">100 % (right edge)</option>
+                </select>
+                <label for="tholdoff">Holdoff (ms)</label>
+                <input id="tholdoff" type="number" min="0" max="1000" step="any" value="0">
             </div>
+            <div class="buttons">
+                <button id="scope-run">Run</button><button id="scope-stop">Stop</button><button id="scope-single">Single</button>
+            </div>
+            <p id="scope-state" class="small"></p>
         </div>
         <div class="panel">
             <h2>Spectrum</h2>
@@ -90,11 +128,6 @@
                 </select>
                 <label for="averages">Averages</label>
                 <input id="averages" type="number" min="1" max="1000" step="1" value="4">
-                <label for="xaxis">Frequency axis</label>
-                <select id="xaxis">
-                    <option value="log" selected>Logarithmic</option>
-                    <option value="lin">Linear</option>
-                </select>
                 <label for="ybottom">Bottom of the scale</label>
                 <select id="ybottom">
                     <option value="-200">−200 dBFS</option>
@@ -109,6 +142,74 @@
             </div>
             <div class="buttons"><button id="clear">Clear the average</button></div>
             <div id="peaks"></div>
+        </div>
+        <div class="panel">
+            <h2>Spectrogram</h2>
+            <div class="form">
+                <label for="sg-chan">Channel</label>
+                <select id="sg-chan"></select>
+                <label for="sg-nfft">FFT length</label>
+                <select id="sg-nfft">
+                    <option value="256">256</option>
+                    <option value="512">512</option>
+                    <option value="1024">1024</option>
+                    <option value="2048" selected>2048</option>
+                    <option value="4096">4096</option>
+                    <option value="8192">8192</option>
+                    <option value="16384">16384</option>
+                </select>
+                <label for="sg-window">Window</label>
+                <select id="sg-window">
+                    <option value="hann" selected>Hann</option>
+                    <option value="blackmanharris">Blackman-Harris</option>
+                    <option value="flattop">Flat top</option>
+                    <option value="rect">Rectangular</option>
+                </select>
+                <label for="sg-overlap">Overlap</label>
+                <select id="sg-overlap">
+                    <option value="0">None</option>
+                    <option value="0.5">50 %</option>
+                    <option value="0.75" selected>75 %</option>
+                    <option value="0.875">87.5 %</option>
+                </select>
+                <label for="sg-orient">Orientation</label>
+                <select id="sg-orient">
+                    <option value="waterfall" selected>Waterfall (time down)</option>
+                    <option value="classic">Classic (time across)</option>
+                </select>
+                <label for="sg-history">History</label>
+                <select id="sg-history">
+                    <option value="5">5 s</option>
+                    <option value="10" selected>10 s</option>
+                    <option value="20">20 s</option>
+                    <option value="30">30 s</option>
+                    <option value="60">60 s</option>
+                </select>
+                <label for="sg-cmap">Colour map</label>
+                <select id="sg-cmap">
+                    <option value="viridis" selected>viridis</option>
+                    <option value="magma">magma</option>
+                    <option value="inferno">inferno</option>
+                    <option value="cividis">cividis</option>
+                </select>
+                <label for="sg-top">Top of the colour scale</label>
+                <select id="sg-top">
+                    <option value="0" selected>0 dBFS</option>
+                    <option value="-20">−20 dBFS</option>
+                    <option value="-40">−40 dBFS</option>
+                    <option value="-60">−60 dBFS</option>
+                </select>
+                <label for="sg-bottom">Bottom of the colour scale</label>
+                <select id="sg-bottom">
+                    <option value="-200">−200 dBFS</option>
+                    <option value="-180">−180 dBFS</option>
+                    <option value="-160">−160 dBFS</option>
+                    <option value="-140" selected>−140 dBFS</option>
+                    <option value="-120">−120 dBFS</option>
+                    <option value="-100">−100 dBFS</option>
+                    <option value="-80">−80 dBFS</option>
+                </select>
+            </div>
         </div>
         <div class="panel">
             <h2>Tone generator</h2>
@@ -133,6 +234,7 @@
         </div>
     </aside>
 </main>
+<script src="/static/colormaps.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
