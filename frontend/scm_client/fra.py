@@ -40,19 +40,34 @@ class ImpulseResponse:
             weights = 0.5 - 0.5 * np.cos(np.pi * (np.arange(taper) + 0.5) / taper)
             x[:taper] *= weights
             x[-taper:] *= weights[::-1]
-        nfft = 1 << (max(n, self.rate // 2) - 1).bit_length()
+        nfft = 1 << (max(2 * n, self.rate // 2) - 1).bit_length()
         df = self.rate / nfft
         lo, hi = math.ceil(self.low_hz / df), math.floor(self.high_hz / df)
-        bins = np.unique(np.rint(np.geomspace(lo, hi, 1800)).astype(int))
-        f = df * bins
-        # An FFT of the selected samples uses the first gate frame as time zero. Restore the chosen origin.
-        offset = start - (self.peak if at_peak else 0)
-        h = np.fft.rfft(x, nfft)[bins] * np.exp(-2j * np.pi * f * offset / self.rate)
-        mag = 20.0 * np.log10(np.maximum(np.abs(h), 1e-15))
-        phase = np.angle(h, deg=True)
+        f = df * np.arange(lo, hi + 1)
+        # Unwrap the full FFT grid near the impulse, then add the reference delay analytically.
+        # This avoids losing phase turns when reducing the display to logarithmically spaced points.
+        centre = self.peak if start <= self.peak < end else start + n // 2
+        h = np.fft.rfft(x, nfft)[lo:hi + 1] * np.exp(-2j * np.pi * f * (start - centre) / self.rate)
+        magnitude = np.abs(h)
+        delay_phase = -360.0 * f * (centre - (self.peak if at_peak else 0)) / self.rate
+        phase = np.angle(h * np.exp(1j * np.deg2rad(delay_phase)), deg=True)
+        unwrapped = np.full(f.shape, np.nan)
+        valid = np.flatnonzero(magnitude > 32 * np.finfo(float).eps * magnitude.max())
+        for segment in np.split(valid, np.flatnonzero(np.diff(valid) > 1) + 1):
+            if segment.size:
+                p = np.rad2deg(np.unwrap(np.angle(h[segment]))) + delay_phase[segment]
+                branch = 360.0 * np.rint((p[0] - phase[segment[0]]) / 360.0)
+                unwrapped[segment] = p - branch
+        phase[~np.isfinite(unwrapped)] = np.nan
+        bins = np.unique(np.rint(np.geomspace(lo, hi, 1800)).astype(int)) - lo
+        mag = 20.0 * np.log10(np.maximum(magnitude[bins], 1e-15))
+        def phase_row(values):
+            return [float(v) if np.isfinite(v) else None for v in values[bins]]
+
         return {**self.message(), "type": "fra_gate", "method": "impulse", "start_ms": start / scale,
                 "end_ms": end / scale, "taper_ms": taper / scale, "at_peak": at_peak,
-                "gate_resolution_hz": self.rate / n, "rows": [f.tolist(), mag.tolist(), phase.tolist()]}
+                "gate_resolution_hz": self.rate / n, "rows": [f[bins].tolist(), mag.tolist(), phase_row(phase)],
+                "unwrapped_phase_deg": phase_row(unwrapped)}
 
     def wav(self):
         data = self.samples.tobytes()

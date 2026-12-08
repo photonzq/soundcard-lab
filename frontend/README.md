@@ -79,7 +79,9 @@ referenced to the measured peak or to the timing of the reference. With a single
 stream timestamps, so the impulse includes the interface latency and its estimate. With two inputs the reference
 and response share the input's sample clock and the impulse shows their relative timing. **Export WAV** saves the
 full retained impulse with a cue at the reference origin. The Phase plot unwraps by default and can be switched
-to ±180°. **Export CSV** saves the measured frequency points with wrapped phase.
+to ±180°. Gated phase is unwrapped on the full FFT grid before display sampling. Stepped phase uses the nearest
+turn between measured points and requires less than 180° of true phase change between steps. **Export CSV** saves
+the measured frequency points with wrapped phase.
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.
 

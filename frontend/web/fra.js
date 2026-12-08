@@ -281,7 +281,7 @@ function redraw() {
         const wrapped = phase && el("wrap-phase").checked;
         const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
         const traces = item.rows.slice(0, dual ? 2 : 1).map(row =>
-            phase && !wrapped ? unwrapPhase(rows[row], anchor) : rows[row]);
+            phase && !wrapped ? (result.unwrapped_phase_deg ?? unwrapPhase(rows[row], anchor)) : rows[row]);
         const values = traces.flat().filter(Number.isFinite);
         const fMin = swept ? result.low_hz : frequencies[0], fMax = swept ? result.high_hz : frequencies.at(-1);
         const lo = Math.log10(fMin), hi = Math.log10(fMax);
