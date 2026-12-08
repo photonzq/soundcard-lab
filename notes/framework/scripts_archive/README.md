@@ -42,3 +42,33 @@ begin with `excl_timer_q20_` `--queue-ms 20`; `excl_timer_2ms_q20` `--period-ms 
 existed, `excl_timer_q20` and the two `rule1` runs with its first form (a new session at each stale buffer), and the
 `rule2` and `interfere` runs with the final form; during `excl_timer_q20_interfere_lister` the device lister ran
 repeatedly, and during `excl_timer_q20_interfere_open` the FFT demo tried again and again to open the microphone.
+
+## Edits and debugging of the front end (`frontend_edits/`)
+
+One-off scripts of the front-end work (the gateway, the pages, their checks and `../../frontend/README.md`, with the
+interface note). Each edit script replaces exact pieces of text and refuses to write if a piece does not occur exactly
+once, so each one applies only to the files as they were before it ran. They are kept as the record of those edits;
+the files in the repository are the current state. Run them from the repository root; most take the file or folder
+to edit as their argument.
+
+| Script | What it did | Status |
+|---|---|---|
+| `copy_scratch_scripts.py` | Copied the scripts below into this folder from the working folder, with absolute paths made relative. | Current |
+| `edit_layout.py` | `frontend/scm_client/layout.py`: layout version 4, the results mapping's structures, command codes 30 to 43. | Historical |
+| `edit_processing.py` | `frontend/scm_client/processing.py`: the 7-term Blackman-Harris window, the hop rule, the spectrum's overlap. | Historical |
+| `edit_index.py` | `frontend/web/index.html`: the trigger types' fields, the measurements panel and the signal-sources panel. | Historical |
+| `edit_app.py` | `frontend/web/app.js`: the trigger types, the sources and the measurement tables wired to the gateway. | Historical |
+| `edit_91.py` | `index.html` and `app.js`: Section 9.1 of the interface note (fields only where they apply, one button per state change, folded boxes remembered). | Historical |
+| `edit_gateway_single.py` | `frontend/gateway.py`: Single in free-running mode takes the first trace, then stops the scope. | Historical |
+| `edit_gateway_stale.py` | `frontend/gateway.py`: results published before a command that changed the settings are dropped. | Historical |
+| `edit_pagecheck2.py`, `edit_pagecheck3.py` | `frontend/checks/page_logic_check.js`: the stand-in reads data-* attributes and attribute selectors; the generator trigger's fields. | Historical |
+| `edit_results_check.py` | `frontend/checks/engine_results_check.py`: the `--silent` mode. | Historical |
+| `edit_interfaces3.py` | `../interfaces.md`: command codes 30 to 43, the sources, the gateway's new messages and the measurements (Sections 1, 3, 5, 6, 8, 18). | Historical |
+| `edit_readme3.py` | `frontend/README.md`: the engine's results, the measurements, the sources, the trigger types and the checks. | Historical |
+| `edit_crossing.py` | `frontend/scm_client/measure.py`: `crossing_frequency` in array operations, after comparing it with the loop on 300 test signals (largest relative difference 0). | Historical |
+| `edit_appjs_plot.py` | `frontend/web/app.js`: the shared drawing moved to `plot.js`. | Historical |
+| `edit_sender.py` | `frontend/gateway.py`: a send queue and a writer task per page (`PageSender`). | Historical |
+| `edit_interfaces_generator.py` | `../interfaces.md`: the generator page (Sections 1, 8, 8.1, 9, 15.4, reference U10) and the sending rule. | Historical |
+| `edit_readme_generator.py` | `frontend/README.md`: the generator page, the output monitor, `plot.js`, the sending rule and the new checks. | Historical |
+| `debug_gateway.py`, `debug_hold.py` | Started the engine and the gateway to find why the readout never showed a held average (the cause: results published before the settings command; fixed by `edit_gateway_stale.py`). | Historical |
+| `vsbuild.cmd` | Runs a command inside the Visual Studio x64 developer environment, from the `engine` folder (used for the engine's builds). | Current |

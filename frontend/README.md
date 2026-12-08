@@ -3,8 +3,10 @@
 A web page that shows the engine's input as a triggered scope, an averaged spectrum and a spectrogram with basic
 measurements of both, and sets a tone and the generator's other signals on the output, served by a Python gateway. The
 engine computes the scope and the spectrum itself and publishes them in shared memory; the gateway sets them with
-commands, forwards them, and computes the spectrogram and the measurements. The interfaces between the engine, the gateway and
-the page are specified in `notes/framework/interfaces.md`; the design is in `notes/framework/framework_plan.md`
+commands, forwards them, and computes the spectrogram and the measurements. A second page, the generator page, shows
+the generator as a block diagram, with the routing of the tone and the sources to the outputs, beside a preview of
+what the engine gives the output device in time and in frequency. The interfaces between the engine, the gateway and
+the pages are specified in `notes/framework/interfaces.md`; the design is in `notes/framework/framework_plan.md`
 (Sections 7, 10 and 14).
 
 ## What runs where
@@ -13,11 +15,11 @@ the page are specified in `notes/framework/interfaces.md`; the design is in `not
 |---|---|---|
 | Engine | `engine/apps/engine_main.cpp`, built as `engine.exe` | Opens one input and one output stream, writes the input into its stream mapping, runs the live oscilloscope and spectrum and publishes them in the results mapping, plays the generator's tones and sources, and takes commands from the command ring in shared memory |
 | Helper library | `engine/src/shm_access.cpp`, built as `shm_access.dll` | Atomic loads, stores, fetch-and-add and compare-and-swap for the counters in shared memory; whether a client could do without it is examined in `notes/framework/interfaces.md`, Section 7.1 |
-| Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `accent` (the Windows accent colour) |
+| Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour) |
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
-| Page | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls) |
+| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), and the generator page `generator.html` with `generator.js` |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py` |
 
 ## Running it
 
@@ -123,6 +125,27 @@ otherwise in the build folders of the presets `msvc-release`, `msvc-debug` and `
 - **Engine and events**: the devices and formats, the counters of the input stream (gaps, discontinuities, repeated
   packets and the others), and the newest engine events.
 
+## The generator page
+
+`http://127.0.0.1:8765/generator`, linked from the main page's header, shows the block diagram at the left and the
+preview at the right (`notes/framework/interfaces.md`, Section 8.1).
+
+- **Blocks**: the tone and sources 1 to 8, each with an On box, a Settings button and a line that says what it plays.
+  Settings opens the block's settings beside the diagram, in a dialog that is not modal, so the diagram and the preview
+  stay in use while it is open; Close or Escape shuts it. A changed setting is sent at once: a playing block changes
+  with a cross-fade, a stopped one keeps it for its next start.
+- **Routing**: a bus per output channel with a check box where each block's wire crosses it; ticked, the block plays
+  on that output. A block keeps at least one output (its On box switches it off). The wires of what plays are drawn in
+  the accent colour, through the sum and level limit (with the count of clipped samples) to the output device.
+- **Preview**: the trace and the spectrum of the frames the engine hands the device, after the sum and the limit,
+  read from the engine's output ring only while a generator page is open; a folded box sets the span, the trigger (a
+  rising edge on an output, or free running), the vertical range, the FFT length, the window, the averaging and the
+  axes; a table gives per output the rms, peak, crest factor, DC, frequency and the strongest tone.
+
+Settings are shared by every page of one gateway, so a generator page beside the main page shows the same sources.
+The gateway gives every page its own queue of messages and never waits for one: a page that stops reading misses
+only its own messages and is closed after 5 s.
+
 ## Checks
 
 ```powershell
@@ -179,6 +202,29 @@ harmonic, a multitone's lines, pink noise and a maximum-length sequence raising 
 ending by itself.
 
 ```powershell
+node frontend\checks\generator_page_check.js
+```
+
+runs `plot.js` and `generator.js` in Node against stand-ins for the document and the WebSocket, feeds them the
+gateway's messages and checks the diagram (boxes, routing, wires), the messages the controls send, the dialogs (not
+modal, placed beside the diagram, Escape), the preview's drawing and readout, and a gateway without an output stream.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\generator_render_check.py
+```
+
+renders the generator page in a headless Microsoft Edge with a fresh temporary profile against a stand-in gateway that
+sends synthetic messages (no engine, nothing played), checks that every routing box sits on its crossing and that no
+block's text overflows, opens a dialog, and saves screenshots.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\gateway_send_check.py
+```
+
+checks the gateway's sending with stand-in pages: a page that stops reading holds up neither the broadcasts nor the
+other pages, misses only its own messages, and is given up after the send timeout.
+
+```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\end_to_end_check.py --silent
 ```
 
@@ -186,7 +232,9 @@ starts the engine (input only, shared mode) and the gateway, connects as the pag
 spectrum and spectrogram messages, the rate of spectrogram rows, that a hidden view is not sent, and the scope's run
 states. Nothing is played. Without `--silent` the engine also opens the output and the check plays a tone at
 −36 dBFS from the speakers to the microphone for about four seconds: the level at its frequency with the tone on and
-off, and after a change of frequency. With `--exclusive-input` the input is opened in exclusive mode, which
+off, and after a change of frequency. With `--quiet-output` the engine opens the output but nothing is played, and
+the check reads the generator page's preview of that silence (kinds 5 and 6, the readout, and that the main page gets
+none of it). With `--exclusive-input` the input is opened in exclusive mode, which
 bypasses the processing Windows may apply to a shared input; the output stays shared. Either way it stops the
 engine with the `shutdown` command at the end.
 

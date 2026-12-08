@@ -48,6 +48,52 @@ AUTO_TIMEOUT_S = 0.25
 SPECTRUM_PUBLISH_S = 1.0 / 30.0  # the shortest time between two spectra the engine publishes
 SOURCE_SLOTS = 8
 RMS_KINDS = ("white", "pink", "periodic")  # their level is an rms value; the others' a peak value
+SEND_QUEUE = 64  # messages waiting for one page, about two seconds of its traces; beyond that it misses messages
+SEND_TIMEOUT_S = 5.0  # a page that takes longer than this to take one message is closed
+
+
+class PageSender:
+    """The messages waiting for one page and the task that writes them to its WebSocket.
+
+    A send waits while the page's connection does not take data (the TCP window is full), so a page that stops
+    reading, such as a frozen tab, would hold up whoever sends to it. Here the gateway only puts messages in the
+    page's queue and never waits; this page's own task waits. A full queue drops the newest message for this page
+    only (the next state message, at most a second later, carries every setting again; the next trace replaces the
+    missed one; spectrogram rows that are dropped leave a gap in that page's history). A page that takes longer than
+    SEND_TIMEOUT_S to take one message is dropped from the gateway and its connection is closed, or aborted if the
+    close is not taken within a second."""
+
+    def __init__(self, ws, on_close, transport=None):
+        self.ws = ws
+        self.queue = asyncio.Queue(maxsize=SEND_QUEUE)
+        self.dropped = 0
+        self.on_close = on_close  # called with the socket when it is given up
+        self.transport = transport
+        self.task = asyncio.ensure_future(self._write())
+
+    def put(self, data):
+        try:
+            self.queue.put_nowait(data)
+        except asyncio.QueueFull:
+            self.dropped += 1
+
+    async def _write(self):
+        ws = self.ws
+        try:
+            while True:
+                data = await self.queue.get()
+                send = ws.send_bytes(data) if isinstance(data, bytes) else ws.send_str(data)
+                await asyncio.wait_for(send, SEND_TIMEOUT_S)
+        except (TimeoutError, ConnectionError, RuntimeError):
+            self.on_close(ws)
+            try:
+                await asyncio.wait_for(ws.close(), 1.0)
+            except (TimeoutError, ConnectionError, RuntimeError):
+                if self.transport is not None:
+                    self.transport.abort()
+
+    def stop(self):
+        self.task.cancel()
 
 
 def _text(b):
@@ -111,6 +157,7 @@ class Gateway:
         self.cached = {}  # view -> the latest binary message, sent to a page when it connects
         self.sockets = set()
         self.views = {}  # socket -> the views it shows
+        self.senders = {}  # socket -> its PageSender
         self.running = True
         self.scope_cfg = {"span": 0.01, "mode": "auto", "level": 0.0, "channel": 0, "slope": "rising",
                           "position": 0.1, "holdoff": 0.0, "type": "edge", "hysteresis": 0.0, "low": -0.5,
@@ -458,18 +505,24 @@ class Gateway:
         return [ws for ws in self.sockets if view in self.views.get(ws, ())]
 
     async def _broadcast(self, data, view=None, sockets=None):
-        dead = []
+        """Put a message in the queue of every page (of those that show `view`, or of the given sockets); each page's
+        PageSender writes it, so that this never waits for a page."""
         targets = sockets if sockets is not None else (list(self.sockets) if view is None else self._wanted(view))
         for ws in targets:
-            try:
-                if isinstance(data, bytes):
-                    await ws.send_bytes(data)
-                else:
-                    await ws.send_str(data)
-            except (ConnectionError, RuntimeError):
-                dead.append(ws)
-        for ws in dead:
-            self.sockets.discard(ws)
+            sender = self.senders.get(ws)
+            if sender is not None:
+                sender.put(data)
+
+    def _add_socket(self, ws, transport=None):
+        self.sockets.add(ws)
+        self.views[ws] = set(DEFAULT_VIEWS)  # the lock-in and generator pages ask for their views
+        self.senders[ws] = PageSender(ws, self._drop_socket, transport)
+
+    def _drop_socket(self, ws):
+        """Forget a page; returns its PageSender (None if it was dropped already)."""
+        self.sockets.discard(ws)
+        self.views.pop(ws, None)
+        return self.senders.pop(ws, None)
 
     async def _send_frame(self, view, data):
         self.cached[view] = data
@@ -806,7 +859,7 @@ class Gateway:
                 self._configure_spectrogram()
         elif kind == "views":
             ws = m.get("_socket")
-            if ws is not None:
+            if ws is not None and ws in self.sockets:  # not a page given up by its PageSender
                 old = self.views.get(ws, set())
                 self.views[ws] = {v for v in VIEWS if m.get(v, v in DEFAULT_VIEWS)}  # lockin, out_*: when asked for
                 self.sent_scope = self.sent_spec = None
@@ -1186,8 +1239,7 @@ def make_app(gw):
     async def ws_handler(request):
         ws = web.WebSocketResponse(heartbeat=10.0, max_msg_size=1 << 16)
         await ws.prepare(request)
-        gw.sockets.add(ws)
-        gw.views[ws] = set(DEFAULT_VIEWS)  # the lock-in and generator pages ask for their views
+        gw._add_socket(ws, request.transport)
         gw.state_dirty = True
         gw.sent_scope = gw.sent_spec = None
         for view in ("scope", "spectrum"):  # the latest traces, so that a new page does not wait for the next ones
@@ -1207,8 +1259,9 @@ def make_app(gw):
                         except (TypeError, ValueError, KeyError, IndexError):
                             pass
         finally:
-            gw.sockets.discard(ws)
-            gw.views.pop(ws, None)
+            sender = gw._drop_socket(ws)
+            if sender is not None:
+                sender.stop()
         return ws
 
     @web.middleware

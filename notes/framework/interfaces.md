@@ -18,8 +18,9 @@ another part's files is listed here before it is made.
 | Front end | `frontend/` | Gateway and page protocol (Section 8), page colours and fonts (Section 9), measurements (Section 18) |
 
 The command path and the front end are edited by one line of work, which owns these files: the engine executable and
-the render-time queue, the gateway (`frontend/gateway.py`), the client package (`frontend/scm_client/`), the page
-(`frontend/web/index.html`, `app.js`, `style.css`) and the front end's checks. Another line of work that needs a change
+the render-time queue, the gateway (`frontend/gateway.py`), the client package (`frontend/scm_client/`), the pages
+(`frontend/web/index.html`, `app.js`, `style.css`, the generator page `generator.html` and `generator.js`, and
+`plot.js`, the drawing both pages share) and the front end's checks. Another line of work that needs a change
 in one of them, such as the layout rules of Section 9.1 applied to a panel, waits until the owner has committed its
 edits, makes its change in its own commit, and says here what it changed; the two never edit the same file at the same
 time.
@@ -355,7 +356,8 @@ measurements of Section 18 with NumPy, serves the page and its files over HTTP, 
 127.0.0.1 unless told otherwise.
 
 The gateway is `frontend/gateway.py`; it uses the client package `frontend/scm_client` (Sections 3 to 7) and serves
-`frontend/web` at `/static/`, the page at `/`, the lock-in page at `/lockin` (Section 16.5), the accent colours at
+`frontend/web` at `/static/`, the page at `/`, the generator page at `/generator` (Section 8.1), the lock-in page at
+`/lockin` (Section 16.5), the accent colours at
 `/theme.css` (Section 9) and the WebSocket at `/ws`. Settings are shared by every page connected to one gateway, except the views each page shows. The gateway
 uses tone 0 of the generator; other clients can use tones 1 to 3.
 
@@ -370,8 +372,9 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 to 50) |
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone` or `mls`), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s) |
-| `views` | `scope`, `spectrum`, `spectrogram`, `lockin` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `lockin` is sent only to a page that asks for it, and a `views` message without the field leaves it off |
-| `run` | `running` (false: the gateway stops sending traces) |
+| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `out_scope`, `out_spectrum` and `lockin` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
+| `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
+| `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none), `window` (statistics window, s); for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives |
 | `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
 | `output` | `mode` (`shared` or `exclusive`), `device` (an endpoint identifier; empty: the same one): code 64; the tone and the sources stop. Section 17.6 |
@@ -383,6 +386,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 |---|---|---|
 | `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `input_message` (the engine's reply to the page's last `input` request), `output_message` (to the last `output` request), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
 | `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply) |
+| `out_readout` | five times a second, to pages that show `out_scope` or `out_spectrum` | `channels` (per output channel: the waveform measurements of Section 18 over the newest `seconds` of output, `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`, with `peak`, the largest magnitude; and from the preview's spectrum `tone_hz` and `tone_dbfs`, the strongest line above 10 Hz as for `peaks` below), `seconds` (0.5 once that much output has been read), `triggered`, `segments` (FFT frames in the average), `missed_frames` (output frames the gateway's reader lost), `bin_hz`, `enbw_bins`. The preview's settings travel in `state`, field `preview`: the fields of the `preview` message, with `open` (true while the gateway reads the output ring for a page), `rate` and `bin_hz` while it is open |
 | `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `band_hz`; Section 18) |
 
 With the engine's results, the scope and spectrum messages carry the engine's values unchanged (Section 10: the
@@ -399,7 +403,7 @@ header, little-endian:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames, 5 the output's trace and 6 the output's spectrum (the generator page's preview, Section 8.1) |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
 | 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it) |
@@ -411,6 +415,15 @@ A lock-in message (kind 4) carries the lock-in stream's new frames as the gatewa
 lock-in index divided by the output rate (s), `dx` the frame interval; it is followed by 16 × `points` 32-bit floats,
 channel after channel, in FS rms. Consecutive messages join without a gap unless the reader lost frames; a smaller
 `x0` than the last one received means a new lock-in stream (a new output rate).
+
+Kinds 5 and 6 have the layout of kinds 1 and 2, with one row per output channel and no cross-spectrum row: the trace
+of the preview (time relative to its trigger, or to the start of the span when free-running) and its spectrum, from
+0 Hz to half the output's sample rate. They are computed by the gateway (`frontend/scm_client/monitor.py`) from the
+engine's output ring, which holds every block after the sources are summed and held within the level limit, as the
+block goes to the device (`engine/src/output.cpp`, `output_render`); the ring is read without the engine waiting, as
+in Section 2. As in the spectrum of the input, the mean of each FFT frame is removed before the transform, so a DC
+source shows in the trace and in `mean` of `out_readout`, not in the spectrum. The gateway opens the output ring only
+while a page shows `out_scope` or `out_spectrum`, and sends a trace only when new frames have arrived.
 
 For a scope or a spectrum the header is followed by `channels` × `points` 32-bit floats, channel after channel:
 sample values (full scale = 1) for the scope, dB relative to full scale for the spectrum. The cross-spectrum row holds
@@ -429,6 +442,42 @@ width in Hz, and the header continues:
 | 56 | `flags` | `rows` bytes, then zeros to a multiple of 4 | Bit 0: the data before this row do not follow on (a break) |
 
 followed by `rows` × `points` 32-bit floats in dBFS, row after row, the oldest first.
+
+**Sending to pages.** The gateway never waits for a page. Each page has a queue of up to 64 messages and a task of
+its own that writes them to the page's WebSocket (`PageSender` in `frontend/gateway.py`); a broadcast only puts the
+message in the queues. A page whose queue is full misses the newest messages, and only that page: the next `state`
+carries every setting again within a second and the next trace replaces a missed one, while missed spectrogram rows
+leave a gap in that page's history. A page that takes more than 5 s to take one message is given up and its connection
+closed (aborted if the close is not taken within a second), so a frozen tab or a stalled connection holds up neither
+the gateway's loop nor the other pages. Check: `frontend/checks/gateway_send_check.py`.
+
+### 8.1 The generator page
+
+The generator page, `frontend/web/generator.html` with `generator.js`, shows a block diagram of the generator beside a
+preview of what the engine gives the output device, in time and in frequency. It uses only the messages above: the
+diagram is drawn from `state` (`tone`, `sources`, `output`), and every change goes out as a `tone` or `source` message,
+so pages open side by side agree.
+
+- **Blocks.** The gateway's tone and sources 1 to 8 stand in a column, each with an On box (a `tone` or `source`
+  message with `on`), a Settings button and a line that states what the block plays. The settings open in a dialog
+  that is not modal, beside the diagram and level with its block, so the diagram and the preview stay in use; Close or
+  Escape shuts it, and one dialog is open at a time. A changed setting is sent at once: a block that plays changes
+  (the engine cross-fades, Section 6), and one that does not keeps it for its next start, which the diagram shows.
+  The dialog's fields are those of the main page's source panel, shown only where they apply (Section 9.1).
+- **Routing.** One bus per output channel runs down to the right of the blocks, with a check box where each block's
+  wire crosses it: ticked, the block plays on that output (the `channels` mask; a mask of 0, every output, shows
+  every box ticked). A block keeps at least one output: unticking the last one is refused with a note, and its On box
+  switches it off.
+- **Sum and output.** The buses pass through a block for the sum and the level limit, which shows the output stream's
+  `clipped_samples`, to the output device with its name and format. The wires of every block that plays, and of the
+  buses it reaches, are drawn in the accent colour.
+- **Preview.** The time plot and the spectrum of kinds 5 and 6, a folded box with the `preview` settings whose summary
+  states them, and a table of `out_readout` with a column per output.
+
+The engine does not report its level limit yet (Section 15.4), so the sum block says only that it is set when the
+engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
+`generator_render_check.py` (headless Edge against a stand-in gateway, no engine), the output monitor in
+`processing_checks.py`, and `end_to_end_check.py --quiet-output` (the output stream open, nothing played).
 
 ## 9. Colours and fonts of the page
 
@@ -462,6 +511,10 @@ colour has a source:
 | Trace, channel 4 | `#9373C0` | Fluent charting palette, qualitative 4 [U4] |
 | Trace, cross-spectrum | `#13A10E` | Fluent charting palette, qualitative 5 [U4] |
 | Trigger level and markers, breaks in the spectrogram | `#CA5010` | Fluent charting palette, qualitative 7 [U4] |
+| Links between the pages | the user's accent, dark shade 2 (`--accent-dark2`) | WinUI's `HyperlinkButtonForeground` is `AccentTextFillColorPrimaryBrush` in the light theme [U10], the accent text colour above |
+| Generator page: blocks of the diagram | background `#FFFFFF`, outline `#29000000` | As the plot background and the plot frame above [U1] |
+| Generator page: wires and buses that carry nothing | `#29000000`, 1 px | WinUI light theme, `ControlStrokeColorSecondary` [U1], as the plot frame |
+| Generator page: wires and buses of what plays | the user's accent, dark shade 1 (`--accent-dark1`), 2 px | The accent fill colour above [U1], [U2] |
 | Window controls of the plot panels | The browser's own buttons showing the caption glyphs ChromeMinimize U+E921, ChromeMaximize U+E922, ChromeRestore U+E923 and ChromeClose U+E8BB of the Windows icon font, `"Segoe Fluent Icons", "Segoe MDL2 Assets"`, at 10 px; no colour of their own | Microsoft, Segoe Fluent Icons font [U9] |
 | Spectrogram colour maps | `viridis` (default), `magma`, `inferno`, `cividis`: 256 RGB entries each | Copied unchanged from matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` [U8], into `frontend/web/colormaps.js` by `frontend/tools/make_colormaps.py`; each value v (0 to 1) is shown as round(255 v). viridis, magma and inferno by N. J. Smith and S. van der Walt (viridis also E. Firing), released under CC0 [U6]; cividis by J. R. Nuñez, C. R. Anderton and R. S. Renslow, derived from viridis, released under CC0 [U7] |
 
@@ -920,6 +973,15 @@ device, the index moves on, and a gap record marks the frames missing from the r
 output ring is never held. Only the designs that hold a ring need it (`recording.md`, Sections 3.1 and 3.4). Check: a
 held output ring that fills keeps the output index equal to the device's play position.
 
+### 15.4 The level limit in the state record
+
+The engine holds every output sample within a level limit that is set when it starts (`--limit-dbfs`, −6 dBFS by
+default; `engine/apps/engine_main.cpp`) and holds a tone's or a source's amplitude at it, but no client can read the
+limit: the generator page's sum block can only say that it exists, and a level held at the limit shows only in the
+applied level of a reply. Requested of the engine executable (the command path) and of the state record (the engine
+core): the limit in dBFS as a 64-bit float in the state record, or in the reply of code 43 if the layout should not
+change. Check: `layout_check.py` with the new field, and the gateway's `state` carrying it as `output_limit_dbfs`.
+
 ## 16. The lock-in
 
 This section gives the interfaces of the lock-in; the design and its numbers are in the framework plan's lock-in
@@ -1274,6 +1336,10 @@ flat-top window's flat top matters, with either (`frontend/checks/processing_che
 - [U9] Microsoft, "Segoe Fluent Icons font" (the icon table with ChromeMinimize, ChromeMaximize, ChromeRestore
   and ChromeClose; the font comes with Windows 11, and Segoe MDL2 Assets is still available).
   https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font
+- [U10] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml`, at
+  commit `43873f24f230a3825ce324b708fd7f32acdfd5ea` (MIT licence): in the `Light` dictionary, `HyperlinkButtonForeground`
+  is `AccentTextFillColorPrimaryBrush` (line 20).
+  https://github.com/microsoft/microsoft-ui-xaml/blob/43873f24f230a3825ce324b708fd7f32acdfd5ea/controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml
 - [X1] E. Rubiola, F. Vernotte, "The cross-spectrum experimental method", arXiv:1003.0113v1 (2010): Section 3
   (Eqs. (10) and (11)), Section 3.1 (5 dB per tenfold averaging), Section 3.2 (the hardware limit set by correlated
   noise), Section 6.2.1 (the magnitude estimator for uncorrelated noise), Section 6.6 (the real part with negative
