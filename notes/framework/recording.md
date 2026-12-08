@@ -10,7 +10,8 @@ one flow diagram for each design, and the parts each design needs.
 
 Safety is not a criterion here, as the user set: any path the page names may be written, files may be overwritten,
 and the disk may fill until the recording is stopped. Losing frames is not a question of safety but a wrong
-recording, so it stays the main criterion. The choice between the designs is open; Section 5 gives the suggestion.
+recording, so it stays the main criterion. Section 5 gives the suggestion, the recorder process of Section 3.3, and
+Section 6 describes that recorder as it has been built and checked.
 
 ## 1. What the engine already offers a recorder
 
@@ -315,6 +316,129 @@ is set, and either a refused `ring_write` handled in the render path or a rule t
 - **A new session or a new stream generation during a recording.** Continuing the same files keeps one recording with a
   marked break in the block log; new files keep each file within one session, so that every file's index starts on a
   continuous time line.
+
+## 6. The recorder as built
+
+The recorder process of Section 3.3 now exists in `frontend/recorder/`, outside the gateway and the client package so
+that it changes no file another part of the front end owns. It runs from a terminal or a script today; the page's
+Record control and the gateway's part, which start it and show its status, are requested in `interfaces.md`,
+Section 15. Where Section 5 leaves a decision open, the recorder takes the simplest case so that it can run, and each
+such choice is named below as one case among those of Section 5, not as the decision.
+
+### 6.1 What it is made of and how it is used
+
+Four files make up the recorder:
+
+- `core.py` holds `StreamRecorder`, the recorder of one stream. Its copy step reads the stream's ring with the client
+  package's lossy reader (the plan's equation 7) and copies the block records of the span; a writer thread of its own
+  takes the copied frames from a queue in RAM and writes them to disk.
+- `record.py` is the process: it registers with the engine as a client named `recorder` followed by the recording's
+  name, opens the chosen streams, polls every 30 ms, and collects the engine's events once a second.
+- `export.py` turns a recording's raw frames into a WAV file of 32-bit float samples or, past the WAV limit of Eq. (2),
+  into an RF64 file with its `ds64` chunk as EBU Tech 3306 defines it [R1]; the sample rate and the channels come from
+  the sidecar.
+- `recorder_checks.py` and `recorder_live_check.py` are the checks of Section 6.3.
+
+A recording of the input and the output for 10 s, starting 2 s in the past, is made by
+
+```
+python frontend/recorder/record.py --streams input,output --seconds 10 --pre 2
+```
+
+and without `--seconds` it runs until it is stopped. The files go to `--dir`, by default the folder
+`soundcard-recordings` in the user's home folder, which is local, so that a synchronising client does not upload the
+files while they grow (Section 5, item 6). Each stream gets three files, `NAME_input.f32`, `NAME_input.blocks` and
+`NAME_input.json`, where `NAME` is `--name` or `rec-` followed by the local date and time. This is the case "three plain
+files, converted on request" of the format decision; `export.py` does the conversion.
+
+**The sidecar** is written when the recording starts, with the phase `recording`, and again when it ends, with the
+phase `ended`. Both versions hold the stream's slot, direction, device, share and wait modes, generation and session,
+the sample rate, the channels, the sample format, the first index, the stop index if one was set, and the start in
+UTC. The final version adds how the recording ended, the frames written, the last index, the frames missed with the
+index range of each gap, the block records lost, the engine's events of the span, and a write error if one occurred.
+It is written to a temporary file and then renamed, so a reader never sees half a sidecar.
+
+**How the start is chosen.** `--pre` moves the first index back from the write count $w$ read at the start, by at most
+what the ring still holds with a tenth of a second to spare for the time before the first copy:
+
+$$
+n_\mathrm{pre} \le C - K - \frac{f_s}{10}, \tag{6}
+$$
+
+with $C$ the ring's capacity of Eq. (3) and $K$ the most frames the writer publishes at once, as in Eq. (4). With the
+default ring at 48 kHz and the input's $K = 9600$ frames of Section 2,
+$n_\mathrm{pre} \le 524\,288 - 9600 - 4800 = 509\,888$ frames, which is 10.62 s. The input and the output are started
+one after the other, each from its own write count read at that moment; their files are aligned through the
+performance-counter times in their block records, since the offset $\Delta$ of Section 5, item 3, is not yet published
+by the engine.
+
+**How it stops.** A recording ends with one of five reasons, which the sidecar records:
+
+- `complete`: the length set by `--seconds` has been written;
+- `stopped`: by Ctrl+C in its terminal, by a file `NAME.stop` placed in the recording's folder, or by
+  `record.py --stop PID`, which sets the named event `Local\scm-rec-stop-PID` that the recorder created;
+- `engine stopped`: the engine's heartbeat has not moved for three heartbeat intervals;
+- `stream reopened`: the stream's slot shows a new generation or is no longer in use, as after the command
+  `INPUT_REOPEN`, so the mapping the recorder reads is no longer written;
+- `write error`: the disk refused a write.
+
+The fourth reason is the case "new files for each stream generation" of Section 5, carried out by ending the recording
+rather than by starting new files; a new session within the same generation, as after a glitch of the device, does not
+end it, and the session-start record in the block log marks the break.
+
+**Its status.** Once a second the recorder writes `NAME.status.json` in the recording's folder and `PID.json` in the
+folder `soundcard-recorder` under the local application-data folder (`%LOCALAPPDATA%`). Both hold, for each stream,
+the frames written, the next index, the frames missed, the seconds of audio waiting in the queue, and how the stream
+ended if it has. The second file is removed when the recorder exits, so the folder lists the recorders that are
+running; the first stays with the recording as its last status.
+
+### 6.2 What it does when it falls behind
+
+The copy step never waits for the disk. When the queue holds more than `--queue-seconds` of audio (60 s by default,
+the first case of the queue decision in Section 5), the copy step copies nothing until the writer has caught up, and
+the frames wait in the engine's ring meanwhile. A disk stall is therefore bridged for $T_q + T_\mathrm{copy}$ in total,
+70.7 s at the defaults (Eqs. (4) and (5)), and a stall of the copying itself for $T_\mathrm{copy}$, 10.7 s. Frames
+that the ring overwrote before the copy reached them are written as zeros, so that frame $k$ of the file is always
+engine index $\text{first} + k$, and each such run is listed in the sidecar as its first index and its length. Block
+records that the block ring overwrote before they were copied are counted, not replaced.
+
+### 6.3 How it was checked
+
+**Offline**, `recorder_checks.py` runs the recorder against a stand-in for a stream mapping in the same process: a
+ring of 1024 frames with $K = 64$, written in packets of 50 frames in which every frame holds its own index. It checks
+that a recording which starts 500 frames in the past across two wraps of the ring and stops after 1500 frames holds
+exactly those frames, with block records that cover the span without a hole; that a reader which falls 2000 frames
+behind writes zeros for exactly the 1040 frames that the plan's equation 7 says are lost, as one gap starting at index
+600, and the true frames on both sides; that a full queue stops the copy and that a stall longer than the ring's slack
+then loses exactly the frames the ring overwrote; and that the WAV export reads back identically with SciPy and the
+RF64 export carries the right `ds64` sizes, format, channels, rate and samples. All 30 checks pass.
+
+**With sound**, `recorder_live_check.py` starts the engine with shared input and output on the built-in microphones and
+speakers at 48 kHz, plays a 1 kHz tone at $-20$ dBFS (peak amplitude 0.1 of full scale), and runs `record.py` as a
+process of its own three times. Table 3 gives the results; all 23 checks pass.
+
+*Table 3. The recorder with sound: 3 s of input and output starting 0.5 s in the past, a recording of the output
+stopped through the named event after about 2 s, and a recording of the input during which the input was reopened.*
+
+| Check | Result |
+|---|---|
+| Frames written, input and output | 144 000 each, 3 s at 48 kHz |
+| Frames missed, every recording | 0 |
+| Time before the start (`--pre 0.5`) | 0.5 s, 24 000 frames, in both streams |
+| Output tone, least-squares fit over the file | peak 0.1000 FS (error $6\times10^{-10}$), 1000.000 Hz (error $2\times10^{-5}$ Hz) |
+| Input tone over the median bin of a Hann-windowed spectrum | 104.4 dB and 94.8 dB in the two microphone channels |
+| WAV export against the raw frames | identical (largest difference 0) |
+| Recording stopped with `record.py --stop` | ended `stopped`, 2.06 s, registry file removed |
+| Recording during `INPUT_REOPEN` | ended `stream reopened` after 1.75 s, nothing missed |
+
+### 6.4 What is not built yet
+
+Four parts of Section 5 are still missing. The recorder starts only now or from a time in the past; a start at the
+index of a scope trigger or at a set time, and a stop at an index, need the gateway's part, which knows those indices.
+The generator's changes and the offset $\Delta$ are not in the sidecar, since the engine does not yet publish them
+(`interfaces.md`, Section 15). The process runs at normal priority. Finally, the gateway does not yet start, list or
+stop recordings, and the page has no Record control; both belong to the gateway's and the page's owner, to whom
+`interfaces.md`, Section 15, states what the recorder offers them.
 
 ## References
 
