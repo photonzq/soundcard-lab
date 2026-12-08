@@ -517,5 +517,15 @@ elements["rta-on"].checked = false;
 fire("rta-on");
 check("unticking octave bands hides the resolution selector again (1 = hidden)", elements["rta-bands"].hidden ? 1 : 0, 1, 0);
 
+// ---- tight spectrum x-axis starting at 20 Hz -------------------------------------------------------------------------
+const axLog = sandbox.freqAxisOf(true, 48000, 48000 / 8192);
+check("log spectrum axis starts at 20 Hz", axLog.fmin, 20, 0);
+check("log spectrum axis ends at Nyquist (Hz)", axLog.fmax, 24000, 0);
+check("log spectrum axis is tight at left edge (frac(20))", axLog.frac(20), 0, 1e-12);
+check("log spectrum axis is tight at right edge (frac(24000))", axLog.frac(24000), 1, 1e-12);
+check("log spectrum axis labels 20 Hz (1 = yes)", axLog.ticks.some(t => t.f === 20 && t.label === "20") ? 1 : 0, 1, 0);
+check("RTA bands cover tightly from <=20 Hz to >=24000 Hz (1 = yes)",
+      bands[0].flo <= 20 && bands[bands.length - 1].fhi >= 24000 ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

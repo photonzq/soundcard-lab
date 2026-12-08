@@ -124,7 +124,7 @@ function drawSpectrum() {
             for (let ch = 0; ch < f.channels; ch++) {
                 if (ch === crossRow) continue;
                 const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-                const bands = octaveBands(f, d, enbw, b);
+                const bands = octaveBands(f, d, enbw, b, ax.fmin);
                 drawOctaveBands(P, ax, X, Y, bands, cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
             }
         } else {

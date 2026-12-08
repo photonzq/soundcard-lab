@@ -254,17 +254,17 @@
                 </select>
             </div>
             <details id="avg-box">
-                <summary id="avg-sum">Averaging: linear, until stopped</summary>
+                <summary id="avg-sum">Averaging: latest FFT frame only</summary>
                 <div class="form">
                     <label for="avg">Mode</label>
                     <select id="avg">
-                        <option value="linear:unbounded" selected>Linear, until stopped</option>
+                        <option value="linear:unbounded">Linear, until stopped</option>
                         <option value="linear:count">Linear, number of FFT frames</option>
                         <option value="linear:seconds">Linear, duration</option>
                         <option value="exponential:count">Exponential, time constant in FFT frames</option>
                         <option value="exponential:seconds">Exponential, time constant in seconds</option>
                         <option value="peak:unbounded">Peak hold</option>
-                        <option value="none:unbounded">None (latest FFT frame)</option>
+                        <option value="none:unbounded" selected>None (latest FFT frame)</option>
                     </select>
                     <label for="avg-count" data-avglen="count">FFT frames</label>
                     <input id="avg-count" data-avglen="count" type="number" min="1" step="1" value="100">

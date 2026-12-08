@@ -169,7 +169,7 @@ class Gateway:
                           "pixels": 1200}
         self.scope_state = "running"  # running, armed (single: waiting), stopped
         self.sgram_cfg = {"nfft": 2048, "window": "hann", "overlap": 0.75, "channel": 0}
-        self.spec_cfg = {"nfft": 8192, "window": "flattop", "overlap": 0.5, "average": "linear",
+        self.spec_cfg = {"nfft": 8192, "window": "flattop", "overlap": 0.5, "average": "none",
                          "length_by": "unbounded", "count": 100, "seconds": 1.0, "cross": "off", "pair": [0, 1],
                          "hold": False}
         self.meas_cfg = {"f_lo": 20.0, "f_hi": 20000.0, "harmonics": 9}

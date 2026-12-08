@@ -102,10 +102,11 @@ function fmt(v, step) {
     return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d).replace("-", "−");
 }
 
-// A frequency axis from 0 (linear) or 10 Hz (logarithmic) to half the sample rate: range, position of a frequency as a
+// A frequency axis from 0 (linear) or 20 Hz (logarithmic) to half the sample rate: range, position of a frequency as a
 // fraction of the axis, the frequency at a fraction, and the grid lines with their labels.
-function freqAxisOf(log, rate, df) {
-    const fmax = rate / 2, fmin = log ? Math.max(10, df) : 0;
+function freqAxisOf(log, rate, df, fminOpt) {
+    const fmax = rate / 2;
+    const fmin = log ? Math.max(fminOpt > 0 ? fminOpt : 20, df) : (fminOpt > 0 ? fminOpt : 0);
     const lmin = Math.log10(fmin), lmax = Math.log10(fmax);
     const ax = {
         log, fmin, fmax,
@@ -117,13 +118,14 @@ function freqAxisOf(log, rate, df) {
         for (let dec = Math.floor(lmin); dec <= Math.ceil(lmax); dec++) {
             for (let k = 1; k <= 9; k++) {
                 const f = k * Math.pow(10, dec);
-                if (f < fmin || f > fmax) continue;
-                ax.ticks.push({f, label: k === 1 ? (f >= 1000 ? (f / 1000) + "k" : String(f)) : null});
+                if (f < fmin * (1 - 1e-9) || f > fmax * (1 + 1e-9)) continue;
+                const labeled = k === 1 || (dec === 1 && k === 2);
+                ax.ticks.push({f, label: labeled ? (f >= 1000 ? (f / 1000) + "k" : String(f)) : null});
             }
         }
     } else {
         const st = niceStep(fmax - fmin, 10);
-        for (let f = 0; f <= fmax + 1e-9; f += st)
+        for (let f = Math.ceil(fmin / st) * st; f <= fmax + 1e-9; f += st)
             ax.ticks.push({f, label: f >= 1000 ? fmt(f / 1000, st / 1000) + "k" : fmt(f, st)});
     }
     return ax;
@@ -165,7 +167,16 @@ function spectrumPath(P, ax, X, Y, f, d, gaps) {
     };
     for (let i = 0; i < f.points; i++) {
         const fr = f.x0 + i * f.dx;
-        if (fr < ax.fmin || fr > ax.fmax) continue;
+        if (fr < ax.fmin) continue;
+        if (fr > ax.fmax) break;
+        if (!started && col === null && i > 0 && fr > ax.fmin) {
+            const f0 = f.x0 + (i - 1) * f.dx;
+            if (f0 < ax.fmin && (!gaps || (d[i - 1] > -299 && d[i] > -299))) {
+                const v0 = d[i - 1] + (d[i] - d[i - 1]) * (ax.fmin - f0) / (fr - f0);
+                c.moveTo(P.m.l, P.m.t + Y(v0));
+                started = true;
+            }
+        }
         if (gaps && d[i] <= -299) {
             flush();
             col = null;
@@ -181,11 +192,11 @@ function spectrumPath(P, ax, X, Y, f, d, gaps) {
 
 // Integrate one spectrum row d (dBFS per bin, sine-scaled) into IEC 61260-1 base-10 fractional-octave bands
 // (1, 3, 6, 12 or 24 bands per octave). Matches scm_client.processing.fractional_octave_bands.
-function octaveBands(f, d, enbwBins, bandsPerOctave) {
+function octaveBands(f, d, enbwBins, bandsPerOctave, fminOpt) {
     const b = Math.max(1, bandsPerOctave | 0);
     const df = f.dx;
     if (!(df > 0) || !(enbwBins > 0) || f.points < 2) return [];
-    const fmin = Math.max(10, df);
+    const fmin = Math.max(fminOpt > 0 ? fminOpt : 20, df);
     const fmax = (f.points - 1) * df;
     if (fmin >= fmax) return [];
     const G = Math.pow(10, 0.3), lnG = Math.log(G);
@@ -197,13 +208,13 @@ function octaveBands(f, d, enbwBins, bandsPerOctave) {
     for (let m = mMin; m <= mMax; m++) {
         const fc = 1000 * Math.pow(G, (m + shift) / b);
         const flo = fc / half, fhi = fc * half;
-        if (fc < fmin || fhi > fmax) continue;
+        if (fhi <= fmin || flo >= fmax) continue;
         const k0 = Math.max(1, Math.floor(flo / df - 0.5));
         const k1 = Math.min(f.points - 1, Math.ceil(fhi / df + 0.5));
         if (k0 > k1) continue;
         let sum = 0;
         for (let k = k0; k <= k1; k++) {
-            const ov = Math.max(0, Math.min((k + 0.5) * df, fhi) - Math.max((k - 0.5) * df, flo)) / df;
+            const ov = Math.max(0, Math.min((k + 0.5) * df, Math.min(fhi, fmax)) - Math.max((k - 0.5) * df, Math.max(flo, 0))) / df;
             if (ov > 0 && d[k] > -299) sum += ov * Math.pow(10, d[k] / 10);
         }
         const db = 10 * Math.log10(Math.max(sum / enbwBins, 1e-30));
