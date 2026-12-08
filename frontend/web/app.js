@@ -79,6 +79,29 @@ function drawScope() {
     P.frame(xUnit, "FS");
 }
 
+const WINDOW_ENBW = {rect: 1.0, hann: 1.5, blackmanharris: 2.004352935723232,
+                     flattop: 3.770290104008657, blackmanharris7: 2.631905310326395};
+
+function spectrumEnbw() {
+    if (state && state.spectrum && state.spectrum.enbw_bins > 0) return state.spectrum.enbw_bins;
+    return WINDOW_ENBW[$("window").value] || 1.5;
+}
+
+function updateSpecInfo() {
+    const bin = state && state.spectrum && state.spectrum.bin_hz;
+    if ($("rta-on").checked) {
+        const b = parseInt($("rta-bands").value, 10) || 3;
+        $("spec-info").textContent = bin ? `1/${b} octave bands (bin width ${bin.toFixed(3)} Hz)` : `1/${b} octave bands`;
+    } else if (bin) {
+        $("spec-info").textContent = `bin width ${bin.toFixed(3)} Hz`;
+    }
+}
+
+function rtaFields() {
+    showFields("rta", $("rta-on").checked ? "on" : "");
+    updateSpecInfo();
+}
+
 function drawSpectrum() {
     const P = specPlot, c = P.ctx;
     if (!P.visible) return;
@@ -95,14 +118,25 @@ function drawSpectrum() {
     if (specFrame) {
         const f = specFrame;
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;  // the cross-spectrum comes last
-        for (let ch = 0; ch < f.channels; ch++) {
-            const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-            c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
-            c.lineWidth = 1;
-            // Several bins in one pixel column: the column's lowest and highest value; the cross row's values
-            // that are not positive (real part) leave a gap.
-            spectrumPath(P, ax, X, Y, f, d, ch === crossRow);
-            c.stroke();
+        if ($("rta-on").checked) {
+            const b = parseInt($("rta-bands").value, 10) || 3;
+            const enbw = spectrumEnbw();
+            for (let ch = 0; ch < f.channels; ch++) {
+                if (ch === crossRow) continue;
+                const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
+                const bands = octaveBands(f, d, enbw, b);
+                drawOctaveBands(P, ax, X, Y, bands, cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
+            }
+        } else {
+            for (let ch = 0; ch < f.channels; ch++) {
+                const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
+                c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
+                c.lineWidth = 1;
+                // Several bins in one pixel column: the column's lowest and highest value; the cross row's values
+                // that are not positive (real part) leave a gap.
+                spectrumPath(P, ax, X, Y, f, d, ch === crossRow);
+                c.stroke();
+            }
         }
     }
     P.unclip();
@@ -745,7 +779,7 @@ function showState(m) {
     $("events").innerHTML = m.events.length ? m.events.slice().reverse().map(ev =>
         `<div>${ev.number}: ${esc(ev.name)}, stream ${ev.stream}, index ${ev.index}` +
         (ev.arg0 ? `, ${ev.arg0}` : "") + `</div>`).join("") : "none";
-    if (m.spectrum.bin_hz) $("spec-info").textContent = `bin width ${m.spectrum.bin_hz.toFixed(3)} Hz`;
+    updateSpecInfo();
     requestDraw();
 }
 
@@ -895,6 +929,8 @@ $("avg").addEventListener("change", () => { averagingInputs(); sendSpectrum(); }
 $("avg-restart").addEventListener("click", () => sendSpectrum({action: "restart"}));
 $("avg-hold").addEventListener("click", () => sendSpectrum({action: lastHold ? "continue" : "stop"}));
 ["cross", "cross-a", "cross-b"].forEach(id => $(id).addEventListener("change", () => crossFields()));
+$("rta-on").addEventListener("change", () => { rtaFields(); requestDraw(); });
+$("rta-bands").addEventListener("change", () => { updateSpecInfo(); requestDraw(); });
 ["sg-nfft", "sg-window", "sg-overlap", "sg-chan"].forEach(id => $(id).addEventListener("change", sendSpectrogram));
 $("sg-history").addEventListener("change", () => {
     if (sg.bins) sgReset(sg.bins, sg.dx, sg.rowInterval, sg.channel);  // a new length starts empty
@@ -993,6 +1029,7 @@ $("tone-lock-bin").addEventListener("change", () => sendTone(!!(state && state.t
 
 averagingInputs();
 crossFields();
+rtaFields();
 triggerFields();
 showFields("kind", $("src-kind").value);
 rememberBoxes();

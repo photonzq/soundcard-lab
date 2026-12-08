@@ -242,6 +242,16 @@
                     <option value="-80">−80 dBFS</option>
                     <option value="-60">−60 dBFS</option>
                 </select>
+                <label for="rta-on">Octave bands (RTA)</label>
+                <input id="rta-on" type="checkbox">
+                <label for="rta-bands" data-rta="on">Resolution</label>
+                <select id="rta-bands" data-rta="on">
+                    <option value="1">1/1 octave</option>
+                    <option value="3" selected>1/3 octave</option>
+                    <option value="6">1/6 octave</option>
+                    <option value="12">1/12 octave</option>
+                    <option value="24">1/24 octave</option>
+                </select>
             </div>
             <details id="avg-box">
                 <summary id="avg-sum">Averaging: linear, until stopped</summary>

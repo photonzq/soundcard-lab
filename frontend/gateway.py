@@ -29,7 +29,7 @@ from scm_client.engine import DeviceList, Engine, EngineGone, StreamMapping
 from scm_client.fra import ImpulseResponse
 from scm_client.monitor import OutputMonitor
 from scm_client.processing import (AVERAGE_MODES, CROSS_KINDS, LENGTHS, LOBE_HALF_WIDTH, WINDOWS, Scope, Spectrogram,
-                                   Spectrum, hop_from_overlap, segments_for_seconds, snap_to_fft_bin)
+                                   Spectrum, hop_from_overlap, segments_for_seconds, snap_to_fft_bin, window_enbw_bins)
 from scm_client.reader import StreamReader, copy_range
 from scm_client.results import ResultsMapping
 
@@ -718,7 +718,8 @@ class Gateway:
             c = self.spec_cfg
             fs = self.stream.rate
             m["spectrum"].update(bin_hz=fs / c["nfft"], target=self._spectrum_count(fs),
-                                 hop=hop_from_overlap(c["nfft"], c["overlap"]))
+                                 hop=hop_from_overlap(c["nfft"], c["overlap"]),
+                                 enbw_bins=window_enbw_bins(c["window"]))
             if self.results is None and self.spectrum is not None:
                 m["spectrum"].update(hold=self.spectrum.hold, complete=self.spectrum.complete)
         if self.outmon is not None:

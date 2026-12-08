@@ -35,6 +35,12 @@ def snap_to_fft_bin(freq_hz, fs, nfft):
     return k * fs / nfft, k
 
 
+def window_enbw_bins(kind):
+    """Equivalent noise bandwidth of a periodic cosine-sum window, in bins."""
+    a = WINDOWS[kind]
+    return 1.0 + sum(ak * ak for ak in a[1:]) / (2.0 * a[0] * a[0])
+
+
 def window(kind, n):
     """Periodic ("DFT-even") cosine-sum window of n samples."""
     a = WINDOWS[kind]
@@ -560,3 +566,50 @@ class Spectrum:
         f = float(np.sum(np.arange(a, b) * lobe) / total * df) if total > 0 else k * df
         level = 10.0 * np.log10(max(total / self.enbw_bins, 1e-30) / 0.5)
         return {"freq_hz": f, "level_dbfs": float(level)}
+
+
+def fractional_octave_bands(p, fs, nfft, enbw_bins, bands_per_octave=3, f_min=10.0, f_max=None):
+    """Integrate one-sided FFT bin powers p (bins 0 .. nfft/2, sine-scaled FS^2) into IEC 61260-1 base-10
+    fractional-octave bands (1, 3, 6, 12 or 24 bands per octave).
+
+    Returns (fc, f_lo, f_hi, level_dbfs) as 1-D float64 arrays for all bands whose centre >= max(f_min, df) and
+    upper edge <= f_max (default fs / 2). Fractional bin overlap at each band edge conserves total power across
+    adjacent bands, so a full-scale sine reads 0 dBFS in its band, white noise rises at +3.01 dB/octave, and pink
+    noise is flat."""
+    b = int(bands_per_octave)
+    if b < 1 or fs <= 0 or nfft < 4 or enbw_bins <= 0:
+        empty = np.zeros(0, dtype=np.float64)
+        return empty, empty, empty, empty
+    p = np.asarray(p, dtype=np.float64)
+    df = float(fs) / float(nfft)
+    f_lo_lim = max(float(f_min), df)
+    f_hi_lim = float(fs) / 2.0 if f_max is None else min(float(f_max), float(fs) / 2.0)
+    if f_lo_lim >= f_hi_lim:
+        empty = np.zeros(0, dtype=np.float64)
+        return empty, empty, empty, empty
+    g = 10.0 ** 0.3  # IEC 61260-1 exact base-10 octave ratio (10^(3/10))
+    half = g ** (0.5 / b)
+    even_shift = 0.5 if (b % 2 == 0) else 0.0
+    m_min = int(math.floor(b * math.log(f_lo_lim / 1000.0, g) - even_shift)) - 1
+    m_max = int(math.ceil(b * math.log(f_hi_lim / 1000.0, g) - even_shift)) + 1
+    fcs, flos, fhis, dbs = [], [], [], []
+    n_bins = len(p)
+    for m in range(m_min, m_max + 1):
+        fc = 1000.0 * (g ** ((m + even_shift) / b))
+        flo = fc / half
+        fhi = fc * half
+        if fc < f_lo_lim or fhi > f_hi_lim:
+            continue
+        k0 = max(1, int(math.floor(flo / df - 0.5)))
+        k1 = min(n_bins - 1, int(math.ceil(fhi / df + 0.5)))
+        if k0 > k1:
+            continue
+        ks = np.arange(k0, k1 + 1, dtype=np.float64)
+        ov = np.maximum(0.0, np.minimum((ks + 0.5) * df, fhi) - np.maximum((ks - 0.5) * df, flo)) / df
+        power = float(np.dot(ov, p[k0:k1 + 1])) / float(enbw_bins)
+        fcs.append(fc)
+        flos.append(flo)
+        fhis.append(fhi)
+        dbs.append(10.0 * math.log10(max(power, 0.5e-30) / 0.5))
+    return (np.array(fcs, dtype=np.float64), np.array(flos, dtype=np.float64),
+            np.array(fhis, dtype=np.float64), np.array(dbs, dtype=np.float64))

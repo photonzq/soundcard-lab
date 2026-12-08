@@ -178,3 +178,67 @@ function spectrumPath(P, ax, X, Y, f, d, gaps) {
     }
     flush();
 }
+
+// Integrate one spectrum row d (dBFS per bin, sine-scaled) into IEC 61260-1 base-10 fractional-octave bands
+// (1, 3, 6, 12 or 24 bands per octave). Matches scm_client.processing.fractional_octave_bands.
+function octaveBands(f, d, enbwBins, bandsPerOctave) {
+    const b = Math.max(1, bandsPerOctave | 0);
+    const df = f.dx;
+    if (!(df > 0) || !(enbwBins > 0) || f.points < 2) return [];
+    const fmin = Math.max(10, df);
+    const fmax = (f.points - 1) * df;
+    if (fmin >= fmax) return [];
+    const G = Math.pow(10, 0.3), lnG = Math.log(G);
+    const half = Math.pow(G, 0.5 / b);
+    const shift = (b % 2 === 0) ? 0.5 : 0;
+    const mMin = Math.floor(b * Math.log(fmin / 1000) / lnG - shift) - 1;
+    const mMax = Math.ceil(b * Math.log(fmax / 1000) / lnG - shift) + 1;
+    const bands = [];
+    for (let m = mMin; m <= mMax; m++) {
+        const fc = 1000 * Math.pow(G, (m + shift) / b);
+        const flo = fc / half, fhi = fc * half;
+        if (fc < fmin || fhi > fmax) continue;
+        const k0 = Math.max(1, Math.floor(flo / df - 0.5));
+        const k1 = Math.min(f.points - 1, Math.ceil(fhi / df + 0.5));
+        if (k0 > k1) continue;
+        let sum = 0;
+        for (let k = k0; k <= k1; k++) {
+            const ov = Math.max(0, Math.min((k + 0.5) * df, fhi) - Math.max((k - 0.5) * df, flo)) / df;
+            if (ov > 0 && d[k] > -299) sum += ov * Math.pow(10, d[k] / 10);
+        }
+        const db = 10 * Math.log10(Math.max(sum / enbwBins, 1e-30));
+        bands.push({fc, flo, fhi, db});
+    }
+    return bands;
+}
+
+// Draw fractional-octave bands as translucent bars with a stepped top outline.
+function drawOctaveBands(P, ax, X, Y, bands, color, fillAlpha) {
+    const c = P.ctx;
+    if (!bands.length) return;
+    if (fillAlpha > 0) {
+        c.save();
+        c.fillStyle = color;
+        c.globalAlpha = fillAlpha;
+        for (const b of bands) {
+            const lo = Math.max(b.flo, ax.fmin), hi = Math.min(b.fhi, ax.fmax);
+            if (hi <= lo) continue;
+            const x0 = P.m.l + X(lo), x1 = P.m.l + X(hi);
+            const y = Math.min(P.m.t + P.ph, Math.max(P.m.t, P.m.t + Y(b.db)));
+            c.fillRect(x0, y, Math.max(1, x1 - x0), P.m.t + P.ph - y);
+        }
+        c.restore();
+    }
+    c.strokeStyle = color;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    let started = false;
+    for (const b of bands) {
+        const lo = Math.max(b.flo, ax.fmin), hi = Math.min(b.fhi, ax.fmax);
+        if (hi <= lo) continue;
+        const x0 = P.m.l + X(lo), x1 = P.m.l + X(hi), y = P.m.t + Y(b.db);
+        if (!started) { c.moveTo(x0, y); started = true; } else c.lineTo(x0, y);
+        c.lineTo(x1, y);
+    }
+    if (started) c.stroke();
+}

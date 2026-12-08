@@ -496,5 +496,26 @@ deliver(JSON.stringify(lockedState));
 check("locked playing tone shows bin number in status (1 = yes)",
       elements["tone-state"].innerHTML.includes("bin 171") && elements["tone-lock-bin"].checked ? 1 : 0, 1, 0);
 
+// ---- fractional-octave RTA bands (optional, enabled with a tick) -----------------------------------------------------
+check("RTA resolution hidden while octave bands are unticked (1 = hidden)", elements["rta-bands"].hidden ? 1 : 0, 1, 0);
+elements["rta-on"].checked = true;
+fire("rta-on");
+check("ticking octave bands shows the resolution selector (1 = shown)", elements["rta-bands"].hidden ? 0 : 1, 1, 0);
+check("spec-info states 1/3 octave bands (1 = yes)", elements["spec-info"].textContent.includes("1/3 octave bands") ? 1 : 0, 1, 0);
+// Deliver a spectrum frame with a 0 dBFS bin at 1 kHz (rect window, enbw = 1) and check the 1 kHz 1/3-octave band.
+const nfftRta = 4096, dfRta = 48000 / nfftRta, k1k = Math.round(1000 / dfRta);
+const specVals = new Float32Array(nfftRta / 2 + 1).fill(-180);
+specVals[k1k] = 0;
+const bands = sandbox.octaveBands({x0: 0, dx: dfRta, points: specVals.length}, specVals, 1.0, 3);
+const b1k = bands.reduce((best, b) => Math.abs(b.fc - 1000) < Math.abs(best.fc - 1000) ? b : best, bands[0]);
+check("JS octaveBands: 1 kHz 0 dBFS bin reads 0 dBFS in 1/3-oct band", b1k.db, 0, 0.01);
+elements["rta-bands"].value = "12";
+fire("rta-bands");
+check("changing RTA resolution updates spec-info to 1/12 octave bands (1 = yes)",
+      elements["spec-info"].textContent.includes("1/12 octave bands") ? 1 : 0, 1, 0);
+elements["rta-on"].checked = false;
+fire("rta-on");
+check("unticking octave bands hides the resolution selector again (1 = hidden)", elements["rta-bands"].hidden ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

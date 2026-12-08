@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
 from scm_client.monitor import OutputMonitor  # noqa: E402
-from scm_client.processing import Scope, Spectrogram, Spectrum, segments_for_seconds, snap_to_fft_bin, window  # noqa: E402
+from scm_client.processing import (Scope, Spectrogram, Spectrum, fractional_octave_bands, segments_for_seconds,
+                                   snap_to_fft_bin, window, window_enbw_bins)  # noqa: E402
 
 FAILED = []
 
@@ -584,11 +585,50 @@ def check_tone_bin_lock():
     check("snapped tone on rect window: adjacent bin below -120 dBFS", float(db[0, k_snap + 1] < -120.0), 1.0, 0.0)
 
 
+def check_fractional_octave():
+    print("fractional-octave bands")
+    fs, nfft = 48000, 8192
+    for kind in ("rect", "hann", "blackmanharris", "flattop", "blackmanharris7"):
+        sp = Spectrum(fs, 1)
+        sp.configure(nfft=nfft, window_kind=kind)
+        check(f"window_enbw_bins({kind}) matches Spectrum.enbw_bins", window_enbw_bins(kind), sp.enbw_bins, 1e-12)
+    # 0 dBFS sine at 1 kHz (Hann window) reads 0 dBFS in the 1 kHz 1/3-octave band.
+    t = np.arange(nfft * 2) / fs
+    x = np.sin(2 * np.pi * 1000.0 * t).astype(np.float32)[:, None]
+    sp = Spectrum(fs, 1)
+    sp.configure(nfft=nfft, window_kind="hann", overlap=0.5)
+    sp.feed(0, x, [(0, len(x), False)])
+    p = sp.power()[0]
+    fc, flo, fhi, db = fractional_octave_bands(p, fs, nfft, sp.enbw_bins, bands_per_octave=3)
+    i1k = int(np.argmin(np.abs(fc - 1000.0)))
+    check("1 kHz 1/3-oct band centre (Hz)", float(fc[i1k]), 1000.0, 1e-9)
+    check("0 dBFS 1 kHz sine reads 0 dBFS in its 1/3-oct band", float(db[i1k]), 0.0, 0.01)
+    # Flat white noise power spectrum: 1/3-octave bands rise by 10 log10(G) = 3.0 dB per IEC base-10 octave.
+    n_bins = nfft // 2 + 1
+    p_white = np.full(n_bins, 1e-4, dtype=np.float64)
+    p_white[0] = 0.0
+    fc_w, _, _, db_w = fractional_octave_bands(p_white, fs, nfft, 1.0, bands_per_octave=3)
+    i500 = int(np.argmin(np.abs(fc_w - 500.0)))
+    i1000 = int(np.argmin(np.abs(fc_w - 1000.0)))
+    i4000 = int(np.argmin(np.abs(fc_w - 4000.0)))
+    check("white noise: +3.0 dB per base-10 octave (1000 vs 500 Hz)", float(db_w[i1000] - db_w[i500]), 3.0, 1e-6)
+    check("white noise: +6.0 dB over two base-10 octaves (4000 vs 1000 Hz)", float(db_w[i4000] - db_w[i1000]), 6.0, 1e-6)
+    # 1/f pink noise power spectrum: 1/3- and 1/12-octave bands are flat across 200 Hz .. 10 kHz.
+    freqs = np.arange(n_bins, dtype=np.float64) * (fs / nfft)
+    p_pink = np.zeros(n_bins, dtype=np.float64)
+    p_pink[1:] = 1.0 / freqs[1:]
+    for b in (3, 12):
+        fc_p, _, _, db_p = fractional_octave_bands(p_pink, fs, nfft, 1.0, bands_per_octave=b)
+        mid = db_p[(fc_p >= 200.0) & (fc_p <= 10000.0)]
+        check(f"pink noise 1/{b}-oct flatness across 200 Hz..10 kHz (max-min dB)", float(mid.max() - mid.min()), 0.0, 0.05)
+
+
 def main():
     check_spectrum()
     check_averaging()
     check_cross_spectrum()
     check_tone_bin_lock()
+    check_fractional_octave()
     check_scope()
     check_scope_controls()
     check_spectrogram()

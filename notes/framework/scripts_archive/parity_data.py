@@ -31,7 +31,7 @@ AREAS = [
         ("Oscilloscope with trigger",            "Y N Y Y  P Y Y N N  Y Y P  N P N P", "B"),
         ("Measurements on the trace",            "Y N P P  Y Y Y N N  N Y P  P N N N", "B"),
         ("Averaged FFT spectrum",                "Y Y Y Y  Y Y Y Y P  Y P Y  Y P N Y", "B"),
-        ("Fractional-octave bands",              "Y Y N Y  Y Y Y Y N  N N P  P Y N P", "T"),
+        ("Fractional-octave bands",              "Y Y N Y  Y Y Y Y N  N N P  P Y N P", "B"),
         ("Zoom FFT or chosen frequencies",       "Y N P N  P P N N N  Y N P  N N N P", "T"),
         ("Spectrogram or waterfall",             "Y P Y Y  Y Y Y Y N  Y Y N  Y Y N Y", "B"),
         ("Frequency counter",                    "Y N Y Y  P P Y P N  Y P P  N P N N", "B"),
