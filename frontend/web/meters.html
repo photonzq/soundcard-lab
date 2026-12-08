@@ -8,10 +8,10 @@
 <link rel="stylesheet" href="/static/style.css">
 <style>
 /* Layout only: the panels' grid, the value's size and the panel's parts (notes/framework/interfaces.md, Section 19). */
-main.meters-main { flex-direction: column; overflow-y: auto; }
+main.meters-main { flex-direction: column; overflow: hidden; }
 .meter-tools { flex: none; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.meter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; align-content: start;
-    align-items: start; }
+.meter-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; align-content: start; align-items: start; }
 .meter { display: flex; flex-direction: column; gap: 2px; min-height: 0; }
 .meter.dragging { opacity: 0.4; }
 .meter-head { display: flex; align-items: center; gap: 4px; cursor: grab; }
@@ -20,6 +20,13 @@ main.meters-main { flex-direction: column; overflow-y: auto; }
 .meter-value .unit { font-size: 16px; margin-left: 6px; }
 .meter canvas { flex: none; width: 100%; height: 40px; }
 .meter-settings { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; margin-top: 4px; }
+.trend { flex: none; }
+.trend-body { display: flex; flex-direction: column; gap: 8px; height: 36vh; min-height: 220px; margin-top: 8px; }
+.trend-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.trend-list { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; min-height: 20px; }
+.trace-chip { display: inline-flex; align-items: center; gap: 6px; }
+.trace-chip .swatch { display: inline-block; width: 16px; height: 3px; }
+.trend-body canvas { flex: 1; min-height: 0; }
 </style>
 </head>
 <body>
@@ -61,6 +68,35 @@ main.meters-main { flex-direction: column; overflow-y: auto; }
         <span id="mt-info" class="small"></span>
     </div>
     <div id="mt-grid" class="meter-grid"></div>
+    <section class="panel trend">
+        <details id="mt-trend-box" open>
+            <summary id="mt-tr-sum">Trend plot</summary>
+            <div class="trend-body">
+                <div class="trend-tools">
+                    <label for="mt-tr-ch">Add a trace</label>
+                    <select id="mt-tr-ch" aria-label="Channel of the new trace"></select>
+                    <select id="mt-tr-reading" aria-label="Reading of the new trace"></select>
+                    <select id="mt-tr-weighting" aria-label="Frequency weighting of the new trace" hidden></select>
+                    <select id="mt-tr-time" aria-label="Time weighting of the new trace" hidden></select>
+                    <select id="mt-tr-unit" aria-label="Unit of the new trace"></select>
+                    <button type="button" id="mt-tr-add">Add trace</button>
+                    <label for="mt-tr-span">Show the last</label>
+                    <select id="mt-tr-span">
+                        <option value="30">30 s</option>
+                        <option value="60" selected>1 min</option>
+                        <option value="300">5 min</option>
+                        <option value="900">15 min</option>
+                        <option value="3600">1 h</option>
+                    </select>
+                    <button type="button" id="mt-tr-clear">Clear</button>
+                    <button type="button" id="mt-tr-csv">Save CSV</button>
+                    <span id="mt-tr-info" class="small" role="status"></span>
+                </div>
+                <div id="mt-tr-list" class="trend-list small"></div>
+                <canvas id="mt-tr-plot"></canvas>
+            </div>
+        </details>
+    </section>
 </main>
 <script src="/static/plot.js"></script>
 <script src="/static/meters.js"></script>

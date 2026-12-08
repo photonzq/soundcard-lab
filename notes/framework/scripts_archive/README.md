@@ -85,3 +85,6 @@ to edit as their argument.
 | `edit_meters_header.py` | `frontend/web/meters.html`: the shared header (page links, indicators, `header.js`). The page's later layout fixes (a column layout, panels of their own height) and the short panel titles in `meters.js` were made by short snippets run once, not kept. | Historical |
 | `edit_pages_header_meters.py` | `frontend/checks/pages_header_check.py`: `/meters` among the pages. | Historical |
 | `edit_meters_check.py` | `frontend/checks/meters_page_check.js`: the channel chosen before adding the peak and crest panels, and a Leq value away from a rounding edge. | Historical |
+| `edit_meters_trend.py` | `frontend/web/meters.html` and `meters.js`: the trend plot at the bottom of the Meters page (traces against time, two axes, an hour kept, CSV) and a panel's Add to trend button. | Historical |
+| `edit_meters_check_trend.py` | `frontend/checks/meters_page_check.js`: a stand-in clock, animation frames and canvas size, and the checks of the trend plot. | Historical |
+| `edit_docs_trend.py` | `../interfaces.md` (Section 19.4), `../framework_plan.md` (Section 23, Figure 37, Tables 41 and 42) and `frontend/README.md`: the trend plot. | Historical |

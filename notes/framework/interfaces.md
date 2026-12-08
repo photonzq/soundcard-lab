@@ -1709,6 +1709,20 @@ for a sound level ("Ch 1 · LAF") and spells the reading out in its tooltip. Che
 runs the script in Node against a stand-in document; `meters_page_render_check.py` runs the page in a headless Edge
 against the engine and the gateway.
 
+The bottom of the page holds a trend plot in a folding box: chosen readings as traces against time. A trace is added
+from the box's own controls (channel, reading, the weighting and time weighting of a sound level, unit) or with a
+panel's "Add to trend" button, and removed with the cross beside its name. The plot takes at most six traces, in
+the six colours of Section 9 (`--ch1` to `--ch4`, `--cross` and `--marker`), on at most two vertical axes, one per
+unit, the first unit's on the left; it refuses a trace that would need a third unit, a seventh trace, or one already
+plotted, and says why. Each trace keeps the values of the last hour, stamped with the browser's clock when their
+message arrived: the engine's readings once per meters message, those from `readout` five times a second, whether
+or not the main page's traces have moved on. The plot shows the last 30 s, 1 min, 5 min, 15 min or 1 h; where
+several values fall in one pixel column it draws their lowest and highest, and a missing value leaves a gap. Clear
+empties the traces; Save CSV writes every value as a file from the browser, one row per value in time order
+(`time_utc`, `seconds` from the first value, the trace in words, `value`, `unit`). The traces and the span are kept
+with the panels in local storage, the values are not. With nothing stored, the plot shows the rms value and
+$L_\mathrm{AF}$ of channel 1.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme
