@@ -619,6 +619,10 @@ int main(int argc, char** argv) {
         live_ready = false;
         scope.set = false;
         host_close_results(&host);
+        // The lock-in stream goes with the live processing it serves, so that a failed live_attach leaves no stale
+        // stream behind; a successful one creates a fresh stream and sets the kept demodulators again.
+        host_close_lockin_stream(&host);
+        lockin_stream_rate = 0;
     };
     if (in.slot >= 0 && !live_attach()) return 1;
 

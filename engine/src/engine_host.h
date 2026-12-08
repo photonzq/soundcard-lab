@@ -89,6 +89,11 @@ void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_po
 // client that still holds it keeps it until it lets go; the next host_create_results uses a new name.
 void host_close_results(EngineHost* h);
 
+// Close the lock-in stream, if there is one (with the live processing it serves, before a reopen of the input). A
+// client that still holds it keeps it until it lets go; the next host_create_lockin_stream uses a new generation
+// and so a new name.
+void host_close_lockin_stream(EngineHost* h);
+
 // Create a lock-in stream mapping (2 * kMaxDemods channels at `rate` frames per second, ring_seconds long) under a fresh
 // name, closing the previous one (a client that still holds it keeps it until it lets go). Returns its views, or null;
 // its name is h->lockin_map.name and its generation h->lockin_generation. Call it again when the bank's rate changes,

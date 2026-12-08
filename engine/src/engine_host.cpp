@@ -172,6 +172,12 @@ void host_close_results(EngineHost* h) {
     h->state.results_mapping[0] = 0;
 }
 
+void host_close_lockin_stream(EngineHost* h) {
+    if (h->lockin_map.base) shm_close(&h->lockin_map);
+    std::memset(&h->lockin_map, 0, sizeof(h->lockin_map));
+    std::memset(&h->lockin_views, 0, sizeof(h->lockin_views));  // lockin_generation stays: the next name is new
+}
+
 StreamViews* host_create_lockin_stream(EngineHost* h, uint32_t rate, double ring_seconds, char* err, size_t errlen) {
     const uint32_t ch = 2 * kMaxDemods;
     uint64_t cap = 1024;
