@@ -19,7 +19,7 @@ const impulseMode = () => method.value === "impulse";
 
 const plots = [
     {id: "magnitude", unit: "dB", rows: [1, 3]},
-    {id: "phase", unit: "°", rows: [2, 4], limits: [-180, 180]},
+    {id: "phase", unit: "°", rows: [2, 4]},
     {id: "coherence", unit: "γ²", rows: [5], limits: [0, 1]},
 ].map(config => ({
     ...config,
@@ -152,14 +152,13 @@ async function loadImpulse(data) {
     const first = data.first_frame * msPerFrame, end = data.end_frame * msPerFrame;
     const peak = data.peak_frame * msPerFrame;
     const left = el("gate-start"), right = el("gate-end");
-    left.min = right.min = first;
-    left.max = right.max = end;
-    left.value = Math.max(first, peak - 5);
-    right.value = Math.min(end, peak + 50);
+    left.min = right.min = first.toFixed(3);
+    left.max = right.max = end.toFixed(3);
+    left.value = Math.max(first, peak - 5).toFixed(3);
+    right.value = Math.min(end, peak + 50).toFixed(3);
     el("gate-taper").value = Math.min(1, (Number(right.value) - Number(left.value)) / 2);
     el("gate-message").textContent = "";
     el("at-peak").checked = false;
-    el("wav").href = url + "?wav=1";
     fullImpulse = false;
     displayResult();
     if (impulseMode()) requestGate();
@@ -223,6 +222,33 @@ function drawImpulse() {
     el("zoom").textContent = fullImpulse ? "Fit gate" : "Full record";
 }
 
+function unwrapPhase(values, anchor) {
+    let previous = null;
+    let offset = 0;
+    const phase = values.map(value => {
+        if (!Number.isFinite(value)) {
+            previous = null;
+            offset = 0;
+            return null;
+        }
+        if (previous !== null) {
+            const jump = value - previous;
+            if (jump > 180) offset -= 360;
+            if (jump < -180) offset += 360;
+        }
+        previous = value;
+        return value + offset;
+    });
+    if (anchor >= 0 && Number.isFinite(phase[anchor])) {
+        const branch = phase[anchor] - values[anchor];
+        let first = anchor, end = anchor + 1;
+        while (first > 0 && phase[first - 1] !== null) --first;
+        while (end < phase.length && phase[end] !== null) ++end;
+        for (let i = first; i < end; ++i) phase[i] -= branch;
+    }
+    return phase;
+}
+
 function redraw() {
     for (const item of plots) {
         const p = item.plot;
@@ -237,18 +263,23 @@ function redraw() {
         const frequencies = rows[0];
         const swept = result.method === "impulse";
         const dual = result.reference >= 0 && !swept;
-        const traceRows = item.rows.filter((_, i) => i === 0 || dual);
-        const values = traceRows.flatMap(i => rows[i]).filter(Number.isFinite);
+        const phase = item.id === "phase";
+        const wrapped = phase && el("wrap-phase").checked;
+        const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
+        const traces = item.rows.slice(0, dual ? 2 : 1).map(row =>
+            phase && !wrapped ? unwrapPhase(rows[row], anchor) : rows[row]);
+        const values = traces.flat().filter(Number.isFinite);
         const fMin = swept ? result.low_hz : frequencies[0], fMax = swept ? result.high_hz : frequencies.at(-1);
         const lo = Math.log10(fMin), hi = Math.log10(fMax);
         const xpos = f => p.pw * (Math.log10(f) - lo) / (hi - lo);
-        let domain = item.limits;
-        let dy = item.unit === "°" ? 90 : 0.25;
+        let domain = wrapped ? [-180, 180] : item.limits;
+        let dy = wrapped ? 90 : 0.25;
         if (!domain) {
             const bottom = values.length ? Math.min(...values) : -10;
             const top = values.length ? Math.max(...values) : 0;
-            dy = niceStep(Math.max(10, top - bottom + 2), 5);
-            domain = [Math.floor((bottom - 0.1) / dy) * dy, Math.ceil((top + 0.1) / dy) * dy];
+            const padding = phase ? Math.max(2.5, (90 - top + bottom) / 2) : 0.1;
+            dy = niceStep(Math.max(10, top - bottom + 2 * padding), 5);
+            domain = [Math.floor((bottom - padding) / dy) * dy, Math.ceil((top + padding) / dy) * dy];
         }
         const ypos = value => p.ph * (domain[1] - value) / (domain[1] - domain[0]);
         for (let decade = Math.floor(lo); decade <= Math.ceil(hi); decade += 1) {
@@ -265,27 +296,41 @@ function redraw() {
         p.frame("Hz", item.unit);
         p.clip();
         const c = p.ctx;
-        for (const [series, row] of traceRows.entries()) {
+        for (const [series, trace] of traces.entries()) {
             const color = cssVar(TRACES[series]);
             c.strokeStyle = c.fillStyle = color;
             c.lineWidth = 1.5;
             c.setLineDash(series === 1 ? [5, 4] : []);
             c.beginPath();
             let previous = null;
-            for (const [n, value] of rows[row].entries()) {
+            let previousX = 0;
+            for (const [n, value] of trace.entries()) {
                 if (!Number.isFinite(value)) {
                     previous = null;
                     continue;
                 }
                 const x = p.m.l + xpos(frequencies[n]), y = p.m.t + ypos(value);
-                if (previous === null || (item.unit === "°" && Math.abs(value - previous) > 180)) c.moveTo(x, y);
-                else c.lineTo(x, y);
+                const jump = value - previous;
+                if (previous === null) {
+                    c.moveTo(x, y);
+                } else {
+                    if (wrapped && Math.abs(jump) > 180) {
+                        const edge = jump > 0 ? -180 : 180;
+                        const step = jump + 2 * edge;
+                        const fraction = step === 0 ? 0.5 : (edge - previous) / step;
+                        const crossing = previousX + fraction * (x - previousX);
+                        c.lineTo(crossing, p.m.t + ypos(edge));
+                        c.moveTo(crossing, p.m.t + ypos(-edge));
+                    }
+                    c.lineTo(x, y);
+                }
                 previous = value;
+                previousX = x;
             }
             c.stroke();
             c.setLineDash([]);
             if (swept) continue;
-            for (const [n, value] of rows[row].entries()) {
+            for (const [n, value] of trace.entries()) {
                 if (!Number.isFinite(value)) continue;
                 c.beginPath();
                 c.arc(p.m.l + xpos(frequencies[n]), p.m.t + ypos(value), series === 0 ? 2.7 : 3.5, 0, 2 * Math.PI);
@@ -301,9 +346,9 @@ function redraw() {
             c.moveTo(x, p.m.t);
             c.lineTo(x, p.m.t + p.ph);
             c.stroke();
-            const val = traceRows.map((r, i) => {
-                const value = rows[r][cursor];
-                const label = dual && traceRows.length > 1 ? "H" + (i + 1) + " " : "";
+            const val = traces.map((trace, i) => {
+                const value = trace[cursor];
+                const label = dual && traces.length > 1 ? "H" + (i + 1) + " " : "";
                 return label + (Number.isFinite(value) ? value.toFixed(2) + " " + item.unit : "unavailable");
             });
             item.readout.textContent = frequencies[cursor].toPrecision(5) + " Hz · " + val.join(" · ");
@@ -389,6 +434,7 @@ method.addEventListener("change", () => {
 el("gate-form").addEventListener("submit", event => { event.preventDefault(); requestGate(); });
 el("zoom").addEventListener("click", () => { fullImpulse = !fullImpulse; drawImpulse(); });
 el("normalize").addEventListener("change", showState);
+el("wrap-phase").addEventListener("change", redraw);
 form.addEventListener("submit", event => {
     event.preventDefault();
     if (start.disabled || socket.readyState !== WebSocket.OPEN) return;
@@ -413,6 +459,17 @@ cancel.addEventListener("click", () => {
     showState();
     socket.send(JSON.stringify({type: "fra", action: "cancel"}));
 });
+
+function downloadFile(url, name) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+}
+
+el("wav").addEventListener("click", () => {
+    if (impulseSamples) downloadFile("/fra/impulse/" + impulse.run + "?wav=1", "fra-run-" + impulse.run + "-impulse.wav");
+});
 el("export").addEventListener("click", () => {
     const swept = result.method === "impulse";
     const dual = result.reference >= 0 && !swept;
@@ -421,10 +478,7 @@ el("export").addEventListener("click", () => {
     const rows = result.rows.slice(0, dual ? 6 : 3);
     const columns = rows[0].map((_, i) => rows.map(row => row[i]).join(","));
     const url = URL.createObjectURL(new Blob([[headers, ...columns, ""].join("\r\n")], {type: "text/csv"}));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "fra-run-" + result.run + (swept ? "-gated.csv" : ".csv");
-    link.click();
+    downloadFile(url, "fra-run-" + result.run + (swept ? "-gated.csv" : ".csv"));
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 

@@ -201,6 +201,8 @@ details > .form {
 .fra-h2 { color: var(--ch2); font-weight: 600; margin-left: 8px; }
 .fra-coherence-panel { flex: 0.65; }
 .fra-zoom { margin-left: auto; white-space: nowrap; }
+.fra-phase-mode { margin-left: auto; white-space: nowrap; }
+.fra-phase-mode input { vertical-align: middle; margin: 0 4px 0 0; }
 @media (max-width: 720px) {
     .fra-main { display: block; }
     .fra-main aside { width: auto; margin-bottom: 12px; }

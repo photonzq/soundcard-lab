@@ -45,12 +45,11 @@ endif()
 
 find_package(Threads REQUIRED)
 
-# The portable core: ring, block records, events, shared-memory layout, packet ingest, test source, FFT, spectrum,
+# The portable core: ring, block records, events, shared-memory layout, packet ingest, FFT, spectrum,
 # generator, output ring, demodulator and delay estimator. It uses no operating-system interface, so it also builds on Linux (the linux-tsan preset).
 add_library(engine_core STATIC
     src/sample.cpp
     src/ingest.cpp
-    src/test_source.cpp
     src/fft.cpp
     src/spectrum.cpp
     src/generator.cpp
@@ -61,6 +60,7 @@ add_library(engine_core STATIC
     src/trigger.cpp
     src/fra.cpp
     src/fra_run.cpp
+    src/gen_commands.cpp
     src/sysfx_journal.cpp
     src/live.cpp
     src/pll.cpp
@@ -70,49 +70,23 @@ target_include_directories(engine_core PUBLIC src)
 target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
 target_link_libraries(engine_core PUBLIC Threads::Threads)
 
-# Check runner for the core.
-add_executable(core_checks checks/core_checks.cpp)
-target_link_libraries(core_checks PRIVATE engine_core)
-
-# Check runner for signal generation and processing (generator, spectrum, trigger, frequency response).
-add_executable(dsp_checks checks/dsp_checks.cpp)
-target_link_libraries(dsp_checks PRIVATE engine_core)
-
 # The Windows parts: named mappings, the engine host, WASAPI devices and streams.
 if(WIN32)
     add_library(engine_win STATIC
         src/shm_win.cpp
         src/engine_host.cpp
+        src/engine_dir.cpp
         src/wasapi_devices.cpp
         src/wasapi_stream.cpp
         src/wasapi_sysfx.cpp
         src/device_list.cpp)
     target_link_libraries(engine_win PUBLIC engine_core ole32 avrt shell32)
 
-    add_executable(sysfx_tool tools/sysfx_tool.cpp)
-    target_link_libraries(sysfx_tool PRIVATE engine_win)
-
-    add_executable(device_lister tools/device_lister.cpp)
-    target_link_libraries(device_lister PRIVATE engine_win)
-
-    add_executable(fft_demo apps/fft_demo.cpp)
-    target_link_libraries(fft_demo PRIVATE engine_win)
-
-    add_executable(loopback_probe apps/loopback_probe.cpp)
-    target_link_libraries(loopback_probe PRIVATE engine_win)
-endif()
-
-# The command path (notes/framework/interfaces.md): render-time tone changes in the core, the command and directory
-# mappings, the helper library for clients without atomic operations of their own, the engine executable, the layout
-# dump for clients in other languages, and the checks of the command path.
-target_sources(engine_core PRIVATE src/gen_commands.cpp)
-add_library(shm_access SHARED src/shm_access.cpp)
-add_executable(command_checks checks/command_checks.cpp)
-target_link_libraries(command_checks PRIVATE engine_core)
-if(WIN32)
-    target_sources(engine_win PRIVATE src/engine_dir.cpp)
     add_executable(engine apps/engine_main.cpp)
     target_link_libraries(engine PRIVATE engine_win)
-    add_executable(layout_dump tools/layout_dump.cpp)
-    target_link_libraries(layout_dump PRIVATE engine_win)
 endif()
+
+# Atomics for clients that read and write the engine's shared-memory mappings.
+add_library(shm_access SHARED src/shm_access.cpp)
+
+add_subdirectory(../notes/framework/scripts_archive/engine_diagnostics engine_diagnostics EXCLUDE_FROM_ALL)

@@ -3,6 +3,9 @@
 notes/sources/
 notes/framework/sources/
 
+# Local outputs from the FRA development checks.
+notes/framework/scripts_archive/fra/records/
+
 # The Steinberg ASIO SDK, unpacked locally for builds with ENGINE_WITH_ASIO (see engine/README.md)
 engine/third_party/asiosdk/
 

@@ -1,3 +1,0 @@
-Silent reference: deconvolution returned 1, non-finite IR samples 4096/4096
-Pure 16 kHz tone at 48 kHz: result 1, H2/fundamental 1, THD 1
-Half the requested stepped-sine window available: result 1, |H| 1

@@ -17,7 +17,7 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
 HERE = Path(__file__).resolve().parent
 DEST = HERE.parent / "research_records" / "first_build"
-ENGINE_CHECK = HERE.parents[2] / "engine" / "checks" / "welch_reference_check.py"
+ENGINE_CHECK = HERE / "engine_diagnostics" / "welch_reference_check.py"
 
 
 def main(source, runs):

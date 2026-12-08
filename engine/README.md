@@ -19,7 +19,6 @@ memory allocated when a stream is opened, the standard library only where it rem
 | `src/shm_layout.h` | The shared structures: control mapping (header, state record, events) and stream mapping (header, block records, samples) |
 | `src/shm_win.cpp`, `.h` | Named shared-memory mappings on Windows |
 | `src/ingest.cpp`, `.h` | Everything done with a packet: index, tolerance for jittering positions, dropping of repeated packets and of stale buffers (the time rule), gaps, refusal, sessions, block records |
-| `src/test_source.cpp`, `.h` | Synthetic packets with tones, noise, jittering positions and injected faults (gaps, steps back, repeats, stale buffers with lost frames), fed to the same ingest |
 | `src/fft.cpp`, `.h` | Real FFT behind a plan-and-execute interface, implemented with pocketfft |
 | `src/spectrum.cpp`, `.h` | Streaming averaged spectrum (Welch), with the conventions of `scipy.signal.welch` |
 | `src/stream_reader.h` | Reader of a stream mapping: new frames, missed frames, continuous pieces |
@@ -31,11 +30,7 @@ memory allocated when a stream is opened, the standard library only where it rem
 | `src/output.cpp`, `.h` | The output side of a stream: frames from the generator, the level limit, the output ring and its block records, the skip after a late render thread |
 | `src/demod.cpp`, `.h` | Demodulation of a stretch of input against an exact reference phase, with a Hann window |
 | `src/xcorr.cpp`, `.h` | Delay between two signals by FFT cross-correlation, refined to a fraction of a frame |
-| `tools/device_lister.cpp` | Lists the endpoints and what they accept; `--buffers` probes the exclusive-mode buffer limits |
-| `apps/fft_demo.cpp` | Acquire-and-FFT console demo built from the modules above |
-| `apps/loopback_probe.cpp` | Plays a stimulus programme on one endpoint and records it on another: the offset from output to input, its change over the run, the response per step, and the block logs |
-| `checks/core_checks.cpp` | Plain check runner of the portable core (no audio device needed) |
-| `checks/welch_reference_check.py` | The demo's spectrum against `scipy.signal.welch` on the same frames |
+| [Engine diagnostics archive](../notes/framework/scripts_archive/engine_diagnostics/) | Checks, endpoint and layout tools, synthetic packet source, FFT demo and loopback probe |
 | `third_party/pocketfft/` | pocketfft's header and licence (3-clause BSD), at a fixed upstream commit |
 | `CMakeLists.txt`, `CMakePresets.json` | Build with CMake and Ninja; the build trees go to `%LOCALAPPDATA%\soundcard-engine-build\` |
 
@@ -55,11 +50,18 @@ library for Python, the engine executable and their checks) has its own files, l
 
 ## Building and checking on Windows
 
-From a "Developer PowerShell for VS" window, in this folder:
+Run the routine build from this folder in a Visual Studio Developer PowerShell. It builds the engine and the
+shared-memory helper with their libraries.
 
 ```powershell
 cmake --preset msvc-debug
 cmake --build --preset msvc-debug
+```
+
+Build a check or diagnostic by naming its target. The `diagnostics` target builds the whole set.
+
+```powershell
+cmake --build --preset msvc-debug --target core_checks
 & "$env:LOCALAPPDATA\soundcard-engine-build\msvc-debug\core_checks.exe"
 ```
 
@@ -69,7 +71,10 @@ directly and offers the presets in its toolbar.
 
 ## Running
 
+Build any archived tools you need before running them.
+
 ```powershell
+cmake --build --preset msvc-debug --target device_lister fft_demo loopback_probe
 & "$env:LOCALAPPDATA\soundcard-engine-build\msvc-debug\device_lister.exe"
 ```
 
@@ -80,7 +85,8 @@ directly and offers the presets in its toolbar.
 `fft_demo --help` lists the options: the endpoint, exclusive or shared mode, event- or timer-driven waiting, rate,
 channels and format, buffer and poll interval, FFT length, overlap and window, run time, ring length, the position
 tolerance and whether repeated packets are kept, the test source with tones, noise and injected faults, and the output
-folder. With `--out DIR --raw`, `checks/welch_reference_check.py DIR` compares the demo's spectrum with SciPy's.
+folder. With `--out DIR --raw`, the [Welch reference check](../notes/framework/scripts_archive/engine_diagnostics/welch_reference_check.py)
+compares the demo's spectrum with SciPy's.
 Exclusive mode takes the input away from every other program while the demo runs.
 
 Two driver behaviours seen on a built-in microphone in exclusive event-driven mode are handled by the ingest:

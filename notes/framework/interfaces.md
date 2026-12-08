@@ -13,8 +13,9 @@ another part's files is listed here before it is made.
 
 | Part | Files | Interfaces it provides |
 |---|---|---|
-| Engine core and streams | `engine/src/*` except those below, `engine/apps/fft_demo.cpp`, `engine/apps/loopback_probe.cpp`, `engine/checks/core_checks.cpp`, `engine/checks/dsp_checks.cpp` | Control and stream mappings (Section 2), output ring, results mapping and live processing (Sections 10 and 11), generator sources (Section 12), frequency-response methods (Section 13) |
-| Engine command path | `engine/src/command_ring.h`, `engine/src/engine_dir.h`, `engine/src/engine_dir.cpp`, `engine/src/gen_commands.h`, `engine/src/gen_commands.cpp`, `engine/src/shm_access.cpp`, `engine/apps/engine_main.cpp`, `engine/checks/command_checks.cpp`, `engine/tools/layout_dump.cpp` | Directory mapping, command mapping, helper library, the commands the engine executable executes (Sections 3 to 6) |
+| Engine core and streams | `engine/src/*` except those below | Control and stream mappings (Section 2), output ring, results mapping and live processing (Sections 10 and 11), generator sources (Section 12), frequency-response methods (Section 13) |
+| Engine command path | `engine/src/command_ring.h`, `engine/src/engine_dir.h`, `engine/src/engine_dir.cpp`, `engine/src/gen_commands.h`, `engine/src/gen_commands.cpp`, `engine/src/shm_access.cpp`, `engine/apps/engine_main.cpp` | Directory mapping, command mapping, helper library, the commands the engine executable executes (Sections 3 to 6) |
+| Engine diagnostics | [Engine diagnostics archive](scripts_archive/engine_diagnostics/) | Optional native checks, layout dump, FFT demo and loopback probe |
 | Front end | `frontend/` | Gateway and page protocol (Section 8), page colours and fonts (Section 9), measurements (Section 18) |
 
 The command path and the front end are edited by one line of work, which owns these files: the engine executable and
@@ -52,19 +53,19 @@ Changes the command path makes to files of the engine core, all additive:
 
 - `output.h` and `output.cpp`: the output gains a pointer to a render-time command queue (Section 6), null unless the
   engine executable sets it, and `output_render` applies the queue at the first index of each block before rendering.
-- `engine/CMakeLists.txt`: one block at the end, for the helper library, the engine executable and the command checks.
+- `engine/CMakeLists.txt`: targets for the helper library and engine executable, plus the optional archive subdirectory.
 - `engine_host.h` and `engine_host.cpp` (for Section 17): `host_close_results` closes the results mapping and clears
   its name in the state record, so that a reopened input gets a new one; each results mapping after the first has
   a new name (a suffix counting them), because a client may still hold the previous one.
 - `device_list.h` and `device_list.cpp` (new, for Section 17.6), `shm_layout.h` (`devices_mapping` in the state
-  fields), `tools/layout_dump.cpp` (the new structures), `checks/core_checks.cpp` (the state record's size) and
+  fields), the diagnostic `layout_dump.cpp` (the new structures), `core_checks.cpp` (the state record's size) and
   `engine/CMakeLists.txt` (`device_list.cpp` in `engine_win`).
 
 Changes the engine core asks of the other parts:
 
 - Command path: create the results mapping, call the live processor and execute codes 30 to 38 and 40 to 42 in the
   engine executable (Sections 11.4 and 12); print the results structures and the state record's `results_mapping` in
-  `tools/layout_dump.cpp`.
+  the diagnostic `layout_dump.cpp`.
 - Front end: read the scope and the spectrum from the results mapping (Section 10) and send them to the page as the
   binary messages of Section 8, setting the engine's scope and spectrum with the commands of Section 11.3 instead of
   computing them; the gateway's own computation stays as the reference in its checks.
@@ -561,7 +562,7 @@ recordings, the frequency-response measurements and later the MCA, and the gatew
 reference that checks the engine's results. The engine creates one results mapping for the capture stream it
 processes, under a fresh name for each run, and writes that name into the state record's field `results_mapping`
 (empty while there is none). The structures are defined in `../../engine/src/results_layout.h`, and
-`tools/layout_dump.cpp` should print them for clients in other languages.
+The diagnostic `layout_dump.cpp` should print them for clients in other languages.
 
 **Header**, 4096 bytes:
 
@@ -853,7 +854,7 @@ ends with the check that shows it is met.
 **Status in the engine core (commit 22c2bce).** 14.2: `welch_set_cross` and `live_spectrum_cross` keep the averaged
 cross-spectrum from the channels' transforms, the result's cross row, flag bit 5 and the fields from offset 128 are
 in Section 10, and command 37 is in Section 11.3; the engine agrees with `scipy.signal.csd` to $1.7 \times 10^{-13}$
-relative (`engine/checks/welch_reference_check.py` on a run of `fft_demo --cross 0,1`), and the uncorrelated floor
+relative (the archived `welch_reference_check.py` on a run of `fft_demo --cross 0,1`), and the uncorrelated floor
 fell by 10.1 dB from 4 to 400 segments. The comparison with `Spectrum.cross_power` of the Python reference is the
 front end's check. 14.3: `welch_hold` and `live_spectrum_hold`, flag bit 6 and command 38; the check of 10, hold,
 10, continue, 10 gives the mean of segments 1 to 10 and 21 to 30. 14.4: `welch_hop_from_overlap`, stated with
@@ -924,7 +925,7 @@ coherence and the densities, but not $G_{xy}$ itself, and it keeps only $\sum w_
 
 Check: on the same frames, the engine's $G_{ab}$ agrees with `Spectrum.cross_power` of the Python reference and with
 `scipy.signal.csd` (same window, `detrend="constant"`, `scaling="spectrum"`) within $10^{-5}$ relative, in a check like
-`engine/checks/welch_reference_check.py`; and for independent noise on the two channels $|G_{ab}|/\sqrt{G_{aa}G_{bb}}$
+the archived `welch_reference_check.py`; and for independent noise on the two channels $|G_{ab}|/\sqrt{G_{aa}G_{bb}}$
 falls by 10 dB from 4 to 400 segments, within 1.5 dB.
 
 ### 14.3 Stopping and continuing an average

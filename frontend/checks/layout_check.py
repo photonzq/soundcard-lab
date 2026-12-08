@@ -1,5 +1,5 @@
 """Compares the structures of frontend/scm_client/layout.py with the sizes, offsets and constants that
-engine/tools/layout_dump prints from the compiled headers. Each comparison is printed with the engine's value; the
+the layout_dump diagnostic prints from the compiled headers. Each comparison is printed with the engine's value; the
 script ends with the number of mismatches and exits with 1 if there are any.
 
     python frontend/checks/layout_check.py [path to layout_dump.exe]"""

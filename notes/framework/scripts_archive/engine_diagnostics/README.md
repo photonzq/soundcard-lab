@@ -1,0 +1,23 @@
+# Optional engine diagnostics
+
+From the configured `engine/` folder, build an individual target or the complete diagnostics group.
+
+```powershell
+cmake --build --preset msvc-release --target dsp_checks sysfx_tool
+cmake --build --preset msvc-release --target diagnostics
+```
+
+| Target | Purpose |
+|---|---|
+| `core_checks` | Checks ring buffers, ingest, generator and engine utilities with synthetic signals |
+| `command_checks` | Checks the command protocol and render-time generator changes |
+| `dsp_checks` | Checks spectrum, triggering, frequency response and lock-in calculations |
+| `layout_dump` | Prints the compiled shared-memory layouts for client checks |
+| `device_lister` | Lists WASAPI endpoints and probes their supported formats and buffers |
+| `sysfx_tool` | Inspects and changes audio enhancements when explicitly requested |
+| `fft_demo` | Acquires samples and computes a Welch spectrum |
+| `loopback_probe` | Measures offset and stepped response between render and capture endpoints |
+
+Executables are written beside the engine on Windows. The `linux-tsan` preset can build the portable checks.
+Run `welch_reference_check.py` on a local recording from `fft_demo --out DIR --raw` to compare its spectrum with
+SciPy's. Keep diagnostic outputs in a local folder.

@@ -1,6 +1,6 @@
 """NumPy mirrors of the structures in shared memory (engine/src/shm_layout.h, events.h, ring.h, block_log.h,
 engine_dir.h, command_ring.h). Every offset is explicit; frontend/checks/layout_check.py compares them with the sizes
-and offsets that engine/tools/layout_dump prints from the compiled headers."""
+and offsets that the layout_dump diagnostic prints from the compiled headers."""
 import numpy as np
 
 

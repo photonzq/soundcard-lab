@@ -607,7 +607,6 @@ Table 14 lists the files, those that exist and those planned.
 | `src/shm_layout.h` | Exists | The shared structures of Table 4, placed and checked in a block of memory |
 | `src/shm_win.cpp`, `.h` | Exists | Creating and opening named mappings on Windows |
 | `src/ingest.cpp`, `.h` | Exists | Everything done with a packet: Eqs. (3) and (4), tolerance, repeats, stale buffers, gaps, refusal, sessions, block records |
-| `src/test_source.cpp`, `.h` | Exists | Synthetic packets with tones, noise, jittering positions and injected gaps, flags, steps back, repeats and stale buffers with lost frames |
 | `src/fft.cpp`, `.h` | Exists | Real FFT behind a C-style plan-and-execute interface, implemented with pocketfft |
 | `src/spectrum.cpp`, `.h` | Exists | Streaming averaged spectrum (Welch) with the conventions of `scipy.signal.welch` |
 | `src/stream_reader.h` | Exists | The reader of a stream mapping that the writer does not wait for: new frames, missed frames and continuous pieces |
@@ -631,14 +630,7 @@ Table 14 lists the files, those that exist and those planned.
 | `src/recorder.cpp`, `.h` | Planned | The recorder thread and the recording formats |
 | `src/control.cpp`, `.h` | Planned | The control server and the command queue |
 | `apps/engine_main.cpp` | Exists | The engine executable: start-up, one capture and one render stream, the command mapping |
-| `tools/device_lister.cpp` | Exists | The device lister of step 2 (Section 13) |
-| `tools/layout_dump.cpp` | Exists | Sizes and offsets of the shared structures, for clients in other languages |
-| `apps/fft_demo.cpp` | Exists | The acquire-and-FFT console demo (Section 16) |
-| `apps/loopback_probe.cpp` | Exists | The loopback probe: stimulus programme, offset by cross-correlation, response per step (Section 18) |
-| `checks/core_checks.cpp` | Exists | The check runner of the portable core (Table 15) |
-| `checks/command_checks.cpp` | Exists | The check runner of the command path |
-| `checks/dsp_checks.cpp` | Exists | The check runner of signal generation and processing (Section 19) |
-| `checks/welch_reference_check.py` | Exists | The demo's spectrum against `scipy.signal.welch` on the same frames |
+| [Engine diagnostics archive](scripts_archive/engine_diagnostics/) | Optional | Native checks, synthetic packet source, endpoint and layout tools, FFT demo, loopback probe and SciPy spectrum comparison |
 | `third_party/pocketfft/` | Exists | pocketfft's header and licence, at a fixed upstream commit |
 
 The rules:
@@ -1185,7 +1177,7 @@ each.
 | Generators first | Tone, stepped sine and noise (they exist); the sweep next | The loopback probe needs these three |
 
 **The first output tests ran on the built-in loudspeakers and microphone.** The loopback probe,
-`apps/loopback_probe.cpp`, opens a render and a capture stream on one device and plays a programme of three parts: a
+`loopback_probe.cpp` in the diagnostics archive, opens a render and a capture stream on one device and plays a programme of three parts: a
 noise burst of 2 s; a stepped sine of 24 logarithmic steps from 100 Hz to 16 kHz at $-20$ dBFS, with a settling time
 of 50 ms, a measuring window of 200 ms, ramps of 5 ms and gaps of 20 ms; and a second noise burst of 2 s. The programme
 lasts 12.1 s, with a level limit of $-6$ dBFS. The probe then estimates the offset in three stages. A coarse $\Delta$
@@ -1314,7 +1306,7 @@ NumPy code remains as the reference for checks. The trigger has four types (edge
 and a trigger locked to the generator's own tone) and four modes (auto, normal, single and free-running).
 
 **What exists and how it was checked.** Table 28 lists the new parts with the result of each check; the checks run
-without an audio device, in `checks/dsp_checks.cpp` (68 checks) and `checks/core_checks.cpp` (115 checks, including a
+without an audio device, in the archived `dsp_checks.cpp` (68 checks) and `core_checks.cpp` (115 checks, including a
 run of the whole path from the capture ring through the live processor to a reader of the results mapping).
 
 *Table 28. The engine's signal generation and processing after this step, and what their checks found.*

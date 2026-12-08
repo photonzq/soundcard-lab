@@ -84,7 +84,7 @@
                 </div>
                 <div class="buttons">
                     <button id="fra-apply-gate" type="submit">Apply gate</button>
-                    <a id="fra-wav" download>Export WAV</a>
+                    <button id="fra-wav" type="button">Export WAV</button>
                 </div>
             </form>
             <p id="fra-gate-message" class="small" role="status"></p>
@@ -107,8 +107,11 @@
             <canvas id="fra-magnitude" aria-label="Magnitude against frequency"></canvas>
         </div>
         <div class="panel plot">
-            <div class="plot-head"><h2>Wrapped phase</h2><span id="fra-phase-cursor" class="small"></span></div>
-            <canvas id="fra-phase" aria-label="Wrapped phase against frequency"></canvas>
+            <div class="plot-head">
+                <h2>Phase</h2><span id="fra-phase-cursor" class="small"></span>
+                <label class="fra-phase-mode small"><input id="fra-wrap-phase" type="checkbox"> Wrap at ±180°</label>
+            </div>
+            <canvas id="fra-phase" aria-label="Phase against frequency"></canvas>
         </div>
         <div id="fra-coherence-panel" class="panel plot fra-coherence-panel" hidden>
             <div class="plot-head"><h2>Coherence</h2><span id="fra-coherence-cursor" class="small"></span></div>

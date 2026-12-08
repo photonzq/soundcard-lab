@@ -1,4 +1,4 @@
-# FRA development checks and records
+# FRA development checks
 
 Run the Python checks with the engine built using the `msvc-release` preset. They use that build by default. Set
 `SCM_ENGINE_BIN` to use another build. Close any running measurement engine first. Both checks play audible signals
@@ -13,7 +13,7 @@ through the default audio output.
   a run is active, cancellation and result replay. It also checks a swept impulse, phase reference, float32 WAV and
   cancellation during a sweep. A stereo input enables its two-channel acoustic checks.
 - `browser_check.py` drives the actual page in headless Edge with a stereo input, saves wide and narrow views and
-  checks the CSV payload, impulse display and gate. Set `SCM_FRA_BROWSER_DIR` to choose the output folder.
+  checks the CSV payload, WAV button, impulse display and gate. Set `SCM_FRA_BROWSER_DIR` to choose a local output folder.
 - `stepped_pair_check.cpp` checks H1 and H2 against a synthetic signal with added output-side power. It gives
   `|H1| = 0.5`, `|H2| = 0.58`, phase −0.37 rad and coherence 0.862068966.
 - `fra_audit.cpp` checks DSP corner cases with no arguments. In file mode it runs the sweep deconvolution and
@@ -32,12 +32,7 @@ cl /nologo /std:c++20 /EHsc /MD /D_CRT_SECURE_NO_WARNINGS /I"$src" "$archive\fra
 Pop-Location
 ```
 
-`records/loopback_probe/` contains the two exclusive acoustic runs, the shared/default run and the run with a
-400 ms injected render stall. The common options were `--level -24 --queue-ms 20 --steps 20 --fmin 150 --fmax 9000
---noise-s 1.2`. The shared run used `--render-shared --capture-shared`. The stall run used
-`--render-stall-at 4 --render-stall-ms 400`. All used the Surface built-in audio endpoints.
-Each run's `stream-diagnostics.zip` holds its block logs and correlation curve.
-
-`records/sweep_audit/` contains the gzip-compressed acoustic responses and the DSP diagnostic log from the earlier
-swept-sine audit. The other records show the completed stepped-sine page and test output. The archive keeps plots,
-curves and logs. Raw microphone samples and build products are omitted.
+The [archived loopback probe](../engine_diagnostics/README.md) reproduces the acoustic and stall diagnostics.
+The common options were `--level -24 --queue-ms 20 --steps 20 --fmin 150 --fmax 9000 --noise-s 1.2`. The shared run used
+`--render-shared --capture-shared`. The stall run used `--render-stall-at 4 --render-stall-ms 400`.
+Keep audit results local. The `records/` folder is ignored by Git.

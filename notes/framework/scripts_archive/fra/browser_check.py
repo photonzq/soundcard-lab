@@ -54,6 +54,9 @@ async def browser():
                                deviceScaleFactor=1, mobile=False)
                 await cdp.call("Page.navigate", url=base + "/fra")
                 await until(cdp, "document.getElementById('fra-start')?.disabled === false")
+                assert await cdp.js("!document.getElementById('fra-wrap-phase').checked")
+                assert await cdp.js("unwrapPhase([0, 170, -170, 0, null, 174, -176], 3)") == [
+                    -360, -190, -170, 0, None, 174, 184]
                 await cdp.js("document.getElementById('fra-start').click()")
                 await until(cdp, "document.getElementById('fra-message').textContent.includes('Measurement complete')")
                 await cdp.shot(out / "fra-single.png")
@@ -69,9 +72,9 @@ async def browser():
                              "document.getElementById('fra-start').click()")
                 await until(cdp, "result?.reference === 0 && result?.response === 1")
                 await cdp.shot(out / "fra-two-channel.png")
-                await cdp.js("window.csvText = null; URL.createObjectURL = blob => { "
+                await cdp.js("window.csvText = null; window.lastDownload = null; URL.createObjectURL = blob => { "
                              "blob.text().then(text => window.csvText = text); return 'about:blank'; }; "
-                             "HTMLAnchorElement.prototype.click = () => {}; "
+                             "HTMLAnchorElement.prototype.click = function () { window.lastDownload = this.href; }; "
                              "document.getElementById('fra-export').click()")
                 await until(cdp, "window.csvText !== null")
                 csv = await cdp.js("window.csvText")
@@ -96,13 +99,21 @@ async def browser():
                 assert await cdp.js("!document.getElementById('fra-impulse-panel').hidden && "
                                     "document.getElementById('fra-coherence-panel').hidden")
                 await cdp.shot(out / "fra-impulse.png")
+                assert await cdp.js("document.getElementById('fra-wav').tagName") == "BUTTON"
+                await cdp.js("document.getElementById('fra-wav').click()")
+                wav_url = await cdp.js("window.lastDownload")
+                assert wav_url.startswith(base + "/fra/impulse/") and wav_url.endswith("?wav=1")
+                async with session.get(wav_url) as wav:
+                    assert wav.status == 200 and wav.content_type == "audio/wav"
+                    assert (await wav.read())[:4] == b"RIFF"
                 await cdp.js("document.getElementById('fra-zoom').click();"
+                             "document.getElementById('fra-wrap-phase').click();"
                              "document.getElementById('fra-at-peak').checked = true;"
                              "document.getElementById('fra-apply-gate').click()")
                 await until(cdp, "gatedResult.at_peak")
                 assert await cdp.js("document.getElementById('fra-zoom').textContent === 'Fit gate'")
                 await cdp.shot(out / "fra-impulse-full.png")
-                print("Impulse page: captured, gated, switched phase origin and displayed the full record.")
+                print("Impulse page: full-resolution phase, wrapping, gate and WAV button verified.")
                 assert not cdp.errors, cdp.errors
             finally:
                 pump.cancel()

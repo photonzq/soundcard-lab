@@ -23,7 +23,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 
 ## Running it
 
-The engine's targets `engine`, `shm_access` and `layout_dump` are built with the engine's presets (see
+The engine's targets `engine` and `shm_access` are built with the engine's presets (see
 `engine/README.md`), for example from a "Developer PowerShell for VS" window in the `engine` folder:
 
 ```powershell
@@ -65,11 +65,12 @@ Scope and spectrum, stop any playing generator sources, choose the stimulus outp
   input and the DUT output to the response input. This mode shows H1, H2 and coherence.
 
 Choose **Impulse response** to use a synchronized logarithmic sweep. Set the sweep and decay-tail durations, then
-set the time gate on the saved impulse. **Apply gate** updates magnitude and wrapped phase. The phase can be
+set the time gate on the saved impulse. **Apply gate** updates magnitude and phase. The phase can be
 referenced to the measured peak or to the timing of the reference. With a single input that timing comes from the
 stream timestamps, so the impulse includes the interface latency and its estimate. With two inputs the reference
 and response share the input's sample clock and the impulse shows their relative timing. **Export WAV** saves the
-full retained impulse with a cue at the reference origin. **Export CSV** saves the displayed frequency response.
+full retained impulse with a cue at the reference origin. The Phase plot unwraps by default and can be switched
+to ±180°. **Export CSV** saves the measured frequency points with wrapped phase.
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.
 
@@ -168,7 +169,12 @@ only its own messages and is closed after 5 s.
 
 ## Checks
 
+Build the optional `layout_dump` target before running the layout check from the repository root.
+
 ```powershell
+Push-Location engine
+cmake --build --preset msvc-release --target layout_dump
+Pop-Location
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\layout_check.py
 ```
 
