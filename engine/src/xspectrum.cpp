@@ -1,0 +1,143 @@
+#include "xspectrum.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+static const double kPi = 3.14159265358979323846;
+
+bool xspec_init(XSpectrum* s, const WelchConfig* cfg) {
+    std::memset(s, 0, sizeof(*s));
+    if (cfg->nfft < 4 || cfg->hop == 0 || cfg->hop > cfg->nfft) return false;
+    s->cfg = *cfg;
+    const uint32_t n = cfg->nfft, bins = n / 2 + 1;
+    s->fft = fft_real_create(n);
+    s->window = static_cast<float*>(std::malloc(n * sizeof(float)));
+    s->xseg = static_cast<float*>(std::malloc(n * sizeof(float)));
+    s->yseg = static_cast<float*>(std::malloc(n * sizeof(float)));
+    s->buf = static_cast<float*>(std::malloc(n * sizeof(float)));
+    s->work = static_cast<float*>(std::malloc(n * sizeof(float)));
+    s->xs = static_cast<float*>(std::malloc((n + 2) * sizeof(float)));
+    s->ys = static_cast<float*>(std::malloc((n + 2) * sizeof(float)));
+    s->gxx = static_cast<double*>(std::calloc(bins, sizeof(double)));
+    s->gyy = static_cast<double*>(std::calloc(bins, sizeof(double)));
+    s->gxy = static_cast<double*>(std::calloc(2 * size_t{bins}, sizeof(double)));
+    if (!s->fft || !s->window || !s->xseg || !s->yseg || !s->buf || !s->work || !s->xs || !s->ys || !s->gxx ||
+        !s->gyy || !s->gxy || !window_fill(cfg->window, n, s->window)) {
+        xspec_free(s);
+        return false;
+    }
+    for (uint32_t i = 0; i < n; ++i) s->sum_w2 += static_cast<double>(s->window[i]) * s->window[i];
+    return true;
+}
+
+void xspec_free(XSpectrum* s) {
+    fft_real_destroy(s->fft);
+    std::free(s->window);
+    std::free(s->xseg);
+    std::free(s->yseg);
+    std::free(s->buf);
+    std::free(s->work);
+    std::free(s->xs);
+    std::free(s->ys);
+    std::free(s->gxx);
+    std::free(s->gyy);
+    std::free(s->gxy);
+    std::memset(s, 0, sizeof(*s));
+}
+
+void xspec_clear(XSpectrum* s) {
+    const uint32_t bins = xspec_bins(s);
+    std::memset(s->gxx, 0, bins * sizeof(double));
+    std::memset(s->gyy, 0, bins * sizeof(double));
+    std::memset(s->gxy, 0, 2 * size_t{bins} * sizeof(double));
+    s->segments = 0;
+    s->fill = 0;
+    s->have_index = false;
+}
+
+static void transform(XSpectrum* s, const float* seg, float* out) {
+    const uint32_t n = s->cfg.nfft;
+    double mean = 0.0;
+    if (s->cfg.detrend_mean) {
+        for (uint32_t i = 0; i < n; ++i) mean += seg[i];
+        mean /= n;
+    }
+    for (uint32_t i = 0; i < n; ++i) s->buf[i] = static_cast<float>((seg[i] - mean) * s->window[i]);
+    fft_real_forward(s->fft, s->buf, out, s->work);
+}
+
+static void process_segment(XSpectrum* s) {
+    const uint32_t n = s->cfg.nfft, bins = n / 2 + 1;
+    transform(s, s->xseg, s->xs);
+    transform(s, s->yseg, s->ys);
+    double w = 1.0 / static_cast<double>(s->segments + 1);
+    if (s->cfg.average == AVG_EXPONENTIAL && s->cfg.average_count > 0 && s->segments + 1 > s->cfg.average_count)
+        w = 1.0 / s->cfg.average_count;
+    const bool replace = s->cfg.average == AVG_NONE || s->segments == 0;
+    for (uint32_t k = 0; k < bins; ++k) {
+        double xr = s->xs[2 * k], xi = s->xs[2 * k + 1], yr = s->ys[2 * k], yi = s->ys[2 * k + 1];
+        double pxx = xr * xr + xi * xi, pyy = yr * yr + yi * yi;
+        double cr = xr * yr + xi * yi, ci = xr * yi - xi * yr;  // conj(X) Y
+        if (replace) {
+            s->gxx[k] = pxx, s->gyy[k] = pyy, s->gxy[2 * k] = cr, s->gxy[2 * k + 1] = ci;
+        } else {
+            s->gxx[k] += (pxx - s->gxx[k]) * w;
+            s->gyy[k] += (pyy - s->gyy[k]) * w;
+            s->gxy[2 * k] += (cr - s->gxy[2 * k]) * w;
+            s->gxy[2 * k + 1] += (ci - s->gxy[2 * k + 1]) * w;
+        }
+    }
+    if (s->cfg.average == AVG_NONE) s->segments = 1;
+    else ++s->segments;
+}
+
+uint32_t xspec_feed(XSpectrum* s, const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint64_t n,
+                    uint64_t first_index) {
+    if (s->have_index && first_index != s->next_index) s->fill = 0;
+    s->have_index = true;
+    s->next_index = first_index + n;
+    const uint32_t N = s->cfg.nfft, keep = N - s->cfg.hop;
+    const bool full = s->cfg.average == AVG_LINEAR && s->cfg.average_count > 0;
+    uint32_t done = 0;
+    for (uint64_t i = 0; i < n; ++i) {
+        s->xseg[s->fill] = x[i * x_stride];
+        s->yseg[s->fill] = y[i * y_stride];
+        if (++s->fill == N) {
+            if (!(full && s->segments >= s->cfg.average_count)) {
+                process_segment(s);
+                ++done;
+            }
+            std::memmove(s->xseg, s->xseg + s->cfg.hop, keep * sizeof(float));
+            std::memmove(s->yseg, s->yseg + s->cfg.hop, keep * sizeof(float));
+            s->fill = keep;
+        }
+    }
+    return done;
+}
+
+void xspec_response(const XSpectrum* s, double delay_frames, double* h1, double* h2, double* coherence, double* gxx,
+                    double* gyy) {
+    const uint32_t n = s->cfg.nfft, bins = n / 2 + 1;
+    const double dens = 1.0 / (s->cfg.sample_rate * s->sum_w2);
+    for (uint32_t k = 0; k < bins; ++k) {
+        const double pxx = s->gxx[k], pyy = s->gyy[k], cr = s->gxy[2 * k], ci = s->gxy[2 * k + 1];
+        // exp(+2 pi i k d / n) removes a delay of d frames from y relative to x
+        const double a = 2.0 * kPi * k * delay_frames / n, er = std::cos(a), ei = std::sin(a);
+        if (h1) {
+            double r = pxx > 0.0 ? cr / pxx : 0.0, i = pxx > 0.0 ? ci / pxx : 0.0;
+            h1[2 * k] = r * er - i * ei;
+            h1[2 * k + 1] = r * ei + i * er;
+        }
+        if (h2) {  // G_yy / G_yx with G_yx = conj(G_xy): G_yy G_xy / |G_xy|^2
+            double m = cr * cr + ci * ci;
+            double r = m > 0.0 ? pyy * cr / m : 0.0, i = m > 0.0 ? pyy * ci / m : 0.0;
+            h2[2 * k] = r * er - i * ei;
+            h2[2 * k + 1] = r * ei + i * er;
+        }
+        if (coherence) coherence[k] = (pxx > 0.0 && pyy > 0.0) ? (cr * cr + ci * ci) / (pxx * pyy) : 0.0;
+        const bool edge = (k == 0) || (n % 2 == 0 && k == n / 2);
+        if (gxx) gxx[k] = pxx * dens * (edge ? 1.0 : 2.0);
+        if (gyy) gyy[k] = pyy * dens * (edge ? 1.0 : 2.0);
+    }
+}

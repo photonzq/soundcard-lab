@@ -21,3 +21,11 @@ int fft_real_forward(const FftReal* f, const float* in, float* out, float* work)
 // The inverse: x_n = (1/N) sum_k X_k exp(+2 pi i k n / N) from the half spectrum in (re, im) pairs as
 // fft_real_forward gives it (the imaginary parts of X_0 and, for even N, X_{N/2} are ignored). out holds N floats.
 int fft_real_inverse(const FftReal* f, const float* in, float* out);
+
+// The same in double precision, for long transforms where the float's rounding would limit the dynamic range (the
+// deconvolution of a sweep, fra.h). Same conventions and array sizes, in doubles.
+struct FftRealD;
+FftRealD* fft_reald_create(uint32_t n);
+void fft_reald_destroy(FftRealD* f);
+int fft_reald_forward(const FftRealD* f, const double* in, double* out, double* work);
+int fft_reald_inverse(const FftRealD* f, const double* in, double* out);

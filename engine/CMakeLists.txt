@@ -56,7 +56,10 @@ add_library(engine_core STATIC
     src/generator.cpp
     src/output.cpp
     src/demod.cpp
-    src/xcorr.cpp)
+    src/xcorr.cpp
+    src/xspectrum.cpp
+    src/trigger.cpp
+    src/fra.cpp)
 target_include_directories(engine_core PUBLIC src)
 # pocketfft (BSD-3), vendored at a fixed upstream commit; see third_party/pocketfft/README.md.
 target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
@@ -65,6 +68,10 @@ target_link_libraries(engine_core PUBLIC Threads::Threads)
 # Check runner for the core.
 add_executable(core_checks checks/core_checks.cpp)
 target_link_libraries(core_checks PRIVATE engine_core)
+
+# Check runner for signal generation and processing (generator, spectrum, trigger, frequency response).
+add_executable(dsp_checks checks/dsp_checks.cpp)
+target_link_libraries(dsp_checks PRIVATE engine_core)
 
 # The Windows parts: named mappings, the engine host, WASAPI devices and streams.
 if(WIN32)

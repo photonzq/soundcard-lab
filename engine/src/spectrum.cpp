@@ -100,14 +100,22 @@ static void process_segment(Welch* s) {
         for (uint32_t i = 0; i < n; ++i) s->buf[i] = static_cast<float>((x[i] - mean) * s->window[i]);
         fft_real_forward(s->fft, s->buf, s->spec, s->work);
         double* a = s->acc + size_t{c} * bins;
+        const AverageMode mode = s->cfg.average;
+        // Weight of the new segment: 1/(m + 1) for the mean of m + 1 segments, at least 1/N for the exponential.
+        double w = 1.0 / static_cast<double>(s->segments + 1);
+        if (mode == AVG_EXPONENTIAL && s->cfg.average_count > 0 && s->segments + 1 > s->cfg.average_count)
+            w = 1.0 / s->cfg.average_count;
         for (uint32_t k = 0; k < bins; ++k) {
-            double re = s->spec[2 * k], im = s->spec[2 * k + 1];
-            a[k] += re * re + im * im;
+            double re = s->spec[2 * k], im = s->spec[2 * k + 1], p = re * re + im * im;
+            if (mode == AVG_NONE || s->segments == 0) a[k] = p;
+            else if (mode == AVG_PEAK_HOLD) a[k] = p > a[k] ? p : a[k];
+            else a[k] += (p - a[k]) * w;
         }
     }
-    if (s->segments == 0) s->acc_first_index = s->seg_first_index;
+    if (s->segments == 0 || s->cfg.average == AVG_NONE) s->acc_first_index = s->seg_first_index;
     s->acc_end_index = s->seg_first_index + n;
-    ++s->segments;
+    if (s->cfg.average == AVG_NONE) s->segments = 1;
+    else ++s->segments;
     const uint32_t keep = n - s->cfg.hop;
     for (uint32_t c = 0; c < s->cfg.channels; ++c) {
         float* x = s->segment + size_t{c} * n;
@@ -128,6 +136,16 @@ uint32_t welch_feed(Welch* s, const sample_t* frames, uint64_t n_frames, uint64_
         const sample_t* fr = frames + f * ch;
         for (uint32_t c = 0; c < ch; ++c) s->segment[size_t{c} * n + s->fill] = fr[c];
         if (++s->fill == n) {
+            if (welch_complete(s)) {  // the linear average is full: keep segmenting, add nothing
+                const uint32_t keep = n - s->cfg.hop;
+                for (uint32_t c = 0; c < ch; ++c) {
+                    float* x = s->segment + size_t{c} * n;
+                    std::memmove(x, x + s->cfg.hop, keep * sizeof(float));
+                }
+                s->fill = keep;
+                s->seg_first_index += s->cfg.hop;
+                continue;
+            }
             process_segment(s);
             ++done;
         }
@@ -142,7 +160,7 @@ static void spectrum_out(const Welch* s, uint32_t channel, double scale, double*
         return;
     }
     const double* a = s->acc + size_t{channel} * bins;
-    const double k0 = scale / static_cast<double>(s->segments);
+    const double k0 = scale;
     for (uint32_t k = 0; k < bins; ++k) {
         bool edge = (k == 0) || (n % 2 == 0 && k == n / 2);  // DC and Nyquist are not doubled
         out[k] = a[k] * k0 * (edge ? 1.0 : 2.0);
@@ -156,3 +174,9 @@ void welch_density(const Welch* s, uint32_t channel, double* out) {
 void welch_power(const Welch* s, uint32_t channel, double* out) {
     spectrum_out(s, channel, 1.0 / (s->sum_w * s->sum_w), out);
 }
+
+bool welch_complete(const Welch* s) {
+    return s->cfg.average == AVG_LINEAR && s->cfg.average_count > 0 && s->segments >= s->cfg.average_count;
+}
+
+double welch_enbw_bins(const Welch* s) { return s->cfg.nfft * s->sum_w2 / (s->sum_w * s->sum_w); }

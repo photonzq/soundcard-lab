@@ -1,17 +1,31 @@
 // Output signals as functions of the output index (framework plan, Section 18).
 //
 // A generator is a set of sources. Each source computes the frame of output index n from its settings alone, is
-// added to the output channels in its channel mask, and has its own start and stop index with raised-cosine ramps.
-// Because every frame is a function of its index, any client can recompute the stimulus of any frame from the
-// settings, and the lock-in or frequency response computes its reference phase the same way.
+// added to the output channels in its channel mask, and has its own start and stop index with raised-cosine ramps,
+// and optionally a burst gate (on for burst_on frames out of every burst_period). Because every frame is a function
+// of its index, any client can recompute the stimulus of any frame from the settings, and the lock-in or frequency
+// response computes its reference phase the same way.
 //
-// Sources now: a DDS tone (64-bit phase accumulator, frequency changes phase-continuous at a chosen index), a stepped
-// sine (a schedule of tones with settling, measuring window, ramps and gaps) and white noise (counter-based, so any
-// frame can be recomputed). The kinds still to come are listed in SourceKind: each is one more case in the per-source
-// function of generator.cpp, so the render path, the output ring and the clients do not change when they are added.
+// Sources:
+//   SRC_TONE          DDS sine (64-bit phase accumulator); a frequency change at a chosen index keeps the phase
+//                     continuous. A multitone of a few tones is several tone sources; a dense one is a table.
+//   SRC_STEPPED_SINE  a schedule of tones with settling, a measuring window, ramps and gaps.
+//   SRC_NOISE         white noise, uniform or Gaussian, counter-based.
+//   SRC_PINK          pink noise, Voss-McCartney with counter-based rows, so still a function of the index.
+//   SRC_WAVE          square, pulse, triangle and sawtooth, band-limited: every discontinuity of the waveform or of
+//                     its slope gets a windowed-sinc correction placed at its exact time, which the 64-bit phase
+//                     gives, so harmonics above the kernel's cutoff do not alias (about -90 dB).
+//   SRC_DC            a constant, only on request (plan, Section 18, rule 4).
+//   SRC_SWEEP         exponential, synchronized exponential or linear sine sweep, once or repeated.
+//   SRC_TABLE         a table played either sample by sample at the table's own rate (exact; periodic noise, a
+//                     multitone on FFT bins, a maximum-length sequence) or by a DDS phase at any frequency with
+//                     linear or cubic interpolation (an arbitrary waveform of one cycle).
+// Still to come: SRC_STREAM, frames that a client writes ahead into a playback ring (Python functions, one-liners,
+// files).
 //
-// Threading: gen_render is called by the render thread only. Settings are made before the stream starts; changes
-// while it runs will come through the render thread's command queue (plan, Section 7).
+// Threading: gen_render is called by the render thread only. Sources are added before the stream starts, or by the
+// render thread through the command queue (gen_commands.h) for tones; sources that own a table (SRC_TABLE,
+// SRC_STEPPED_SINE) allocate in gen_add_* and must be prepared outside the render thread.
 #pragma once
 
 #include <cstdint>
@@ -23,14 +37,35 @@ constexpr uint32_t kMaxSteps = 1024;
 
 enum SourceKind : uint32_t {
     SRC_NONE = 0,
-    SRC_TONE = 1,          // DDS tone: continuous sine (one tone; a multitone is several tone sources)
-    SRC_STEPPED_SINE = 2,  // a schedule of tones, each with settling, a measuring window, ramps and a gap
-    SRC_NOISE = 3,         // white noise, uniform or Gaussian, a function of the index
-    // To come, as further cases computed here from the index: SRC_SWEEP (exponential sweep), SRC_MLS
-    // (maximum-length sequence), SRC_ARB (a sampled table uploaded by a client, played by a DDS phase with linear or
-    // higher-order interpolation). Signals computed by a client, such as Python functions and one-liners or files,
-    // come through a playback ring in shared memory that the client fills ahead (SRC_STREAM).
+    SRC_TONE = 1,
+    SRC_STEPPED_SINE = 2,
+    SRC_NOISE = 3,
+    SRC_PINK = 4,
+    SRC_WAVE = 5,
+    SRC_DC = 6,
+    SRC_SWEEP = 7,
+    SRC_TABLE = 8,
 };
+
+enum WaveShape : uint32_t {
+    WAVE_SQUARE = 0,    // duty sets the pulse width; zero mean: high 2A(1 - duty), low -2A duty
+    WAVE_TRIANGLE = 1,  // duty sets the symmetry (the rising fraction of the cycle); from -A to +A
+    WAVE_SAWTOOTH = 2,  // rising from -A to +A, then a step down; a falling one has a negative amplitude
+};
+
+enum SweepKind : uint32_t {
+    SWEEP_EXPONENTIAL = 0,   // phase 2 pi f1 L (exp(t / L) - 1), L = T / ln(f2 / f1)
+    SWEEP_SYNCHRONIZED = 1,  // the same with L = round(f1 T / ln(f2 / f1)) / f1, so harmonics stay in phase (Novak)
+    SWEEP_LINEAR = 2,        // phase 2 pi (f1 t + (f2 - f1) t^2 / (2 T))
+};
+
+enum TablePlay : uint32_t {
+    TABLE_NATIVE = 0,  // frame n plays table[(n - start) mod length]: exact, any length
+    TABLE_LINEAR = 1,  // DDS phase over one table cycle, linear interpolation
+    TABLE_CUBIC = 2,   // DDS phase, 4-point cubic (Catmull-Rom) interpolation
+};
+
+enum MultitonePhases : uint32_t { PHASES_SCHROEDER = 0, PHASES_RANDOM = 1, PHASES_ZERO = 2 };
 
 struct ToneState {
     uint64_t index0;  // index at which phase0 holds
@@ -53,17 +88,34 @@ struct StepSchedule {
     uint64_t length;           // settle + dwell + ramp + gap
 };
 
+struct SweepState {
+    SweepKind kind;
+    double f1, f2;      // Hz
+    double L;           // exponential: the rate constant in seconds
+    uint64_t frames;    // sweep length in frames
+    uint64_t fade;      // raised-cosine fade at each end, frames
+    uint64_t period;    // frames from one sweep's start to the next; 0 = once
+};
+
 struct Source {
     SourceKind kind;
     uint32_t channel_mask;  // bit c: added to output channel c
-    double amplitude;       // peak amplitude, full scale = 1 (noise: rms)
+    double amplitude;       // peak amplitude, full scale = 1 (noise: rms; DC: the value)
     uint64_t start_index;
     uint64_t stop_index;  // the ramp-out starts here; UINT64_MAX: never
     uint32_t ramp_frames;
-    ToneState tone;
-    StepSchedule* steps;  // stepped sine; owned by the generator
-    uint64_t seed;        // noise
-    uint32_t gaussian;    // noise: 1 Gaussian, 0 uniform
+    uint64_t burst_period;  // 0: no burst gate
+    uint64_t burst_on;      // frames on in each period, ramps included
+    ToneState tone;         // SRC_TONE and SRC_WAVE
+    WaveShape shape;        // SRC_WAVE
+    double duty;            // SRC_WAVE: pulse width or symmetry, 0 < duty < 1
+    StepSchedule* steps;    // SRC_STEPPED_SINE; owned by the generator
+    uint64_t seed;          // SRC_NOISE, SRC_PINK
+    uint32_t gaussian;      // SRC_NOISE: 1 Gaussian, 0 uniform
+    SweepState sweep;       // SRC_SWEEP
+    float* table;           // SRC_TABLE; owned by the generator
+    uint32_t table_len;
+    TablePlay table_play;
 };
 
 struct Generator {
@@ -80,25 +132,66 @@ void gen_free(Generator* g);
 // Add a source; each returns the source's number or -1. Times are in frames of output index; ramp in frames.
 int gen_add_tone(Generator* g, uint32_t channel_mask, double freq_hz, double amplitude, double phase_rad,
                  uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
+// Stepped sine: step k starts at start_index + k * (settle + dwell + ramp + gap), at phase 0, with a raised-cosine
+// ramp-up inside the settling time and a ramp-down after the measuring window.
 int gen_add_stepped_sine(Generator* g, uint32_t channel_mask, const double* freqs, uint32_t n, double amplitude,
                          uint64_t settle, uint64_t dwell, uint64_t ramp, uint64_t gap, uint64_t start_index);
 int gen_add_noise(Generator* g, uint32_t channel_mask, double rms, uint64_t seed, bool gaussian, uint64_t start_index,
                   uint64_t stop_index, uint32_t ramp_frames);
+// Pink noise of the given rms, -3 dB per octave from fs / 2^17 up, as a sum of 16 held random rows and a white one.
+int gen_add_pink(Generator* g, uint32_t channel_mask, double rms, uint64_t seed, uint64_t start_index,
+                 uint64_t stop_index, uint32_t ramp_frames);
+// Band-limited square, triangle or sawtooth; duty in (0, 1) (0.5 for a symmetric square or triangle).
+int gen_add_wave(Generator* g, uint32_t channel_mask, WaveShape shape, double freq_hz, double amplitude, double duty,
+                 double phase_rad, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
+int gen_add_dc(Generator* g, uint32_t channel_mask, double value, uint64_t start_index, uint64_t stop_index,
+               uint32_t ramp_frames);
+// Sine sweep from f1 to f2 over `frames` (for SWEEP_SYNCHRONIZED the length is rounded, see gen_sweep_frames), with
+// raised-cosine fades of `fade` frames inside it; repeated every `period` frames if period > 0.
+int gen_add_sweep(Generator* g, uint32_t channel_mask, SweepKind kind, double f1, double f2, uint64_t frames,
+                  double amplitude, uint64_t fade, uint64_t period, uint64_t start_index);
+// The table is copied. TABLE_NATIVE plays it frame by frame; the others play one table cycle at freq_hz.
+int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint32_t length, TablePlay play,
+                  double freq_hz, double amplitude, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
+// Periodic noise of period `length` (a power of two): flat (pink = false) or falling 3 dB per octave between f_lo
+// and f_hi, random phases from the seed, scaled to the rms; played natively, so an FFT of `length` frames sees every
+// bin of the band and no leakage.
+int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, bool pink, double f_lo, double f_hi,
+                           double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
+// Multitone on the bins of a period of `length` frames (a power of two): each frequency is moved to the nearest bin
+// k fs / length; amplitudes per tone (peak, full scale = 1); phases Schroeder, random or zero. *crest_factor, if not
+// null, receives the table's peak over its rms.
+int gen_add_multitone(Generator* g, uint32_t channel_mask, uint32_t length, const double* freqs, const double* amps,
+                      uint32_t n, MultitonePhases phases, uint64_t seed, uint64_t start_index, uint64_t stop_index,
+                      uint32_t ramp_frames, double* crest_factor);
+// Maximum-length sequence of order m (2 to 20), period 2^m - 1, values +-amplitude, played natively.
+int gen_add_mls(Generator* g, uint32_t channel_mask, uint32_t order, double amplitude, uint64_t start_index,
+                uint64_t stop_index, uint32_t ramp_frames);
 
-// DDS: change a tone's frequency at an output index, phase-continuous, optionally with a phase jump.
+// Gate a source on for `on` frames out of every `period` frames from its start, with its own ramps inside the on time.
+bool gen_set_burst(Generator* g, int source, uint64_t period, uint64_t on);
+
+// Change a tone's or a wave's frequency at output index at_index; the phase continues unless phase_jump_rad is not 0.
+// One change can be pending at a time; returns false if one is, or if at_index lies before the source's reference.
 bool gen_retune(Generator* g, int source, double freq_hz, double phase_jump_rad, uint64_t at_index);
 
-// Fill frames * channels interleaved samples for output indices first .. first + frames - 1 (the sum of all
-// sources). Render thread only; indices must not go back.
+// Render `frames` frames of output index first, first + 1, ... into out (interleaved, channels per frame).
 void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out);
 
-// The 64-bit phase of a tone source at index n (for a reference), valid for indices after its last change.
+// The 64-bit phase of a tone or wave source at output index n (the reference of plan Eq. 15).
 uint64_t gen_tone_phase(const Generator* g, int source, uint64_t n);
 
-// A stepped sine's step k: its frequency, its 64-bit phase step, its first frame and its measuring window
-// [window_start, window_start + window_frames). The step's phase is 0 at its first frame. Returns false past the end.
+// The schedule of step k of a stepped-sine source.
 bool gen_step_info(const Generator* g, int source, uint32_t k, double* freq_hz, uint64_t* phase_step,
                    uint64_t* step_start, uint64_t* window_start, uint64_t* window_frames);
 
-// The index just after the last frame any source produces (UINT64_MAX if a source never stops).
+// The sweep's length in frames after rounding, its rate constant L in seconds, and its instantaneous frequency at t
+// seconds from its start; for the deconvolution of a recorded sweep (fra.h).
+uint64_t gen_sweep_frames(SweepKind kind, double f1, double f2, uint64_t frames, double fs, double* L);
+double gen_sweep_phase(const SweepState* sw, double t, double fs);
+
+// Index after which every source is silent (UINT64_MAX if one never stops).
 uint64_t gen_end_index(const Generator* g);
+
+// The windowed-sinc step residual used for band-limited edges, for checks: r(t) = H(t) - u(t), t in frames.
+double gen_blep_residual(double t);

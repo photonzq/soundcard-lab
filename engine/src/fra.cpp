@@ -1,0 +1,117 @@
+#include "fra.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+#include "demod.h"
+#include "fft.h"
+#include "nco.h"
+
+static const double kPi = 3.14159265358979323846;
+
+bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs, double f_lo, double f_hi,
+                          uint32_t n_fft, double* ir) {
+    if (n_fft < 2 * n || (n_fft & (n_fft - 1)) != 0) return false;
+    FftRealD* f = fft_reald_create(n_fft);
+    const size_t bins = n_fft / 2 + 1;
+    double* buf = static_cast<double*>(std::calloc(n_fft, sizeof(double)));
+    double* work = static_cast<double*>(std::malloc(n_fft * sizeof(double)));
+    double* X = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
+    double* Y = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
+    bool ok = f && buf && work && X && Y;
+    if (ok) {
+        for (uint32_t i = 0; i < n; ++i) buf[i] = x[i];
+        ok = fft_reald_forward(f, buf, X, work) == 0;
+    }
+    if (ok) {
+        std::memset(buf, 0, n_fft * sizeof(double));
+        for (uint32_t i = 0; i < n; ++i) buf[i] = y[i];
+        ok = fft_reald_forward(f, buf, Y, work) == 0;
+    }
+    if (ok) {
+        double xmax = 0.0;
+        for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
+        for (size_t k = 0; k < bins; ++k) {
+            const double fk = static_cast<double>(k) * fs / n_fft;
+            const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
+            const double xr = X[2 * k], xi = X[2 * k + 1], yr = Y[2 * k], yi = Y[2 * k + 1];
+            const double den = xr * xr + xi * xi + eps;
+            // Y conj(X) / (|X|^2 + eps)
+            X[2 * k] = (yr * xr + yi * xi) / den;
+            X[2 * k + 1] = (yi * xr - yr * xi) / den;
+        }
+        ok = fft_reald_inverse(f, X, ir) == 0;
+    }
+    fft_reald_destroy(f);
+    std::free(buf);
+    std::free(work);
+    std::free(X);
+    std::free(Y);
+    return ok;
+}
+
+bool fra_ir_to_response(const double* ir, uint32_t n_fft, int64_t centre, uint32_t pre, uint32_t post,
+                        uint32_t taper, uint32_t n_out, double* out) {
+    if ((n_out & (n_out - 1)) != 0 || pre + post > n_out || 2 * taper > pre + post) return false;
+    FftRealD* f = fft_reald_create(n_out);
+    double* buf = static_cast<double*>(std::calloc(n_out, sizeof(double)));
+    double* work = static_cast<double*>(std::malloc(n_out * sizeof(double)));
+    bool ok = f && buf && work;
+    if (ok) {
+        // Frame centre + j for j in [-pre, post) goes to buf[(j + n_out) mod n_out]: the centre at 0, so its delay is
+        // removed.
+        const int64_t len = static_cast<int64_t>(pre) + post;
+        for (int64_t m = 0; m < len; ++m) {
+            const int64_t j = m - static_cast<int64_t>(pre);
+            int64_t src = (centre + j) % static_cast<int64_t>(n_fft);
+            if (src < 0) src += n_fft;
+            double w = 1.0;
+            if (taper > 0 && m < taper) w = 0.5 - 0.5 * std::cos(kPi * (m + 0.5) / taper);
+            if (taper > 0 && len - 1 - m < taper) w = 0.5 - 0.5 * std::cos(kPi * (len - 1 - m + 0.5) / taper);
+            int64_t dst = j % static_cast<int64_t>(n_out);
+            if (dst < 0) dst += n_out;
+            buf[dst] = ir[src] * w;
+        }
+        ok = fft_reald_forward(f, buf, out, work) == 0;
+    }
+    fft_reald_destroy(f);
+    std::free(buf);
+    std::free(work);
+    return ok;
+}
+
+bool fra_stepped_point(const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint64_t first,
+                       uint64_t n, uint64_t ref_index0, uint64_t ref_phase0, uint64_t ref_step, double ref_amplitude,
+                       uint64_t win_start, uint64_t win_len, uint32_t n_harm, SteppedPoint* out) {
+    std::memset(out, 0, sizeof(*out));
+    if (n_harm > 9) n_harm = 9;
+    Demod d;
+    DemodRef ref = {ref_index0, ref_phase0, ref_step, 0.0};
+    double ay, py, ax = ref_amplitude, px = 0.0;
+    demod_reset(&d);
+    demod_add(&d, y, y_stride, first, n, &ref, win_start, win_len);
+    demod_result(&d, &ay, &py);
+    if (x) {
+        demod_reset(&d);
+        demod_add(&d, x, x_stride, first, n, &ref, win_start, win_len);
+        demod_result(&d, &ax, &px);
+    }
+    if (!(ax > 0.0) || !(ay > 0.0)) return false;
+    const double g = ay / ax, dp = py - px;
+    out->h_re = g * std::cos(dp);
+    out->h_im = g * std::sin(dp);
+    out->y_amplitude = ay;
+    double ss = 0.0;
+    for (uint32_t k = 2; k <= n_harm; ++k) {
+        DemodRef rk = {ref_index0, ref_phase0 * k, ref_step * k, 0.0};  // the k-th harmonic of the reference phase
+        double ak, pk;
+        demod_reset(&d);
+        demod_add(&d, y, y_stride, first, n, &rk, win_start, win_len);
+        demod_result(&d, &ak, &pk);
+        out->harmonic[k - 2] = ak / ay;
+        ss += (ak / ay) * (ak / ay);
+    }
+    out->thd = std::sqrt(ss);
+    return true;
+}

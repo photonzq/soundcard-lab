@@ -4,17 +4,96 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "fft.h"
+
 static const double kPi = 3.14159265358979323846;
+
+// ---- the band-limited step and ramp ---------------------------------------------------------------------------------
+//
+// h(t): a windowed sinc with cutoff kFc (cycles per frame) and a Kaiser window of half-width kZ frames, normalised to
+// unit area. H(t) is its integral and Q(t) the integral of H, tabulated at kO points per frame. A step of height J at
+// time t_e becomes naive + J r(n - t_e) with r = H - u, and a change S of slope becomes naive + S q(n - t_e) with
+// q = Q - max(t, 0); both corrections vanish beyond kZ frames from the event. With kFc = 0.42, kZ = 48 and a Kaiser
+// beta of 9 the kernel passes up to about 0.39 fs and stops above about 0.45 fs at about -90 dB, so a harmonic above
+// fs / 2 folds back at about -90 dB below the step's own spectrum.
+static const int kZ = 48;
+static const int kO = 512;
+static const int kBlepN = 2 * kZ * kO + 1;
+static const double kFc = 0.42;
+static const double kBeta = 9.0;
+static double s_H[kBlepN];
+static double s_Q[kBlepN];
+static bool s_blep_ready = false;
+
+static double bessel_i0(double x) {
+    double sum = 1.0, term = 1.0, q = 0.25 * x * x;
+    for (int k = 1; k < 200; ++k) {
+        term *= q / (static_cast<double>(k) * k);
+        sum += term;
+        if (term < 1e-17 * sum) break;
+    }
+    return sum;
+}
+
+static void blep_init() {
+    if (s_blep_ready) return;
+    const double i0b = bessel_i0(kBeta);
+    double* h = s_Q;  // the kernel's samples, overwritten by Q below
+    for (int j = 0; j < kBlepN; ++j) {
+        double t = -kZ + static_cast<double>(j) / kO;
+        double x = 2.0 * kFc * t;
+        double sinc = (x == 0.0) ? 1.0 : std::sin(kPi * x) / (kPi * x);
+        double r = t / kZ, arg = 1.0 - r * r;
+        double w = bessel_i0(kBeta * std::sqrt(arg > 0.0 ? arg : 0.0)) / i0b;
+        h[j] = 2.0 * kFc * sinc * w;
+    }
+    s_H[0] = 0.0;
+    for (int j = 1; j < kBlepN; ++j) s_H[j] = s_H[j - 1] + 0.5 * (h[j - 1] + h[j]) / kO;
+    const double area = s_H[kBlepN - 1];
+    for (int j = 0; j < kBlepN; ++j) s_H[j] /= area;
+    s_Q[0] = 0.0;
+    for (int j = 1; j < kBlepN; ++j) s_Q[j] = s_Q[j - 1] + 0.5 * (s_H[j - 1] + s_H[j]) / kO;
+    s_blep_ready = true;
+}
+
+static inline double table_at(const double* tab, double t) {
+    double x = (t + kZ) * kO;
+    int j = static_cast<int>(x);
+    if (j >= kBlepN - 1) return tab[kBlepN - 1];
+    double f = x - j;
+    return tab[j] + f * (tab[j + 1] - tab[j]);
+}
+
+static inline double blep_r(double t) {
+    if (t <= -kZ || t >= kZ) return 0.0;
+    return table_at(s_H, t) - (t >= 0.0 ? 1.0 : 0.0);
+}
+
+static inline double blep_q(double t) {
+    if (t <= -kZ || t >= kZ) return 0.0;
+    return table_at(s_Q, t) - (t > 0.0 ? t : 0.0);
+}
+
+double gen_blep_residual(double t) {
+    blep_init();
+    return blep_r(t);
+}
+
+// ---- set-up ---------------------------------------------------------------------------------------------------------
 
 void gen_init(Generator* g, uint32_t channels, uint32_t sample_rate) {
     std::memset(g, 0, sizeof(*g));
     g->channels = channels;
     g->sample_rate = sample_rate;
     cos_table_init(&g->table);
+    blep_init();
 }
 
 void gen_free(Generator* g) {
-    for (uint32_t i = 0; i < g->n_sources; ++i) std::free(g->src[i].steps);
+    for (uint32_t i = 0; i < g->n_sources; ++i) {
+        std::free(g->src[i].steps);
+        std::free(g->src[i].table);
+    }
     g->n_sources = 0;
 }
 
@@ -39,13 +118,18 @@ static uint64_t phase_of(double rad) {
     return static_cast<uint64_t>(cycles * kTwoTo64);
 }
 
+static void tone_init(ToneState* t, uint64_t index0, double phase_rad, double freq_hz, uint32_t fs) {
+    std::memset(t, 0, sizeof(*t));
+    t->index0 = index0;
+    t->phase0 = phase_of(phase_rad);
+    t->step = nco_step(freq_hz, fs);
+}
+
 int gen_add_tone(Generator* g, uint32_t channel_mask, double freq_hz, double amplitude, double phase_rad,
                  uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames) {
     Source* s = new_source(g, SRC_TONE, channel_mask, amplitude, start_index, stop_index, ramp_frames);
     if (!s) return -1;
-    s->tone.index0 = start_index;
-    s->tone.phase0 = phase_of(phase_rad);
-    s->tone.step = nco_step(freq_hz, g->sample_rate);
+    tone_init(&s->tone, start_index, phase_rad, freq_hz, g->sample_rate);
     return static_cast<int>(g->n_sources++);
 }
 
@@ -79,27 +163,87 @@ int gen_add_noise(Generator* g, uint32_t channel_mask, double rms, uint64_t seed
     return static_cast<int>(g->n_sources++);
 }
 
-bool gen_retune(Generator* g, int source, double freq_hz, double phase_jump_rad, uint64_t at_index) {
-    if (source < 0 || static_cast<uint32_t>(source) >= g->n_sources || g->src[source].kind != SRC_TONE) return false;
-    ToneState* t = &g->src[source].tone;
-    if (t->pending || at_index < t->index0) return false;
-    t->pending = true;
-    t->pending_index = at_index;
-    t->pending_step = nco_step(freq_hz, g->sample_rate);
-    t->pending_jump = phase_of(phase_jump_rad);
-    return true;
+int gen_add_pink(Generator* g, uint32_t channel_mask, double rms, uint64_t seed, uint64_t start_index,
+                 uint64_t stop_index, uint32_t ramp_frames) {
+    Source* s = new_source(g, SRC_PINK, channel_mask, rms, start_index, stop_index, ramp_frames);
+    if (!s) return -1;
+    s->seed = seed;
+    return static_cast<int>(g->n_sources++);
 }
 
-// Raised-cosine envelope of a source with start, stop and ramp (1 between the ramps, 0 outside).
-static double envelope(uint64_t n, uint64_t start, uint64_t stop, uint32_t ramp) {
-    if (n < start) return 0.0;
-    double e = 1.0;
-    if (ramp > 0 && n - start < ramp) e = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(n - start) / ramp);
-    if (stop != UINT64_MAX && n >= stop) {
-        if (ramp == 0 || n - stop >= ramp) return 0.0;
-        e *= 0.5 + 0.5 * std::cos(kPi * static_cast<double>(n - stop) / ramp);
+int gen_add_wave(Generator* g, uint32_t channel_mask, WaveShape shape, double freq_hz, double amplitude, double duty,
+                 double phase_rad, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames) {
+    if (!(duty > 0.0 && duty < 1.0) || shape > WAVE_SAWTOOTH || !(freq_hz > 0.0)) return -1;
+    Source* s = new_source(g, SRC_WAVE, channel_mask, amplitude, start_index, stop_index, ramp_frames);
+    if (!s) return -1;
+    s->shape = shape;
+    s->duty = duty;
+    tone_init(&s->tone, start_index, phase_rad, freq_hz, g->sample_rate);
+    return static_cast<int>(g->n_sources++);
+}
+
+int gen_add_dc(Generator* g, uint32_t channel_mask, double value, uint64_t start_index, uint64_t stop_index,
+               uint32_t ramp_frames) {
+    Source* s = new_source(g, SRC_DC, channel_mask, value, start_index, stop_index, ramp_frames);
+    if (!s) return -1;
+    return static_cast<int>(g->n_sources++);
+}
+
+uint64_t gen_sweep_frames(SweepKind kind, double f1, double f2, uint64_t frames, double fs, double* L) {
+    const double T = static_cast<double>(frames) / fs;
+    *L = 0.0;
+    if (kind == SWEEP_LINEAR) return frames;
+    const double lr = std::log(f2 / f1);
+    if (kind == SWEEP_EXPONENTIAL) {
+        *L = T / lr;
+        return frames;
     }
-    return e;
+    double cycles = std::round(f1 * T / lr);  // SWEEP_SYNCHRONIZED: f1 L is a whole number
+    if (cycles < 1.0) cycles = 1.0;
+    *L = cycles / f1;
+    return static_cast<uint64_t>(std::llround(*L * lr * fs));
+}
+
+double gen_sweep_phase(const SweepState* sw, double t, double fs) {
+    if (sw->kind == SWEEP_LINEAR) {
+        const double T = static_cast<double>(sw->frames) / fs;
+        return 2.0 * kPi * (sw->f1 * t + (sw->f2 - sw->f1) * t * t / (2.0 * T));
+    }
+    return 2.0 * kPi * sw->f1 * sw->L * std::expm1(t / sw->L);
+}
+
+int gen_add_sweep(Generator* g, uint32_t channel_mask, SweepKind kind, double f1, double f2, uint64_t frames,
+                  double amplitude, uint64_t fade, uint64_t period, uint64_t start_index) {
+    if (!(f1 > 0.0) || !(f2 > 0.0) || f1 == f2 || frames == 0 || kind > SWEEP_LINEAR) return -1;
+    if (kind != SWEEP_LINEAR && f2 < f1) return -1;
+    Source* s = new_source(g, SRC_SWEEP, channel_mask, amplitude, start_index, UINT64_MAX, 0);
+    if (!s) return -1;
+    SweepState* sw = &s->sweep;
+    sw->kind = kind;
+    sw->f1 = f1;
+    sw->f2 = f2;
+    sw->frames = gen_sweep_frames(kind, f1, f2, frames, g->sample_rate, &sw->L);
+    sw->fade = 2 * fade <= sw->frames ? fade : sw->frames / 2;
+    sw->period = (period > 0 && period < sw->frames) ? sw->frames : period;
+    return static_cast<int>(g->n_sources++);
+}
+
+int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint32_t length, TablePlay play,
+                  double freq_hz, double amplitude, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames) {
+    if (length < 2 || play > TABLE_CUBIC || (play != TABLE_NATIVE && !(freq_hz > 0.0))) return -1;
+    float* copy = static_cast<float*>(std::malloc(static_cast<size_t>(length) * sizeof(float)));
+    if (!copy) return -1;
+    std::memcpy(copy, table, static_cast<size_t>(length) * sizeof(float));
+    Source* s = new_source(g, SRC_TABLE, channel_mask, amplitude, start_index, stop_index, ramp_frames);
+    if (!s) {
+        std::free(copy);
+        return -1;
+    }
+    s->table = copy;
+    s->table_len = length;
+    s->table_play = play;
+    if (play != TABLE_NATIVE) tone_init(&s->tone, start_index, 0.0, freq_hz, g->sample_rate);
+    return static_cast<int>(g->n_sources++);
 }
 
 // splitmix64: a well-mixed 64-bit value from a counter, so noise is a function of (seed, index).
@@ -112,11 +256,196 @@ static uint64_t mix64(uint64_t x) {
 
 static double unit_open(uint64_t x) { return (static_cast<double>(x >> 11) + 0.5) * (1.0 / 9007199254740992.0); }
 
+// A table of `length` frames from half a spectrum (bins 0 .. length / 2 as re, im pairs), by the inverse FFT.
+static float* table_from_spectrum(const float* half, uint32_t length) {
+    FftReal* f = fft_real_create(length);
+    float* out = static_cast<float*>(std::malloc(static_cast<size_t>(length) * sizeof(float)));
+    if (!f || !out || fft_real_inverse(f, half, out) != 0) {
+        fft_real_destroy(f);
+        std::free(out);
+        return nullptr;
+    }
+    fft_real_destroy(f);
+    return out;
+}
+
+static bool power_of_two(uint32_t n) { return n >= 4 && (n & (n - 1)) == 0; }
+
+int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, bool pink, double f_lo, double f_hi,
+                           double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames) {
+    if (!power_of_two(length)) return -1;
+    const double fs = g->sample_rate;
+    int64_t k_lo = static_cast<int64_t>(std::ceil(f_lo * length / fs)), k_hi = static_cast<int64_t>(std::floor(f_hi * length / fs));
+    if (k_lo < 1) k_lo = 1;
+    if (k_hi > static_cast<int64_t>(length / 2) - 1) k_hi = length / 2 - 1;
+    if (k_hi < k_lo) return -1;
+    float* half = static_cast<float*>(std::calloc(static_cast<size_t>(length) + 2, sizeof(float)));
+    if (!half) return -1;
+    for (int64_t k = k_lo; k <= k_hi; ++k) {
+        double a = pink ? 1.0 / std::sqrt(static_cast<double>(k)) : 1.0;
+        double ph = 2.0 * kPi * unit_open(mix64(seed ^ mix64(static_cast<uint64_t>(k))));
+        half[2 * k] = static_cast<float>(a * std::cos(ph));
+        half[2 * k + 1] = static_cast<float>(a * std::sin(ph));
+    }
+    float* tab = table_from_spectrum(half, length);
+    std::free(half);
+    if (!tab) return -1;
+    double ss = 0.0;
+    for (uint32_t i = 0; i < length; ++i) ss += static_cast<double>(tab[i]) * tab[i];
+    const double scale = rms / std::sqrt(ss / length);
+    for (uint32_t i = 0; i < length; ++i) tab[i] = static_cast<float>(tab[i] * scale);
+    int r = gen_add_table(g, channel_mask, tab, length, TABLE_NATIVE, 0.0, 1.0, start_index, stop_index, ramp_frames);
+    std::free(tab);
+    return r;
+}
+
+int gen_add_multitone(Generator* g, uint32_t channel_mask, uint32_t length, const double* freqs, const double* amps,
+                      uint32_t n, MultitonePhases phases, uint64_t seed, uint64_t start_index, uint64_t stop_index,
+                      uint32_t ramp_frames, double* crest_factor) {
+    if (!power_of_two(length) || n == 0) return -1;
+    const double fs = g->sample_rate;
+    double total = 0.0;
+    for (uint32_t i = 0; i < n; ++i) total += amps[i] * amps[i];
+    if (!(total > 0.0)) return -1;
+    float* half = static_cast<float*>(std::calloc(static_cast<size_t>(length) + 2, sizeof(float)));
+    if (!half) return -1;
+    double cum = 0.0, cum_weighted = 0.0;  // Schroeder: phi_k = -2 pi sum_{l<k} (k - l) p_l
+    for (uint32_t i = 0; i < n; ++i) {
+        int64_t k = static_cast<int64_t>(std::llround(freqs[i] * length / fs));
+        double ph = 0.0;
+        if (phases == PHASES_SCHROEDER) {
+            // sum_{l<i} (i - l) p_l = i * cum - cum_weighted, with cum = sum p_l and cum_weighted = sum l p_l
+            ph = -2.0 * kPi * (static_cast<double>(i) * cum - cum_weighted);
+        } else if (phases == PHASES_RANDOM) {
+            ph = 2.0 * kPi * unit_open(mix64(seed ^ mix64(static_cast<uint64_t>(i) + 1)));
+        }
+        double p = amps[i] * amps[i] / total;
+        cum += p;
+        cum_weighted += static_cast<double>(i) * p;
+        if (k < 1 || k > static_cast<int64_t>(length / 2) - 1) continue;  // DC, Nyquist and beyond are left out
+        // A cosine of amplitude a at bin k: X_k = (N / 2) a e^{i phi}; tones on the same bin add.
+        half[2 * k] += static_cast<float>(0.5 * length * amps[i] * std::cos(ph));
+        half[2 * k + 1] += static_cast<float>(0.5 * length * amps[i] * std::sin(ph));
+    }
+    float* tab = table_from_spectrum(half, length);
+    std::free(half);
+    if (!tab) return -1;
+    if (crest_factor) {
+        double peak = 0.0, ss = 0.0;
+        for (uint32_t i = 0; i < length; ++i) {
+            double v = std::fabs(static_cast<double>(tab[i]));
+            if (v > peak) peak = v;
+            ss += v * v;
+        }
+        *crest_factor = ss > 0.0 ? peak / std::sqrt(ss / length) : 0.0;
+    }
+    int r = gen_add_table(g, channel_mask, tab, length, TABLE_NATIVE, 0.0, 1.0, start_index, stop_index, ramp_frames);
+    std::free(tab);
+    return r;
+}
+
+// Feedback taps of maximum-length sequences, orders 2 to 20 (Xilinx XAPP052, Table 3); a Galois register with the mask
+// sum 2^(t - 1) over the taps t steps through all 2^m - 1 non-zero states, which gen_add_mls verifies.
+static const uint8_t kMlsTaps[21][4] = {
+    {0, 0, 0, 0},     {0, 0, 0, 0},     {2, 1, 0, 0},     {3, 2, 0, 0},     {4, 3, 0, 0},    {5, 3, 0, 0},
+    {6, 5, 0, 0},     {7, 6, 0, 0},     {8, 6, 5, 4},     {9, 5, 0, 0},     {10, 7, 0, 0},   {11, 9, 0, 0},
+    {12, 6, 4, 1},    {13, 4, 3, 1},    {14, 5, 3, 1},    {15, 14, 0, 0},   {16, 15, 13, 4}, {17, 14, 0, 0},
+    {18, 11, 0, 0},   {19, 6, 2, 1},    {20, 17, 0, 0}};
+
+int gen_add_mls(Generator* g, uint32_t channel_mask, uint32_t order, double amplitude, uint64_t start_index,
+                uint64_t stop_index, uint32_t ramp_frames) {
+    if (order < 2 || order > 20) return -1;
+    uint32_t mask = 0;
+    for (int i = 0; i < 4; ++i)
+        if (kMlsTaps[order][i]) mask |= 1u << (kMlsTaps[order][i] - 1);
+    const uint32_t length = (1u << order) - 1;
+    float* tab = static_cast<float*>(std::malloc(static_cast<size_t>(length) * sizeof(float)));
+    if (!tab) return -1;
+    uint32_t state = 1;
+    for (uint32_t i = 0; i < length; ++i) {
+        uint32_t bit = state & 1u;
+        tab[i] = bit ? 1.0f : -1.0f;
+        state >>= 1;
+        if (bit) state ^= mask;
+        if (state == 1 && i + 1 < length) {  // came back too early: not a maximum-length register
+            std::free(tab);
+            return -1;
+        }
+    }
+    if (state != 1) {
+        std::free(tab);
+        return -1;
+    }
+    int r = gen_add_table(g, channel_mask, tab, length, TABLE_NATIVE, 0.0, amplitude, start_index, stop_index,
+                          ramp_frames);
+    std::free(tab);
+    return r;
+}
+
+bool gen_set_burst(Generator* g, int source, uint64_t period, uint64_t on) {
+    if (source < 0 || static_cast<uint32_t>(source) >= g->n_sources || (period > 0 && (on == 0 || on > period)))
+        return false;
+    g->src[source].burst_period = period;
+    g->src[source].burst_on = on;
+    return true;
+}
+
+bool gen_retune(Generator* g, int source, double freq_hz, double phase_jump_rad, uint64_t at_index) {
+    if (source < 0 || static_cast<uint32_t>(source) >= g->n_sources) return false;
+    Source* s = &g->src[source];
+    if (s->kind != SRC_TONE && s->kind != SRC_WAVE && !(s->kind == SRC_TABLE && s->table_play != TABLE_NATIVE))
+        return false;
+    ToneState* t = &s->tone;
+    if (t->pending || at_index < t->index0) return false;
+    t->pending = true;
+    t->pending_index = at_index;
+    t->pending_step = nco_step(freq_hz, g->sample_rate);
+    t->pending_jump = phase_of(phase_jump_rad);
+    return true;
+}
+
+// ---- rendering ------------------------------------------------------------------------------------------------------
+
+// Raised-cosine envelope of a source with start, stop and ramp (1 between the ramps, 0 outside), times its burst gate.
+static double envelope(const Source* s, uint64_t n) {
+    const uint64_t start = s->start_index, stop = s->stop_index;
+    const uint32_t ramp = s->ramp_frames;
+    if (n < start) return 0.0;
+    double e = 1.0;
+    if (ramp > 0 && n - start < ramp) e = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(n - start) / ramp);
+    if (stop != UINT64_MAX && n >= stop) {
+        if (ramp == 0 || n - stop >= ramp) return 0.0;
+        e *= 0.5 + 0.5 * std::cos(kPi * static_cast<double>(n - stop) / ramp);
+    }
+    if (s->burst_period > 0) {
+        uint64_t u = (n - start) % s->burst_period;
+        if (u >= s->burst_on) return 0.0;
+        if (ramp > 0 && u < ramp) e *= 0.5 - 0.5 * std::cos(kPi * static_cast<double>(u) / ramp);
+        if (ramp > 0 && s->burst_on - u < ramp)
+            e *= 0.5 - 0.5 * std::cos(kPi * static_cast<double>(s->burst_on - u) / ramp);
+    }
+    return e;
+}
+
 static double noise_value(const Source* s, uint64_t n) {
     uint64_t h = mix64(s->seed ^ mix64(n));
     if (!s->gaussian) return std::sqrt(3.0) * (2.0 * unit_open(h) - 1.0);  // uniform, rms 1
     double u1 = unit_open(h), u2 = unit_open(mix64(h ^ 0xD1B54A32D192ED03ull));
     return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * kPi * u2);  // Gaussian, rms 1
+}
+
+// Voss-McCartney: row k holds a random value that changes at the frames with exactly k trailing zeros, i.e. its value
+// at frame n is a function of floor((n + 2^k) / 2^(k + 1)); 16 rows and a white one, each uniform with rms 1.
+static double pink_value(const Source* s, uint64_t n) {
+    const double r3 = std::sqrt(3.0);
+    double sum = 0.0;
+    for (uint32_t k = 0; k < 16; ++k) {
+        uint64_t m = (n + (uint64_t{1} << k)) >> (k + 1);
+        uint64_t h = mix64(mix64(s->seed ^ ((k + 1) * 0xD6E8FEB86659FD93ull)) ^ m);
+        sum += r3 * (2.0 * unit_open(h) - 1.0);
+    }
+    sum += r3 * (2.0 * unit_open(mix64(mix64(s->seed ^ 0xA0761D6478BD642Full) ^ n)) - 1.0);
+    return sum * 0.24253562503633297;  // 1 / sqrt(17)
 }
 
 static double tone_sin(const Generator* g, uint64_t phase) {
@@ -144,7 +473,80 @@ static uint64_t tone_phase_at(const ToneState* t, uint64_t n) {
     return t->phase0 + (n - t->index0) * t->step;
 }
 
+static uint64_t tone_step_at(const ToneState* t, uint64_t n) {
+    return (t->pending && n >= t->pending_index) ? t->pending_step : t->step;
+}
+
 uint64_t gen_tone_phase(const Generator* g, int source, uint64_t n) { return tone_phase_at(&g->src[source].tone, n); }
+
+// The corrections of all events of one kind (phase position theta, as a 64-bit phase) within the kernel around frame
+// n: `a` frames since the latest event, one event per cycle of `period` frames.
+static double blep_sum(uint64_t phase, uint64_t theta, double period, bool ramp) {
+    double a = static_cast<double>(phase - theta) / kTwoTo64 * period;  // frames since the latest event
+    double sum = 0.0;
+    for (double tau = a; tau < kZ; tau += period) sum += ramp ? blep_q(tau) : blep_r(tau);
+    for (double tau = a - period; tau > -kZ; tau -= period) sum += ramp ? blep_q(tau) : blep_r(tau);
+    return sum;
+}
+
+static double wave_value(const Source* s, uint64_t n) {
+    const uint64_t P = tone_phase_at(&s->tone, n), step = tone_step_at(&s->tone, n);
+    if (step == 0) return 0.0;
+    const double A = s->amplitude, d = s->duty;
+    const double delta = static_cast<double>(step) / kTwoTo64;  // cycles per frame
+    const double period = 1.0 / delta;                           // frames per cycle
+    const double phi = static_cast<double>(P) / kTwoTo64;
+    const uint64_t D = static_cast<uint64_t>(d * kTwoTo64);
+    switch (s->shape) {
+    case WAVE_SQUARE: {
+        double v = (P < D) ? 2.0 * A * (1.0 - d) : -2.0 * A * d;
+        v += 2.0 * A * blep_sum(P, 0, period, false);  // rising edge at phase 0
+        v -= 2.0 * A * blep_sum(P, D, period, false);  // falling edge at phase duty
+        return v;
+    }
+    case WAVE_TRIANGLE: {
+        double v = (phi < d) ? -A + 2.0 * A * phi / d : A - 2.0 * A * (phi - d) / (1.0 - d);
+        const double S = 2.0 * A * delta / (d * (1.0 - d));  // change of slope per frame at the corners
+        v += S * blep_sum(P, 0, period, true);
+        v -= S * blep_sum(P, D, period, true);
+        return v;
+    }
+    case WAVE_SAWTOOTH: {
+        double v = A * (2.0 * phi - 1.0);
+        v -= 2.0 * A * blep_sum(P, 0, period, false);  // the step down at phase 0
+        return v;
+    }
+    }
+    return 0.0;
+}
+
+static double sweep_value(const Generator* g, const Source* s, uint64_t n) {
+    const SweepState* sw = &s->sweep;
+    uint64_t rel = n - s->start_index;
+    if (sw->period > 0) rel %= sw->period;
+    if (rel >= sw->frames) return 0.0;
+    double e = 1.0;
+    if (sw->fade > 0) {
+        if (rel < sw->fade) e = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(rel) / sw->fade);
+        if (sw->frames - rel < sw->fade) e = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(sw->frames - rel) / sw->fade);
+    }
+    const double fs = g->sample_rate;
+    return s->amplitude * e * std::sin(gen_sweep_phase(sw, static_cast<double>(rel) / fs, fs));
+}
+
+static double table_value(const Source* s, uint64_t n) {
+    const float* t = s->table;
+    const uint32_t L = s->table_len;
+    if (s->table_play == TABLE_NATIVE) return t[(n - s->start_index) % L];
+    double x = static_cast<double>(tone_phase_at(&s->tone, n)) / kTwoTo64 * L;
+    uint32_t i = static_cast<uint32_t>(x);
+    if (i >= L) i = L - 1;
+    double f = x - i;
+    double y1 = t[i], y2 = t[(i + 1) % L];
+    if (s->table_play == TABLE_LINEAR) return y1 + f * (y2 - y1);
+    double y0 = t[(i + L - 1) % L], y3 = t[(i + 2) % L];  // Catmull-Rom
+    return y1 + 0.5 * f * (y2 - y0 + f * (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3 + f * (3.0 * (y1 - y2) + y3 - y0)));
+}
 
 static void add_to_channels(float* frame, uint32_t channels, uint32_t mask, double v) {
     for (uint32_t c = 0; c < channels; ++c)
@@ -156,20 +558,42 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
     std::memset(out, 0, static_cast<size_t>(frames) * ch * sizeof(float));
     for (uint32_t si = 0; si < g->n_sources; ++si) {
         Source* s = &g->src[si];
-        if (s->kind == SRC_TONE) tone_fold(&s->tone, first);
+        if (s->kind == SRC_TONE || s->kind == SRC_WAVE || (s->kind == SRC_TABLE && s->table_play != TABLE_NATIVE))
+            tone_fold(&s->tone, first);
         for (uint32_t i = 0; i < frames; ++i) {
             const uint64_t n = first + i;
             if (n < s->start_index) continue;
             double v = 0.0;
             switch (s->kind) {
             case SRC_TONE: {
-                double e = envelope(n, s->start_index, s->stop_index, s->ramp_frames);
+                double e = envelope(s, n);
                 if (e != 0.0) v = s->amplitude * e * tone_sin(g, tone_phase_at(&s->tone, n));
                 break;
             }
             case SRC_NOISE: {
-                double e = envelope(n, s->start_index, s->stop_index, s->ramp_frames);
+                double e = envelope(s, n);
                 if (e != 0.0) v = s->amplitude * e * noise_value(s, n);
+                break;
+            }
+            case SRC_PINK: {
+                double e = envelope(s, n);
+                if (e != 0.0) v = s->amplitude * e * pink_value(s, n);
+                break;
+            }
+            case SRC_WAVE: {
+                double e = envelope(s, n);
+                if (e != 0.0) v = e * wave_value(s, n);
+                break;
+            }
+            case SRC_DC: {
+                double e = envelope(s, n);
+                v = s->amplitude * e;
+                break;
+            }
+            case SRC_SWEEP: v = sweep_value(g, s, n); break;
+            case SRC_TABLE: {
+                double e = envelope(s, n);
+                if (e != 0.0) v = s->amplitude * e * table_value(s, n);
                 break;
             }
             case SRC_STEPPED_SINE: {
@@ -214,10 +638,13 @@ uint64_t gen_end_index(const Generator* g) {
         uint64_t e;
         if (s->kind == SRC_STEPPED_SINE)
             e = s->start_index + s->steps->n * s->steps->length;
+        else if (s->kind == SRC_SWEEP)
+            e = s->sweep.period > 0 ? UINT64_MAX : s->start_index + s->sweep.frames;
         else if (s->stop_index == UINT64_MAX)
             return UINT64_MAX;
         else
             e = s->stop_index + s->ramp_frames;
+        if (e == UINT64_MAX) return UINT64_MAX;
         if (e > end) end = e;
     }
     return end;

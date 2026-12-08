@@ -1,0 +1,48 @@
+// Frequency-response methods on recorded stimulus and response (the noise-correlation method is xspectrum.h).
+//
+// Swept sine: the impulse response is the response divided by the stimulus in the frequency domain, regularised
+// outside the swept band,
+//
+//   H(f) = Y(f) X*(f) / (|X(f)|^2 + eps(f)),   eps = 1e-8 max|X|^2 inside [f_lo, f_hi], max|X|^2 outside,
+//
+// computed with an FFT of n_fft >= 2 n frames, so that the circular result keeps the causal response at the start and
+// the harmonic responses of an exponential sweep, which arrive before it, at the end: the k-th harmonic's response
+// lies L ln k seconds before the linear one (Farina; with a synchronized sweep, Novak, also in phase).
+//
+// Stepped sine: the response at one frequency is the ratio of the response's and the stimulus's demodulated
+// components over the step's measuring window (demod.h), and the harmonic k is demodulated at k f against the
+// stimulus's phase times k.
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+
+// Impulse response of `y` against `x` (n frames each, aligned): n_fft real values (a power of two >= 2 n) into ir.
+// Returns false if memory runs out.
+bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs, double f_lo, double f_hi,
+                          uint32_t n_fft, double* ir);
+
+// The time, in seconds before the linear response, at which harmonic k's response lies, for an exponential sweep of
+// rate constant L (gen_sweep_frames).
+inline double fra_harmonic_delay(double L, uint32_t k) { return L * std::log(static_cast<double>(k)); }
+
+// Frequency response from part of an impulse response: the frames centre - pre .. centre + post - 1 of the circular
+// response `ir` (n_fft values), with half-Hann tapers of `taper` frames at both ends, zero-padded to `n_out` frames
+// (a power of two), transformed; out receives n_out / 2 + 1 complex values (re, im) with the delay of `centre` frames
+// removed, so a pure delay of centre frames gives H = 1.
+bool fra_ir_to_response(const double* ir, uint32_t n_fft, int64_t centre, uint32_t pre, uint32_t post,
+                        uint32_t taper, uint32_t n_out, double* out);
+
+// Stepped sine at one frequency: the complex ratio H = Y / X of the response y and the stimulus x over the frames
+// [win_start, win_start + win_len) of the block that starts at index `first`, both demodulated against the reference
+// phase (index0, phase0, step) with a Hann window, and the levels of harmonics 2 .. n_harm of y relative to its
+// fundamental. x may be null: the stimulus is then taken as amplitude ref_amplitude with the reference's phase.
+struct SteppedPoint {
+    double h_re, h_im;     // Y / X
+    double y_amplitude;    // fundamental of the response, FS
+    double harmonic[8];    // harmonic[k - 2]: amplitude of harmonic k over the fundamental, for k = 2 .. n_harm
+    double thd;            // sqrt(sum of the harmonics' squares) over the fundamental
+};
+bool fra_stepped_point(const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint64_t first,
+                       uint64_t n, uint64_t ref_index0, uint64_t ref_phase0, uint64_t ref_step, double ref_amplitude,
+                       uint64_t win_start, uint64_t win_len, uint32_t n_harm, SteppedPoint* out);
