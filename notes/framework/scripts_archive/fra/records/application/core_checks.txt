@@ -1,0 +1,164 @@
+checks of the engine core
+shared structures
+  ok   block record (bytes): value 32, reference 32, error 0, tolerance 0
+  ok   event record (bytes): value 64, reference 64, error 0, tolerance 0
+  ok   state record (bytes): value 5520, reference 5520, error 0, tolerance 0
+  ok   ring counts start on 64-byte lines: value 0, reference 0, error 0, tolerance 0
+  ok   block count on its own 64-byte line: value 0, reference 0, error 0, tolerance 0
+ring on caller memory, one thread
+  ok   first packet accepted: value 1, reference 1, error 0, tolerance 0
+  ok   frames read: value 150, reference 150, error 0, tolerance 0
+  ok   wrapping packet accepted: value 1, reference 1, error 0, tolerance 0
+  ok   packet that does not fit refused while held: value 0, reference 0, error 0, tolerance 0
+  ok   write count past 2^32 (frames): value 300, reference 300, error 0, tolerance 0
+  ok   frames read after the wrap: value 250, reference 250, error 0, tolerance 0
+  ok   content after the wrap (largest difference): value 0, reference 0, error 0, tolerance 0
+  ok   packets accepted without a hold (overwriting): value 1, reference 1, error 0, tolerance 0
+ingest: index, gaps, sessions, refusal
+  ok   write count after a gap of 50 (frames): value 450, reference 450, error 0, tolerance 0
+  ok   gap events: value 1, reference 1, error 0, tolerance 0
+  ok   gap frames: value 50, reference 50, error 0, tolerance 0
+  ok   zero frames in the ring: value 50, reference 50, error 0, tolerance 0
+  ok   data frames in the ring: value 400, reference 400, error 0, tolerance 0
+  ok   block records (4 packets and 1 gap): value 5, reference 5, error 0, tolerance 0
+  ok   first record marks the session start: value 1, reference 1, error 0, tolerance 0
+  ok   gap record at index 200, 50 frames: value 1, reference 1, error 0, tolerance 0
+  ok   pieces of data in [100, 450): [100, 200) and, after the gap, [250, 450): value 1, reference 1, error 0, tolerance 0
+  ok   position back starts a new session: value 2, reference 2, error 0, tolerance 0
+  ok   index continues after the step back (frames): value 550, reference 550, error 0, tolerance 0
+  ok   long gap starts a new session: value 3, reference 3, error 0, tolerance 0
+  ok   no zeros written for the long gap (frames): value 650, reference 650, error 0, tolerance 0
+  ok   packets refused once 1024 frames are held: value 2, reference 2, error 0, tolerance 0
+  ok   gap filled after the reader made room (frames): value 300, reference 300, error 0, tolerance 0
+  ok   the gap record says it followed a refusal: value 1, reference 1, error 0, tolerance 0
+  ok   silent packet written as zeros (largest value): value 0, reference 0, error 0, tolerance 0
+  ok   events recorded (sessions, gaps, refusal, long gap, step back): value 1, reference 1, error 0, tolerance 0
+lossy reader against a writer that never waits (Eq. 7)
+  ok   frames received plus frames missed equal frames written: value 4000000, reference 4000000, error 0, tolerance 0
+  ok   frames with a value other than their index: value 0, reference 0, error 0, tolerance 0
+  (received 311218, missed 3688782 over 4 stalls)
+event ring, four writers and one reader
+  ok   events reserved: value 800000, reference 800000, error 0, tolerance 0
+  ok   records accepted while writing that were inconsistent: value 0, reference 0, error 0, tolerance 0
+  ok   the last 1024 events all readable after the writers stopped: value 1024, reference 1024, error 0, tolerance 0
+  (7954869 records read while writing)
+state record with its sequence count
+  ok   consistent copies with fields from two updates: value 0, reference 0, error 0, tolerance 0
+  (89862 reads; 28 gave up after 1000 attempts against a writer that never pauses)
+real FFT against a direct DFT in double precision
+  ok   N = 64: largest error relative to largest |X_k|: value 6.41139689e-08, reference 0, error 6.41e-08, tolerance 1e-05
+  ok   N = 60: largest error relative to largest |X_k|: value 7.90742183e-08, reference 0, error 7.91e-08, tolerance 1e-05
+  ok   N = 97: largest error relative to largest |X_k|: value 6.50931945e-08, reference 0, error 6.51e-08, tolerance 1e-05
+  ok   N = 1000: largest error relative to largest |X_k|: value 1.64480388e-07, reference 0, error 1.64e-07, tolerance 1e-05
+  ok   N = 4096: largest error relative to largest |X_k|: value 1.39954192e-07, reference 0, error 1.4e-07, tolerance 1e-05
+averaged spectrum (Welch)
+  ok   Hann, bin-centred sine: power at the bin / (A^2/2): value 0.999999998, reference 1, error 2.18e-09, tolerance 1e-05
+  ok   segments for 8 nfft at 50 % overlap: value 15, reference 15, error 0, tolerance 0
+  ok   flat-top, sine half a bin off: level error (dB): value -0.00977427357, reference 0, error 0.00977, tolerance 0.02
+  ok   white noise: mean density / (2 sigma^2 / fs): value 1.00187783, reference 1, error 0.00188, tolerance 0.01
+end to end: test source with injected faults, reader, spectrum
+  ok   gap events: value 1, reference 1, error 0, tolerance 0
+  ok   gap frames: value 2000, reference 2000, error 0, tolerance 0
+  ok   sessions (start, step back): value 2, reference 2, error 0, tolerance 0
+  ok   discontinuities: value 1, reference 1, error 0, tolerance 0
+  ok   breaks the reader found (session start, gap, discontinuity, step back): value 4, reference 4, error 0, tolerance 0
+  ok   frames missed by the reader: value 0, reference 0, error 0, tolerance 0
+  ok   frames of data handed on (all written frames minus the gap): value 192224, reference 192224, error 0, tolerance 0
+  ok   channel 0: peak bin frequency (Hz): value 996.09375, reference 1000, error 3.91, tolerance 11.7
+  ok   channel 0: tone level (dBFS): value -12.0411989, reference -12.0411998, error 9e-07, tolerance 0.05
+  ok   channel 1: peak bin frequency (Hz): value 996.09375, reference 1000, error 3.91, tolerance 11.7
+  ok   channel 1: tone level (dBFS): value -12.0412209, reference -12.0411998, error 2.11e-05, tolerance 0.05
+jittering positions and repeated packets
+  ok   repeated packets dropped: value 3, reference 3, error 0, tolerance 0
+  ok   frames written equal frames produced: value 96000, reference 96000, error 0, tolerance 0
+  ok   gap events: value 0, reference 0, error 0, tolerance 0
+  ok   sessions: value 1, reference 1, error 0, tolerance 0
+  ok   largest position correction within twice the jitter (frames): value 1, reference 1, error 0, tolerance 0
+  ok   tone level through jitter and repeats (dBFS): value -12.0411706, reference -12.0411998, error 2.92e-05, tolerance 0.05
+  (with a tolerance of 0 the same stream gives 91 gaps and 95 steps back)
+  ok   a tolerance of 0 cuts the jittering stream: value 1, reference 1, error 0, tolerance 0
+the time rule against a stale buffer
+  ok   stale packets dropped by the time rule: value 1, reference 1, error 0, tolerance 0
+  ok   frames written: the real ones and the lost ones: value 48048, reference 48048, error 0, tolerance 0
+  ok   zeros written for the lost frames: value 48, reference 48, error 0, tolerance 0
+  ok   one session: value 1, reference 1, error 0, tolerance 0
+  ok   every frame at the index of its device time (largest error): value 7.07703454e-09, reference 0, error 7.08e-09, tolerance 1e-06
+  (without the rule: 57728 frames written for 48000 real ones)
+  ok   without the rule the stale frames get in: value 1, reference 1, error 0, tolerance 0
+  ok   without the rule frames sit at wrong indices: value 1, reference 1, error 0, tolerance 0
+generator: DDS tone, retune, stepped sine, noise
+  ok   tone: frequency of the 64-bit step (Hz): value 1234.5678, reference 1234.5678, error 0, tolerance 1e-09
+  ok   tone: largest difference from the exact sine: value 1.4901118e-08, reference 0, error 1.49e-08, tolerance 1e-06
+  ok   retune: largest difference from the phase-continuous sine: value 1.49011389e-08, reference 0, error 1.49e-08, tolerance 1e-06
+  ok   retune: reference phase after the change equals the rendered one: value 0, reference 0, error 0, tolerance 0
+  ok   stepped sine: amplitude in each measuring window (largest error): value 2.43888548e-09, reference 0, error 2.44e-09, tolerance 1e-05
+  ok   stepped sine: phase against the step's reference (rad, largest): value 1.91715439e-13, reference 0, error 1.92e-13, tolerance 1e-05
+  ok   stepped sine: silence in the gaps (largest value): value 0, reference 0, error 0, tolerance 0
+  ok   stepped sine: nothing on the channel outside its mask: value 0, reference 0, error 0, tolerance 0
+  ok   noise: the same frames whatever the block boundaries: value 0, reference 0, error 0, tolerance 0
+  ok   noise: rms / set rms (uniform): value 0.999816729, reference 1, error 0.000183, tolerance 0.01
+  ok   noise: rms / set rms (Gaussian): value 1.00023034, reference 1, error 0.00023, tolerance 0.01
+output ring and a software loopback with both references
+  ok   level limit holds the burst at -1 dBFS (largest value): value 0.891250908, reference 0.891250938, error 2.98e-08, tolerance 1e-06
+  ok   samples held at the limit were counted: value 1, reference 1, error 0, tolerance 0
+  ok   underrun recorded, frames skipped: value 1000, reference 1000, error 0, tolerance 0
+  ok   offset Delta from the cross-correlation (frames): value 1234, reference 1234, error 2.54e-06, tolerance 0.05
+  ok   correlation quality of the scaled, delayed copy: value 0.999999965, reference 1, error 3.52e-08, tolerance 0.02
+  ok   reference from the output index: gain error (largest): value 9.93803765e-08, reference 0, error 9.94e-08, tolerance 0.0001
+  ok   reference from the output index: phase error (rad, largest): value 4.03328091e-07, reference 0, error 4.03e-07, tolerance 0.0001
+  ok   recorded reference with a wrong Delta: gain error (largest): value 9.6251551e-08, reference 0, error 9.63e-08, tolerance 0.0001
+  ok   recorded reference with a wrong Delta: phase error (rad, largest): value 4.03328089e-07, reference 0, error 4.03e-07, tolerance 0.0001
+  ok   a wrong Delta does shift the index reference (largest phase, rad): value 1, reference 1, error 0, tolerance 0
+live processing: scope and spectrum into the results mapping
+  ok   results mapping laid out: value 1, reference 1, error 0, tolerance 0
+  ok   live processor set up: value 1, reference 1, error 0, tolerance 0
+  ok   results published by one poll (a trace and a spectrum): value 2, reference 2, error 0, tolerance 0
+  ok   scope: result number: value 1, reference 1, error 0, tolerance 0
+  ok   scope: triggered: value 1, reference 1, error 0, tolerance 0
+  ok   scope: points per channel: value 480, reference 480, error 0, tolerance 0
+  ok   scope: trigger at a rising zero crossing (frames from a multiple of 48): value 0.000786329267, reference 0, error 0.000786, tolerance 0.01
+  ok   scope: x0 = (first_index - trigger_time) / fs (s): value -0.00247918305, reference -0.00247918305, error 0, tolerance 1e-12
+  ok   scope: the trigger lies 119 to 120 frames after the trace's start: value 1, reference 1, error 0, tolerance 0
+  ok   scope: values equal the ring's frames: value 0, reference 0, error 0, tolerance 0
+  ok   spectrum: result number: value 1, reference 1, error 0, tolerance 0
+  ok   spectrum: bins: value 2401, reference 2401, error 0, tolerance 0
+  ok   spectrum: bin spacing (Hz): value 10, reference 10, error 0, tolerance 1e-12
+  ok   spectrum: segments (1 s at a hop of 2400): value 19, reference 19, error 0, tolerance 0
+  ok   spectrum: channel 0 at 1 kHz (dBFS, 20 log10 0.25): value -12.0412188, reference -12.0411998, error 1.89e-05, tolerance 0.001
+  ok   spectrum: channel 1 at 1 kHz (dBFS): value -12.0411844, reference -12.0411998, error 1.54e-05, tolerance 0.001
+  ok   scope, min-max: result number: value 2, reference 2, error 0, tolerance 0
+  ok   scope, min-max: flagged as pairs: value 1, reference 1, error 0, tolerance 0
+  ok   scope, min-max: values per channel: value 100, reference 100, error 0, tolerance 0
+  ok   scope, min-max: every pair spans the tone (smallest of -min, FS): value 0.249881178, reference 0.25, error 0.000119, tolerance 0.001
+  ok   scope, min-max: time per pair (s): value 0.002, reference 0.002, error 0, tolerance 1e-12
+  ok   cross row set (real part): value 1, reference 1, error 0, tolerance 0
+  ok   spectrum with the cross row: rows: value 3, reference 3, error 0, tolerance 0
+  ok   spectrum with the cross row: flagged: value 1, reference 1, error 0, tolerance 0
+  ok   cross row, real part at 1 kHz (dB): value -13.5463467, reference -13.5463498, error 3.14e-06, tolerance 0.001
+  ok   cross row, magnitude at 1 kHz (dB): value -12.0412016, reference -12.0411998, error 1.76e-06, tolerance 0.001
+  ok   spectrum: equivalent segments of the linear average: value 19, reference 19, error 0, tolerance 0
+  ok   hold: published once more, flagged as held: value 1, reference 1, error 0, tolerance 0
+  ok   lock-in set up in live processing: value 1, reference 1, error 0, tolerance 0
+  ok   lock-in output rate (Hz): value 100, reference 100, error 0, tolerance 0
+  ok   lock-in stream: outputs for 1 s at 100 Hz: value 100, reference 100, error 0, tolerance 0
+  ok   lock-in stream: X of channel 0 (FS rms): value 0.176776707, reference 0.176776695, error 1.19e-08, tolerance 7e-06
+  ok   lock-in stream: Y of channel 0: value -1.99185433e-06, reference 0, error 1.99e-06, tolerance 7e-06
+  ok   lock-in stream: phase of channel 1 (rad): value 0.785398006, reference 0.785398163, error 1.57e-07, tolerance 1e-05
+  ok   lock-in stream: first block starts a session at capture index 0: value 1, reference 1, error 0, tolerance 0
+  ok   lock-in snapshot: kind and rows: value 1, reference 1, error 0, tolerance 0
+  ok   lock-in snapshot: demodulator 0 enabled and settled (flags): value 3, reference 3, error 0, tolerance 0
+  ok   lock-in snapshot: R of demodulator 0 (FS rms): value 0.17677671, reference 0.176776695, error 1.47e-08, tolerance 7e-06
+  ok   lock-in snapshot: noise bandwidth of 4 poles, 20 ms (Hz): value 3.90625, reference 3.90625, error 0, tolerance 1e-12
+  ok   lock-in snapshot: the stream's name: value 1, reference 1, error 0, tolerance 0
+oscillator and table
+  ok   oscillator frequency (Hz): value 1234.5678, reference 1234.5678, error 0, tolerance 1e-09
+  ok   interpolated table error, against (2 pi / 4096)^2 / 8: value 2.94137005e-07, reference 0, error 2.94e-07, tolerance 2.97e-07
+journal of changed system settings
+  ok   missing journal: no entries: value 0, reference 0, error 0, tolerance 0
+  ok   two endpoints noted: value 2, reference 2, error 0, tolerance 0
+  ok   the first value noted stays: value 0, reference 0, error 0, tolerance 0
+  ok   "not set" is kept as -1: value -1, reference -1, error 0, tolerance 0
+  ok   removal leaves the other endpoint: value 1, reference 1, error 0, tolerance 0
+  ok   the removed endpoint is gone: value 0, reference 0, error 0, tolerance 0
+  ok   an empty journal leaves no file: value 0, reference 0, error 0, tolerance 0
+all checks passed

@@ -190,6 +190,23 @@ details > .form {
     gap: 8px;
 }
 
+.fra-header { flex-wrap: wrap; }
+.fra-settings { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.fra-settings .form { grid-template-columns: 1fr 145px; }
+.fra-main #fra-devices, .fra-main #fra-reference-help { margin-bottom: 8px; }
+.fra-main progress { display: block; width: 100%; margin-top: 12px; }
+.fra-result-bar { display: flex; justify-content: space-between; gap: 12px; padding: 2px 4px; }
+.fra-result-bar #fra-legend { white-space: nowrap; }
+.fra-h1 { color: var(--ch1); font-weight: 600; }
+.fra-h2 { color: var(--ch2); font-weight: 600; margin-left: 8px; }
+.fra-coherence-panel { flex: 0.65; }
+.fra-zoom { margin-left: auto; white-space: nowrap; }
+@media (max-width: 720px) {
+    .fra-main { display: block; }
+    .fra-main aside { width: auto; margin-bottom: 12px; }
+    .fra-plots .plot { min-height: 240px; }
+}
+
 p {
     margin: 8px 0 0 0;
 }

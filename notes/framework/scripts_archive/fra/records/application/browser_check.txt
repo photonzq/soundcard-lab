@@ -1,0 +1,10 @@
+Browser artifacts in <temp>
+  screenshot <temp>\fra-single.png
+Default one-channel browser measurement: {'samples': 21, 'normalized': True, 'anchor': 10, 'db': 0, 'degrees': 0}
+  screenshot <temp>\fra-two-channel.png
+Two-channel browser measurement: 8 points and correct CSV headers.
+  screenshot <temp>\fra-narrow.png
+Narrow viewport: {'viewport': 410, 'content': 410}
+  screenshot <temp>\fra-impulse.png
+  screenshot <temp>\fra-impulse-full.png
+Impulse page: captured, gated, switched phase origin and displayed the full record.

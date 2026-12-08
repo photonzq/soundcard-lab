@@ -25,6 +25,7 @@
 #include "device_list.h"
 #include "engine_dir.h"
 #include "engine_host.h"
+#include "fra_run.h"
 #include "gen_commands.h"
 #include "live.h"
 #include "wasapi_devices.h"
@@ -580,6 +581,8 @@ int main(int argc, char** argv) {
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
     uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0;
     bool shutdown = false;
+    FraRun fra;
+    int fra_owner = -1;
     auto fail = [](CommandRecord* r, uint32_t* status, int32_t code, const char* text) {
         reply(r, code, text);
         *status = CS_FAILED;
@@ -587,6 +590,8 @@ int main(int argc, char** argv) {
     // Reopen the input (Section 17): the live processing of the old slot is freed first and set up for the new one.
     auto reopen_input = [&](const wchar_t* device, ShareMode sh, ProcessingMode pm, bool held, char* e,
                             size_t elen) -> bool {
+        fra_cancel(fra, queue);
+        if (fra.worker.joinable()) fra.worker.join();
         live_detach();
         const bool ok = input_reopen(&in, &host, o, device, sh, pm, held, e, elen);
         if (in.slot >= 0) live_attach();
@@ -595,6 +600,7 @@ int main(int argc, char** argv) {
         return ok;
     };
     while (!g_stop.load() && !shutdown) {
+        fra_poll(fra, queue, host.results);
         const uint64_t t = now_ms();
         uint64_t number = 0;
         while (CommandRecord* r = command_next(&cmd, t, 1000, &since, &number)) {
@@ -606,6 +612,10 @@ int main(int argc, char** argv) {
                 break;
             case CMD_TONE_SET:
             case CMD_TONE_OFF: {
+                if (r->code == CMD_TONE_SET && fra.worker.joinable()) {
+                    fail(r, &status, 6, "the FRA measurement is using the output");
+                    break;
+                }
                 if (rslot < 0) {
                     fail(r, &status, 1, "no output stream");
                     break;
@@ -778,6 +788,10 @@ int main(int argc, char** argv) {
                 reply(r, 0, "offset set");
                 break;
             case CMD_SOURCE_SET: {
+                if (fra.worker.joinable()) {
+                    fail(r, &status, 6, "the FRA measurement is using the output");
+                    break;
+                }
                 if (rslot < 0) {
                     fail(r, &status, 1, "no output stream");
                     break;
@@ -1002,6 +1016,10 @@ int main(int argc, char** argv) {
                 break;
             }
             case CMD_INPUT_REOPEN: {
+                if (fra.worker.joinable()) {
+                    fail(r, &status, 6, "cancel the FRA measurement before changing devices");
+                    break;
+                }
                 if (in.slot < 0) {
                     fail(r, &status, 1, "no input stream");
                     break;
@@ -1028,6 +1046,10 @@ int main(int argc, char** argv) {
             }
             case CMD_SYSFX_DISABLE:
             case CMD_SYSFX_RESTORE: {
+                if (fra.worker.joinable()) {
+                    fail(r, &status, 6, "cancel the FRA measurement before changing input processing");
+                    break;
+                }
                 if (in.slot < 0 || !journal[0]) {
                     fail(r, &status, 1, "no input stream");
                     break;
@@ -1086,6 +1108,10 @@ int main(int argc, char** argv) {
                 break;
             }
             case CMD_OUTPUT_REOPEN: {
+                if (fra.worker.joinable()) {
+                    fail(r, &status, 6, "cancel the FRA measurement before changing devices");
+                    break;
+                }
                 if (rslot < 0) {
                     fail(r, &status, 1, "no output stream");
                     break;
@@ -1115,6 +1141,65 @@ int main(int argc, char** argv) {
                 } else {
                     fail(r, &status, 6, rslot >= 0 ? "reopen failed; output as before" : "reopen failed; no output");
                 }
+                break;
+            }
+            case CMD_FRA_START:
+            case CMD_FRA_SWEEP_START: {
+                if (!live_ready || rslot < 0) {
+                    fail(r, &status, 1, "FRA requires open input and output streams.");
+                    break;
+                }
+                if (fra.worker.joinable()) {
+                    fail(r, &status, 6, "An FRA measurement is already running.");
+                    break;
+                }
+                bool output_busy = queue->head.load(std::memory_order_acquire) !=
+                                   queue->tail.load(std::memory_order_acquire);
+                for (int owner : tone_owner) output_busy |= owner >= 0;
+                output_busy |= queue->slot_playing.load(std::memory_order_acquire) != 0;
+                if (output_busy) {
+                    fail(r, &status, 6, "Stop the generator tones and sources before measuring.");
+                    break;
+                }
+                const bool swept = r->code == CMD_FRA_SWEEP_START;
+                const FraSettings cfg = {r->args[0], r->args[1], r->args[2], r->args[3], r->args[4],
+                                         r->iargs[0], r->iargs[1], r->iargs[2], r->iargs[3], r->args[5] == 1.0,
+                                         swept, r->args[3], r->args[4]};
+                const uint64_t search = rcfg.queue_frames + rs.buffer_frames + in.ws.buffer_frames +
+                                        static_cast<uint64_t>(0.5 * fs_out);
+                auto& capture = host.slots[in.slot];
+                auto& output = host.slots[rslot];
+                const char* why = fra_start(fra, cfg, staging, *queue, capture.views, output.views,
+                                            output.output.counters, limit, search);
+                if (why) {
+                    fail(r, &status, 3, why);
+                    break;
+                }
+                fra_owner = static_cast<int>(r->client);
+                r->results[0] = static_cast<double>(fra.id);
+                r->results[1] = fra.total;
+                reply(r, 0, swept ? "Waiting for the sweep output." : "Waiting for the alignment signal.");
+                break;
+            }
+            case CMD_FRA_CANCEL:
+                fra_cancel(fra, queue);
+                reply(r, 0, "Cancellation requested.");
+                break;
+            case CMD_FRA_STATUS: {
+                // Publish the data before reporting completion, even if the worker finished during the command loop.
+                FraRunState phase = fra.state.load(std::memory_order_acquire);
+                if (phase != FRA_ALIGNING && phase != FRA_MEASURING && phase != FRA_ANALYZING)
+                    fra_poll(fra, queue, host.results);
+                r->results[0] = static_cast<double>(fra.id);
+                r->results[1] = phase;
+                r->results[2] = fra.done.load(std::memory_order_relaxed);
+                r->results[3] = fra.total;
+                const bool swept = fra.impulse_info.sweep_s > 0;
+                const char* message = phase == FRA_ALIGNING
+                    ? (swept ? "Waiting for the sweep output." : "Waiting for the alignment signal.")
+                    : phase == FRA_MEASURING ? (swept ? "Recording the sweep and decay tail." : "Measuring stepped sine.")
+                    : phase == FRA_ANALYZING ? "Deconvolving the sweep." : fra.message;
+                reply(r, 0, message);
                 break;
             }
             case CMD_SHUTDOWN:
@@ -1165,6 +1250,7 @@ int main(int argc, char** argv) {
             for (uint32_t i = 0; i < kClientSlots; ++i) {
                 ClientSlot* c = &cmd.clients[i];
                 if (c->in_use.load(std::memory_order_acquire) == 0) {
+                    if (fra_owner == static_cast<int>(i)) fra_cancel(fra, queue);
                     beat_seen_ms[i] = 0;
                     continue;
                 }
@@ -1174,6 +1260,7 @@ int main(int argc, char** argv) {
                     beat_seen_ms[i] = t;
                 }
                 if (t - beat_seen_ms[i] > 3000 || !process_alive(c->pid)) {
+                    if (fra_owner == static_cast<int>(i)) fra_cancel(fra, queue);
                     std::printf("client %u (%s) stopped; its slot is freed\n", i, c->name);
                     for (uint32_t k = 0; k < kMaxTones; ++k)
                         if (tone_owner[k] == static_cast<int>(i)) {
@@ -1222,6 +1309,8 @@ int main(int argc, char** argv) {
 
     // ---- stop ------------------------------------------------------------------------------------------------------
     g_stop.store(1);
+    fra_cancel(fra, queue);
+    if (fra.worker.joinable()) fra.worker.join();
     if (live_ready) live_free(&live);
     live_ready = false;
     input_close(&in, &host);

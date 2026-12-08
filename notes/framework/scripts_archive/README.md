@@ -24,6 +24,7 @@ text, and records to `../research_records/`.
 | `recording_numbers.py` | Check runner (instant) for `../recording.md`: data rates and the plain-WAV limit for four stream sizes (Eqs. 1 and 2), the ring the engine allocates (Eq. 3), how far a reader may fall behind (Eq. 4) and the memory of a queue in RAM (Eq. 5). | Printed; `../research_records/recording_numbers_output.txt` |
 | `fig_recording.py` | One flow diagram for each way of recording in `../recording.md` (a recorder thread in the engine or in the gateway, a recorder process of its own, a client that holds the ring, the page, rebuilding the output) with verdict badges and the layout check, and the stall budget of a recorder. | Figures 1 to 7 of `../recording.md`, `recording_*` |
 | `fig_frontend_tests.py` | The gain from the output to the input measured by the stepped-sine loopback probe in exclusive mode, in shared mode earlier and in shared mode during the front end's tests, with the gains per step and their differences. | Figure 3 of `../frontend_tests.md`, `frontend_probe_gain`; `../research_records/frontend_tests/probe_gain_comparison.txt` |
+| [`fra/`](fra/README.md) | FRA checks, browser captures, probe records and swept-sine troubleshooting. | `fra/records/` |
 
 The note checkers (`check_note_structure.py`, `check_previewer_rules.py`, `check_math_extract.py`, `katex_check.js`)
 are in `../../scripts_archive/` and take the note's path, so they also check `../framework_plan.md`.

@@ -1,0 +1,8 @@
+Logs in <temp>
+Single channel: exact 1 kHz anchor at 0 dB and 0°. Scope, generator and lock-in kept receiving.
+Two channels: H1, H2 and coherence delivered for 9 points.
+An out-of-band 1 kHz anchor was measured and excluded from the displayed points.
+Cancellation left the last completed result available to a new page.
+Impulse with reference -1: peak 15.96 ms, WAV cue and gate phase verified.
+Impulse with reference 0: peak -0.10 ms, WAV cue and gate phase verified.
+A sweep cancelled during playback without replacing the completed impulse.

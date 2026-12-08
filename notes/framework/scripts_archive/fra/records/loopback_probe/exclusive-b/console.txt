@@ -1,0 +1,34 @@
+output: Surface Omnisonic Speakers (Surface High Definition Audio)
+  exclusive mode, timer-driven, int24-in-32, 48000 Hz, 2 channels; buffer 9728 frames = 202.667 ms, period 10.000 ms
+input: Surface Stereo Microphones (Surface High Definition Audio)
+  exclusive mode, timer-driven, int24-in-32, 48000 Hz, 2 channels; buffer 9728 frames = 202.667 ms, period 10.000 ms
+programme: noise 1.2 s, 20 steps from 150 to 9000 Hz at -24.0 dBFS, noise 1.2 s; 9.4 s in all
+  event, stream 1: session start at index 0 (0, 0)
+output: 456920 frames, 0 underruns (0 frames skipped), 0 samples held at the limit
+input: 458400 frames, 0 gaps, 0 repeats dropped, 0 positions corrected, 0 packets dropped by the time rule, 1 sessions
+offset Delta: coarse 4756.4 frames from the time stamps; highest peak 8948.037 at the first burst (quality 0.293), 8943.869 at the last (quality 0.293)
+change of the offset from the curves' shapes: 0.004 frames over 7.3 s (0.01 ppm, shape match 0.984)
+output queue at each write: 960 / 3242 / 3285 frames (min / median / max) = 20.0 / 67.5 / 68.4 ms
+input packets: 480 / 480 / 480 frames (min / median / max)
+latency outside the time stamps (measured offset minus coarse offset): 87.32 ms
+     150.0 Hz   -39.12 dB     74.2 deg
+     186.1 Hz   -44.08 dB     69.8 deg
+     230.8 Hz   -41.13 dB     57.6 deg
+     286.3 Hz   -40.92 dB     73.8 deg
+     355.2 Hz   -34.57 dB    -16.7 deg
+     440.6 Hz   -38.09 dB    -76.1 deg
+     546.5 Hz   -44.51 dB    -95.1 deg
+     678.0 Hz   -37.12 dB   -153.3 deg
+     841.0 Hz   -40.95 dB   -151.4 deg
+    1043.2 Hz   -35.57 dB   -177.2 deg
+    1294.1 Hz   -31.19 dB    150.5 deg
+    1605.3 Hz   -35.79 dB     68.7 deg
+    1991.3 Hz   -33.75 dB     89.3 deg
+    2470.1 Hz   -32.06 dB     73.3 deg
+    3064.1 Hz   -43.43 dB     30.0 deg
+    3801.0 Hz   -34.04 dB    142.0 deg
+    4715.0 Hz   -42.46 dB    163.0 deg
+    5848.8 Hz   -35.12 dB   -148.6 deg
+    7255.3 Hz   -33.36 dB   -130.1 deg
+    9000.0 Hz   -26.61 dB    -63.6 deg
+wrote <temp>\exclusive-b/response.csv, summary.json and the block logs

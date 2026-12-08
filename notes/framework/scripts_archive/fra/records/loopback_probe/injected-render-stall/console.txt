@@ -1,0 +1,36 @@
+output: Surface Omnisonic Speakers (Surface High Definition Audio)
+  exclusive mode, timer-driven, int24-in-32, 48000 Hz, 2 channels; buffer 9728 frames = 202.667 ms, period 10.000 ms
+input: Surface Stereo Microphones (Surface High Definition Audio)
+  exclusive mode, timer-driven, int24-in-32, 48000 Hz, 2 channels; buffer 9728 frames = 202.667 ms, period 10.000 ms
+programme: noise 1.2 s, 20 steps from 150 to 9000 Hz at -24.0 dBFS, noise 1.2 s; 9.8 s in all
+  event, stream 1: session start at index 0 (0, 0)
+  event, stream 0: underrun at index 194208 (16455, 210663)
+  event, stream 0: underrun at index 210663 (0, 210663) empty
+output: 475479 frames, 1 underruns (16455 frames skipped), 0 samples held at the limit
+input: 477600 frames, 0 gaps, 0 repeats dropped, 0 positions corrected, 0 packets dropped by the time rule, 1 sessions
+offset Delta: coarse 4797.2 frames from the time stamps; highest peak 9341.828 at the first burst (quality 0.296), 9442.966 at the last (quality 0.161)
+change of the offset from the curves' shapes: 105.003 frames over 7.3 s (299.46 ppm, shape match 0.980)
+output queue at each write: 0 / 2712 / 2839 frames (min / median / max) = 0.0 / 56.5 / 59.1 ms
+input packets: 480 / 480 / 480 frames (min / median / max)
+latency outside the time stamps (measured offset minus coarse offset): 94.68 ms
+     150.0 Hz   -40.01 dB     99.5 deg
+     186.1 Hz   -43.38 dB    116.6 deg
+     230.8 Hz   -42.04 dB    108.8 deg
+     286.3 Hz   -40.24 dB    139.3 deg
+     355.2 Hz   -35.15 dB     81.6 deg
+     440.6 Hz   -39.20 dB     77.1 deg
+     546.5 Hz   -44.52 dB    101.7 deg
+     678.0 Hz   -37.97 dB    109.1 deg
+     841.0 Hz   -52.85 dB   -177.9 deg
+    1043.2 Hz   -49.13 dB     59.1 deg
+    1294.1 Hz   -31.42 dB    105.9 deg
+    1605.3 Hz   -35.57 dB    -24.8 deg
+    1991.3 Hz   -33.89 dB    -60.4 deg
+    2470.1 Hz   -33.27 dB   -133.2 deg
+    3064.1 Hz   -45.61 dB    153.0 deg
+    3801.0 Hz   -34.61 dB   -132.7 deg
+    4715.0 Hz   -39.55 dB   -142.1 deg
+    5848.8 Hz   -34.37 dB    -64.2 deg
+    7255.3 Hz   -33.54 dB     21.0 deg
+    9000.0 Hz   -27.24 dB   -141.7 deg
+wrote <temp>\injected-render-stall/response.csv, summary.json and the block logs

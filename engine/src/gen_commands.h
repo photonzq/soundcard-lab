@@ -24,6 +24,7 @@
 
 constexpr uint32_t kMaxTones = 4;        // tone numbers 0 .. 3 (codes 20, 21)
 constexpr uint32_t kMaxSourceSlots = 8;  // source numbers 0 .. 7 (codes 40 to 42), separate from the tones
+constexpr uint32_t kFraSourceSlot = kMaxSourceSlots;  // reserved for the FRA job
 constexpr uint32_t kGenQueue = 64;       // a power of two
 constexpr uint32_t kRetireQueue = 64;    // a power of two
 
@@ -34,6 +35,8 @@ enum GenCommandKind : uint32_t {
     GC_SOURCE_SET = 3,
     GC_SOURCE_OFF = 4,
     GC_SOURCE_BURST = 5,
+    GC_FRA_SET = 6,
+    GC_FRA_STOP = 7,
 };
 
 struct GenCommand {
@@ -46,6 +49,7 @@ struct GenCommand {
     uint64_t burst_period;  // GC_SOURCE_BURST: frames; 0 ends the bursts
     uint64_t burst_on;      // GC_SOURCE_BURST: frames on in each period
     Source source;          // GC_SOURCE_SET: a finished source from gen_commands_build; owns its memory
+    uint64_t ticket;        // GC_FRA_SET: identifies the start acknowledgement
 };
 
 // The kinds of source that code 40 starts (notes/framework/interfaces.md, Section 5).
@@ -99,10 +103,12 @@ struct GenCommandQueue {
     double freq[kMaxTones];
     double amplitude[kMaxTones];
     uint32_t mask[kMaxTones];
-    int slot_source[kMaxSourceSlots];
+    int slot_source[kMaxSourceSlots + 1];
     std::atomic<uint64_t> applied_index;  // output index of the last change applied (for diagnostics)
     std::atomic<uint32_t> slot_playing;   // bit k: source number k plays (written by the render thread)
     std::atomic<uint32_t> dropped;        // source changes dropped because the generator was full
+    std::atomic<uint64_t> fra_ticket;      // release-publishes fra_start for this job
+    std::atomic<uint64_t> fra_start;       // exact render index, or UINT64_MAX if the source was refused
     ToneReference tone_ref[kMaxTones];
     // Memory of removed sources, from the render thread (writes retire_head) to the command thread (retire_tail).
     void* retire[kRetireQueue];

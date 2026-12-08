@@ -21,10 +21,12 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
         r->playing = 0;
         r->index0 = r->phase0 = r->step = 0;
     }
-    for (uint32_t k = 0; k < kMaxSourceSlots; ++k) q->slot_source[k] = -1;
+    for (int& slot : q->slot_source) slot = -1;
     q->applied_index.store(0, std::memory_order_relaxed);
     q->slot_playing.store(0, std::memory_order_relaxed);
     q->dropped.store(0, std::memory_order_relaxed);
+    q->fra_ticket.store(0, std::memory_order_relaxed);
+    q->fra_start.store(UINT64_MAX, std::memory_order_relaxed);
     std::memset(q->retire, 0, sizeof(q->retire));
     q->retire_head.store(0, std::memory_order_relaxed);
     q->retire_tail.store(0, std::memory_order_relaxed);
@@ -66,10 +68,11 @@ static bool retire_source(GenCommandQueue* q, Source* s) {
 }
 
 static bool source_ended(const Source* s, uint64_t index) {
+    if (s->stop_index != UINT64_MAX && index >= s->stop_index + s->ramp_frames) return true;
     if (s->kind == SRC_SWEEP) return s->sweep.period == 0 && index >= s->start_index + s->sweep.frames;
-    if (s->kind == SRC_STEPPED_SINE)
-        return s->steps != nullptr && index >= s->start_index + s->steps->n * s->steps->length;
-    return s->stop_index != UINT64_MAX && index >= s->stop_index + s->ramp_frames;
+    if (s->kind == SRC_STEPPED_SINE && s->steps != nullptr &&
+        index >= s->start_index + s->steps->prelude + s->steps->n * s->steps->length) return true;
+    return false;
 }
 
 // Let a source end from `index`: a ramp-out of its ramp_frames. A sweep has no ramp of its own: it finishes the sweep
@@ -89,8 +92,8 @@ static void end_source(Source* s, uint64_t index) {
 static void remap(GenCommandQueue* q, int from, int to) {
     for (uint32_t t = 0; t < kMaxTones; ++t)
         if (q->source[t] == from) q->source[t] = to;
-    for (uint32_t k = 0; k < kMaxSourceSlots; ++k)
-        if (q->slot_source[k] == from) q->slot_source[k] = to;
+    for (int& slot : q->slot_source)
+        if (slot == from) slot = to;
 }
 
 // Remove the sources that have ended before `index` (a source a tone still plays stays), moving the last source into
@@ -108,8 +111,8 @@ static void collect(GenCommandQueue* q, Generator* g, uint64_t index) {
             ++si;
             continue;
         }
-        for (uint32_t k = 0; k < kMaxSourceSlots; ++k)
-            if (q->slot_source[k] == static_cast<int>(si)) q->slot_source[k] = -1;
+        for (int& slot : q->slot_source)
+            if (slot == static_cast<int>(si)) slot = -1;
         const uint32_t last = g->n_sources - 1;
         if (si != last) {
             g->src[si] = g->src[last];
@@ -168,13 +171,13 @@ static int insert_source(GenCommandQueue* q, Generator* g, const Source* s, uint
     return static_cast<int>(g->n_sources++);
 }
 
-static void source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t index) {
+static bool source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t index) {
     const uint32_t k = c->tone;
-    const int n = (k < kMaxSourceSlots) ? insert_source(q, g, &c->source, index) : -1;
+    const int n = (k <= kFraSourceSlot) ? insert_source(q, g, &c->source, index) : -1;
     if (n < 0) {  // the generator is full (or the number is wrong): the old source keeps playing
         retire_source(q, &c->source);
         q->dropped.fetch_add(1, std::memory_order_relaxed);
-        return;
+        return false;
     }
     c->source.steps = nullptr;  // the generator's copy owns the memory now
     c->source.table = nullptr;
@@ -182,6 +185,7 @@ static void source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t
     const int old = q->slot_source[k];  // read after insert_source, which may have moved sources
     if (old >= 0) end_source(&g->src[old], index);  // cross-fade: the old ramps out as the new ramps in
     q->slot_source[k] = n;
+    return true;
 }
 
 static void publish_tone(GenCommandQueue* q, Generator* g, uint32_t t, uint64_t index) {
@@ -203,7 +207,8 @@ static void publish_tone(GenCommandQueue* q, Generator* g, uint32_t t, uint64_t 
 }
 
 void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
-    uint64_t tail = q->tail.load(std::memory_order_relaxed);
+    const uint64_t first = q->tail.load(std::memory_order_relaxed);
+    uint64_t tail = first;
     const uint64_t head = q->head.load(std::memory_order_acquire);
     collect(q, g, index);
     if (tail != head) {
@@ -226,6 +231,17 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
                 }
                 break;
             case GC_SOURCE_SET: source_set(q, g, c, index); break;
+            case GC_FRA_SET:
+                q->fra_start.store(source_set(q, g, c, index) ? index : UINT64_MAX, std::memory_order_relaxed);
+                q->fra_ticket.store(c->ticket, std::memory_order_release);
+                break;
+            case GC_FRA_STOP:
+                if (q->slot_source[kFraSourceSlot] >= 0) {
+                    Source& source = g->src[q->slot_source[kFraSourceSlot]];
+                    if (source.stop_index == UINT64_MAX) source.stop_index = index;
+                    q->slot_source[kFraSourceSlot] = -1;
+                }
+                break;
             case GC_SOURCE_OFF:
                 if (c->tone < kMaxSourceSlots && q->slot_source[c->tone] >= 0) {
                     end_source(&g->src[q->slot_source[c->tone]], index);
@@ -239,7 +255,6 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
             default: break;
             }
         }
-        q->tail.store(tail, std::memory_order_release);
         for (uint32_t t = 0; t < kMaxTones; ++t) {
             if (!have[t]) continue;
             if (latest[t].kind == GC_TONE_SET) tone_set(q, g, &latest[t], index);
@@ -252,6 +267,7 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
     for (uint32_t k = 0; k < kMaxSourceSlots; ++k)
         if (q->slot_source[k] >= 0) playing |= 1u << k;
     q->slot_playing.store(playing, std::memory_order_relaxed);
+    if (tail != first) q->tail.store(tail, std::memory_order_release);
 }
 
 // ---- command thread -------------------------------------------------------------------------------------------------
@@ -364,7 +380,7 @@ void gen_commands_free(GenCommandQueue* q) {
     const uint64_t head = q->head.load(std::memory_order_acquire);
     for (; tail != head; ++tail) {
         GenCommand* c = &q->items[tail & (kGenQueue - 1)];
-        if (c->kind == GC_SOURCE_SET) gen_source_release(&c->source);
+        if (c->kind == GC_SOURCE_SET || c->kind == GC_FRA_SET) gen_source_release(&c->source);
     }
     q->tail.store(tail, std::memory_order_relaxed);
 }

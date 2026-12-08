@@ -1,5 +1,6 @@
 #include "generator.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -683,7 +684,10 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
                 v = s->amplitude * e;
                 break;
             }
-            case SRC_SWEEP: v = sweep_value(g, s, n); break;
+            case SRC_SWEEP:
+                v = sweep_value(g, s, n);
+                if (s->ramp_frames > 0 || s->stop_index != UINT64_MAX) v *= envelope(s, n);
+                break;
             case SRC_TABLE: {
                 double e = envelope(s, n);
                 if (e != 0.0) v = s->amplitude * e * table_value(g, s, n);
@@ -691,7 +695,18 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
             }
             case SRC_STEPPED_SINE: {
                 const StepSchedule* st = s->steps;
-                uint64_t rel = n - s->start_index, k = rel / st->length;
+                uint64_t rel = n - s->start_index;
+                if (rel < st->prelude) {
+                    if (rel < st->pilot) {
+                        const uint64_t edge = std::min(rel, st->pilot - 1 - rel);
+                        const double fade = edge < st->ramp
+                            ? 0.5 - 0.5 * std::cos(kPi * static_cast<double>(edge) / st->ramp) : 1.0;
+                        v = s->amplitude * fade * noise_value(s, rel) / std::sqrt(3.0) * envelope(s, n);
+                    }
+                    break;
+                }
+                rel -= st->prelude;
+                const uint64_t k = rel / st->length;
                 if (k >= st->n) break;
                 uint64_t u = rel - k * st->length;
                 uint64_t down = st->settle + st->dwell;
@@ -700,7 +715,7 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
                 if (st->ramp > 0 && u < st->ramp) e = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(u) / st->ramp);
                 if (st->ramp > 0 && u >= down)
                     e = 0.5 + 0.5 * std::cos(kPi * static_cast<double>(u - down) / st->ramp);
-                v = s->amplitude * e * tone_sin(g, u * st->step[k]);
+                v = s->amplitude * e * tone_sin(g, u * st->step[k]) * envelope(s, n);
                 break;
             }
             default: break;
@@ -718,7 +733,7 @@ bool gen_step_info(const Generator* g, int source, uint32_t k, double* freq_hz, 
     const StepSchedule* st = s->steps;
     *freq_hz = st->freq[k];
     *phase_step = st->step[k];
-    *step_start = s->start_index + k * st->length;
+    *step_start = s->start_index + st->prelude + k * st->length;
     *window_start = *step_start + st->settle;
     *window_frames = st->dwell;
     return true;
@@ -730,7 +745,7 @@ uint64_t gen_end_index(const Generator* g) {
         const Source* s = &g->src[i];
         uint64_t e;
         if (s->kind == SRC_STEPPED_SINE)
-            e = s->start_index + s->steps->n * s->steps->length;
+            e = s->start_index + s->steps->prelude + s->steps->n * s->steps->length;
         else if (s->kind == SRC_SWEEP)
             e = s->sweep.period > 0 ? UINT64_MAX : s->start_index + s->sweep.frames;
         else if (s->stop_index == UINT64_MAX)

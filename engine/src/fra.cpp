@@ -1,5 +1,6 @@
 #include "fra.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -12,7 +13,10 @@ static const double kPi = 3.14159265358979323846;
 
 bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs, double f_lo, double f_hi,
                           uint32_t n_fft, double* ir) {
-    if (n_fft < 2 * n || (n_fft & (n_fft - 1)) != 0) return false;
+    if (!x || !y || !ir || n == 0 || n_fft < 4 || n > n_fft / 2 || (n_fft & (n_fft - 1)) != 0 ||
+        !(f_lo >= 0.0 && f_hi > f_lo && f_hi <= 0.5 * fs) || !std::isfinite(fs)) return false;
+    for (uint32_t i = 0; i < n; ++i)
+        if (!std::isfinite(x[i]) || !std::isfinite(y[i])) return false;
     FftRealD* f = fft_reald_create(n_fft);
     const size_t bins = n_fft / 2 + 1;
     double* buf = static_cast<double*>(std::calloc(n_fft, sizeof(double)));
@@ -32,16 +36,19 @@ bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs,
     if (ok) {
         double xmax = 0.0;
         for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
-        for (size_t k = 0; k < bins; ++k) {
-            const double fk = static_cast<double>(k) * fs / n_fft;
-            const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
-            const double xr = X[2 * k], xi = X[2 * k + 1], yr = Y[2 * k], yi = Y[2 * k + 1];
-            const double den = xr * xr + xi * xi + eps;
-            // Y conj(X) / (|X|^2 + eps)
-            X[2 * k] = (yr * xr + yi * xi) / den;
-            X[2 * k + 1] = (yi * xr - yr * xi) / den;
+        ok = xmax > 0.0 && std::isfinite(xmax);
+        if (ok) {
+            for (size_t k = 0; k < bins; ++k) {
+                const double fk = static_cast<double>(k) * fs / n_fft;
+                const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
+                const double xr = X[2 * k], xi = X[2 * k + 1], yr = Y[2 * k], yi = Y[2 * k + 1];
+                const double den = xr * xr + xi * xi + eps;
+                // Y conj(X) / (|X|^2 + eps)
+                X[2 * k] = (yr * xr + yi * xi) / den;
+                X[2 * k + 1] = (yi * xr - yr * xi) / den;
+            }
+            ok = fft_reald_inverse(f, X, ir) == 0;
         }
-        ok = fft_reald_inverse(f, X, ir) == 0;
     }
     fft_reald_destroy(f);
     std::free(buf);
@@ -113,5 +120,33 @@ bool fra_stepped_point(const float* x, uint32_t x_stride, const float* y, uint32
         ss += (ak / ay) * (ak / ay);
     }
     out->thd = std::sqrt(ss);
+    return true;
+}
+
+bool fra_stepped_pair(const float* x, const float* y, uint32_t stride, uint64_t frames, uint64_t step,
+                      SteppedPair* out) {
+    constexpr uint64_t segments = 4;
+    const uint64_t length = frames / segments;
+    if (length < 4) return false;
+    const DemodRef ref = {0, 0, step, 0.0};
+    double xx = 0.0, yy = 0.0;
+    std::complex<double> xy = {};
+    for (uint64_t k = 0; k < segments; ++k) {
+        Demod dx = {}, dy = {};
+        demod_add(&dx, x, stride, 0, frames, &ref, k * length, length);
+        demod_add(&dy, y, stride, 0, frames, &ref, k * length, length);
+        double ax, ay, px, py;
+        demod_result(&dx, &ax, &px);
+        demod_result(&dy, &ay, &py);
+        xx += ax * ax;
+        yy += ay * ay;
+        xy += std::polar(ax * ay, py - px);
+    }
+    const double cross = std::norm(xy);
+    if (!(xx > 1e-12 * segments && yy > 1e-12 * segments && cross > 0.0) || !std::isfinite(cross))
+        return false;
+    out->h1 = xy / xx;
+    out->h2 = yy / std::conj(xy);
+    out->coherence = std::clamp(cross / (xx * yy), 0.0, 1.0);
     return true;
 }

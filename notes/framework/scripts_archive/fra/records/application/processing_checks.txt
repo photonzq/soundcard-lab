@@ -1,0 +1,141 @@
+spectrum
+  ok   hann: full-scale sine centred on bin 100, peak bin in dBFS: value -1.68897e-08, reference 0, error 1.69e-08, tolerance 0.0001
+  ok   hann: -20 dBFS sine half-way between bins, level from the main lobe: value -20.0022, reference -20, error 0.0022, tolerance 0.05
+  ok   hann: same, frequency (Hz): value 723.627, reference 723.633, error 0.00575, tolerance 0.293
+  ok   blackmanharris: full-scale sine centred on bin 100, peak bin in dBFS: value -1.68897e-08, reference 0, error 1.69e-08, tolerance 0.0001
+  ok   blackmanharris: -20 dBFS sine half-way between bins, level from the main lobe: value -20, reference -20, error 3.66e-09, tolerance 0.01
+  ok   blackmanharris: same, frequency (Hz): value 723.633, reference 723.633, error 9.84e-09, tolerance 0.293
+  ok   flattop: full-scale sine centred on bin 100, peak bin in dBFS: value -1.68897e-08, reference 0, error 1.69e-08, tolerance 0.0001
+  ok   flattop: -20 dBFS sine half-way between bins, level from the main lobe: value -20, reference -20, error 4.1e-08, tolerance 0.005
+  ok   flattop: same, frequency (Hz): value 723.633, reference 723.633, error 3.69e-09, tolerance 0.293
+  ok   noise, Hann: largest relative difference from scipy.signal.welch: value 1.9984e-15, reference 0, error 2e-15, tolerance 1e-05
+  ok   segments averaged (2 per nfft with 50 % overlap, minus 1): value 11, reference 11, error 0, tolerance 0
+  ok   segments after two short pieces separated by a break: value 0, reference 0, error 0, tolerance 0
+spectrum averaging
+  ok   linear, 10 FFT frames: segments in the average: value 10, reference 10, error 0, tolerance 0
+  ok   linear, 10 FFT frames: complete (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   linear, 10 FFT frames: equals the mean of the first 10 segments (largest relative difference): value 4.44089e-16, reference 0, error 4.44e-16, tolerance 1e-09
+  ok   duration 0.1 s at nfft 1024: segments (floor((4800 - 1024) / 512) + 1): value 8, reference 8, error 0, tolerance 0
+  ok   linear, 0.1 s: segments in the average: value 8, reference 8, error 0, tolerance 0
+  ok   linear, until stopped: all 40 segments: value 40, reference 40, error 0, tolerance 0
+  ok   exponential, time constant 5: equals the engine's recursion (largest relative difference): value 0, reference 0, error 0, tolerance 1e-09
+  ok   peak hold: equals the largest value of each bin (largest relative difference): value 0, reference 0, error 0, tolerance 1e-12
+  ok   none: equals the latest segment (largest relative difference): value 0, reference 0, error 0, tolerance 1e-09
+  ok   stop: no segment added while stopped: value 10, reference 10, error 0, tolerance 0
+  ok   continue: segments added again (10 more): value 20, reference 20, error 0, tolerance 0
+cross-spectrum
+  ok   cross-spectrum against scipy.signal.csd (largest relative difference): value 5.65382e-14, reference 0, error 5.65e-14, tolerance 1e-05
+  ok   common tone of amplitude 0.01 on bin 200: |G| in dBFS (20 log10 0.01): value -40.0039, reference -40, error 0.00392, tolerance 0.05
+  ok   dBFS rows: two channels and the cross-spectrum (rows): value 3, reference 3, error 0, tolerance 0
+  ok   uncorrelated noise: |G| / sqrt(Pxx Pyy) falls by 10 dB from 4 to 400 segments (5 dB per decade, dB): value 9.92517, reference 10, error 0.0748, tolerance 1.5
+  ok   uncorrelated noise after 400 segments, against sqrt(pi / (4 m)) for independent segments (dB): value -0.197308, reference 0, error 0.197, tolerance 1.5
+  ok   real part: values that are not positive shown at -300 dBFS (present): value 1, reference 1, error 0, tolerance 0
+  ok   one channel: the cross-spectrum stays off (1 = off): value 1, reference 1, error 0, tolerance 0
+scope
+  ok   trigger: trace value at t = 0 (FS): value 0.2, reference 0.2, error 4.35e-14, tolerance 0.002
+  ok   trigger: rising at t = 0 (1 if the slope is positive): value 1, reference 1, error 0, tolerance 0
+  ok   trace length (samples in 5 ms): value 240, reference 240, error 0, tolerance 0
+  ok   first time of the trace (s): value -0.000484728, reference -0.0005, error 1.53e-05, tolerance 2.08e-05
+  ok   1 s span: sent as minimum-maximum pairs (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   1 s span: values per channel (2 per pixel): value 2000, reference 2000, error 0, tolerance 0
+scope: slope, position, holdoff, single and stop
+  ok   falling slope: value at t = 0 (FS): value 0.2, reference 0.2, error 2.92e-09, tolerance 0.002
+  ok   falling slope: falling at t = 0 (1 if the slope is negative): value 1, reference 1, error 0, tolerance 0
+  ok   position 50 %: first time of the trace (s): value -0.00248733, reference -0.0025, error 1.27e-05, tolerance 2.08e-05
+  ok   holdoff 0 ms: accepted triggers per burst: value 3, reference 3, error 0, tolerance 0
+  ok   holdoff 5 ms: accepted triggers per burst: value 1, reference 1, error 0, tolerance 0
+  ok   holdoff 5 ms: every accepted trigger is a burst's first edge (largest distance from 47.5 frames): value 0, reference 0, error 0, tolerance 1e-09
+  ok   single: armed (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   single: no trace before a trigger (1 = none): value 1, reference 1, error 0, tolerance 0
+  ok   single: stopped after the trigger (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   single: the first edge after the arming is shown (trace index of the edge): value 10, reference 10, error 0, tolerance 0
+  ok   single: the trace stays after more data (1 = same trace): value 1, reference 1, error 0, tolerance 0
+  ok   stop: the trace stays (1 = same trace): value 1, reference 1, error 0, tolerance 0
+spectrogram
+  ok   rows from 1 s (floor((48000 - 2048) / 512) + 1): value 90, reference 90, error 0, tolerance 0
+  ok   row interval (s): value 0.0106667, reference 0.0106667, error 0, tolerance 1e-12
+  ok   full-scale sine on bin 100 of channel 2, Hann (dBFS): value -4.68246e-09, reference 0, error 4.68e-09, tolerance 0.001
+  ok   first row flagged as after a break (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   time of the first row (s, end of its data): value 0.0426667, reference 0.0426667, error 0, tolerance 1e-12
+  ok   rows taken (none left): value 1, reference 1, error 0, tolerance 0
+  ok   short FFT: segments averaged per row (1500 per s down to 100 rows per s): value 15, reference 15, error 0, tolerance 0
+  ok   short FFT: row interval (s): value 0.01, reference 0.01, error 0, tolerance 1e-12
+  ok   rows around a break (2 before, 1 after): value 3, reference 3, error 0, tolerance 0
+  ok   break flags (rows 1 and 3 flagged: 101 in binary): value 5, reference 5, error 0, tolerance 0
+measurements
+  ok   waveform: DC (FS): value 0.101093, reference 0.1, error 0.00109, tolerance 0.002
+  ok   waveform: rms, sqrt(0.1^2 + 0.5^2 / 2) (FS): value 0.367609, reference 0.367423, error 0.000186, tolerance 0.002
+  ok   waveform: ac rms, 0.5 / sqrt(2) (FS): value 0.353436, reference 0.353553, error 0.000117, tolerance 0.002
+  ok   waveform: peak to peak (FS): value 1, reference 1, error 5.57e-08, tolerance 0.003
+  ok   waveform: crest factor, 0.6 / rms: value 1.63217, reference 1.63299, error 0.000826, tolerance 0.01
+  ok   waveform: frequency from the crossings (Hz): value 997, reference 997, error 4.78e-06, tolerance 0.05
+  ok   spectrum: fundamental (Hz): value 997, reference 997, error 4.05e-06, tolerance 0.01
+  ok   spectrum: level, 20 log10 0.5 (dBFS): value -6.0206, reference -6.0206, error 2.4e-06, tolerance 0.01
+  ok   spectrum: H2, 20 log10(0.005 / 0.5) (dBc): value -40.0001, reference -40, error 8.83e-05, tolerance 0.05
+  ok   spectrum: H3, 20 log10(0.0005 / 0.5) (dBc): value -60.0094, reference -60, error 0.00941, tolerance 0.2
+  ok   spectrum: THD, sqrt(a2^2 + a3^2) / a1 (%): value 1.00497, reference 1.00499, error 1.71e-05, tolerance 0.002
+  ok   spectrum: THD+N (%): value 1.00533, reference 1.00532, error 1.59e-05, tolerance 0.002
+  ok   spectrum, 7-term window: SNR, P1 / noise in the band (dB): value 71.7477, reference 71.7652, error 0.0175, tolerance 0.1
+  ok   spectrum, 7-term window: noise in the band (dBFS): value -77.7683, reference -77.7858, error 0.0175, tolerance 0.1
+  ok   spectrum, 7-term window: noise density, sigma^2 / (fs / 2) (dB re FS^2/Hz): value -123.785, reference -123.802, error 0.0175, tolerance 0.1
+  ok   spectrum, 7-term window: THD (%): value 1.00497, reference 1.00499, error 2.22e-05, tolerance 0.002
+  ok   spectrum: ENOB, (10 log10(0.5 / (P_h + P_n)) - 1.76) / 6.02 (bits): value 7.34458, reference 7.34461, error 2.33e-05, tolerance 0.02
+intermodulation, A-weighting and dynamic range
+  ok   SMPTE: method is modulation (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   SMPTE: lower tone (Hz): value 60, reference 60, error 7.11e-15, tolerance 0.01
+  ok   SMPTE: IMD, sqrt(2 s2^2 + 2 s3^2) / A2' (%): value 0.0590447, reference 0.0590447, error 4.69e-13, tolerance 0.0002
+  ok   SMPTE: d2, sqrt(2) a2 A1 A2 / A2' (%): value 0.0565545, reference 0.0565545, error 8.55e-14, tolerance 0.0002
+  ok   SMPTE: d3, sqrt(2) 3/4 a3 A1^2 A2 / A2' (%): value 0.0169664, reference 0.0169664, error 1.35e-12, tolerance 0.0002
+  ok   CCIF: method is difference (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   CCIF: d2, a2 A1 A2 / (A1' + A2') (%): value 0.0124982, reference 0.0124982, error 3.54e-13, tolerance 0.0002
+  ok   CCIF: d3, 3/4 a3 (A1^2 A2 + A1 A2^2) / (A1' + A2') (%): value 0.00468684, reference 0.00468684, error 1.93e-13, tolerance 0.0002
+  ok   DIN: d2, sqrt(2) a2 A1 A2 / A2' (%): value 0.0565545, reference 0.0565545, error 1.39e-11, tolerance 0.0002
+  ok   single tone: intermod is None (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   single tone with H2 at -15 dBc: intermod is None (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   A-weighting at 1000 Hz (dB): value 0, reference 0, error 0, tolerance 0.06
+  ok   A-weighting at 100 Hz (dB): value -19.1428, reference -19.1, error 0.0428, tolerance 0.06
+  ok   A-weighting at 10000 Hz (dB): value -2.49179, reference -2.5, error 0.00821, tolerance 0.06
+  ok   A-weighted noise below flat noise, 10 log10((f_hi - f_lo) / ENBW_A) (dB): value 2.07257, reference 2.04782, error 0.0248, tolerance 0.1
+  ok   dynamic range, 10 log10(0.5 / P_N) (dB): value 77.8201, reference 77.7858, error 0.0344, tolerance 0.1
+  ok   dynamic range, A-weighted (dB): value 79.8854, reference 79.8342, error 0.0512, tolerance 0.1
+  ok   dynamic range is None for a tone far from -60 dBFS (1 = yes): value 1, reference 1, error 0, tolerance 0
+reader
+  ok   first poll returns nothing: value 0, reference 0, error 0, tolerance 0
+  ok   frames after 12 packets of 50: value 600, reference 600, error 0, tolerance 0
+  ok   first index: value 0, reference 0, error 0, tolerance 0
+  ok   pieces (one, after the session start): value 1, reference 1, error 0, tolerance 0
+  ok   the first piece starts after a break (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   frames after 12 more packets: value 600, reference 600, error 0, tolerance 0
+  ok   data continuous across the end of the ring (largest step): value 1, reference 1, error 0, tolerance 0
+  ok   data values follow on from the previous poll (first value): value 600, reference 600, error 0, tolerance 0
+  ok   the piece follows on (1 = after a break): value 0, reference 0, error 0, tolerance 0
+  ok   missed frames when 2000 frames arrive into a 1024-frame ring: value 1040, reference 1040, error 0, tolerance 0
+  ok   first index after the loss: value 2240, reference 2240, error 0, tolerance 0
+  ok   the piece after the loss starts after a break (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   pieces around a gap: value 2, reference 2, error 0, tolerance 0
+  ok   frames in the pieces (gap excluded): value 80, reference 80, error 0, tolerance 0
+  ok   the piece after the gap starts after a break (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   discontinuity: pieces: value 2, reference 2, error 0, tolerance 0
+  ok   discontinuity: second piece starts at its packet: value 200, reference 200, error 0, tolerance 0
+output monitor
+  ok   averaging 8: exponential with a time constant of 8 FFT frames (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   a trace: triggered (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   trace: 240 values per output (5 ms at 48 kHz, fewer than two per pixel): value 240, reference 240, error 0, tolerance 0
+  ok   trace: time of the first value, in frames before the trigger: value 23, reference 23.5, error 0.5, tolerance 0.5
+  ok   trace: output 1 against 0.1 sin(2 pi 1000 t) on the trace's time axis (largest difference, FS): value 3.26019e-09, reference 0, error 3.26e-09, tolerance 1e-05
+  ok   without new frames no new trace (1 = none): value 1, reference 1, error 0, tolerance 0
+  ok   new frames: a new trace (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   spectrum rows: two outputs, 4097 bins: value 24097, reference 24097, error 0, tolerance 0
+  ok   measured over the newest 0.5 s (s): value 0.5, reference 0.5, error 0, tolerance 0
+  ok   output 1: rms (dBFS): value -20, reference -20, error 1.73e-08, tolerance 0.0001
+  ok   output 1: peak (FS): value 0.1, reference 0.1, error 1.49e-09, tolerance 1e-06
+  ok   output 1: crest factor: value 1.41421, reference 1.41421, error 1.83e-08, tolerance 0.0001
+  ok   output 1: frequency from the crossings (Hz): value 1000, reference 1000, error 1.14e-13, tolerance 0.001
+  ok   output 1: largest tone (Hz): value 1000, reference 1000, error 0, tolerance 0.05
+  ok   output 1: largest tone (dBFS): value -20, reference -20, error 1.73e-08, tolerance 0.01
+  ok   output 2: DC (FS): value 0.01, reference 0.01, error 2.24e-10, tolerance 1e-06
+  ok   output 2: largest tone (Hz): value 3000, reference 3000, error 4.55e-13, tolerance 0.05
+  ok   output 2: largest tone (dBFS): value -26.0206, reference -26.0206, error 2.25e-08, tolerance 0.01
+  ok   no frames missed: value 0, reference 0, error 0, tolerance 0
+  ok   averaging 0: the latest FFT frame, new length 4096 (1 = yes): value 1, reference 1, error 0, tolerance 0
+all checks passed

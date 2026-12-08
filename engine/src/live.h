@@ -99,8 +99,8 @@ void live_lockin_snapshot(Live* L);  // publish the snapshot now (after a settin
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
 
-// The slots of the results mapping that live processing needs for a stream of `channels`: scope, spectrum, lock-in.
-constexpr uint32_t kLiveSlots = 3;
+// Results of a capture stream, including the completed FRA run.
+constexpr uint32_t kLiveSlots = 5;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls;
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
@@ -108,4 +108,6 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[0] = {RES_SCOPE, stream_slot, channels, max_scope_points, "scope"};
     out[1] = {RES_SPECTRUM, stream_slot, channels + 1, max_nfft / 2 + 1, "spectrum"};  // + 1: the cross row
     out[2] = {RES_LOCKIN, stream_slot, kLockinRows, 2 * kLockinColumns, "lockin"};
+    out[kFraResultSlot] = {RES_RESPONSE, stream_slot, kFraRows, kFraMaxPoints, "fra"};
+    out[kImpulseSlot] = {RES_IMPULSE, stream_slot, 1, kImpulseMaxFrames, "impulse"};
 }

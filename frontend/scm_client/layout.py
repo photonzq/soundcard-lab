@@ -155,6 +155,7 @@ PULSE_CONDITIONS = {"shorter": 0, "longer": 1, "inside": 2, "outside": 3}
 SOURCE_KINDS = {"white": 3, "pink": 4, "wave": 5, "dc": 6, "sweep": 7, "periodic": 8, "multitone": 9, "mls": 10}
 CMD_INPUT_REOPEN, CMD_SYSFX_DISABLE, CMD_SYSFX_RESTORE = 60, 61, 62  # Windows' processing of the input
 CMD_DEVICES_REFRESH, CMD_OUTPUT_REOPEN = 63, 64  # the devices (Section 17.6)
+CMD_FRA_START, CMD_FRA_CANCEL, CMD_FRA_STATUS, CMD_FRA_SWEEP_START = 70, 71, 72, 73
 OUTPUT_SHARED, OUTPUT_EXCLUSIVE = 0, 2  # iargs[0] of CMD_OUTPUT_REOPEN
 INPUT_SHARED_RAW, INPUT_SHARED_DEFAULT, INPUT_EXCLUSIVE = 0, 1, 2  # iargs[0] of CMD_INPUT_REOPEN
 # The effect bits of the stream status (EffectBit in wasapi_stream.h): bit k is the k-th AUDIO_EFFECT_TYPE of ksmedia.h.

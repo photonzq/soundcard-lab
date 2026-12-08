@@ -1,0 +1,84 @@
+  ok   ids the script uses that the page lacks: value 0, reference 0, error 0, tolerance 0
+page logic
+  ok   after the first state: a scope message and a views message were sent (count): value 1, reference 1, error 0, tolerance 0
+  ok   spectrum with the cross-spectrum flag: the last row drawn in --cross (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   spectrum: the two channel rows drawn in --ch1 and --ch2 (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   averaging set to 100 FFT frames: message carries linear, count, 100 (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   only the frame count is shown then (1 = seconds hidden, count shown): value 1, reference 1, error 0, tolerance 0
+  ok   cross-spectrum off: its noise line hidden, its box shown with two channels (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   cross-spectrum switched on: message carries real part and pair 0, 1 (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   cross-spectrum on: noise line shown, summary names form and pair (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   held average: the one button reads Continue (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   Restart, Stop and Continue sent as spectrum actions (count): value 3, reference 3, error 0, tolerance 0
+  ok   readout with the cross-spectrum on: 100 FFT frames give 10.0 dB (1 = text says so): value 1, reference 1, error 0, tolerance 0
+  ok   readout: averaging state shown (1 = text names 100 FFT frames): value 1, reference 1, error 0, tolerance 0
+  ok   folded averaging box: its summary carries the progress (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   rows kept: value 3, reference 3, error 0, tolerance 0
+  ok   rows the history holds (10 s at 10.67 ms per row, rounded up): value 938, reference 938, error 0, tolerance 0
+  ok   waterfall: image width = plot width in pixels (800 - 60 - 70): value 670, reference 670, error 0, tolerance 0
+  ok   row below the scale painted with viridis[0] (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   row at the top of the scale painted with viridis[255] (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   columns map to bins in increasing order (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   last column within the bins (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   ramp row: colour index rises with frequency (green at the right minus at the left > 0): value 1, reference 1, error 0, tolerance 0
+  ok   classic: image width = plot height in pixels (300 - 10 - 30): value 260, reference 260, error 0, tolerance 0
+  ok   classic: top row repainted with viridis[255] (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   magma chosen: top row repainted with magma[255] (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   new history length: rows cleared: value 0, reference 0, error 0, tolerance 0
+  ok   Single, Stop and Run sent as scope actions (count): value 3, reference 3, error 0, tolerance 0
+  ok   hiding the spectrogram tells the gateway (1 = spectrogram off): value 1, reference 1, error 0, tolerance 0
+  ok   maximize: the plot area and the spectrum panel are marked (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   maximize again restores (1 = no marks left): value 1, reference 1, error 0, tolerance 0
+  ok   minimize marks the scope panel (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   closing the spectrogram with history asks first (prompts): value 1, reference 1, error 0, tolerance 0
+  ok   then it tells the gateway (1 = spectrogram off): value 1, reference 1, error 0, tolerance 0
+  ok   window trigger: its low and high fields shown, the level hidden (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   window trigger: message carries the type and the window (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   pulse trigger: minimum width sent in seconds (1.5 ms): value 0.0015, reference 0.0015, error 0, tolerance 1e-12
+  ok   generator trigger: offset sent (frames): value 123, reference 123, error 0, tolerance 0
+  ok   generator trigger: the channel field hidden (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   spectrum message carries the overlap: value 0.75, reference 0.75, error 0, tolerance 0
+  ok   measurement band sent (upper edge, Hz): value 10000, reference 10000, error 0, tolerance 0
+  ok   waveform table shows the frequency (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   spectrum table shows the THD and H2 (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   measurement source named (1 = engine): value 1, reference 1, error 0, tolerance 0
+  ok   no intermodulation or dynamic-range rows for a single tone (1 = none): value 1, reference 1, error 0, tolerance 0
+  ok   intermodulation rows: method, tones and IMD shown (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   dynamic range and A-weighted noise shown (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   sweep: its length and fade fields shown, the duty hidden (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   start: source message with kind, frequencies and on (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   multitone: three tones parsed from the field: value 3, reference 3, error 0, tolerance 0
+  ok   stop: source off message (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   state: the playing source listed (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   free running: the trigger type and the generator's fields hidden (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   auto again: the trigger type shown (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   measurement box summary names the band (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   bursts box summary says off (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   a state without processing hides the warning (1 = hidden): value 1, reference 1, error 0, tolerance 0
+  ok   an effect that is on shows the warning (1 = shown): value 1, reference 1, error 0, tolerance 0
+  ok   and opens the folded panel (1 = open): value 1, reference 1, error 0, tolerance 0
+  ok   the warning names the effect (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   a device with a raw input offers it (1 = shown): value 1, reference 1, error 0, tolerance 0
+  ok   and not the system-wide switch (1 = hidden): value 1, reference 1, error 0, tolerance 0
+  ok   the raw input hides the warning (1 = hidden): value 1, reference 1, error 0, tolerance 0
+  ok   and folds the panel (1 = folded): value 1, reference 1, error 0, tolerance 0
+  ok   while nothing changes, the user's opening stands (1 = open): value 1, reference 1, error 0, tolerance 0
+  ok   the mode dropdown shows the raw input (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   without a raw input the system-wide switch is offered (1 = shown): value 1, reference 1, error 0, tolerance 0
+  ok   and the raw input is not (1 = hidden): value 1, reference 1, error 0, tolerance 0
+  ok   switching the enhancements off asks first (prompts): value 1, reference 1, error 0, tolerance 0
+  ok   then it sends the action with consent (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   a declined prompt sends nothing (messages): value 0, reference 0, error 0, tolerance 0
+  ok   a changed setting shows the restore indicator (1 = shown): value 1, reference 1, error 0, tolerance 0
+  ok   restore sends its action (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   exclusive mode hides the warning (1 = hidden): value 1, reference 1, error 0, tolerance 0
+  ok   the mode dropdown shows exclusive (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   input devices listed: value 2, reference 2, error 0, tolerance 0
+  ok   the input in use selected (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   exclusive not offered for a device without exclusive formats (1 = disabled): value 1, reference 1, error 0, tolerance 0
+  ok   choosing an input sends its identifier with the mode (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   the output panel shown (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   changing the output while a tone plays asks first (prompts): value 1, reference 1, error 0, tolerance 0
+  ok   then sends the output request (1 = yes): value 1, reference 1, error 0, tolerance 0
+  ok   refresh asks for the device list (1 = yes): value 1, reference 1, error 0, tolerance 0
+all checks passed

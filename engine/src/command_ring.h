@@ -48,6 +48,10 @@ enum CommandCode : uint32_t {
     // Devices (interfaces.md, Section 17.6).
     CMD_DEVICES_REFRESH = 63,  // list the endpoints again into the device list mapping
     CMD_OUTPUT_REOPEN = 64,    // iargs[0]: 0 shared, 2 exclusive; text: endpoint identifier (empty: the same one)
+    CMD_FRA_START = 70,
+    CMD_FRA_CANCEL = 71,
+    CMD_FRA_STATUS = 72,
+    CMD_FRA_SWEEP_START = 73,
     CMD_SHUTDOWN = 99,
 };
 

@@ -798,21 +798,48 @@ wave, DC, sweep) can be added by the render thread directly, as tones are.
 
 ## 13. Frequency-response measurements
 
-The engine core has the three methods (`../../engine/src/fra.h`, `xspectrum.h`); the commands that run them and the
-result slot of kind 3 are the next part to define and build:
+The stepped-sine page at `/fra` uses the engine's capture and render streams. The FRA job owns the selected output
+while it runs. Start requires an idle generator and matching nominal sample rates. Scope, spectrum, generator preview
+and lock-in views continue to receive data in their own sockets. The worker correlates a short captured noise burst
+against the render-ring stimulus to locate the measuring windows. It checks those windows for gaps and clipping
+and publishes a completed result from the command thread. Cancel ramps the stimulus down at the next render block
+and keeps the preceding completed result.
 
-1. **Stepped sine**: the generator's stepped sine, and for each step the ratio of the response's and the stimulus's
-   components demodulated over the measuring window, with the levels of harmonics 2 to 9 (`fra_stepped_point`).
-2. **Swept sine**: a synchronized exponential sweep, the impulse response by a regularised division of the
-   spectra (`fra_sweep_deconvolve`), the linear response windowed from it (`fra_ir_to_response`), and the harmonic
-   responses found $L \ln k$ seconds before it.
-3. **Noise correlation**: periodic or random noise, and the averaged cross-spectra giving $H_1 = G_{xy}/G_{xx}$, $H_2$
-   and the coherence (`xspectrum.h`); with periodic noise of period `nfft`, the rectangular window and no leakage.
+- **Single channel** uses the generated sine as the amplitude and phase reference after removing the pilot's estimated
+  delay. Normalization, enabled by default, divides the complex response by the measured value at 1 kHz. The engine
+  measures that anchor even if it lies outside the requested range.
+- **Two channels** takes $X$ from the recorded reference and $Y$ from the recorded response. It demodulates four
+  nonoverlapping Hann-weighted windows of each dwell and averages $|X|^2$, $|Y|^2$ and $X^*Y$. It reports
+  $H_1=G_{xy}/G_{xx}$, $H_2=G_{yy}/G_{yx}$ and $\gamma^2=|G_{xy}|^2/(G_{xx}G_{yy})$. The dwell is extended when
+  necessary to cover at least sixteen cycles at the lowest measured frequency.
 
-The stimulus is either the generator's frames (recomputed from the settings, or read from the output ring) aligned by
-$\Delta$, or the recorded reference on a second input. A frequency-response result will hold, per frequency, the
-frequency in Hz, $|H|$ in dB, the phase in radians and the coherence or the distortion, as four channels of a result of
-kind 3.
+| Command | Arguments and response |
+|---|---|
+| 70, start | `args`: start and stop frequency (Hz), level (dBFS), settle and minimum dwell (s), normalize (0 or 1). `iargs`: logarithmic point count, zero-based output, response and reference channels (reference −1 uses the generator). Returns run ID and actual step count. |
+| 71, cancel | Requests cancellation of the active run. |
+| 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. |
+| 73, swept sine | `args`: start and stop frequency (Hz), level (dBFS), requested sweep length and decay tail (s). `iargs`: unused, then the same three channel selectors as command 70. |
+
+The `fra` slot of kind 3 stores six float32 rows: frequency (Hz), gain (dB), wrapped phase (degrees), H2 gain,
+H2 phase and coherence. In two-channel mode the first gain and phase are H1. A missing value is NaN in the mapping
+and `null` in the JSON. `FraResultInfo` at buffer byte 152 holds the run ID, level, settle, actual dwell, pilot
+offset, channel selections and normalization flag. The gateway sends `fra_status` and `fra_result` messages only
+to sockets subscribed to the `fra` view and replays the latest result to a new subscriber.
+
+The impulse mode records a synchronized exponential sweep and its decay tail. With two inputs, the reference is
+the simultaneously recorded second channel. With a single input, the reference is the actual render-ring waveform
+positioned on the capture timeline using the nearest valid stream timestamps. The latter retains the estimated
+interface latency. The capture and sweep must fit in the configured rings. The worker's FFT size is at least twice
+the record length. It uses the regularized division in `fra_sweep_deconvolve`, saves the linear response and reports
+the strongest sample in the retained interval. One hundred milliseconds before the reference origin are retained.
+
+The `impulse` slot of kind 5 stores one float32 row in time order. `ImpulseResultInfo` at buffer byte 152 holds
+the ID, sweep and channel settings, signed first frame and signed peak frame. The gateway announces it with
+`fra_impulse`. `GET /fra/impulse/{run}` returns little-endian float32 samples, or a float32 WAV with a reference
+cue when `wav=1` is given. A `fra` message with action `gate` takes the run ID, start, end and taper in milliseconds,
+the optional peak phase origin and a request revision. The gateway transforms that window off its event loop and
+returns `fra_gate` to the requesting socket. The other subscribers can choose their own gates without another
+hardware acquisition. The broadband cross-spectral estimator in `xspectrum.h` is available to later modes.
 
 ## 14. Requests from the front end to the engine: averaging and the cross-spectrum
 

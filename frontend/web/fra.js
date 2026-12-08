@@ -1,0 +1,432 @@
+"use strict";
+
+const el = name => document.getElementById("fra-" + name);
+const form = el("form");
+const mode = el("mode");
+const method = el("method");
+const start = el("start");
+const cancel = el("cancel");
+const progress = el("progress");
+const message = el("message");
+const endpoint = document.getElementById("status");
+let socket, deviceState, result, cursor = null;
+let steppedResult, gatedResult, impulse, impulseSamples, gateRevision = 0;
+let fullImpulse = false;
+let status = {run: 0, phase: "idle", done: 0, total: 0};
+let pending = false;
+const measuring = () => ["aligning", "measuring", "analyzing"].includes(status.phase);
+const impulseMode = () => method.value === "impulse";
+
+const plots = [
+    {id: "magnitude", unit: "dB", rows: [1, 3]},
+    {id: "phase", unit: "°", rows: [2, 4], limits: [-180, 180]},
+    {id: "coherence", unit: "γ²", rows: [5], limits: [0, 1]},
+].map(config => ({
+    ...config,
+    plot: new Plot(el(config.id), 18, () => redraw()),
+    readout: el(config.id + "-cursor"),
+}));
+const impulsePlot = new Plot(el("impulse"), 20, () => drawImpulse());
+
+function channelOptions(input, count, defaultValue) {
+    if (input.options.length === count) return;
+    const selected = input.value !== "" ? Number(input.value) : defaultValue;
+    input.replaceChildren(...Array.from({length: count}, (_, i) => new Option(String(i + 1), String(i))));
+    if (count) input.value = String(Math.min(selected, count - 1));
+}
+
+function showState() {
+    const ins = deviceState?.input;
+    const outs = deviceState?.output;
+    const available = Boolean(deviceState?.fra_available && ins?.state === "running" && outs?.state === "running");
+    const paired = mode.value === "pair";
+    const active = measuring();
+    const swept = impulseMode();
+    channelOptions(el("response"), ins?.channels ?? 0, 0);
+    channelOptions(el("reference"), ins?.channels ?? 0, 0);
+    channelOptions(el("output"), Math.min(outs?.channels ?? 0, 32), 0);
+    for (const item of document.querySelectorAll("[data-fra-pair]")) item.hidden = !paired;
+    for (const item of document.querySelectorAll("[data-fra-step], [data-fra-impulse]")) {
+        item.hidden = item.hasAttribute("data-fra-impulse") !== swept ||
+            (item.hasAttribute("data-fra-single") && paired);
+        if (item instanceof HTMLInputElement) item.disabled = item.hidden;
+    }
+    const incompatible = available && ins.rate !== outs.rate;
+    const insufficient = paired && (ins?.channels ?? 0) < 2;
+    el("settings").disabled = !available || active || pending;
+    start.disabled = !available || active || pending || incompatible || insufficient;
+    cancel.disabled = !available || !active || pending;
+    progress.max = status.total || 1;
+    progress.value = status.done;
+    if (available) {
+        const inputMode = ins.processing.mode === "exclusive" ? "exclusive" :
+            ins.processing.raw_active ? "shared raw" : "shared processed";
+        el("devices").textContent = outs.device + " → " + ins.device + " (" + inputMode + ")";
+        endpoint.className = incompatible ? "status-warning" : "status-ok";
+        endpoint.textContent = incompatible ? "Input and output rates differ" :
+            "Connected · " + (ins.rate / 1000).toLocaleString() + " kHz";
+    } else {
+        el("devices").textContent = "Open the input and output from Scope and spectrum.";
+        endpoint.className = "status-error";
+        endpoint.textContent = socket?.readyState !== WebSocket.OPEN ? "Gateway disconnected" :
+            deviceState?.engine && !deviceState.fra_available ? "FRA unavailable on this engine" : "Waiting for audio streams";
+    }
+    el("reference-help").textContent = insufficient ? "Two capture channels are required." :
+        paired ? "Route the stimulus to the reference input and the DUT output to the response input." :
+            swept ? "The generated sweep provides the reference. Time zero follows the stream clocks." :
+            el("normalize").checked ? "The measured 1 kHz point is set to 0 dB and 0°." :
+                "Gain is relative to the generator. Phase is relative to the measured alignment delay.";
+}
+
+function showStatus(next) {
+    if (next.run < status.run) return;
+    status = next;
+    const missing = result?.run === next.run ? result.rows[1].filter(value => value === null).length : 0;
+    message.textContent = next.phase === "measuring" && next.message === "Measuring stepped sine." ?
+        "Measured " + next.done + " of " + next.total + " steps." :
+        (next.message || "") + (missing ? " " + missing + " points had insufficient signal." : "");
+    message.className = "small" + (next.phase === "failed" ? " status-error" : "");
+    showState();
+}
+
+function showResult(data) {
+    if (data.method === "impulse") gatedResult = data;
+    else steppedResult = data;
+    displayResult();
+    if (status.run === data.run && status.phase === "complete") showStatus(status);
+}
+
+function displayResult() {
+    const swept = impulseMode();
+    const data = result = swept ? gatedResult : steppedResult;
+    const dual = !!data && data.reference >= 0 && !swept;
+    el("legend").hidden = el("coherence-panel").hidden = !dual;
+    el("gate-panel").hidden = el("impulse-panel").hidden = !swept || !impulseSamples;
+    el("export").disabled = !data;
+    if (data) {
+        const input = data.reference >= 0 ? "Input " + (data.response + 1) + " / Input " + (data.reference + 1) :
+            "Input " + (data.response + 1) + (data.normalized ? " · normalized at 1 kHz" : " / generator");
+        const reference = data.reference >= 0 ? "recorded phase reference" : "stimulus phase reference";
+        const duration = swept ? data.sweep_s.toFixed(2) + " s sweep · " +
+            (data.at_peak ? "peak phase reference" : reference) : data.dwell_ms.toFixed(0) + " ms/point";
+        el("result-info").textContent = "Run " + data.run + " · " + input + " · Output " + (data.output + 1) +
+            " at " + data.level_dbfs + " dBFS · " + duration;
+    } else el("result-info").textContent = "Run a measurement to display its response.";
+    redraw();
+    drawImpulse();
+}
+
+function requestGate() {
+    if (!impulseSamples || socket?.readyState !== WebSocket.OPEN) return;
+    const gate = el("gate-form");
+    if (!gate.reportValidity()) return;
+    const startMs = Number(el("gate-start").value), endMs = Number(el("gate-end").value);
+    socket.send(JSON.stringify({type: "fra", action: "gate", run: impulse.run, revision: ++gateRevision,
+        start_ms: startMs, end_ms: endMs, taper_ms: Number(el("gate-taper").value), at_peak: el("at-peak").checked}));
+    el("apply-gate").disabled = true;
+}
+
+async function loadImpulse(data) {
+    const controller = socket;
+    impulse = data;
+    impulseSamples = null;
+    gatedResult = undefined;
+    ++gateRevision;
+    displayResult();
+    const url = "/fra/impulse/" + data.run;
+    try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("The impulse recording is unavailable.");
+        const samples = new Float32Array(await response.arrayBuffer());
+        if (samples.length !== data.end_frame - data.first_frame) throw new Error("Incomplete impulse recording.");
+        if (controller !== socket || impulse !== data) return;
+        impulseSamples = samples;
+    } catch (error) {
+        if (controller === socket && impulse === data && impulseMode()) {
+            message.textContent = error.message;
+            message.className = "small status-error";
+        }
+        return;
+    }
+    const msPerFrame = 1000 / data.sample_rate;
+    const first = data.first_frame * msPerFrame, end = data.end_frame * msPerFrame;
+    const peak = data.peak_frame * msPerFrame;
+    const left = el("gate-start"), right = el("gate-end");
+    left.min = right.min = first;
+    left.max = right.max = end;
+    left.value = Math.max(first, peak - 5);
+    right.value = Math.min(end, peak + 50);
+    el("gate-taper").value = Math.min(1, (Number(right.value) - Number(left.value)) / 2);
+    el("gate-message").textContent = "";
+    el("at-peak").checked = false;
+    el("wav").href = url + "?wav=1";
+    fullImpulse = false;
+    displayResult();
+    if (impulseMode()) requestGate();
+}
+
+function drawImpulse() {
+    if (!impulseSamples || !impulsePlot.visible) return;
+    const p = impulsePlot;
+    const scale = 1000 / impulse.sample_rate;
+    const min = impulse.first_frame;
+    const max = impulse.end_frame;
+    const applied = gatedResult?.run === impulse.run ? gatedResult : null;
+    const gateStart = applied?.start_ms ?? Number(el("gate-start").value);
+    const gateEnd = applied?.end_ms ?? Number(el("gate-end").value);
+    const from = fullImpulse ? min : Math.max(min, Math.floor((gateStart - 10) / scale));
+    const to = fullImpulse ? max : Math.min(max, Math.ceil((gateEnd + 10) / scale));
+    const x = frame => p.pw * (frame - from) / (to - from);
+    let low = 0, high = 0;
+    for (let i = from - min; i < to - min; ++i) {
+        low = Math.min(low, impulseSamples[i]);
+        high = Math.max(high, impulseSamples[i]);
+    }
+    const step = niceStep(Math.max(1e-10, high - low), 4);
+    low = Math.floor((low - step * 0.1) / step) * step;
+    high = Math.ceil((high + step * 0.1) / step) * step;
+    const y = sample => p.ph * (high - sample) / (high - low);
+    const dt = niceStep((to - from) * scale, p.pw < 360 ? 5 : 9);
+    p.begin();
+    for (let t = Math.ceil(from * scale / dt) * dt; t <= to * scale; t += dt)
+        p.gridX(x(t / scale), fmt(t, dt));
+    for (let v = low; v <= high + step / 100; v += step) p.gridY(y(v), fmt(v, step));
+    p.frame("ms", "");
+    p.clip();
+    const c = p.ctx;
+    c.fillStyle = cssVar("--accent-dark1");
+    c.globalAlpha = 0.10;
+    c.fillRect(p.m.l + x(gateStart / scale), p.m.t, x(gateEnd / scale) - x(gateStart / scale), p.ph);
+    c.globalAlpha = 1;
+    c.strokeStyle = cssVar("--marker");
+    c.beginPath();
+    c.moveTo(p.m.l + x(impulse.peak_frame), p.m.t);
+    c.lineTo(p.m.l + x(impulse.peak_frame), p.m.t + p.ph);
+    c.stroke();
+    c.strokeStyle = cssVar(TRACES[0]);
+    c.beginPath();
+    const per = Math.max(1, Math.ceil((to - from) / p.pw));
+    for (let frame = from; frame < to; frame += per) {
+        const xpos = p.m.l + x(frame), stop = Math.min(frame + per, to);
+        let a = impulseSamples[frame - min], b = a;
+        for (let i = frame + 1; i < stop; ++i) {
+            a = Math.min(a, impulseSamples[i - min]);
+            b = Math.max(b, impulseSamples[i - min]);
+        }
+        if (frame === from || per > 1) c.moveTo(xpos, p.m.t + y(a));
+        else c.lineTo(xpos, p.m.t + y(a));
+        if (per > 1) c.lineTo(xpos, p.m.t + y(b));
+    }
+    c.stroke();
+    p.unclip();
+    el("impulse-info").textContent = "Peak " + (impulse.peak_frame * scale).toFixed(2) + " ms";
+    el("zoom").textContent = fullImpulse ? "Fit gate" : "Full record";
+}
+
+function redraw() {
+    for (const item of plots) {
+        const p = item.plot;
+        if (!p.visible) continue;
+        p.begin();
+        if (!result) {
+            p.frame("Hz", item.unit);
+            p.message("No measurement yet");
+            continue;
+        }
+        const rows = result.rows;
+        const frequencies = rows[0];
+        const swept = result.method === "impulse";
+        const dual = result.reference >= 0 && !swept;
+        const traceRows = item.rows.filter((_, i) => i === 0 || dual);
+        const values = traceRows.flatMap(i => rows[i]).filter(Number.isFinite);
+        const fMin = swept ? result.low_hz : frequencies[0], fMax = swept ? result.high_hz : frequencies.at(-1);
+        const lo = Math.log10(fMin), hi = Math.log10(fMax);
+        const xpos = f => p.pw * (Math.log10(f) - lo) / (hi - lo);
+        let domain = item.limits;
+        let dy = item.unit === "°" ? 90 : 0.25;
+        if (!domain) {
+            const bottom = values.length ? Math.min(...values) : -10;
+            const top = values.length ? Math.max(...values) : 0;
+            dy = niceStep(Math.max(10, top - bottom + 2), 5);
+            domain = [Math.floor((bottom - 0.1) / dy) * dy, Math.ceil((top + 0.1) / dy) * dy];
+        }
+        const ypos = value => p.ph * (domain[1] - value) / (domain[1] - domain[0]);
+        for (let decade = Math.floor(lo); decade <= Math.ceil(hi); decade += 1) {
+            for (const multiple of [1, 2, 5]) {
+                const f = multiple * 10 ** decade;
+                if (f >= fMin && f <= fMax) {
+                    const label = multiple === 1 || hi - lo < 1.2 ? (f >= 1000 ? f / 1000 + "k" : String(f)) : null;
+                    p.gridX(xpos(f), label);
+                }
+            }
+        }
+        for (let value = domain[0]; value <= domain[1] + dy / 100; value += dy)
+            p.gridY(ypos(value), item.unit === "γ²" ? String(Math.round(100 * value) / 100) : fmt(value, dy));
+        p.frame("Hz", item.unit);
+        p.clip();
+        const c = p.ctx;
+        for (const [series, row] of traceRows.entries()) {
+            const color = cssVar(TRACES[series]);
+            c.strokeStyle = c.fillStyle = color;
+            c.lineWidth = 1.5;
+            c.setLineDash(series === 1 ? [5, 4] : []);
+            c.beginPath();
+            let previous = null;
+            for (const [n, value] of rows[row].entries()) {
+                if (!Number.isFinite(value)) {
+                    previous = null;
+                    continue;
+                }
+                const x = p.m.l + xpos(frequencies[n]), y = p.m.t + ypos(value);
+                if (previous === null || (item.unit === "°" && Math.abs(value - previous) > 180)) c.moveTo(x, y);
+                else c.lineTo(x, y);
+                previous = value;
+            }
+            c.stroke();
+            c.setLineDash([]);
+            if (swept) continue;
+            for (const [n, value] of rows[row].entries()) {
+                if (!Number.isFinite(value)) continue;
+                c.beginPath();
+                c.arc(p.m.l + xpos(frequencies[n]), p.m.t + ypos(value), series === 0 ? 2.7 : 3.5, 0, 2 * Math.PI);
+                if (series === 0) c.fill();
+                else c.stroke();
+            }
+        }
+        if (cursor !== null && cursor < frequencies.length) {
+            const x = p.m.l + xpos(frequencies[cursor]);
+            c.strokeStyle = cssVar("--frame");
+            c.lineWidth = 1;
+            c.beginPath();
+            c.moveTo(x, p.m.t);
+            c.lineTo(x, p.m.t + p.ph);
+            c.stroke();
+            const val = traceRows.map((r, i) => {
+                const value = rows[r][cursor];
+                const label = dual && traceRows.length > 1 ? "H" + (i + 1) + " " : "";
+                return label + (Number.isFinite(value) ? value.toFixed(2) + " " + item.unit : "unavailable");
+            });
+            item.readout.textContent = frequencies[cursor].toPrecision(5) + " Hz · " + val.join(" · ");
+        } else item.readout.textContent = "";
+        p.unclip();
+    }
+}
+
+for (const {plot} of plots) {
+    plot.canvas.addEventListener("pointermove", event => {
+        if (!result) return;
+        const fraction = (event.offsetX - plot.m.l) / plot.pw;
+        const frequencies = result.rows[0];
+        const lo = Math.log10(result.low_hz ?? frequencies[0]), hi = Math.log10(result.high_hz ?? frequencies.at(-1));
+        const target = lo + fraction * (hi - lo);
+        cursor = frequencies.reduce((best, f, n) => Math.abs(Math.log10(f) - target) <
+            Math.abs(Math.log10(frequencies[best]) - target) ? n : best, 0);
+        redraw();
+    });
+    plot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
+}
+
+function connect() {
+    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    socket = new WebSocket(protocol + "//" + location.host + "/ws");
+    socket.addEventListener("open", () => socket.send(JSON.stringify({
+        type: "views", fra: true, scope: false, spectrum: false, spectrogram: false,
+    })));
+    socket.addEventListener("message", event => {
+        if (typeof event.data !== "string") return;
+        const m = JSON.parse(event.data);
+        if (m.type === "state") {
+            if (deviceState?.engine?.pid !== m.engine?.pid) {
+                status = {run: 0, phase: "idle", done: 0, total: 0};
+                if (deviceState) {
+                    impulse = impulseSamples = gatedResult = steppedResult = null;
+                    displayResult();
+                }
+            }
+            deviceState = m;
+            showState();
+        } else if (m.type === "fra_status") showStatus(m);
+        else if (m.type === "fra_result") showResult(m);
+        else if (m.type === "fra_impulse") loadImpulse(m);
+        else if (m.type === "fra_gate" && m.revision === gateRevision) {
+            el("apply-gate").disabled = false;
+            el("gate-message").className = m.error ? "small status-error" : "small";
+            el("gate-message").textContent = m.error || "Gate " + (m.end_ms - m.start_ms).toFixed(2) +
+                " ms · 1/T ≈ " + m.gate_resolution_hz.toFixed(1) + " Hz";
+            if (!m.error && impulse?.run === m.run) showResult(m);
+        }
+        else if (m.type === "fra_reply") {
+            pending = false;
+            if (m.ok && m.action === "start" && m.run > status.run)
+                showStatus({run: m.run, phase: "aligning", done: 0, total: m.total, message: m.message});
+            else if (!m.ok) {
+                message.textContent = m.message;
+                message.className = "small status-error";
+            }
+            showState();
+        }
+    });
+    socket.addEventListener("close", () => {
+        deviceState = null;
+        pending = false;
+        showStatus({run: status.run, phase: "idle", done: 0, total: 0, message: "Waiting to reconnect."});
+        setTimeout(connect, 1000);
+    });
+}
+
+mode.addEventListener("change", () => {
+    if (mode.value === "pair" && el("response").value === el("reference").value &&
+        el("response").options.length > 1)
+        el("response").selectedIndex = (el("reference").selectedIndex + 1) % el("response").options.length;
+    showState();
+});
+method.addEventListener("change", () => {
+    cursor = null;
+    showState();
+    displayResult();
+    if (impulseMode() && !gatedResult && impulseSamples) requestGate();
+});
+el("gate-form").addEventListener("submit", event => { event.preventDefault(); requestGate(); });
+el("zoom").addEventListener("click", () => { fullImpulse = !fullImpulse; drawImpulse(); });
+el("normalize").addEventListener("change", showState);
+form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (start.disabled || socket.readyState !== WebSocket.OPEN) return;
+    const get = name => Number(el(name).value);
+    const ref = mode.value === "pair" ? get("reference") : -1;
+    if (ref === get("response") || get("low") >= get("high")) {
+        message.textContent = ref === get("response") ? "Choose different reference and response inputs." :
+            "Stop frequency must be above start frequency.";
+        message.className = "small status-error";
+        return;
+    }
+    pending = true;
+    showState();
+    socket.send(JSON.stringify({
+        type: "fra", action: "start", method: method.value, output: get("output"), response: get("response"), reference: ref,
+        normalize: el("normalize").checked, low_hz: get("low"), high_hz: get("high"), points: get("points"),
+        dbfs: get("level"), settle_ms: get("settle"), dwell_ms: get("dwell"), sweep_s: get("sweep"), tail_s: get("tail"),
+    }));
+});
+cancel.addEventListener("click", () => {
+    pending = true;
+    showState();
+    socket.send(JSON.stringify({type: "fra", action: "cancel"}));
+});
+el("export").addEventListener("click", () => {
+    const swept = result.method === "impulse";
+    const dual = result.reference >= 0 && !swept;
+    const headers = dual ? "frequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence" :
+        (result.normalized ? "frequency_hz,relative_gain_db,relative_phase_deg" : "frequency_hz,gain_db,phase_deg");
+    const rows = result.rows.slice(0, dual ? 6 : 3);
+    const columns = rows[0].map((_, i) => rows.map(row => row[i]).join(","));
+    const url = URL.createObjectURL(new Blob([[headers, ...columns, ""].join("\r\n")], {type: "text/csv"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "fra-run-" + result.run + (swept ? "-gated.csv" : ".csv");
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+redraw();
+connect();

@@ -53,6 +53,26 @@ Open `http://127.0.0.1:8765/` in a browser. The gateway listens on 127.0.0.1 onl
 client package looks for `shm_access.dll` in the folder named by the environment variable `SCM_ENGINE_BIN`, and
 otherwise in the build folders of the presets `msvc-release`, `msvc-debug` and `msvc-asan`.
 
+## Frequency response
+
+Open [FRA](http://127.0.0.1:8765/fra) from the scope, generator or lock-in page. Configure the audio devices from
+Scope and spectrum, stop any playing generator sources, choose the stimulus output and response input, and press
+**Run**. The scope, generator preview and lock-in can stay open during the measurement.
+
+- **Single channel** measures against the generator. It sets the measured 1 kHz point to 0 dB and 0° by default.
+  Uncheck normalization to view gain relative to the stimulus and phase referenced to the alignment burst.
+- **Two channels** measures the response input against the reference input. Route the stimulus to the reference
+  input and the DUT output to the response input. This mode shows H1, H2 and coherence.
+
+Choose **Impulse response** to use a synchronized logarithmic sweep. Set the sweep and decay-tail durations, then
+set the time gate on the saved impulse. **Apply gate** updates magnitude and wrapped phase. The phase can be
+referenced to the measured peak or to the timing of the reference. With a single input that timing comes from the
+stream timestamps, so the impulse includes the interface latency and its estimate. With two inputs the reference
+and response share the input's sample clock and the impulse shows their relative timing. **Export WAV** saves the
+full retained impulse with a cue at the reference origin. **Export CSV** saves the displayed frequency response.
+A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
+contains the development checks and records.
+
 ## The page
 
 - **Input** and **Output**, first in the sidebar: a device dropdown each, from the engine's list of endpoints, and a

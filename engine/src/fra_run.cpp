@@ -1,0 +1,499 @@
+#include "fra_run.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+#include "fra.h"
+#include "xcorr.h"
+
+namespace {
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+constexpr double kAnchorHz = 1000.0;
+constexpr double kPi = 3.14159265358979323846;
+constexpr float kMissing = std::numeric_limits<float>::quiet_NaN();
+constexpr uint64_t kMaxSweepRecord = 1u << 20;
+
+struct StepPlan {
+    StepSchedule steps;
+    int anchor = -1;
+    bool hide_anchor = false;
+};
+
+struct SweepPlan {
+    uint64_t frames, tail, before, record;
+    uint32_t fft_length;
+};
+
+void finish(FraRun& run, FraRunState state, const char* message) {
+    if (run.stop.load(std::memory_order_relaxed)) {
+        state = FRA_CANCELLED;
+        message = "Measurement cancelled.";
+    }
+    run.message = message;
+    run.state.store(state, std::memory_order_release);
+}
+
+// Copy an exact interval and check the overlapping block metadata. The rings need only retain the pilot search
+// and an individual step, even when the complete sweep is longer than either ring.
+bool read_window(const FraRun& run, const StreamViews& stream, uint64_t first, uint64_t frames,
+                 std::vector<float>& samples, std::vector<BlockRecord>& blocks) {
+    const uint64_t end = first + frames;
+    const uint64_t largest = stream.hdr->largest_write_frames;
+    if (frames > stream.ring.capacity - largest) return false;
+    const uint64_t written = ring_write_count(&stream.ring);
+    const double remaining = end > written ? static_cast<double>(end - written) / stream.hdr->sample_rate : 0;
+    const auto deadline = Clock::now() + std::chrono::duration<double>(remaining + 3.0);
+    while (ring_write_count(&stream.ring) < end) {
+        if (run.stop.load(std::memory_order_relaxed) || Clock::now() >= deadline) return false;
+        std::this_thread::sleep_for(4ms);
+    }
+    if (run.stop.load(std::memory_order_relaxed)) return false;
+    samples.resize(frames * stream.ring.channels);
+    const LossyCopy copy = ring_copy_lossy(&stream.ring, first, frames, largest, samples.data());
+    if (copy.first_index != first || copy.frames != frames) return false;
+    blocks.resize(stream.blocks.capacity);
+    bool complete = false;
+    const uint64_t n = blocks_copy_since(&stream.blocks, first, blocks.data(), blocks.size(), &complete);
+    if (!complete) return false;
+    for (uint64_t j = 0; j < n; ++j) {
+        const BlockRecord& b = blocks[j];
+        if (b.first_index >= end) break;
+        if (b.first_index + b.frames <= first) continue;
+        if (b.flags & (BLK_GAP | BLK_DISCONTINUITY | BLK_SESSION_START)) return false;
+    }
+    blocks.resize(n);
+    return true;
+}
+
+bool clipped(const std::vector<float>& data, uint32_t stride, uint32_t channel) {
+    for (size_t i = channel; i < data.size(); i += stride)
+        if (!(std::abs(data[i]) < 0.99999f)) return true;
+    return false;
+}
+
+uint64_t await_output(FraRun& run, const GenCommandQueue& queue) {
+    const auto deadline = Clock::now() + 3s;
+    while (queue.fra_ticket.load(std::memory_order_acquire) != run.id) {
+        if (run.stop.load(std::memory_order_relaxed) || Clock::now() >= deadline) {
+            finish(run, FRA_FAILED, "The output did not start the measurement.");
+            return UINT64_MAX;
+        }
+        std::this_thread::sleep_for(4ms);
+    }
+    const uint64_t start = queue.fra_start.load(std::memory_order_relaxed);
+    if (start == UINT64_MAX) {
+        finish(run, FRA_FAILED, "The generator could not start the measurement.");
+    }
+    return start;
+}
+
+void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
+               const StreamViews& input, const StreamViews& output, const OutputCounters& counters,
+               uint64_t capture_start, uint64_t search, uint64_t underruns, uint64_t limited, double amplitude) {
+    const uint64_t start = await_output(run, queue);
+    if (start == UINT64_MAX) return;
+
+    const StepSchedule& s = plan.steps;
+    std::vector<float> captured, rendered;
+    std::vector<BlockRecord> blocks;
+    if (!read_window(run, output, start, s.pilot, rendered, blocks) ||
+        !read_window(run, input, capture_start, s.pilot + search, captured, blocks)) {
+        finish(run, FRA_FAILED, "The alignment recording was interrupted or unavailable.");
+        return;
+    }
+
+    const uint32_t in_ch = input.ring.channels, out_ch = output.ring.channels;
+    const auto& info = run.info;
+    const uint32_t alignment_channel = info.reference_channel >= 0
+        ? static_cast<uint32_t>(info.reference_channel) : info.response_channel;
+    std::vector<float> pilot(s.pilot), received(s.pilot + search);
+    for (size_t i = 0; i < pilot.size(); ++i) pilot[i] = rendered[i * out_ch + info.output_channel];
+    for (size_t i = 0; i < received.size(); ++i) received[i] = captured[i * in_ch + alignment_channel];
+    const auto delay = estimate_delay(pilot.data(), pilot.size(), received.data(), received.size(), 0, search);
+    if (!delay.ok || !(delay.quality >= 0.02) || delay.lag <= 0 || delay.lag >= static_cast<double>(search)) {
+        finish(run, FRA_FAILED, "Could not find the alignment signal on the selected input.");
+        return;
+    }
+    const double pilot_position = static_cast<double>(capture_start) + delay.lag;
+    const uint64_t pilot_index = capture_start + static_cast<uint64_t>(std::llround(delay.lag));
+    const double residual = pilot_position - static_cast<double>(pilot_index);
+    run.info.offset_frames = pilot_position - static_cast<double>(start);
+    run.state.store(FRA_MEASURING, std::memory_order_release);
+
+    std::array<std::complex<double>, kFraMaxPoints + 1> h1{}, h2{};
+    std::array<double, kFraMaxPoints + 1> coherence{};
+    std::array<bool, kFraMaxPoints + 1> valid{};
+    run.first = pilot_index + s.prelude + s.settle;
+    for (uint32_t k = 0; k < s.n; ++k) {
+        const uint64_t step = s.prelude + k * s.length;
+        const uint64_t window = pilot_index + step + s.settle;
+        if (counters.underruns.load(std::memory_order_relaxed) != underruns ||
+            counters.clipped_samples.load(std::memory_order_relaxed) != limited ||
+            !read_window(run, input, window, s.dwell, captured, blocks)) {
+            finish(run, FRA_FAILED, "A stream was interrupted or the output reached its level limit.");
+            return;
+        }
+        if (clipped(captured, in_ch, info.response_channel) ||
+            (info.reference_channel >= 0 && clipped(captured, in_ch, alignment_channel))) {
+            finish(run, FRA_FAILED, "The input clipped. Reduce the signal level before measuring again.");
+            return;
+        }
+        const float* y = captured.data() + info.response_channel;
+        if (info.reference_channel >= 0) {
+            SteppedPair point;
+            valid[k] = fra_stepped_pair(captured.data() + alignment_channel, y, in_ch, s.dwell, s.step[k], &point);
+            if (valid[k]) {
+                h1[k] = point.h1;
+                h2[k] = point.h2;
+                coherence[k] = point.coherence;
+            }
+        } else {
+            SteppedPoint point;
+            // The copied window starts s.settle frames after this tone's phase reset.
+            valid[k] = fra_stepped_point(nullptr, 0, y, in_ch, s.settle, s.dwell, 0, 0, s.step[k], amplitude,
+                                         s.settle, s.dwell, 1, &point) && point.y_amplitude > 1e-6;
+            if (valid[k])
+                h1[k] = std::complex<double>(point.h_re, point.h_im) *
+                        std::polar(1.0, 2.0 * kPi * s.freq[k] * residual / run.rate);
+        }
+        run.end = window + s.dwell;
+        run.done.store(k + 1, std::memory_order_relaxed);
+    }
+
+    if (counters.underruns.load(std::memory_order_relaxed) != underruns ||
+        counters.clipped_samples.load(std::memory_order_relaxed) != limited) {
+        finish(run, FRA_FAILED, "The output was interrupted or reached its level limit.");
+        return;
+    }
+    if (plan.anchor >= 0 && !valid[plan.anchor]) {
+        finish(run, FRA_FAILED, "The 1 kHz normalization point was too weak.");
+        return;
+    }
+    const auto norm = plan.anchor >= 0 ? h1[plan.anchor] : std::complex<double>(1.0, 0.0);
+    const auto db = [](std::complex<double> h) { return static_cast<float>(20.0 * std::log10(std::abs(h))); };
+    const auto deg = [](std::complex<double> h) { return static_cast<float>(std::arg(h) * 180.0 / kPi); };
+    uint32_t usable = 0;
+    for (uint32_t k = 0; k < s.n; ++k) {
+        if (plan.hide_anchor && static_cast<int>(k) == plan.anchor) continue;
+        const size_t col = run.points++;
+        const bool pair = info.reference_channel >= 0 && valid[k];
+        const auto h = valid[k] ? h1[k] / norm : std::complex<double>{};
+        run.rows[0][col] = static_cast<float>(s.freq[k]);
+        run.rows[1][col] = valid[k] ? db(h) : kMissing;
+        run.rows[2][col] = valid[k] ? deg(h) : kMissing;
+        run.rows[3][col] = pair ? db(h2[k]) : kMissing;
+        run.rows[4][col] = pair ? deg(h2[k]) : kMissing;
+        run.rows[5][col] = pair ? static_cast<float>(coherence[k]) : kMissing;
+        usable += valid[k] ? 1u : 0u;
+    }
+    if (usable == 0) {
+        finish(run, FRA_FAILED, "No usable response was detected on the selected input.");
+        return;
+    }
+    finish(run, FRA_COMPLETE, "Measurement complete.");
+}
+
+// Map a rendered frame to the capture time line by comparing the clocks at their nearest valid timestamps.
+int64_t capture_origin(const std::vector<BlockRecord>& input, const BlockRecord& output, uint64_t out_frame,
+                       uint32_t rate) {
+    const BlockRecord* nearest = nullptr;
+    uint64_t distance = UINT64_MAX;
+    for (const auto& block : input) {
+        if (!block.qpc_100ns || !block.frames || (block.flags & (BLK_TIMESTAMP_ERROR | BLK_GAP))) continue;
+        const uint64_t difference = block.qpc_100ns < output.qpc_100ns
+            ? output.qpc_100ns - block.qpc_100ns : block.qpc_100ns - output.qpc_100ns;
+        if (difference < distance) {
+            nearest = &block;
+            distance = difference;
+        }
+    }
+    if (nearest == nullptr) return -1;
+    const double elapsed = output.qpc_100ns >= nearest->qpc_100ns
+        ? static_cast<double>(distance) : -static_cast<double>(distance);
+    return static_cast<int64_t>(nearest->first_index) + std::llround(elapsed * (rate / 1e7)) +
+           static_cast<int64_t>(out_frame) - static_cast<int64_t>(output.device_position);
+}
+
+bool has_signal(const std::vector<float>& data) {
+    return std::any_of(data.begin(), data.end(), [](float value) { return std::abs(value) > 1e-6f; });
+}
+
+void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
+               const StreamViews& input, const StreamViews& output, const OutputCounters& counters,
+               uint64_t capture_start, uint64_t search, uint64_t underruns, uint64_t limited) {
+    const uint64_t start = await_output(run, queue);
+    if (start == UINT64_MAX) return;
+    run.state.store(FRA_MEASURING, std::memory_order_release);
+
+    std::vector<float> rendered, captured;
+    std::vector<BlockRecord> blocks;
+    if (!read_window(run, output, start, plan.frames, rendered, blocks)) {
+        finish(run, FRA_FAILED, "The rendered sweep was interrupted or unavailable.");
+        return;
+    }
+    BlockRecord render_clock = {};
+    for (const auto& block : blocks) {
+        if (block.qpc_100ns && block.frames && !(block.flags & (BLK_TIMESTAMP_ERROR | BLK_GAP))) {
+            render_clock = block;
+            break;
+        }
+    }
+    run.done.store(1, std::memory_order_relaxed);
+    if (!read_window(run, input, capture_start, plan.record, captured, blocks) ||
+        counters.underruns.load(std::memory_order_relaxed) != underruns ||
+        counters.clipped_samples.load(std::memory_order_relaxed) != limited) {
+        finish(run, FRA_FAILED, "The sweep recording was interrupted, overwritten or limited.");
+        return;
+    }
+
+    const auto& info = run.impulse_info;
+    const uint32_t in_ch = input.ring.channels, out_ch = output.ring.channels;
+    const bool recorded = info.reference_channel >= 0;
+    if (clipped(captured, in_ch, info.response_channel) ||
+        (recorded && clipped(captured, in_ch, static_cast<uint32_t>(info.reference_channel)))) {
+        finish(run, FRA_FAILED, "The input clipped. Reduce the sweep level before measuring again.");
+        return;
+    }
+    std::vector<float> reference(plan.record, 0.0f), response(plan.record);
+    for (size_t i = 0; i < plan.record; ++i) response[i] = captured[i * in_ch + info.response_channel];
+    if (recorded) {
+        for (size_t i = 0; i < plan.record; ++i) reference[i] = captured[i * in_ch + info.reference_channel];
+    } else {
+        const int64_t origin = render_clock.qpc_100ns ? capture_origin(blocks, render_clock, start, run.rate) : -1;
+        const int64_t insertion = origin - static_cast<int64_t>(capture_start);
+        if (insertion < 0 || static_cast<uint64_t>(insertion) + plan.frames > plan.record) {
+            finish(run, FRA_FAILED, "Could not align the generated sweep with the input clock.");
+            return;
+        }
+        for (size_t i = 0; i < plan.frames; ++i) reference[insertion + i] = rendered[i * out_ch + info.output_channel];
+    }
+    if (!has_signal(reference) || !has_signal(response)) {
+        finish(run, FRA_FAILED, "The sweep reference or response was too weak.");
+        return;
+    }
+    run.done.store(2, std::memory_order_relaxed);
+    run.state.store(FRA_ANALYZING, std::memory_order_release);
+
+    std::vector<double> circular(plan.fft_length);
+    if (!fra_sweep_deconvolve(reference.data(), response.data(), static_cast<uint32_t>(plan.record), run.rate,
+                               info.low_hz, info.high_hz, plan.fft_length, circular.data())) {
+        finish(run, FRA_FAILED, "Could not deconvolve the sweep recording.");
+        return;
+    }
+    const auto before = static_cast<int64_t>(plan.before);
+    const auto after = static_cast<int64_t>(search + plan.tail);
+    run.impulse.resize(static_cast<size_t>(before + after));
+    double peak = 0.0;
+    for (int64_t frame = -before; frame < after; ++frame) {
+        const double sample = circular[(frame + plan.fft_length) % plan.fft_length];
+        run.impulse[frame + before] = static_cast<float>(sample);
+        if (std::abs(sample) > peak) {
+            run.impulse_info.peak_frame = frame;
+            peak = std::abs(sample);
+        }
+    }
+    if (!(peak > 0.0)) {
+        finish(run, FRA_FAILED, "No finite impulse response was detected.");
+        return;
+    }
+    run.impulse_info.first_frame = -before;
+    run.first = capture_start;
+    run.end = capture_start + plan.record;
+    run.done.store(3, std::memory_order_relaxed);
+    finish(run, FRA_COMPLETE, "Measurement complete.");
+}
+
+void silence(GenCommandQueue* queue) {
+    if (queue == nullptr) return;
+    GenCommand stop = {};
+    stop.kind = GC_FRA_STOP;
+    gen_commands_post(queue, &stop);
+}
+}
+
+static const char* prepare_steps(const FraSettings& cfg, Generator& staging, const StreamViews& input,
+                                 const StreamViews& output, uint64_t search, double amplitude, StepPlan& plan) {
+    const uint32_t fs = staging.sample_rate;
+    if (!(cfg.settle_s >= 0.01 && cfg.settle_s <= 2.0 && cfg.dwell_s >= 0.05 && cfg.dwell_s <= 2.0) ||
+        cfg.points < 2 || cfg.points >= kFraMaxPoints)
+        return "Choose 2 to 127 points, 10 to 2000 ms settling and 50 to 2000 ms dwell.";
+    const bool normalize = cfg.reference < 0 && cfg.normalize;
+    if (normalize && kAnchorHz >= 0.5 * fs) return "The sample rate does not support the 1 kHz anchor.";
+    const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
+    const uint64_t pilot = frames(0.35), prelude = pilot + frames(0.10), ramp = frames(0.005);
+    const uint64_t settle = frames(cfg.settle_s), gap = frames(0.02);
+    const double min_frequency = normalize ? std::min(cfg.low_hz, kAnchorHz) : cfg.low_hz;
+    const uint64_t dwell = frames(std::max(cfg.dwell_s, 16.0 / min_frequency));
+    if (pilot + search > input.ring.capacity - input.hdr->largest_write_frames ||
+        dwell > input.ring.capacity - input.hdr->largest_write_frames ||
+        pilot > output.ring.capacity - output.hdr->largest_write_frames)
+        return "The audio rings are too short for the selected timing.";
+    std::vector<double> freqs;
+    for (int64_t k = 0; k < cfg.points; ++k)
+        freqs.push_back(cfg.low_hz * std::pow(cfg.high_hz / cfg.low_hz, static_cast<double>(k) / (cfg.points - 1)));
+    freqs.back() = cfg.high_hz;
+    if (normalize) {
+        plan.hide_anchor = kAnchorHz < cfg.low_hz || kAnchorHz > cfg.high_hz;
+        if (!plan.hide_anchor) {
+            auto pos = std::lower_bound(freqs.begin(), freqs.end(), static_cast<float>(kAnchorHz),
+                                        [](double freq, float anchor) { return static_cast<float>(freq) < anchor; });
+            plan.anchor = static_cast<int>(pos - freqs.begin());
+            if (pos == freqs.end() || static_cast<float>(*pos) != kAnchorHz) freqs.insert(pos, kAnchorHz);
+            else *pos = kAnchorHz;
+        }
+    }
+    if (std::adjacent_find(freqs.begin(), freqs.end(), [](double a, double b) {
+            return static_cast<float>(a) >= static_cast<float>(b);
+        }) != freqs.end()) return "Choose a wider frequency range or fewer points.";
+    if (plan.hide_anchor) {
+        plan.anchor = static_cast<int>(freqs.size());
+        freqs.push_back(kAnchorHz);
+    }
+    const int n = gen_add_stepped_sine(&staging, 1u << cfg.output, freqs.data(),
+                                      static_cast<uint32_t>(freqs.size()), amplitude, settle, dwell, ramp, gap, 0);
+    if (n < 0) return "Could not allocate the stimulus schedule.";
+    Source& source = staging.src[n];
+    source.seed = 0x3eda12u;
+    source.ramp_frames = static_cast<uint32_t>(ramp);
+    source.steps->pilot = pilot;
+    source.steps->prelude = prelude;
+    plan.steps = *source.steps;
+    return nullptr;
+}
+
+static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, const StreamViews& input,
+                                 const StreamViews& output, uint64_t search, double amplitude, SweepPlan& plan) {
+    const uint32_t fs = staging.sample_rate;
+    if (!(cfg.sweep_s >= 0.25 && cfg.sweep_s <= 8.0 && cfg.tail_s >= 0.05 && cfg.tail_s <= 5.0) ||
+        cfg.high_hz - cfg.low_hz < 10.0)
+        return "Choose a 0.25 to 8 s sweep, 0.05 to 5 s tail and at least 10 Hz of bandwidth.";
+    const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
+    double log_rate;
+    const uint64_t length = gen_sweep_frames(SWEEP_SYNCHRONIZED, cfg.low_hz, cfg.high_hz, frames(cfg.sweep_s),
+                                              fs, &log_rate);
+    const uint64_t tail = frames(cfg.tail_s), before = frames(0.1);
+    const uint64_t record = before + search + length + tail;
+    if (record > kMaxSweepRecord || before + search + tail > kImpulseMaxFrames)
+        return "The sweep or tail is too long at the current sample rate.";
+    if (record > input.ring.capacity - input.hdr->largest_write_frames ||
+        length > output.ring.capacity - output.hdr->largest_write_frames)
+        return "The audio rings are too short for the sweep and tail.";
+    const int n = gen_add_sweep(&staging, 1u << cfg.output, SWEEP_SYNCHRONIZED, cfg.low_hz, cfg.high_hz,
+                                frames(cfg.sweep_s), amplitude, frames(0.02), 0, 0);
+    if (n < 0) return "Could not build the logarithmic sweep.";
+    staging.src[n].ramp_frames = static_cast<uint32_t>(frames(0.005));
+    uint32_t fft_length = 4;
+    while (fft_length < 2 * record) fft_length *= 2;
+    plan = {length, tail, before, record, fft_length};
+    return nullptr;
+}
+
+const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, GenCommandQueue& queue,
+                      StreamViews& input, StreamViews& output, const OutputCounters& counters, double limit,
+                      uint64_t search) {
+    const uint32_t fs = output.hdr->sample_rate;
+    if (input.hdr->sample_rate != fs) return "FRA needs matching input and output sample rates.";
+    if (!(cfg.low_hz >= 10 && cfg.high_hz > cfg.low_hz && cfg.high_hz < 0.5 * fs))
+        return "Choose a range from at least 10 Hz to below Nyquist.";
+    if (!(cfg.level_dbfs >= -75.0 && cfg.level_dbfs <= 20.0 * std::log10(limit)))
+        return "Choose a stimulus level between -75 dBFS and the output limit.";
+    if (cfg.output < 0 || cfg.output >= output.ring.channels || cfg.output >= 32 ||
+        cfg.response < 0 || cfg.response >= input.ring.channels || cfg.reference < -1 ||
+        cfg.reference >= input.ring.channels || cfg.reference == cfg.response)
+        return "Choose valid output and input channels, with separate reference and response inputs.";
+
+    const double amplitude = std::pow(10.0, cfg.level_dbfs / 20.0);
+    const bool swept = cfg.swept;
+    StepPlan steps = {};
+    SweepPlan sweep = {};
+    const char* why = swept ? prepare_sweep(cfg, staging, input, output, search, amplitude, sweep)
+                             : prepare_steps(cfg, staging, input, output, search, amplitude, steps);
+    if (why) return why;
+    GenCommand start = {};
+    start.kind = GC_FRA_SET;
+    start.tone = kFraSourceSlot;
+    start.ticket = run.id + 1;
+    start.source = staging.src[0];
+    staging.src[0] = {};
+    staging.n_sources = 0;
+
+    const uint64_t written = ring_write_count(&input.ring);
+    const uint64_t capture_start = written > sweep.before ? written - sweep.before : written;
+    const auto underruns = counters.underruns.load(std::memory_order_relaxed);
+    const auto limited = counters.clipped_samples.load(std::memory_order_relaxed);
+    if (!gen_commands_post(&queue, &start)) {
+        gen_source_release(&start.source);
+        return "The generator command queue is busy.";
+    }
+    run.id = start.ticket;
+    run.info = {run.id, cfg.level_dbfs, static_cast<double>(steps.steps.settle) / fs,
+                static_cast<double>(steps.steps.dwell) / fs, 0.0,
+                static_cast<uint32_t>(cfg.output), static_cast<uint32_t>(cfg.response),
+                static_cast<int32_t>(cfg.reference), steps.anchor >= 0 ? 1u : 0u};
+    run.impulse_info = {run.id, cfg.level_dbfs, cfg.low_hz, cfg.high_hz, static_cast<double>(sweep.frames) / fs,
+                        static_cast<double>(sweep.tail) / fs, 0, 0, static_cast<uint32_t>(cfg.output),
+                        static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 0};
+    run.impulse.clear();
+    run.first = run.end = 0;
+    run.points = 0;
+    run.rate = fs;
+    run.total = swept ? 3 : steps.steps.n;
+    run.done.store(0, std::memory_order_relaxed);
+    run.stop.store(false, std::memory_order_relaxed);
+    run.state.store(FRA_ALIGNING, std::memory_order_release);
+    try {
+        run.worker = std::thread([&, swept, steps, sweep, capture_start, search, underruns, limited, amplitude] {
+            try {
+                if (swept) run_sweep(run, sweep, queue, input, output, counters, capture_start, search, underruns, limited);
+                else run_steps(run, steps, queue, input, output, counters, capture_start, search, underruns, limited,
+                               amplitude);
+            } catch (const std::exception&) {
+                finish(run, FRA_FAILED, "The measurement could not allocate or process its data.");
+            }
+        });
+    } catch (const std::exception&) {
+        silence(&queue);
+        finish(run, FRA_FAILED, "Could not start the measurement worker.");
+        return run.message;
+    }
+    return nullptr;
+}
+
+void fra_cancel(FraRun& run, GenCommandQueue* queue) {
+    if (!fra_active(run)) return;
+    if (!run.stop.exchange(true, std::memory_order_relaxed)) silence(queue);
+}
+
+void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {
+    if (!run.worker.joinable() || fra_active(run)) return;
+    run.worker.join();
+    if (run.state.load(std::memory_order_acquire) != FRA_COMPLETE) {
+        silence(queue);
+        return;
+    }
+    if (!results) return;
+    const bool swept = !run.impulse.empty();
+    const uint32_t slot = swept ? kImpulseSlot : kFraResultSlot;
+    ResultBuffer* b = results_begin(results, slot);
+    b->kind = swept ? RES_IMPULSE : RES_RESPONSE;
+    b->channels = swept ? 1u : kFraRows;
+    b->points = swept ? static_cast<uint32_t>(run.impulse.size()) : run.points;
+    b->flags = RESF_COMPLETE;
+    b->first_index = run.first;
+    b->end_index = run.end;
+    b->sample_rate = run.rate;
+    if (swept) {
+        std::memcpy(b->pad, &run.impulse_info, sizeof(run.impulse_info));
+        std::memcpy(results_values(b), run.impulse.data(), sizeof(float) * run.impulse.size());
+    } else {
+        std::memcpy(b->pad, &run.info, sizeof(run.info));
+        for (uint32_t row = 0; row < kFraRows; ++row)
+            std::memcpy(results_values(b) + row * run.points, run.rows[row].data(), sizeof(float) * run.points);
+    }
+    results_publish(results, slot, b);
+}

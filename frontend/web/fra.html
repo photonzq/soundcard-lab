@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frequency response</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="fra-header">
+    <h1>Frequency response</h1>
+    <span id="status" class="status-error">Connecting to the gateway</span>
+    <a href="/" target="scm-main">Scope and spectrum</a>
+    <a href="/generator" target="scm-generator">Generator</a>
+    <a href="/lockin" target="scm-lockin">Lock-in</a>
+</header>
+<main class="fra-main">
+    <aside>
+        <section class="panel">
+            <h2>Measurement setup</h2>
+            <p id="fra-devices" class="small">Waiting for the audio streams.</p>
+            <form id="fra-form">
+                <fieldset id="fra-settings" class="fra-settings">
+                    <div class="form">
+                        <label for="fra-method">Method</label>
+                        <select id="fra-method">
+                            <option value="stepped">Stepped sine</option>
+                            <option value="impulse">Impulse response</option>
+                        </select>
+                        <label for="fra-mode">Inputs</label>
+                        <select id="fra-mode">
+                            <option value="single">Single channel</option>
+                            <option value="pair">Two channels</option>
+                        </select>
+                        <label for="fra-output">Stimulus output</label>
+                        <select id="fra-output"></select>
+                        <label for="fra-response">Response input</label>
+                        <select id="fra-response"></select>
+                        <label for="fra-reference" data-fra-pair hidden>Reference input</label>
+                        <select id="fra-reference" data-fra-pair hidden></select>
+                        <label for="fra-normalize" data-fra-single data-fra-step>Normalize at 1 kHz</label>
+                        <input id="fra-normalize" type="checkbox" data-fra-single data-fra-step checked>
+                        <label for="fra-low">Start (Hz)</label>
+                        <input id="fra-low" type="number" min="10" step="any" value="100" required>
+                        <label for="fra-high">Stop (Hz)</label>
+                        <input id="fra-high" type="number" min="10" step="any" value="10000" required>
+                        <label for="fra-points" data-fra-step>Log-spaced points</label>
+                        <input id="fra-points" type="number" min="2" max="127" value="20" data-fra-step required>
+                        <label for="fra-level">Stimulus (dBFS)</label>
+                        <input id="fra-level" type="number" min="-75" max="0" step="0.5" value="-24" required>
+                        <label for="fra-settle" data-fra-step>Settle (ms)</label>
+                        <input id="fra-settle" type="number" min="10" max="2000" value="70" data-fra-step required>
+                        <label for="fra-dwell" data-fra-step>Minimum dwell (ms)</label>
+                        <input id="fra-dwell" type="number" min="50" max="2000" value="240" data-fra-step required>
+                        <label for="fra-sweep" data-fra-impulse hidden>Sweep (s)</label>
+                        <input id="fra-sweep" type="number" min="0.25" max="8" step="any" value="2" data-fra-impulse required disabled hidden>
+                        <label for="fra-tail" data-fra-impulse hidden>Decay tail (s)</label>
+                        <input id="fra-tail" type="number" min="0.05" max="5" step="any" value="1" data-fra-impulse required disabled hidden>
+                    </div>
+                </fieldset>
+                <p id="fra-reference-help" class="small">Normalized gain and phase are relative to the measured 1 kHz point.</p>
+                <div class="buttons">
+                    <button id="fra-start" type="submit" disabled>Run</button>
+                    <button id="fra-cancel" type="button" disabled>Cancel</button>
+                    <button id="fra-export" type="button" disabled>Export CSV</button>
+                </div>
+            </form>
+            <progress id="fra-progress" max="1" value="0" aria-label="Measurement progress"></progress>
+            <p id="fra-message" class="small" role="status" aria-live="polite"></p>
+        </section>
+        <section id="fra-gate-panel" class="panel" hidden>
+            <h2>Impulse gate</h2>
+            <form id="fra-gate-form">
+                <div class="form">
+                    <label for="fra-gate-start">Start (ms)</label>
+                    <input id="fra-gate-start" type="number" step="any" required>
+                    <label for="fra-gate-end">End (ms)</label>
+                    <input id="fra-gate-end" type="number" step="any" required>
+                    <label for="fra-gate-taper">Taper per edge (ms)</label>
+                    <input id="fra-gate-taper" type="number" min="0" step="any" required>
+                    <label for="fra-at-peak">Phase relative to peak</label>
+                    <input id="fra-at-peak" type="checkbox">
+                </div>
+                <div class="buttons">
+                    <button id="fra-apply-gate" type="submit">Apply gate</button>
+                    <a id="fra-wav" download>Export WAV</a>
+                </div>
+            </form>
+            <p id="fra-gate-message" class="small" role="status"></p>
+        </section>
+    </aside>
+    <section class="plots fra-plots" aria-label="Measurement results">
+        <div class="fra-result-bar">
+            <span id="fra-result-info" class="small">Run a measurement to display its response.</span>
+            <span id="fra-legend" class="small" hidden><span class="fra-h1">H1</span> <span class="fra-h2">H2</span></span>
+        </div>
+        <div id="fra-impulse-panel" class="panel plot" hidden>
+            <div class="plot-head">
+                <h2>Impulse response</h2><span id="fra-impulse-info" class="small"></span>
+                <button id="fra-zoom" class="fra-zoom" type="button">Full record</button>
+            </div>
+            <canvas id="fra-impulse" aria-label="Impulse response against time"></canvas>
+        </div>
+        <div class="panel plot">
+            <div class="plot-head"><h2>Magnitude</h2><span id="fra-magnitude-cursor" class="small"></span></div>
+            <canvas id="fra-magnitude" aria-label="Magnitude against frequency"></canvas>
+        </div>
+        <div class="panel plot">
+            <div class="plot-head"><h2>Wrapped phase</h2><span id="fra-phase-cursor" class="small"></span></div>
+            <canvas id="fra-phase" aria-label="Wrapped phase against frequency"></canvas>
+        </div>
+        <div id="fra-coherence-panel" class="panel plot fra-coherence-panel" hidden>
+            <div class="plot-head"><h2>Coherence</h2><span id="fra-coherence-cursor" class="small"></span></div>
+            <canvas id="fra-coherence" aria-label="Coherence against frequency"></canvas>
+        </div>
+    </section>
+</main>
+<script src="/static/plot.js"></script>
+<script src="/static/fra.js"></script>
+</body>
+</html>

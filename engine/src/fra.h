@@ -15,10 +15,11 @@
 #pragma once
 
 #include <cmath>
+#include <complex>
 #include <cstdint>
 
 // Impulse response of `y` against `x` (n frames each, aligned): n_fft real values (a power of two >= 2 n) into ir.
-// Returns false if memory runs out.
+// Returns false for invalid settings, an invalid or silent reference, or insufficient memory.
 bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs, double f_lo, double f_hi,
                           uint32_t n_fft, double* ir);
 
@@ -46,3 +47,12 @@ struct SteppedPoint {
 bool fra_stepped_point(const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint64_t first,
                        uint64_t n, uint64_t ref_index0, uint64_t ref_phase0, uint64_t ref_step, double ref_amplitude,
                        uint64_t win_start, uint64_t win_len, uint32_t n_harm, SteppedPoint* out);
+
+struct SteppedPair {
+    std::complex<double> h1, h2;
+    double coherence;
+};
+
+// Four nonoverlapping time windows at the step frequency. X is the recorded reference and Y the response.
+bool fra_stepped_pair(const float* x, const float* y, uint32_t stride, uint64_t frames, uint64_t step,
+                      SteppedPair* out);

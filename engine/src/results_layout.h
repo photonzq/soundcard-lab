@@ -25,7 +25,33 @@ constexpr uint32_t kMaxResultSlots = 8;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
-enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4 };
+enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
+                             RES_IMPULSE = 5 };
+constexpr uint32_t kFraMaxPoints = 128;
+constexpr uint32_t kFraRows = 6;
+constexpr uint32_t kFraResultSlot = 3;
+constexpr uint32_t kImpulseSlot = 4;
+constexpr uint32_t kImpulseMaxFrames = 524288;
+
+// RES_RESPONSE metadata at byte 152 of ResultBuffer, followed by the usual float32 rows.
+struct FraResultInfo {
+    uint64_t run_id;
+    double level_dbfs, settle_s, dwell_s, offset_frames;
+    uint32_t output_channel, response_channel;
+    int32_t reference_channel;  // -1 uses the generated sine
+    uint32_t normalized;        // single-channel complex result divided by the measured value at 1 kHz
+};
+static_assert(sizeof(FraResultInfo) == 56);
+
+struct ImpulseResultInfo {
+    uint64_t run_id;
+    double level_dbfs, low_hz, high_hz, sweep_s, tail_s;
+    int64_t first_frame, peak_frame;  // signed offsets from the reference time origin
+    uint32_t output_channel, response_channel;
+    int32_t reference_channel;
+    uint32_t reserved;
+};
+static_assert(sizeof(ImpulseResultInfo) == 80);
 // A RES_LOCKIN result's values are 64-bit floats: `points` counts them per row, and the slot's max_points counts
 // 32-bit units (two per value). Bytes 160 to 223 of its buffer header hold the lock-in stream's mapping name.
 
@@ -106,6 +132,7 @@ struct ResultBuffer {  // 256 bytes, then the values
 static_assert(sizeof(ResultBuffer) == kResultBufferHeaderBytes, "result buffer size");
 static_assert(offsetof(ResultBuffer, trace_frames) == 120, "result buffer layout");
 static_assert(offsetof(ResultBuffer, equivalent_segments) == 144, "result buffer layout");
+static_assert(offsetof(ResultBuffer, pad) == 152);
 
 struct ResultSlotRequest {
     ResultKind kind;

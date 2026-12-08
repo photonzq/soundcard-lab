@@ -96,6 +96,8 @@ struct StepSchedule {
     uint64_t ramp;             // frames of each raised-cosine ramp
     uint64_t gap;              // frames of silence after the ramp-down
     uint64_t length;           // settle + dwell + ramp + gap
+    uint64_t pilot;            // optional noise burst before the first step
+    uint64_t prelude;          // pilot and the following silence
 };
 
 struct SweepState {

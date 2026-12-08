@@ -26,6 +26,7 @@ from scm_client import lockin as LK
 from scm_client import measure
 from scm_client.accent import read_accent
 from scm_client.engine import DeviceList, Engine, EngineGone, StreamMapping
+from scm_client.fra import ImpulseResponse
 from scm_client.monitor import OutputMonitor
 from scm_client.processing import (AVERAGE_MODES, CROSS_KINDS, LENGTHS, LOBE_HALF_WIDTH, WINDOWS, Scope, Spectrogram,
                                    Spectrum, hop_from_overlap, segments_for_seconds)
@@ -37,9 +38,11 @@ HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (inte
 SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
 KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM, KIND_LOCKIN = 1, 2, 3, 4
 KIND_OUT_SCOPE, KIND_OUT_SPECTRUM = 5, 6  # the generator page's preview (kind 4 is the lock-in's)
-VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin")
+VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra")
 DEFAULT_VIEWS = ("scope", "spectrum", "spectrogram")  # what a page gets until it says otherwise
 OUT_VIEWS = ("out_scope", "out_spectrum")
+FRA_INFO = struct.Struct("<QddddIIiI")  # metadata in the results header at byte 152
+FRA_STATES = ("idle", "aligning", "measuring", "complete", "cancelled", "failed", "analyzing")
 FLAG_MINMAX = 1
 FLAG_CROSS = 2  # spectrum: the last row is the cross-spectrum of the pair
 SCOPE_KEYS = ("span", "mode", "level", "channel", "slope", "position", "holdoff")  # the Python reference's settings
@@ -199,6 +202,11 @@ class Gateway:
                                    "lock_limit": 0.05, "min_amplitude": 1e-4} for _ in range(LK.MAX_PLLS)],
                            "rate": 100.0, "message": ""}
         self.t_lockin = 0.0
+        self.fra_polling = False
+        self.fra_result_number = 0
+        self.fra_result = None
+        self.impulse_number = 0
+        self.impulse = None
 
     # ---- engine connection ----------------------------------------------------------------------------------------
 
@@ -271,6 +279,11 @@ class Gateway:
         self.results_name = ""
         self.res_scope_n = self.res_spec_n = 0
         self.scope_res = self.spec_res = None
+        self.fra_result_number = 0
+        self.fra_result = None
+        self.impulse_number = 0
+        self.impulse = None
+        self.cached.pop("fra", None)
 
     def _close_monitor(self):
         if self.outmon is not None:
@@ -682,7 +695,7 @@ class Gateway:
              "engine": None, "input": None, "output": None, "tone": self.tone, "scope": dict(self.scope_cfg),
              "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "measure": dict(self.meas_cfg),
              "sources": sources, "engine_live": self.results is not None, "preview": dict(self.prev_cfg),
-             "lockin": self.lockin_cfg,
+             "lockin": self.lockin_cfg, "fra_available": self.results is not None and "fra" in self.results.slots,
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "input_message": self.input_message, "output_message": self.output_message,
              "devices": self.device_view}
@@ -797,8 +810,88 @@ class Gateway:
                         s["message"] = "ended"
                 self.state_dirty = True
 
+    async def _poll_fra(self):
+        self.fra_polling = True
+        try:
+            mapping = self.results
+            reply = await self._cmd(L.CMD_FRA_STATUS)
+            if mapping is not self.results or not self._ok(reply):
+                return
+            run, phase, done, total = map(int, reply["results"])
+            status = json.dumps({"type": "fra_status", "run": run, "phase": FRA_STATES[phase],
+                                 "done": done, "total": total, "message": reply["reply"]})
+            result = mapping.read("fra", self.fra_result_number)
+            if result is not None:
+                self.fra_result_number = result.number
+                run_id, level, settle, dwell, offset, out, response, ref, normalized = FRA_INFO.unpack_from(
+                    result.raw, 152)
+                values = [[float(v) if math.isfinite(v) else None for v in row] for row in result.values]
+                self.fra_result = json.dumps({"type": "fra_result", "run": run_id, "level_dbfs": level,
+                                             "settle_ms": 1000 * settle, "dwell_ms": 1000 * dwell,
+                                             "offset_frames": offset, "sample_rate": result.sample_rate,
+                                             "output": out, "response": response, "reference": ref,
+                                             "normalized": bool(normalized), "rows": values}, allow_nan=False)
+                await self._broadcast(self.fra_result, "fra")
+            if "impulse" in mapping.slots:
+                captured = mapping.read("impulse", self.impulse_number)
+                if captured is not None:
+                    self.impulse_number = captured.number
+                    self.impulse = ImpulseResponse(captured)
+                    await self._broadcast(json.dumps(self.impulse.message()), "fra")
+            if self.cached.get("fra") != status:
+                await self._send_frame("fra", status)
+        finally:
+            self.fra_polling = False
+
+    async def _fra_message(self, m):
+        ws = m.get("_socket")
+        if ws not in self._wanted("fra"):
+            return
+        action = m.get("action")
+        if action == "gate":
+            impulse = self.impulse
+            revision = m.get("revision")
+            if impulse is None or impulse.run != m.get("run"):
+                result = {"type": "fra_gate", "error": "The impulse response is no longer available."}
+            else:
+                try:
+                    result = await asyncio.to_thread(impulse.gate, _num(m.get("start_ms"), math.nan),
+                                                     _num(m.get("end_ms"), math.nan), _num(m.get("taper_ms"), math.nan),
+                                                     m.get("at_peak") is True)
+                except ValueError as e:
+                    result = {"type": "fra_gate", "error": str(e)}
+            await self._broadcast(json.dumps({**result, "revision": revision}, allow_nan=False), sockets=[ws])
+            return
+        if action == "cancel":
+            reply = await self._cmd(L.CMD_FRA_CANCEL)
+        elif action == "start":
+            args = tuple(_num(m.get(k), 0.0) for k in ("low_hz", "high_hz", "dbfs"))
+            swept = m.get("method") == "impulse"
+            if swept:
+                args += (_num(m.get("sweep_s"), 0.0), _num(m.get("tail_s"), 0.0))
+            else:
+                args += (_num(m.get("settle_ms"), 0.0) / 1000, _num(m.get("dwell_ms"), 0.0) / 1000,
+                         float(m.get("normalize") is True))
+            try:
+                channels = tuple(int(m[k]) for k in ("output", "response", "reference"))
+                iargs = (0 if swept else int(m["points"]), *channels)
+                if any(abs(v) > 2**31 - 1 for v in iargs):
+                    raise ValueError("index out of range")
+            except (TypeError, ValueError, KeyError, OverflowError):
+                reply = {"status": -1, "result_code": -1, "reply": "Invalid measurement settings.", "results": []}
+            else:
+                reply = await self._cmd(L.CMD_FRA_SWEEP_START if swept else L.CMD_FRA_START, args=args, iargs=iargs)
+        else:
+            return
+        ok = self._ok(reply)
+        await self._broadcast(json.dumps({"type": "fra_reply", "action": action, "ok": ok,
+                                          "message": reply["reply"],
+                                          "run": int(reply["results"][0]) if ok and action == "start" else None,
+                                          "total": int(reply["results"][1]) if ok and action == "start" else None}),
+                              sockets=[ws])
+
     async def pump(self):
-        t_retry = t_state = t_readout = t_check = t_sources = t_out = 0.0
+        t_retry = t_state = t_readout = t_check = t_sources = t_out = t_fra = 0.0
         while True:
             t = time.monotonic()
             try:
@@ -817,6 +910,10 @@ class Gateway:
                     if t >= t_sources and self._output_slot()[0] is not None:
                         t_sources = t + 1.0
                         self._spawn(self._poll_sources())
+                    if (t >= t_fra and not self.fra_polling and self._wanted("fra") and
+                            self.results is not None and "fra" in self.results.slots):
+                        t_fra = t + 0.25
+                        self._spawn(self._poll_fra())
                     if self.reader is not None:
                         self._read()
                         if self.running and self.sockets:
@@ -866,6 +963,10 @@ class Gateway:
                 for v in self.views[ws] - old:  # the latest trace of a view just asked for, at once
                     if v in self.cached and v != "spectrogram":
                         await self._broadcast(self.cached[v], sockets=[ws])
+                if "fra" in self.views[ws] - old and self.fra_result is not None:
+                    await self._broadcast(self.fra_result, sockets=[ws])
+                if "fra" in self.views[ws] - old and self.impulse is not None:
+                    await self._broadcast(json.dumps(self.impulse.message()), sockets=[ws])
                 self._check_output()
         elif kind == "preview":
             self._preview_message(m)
@@ -888,6 +989,8 @@ class Gateway:
             await self._source(m)
         elif kind == "lockin":
             await self._lockin_message(m)
+        elif kind == "fra":
+            await self._fra_message(m)
         elif kind == "run":
             self.running = bool(m.get("running", True))
         self.state_dirty = True
@@ -1224,6 +1327,20 @@ def make_app(gw):
     async def lockin_page(request):
         return web.FileResponse(WEB / "lockin.html", headers={"Cache-Control": "no-store"})
 
+    async def fra_page(request):
+        return web.FileResponse(WEB / "fra.html", headers={"Cache-Control": "no-store"})
+
+    async def impulse_data(request):
+        impulse = gw.impulse
+        if impulse is None or request.match_info["run"] != str(impulse.run):
+            raise web.HTTPNotFound()
+        if request.query.get("wav") == "1":
+            return web.Response(body=impulse.wav(), content_type="audio/wav",
+                                headers={"Content-Disposition": f'attachment; filename="fra-run-{impulse.run}-impulse.wav"',
+                                         "Cache-Control": "no-store"})
+        return web.Response(body=impulse.samples.tobytes(), content_type="application/octet-stream",
+                            headers={"Cache-Control": "no-store"})
+
     async def theme(request):
         a = gw.accent
         css = ("/* The user's Windows accent, read with UISettings.GetColorValue when the gateway started\n"
@@ -1275,6 +1392,8 @@ def make_app(gw):
     app.router.add_get("/", index)
     app.router.add_get("/generator", generator)
     app.router.add_get("/lockin", lockin_page)
+    app.router.add_get("/fra", fra_page)
+    app.router.add_get("/fra/impulse/{run}", impulse_data)
     app.router.add_get("/theme.css", theme)
     app.router.add_get("/favicon.ico", lambda request: web.Response(status=204))  # no icon; spares a 404
     app.router.add_get("/ws", ws_handler)
