@@ -25,7 +25,7 @@ Changes the command path makes to files of the engine core, all additive:
 
 Changes the engine core asks of the other parts:
 
-- Command path: create the results mapping, call the live processor and execute codes 30 to 36 and 40 to 42 in the
+- Command path: create the results mapping, call the live processor and execute codes 30 to 38 and 40 to 42 in the
   engine executable (Sections 11.4 and 12); print the results structures and the state record's `results_mapping` in
   `tools/layout_dump.cpp`.
 - Front end: read the scope and the spectrum from the results mapping (Section 10) and send them to the page as the
@@ -379,7 +379,7 @@ processes, under a fresh name for each run, and writes that name into the state 
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 1 |
+| 8 | `layout_version` | 32-bit unsigned | 2 (version 2 added the fields from offset 128 of the result buffer) |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
@@ -397,7 +397,8 @@ processes, under a fresh name for each run, and writes that name into the state 
 | 28 | `max_points` | 32-bit unsigned | Values per channel a result can hold |
 | 32 | `name` | 24 bytes | `scope`, `spectrum`, zero-terminated |
 
-The first version has two slots: slot 0 `scope` and slot 1 `spectrum`. A slot is a 64-byte control block whose first
+The first version has two slots: slot 0 `scope` and slot 1 `spectrum`, the latter with room for one row more than
+the stream has channels, for the cross-spectrum. A slot is a 64-byte control block whose first
 8 bytes are the count `published` (64-bit unsigned, atomic), followed by buffer 0 at `offset + 64` and buffer 1 at
 `offset + 64 + buffer_bytes`. A buffer is a 256-byte header followed by 32-bit float values, channel after channel.
 
@@ -410,7 +411,7 @@ The first version has two slots: slot 0 `scope` and slot 1 `spectrum`. A slot is
 | 16 | `kind` | 32-bit unsigned | As in the slot directory |
 | 20 | `channels` | 32-bit unsigned | Channels in the values (all channels of the stream) |
 | 24 | `points` | 32-bit unsigned | Values per channel |
-| 28 | `flags` | 32-bit unsigned | Bit 0: minimum-maximum pairs; bit 1: triggered; bit 2: the frames used contain a break; bit 3: the linear average is complete; bit 4: the scope has taken its single trace and waits to be armed |
+| 28 | `flags` | 32-bit unsigned | Bit 0: minimum-maximum pairs; bit 1: triggered; bit 2: the frames used contain a break; bit 3: the linear average is complete; bit 4: the scope has taken its single trace and waits to be armed; bit 5: the last row is the cross-spectrum of a channel pair, and `channels` counts it; bit 6: the average is held, and this result stays until it continues |
 | 32 | `first_index` | 64-bit unsigned | Input index of the first frame used |
 | 40 | `end_index` | 64-bit unsigned | Input index after the last frame used |
 | 48 | `trigger_time` | 64-bit float | Scope: the trigger as a fractional input index; for an untriggered trace, the place where the trigger would be |
@@ -418,7 +419,7 @@ The first version has two slots: slot 0 `scope` and slot 1 `spectrum`. A slot is
 | 64 | `dx` | 64-bit float | Spacing of the values in s or Hz; for minimum-maximum pairs, the time one pair spans |
 | 72 | `sample_rate` | 64-bit float | Hz |
 | 80 | `segments` | 64-bit unsigned | Spectrum: segments in the average |
-| 88 | `window` | 32-bit unsigned | Spectrum: 0 rectangular, 1 Hann, 2 Blackman-Harris, 3 flat-top |
+| 88 | `window` | 32-bit unsigned | Spectrum: 0 rectangular, 1 Hann, 2 Blackman-Harris (4 terms), 3 flat-top, 4 Blackman-Harris (7 terms) |
 | 92 | `average` | 32-bit unsigned | Spectrum: 0 linear, 1 exponential, 2 peak hold, 3 latest segment |
 | 96 | `average_count` | 32-bit unsigned | Spectrum: the count $N$ of the average |
 | 100 | `scaling` | 32-bit unsigned | Spectrum: 0 power in dBFS, 1 density in dB relative to FS²/Hz |
@@ -426,6 +427,11 @@ The first version has two slots: slot 0 `scope` and slot 1 `spectrum`. A slot is
 | 112 | `nfft` | 32-bit unsigned | Spectrum: segment length in frames |
 | 116 | `trigger_channel` | 32-bit unsigned | Scope |
 | 120 | `trace_frames` | 64-bit unsigned | Scope: frames in the trace before any reduction to pairs |
+| 128 | `cross_form` | 32-bit unsigned | Spectrum: 0 no cross row, 1 the magnitude $\lvert G_{ab} \rvert$, 2 the real part $\max(\mathrm{Re}\,G_{ab}, 0^+)$ |
+| 132 | `cross_a` | 32-bit unsigned | Spectrum: channel $a$ of the pair, $G_{ab} = X_a^{*} X_b$ |
+| 136 | `cross_b` | 32-bit unsigned | Spectrum: channel $b$ |
+| 140 | `hop` | 32-bit unsigned | Spectrum: frames between segment starts |
+| 144 | `equivalent_segments` | 64-bit float | Spectrum: the equivalent number of averaged segments (Section 11.2) |
 
 **Reading a result.** The engine never waits for a reader:
 
@@ -447,7 +453,10 @@ not jitter by a frame. A spectrum value $i$ belongs to the frequency $i\,\Delta 
 power scaling it is $10 \log_{10}(2P)$ with $P$ the one-sided power in the bin in FS², so that a sine of peak amplitude
 $A$ centred on a bin reads $20 \log_{10} A$ and a full-scale sine reads 0 dBFS; a sine between bins reads lower by the
 window's scalloping loss, and noise of density $S$ reads $10 \log_{10}(2 S\,\mathrm{ENBW}\,\Delta f)$. In the density
-scaling it is the one-sided density $10 \log_{10} S$ in dB relative to FS²/Hz. A bin with no power reads $-300$.
+scaling it is the one-sided density $10 \log_{10} S$ in dB relative to FS²/Hz. A bin with no power reads $-300$. The
+cross row, when flag bit 5 is set, follows the channels' rows in the same scaling: $10 \log_{10}(2\lvert G_{ab}\rvert)$ or
+$10 \log_{10}(2\,\mathrm{Re}\,G_{ab})$ in the power scaling, with $G_{ab}$ one-sided in FS², so that a sine common to both
+channels compares with the channels' rows, and $-300$ where the value is not positive.
 
 **Rates.** The engine's processing thread polls the stream every few milliseconds. It publishes at most one scope trace
 per poll, the earliest that is ready, and a spectrum whenever new segments have entered the average, but not more
@@ -489,7 +498,12 @@ minimum-maximum pairs, so the gateway can ask for twice the plot's width in pixe
 ### 11.2 The spectrum
 
 The spectrum is Welch's method with the conventions of `scipy.signal.welch` (`../../engine/src/spectrum.h`):
-periodic windows, the mean of each segment removed, segments of `nfft` frames advanced by the hop. The averages:
+periodic windows, the mean of each segment removed, segments of `nfft` frames advanced by the hop. The window, the
+transform and the averages are computed in double precision, so the analysis adds a floor far below that of a
+24-bit converter; the engine agrees with `scipy.signal.welch` to about $10^{-10}$ and with `scipy.signal.csd` to
+about $10^{-13}$, relative to the largest value. For distortion products near a strong tone, the 7-term
+Blackman-Harris window (code 4; Albrecht 2001) has sidelobes of $-180.4$ dB, where the 4-term window's reach
+$-92$ dB. The averages:
 
 | Average | Code | Behaviour |
 |---|---|---|
@@ -497,6 +511,20 @@ periodic windows, the mean of each segment removed, segments of `nfft` frames ad
 | Exponential | 1 | The mean while fewer than $N$ segments have come, then each new segment weighted by $1/N$ |
 | Peak hold | 2 | The largest value of each bin since the last clear |
 | Latest | 3 | The latest segment only |
+
+**The equivalent count.** The result's `equivalent_segments` is the number of segments a linear mean would need for
+the same scatter: the count itself for the linear mean; for the exponential average the count while fewer than $N$
+segments have come, and then $2N - 1$, because weighting independent segment estimates of variance $\sigma^2$ by
+$\alpha = 1/N$ settles at the variance $\alpha\sigma^2/(2 - \alpha) = \sigma^2/(2N - 1)$.
+
+**Holding.** A held average keeps forming segments on the hop grid but adds none, and its last result stays
+published with flag bit 6; continuing adds again. "Until stopped" is the linear average with $N = 0$, held and
+continued by command 38.
+
+**The cross-spectrum.** With a pair of channels set (command 37), the average of $G_{ab} = X_a^{*} X_b$ is kept from
+the transforms already made, with the same weights (peak hold averages it linearly), and published as one more row.
+Noise that the two channels do not share averages away as $1/\sqrt{m}$: from 4 to 400 segments the engine's floor
+for independent noise fell by 10.1 dB (10 dB expected) in its check.
 
 ### 11.3 Commands
 
@@ -508,10 +536,12 @@ first version). Times are given in seconds and converted to frames by the engine
 | 30 | `SCOPE_SET` | `args[0]` span (s), `args[1]` fraction of the span before the trigger (0 to 1), `args[2]` level, `args[3]` hysteresis, `args[4]` holdoff (s), `args[5]` auto time-out (s), `args[6]` window low or pulse `width_min` (s), `args[7]` window high or pulse `width_max` (s); `iargs[0]` = type + 256 × slope + 65536 × mode + 2^24 × (window: 0 exit, 1 enter; pulse: condition) + 2^32 × (pulse: 1 negative), `iargs[1]` trigger channel, `iargs[2]` `max_points`, `iargs[3]` generator trigger: tone number (0 to 3) + 256 × the trigger phase in 1/65536 of a cycle | `results[0]`: span in frames | Sets the scope and arms it |
 | 31 | `SCOPE_ARM` | none | none | Arms the scope again; in single mode it takes its next trace |
 | 32 | `SCOPE_OFF` | none | none | Stops publishing traces |
-| 33 | `SPECTRUM_SET` | `args[0]` overlap (0 to 0.875), `args[1]` shortest time between two published spectra (s); `iargs[0]` `nfft` (16 to 262144), `iargs[1]` window code, `iargs[2]` average code + 256 × scaling, `iargs[3]` count $N$ | `results[0]`: bin spacing (Hz) | Sets the spectrum and starts the average again |
+| 33 | `SPECTRUM_SET` | `args[0]` overlap (0 to 0.875), `args[1]` shortest time between two published spectra (s); `iargs[0]` `nfft` (16 to 262144), `iargs[1]` window code (0 to 4), `iargs[2]` average code + 256 × scaling, `iargs[3]` count $N$ | `results[0]`: bin spacing (Hz), `results[1]`: the hop in frames | Sets the spectrum and starts the average again; the hop is $\mathrm{round}(n_\mathrm{fft}(1 - \mathrm{overlap}))$, at least 1 (`welch_hop_from_overlap`), the same rule as the page's |
 | 34 | `SPECTRUM_CLEAR` | none | none | Starts the average again |
 | 35 | `DELTA_SET` | `args[0]` the offset $\Delta$ in frames, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, as the loopback probe measures it | none | Sets the offset that the generator trigger (and later the lock-in's reference) uses |
 | 36 | `SPECTRUM_OFF` | none | none | Stops publishing spectra |
+| 37 | `SPECTRUM_CROSS` | `iargs[0]` form (0 off, 1 magnitude, 2 real part), `iargs[1]` channel $a$, `iargs[2]` channel $b$ | none | Adds the cross-spectrum row (or removes it) and starts the average again |
+| 38 | `SPECTRUM_HOLD` | `iargs[0]` 1 to hold, 0 to continue | none | Holds or continues the average; holding publishes the current average once with flag bit 6 |
 
 ### 11.4 What the engine executable does with them
 
@@ -524,8 +554,9 @@ The functions exist in the engine core; wiring them into the engine executable i
    max_trace_frames, max_nfft)`, with `max_trace_frames` the longest span (1 s of frames).
 2. In the thread that executes the commands, call `live_poll(&live)` at least every 5 ms.
 3. Execute codes 30 to 36 in that thread by filling a `LiveScopeSettings` or a `WelchConfig` and calling
-   `live_set_scope`, `live_scope_arm`, `live_scope_off`, `live_set_spectrum`, `live_spectrum_clear` or
-   `live_spectrum_off`. For the generator trigger, fill `ref_index0`, `ref_phase0` and `ref_step` of the trigger from
+   `live_set_scope`, `live_scope_arm`, `live_scope_off`, `live_set_spectrum` (with the hop from
+   `welch_hop_from_overlap`), `live_spectrum_clear`, `live_spectrum_off`, `live_spectrum_cross` or
+   `live_spectrum_hold`. For the generator trigger, fill `ref_index0`, `ref_phase0` and `ref_step` of the trigger from
    the tone's state (its source's `ToneState`, read when the tone is set, as `tone_set` in `gen_commands.cpp` knows
    it) and `ref_delta` from command 35.
 
@@ -542,16 +573,24 @@ index with raised-cosine ramps, and an optional burst gate (on for a number of f
 | Stepped sine | A schedule of tones, each with settling time, measuring window, ramps and a gap, each starting at phase 0 | frequencies, amplitude, settle, dwell, ramp, gap |
 | Noise | White, uniform or Gaussian, a function of (seed, index) | rms, seed, Gaussian or uniform |
 | Pink noise | $-3$ dB per octave from $f_s/2^{17}$, Voss-McCartney with rows that are functions of the index | rms, seed |
-| Wave | Band-limited square or pulse (duty = width), triangle (duty = symmetry) or sawtooth; aliases about $-94$ dB | shape, frequency, amplitude, duty, phase |
+| Wave | Band-limited square or pulse (duty = width), triangle (duty = symmetry) or sawtooth; the correcting kernel stops at about $-140$ dB, and the check measures aliases at about $-177$ dB | shape, frequency, amplitude, duty, phase |
 | DC | A constant, only on request | value |
 | Sweep | Exponential, synchronized exponential (whole cycles of $f_1$ in $L$, harmonics in phase) or linear, with fades, once or repeated | $f_1$, $f_2$, length, amplitude, fade, period |
-| Table | A table played frame by frame (exact) or one cycle per period at any frequency with linear or cubic interpolation | table, play mode, frequency, amplitude |
+| Table | A table played frame by frame (exact), or as one cycle of a waveform at any frequency: by synthesis of its harmonics from the phase, limited to $0.45 f_s$ (error $-139$ dB, no aliases above $-175$ dB in the check), or, for previews only, by linear or cubic interpolation ($-59$ and $-98$ dB for a 64-point sine) | table, play mode, frequency, amplitude |
 | Periodic noise | White or pink in a band, on the bins of a period of $2^k$ frames, random phases, exact rms | period, band, rms, seed |
 | Multitone | Tones on the bins of a period of $2^k$ frames, with Schroeder, random or zero phases | period, frequencies, amplitudes, phases |
 | Maximum-length sequence | Period $2^m - 1$, values $\pm$ amplitude, orders 2 to 20 | order, amplitude |
 
 Still to come: a playback ring in shared memory that a client fills ahead of the play position, for Python functions,
 one-liners and files.
+
+**Precision.** Every source is computed in double precision and rounded once to the 32-bit float output, whose
+rounding lies about 150 dB below the amplitude, under the step of a 24-bit converter (about $-138$ dBFS). Sines come
+from the exact sine of the 64-bit phase, not from the interpolated table of `nco.h` (whose worst error,
+$2.9 \times 10^{-7}$, is $-131$ dB); tables built from spectra use the double-precision inverse FFT (the floor between
+the lines of a multitone is $-172$ dB of a tone); a tone's largest other line in the check is $-176$ dB. Conversion to
+an integer device format rounds without dither; for 16-bit devices, whose step is $-96$ dBFS, dither is the next
+question.
 
 **Commands for the sources.** Code 20 (`TONE_SET`) and 21 (`TONE_OFF`) of Section 5 cover tones. The other kinds take
 these codes, with the source number (0 to 7, separate from the tone numbers) as target:
@@ -594,6 +633,16 @@ channels do not share. The gateway computes both in Python today (`frontend/scm_
 `Spectrum`), following `spectrum.cpp` step for step; these requests let the engine's live spectrum (Sections 10 and
 11) produce the same results, so that the gateway can forward them and keep its code as the reference. Each request
 ends with the check that shows it is met.
+
+**Status in the engine core (commit 22c2bce).** 14.2: `welch_set_cross` and `live_spectrum_cross` keep the averaged
+cross-spectrum from the channels' transforms, the result's cross row, flag bit 5 and the fields from offset 128 are
+in Section 10, and command 37 is in Section 11.3; the engine agrees with `scipy.signal.csd` to $1.7 \times 10^{-13}$
+relative (`engine/checks/welch_reference_check.py` on a run of `fft_demo --cross 0,1`), and the uncorrelated floor
+fell by 10.1 dB from 4 to 400 segments. The comparison with `Spectrum.cross_power` of the Python reference is the
+front end's check. 14.3: `welch_hold` and `live_spectrum_hold`, flag bit 6 and command 38; the check of 10, hold,
+10, continue, 10 gives the mean of segments 1 to 10 and 21 to 30. 14.4: `welch_hop_from_overlap`, stated with
+command 33. 14.5: stated in `spectrum.h` and Section 11.2, and published as `equivalent_segments`. The engine
+executable still has to execute commands 37 and 38 (Section 11.4).
 
 ### 14.1 Why two channels lower the floor
 
