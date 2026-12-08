@@ -23,6 +23,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 import gateway  # noqa: E402
 from scm_client import datafiles as DF  # noqa: E402
+from scm_client import meters as MT  # noqa: E402
 from scm_client.processing import Scope, Spectrum  # noqa: E402
 
 FAILED = []
@@ -254,6 +255,41 @@ async def run(tmp):
         await fs.handle({"action": "snapshot"})
         check("a snapshot holds the lock-in's readouts and history (1 = both)",
               float({"lockin", "lockin_stream"} <= set(fs.history.items[-1]["snap"]["traces"])), 1.0, 0)
+        gw.results = None
+
+        print("the meters")
+
+        class _MeterResult:  # one interval of the meters slot for two input channels (interfaces.md, Section 19)
+            def __init__(self):
+                row = np.zeros(MT.COLUMNS)
+                row[0] = 1  # valid
+                row[1] = 0.25  # rms
+                row[11] = -15.05  # L_AF
+                row[16] = MT.NO_LEVEL  # L_Aeq: no signal
+                self.h = {"first_index": 4800, "end_index": 9600, "sample_rate": 48000.0, "dx": 0.1}
+                self.values = np.stack([row, row])
+
+        class _MeterResults:
+            slots = {"meters": None}
+
+            def published(self, slot):
+                return 3
+
+            def read(self, slot, newer_than=0):
+                return _MeterResult()
+
+        gw.results = _MeterResults()
+        check("the meters are offered for download (1 = yes)", float("meters" in fs.traces_available()), 1.0, 0)
+        r = await client.get("/api/trace/meters.csv")
+        lines = [ln for ln in (await r.text()).splitlines() if not ln.startswith("#")]
+        check("meters.csv: a column per input channel (1 = quantity,ch1,ch2)", float(lines[0] == "quantity,ch1,ch2"), 1.0, 0)
+        check("meters.csv: the rms row (1 = 0.25 on both channels)", float("rms (FS),0.25,0.25" in lines), 1.0, 0)
+        check("meters.csv: L_AF in dB re a full-scale sine (1 = -15.05)",
+              float("L_AF (dB re a full-scale sine),-15.05,-15.05" in lines), 1.0, 0)
+        check("meters.csv: a level of no signal is left empty (1 = the L_Aeq row is empty)",
+              float("L_Aeq since the reset (dB re a full-scale sine),," in lines), 1.0, 0)
+        await fs.handle({"action": "snapshot"})
+        check("a snapshot holds the meters (1 = yes)", float("meters" in fs.history.items[-1]["snap"]["traces"]), 1.0, 0)
         gw.results = None
 
         print("a zip larger than its chunks")

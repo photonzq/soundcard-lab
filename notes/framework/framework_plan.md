@@ -2278,14 +2278,19 @@ moves it, and the browser keeps the layout. The readings of the engine's meters 
 dBFS or FS), the mean, maximum, minimum, peak to peak, peak and peak hold, the crest factor, and the sound level with
 A, C or Z weighting and Fast, Slow, the equivalent level or the largest Fast level. The peak frequency, THD, THD+N,
 SNR and the frequency from crossings come from the gateway's measurements of the spectrum and the trace, so they
-follow the main page's settings. The interface note's Section 19 gives the result's columns, the commands 80
+follow the main page's settings. At the bottom of the page, a trend plot draws chosen readings against time: up to
+six traces, added from its own controls or with a panel's "Add to trend" button and removed with a cross, on at
+most two vertical axes, one per unit, over the last 30 s to 1 h; it keeps an hour of values per trace in the browser
+and saves them as CSV on request. The interface note's Section 19 gives the result's columns, the commands 80
 (interval) and 81 (reset) and the messages.
 
 ![Figure 37](figures/framework_meters_page.png)
 
 *Figure 37. The Meters page in a headless Edge against the engine, with this computer's microphone on its input: the
 four default panels ($L_\mathrm{AF}$ titled "LAF" as on a sound level meter) with the history line on the first two,
-and a fifth panel with its settings open. Screenshot from `frontend/checks/meters_page_render_check.py`.*
+a fifth panel with its settings open, and the trend plot with the rms value and $L_\mathrm{AF}$ of channel 1 on the
+left axis (dBFS) and the peak frequency on the right (Hz), over the last minute. Screenshot from
+`frontend/checks/meters_page_render_check.py`.*
 
 **The cost is small.** Per frame and channel the engine runs five biquad sections (five multiplications and four
 additions each), six exponential averages (two operations each), three sums and the comparisons of the holds, about
@@ -2302,18 +2307,21 @@ level by $A(100\ \mathrm{Hz}) = -19.14$ dB and $C(100\ \mathrm{Hz}) = -0.30$ dB 
 stops (34.7 and 4.34 dB/s within 0.05 dB over 0.5 s), a tone on for half the time ($L_\mathrm{eq}$ 3.01 dB below the
 tone's level) with the holds and a reset, white noise ($L_\mathrm{Aeq} - L_\mathrm{Zeq}$ against the A filter's noise
 bandwidth within 0.1 dB) and a break in the data. The page's script runs in Node against a stand-in document in
-`frontend/checks/meters_page_check.js` (47 checks: the default panels, the messages sent, each reading and unit, adding,
-setting, closing and moving panels, the history line and the layout after a reload). The live check
+`frontend/checks/meters_page_check.js` (78 checks: the default panels, the messages sent, each reading and unit, adding,
+setting, closing and moving panels, the history line, the trend plot's traces, axes, limits, CSV and the hour it
+keeps, with the page's clock set by the check, and the layout after a reload). The live check
 `frontend/checks/meters_page_render_check.py` runs the page in a headless Edge against the engine and the gateway with
 this computer's two-channel microphone input and no output. The meters arrived at the 0.1 s interval with frames
 spanning exactly 0.1 s, the capture time and the equivalent level's integration time both advanced 3.00 s in 3.00 s
 of wall time, each channel's ac rms value, peak to peak, peak and crest factor agreed with its rms value, mean,
 maximum and minimum within the rounding of 32-bit floats, the first panel showed the newest rms value as the page
-formats it, a 500 ms interval and a reset reached the engine, and no JavaScript error occurred. The room read about
+formats it, a 500 ms interval and a reset reached the engine, the trend plot's two default traces filled (their newest value
+equal to the newest meters message's) and a panel's button added a third, drawn on the canvas, and no JavaScript
+error occurred. The room read about
 $-49$ dBFS rms and $L_\mathrm{AF}$ about $-64$ dB on channel 1, the A weighting taking some 15 dB off a noise whose
 strongest line lay near 60 Hz.
 
-**What this section leaves open.** Table 41 lists what is not built, and Table 42 the one setting fixed in the code.
+**What this section leaves open.** Table 41 lists what is not built, and Table 42 the settings fixed in the code.
 
 *Table 41. What the meters do not do yet.*
 
@@ -2323,14 +2331,16 @@ strongest line lay near 60 Hz.
 | The tolerance check of the weightings | The table of limits of IEC 61672-1 [A11] against Table 40 | No class can be claimed for the sound level |
 | The C-weighted peak level, $L_\mathrm{Cpeak}$ | The largest magnitude of the C-weighted signal, one more comparison per frame | Not offered; the peak hold is unweighted |
 | Meters of the output | The same bank on the output ring, as the generator page's preview reads it | The output's levels are read from the generator page's table |
-| Logging of the meters | A CSV of the rows over time, and the long-term logging with alarms of Table 29 | Only the history line of a panel (the newest 300 values) |
+| Logging of the meters to disk | The rows written to a file by the gateway over hours, and the long-term logging with alarms of Table 29 | The trend plot keeps the last hour in the browser and saves it as CSV on request; nothing is kept while no Meters page is open |
 | The peak frequency in the engine | The strongest line from the engine's spectrum, independent of the main page's measurement band | The peak frequency, THD, THD+N and SNR follow the main page's spectrum settings |
 
-*Table 42. A setting of the meters fixed in the code.*
+*Table 42. Settings of the meters fixed in the code.*
 
 | Setting | Cases | Consequence |
 |---|---|---|
 | Length of a panel's history line (`HISTORY` in `meters.js`, 300 values now) | 300 values; or more, such as 3000 | 300 values span 15 s at a 50 ms interval and 5 min at 1 s; more values show a longer stretch but draw more points at every update |
+| Values kept per trace of the trend plot (`TREND_KEEP_S` in `meters.js`, 3600 s now) | 1 h; or longer | At a 50 ms interval an hour is 72 000 values per trace; longer spans need more memory in the browser and a coarser drawing |
+| Traces in the trend plot (`TREND_COLORS`, six now) | Six, one per colour of the palette; or more, with dashed lines | More than six would repeat colours or need line styles to tell traces apart |
 
 ## 24. Feedback from the lock-in, and the offset on the lock-in page
 

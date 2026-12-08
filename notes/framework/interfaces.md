@@ -530,8 +530,10 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
 - **Snapshots.** A snapshot keeps every result the gateway has at that moment, as traces: the scope's samples (the
   input frames of the trace shown, at full rate, with the time from the trigger), the spectrum (dBFS, with a cross
   row if on), the measurements, the generator page's preview (the output's trace and spectrum) while it is open, the
-  frequency response, the lock-in's snapshot and its history (below); with the whole `state` message except the
-  events as its settings.
+  frequency response, the lock-in's snapshot and its history (below), and the newest interval of the meters
+  (Section 19: a row per quantity, the scalars in FS, the levels in dB re a full-scale sine, empty for no signal, and
+  the flags; read without changing what the Meters page receives); with the whole `state` message except the events
+  as its settings.
   The newest 20 stay in a history in the gateway's memory; each is saved to the data folder when taken (by default)
   or later with Save, as `settings.json` (the time, the names of the traces, the formats and the settings), one CSV
   per trace and, where h5py is installed, `snapshot.h5`. The Snapshot buttons on the main page and the generator page
@@ -562,7 +564,7 @@ The HTTP routes, all answering 404 for a name that is not there:
 | Route | Answer |
 |---|---|
 | `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
-| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, `lockin`, the lock-in's newest snapshot, or `lockin_stream`, its history) as CSV, as a download; the plots' Save CSV links |
+| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links |
 | `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
 | `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
 | `GET /api/wav/NAME_STREAM.json` | A finished recording's stream as WAV (RF64 past 4 GB), exported beside the recording first if it has not been |
@@ -1691,7 +1693,10 @@ panel shows one reading of one channel in a large number with its unit, and opti
 closes it with its close button, sets it with its gear button (channel, unit, the weighting and time weighting of a
 sound level, the number of digits, the history line) and moves it by dragging. The layout and the interval are kept
 in the browser's local storage under `scm.meters.v1`; "Default panels" restores the four default panels (rms, $L_\mathrm{AF}$,
-peak to peak and peak frequency of channel 1), and "Reset Leq and holds" sends code 81.
+peak to peak and peak frequency of channel 1), and "Reset Leq and holds" sends code 81. The toolbar also holds the
+pages' common Snapshot button (`save.js`, Section 8.2), which keeps every result the gateway has, the meters
+included, and a Save CSV link to `/api/trace/meters.csv`, the newest interval as a table with a row per quantity
+and a column per input channel.
 
 | Reading | Source | Units offered |
 |---|---|---|
@@ -1708,6 +1713,20 @@ trace span set there, and they stop when the main page stops its traces. A panel
 for a sound level ("Ch 1 · LAF") and spells the reading out in its tooltip. Checks: `frontend/checks/meters_page_check.js`
 runs the script in Node against a stand-in document; `meters_page_render_check.py` runs the page in a headless Edge
 against the engine and the gateway.
+
+The bottom of the page holds a trend plot in a folding box: chosen readings as traces against time. A trace is added
+from the box's own controls (channel, reading, the weighting and time weighting of a sound level, unit) or with a
+panel's "Add to trend" button, and removed with the cross beside its name. The plot takes at most six traces, in
+the six colours of Section 9 (`--ch1` to `--ch4`, `--cross` and `--marker`), on at most two vertical axes, one per
+unit, the first unit's on the left; it refuses a trace that would need a third unit, a seventh trace, or one already
+plotted, and says why. Each trace keeps the values of the last hour, stamped with the browser's clock when their
+message arrived: the engine's readings once per meters message, those from `readout` five times a second, whether
+or not the main page's traces have moved on. The plot shows the last 30 s, 1 min, 5 min, 15 min or 1 h; where
+several values fall in one pixel column it draws their lowest and highest, and a missing value leaves a gap. Clear
+empties the traces; Save CSV writes every value as a file from the browser, one row per value in time order
+(`time_utc`, `seconds` from the first value, the trace in words, `value`, `unit`). The traces and the span are kept
+with the panels in local storage, the values are not. With nothing stored, the plot shows the rms value and
+$L_\mathrm{AF}$ of channel 1.
 
 ## References
 

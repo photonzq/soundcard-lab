@@ -13,7 +13,7 @@ const esc = t => String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;",
 const TRACE_NAMES = {scope: "Scope (the input's samples)", spectrum: "Spectrum", measurements: "Measurements",
                      out_scope: "Output trace (generator page)", out_spectrum: "Output spectrum (generator page)",
                      fra: "Frequency response", lockin: "Lock-in demodulators",
-                     lockin_stream: "Lock-in history (X and Y over time)"};
+                     lockin_stream: "Lock-in history (X and Y over time)", meters: "Meters (the newest interval)"};
 let ws = null, fstate = null, optsSynced = false, listing = null;
 
 function send(m) {

@@ -16,9 +16,10 @@ from aiohttp import web
 from recorder import export as X
 from scm_client import datafiles as DF
 from scm_client import layout as L
+from scm_client import meters as MT
 from scm_client.reader import copy_range
 
-TRACES = ("scope", "spectrum", "measurements", "out_scope", "out_spectrum", "fra", "lockin", "lockin_stream")
+TRACES = ("scope", "spectrum", "measurements", "out_scope", "out_spectrum", "fra", "lockin", "lockin_stream", "meters")
 WINDOW_NAMES = {0: "rect", 1: "hann", 2: "blackmanharris", 3: "flattop", 4: "blackmanharris7"}
 FRA_COLUMNS = ["frequency_hz", "gain_db", "phase_deg", "h2_gain_db", "h2_phase_deg", "coherence"]
 WAVEFORM_ROWS = [("mean", "DC", "FS"), ("rms", "RMS", "FS"), ("rms_dbfs", "RMS", "dBFS"), ("ac_rms", "AC RMS", "FS"),
@@ -28,6 +29,19 @@ SPECTRUM_ROWS = [("f1_hz", "fundamental", "Hz"), ("level_dbfs", "fundamental lev
                  ("thd_db", "THD", "dB"), ("thdn_pct", "THD+N", "%"), ("thdn_db", "THD+N", "dB"),
                  ("sinad_db", "SINAD", "dB"), ("snr_db", "SNR", "dB"), ("enob", "ENOB", "bits"),
                  ("noise_dbfs", "noise in band", "dBFS"), ("noise_density_db", "noise density", "dB re FS^2/Hz")]
+
+
+# The rows of the meters' table (interfaces.md, Section 19): the decoded scalars, the levels (IEC 61672-1 symbols, dB
+# re a full-scale sine) and the flags.
+METER_ROWS = [("rms", "rms", "FS"), ("mean", "DC", "FS"), ("ac_rms", "AC rms", "FS"), ("peak", "peak", "FS"),
+              ("max", "maximum", "FS"), ("min", "minimum", "FS"), ("pkpk", "peak to peak", "FS"),
+              ("crest", "crest factor", ""), ("peak_hold", "peak hold since the reset", "FS"),
+              ("max_hold", "maximum hold since the reset", "FS"), ("min_hold", "minimum hold since the reset", "FS"),
+              ("leq_seconds", "time integrated since the reset", "s"), ("interval_s", "length of the interval", "s")]
+METER_LEVELS = [("zf", "L_ZF"), ("zs", "L_ZS"), ("af", "L_AF"), ("as", "L_AS"), ("cf", "L_CF"), ("cs", "L_CS"),
+                ("zeq", "L_Zeq since the reset"), ("aeq", "L_Aeq since the reset"), ("ceq", "L_Ceq since the reset"),
+                ("zfmax", "L_ZFmax since the reset"), ("afmax", "L_AFmax since the reset"),
+                ("cfmax", "L_CFmax since the reset")]
 
 
 def _chan(n, prefix="ch"):
@@ -152,6 +166,24 @@ class FilesService:
                 "coherence; empty where the engine has no value", "unit": "", "columns": FRA_COLUMNS[:len(r["rows"])],
                 "rows": rows, "info": info}
 
+    def _meters(self):
+        """The newest interval of the engine's meters, read without changing what the gateway sends the Meters page
+        (ResultsMapping.read keeps no reader state)."""
+        gw = self.gw
+        if gw.results is None or "meters" not in gw.results.slots:
+            return None
+        r = gw.results.read("meters", 0)
+        if r is None:
+            return None
+        d = MT.decode(r)
+        chans = d["channels"]
+        rows = [[f"{name} ({unit})" if unit else name] + [c[key] for c in chans] for key, name, unit in METER_ROWS]
+        rows += [[f"{name} (dB re a full-scale sine)"] + [c["levels"][key] for c in chans] for key, name in METER_LEVELS]
+        rows += [[flag] + [int(c[flag]) for c in chans] for flag in ("valid", "break", "clipped")]
+        return {"kind": "table", "title": "Meters: the newest interval of the engine's meters (interfaces.md, Section 19); "
+                "an empty level is no signal", "unit": "", "columns": ["quantity"] + _chan(len(chans)), "rows": rows,
+                "info": {k: d[k] for k in ("first_index", "end_index", "sample_rate", "interval_s")}}
+
     def set_lockin_history(self, seconds):
         """The length of the lock-in history in seconds, held within LOCKIN_HISTORY_RANGE_S."""
         lo, hi = DF.LOCKIN_HISTORY_RANGE_S
@@ -242,6 +274,8 @@ class FilesService:
             out.add("lockin")
         if self.lockin_history.n:
             out.add("lockin_stream")
+        if gw.results is not None and "meters" in gw.results.slots and gw.results.published("meters") > 0:
+            out.add("meters")
         return out
 
     async def handle(self, m):

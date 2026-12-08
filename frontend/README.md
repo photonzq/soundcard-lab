@@ -182,7 +182,7 @@ Section 8.2).
   JSON and one HDF5 file.
 - **Current results as CSV**: a link for each result the gateway has now, including the lock-in's history (the
   newest X and Y of the demodulators that are on, kept even while no page shows the lock-in, for a length the lock-in
-  page sets, 600 s at the start).
+  page sets, 600 s at the start) and the meters' newest interval.
 - **Data folder**: the recordings (per stream its length, rate and channels, a WAV link that exports first if needed,
   a zip of the raw files, Delete) and the saved snapshots (each file, a zip, Delete). Downloads go to the browser's
   download folder. Delete asks first and removes the files from the disk.
@@ -222,8 +222,13 @@ and publishes one row per channel at each update interval; the gateway forwards 
   Fast level, all from the engine; the peak frequency, THD, THD+N, SNR and the frequency from crossings from the
   gateway's measurements, which follow the main page's spectrum and scope settings.
 - **Toolbar**: Add meter (channel and reading), the update interval (50 ms to 1 s), Reset Leq and holds, Default
-  panels (RMS, LAF, peak to peak and peak frequency of channel 1), and a line with the channels, the interval and the
-  time Leq has integrated.
+  panels (RMS, LAF, peak to peak and peak frequency of channel 1), Snapshot (every result, listed on the Files page),
+  Save CSV (the meters' newest interval, a column per input channel), and a line with the channels, the interval and
+  the time Leq has integrated.
+- **Trend plot** (bottom, folding): chosen readings against time. Add a trace with its own controls or a panel's
+  Add to trend button, remove it with the cross by its name; up to six traces on at most two axes (one per unit),
+  over the last 30 s to 1 h. The browser keeps an hour of values per trace; Clear empties them and Save CSV
+  downloads them.
 
 The levels are in dB relative to full scale until a calibration exists. The A and C filters follow the analytic
 curves within 0.7 dB up to 12.5 kHz at 48 kHz and within 0.16 dB at 96 kHz; at 48 kHz they read 3 dB low at 16 kHz.
@@ -340,7 +345,8 @@ node frontend\checks\meters_page_check.js
 
 runs `plot.js` and `meters.js` in Node against a stand-in document and checks the default panels, the messages the
 page sends, each reading and unit against the meters and readout messages it is fed, adding, setting, closing and
-moving panels, the history line, and the layout restored after a reload.
+moving panels, the history line, the trend plot (traces, axes, limits, CSV and the hour it keeps), and the layout
+restored after a reload.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\meters_page_render_check.py --silent
@@ -348,8 +354,9 @@ moving panels, the history line, and the layout restored after a reload.
 
 starts the engine (input only) and the gateway, opens the Meters page in a headless Edge, and checks that the meters
 arrive at the interval set and advance with the capture, that each channel's values agree with one another, that a
-panel shows the newest value as the page formats it, that a new interval and a reset reach the engine, and that no
-JavaScript error occurs; it saves screenshots. Nothing is played.
+panel shows the newest value as the page formats it, that a new interval and a reset reach the engine, that the
+trend plot fills its traces, takes a panel's reading and draws it, and that no JavaScript error occurs; it saves
+screenshots. Nothing is played.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\end_to_end_check.py --silent

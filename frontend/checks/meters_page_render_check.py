@@ -1,8 +1,9 @@
 """The Meters page (notes/framework/interfaces.md, Section 19) in a headless Microsoft Edge against the engine and the
 gateway (page_render_check.py's start-up, with its run() replaced). It checks that the engine's meters reach the page
 at the interval set, that each channel's values agree with one another (ac rms, peak to peak, crest factor, holds),
-that a panel shows the newest value as the page formats it, that a new interval and a reset reach the engine, and
-that no JavaScript error occurs; it saves screenshots. Whatever the input hears is measured: the checks hold for any
+that a panel shows the newest value as the page formats it, that a new interval and a reset reach the engine, that
+the trend plot fills its traces, takes a panel's reading and draws it, and that no JavaScript error occurs; it saves
+screenshots. Whatever the input hears is measured: the checks hold for any
 signal, so that nothing has to be played (--silent opens no output).
 
     python frontend/checks/meters_page_render_check.py --silent [--port 8767] [--cdp-port 9333] [--out DIR]"""
@@ -29,6 +30,12 @@ def check(name, value, reference, tolerance):
 SNAP = """JSON.stringify({m: lastMeters, first: document.querySelector('#mt-grid .meter .num').textContent,
   firstTitle: document.querySelector('#mt-grid .meter .meter-title').textContent,
   panels: document.querySelectorAll('#mt-grid .meter').length, info: document.getElementById('mt-info').textContent})"""
+
+
+# Pixels of the trend plot in the colour of its first trace, --ch1 (#637CEF), within a small distance for smoothing.
+PIXELS = """(() => { const c = document.getElementById('mt-tr-plot'), d = c.getContext('2d').getImageData(0, 0, c.width,
+  c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 99) + Math.abs(d[i + 1] - 124) +
+  Math.abs(d[i + 2] - 239) < 40) n++; return n; })()"""
 
 
 async def snap(cdp):
@@ -125,6 +132,35 @@ async def run(args, out):
         s = await snap(cdp)
         prc.check("Add meter: a fifth panel", s["panels"] == 5, str(s["panels"]))
         await cdp.shot(out / "meters_added.png")
+
+        print("trend plot")
+        tr = json.loads(await cdp.js("JSON.stringify(trend.traces.map(t => ({r: t.reading, w: t.weighting, n: t.ts.length})))"))
+        prc.check("the default traces, RMS and LAF of channel 1, have filled with values",
+                  [x["r"] for x in tr] == ["rms", "level"] and all(x["n"] >= 5 for x in tr), json.dumps(tr))
+        v = json.loads(await cdp.js("JSON.stringify({v: trend.traces[0].vs[trend.traces[0].vs.length - 1], "
+                                    "rms: lastMeters.channels[0].rms})"))
+        if v["rms"] > 0 and v["v"] is not None:
+            check("the RMS trace's newest value is the newest rms in dBFS (dB)", v["v"],
+                  20 * math.log10(v["rms"] * math.sqrt(2)), 1e-9)
+        await cdp.js("[...document.querySelectorAll('#mt-grid .meter')].find(p => p.querySelector('.meter-title')"
+                     ".textContent === 'Ch 1 · Peak frequency').querySelector('[data-act=\"trend\"]').click()")
+        await asyncio.sleep(2.5)
+        n = await cdp.js("trend.traces.length")
+        prc.check("a panel's Add to trend adds its reading as a third trace", n == 3, str(n))
+        px = await cdp.js(PIXELS)
+        prc.check("the trend plot shows the RMS trace (pixels of its colour)", px > 50, f"{px} pixels")
+        await cdp.shot(out / "meters_trend.png")
+        print("save")
+        # The Save CSV link only; Snapshot is not pressed, because a snapshot is saved to the data folder by default.
+        text = await cdp.js("fetch('/api/trace/meters.csv').then(r => r.text())")
+        lines = [x for x in text.splitlines() if x.strip()]
+        head = next((x for x in lines if x.startswith("quantity,")), "")
+        nch = len((await snap(cdp))["m"]["channels"])
+        prc.check("Save CSV: the newest interval with a column per input channel and the rms row",
+                  head.count(",") == nch and any(x.startswith("rms") for x in lines) and "# info:" in text,
+                  " | ".join(lines[:3])[:160])
+        prc.check("the Snapshot button and its message line are on the page",
+                  await cdp.js("!!document.querySelector('[data-snapshot]') && !!document.querySelector('[data-snapshot-msg]')"), "")
         prc.check("no JavaScript errors", not cdp.errors, "; ".join(cdp.errors[:3]))
         await cdp.js("localStorage.removeItem('scm.meters.v1')")
         task.cancel()
