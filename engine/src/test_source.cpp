@@ -39,7 +39,12 @@ int test_source_run(const TestSourceConfig* cfg, Ingest* in, std::atomic<int>* s
         cfg->packet_jitter >= cfg->packet_frames || in->format != FMT_F32 || in->channels != cfg->channels)
         return -1;
     const uint32_t ch = cfg->channels, largest = test_source_largest_packet(cfg);
-    std::vector<float> packet(size_t{largest} * ch);  // allocated once, before the loop
+    uint32_t stale_max = 0;
+    for (uint32_t i = 0; i < cfg->n_faults; ++i)
+        if (cfg->faults[i].kind == FAULT_STALE_BUFFER && cfg->faults[i].frames > stale_max) stale_max = cfg->faults[i].frames;
+    std::vector<float> packet(size_t{largest > stale_max ? largest : stale_max} * ch);  // allocated before the loop
+    uint64_t clock = 0;        // frames of real time: the device position runs ahead of it after a stale buffer
+    uint64_t stale_total = 0;  // stale frames the device position has counted
     Rng rng = {cfg->seed ? cfg->seed : 0x9E3779B97F4A7C15ull, false, 0.0};
     uint64_t position = 0;    // device position of the next packet
     uint64_t produced = 0;    // device frames produced
@@ -55,6 +60,7 @@ int test_source_run(const TestSourceConfig* cfg, Ingest* in, std::atomic<int>* s
         }
         uint32_t flags = 0;
         bool repeat = false;
+        uint32_t stale = 0, lost = 0;
         while (next_fault < cfg->n_faults && cfg->faults[next_fault].at_position <= position) {
             const TestFault* f = &cfg->faults[next_fault++];
             if (f->kind == FAULT_GAP) position += f->frames;
@@ -62,10 +68,15 @@ int test_source_run(const TestSourceConfig* cfg, Ingest* in, std::atomic<int>* s
             if (f->kind == FAULT_DISCONTINUITY) flags |= BLK_DISCONTINUITY;
             if (f->kind == FAULT_SILENT) flags |= BLK_SILENT;
             if (f->kind == FAULT_REPEAT) repeat = true;
+            if (f->kind == FAULT_STALE_BUFFER) {
+                stale = f->frames;
+                lost = f->lost;
+            }
         }
-        // The signal is a function of the device position, so it stays phase-continuous across injected gaps.
+        // The signal is a function of the device position without the stale frames, so it stays phase-continuous
+        // across injected gaps and lost frames.
         for (uint32_t i = 0; i < frames; ++i) {
-            double t = static_cast<double>(position + i) / cfg->sample_rate;
+            double t = static_cast<double>(position - stale_total + i) / cfg->sample_rate;
             for (uint32_t c = 0; c < ch; ++c) {
                 double v = 0.0;
                 for (uint32_t k = 0; k < cfg->n_tones; ++k)
@@ -74,7 +85,7 @@ int test_source_run(const TestSourceConfig* cfg, Ingest* in, std::atomic<int>* s
                 packet[size_t{i} * ch + c] = static_cast<float>(v);
             }
         }
-        uint64_t qpc = static_cast<uint64_t>(static_cast<double>(position) * 1e7 / cfg->sample_rate);
+        uint64_t qpc = static_cast<uint64_t>(static_cast<double>(clock) * 1e7 / cfg->sample_rate);
         uint64_t reported = position;
         if (cfg->position_jitter > 0) {
             uint32_t span = 2 * cfg->position_jitter + 1;
@@ -84,7 +95,14 @@ int test_source_run(const TestSourceConfig* cfg, Ingest* in, std::atomic<int>* s
         }
         ingest_packet(in, packet.data(), frames, reported, qpc, flags);
         if (repeat) ingest_packet(in, packet.data(), frames, reported + frames, qpc + 2000, flags);
+        if (stale > 0) {  // stale frames after the lost ones, a time stamp 0.12 ms later; the position counts both
+            ingest_packet(in, packet.data(), stale, reported + frames + lost, qpc + 1200, flags);
+            position += stale + lost;
+            clock += lost;
+            stale_total += stale;
+        }
         position += frames;
+        clock += frames;
         produced += frames;
         if (cfg->real_time) {
             auto due = t0 + std::chrono::duration<double>(static_cast<double>(produced) / cfg->sample_rate);

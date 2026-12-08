@@ -27,12 +27,17 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
     in->prev_frames = 0;
     in->prev_qpc = 0;
     in->has_prev = false;
+    in->time_tolerance = 0;
+    in->last_position = 0;
+    in->last_qpc = 0;
+    in->has_last = false;
+    in->exact_next = false;
     IngestCounters* c = &in->counters;
     std::atomic<uint64_t>* all[] = {&c->packets,         &c->frames,          &c->gap_events,
                                     &c->gap_frames,      &c->refused_packets, &c->discontinuities,
                                     &c->timestamp_errors, &c->silent_packets, &c->sessions,
                                     &c->position_back,   &c->long_gaps,       &c->repeats_dropped,
-                                    &c->position_corrections, &c->largest_correction};
+                                    &c->position_corrections, &c->largest_correction, &c->time_mismatches};
     for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
     return in->prev_raw != nullptr;
 }
@@ -42,6 +47,8 @@ void ingest_free(Ingest* in) {
     in->prev_raw = nullptr;
 }
 
+void ingest_set_time_tolerance(Ingest* in, uint64_t frames) { in->time_tolerance = frames; }
+
 void ingest_set_policy(Ingest* in, uint64_t position_tolerance, bool drop_repeats) {
     in->position_tolerance = position_tolerance;
     in->drop_repeats = drop_repeats;
@@ -50,6 +57,7 @@ void ingest_set_policy(Ingest* in, uint64_t position_tolerance, bool drop_repeat
 void ingest_end_session(Ingest* in) {
     in->session_open = false;
     in->has_prev = false;
+    in->has_last = false;
 }
 
 static void bump(std::atomic<uint64_t>* a, uint64_t n = 1) {
@@ -61,6 +69,7 @@ static void start_session(Ingest* in, uint64_t p, uint64_t w, uint64_t qpc) {
     in->session_offset = w - p;  // modulo 2^64, like all index arithmetic
     in->session_open = true;
     in->repeat_reported = false;
+    in->exact_next = false;
     ++in->session;
     bump(&in->counters.sessions);
     event_write(in->events, in->stream_id, EV_SESSION_START, w, qpc, in->session, p, 0, nullptr);
@@ -117,6 +126,27 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
         blocks_append(in->blocks, &rec);
         return INGEST_DROPPED_REPEAT;
     }
+    // The time rule: the position advance since the last packet written against the elapsed time of the stamps.
+    if (in->time_tolerance > 0 && in->session_open && in->has_last && qpc_100ns != 0 && in->last_qpc != 0 &&
+        !(flags & BLK_TIMESTAMP_ERROR) && qpc_100ns >= in->last_qpc) {
+        double elapsed = static_cast<double>(qpc_100ns - in->last_qpc) * 1e-7 * in->sample_rate;
+        double advance = static_cast<double>(static_cast<int64_t>(device_position - in->last_position));
+        double mismatch = advance - elapsed;
+        if (mismatch > static_cast<double>(in->time_tolerance) || -mismatch > static_cast<double>(in->time_tolerance)) {
+            bump(&in->counters.time_mismatches);
+            event_write(in->events, in->stream_id, EV_TIME_MISMATCH, w, qpc_100ns, in->session,
+                        static_cast<uint64_t>(static_cast<int64_t>(mismatch)), frames, nullptr);
+            BlockRecord rec = {w, device_position, qpc_100ns, 0, BLK_TIME_MISMATCH};
+            blocks_append(in->blocks, &rec);
+            // The device position counted the stale frames and the clock did not: take them out of the session
+            // offset and out of the reference of this rule. The next packet's gap is then what the device lost.
+            in->session_offset -= frames;
+            in->last_position += frames;
+            in->exact_next = true;
+            in->has_prev = false;
+            return INGEST_DROPPED_TIME;
+        }
+    }
     uint32_t session_flag = 0;
     if (!in->session_open) {
         start_session(in, device_position, w, qpc_100ns);
@@ -125,7 +155,7 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
     uint64_t n = device_position + in->session_offset;  // Eq. (3)
     int64_t g = static_cast<int64_t>(n - w);              // Eq. (4)
     uint64_t mag = g < 0 ? static_cast<uint64_t>(-g) : static_cast<uint64_t>(g);
-    if (g != 0 && mag <= in->position_tolerance) {  // jitter: follow on and re-base
+    if (g != 0 && mag <= in->position_tolerance && !in->exact_next) {  // jitter: follow on and re-base
         in->session_offset = w - device_position;
         bump(&in->counters.position_corrections);
         if (mag > in->counters.largest_correction.load(std::memory_order_relaxed))
@@ -195,6 +225,10 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
     }
     if (flags & BLK_TIMESTAMP_ERROR) bump(&in->counters.timestamp_errors);
     if (flags & BLK_SILENT) bump(&in->counters.silent_packets);
+    in->last_position = device_position;
+    in->last_qpc = qpc_100ns;
+    in->has_last = true;
+    in->exact_next = false;
     // Keep this packet for the repeat test of the next one.
     in->has_prev = data != nullptr && !(flags & BLK_SILENT) && frames <= in->largest_write && in->prev_raw;
     if (in->has_prev) {

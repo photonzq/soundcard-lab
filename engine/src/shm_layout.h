@@ -18,7 +18,7 @@
 #include "ring.h"
 #include "seqlock.h"
 
-constexpr uint32_t kLayoutVersion = 2;
+constexpr uint32_t kLayoutVersion = 3;
 constexpr char kMagicControl[8] = {'S', 'C', 'M', 'C', 'T', 'L', '0', '1'};
 constexpr char kMagicStream[8] = {'S', 'C', 'M', 'S', 'T', 'R', '0', '1'};
 constexpr uint64_t kPage = 4096;
@@ -78,6 +78,7 @@ struct StreamStatus {
     uint64_t position_corrections;  // positions off by no more than the tolerance, treated as jitter
     uint64_t largest_correction;    // frames
     uint64_t clipped_samples;       // render: samples held at the level limit
+    uint64_t time_mismatches;       // capture: packets dropped by the time rule
     uint64_t write_count;           // frames in the stream mapping's ring so far
     double measured_rate_hz;        // frames per performance-counter second over the session
     char device_id[256];            // UTF-8

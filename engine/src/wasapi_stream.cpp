@@ -172,9 +172,9 @@ int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errl
 
     hr = init_client(s, reinterpret_cast<WAVEFORMATEX*>(&fmt), flags, buffer, period);
     if (FAILED(hr)) {
+        const bool exclusive = s->share == SHARE_EXCLUSIVE;  // read before wasapi_close clears the stream
         wasapi_close(s);
-        return fail(err, errlen, s->share == SHARE_EXCLUSIVE ? "IAudioClient::Initialize (exclusive)"
-                                                             : "IAudioClient::Initialize (shared)",
+        return fail(err, errlen, exclusive ? "IAudioClient::Initialize (exclusive)" : "IAudioClient::Initialize (shared)",
                     hr);
     }
     cl = client_of(s);

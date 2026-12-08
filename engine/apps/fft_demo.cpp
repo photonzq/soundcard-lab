@@ -229,6 +229,7 @@ int main(int argc, char** argv) {
     sz.gap_max_seconds = 2.0;
     sz.position_tolerance_seconds = o.position_tolerance_ms * 1e-3;
     sz.drop_repeats = !o.keep_repeats;
+    sz.time_tolerance_seconds = 5e-3;
     std::vector<DeviceInfo> devs(32);
     if (o.test) {
         sz.sample_rate = o.tcfg.sample_rate;

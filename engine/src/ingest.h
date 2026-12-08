@@ -14,6 +14,14 @@
 //    offset is re-based so that jitter does not accumulate. A packet identical to the previous one whose time stamp
 //    advanced by less than half that packet's duration is dropped as a repeat. With position_tolerance = 0 and
 //    exact positions, nothing changes.
+//  - A packet whose position advance since the previous packet disagrees with the elapsed time of the time stamps
+//    by more than time_tolerance frames cannot hold the frames it claims. The built-in microphone of the test
+//    computer, in timer-driven exclusive capture, now and then hands over a whole buffer of stale frames within
+//    0.1-0.2 ms of the previous packet, and its device position counts them; at the same time it loses 1 or 2 ms of
+//    real frames, which the position also counts. Such a packet is dropped and the session goes on: its frames are
+//    taken out of the session offset, so the next packet's gap is the frames really lost, and that gap is filled
+//    with zeros exactly, never re-based as jitter. The index then stays on the device clock. A packet whose time
+//    stamp the driver marks as doubtful is not tested.
 //  - Nothing here allocates, locks or waits. Counters are atomics that the main thread copies into the state record.
 #pragma once
 
@@ -40,6 +48,7 @@ struct IngestCounters {
     std::atomic<uint64_t> repeats_dropped;
     std::atomic<uint64_t> position_corrections;
     std::atomic<uint64_t> largest_correction;  // frames
+    std::atomic<uint64_t> time_mismatches;     // packets dropped by the time rule
 };
 
 struct Ingest {
@@ -63,6 +72,11 @@ struct Ingest {
     uint32_t prev_frames;
     uint64_t prev_qpc;
     bool has_prev;
+    uint64_t time_tolerance;  // frames; 0 switches the time rule off
+    uint64_t last_position;   // device position and time stamp of the last packet written, for the time rule
+    uint64_t last_qpc;
+    bool has_last;
+    bool exact_next;          // after a dropped stale packet: the next packet's gap is real, not jitter
     IngestCounters counters;
 };
 
@@ -75,10 +89,14 @@ void ingest_free(Ingest* in);
 // Tolerance for jittering device positions (frames) and whether repeated packets are dropped.
 void ingest_set_policy(Ingest* in, uint64_t position_tolerance, bool drop_repeats);
 
+// Tolerance of the time rule, in frames (0: off). It must exceed the jitter of the time stamps: in timer-driven mode
+// they carry the poll interval.
+void ingest_set_time_tolerance(Ingest* in, uint64_t frames);
+
 // The next packet starts a new session (after the stream was stopped and started again, or reopened).
 void ingest_end_session(Ingest* in);
 
-enum IngestResult { INGEST_WRITTEN = 0, INGEST_REFUSED = 1, INGEST_DROPPED_REPEAT = 2 };
+enum IngestResult { INGEST_WRITTEN = 0, INGEST_REFUSED = 1, INGEST_DROPPED_REPEAT = 2, INGEST_DROPPED_TIME = 3 };
 
 // Handle one packet. flags are block flags already mapped from the driver's (BLK_DISCONTINUITY, BLK_SILENT,
 // BLK_TIMESTAMP_ERROR). data holds frames * channels samples in the ingest's format; it is ignored for a silent packet.

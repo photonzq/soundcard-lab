@@ -336,6 +336,7 @@ int main(int argc, char** argv) {
     csz.gap_max_seconds = 2.0;
     csz.position_tolerance_seconds = 1e-3;
     csz.drop_repeats = true;
+    csz.time_tolerance_seconds = 5e-3;
     int cslot = host_open_capture(&host, &csz, err, sizeof(err));
     if (rslot < 0 || cslot < 0) {
         std::printf("stream slots: %s\n", err);
@@ -399,10 +400,12 @@ int main(int argc, char** argv) {
     std::printf("output: %llu frames, %llu underruns (%llu frames skipped), %llu samples held at the limit\n",
                 static_cast<unsigned long long>(rst->write_count), static_cast<unsigned long long>(rst->gap_events),
                 static_cast<unsigned long long>(rst->gap_frames), static_cast<unsigned long long>(rst->clipped_samples));
-    std::printf("input: %llu frames, %llu gaps, %llu repeats dropped, %llu positions corrected, %u sessions\n",
+    std::printf("input: %llu frames, %llu gaps, %llu repeats dropped, %llu positions corrected, %llu packets dropped "
+                "by the time rule, %u sessions\n",
                 static_cast<unsigned long long>(cst->write_count), static_cast<unsigned long long>(cst->gap_events),
                 static_cast<unsigned long long>(cst->repeated_packets),
-                static_cast<unsigned long long>(cst->position_corrections), cst->session);
+                static_cast<unsigned long long>(cst->position_corrections),
+                static_cast<unsigned long long>(cst->time_mismatches), cst->session);
     uint64_t n_out = 0, n_in = 0, n_ref = 0;
     std::vector<float> out = ring_channel(&rsl->views, 0, &n_out);
     std::vector<float> in = ring_channel(&csl->views, o.input_channel, &n_in);
@@ -414,11 +417,20 @@ int main(int argc, char** argv) {
         host_close(&host);
         return 1;
     }
-    const int64_t window = fs / 4;
+    // Search +-0.25 s around the time stamps' estimate; if the peak lies at the edge of that window, search +-1 s.
+    int64_t window = fs / 4;
     std::vector<double> curve_a, curve_b;
     int64_t from_a = 0, from_b = 0;
     DelayEstimate da = fine_offset(out, in, first, coarse, window, &curve_a, &from_a);
+    if (!da.ok || std::fabs(da.lag - coarse) > 0.95 * window) {
+        window = fs;
+        da = fine_offset(out, in, first, coarse, window, &curve_a, &from_a);
+        std::printf("the offset lies far from the time stamps' estimate: searched +-1 s\n");
+    }
     DelayEstimate db = fine_offset(out, in, last, coarse, window, &curve_b, &from_b);
+    if (!da.ok || !db.ok || da.quality < 0.01 || db.quality < 0.01)
+        std::printf("WARNING: no clear correlation peak (quality %.3f and %.3f): the offset and the response are "
+                    "not reliable\n", da.quality, db.quality);
     const double span_s = static_cast<double>(last.start - first.start) / fs;
     // The change of the offset from the shapes of the two correlation curves: each curve is taken +-200 frames around
     // its own highest peak, and the shift that lines the second up with the first corrects the difference of the
@@ -444,6 +456,10 @@ int main(int argc, char** argv) {
                 coarse, da.lag, da.quality, db.lag, db.quality);
     std::printf("change of the offset from the curves' shapes: %.3f frames over %.1f s (%.2f ppm, shape match %.3f)\n",
                 shape_change, span_s, drift_ppm, shape_quality);
+    // Good runs give shape matches of 0.67 to 0.98; runs whose input lost frames without a record gave 0.46 and less.
+    if (shape_quality < 0.5)
+        std::printf("WARNING: the two correlation curves differ in shape (match %.3f): the change of the offset is not "
+                    "reliable, and the input may have lost frames\n", shape_quality);
 
     std::vector<BlockRecord> rblocks = all_blocks(&rsl->views), cblocks = all_blocks(&csl->views);
     std::vector<double> queue, packets;
@@ -522,7 +538,8 @@ int main(int argc, char** argv) {
                          "  \"output_frames\": %llu,\n  \"output_underruns\": %llu,\n  \"output_skipped_frames\": %llu,\n"
                          "  \"output_clipped_samples\": %llu,\n  \"output_rate_hz\": %.3f,\n  \"input_frames\": %llu,\n"
                          "  \"input_gaps\": %llu,\n  \"input_repeats_dropped\": %llu,\n"
-                         "  \"input_positions_corrected\": %llu,\n  \"input_sessions\": %u,\n  \"input_rate_hz\": %.3f,\n"
+                         "  \"input_positions_corrected\": %llu,\n  \"input_time_mismatches\": %llu,\n"
+                         "  \"input_sessions\": %u,\n  \"input_rate_hz\": %.3f,\n"
                          "  \"steps\": %u,\n  \"recorded_reference\": %s,\n"
                          "  \"queue_frames_min\": %.0f,\n  \"queue_frames_median\": %.0f,\n  \"queue_frames_max\": %.0f,\n"
                          "  \"input_packet_frames_median\": %.0f,\n  \"latency_outside_timestamps_ms\": %.3f\n}\n",
@@ -535,17 +552,18 @@ int main(int argc, char** argv) {
                          static_cast<unsigned long long>(cst->write_count),
                          static_cast<unsigned long long>(cst->gap_events),
                          static_cast<unsigned long long>(cst->repeated_packets),
-                         static_cast<unsigned long long>(cst->position_corrections), cst->session,
+                         static_cast<unsigned long long>(cst->position_corrections),
+                         static_cast<unsigned long long>(cst->time_mismatches), cst->session,
                          cst->measured_rate_hz, o.steps, o.recorded_ref ? "true" : "false", qs.min, qs.median,
                          qs.max, ps.median, hidden_ms);
             std::fclose(f);
         }
         write_blocks(dir + "/blocks_output.csv", rblocks);
-        f = std::fopen((dir + "/correlation.csv").c_str(), "w");  // around the peaks: +-200 frames
+        f = std::fopen((dir + "/correlation.csv").c_str(), "w");  // +-500 frames around the first peak
         if (f && !curve_a.empty() && !curve_b.empty()) {
             std::fprintf(f, "offset_frames,first_burst,last_burst\n");
             int64_t centre = static_cast<int64_t>(std::llround(da.lag));
-            for (int64_t d = centre - 200; d <= centre + 200; ++d) {
+            for (int64_t d = centre - 500; d <= centre + 500; ++d) {
                 int64_t ia = d - from_a, ib = d - from_b;
                 double va = (ia >= 0 && ia < static_cast<int64_t>(curve_a.size())) ? curve_a[ia] : 0.0;
                 double vb = (ib >= 0 && ib < static_cast<int64_t>(curve_b.size())) ? curve_b[ib] : 0.0;

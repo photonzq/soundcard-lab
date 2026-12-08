@@ -16,6 +16,8 @@ enum BlockFlags : uint32_t {
     BLK_POSITION_CORRECTED = 1u << 6,  // engine: the device position was off by no more than the tolerance and
                                        // was treated as jitter; the packet follows on from the previous one
     BLK_REPEAT_DROPPED = 1u << 7,   // engine: a repeat of the previous packet was dropped (frames = 0)
+    BLK_TIME_MISMATCH = 1u << 8,    // engine: a packet whose position advance the clock cannot support was
+                                    // dropped (frames = 0); the frames the device lost follow as a gap
 };
 
 // Flags after which a reader must not join data across the record's start (phase and averages start again).

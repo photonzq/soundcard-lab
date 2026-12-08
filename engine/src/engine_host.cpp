@@ -98,6 +98,7 @@ int host_open_capture(EngineHost* h, const StreamSizing* s, char* err, size_t er
     sl->ingest.stream_id = static_cast<uint32_t>(slot);
     ingest_set_policy(&sl->ingest, static_cast<uint64_t>(s->position_tolerance_seconds * s->sample_rate + 0.5),
                       s->drop_repeats);
+    ingest_set_time_tolerance(&sl->ingest, static_cast<uint64_t>(s->time_tolerance_seconds * s->sample_rate + 0.5));
     sl->open = true;
     host_publish_state(h);
     return slot;
@@ -181,6 +182,7 @@ void host_publish_state(EngineHost* h) {
             st->repeated_packets = c->repeats_dropped.load(std::memory_order_relaxed);
             st->position_corrections = c->position_corrections.load(std::memory_order_relaxed);
             st->largest_correction = c->largest_correction.load(std::memory_order_relaxed);
+            st->time_mismatches = c->time_mismatches.load(std::memory_order_relaxed);
         } else {
             const OutputCounters* c = &sl->output.counters;
             session = 1;

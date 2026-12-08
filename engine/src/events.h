@@ -26,6 +26,8 @@ enum EventCode : uint32_t {
     EV_REPEAT_DROPPED = 14,  // first repeated packet dropped in a session; arg0: device position
     EV_UNDERRUN = 15,        // render: the device ran out of frames; arg0: frames skipped, arg1: play position
     EV_CLIPPED = 16,         // render: first sample held at the level limit in a session
+    EV_TIME_MISMATCH = 17,   // capture: a packet dropped because its position and time stamp disagree; arg0: the
+                             // disagreement in frames, arg1: its frames
 };
 
 struct EventRecord {
@@ -124,6 +126,7 @@ inline const char* event_name(uint32_t code) {
     case EV_REPEAT_DROPPED: return "repeat dropped";
     case EV_UNDERRUN: return "underrun";
     case EV_CLIPPED: return "clipped";
+    case EV_TIME_MISMATCH: return "time mismatch";
     default: return "?";
     }
 }

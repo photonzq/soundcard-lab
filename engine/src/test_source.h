@@ -15,12 +15,16 @@ enum TestFaultKind : uint32_t {
     FAULT_SILENT = 4,         // the packet carries the silent flag
     FAULT_REPEAT = 5,         // after the packet, the same packet again with the next position and a time stamp
                               // only 0.2 ms later, as a faulty driver delivers it
+    FAULT_STALE_BUFFER = 6,   // after the packet, `frames` stale frames with a time stamp only 0.12 ms later, and
+                              // `lost` real frames never delivered; the device position counts both, the clock
+                              // only the lost ones
 };
 
 struct TestFault {
     uint64_t at_position;  // applied to the first packet that starts at or after this device position
     TestFaultKind kind;
     uint32_t frames;
+    uint32_t lost;         // FAULT_STALE_BUFFER only
 };
 
 struct TestTone {

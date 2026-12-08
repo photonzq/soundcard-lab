@@ -54,6 +54,7 @@ struct StreamSizing {
     double gap_max_seconds;         // capture: g_max as a duration; clamped to the ring minus K
     double position_tolerance_seconds;  // capture: device positions off by no more than this are jitter
     bool drop_repeats;              // capture: drop packets that repeat the previous one (see ingest.h)
+    double time_tolerance_seconds;  // capture: the time rule's tolerance (ingest.h); 0 switches it off
     double level_limit_dbfs;        // render: the output's level limit
 };
 

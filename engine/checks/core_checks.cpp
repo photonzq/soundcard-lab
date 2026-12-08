@@ -566,6 +566,62 @@ static void check_jitter_and_repeats() {
     block_free(&t.mem);
 }
 
+// ---- the time rule -------------------------------------------------------------------------------------------------
+
+// A source that delivers a whole stale buffer within 0.12 ms and loses 48 real frames, as the built-in microphone
+// does in timer-driven exclusive capture: the stale packet is dropped, the lost frames become a gap of zeros even
+// though they are within the position tolerance, and every other frame sits at the index of its device time.
+static void check_time_rule() {
+    std::printf("the time rule against a stale buffer\n");
+    TestSourceConfig cfg;
+    std::memset(&cfg, 0, sizeof(cfg));
+    cfg.sample_rate = 48000;
+    cfg.channels = 1;
+    cfg.packet_frames = 480;
+    cfg.tones[0] = {1000.0, 0.25};
+    cfg.n_tones = 1;
+    cfg.total_frames = 48000;
+    cfg.faults[0] = {20000, FAULT_STALE_BUFFER, 9728, 48};
+    cfg.n_faults = 1;
+    TestStream t;
+    test_stream(&t, 1 << 17, 1, 480, 1024);
+    Ingest in;
+    ingest_init(&in, &t.v.ring, &t.v.blocks, nullptr, FMT_F32, 1, 48000, 480, 48000);
+    ingest_set_policy(&in, 48, true);     // 1 ms position tolerance, as the probe uses
+    ingest_set_time_tolerance(&in, 240);  // 5 ms
+    test_source_run(&cfg, &in, nullptr);
+    check("stale packets dropped by the time rule", static_cast<double>(in.counters.time_mismatches.load()), 1, 0);
+    check("frames written: the real ones and the lost ones", static_cast<double>(ring_write_count(&t.v.ring)), 48048, 0);
+    check("zeros written for the lost frames", static_cast<double>(in.counters.gap_frames.load()), 48, 0);
+    check("one session", static_cast<double>(in.counters.sessions.load()), 1, 0);
+    // Every frame that is not a zero of the gap must be the tone at the device time of its index.
+    auto index_error = [&](uint64_t n_frames) {
+        std::vector<sample_t> buf(n_frames);
+        LossyCopy c = ring_copy_lossy(&t.v.ring, 0, n_frames, 480, buf.data());
+        double worst = 0.0;
+        for (uint64_t n = 0; n < c.frames; ++n) {
+            if (buf[n] == 0.0f) continue;
+            double ref = 0.25 * std::sin(2.0 * kPiD * 1000.0 * static_cast<double>(c.first_index + n) / 48000.0);
+            worst = std::max(worst, std::fabs(buf[n] - ref));
+        }
+        return worst;
+    };
+    check("every frame at the index of its device time (largest error)", index_error(48048), 0, 1e-6);
+    ingest_free(&in);
+    block_free(&t.mem);
+    // Without the rule, the same stream takes the stale frames in, and the frames after them sit at wrong indices.
+    test_stream(&t, 1 << 17, 1, 480, 1024);
+    ingest_init(&in, &t.v.ring, &t.v.blocks, nullptr, FMT_F32, 1, 48000, 480, 48000);
+    ingest_set_policy(&in, 48, true);
+    test_source_run(&cfg, &in, nullptr);
+    std::printf("  (without the rule: %llu frames written for 48000 real ones)\n",
+                static_cast<unsigned long long>(ring_write_count(&t.v.ring)));
+    check("without the rule the stale frames get in", ring_write_count(&t.v.ring) > 48048, 1, 0);
+    check("without the rule frames sit at wrong indices", index_error(ring_write_count(&t.v.ring)) > 0.1, 1, 0);
+    ingest_free(&in);
+    block_free(&t.mem);
+}
+
 // ---- generator ---------------------------------------------------------------------------------------------------
 
 // Largest difference between rendered frames and A sin(2 pi p(n) / 2^64) for a phase function p.
@@ -794,7 +850,7 @@ static void check_layout() {
     std::printf("shared structures\n");
     check("block record (bytes)", sizeof(BlockRecord), 32, 0);
     check("event record (bytes)", sizeof(EventRecord), 64, 0);
-    check("state record (bytes)", sizeof(StateRecord), 5008, 0);
+    check("state record (bytes)", sizeof(StateRecord), 5072, 0);
     check("ring counts start on 64-byte lines", offsetof(StreamHeader, ring) % 64, 0, 0);
     check("block count on its own 64-byte line", offsetof(StreamHeader, block_count) % 64, 0, 0);
 }
@@ -811,6 +867,7 @@ int main() {
     check_welch();
     check_end_to_end();
     check_jitter_and_repeats();
+    check_time_rule();
     check_generator();
     check_output_loopback();
     check_oscillator();
