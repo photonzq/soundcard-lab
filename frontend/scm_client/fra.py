@@ -11,7 +11,7 @@ IMPULSE_INFO = struct.Struct("<QdddddqqIIiI")
 class ImpulseResponse:
     def __init__(self, result):
         (self.run, self.level_dbfs, self.low_hz, self.high_hz, self.sweep_s, self.tail_s,
-         self.first, self.peak, self.output, self.response, self.reference, _) = IMPULSE_INFO.unpack_from(result.raw, 152)
+         self.first, self.peak, self.output, self.response, self.reference, self.excitation) = IMPULSE_INFO.unpack_from(result.raw, 152)
         self.rate = int(result.sample_rate)
         self.samples = result.values[0]
         self.end = self.first + self.samples.size
@@ -21,7 +21,7 @@ class ImpulseResponse:
                 "high_hz": self.high_hz, "sweep_s": self.sweep_s, "tail_s": self.tail_s,
                 "first_frame": self.first, "end_frame": self.end, "peak_frame": self.peak,
                 "sample_rate": self.rate, "output": self.output, "response": self.response,
-                "reference": self.reference}
+                "reference": self.reference, "excitation": self.excitation}
 
     def gate(self, start_ms, end_ms, taper_ms, at_peak):
         scale = self.rate / 1000

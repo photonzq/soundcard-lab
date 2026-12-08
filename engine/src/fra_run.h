@@ -20,6 +20,9 @@ struct FraSettings {
     int64_t points, output, response, reference;  // zero-based channels; reference -1 uses the generator
     bool normalize, swept;
     double sweep_s, tail_s;
+    uint32_t excitation; // 0 log, 1 linear, 2 white, 3 pink, 4 MLS, 5 speech-shaped, 6 external
+    uint32_t order;
+    double trigger_level;
 };
 
 struct FraRun {
@@ -51,4 +54,5 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
                       StreamViews& input, StreamViews& output, const OutputCounters& counters, double limit,
                       uint64_t search_frames);
 void fra_cancel(FraRun& run, GenCommandQueue* queue);
+const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input);
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results);

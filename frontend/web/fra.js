@@ -16,6 +16,7 @@ let status = {run: 0, phase: "idle", done: 0, total: 0};
 let pending = false;
 const measuring = () => ["aligning", "measuring", "analyzing"].includes(status.phase);
 const impulseMode = () => method.value === "impulse";
+const externalMode = () => impulseMode() && el("excitation").value === "6";
 
 const plots = [
     {id: "magnitude", unit: "dB", rows: [1, 3]},
@@ -38,20 +39,27 @@ function channelOptions(input, count, defaultValue) {
 function showState() {
     const ins = deviceState?.input;
     const outs = deviceState?.output;
-    const available = Boolean(deviceState?.fra_available && ins?.state === "running" && outs?.state === "running");
+    const external = externalMode();
+    const available = Boolean(deviceState?.fra_available && ins?.state === "running" && (external || outs?.state === "running"));
     const paired = mode.value === "pair";
     const active = measuring();
     const swept = impulseMode();
+    const periodic = !external && Number(el("excitation").value) >= 2;
     channelOptions(el("response"), ins?.channels ?? 0, 0);
     channelOptions(el("reference"), ins?.channels ?? 0, 0);
     channelOptions(el("output"), Math.min(outs?.channels ?? 0, 32), 0);
     for (const item of document.querySelectorAll("[data-fra-pair]")) item.hidden = !paired;
-    for (const item of document.querySelectorAll("[data-fra-step], [data-fra-impulse]")) {
-        item.hidden = item.hasAttribute("data-fra-impulse") !== swept ||
+    for (const item of document.querySelectorAll("[data-fra-step], [data-fra-impulse], [data-fra-generated]")) {
+        item.hidden = (item.hasAttribute("data-fra-step") && swept) ||
+            (item.hasAttribute("data-fra-impulse") && !swept) ||
+            (item.hasAttribute("data-fra-sweep") && (periodic || external)) ||
+            (item.hasAttribute("data-fra-periodic") && !periodic) ||
+            (item.hasAttribute("data-fra-external") && !external) ||
+            (item.hasAttribute("data-fra-generated") && external) ||
             (item.hasAttribute("data-fra-single") && paired);
-        if (item instanceof HTMLInputElement) item.disabled = item.hidden;
+        if (item.matches("input, select")) item.disabled = item.hidden;
     }
-    const incompatible = available && ins.rate !== outs.rate;
+    const incompatible = available && !external && ins.rate !== outs.rate;
     const insufficient = paired && (ins?.channels ?? 0) < 2;
     el("settings").disabled = !available || active || pending;
     start.disabled = !available || deviceState.engine_stopped || active || pending || incompatible || insufficient;
@@ -61,7 +69,7 @@ function showState() {
     if (available) {
         const inputMode = ins.processing.mode === "exclusive" ? "exclusive" :
             ins.processing.raw_active ? "shared raw" : "shared processed";
-        el("devices").textContent = outs.device + " → " + ins.device + " (" + inputMode + ")";
+        el("devices").textContent = (external ? "" : outs.device + " → ") + ins.device + " (" + inputMode + ")";
         endpoint.className = incompatible ? "status-warning" : "status-ok";
         endpoint.textContent = incompatible ? "Input and output rates differ" :
             "Connected · " + (ins.rate / 1000).toLocaleString() + " kHz";
@@ -72,8 +80,10 @@ function showState() {
             deviceState?.engine && !deviceState.fra_available ? "FRA unavailable on this engine" : "Waiting for audio streams";
     }
     el("reference-help").textContent = insufficient ? "Two capture channels are required." :
+        external ? "Trigger on the " + (paired ? "recorded reference" : "response input") +
+            ". Positive levels trigger on a rising crossing, negative levels on a falling crossing." :
         paired ? "Route the stimulus to the reference input and the DUT output to the response input." :
-            swept ? "The generated sweep provides the reference. Time zero follows the stream clocks." :
+            swept ? "The generated waveform provides the reference. Time zero follows the stream clocks." :
             el("normalize").checked ? "The measured 1 kHz point is set to 0 dB and 0°." :
                 "Gain is relative to the generator. Phase is relative to the measured alignment delay.";
 }
@@ -106,11 +116,15 @@ function displayResult() {
     if (data) {
         const input = data.reference >= 0 ? "Input " + (data.response + 1) + " / Input " + (data.reference + 1) :
             "Input " + (data.response + 1) + (data.normalized ? " · normalized at 1 kHz" : " / generator");
-        const reference = data.reference >= 0 ? "recorded phase reference" : "stimulus phase reference";
-        const duration = swept ? data.sweep_s.toFixed(2) + " s sweep · " +
+        const external = swept && data.excitation === 6;
+        const reference = data.reference >= 0 ? "recorded phase reference" :
+            external ? "trigger phase reference" : "stimulus phase reference";
+        const excitation = swept ? el("excitation").querySelector('option[value="' + (data.excitation ?? 0) + '"]').textContent : "";
+        const duration = swept ? excitation + (external ? "" : " · " + data.sweep_s.toFixed(2) + " s") + " · " +
             (data.at_peak ? "peak phase reference" : reference) : data.dwell_ms.toFixed(0) + " ms/point";
-        el("result-info").textContent = "Run " + data.run + " · " + input + " · Output " + (data.output + 1) +
-            " at " + data.level_dbfs + " dBFS · " + duration;
+        el("result-info").textContent = "Run " + data.run + " · " + (external && data.reference < 0 ?
+            "Input " + (data.response + 1) : input) + (external ? " · " : " · Output " + (data.output + 1) +
+            " at " + data.level_dbfs + " dBFS · ") + duration;
     } else el("result-info").textContent = "Run a measurement to display its response.";
     redraw();
     drawImpulse();
@@ -435,6 +449,7 @@ el("gate-form").addEventListener("submit", event => { event.preventDefault(); re
 el("zoom").addEventListener("click", () => { fullImpulse = !fullImpulse; drawImpulse(); });
 el("normalize").addEventListener("change", showState);
 el("wrap-phase").addEventListener("change", redraw);
+el("excitation").addEventListener("change", showState);
 form.addEventListener("submit", event => {
     event.preventDefault();
     if (start.disabled || socket.readyState !== WebSocket.OPEN) return;
@@ -451,7 +466,9 @@ form.addEventListener("submit", event => {
     socket.send(JSON.stringify({
         type: "fra", action: "start", method: method.value, output: get("output"), response: get("response"), reference: ref,
         normalize: el("normalize").checked, low_hz: get("low"), high_hz: get("high"), points: get("points"),
-        dbfs: get("level"), settle_ms: get("settle"), dwell_ms: get("dwell"), sweep_s: get("sweep"), tail_s: get("tail"),
+        dbfs: get("level"), settle_ms: get("settle"), dwell_ms: get("dwell"),
+        sweep_s: externalMode() ? get("timeout") : get("sweep"), tail_s: get("tail"),
+        excitation: get("excitation"), order: get("order"), repeats: get("repeats"), trigger_level: get("trigger"),
     }));
 });
 cancel.addEventListener("click", () => {

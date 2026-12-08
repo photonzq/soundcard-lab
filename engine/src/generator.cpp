@@ -335,7 +335,8 @@ static float* table_from_spectrum(const double* half, uint32_t length) {
 static bool power_of_two(uint32_t n) { return n >= 4 && (n & (n - 1)) == 0; }
 
 int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, bool pink, double f_lo, double f_hi,
-                           double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames) {
+                           double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames,
+                           bool speech) {
     if (!power_of_two(length)) return -1;
     const double fs = g->sample_rate;
     int64_t k_lo = static_cast<int64_t>(std::ceil(f_lo * length / fs)), k_hi = static_cast<int64_t>(std::floor(f_hi * length / fs));
@@ -346,6 +347,10 @@ int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length,
     if (!half) return -1;
     for (int64_t k = k_lo; k <= k_hi; ++k) {
         double a = pink ? 1.0 / std::sqrt(static_cast<double>(k)) : 1.0;
+        if (speech) {
+            const double f = k * fs / length;
+            a = (f / std::hypot(f, 150.0)) / std::hypot(1.0, f / 500.0);
+        }
         double ph = 2.0 * kPi * unit_open(mix64(seed ^ mix64(static_cast<uint64_t>(k))));
         half[2 * k] = a * std::cos(ph);
         half[2 * k + 1] = a * std::sin(ph);

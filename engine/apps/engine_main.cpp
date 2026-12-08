@@ -1169,7 +1169,14 @@ int main(int argc, char** argv) {
             }
             case CMD_FRA_START:
             case CMD_FRA_SWEEP_START: {
-                if (!live_ready || rslot < 0) {
+                const bool swept = r->code == CMD_FRA_SWEEP_START;
+                if (swept && (!(r->args[6] >= 0 && r->args[6] <= 6) || std::floor(r->args[6]) != r->args[6])) {
+                    fail(r, &status, 3, "Unknown excitation.");
+                    break;
+                }
+                const auto excitation = swept ? static_cast<uint32_t>(r->args[6]) : 0u;
+                const bool external = excitation == 6;
+                if (!live_ready || (!external && rslot < 0)) {
                     fail(r, &status, 1, "FRA requires open input and output streams.");
                     break;
                 }
@@ -1177,25 +1184,29 @@ int main(int argc, char** argv) {
                     fail(r, &status, 6, "An FRA measurement is already running.");
                     break;
                 }
-                bool output_busy = queue->head.load(std::memory_order_acquire) !=
-                                   queue->tail.load(std::memory_order_acquire);
+                bool output_busy = queue && (queue->head.load(std::memory_order_acquire) !=
+                                   queue->tail.load(std::memory_order_acquire) ||
+                                   queue->slot_playing.load(std::memory_order_acquire) != 0);
                 for (int owner : tone_owner) output_busy |= owner >= 0;
-                output_busy |= queue->slot_playing.load(std::memory_order_acquire) != 0;
                 if (output_busy) {
                     fail(r, &status, 6, "Stop the generator tones and sources before measuring.");
                     break;
                 }
-                const bool swept = r->code == CMD_FRA_SWEEP_START;
+                const auto order = r->args[7] >= 10 && r->args[7] <= 17 ? static_cast<uint32_t>(r->args[7]) : 0u;
                 const FraSettings cfg = {r->args[0], r->args[1], r->args[2], r->args[3], r->args[4],
                                          r->iargs[0], r->iargs[1], r->iargs[2], r->iargs[3], r->args[5] == 1.0,
-                                         swept, r->args[3], r->args[4]};
+                                         swept, r->args[3], r->args[4], excitation, order, r->args[5]};
                 const uint64_t search = rcfg.queue_frames + rs.buffer_frames + in.ws.buffer_frames +
                                         static_cast<uint64_t>(0.5 * fs_out);
                 auto& capture = host.slots[in.slot];
-                auto& output = host.slots[rslot];
                 fra.stop_generation = seen_stop;
-                const char* why = fra_start(fra, cfg, staging, *queue, capture.views, output.views,
-                                            output.output.counters, limit, search);
+                const char* why;
+                if (external) why = fra_start_external(fra, cfg, capture.views);
+                else {
+                    auto& output = host.slots[rslot];
+                    why = fra_start(fra, cfg, staging, *queue, capture.views, output.views,
+                                    output.output.counters, limit, search);
+                }
                 if (why) {
                     fail(r, &status, 3, why);
                     break;
@@ -1203,7 +1214,8 @@ int main(int argc, char** argv) {
                 fra_owner = static_cast<int>(r->client);
                 r->results[0] = static_cast<double>(fra.id);
                 r->results[1] = fra.total;
-                reply(r, 0, swept ? "Waiting for the sweep output." : "Waiting for the alignment signal.");
+                reply(r, 0, external ? "Waiting for external trigger." :
+                            swept ? "Waiting for excitation." : "Waiting for the alignment signal.");
                 break;
             }
             case CMD_FRA_CANCEL:
@@ -1237,11 +1249,13 @@ int main(int argc, char** argv) {
                 r->results[1] = phase;
                 r->results[2] = fra.done.load(std::memory_order_relaxed);
                 r->results[3] = fra.total;
-                const bool swept = fra.impulse_info.sweep_s > 0;
+                const bool external = fra.impulse_info.excitation == 6;
+                const bool swept = external || fra.impulse_info.sweep_s > 0;
                 const char* message = phase == FRA_ALIGNING
-                    ? (swept ? "Waiting for the sweep output." : "Waiting for the alignment signal.")
-                    : phase == FRA_MEASURING ? (swept ? "Recording the sweep and decay tail." : "Measuring stepped sine.")
-                    : phase == FRA_ANALYZING ? "Deconvolving the sweep." : fra.message;
+                    ? (external ? "Waiting for external trigger." :
+                       swept ? "Waiting for excitation." : "Waiting for the alignment signal.")
+                    : phase == FRA_MEASURING ? (swept ? "Recording the response." : "Measuring stepped sine.")
+                    : phase == FRA_ANALYZING ? "Processing the impulse response." : fra.message;
                 reply(r, 0, message);
                 break;
             }

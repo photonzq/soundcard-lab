@@ -49,7 +49,7 @@ struct ImpulseResultInfo {
     int64_t first_frame, peak_frame;  // signed offsets from the reference time origin
     uint32_t output_channel, response_channel;
     int32_t reference_channel;
-    uint32_t reserved;
+    uint32_t excitation;
 };
 static_assert(sizeof(ImpulseResultInfo) == 80);
 // A RES_LOCKIN result's values are 64-bit floats: `points` counts them per row, and the slot's max_points counts

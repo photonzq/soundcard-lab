@@ -180,6 +180,8 @@ static bool source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t
         q->dropped.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
+    if (c->kind == GC_FRA_SET && c->source.stop_index != UINT64_MAX)
+        g->src[n].stop_index = index + c->source.stop_index;
     c->source.steps = nullptr;  // the generator's copy owns the memory now
     c->source.table = nullptr;
     c->source.coef = nullptr;

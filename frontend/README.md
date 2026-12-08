@@ -68,8 +68,13 @@ Scope and spectrum, stop any playing generator sources, choose the stimulus outp
 - **Two channels** measures the response input against the reference input. Route the stimulus to the reference
   input and the DUT output to the response input. This mode shows H1, H2 and coherence.
 
-Choose **Impulse response** to use a synchronized logarithmic sweep. Set the sweep and decay-tail durations, then
-set the time gate on the saved impulse. **Apply gate** updates magnitude and phase. The phase can be
+Choose **Impulse response** to select a synchronized logarithmic sweep, linear sweep, periodic white, pink or
+speech-shaped noise, MLS, or an external trigger. The periodic signals play the selected number of periods before
+the decay tail. External excitation records the triggered pulse response on one input, or deconvolves the recorded
+reference and response on two inputs. A positive trigger level selects a rising crossing and a negative level
+selects a falling crossing. The speech-shaped option uses a generic spectral envelope.
+
+Set the time gate on the saved impulse. **Apply gate** updates magnitude and phase. The phase can be
 referenced to the measured peak or to the timing of the reference. With a single input that timing comes from the
 stream timestamps, so the impulse includes the interface latency and its estimate. With two inputs the reference
 and response share the input's sample clock and the impulse shows their relative timing. **Export WAV** saves the

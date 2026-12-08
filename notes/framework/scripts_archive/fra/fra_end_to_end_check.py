@@ -5,12 +5,15 @@ normalization and the estimator identities, not the physical response of the two
 """
 import argparse
 import asyncio
+import io
 import json
 import struct
 import subprocess
 import sys
 import tempfile
 import time
+import wave
+import winsound
 from pathlib import Path
 
 import numpy as np
@@ -218,6 +221,27 @@ async def exercise(port, level, engine):
                     assert posted.status == 200, await posted.text()
                 assert engine.stop_state() == (generation + 1, False)
                 print("Urgent Stop bypassed the command lock, cancelled playback, and required a matching Resume.")
+
+                for excitation in (1, 2, 3, 4, 5):
+                    run = await start_run(method="impulse", excitation=excitation, sweep_s=0.5, tail_s=0.2,
+                                          low_hz=120, high_hz=8000, order=14, repeats=2)
+                    await terminal(run, "complete")
+                    assert fra["fra_impulse"]["run"] == run and fra["fra_impulse"]["excitation"] == excitation
+                print("Linear sweep, periodic white, pink and speech-shaped noise, and MLS returned impulses.")
+
+                run = await start_run(method="impulse", excitation=6, sweep_s=0.3, tail_s=0.2, trigger_level=0.99)
+                await terminal(run, "failed")
+                assert "timed out" in fra["fra_status"]["message"], fra["fra_status"]
+                run = await start_run(method="impulse", excitation=6, sweep_s=4, tail_s=0.2, trigger_level=0.003)
+                sound = io.BytesIO()
+                t = np.arange(2400) / 48000
+                with wave.open(sound, "wb") as wav:
+                    wav.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+                    wav.writeframes((4000 * np.sin(2 * np.pi * 1000 * t) * np.hanning(t.size)).astype("<i2").tobytes())
+                await asyncio.to_thread(winsound.PlaySound, sound.getvalue(), winsound.SND_MEMORY)
+                await terminal(run, "complete")
+                assert fra["fra_impulse"]["run"] == run and fra["fra_impulse"]["excitation"] == 6
+                print("External trigger timed out when idle and captured a separately played pulse.")
                 await scope_ws.close()
                 await gen_ws.close()
                 await lockin_ws.close()

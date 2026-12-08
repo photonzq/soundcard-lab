@@ -875,13 +875,15 @@ class Gateway:
             args = tuple(_num(m.get(k), 0.0) for k in ("low_hz", "high_hz", "dbfs"))
             swept = m.get("method") == "impulse"
             if swept:
-                args += (_num(m.get("sweep_s"), 0.0), _num(m.get("tail_s"), 0.0))
+                args += (_num(m.get("sweep_s"), 0.0), _num(m.get("tail_s"), 0.0),
+                         _num(m.get("trigger_level"), 0.05), _num(m.get("excitation"), 0.0),
+                         _num(m.get("order"), 15.0))
             else:
                 args += (_num(m.get("settle_ms"), 0.0) / 1000, _num(m.get("dwell_ms"), 0.0) / 1000,
                          float(m.get("normalize") is True))
             try:
                 channels = tuple(int(m[k]) for k in ("output", "response", "reference"))
-                iargs = (0 if swept else int(m["points"]), *channels)
+                iargs = (int(m.get("repeats", 4)) if swept else int(m["points"]), *channels)
                 if any(abs(v) > 2**31 - 1 for v in iargs):
                     raise ValueError("index out of range")
             except (TypeError, ValueError, KeyError, OverflowError):

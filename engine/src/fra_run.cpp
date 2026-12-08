@@ -324,6 +324,79 @@ void silence(GenCommandQueue* queue) {
     stop.kind = GC_FRA_STOP;
     gen_commands_post(queue, &stop);
 }
+
+void run_external(FraRun& run, const StreamViews& input, double level, double wait_s, uint64_t before,
+                   uint64_t tail) {
+    const auto deadline = Clock::now() + std::chrono::duration<double>(wait_s);
+    const auto& info = run.impulse_info;
+    const uint32_t channels = input.ring.channels;
+    const uint32_t trigger = info.reference_channel >= 0 ? info.reference_channel : info.response_channel;
+    uint64_t cursor = ring_write_count(&input.ring);
+    const uint64_t chunk = std::max(1u, run.rate / 100);
+    bool armed = false;
+    std::vector<float> data;
+    std::vector<BlockRecord> blocks;
+    while (!stopped(run) && Clock::now() < deadline) {
+        if (ring_write_count(&input.ring) < cursor + chunk) {
+            std::this_thread::sleep_for(4ms);
+            continue;
+        }
+        if (!read_window(run, input, cursor, chunk, data, blocks)) {
+            finish(run, FRA_FAILED, "The trigger input was interrupted.");
+            return;
+        }
+        for (uint64_t i = 0; i < chunk; ++i) {
+            const float value = data[i * channels + trigger];
+            const bool crossed = level > 0 ? value >= level : value <= level;
+            if (!crossed) { armed = true; continue; }
+            if (!armed || cursor + i < before) continue;
+            const uint64_t first = cursor + i - before;
+            const uint64_t n = before + tail;
+            run.done.store(1, std::memory_order_relaxed);
+            run.state.store(FRA_MEASURING, std::memory_order_release);
+            if (!read_window(run, input, first, n, data, blocks) || clipped(data, channels, info.response_channel) ||
+                (info.reference_channel >= 0 && clipped(data, channels, trigger))) {
+                finish(run, FRA_FAILED, "The external recording was interrupted or clipped.");
+                return;
+            }
+            std::vector<float> y(n);
+            for (uint64_t j = 0; j < n; ++j) y[j] = data[j * channels + info.response_channel];
+            if (!has_signal(y)) {
+                finish(run, FRA_FAILED, "The external response was too weak.");
+                return;
+            }
+            run.done.store(2, std::memory_order_relaxed);
+            run.state.store(FRA_ANALYZING, std::memory_order_release);
+            if (info.reference_channel >= 0) {
+                std::vector<float> x(n);
+                for (uint64_t j = 0; j < n; ++j) x[j] = data[j * channels + trigger];
+                uint32_t fft = 4;
+                while (fft < 2 * n) fft *= 2;
+                std::vector<double> ir(fft);
+                if (!fra_sweep_deconvolve(x.data(), y.data(), static_cast<uint32_t>(n), run.rate, info.low_hz,
+                                          info.high_hz, fft, ir.data(),
+                                          [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run)) {
+                    finish(run, FRA_FAILED, "Could not deconvolve the external reference.");
+                    return;
+                }
+                for (uint64_t j = 0; j < n; ++j) y[j] = static_cast<float>(ir[(fft + j - before) % fft]);
+            }
+            const auto peak = std::max_element(y.begin(), y.end(), [](float a, float b) {
+                return std::abs(a) < std::abs(b);
+            });
+            run.impulse_info.first_frame = -static_cast<int64_t>(before);
+            run.impulse_info.peak_frame = peak - y.begin() - static_cast<int64_t>(before);
+            run.impulse = std::move(y);
+            run.first = first;
+            run.end = first + n;
+            run.done.store(3, std::memory_order_relaxed);
+            finish(run, FRA_COMPLETE, "Measurement complete.");
+            return;
+        }
+        cursor += chunk;
+    }
+    finish(run, FRA_FAILED, "External trigger timed out.");
+}
 }
 
 static const char* prepare_steps(const FraSettings& cfg, Generator& staging, const StreamViews& input,
@@ -379,12 +452,17 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
 static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, const StreamViews& input,
                                  const StreamViews& output, uint64_t search, double amplitude, SweepPlan& plan) {
     const uint32_t fs = staging.sample_rate;
-    if (!(cfg.sweep_s >= 0.25 && cfg.sweep_s <= 8.0 && cfg.tail_s >= 0.05 && cfg.tail_s <= 5.0) ||
-        cfg.high_hz - cfg.low_hz < 10.0)
-        return "Choose a 0.25 to 8 s sweep, 0.05 to 5 s tail and at least 10 Hz of bandwidth.";
+    if (!(cfg.tail_s >= 0.05 && cfg.tail_s <= 5.0) || cfg.high_hz - cfg.low_hz < 10.0)
+        return "Choose a 0.05 to 5 s tail and at least 10 Hz of bandwidth.";
     const auto frames = [fs](double seconds) { return static_cast<uint64_t>(std::llround(seconds * fs)); };
+    const bool periodic = cfg.excitation >= 2;
+    if (cfg.excitation > 5 || (periodic && (cfg.order < 10 || cfg.order > 17 || cfg.points < 1 || cfg.points > 8)) ||
+        (!periodic && !(cfg.sweep_s >= 0.25 && cfg.sweep_s <= 8.0)))
+        return "Invalid excitation duration or sequence settings.";
+    const SweepKind kind = cfg.excitation == 1 ? SWEEP_LINEAR : SWEEP_SYNCHRONIZED;
+    const uint32_t period = periodic ? (1u << cfg.order) - (cfg.excitation == 4 ? 1u : 0u) : 0;
     double log_rate;
-    const uint64_t length = gen_sweep_frames(SWEEP_SYNCHRONIZED, cfg.low_hz, cfg.high_hz, frames(cfg.sweep_s),
+    const uint64_t length = periodic ? period * cfg.points : gen_sweep_frames(kind, cfg.low_hz, cfg.high_hz, frames(cfg.sweep_s),
                                               fs, &log_rate);
     const uint64_t tail = frames(cfg.tail_s), before = frames(0.1);
     const uint64_t record = before + search + length + tail;
@@ -393,10 +471,25 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     if (record > input.ring.capacity - input.hdr->largest_write_frames ||
         length > output.ring.capacity - output.hdr->largest_write_frames)
         return "The audio rings are too short for the sweep and tail.";
-    const int n = gen_add_sweep(&staging, 1u << cfg.output, SWEEP_SYNCHRONIZED, cfg.low_hz, cfg.high_hz,
-                                frames(cfg.sweep_s), amplitude, frames(0.02), 0, 0);
-    if (n < 0) return "Could not build the logarithmic sweep.";
-    staging.src[n].ramp_frames = static_cast<uint32_t>(frames(0.005));
+    const uint32_t mask = 1u << cfg.output;
+    const auto ramp = static_cast<uint32_t>(std::min(frames(0.005), length / 4));
+    int n;
+    if (!periodic)
+        n = gen_add_sweep(&staging, mask, kind, cfg.low_hz, cfg.high_hz,
+                          frames(cfg.sweep_s), amplitude, frames(0.02), 0, 0);
+    else if (cfg.excitation == 4)
+        n = gen_add_mls(&staging, mask, cfg.order, amplitude, 0, length - ramp, ramp);
+    else
+        n = gen_add_periodic_noise(&staging, mask, period, cfg.excitation == 3, cfg.low_hz, cfg.high_hz,
+                                   1.0, 1, 0, length - ramp, ramp, cfg.excitation == 5);
+    if (n < 0) return "Could not build the selected excitation.";
+    Source& source = staging.src[n];
+    source.ramp_frames = ramp;
+    if (periodic && cfg.excitation != 4) {
+        double peak = 0;
+        for (uint32_t i = 0; i < period; ++i) peak = std::max(peak, std::abs(double(source.table[i])));
+        source.amplitude = amplitude / peak;
+    }
     uint32_t fft_length = 4;
     while (fft_length < 2 * record) fft_length *= 2;
     plan = {length, tail, before, record, fft_length};
@@ -447,7 +540,7 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
                 static_cast<int32_t>(cfg.reference), steps.anchor >= 0 ? 1u : 0u};
     run.impulse_info = {run.id, cfg.level_dbfs, cfg.low_hz, cfg.high_hz, static_cast<double>(sweep.frames) / fs,
                         static_cast<double>(sweep.tail) / fs, 0, 0, static_cast<uint32_t>(cfg.output),
-                        static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 0};
+                        static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), cfg.excitation};
     run.impulse.clear();
     run.first = run.end = 0;
     run.points = 0;
@@ -477,6 +570,42 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
 void fra_cancel(FraRun& run, GenCommandQueue* queue) {
     if (!fra_active(run)) return;
     if (!run.stop.exchange(true, std::memory_order_relaxed)) silence(queue);
+}
+
+const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input) {
+    const uint32_t fs = input.hdr->sample_rate;
+    if (!(cfg.sweep_s >= 0.25 && cfg.sweep_s <= 60 && cfg.tail_s >= 0.05 && cfg.tail_s <= 5 &&
+          std::abs(cfg.trigger_level) >= 0.00001 && std::abs(cfg.trigger_level) < 1 &&
+          cfg.low_hz >= 10 && cfg.high_hz - cfg.low_hz >= 10 && cfg.high_hz < 0.5 * fs))
+        return "Invalid external trigger, timeout, bandwidth or recording length.";
+    if (cfg.response < 0 || cfg.response >= input.ring.channels || cfg.reference < -1 ||
+        cfg.reference >= input.ring.channels || cfg.reference == cfg.response)
+        return "Choose distinct, available input channels.";
+    const uint64_t before = fs / 10, tail = static_cast<uint64_t>(std::llround(cfg.tail_s * fs));
+    if (before + tail > kImpulseMaxFrames || before + tail > input.ring.capacity - input.hdr->largest_write_frames)
+        return "The requested external recording exceeds the capture buffer.";
+    ++run.id;
+    run.impulse_info = {run.id, 0.0, cfg.low_hz, cfg.high_hz, 0.0, cfg.tail_s, 0, 0, 0,
+                        static_cast<uint32_t>(cfg.response), static_cast<int32_t>(cfg.reference), 6};
+    run.impulse.clear();
+    run.rate = fs;
+    run.total = 3;
+    run.done.store(0, std::memory_order_relaxed);
+    run.stop.store(false, std::memory_order_relaxed);
+    run.state.store(FRA_ALIGNING, std::memory_order_release);
+    try {
+        run.worker = std::thread([&run, &input, level = cfg.trigger_level, wait = cfg.sweep_s, before, tail] {
+            try {
+                run_external(run, input, level, wait, before, tail);
+            } catch (const std::exception&) {
+                finish(run, FRA_FAILED, "Could not process the external recording.");
+            }
+        });
+    } catch (const std::exception&) {
+        finish(run, FRA_FAILED, "Could not start the measurement worker.");
+        return run.message;
+    }
+    return nullptr;
 }
 
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {

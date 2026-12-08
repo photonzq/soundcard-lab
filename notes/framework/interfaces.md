@@ -819,7 +819,7 @@ and keeps the preceding completed result.
 | 70, start | `args`: start and stop frequency (Hz), level (dBFS), settle and minimum dwell (s), normalize (0 or 1). `iargs`: logarithmic point count, zero-based output, response and reference channels (reference −1 uses the generator). Returns run ID and actual step count. |
 | 71, cancel | Requests cancellation of the active run. |
 | 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. |
-| 73, swept sine | `args`: start and stop frequency (Hz), level (dBFS), requested sweep length and decay tail (s). `iargs`: unused, then the same three channel selectors as command 70. |
+| 73, impulse response | `args`: lower and upper frequency (Hz), peak level (dBFS), sweep length or external-trigger timeout (s), decay tail (s), signed trigger level (FS), excitation code, sequence order. `iargs`: number of periods, then the three channel selectors used by command 70. |
 
 The `fra` slot of kind 3 stores six float32 rows: frequency (Hz), gain (dB), wrapped phase (degrees), H2 gain,
 H2 phase and coherence. In two-channel mode the first gain and phase are H1. A missing value is NaN in the mapping
@@ -827,7 +827,13 @@ and `null` in the JSON. `FraResultInfo` at buffer byte 152 holds the run ID, lev
 offset, channel selections and normalization flag. The gateway sends `fra_status` and `fra_result` messages only
 to sockets subscribed to the `fra` view and replays the latest result to a new subscriber.
 
-The impulse mode records a synchronized exponential sweep and its decay tail. With two inputs, the reference is
+Excitation codes are 0 synchronized logarithmic sweep, 1 linear sweep, 2 periodic white noise, 3 periodic pink
+noise, 4 MLS, 5 periodic speech-shaped noise and 6 external trigger. The periodic modes play a finite train plus the
+decay tail, with a period of $2^m$ samples for the noise modes or $2^m-1$ samples for MLS, where $m$ is the order.
+External mode uses the recorded reference as the trigger input in two-channel mode and the response input in
+single-channel mode. It stores the triggered waveform directly for a single-channel external pulse measurement.
+
+For generated excitation and its decay tail, with two inputs, the reference is
 the simultaneously recorded second channel. With a single input, the reference is the actual render-ring waveform
 positioned on the capture timeline using the nearest valid stream timestamps. The latter retains the estimated
 interface latency. The capture and sweep must fit in the configured rings. The worker's FFT size is at least twice
@@ -835,7 +841,7 @@ the record length. It uses the regularized division in `fra_sweep_deconvolve`, s
 the strongest sample in the retained interval. One hundred milliseconds before the reference origin are retained.
 
 The `impulse` slot of kind 5 stores one float32 row in time order. `ImpulseResultInfo` at buffer byte 152 holds
-the ID, sweep and channel settings, signed first frame and signed peak frame. The gateway announces it with
+the ID, excitation and channel settings, signed first frame and signed peak frame. The gateway announces it with
 `fra_impulse`. `GET /fra/impulse/{run}` returns little-endian float32 samples, or a float32 WAV with a reference
 cue when `wav=1` is given. A `fra` message with action `gate` takes the run ID, start, end and taper in milliseconds,
 the optional peak phase origin and a request revision. The gateway transforms that window off its event loop and

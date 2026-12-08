@@ -31,13 +31,23 @@
                             <option value="stepped">Stepped sine</option>
                             <option value="impulse">Impulse response</option>
                         </select>
+                        <label for="fra-excitation" data-fra-impulse hidden>Excitation</label>
+                        <select id="fra-excitation" data-fra-impulse hidden>
+                            <option value="0">Logarithmic sweep</option>
+                            <option value="1">Linear sweep</option>
+                            <option value="2">Periodic white noise</option>
+                            <option value="3">Periodic pink noise</option>
+                            <option value="5">Periodic speech-shaped noise</option>
+                            <option value="4">MLS</option>
+                            <option value="6">External trigger</option>
+                        </select>
                         <label for="fra-mode">Inputs</label>
                         <select id="fra-mode">
                             <option value="single">Single channel</option>
                             <option value="pair">Two channels</option>
                         </select>
-                        <label for="fra-output">Stimulus output</label>
-                        <select id="fra-output"></select>
+                        <label for="fra-output" data-fra-generated>Stimulus output</label>
+                        <select id="fra-output" data-fra-generated></select>
                         <label for="fra-response">Response input</label>
                         <select id="fra-response"></select>
                         <label for="fra-reference" data-fra-pair hidden>Reference input</label>
@@ -50,14 +60,22 @@
                         <input id="fra-high" type="number" min="10" step="any" value="10000" required>
                         <label for="fra-points" data-fra-step>Log-spaced points</label>
                         <input id="fra-points" type="number" min="2" max="127" value="20" data-fra-step required>
-                        <label for="fra-level">Stimulus (dBFS)</label>
-                        <input id="fra-level" type="number" min="-75" max="0" step="0.5" value="-24" required>
+                        <label for="fra-level" data-fra-generated>Stimulus peak (dBFS)</label>
+                        <input id="fra-level" type="number" min="-75" max="0" step="0.5" value="-24" data-fra-generated required>
                         <label for="fra-settle" data-fra-step>Settle (ms)</label>
                         <input id="fra-settle" type="number" min="10" max="2000" value="70" data-fra-step required>
                         <label for="fra-dwell" data-fra-step>Minimum dwell (ms)</label>
                         <input id="fra-dwell" type="number" min="50" max="2000" value="240" data-fra-step required>
-                        <label for="fra-sweep" data-fra-impulse hidden>Sweep (s)</label>
-                        <input id="fra-sweep" type="number" min="0.25" max="8" step="any" value="2" data-fra-impulse required disabled hidden>
+                        <label for="fra-sweep" data-fra-impulse data-fra-sweep hidden>Sweep (s)</label>
+                        <input id="fra-sweep" type="number" min="0.25" max="8" step="any" value="2" data-fra-impulse data-fra-sweep required disabled hidden>
+                        <label for="fra-order" data-fra-impulse data-fra-periodic hidden>Sequence order</label>
+                        <input id="fra-order" type="number" min="10" max="17" value="15" data-fra-impulse data-fra-periodic required disabled hidden>
+                        <label for="fra-repeats" data-fra-impulse data-fra-periodic hidden>Periods played</label>
+                        <input id="fra-repeats" type="number" min="1" max="8" value="4" data-fra-impulse data-fra-periodic required disabled hidden>
+                        <label for="fra-timeout" data-fra-impulse data-fra-external hidden>Trigger timeout (s)</label>
+                        <input id="fra-timeout" type="number" min="0.25" max="60" step="any" value="10" data-fra-impulse data-fra-external required disabled hidden>
+                        <label for="fra-trigger" data-fra-impulse data-fra-external hidden>Trigger level (FS)</label>
+                        <input id="fra-trigger" type="number" min="-0.999" max="0.999" step="any" value="0.05" data-fra-impulse data-fra-external required disabled hidden>
                         <label for="fra-tail" data-fra-impulse hidden>Decay tail (s)</label>
                         <input id="fra-tail" type="number" min="0.05" max="5" step="any" value="1" data-fra-impulse required disabled hidden>
                     </div>

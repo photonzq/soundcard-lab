@@ -93,8 +93,14 @@ async def browser():
                 await cdp.call("Emulation.setDeviceMetricsOverride", width=1460, height=960,
                                deviceScaleFactor=1, mobile=False)
                 await cdp.js("document.getElementById('fra-method').value = 'impulse'; "
-                             "document.getElementById('fra-method').dispatchEvent(new Event('change')); "
-                             "document.getElementById('fra-start').click()")
+                             "document.getElementById('fra-method').dispatchEvent(new Event('change')); ")
+                assert await cdp.js("el('excitation').options.length === 7 && !el('sweep').hidden")
+                await cdp.js("el('excitation').value = '4'; el('excitation').dispatchEvent(new Event('change'))")
+                assert await cdp.js("!el('order').hidden && el('sweep').hidden")
+                await cdp.js("el('excitation').value = '6'; el('excitation').dispatchEvent(new Event('change'))")
+                assert await cdp.js("!el('trigger').hidden && el('output').disabled && el('sweep').hidden")
+                await cdp.js("el('excitation').value = '0'; el('excitation').dispatchEvent(new Event('change')); "
+                             "el('start').click()")
                 await until(cdp, "gatedResult?.method === 'impulse'")
                 assert await cdp.js("!document.getElementById('fra-impulse-panel').hidden && "
                                     "document.getElementById('fra-coherence-panel').hidden")

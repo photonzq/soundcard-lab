@@ -171,7 +171,8 @@ int gen_add_table(Generator* g, uint32_t channel_mask, const float* table, uint3
 // and f_hi, random phases from the seed, scaled to the rms; played natively, so an FFT of `length` frames sees every
 // bin of the band and no leakage.
 int gen_add_periodic_noise(Generator* g, uint32_t channel_mask, uint32_t length, bool pink, double f_lo, double f_hi,
-                           double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
+                           double rms, uint64_t seed, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames,
+                           bool speech = false);
 // Multitone on the bins of a period of `length` frames (a power of two): each frequency is moved to the nearest bin
 // k fs / length; amplitudes per tone (peak, full scale = 1); phases Schroeder, random or zero. *crest_factor, if not
 // null, receives the table's peak over its rms.
