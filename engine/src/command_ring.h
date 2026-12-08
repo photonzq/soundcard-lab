@@ -34,6 +34,13 @@ enum CommandCode : uint32_t {
     CMD_SOURCE_OFF = 41,
     CMD_SOURCE_BURST = 42,
     CMD_SOURCE_STATUS = 43,  // the command path's own query: which source numbers play (Section 5)
+    // The lock-in (Section 16.4).
+    CMD_LOCKIN_SET = 50,
+    CMD_LOCKIN_OFF = 51,
+    CMD_LOCKIN_AUTOPHASE = 52,
+    CMD_LOCKIN_RESET = 53,
+    CMD_PLL_SET = 54,
+    CMD_PLL_OFF = 55,
     CMD_SHUTDOWN = 99,
 };
 

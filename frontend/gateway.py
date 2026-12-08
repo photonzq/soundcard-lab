@@ -7,7 +7,7 @@ the scope and the spectrum itself, with the reference code of scm_client.process
 
     python frontend/gateway.py [--host 127.0.0.1] [--port 8765]
 
-and open http://127.0.0.1:8765/ in a browser."""
+and open http://127.0.0.1:8765/ in a browser; the lock-in has its own page, http://127.0.0.1:8765/lockin."""
 import argparse
 import asyncio
 import json
@@ -21,6 +21,7 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from scm_client import layout as L
+from scm_client import lockin as LK
 from scm_client import measure
 from scm_client.accent import read_accent
 from scm_client.engine import Engine, EngineGone, StreamMapping
@@ -32,8 +33,8 @@ from scm_client.results import ResultsMapping
 WEB = pathlib.Path(__file__).resolve().parent / "web"
 HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (interfaces.md, Section 8)
 SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
-KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM = 1, 2, 3
-VIEWS = ("scope", "spectrum", "spectrogram")
+KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM, KIND_LOCKIN = 1, 2, 3, 4
+VIEWS = ("scope", "spectrum", "spectrogram", "lockin")
 FLAG_MINMAX = 1
 FLAG_CROSS = 2  # spectrum: the last row is the cross-spectrum of the pair
 SCOPE_KEYS = ("span", "mode", "level", "channel", "slope", "position", "holdoff")  # the Python reference's settings
@@ -117,6 +118,15 @@ class Gateway:
         self.sent_spec = None
         self.state_dirty = True
         self.tasks = set()
+        self.lockin = LK.Lockin()
+        self.lockin_cfg = {"demods": [{"on": False, "input": "single", "a": 0, "b": 1, "ref": "oscillator",
+                                     "ref_index": 0, "freq_hz": 1000.0, "harmonic": 1, "phase_deg": 0.0,
+                                     "poles": 4, "tau": 0.1, "periods": 0, "ratio_to": -1, "window": 1.0}
+                                    for _ in range(LK.MAX_DEMODS)],
+                           "plls": [{"on": False, "channel": 0, "f_start": 1000.0, "bandwidth": 10.0,
+                                   "lock_limit": 0.05, "min_amplitude": 1e-4} for _ in range(LK.MAX_PLLS)],
+                           "rate": 100.0, "message": ""}
+        self.t_lockin = 0.0
 
     # ---- engine connection ----------------------------------------------------------------------------------------
 
@@ -153,6 +163,7 @@ class Gateway:
         self.stream = self.stream_key = self.scope = self.spectrum = self.spectrogram = None
 
     def _close_results(self):
+        self.lockin.close()
         if self.results is not None:
             self.results.close()
         self.results = None
@@ -513,7 +524,7 @@ class Gateway:
         m = {"type": "state", "status": self.status, "level": self.level, "running": self.running,
              "engine": None, "input": None, "output": None, "tone": self.tone, "scope": dict(self.scope_cfg),
              "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "measure": dict(self.meas_cfg),
-             "sources": sources, "engine_live": self.results is not None,
+             "sources": sources, "engine_live": self.results is not None, "lockin": self.lockin_cfg,
              "events": list(self.events)[-12:], "accent_source": self.accent["source"]}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
             self.scope.run_state if self.scope is not None else "running")
@@ -540,6 +551,73 @@ class Gateway:
             m["spectrogram"].update(bin_hz=sg.rate / sg.nfft, bins=sg.bins, row_interval_s=sg.row_interval,
                                     rows_averaged=sg.average)
         return json.dumps(m)
+
+    # ---- lock-in (interfaces.md, Section 16) --------------------------------------------------------------------
+
+    async def _send_lockin(self, t):
+        """Forwards new lock-in stream frames (binary kind 4, channel-major) at every pass and the snapshot (JSON
+        type \"lockin\") at most ten times a second."""
+        if "lockin" not in self.results.slots:
+            return
+        if t >= self.t_lockin:
+            self.t_lockin = t + 0.1
+            snap = self.lockin.read_snapshot(self.results)
+            if snap is not None and self._wanted("lockin"):
+                await self._broadcast(json.dumps(snap), "lockin")
+        got = self.lockin.poll_stream()
+        if got is not None and self._wanted("lockin"):
+            first, rate, data = got
+            frames, ch = data.shape
+            await self._broadcast(HEADER.pack(KIND_LOCKIN, ch, frames, 0, first / rate, 1.0 / rate) +
+                                  np.ascontiguousarray(data.T, dtype="<f4").tobytes(), "lockin")
+
+    async def _lockin_message(self, m):
+        """Page message {type: \"lockin\", action, index, settings}: action set, off, autophase or reset for
+        demodulator `index`, pll_set or pll_off for PLL `index` (commands 50 to 55)."""
+        c = self.lockin_cfg
+        act = m.get("action")
+        j = int(_num(m.get("index"), 0))
+        st = m.get("settings") or {}
+        if "rate" in m:
+            c["rate"] = max(1.0, _num(m.get("rate"), c["rate"]))
+        if act in ("set", "off", "autophase", "reset") and 0 <= j < LK.MAX_DEMODS:
+            d = c["demods"][j]
+            for k, v in st.items():
+                if k in d and k != "on":
+                    d[k] = v if isinstance(d[k], str) else type(d[k])(_num(v, d[k]))
+            if act == "set":
+                args, iargs = LK.demod_command(dict(d, rate=c["rate"]))
+                r = await self._cmd(LK.CMD_LOCKIN_SET, j, args, iargs)
+                if self._ok(r):
+                    d["on"] = True
+                    res = r["results"]
+                    c["message"] = (f"demodulator {j + 1}: ENBW {res[0]:.4g} Hz, settles in {res[1]:.3g} s, "
+                                    f"output rate {res[2]:.6g} Sa/s")
+                else:
+                    c["message"] = f"demodulator {j + 1}: {r['reply']}"
+            else:
+                code = {"off": LK.CMD_LOCKIN_OFF, "autophase": LK.CMD_LOCKIN_AUTOPHASE,
+                        "reset": LK.CMD_LOCKIN_RESET}[act]
+                r = await self._cmd(code, j)
+                if self._ok(r):
+                    if act == "off":
+                        d["on"] = False
+                    elif act == "autophase":
+                        d["phase_deg"] = math.degrees(r["results"][0])
+                c["message"] = f"demodulator {j + 1}: {r['reply']}"
+        elif act in ("pll_set", "pll_off") and 0 <= j < LK.MAX_PLLS:
+            p = c["plls"][j]
+            for k, v in st.items():
+                if k in p and k != "on":
+                    p[k] = type(p[k])(_num(v, p[k]))
+            if act == "pll_set":
+                r = await self._cmd(LK.CMD_PLL_SET, j, (p["f_start"], p["bandwidth"], p["lock_limit"],
+                                                        p["min_amplitude"]), (p["channel"],))
+            else:
+                r = await self._cmd(LK.CMD_PLL_OFF, j)
+            if self._ok(r):
+                p["on"] = act == "pll_set"
+            c["message"] = f"PLL {j + 1}: {r['reply']}"
 
     # ---- the loop ---------------------------------------------------------------------------------------------------
 
@@ -578,6 +656,8 @@ class Gateway:
                         self._read()
                         if self.running and self.sockets:
                             await self._send_traces()
+                        if self.sockets and self.results is not None:
+                            await self._send_lockin(t)
                         if self.sockets and t >= t_readout:
                             t_readout = t + 0.2
                             await self._broadcast(self._readout())
@@ -608,7 +688,7 @@ class Gateway:
         elif kind == "views":
             ws = m.get("_socket")
             if ws is not None:
-                self.views[ws] = {v for v in VIEWS if m.get(v, True)}
+                self.views[ws] = {v for v in VIEWS if m.get(v, v != "lockin")}  # lockin only when asked for
                 self.sent_scope = self.sent_spec = None
         elif kind == "spectrum":
             await self._spectrum_message(m)
@@ -621,6 +701,8 @@ class Gateway:
             await self._tone(m)
         elif kind == "source":
             await self._source(m)
+        elif kind == "lockin":
+            await self._lockin_message(m)
         elif kind == "run":
             self.running = bool(m.get("running", True))
         self.state_dirty = True
@@ -844,6 +926,9 @@ def make_app(gw):
     async def index(request):
         return web.FileResponse(WEB / "index.html", headers={"Cache-Control": "no-store"})
 
+    async def lockin_page(request):
+        return web.FileResponse(WEB / "lockin.html", headers={"Cache-Control": "no-store"})
+
     async def theme(request):
         a = gw.accent
         css = ("/* The user's Windows accent, read with UISettings.GetColorValue when the gateway started\n"
@@ -860,7 +945,7 @@ def make_app(gw):
         ws = web.WebSocketResponse(heartbeat=10.0, max_msg_size=1 << 16)
         await ws.prepare(request)
         gw.sockets.add(ws)
-        gw.views[ws] = set(VIEWS)
+        gw.views[ws] = set(VIEWS) - {"lockin"}  # the lock-in page asks for its view with a views message
         gw.state_dirty = True
         gw.sent_scope = gw.sent_spec = None
         for view in ("scope", "spectrum"):  # the latest traces, so that a new page does not wait for the next ones
@@ -893,6 +978,7 @@ def make_app(gw):
 
     app = web.Application(middlewares=[no_cache])
     app.router.add_get("/", index)
+    app.router.add_get("/lockin", lockin_page)
     app.router.add_get("/theme.css", theme)
     app.router.add_get("/favicon.ico", lambda request: web.Response(status=204))  # no icon; spares a 404
     app.router.add_get("/ws", ws_handler)

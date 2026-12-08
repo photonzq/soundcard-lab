@@ -195,6 +195,27 @@ static bool fill_generator_reference(GenCommandQueue* q, uint32_t tone, double d
     return playing;
 }
 
+// A demodulator's settings as the last LOCKIN_SET gave them, kept so that a generator reference follows its tone.
+struct LockinKeep {
+    bool set;
+    DemodConfig c;
+    uint32_t tone;  // REF_GENERATOR: the tone number
+};
+
+// Give the bank a new lock-in stream whenever its output rate changes (interfaces.md, Section 16.2).
+static void lockin_stream_follow(EngineHost* host, Live* live, uint32_t* stream_rate) {
+    const uint32_t rate = static_cast<uint32_t>(std::llround(lockin_rate(live_lockin(live))));
+    if (rate == *stream_rate) return;
+    char err[160];
+    StreamViews* v = host_create_lockin_stream(host, rate, 60.0, err, sizeof(err));
+    if (v == nullptr) {
+        std::printf("lock-in stream: %s\n", err);
+        return;
+    }
+    live_lockin_stream(live, v, host->lockin_map.name, host->lockin_generation);
+    *stream_rate = rate;
+}
+
 int main(int argc, char** argv) {
     Options o;
     if (!parse(argc, argv, &o)) {
@@ -274,6 +295,7 @@ int main(int argc, char** argv) {
 
     // ---- results mapping and live processing (interfaces.md, Sections 10 and 11) -------------------------------------
     Live live;
+    std::memset(&live, 0, sizeof(live));
     bool live_ready = false;
     uint64_t max_trace = 0;
     if (cslot >= 0) {
@@ -288,6 +310,13 @@ int main(int argc, char** argv) {
             return 1;
         }
         live_ready = true;
+    }
+    uint32_t lockin_stream_rate = 0;
+    LockinKeep lockin_keep[kMaxDemods] = {};
+    if (live_ready && live_lockin_init(&live, 2)) {
+        lockin_set_rate(live_lockin(&live), 100.0);
+        lockin_stream_follow(&host, &live, &lockin_stream_rate);
+        live_lockin_snapshot(&live);
     }
 
     // ---- command and directory mappings --------------------------------------------------------------------------
@@ -532,6 +561,7 @@ int main(int argc, char** argv) {
                     break;
                 }
                 delta = r->args[0];
+                if (live_ready && live.lockin_on) lockin_set_delta(live_lockin(&live), delta);
                 if (live_ready && scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
                     fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
                     live_set_scope(&live, &scope.s);
@@ -658,6 +688,110 @@ int main(int argc, char** argv) {
                 r->results[1] = static_cast<double>(queue->dropped.load(std::memory_order_relaxed));
                 reply(r, 0, "status");
                 break;
+            case CMD_LOCKIN_SET: {
+                const uint32_t j = r->target;
+                if (!live_ready || !live.lockin_on || j >= kMaxDemods) {
+                    fail(r, &status, 1, "no lock-in, or no such demodulator");
+                    break;
+                }
+                DemodConfig c;
+                std::memset(&c, 0, sizeof(c));
+                const uint64_t i0 = static_cast<uint64_t>(r->iargs[0]), i1 = static_cast<uint64_t>(r->iargs[1]);
+                const uint64_t i2 = static_cast<uint64_t>(r->iargs[2]);
+                c.input = static_cast<LockinInput>(i0 & 0xFF);
+                c.a = static_cast<uint32_t>((i0 >> 8) & 0xFF);
+                c.b = static_cast<uint32_t>((i0 >> 16) & 0xFF);
+                c.ref = static_cast<LockinRef>(i1 & 0xFF);
+                const uint32_t ref_number = static_cast<uint32_t>((i1 >> 8) & 0xFF);
+                c.pll = ref_number;
+                c.harmonic = static_cast<uint32_t>(i2 & 0xFF);
+                c.poles = static_cast<uint32_t>((i2 >> 8) & 0xFF);
+                c.sync_periods = static_cast<uint32_t>((i2 >> 16) & 0xFFFF);
+                if (c.poles == 0 && c.sync_periods == 0) c.sync_periods = 1;
+                c.ratio_to = static_cast<int32_t>(r->iargs[3]);
+                c.freq = r->args[0];
+                c.phase_offset = r->args[1];
+                c.tau = r->args[2];
+                c.stats_window = r->args[4] > 0.0 ? r->args[4] : 1.0;
+                if (c.ref == REF_GENERATOR) {
+                    uint64_t g0 = 0, p0 = 0, st = 0;
+                    if (queue != nullptr) gen_commands_tone_reference(queue, ref_number, &g0, &p0, &st);
+                    c.gen_index0 = g0;
+                    c.gen_phase0 = p0;
+                    c.gen_step = st;
+                    lockin_set_delta(live_lockin(&live), delta);
+                }
+                if (r->args[3] > 0.0) lockin_set_rate(live_lockin(&live), r->args[3]);
+                double enbw = 0.0, settle = 0.0;
+                if (!lockin_set_demod(live_lockin(&live), j, &c, &enbw, &settle)) {
+                    fail(r, &status, 3, "demodulator settings out of range");
+                    break;
+                }
+                lockin_keep[j] = {true, c, ref_number};
+                lockin_stream_follow(&host, &live, &lockin_stream_rate);
+                live_lockin_snapshot(&live);
+                r->results[0] = enbw;
+                r->results[1] = settle;
+                r->results[2] = lockin_rate(live_lockin(&live));
+                r->results[3] = live_lockin(&live)->D;
+                reply(r, 0, c.ref == REF_GENERATOR && c.gen_step == 0 ? "demodulator set; its tone does not play"
+                                                                         : "demodulator set");
+                break;
+            }
+            case CMD_LOCKIN_OFF:
+            case CMD_LOCKIN_AUTOPHASE:
+            case CMD_LOCKIN_RESET: {
+                if (!live_ready || !live.lockin_on) {
+                    fail(r, &status, 1, "no lock-in");
+                    break;
+                }
+                LockinBank* k = live_lockin(&live);
+                const int32_t j = static_cast<int32_t>(r->target);
+                if (r->code == CMD_LOCKIN_RESET) {
+                    lockin_restart(k, k->next_index);
+                    reply(r, 0, "filters started again");
+                } else if (j < 0 || j >= static_cast<int32_t>(kMaxDemods) || !k->d[j].enabled) {
+                    fail(r, &status, 2, "no such demodulator");
+                    break;
+                } else if (r->code == CMD_LOCKIN_OFF) {
+                    lockin_demod_off(k, static_cast<uint32_t>(j));
+                    lockin_keep[j].set = false;
+                    lockin_stream_follow(&host, &live, &lockin_stream_rate);
+                    reply(r, 0, "demodulator off");
+                } else {
+                    r->results[0] = lockin_autophase(k, static_cast<uint32_t>(j));
+                    lockin_keep[j].c.phase_offset = r->results[0];
+                    reply(r, 0, "phase offset set");
+                }
+                live_lockin_snapshot(&live);
+                break;
+            }
+            case CMD_PLL_SET:
+            case CMD_PLL_OFF: {
+                if (!live_ready || !live.lockin_on || r->target >= kMaxPlls) {
+                    fail(r, &status, 1, "no lock-in, or no such PLL");
+                    break;
+                }
+                if (r->code == CMD_PLL_OFF) {
+                    lockin_pll_off(live_lockin(&live), r->target);
+                    reply(r, 0, "PLL off");
+                } else {
+                    PllConfig pc;
+                    pc.channel = static_cast<uint32_t>(r->iargs[0]);
+                    pc.f_start = r->args[0];
+                    pc.bandwidth = r->args[1] > 0.0 ? r->args[1] : 1.0;
+                    pc.lock_phase_rms = r->args[2] > 0.0 ? r->args[2] : 0.05;
+                    pc.min_amplitude = r->args[3] > 0.0 ? r->args[3] : 1e-4;
+                    if (!lockin_set_pll(live_lockin(&live), r->target, &pc)) {
+                        fail(r, &status, 3, "PLL settings out of range");
+                        break;
+                    }
+                    r->results[0] = pc.f_start;
+                    reply(r, 0, pc.f_start > 0.0 ? "PLL started" : "PLL started; finding the frequency");
+                }
+                live_lockin_snapshot(&live);
+                break;
+            }
             case CMD_SHUTDOWN:
                 reply(r, 0, "shutting down");
                 shutdown = true;
@@ -678,6 +812,20 @@ int main(int argc, char** argv) {
                 if (st != scope.tone_step || (st != 0 && (i0 != scope.tone_index0 || p0 != scope.tone_phase0))) {
                     fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
                     live_set_scope(&live, &scope.s);
+                }
+            }
+            if (live.lockin_on) {
+                for (uint32_t j = 0; j < kMaxDemods; ++j) {
+                    LockinKeep* kp = &lockin_keep[j];
+                    if (!kp->set || kp->c.ref != REF_GENERATOR) continue;
+                    uint64_t g0 = 0, p0 = 0, st = 0;
+                    if (queue == nullptr || !gen_commands_tone_reference(queue, kp->tone, &g0, &p0, &st)) st = 0;
+                    if (st != kp->c.gen_step || (st != 0 && (g0 != kp->c.gen_index0 || p0 != kp->c.gen_phase0))) {
+                        kp->c.gen_index0 = g0;
+                        kp->c.gen_phase0 = p0;
+                        kp->c.gen_step = st;
+                        lockin_set_demod(live_lockin(&live), j, &kp->c, nullptr, nullptr);
+                    }
                 }
             }
             live_poll(&live);

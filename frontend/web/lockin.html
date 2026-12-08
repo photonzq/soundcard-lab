@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound card lock-in</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+    <h1>Sound card lock-in</h1>
+    <span id="status" class="status-error">connecting to the gateway</span>
+    <a href="/" target="scm-main" class="small">Scope and spectrum</a>
+</header>
+<main>
+    <section class="plots">
+        <div class="panel" style="flex: none">
+            <div class="plot-head"><h2>Demodulators</h2><span id="li-info" class="small"></span></div>
+            <div style="overflow-x: auto">
+                <table class="counters">
+                    <thead><tr><th>#</th><th class="num">R (FS rms)</th><th class="num">R (dBFS)</th>
+                        <th class="num">θ (°)</th><th class="num">X (FS rms)</th><th class="num">Y (FS rms)</th>
+                        <th class="num">X mean ± std</th><th class="num">Y mean ± std</th><th class="num">Ref. (Hz)</th>
+                        <th class="num">ENBW (Hz)</th><th>Input, reference</th><th>State</th></tr></thead>
+                    <tbody id="li-read"></tbody>
+                </table>
+            </div>
+            <div id="li-pll-read" class="small"></div>
+        </div>
+        <div style="flex: 1; min-height: 0; display: flex; gap: 12px">
+            <div class="panel plot" style="flex: 3; min-width: 0">
+                <div class="plot-head"><h2>Strip chart</h2><span id="li-chart-info" class="small"></span></div>
+                <canvas id="li-strip"></canvas>
+            </div>
+            <div class="panel plot" style="flex: 1; min-width: 0">
+                <div class="plot-head"><h2>X against Y</h2></div>
+                <canvas id="li-polar"></canvas>
+            </div>
+        </div>
+    </section>
+    <aside>
+        <div class="panel">
+            <h2>Demodulator</h2>
+            <div class="form">
+                <label for="li-demod">Demodulator</label>
+                <select id="li-demod"></select>
+                <label for="li-input">Input</label>
+                <select id="li-input">
+                    <option value="single">One channel</option>
+                    <option value="difference">Difference A − B</option>
+                </select>
+                <label for="li-a">Channel A</label>
+                <input id="li-a" type="number" min="1" max="32" step="1" value="1">
+                <label for="li-b">Channel B</label>
+                <input id="li-b" type="number" min="1" max="32" step="1" value="2">
+                <label for="li-ref">Reference</label>
+                <select id="li-ref">
+                    <option value="oscillator">Fixed oscillator</option>
+                    <option value="generator">Generator tone</option>
+                    <option value="pll">PLL</option>
+                </select>
+                <label for="li-refn" id="li-refn-label">Tone number</label>
+                <input id="li-refn" type="number" min="1" max="8" step="1" value="1">
+                <label for="li-freq">Frequency (Hz)</label>
+                <input id="li-freq" type="number" min="0" step="any" value="1000">
+                <label for="li-harm">Harmonic</label>
+                <input id="li-harm" type="number" min="1" step="1" value="1">
+                <label for="li-phase">Phase offset (°)</label>
+                <input id="li-phase" type="number" step="any" value="0">
+                <label for="li-poles">Filter</label>
+                <select id="li-poles">
+                    <option value="1">1 pole (6 dB/octave)</option>
+                    <option value="2">2 poles (12 dB/octave)</option>
+                    <option value="3">3 poles (18 dB/octave)</option>
+                    <option value="4" selected>4 poles (24 dB/octave)</option>
+                    <option value="0">Synchronous mean</option>
+                </select>
+                <label for="li-tau">Time constant (s)</label>
+                <input id="li-tau" type="number" min="0" step="any" value="0.1">
+                <label for="li-periods">Periods averaged</label>
+                <input id="li-periods" type="number" min="1" step="1" value="1">
+                <label for="li-ratio">Ratio to</label>
+                <select id="li-ratio"><option value="-1">none</option></select>
+                <label for="li-window">Statistics window (s)</label>
+                <input id="li-window" type="number" min="0" step="any" value="1">
+            </div>
+            <div class="buttons"><button id="li-set">Set</button><button id="li-off">Off</button>
+                <button id="li-auto">Auto phase</button><button id="li-reset">Restart</button></div>
+            <p id="li-msg" class="small"></p>
+        </div>
+        <div class="panel">
+            <h2>Output rate</h2>
+            <div class="form">
+                <label for="li-rate">Rate asked for (Sa/s)</label>
+                <input id="li-rate" type="number" min="1" step="any" value="100">
+            </div>
+            <p class="small">One rate serves all demodulators; the engine takes the nearest rate that divides the sample
+                rate and is fast enough for the shortest filter. It applies at the next Set.</p>
+        </div>
+        <div class="panel">
+            <h2>PLL</h2>
+            <div class="form">
+                <label for="li-pll">PLL</label>
+                <select id="li-pll"></select>
+                <label for="li-pch">Input channel</label>
+                <input id="li-pch" type="number" min="1" max="32" step="1" value="1">
+                <label for="li-pf">Start frequency (Hz, 0: find it)</label>
+                <input id="li-pf" type="number" min="0" step="any" value="1000">
+                <label for="li-pbw">Loop bandwidth (Hz)</label>
+                <input id="li-pbw" type="number" min="0" step="any" value="10">
+                <label for="li-plock">Lock limit (rad rms)</label>
+                <input id="li-plock" type="number" min="0" step="any" value="0.05">
+                <label for="li-pmin">Minimum amplitude (FS)</label>
+                <input id="li-pmin" type="number" min="0" step="any" value="0.0001">
+            </div>
+            <div class="buttons"><button id="li-pset">Start</button><button id="li-poff">Stop</button></div>
+        </div>
+        <div class="panel">
+            <h2>Plots</h2>
+            <div class="form">
+                <label for="li-quantity">Strip chart shows</label>
+                <select id="li-quantity">
+                    <option value="r">R</option>
+                    <option value="xy">X and Y</option>
+                    <option value="theta">θ</option>
+                </select>
+                <label for="li-span">Time span (s)</label>
+                <input id="li-span" type="number" min="1" step="any" value="30">
+                <label for="li-hold">Plotting</label>
+                <button id="li-hold">Hold</button>
+            </div>
+        </div>
+    </aside>
+</main>
+<script src="/static/lockin.js"></script>
+</body>
+</html>

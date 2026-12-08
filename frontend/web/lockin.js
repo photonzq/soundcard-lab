@@ -1,0 +1,422 @@
+// The lock-in page (notes/framework/interfaces.md, Sections 8 and 16): settings of the 8 demodulators and 2 PLLs,
+// their readouts from the gateway's "lockin" messages, a strip chart and an X-Y plot of the lock-in stream (binary
+// frames of kind 4). It shares the gateway, and through it the settings, with the scope and spectrum page; it asks the
+// gateway for the lock-in view only. The plot helpers follow those of app.js (same margins, colours and fonts).
+"use strict";
+
+const $ = id => document.getElementById(id);
+const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const FONT = '12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';  // small, 12/16 [U5]
+const KIND_LOCKIN = 4;
+const LI_DEMODS = 8, LI_PLLS = 2, LI_MAX_FRAMES = 100000;
+const COLOURS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
+const INPUT_TEXT = {single: "", difference: "−"};
+
+let ws = null;
+let snap = null, cfg = null, loaded = -1, pllLoaded = -1, lastPhase = null, holding = false, drawPending = false;
+const chart = {rate: 0, t: [], v: []};  // t: lock-in time (s), v: Float32Array(16) per frame
+
+// ---- plot helpers ---------------------------------------------------------------------------------------------------
+
+class Plot {
+    constructor(canvas, marginRight) {
+        this.canvas = canvas;
+        this.ctx = canvas.getContext("2d");
+        this.m = {l: 60, r: marginRight, t: 24, b: 30};  // the unit of y above the plot area
+        new ResizeObserver(() => { this.resize(); requestDraw(); }).observe(canvas);
+        this.resize();
+    }
+
+    resize() {
+        const r = this.canvas.getBoundingClientRect();
+        this.dpr = window.devicePixelRatio || 1;
+        this.w = Math.max(1, r.width);
+        this.h = Math.max(1, r.height);
+        this.canvas.width = Math.round(this.w * this.dpr);
+        this.canvas.height = Math.round(this.h * this.dpr);
+        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    }
+
+    get pw() { return Math.max(1, this.w - this.m.l - this.m.r); }
+    get ph() { return Math.max(1, this.h - this.m.t - this.m.b); }
+
+    begin() {
+        const c = this.ctx;
+        c.clearRect(0, 0, this.w, this.h);
+        c.fillStyle = cssVar("--plot");
+        c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
+        c.font = FONT;
+    }
+
+    gridX(x, label) {
+        const c = this.ctx, X = Math.round(this.m.l + x) + 0.5;
+        c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
+        c.beginPath(); c.moveTo(X, this.m.t); c.lineTo(X, this.m.t + this.ph); c.stroke();
+        c.fillStyle = cssVar("--text2"); c.textAlign = "center"; c.textBaseline = "top";
+        c.fillText(label, X, this.m.t + this.ph + 6);
+    }
+
+    gridY(y, label) {
+        const c = this.ctx, Y = Math.round(this.m.t + y) + 0.5;
+        c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
+        c.beginPath(); c.moveTo(this.m.l, Y); c.lineTo(this.m.l + this.pw, Y); c.stroke();
+        c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "middle";
+        c.fillText(label, this.m.l - 6, Y);
+    }
+
+    frame(xUnit, yUnit) {
+        const c = this.ctx;
+        c.strokeStyle = cssVar("--frame"); c.lineWidth = 1;
+        c.strokeRect(this.m.l + 0.5, this.m.t + 0.5, this.pw - 1, this.ph - 1);
+        c.fillStyle = cssVar("--text2"); c.textAlign = "left"; c.textBaseline = "top";
+        c.fillText(yUnit, this.m.l, 4);
+        c.textAlign = "right";
+        c.fillText(xUnit, this.m.l + this.pw, this.m.t + this.ph + 18);
+    }
+
+    clip() {
+        this.ctx.save();
+        this.ctx.beginPath();
+        this.ctx.rect(this.m.l, this.m.t, this.pw, this.ph);
+        this.ctx.clip();
+    }
+
+    unclip() { this.ctx.restore(); }
+
+    message(text) {
+        const c = this.ctx;
+        c.fillStyle = cssVar("--text-disabled"); c.textAlign = "center"; c.textBaseline = "middle";
+        c.fillText(text, this.m.l + this.pw / 2, this.m.t + this.ph / 2);
+    }
+}
+
+function niceStep(range, n) {
+    const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+    return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+}
+
+function fmt(v, step) {
+    const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+    return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d).replace("-", "−");
+}
+
+function num(id, d) {
+    const v = parseFloat($(id).value);
+    return isFinite(v) ? v : d;
+}
+
+const g = (v, n) => Number.isFinite(v) ? v.toPrecision(n || 5).replace("-", "−") : "—";
+const dbfs = v => v > 0 ? (20 * Math.log10(v)).toFixed(2).replace("-", "−") : "−∞";
+const strip = new Plot($("li-strip"), 14);
+const polar = new Plot($("li-polar"), 14);
+
+// ---- messages -------------------------------------------------------------------------------------------------------
+
+function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+const demodIndex = () => parseInt($("li-demod").value, 10);
+const pllIndex = () => parseInt($("li-pll").value, 10);
+
+function settings() {
+    return {input: $("li-input").value, a: parseInt($("li-a").value, 10) - 1, b: parseInt($("li-b").value, 10) - 1,
+            ref: $("li-ref").value, ref_index: parseInt($("li-refn").value, 10) - 1, freq_hz: num("li-freq", 1000),
+            harmonic: Math.max(1, Math.round(num("li-harm", 1))), phase_deg: num("li-phase", 0),
+            poles: parseInt($("li-poles").value, 10), tau: num("li-tau", 0.1),
+            periods: Math.max(1, Math.round(num("li-periods", 1))), ratio_to: parseInt($("li-ratio").value, 10),
+            window: num("li-window", 1)};
+}
+
+function sendDemod(action, extra) {
+    send(Object.assign({type: "lockin", action: action, index: demodIndex(), rate: num("li-rate", 100)}, extra || {}));
+}
+
+// ---- settings shown -------------------------------------------------------------------------------------------------
+
+function loadDemod(j) {
+    if (!cfg) return;
+    const d = cfg.demods[j];
+    $("li-input").value = d.input; $("li-a").value = d.a + 1; $("li-b").value = d.b + 1;
+    $("li-ref").value = d.ref; $("li-refn").value = d.ref_index + 1; $("li-freq").value = d.freq_hz;
+    $("li-harm").value = d.harmonic; $("li-phase").value = +d.phase_deg.toFixed(3); $("li-poles").value = d.poles;
+    $("li-tau").value = d.tau; $("li-periods").value = Math.max(1, d.periods); $("li-ratio").value = d.ratio_to;
+    $("li-window").value = d.window;
+    loaded = j;
+    lastPhase = d.phase_deg;
+    fields();
+}
+
+function loadPll(p) {
+    if (!cfg) return;
+    const q = cfg.plls[p];
+    $("li-pch").value = q.channel + 1; $("li-pf").value = q.f_start; $("li-pbw").value = q.bandwidth;
+    $("li-plock").value = q.lock_limit; $("li-pmin").value = q.min_amplitude;
+    pllLoaded = p;
+}
+
+// Fields that do not apply to the choices made are disabled.
+function fields() {
+    const diff = $("li-input").value === "difference", ref = $("li-ref").value, sync = $("li-poles").value === "0";
+    $("li-b").disabled = !diff;
+    $("li-freq").disabled = ref !== "oscillator";
+    $("li-refn").disabled = ref === "oscillator";
+    $("li-refn-label").textContent = ref === "pll" ? "PLL number" : "Tone number";
+    $("li-tau").disabled = sync;
+    $("li-periods").disabled = !sync;
+}
+
+function describe(j) {
+    if (!cfg) return "";
+    const d = cfg.demods[j];
+    const inp = d.input === "difference" ? `in ${d.a + 1} − in ${d.b + 1}` : `in ${d.a + 1}`;
+    const ref = d.ref === "oscillator" ? `oscillator ${g(d.freq_hz, 7)} Hz` :
+        d.ref === "generator" ? `tone ${d.ref_index + 1}` : `PLL ${d.ref_index + 1}`;
+    return `${inp}, ${ref}` + (d.harmonic > 1 ? `, harmonic ${d.harmonic}` : "") +
+        (d.ratio_to >= 0 ? `, ratio to ${d.ratio_to + 1}` : "");
+}
+
+function showState(m) {
+    const st = $("status");
+    st.textContent = m.status;
+    st.className = "status-" + m.level;
+    if (!m.lockin) return;
+    cfg = m.lockin;
+    const j = demodIndex();
+    if (loaded < 0 || cfg.demods[j].phase_deg !== lastPhase) loadDemod(j);  // the first state, or after auto-phase
+    if (pllLoaded < 0) loadPll(pllIndex());
+    if (!$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
+    $("li-msg").textContent = cfg.message || "";
+}
+
+// ---- readouts -------------------------------------------------------------------------------------------------------
+
+function showSnapshot(m) {
+    snap = m;
+    const tb = $("li-read");
+    tb.textContent = "";
+    let any = false;
+    for (let j = 0; j < LI_DEMODS; j++) {
+        const d = m.demods[j];
+        if (!d.enabled) continue;
+        any = true;
+        const st = d.ref_missing ? ["no reference", "status-error"] : d.overload ? ["overload", "status-error"] :
+            d.settled ? ["settled", "status-ok"] : ["settling", "status-warning"];
+        const cells = [[`${j + 1}`, ""], [g(d.r), "num"], [dbfs(d.r), "num"], [(d.phase * 180 / Math.PI).toFixed(2), "num"],
+                       [g(d.x), "num"], [g(d.y), "num"], [`${g(d.mean_x, 4)} ± ${g(d.std_x, 2)}`, "num"],
+                       [`${g(d.mean_y, 4)} ± ${g(d.std_y, 2)}`, "num"], [g(d.ref_hz, 8), "num"], [g(d.enbw, 3), "num"],
+                       [describe(j), ""], [st[0], st[1]]];
+        const tr = document.createElement("tr");
+        for (const [text, cls] of cells) {
+            const td = document.createElement("td");
+            td.textContent = text;
+            if (cls) td.className = cls;
+            tr.appendChild(td);
+        }
+        tb.appendChild(tr);
+    }
+    if (!any) {
+        const tr = document.createElement("tr"), td = document.createElement("td");
+        td.colSpan = 12; td.className = "small"; td.textContent = "No demodulator is on: set one in the panel on the right.";
+        tr.appendChild(td); tb.appendChild(tr);
+    }
+    const pl = $("li-pll-read");
+    pl.textContent = "";
+    for (let p = 0; p < LI_PLLS; p++) {
+        const q = m.plls[p];
+        if (!q.enabled) continue;
+        const line = document.createElement("p"), tag = document.createElement("span");
+        tag.textContent = q.locked ? "locked" : "not locked";
+        tag.className = q.locked ? "status-ok" : "status-warning";
+        line.append(`PLL ${p + 1} on input ${q.channel + 1}: `, tag,
+                    `, ${g(q.freq_hz, 10)} Hz, phase error ${g(q.phase_err, 2)} rad rms, amplitude ${dbfs(q.amplitude)} dBFS` +
+                    (q.locked ? `, locked for ${q.locked_s.toFixed(1)} s` : ""));
+        pl.appendChild(line);
+    }
+    const on = m.demods.find(d => d.enabled);
+    $("li-info").textContent = on ? `output rate ${g(on.rate, 6)} Sa/s` : "";
+    requestDraw();
+}
+
+// ---- strip chart and X-Y plot -----------------------------------------------------------------------------------------
+
+function addFrames(buf) {
+    const dv = new DataView(buf);
+    const ch = dv.getUint32(4, true), n = dv.getUint32(8, true), x0 = dv.getFloat64(16, true), dx = dv.getFloat64(24, true);
+    if (dx <= 0 || holding) return;
+    const data = new Float32Array(buf, 32, ch * n);  // channel-major
+    if (1 / dx !== chart.rate) { chart.rate = 1 / dx; chart.t = []; chart.v = []; }
+    if (chart.t.length && x0 < chart.t[chart.t.length - 1]) { chart.t = []; chart.v = []; }  // a new stream
+    for (let k = 0; k < n; k++) {
+        const v = new Float32Array(ch);
+        for (let c = 0; c < ch; c++) v[c] = data[c * n + k];
+        chart.t.push(x0 + k * dx);
+        chart.v.push(v);
+    }
+    const keep = Math.min(LI_MAX_FRAMES, Math.ceil(num("li-span", 30) * chart.rate) + 1);
+    if (chart.t.length > keep) {
+        chart.t.splice(0, chart.t.length - keep);
+        chart.v.splice(0, chart.v.length - keep);
+    }
+    requestDraw();
+}
+
+function enabled() {
+    const on = [];
+    for (let j = 0; j < LI_DEMODS; j++) if (snap && snap.demods[j].enabled) on.push(j);
+    return on;
+}
+
+function drawStrip() {
+    const P = strip, show = $("li-quantity").value, t = chart.t, v = chart.v, on = enabled();
+    P.begin();
+    if (t.length < 2 || !on.length) { P.message("no lock-in output yet"); P.frame("s", ""); return; }
+    const lines = [];  // [demodulator, 0: X / R / theta, 1: Y]
+    for (const j of on) { lines.push([j, 0]); if (show === "xy") lines.push([j, 1]); }
+    const value = (fr, j, w) => {
+        const x = fr[2 * j], y = fr[2 * j + 1];
+        if (show === "xy") return w ? y : x;
+        return show === "theta" ? Math.atan2(y, x) * 180 / Math.PI : Math.hypot(x, y);
+    };
+    const t1 = t[t.length - 1], t0 = t1 - num("li-span", 30);
+    let lo = Infinity, hi = -Infinity;
+    if (show === "theta") { lo = -180; hi = 180; } else {
+        for (let i = 0; i < t.length; i++) {
+            if (t[i] < t0) continue;
+            for (const [j, w] of lines) { const y = value(v[i], j, w); if (y < lo) lo = y; if (y > hi) hi = y; }
+        }
+        if (!(hi > lo)) { const c = Number.isFinite(lo) ? lo : 0, d = Math.abs(c) * 1e-3 || 1e-6; lo = c - d; hi = c + d; }
+        const pad = (hi - lo) * 0.05; lo -= pad; hi += pad;
+    }
+    const X = s => (s - t0) / (t1 - t0) * P.pw, Y = y => (hi - y) / (hi - lo) * P.ph;
+    const sx = niceStep(t1 - t0, 6);
+    for (let s = Math.ceil((t0 - t1) / sx) * sx; s <= 0; s += sx) P.gridX(X(t1 + s), fmt(s, sx));
+    const sy = show === "theta" ? 45 : niceStep(hi - lo, 5);
+    for (let y = Math.ceil(lo / sy) * sy; y <= hi; y += sy) P.gridY(Y(y), fmt(y, sy));
+    P.clip();
+    const c = P.ctx;
+    lines.forEach(([j, w], k) => {
+        c.strokeStyle = cssVar(COLOURS[k % COLOURS.length]);
+        c.lineWidth = 1.25;
+        c.beginPath();
+        let started = false;
+        for (let i = 0; i < t.length; i++) {
+            if (t[i] < t0) continue;
+            const px = P.m.l + X(t[i]), py = P.m.t + Y(value(v[i], j, w));
+            if (started) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
+        }
+        c.stroke();
+    });
+    P.unclip();
+    c.font = FONT; c.textAlign = "left"; c.textBaseline = "top";
+    const name = show === "xy" ? ["X", "Y"] : show === "theta" ? ["θ"] : ["R"];
+    lines.forEach(([j, w], k) => {
+        c.fillStyle = cssVar(COLOURS[k % COLOURS.length]);
+        c.fillText(`${name[w]} ${j + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k);
+    });
+    P.frame("s (0: latest)", show === "theta" ? "θ (°)" : "FS rms");
+    $("li-chart-info").textContent = holding ? "held" : `${t.length} points`;
+}
+
+function drawPolar() {
+    const P = polar, t = chart.t, v = chart.v, on = enabled();
+    P.begin();
+    if (t.length < 2 || !on.length) { P.message("no output yet"); P.frame("X", "Y"); return; }
+    const t0 = t[t.length - 1] - num("li-span", 30);
+    let r = 0;
+    for (let i = 0; i < t.length; i++) {
+        if (t[i] < t0) continue;
+        for (const j of on) r = Math.max(r, Math.abs(v[i][2 * j]), Math.abs(v[i][2 * j + 1]));
+    }
+    r = (r || 1e-6) * 1.1;
+    // equal scales on both axes: the square of the smaller side, centred
+    const side = Math.min(P.pw, P.ph), ox = P.m.l + (P.pw - side) / 2, oy = P.m.t + (P.ph - side) / 2;
+    const X = x => ox + (x + r) / (2 * r) * side, Y = y => oy + (r - y) / (2 * r) * side;
+    const s = niceStep(2 * r, 4);
+    for (let q = Math.ceil(-r / s) * s; q <= r; q += s) {
+        P.gridX(X(q) - P.m.l, fmt(q, s));
+        P.gridY(Y(q) - P.m.t, fmt(q, s));
+    }
+    P.clip();
+    const c = P.ctx;
+    on.forEach((j, k) => {
+        c.strokeStyle = cssVar(COLOURS[(show2() ? 2 * k : k) % COLOURS.length]);
+        c.lineWidth = 1;
+        c.beginPath();
+        let started = false;
+        for (let i = 0; i < t.length; i++) {
+            if (t[i] < t0) continue;
+            const px = X(v[i][2 * j]), py = Y(v[i][2 * j + 1]);
+            if (started) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
+        }
+        c.stroke();
+        const last = v[v.length - 1];
+        c.fillStyle = c.strokeStyle;
+        c.beginPath(); c.arc(X(last[2 * j]), Y(last[2 * j + 1]), 3, 0, 2 * Math.PI); c.fill();
+    });
+    P.unclip();
+    P.frame("X (FS rms)", "Y");
+}
+
+const show2 = () => $("li-quantity").value === "xy";  // colours of the X-Y plot follow the strip chart's first line
+
+function requestDraw() {
+    if (drawPending) return;
+    drawPending = true;
+    requestAnimationFrame(() => { drawPending = false; drawStrip(); drawPolar(); });
+}
+
+// ---- connection -----------------------------------------------------------------------------------------------------
+
+function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+        loaded = pllLoaded = -1;
+        send({type: "views", scope: false, spectrum: false, spectrogram: false, lockin: true});
+    };
+    ws.onmessage = ev => {
+        if (typeof ev.data === "string") {
+            const m = JSON.parse(ev.data);
+            if (m.type === "state") showState(m);
+            else if (m.type === "lockin") showSnapshot(m);
+        } else if (new DataView(ev.data).getUint32(0, true) === KIND_LOCKIN) {
+            addFrames(ev.data);
+        }
+    };
+    ws.onclose = () => {
+        const st = $("status");
+        st.textContent = "the gateway is not reachable; retrying";
+        st.className = "status-error";
+        setTimeout(connect, 1000);
+    };
+}
+
+// ---- controls -------------------------------------------------------------------------------------------------------
+
+for (let j = 0; j < LI_DEMODS; j++) {
+    $("li-demod").add(new Option(`${j + 1}`, `${j}`));
+    $("li-ratio").add(new Option(`demodulator ${j + 1}`, `${j}`));
+}
+for (let p = 0; p < LI_PLLS; p++) $("li-pll").add(new Option(`${p + 1}`, `${p}`));
+$("li-demod").addEventListener("change", () => loadDemod(demodIndex()));
+$("li-pll").addEventListener("change", () => loadPll(pllIndex()));
+["li-input", "li-ref", "li-poles"].forEach(id => $(id).addEventListener("change", fields));
+$("li-rate").addEventListener("change", () => { $("li-rate").dataset.touched = "1"; });
+$("li-set").addEventListener("click", () => sendDemod("set", {settings: settings()}));
+$("li-off").addEventListener("click", () => sendDemod("off"));
+$("li-auto").addEventListener("click", () => sendDemod("autophase"));
+$("li-reset").addEventListener("click", () => sendDemod("reset"));
+$("li-pset").addEventListener("click", () => send({type: "lockin", action: "pll_set", index: pllIndex(),
+    settings: {channel: parseInt($("li-pch").value, 10) - 1, f_start: num("li-pf", 1000), bandwidth: num("li-pbw", 10),
+               lock_limit: num("li-plock", 0.05), min_amplitude: num("li-pmin", 1e-4)}}));
+$("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_off", index: pllIndex()}));
+$("li-hold").addEventListener("click", () => {
+    holding = !holding;
+    $("li-hold").textContent = holding ? "Run" : "Hold";
+    requestDraw();
+});
+["li-quantity", "li-span"].forEach(id => $(id).addEventListener("change", requestDraw));
+fields();
+connect();
+requestDraw();

@@ -1,0 +1,191 @@
+"""Renders the lock-in page in a headless Microsoft Edge against a running engine and gateway, operates its controls,
+and saves screenshots, so that the drawing can be looked at and JavaScript errors are caught.
+
+It starts the engine (both streams in shared mode), the gateway, and Edge with a fresh temporary profile and its
+debugging port. A second WebSocket client turns on a quiet tone (it plays through the default output for about ten
+seconds). On the page it sets demodulator 1 to the generator tone, starts PLL 1 on input 1, sets demodulator 2 to the
+PLL, runs auto-phase on demodulator 1, and switches the strip chart between R, X and Y, and θ, with a screenshot after
+each step; it reads the readout table's rows and collects console errors and uncaught exceptions. At the end it stops
+Edge, the gateway and the engine.
+
+    python frontend/checks/lockin_page_render_check.py [--out DIR] [--dbfs -30] [--freq 1500] [--silent]"""
+import argparse
+import asyncio
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from aiohttp import ClientSession
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from page_render_check import EDGE, FAILED, FRONTEND, SET, Cdp, L, Engine, EngineGone, check, engine_bin  # noqa: E402
+
+
+async def _drain(ws):
+    async for _ in ws:
+        pass
+
+
+async def run(args, out):
+    async with ClientSession() as http:
+        t0 = time.monotonic()
+        while True:
+            try:
+                targets = await (await http.get(f"http://127.0.0.1:{args.cdp_port}/json/list")).json()
+                page = next(t for t in targets if t.get("type") == "page")
+                break
+            except (OSError, StopIteration, ValueError):
+                if time.monotonic() - t0 > 20:
+                    raise
+                await asyncio.sleep(0.3)
+        ws = await http.ws_connect(page["webSocketDebuggerUrl"], max_msg_size=64 * 1024 * 1024)
+        cdp = Cdp(ws)
+        task = asyncio.create_task(cdp.pump())
+        for m in ("Runtime.enable", "Log.enable", "Page.enable"):
+            await cdp.call(m)
+        await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
+                       deviceScaleFactor=1, mobile=False)
+        url = f"http://127.0.0.1:{args.port}/lockin"
+        print(f"page {url}")
+        await cdp.call("Page.navigate", url=url)
+        t0 = time.monotonic()
+        while not await cdp.js("document.getElementById('li-msg') !== null && "
+                               "document.getElementById('status').textContent.startsWith('running')"):
+            if time.monotonic() - t0 > 20:
+                st = await cdp.js("location.href + ' | ' + document.title + ' | ' + "
+                                  "(document.getElementById('status') || {}).textContent")
+                raise TimeoutError(f"the page did not report a running engine: {st!r}; errors {cdp.errors}")
+            await asyncio.sleep(0.3)
+        print("  status:", await cdp.js("document.getElementById('status').textContent"))
+        tone = None
+        if not args.silent:
+            tone = await http.ws_connect(f"http://127.0.0.1:{args.port}/ws")
+            # read and drop what the gateway sends this client: a client that does not read holds up the gateway's
+            # sending to every page once its socket's buffers are full
+            drain = asyncio.create_task(_drain(tone))
+            await tone.send_str(json.dumps({"type": "tone", "on": True, "freq_hz": args.freq, "dbfs": args.dbfs,
+                                            "channels": 0}))
+            await asyncio.sleep(0.8)
+        # demodulator 1: generator tone 1 (or, silent, a fixed oscillator), 4 poles, 50 ms
+        await cdp.js(f"{SET}('li-ref', '{'oscillator' if args.silent else 'generator'}')")
+        await cdp.js(f"{SET}('li-freq', '{args.freq}')")
+        await cdp.js(f"{SET}('li-tau', '0.05')")
+        await cdp.js("document.getElementById('li-set').click()")
+        await asyncio.sleep(2.5)
+        msg = await cdp.js("document.getElementById('li-msg').textContent")
+        print("  message:", msg)
+        check("set: the gateway's message names the ENBW", "ENBW" in msg, msg)
+        await cdp.shot(out / "lockin_1_demodulator.png")
+        if not args.silent:
+            await cdp.js(f"{SET}('li-pf', '{args.freq * 1.01}')")
+            await cdp.js("document.getElementById('li-pset').click()")
+            await asyncio.sleep(3.0)
+            await cdp.js(f"{SET}('li-demod', '1')")
+            await cdp.js(f"{SET}('li-ref', 'pll')")
+            await cdp.js(f"{SET}('li-tau', '0.05')")
+            await cdp.js("document.getElementById('li-set').click()")
+            await asyncio.sleep(1.0)
+            await cdp.js(f"{SET}('li-demod', '0')")
+            await cdp.js("document.getElementById('li-auto').click()")
+            await asyncio.sleep(2.0)
+            phase = await cdp.js("document.getElementById('li-phase').value")
+            print("  phase offset after auto-phase (deg):", phase)
+            check("auto-phase: the phase field holds the new offset", phase not in ("", "0"), phase)
+        rows = await cdp.js("document.getElementById('li-read').rows.length")
+        check("readout rows (one per demodulator on)", rows == (1 if args.silent else 2), str(rows))
+        pll = await cdp.js("document.getElementById('li-pll-read').textContent")
+        print("  PLL line:", pll.encode("ascii", "replace").decode())
+        await cdp.shot(out / "lockin_2_r.png")
+        await cdp.js(f"{SET}('li-quantity', 'xy')")
+        await asyncio.sleep(1.0)
+        await cdp.shot(out / "lockin_3_xy.png")
+        await cdp.js(f"{SET}('li-quantity', 'theta')")
+        await asyncio.sleep(1.0)
+        await cdp.shot(out / "lockin_4_theta.png")
+        for j in (0, 1):
+            await cdp.js(f"{SET}('li-demod', '{j}')")
+            await cdp.js("document.getElementById('li-off').click()")
+            await asyncio.sleep(0.3)
+        if tone is not None:
+            await cdp.js("document.getElementById('li-poff').click()")
+            await tone.send_str(json.dumps({"type": "tone", "on": False}))
+            await tone.close()
+            drain.cancel()
+        await asyncio.sleep(0.5)
+        check("no console errors or uncaught exceptions", not cdp.errors, "; ".join(cdp.errors))
+        task.cancel()
+        await ws.close()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="")
+    ap.add_argument("--port", type=int, default=8772)
+    ap.add_argument("--cdp-port", type=int, default=9333)
+    ap.add_argument("--width", type=int, default=1600)
+    ap.add_argument("--height", type=int, default=1000)
+    ap.add_argument("--dbfs", type=float, default=-30.0)
+    ap.add_argument("--freq", type=float, default=1500.0)
+    ap.add_argument("--silent", action="store_true", help="no output stream and no tone")
+    args = ap.parse_args()
+    out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="scm-lockin-page-"))
+    out.mkdir(parents=True, exist_ok=True)
+    bindir = engine_bin()
+    profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
+    logs = Path(tempfile.mkdtemp(prefix="scm-lockin-page-logs-"))
+    print(f"engine {bindir / 'engine.exe'}; screenshots in {out}")
+    eargs = ["--capture-shared", "--no-render"] if args.silent else ["--capture-shared", "--render-shared"]
+    elog, glog = open(logs / "engine.txt", "w"), open(logs / "gateway.txt", "w")
+    eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)
+    gw = edge = None
+    try:
+        t0 = time.monotonic()
+        while True:
+            try:
+                Engine("lockin-page-probe").connect().close()
+                break
+            except EngineGone:
+                if eng.poll() is not None or time.monotonic() - t0 > 10:
+                    raise RuntimeError("the engine did not start")
+                time.sleep(0.2)
+        gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(args.port)], stdout=glog,
+                              stderr=subprocess.STDOUT)
+        edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
+                                 "--no-default-browser-check", "--disable-extensions", "--mute-audio",
+                                 f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
+                                 f"--window-size={args.width},{args.height}", "about:blank"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        asyncio.run(run(args, out))
+    finally:
+        if edge is not None:
+            edge.terminate()
+            try:
+                edge.wait(10)
+            except subprocess.TimeoutExpired:
+                edge.kill()
+        if gw is not None:
+            gw.terminate()
+            gw.wait(5)
+        try:
+            e = Engine("lockin-page-stop").connect()
+            e.command(L.CMD_SHUTDOWN)
+            e.close()
+            eng.wait(10)
+        except Exception:
+            eng.terminate()
+        elog.close()
+        glog.close()
+        time.sleep(0.5)
+        shutil.rmtree(profile, ignore_errors=True)
+        if not FAILED:
+            shutil.rmtree(logs, ignore_errors=True)
+    print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}; logs in {logs}")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

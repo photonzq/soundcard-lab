@@ -14,11 +14,14 @@ def _text(b):
 class Result:
     """One published result: its 256-byte header (fields of layout.RESULT_BUFFER) and its values, channels x points."""
 
-    def __init__(self, header, values):
+    def __init__(self, header, values, raw=b""):
         self.h = header
         self.values = values
+        self.raw = raw  # the 256 header bytes (a lock-in result keeps its stream's name at 160)
 
     def __getattr__(self, name):
+        if name in ("h", "values", "raw"):
+            raise AttributeError(name)
         return self.h[name].item()
 
     @property
@@ -62,14 +65,18 @@ class ResultsMapping:
             off = s["offset"] + 64 + ((p - 1) % 2) * s["buffer_bytes"]
             seq = self.map.address(off + L.RESULT_SEQ)
             s1 = atomics.load_u64(seq)
-            hdr = np.frombuffer(self.map.copy(off, L.RESULT_BUFFER_HEADER_BYTES), dtype=L.RESULT_BUFFER)[0].copy()
+            raw = bytes(self.map.copy(off, L.RESULT_BUFFER_HEADER_BYTES))
+            hdr = np.frombuffer(raw, dtype=L.RESULT_BUFFER)[0].copy()
             ch, pts = int(hdr["channels"]), int(hdr["points"])
-            n = min(ch * pts, cap)
-            vals = np.frombuffer(self.map.copy(off + L.RESULT_BUFFER_HEADER_BYTES, 4 * n), dtype="<f4")
+            # A lock-in result (kind 4) holds 64-bit values; max_points counts 32-bit units (Section 16.3).
+            wide = int(hdr["kind"]) == 4
+            n = min(ch * pts, cap // 2 if wide else cap)
+            vals = np.frombuffer(self.map.copy(off + L.RESULT_BUFFER_HEADER_BYTES, (8 if wide else 4) * n),
+                                 dtype="<f8" if wide else "<f4")
             atomics.fence()
             s2 = atomics.load_u64(seq)
             if s1 == s2 and s1 % 2 == 0 and s1 != 0 and n == ch * pts:
-                return Result(hdr, vals.reshape(ch, pts))
+                return Result(hdr, vals.reshape(ch, pts), raw)
         return None
 
     def close(self):
