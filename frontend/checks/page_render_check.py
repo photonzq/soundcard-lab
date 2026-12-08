@@ -25,7 +25,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from aiohttp import ClientSession, WSMsgType
+from aiohttp import ClientError, ClientSession, WSMsgType
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
@@ -117,6 +117,23 @@ async def fresh_level(cdp, hz, seconds=2.0):
     return await cdp.js(f"{AT}({hz})")
 
 
+async def wait_for_page(http, url, timeout=30.0):
+    """Return once the gateway answers `url` with 200. It prints its address before its web server listens, and Edge
+    keeps its error page after a navigation that finds nothing, so a page is asked for only once the server answers."""
+    t0 = time.monotonic()
+    while True:
+        try:
+            async with http.get(url) as resp:
+                if resp.status == 200:
+                    print(f"  the gateway answered {url} after {time.monotonic() - t0:.1f} s")
+                    return
+        except (OSError, ClientError):
+            pass
+        if time.monotonic() - t0 > timeout:
+            raise TimeoutError(f"the gateway did not answer {url} within {timeout:.0f} s")
+        await asyncio.sleep(0.3)
+
+
 async def run(args, out):
     async with ClientSession() as http:
         t0 = time.monotonic()
@@ -139,6 +156,7 @@ async def run(args, out):
                        deviceScaleFactor=1, mobile=False)
         url = f"http://127.0.0.1:{args.port}/"
         print(f"page {url}")
+        await wait_for_page(http, url)
         await cdp.call("Page.navigate", url=url)
         t0 = time.monotonic()
         while not await cdp.js("typeof state !== 'undefined' && state !== null && state.input !== null"):

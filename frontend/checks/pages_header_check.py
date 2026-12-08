@@ -39,6 +39,7 @@ async def run(args, out):
             await cdp.call(method)
         await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
                        deviceScaleFactor=1, mobile=False)
+        await prc.wait_for_page(http, f"http://127.0.0.1:{args.port}/")  # the gateway listens before any page is asked for
         for path, name in PAGES:
             n_err = len(cdp.errors)
             await cdp.call("Page.navigate", url=f"http://127.0.0.1:{args.port}{path}")
