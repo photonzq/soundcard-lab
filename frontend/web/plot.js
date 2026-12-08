@@ -3,7 +3,24 @@
 // read from the CSS variables of style.css and theme.css (notes/framework/interfaces.md, Section 9).
 "use strict";
 
-const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// The theme's colours, read once each: getComputedStyle on every use would make the browser recompute styles in the
+// middle of drawing whenever the page had just changed (a readout written, a class toggled). The colours are fixed while
+// a page is open (style.css, and /theme.css which the gateway writes from the Windows accent when it starts); should
+// the system's light or dark setting change, the cache is emptied and the plots drawn again.
+const cssCache = new Map();
+function cssVar(name) {
+    let v = cssCache.get(name);
+    if (v === undefined) {
+        v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        cssCache.set(name, v);
+    }
+    return v;
+}
+if (typeof matchMedia === "function")
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+        cssCache.clear();
+        if (typeof requestDraw === "function") requestDraw();
+    });
 const TRACES = ["--ch1", "--ch2", "--ch3", "--ch4"];
 const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot text in a fixed-width font (style.css)
 

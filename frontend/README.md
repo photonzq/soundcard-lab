@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, and the Meters page `meters.html` with `meters.js` |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `meters_page_check.js`, `meters_page_render_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `lockin_history_check.js` |
 
 ## Running it
 
@@ -338,6 +338,15 @@ node frontend\checks\record_page_check.js
 
 runs `record.js` in Node with stand-ins and checks the messages its controls send, the fields shown for each length,
 the lists of running and finished recordings, and the error line.
+
+```powershell
+node frontend\checks\lockin_history_check.js
+```
+
+runs the lock-in page's history code (its ring buffer and `addFrames`, cut from `lockin.js`) in Node on synthetic
+frames and checks that the frames come back in order with their values, that the history is trimmed to what the plots
+need, that the buffer grows and wraps around, that a new stream, another rate and Clear start it afresh, and that Hold
+takes no frames.
 
 ```powershell
 node frontend\checks\meters_page_check.js

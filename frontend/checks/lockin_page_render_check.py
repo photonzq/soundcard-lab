@@ -151,9 +151,9 @@ async def run(args, out):
         check("offset set by hand shows in the heading", "1234.500 frames" in summary, summary)
         await cdp.shot(out / "lockin_5_offset.png")
         # Clear: the history behind the strip chart and the X-Y plot starts again
-        before = await cdp.js("chart.t.length")
+        before = await cdp.js("chart.n")
         await cdp.js("document.getElementById('li-clear').click()")
-        after = await cdp.js("chart.t.length")
+        after = await cdp.js("chart.n")
         print(f"  Clear: {before} points before, {after} right after")
         check("Clear empties the plots' history", before > 10 and after <= 5, f"{before} -> {after}")
         await asyncio.sleep(1.5)

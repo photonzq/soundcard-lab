@@ -728,6 +728,24 @@ programs), ASCII wherever possible, and three decimals for the trigger level. Th
   come from the step) change only when the signal really grows or shrinks. The phasor diagram keeps its outer circle
   under the same rule. Clear on the lock-in page starts the strip and X-Y ranges afresh.
 
+Three rules keep the pages' drawing cheap; a new page or plot follows them too.
+
+- **Colours are read once.** `cssVar(name)` in `plot.js` and `lockin.js` reads a theme variable with
+  `getComputedStyle` the first time and keeps it, since reading styles on every use would make the browser recompute
+  them in the middle of drawing whenever the page had just changed. The colours do not change while a page is open:
+  `style.css` has no light or dark variant, and `/theme.css` is written by the gateway when it starts. The cache is
+  emptied when the system's light or dark setting changes; code that changes a theme variable at run time must empty
+  it as well (`cssCache.clear()`).
+- **A plot is drawn only when its data or view changed.** `requestDraw(which)` on the main page and the lock-in page
+  takes a plot's name or a list of names and draws them in the next animation frame. A new trace marks only the scope,
+  a spectrum only the spectrum, spectrogram rows only the spectrogram, a pointer move only the plot under it and the one
+  it left; on the lock-in page new frames mark the strip chart and the X-Y plot, a snapshot the phasor diagram (all
+  three when the set of demodulators that are on changed). A call without a name, as settings, state and resizing
+  make it, marks all plots.
+- **Long histories live in typed arrays.** The lock-in page keeps its plots' history (Section 16) in a ring buffer: one
+  array of times and one of values, written at a moving head, so that a new frame allocates nothing and the oldest
+  frames are dropped without moving the rest; the first frame of the span is found by a binary search.
+
 ### 9.1 Controls that appear only where they apply
 
 The user set this rule for the page's settings panels: settings that are not always needed sit in folded boxes, and a
@@ -1371,7 +1389,8 @@ spectrum or spectrogram traces. Its messages are the `lockin` rows of Section 8.
 row per demodulator that is on: $R$ in FS rms and dBFS, $\theta$, $X$, $Y$, the statistics window's mean and standard
 deviation, reference frequency, ENBW, input and reference, and the state in the status colours: settled, settling,
 overload or no reference), a line per PLL that is on (locked or not, frequency, phase error, amplitude, time locked),
-a strip chart of the time span set (30 s at first; at most 100 000 frames are kept) ($R$, $X$ and $Y$, or $\theta$), a
+a strip chart of the time span set (30 s at first; at most 100 000 frames are kept, in a ring buffer of typed arrays,
+Section 9) ($R$, $X$ and $Y$, or $\theta$), a
 square $X$-$Y$ plot with equal scales, whose trail has a persistence of its own (seconds, or 0 to keep everything until Clear) and fades with age linearly, exponentially or not at all, a Clear button that empties both plots' history, below it a phasor diagram of each demodulator's present
 $R\angle\theta$ (circles of constant $R$, spokes every 30°, 0° along $+X$, angles anticlockwise), and a side column
 with one demodulator's settings (chosen by number; the controls that do not apply are disabled), the output rate, the

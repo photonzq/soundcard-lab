@@ -373,10 +373,24 @@ function drawSpectrogram() {
     }
 }
 
-function requestDraw() {
+// The plots to draw in the next animation frame. A new trace, spectrum or spectrogram row marks only its own plot, a
+// pointer move only the plot under it (and the one it left); settings, state and resizing mark all three. A call
+// without a plot name, or with something else such as an event, marks all.
+const ALL_PLOTS = ["scope", "spectrum", "spectrogram"];
+const dirtyPlots = new Set();
+
+function requestDraw(which) {
+    for (const p of typeof which === "string" ? [which] : Array.isArray(which) ? which : ALL_PLOTS) dirtyPlots.add(p);
     if (drawPending) return;
     drawPending = true;
-    requestAnimationFrame(() => { drawPending = false; drawScope(); drawSpectrum(); drawSpectrogram(); });
+    requestAnimationFrame(() => {
+        drawPending = false;
+        const d = new Set(dirtyPlots);
+        dirtyPlots.clear();
+        if (d.has("scope")) drawScope();
+        if (d.has("spectrum")) drawSpectrum();
+        if (d.has("spectrogram")) drawSpectrogram();
+    });
 }
 
 function onResize() {
@@ -975,10 +989,10 @@ function connect() {
             else if (m.type === "readout") showReadout(m);
         } else {
             const f = parseFrame(ev.data);
-            if (f.kind === KIND_SCOPE) scopeFrame = f;
-            else if (f.kind === KIND_SPECTRUM) specFrame = f;
-            else if (f.kind === KIND_SPECTROGRAM) sgAddRows(ev.data);
-            requestDraw();
+            if (f.kind === KIND_SCOPE) { scopeFrame = f; requestDraw("scope"); }
+            else if (f.kind === KIND_SPECTRUM) { specFrame = f; requestDraw("spectrum"); }
+            else if (f.kind === KIND_SPECTROGRAM) { sgAddRows(ev.data); requestDraw("spectrogram"); }
+            else requestDraw();
         }
     };
     ws.onclose = () => {
@@ -1285,11 +1299,12 @@ for (const [name, P] of [["scope", scopePlot], ["spectrum", specPlot], ["spectro
     P.canvas.addEventListener("pointermove", e => {
         const r = P.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
         const inPlot = x >= P.m.l && x <= P.m.l + P.pw && y >= P.m.t && y <= P.m.t + P.ph;
+        const left = hover ? hover.plot : null;
         hover = inPlot ? {plot: name, x, y} : (hover && hover.plot === name ? null : hover);
-        requestDraw();
+        requestDraw(left && left !== name ? [name, left] : name);  // the crosshair is drawn with its plot
     });
     P.canvas.addEventListener("pointerleave", () => {
-        if (hover && hover.plot === name) { hover = null; requestDraw(); }
+        if (hover && hover.plot === name) { hover = null; requestDraw(name); }
     });
 }
 
