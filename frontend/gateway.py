@@ -700,7 +700,9 @@ class Gateway:
                     out["peaks"].append({"channel": c, "freq_hz": m["f1_hz"], "level_dbfs": m["level_dbfs"]})
         x = self._trace_frames()
         if x is not None and len(x) >= 2 and self.stream is not None:
-            out["measurements"]["waveform"] = measure.waveform(x, self.stream.rate)
+            # The spectrum's fundamental, averaged and above f_lo, tells the waveform's frequency which line to follow.
+            hints = [m["f1_hz"] if m else None for m in out["measurements"]["spectrum"]]
+            out["measurements"]["waveform"] = measure.waveform(x, self.stream.rate, hints)
         if self.results is not None:
             if self.scope_res is not None:
                 out["triggered"] = bool(self.scope_res.flag_set & L.RESF_TRIGGERED)

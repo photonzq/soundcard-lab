@@ -36,7 +36,10 @@ The intermodulation, A-weighted noise and AES17 dynamic range of Section 18, mad
 the plan's Sections 20 and 21, in its own commit after e28679a: `scm_client/measure.py` (`intermod`,
 `a_weighting_power` and the new fields of `spectrum`), `intermodRows` and the new rows of `showMeasurements` in
 `web/app.js`, `check_intermod_and_weighting` in `checks/processing_checks.py`, and the two-tone readout in
-`checks/page_logic_check.js`.
+`checks/page_logic_check.js`; then the removal of slow components before the waveform's crossings are counted, in
+`scm_client/measure.py` (`peak_frequency`, `crossing_frequency` with a hint, `waveform` with `f_hints`), one line in
+`gateway.py` that passes the spectrum's fundamental as the hint, `check_crossing_frequency` in
+`checks/processing_checks.py`, and the same hint in `checks/engine_results_check.py`.
 
 Windows' processing of the input (Section 17), made on the branch `input-processing-ui` and merged with the
 owner's commit 6b0b584 after it: in the engine executable, the input as a structure that can be reopened
@@ -54,6 +57,14 @@ messages and the state's `devices`, `output_message` and the streams' `device_id
 list's layout and its reader (`DeviceList`); on the page, the Input and Output panels at the top of the sidebar,
 replacing the "Input processing" panel; the checks follow, and `page_logic_check.js` also checks that every
 element the script looks up exists in the page.
+
+The recorder of `recording.md`, Section 6, made by the line of work that wrote that note, in commit 3fcf026: a new
+folder `frontend/recorder/` (`core.py`, `record.py`, `export.py`, `recorder_checks.py`, `recorder_live_check.py` and
+`README.md`). It imports the client package (`scm_client.engine`, `scm_client.reader` and `scm_client.layout`) and
+`engine_bin` from `checks/end_to_end_check.py` without changing them, so no file of the owner's changed. Its
+interfaces for the gateway and the page, and what it asks of them, are in Section 15.5. Who keeps the folder from now
+on is the user's decision; until then the line of work that made it changes it, and the gateway's owner asks for
+changes to it in Section 15.5.
 
 Changes the command path makes to files of the engine core, all additive:
 
@@ -982,10 +993,10 @@ follows it (`frontend/scm_client/layout.py`), and `layout_dump` prints the new f
 
 ## 15. Requests from the front end to the engine: recording
 
-The page will record the input and the output. Where the recorder runs is still open: `recording.md` compares six
-designs and suggests a recorder process of its own that reads the rings like any client, with a queue in RAM between
-the copying and the writing. Whichever design is chosen, a recording needs three things from the engine core, listed
-here with the check that shows each is met.
+The page will record the input and the output. `recording.md` compares six designs and suggests a recorder process of
+its own that reads the rings like any client, with a queue in RAM between the copying and the writing; that recorder
+now exists in `frontend/recorder/` (`recording.md`, Section 6), and Section 15.5 states what it offers the gateway and
+the page. A recording needs three things from the engine core, listed here with the check that shows each is met.
 
 ### 15.1 The generator's changes as events
 
@@ -1023,6 +1034,57 @@ limit: the generator page's sum block can only say that it exists, and a level h
 applied level of a reply. Requested of the engine executable (the command path) and of the state record (the engine
 core): the limit in dBFS as a 64-bit float in the state record, or in the reply of code 43 if the layout should not
 change. Check: `layout_check.py` with the new field, and the gateway's `state` carrying it as `output_limit_dbfs`.
+
+### 15.5 The recorder process and what it offers the gateway and the page
+
+The recorder is `frontend/recorder/record.py`, a process of its own that the gateway, a script or a terminal starts.
+It is a client of the engine like the gateway (Section 4), registered under the name `recorder` followed by the
+recording's name, and it changes nothing in the engine. These are its interfaces; a change to any of them is made here
+first.
+
+**Starting it.** The command line is
+
+```
+python frontend/recorder/record.py [--streams input|output|input,output] [--seconds T] [--pre S]
+                                   [--dir DIR] [--name NAME] [--queue-seconds Q] [--poll-ms P]
+```
+
+`--streams` chooses the streams (default `input`); `--seconds` the length (default: until stopped); `--pre` how far in
+the past the recording starts, limited to what the ring still holds (`recording.md`, Eq. (6)); `--dir` the folder
+(default `soundcard-recordings` in the user's home folder); `--name` the base name (default `rec-` with the local date
+and time); `--queue-seconds` the queue in RAM (default 60 s); `--poll-ms` the copy interval (default 30 ms). It exits
+with 0 after a recording, and with 1 if no engine runs or the engine has no stream of the kind asked for. A gateway
+that wants the recording to outlive it starts the process detached, in a process group of its own and without a
+console window.
+
+**Its files.** For each stream, `DIR/NAME_input.f32` or `NAME_output.f32` (interleaved 32-bit float frames,
+little-endian; frame $k$ is engine index first $+\,k$; missed frames are zeros), `.blocks` (the stream's 32-byte block
+records of the span, as in Section 2) and `.json` (the sidecar: `phase` `recording` or `ended`, `started_utc`,
+`stream` with `slot`, `direction`, `device`, `share_mode`, `wait_mode`, `session`, `generation`, `stream_mapping` and
+`pre_seconds`, then `sample_rate`, `channels`, `sample_format`, `first_index`, `stop_index`, `files`, and at the end
+`ended`, `frames`, `last_index`, `frames_missed`, `missed` as pairs of first index and length, `block_records_lost`,
+`events` as the dictionaries of the client package's `Engine.events`, and `error`). `frontend/recorder/export.py SIDECAR [--format
+auto|wav|rf64]` writes a WAV or RF64 file of the samples beside them.
+
+**Its status.** Once a second, `DIR/NAME.status.json`, and `PID.json` in the folder `soundcard-recorder` under
+`%LOCALAPPDATA%`, hold `pid`, `name`, `dir` and, for each stream, `file`, `frames`, `next_index`, `frames_missed`,
+`queue_seconds`, `ended` (null while recording, otherwise one of `complete`, `stopped`, `engine stopped`,
+`stream reopened`, `write error`) and `error`. The second file is removed when the process exits, so the files in that
+folder list the recorders that are running; a file whose process no longer exists is left by a recorder that was
+killed.
+
+**Stopping it.** Any of: the named event `Local\scm-rec-stop-PID` (manual reset, created by the recorder; setting it
+is what `record.py --stop PID` does), a file `DIR/NAME.stop`, Ctrl+C in its console, or ending the process (the files
+then lack the final sidecar). The recorder ends a stream's recording by itself when the engine stops or when the
+stream is reopened.
+
+**Requested of the gateway and the page** (their owner, Section 1): a Record control on the page that starts
+`record.py` with the streams, the length, the time before the start and the folder; a list of the running recordings
+read from the status folder, with each one's frames, misses, queue and a Stop button that sets its event; and the
+finished recordings' sidecars, with an Export button that runs `export.py`. A start at a scope trigger or at a set
+time, and a stop at an index, need an option for a first index or a stop index per stream, which the recorder will
+gain when the gateway asks for it here. Check: a recording started and stopped from the page has the same files and
+sidecar as one started from a terminal, and `frontend/recorder/recorder_live_check.py` passes.
 
 ## 16. The lock-in
 
@@ -1324,7 +1386,15 @@ $\sqrt{\overline{x^2} - \bar{x}^2}$, the largest and smallest value and their di
 magnitude over rms), the rms level $20 \log_{10}(x_\mathrm{rms}\sqrt{2})$ dBFS (a full-scale sine reads 0 dBFS), and the
 frequency from the rising crossings of the mean, armed after the signal has gone a tenth of the half peak-to-peak value
 below it and located between frames by linear interpolation: $f = (n_c - 1) f_s / (t_{n_c} - t_1)$ for $n_c \ge 2$
-crossings at fractional frame times $t_1 \ldots t_{n_c}$.
+crossings at fractional frame times $t_1 \ldots t_{n_c}$. Before the crossings are counted, the components slower than
+the line being followed are removed: a moving average over one period of that line, $\mathrm{round}(f_s/f_0)$ frames,
+is subtracted, which passes everything well below $f_0$ and nothing at $f_0$ and its harmonics. The line $f_0$ is the
+fundamental of the channel's averaged spectrum, which the gateway passes as a hint, or without one the largest line of
+the trace itself, from a Hann-windowed transform zero-padded four times. Without this, a 1 kHz tone reaching the
+microphone at $-43$ dBFS beside the room's noise below 60 Hz gained or lost a cycle in a 60 ms trace (1016.1 and
+984.5 Hz in two end-to-end runs); with it, 40 such synthetic traces read within $5 \times 10^{-5}$ of 1 kHz
+(`check_crossing_frequency` in `frontend/checks/processing_checks.py`). With fewer than two crossings the frequency is
+$f_0$ itself.
 
 **Spectrum.** In the band from `f_lo` to `f_hi` (limited to $f_s/2$), with $B$ the window's equivalent noise
 bandwidth in bins and $h$ the half width of its main lobe in bins (1 rectangular, 2 Hann, 4 and 7 for the 4- and

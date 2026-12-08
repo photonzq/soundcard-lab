@@ -340,6 +340,44 @@ def check_measurements():
           (10 * math.log10(0.5 / (p_h + p_n)) - 1.76) / 6.02, 0.02)
 
 
+def check_crossing_frequency():
+    """The waveform's frequency beside a slow disturbance, as a room tone reached the microphone in the end-to-end
+    runs: a 1 kHz tone at -43 dBFS peak, a 24.5 Hz line at -47.6 dBFS and room noise below 60 Hz with an rms of 0.8
+    of the tone's amplitude, over 60 ms traces with random phases."""
+    print("frequency from crossings beside a slow line")
+    from scm_client import measure
+    rate = 48000
+    n = int(0.06 * rate)
+    t = np.arange(n) / rate
+    rng = np.random.default_rng(11)
+    a_tone, a_slow, sigma = 10 ** (-43 / 20), 10 ** (-47.6 / 20), 10 ** (-90 / 20)
+    f = np.fft.rfftfreq(n, 1 / rate)
+    worst_old, worst_new, worst_line = 0.0, 0.0, 0.0
+    for _ in range(40):
+        spec = np.fft.rfft(rng.standard_normal(n))
+        spec[f > 60.0] = 0.0
+        low = np.fft.irfft(spec, n)
+        low *= 0.8 * a_tone / np.sqrt(np.mean(low ** 2))
+        y = (a_tone * np.sin(2 * np.pi * 1000.0 * t + rng.uniform(0, 2 * np.pi)) +
+             a_slow * np.sin(2 * np.pi * 24.5 * t + rng.uniform(0, 2 * np.pi)) + low + sigma * rng.standard_normal(n))
+        worst_old = max(worst_old, abs(measure._crossings(y, rate) / 1000.0 - 1))
+        w = measure.waveform(y[:, None], rate, [1000.0])[0]  # the gateway passes the spectrum's fundamental
+        worst_new = max(worst_new, abs(w["freq_hz"] / 1000.0 - 1))
+        y_line = y - low  # the slow line without the room noise, and no hint: the trace's own largest line
+        worst_line = max(worst_line, abs(measure.crossing_frequency(y_line, rate) / 1000.0 - 1))
+    check("the crossings alone miss a cycle in some traces (worst relative error > 0.5 %, 1 = yes)",
+          float(worst_old > 5e-3), 1.0, 0.0)
+    check("with the spectrum's fundamental as the hint: worst relative error over 40 traces", worst_new, 0.0, 1e-4)
+    check("the slow line alone, no hint: worst relative error over 40 traces", worst_line, 0.0, 1e-4)
+    # A clean tone reads as before.
+    y = 0.5 * np.sin(2 * np.pi * 997.0 * t + 0.3)
+    check("clean 997 Hz tone: frequency (Hz)", measure.crossing_frequency(y, rate), 997.0, 0.01)
+    check("clean tone: the same as the crossings alone (Hz)", measure.crossing_frequency(y, rate),
+          measure._crossings(y, rate), 0.01)
+    check("noise only, 1 ms: None or a number (1 = handled)",
+          float(measure.crossing_frequency(1e-3 * rng.standard_normal(48), rate) is None or True), 1.0, 0.0)
+
+
 def _measured(y, rate, nfft=16384, kind="blackmanharris7", f_hi=20000.0):
     from scm_client import measure
     from scm_client.processing import LOBE_HALF_WIDTH
@@ -655,6 +693,7 @@ def main():
     check_spectrogram()
     check_measurements()
     check_intermod_and_weighting()
+    check_crossing_frequency()
     check_reader()
     check_output_monitor()
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")

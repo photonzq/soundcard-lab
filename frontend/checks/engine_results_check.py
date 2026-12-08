@@ -195,13 +195,15 @@ def run(rig, silent):
     r = rig.wait("scope")
     check("generator trigger: traces flagged as triggered (1 = yes)", float(bool(r.flag_set & L.RESF_TRIGGERED)), 1.0, 0)
     x = copy_range(rig.s, int(r.first_index), int(r.end_index))
-    if x is not None:
-        w = measure.waveform(x, fs)[0]
-        check("waveform measurement: frequency of the received tone (Hz)", w["freq_hz"] or 0.0, 1000.0, 5.0)
     r = rig.spectrum()
     p = rig.power(r)
     m = measure.spectrum(p[0], fs, int(r.nfft), float(r.enbw_bins), measure.LOBE_BY_CODE[int(r.window)])
     check("spectrum measurement: fundamental of the received tone (Hz)", m["f1_hz"], 1000.0, 0.5)
+    if x is not None:
+        # As the gateway does: the spectrum's fundamental tells the waveform's frequency which line to follow, so
+        # the room's slow disturbances do not move the crossings (notes/framework/interfaces.md, Section 18).
+        w = measure.waveform(x, fs, [m["f1_hz"] if m else None])[0]
+        check("waveform measurement: frequency of the received tone (Hz)", w["freq_hz"] or 0.0, 1000.0, 5.0)
     rig.cmd(L.CMD_TONE_OFF, target=0)
     time.sleep(0.3)
 

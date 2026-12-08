@@ -13,8 +13,7 @@ section or file):
   QA40x .............................. speclab_scope_qa40x_findings.md
   Open Sound Meter, Friture, HiFiScan,
   MATAA .............................. open_source_analysers_findings.md
-The status of this program follows the engine and front end as committed up to e28679a, with the gateway's
-intermodulation, A-weighted noise and dynamic range added after it.
+The status of this program follows the engine and front end as committed up to 9b6898f.
 """
 
 PROGRAM_GROUPS = [
@@ -63,12 +62,12 @@ AREAS = [
         ("Crosstalk",                            "N N N N  N N Y N Y  N N Y  N N N N", "T"),
     ]),
     ("Frequency and impulse response", [
-        ("Log-sweep impulse response",           "Y Y N Y  N N P Y P  N N Y  P N P Y", "E"),
-        ("Reference channel, coherence",         "P Y P Y  Y Y Y Y N  P P P  Y P N P", "E"),
-        ("Stepped-sine response",                "N Y Y Y  N Y Y N N  N N P  N N N P", "E"),
-        ("Noise or periodic-noise response",     "Y Y Y Y  Y Y Y Y N  P P P  Y P N Y", "E"),
-        ("MLS response",                         "N Y N N  N N Y N N  N N N  P N N P", "T"),
-        ("Windows, phase, group delay",          "P Y N Y  N N N P P  N N P  P N N P", "E"),
+        ("Log-sweep impulse response",           "Y Y N Y  N N P Y P  N N Y  P N P Y", "B"),
+        ("Reference channel, coherence",         "P Y P Y  Y Y Y Y N  P P P  Y P N P", "B"),
+        ("Stepped-sine response",                "N Y Y Y  N Y Y N N  N N P  N N N P", "B"),
+        ("Noise or periodic-noise response",     "Y Y Y Y  Y Y Y Y N  P P P  Y P N Y", "B"),
+        ("MLS response",                         "N Y N N  N N Y N N  N N N  P N N P", "B"),
+        ("Windows, phase, group delay",          "P Y N Y  N N N P P  N N P  P N N P", "B"),
         ("Fractional-octave smoothing",          "N Y N Y  N N Y Y N  N N Y  Y N P Y", "T"),
         ("Decay views (waterfall, burst)",       "P Y N Y  N Y Y P N  N N P  N N N Y", "T"),
         ("Clock-drift correction",               "N N P Y  N N N N N  Y N N  N N N N", "T"),
@@ -89,7 +88,7 @@ AREAS = [
     ("Calibration, data, automation", [
         ("Calibration in volts",                 "Y Y Y Y  Y Y Y P N  Y P Y  P N N Y", "T"),
         ("Recording, offline analysis",          "Y P Y Y  Y Y Y P P  Y P Y  P N N Y", "T"),
-        ("Export and import of results",         "Y Y Y Y  Y Y Y Y P  Y P Y  Y N P Y", "T"),
+        ("Export and import of results",         "Y Y Y Y  Y Y Y Y P  Y P Y  Y N P Y", "B"),
         ("Automation interface",                 "N N Y P  Y Y Y Y N  Y N Y  Y N P Y", "E"),
         ("Simulated input",                      "Y N N N  Y P Y P N  Y Y N  N N N P", "B"),
         ("Uncertainty estimates",                "Y N N N  N N N N N  N N P  N N N N", "T"),

@@ -1357,22 +1357,28 @@ its own track.
 ![Figure 17](figures/framework_feature_parity.png)
 
 *Figure 17. The 59 features of 16 established programs, by area, with the state of each in this program as committed
-up to a394ddd: built and offered to the user, present in the engine as code but not yet offered, or still to build. The
+up to 9b6898f: built and offered to the user, present in the engine as code but not yet offered, or still to build. The
 columns are grouped as in the text: the four programs surveyed in full, five commercial or freeware programs, two hobby
 programs and one analyser application, and four open-source programs. The marks follow the documentation cited in
 Table 29 [M1–M20]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 59 features, 5 are built and offered to the user: the
-oscilloscope, the averaged spectrum, the spectrogram, the simulated input of the test source, and the report of lost
-input buffers that the capture's gap records give (Section 4). Another 17 exist in the engine as code but are not yet
-offered, because no command or page reaches them: most of the generator, the frequency-response methods of
-`src/fra.cpp` and `src/xspectrum.cpp`, the harmonic levels of the stepped sine, the interpolated crossings of the
-trigger, from which a frequency counter follows, and the delay from a cross-correlation. The remaining 37 are still to
-build. Half of the 16 programs or more offer 36 of the features, at least in part; at least three of the four programs
-surveyed in full offer 34. Those are the core of parity. One feature appears in none of the 16, the pulse-height
-spectrum, and one in a single program, the dynamic range measured with a $-60$ dBFS tone in RightMark. Four of the 16
-report lost input buffers (Multi-Instrument, Spectrum Lab, the QA40x application and Friture) and two in part (REW and
-MATAA); none of them is documented to mark the loss at its sample index, as this program's capture does.
+**Where the program stands.** Figure 17 shows the result. Of the 59 features, 26 are built and offered to the user.
+The main page gives the oscilloscope with its measurements on the trace and the frequency from its crossings, the
+averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers waveforms and noise,
+sweeps, multitones and periodic noise, maximum-length sequences and a tone locked to an FFT bin. The gateway's
+measurements give THD and harmonic levels, THD+N, SNR, SINAD and ENOB, the dynamic range with a $-60$ dBFS tone, and
+intermodulation by the modulation and difference-frequency methods (interface note, Section 18). The
+frequency-response page measures stepped-sine responses and impulse responses from sweeps, periodic noise and
+maximum-length sequences, against a second channel with its coherence, gates the impulse response, shows the phase,
+and exports CSV and WAV files. The capture's gap records report lost input buffers, and the test source simulates an
+input. Another 6 exist in the engine as code but are not yet offered, because no command or page reaches them:
+tables and bursts in the generator, distortion against frequency from the stepped sine and from a sweep, the delay
+from a cross-correlation, and the commands that scripts could use. The remaining 27 are still to build. Half of the
+16 programs or more offer 36 of the features, at least in part; at least three of the four programs surveyed in full
+offer 34. Those are the core of parity. One feature appears in none of the 16, the pulse-height spectrum, and one in a
+single program, the dynamic range measured with a $-60$ dBFS tone in RightMark. Four of the 16 report lost input
+buffers (Multi-Instrument, Spectrum Lab, the QA40x application and Friture) and two in part (REW and MATAA); none of
+them is documented to mark the loss at its sample index, as this program's capture does.
 
 Table 29 cites the place in the documentation for the four programs surveyed in full. The marks of the other twelve
 rest on their own documentation [M9–M20], cited at page or section in the research records
@@ -1388,30 +1394,30 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 |---|---|---|---|
 | **Live instruments** | | | |
 | Oscilloscope with trigger | VA [M1, oscilloscope]; Daqarta [M5, dw_trig, dw_0tdd]; REW [M6, scope.html] | Built | `src/trigger.cpp`, `src/live.cpp`, the page |
-| Measurements on the trace (frequency, RMS, peak to peak, crest factor) | VA [M1, oscilloscope]; partly Daqarta, as cursor readouts and a macro [M5, dw_000r, dw_0o0h]; partly REW, as cursors and a math channel [M6, scope.html] | To build | The scope trace in the results mapping |
+| Measurements on the trace (frequency, RMS, peak to peak, crest factor) | VA [M1, oscilloscope]; partly Daqarta, as cursor readouts and a macro [M5, dw_000r, dw_0o0h]; partly REW, as cursors and a math channel [M6, scope.html] | Built | `frontend/scm_client/measure.py` (interface note, Section 18) |
 | Averaged FFT spectrum with a choice of windows | VA [M1, spectrum]; ARTA [M2, §2, pp. 26–33]; Daqarta [M5, dw_0sff]; REW [M6, spectrum.html] | Built | `src/spectrum.cpp` |
-| Fractional-octave bands | VA, 1/1 to 1/24 octave [M1, spectrum]; ARTA [M2, §4.1, p. 66]; REW, 1/1 to 1/48 octave [M6, spectrum.html] | To build | `src/spectrum.cpp` |
+| Fractional-octave bands | VA, 1/1 to 1/24 octave [M1, spectrum]; ARTA [M2, §4.1, p. 66]; REW, 1/1 to 1/48 octave [M6, spectrum.html] | Built | The live spectrum's bands, `frontend/scm_client/processing.py` |
 | Zoom FFT or analysis at chosen frequencies | VA, a zoom FFT and a Goertzel filter bank [M1, spectrum, custom-spectrum]; partly Daqarta, by decimation [M5, dw_0x0s] | To build | `src/fft.cpp`, `src/demod.cpp` |
 | Spectrogram or waterfall | VA [M1, spectrum]; partly ARTA, of an impulse response [M2, §6]; Daqarta [M5, dw_00mm]; REW [M6, spectrum.html] | Built | The gateway's spectrogram rows, the page |
-| Frequency counter | VA [M1, oscilloscope]; Daqarta, reciprocal with interpolated crossings [M5, dw_kk00, dw_kk0f]; REW, reciprocal [M7] | In the engine | The trigger's crossings, interpolated between samples |
+| Frequency counter | VA [M1, oscilloscope]; Daqarta, reciprocal with interpolated crossings [M5, dw_kk00, dw_kk0f]; REW, reciprocal [M7] | Built | Interpolated crossings in `frontend/scm_client/measure.py` (interface note, Section 18) |
 | True-RMS voltmeter | VA [M1, calibration]; ARTA [M2, §§9.2–9.6]; Daqarta [M5, dw_ll0m]; partly REW, as level meters [M8, slide 12] | To build | Calibration in volts |
 | Sound level meter with A, C and Z weighting | VA [M1, level-meter]; ARTA [M2, §9.2, p. 170]; Daqarta [M5, dw_ll11]; REW [M6, splmeter.html] | To build | Weighting filters, microphone calibration |
 | **Generator** | | | |
-| Standard waveforms and noise | VA [M1, generator]; ARTA [M2, §2, pp. 26–27]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | In the engine | `src/generator.cpp`; only tones reach a command |
-| Sweeps | VA [M1, generator]; ARTA [M2, §5, p. 83]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | In the engine | `src/generator.cpp` |
-| Multitone and periodic noise | VA [M1, generator]; ARTA [M2, §2.7, p. 45]; partly Daqarta, as a stimulus of any spectrum [M5, dw_0akk]; REW [M6, siggen.html] | In the engine | `src/generator.cpp` |
-| Maximum-length sequence | ARTA [M2, §5, p. 86] | In the engine | `src/generator.cpp` |
+| Standard waveforms and noise | VA [M1, generator]; ARTA [M2, §2, pp. 26–27]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | Built | The generator page, `frontend/web/generator.html` |
+| Sweeps | VA [M1, generator]; ARTA [M2, §5, p. 83]; Daqarta [M5, dw_0gii]; REW [M6, siggen.html] | Built | The generator page |
+| Multitone and periodic noise | VA [M1, generator]; ARTA [M2, §2.7, p. 45]; partly Daqarta, as a stimulus of any spectrum [M5, dw_0akk]; REW [M6, siggen.html] | Built | The generator page |
+| Maximum-length sequence | ARTA [M2, §5, p. 86] | Built | The generator page |
 | Arbitrary waveform from a file or a table | VA [M1, generator]; Daqarta [M5, dw_0gii] | In the engine | Tables in `src/generator.cpp`; the playback ring is to come |
 | Modulation and bursts | Partly VA, amplitude modulation [M1, generator]; Daqarta [M5, dw_0gii]; partly REW, tone bursts [M6, siggen.html] | In the engine | The burst gate; AM and FM are to build |
-| Tone locked to an FFT bin | Partly VA, in the impedance meter [M1, zrlc]; Daqarta [M5, dw_0d0t]; REW [M6, siggen.html] | To build | The tone source (Section 21) |
+| Tone locked to an FFT bin | Partly VA, in the impedance meter [M1, zrlc]; Daqarta [M5, dw_0d0t]; REW [M6, siggen.html] | Built | The tone's lock to the spectrum's bins, main and generator pages |
 | Dither and test signals (J-test, jitter) | VA, dither [M1, generator]; ARTA, dither and a jitter signal [M2, §2, pp. 26–27]; partly Daqarta, fewer output bits [M5, dw_0gbb]; REW, J-test [M6, siggen.html] | To build | `src/generator.cpp` |
 | **Distortion and noise** | | | |
-| THD and harmonic levels | VA [M1, distortion]; ARTA [M2, §2, p. 32]; Daqarta [M5, dw_0d0t]; REW [M6, spectrum.html] | In the engine | Harmonic levels of `fra_stepped_point` |
-| THD+N | As for THD | To build | Section 21 |
-| SNR, SINAD, ENOB and noise level | Partly ARTA, the noise floor [M2, §4.2, p. 68]; REW [M6, spectrum.html] | To build | Section 21 |
-| Dynamic range with a $-60$ dBFS tone | None of the four | To build | Section 21 |
-| Intermodulation: SMPTE and DIN | VA [M1, distortion]; ARTA [M2, pp. 48–50]; Daqarta [M5, dw_0d0d]; REW [M6, spectrum.html] | To build | Section 21 |
-| Intermodulation: CCIF, DFD and MD | Partly VA, presets for viewing only [M1, distortion]; ARTA [M2, pp. 48–50]; Daqarta, CCIF [M5, dw_0d0d]; REW [M6, spectrum.html] | To build | Section 21 |
+| THD and harmonic levels | VA [M1, distortion]; ARTA [M2, §2, p. 32]; Daqarta [M5, dw_0d0t]; REW [M6, spectrum.html] | Built | `frontend/scm_client/measure.py` (interface note, Section 18) |
+| THD+N | As for THD | Built | `frontend/scm_client/measure.py` (interface note, Section 18) |
+| SNR, SINAD, ENOB and noise level | Partly ARTA, the noise floor [M2, §4.2, p. 68]; REW [M6, spectrum.html] | Built | `frontend/scm_client/measure.py` (interface note, Section 18), also A-weighted |
+| Dynamic range with a $-60$ dBFS tone | None of the four | Built | `frontend/scm_client/measure.py` (interface note, Section 18), flat and A-weighted |
+| Intermodulation: SMPTE and DIN | VA [M1, distortion]; ARTA [M2, pp. 48–50]; Daqarta [M5, dw_0d0d]; REW [M6, spectrum.html] | Built | `intermod` in `frontend/scm_client/measure.py` (interface note, Section 18) |
+| Intermodulation: CCIF, DFD and MD | Partly VA, presets for viewing only [M1, distortion]; ARTA [M2, pp. 48–50]; Daqarta, CCIF [M5, dw_0d0d]; REW [M6, spectrum.html] | Built | `intermod` in `frontend/scm_client/measure.py` (interface note, Section 18) |
 | Dynamic intermodulation (DIM) | ARTA [M2, p. 50]; REW, 5.40 beta [M6, spectrum.html] | To build | Section 21 |
 | Multitone TD+N | ARTA [M2, pp. 50–53]; REW [M6, spectrum.html] | To build | Section 21 |
 | Distortion against frequency, stepped | VA, THD sweeps [M1, distortion]; STEPS [M3, p. 6]; REW [M6, spectrum.html] | In the engine | `fra_stepped_point` |
@@ -1419,12 +1425,12 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Distortion against level | STEPS [M3, §3.4, pp. 44–45]; REW [M6, spectrum.html] | To build | Section 21 |
 | Crosstalk between channels | None of the four | To build | Section 21 |
 | **Frequency and impulse response** | | | |
-| Impulse response from a logarithmic sweep | VA [M1, frequency-response]; ARTA [M2, §5, p. 83]; REW [M6, makingmeasurements.html] | In the engine | `fra_sweep_deconvolve` |
-| Transfer function against a reference channel, with coherence | Partly VA, a stored calibration of the card's own path [M1, frequency-response]; ARTA [M2, §3.1–3.2, pp. 59–60]; partly Daqarta, the loopback as a timing aid [M5, dw_0u0d]; REW, loopback timing reference and cross-correlation averaging [M6, makingmeasurements.html, spectrum.html] | In the engine | `src/xspectrum.cpp` |
-| Stepped-sine response | STEPS [M3, §1.3, p. 5]; Daqarta [M5, dw_0akk]; REW [M6, spectrum.html] | In the engine | `fra_stepped_point`, the loopback probe |
-| Response to noise or periodic noise | VA [M1, frequency-response]; ARTA [M2, §4.1, p. 64]; Daqarta [M5, dw_0aww]; REW [M6, spectrum.html] | In the engine | Noise sources, `src/xspectrum.cpp` |
-| Response to a maximum-length sequence | ARTA [M2, §5, p. 86] | To build | The MLS source; a Hadamard transform |
-| Windows, minimum phase, group delay | Partly VA, gating [M1, frequency-response]; ARTA [M2, §6, pp. 93–96]; REW [M6, analysis.html, minimumphase.html, graph_groupdelay.html] | In the engine | Windowed responses of `fra_ir_to_response`; the phase views are to build |
+| Impulse response from a logarithmic sweep | VA [M1, frequency-response]; ARTA [M2, §5, p. 83]; REW [M6, makingmeasurements.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp` |
+| Transfer function against a reference channel, with coherence | Partly VA, a stored calibration of the card's own path [M1, frequency-response]; ARTA [M2, §3.1–3.2, pp. 59–60]; partly Daqarta, the loopback as a timing aid [M5, dw_0u0d]; REW, loopback timing reference and cross-correlation averaging [M6, makingmeasurements.html, spectrum.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`, two channels |
+| Stepped-sine response | STEPS [M3, §1.3, p. 5]; Daqarta [M5, dw_0akk]; REW [M6, spectrum.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp` |
+| Response to noise or periodic noise | VA [M1, frequency-response]; ARTA [M2, §4.1, p. 64]; Daqarta [M5, dw_0aww]; REW [M6, spectrum.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`, periodic white, pink or speech-shaped noise |
+| Response to a maximum-length sequence | ARTA [M2, §5, p. 86] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp` |
+| Windows, minimum phase, group delay | Partly VA, gating [M1, frequency-response]; ARTA [M2, §6, pp. 93–96]; REW [M6, analysis.html, minimumphase.html, graph_groupdelay.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`: gate and phase; minimum phase and group delay to add |
 | Fractional-octave smoothing | ARTA [M2, §4.1, p. 66]; REW [M6, analysis.html] | To build | |
 | Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses |
 | Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12 |
@@ -1442,7 +1448,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | **Calibration, data and automation** | | | |
 | Calibration in volts, per input and output | VA [M1, calibration]; ARTA [M2, §1.5, pp. 19–21]; Daqarta [M5, dw_00uu]; REW [M6, inputcal.html, calfiles.html] | To build | Rule 6 of Section 18 |
 | Recording and offline analysis | VA [M1, recorder]; partly ARTA, time records [M2, §4.6]; Daqarta [M5, dw_0fdd]; REW [M6, offlinemeasurements.html] | To build | The recorder (Section 6) |
-| Export and import of results | VA [M1, frequency-response]; ARTA [M2, §4.6, pp. 76–79]; Daqarta [M5, dw_0ftt, dw_0foo]; REW [M6, file.html, dataimport.html] | To build | |
+| Export and import of results | VA [M1, frequency-response]; ARTA [M2, §4.6, pp. 76–79]; Daqarta [M5, dw_0ftt, dw_0foo]; REW [M6, file.html, dataimport.html] | Built | CSV and WAV export of responses; import to add |
 | Automation interface | Daqarta, macros and remote control [M5, dw_oooo, dw_oo0k]; partly REW, sweeps need Pro [M6, api.html] | In the engine | The command ring and the Python package; few commands yet |
 | Simulated input | VA [M1, uncertainty] | Built | The test source |
 | Uncertainty estimates | VA [M1, uncertainty] | To build | |
@@ -1806,10 +1812,10 @@ source, and last through a cable on a real interface.
 
 | Measurement | Exists | To build | Check |
 |---|---|---|---|
-| THD and harmonic levels | Tone source; double-precision spectrum with the 7-term window (commit 22c2bce); harmonic levels 2 to 9 of `fra_stepped_point` | Tone command by bin number $k_0$ and record length $N$ (Eq. 22); harmonics up to the converter's passband; THD in both conventions | A bin-centred tone with a $-100$ dB second harmonic reads $-100$ dB (done in `distortion_floor.py`; to port to the C++ checks) |
-| THD+N, SINAD, ENOB, SNR | Spectrum | Band sums with the main lobe excluded; THD+N relative to the fundamental and to the total; SNR without the harmonics | White noise of known level reads its THD+N within 0.1 dB (done in Python) |
-| Noise and dynamic range | Spectrum | Idle-channel noise; THD+N at $-60$ dBFS plus 60 dB; A-weighting and BS.468 as gains per bin | A-weighting against the table of IEC 61672-1; the ideal 16-bit floor of Eq. (20) for a quantised tone |
-| Intermodulation (Table 33) | Tones and the multitone source on FFT bins | Presets for each method; both sideband conventions | The test nonlinearity reads the analytic sidebands (done for SMPTE; the other methods to add) |
+| THD and harmonic levels | Tone source and its lock to the spectrum's bins; double-precision spectrum with the 7-term window (commit 22c2bce); harmonic levels 2 to 9 of `fra_stepped_point`; THD and harmonics 2 to 10 in the gateway (`measure.spectrum`) | Harmonics up to the converter's passband; THD relative to the total as well | A bin-centred tone with a $-100$ dB second harmonic reads $-100$ dB (done in `distortion_floor.py`; to port to the C++ checks) |
+| THD+N, SINAD, ENOB, SNR | THD+N, SINAD, ENOB and SNR in the gateway, relative to the fundamental | THD+N relative to the total as well | White noise of known level reads its THD+N within 0.1 dB (done in Python) |
+| Noise and dynamic range | Noise flat and A-weighted, and the dynamic range of a tone within 1 dB of $-60$ dBFS, in the gateway | Idle-channel noise as its own reading; BS.468 as a gain per bin | A-weighting against the table of IEC 61672-1; the ideal 16-bit floor of Eq. (20) for a quantised tone |
+| Intermodulation (Table 33) | Modulation, difference-frequency and power methods in the gateway (`measure.intermod`), the method chosen from the tones' frequency ratio | DIM; the amplitude-sum convention; presets on the generator page | The test nonlinearity reads the analytic sidebands: SMPTE, DIN and CCIF within $10^{-11}$ % (`frontend/checks/processing_checks.py`) |
 | Multitone TD+N | Multitone on FFT bins with empty bins | Sum over the empty bins | A known nonlinearity against its products in the empty bins |
 | Distortion against frequency, from a sweep | `fra_sweep_deconvolve`, `fra_harmonic_delay` | Harmonic responses $\lvert H_k(kf)\rvert / \lvert H_1(f)\rvert$ against $f$ [A6, equations 10 and 34] | The existing two-tap filter with a squared term (Table 28) |
 | Distortion against frequency and level, stepped | `fra_stepped_point` | Steps on bin centres; THD+N per step; steps of level | Known nonlinearity at each step |

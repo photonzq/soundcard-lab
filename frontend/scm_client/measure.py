@@ -151,7 +151,29 @@ def intermod(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, within_db=20
     return out
 
 
-def crossing_frequency(y, fs):
+def peak_frequency(y, fs):
+    """Frequency of the largest line of y, from a Hann-windowed FFT zero-padded four times, with a parabola through
+    the logarithms of the three highest bins; lines below two periods per record are ignored. None if y is too short
+    or holds no line."""
+    y = np.asarray(y, dtype=np.float64)
+    n = len(y)
+    if n < 16:
+        return None
+    nfft = 4 * (1 << int(math.ceil(math.log2(n))))
+    spec = np.abs(np.fft.rfft((y - y.mean()) * np.hanning(n), nfft))
+    k_min = int(math.ceil(2.0 * nfft / n))  # two periods in the record
+    if k_min + 2 >= len(spec):
+        return None
+    k = k_min + int(np.argmax(spec[k_min:-1]))
+    if spec[k] <= 0:
+        return None
+    a, b, c = (math.log(max(v, 1e-300)) for v in spec[k - 1:k + 2])
+    den = a - 2 * b + c
+    off = 0.5 * (a - c) / den if den != 0 else 0.0
+    return (k + off) * fs / nfft
+
+
+def _crossings(y, fs):
     """Frequency from the rising crossings of the mean with a hysteresis of a tenth of the half peak-to-peak value,
     each crossing located between frames by linear interpolation: (crossings - 1) periods over the time from the
     first crossing to the last. None with fewer than two crossings."""
@@ -179,12 +201,36 @@ def crossing_frequency(y, fs):
     return (len(times) - 1) * fs / (times[-1] - times[0])
 
 
-def waveform(x, fs):
+def crossing_frequency(y, fs, f_hint=None):
+    """Frequency of a line of the trace from its rising crossings (_crossings, whose hysteresis rule is kept as it
+    is), after the components slower than that line are removed. The line is f_hint when given (the gateway passes
+    the averaged spectrum's fundamental), otherwise the trace's own largest line (peak_frequency); a moving average
+    over one period of it, round(fs / f0) frames, is subtracted. The moving average passes everything well below f0
+    and nothing at f0 and its harmonics, so a slow disturbance no longer moves the crossings: a 1 kHz tone at
+    -43 dBFS beside room noise below 60 Hz gained or lost a cycle per 60 ms trace without it. Falls back to f0 when
+    fewer than two crossings remain, and returns None when the trace holds fewer than two periods of any line."""
+    y = np.asarray(y, dtype=np.float64)
+    f0 = f_hint if f_hint and f_hint > 0 and len(y) * f_hint / fs >= 2 else peak_frequency(y, fs)
+    if f0 is None or f0 <= 0:
+        return _crossings(y, fs)
+    L = int(round(fs / f0))
+    if 2 <= L < len(y) // 2:
+        ma = np.convolve(y, np.ones(L) / L, mode="valid")  # mean of frames i .. i + L - 1
+        z = y[L // 2:L // 2 + len(ma)] - ma  # centred, so that the subtraction adds no delay
+    else:
+        z = y
+    f = _crossings(z, fs)
+    return f if f is not None else f0
+
+
+def waveform(x, fs, f_hints=None):
     """Per channel of x (frames x channels): mean, rms, ac_rms (the rms after removing the mean), max, min, pp, crest
-    (largest magnitude over rms), rms_dbfs and freq_hz (None if the trace holds fewer than two periods)."""
+    (largest magnitude over rms), rms_dbfs and freq_hz (None if the trace holds fewer than two periods). f_hints, if
+    given, holds per channel the frequency of the line whose crossings freq_hz follows (crossing_frequency)."""
     x = np.asarray(x, dtype=np.float64)
     out = []
     for c in range(x.shape[1]):
+        hint = f_hints[c] if f_hints is not None and c < len(f_hints) else None
         y = x[:, c]
         mean = float(y.mean())
         rms = float(np.sqrt(np.mean(y * y)))
@@ -194,7 +240,7 @@ def waveform(x, fs):
         out.append({"mean": mean, "rms": rms, "ac_rms": ac, "max": mx, "min": mn, "pp": mx - mn,
                     "crest": peak / rms if rms > 0 else None,
                     "rms_dbfs": 20.0 * math.log10(rms * math.sqrt(2.0)) if rms > 0 else None,
-                    "freq_hz": crossing_frequency(y, fs)})
+                    "freq_hz": crossing_frequency(y, fs, hint)})
     return out
 
 
