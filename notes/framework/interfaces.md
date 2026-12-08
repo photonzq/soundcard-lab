@@ -52,10 +52,11 @@ Changes the engine core asks of the other parts:
   packets dropped by the capture's time rule) to the stream status after `clipped_samples`; version 4 added
   `results_mapping` (64 bytes, zero-terminated) to the state record after `last_error_text`. The state record is now
   5136 bytes. A client built for an older version refuses the mapping at rule 1 of Section 2.
-- Lock-in (Section 16): the engine core has built the demodulator bank, the PLLs, the lock-in stream and the snapshot
-  slot (`engine/src/lockin.cpp`, `.h`, `engine/src/pll.cpp`, `.h`, the live processor and
-  `host_create_lockin_stream`). Still to do: codes 50 to 55 in the engine executable (the command path) and the
-  front end's lock-in panel, both against Section 16 as it now stands.
+- Lock-in (Section 16): built through to the page. The engine core holds the demodulator bank, the PLLs, the lock-in
+  stream and the snapshot slot (`engine/src/lockin.cpp`, `.h`, `engine/src/pll.cpp`, `.h`, the live processor and
+  `host_create_lockin_stream`); the engine executable carries codes 50 to 55; the gateway forwards the snapshot and
+  the stream and takes the page's `lockin` messages (Section 8); the lock-in has its own page at `/lockin`
+  (Section 16.5). Checks: `frontend/checks/lockin_end_to_end_check.py` and `lockin_page_render_check.py`.
 
 ## 2. The mappings that exist
 
@@ -323,8 +324,8 @@ measurements of Section 18 with NumPy, serves the page and its files over HTTP, 
 127.0.0.1 unless told otherwise.
 
 The gateway is `frontend/gateway.py`; it uses the client package `frontend/scm_client` (Sections 3 to 7) and serves
-`frontend/web` at `/static/`, the page at `/`, the accent colours at `/theme.css` (Section 9) and the WebSocket at
-`/ws`. Settings are shared by every page connected to one gateway, except the views each page shows. The gateway
+`frontend/web` at `/static/`, the page at `/`, the lock-in page at `/lockin` (Section 16.5), the accent colours at
+`/theme.css` (Section 9) and the WebSocket at `/ws`. Settings are shared by every page connected to one gateway, except the views each page shows. The gateway
 uses tone 0 of the generator; other clients can use tones 1 to 3.
 
 **Page to gateway**: text messages, one JSON object each, with a `type` field. Fields left out keep their value.
@@ -338,14 +339,16 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 to 50) |
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone` or `mls`), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s) |
-| `views` | `scope`, `spectrum`, `spectrogram` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with all three |
+| `views` | `scope`, `spectrum`, `spectrogram`, `lockin` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `lockin` is sent only to a page that asks for it, and a `views` message without the field leaves it off |
 | `run` | `running` (false: the gateway stops sending traces) |
+| `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none), `window` (statistics window, s); for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
 
 | `type` | When | Fields |
 |---|---|---|
 | `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one) |
+| `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply) |
 | `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `band_hz`; Section 18) |
 
 With the engine's results, the scope and spectrum messages carry the engine's values unchanged (Section 10: the
@@ -362,12 +365,18 @@ header, little-endian:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 spectrogram rows, 4 lock-in stream frames |
 | 4 | `channels` | 32-bit unsigned | Channels in the message |
 | 8 | `points` | 32-bit unsigned | Values per channel |
 | 12 | `flags` | 32-bit unsigned | Bit 0: the values are minimum-maximum pairs (`points` is then twice the pixel count); bit 1, spectrum: the last row is the cross-spectrum of the pair (`channels` counts it) |
 | 16 | `x0` | 64-bit float | Scope: time of the first value in s, relative to the trigger; spectrum: frequency of the first bin in Hz |
 | 24 | `dx` | 64-bit float | Spacing of the values in s or Hz |
+
+A lock-in message (kind 4) carries the lock-in stream's new frames as the gateway's reader got them: `channels` is
+16 ($X$ and $Y$ of demodulators 1 to 8, in that order, Section 16.2), `points` the frames, `x0` the first frame's
+lock-in index divided by the output rate (s), `dx` the frame interval; it is followed by 16 × `points` 32-bit floats,
+channel after channel, in FS rms. Consecutive messages join without a gap unless the reader lost frames; a smaller
+`x0` than the last one received means a new lock-in stream (a new output rate).
 
 For a scope or a spectrum the header is followed by `channels` × `points` 32-bit floats, channel after channel:
 sample values (full scale = 1) for the scope, dB relative to full scale for the spectrum. The cross-spectrum row holds
@@ -960,6 +969,18 @@ statistics window; an auto-phase button; and, per PLL, its state (locked or not,
 frequency and phase error. Its plots are a strip chart of the lock-in stream ($X$ and $Y$, or $R$ and $\theta$, against
 time) and optionally a polar plot of $X$ against $Y$. The gateway reads the snapshot at the readout rate and sends the
 lock-in stream to the page in binary chunks; the message kinds and fields are the front end's to define in Section 8.
+
+As built, the lock-in has its own page, `frontend/web/lockin.html` with `lockin.js`, served at `/lockin` and linked
+from the header of the scope and spectrum page. Both pages connect to the same gateway, so the settings are the same
+in both and the two can be open side by side; the lock-in page asks for the `lockin` view only and receives no scope,
+spectrum or spectrogram traces. Its messages are the `lockin` rows of Section 8. The page holds a readout table (one
+row per demodulator that is on: $R$ in FS rms and dBFS, $\theta$, $X$, $Y$, the statistics window's mean and standard
+deviation, reference frequency, ENBW, input and reference, and the state in the status colours: settled, settling,
+overload or no reference), a line per PLL that is on (locked or not, frequency, phase error, amplitude, time locked), a
+strip chart of the time span set (30 s at first; at most 100 000 frames are kept) ($R$, $X$ and $Y$, or $\theta$), an $X$-$Y$ plot of the same span with equal scales,
+and a side column with one demodulator's settings (chosen by number; the controls that do not apply are disabled),
+the output rate, the PLL settings and the plot choices. Auto-phase writes the new offset into the phase field. The
+page's plot helpers are its own copy of those of `app.js`, so that the two pages change independently.
 
 ## 17. Windows' processing on a shared-mode input
 
