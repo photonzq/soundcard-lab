@@ -1,0 +1,216 @@
+// Commands through shared memory (notes/framework/interfaces.md, Sections 4 and 5): a header, a table of clients and a
+// ring of fixed 256-byte command records in the command mapping. Any client may write a record; the engine executes
+// them in order. A client reserves a record with one atomic fetch-and-add, writes it, and then stores its sequence
+// number; the engine writes the result into the record and stores its status. Nothing here allocates or blocks.
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <new>
+
+constexpr char kMagicCommand[8] = {'S', 'C', 'M', 'C', 'M', 'D', '0', '1'};
+constexpr uint32_t kCommandLayoutVersion = 1;
+constexpr uint32_t kCommandRecords = 256;  // a power of two
+constexpr uint32_t kClientSlots = 16;
+
+enum CommandCode : uint32_t {
+    CMD_PING = 1,
+    CMD_TONE_SET = 20,
+    CMD_TONE_OFF = 21,
+    CMD_SHUTDOWN = 99,
+};
+
+enum CommandStatus : uint32_t {
+    CS_PENDING = 0,
+    CS_DONE = 1,
+    CS_FAILED = 2,
+    CS_ABANDONED = 3,
+    CS_UNKNOWN = 4,
+};
+
+struct CommandHeader {
+    char magic[8];  // kMagicCommand
+    uint32_t layout_version;
+    uint32_t record_capacity;
+    uint32_t client_capacity;
+    uint32_t reserved;
+    uint64_t total_bytes;
+    uint64_t clients_offset;
+    uint64_t records_offset;
+    uint64_t reserved2[2];
+    alignas(64) std::atomic<uint64_t> reserved_count;  // records reserved by clients
+    alignas(64) std::atomic<uint64_t> done_count;      // records the engine has finished
+};
+
+struct ClientSlot {
+    std::atomic<uint32_t> in_use;  // 0 free, 1 claimed
+    uint32_t pid;
+    std::atomic<uint64_t> heartbeat;  // incremented by the client at least every 500 ms
+    char name[48];
+};
+static_assert(sizeof(ClientSlot) == 64, "the client slot is 64 bytes");
+
+struct CommandRecord {
+    std::atomic<uint64_t> seq;     // record number + 1 once written; 0 while the client writes it
+    std::atomic<uint32_t> status;  // CommandStatus
+    uint32_t client;
+    uint32_t code;    // CommandCode
+    uint32_t target;  // stream slot or tone number
+    int32_t result_code;
+    uint32_t reserved;
+    double args[8];
+    int64_t iargs[4];
+    double results[4];
+    char text[64];
+    char reply[32];
+};
+static_assert(sizeof(CommandRecord) == 256, "the command record is 256 bytes");
+
+constexpr uint64_t kCommandPage = 4096;
+
+inline uint64_t command_clients_offset() { return kCommandPage; }
+inline uint64_t command_records_offset() { return 2 * kCommandPage; }
+inline uint64_t command_total_bytes() {
+    uint64_t end = command_records_offset() + uint64_t{kCommandRecords} * sizeof(CommandRecord);
+    return (end + kCommandPage - 1) / kCommandPage * kCommandPage;
+}
+
+struct CommandViews {
+    CommandHeader* hdr;
+    ClientSlot* clients;
+    CommandRecord* recs;
+};
+
+// Engine: place the structures in fresh, zeroed memory of at least command_total_bytes().
+inline bool command_init(void* base, uint64_t bytes, CommandViews* v) {
+    if (bytes < command_total_bytes()) return false;
+    char* b = static_cast<char*>(base);
+    CommandHeader* h = new (b) CommandHeader();
+    std::memcpy(h->magic, kMagicCommand, 8);
+    h->layout_version = kCommandLayoutVersion;
+    h->record_capacity = kCommandRecords;
+    h->client_capacity = kClientSlots;
+    h->total_bytes = command_total_bytes();
+    h->clients_offset = command_clients_offset();
+    h->records_offset = command_records_offset();
+    ClientSlot* cl = reinterpret_cast<ClientSlot*>(b + h->clients_offset);
+    for (uint32_t i = 0; i < kClientSlots; ++i) new (&cl[i]) ClientSlot();
+    CommandRecord* r = reinterpret_cast<CommandRecord*>(b + h->records_offset);
+    for (uint32_t i = 0; i < kCommandRecords; ++i) new (&r[i]) CommandRecord();
+    v->hdr = h;
+    v->clients = cl;
+    v->recs = r;
+    return true;
+}
+
+// Client: check and view an existing command mapping.
+inline bool command_attach(void* base, uint64_t bytes, CommandViews* v) {
+    char* b = static_cast<char*>(base);
+    CommandHeader* h = reinterpret_cast<CommandHeader*>(b);
+    if (bytes < sizeof(CommandHeader) || std::memcmp(h->magic, kMagicCommand, 8) != 0 ||
+        h->layout_version != kCommandLayoutVersion || h->total_bytes > bytes)
+        return false;
+    v->hdr = h;
+    v->clients = reinterpret_cast<ClientSlot*>(b + h->clients_offset);
+    v->recs = reinterpret_cast<CommandRecord*>(b + h->records_offset);
+    return true;
+}
+
+// ---- client side ----------------------------------------------------------------------------------------------------
+
+// Claim a free client slot; returns its number or -1.
+inline int command_claim_client(CommandViews* v, uint32_t pid, const char* name) {
+    for (uint32_t i = 0; i < v->hdr->client_capacity; ++i) {
+        uint32_t expected = 0;
+        if (v->clients[i].in_use.compare_exchange_strong(expected, 1, std::memory_order_acq_rel)) {
+            v->clients[i].pid = pid;
+            std::memset(v->clients[i].name, 0, sizeof(v->clients[i].name));
+            std::strncpy(v->clients[i].name, name, sizeof(v->clients[i].name) - 1);
+            v->clients[i].heartbeat.fetch_add(1, std::memory_order_release);
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+inline void command_client_beat(CommandViews* v, int client) {
+    v->clients[client].heartbeat.fetch_add(1, std::memory_order_release);
+}
+
+inline void command_release_client(CommandViews* v, int client) {
+    v->clients[client].in_use.store(0, std::memory_order_release);
+}
+
+// Send a command: copy the fields of *proto (code, target, args, iargs, text) into a reserved record and commit it.
+// Returns false if the ring is full. *number receives the record number for command_wait.
+inline bool command_submit(CommandViews* v, uint32_t client, const CommandRecord* proto, uint64_t* number) {
+    const uint64_t cap = v->hdr->record_capacity;
+    if (v->hdr->reserved_count.load(std::memory_order_acquire) - v->hdr->done_count.load(std::memory_order_acquire) >=
+        cap)
+        return false;
+    uint64_t i = v->hdr->reserved_count.fetch_add(1, std::memory_order_acq_rel);
+    CommandRecord* r = &v->recs[i & (cap - 1)];
+    r->seq.store(0, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    r->status.store(CS_PENDING, std::memory_order_relaxed);
+    r->client = client;
+    r->code = proto->code;
+    r->target = proto->target;
+    r->result_code = 0;
+    std::memcpy(r->args, proto->args, sizeof(r->args));
+    std::memcpy(r->iargs, proto->iargs, sizeof(r->iargs));
+    std::memset(r->results, 0, sizeof(r->results));
+    std::memcpy(r->text, proto->text, sizeof(r->text));
+    std::memset(r->reply, 0, sizeof(r->reply));
+    r->seq.store(i + 1, std::memory_order_release);
+    *number = i;
+    return true;
+}
+
+// Poll a submitted command once: returns its status (CS_PENDING while the engine has not finished it) and copies the
+// record into *out when it is finished.
+inline uint32_t command_poll(CommandViews* v, uint64_t number, CommandRecord* out) {
+    CommandRecord* r = &v->recs[number & (v->hdr->record_capacity - 1)];
+    uint32_t st = r->status.load(std::memory_order_acquire);
+    if (st == CS_PENDING || r->seq.load(std::memory_order_relaxed) != number + 1) return CS_PENDING;
+    out->status.store(st, std::memory_order_relaxed);
+    out->result_code = r->result_code;
+    std::memcpy(out->results, r->results, sizeof(out->results));
+    std::memcpy(out->reply, r->reply, sizeof(out->reply));
+    return st;
+}
+
+// ---- engine side ----------------------------------------------------------------------------------------------------
+
+// The next command to execute, or null. A reserved record that is still unwritten after abandon_ms is marked abandoned
+// and skipped. *since_ms holds the time at which the engine started waiting for the current record (0: not waiting).
+inline CommandRecord* command_next(CommandViews* v, uint64_t now_ms, uint64_t abandon_ms, uint64_t* since_ms,
+                                   uint64_t* number) {
+    CommandHeader* h = v->hdr;
+    for (;;) {
+        uint64_t n = h->done_count.load(std::memory_order_relaxed);
+        if (n == h->reserved_count.load(std::memory_order_acquire)) {
+            *since_ms = 0;
+            return nullptr;
+        }
+        CommandRecord* r = &v->recs[n & (h->record_capacity - 1)];
+        if (r->seq.load(std::memory_order_acquire) == n + 1) {
+            *since_ms = 0;
+            *number = n;
+            return r;
+        }
+        if (*since_ms == 0) *since_ms = now_ms;
+        if (now_ms - *since_ms < abandon_ms) return nullptr;
+        r->status.store(CS_ABANDONED, std::memory_order_release);
+        h->done_count.store(n + 1, std::memory_order_release);
+        *since_ms = 0;
+    }
+}
+
+// The engine has executed the command: publish its status and move on.
+inline void command_finish(CommandViews* v, CommandRecord* r, uint64_t number, uint32_t status) {
+    r->status.store(status, std::memory_order_release);
+    v->hdr->done_count.store(number + 1, std::memory_order_release);
+}

@@ -84,3 +84,18 @@ if(WIN32)
     add_executable(loopback_probe apps/loopback_probe.cpp)
     target_link_libraries(loopback_probe PRIVATE engine_win)
 endif()
+
+# The command path (notes/framework/interfaces.md): render-time tone changes in the core, the command and directory
+# mappings, the helper library for clients without atomic operations of their own, the engine executable, the layout
+# dump for clients in other languages, and the checks of the command path.
+target_sources(engine_core PRIVATE src/gen_commands.cpp)
+add_library(shm_access SHARED src/shm_access.cpp)
+add_executable(command_checks checks/command_checks.cpp)
+target_link_libraries(command_checks PRIVATE engine_core)
+if(WIN32)
+    target_sources(engine_win PRIVATE src/engine_dir.cpp)
+    add_executable(engine apps/engine_main.cpp)
+    target_link_libraries(engine PRIVATE engine_win)
+    add_executable(layout_dump tools/layout_dump.cpp)
+    target_link_libraries(layout_dump PRIVATE engine_win)
+endif()

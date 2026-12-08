@@ -1,5 +1,7 @@
 #include "output.h"
 
+#include "gen_commands.h"
+
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -18,6 +20,7 @@ bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, ui
     o->scratch = static_cast<float*>(std::malloc(static_cast<size_t>(largest_write) * channels * sizeof(float)));
     o->clip_reported = false;
     o->session = 0;
+    o->commands = nullptr;
     std::atomic<uint64_t>* all[] = {&o->counters.packets, &o->counters.frames, &o->counters.underruns,
                                     &o->counters.skipped_frames, &o->counters.clipped_samples};
     for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
@@ -39,6 +42,7 @@ static void bump(std::atomic<uint64_t>* a, uint64_t n = 1) {
 const float* output_render(Output* o, uint32_t frames, uint64_t play_position, uint64_t qpc_100ns, uint32_t flags) {
     if (frames > o->largest_write) frames = static_cast<uint32_t>(o->largest_write);
     const uint64_t n0 = ring_write_count(o->ring);
+    if (o->commands != nullptr) gen_commands_apply(o->commands, o->gen, n0);
     gen_render(o->gen, n0, frames, o->scratch);
     // The level limit: no sample leaves beyond it, whatever the settings.
     uint64_t clipped = 0;

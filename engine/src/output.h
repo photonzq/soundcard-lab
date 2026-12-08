@@ -39,6 +39,9 @@ struct Output {
     bool clip_reported;
     uint32_t session;
     OutputCounters counters;
+    // Changes while the stream plays (gen_commands.h): null unless the engine executable sets it; output_render applies
+    // the queue at the first index of each block, before rendering (notes/framework/interfaces.md, Section 6).
+    struct GenCommandQueue* commands;
 };
 
 bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, uint32_t stream_id, uint32_t channels,
