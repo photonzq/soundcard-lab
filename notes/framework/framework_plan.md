@@ -2260,8 +2260,9 @@ interface offers it, brings the filters close to the curves across the audio ban
 the curves between 1 and 20 kHz at three sample rates. Drawing and numbers: `scripts_archive/fig_meters.py`.*
 
 **Calibration adds one offset per channel.** The meters stay in full-scale units. A calibration maps them to physical
-units later without touching the engine. With an acoustic calibrator of 94 dB SPL (1 Pa rms, $20 \log_{10}(1/(20\
-\mu\mathrm{Pa})) = 93.98$ dB) on the microphone and the meter reading $L_\mathrm{cal}$ on its channel,
+units later without touching the engine. With an acoustic calibrator of 94 dB SPL (1 Pa rms,
+$20 \log_{10}(1\ \mathrm{Pa}/20\ \mu\mathrm{Pa}) = 93.98$ dB) on the microphone and the meter reading $L_\mathrm{cal}$ on
+its channel,
 
 $$
 L_\mathrm{SPL} = L + \left(94\ \mathrm{dB} - L_\mathrm{cal}\right) \tag{40}
