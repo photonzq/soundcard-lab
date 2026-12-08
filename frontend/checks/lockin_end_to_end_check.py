@@ -145,7 +145,9 @@ async def run(args):
             check("after auto-phase: theta (deg)", math.degrees(d["phase"]), 0.0, 5.0)
             print("PLL 1 on input 1, starting 1 % off the tone; demodulator 3 referenced to PLL 1")
             msg = await page.message_after(action="pll_set", index=0, settings={
-                "channel": 0, "f_start": args.freq * 1.01, "bandwidth": 10.0, "lock_limit": 0.05,
+                # lock limit 0.5 rad rms: through a noisy room the phase error of a -57 dBFS tone stays between
+                # 0.12 and 0.42 rad rms while the frequency is right (the user lowered it from 0.05)
+                "channel": 0, "f_start": args.freq * 1.01, "bandwidth": 10.0, "lock_limit": 0.5,
                 "min_amplitude": 1e-4})
             print("  gateway:", msg)
             for _ in range(20):  # the PLL's state every half second until it locks
@@ -160,7 +162,8 @@ async def run(args):
             q = page.snap["plls"][0]
             print(f"  PLL: {q['freq_hz']:.6f} Hz, phase error {q['phase_err']:.3g} rad rms")
             # the output and input clocks of the two devices may differ by up to about 100 ppm
-            check("PLL frequency (Hz)", q["freq_hz"], args.freq, 1e-4 * args.freq + 0.05)
+            # 0.5 Hz: through a noisy room the locked loop's frequency wanders by a few tenths of a hertz
+            check("PLL frequency (Hz)", q["freq_hz"], args.freq, 0.5)
             await page.message_after(action="set", index=2, rate=100, settings=dict(DEMOD, ref="pll", ref_index=0))
             d3 = await page.settled(2, 5)
             d2 = page.snap["demods"][1]

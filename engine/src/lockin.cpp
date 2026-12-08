@@ -60,6 +60,8 @@ static double min_rate(const Demodulator* d) {
     return std::sqrt(std::pow(100.0, 2.0 / n) - 1.0) / (kPi * d->cfg.tau);
 }
 
+static uint32_t stats_outputs(const LockinBank* k, double window);
+
 static void choose_D(LockinBank* k) {
     double need = k->requested_rate;
     for (uint32_t j = 0; j < kMaxDemods; ++j) {
@@ -81,9 +83,7 @@ static void choose_D(LockinBank* k) {
     for (uint32_t j = 0; j < kMaxDemods; ++j) {
         Demodulator* d = &k->d[j];
         if (!d->enabled) continue;
-        uint32_t nw = static_cast<uint32_t>(std::llround(d->cfg.stats_window * k->fs / k->D));
-        if (nw < 2) nw = 2;
-        if (nw > (1u << 20)) nw = 1u << 20;
+        const uint32_t nw = stats_outputs(k, d->cfg.stats_window);
         if (nw != d->nw || !d->hist) {
             std::free(d->hist);
             d->hist = static_cast<double*>(std::calloc(2 * static_cast<size_t>(nw), sizeof(double)));
@@ -308,6 +308,42 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
         }
     }
     return count;
+}
+
+// The history length, in outputs, of a statistics window at the bank's output rate.
+static uint32_t stats_outputs(const LockinBank* k, double window) {
+    uint32_t nw = static_cast<uint32_t>(std::llround(window * k->fs / k->D));
+    if (nw < 2) nw = 2;
+    if (nw > (1u << 20)) nw = 1u << 20;
+    return nw;
+}
+
+void lockin_set_stats(LockinBank* k, double window, bool reset) {
+    for (uint32_t j = 0; j < kMaxDemods; ++j) {
+        Demodulator* d = &k->d[j];
+        if (!d->enabled) continue;
+        if (window > 0.0) {
+            d->cfg.stats_window = window;
+            const uint32_t nw = stats_outputs(k, window);
+            if (nw != d->nw || !d->hist) {
+                double* h = static_cast<double*>(std::calloc(2 * static_cast<size_t>(nw), sizeof(double)));
+                if (!h) continue;  // out of memory: the old window stays
+                // the newest outputs that fit, oldest first, at the start of the new history
+                const uint32_t m = d->hist ? (d->hcount < nw ? d->hcount : nw) : 0;
+                for (uint32_t q = 0; q < m; ++q) {
+                    const uint32_t src = (d->hpos + d->nw - m + q) % d->nw;
+                    h[2 * q] = d->hist[2 * src];
+                    h[2 * q + 1] = d->hist[2 * src + 1];
+                }
+                std::free(d->hist);
+                d->hist = h;
+                d->nw = nw;
+                d->hcount = m;
+                d->hpos = m % nw;
+            }
+        }
+        if (reset) d->hpos = d->hcount = 0;
+    }
 }
 
 void lockin_stats(const LockinBank* k, uint32_t j, double* mx, double* my, double* sx, double* sy) {

@@ -85,11 +85,13 @@ async def run(args):
         if d["source"] != "measured":
             task.cancel()
             return
-        check_at_least("peak over the next peak", d["ratio"], 3.0)
+        check_at_least("peak over the next peak (the gateway's acceptance ratio)", d["ratio"], 2.0)
         print(f"  offset {d['frames']:.3f} frames, coarse {d['coarse']:.1f}, quality {d['quality']:.3f}")
         outside = d["outside_ms"]
         print(f"  beyond the time stamps {outside:.2f} ms (Table 27 on this laptop: 26.0 to 98.6 ms)")
-        check("beyond the time stamps within 0 to 200 ms (1 = yes)", float(0.0 < outside < 200.0), 1.0, 0)
+        # from -5 ms: the coarse offset from the time stamps carries about a millisecond of uncertainty (one session
+        # gave -1.1 ms, repeatably); a wrong peak lies hundreds of milliseconds away
+        check("beyond the time stamps within -5 to 200 ms (1 = yes)", float(-5.0 < outside < 200.0), 1.0, 0)
         check("loop estimate = queue + beyond the time stamps + 4 ms (ms)", d["loop_ms"],
               d["queue_ms"] + d["outside_ms"] + 4.0, 1e-6)
         check("crossover = 45 deg / (360 deg loop) (Hz)", d["crossover_hz"], 45.0 / (360.0 * d["loop_ms"] * 1e-3),

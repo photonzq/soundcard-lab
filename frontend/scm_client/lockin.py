@@ -8,6 +8,8 @@ from .reader import StreamReader
 RES_LOCKIN = 4
 MAX_DEMODS, MAX_PLLS, COLUMNS = 8, 2, 16
 CMD_LOCKIN_SET, CMD_LOCKIN_OFF, CMD_LOCKIN_AUTOPHASE, CMD_LOCKIN_RESET, CMD_PLL_SET, CMD_PLL_OFF = 50, 51, 52, 53, 54, 55
+# every demodulator's statistics window (args[0], s; 0 keeps it) and, iargs[0] bit 0, a new start of the statistics
+CMD_LOCKIN_STATS = 65
 # Feedback (interfaces.md, Section 16.6): fast demodulators in the capture thread, the controller in the render thread
 CMD_FAST_SET, CMD_FAST_OFF, CMD_CTL_SET, CMD_CTL_OFF = 56, 57, 58, 59
 MAX_FAST = 2

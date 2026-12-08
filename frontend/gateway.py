@@ -59,7 +59,11 @@ DELTA_WINDOWS_S = (0.25, 1.0)  # search round the coarse offset, widened when th
 DELTA_GUARD_S = 0.002  # lags within this of the peak belong to it: through the room the same sound arrives again
 # 0.5 to 1 ms later (a loudspeaker's ringing, a reflection a few tens of centimetres longer), which a narrower guard
 # would count as a competing peak; a cable gives one clean peak either way
-DELTA_ACCEPT_RATIO = 3.0  # the peak over the next peak, at least
+# The peak over the next peak, at least. Lowered from 3 to 2 by the user's decision for a noisy room: through the room
+# correct measurements (each 5 to 9 ms beyond the time stamps, repeatable within 0.1 frame in one session) had ratios
+# 2.07, 2.15, 2.21 and 3.62, and the one wrong measurement (668 ms before the time stamps) 1.01. A loopback cable gives
+# ratios far above either.
+DELTA_ACCEPT_RATIO = 2.0
 DELTA_SEED = 4321
 RMS_KINDS = ("white", "pink", "periodic")  # their level is an rms value; the others' a peak value
 SEND_QUEUE = 64  # messages waiting for one page, about two seconds of its traces; beyond that it misses messages
@@ -220,6 +224,8 @@ class Gateway:
                            "plls": [{"on": False, "channel": 0, "f_start": 1000.0, "bandwidth": 10.0,
                                    "lock_limit": 0.05, "min_amplitude": 1e-4} for _ in range(LK.MAX_PLLS)],
                            "rate": 100.0, "message": "",
+                           # one statistics window for all demodulators (s): the page's strip-chart span
+                           "stats_window": 30.0,
                            # feedback (Section 16.6): the fast demodulators and the controller
                            "fast": [{"on": False, "input": 0, "ref": "generator", "tone": 0, "freq_hz": 1000.0,
                                      "harmonic": 1, "phase_deg": 0.0, "poles": 1, "tau": 0.005}
@@ -995,7 +1001,8 @@ class Gateway:
     async def _lockin_message(self, m):
         """Page message {type: \"lockin\", action, index, settings}: action set, off, autophase or reset for
         demodulator `index`, pll_set or pll_off for PLL `index` (commands 50 to 55), fast_set or fast_off for fast
-        demodulator `index`, ctl_set or ctl_off for the controller (commands 56 to 59)."""
+        demodulator `index`, ctl_set or ctl_off for the controller (commands 56 to 59), stats with `window` (s) and
+        `reset` for every demodulator's statistics (command 65)."""
         c = self.lockin_cfg
         act = m.get("action")
         j = int(_num(m.get("index"), 0))
@@ -1004,11 +1011,23 @@ class Gateway:
             c["rate"] = max(1.0, _num(m.get("rate"), c["rate"]))
         if "history_s" in m:  # the length of the lock-in history kept for download (scm_client.filesweb)
             self.files.set_lockin_history(_num(m["history_s"], self.files.lockin_history.seconds))
-        if act in ("set", "off", "autophase", "reset") and 0 <= j < LK.MAX_DEMODS:
+        if act == "stats":  # the statistics window of all demodulators, and a new start of the statistics
+            window = _num(m.get("window"), 0.0)
+            window = window if window > 0 else 0.0
+            reset = bool(m.get("reset"))
+            r = await self._cmd(LK.CMD_LOCKIN_STATS, 0, (window,), (1 if reset else 0,))
+            if self._ok(r) or r.get("reply") == "no lock-in":  # with no demodulator running the setting is kept
+                if window > 0:
+                    c["stats_window"] = window
+                    for d in c["demods"]:
+                        d["window"] = window
+            c["message"] = f"statistics: {r['reply']}"
+        elif act in ("set", "off", "autophase", "reset") and 0 <= j < LK.MAX_DEMODS:
             d = c["demods"][j]
             for k, v in st.items():
                 if k in d and k != "on":
                     d[k] = v if isinstance(d[k], str) else type(d[k])(_num(v, d[k]))
+            d["window"] = c["stats_window"]  # one window for all: the statistics setting, not the demodulator's
             if act == "set":
                 args, iargs = LK.demod_command(dict(d, rate=c["rate"]))
                 r = await self._cmd(LK.CMD_LOCKIN_SET, j, args, iargs)

@@ -41,6 +41,9 @@ enum CommandCode : uint32_t {
     CMD_LOCKIN_RESET = 53,
     CMD_PLL_SET = 54,
     CMD_PLL_OFF = 55,
+    // The statistics of every demodulator: args[0] the window (s; 0 keeps it), iargs[0] bit 0 starts them again.
+    // The filters keep running; a window that changes keeps the newest outputs that fit.
+    CMD_LOCKIN_STATS = 65,
     // Feedback (Section 16.6): fast demodulators in the capture thread, the controller in the render thread.
     CMD_FAST_SET = 56,
     CMD_FAST_OFF = 57,

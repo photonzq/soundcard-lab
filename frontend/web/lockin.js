@@ -245,8 +245,7 @@ function settings() {
             ref: $("li-ref").value, ref_index: parseInt($("li-refn").value, 10) - 1, freq_hz: num("li-freq", 1000),
             harmonic: Math.max(1, Math.round(num("li-harm", 1))), phase_deg: num("li-phase", 0),
             poles: parseInt($("li-poles").value, 10), tau: num("li-tau", 0.1),
-            periods: Math.max(1, Math.round(num("li-periods", 1))), ratio_to: parseInt($("li-ratio").value, 10),
-            window: num("li-window", 1)};
+            periods: Math.max(1, Math.round(num("li-periods", 1))), ratio_to: parseInt($("li-ratio").value, 10)};
 }
 
 function sendDemod(action, extra) {
@@ -271,7 +270,6 @@ function loadDemod(j) {
     $("li-ref").value = d.ref; $("li-refn").value = d.ref_index + 1; $("li-freq").value = d.freq_hz;
     $("li-harm").value = d.harmonic; $("li-phase").value = +d.phase_deg.toFixed(3); $("li-poles").value = d.poles;
     $("li-tau").value = d.tau; $("li-periods").value = Math.max(1, d.periods); $("li-ratio").value = d.ratio_to;
-    $("li-window").value = d.window;
     loaded = j;
     lastPhase = d.phase_deg;
     fields();
@@ -328,6 +326,36 @@ function describe(j) {
         (d.ratio_to >= 0 ? `, ratio to ${d.ratio_to + 1}` : "") + (dp ? `; ${dp}` : "");
 }
 
+// The engine's statistics of each demodulator that is on: mean and standard deviation of X and Y over its statistics
+// window, which follows the strip chart's time span (the gateway's stats_window); Clear starts them again.
+function showStats(m) {
+    const tb = $("li-stats");
+    tb.textContent = "";
+    for (let j = 0; j < LI_DEMODS; j++) {
+        const d = m.demods[j];
+        if (!d.enabled) continue;
+        const tr = document.createElement("tr");
+        for (const [text, cls] of [[`${j + 1}`, ""], [sciText(d.mean_x), "num"], [sciText(d.std_x), "num"],
+                                   [sciText(d.mean_y), "num"], [sciText(d.std_y), "num"], ["", ""]]) {
+            const td = document.createElement("td");
+            td.textContent = text;
+            if (cls) td.className = cls;
+            tr.appendChild(td);
+        }
+        tb.appendChild(tr);
+    }
+    const w = cfg && cfg.stats_window ? cfg.stats_window : num("li-span", 30);
+    $("li-stats-head").textContent = `engine statistics over ${+w.toFixed(3)} s, or since Clear or Set if that is shorter; ` +
+        (isRatio(firstOn()) ? "ratio" : "FS rms");
+}
+const firstOn = () => { const on = enabled(); return on.length ? on[0] : 0; };
+
+// The time span is also the engine's statistics window: a change goes to the gateway, and the gateway's value (set
+// from any page) is shown here unless the field is being edited.
+function sendStatsWindow() {
+    send({type: "lockin", action: "stats", window: Math.max(1, num("li-span", 30))});
+}
+
 function showState(m) {
     const st = $("status");
     st.textContent = m.status;
@@ -338,6 +366,10 @@ function showState(m) {
     if (loaded < 0 || cfg.demods[j].phase_deg !== lastPhase) loadDemod(j);  // the first state, or after auto-phase
     if (pllLoaded < 0) loadPll(pllIndex());
     if (!$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
+    if (cfg.stats_window && document.activeElement !== $("li-span") && num("li-span", 30) !== cfg.stats_window) {
+        $("li-span").value = cfg.stats_window;
+        requestDraw();
+    }
     $("li-msg").textContent = cfg.message || "";
     showHistory();
     delta = m.delta || null;
@@ -431,8 +463,7 @@ function showSnapshot(m) {
         // reference and ENBW in hertz with 4 (interfaces.md, Section 9)
         const cells = [[`${j + 1}`, ""], [sciText(d.r), "num"], [fixedText(dbOf(d.r), 2), "num"],
                        [fixedText(deg(d.phase), 2), "num"], [sciText(d.x), "num"], [sciText(d.y), "num"],
-                       [`${sciText(d.mean_x)} +/- ${sciText(d.std_x, 1)}`, "num"],
-                       [`${sciText(d.mean_y)} +/- ${sciText(d.std_y, 1)}`, "num"], [fixedText(d.ref_hz, 4), "num"],
+                       [fixedText(d.ref_hz, 4), "num"],
                        [fixedText(d.enbw, 4), "num"],
                        [unit, ""], [describe(j), engineOnly(j) || deltaProblem(j) ? "status-warning" : ""], [st[0], st[1]]];
         const tr = document.createElement("tr");
@@ -446,9 +477,10 @@ function showSnapshot(m) {
     }
     if (!any) {
         const tr = document.createElement("tr"), td = document.createElement("td");
-        td.colSpan = 13; td.className = "small"; td.textContent = "No demodulator is on: set one in the panel on the right.";
+        td.colSpan = 11; td.className = "small"; td.textContent = "No demodulator is on: set one in the panel on the right.";
         tr.appendChild(td); tb.appendChild(tr);
     }
+    showStats(m);
     // (1) the gateway's settings against the engine: demodulators the engine runs that the gateway does not know, and
     // ones the gateway thinks are on that the engine does not run (the engine was restarted)
     const unknown = [], gone = [];
@@ -906,9 +938,11 @@ $("li-hold").addEventListener("click", () => {
 $("li-clear").addEventListener("click", () => {
     histClear();
     stripAuto = polarAuto = null;  // the axes start afresh with the new history
+    send({type: "lockin", action: "stats", reset: true});  // and the engine's statistics
     requestDraw();
 });
 ["li-quantity", "li-span", "li-persist", "li-fade"].forEach(id => $(id).addEventListener("change", requestDraw));
+$("li-span").addEventListener("change", sendStatsWindow);
 fields();
 connect();
 requestDraw();

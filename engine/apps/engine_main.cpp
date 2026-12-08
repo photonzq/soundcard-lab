@@ -70,6 +70,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_LOCKIN_OFF: return "LOCKIN_OFF";
     case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
     case CMD_LOCKIN_RESET: return "LOCKIN_RESET";
+    case CMD_LOCKIN_STATS: return "LOCKIN_STATS";
     case CMD_PLL_SET: return "PLL_SET";
     case CMD_PLL_OFF: return "PLL_OFF";
     case CMD_FAST_SET: return "FAST_SET";
@@ -1130,6 +1131,25 @@ int main(int argc, char** argv) {
                     lockin_keep[j].c.phase_offset = r->results[0];
                     reply(r, 0, "phase offset set");
                 }
+                live_lockin_snapshot(&live);
+                break;
+            }
+            case CMD_LOCKIN_STATS: {  // every demodulator's statistics window, and a new start of the statistics
+                if (!live_ready || !live.lockin_on) {
+                    fail(r, &status, 1, "no lock-in");
+                    break;
+                }
+                const double window = r->args[0];
+                const bool reset = (r->iargs[0] & 1) != 0;
+                if (!(window >= 0.0) || window > 1e6) {
+                    fail(r, &status, 2, "statistics window out of range");
+                    break;
+                }
+                lockin_set_stats(live_lockin(&live), window, reset);
+                if (window > 0.0)  // a demodulator set again after a stream reopens keeps the window
+                    for (uint32_t j = 0; j < kMaxDemods; ++j) lockin_keep[j].c.stats_window = window;
+                reply(r, 0, reset ? (window > 0.0 ? "statistics window set and started again" : "statistics started again")
+                                  : "statistics window set");
                 live_lockin_snapshot(&live);
                 break;
             }
