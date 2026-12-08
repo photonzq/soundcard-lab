@@ -418,7 +418,10 @@ function connect() {
             pending = false;
             if (m.ok && m.action === "start" && m.run > status.run)
                 showStatus({run: m.run, phase: "aligning", done: 0, total: m.total, message: m.message});
-            else if (!m.ok) {
+            else if (m.ok && m.action === "cancel") {
+                message.textContent = m.message;
+                message.className = "small";
+            } else if (!m.ok) {
                 message.textContent = m.message;
                 message.className = "small status-error";
             }

@@ -241,7 +241,8 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
             case GC_FRA_STOP:
                 if (q->slot_source[kFraSourceSlot] >= 0) {
                     Source& source = g->src[q->slot_source[kFraSourceSlot]];
-                    if (source.stop_index == UINT64_MAX) source.stop_index = index;
+                    if (source.start_index >= index) source.ramp_frames = 0;
+                    if (source.stop_index > index) source.stop_index = index;
                     q->slot_source[kFraSourceSlot] = -1;
                 }
                 break;

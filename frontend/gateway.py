@@ -871,6 +871,8 @@ class Gateway:
             return
         if action == "cancel":
             reply = await self._cmd(L.CMD_FRA_CANCEL)
+            if self._ok(reply) and not self.fra_polling and self.results is not None and "fra" in self.results.slots:
+                self._spawn(self._poll_fra())
         elif action == "start":
             args = tuple(_num(m.get(k), 0.0) for k in ("low_hz", "high_hz", "dbfs"))
             swept = m.get("method") == "impulse"
