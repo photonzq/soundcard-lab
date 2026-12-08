@@ -210,3 +210,97 @@ table.counters th {
 table.counters th.num {
     text-align: right;
 }
+
+/* Links: WinUI's HyperlinkButton uses AccentTextFillColorPrimary in the light theme [U10]. */
+a {
+    color: var(--accent-dark2);
+}
+
+header a {
+    margin-left: auto;
+}
+
+/* The generator page: the block diagram beside the preview of the output. */
+main.generator > .diagram-panel {
+    flex: none;
+    max-width: 50%;
+    overflow: auto;
+}
+
+.diagram {
+    position: relative;
+}
+
+.diagram svg {
+    position: absolute;
+    left: 0;
+    top: 0;
+}
+
+.block {
+    position: absolute;
+    box-sizing: border-box;
+    background: var(--plot);
+    border: 1px solid var(--frame);
+    padding: 4px 8px;
+    overflow: hidden;
+}
+
+.block-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.block-name, .block-title {
+    font-weight: 600;  /* text semibold of the type ramp [U5] */
+}
+
+.block-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* A routing box sits on the crossing of a block's wire and an output's bus. */
+.junction {
+    position: absolute;
+    margin: 0;
+    transform: translate(-50%, -50%);
+}
+
+.bus-label {
+    position: absolute;
+    transform: translateX(-50%);
+}
+
+/* Idle wires in the plot frame's colour; the path of a block that plays in the accent fill colour. */
+.wire {
+    stroke: var(--frame);
+    stroke-width: 1;
+}
+
+.wire.live {
+    stroke: var(--accent-dark1);
+    stroke-width: 2;
+}
+
+.preview-note {
+    margin: 0 0 4px 0;
+}
+
+/* The generator page's settings dialogs are not modal and float where the script places them. */
+dialog.floating {
+    position: fixed;
+    margin: 0;
+}
+
+dialog .form {
+    grid-template-columns: auto 230px;
+}
+
+.dialog-buttons {
+    justify-content: flex-end;
+    margin-top: 12px;
+}

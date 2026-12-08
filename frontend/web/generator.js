@@ -1,0 +1,589 @@
+// The generator page (notes/framework/interfaces.md, Section 8): a block diagram of the engine's generator beside a
+// preview of what the engine gives the output device, in time and in frequency.
+//
+// The diagram has the gateway's tone and the eight sources in a column, one bus per output channel to their right with
+// a check box at each crossing (ticked: the block plays on that output), the sum of each channel held within the
+// engine's level limit, and the output device. A block's On box starts and stops it; its Settings button opens its
+// settings in a dialog. Settings are shared with every page of the gateway, and the diagram is drawn from its state
+// messages, so that pages open side by side agree. The preview arrives as binary messages of kinds 5 and 6. The plot
+// area, the axis helpers and the colour variables come from plot.js.
+"use strict";
+
+const $ = id => document.getElementById(id);
+const KIND_OUT_SCOPE = 5, KIND_OUT_SPECTRUM = 6;
+const SOURCES = 8;
+// Geometry of the diagram in CSS pixels: rows of blocks at the left, a bus per output channel to their right running
+// down through the sum block to the output device.
+const G = {head: 26, row: 62, bw: 250, bh: 54, gap: 44, bus: 52, sumGap: 22, sumH: 62, outGap: 24, outH: 64, right: 12};
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+let ws = null, state = null, synced = false;
+let timeFrame = null, specFrame = null;
+let drawPending = false;
+let built = -1;  // output channels the diagram was built for
+let rows = [];  // row 0: the tone, rows 1 to 8: sources 1 to 8
+let svg = null, sumLines = null, outLines = null, geo = null;
+let editing = null;  // the source number (0 to 7) whose dialog is open
+let note = "";  // what the last refused action was, shown under the diagram
+
+const timePlot = new Plot($("ptime"), 14, requestDraw);
+const freqPlot = new Plot($("pfreq"), 14, requestDraw);
+
+// ---- helpers ------------------------------------------------------------------------------------------------------
+
+function send(obj) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function num(id, d) {
+    const v = parseFloat($(id).value);
+    return isFinite(v) ? v : d;
+}
+
+// Show only the fields that the current choice uses (interfaces.md, Section 9.1, item 2).
+function showFields(attr, value) {
+    document.querySelectorAll(`[data-${attr}]`).forEach(el => { el.hidden = !el.dataset[attr].split(" ").includes(value); });
+}
+
+function esc(t) {
+    return String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
+}
+
+function cell(v, digits) {
+    return v === null || v === undefined ? "–" : Number(v).toFixed(digits).replace("-", "−");
+}
+
+function hz(f) {
+    return f >= 1000 ? `${Number((f / 1000).toPrecision(4))} kHz` : `${Number(Number(f).toPrecision(4))} Hz`;
+}
+
+function db(v) {
+    return Number(v).toFixed(1).replace("-", "−");
+}
+
+// ---- the block diagram ---------------------------------------------------------------------------------------------
+
+const rowY = i => G.head + i * G.row;  // top of the block of row i
+const midY = i => rowY(i) + G.bh / 2;
+const busX = j => G.bw + G.gap + j * G.bus + 12;
+
+function geometry(C) {
+    const sumX = G.bw + G.gap - 16;
+    const lastBus = C > 0 ? busX(C - 1) : sumX;
+    const sumW = Math.max(lastBus + 16 - sumX, 220);
+    const ySum = rowY(SOURCES) + G.bh + G.sumGap;
+    const yOut = ySum + G.sumH + G.outGap;
+    const W = sumX + sumW + G.right;
+    return {sumX, sumW, ySum, yOut, W, H: yOut + G.outH + 4, lastBus};
+}
+
+function el(tag, cls, parent) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (parent) parent.append(e);
+    return e;
+}
+
+function svgEl(tag, attrs, parent) {
+    const e = document.createElementNS(SVG_NS, tag);
+    for (const k of Object.keys(attrs)) e.setAttribute(k, String(attrs[k]));
+    if (parent) parent.append(e);
+    return e;
+}
+
+function place(e, x, y, w, h) {
+    e.style.left = x + "px"; e.style.top = y + "px"; e.style.width = w + "px"; e.style.height = h + "px";
+}
+
+const rowName = i => i === 0 ? "Tone" : `Source ${i}`;
+const record = i => i === 0 ? state.tone : state.sources[i - 1];
+const plays = i => i === 0 ? !!state.tone.on : !!(state.sources[i - 1].on || state.sources[i - 1].playing);
+const allMask = () => built > 0 ? (1 << built) - 1 : 0;
+// The outputs a block plays on: a mask of 0 means every output to the engine (Section 5).
+const maskOf = r => (r.channels ? r.channels & allMask() : allMask()) || allMask();
+
+function buildDiagram(C) {
+    built = C;
+    geo = geometry(C);
+    const d = $("diagram");
+    d.textContent = "";
+    d.style.width = geo.W + "px";
+    d.style.height = geo.H + "px";
+    svg = svgEl("svg", {width: geo.W, height: geo.H, "aria-hidden": "true"}, d);
+    rows = [];
+    for (let i = 0; i <= SOURCES; i++) {
+        const b = el("div", "block", d);
+        place(b, 0, rowY(i), G.bw, G.bh);
+        const head = el("div", "block-head", b);
+        const lab = el("label", "block-name", head);
+        const on = el("input", null, lab);
+        on.type = "checkbox";
+        on.title = `${rowName(i)}: on or off`;
+        lab.append(" " + rowName(i));
+        const edit = el("button", null, head);
+        edit.textContent = "Settings…";
+        edit.setAttribute("aria-label", rowName(i) + " settings");
+        const text = el("div", "small block-text", b);
+        on.addEventListener("change", () => toggleRow(i, on));
+        edit.addEventListener("click", () => openDialog(i));
+        const junctions = [];
+        for (let j = 0; j < C; j++) {
+            const cb = el("input", "junction", d);
+            cb.type = "checkbox";
+            cb.style.left = busX(j) + "px";
+            cb.style.top = midY(i) + "px";
+            cb.title = `${rowName(i)} to output ${j + 1}`;
+            cb.setAttribute("aria-label", cb.title);
+            cb.addEventListener("change", () => route(i, j, cb));
+            junctions.push(cb);
+        }
+        rows.push({block: b, on, lab, text, junctions});
+    }
+    for (let j = 0; j < C; j++) {
+        const s = el("span", "small bus-label", d);
+        s.textContent = `Out ${j + 1}`;
+        s.style.left = busX(j) + "px";
+        s.style.top = "2px";
+    }
+    const sum = el("div", "block", d);
+    place(sum, geo.sumX, geo.ySum, geo.sumW, G.sumH);
+    el("div", "block-title", sum).textContent = "Sum and level limit";
+    sumLines = [el("div", "small block-text", sum), el("div", "small block-text", sum)];
+    const out = el("div", "block", d);
+    place(out, 0, geo.yOut, geo.W - G.right, G.outH);
+    el("div", "block-title", out).textContent = "Output device";
+    outLines = [el("div", "small block-text", out), el("div", "small block-text", out)];
+}
+
+function line(x1, y1, x2, y2, live) {
+    svgEl("line", {x1, y1, x2, y2, class: live ? "wire live" : "wire"}, svg);
+}
+
+// Idle wires in the frame colour; the path of every block that plays in the accent colour, drawn over them.
+function drawWires() {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    const C = built, live = [];
+    const busTop = Array(C).fill(null);  // the topmost playing row on each bus
+    for (let i = 0; i <= SOURCES; i++) {
+        const y = midY(i) + 0.5;
+        if (C > 0) line(G.bw, y, geo.lastBus, y, false);
+        if (!plays(i) || C === 0) continue;
+        const mask = maskOf(record(i));
+        let last = -1;
+        for (let j = 0; j < C; j++) if (mask >> j & 1) { last = j; if (busTop[j] === null) busTop[j] = i; }
+        if (last >= 0) live.push([G.bw, midY(i), busX(last), midY(i)]);
+    }
+    for (let j = 0; j < C; j++) {
+        const x = busX(j) + 0.5;
+        line(x, G.head - 6, x, geo.ySum, false);
+        line(x, geo.ySum + G.sumH, x, geo.yOut, false);
+        if (busTop[j] !== null) {
+            live.push([busX(j), midY(busTop[j]), busX(j), geo.ySum]);
+            live.push([busX(j), geo.ySum + G.sumH, busX(j), geo.yOut]);
+        }
+    }
+    for (const [x1, y1, x2, y2] of live) line(x1, y1, x2, y2, true);
+}
+
+const WAVES = ["Square", "Triangle", "Sawtooth"];
+const WINDOW_NAMES = {rect: "rectangular", hann: "Hann", blackmanharris: "Blackman-Harris 4", flattop: "flat top",
+                      blackmanharris7: "Blackman-Harris 7"};
+
+function sourceSummary(s) {
+    const lvl = db(s.applied_db !== null && s.applied_db !== undefined ? s.applied_db : s.level_db) + " dBFS";
+    let t;
+    switch (s.kind) {
+    case "wave": t = `${WAVES[s.sub] || WAVES[0]}, ${hz(s.freq)}, ${lvl}`; break;
+    case "white": t = `White noise, ${lvl}`; break;
+    case "pink": t = `Pink noise, ${lvl}`; break;
+    case "periodic": t = `Periodic ${s.sub === 1 ? "pink" : "white"} noise, ${hz(s.freq)} to ${hz(s.freq2)}, ${lvl}`; break;
+    case "sweep": t = `Sweep, ${hz(s.freq)} to ${hz(s.freq2)} in ${s.length} s, ${lvl}`; break;
+    case "multitone": t = `Multitone, ${s.tones.length} tone${s.tones.length === 1 ? "" : "s"} at ${lvl}`; break;
+    case "mls": t = `Maximum-length sequence, order ${s.order}, ${lvl}`; break;
+    case "dc": t = `DC, ${s.value} FS`; break;
+    default: t = s.kind;
+    }
+    if (s.burst_period > 0) t += `, bursts of ${s.burst_on} s every ${s.burst_period} s`;
+    return t;
+}
+
+function toneSummary(t) {
+    return `Sine, ${hz(t.freq_hz)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS`;
+}
+
+function toggleRow(i, cb) {
+    if (i === 0) send({type: "tone", on: cb.checked});
+    else send({type: "source", slot: i - 1, on: cb.checked});
+    note = "";
+}
+
+// A crossing's box routes a block to an output or takes it off. A block keeps at least one output: to silence it, its
+// On box switches it off.
+function route(i, j, cb) {
+    if (!state) return;
+    const next = maskOf(record(i)) ^ (1 << j);
+    if (next === 0) {
+        cb.checked = true;
+        note = `${rowName(i)} keeps at least one output; its On box switches it off.`;
+        $("diag-state").textContent = note;
+        return;
+    }
+    note = "";
+    if (i === 0) send({type: "tone", channels: next});
+    else send({type: "source", slot: i - 1, channels: next});
+}
+
+function showDiagram(m) {
+    const C = m.output ? m.output.channels : 0;
+    if (C !== built) buildDiagram(C);
+    for (let i = 0; i <= SOURCES; i++) {
+        const r = rows[i], rc = record(i), on = plays(i);
+        r.on.checked = on;
+        r.lab.classList.toggle("accent-text", on);
+        const t = i === 0 ? toneSummary(rc) : sourceSummary(rc);
+        r.text.textContent = t;
+        r.text.title = t;
+        const mask = maskOf(rc);
+        r.junctions.forEach((cb, j) => { cb.checked = (mask >> j & 1) === 1; });
+    }
+    if (m.output) {
+        const o = m.output, clipped = o.counters.clipped_samples;
+        sumLines[0].textContent = `Clipped samples: ${clipped}`;
+        sumLines[0].className = "small block-text" + (clipped > 0 ? " status-warning" : "");
+        sumLines[1].textContent = "Limit: set when the engine starts";
+        outLines[0].textContent = o.device;
+        outLines[0].title = o.device;
+        outLines[1].textContent = `${o.rate} Hz, ${o.channels} channels, ${o.format}, ${o.share_mode}, ` +
+                                  `buffer ${o.buffer_frames} frames, ${o.state}`;
+    } else {
+        sumLines[0].textContent = "No output stream";
+        sumLines[0].className = "small block-text";
+        sumLines[1].textContent = "";
+        outLines[0].textContent = "The engine has no output stream";
+        outLines[1].textContent = "";
+    }
+    drawWires();
+    const playing = [];
+    for (let i = 0; i <= SOURCES; i++) if (plays(i)) playing.push(rowName(i));
+    const msgs = m.sources.map((s, k) => s.message ? `Source ${k + 1}: ${s.message}.` : "").filter(x => x);
+    if (m.tone.message) msgs.unshift(`Tone: ${m.tone.message}.`);
+    $("diag-state").textContent = (note ? note + " " : "") +
+        (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.") + (msgs.length ? " " + msgs.join(" ") : "");
+    if (m.output) {
+        $("out-sum").textContent = `Output stream: ${m.output.device}, ${m.output.state}`;
+        const c = m.output.counters;
+        $("out-table").innerHTML = Object.keys(c).map(k =>
+            `<tr><td>${k.replace(/_/g, " ")}</td><td class="num">${c[k]}</td></tr>`).join("") +
+            `<tr><td>measured rate (Hz)</td><td class="num">${m.output.measured_rate_hz.toFixed(2)}</td></tr>`;
+    } else {
+        $("out-sum").textContent = "Output stream: none";
+        $("out-table").innerHTML = "";
+    }
+}
+
+// ---- the dialogs ---------------------------------------------------------------------------------------------------
+
+const SUB_FIELD = {wave: "d-shape", sweep: "d-sweep", white: "d-dist", periodic: "d-colour", multitone: "d-phases"};
+
+function loadSource(k) {
+    const s = state.sources[k];
+    $("d-kind").value = s.kind;
+    if (SUB_FIELD[s.kind]) $(SUB_FIELD[s.kind]).value = String(s.sub);
+    $("d-freq").value = s.freq; $("d-freq2").value = s.freq2; $("d-level").value = s.level_db;
+    $("d-value").value = s.value; $("d-duty").value = s.duty * 100; $("d-phase").value = s.phase_deg;
+    $("d-length").value = s.length; $("d-fade").value = s.fade_ms; $("d-repeat").value = s.repeat;
+    $("d-period").value = String(s.period); $("d-order").value = s.order; $("d-seed").value = s.seed;
+    $("d-ramp").value = s.ramp_ms; $("d-bperiod").value = s.burst_period; $("d-bon").value = s.burst_on;
+    $("d-tones").value = s.tones.map(t => t[0]).join(" ");
+    showFields("kind", s.kind);
+}
+
+// The settings of the dialog's fields; the outputs are left out, as the diagram's crossings set them.
+function dialogMessage() {
+    const kind = $("d-kind").value, sub = SUB_FIELD[kind];
+    const level = num("d-level", -20);
+    const tones = $("d-tones").value.split(/[\s,;]+/).map(parseFloat).filter(isFinite).slice(0, 4).map(f => [f, level]);
+    return {type: "source", slot: editing, kind, sub: sub ? parseInt($(sub).value, 10) : 0,
+            freq: num("d-freq", 1000), freq2: num("d-freq2", 10000), level_db: level, value: num("d-value", 0),
+            duty: num("d-duty", 50) / 100, phase_deg: num("d-phase", 0), length: num("d-length", 1),
+            fade_ms: num("d-fade", 10), repeat: num("d-repeat", 0), period: parseInt($("d-period").value, 10),
+            order: parseInt($("d-order").value, 10) || 16, seed: parseInt($("d-seed").value, 10) || 1,
+            ramp_ms: num("d-ramp", 10), tones, burst_period: num("d-bperiod", 0), burst_on: num("d-bon", 0)};
+}
+
+// The dialogs are not modal: the diagram and the preview stay in use while one is open, so that a change can be watched
+// as it is made. One dialog is open at a time; it floats beside the diagram, level with the block it belongs to, and
+// Close or Escape shuts it. Settings of another source while the source dialog is open load that source into it.
+function openDialog(i) {
+    if (!state) return;
+    const dlg = i === 0 ? $("tone-dialog") : $("src-dialog"), other = i === 0 ? $("src-dialog") : $("tone-dialog");
+    if (other.open) other.close();
+    if (i === 0) {
+        $("t-freq").value = state.tone.freq_hz;
+        $("t-level").value = state.tone.dbfs;
+    } else {
+        editing = i - 1;
+        loadSource(editing);
+        $("d-title").textContent = rowName(i);
+    }
+    if (!dlg.open) dlg.show();
+    const panel = $("diagram-panel").getBoundingClientRect(), block = rows[i].block.getBoundingClientRect();
+    const h = dlg.getBoundingClientRect().height;
+    dlg.style.left = Math.round(panel.right + 12) + "px";
+    dlg.style.top = Math.round(Math.max(8, Math.min(block.top, window.innerHeight - h - 8))) + "px";
+    showDialogs();
+}
+
+// The dialogs' buttons and state lines follow the gateway; their fields are left as the user typed them.
+function showDialogs() {
+    if (!state) return;
+    if (editing !== null) {
+        const s = state.sources[editing], on = s.on || s.playing;
+        $("d-start").textContent = on ? "Stop" : "Start";
+        let t = on ? `Playing: ${sourceSummary(s)}` : "Off";
+        if (s.kind === "multitone" && s.info) t += `, crest factor ${s.info.toFixed(2)}`;
+        if (s.kind === "sweep" && s.info) t += `, ${s.info.toFixed(3)} s`;
+        if (s.message) t += ` (${s.message})`;
+        $("d-state").textContent = t;
+        $("d-bursts-sum").textContent = s.burst_period > 0 ? `Bursts: ${s.burst_on} s on every ${s.burst_period} s` :
+            "Bursts: off";
+    }
+    const t = state.tone;
+    $("t-start").textContent = t.on ? "Stop" : "Start";
+    $("t-state").textContent = (t.on ? `Playing: ${toneSummary(t)}` : "Off") + (t.message ? ` (${t.message})` : "");
+}
+
+// ---- the preview ---------------------------------------------------------------------------------------------------
+
+function setTriggerOptions(C) {
+    const sel = $("pv-trig");
+    if (sel.options.length === C + 1) return;
+    const keep = sel.value;
+    sel.innerHTML = "";
+    sel.add(new Option("Free running", "free"));
+    for (let j = 0; j < C; j++) sel.add(new Option(`Output ${j + 1}, rising edge`, `auto:${j}`));
+    sel.value = keep;
+    if (sel.value !== keep) sel.value = C > 0 ? "auto:0" : "free";
+}
+
+function previewFields() {
+    const trig = $("pv-trig").value, span = parseFloat($("pv-span").value);
+    showFields("pvtrig", trig === "free" ? "" : "auto");
+    const avg = parseInt($("pv-avg").value, 10);
+    $("pv-sum").textContent = `Preview: ${span >= 1 ? span + " s" : span * 1000 + " ms"}, ` +
+        (trig === "free" ? "free running" : `trigger on output ${parseInt(trig.split(":")[1], 10) + 1} at ` +
+         `${cell(num("pv-level", 0), 2)} FS`) + `; FFT ${$("pv-nfft").value}, ${WINDOW_NAMES[$("pv-window").value]}, ` +
+        (avg > 0 ? `exponential average of ${avg}` : "no average");
+}
+
+function sendPreview() {
+    const trig = $("pv-trig").value;
+    send({type: "preview", span: parseFloat($("pv-span").value), trigger: trig === "free" ? "free" : "auto",
+          channel: trig === "free" ? 0 : parseInt(trig.split(":")[1], 10), level: num("pv-level", 0),
+          nfft: parseInt($("pv-nfft").value, 10), window: $("pv-window").value, average: parseInt($("pv-avg").value, 10),
+          pixels: Math.max(100, Math.round(timePlot.pw * timePlot.dpr))});
+}
+
+function outputRate() {
+    return state && state.output ? state.output.rate : 48000;
+}
+
+function drawTime() {
+    const P = timePlot, c = P.ctx;
+    if (!P.visible) return;
+    P.begin();
+    const vr = parseFloat($("pv-vrange").value), span = parseFloat($("pv-span").value);
+    const x0 = timeFrame ? timeFrame.x0 : -0.1 * span;
+    const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
+    const X = t => (t - x0) / span * P.pw;
+    const Y = v => (1 - (v + vr) / (2 * vr)) * P.ph;
+    for (let i = 0; i <= 10; i++) {
+        const t = x0 + i * span / 10;
+        P.gridX(X(t), i % 2 === 0 ? fmt(t * xs, span * xs / 10) : null);
+    }
+    for (let i = 0; i <= 8; i++) {
+        const v = -vr + i * vr / 4;
+        P.gridY(Y(v), i % 2 === 0 ? fmt(v, vr / 4) : null);
+    }
+    P.clip();
+    if ($("pv-trig").value !== "free") {  // the trigger's time and level
+        c.strokeStyle = cssVar("--marker");
+        c.lineWidth = 1;
+        const tx = Math.round(P.m.l + X(0)) + 0.5, ty = Math.round(P.m.t + Y(num("pv-level", 0))) + 0.5;
+        c.beginPath(); c.moveTo(tx, P.m.t); c.lineTo(tx, P.m.t + P.ph); c.stroke();
+        c.beginPath(); c.moveTo(P.m.l, ty); c.lineTo(P.m.l + P.pw, ty); c.stroke();
+    }
+    if (timeFrame) {
+        const f = timeFrame;
+        for (let ch = 0; ch < f.channels; ch++) {
+            c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
+            c.lineWidth = 1;
+            scopePath(P, X, Y, f, f.data.subarray(ch * f.points, (ch + 1) * f.points));
+            c.stroke();
+        }
+    }
+    P.unclip();
+    if (!timeFrame) P.message(state && !state.output ? "no output stream" : "no data");
+    P.frame(xUnit, "FS");
+}
+
+function drawFreq() {
+    const P = freqPlot, c = P.ctx;
+    if (!P.visible) return;
+    P.begin();
+    const rate = specFrame ? 2 * specFrame.dx * (specFrame.points - 1) : outputRate();
+    const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192);
+    const top = 0, bottom = parseFloat($("pv-bottom").value);
+    const X = f => ax.frac(f) * P.pw;
+    const Y = v => (top - v) / (top - bottom) * P.ph;
+    for (const t of ax.ticks) P.gridX(X(t.f), t.label);
+    const dy = (top - bottom) > 100 ? 20 : 10;
+    for (let v = top; v >= bottom; v -= dy) P.gridY(Y(v), fmt(v, dy));
+    P.clip();
+    if (specFrame) {
+        const f = specFrame;
+        for (let ch = 0; ch < f.channels; ch++) {
+            c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
+            c.lineWidth = 1;
+            spectrumPath(P, ax, X, Y, f, f.data.subarray(ch * f.points, (ch + 1) * f.points), false);
+            c.stroke();
+        }
+    }
+    P.unclip();
+    if (!specFrame) P.message(state && !state.output ? "no output stream" : "no data");
+    P.frame("Hz", "dBFS");
+}
+
+function requestDraw() {
+    if (drawPending) return;
+    drawPending = true;
+    requestAnimationFrame(() => { drawPending = false; drawTime(); drawFreq(); });
+}
+
+// The measurements of the preview, one column per output.
+function showOutReadout(m) {
+    const ch = m.channels || [];
+    const head = "<tr><th></th>" + ch.map((_, c) =>
+        `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Out ${c + 1}</th>`).join("") + "</tr>";
+    const row = (name, f) => `<tr><td>${name}</td>` + ch.map(x => `<td class="num">${f(x)}</td>`).join("") + "</tr>";
+    $("pv-table").innerHTML = ch.length ? head +
+        row("RMS (dBFS)", x => cell(x.rms_dbfs, 2)) + row("Peak (FS)", x => cell(x.peak, 4)) +
+        row("Crest factor", x => cell(x.crest, 3)) + row("DC (FS)", x => cell(x.mean, 5)) +
+        row("Frequency (Hz)", x => cell(x.freq_hz, 2)) + row("Largest tone (Hz)", x => cell(x.tone_hz, 2)) +
+        row("Largest tone (dBFS)", x => cell(x.tone_dbfs, 2)) : "";
+    $("pv-meas-note").textContent = ch.length ? `Measured over the newest ${m.seconds.toFixed(2)} s of output; the ` +
+        "largest tone is the strongest line of the spectrum above 10 Hz, in dBFS of a sine's peak." : "";
+    let ti = $("pv-trig").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
+    if (m.missed_frames) ti += `, ${m.missed_frames} frames missed by the gateway`;
+    $("pt-info").textContent = ti;
+    if (m.bin_hz) $("pf-info").textContent = `bin width ${m.bin_hz.toFixed(3)} Hz, ${m.segments} FFT frames averaged`;
+}
+
+// ---- messages ------------------------------------------------------------------------------------------------------
+
+function parseFrame(buf) {
+    const dv = new DataView(buf);
+    const f = {kind: dv.getUint32(0, true), channels: dv.getUint32(4, true), points: dv.getUint32(8, true),
+               flags: dv.getUint32(12, true), x0: dv.getFloat64(16, true), dx: dv.getFloat64(24, true)};
+    if (f.kind === KIND_OUT_SCOPE || f.kind === KIND_OUT_SPECTRUM)
+        f.data = new Float32Array(buf, 32, f.channels * f.points);
+    return f;
+}
+
+function showState(m) {
+    state = m;
+    const st = $("status");
+    st.textContent = m.status;
+    st.className = "status-" + m.level;
+    showDiagram(m);
+    setTriggerOptions(m.output ? m.output.channels : 0);
+    if (!synced) {
+        const p = m.preview;
+        $("pv-span").value = String(p.span);
+        $("pv-trig").value = p.trigger === "free" ? "free" : `auto:${p.channel}`;
+        if ($("pv-trig").value === "") $("pv-trig").value = "free";
+        $("pv-level").value = p.level;
+        $("pv-nfft").value = String(p.nfft);
+        $("pv-window").value = p.window;
+        $("pv-avg").value = String(p.average);
+        previewFields();
+        synced = true;
+        sendPreview();  // this page's plot width
+    }
+    showDialogs();
+    requestDraw();
+}
+
+function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+        synced = false;
+        send({type: "views", scope: false, spectrum: false, spectrogram: false, out_scope: true, out_spectrum: true});
+    };
+    ws.onmessage = ev => {
+        if (typeof ev.data === "string") {
+            const m = JSON.parse(ev.data);
+            if (m.type === "state") showState(m);
+            else if (m.type === "out_readout") showOutReadout(m);
+        } else {
+            const f = parseFrame(ev.data);
+            if (f.kind === KIND_OUT_SCOPE) timeFrame = f;
+            else if (f.kind === KIND_OUT_SPECTRUM) specFrame = f;
+            else return;
+            requestDraw();
+        }
+    };
+    ws.onclose = () => {
+        const st = $("status");
+        st.textContent = "the gateway is not reachable; retrying";
+        st.className = "status-error";
+        setTimeout(connect, 1000);
+    };
+}
+
+// ---- controls ------------------------------------------------------------------------------------------------------
+
+$("d-kind").addEventListener("change", () => { showFields("kind", $("d-kind").value); send(dialogMessage()); });
+// A changed setting goes to the gateway at once: a source that plays changes (with a cross-fade); one that does not
+// keeps it for its next start, and the diagram shows it.
+["d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-tones", "d-level", "d-value", "d-duty",
+ "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp"].forEach(id =>
+    $(id).addEventListener("change", () => send(dialogMessage())));
+$("d-start").addEventListener("click", () => {
+    const s = state.sources[editing];
+    if (s.on || s.playing) send({type: "source", slot: editing, on: false});
+    else send(Object.assign(dialogMessage(), {on: true}));
+});
+$("d-burst").addEventListener("click", () => send(Object.assign(dialogMessage(), {burst: true})));
+$("d-close").addEventListener("click", () => $("src-dialog").close());
+["src-dialog", "tone-dialog"].forEach(id => $(id).addEventListener("keydown", e => {
+    if (e.key === "Escape") $(id).close();  // a dialog that is not modal has no Escape of its own
+}));
+$("src-dialog").addEventListener("close", () => { editing = null; });
+["t-freq", "t-level"].forEach(id => $(id).addEventListener("change", () =>
+    send({type: "tone", freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20)})));
+$("t-start").addEventListener("click", () =>
+    send({type: "tone", on: !state.tone.on, freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20)}));
+$("t-close").addEventListener("click", () => $("tone-dialog").close());
+["pv-span", "pv-trig", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
+    previewFields();
+    timeFrame = null;
+    sendPreview();
+    requestDraw();
+}));
+["pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => { specFrame = null; }));
+["pv-vrange", "pv-xaxis", "pv-bottom"].forEach(id => $(id).addEventListener("change", requestDraw));
+// Folded boxes keep their open state for the page's session (Section 9.1, item 4).
+if (typeof sessionStorage !== "undefined") {
+    document.querySelectorAll("details[id]").forEach(d => {
+        const k = "gen-open:" + d.id;
+        if (sessionStorage.getItem(k) !== null) d.open = sessionStorage.getItem(k) === "1";
+        d.addEventListener("toggle", () => sessionStorage.setItem(k, d.open ? "1" : "0"));
+    });
+}
+
+showFields("kind", $("d-kind").value);
+previewFields();
+buildDiagram(0);
+connect();

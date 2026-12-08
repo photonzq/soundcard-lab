@@ -3,10 +3,12 @@ gateway, connects to the gateway's WebSocket as the page does, and checks the sc
 messages, the scope's run states and the views, and a quiet tone from the speakers to the microphone: its level at
 its frequency with the tone on and off, and after a change of frequency. The tone plays for about four seconds at
 -36 dBFS. With --silent the engine opens no output stream and nothing is played; the tone part is left out. With
+--quiet-output the engine opens the output stream but nothing is played: the generator page's preview of the output
+(kinds 5 and 6, Section 8) is checked on the silence, and the tone part is left out. With
 --exclusive-input the input is opened in exclusive mode, which bypasses the processing that Windows may apply to a
 shared input (the output stays shared). At the end the engine is stopped with the SHUTDOWN command.
 
-    python frontend/checks/end_to_end_check.py [--silent] [--exclusive-input] [--port 8766] [--dbfs -36]"""
+    python frontend/checks/end_to_end_check.py [--silent | --quiet-output] [--exclusive-input] [--port 8766] [--dbfs -36]"""
 import argparse
 import asyncio
 import json
@@ -69,6 +71,8 @@ class Page:
         self.readouts = 0
         self.sgram_rows = 0
         self.sgram = None
+        self.out_scope = self.out_spectrum = self.out_readout = None
+        self.out_frames = 0  # preview frames (kinds 5 and 6) received
 
     async def send(self, **m):
         await self.ws.send_str(json.dumps(m))
@@ -82,6 +86,8 @@ class Page:
                 elif m["type"] == "readout":
                     self.readout = m
                     self.readouts += 1
+                elif m["type"] == "out_readout":
+                    self.out_readout = m
             elif msg.type == WSMsgType.BINARY:
                 kind, ch, pts, flags, x0, dx = HEADER.unpack_from(msg.data)
                 if kind == 3:
@@ -100,6 +106,12 @@ class Page:
                 elif kind == 2:
                     self.spectrum = frame
                     self.spectra += 1
+                elif kind in (5, 6):
+                    self.out_frames += 1
+                    if kind == 5:
+                        self.out_scope = frame
+                    else:
+                        self.out_spectrum = frame
 
     async def wait(self, cond, timeout, what):
         t0 = time.monotonic()
@@ -147,6 +159,8 @@ async def run(args):
         check("theme.css carries the accent variables (1 = yes)", float("--accent-dark1:" in css), 1.0, 0)
         r = await http.get(page_url + "/")
         check("page served (HTTP status)", r.status, 200, 0)
+        r = await http.get(page_url + "/generator")
+        check("generator page served (HTTP status)", r.status, 200, 0)
         await page.send(type="scope", span=0.01, mode="free", pixels=1000)
         await page.send(type="spectrum", nfft=8192, window="flattop", average="linear", length_by="unbounded")
         await page.wait(lambda: page.scope is not None and page.scope["points"] == 480, 5, "scope frame")
@@ -222,7 +236,10 @@ async def run(args):
               float(await run_state("stopped") == "stopped"), 1.0, 0)
         await page.send(type="scope", action="run")
         check("run: running again (1 = yes)", float(await run_state("running") == "running"), 1.0, 0)
-        if args.silent:
+        if out is not None:
+            await check_preview(http, page_url, out)
+            check("the main page's socket got no preview frames (count)", page.out_frames, 0, 0)
+        if args.silent or args.quiet_output:
             c = page.state["input"]["counters"]
             print(f"  input counters: {c}; frames missed by the gateway: {page.readout['missed_frames']}")
             task.cancel()
@@ -269,11 +286,43 @@ async def run(args):
         await ws.close()
 
 
+async def check_preview(http, page_url, out):
+    """A second page that shows only the generator page's preview: frames of kinds 5 and 6 of the output stream, the
+    preview's settings in the state, and the output readout. Nothing plays here, so the output is silence."""
+    ws = await http.ws_connect(page_url + "/ws")
+    gen = Page(ws)
+    task = asyncio.create_task(gen.pump())
+    await gen.send(type="views", scope=False, spectrum=False, spectrogram=False, out_scope=True, out_spectrum=True)
+    await gen.send(type="preview", trigger="free", span=0.01, nfft=4096, window="hann", average=0, pixels=1000)
+    rate, ch = out["rate"], out["channels"]
+    await gen.wait(lambda: gen.out_spectrum is not None and gen.out_spectrum["points"] == 2049 and
+                   gen.out_scope is not None and gen.out_scope["points"] == round(0.01 * rate) and
+                   gen.out_readout is not None and gen.out_readout["channels"], 10, "preview frames")
+    check("preview: the state says the monitor is open (1 = yes)", float(bool(gen.state["preview"]["open"])), 1.0, 0)
+    check("preview trace: one row per output channel", gen.out_scope["channels"], ch, 0)
+    check("preview trace: spacing (s)", gen.out_scope["dx"], 1.0 / rate, 1e-12)
+    check("preview trace: silence (largest magnitude, FS)", float(np.max(np.abs(gen.out_scope["data"]))), 0.0, 1e-7)
+    check("preview spectrum: bin width (Hz)", gen.out_spectrum["dx"], rate / 4096, 1e-9)
+    check("preview spectrum: silence at the floor (1 = every bin at or below -250 dBFS)",
+          float(np.all(gen.out_spectrum["data"] <= -250.0)), 1.0, 0)
+    # A new socket gets the newest input traces at once (it starts with the main page's views); once its views
+    # message has taken effect, no more come.
+    gen.scope = gen.spectrum = None
+    await asyncio.sleep(0.5)
+    check("after its views message: no scope or spectrum frames of the input on this socket in 0.5 s (1 = none)",
+          float(gen.scope is None and gen.spectrum is None), 1.0, 0)
+    check("output readout: one record per output channel", len(gen.out_readout["channels"]), ch, 0)
+    task.cancel()
+    await ws.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--dbfs", type=float, default=-36.0)
     ap.add_argument("--silent", action="store_true", help="no output stream and no tone")
+    ap.add_argument("--quiet-output", action="store_true",
+                    help="open the output stream but play nothing: check the preview of the output, no tone")
     ap.add_argument("--exclusive-input", action="store_true", help="open the input in exclusive mode")
     args = ap.parse_args()
     bindir = engine_bin()

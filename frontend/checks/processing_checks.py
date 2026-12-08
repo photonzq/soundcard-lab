@@ -11,6 +11,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
+from scm_client.monitor import OutputMonitor  # noqa: E402
 from scm_client.processing import Scope, Spectrogram, Spectrum, segments_for_seconds, window  # noqa: E402
 
 FAILED = []
@@ -411,6 +412,63 @@ def check_reader():
     check("discontinuity: second piece starts at its packet", p[1][0], 200, 0)
 
 
+def check_output_monitor():
+    """The generator page's preview (scm_client.monitor) on a stand-in output ring: output 1 a sine of peak 0.1
+    (-20 dBFS) at 1 kHz starting at phase 0, output 2 a DC of 0.01 plus a sine of peak 0.05 (-26.02 dBFS) at 3 kHz,
+    one second at 48 kHz in blocks of 480 frames."""
+    print("output monitor")
+    R.atomics.fence = lambda: None
+    rate = 48000
+    s = FakeStream(capacity=1 << 16, channels=2, largest_write=480, block_capacity=256)
+    s.rate = rate
+    mon = OutputMonitor(s)
+    mon.configure({"span": 0.005, "trigger": "auto", "channel": 0, "level": 0.0, "nfft": 8192,
+                   "window": "blackmanharris7", "average": 8})
+    check("averaging 8: exponential with a time constant of 8 FFT frames (1 = yes)",
+          float(mon.spectrum.mode == "exponential" and mon.spectrum.target == 8), 1.0, 0)
+    mon.poll()  # the reader starts at the newest frame
+    t = np.arange(rate) / rate
+    x = np.stack([0.1 * np.sin(2 * np.pi * 1000 * t), 0.01 + 0.05 * np.sin(2 * np.pi * 3000 * t)], axis=1)
+    x = x.astype(np.float32)
+    for k in range(0, rate, 480):
+        s.write(x[k:k + 480], L.BLK_SESSION_START if k == 0 else 0)
+    mon.poll()
+    tr = mon.scope_trace(1000)
+    check("a trace: triggered (1 = yes)", float(tr is not None and mon.scope.triggered), 1.0, 0)
+    x0, dx, v, mm = tr
+    n_pre = int(round(0.1 * 240))
+    check("trace: 240 values per output (5 ms at 48 kHz, fewer than two per pixel)", v.shape[1], 240, 0)
+    # The trigger is the interpolated rising zero crossing of the sine on output 1, at t = 0 of the trace; the trace
+    # starts n_pre frames before the first frame at or after it, so that x0 is between -n_pre and -(n_pre - 1) frames.
+    check("trace: time of the first value, in frames before the trigger", -x0 * rate, n_pre - 0.5, 0.5)
+    model = 0.1 * np.sin(2 * np.pi * 1000 * (x0 + np.arange(v.shape[1]) * dx))
+    check("trace: output 1 against 0.1 sin(2 pi 1000 t) on the trace's time axis (largest difference, FS)",
+          float(np.max(np.abs(v[0] - model))), 0.0, 1e-5)
+    check("without new frames no new trace (1 = none)", float(mon.scope_trace(1000) is None), 1.0, 0)
+    s.write(x[:480])
+    mon.poll()
+    check("new frames: a new trace (1 = yes)", float(mon.scope_trace(1000) is not None), 1.0, 0)
+    db = mon.spectrum_rows()
+    check("spectrum rows: two outputs, 4097 bins", db.shape[0] * 10000 + db.shape[1], 2 * 10000 + 4097, 0)
+    r = mon.readout()
+    c1, c2 = r["channels"]
+    check("measured over the newest 0.5 s (s)", r["seconds"], 0.5, 0)
+    check("output 1: rms (dBFS)", c1["rms_dbfs"], -20.0, 1e-4)
+    check("output 1: peak (FS)", c1["peak"], 0.1, 1e-6)
+    check("output 1: crest factor", c1["crest"], math.sqrt(2.0), 1e-4)
+    check("output 1: frequency from the crossings (Hz)", c1["freq_hz"], 1000.0, 1e-3)
+    check("output 1: largest tone (Hz)", c1["tone_hz"], 1000.0, 0.05)
+    check("output 1: largest tone (dBFS)", c1["tone_dbfs"], -20.0, 0.01)
+    check("output 2: DC (FS)", c2["mean"], 0.01, 1e-6)
+    check("output 2: largest tone (Hz)", c2["tone_hz"], 3000.0, 0.05)
+    check("output 2: largest tone (dBFS)", c2["tone_dbfs"], 20 * math.log10(0.05), 0.01)
+    check("no frames missed", r["missed_frames"], 0, 0)
+    mon.configure({"span": 0.005, "trigger": "free", "channel": 0, "level": 0.0, "nfft": 4096, "window": "hann",
+                   "average": 0})
+    check("averaging 0: the latest FFT frame, new length 4096 (1 = yes)",
+          float(mon.spectrum.mode == "none" and mon.spectrum.nfft == 4096), 1.0, 0)
+
+
 def main():
     check_spectrum()
     check_averaging()
@@ -420,6 +478,7 @@ def main():
     check_spectrogram()
     check_measurements()
     check_reader()
+    check_output_monitor()
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
     return 1 if FAILED else 0
 
