@@ -13,6 +13,7 @@
 
 #include <cstdint>
 
+#include "lockin.h"
 #include "results_layout.h"
 #include "spectrum.h"
 #include "stream_reader.h"
@@ -48,6 +49,18 @@ struct Live {
     uint64_t last_spectrum_end;
     uint64_t min_publish_frames;
     double* cross;  // 2 * (max_nfft / 2 + 1): the cross-spectrum before scaling to dB
+    // lock-in
+    bool lockin_on;
+    LockinBank lockin;
+    StreamViews* lockin_stream;  // 2 * kMaxDemods channels at the bank's output rate
+    uint32_t lockin_slot;
+    uint32_t lockin_generation;
+    char lockin_name[64];
+    LockinOutput* lockin_out;
+    uint32_t lockin_out_cap;
+    bool lockin_break_pending;  // the next block of the lock-in stream starts a session
+    uint64_t lockin_last_snapshot;
+    uint64_t lockin_refused;     // outputs that did not fit because a reader held the lock-in stream
 };
 
 // The results slots must exist in the mapping: scope_slot of kind RES_SCOPE with max_points >= the largest
@@ -73,12 +86,26 @@ bool live_spectrum_cross(Live* L, CrossForm form, uint32_t a, uint32_t b);
 // Hold (true) or continue (false) the average; holding publishes the current average once with RESF_HELD.
 void live_spectrum_hold(Live* L, bool held);
 
+// The lock-in. live_lockin_init sets up the bank for the stream (once, after live_init); the bank's settings are then
+// made through live_lockin (lockin.h), and after any change of the output rate the caller gives a new lock-in stream
+// (2 * kMaxDemods channels at lockin_rate) with live_lockin_stream. live_poll then feeds the bank, writes its outputs
+// into the lock-in stream with one block record per batch (device_position = the capture index of the first output),
+// and publishes the snapshot in slot lockin_slot (kind RES_LOCKIN) at most ten times a second of capture.
+bool live_lockin_init(Live* L, uint32_t lockin_slot);
+inline LockinBank* live_lockin(Live* L) { return &L->lockin; }
+void live_lockin_stream(Live* L, StreamViews* stream, const char* name, uint32_t generation);
+void live_lockin_snapshot(Live* L);  // publish the snapshot now (after a settings change)
+
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
 
-// The size of the results mapping that live_init needs for a stream of `channels`, with its two slots.
+// The slots of the results mapping that live processing needs for a stream of `channels`: scope, spectrum, lock-in.
+constexpr uint32_t kLiveSlots = 3;
+constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls;
+constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
-                               ResultSlotRequest out[2]) {
+                               ResultSlotRequest out[kLiveSlots]) {
     out[0] = {RES_SCOPE, stream_slot, channels, max_scope_points, "scope"};
     out[1] = {RES_SPECTRUM, stream_slot, channels + 1, max_nfft / 2 + 1, "spectrum"};  // + 1: the cross row
+    out[2] = {RES_LOCKIN, stream_slot, kLockinRows, 2 * kLockinColumns, "lockin"};
 }

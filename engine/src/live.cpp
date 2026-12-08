@@ -1,7 +1,10 @@
 #include "live.h"
 
+#include <vector>
+
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 
 bool live_init(Live* L, StreamViews* in, void* results, uint32_t scope_slot, uint32_t spectrum_slot,
@@ -29,7 +32,30 @@ bool live_init(Live* L, StreamViews* in, void* results, uint32_t scope_slot, uin
     return L->trace && L->bins && L->cross;
 }
 
+bool live_lockin_init(Live* L, uint32_t lockin_slot) {
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
+    if (lockin_slot >= h->slot_count || h->slots[lockin_slot].kind != RES_LOCKIN ||
+        h->slots[lockin_slot].max_channels < kLockinRows || h->slots[lockin_slot].max_points < 2 * kLockinColumns)
+        return false;
+    lockin_init(&L->lockin, L->fs, L->channels);
+    L->lockin_slot = lockin_slot;
+    L->lockin_out_cap = static_cast<uint32_t>(L->reader.buf_frames) + 16;  // at most one output per frame
+    L->lockin_out = static_cast<LockinOutput*>(std::malloc(L->lockin_out_cap * sizeof(LockinOutput)));
+    L->lockin_on = L->lockin_out != nullptr;
+    L->lockin_break_pending = true;
+    return L->lockin_on;
+}
+
+void live_lockin_stream(Live* L, StreamViews* stream, const char* name, uint32_t generation) {
+    L->lockin_stream = stream;
+    std::snprintf(L->lockin_name, sizeof(L->lockin_name), "%s", name ? name : "");
+    L->lockin_generation = generation;
+    L->lockin_break_pending = true;
+}
+
 void live_free(Live* L) {
+    if (L->lockin_on) lockin_free(&L->lockin);
+    std::free(L->lockin_out);
     reader_free(&L->reader);
     std::free(L->trace);
     std::free(L->bins);
@@ -205,6 +231,101 @@ static void publish_spectrum(Live* L) {
     L->last_spectrum_end = w->acc_end_index;
 }
 
+void live_lockin_snapshot(Live* L) {
+    if (!L->lockin_on) return;
+    LockinBank* k = &L->lockin;
+    ResultBuffer* b = results_begin(L->res, L->lockin_slot);
+    double* v = reinterpret_cast<double*>(results_values(b));
+    std::memset(v, 0, sizeof(double) * kLockinRows * kLockinColumns);
+    const double rate = lockin_rate(k);
+    uint64_t latest = 0;
+    for (uint32_t j = 0; j < kMaxDemods; ++j) {
+        const Demodulator* d = &k->d[j];
+        double* r = v + j * kLockinColumns;
+        if (!d->enabled) continue;
+        double mx, my, sx, sy, enbw, settle;
+        lockin_stats(k, j, &mx, &my, &sx, &sy);
+        lockin_filter_figures(d->cfg.poles, d->cfg.tau, static_cast<double>(d->L) / k->fs, &enbw, &settle);
+        double X = d->X, Y = d->Y;
+        if (d->cfg.ratio_to >= 0 && d->hcount > 0) {  // the ratio as published: the latest history entry
+            const uint32_t q = (d->hpos + d->nw - 1) % d->nw;
+            X = d->hist[2 * q];
+            Y = d->hist[2 * q + 1];
+        }
+        r[0] = 1.0 + (lockin_settled(k, j) ? 2.0 : 0.0) + (d->overload ? 4.0 : 0.0) + (d->ref_missing ? 8.0 : 0.0);
+        r[1] = X;
+        r[2] = Y;
+        r[3] = std::sqrt(X * X + Y * Y);
+        r[4] = std::atan2(Y, X);
+        r[5] = mx;
+        r[6] = my;
+        r[7] = sx;
+        r[8] = sy;
+        r[9] = d->ref_hz;
+        r[10] = d->cfg.poles ? d->cfg.tau : static_cast<double>(d->L) / k->fs;
+        r[11] = d->cfg.poles;
+        r[12] = enbw;
+        r[13] = rate;
+        r[14] = static_cast<double>(d->out_index);
+        r[15] = L->lockin_generation;
+        if (d->out_index > latest) latest = d->out_index;
+    }
+    for (uint32_t p = 0; p < kMaxPlls; ++p) {
+        double* r = v + (kMaxDemods + p) * kLockinColumns;
+        if (!k->pll_on[p]) continue;
+        const Pll* q = &k->pll[p];
+        r[0] = 1.0 + (q->locked ? 2.0 : 0.0);
+        r[1] = pll_frequency(q);
+        r[2] = pll_phase_error_rms(q);
+        r[3] = q->amplitude;
+        r[4] = q->cfg.bandwidth;
+        r[5] = q->cfg.channel;
+        r[6] = 1.0;
+        r[7] = q->locked ? static_cast<double>(k->next_index - q->locked_since) / k->fs : 0.0;
+        r[14] = static_cast<double>(k->next_index);
+    }
+    b->kind = RES_LOCKIN;
+    b->channels = kLockinRows;
+    b->points = kLockinColumns;
+    b->flags = 0;
+    b->first_index = latest;
+    b->end_index = k->next_index;
+    b->sample_rate = L->fs;
+    b->dx = 1.0 / rate;
+    char* name = reinterpret_cast<char*>(b) + 160;
+    std::memset(name, 0, 64);
+    std::snprintf(name, 64, "%s", L->lockin_name);
+    results_publish(L->res, L->lockin_slot, b);
+    L->lockin_last_snapshot = k->next_index;
+}
+
+// Feed one piece to the bank and write its outputs into the lock-in stream.
+static void lockin_piece(Live* L, const sample_t* data, const DataPiece* pc) {
+    if (pc->after_break) {
+        lockin_restart(&L->lockin, pc->first_index);
+        L->lockin_break_pending = true;
+    }
+    uint32_t n = lockin_feed(&L->lockin, data, pc->first_index, pc->frames, L->lockin_out, L->lockin_out_cap);
+    StreamViews* s = L->lockin_stream;
+    if (n == 0 || !s) return;
+    const uint32_t ch = 2 * kMaxDemods;
+    if (s->ring.channels != ch) return;
+    // One block record for the batch: the outputs are D capture frames apart, so a batch is continuous.
+    std::vector<float> frames;
+    frames.resize(static_cast<size_t>(n) * ch);
+    for (uint32_t i = 0; i < n; ++i) std::memcpy(&frames[static_cast<size_t>(i) * ch], L->lockin_out[i].xy, ch * sizeof(float));
+    if (n > ring_space(&s->ring)) {
+        L->lockin_refused += n;
+        L->lockin_break_pending = true;
+        return;
+    }
+    BlockRecord rec = {ring_write_count(&s->ring), L->lockin_out[0].index, 0, n,
+                       L->lockin_break_pending ? static_cast<uint32_t>(BLK_SESSION_START) : 0u};
+    blocks_append(&s->blocks, &rec);
+    ring_write(&s->ring, frames.data(), n);
+    L->lockin_break_pending = false;
+}
+
 uint32_t live_poll(Live* L) {
     uint32_t published = 0;
     ReadResult r = reader_poll(&L->reader);
@@ -219,6 +340,7 @@ uint32_t live_poll(Live* L) {
             if (pc->after_break) welch_break(&L->welch);
             welch_feed(&L->welch, data, pc->frames, pc->first_index);
         }
+        if (L->lockin_on) lockin_piece(L, data, pc);
         if (L->scope_on) {
             const uint32_t tc = L->scope_set.scope.trigger.channel;
             if (scope_feed(&L->scope, data + tc, ch, pc->first_index, pc->frames, !pc->after_break, newest, &t)) {
@@ -238,6 +360,10 @@ uint32_t live_poll(Live* L) {
         L->welch.acc_end_index != L->last_spectrum_end &&
         (L->min_publish_frames == 0 || L->welch.acc_end_index >= L->last_spectrum_end + L->min_publish_frames)) {
         publish_spectrum(L);
+        ++published;
+    }
+    if (L->lockin_on && L->lockin.next_index >= L->lockin_last_snapshot + static_cast<uint64_t>(L->fs / 10.0)) {
+        live_lockin_snapshot(L);
         ++published;
     }
     return published;

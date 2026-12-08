@@ -25,7 +25,9 @@ constexpr uint32_t kMaxResultSlots = 8;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
-enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3 };
+enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4 };
+// A RES_LOCKIN result's values are 64-bit floats: `points` counts them per row, and the slot's max_points counts
+// 32-bit units (two per value). Bytes 160 to 223 of its buffer header hold the lock-in stream's mapping name.
 
 enum ResultFlags : uint32_t {
     RESF_MINMAX = 1u << 0,      // scope: values are (minimum, maximum) pairs, points = 2 * pairs
@@ -197,7 +199,7 @@ inline uint64_t results_read(void* base, uint32_t slot, ResultBuffer* hdr, float
         ResultBuffer* b = results_buffer(base, slot, static_cast<uint32_t>((p - 1) % 2));
         const uint64_t s1 = b->seq.load(std::memory_order_acquire);
         std::memcpy(reinterpret_cast<uint8_t*>(hdr) + 8, reinterpret_cast<uint8_t*>(b) + 8, kResultBufferHeaderBytes - 8);
-        uint64_t nv = static_cast<uint64_t>(hdr->channels) * hdr->points;
+        uint64_t nv = static_cast<uint64_t>(hdr->channels) * hdr->points * (hdr->kind == RES_LOCKIN ? 2u : 1u);
         if (nv > max_values) nv = max_values;
         std::memcpy(values, results_values(b), static_cast<size_t>(nv) * sizeof(float));
         std::atomic_thread_fence(std::memory_order_acquire);

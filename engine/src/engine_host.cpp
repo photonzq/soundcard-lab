@@ -140,15 +140,15 @@ void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_po
         std::snprintf(err, errlen, "no open capture slot %d, or results exist already", capture_slot);
         return nullptr;
     }
-    ResultSlotRequest req[2];
+    ResultSlotRequest req[kLiveSlots];
     live_slot_requests(static_cast<uint32_t>(capture_slot), h->slots[capture_slot].views.ring.channels,
                        max_scope_points, max_nfft, req);
-    const uint64_t bytes = results_layout_bytes(req, 2);
+    const uint64_t bytes = results_layout_bytes(req, kLiveSlots);
     char name[96];
     std::snprintf(name, sizeof(name), "%s-res-%u-%llu", kNamePrefix, h->pid,
                   static_cast<unsigned long long>(h->start_utc_100ns));
     if (!shm_create(&h->results_map, name, bytes, err, errlen)) return nullptr;
-    if (!results_init(h->results_map.base, bytes, req, 2, h->pid)) {
+    if (!results_init(h->results_map.base, bytes, req, kLiveSlots, h->pid)) {
         std::snprintf(err, errlen, "results layout does not fit");
         shm_close(&h->results_map);
         return nullptr;
@@ -159,7 +159,33 @@ void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_po
     return h->results;
 }
 
+StreamViews* host_create_lockin_stream(EngineHost* h, uint32_t rate, double ring_seconds, char* err, size_t errlen) {
+    const uint32_t ch = 2 * kMaxDemods;
+    uint64_t cap = 1024;
+    while (cap < static_cast<uint64_t>(ring_seconds * rate)) cap <<= 1;
+    const uint64_t blocks = cap < 4096 ? cap : 4096;
+    StreamLayout L = stream_layout(cap, ch, blocks);
+    char name[96];
+    std::snprintf(name, sizeof(name), "%s-lck-%u-%llu-%u", kNamePrefix, h->pid,
+                  static_cast<unsigned long long>(h->start_utc_100ns), h->lockin_generation + 1);
+    SharedMapping m;
+    std::memset(&m, 0, sizeof(m));
+    if (!shm_create(&m, name, L.total_bytes, err, errlen)) return nullptr;
+    StreamViews v;
+    if (!stream_init(m.base, m.bytes, h->lockin_generation + 1, rate, ch, cap, cap / 2, blocks, &v)) {
+        std::snprintf(err, errlen, "lock-in stream layout does not fit");
+        shm_close(&m);
+        return nullptr;
+    }
+    if (h->lockin_map.base) shm_close(&h->lockin_map);
+    h->lockin_map = m;
+    h->lockin_views = v;
+    ++h->lockin_generation;
+    return &h->lockin_views;
+}
+
 void host_close(EngineHost* h) {
+    if (h->lockin_map.base) shm_close(&h->lockin_map);
     for (uint32_t i = 0; i < kMaxStreams; ++i) host_close_stream(h, static_cast<int>(i));
     if (h->results) {
         shm_close(&h->results_map);

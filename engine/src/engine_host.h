@@ -44,6 +44,9 @@ struct EngineHost {
     uint64_t scratch_cap;
     SharedMapping results_map;  // the results mapping (live.h), if created
     void* results;
+    SharedMapping lockin_map;   // the lock-in stream (live.h), if created
+    StreamViews lockin_views;
+    uint32_t lockin_generation;
 };
 
 struct StreamSizing {
@@ -80,6 +83,12 @@ void host_close(EngineHost* h);
 // next host_publish_state. Returns the mapping's base, or null.
 void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_points, uint32_t max_nfft, char* err,
                           size_t errlen);
+
+// Create a lock-in stream mapping (2 * kMaxDemods channels at `rate` frames per second, ring_seconds long) under a fresh
+// name, closing the previous one (a client that still holds it keeps it until it lets go). Returns its views, or null;
+// its name is h->lockin_map.name and its generation h->lockin_generation. Call it again when the bank's rate changes,
+// and hand the result to live_lockin_stream.
+StreamViews* host_create_lockin_stream(EngineHost* h, uint32_t rate, double ring_seconds, char* err, size_t errlen);
 
 // Main thread, at each heartbeat: increment the heartbeat, copy every open slot's counters and measured sample rate
 // into h->state and write it to the state record.

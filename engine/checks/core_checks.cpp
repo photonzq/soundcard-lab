@@ -849,11 +849,11 @@ static void check_live() {
     ingest_init(&in, &t.v.ring, &t.v.blocks, nullptr, FMT_F32, 2, 48000, 480, 48000);
     test_source_run(&cfg, &in, nullptr);
 
-    ResultSlotRequest req[2];
+    ResultSlotRequest req[kLiveSlots];
     live_slot_requests(0, 2, 1000, 8192, req);
-    const uint64_t bytes = results_layout_bytes(req, 2);
+    const uint64_t bytes = results_layout_bytes(req, kLiveSlots);
     Block mem = block_alloc(bytes);
-    check("results mapping laid out", results_init(mem.p, bytes, req, 2, 1234), 1, 0);
+    check("results mapping laid out", results_init(mem.p, bytes, req, kLiveSlots, 1234), 1, 0);
     Live L;
     check("live processor set up", live_init(&L, &t.v, mem.p, 0, 1, 48000, 8192), 1, 0);
     reader_start_at(&L.reader, 0);  // read the stream from its start
@@ -946,6 +946,51 @@ static void check_live() {
     live_spectrum_hold(&L, true);
     uint64_t after = results_read(mem.p, 1, &hdr, vals.data(), vals.size());
     check("hold: published once more, flagged as held", (after == before + 1) && (hdr.flags & RESF_HELD) != 0, 1, 0);
+
+    // The lock-in: two demodulators on the 1 kHz tone (channel 1 is pi/4 ahead), read from the lock-in stream and the
+    // snapshot. The tone is a sine like the oscillator's reference, so channel 0 reads X = R, Y = 0.
+    check("lock-in set up in live processing", live_lockin_init(&L, 2), 1, 0);
+    DemodConfig dc;
+    std::memset(&dc, 0, sizeof(dc));
+    dc.ref = REF_OSCILLATOR;
+    dc.freq = 1000.0;
+    dc.harmonic = 1;
+    dc.poles = 4;
+    dc.tau = 0.02;
+    dc.stats_window = 0.2;
+    dc.ratio_to = -1;
+    lockin_set_demod(live_lockin(&L), 0, &dc, nullptr, nullptr);
+    dc.a = 1;
+    lockin_set_demod(live_lockin(&L), 1, &dc, nullptr, nullptr);
+    check("lock-in output rate (Hz)", lockin_set_rate(live_lockin(&L), 100.0), 100.0, 0.0);
+    TestStream ls;
+    test_stream(&ls, 1 << 12, 2 * kMaxDemods, 2048, 256);
+    live_lockin_stream(&L, &ls.v, "test-lockin", 1);
+    reader_start_at(&L.reader, 0);
+    live_poll(&L);
+    const uint64_t nl = ring_write_count(&ls.v.ring);
+    check("lock-in stream: outputs for 1 s at 100 Hz", static_cast<double>(nl), 100, 0);
+    const float* lastf = ring_frame(&ls.v.ring, nl - 1);
+    // The test source adds noise of 1e-4 rms: S = 2 (1e-4)^2 / 48000 FS^2/Hz, so X and Y scatter by
+    // sqrt(S * 5 / (64 * 0.02 s)) = 1.3e-6; the tolerance is five times that.
+    check("lock-in stream: X of channel 0 (FS rms)", lastf[0], 0.25 / std::sqrt(2.0), 7e-6);
+    check("lock-in stream: Y of channel 0", lastf[1], 0.0, 7e-6);
+    check("lock-in stream: phase of channel 1 (rad)", std::atan2(lastf[3], lastf[2]), 3.14159265358979323846 / 4.0, 1e-5);
+    BlockRecord lb[4];
+    bool complete = false;
+    uint64_t nb = blocks_copy_since(&ls.v.blocks, 0, lb, 4, &complete);
+    check("lock-in stream: first block starts a session at capture index 0", nb >= 1 && lb[0].device_position == 0 &&
+              (lb[0].flags & BLK_SESSION_START) != 0, 1, 0);
+    live_lockin_snapshot(&L);
+    std::vector<float> sv(2 * kLockinRows * kLockinColumns);
+    results_read(mem.p, 2, &hdr, sv.data(), sv.size());
+    const double* row = reinterpret_cast<const double*>(sv.data());
+    check("lock-in snapshot: kind and rows", hdr.kind == RES_LOCKIN && hdr.channels == kLockinRows, 1, 0);
+    check("lock-in snapshot: demodulator 0 enabled and settled (flags)", row[0], 3, 0);
+    check("lock-in snapshot: R of demodulator 0 (FS rms)", row[3], 0.25 / std::sqrt(2.0), 7e-6);
+    check("lock-in snapshot: noise bandwidth of 4 poles, 20 ms (Hz)", row[12], 5.0 / 64.0 / 0.02, 1e-12);
+    check("lock-in snapshot: the stream's name", std::strcmp(reinterpret_cast<const char*>(&hdr) + 160, "test-lockin") == 0, 1, 0);
+    block_free(&ls.mem);
     live_free(&L);
     ingest_free(&in);
     block_free(&mem);
