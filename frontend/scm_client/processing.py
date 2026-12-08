@@ -11,8 +11,17 @@ WINDOWS = {  # cosine-sum coefficients, as in scipy.signal.windows and engine/sr
     "hann": (0.5, 0.5),
     "blackmanharris": (0.35875, 0.48829, 0.14128, 0.01168),
     "flattop": (0.21557895, 0.41663158, 0.277263158, 0.083578947, 0.006947368),
+    # The 7-term Blackman-Harris window of H.-H. Albrecht (ICASSP 2001), as in engine/src/spectrum.cpp.
+    "blackmanharris7": (0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803,
+                        0.01081174209837, 0.00077658482522, 0.00001388721735),
 }
-LOBE_HALF_WIDTH = {"rect": 1, "hann": 2, "blackmanharris": 4, "flattop": 5}  # main-lobe half width in bins
+# Main-lobe half width in bins (a K-term cosine sum has its first zero at K bins).
+LOBE_HALF_WIDTH = {"rect": 1, "hann": 2, "blackmanharris": 4, "flattop": 5, "blackmanharris7": 7}
+
+
+def hop_from_overlap(nfft, overlap):
+    """Frames between segment starts: round(nfft (1 - overlap)), at least 1 (welch_hop_from_overlap)."""
+    return max(1, int(round(nfft * (1.0 - overlap))))
 
 
 def window(kind, n):
@@ -93,6 +102,7 @@ class Scope:
         self.run_state = "running"
         self.history = History(channels, int(rate * 2.2))  # spans up to 1 s with room to find a trigger
         self.last = None
+        self.last_raw = None
         self.untriggered = 0  # updates without a trigger in auto mode
         self.triggered = False
         self._reset_chain()
@@ -220,6 +230,7 @@ class Scope:
                 self.untriggered = 0
         if self.run_state == "armed":
             self.run_state = "stopped"
+        self.last_raw = seg  # the raw frames of the trace, for the waveform measurements
         dx = 1.0 / self.rate
         if n_span > 2 * pixels:
             self.last = (x0, n_span * dx / pixels, minmax(seg, pixels), True)
@@ -349,7 +360,8 @@ def segments_for_seconds(seconds, rate, nfft, hop):
 class Spectrum:
     """Averaged spectrum of every channel and, if asked, the averaged cross-spectrum of a pair of channels.
 
-    Segments of nfft samples advance by nfft / 2; at a break the partial segment is dropped and the average goes on.
+    Segments of nfft samples advance by the hop, round(nfft (1 - overlap)); at a break the partial segment is dropped and
+    the average goes on.
     The averaging follows engine/src/spectrum.cpp (process_segment, welch_feed) step for step:
 
     - 'linear': the mean of the segments since the last clear; with a length N > 0 it stops at N segments
@@ -371,7 +383,7 @@ class Spectrum:
     def __init__(self, rate, channels):
         self.rate = rate
         self.channels = channels
-        self.nfft, self.window_kind = 8192, "flattop"
+        self.nfft, self.window_kind, self.overlap = 8192, "flattop", 0.5
         self.mode, self.length_by, self.count, self.seconds = "linear", "unbounded", 100, 1.0
         self.cross, self.pair = "off", (0, min(1, channels - 1))
         self.hold = False
@@ -379,8 +391,10 @@ class Spectrum:
         self._setup()
 
     def configure(self, nfft=None, window_kind=None, mode=None, length_by=None, count=None, seconds=None, cross=None,
-                  pair=None):
+                  pair=None, overlap=None):
         setup = clear = False
+        if overlap is not None and 0.0 <= float(overlap) <= 0.875 and float(overlap) != self.overlap:
+            self.overlap, setup = float(overlap), True
         if nfft is not None:
             nfft = int(nfft)
             if nfft & (nfft - 1) == 0 and 256 <= nfft <= 1 << 18 and nfft != self.nfft:
@@ -412,7 +426,7 @@ class Spectrum:
         self.w = window(self.window_kind, self.nfft)
         self.sum_w = self.w.sum()
         self.enbw_bins = self.nfft * np.sum(self.w ** 2) / self.sum_w ** 2
-        self.hop = self.nfft // 2
+        self.hop = hop_from_overlap(self.nfft, self.overlap)
         self.seg = np.zeros((self.nfft, self.channels), dtype=np.float64)
         self.fill = 0
         self.next_index = None

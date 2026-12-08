@@ -71,13 +71,29 @@ function element(id, props) {
     elements[id] = el;
     return el;
 }
-for (const m of html.matchAll(/<select id="([\w-]+)">([\s\S]*?)<\/select>/g)) {
+// A tag's attributes, and its data-* attributes as a dataset (data-trig -> trig).
+function attrsOf(text) {
+    const a = {};
+    for (const m of text.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) a[m[1]] = m[2] === undefined ? true : m[2];
+    return a;
+}
+function datasetOf(a) {
+    const d = {};
+    for (const k of Object.keys(a)) if (k.startsWith("data-")) d[k.slice(5)] = a[k];
+    return d;
+}
+for (const m of html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
+    const a = attrsOf(m[1]);
     const opts = [...m[2].matchAll(/<option value="([^"]*)"( selected)?/g)];
     const sel = opts.find(o => o[2]) || opts[0];
-    element(m[1], {value: sel ? sel[1] : "", options: opts.map(o => ({value: o[1]}))});
+    element(a.id, {value: sel ? sel[1] : "", options: opts.map(o => ({value: o[1]})), dataset: datasetOf(a)});
 }
-for (const m of html.matchAll(/<input id="([\w-]+)"[^>]*?(?:value="([^"]*)")?[^>]*>/g)) element(m[1], {value: m[2] || ""});
-for (const m of html.matchAll(/<input type="checkbox" id="([\w-]+)"( checked)?>/g)) element(m[1], {checked: !!m[2]});
+for (const m of html.matchAll(/<input\b([^>]*)>/g)) {
+    const a = attrsOf(m[1]);
+    if (!a.id) continue;
+    if (a.type === "checkbox") element(a.id, {checked: a.checked !== undefined, dataset: datasetOf(a)});
+    else element(a.id, {value: typeof a.value === "string" ? a.value : "", dataset: datasetOf(a)});
+}
 for (const m of html.matchAll(/id="([\w-]+)"/g)) if (!elements[m[1]]) element(m[1]);
 elements.scope = Object.assign(elements.scope, mockCanvas(800, 300));
 elements.spectrum = Object.assign(elements.spectrum, mockCanvas(800, 300));
@@ -100,7 +116,10 @@ const sandbox = {
     document: {
         getElementById: id => elements[id] || element(id),
         createElement: tag => (tag === "canvas" ? mockCanvas(0, 0) : element("created-" + Math.random(), {})),
-        querySelectorAll: () => [],
+        querySelectorAll: sel => {  // [data-x]: the elements with that data attribute; anything else: none
+            const m = /^\[data-([\w-]+)\]$/.exec(sel);
+            return m ? Object.values(elements).filter(e => e.dataset && e.dataset[m[1]] !== undefined) : [];
+        },
         querySelector: sel => selected[sel] || (selected[sel] = element("query " + sel)),
         documentElement: {},
     },
@@ -130,9 +149,16 @@ deliver(JSON.stringify({type: "state", status: "running", level: "ok", running: 
     input: stream("input"), output: stream("output"),
     tone: {on: false, freq_hz: 1000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
     scope: {span: 0.01, mode: "auto", level: 0, channel: 0, slope: "rising", position: 0.1, holdoff: 0, pixels: 1200,
+            type: "edge", hysteresis: 0, low: -0.5, high: 0.5, window_when: "exit", pulse_negative: false,
+            pulse_condition: "shorter", width_min: 0.001, width_max: 0.002, gen_tone: 0, gen_phase_deg: 0, delta: 0,
             run_state: "running"},
-    spectrum: {nfft: 8192, window: "flattop", average: "linear", length_by: "unbounded", count: 100, seconds: 1,
-               cross: "off", pair: [0, 1], bin_hz: 5.859375, target: 0, hold: false, complete: false},
+    spectrum: {nfft: 8192, window: "flattop", overlap: 0.5, average: "linear", length_by: "unbounded", count: 100,
+               seconds: 1, cross: "off", pair: [0, 1], bin_hz: 5.859375, target: 0, hold: false, complete: false},
+    measure: {f_lo: 20, f_hi: 20000, harmonics: 9}, engine_live: true,
+    sources: Array.from({length: 8}, (_, k) => ({kind: "wave", sub: 0, freq: 1000, freq2: 10000, level_db: -20,
+        value: 0, duty: 0.5, phase_deg: 0, seed: 1, period: 65536, order: 16, length: 1, fade_ms: 10, repeat: 0,
+        ramp_ms: 10, tones: [[1000, -20]], channels: 0, on: k === 2, burst_period: 0, burst_on: 0,
+        applied_db: k === 2 ? -20 : null, info: null, message: "", playing: k === 2})),
     spectrogram: {nfft: 2048, window: "hann", overlap: 0.75, channel: 0, bin_hz: 23.4375, bins: 1025,
                   row_interval_s: 512 / 48000, rows_averaged: 1},
     events: [{number: 0, code: 9, name: "stream open", stream: 0, index: 0, session: 0, arg0: 0, arg1: 0}],
@@ -220,7 +246,10 @@ check("magma chosen: top row repainted with magma[255] (1 = yes)", same(px(1, 10
 elements["sg-history"].value = "5";
 fire("sg-history");
 check("new history length: rows cleared", sg.count, 0, 0);
-for (const id of ["scope-single", "scope-stop", "scope-run"]) fire(id);
+fire("scope-single");
+fire("scope-run");  // its label is Stop while the scope runs
+elements["scope-run"].textContent = "Run";
+fire("scope-run");
 check("Single, Stop and Run sent as scope actions (count)", sent.filter(m => m.type === "scope" && m.action).length, 3, 0);
 elements["show-spectrogram"].checked = false;
 fire("show-spectrogram");
@@ -246,6 +275,83 @@ run("setOpen('spectrogram', false)");
 check("closing the spectrogram with history asks first (prompts)", confirms.length, 1, 0);
 check("then it tells the gateway (1 = spectrogram off)",
       sent.filter(m => m.type === "views").pop().spectrogram === false ? 1 : 0, 1, 0);
+
+// The engine's trigger types: their fields, and what the scope message carries.
+elements.ttype.value = "window";
+fire("ttype");
+check("window trigger: its low and high fields shown, the level hidden (1 = yes)",
+      !elements.twlow.hidden && !elements.twhigh.hidden && elements.tlevel.hidden ? 1 : 0, 1, 0);
+let scm = sent.filter(m => m.type === "scope").pop();
+check("window trigger: message carries the type and the window (1 = yes)",
+      scm.trigger === "window" && scm.low === -0.5 && scm.high === 0.5 && scm.window_when === "exit" ? 1 : 0, 1, 0);
+elements.ttype.value = "pulse";
+elements.tpmin.value = "1.5";
+fire("ttype");
+scm = sent.filter(m => m.type === "scope").pop();
+check("pulse trigger: minimum width sent in seconds (1.5 ms)", scm.width_min, 0.0015, 1e-12);
+elements.ttype.value = "generator";
+fire("ttype");
+elements.tdelta.value = "123";
+fire("tdelta");
+scm = sent.filter(m => m.type === "scope").pop();
+check("generator trigger: offset sent (frames)", scm.delta, 123, 0);
+check("generator trigger: the channel field hidden (1 = yes)", elements.tchan.hidden ? 1 : 0, 1, 0);
+
+// Spectrum overlap and the measurement settings.
+elements.overlap.value = "0.75";
+fire("overlap");
+check("spectrum message carries the overlap", sent.filter(m => m.type === "spectrum").pop().overlap, 0.75, 0);
+elements["m-fhi"].value = "10000";
+fire("m-fhi");
+const mm = sent.filter(m => m.type === "measure").pop();
+check("measurement band sent (upper edge, Hz)", mm.f_hi, 10000, 0);
+
+// Measurements of a readout appear in the two tables.
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 4, target: 0,
+    complete: false, hold: false, data_seconds: 0.4, run_state: "running", source: "engine",
+    measurements: {waveform: [{mean: 0.001, rms: 0.0707, ac_rms: 0.0707, max: 0.1, min: -0.1, pp: 0.2, crest: 1.414,
+                               rms_dbfs: -20.0, freq_hz: 1000.02}],
+                   spectrum: [{f1_hz: 1000.0, level_dbfs: -20.0, harmonics: [{n: 2, freq_hz: 2000, dbc: -61.3}],
+                               thd_pct: 0.086, thd_db: -61.3, thdn_pct: 0.1, thdn_db: -60, sinad_db: 60, snr_db: 75,
+                               enob: 9.4, noise_dbfs: -95, noise_density_db: -138, band_hz: [20, 10000]}]}}));
+check("waveform table shows the frequency (1 = yes)", elements["m-wave"].innerHTML.includes("1000.02") ? 1 : 0, 1, 0);
+check("spectrum table shows the THD and H2 (1 = yes)",
+      elements["m-spec"].innerHTML.includes("0.0860") && elements["m-spec"].innerHTML.includes("−61.3") ? 1 : 0, 1, 0);
+check("measurement source named (1 = engine)", elements["m-source"].textContent.includes("engine") ? 1 : 0, 1, 0);
+
+// Signal sources: their fields and messages.
+elements["src-kind"].value = "sweep";
+fire("src-kind");
+check("sweep: its length and fade fields shown, the duty hidden (1 = yes)",
+      !elements["src-length"].hidden && !elements["src-fade"].hidden && elements["src-duty"].hidden ? 1 : 0, 1, 0);
+elements["src-freq"].value = "200";
+elements["src-freq2"].value = "5000";
+fire("src-start");
+let srcm = sent.filter(m => m.type === "source").pop();
+check("start: source message with kind, frequencies and on (1 = yes)",
+      srcm && srcm.kind === "sweep" && srcm.freq === 200 && srcm.freq2 === 5000 && srcm.on === true ? 1 : 0, 1, 0);
+elements["src-kind"].value = "multitone";
+elements["src-tones"].value = "700, 2100 3500";
+fire("src-start");
+srcm = sent.filter(m => m.type === "source").pop();
+check("multitone: three tones parsed from the field", srcm.tones.length, 3, 0);
+elements["src-slot"].value = "2";  // source 3 plays in the state: its one button stops it
+fire("src-slot");
+fire("src-start");
+srcm = sent.filter(m => m.type === "source").pop();
+check("stop: source off message (1 = yes)", srcm.on === false ? 1 : 0, 1, 0);
+check("state: the playing source listed (1 = yes)", elements["src-state"].textContent.includes("Source 3") ? 1 : 0, 1, 0);
+
+// Section 9.1: nothing of the trigger in free-running mode; a folded box's summary states what is in force.
+elements.tmode.value = "free";
+fire("tmode");
+check("free running: the trigger type and the generator's fields hidden (1 = yes)",
+      elements.ttype.hidden && elements.tdelta.hidden && elements.tpos.hidden ? 1 : 0, 1, 0);
+elements.tmode.value = "auto";
+fire("tmode");
+check("auto again: the trigger type shown (1 = yes)", elements.ttype.hidden ? 0 : 1, 1, 0);
+check("measurement box summary names the band (1 = yes)", elements["m-sum"].textContent.includes("20000") ? 1 : 0, 1, 0);
+check("bursts box summary says off (1 = yes)", elements["src-bursts-sum"].textContent === "Bursts: off" ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

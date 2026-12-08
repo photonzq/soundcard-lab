@@ -1,11 +1,20 @@
-// Changes to the output while it plays (notes/framework/interfaces.md, Section 6). The engine's command thread posts
-// tone changes into a single-producer, single-consumer queue; the render thread drains it at the first index of each
+// Changes to the output while it plays (notes/framework/interfaces.md, Sections 6 and 12). The engine's command thread
+// posts changes into a single-producer, single-consumer queue; the render thread drains it at the first index of each
 // block, in output_render, before gen_render, so that the generator is only ever touched by the render thread.
 //
-// A tone change works through the generator's own interface: a new tone starts with a ramp; a frequency change is the
-// phase-continuous retune; an amplitude or channel change cross-fades the old tone's ramp-out into a new tone's ramp-in
-// at the same frequency and phase, so that the output never steps; a tone that is switched off ramps out. Tone
-// sources that have finished their ramp-out are removed from the generator, so their slots are used again.
+// Tones (codes 20 and 21) work through the generator's own interface: a new tone starts with a ramp; a frequency change
+// is the phase-continuous retune; an amplitude or channel change cross-fades the old tone's ramp-out into a new tone's
+// ramp-in at the same frequency and phase, so that the output never steps; a tone that is switched off ramps out.
+//
+// The other sources (codes 40 to 42) are built whole by the command thread on a staging generator (gen_commands_build),
+// including the tables of the periodic noise, the multitone and the maximum-length sequence, so that the render thread
+// never allocates: it only copies the finished source into the generator at the block's first index, with a ramp, and
+// a source that replaces another cross-fades with it. A source that has ended is removed from the generator, and the
+// memory it owns goes back to the command thread through a second queue (gen_commands_reclaim), which frees it.
+//
+// For the oscilloscope's generator trigger, the render thread publishes each tone's phase reference (the 64-bit phase
+// at an output index and the step per frame) after every change, and the command thread reads it under a sequence
+// count (gen_commands_tone_reference).
 #pragma once
 
 #include <atomic>
@@ -13,37 +22,118 @@
 
 #include "generator.h"
 
-constexpr uint32_t kMaxTones = 4;
-constexpr uint32_t kGenQueue = 64;  // a power of two
+constexpr uint32_t kMaxTones = 4;        // tone numbers 0 .. 3 (codes 20, 21)
+constexpr uint32_t kMaxSourceSlots = 8;  // source numbers 0 .. 7 (codes 40 to 42), separate from the tones
+constexpr uint32_t kGenQueue = 64;       // a power of two
+constexpr uint32_t kRetireQueue = 64;    // a power of two
 
-enum GenCommandKind : uint32_t { GC_NONE = 0, GC_TONE_SET = 1, GC_TONE_OFF = 2 };
+enum GenCommandKind : uint32_t {
+    GC_NONE = 0,
+    GC_TONE_SET = 1,
+    GC_TONE_OFF = 2,
+    GC_SOURCE_SET = 3,
+    GC_SOURCE_OFF = 4,
+    GC_SOURCE_BURST = 5,
+};
 
 struct GenCommand {
-    uint32_t kind;  // GenCommandKind
-    uint32_t tone;  // 0 .. kMaxTones - 1
-    uint32_t channel_mask;
+    uint32_t kind;          // GenCommandKind
+    uint32_t tone;          // the tone number (tone commands) or the source number (source commands)
+    uint32_t channel_mask;  // tones
     uint32_t reserved;
-    double freq_hz;
-    double amplitude;  // peak, full scale = 1
+    double freq_hz;         // tones
+    double amplitude;       // tones: peak, full scale = 1
+    uint64_t burst_period;  // GC_SOURCE_BURST: frames; 0 ends the bursts
+    uint64_t burst_on;      // GC_SOURCE_BURST: frames on in each period
+    Source source;          // GC_SOURCE_SET: a finished source from gen_commands_build; owns its memory
+};
+
+// The kinds of source that code 40 starts (notes/framework/interfaces.md, Section 5).
+enum SourceRequestKind : uint32_t {
+    SRK_WHITE_NOISE = 3,
+    SRK_PINK_NOISE = 4,
+    SRK_WAVE = 5,
+    SRK_DC = 6,
+    SRK_SWEEP = 7,
+    SRK_PERIODIC_NOISE = 8,
+    SRK_MULTITONE = 9,
+    SRK_MLS = 10,
+};
+
+struct SourceRequest {
+    uint32_t kind;          // SourceRequestKind
+    uint32_t sub;           // white noise: 0 uniform, 1 Gaussian; wave: WaveShape; sweep: SweepKind; periodic noise:
+                            // 0 white, 1 pink; multitone: MultitonePhases
+    uint32_t channel_mask;  // bit c: output channel c
+    uint32_t n_tones;       // multitone: 1 .. 4
+    uint64_t seed;          // white, pink and periodic noise, random multitone phases
+    uint32_t period;        // periodic noise and multitone: 2^k frames
+    uint32_t order;         // maximum-length sequence: 2 .. 20
+    double freq;            // wave frequency, sweep f1, band low of the periodic noise (Hz)
+    double amplitude;       // peak, full scale = 1 (rms for the noises; the value for DC)
+    double duty;            // wave: 0 < duty < 1
+    double freq2;           // sweep f2, band high of the periodic noise (Hz)
+    double length_s;        // sweep length
+    double fade_s;          // sweep: fades at its ends; the other kinds: the ramp (0: the queue's ramp)
+    double period_s;        // sweep: repeat period (0: once)
+    double phase_rad;       // wave: starting phase
+    double tone_freq[4];    // multitone
+    double tone_amp[4];     // multitone: peak amplitudes
+};
+
+struct ToneReference {
+    std::atomic<uint64_t> seq;  // odd while the render thread writes the fields
+    uint32_t playing;
+    uint64_t index0;  // output index at which phase0 holds
+    uint64_t phase0;  // 64-bit phase, 2^64 = one cycle
+    uint64_t step;    // phase step per frame after index0
 };
 
 struct GenCommandQueue {
     GenCommand items[kGenQueue];
     std::atomic<uint64_t> head;  // written by the command thread
     std::atomic<uint64_t> tail;  // written by the render thread
-    uint32_t ramp_frames;        // ramps of tone starts, stops and amplitude changes
-    // Render thread only: the generator source that plays each tone (-1: off), and its settings.
+    uint32_t ramp_frames;        // ramps of tone starts, stops and amplitude changes, and of the sources by default
+    // Render thread only: the generator source that plays each tone and each source number (-1: none).
     int source[kMaxTones];
     double freq[kMaxTones];
     double amplitude[kMaxTones];
     uint32_t mask[kMaxTones];
+    int slot_source[kMaxSourceSlots];
     std::atomic<uint64_t> applied_index;  // output index of the last change applied (for diagnostics)
+    std::atomic<uint32_t> slot_playing;   // bit k: source number k plays (written by the render thread)
+    std::atomic<uint32_t> dropped;        // source changes dropped because the generator was full
+    ToneReference tone_ref[kMaxTones];
+    // Memory of removed sources, from the render thread (writes retire_head) to the command thread (retire_tail).
+    void* retire[kRetireQueue];
+    std::atomic<uint64_t> retire_head;
+    std::atomic<uint64_t> retire_tail;
 };
 
 void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames);
 
-// Command thread: queue a change. Returns false if the queue is full.
+// Command thread: queue a change. Returns false if the queue is full (the caller still owns a GC_SOURCE_SET's source).
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c);
 
 // Render thread, at the first index of a block, before gen_render: apply every queued change at `index`.
 void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index);
+
+// Command thread: build the source a request describes on a staging generator with the output's channels and rate
+// (never the generator that plays). On success *out holds the source, which owns its memory until it is posted, and
+// *info the multitone's crest factor or the sweep's length in seconds after rounding (0 otherwise). On failure *why
+// says why.
+bool gen_commands_build(Generator* staging, const SourceRequest* r, uint32_t default_ramp, Source* out, double* info,
+                        const char** why);
+
+// Free the memory a source owns (a built source that could not be posted).
+void gen_source_release(Source* s);
+
+// Command thread: free the memory of sources that the render thread has removed. Returns the number of blocks freed.
+uint32_t gen_commands_reclaim(GenCommandQueue* q);
+
+// Command thread: tone t's phase reference; false if the tone does not play.
+bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step);
+
+// After the render thread has stopped: free the memory of source changes that were never applied, and of retired
+// sources not yet reclaimed.
+void gen_commands_free(GenCommandQueue* q);

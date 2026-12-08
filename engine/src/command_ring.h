@@ -19,6 +19,21 @@ enum CommandCode : uint32_t {
     CMD_PING = 1,
     CMD_TONE_SET = 20,
     CMD_TONE_OFF = 21,
+    // The live oscilloscope and spectrum (notes/framework/interfaces.md, Section 11.3).
+    CMD_SCOPE_SET = 30,
+    CMD_SCOPE_ARM = 31,
+    CMD_SCOPE_OFF = 32,
+    CMD_SPECTRUM_SET = 33,
+    CMD_SPECTRUM_CLEAR = 34,
+    CMD_DELTA_SET = 35,
+    CMD_SPECTRUM_OFF = 36,
+    CMD_SPECTRUM_CROSS = 37,
+    CMD_SPECTRUM_HOLD = 38,
+    // The generator's other sources (Section 12).
+    CMD_SOURCE_SET = 40,
+    CMD_SOURCE_OFF = 41,
+    CMD_SOURCE_BURST = 42,
+    CMD_SOURCE_STATUS = 43,  // the command path's own query: which source numbers play (Section 5)
     CMD_SHUTDOWN = 99,
 };
 

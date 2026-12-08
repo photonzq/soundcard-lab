@@ -6,12 +6,23 @@ from multiprocessing import shared_memory
 import numpy as np
 
 
+class _SharedMemory(shared_memory.SharedMemory):
+    """SharedMemory whose clean-up at garbage collection stays quiet while NumPy views still point into the mapping:
+    the mapping is then released with the last view, or when the process ends."""
+
+    def __del__(self):
+        try:
+            self.close()
+        except BufferError:
+            pass
+
+
 class Mapping:
     def __init__(self, name):
         self.name = name
         # create=False attaches to an existing mapping and fails if there is none; track=False keeps Python's
         # resource tracker away from a mapping that belongs to the engine.
-        self._shm = shared_memory.SharedMemory(name=name, create=False, track=False)
+        self._shm = _SharedMemory(name=name, create=False, track=False)
         self.buf = self._shm.buf
         self.size = self._shm.size
         self._anchor = ctypes.c_char.from_buffer(self.buf)

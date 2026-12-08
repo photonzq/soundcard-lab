@@ -40,6 +40,28 @@ def blocks_pieces(recs, frm, to, initial_break):
     return pieces
 
 
+def copy_range(s, first, end):
+    """Frames first .. end - 1 of a stream mapping (frames x channels), or None if they are not all written yet or some
+    may have been overwritten (the validity rule of Eq. 7, checked after the copy)."""
+    c, k = s.capacity, s.largest_write
+    n = end - first
+    if n <= 0 or n > c - k:
+        return None
+    w1 = s.write_count()
+    if end > w1 or first < (w1 + k - c if w1 + k > c else 0):
+        return None
+    i0 = first % c
+    if i0 + n <= c:
+        data = s.samples[i0:i0 + n].copy()
+    else:
+        data = np.concatenate([s.samples[i0:], s.samples[:n - (c - i0)]])
+    atomics.fence()
+    w2 = s.write_count()
+    if first < (w2 + k - c if w2 + k > c else 0):
+        return None
+    return data
+
+
 class StreamReader:
     def __init__(self, stream, max_frames):
         self.s = stream

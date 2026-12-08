@@ -1,7 +1,8 @@
 // The engine executable (framework plan, Sections 2, 3 and 7; notes/framework/interfaces.md): it opens one capture
-// stream and one render stream from its command line, keeps them running, publishes the control, stream, directory and
-// command mappings, and executes the commands that clients write into the command ring: tones on the output, ping and
-// shutdown. Clients (the Python gateway, scripts) read the samples from the stream mapping.
+// stream and one render stream from its command line, keeps them running, publishes the control, stream, directory,
+// command and results mappings, and executes the commands that clients write into the command ring: tones and the
+// generator's other sources on the output, the live oscilloscope and spectrum of the input (published in the results
+// mapping), ping and shutdown. Clients (the Python gateway, scripts) read the results and the samples.
 //
 // Usage: engine --help
 #include <atomic>
@@ -23,6 +24,7 @@
 #include "engine_dir.h"
 #include "engine_host.h"
 #include "gen_commands.h"
+#include "live.h"
 #include "wasapi_devices.h"
 #include "wasapi_stream.h"
 
@@ -32,6 +34,10 @@ static BOOL WINAPI on_ctrl(DWORD) {
     g_stop.store(1);
     return TRUE;
 }
+
+constexpr uint32_t kScopePoints = 8192;   // values per channel of a scope result (the gateway asks for 2 per pixel)
+constexpr uint32_t kMaxNfft = 262144;     // longest spectrum segment
+constexpr double kAutoTimeoutS = 0.25;    // auto trigger: an untriggered trace after this long without a trigger
 
 struct Options {
     int capture_device;  // index among active capture endpoints; -1 = default
@@ -63,7 +69,7 @@ static void usage() {
         "  --queue-ms Q         frames kept queued ahead of the output (default 100 ms)\n"
         "  --ring-seconds T     ring length (default 10)\n"
         "  --limit-dbfs L       output level limit (default -6 dBFS)\n"
-        "  --ramp-ms R          ramps of tone starts, stops and level changes (default 10)\n"
+        "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
         "  --no-capture | --no-render\n");
 }
 
@@ -161,6 +167,34 @@ static void reply(CommandRecord* r, int32_t code, const char* text) {
     std::snprintf(r->reply, sizeof(r->reply), "%s", text);
 }
 
+static uint64_t frames_of(double seconds, double fs) {
+    return seconds > 0.0 ? static_cast<uint64_t>(std::llround(seconds * fs)) : 0;
+}
+
+// The oscilloscope's settings as the last SCOPE_SET gave them, kept so that the generator trigger can be set again
+// when its tone or the offset Delta changes.
+struct ScopeKeep {
+    bool set;
+    LiveScopeSettings s;
+    uint32_t tone;            // generator trigger: the tone number
+    uint64_t tone_index0, tone_phase0, tone_step;  // the tone's reference the trigger was set with
+};
+
+// Fill the generator trigger's reference from the tone's published phase. False if the tone does not play.
+static bool fill_generator_reference(GenCommandQueue* q, uint32_t tone, double delta, TriggerConfig* tc,
+                                     ScopeKeep* keep) {
+    uint64_t i0 = 0, p0 = 0, st = 0;
+    const bool playing = q != nullptr && gen_commands_tone_reference(q, tone, &i0, &p0, &st);
+    tc->ref_index0 = i0;
+    tc->ref_phase0 = p0;
+    tc->ref_step = playing ? st : 0;  // 0: no tone, so no trigger (auto mode then shows untriggered traces)
+    tc->ref_delta = delta;
+    keep->tone_index0 = i0;
+    keep->tone_phase0 = p0;
+    keep->tone_step = tc->ref_step;
+    return playing;
+}
+
 int main(int argc, char** argv) {
     Options o;
     if (!parse(argc, argv, &o)) {
@@ -183,8 +217,8 @@ int main(int argc, char** argv) {
     // ---- streams -------------------------------------------------------------------------------------------------
     WasapiStream cs = {}, rs = {};
     int cslot = -1, rslot = -1;
-    Generator gen;
-    GenCommandQueue queue;
+    Generator gen, staging;
+    GenCommandQueue* queue = nullptr;  // on the heap: each of its records holds a whole source
     bool have_gen = false;
     if (!o.no_capture) {
         if (!open_stream(&cs, false, o.capture_device, o.capture_share, o, err, sizeof(err))) {
@@ -217,8 +251,10 @@ int main(int argc, char** argv) {
         }
         print_stream("output", rs);
         gen_init(&gen, rs.channels, rs.rate);
+        gen_init(&staging, rs.channels, rs.rate);
         have_gen = true;
-        gen_commands_init(&queue, static_cast<uint32_t>(o.ramp_ms * 1e-3 * rs.rate));
+        queue = new GenCommandQueue;
+        gen_commands_init(queue, static_cast<uint32_t>(o.ramp_ms * 1e-3 * rs.rate));
         StreamSizing rsz = {};
         rsz.sample_rate = rs.rate;
         rsz.channels = rs.channels;
@@ -232,8 +268,26 @@ int main(int argc, char** argv) {
             std::printf("render slot: %s\n", err);
             return 1;
         }
-        host.slots[rslot].output.commands = &queue;
+        host.slots[rslot].output.commands = queue;
         set_status(host_status(&host, rslot), rs);
+    }
+
+    // ---- results mapping and live processing (interfaces.md, Sections 10 and 11) -------------------------------------
+    Live live;
+    bool live_ready = false;
+    uint64_t max_trace = 0;
+    if (cslot >= 0) {
+        max_trace = cs.rate;  // the longest trace: 1 s
+        void* res = host_create_results(&host, cslot, kScopePoints, kMaxNfft, err, sizeof(err));
+        if (res == nullptr) {
+            std::printf("results mapping: %s\n", err);
+            return 1;
+        }
+        if (!live_init(&live, &host.slots[cslot].views, res, 0, 1, max_trace, kMaxNfft)) {
+            std::printf("live processing could not be set up\n");
+            return 1;
+        }
+        live_ready = true;
     }
 
     // ---- command and directory mappings --------------------------------------------------------------------------
@@ -253,6 +307,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("directory: %s\ncontrol: %s\ncommands: %s\n", engine_dir_name(), host.control_map.name, cmd_name);
+    if (live_ready) std::printf("results: %s\n", host.state.results_mapping);
 
     // ---- threads -------------------------------------------------------------------------------------------------
     long chr = 0, rhr = 0;
@@ -284,14 +339,23 @@ int main(int argc, char** argv) {
     }
     std::printf("running; Ctrl+C or the SHUTDOWN command stops the engine\n");
 
-    // ---- main loop: commands, heartbeat, clients ------------------------------------------------------------------
+    // ---- main loop: commands, live processing, heartbeat, clients --------------------------------------------------
     const double limit = std::pow(10.0, o.limit_dbfs / 20.0);
     const uint32_t all_channels = rslot >= 0 ? ((rs.channels >= 32) ? 0xFFFFFFFFu : ((1u << rs.channels) - 1u)) : 0;
-    int tone_owner[kMaxTones];
+    const double fs_in = cslot >= 0 ? static_cast<double>(cs.rate) : 0.0;
+    const double fs_out = rslot >= 0 ? static_cast<double>(rs.rate) : 0.0;
+    int tone_owner[kMaxTones], source_owner[kMaxSourceSlots];
     for (int& t : tone_owner) t = -1;
+    for (int& s : source_owner) s = -1;
+    ScopeKeep scope = {};
+    double delta = 0.0;  // n_in = n_out + delta (command 35)
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
     uint64_t since = 0, t_state = 0, t_clients = 0;
     bool shutdown = false;
+    auto fail = [](CommandRecord* r, uint32_t* status, int32_t code, const char* text) {
+        reply(r, code, text);
+        *status = CS_FAILED;
+    };
     while (!g_stop.load() && !shutdown) {
         const uint64_t t = now_ms();
         uint64_t number = 0;
@@ -305,13 +369,11 @@ int main(int argc, char** argv) {
             case CMD_TONE_SET:
             case CMD_TONE_OFF: {
                 if (rslot < 0) {
-                    reply(r, 1, "no output stream");
-                    status = CS_FAILED;
+                    fail(r, &status, 1, "no output stream");
                     break;
                 }
                 if (r->target >= kMaxTones) {
-                    reply(r, 2, "tone number out of range");
-                    status = CS_FAILED;
+                    fail(r, &status, 2, "tone number out of range");
                     break;
                 }
                 GenCommand c = {};
@@ -321,8 +383,7 @@ int main(int argc, char** argv) {
                 if (r->code == CMD_TONE_SET) {
                     double f = r->args[0], a = r->args[1];
                     if (!(f > 0.0 && f < 0.5 * rs.rate) || !(a >= 0.0)) {
-                        reply(r, 3, "frequency or amplitude out of range");
-                        status = CS_FAILED;
+                        fail(r, &status, 3, "frequency or amplitude out of range");
                         break;
                     }
                     if (a > limit) {
@@ -334,9 +395,8 @@ int main(int argc, char** argv) {
                     c.channel_mask = r->iargs[0] ? static_cast<uint32_t>(r->iargs[0]) & all_channels : all_channels;
                     r->results[1] = a;
                 }
-                if (!gen_commands_post(&queue, &c)) {
-                    reply(r, 4, "output queue full");
-                    status = CS_FAILED;
+                if (!gen_commands_post(queue, &c)) {
+                    fail(r, &status, 4, "output queue full");
                     break;
                 }
                 tone_owner[c.tone] = r->code == CMD_TONE_SET ? static_cast<int>(r->client) : -1;
@@ -345,6 +405,259 @@ int main(int argc, char** argv) {
                 reply(r, 0, text);
                 break;
             }
+            case CMD_SCOPE_SET: {
+                if (!live_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                LiveScopeSettings s = {};
+                const uint64_t span = frames_of(r->args[0], fs_in);
+                const uint64_t code = static_cast<uint64_t>(r->iargs[0]);
+                const uint32_t type = code & 0xFF, slope = (code >> 8) & 0xFF, mode = (code >> 16) & 0xFF;
+                const uint32_t sub = (code >> 24) & 0xFF, negative = (code >> 32) & 1;
+                if (span < 2 || span > max_trace || type > TRIG_GENERATOR || slope > SLOPE_EITHER ||
+                    mode > TRIG_FREE || sub > PULSE_OUTSIDE) {
+                    fail(r, &status, 3, "scope settings out of range");
+                    break;
+                }
+                double pre = r->args[1];
+                pre = pre < 0.0 ? 0.0 : (pre > 1.0 ? 1.0 : pre);
+                s.scope.span = span;
+                s.scope.pre_frames = static_cast<uint64_t>(std::llround(pre * static_cast<double>(span)));
+                s.scope.mode = static_cast<TriggerMode>(mode);
+                s.scope.holdoff = frames_of(r->args[4], fs_in);
+                s.scope.auto_timeout = frames_of(r->args[5] > 0.0 ? r->args[5] : kAutoTimeoutS, fs_in);
+                TriggerConfig* tc = &s.scope.trigger;
+                tc->type = static_cast<TriggerType>(type);
+                tc->channel = static_cast<uint32_t>(r->iargs[1]);
+                tc->slope = static_cast<TriggerSlope>(slope);
+                tc->level = r->args[2];
+                tc->hysteresis = r->args[3] > 0.0 ? r->args[3] : 0.0;
+                tc->low = r->args[6];
+                tc->high = r->args[7];
+                tc->window_when = static_cast<WindowWhen>(sub & 1);
+                tc->pulse = static_cast<PulseCondition>(sub);
+                tc->negative = negative;
+                tc->width_min = r->args[6] * fs_in;
+                tc->width_max = r->args[7] * fs_in;
+                s.max_points = static_cast<uint32_t>(r->iargs[2]);
+                const char* text = "scope set";
+                scope.tone = static_cast<uint32_t>(r->iargs[3] & 0xFF);
+                if (type == TRIG_GENERATOR) {
+                    // The trigger phase in 1/65536 of a cycle, as a 64-bit phase: phase16 * 2^48.
+                    tc->ref_phase = static_cast<uint64_t>((r->iargs[3] >> 8) & 0xFFFF) << 48;
+                    if (!fill_generator_reference(queue, scope.tone, delta, tc, &scope))
+                        text = "scope set; the trigger's tone does not play";
+                }
+                if (!live_set_scope(&live, &s)) {
+                    fail(r, &status, 3, "scope settings out of range");
+                    break;
+                }
+                scope.set = true;
+                scope.s = s;
+                r->results[0] = static_cast<double>(span);
+                reply(r, 0, text);
+                break;
+            }
+            case CMD_SCOPE_ARM:
+            case CMD_SCOPE_OFF:
+                if (!live_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                if (r->code == CMD_SCOPE_ARM) live_scope_arm(&live);
+                else live_scope_off(&live);
+                reply(r, 0, r->code == CMD_SCOPE_ARM ? "scope armed" : "scope off");
+                break;
+            case CMD_SPECTRUM_SET: {
+                if (!live_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                WelchConfig c = {};
+                c.nfft = static_cast<uint32_t>(r->iargs[0]);
+                const double overlap = r->args[0];
+                const uint32_t window = static_cast<uint32_t>(r->iargs[1]);
+                const uint32_t average = r->iargs[2] & 0xFF, scaling = (r->iargs[2] >> 8) & 0xFF;
+                if (c.nfft < 16 || c.nfft > kMaxNfft || !(overlap >= 0.0 && overlap <= 0.875) ||
+                    window > WIN_BLACKMAN_HARRIS_7 || average > AVG_NONE || scaling > SCALE_DENSITY_DB ||
+                    r->iargs[3] < 0) {
+                    fail(r, &status, 3, "spectrum settings out of range");
+                    break;
+                }
+                c.hop = welch_hop_from_overlap(c.nfft, overlap);
+                c.window = static_cast<WindowKind>(window);
+                c.detrend_mean = true;
+                c.average = static_cast<AverageMode>(average);
+                c.average_count = static_cast<uint32_t>(r->iargs[3]);
+                if (!live_set_spectrum(&live, &c, static_cast<SpectrumScaling>(scaling), frames_of(r->args[1], fs_in))) {
+                    fail(r, &status, 3, "spectrum settings out of range");
+                    break;
+                }
+                r->results[0] = fs_in / c.nfft;
+                r->results[1] = c.hop;
+                reply(r, 0, "spectrum set");
+                break;
+            }
+            case CMD_SPECTRUM_CLEAR:
+            case CMD_SPECTRUM_OFF:
+            case CMD_SPECTRUM_HOLD:
+                if (!live_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                if (r->code == CMD_SPECTRUM_CLEAR) live_spectrum_clear(&live);
+                else if (r->code == CMD_SPECTRUM_OFF) live_spectrum_off(&live);
+                else live_spectrum_hold(&live, r->iargs[0] != 0);
+                reply(r, 0, r->code == CMD_SPECTRUM_CLEAR ? "spectrum cleared"
+                            : r->code == CMD_SPECTRUM_OFF ? "spectrum off"
+                            : (r->iargs[0] != 0 ? "spectrum held" : "spectrum continues"));
+                break;
+            case CMD_SPECTRUM_CROSS:
+                if (!live_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_REAL || r->iargs[1] < 0 || r->iargs[2] < 0 ||
+                    !live_spectrum_cross(&live, static_cast<CrossForm>(r->iargs[0]), static_cast<uint32_t>(r->iargs[1]),
+                                         static_cast<uint32_t>(r->iargs[2]))) {
+                    fail(r, &status, 3, "cross-spectrum settings out of range, or no spectrum set");
+                    break;
+                }
+                reply(r, 0, r->iargs[0] == CROSS_OFF ? "cross-spectrum off" : "cross-spectrum set");
+                break;
+            case CMD_DELTA_SET:
+                if (!std::isfinite(r->args[0])) {
+                    fail(r, &status, 3, "offset out of range");
+                    break;
+                }
+                delta = r->args[0];
+                if (live_ready && scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
+                    fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
+                    live_set_scope(&live, &scope.s);
+                }
+                reply(r, 0, "offset set");
+                break;
+            case CMD_SOURCE_SET: {
+                if (rslot < 0) {
+                    fail(r, &status, 1, "no output stream");
+                    break;
+                }
+                if (r->target >= kMaxSourceSlots) {
+                    fail(r, &status, 2, "source number out of range");
+                    break;
+                }
+                SourceRequest q = {};
+                const uint64_t code = static_cast<uint64_t>(r->iargs[0]);
+                q.kind = code & 0xFF;
+                q.sub = (code >> 8) & 0xFF;
+                q.channel_mask = r->iargs[1] ? static_cast<uint32_t>(r->iargs[1]) & all_channels : all_channels;
+                switch (q.kind) {
+                case SRK_WHITE_NOISE:
+                case SRK_PINK_NOISE: q.seed = static_cast<uint64_t>(r->iargs[2]); break;
+                case SRK_PERIODIC_NOISE:
+                    q.period = static_cast<uint32_t>(r->iargs[2]);
+                    q.seed = static_cast<uint64_t>(r->iargs[3]);
+                    break;
+                case SRK_MULTITONE:
+                    q.period = static_cast<uint32_t>(r->iargs[2]);
+                    q.n_tones = static_cast<uint32_t>(r->iargs[3]);
+                    q.seed = 1;
+                    break;
+                case SRK_MLS: q.order = static_cast<uint32_t>(r->iargs[2]); break;
+                default: break;
+                }
+                q.freq = r->args[0];
+                q.amplitude = r->args[1];
+                q.duty = r->args[2] > 0.0 ? r->args[2] : 0.5;
+                q.freq2 = r->args[3];
+                q.length_s = r->args[4];
+                q.fade_s = r->args[5];
+                q.period_s = r->args[6];
+                q.phase_rad = r->args[7];
+                const char* text = "source set";
+                if (std::fabs(q.amplitude) > limit) {  // peak, rms or value: held at the level limit
+                    q.amplitude = q.amplitude < 0.0 ? -limit : limit;
+                    text = "held at the level limit";
+                }
+                if (q.kind == SRK_MULTITONE) {  // up to four pairs "frequency amplitude" in the text field
+                    char buf[sizeof(r->text) + 1];
+                    std::memcpy(buf, r->text, sizeof(r->text));
+                    buf[sizeof(r->text)] = 0;
+                    char* p = buf;
+                    for (uint32_t i = 0; i < q.n_tones && i < 4; ++i) {
+                        q.tone_freq[i] = std::strtod(p, &p);
+                        q.tone_amp[i] = std::strtod(p, &p);
+                        if (q.tone_amp[i] > limit) {
+                            q.tone_amp[i] = limit;
+                            text = "held at the level limit";
+                        }
+                    }
+                }
+                Source src;
+                double info = 0.0;
+                const char* why = "";
+                if (!gen_commands_build(&staging, &q, queue->ramp_frames, &src, &info, &why)) {
+                    fail(r, &status, 3, why);
+                    break;
+                }
+                GenCommand c = {};
+                c.kind = GC_SOURCE_SET;
+                c.tone = r->target;
+                c.source = src;
+                if (!gen_commands_post(queue, &c)) {
+                    gen_source_release(&src);
+                    fail(r, &status, 4, "output queue full");
+                    break;
+                }
+                source_owner[r->target] = static_cast<int>(r->client);
+                r->results[0] = static_cast<double>(
+                    host.slots[rslot].views.ring.counts->write_count.load(std::memory_order_acquire));
+                r->results[1] = q.amplitude;
+                r->results[2] = info;
+                reply(r, 0, text);
+                break;
+            }
+            case CMD_SOURCE_OFF:
+            case CMD_SOURCE_BURST: {
+                if (rslot < 0) {
+                    fail(r, &status, 1, "no output stream");
+                    break;
+                }
+                if (r->target >= kMaxSourceSlots) {
+                    fail(r, &status, 2, "source number out of range");
+                    break;
+                }
+                GenCommand c = {};
+                c.tone = r->target;
+                if (r->code == CMD_SOURCE_OFF) {
+                    c.kind = GC_SOURCE_OFF;
+                } else {
+                    c.kind = GC_SOURCE_BURST;
+                    c.burst_period = frames_of(r->args[0], fs_out);
+                    c.burst_on = frames_of(r->args[1], fs_out);
+                    if (c.burst_period > 0 && (c.burst_on == 0 || c.burst_on > c.burst_period)) {
+                        fail(r, &status, 3, "burst settings out of range");
+                        break;
+                    }
+                }
+                if (!gen_commands_post(queue, &c)) {
+                    fail(r, &status, 4, "output queue full");
+                    break;
+                }
+                if (r->code == CMD_SOURCE_OFF) source_owner[r->target] = -1;
+                reply(r, 0, r->code == CMD_SOURCE_OFF ? "source off" : "burst set");
+                break;
+            }
+            case CMD_SOURCE_STATUS:
+                if (rslot < 0) {
+                    fail(r, &status, 1, "no output stream");
+                    break;
+                }
+                r->results[0] = static_cast<double>(queue->slot_playing.load(std::memory_order_relaxed));
+                r->results[1] = static_cast<double>(queue->dropped.load(std::memory_order_relaxed));
+                reply(r, 0, "status");
+                break;
             case CMD_SHUTDOWN:
                 reply(r, 0, "shutting down");
                 shutdown = true;
@@ -356,11 +669,25 @@ int main(int argc, char** argv) {
             }
             command_finish(&cmd, r, number, status);
         }
+        if (live_ready) {
+            // The generator trigger follows its tone: when the render thread has published a new reference for it
+            // (a new frequency, or the tone started or stopped), the scope is set again.
+            if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
+                uint64_t i0 = 0, p0 = 0, st = 0;
+                if (!gen_commands_tone_reference(queue, scope.tone, &i0, &p0, &st)) st = 0;
+                if (st != scope.tone_step || (st != 0 && (i0 != scope.tone_index0 || p0 != scope.tone_phase0))) {
+                    fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
+                    live_set_scope(&live, &scope.s);
+                }
+            }
+            live_poll(&live);
+        }
+        if (queue != nullptr) gen_commands_reclaim(queue);
         if (t - t_state >= 100) {
             t_state = t;
             host_publish_state(&host);
         }
-        if (t - t_clients >= 1000) {  // free the slots of clients that stopped, and ramp out their tones
+        if (t - t_clients >= 1000) {  // free the slots of clients that stopped, and ramp out their tones and sources
             t_clients = t;
             for (uint32_t i = 0; i < kClientSlots; ++i) {
                 ClientSlot* c = &cmd.clients[i];
@@ -380,8 +707,16 @@ int main(int argc, char** argv) {
                             GenCommand off = {};
                             off.kind = GC_TONE_OFF;
                             off.tone = k;
-                            gen_commands_post(&queue, &off);
+                            gen_commands_post(queue, &off);
                             tone_owner[k] = -1;
+                        }
+                    for (uint32_t k = 0; k < kMaxSourceSlots; ++k)
+                        if (source_owner[k] == static_cast<int>(i)) {
+                            GenCommand off = {};
+                            off.kind = GC_SOURCE_OFF;
+                            off.tone = k;
+                            gen_commands_post(queue, &off);
+                            source_owner[k] = -1;
                         }
                     c->in_use.store(0, std::memory_order_release);
                     beat_seen_ms[i] = 0;
@@ -392,7 +727,7 @@ int main(int argc, char** argv) {
             std::printf("a stream ended (input %d, output %d)\n", cend.load(), rend.load());
             break;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        std::this_thread::sleep_for(std::chrono::milliseconds(live_ready ? 2 : 5));
     }
 
     // ---- stop ------------------------------------------------------------------------------------------------------
@@ -407,11 +742,17 @@ int main(int argc, char** argv) {
         host_status(&host, rslot)->stream_state = ST_CLOSED;
         wasapi_close(&rs);
     }
+    if (live_ready) live_free(&live);
     host_publish_state(&host);
     shm_close(&dir_map);
     shm_close(&cmd_map);
     host_close(&host);
-    if (have_gen) gen_free(&gen);
+    if (have_gen) {
+        gen_commands_free(queue);
+        gen_free(&gen);
+        gen_free(&staging);
+        delete queue;
+    }
     CoUninitialize();
     std::printf("stopped\n");
     return 0;
