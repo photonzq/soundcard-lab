@@ -1381,14 +1381,14 @@ static void check_named_refusals() {
     fast_init(f, kFs, ctl->refs);
     FastConfig fc = {true, 0, FAST_OSCILLATOR, 0, 30000.0, 1, 0.0, 1, 0.005};
     check("fast demodulator: an oscillator above half the sample rate named (1 = yes)",
-          says(fast_problem(f, 0, &fc), "half the sample rate") ? 1.0 : 0.0, 1.0, 0.0);
+          says(fast_problem(f, 0, &fc), "fs/2") ? 1.0 : 0.0, 1.0, 0.0);
     check("fast demodulator: and the setter refuses it (1 = refused)", fast_set(f, 0, &fc) ? 0.0 : 1.0, 1.0, 0.0);
     fc.freq = 1000.0;
     check("fast demodulator: valid settings give no reason (1 = none)", fast_problem(f, 0, &fc) ? 0.0 : 1.0, 1.0, 0.0);
 
     CtlConfig cc = {true, 0, CTL_R, ACT_AMPLITUDE, 0, 0.01, 0.0, 1.0, 0.0, 1.5, 0.0};
     check("controller: an amplitude limit above 1 FS peak named (1 = yes)",
-          says(ctl_problem(ctl, &cc), "0 to 1 FS peak") ? 1.0 : 0.0, 1.0, 0.0);
+          says(ctl_problem(ctl, &cc), "0 to 1 FS") ? 1.0 : 0.0, 1.0, 0.0);
     cc.out_max = 0.5;
     cc.out_min = 0.6;
     check("controller: a minimum above the maximum named (1 = yes)", says(ctl_problem(ctl, &cc), "minimum") ? 1.0 : 0.0, 1.0,

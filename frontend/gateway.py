@@ -527,7 +527,7 @@ class Gateway:
         args, iargs = self._scope_args(mode)
         r = await self._cmd(L.CMD_SCOPE_SET, args=args, iargs=iargs)
         self._forget("scope")
-        self.scope_cfg["message"] = r["reply"]
+        self.scope_cfg["message"] = r["reply"] if self._ok(r) else f"refused: {r['reply']}"
         self.state_dirty = True
 
     def _forget(self, slot):
@@ -559,10 +559,10 @@ class Gateway:
         iargs = (int(c["nfft"]), L.WINDOW_CODES[c["window"]], avg_arg,
                  self._spectrum_count(self.stream.rate))
         r = await self._cmd(L.CMD_SPECTRUM_SET, args=(c["overlap"], SPECTRUM_PUBLISH_S), iargs=iargs)
-        msg = r["reply"]
+        msg = r["reply"] if self._ok(r) else f"refused: {r['reply']}"
         if self._ok(r) and c["cross"] != "off":
             r2 = await self._cmd(L.CMD_SPECTRUM_CROSS, iargs=(L.CROSS_CODES[c["cross"]], c["pair"][0], c["pair"][1]))
-            msg += "; " + r2["reply"]
+            msg += "; " + (r2["reply"] if self._ok(r2) else f"cross-spectrum refused: {r2['reply']}")
         self._forget("spectrum")
         c["hold"] = False
         c["message"] = msg
@@ -1548,7 +1548,7 @@ class Gateway:
             else:
                 _log("tone off")
         else:
-            t["message"] = r["reply"] or f"status {r['status']}"
+            t["message"] = f"refused: {r['reply'] or 'status ' + str(r['status'])}"  # marked, whatever its words
             _log(f"tone error: {t['message']}")
 
     async def _input(self, m):
@@ -1661,7 +1661,7 @@ class Gateway:
             if self._ok(r):
                 s["on"] = False
                 s["applied_db"] = None
-            s["message"] = r["reply"]
+            s["message"] = r["reply"] if self._ok(r) else f"refused: {r['reply']}"
             return
         if m.get("on") is True or (s["on"] and m.get("on") is None):
             args, iargs, text = self._source_command(s)
@@ -1677,7 +1677,7 @@ class Gateway:
                     s["applied_db"] = 20.0 * math.log10(a) if a > 0 else None
                 s["info"] = r["results"][2]
                 self.source_playing |= 1 << k
-            s["message"] = r["reply"]
+            s["message"] = r["reply"] if self._ok(r) else f"refused: {r['reply']}"
             if self._ok(r) and s["burst_period"] > 0:
                 # a source set makes a new source in the engine, without bursts: send them again (the generator
                 # applies the two commands in order, so the bursts take hold from the new source's start)

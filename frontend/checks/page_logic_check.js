@@ -690,15 +690,15 @@ deliver(JSON.stringify(followed));
 check("after sending, the field follows the state again (dBFS)", parseFloat(elements.level.value), -40, 0);
 // ---- the engine's scope and spectrum replies, and fields following the gateway (usability review 2.1) ---------------
 const replied = JSON.parse(JSON.stringify(baseState));
-replied.scope.message = "scope settings out of range";
+replied.scope.message = "refused: trigger channel not in input";
 replied.spectrum.message = "spectrum set; cross-spectrum set";
 replied.measure.f_hi = 15000;
 deliver(JSON.stringify(replied));
 check("a scope refusal shows under the Scope panel (1 = shown, error colour)",
       !elements["scope-msg"].hidden && /status-error/.test(elements["scope-msg"].className) ? 1 : 0, 1, 0);
 check("a plain spectrum confirmation stays hidden (1 = hidden)", elements["spec-msg"].hidden ? 1 : 0, 1, 0);
-replied.scope.message = "scope set; the trigger's tone does not play";
-replied.spectrum.message = "spectrum set; cross-spectrum settings out of range, or no spectrum set";
+replied.scope.message = "scope set; trigger tone silent";
+replied.spectrum.message = "spectrum set; cross-spectrum refused: cross pair: the same channel";
 deliver(JSON.stringify(replied));
 check("a scope warning shows in the caution colour (1 = yes)",
       !elements["scope-msg"].hidden && /status-warning/.test(elements["scope-msg"].className) ? 1 : 0, 1, 0);
