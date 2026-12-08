@@ -182,7 +182,7 @@ Section 8.2).
   JSON and one HDF5 file.
 - **Current results as CSV**: a link for each result the gateway has now, including the lock-in's history (the
   newest X and Y of the demodulators that are on, kept even while no page shows the lock-in, for a length the lock-in
-  page sets, 600 s at the start).
+  page sets, 600 s at the start) and the meters' newest interval.
 - **Data folder**: the recordings (per stream its length, rate and channels, a WAV link that exports first if needed,
   a zip of the raw files, Delete) and the saved snapshots (each file, a zip, Delete). Downloads go to the browser's
   download folder. Delete asks first and removes the files from the disk.
