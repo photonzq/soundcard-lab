@@ -38,7 +38,14 @@ live processor and the results mapping are freed before the input is reopened an
 (`live_attach`, `live_detach`); in `command_ring.h`, codes 60 to 62; in the gateway, the `input` message, the
 streams' `processing` and `input_message`, and the restore at its shutdown; in `scm_client/layout.py`, layout
 version 5 and the effect names; on the page, the "Input processing" panel; `page_logic_check.js`,
-`page_render_check.py` (`--processing`) and the new `input_processing_check.py`.
+`page_render_check.py` (`--processing`) and the new `input_processing_check.py`. Then, on the same branch, the
+device selection of Section 17.6: in the engine executable, streams opened by endpoint identifier, the output
+opened, started and closed by steps of its own so that it can be reopened, the device list mapping, codes 63 and
+64 and an endpoint in code 60; in `command_ring.h`, codes 63 and 64; in the gateway, the `output` and `devices`
+messages and the state's `devices`, `output_message` and the streams' `device_id`; in `scm_client`, the device
+list's layout and its reader (`DeviceList`); on the page, the Input and Output panels at the top of the sidebar,
+replacing the "Input processing" panel; the checks follow, and `page_logic_check.js` also checks that every
+element the script looks up exists in the page.
 
 Changes the command path makes to files of the engine core, all additive:
 
@@ -48,6 +55,9 @@ Changes the command path makes to files of the engine core, all additive:
 - `engine_host.h` and `engine_host.cpp` (for Section 17): `host_close_results` closes the results mapping and clears
   its name in the state record, so that a reopened input gets a new one; each results mapping after the first has
   a new name (a suffix counting them), because a client may still hold the previous one.
+- `device_list.h` and `device_list.cpp` (new, for Section 17.6), `shm_layout.h` (`devices_mapping` in the state
+  fields), `tools/layout_dump.cpp` (the new structures), `checks/core_checks.cpp` (the state record's size) and
+  `engine/CMakeLists.txt` (`device_list.cpp` in `engine_win`).
 
 Changes the engine core asks of the other parts:
 
@@ -64,9 +74,10 @@ Changes the engine core asks of the other parts:
 - Every client: the control mapping's layout version is 5. Version 3 added `time_mismatches` (64-bit unsigned, stale
   packets dropped by the capture's time rule) to the stream status after `clipped_samples`; version 4 added
   `results_mapping` (64 bytes, zero-terminated) to the state record after `last_error_text`; version 5 added ten
-  32-bit fields to the stream status after `stream_mapping`, for Windows' processing of the input (Section 17.4), so
-  that a stream status is 656 bytes and the state record 5456 bytes. No earlier offset moved. A client built for an
-  older version refuses the mapping at rule 1 of Section 2.
+  32-bit fields to the stream status after `stream_mapping`, for Windows' processing of the input (Section 17.4),
+  and `devices_mapping` (64 bytes, zero-terminated, the device list of Section 17.6) to the state record after the
+  streams, so that a stream status is 656 bytes and the state record 5520 bytes. No earlier offset moved. A client
+  built for an older version refuses the mapping at rule 1 of Section 2.
 - Lock-in (Section 16): the engine core has built the demodulator bank, the PLLs, the lock-in stream and the snapshot
   slot (`engine/src/lockin.cpp`, `.h`, `engine/src/pll.cpp`, `.h`, the live processor and
   `host_create_lockin_stream`). Still to do: codes 50 to 55 in the engine executable (the command path) and the
@@ -192,9 +203,11 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 41 | `SOURCE_OFF` | source number | none | none | Ramps the source out (a sweep finishes the sweep in progress) |
 | 42 | `SOURCE_BURST` | source number | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | none | Gates the source (not a sweep, Section 1) |
 | 43 | `SOURCE_STATUS` | none | none | `results[0]`: bit $k$ set while source number $k$ plays, `results[1]`: source changes dropped because the generator was full | The command path's query, so that a client sees a sweep played once end by itself |
-| 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6) |
+| 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). Leaving an endpoint whose enhancements the engine switched off puts them back first |
 | 61 | `SYSFX_DISABLE` | none (the engine's input) | `iargs[0]` = 1: the user agreed to this change (Section 17.3) | `results[0]`: the endpoint's value afterwards (1 disabled, 0 enabled, $-1$ not set) | Switches the device's enhancements off and reopens the input; puts them back at once if the reopened stream still lists an effect (`result_code` 9). Refused without consent (7) or when the write is refused (8) |
 | 62 | `SYSFX_RESTORE` | none (the engine's input) | none | `results[0]`: as for 61 | Puts the device's enhancements back as they were and reopens the input |
+| 63 | `DEVICES_REFRESH` | none | none | `results[0]`: endpoints listed | Lists the active endpoints again into the device list (Section 17.6), for example after a device was plugged in |
+| 64 | `OUTPUT_REOPEN` | none (the engine's output) | `iargs[0]`: 0 shared, 2 exclusive; `text`: an endpoint identifier, empty for the same endpoint | `results[0]`: the output's new stream slot | Closes the output and opens it again as asked, with the generator made again for its channels and rate, so every tone and source stops; if that fails, opens it as it was (`result_code` 6) |
 | 99 | `SHUTDOWN` | none | none | none | Stops the streams and ends the engine |
 
 Amplitudes above the output's level limit are held at the limit, and the reply says so; for code 40 this applies to
@@ -358,13 +371,15 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone` or `mls`), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s) |
 | `views` | `scope`, `spectrum`, `spectrogram` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with all three |
 | `run` | `running` (false: the gateway stops sending traces) |
-| `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer). Section 17.3 |
+| `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
+| `output` | `mode` (`shared` or `exclusive`), `device` (an endpoint identifier; empty: the same one): code 64; the tone and the sources stop. Section 17.6 |
+| `devices` | `action`: `refresh` (code 63) |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
 
 | `type` | When | Fields |
 |---|---|---|
-| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `input_message` (the engine's reply to the page's last `input` request). Each stream also carries `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
+| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `input_message` (the engine's reply to the page's last `input` request), `output_message` (to the last `output` request), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
 | `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `band_hz`; Section 18) |
 
 With the engine's results, the scope and spectrum messages carry the engine's values unchanged (Section 10: the
@@ -1070,7 +1085,8 @@ setting at once and the page says that the switch did not help on this device.
 
 **The page is wired.** The engine executable takes `--processing raw|default` for its input and executes codes 60 to
 62 (Section 5). The gateway reports each stream's processing in its state message and passes the page's `input`
-requests to the engine (Section 8). The page's panel "Input processing" is shown while an input is open:
+requests to the engine (Section 8). The page's Input panel (Section 17.6), first in the sidebar, is shown while an
+input is open:
 
 1. A line says how the input is open: exclusive, shared and raw, or shared with Windows' processing, and whether the
    device offers a raw input.
@@ -1080,11 +1096,12 @@ requests to the engine (Section 8). The page's panel "Input processing" is shown
    measuring…". The last asks first, in a confirmation that names the device and says that the setting applies to
    every program using it until it is restored or the engine closes; a declined confirmation sends nothing.
 3. While `sysfx_changed` is set, the panel says so permanently and offers "Restore Windows' setting".
-4. On an exclusive input it offers "Use shared mode" (shared and raw); on a raw input, "Allow Windows' processing",
-   for the comparison of Section 17.5.
+4. Its mode dropdown sets the input to shared and raw, shared with Windows' processing (for the comparison of
+   Section 17.5) or exclusive; raw is not offered on a device that states no raw input, exclusive not on one that
+   accepts no format in exclusive mode.
 5. The engine's reply to the last request is shown under the buttons.
-6. While no effect is on and the setting is not changed, the panel is folded to its title and a one-line summary
-   ("raw, no processing", "exclusive, no processing", "no effect on"). It opens by itself when an effect appears or
+6. While no effect is on and the setting is not changed, the panel is folded to its title and a one-line summary,
+   the device and its mode ("Surface Stereo Microphones — shared, raw"). It opens by itself when an effect appears or
    the setting is changed, with the effects named in the caution colour beside the title, and folds again when the
    problem is gone; between those changes, the user's own opening or folding stands.
 
@@ -1094,7 +1111,9 @@ start. The checks are `frontend/checks/page_logic_check.js` (when the warning an
 the messages sent) and `frontend/checks/input_processing_check.py`, live. On the built-in microphone the live check
 found noise suppression listed, on and fixed, with Windows' processing; no effect listed on the raw input; Windows'
 processing back on request; the system switch refused without consent; the exclusive input opened and the shared
-input reopened after it. Its option `--sysfx`, which changes the Windows setting, was not run for this.
+input reopened after it. Its option `--sysfx`, which changes the Windows setting, was not run for this. Noise
+suppression has since been switched off for this microphone in Windows' settings, so the live check now finds no
+effect listed with Windows' processing either, and the warning does not show.
 
 ### 17.4 The interfaces as built
 
@@ -1133,6 +1152,36 @@ $-41.1 - (-62.7) = 21.6$ dB weaker and the total level 10.7 and 10.1 dB lower: t
 for steady noise, which in a measurement may be the signal. In the first second of the capture with processing the
 floor read 26 dB lower than in raw mode, while the suppression was still adapting, so a short capture can mislead in
 either direction. This is one pair of captures, and the room's sound differs between captures made minutes apart.
+
+### 17.6 Choosing the devices
+
+The engine opens its input and output on the endpoints its command line names, the defaults otherwise, and the
+page can move either to another endpoint while the engine runs:
+
+1. **The device list.** The engine lists every active capture and render endpoint into a mapping of its own
+   (`engine/src/device_list.h`; its name in the state record's `devices_mapping`): a 64-byte header (`magic`
+   `SCMDEV01`, `layout_version` 1, `capacity` 32, then a sequence count `seq` at offset 16 over everything after
+   it: `count` at 24 and `refreshes` at 32) and 416-byte records from offset 64 (`direction`, `is_default`, the
+   shared-mode mix format `mix_rate`, `mix_channels`, `mix_format`, `exclusive_formats`, the number of formats
+   the endpoint accepts in exclusive mode among those tried, `in_use`, then the endpoint identifier `id`, 256
+   bytes, and the friendly `name`, 128 bytes, both UTF-8). A reader copies from offset 24 under the sequence count,
+   as for the state record (`scm_client/engine.py`, `DeviceList`). The engine writes the list at start-up and on
+   code 63, which takes a moment because it asks every endpoint for its exclusive-mode formats, and marks
+   `in_use` again after each reopen.
+2. **Reopening on another endpoint.** Code 60 takes an endpoint identifier in its text field and code 64 does
+   the same for the output (Section 5); an identifier is 55 characters on this computer and the field holds 63.
+   A reopened input gets a new stream slot and new live processing (Section 17.4); a reopened output gets a new
+   generator, so the tones and sources stop, and the page asks first if one plays.
+3. **The page.** The Input panel and the Output panel come first in the sidebar, each with a device dropdown
+   (the list, with the endpoint in use selected) and a mode dropdown (input: shared and raw, shared with Windows'
+   processing, exclusive; output: shared, exclusive), a line with the stream's rate, channels and format, a button
+   that lists the devices again, and the engine's reply. Each folds to its title and the device with its mode.
+
+Checks: `page_logic_check.js` (the dropdowns, the messages, the confirmation before the output changes),
+`page_render_check.py` (the dropdowns in a browser, the endpoints in use selected) and
+`input_processing_check.py`, which reopens the input by its identifier, sees a refresh of the list and, with
+`--output`, reopens a shared output by its identifier. On this computer, with one microphone and one pair of
+speakers, these all passed; a move to a different endpoint was not tried, for want of a second one.
 
 ## 18. Measurements in the gateway
 

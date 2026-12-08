@@ -104,6 +104,7 @@ struct StateFields {
     char last_error_text[128];
     char results_mapping[64];  // name of the results mapping (results_layout.h), empty if there is none
     StreamStatus streams[kMaxStreams];
+    char devices_mapping[64];  // name of the device list mapping (device_list.h), empty if there is none
 };
 
 // The state record: the fields behind a sequence count (seqlock.h).

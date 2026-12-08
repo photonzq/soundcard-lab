@@ -400,7 +400,7 @@ elements["proc-fold"].open = true;  // the user opens it
 deliver(JSON.stringify(withProcessing(Object.assign({}, proc, {raw_active: true, effects_on: [], effects_fixed: [],
                                                                    mode: "raw"}))));
 check("while nothing changes, the user's opening stands (1 = open)", elements["proc-fold"].open ? 1 : 0, 1, 0);
-check("and offers Windows' processing back (1 = shown)", elements["proc-default"].hidden ? 0 : 1, 1, 0);
+check("the mode dropdown shows the raw input (1 = yes)", elements["in-mode"].value === "raw" ? 1 : 0, 1, 0);
 const noRaw = Object.assign({}, proc, {raw_supported: false});
 deliver(JSON.stringify(withProcessing(noRaw)));
 check("without a raw input the system-wide switch is offered (1 = shown)", elements["proc-sysfx"].hidden ? 0 : 1, 1, 0);
@@ -424,7 +424,41 @@ const excl = withProcessing(proc);
 excl.input.share_mode = "exclusive";
 deliver(JSON.stringify(excl));
 check("exclusive mode hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
-check("and offers shared mode (1 = shown)", elements["proc-shared"].hidden ? 0 : 1, 1, 0);
+check("the mode dropdown shows exclusive (1 = yes)", elements["in-mode"].value === "exclusive" ? 1 : 0, 1, 0);
+
+// The device dropdowns (Section 17.6).
+const devState = withProcessing(proc);
+devState.devices = {refreshes: 1,
+    inputs: [{direction: "input", id: "{in-1}", name: "Mic A", default: true, rate: 48000, channels: 2, format: "float32",
+              exclusive: true, in_use: false},
+             {direction: "input", id: "{in-2}", name: "Mic B", default: false, rate: 96000, channels: 2,
+              format: "int24", exclusive: false, in_use: true}],
+    outputs: [{direction: "output", id: "{out-1}", name: "Speakers", default: true, rate: 48000, channels: 2,
+               format: "float32", exclusive: true, in_use: true}]};
+deliver(JSON.stringify(devState));
+check("input devices listed", elements["in-device"].options.length, 2, 0);
+check("the input in use selected (1 = yes)", elements["in-device"].value === "{in-2}" ? 1 : 0, 1, 0);
+check("exclusive not offered for a device without exclusive formats (1 = disabled)",
+      elements["in-mode"].options.find(o => o.value === "exclusive").disabled ? 1 : 0, 1, 0);
+elements["in-device"].value = "{in-1}";
+fire("in-device");
+let im = sent.filter(m => m.type === "input").pop();
+check("choosing an input sends its identifier with the mode (1 = yes)",
+      im.device === "{in-1}" && im.action === "default" ? 1 : 0, 1, 0);
+check("the output panel shown (1 = yes)", elements["out-panel"].hidden ? 0 : 1, 1, 0);
+sandbox.confirm = text => { confirms.push(text); return true; };
+const playState = JSON.parse(JSON.stringify(devState));
+playState.tone.on = true;
+deliver(JSON.stringify(playState));
+const nc = confirms.length, ns = sent.length;
+elements["out-mode"].value = "exclusive";
+fire("out-mode");
+const om = sent.filter(m => m.type === "output").pop();
+check("changing the output while a tone plays asks first (prompts)", confirms.length - nc, 1, 0);
+check("then sends the output request (1 = yes)", om && om.mode === "exclusive" && om.device === "{out-1}" ? 1 : 0, 1, 0);
+fire("in-refresh");
+check("refresh asks for the device list (1 = yes)", sent.filter(m => m.type === "devices").pop().action === "refresh" ? 1 : 0,
+      1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

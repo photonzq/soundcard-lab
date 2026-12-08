@@ -24,7 +24,7 @@ from aiohttp import WSMsgType, web
 from scm_client import layout as L
 from scm_client import measure
 from scm_client.accent import read_accent
-from scm_client.engine import Engine, EngineGone, StreamMapping
+from scm_client.engine import DeviceList, Engine, EngineGone, StreamMapping
 from scm_client.processing import (AVERAGE_MODES, CROSS_KINDS, LENGTHS, LOBE_HALF_WIDTH, WINDOWS, Scope, Spectrogram,
                                    Spectrum, hop_from_overlap, segments_for_seconds)
 from scm_client.reader import StreamReader, copy_range
@@ -52,7 +52,7 @@ def _text(b):
 def _stream_info(slot, s):
     return {
         "slot": slot, "direction": "input" if int(s["direction"]) == 0 else "output",
-        "device": _text(s["device_name"]), "state": L.STREAM_STATES.get(int(s["stream_state"]), "?"),
+        "device": _text(s["device_name"]), "device_id": _text(s["device_id"]), "state": L.STREAM_STATES.get(int(s["stream_state"]), "?"),
         "share_mode": "exclusive" if int(s["share_mode"]) == 0 else "shared",
         "wait_mode": "event" if int(s["wait_mode"]) == 0 else "timer",
         "rate": int(s["sample_rate"]), "channels": int(s["channels"]),
@@ -98,6 +98,10 @@ class Gateway:
         self.results = None  # the engine's results mapping, when it has one
         self.results_name = ""
         self.res_scope_n = self.res_spec_n = 0  # numbers of the results last read
+        self.devices = None  # the engine's device list mapping (Section 17.6)
+        self.devices_name = ""
+        self.device_view = {"inputs": [], "outputs": [], "refreshes": 0}
+        self.output_message = ""  # the engine's reply to the last request about the output
         self.scope_res = self.spec_res = None
         self.cached = {}  # view -> the latest binary message, sent to a page when it connects
         self.sockets = set()
@@ -145,6 +149,7 @@ class Gateway:
     def _disconnect(self, why):
         self._close_stream()
         self._close_results()
+        self._close_devices()
         if self.engine is not None:
             try:
                 self.engine.close()
@@ -163,6 +168,33 @@ class Gateway:
             self.reader = None
             self.stream.close()
         self.stream = self.stream_key = self.scope = self.spectrum = self.spectrogram = None
+
+    def _close_devices(self):
+        if self.devices is not None:
+            self.devices.close()
+        self.devices = None
+        self.devices_name = ""
+        self.device_view = {"inputs": [], "outputs": [], "refreshes": 0}
+
+    def _read_devices(self):
+        """Follow the device list mapping named in the state record and keep the newest list."""
+        name = _text(self.state["devices_mapping"]) if self.state is not None else ""
+        if name != self.devices_name:
+            self._close_devices()
+            if name:
+                try:
+                    self.devices = DeviceList(name)
+                    self.devices_name = name
+                except (FileNotFoundError, ValueError):
+                    self.devices = None  # tried again at the next check
+        if self.devices is not None:
+            r = self.devices.read()
+            if r is not None:
+                view = {"refreshes": r[0], "inputs": [d for d in r[1] if d["direction"] == "input"],
+                        "outputs": [d for d in r[1] if d["direction"] == "output"]}
+                if view != self.device_view:
+                    self.device_view = view
+                    self.state_dirty = True
 
     def _close_results(self):
         if self.results is not None:
@@ -201,6 +233,7 @@ class Gateway:
         if st is None:
             return
         self.state = st
+        self._read_devices()
         slot, s = self._input_slot()
         if slot is None:
             self._close_stream()
@@ -527,7 +560,8 @@ class Gateway:
              "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "measure": dict(self.meas_cfg),
              "sources": sources, "engine_live": self.results is not None,
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
-             "input_message": self.input_message}
+             "input_message": self.input_message, "output_message": self.output_message,
+             "devices": self.device_view}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
             self.scope.run_state if self.scope is not None else "running")
         if self.engine is not None:
@@ -634,6 +668,10 @@ class Gateway:
             await self._tone(m)
         elif kind == "input":
             await self._input(m)
+        elif kind == "output":
+            await self._output(m)
+        elif kind == "devices":
+            await self._devices(m)
         elif kind == "source":
             await self._source(m)
         elif kind == "run":
@@ -789,7 +827,11 @@ class Gateway:
         eng = self.engine
         if action in ("raw", "default", "exclusive"):
             mode = {"raw": L.INPUT_SHARED_RAW, "default": L.INPUT_SHARED_DEFAULT, "exclusive": L.INPUT_EXCLUSIVE}[action]
-            call = lambda: eng.command(L.CMD_INPUT_REOPEN, target=0, iargs=(mode,), timeout=10.0)
+            device = str(m.get("device") or "")  # an endpoint identifier from the device list; empty: the same one
+            if len(device.encode("utf-8")) > 63:
+                self.input_message = "endpoint identifier too long for the command"
+                return
+            call = lambda: eng.command(L.CMD_INPUT_REOPEN, target=0, iargs=(mode,), text=device, timeout=10.0)
         elif action == "sysfx_off":
             if m.get("consent") is not True:  # the page asks the user first; without the answer, nothing happens
                 self.input_message = "switching the enhancements off needs your consent"
@@ -882,6 +924,41 @@ class Gateway:
                 s["info"] = r["results"][2]
                 self.source_playing |= 1 << k
             s["message"] = r["reply"]
+
+    async def _output(self, m):
+        """The page's request to reopen the output, on another endpoint or in another mode (Section 17.6). The engine
+        makes the generator again, so every tone and source stops."""
+        if self.engine is None:
+            self.output_message = "no engine"
+            return
+        mode = L.OUTPUT_EXCLUSIVE if m.get("mode") == "exclusive" else L.OUTPUT_SHARED
+        device = str(m.get("device") or "")
+        if len(device.encode("utf-8")) > 63:
+            self.output_message = "endpoint identifier too long for the command"
+            return
+        eng = self.engine
+        try:
+            r = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: eng.command(L.CMD_OUTPUT_REOPEN, target=0, iargs=(mode,), text=device, timeout=10.0))
+        except Exception as e:
+            self.output_message = f"command failed: {e}"
+            return
+        self.tone.update(on=False, applied_dbfs=None, message="")
+        for src in self.sources:
+            src.update(on=False, applied_db=None, message="")
+        self.source_playing = 0
+        self.output_message = r["reply"] or f"status {r['status']}"
+
+    async def _devices(self, m):
+        """List the endpoints again (code 63), for example after a device was plugged in."""
+        if self.engine is None or m.get("action") != "refresh":
+            return
+        eng = self.engine
+        try:
+            await asyncio.get_running_loop().run_in_executor(
+                None, lambda: eng.command(L.CMD_DEVICES_REFRESH, target=0, timeout=10.0))
+        except Exception:
+            pass
 
     async def shutdown(self):
         if self.engine is not None and self.sysfx_by_us:  # put Windows' setting back before the gateway goes

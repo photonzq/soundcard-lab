@@ -6,6 +6,7 @@
 
 #include "block_log.h"
 #include "command_ring.h"
+#include "device_list.h"
 #include "engine_dir.h"
 #include "events.h"
 #include "results_layout.h"
@@ -42,7 +43,7 @@ int main() {
     end();
     begin("StateFields", sizeof(StateFields));
     F(StateFields, stream_count); F(StateFields, last_error); F(StateFields, last_error_text);
-    F(StateFields, results_mapping); F(StateFields, streams);
+    F(StateFields, results_mapping); F(StateFields, streams); F(StateFields, devices_mapping);
     end();
     begin("StreamStatus", sizeof(StreamStatus));
     F(StreamStatus, in_use); F(StreamStatus, direction); F(StreamStatus, stream_state); F(StreamStatus, generation);
@@ -58,6 +59,15 @@ int main() {
     F(StreamStatus, effects_known); F(StreamStatus, effects_on); F(StreamStatus, effects_fixed);
     F(StreamStatus, effects_switched_off); F(StreamStatus, sysfx_value); F(StreamStatus, sysfx_changed);
     F(StreamStatus, processing_mode);
+    end();
+    begin("DeviceListHeader", sizeof(DeviceListHeader));
+    F(DeviceListHeader, magic); F(DeviceListHeader, layout_version); F(DeviceListHeader, capacity);
+    F(DeviceListHeader, seq); F(DeviceListHeader, count); F(DeviceListHeader, refreshes);
+    end();
+    begin("DeviceRecord", sizeof(DeviceRecord));
+    F(DeviceRecord, direction); F(DeviceRecord, is_default); F(DeviceRecord, mix_rate); F(DeviceRecord, mix_channels);
+    F(DeviceRecord, mix_format); F(DeviceRecord, exclusive_formats); F(DeviceRecord, in_use); F(DeviceRecord, id);
+    F(DeviceRecord, name);
     end();
     begin("EventRingHeader", sizeof(EventRingHeader));
     F(EventRingHeader, capacity); F(EventRingHeader, mask); F(EventRingHeader, count);

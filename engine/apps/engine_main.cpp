@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <thread>
 #include <vector>
 
@@ -21,6 +22,7 @@
 #include <objbase.h>
 
 #include "command_ring.h"
+#include "device_list.h"
 #include "engine_dir.h"
 #include "engine_host.h"
 #include "gen_commands.h"
@@ -119,20 +121,37 @@ static bool parse(int argc, char** argv, Options* o) {
     return !(o->no_capture && o->no_render);
 }
 
-static bool open_stream(WasapiStream* ws, bool render, int index, ShareMode share, ProcessingMode processing,
-                        const Options& o, char* err, size_t errlen) {
+// The identifier of the index-th active endpoint of a direction (the command line's --capture-device and
+// --render-device); an empty identifier for index -1, the default endpoint.
+static bool device_id_at(bool render, int index, wchar_t* id, size_t n, char* err, size_t errlen) {
+    id[0] = 0;
+    if (index < 0) return true;
     std::vector<DeviceInfo> devs(32);
-    const wchar_t* id = nullptr;
-    if (index >= 0) {
-        int n = wasapi_list(!render, devs.data(), static_cast<int>(devs.size()), err, errlen);
-        if (index >= n) {
-            std::snprintf(err, errlen, "no %s endpoint %d (found %d)", render ? "render" : "capture", index, n);
-            return false;
-        }
-        id = devs[index].id;
+    int count = wasapi_list(!render, devs.data(), static_cast<int>(devs.size()), err, errlen);
+    if (index >= count) {
+        std::snprintf(err, errlen, "no %s endpoint %d (found %d)", render ? "render" : "capture", index, count);
+        return false;
     }
+    std::wcsncpy(id, devs[index].id, n - 1);
+    id[n - 1] = 0;
+    return true;
+}
+
+// The endpoint identifier in a command's text field (UTF-8); false if the field is empty.
+static bool device_id_of_text(const char* text, size_t len, wchar_t* id, size_t n) {
+    char buf[128];
+    const size_t k = len < sizeof(buf) - 1 ? len : sizeof(buf) - 1;
+    std::memcpy(buf, text, k);
+    buf[k] = 0;
+    if (buf[0] == 0) return false;
+    return MultiByteToWideChar(CP_UTF8, 0, buf, -1, id, static_cast<int>(n)) > 0;
+}
+
+// Open a stream on an endpoint (null or empty: the default endpoint of the direction).
+static bool open_stream(WasapiStream* ws, bool render, const wchar_t* id, ShareMode share, ProcessingMode processing,
+                        const Options& o, char* err, size_t errlen) {
     StreamConfig sc = {};
-    sc.device_id = id;
+    sc.device_id = (id != nullptr && id[0] != 0) ? id : nullptr;
     sc.share = share;
     sc.wait = o.wait;
     sc.buffer_100ns = static_cast<uint64_t>(o.buffer_ms * 1e4);
@@ -232,9 +251,9 @@ struct Input {
     ProcessingMode processing;
 };
 
-static bool input_open(Input* in, EngineHost* host, const Options& o, ShareMode share, ProcessingMode processing,
-                       bool sysfx_held, char* err, size_t errlen) {
-    if (!open_stream(&in->ws, false, o.capture_device, share, processing, o, err, errlen)) return false;
+static bool input_open(Input* in, EngineHost* host, const Options& o, const wchar_t* device, ShareMode share,
+                       ProcessingMode processing, bool sysfx_held, char* err, size_t errlen) {
+    if (!open_stream(&in->ws, false, device, share, processing, o, err, errlen)) return false;
     StreamSizing csz = {};
     csz.sample_rate = in->ws.rate;
     csz.channels = in->ws.channels;
@@ -285,19 +304,27 @@ static void input_close(Input* in, EngineHost* host) {
     }
 }
 
-// Reopen the input in a mode; if that fails, reopen it as it was. Returns true if the new mode is in use. The caller
-// frees the live processing of the old slot before and sets it up for the new slot after (main, reopen_input).
-static bool input_reopen(Input* in, EngineHost* host, const Options& o, ShareMode share, ProcessingMode processing,
-                         bool sysfx_held, char* err, size_t errlen) {
+// Reopen the input in a mode, on an endpoint (null: the same one); if that fails, reopen it as it was. Returns true if
+// the new mode is in use. The caller frees the live processing of the old slot before and sets it up for the new
+// slot after (main, reopen_input).
+static bool input_reopen(Input* in, EngineHost* host, const Options& o, const wchar_t* device, ShareMode share,
+                         ProcessingMode processing, bool sysfx_held, char* err, size_t errlen) {
     const ShareMode old_share = in->share;
     const ProcessingMode old_processing = in->processing;
+    wchar_t old_id[256];
+    std::wcsncpy(old_id, in->ws.id, 255);
+    old_id[255] = 0;
+    wchar_t new_id[256];
+    std::wcsncpy(new_id, device != nullptr ? device : old_id, 255);
+    new_id[255] = 0;
     input_close(in, host);
-    if (input_open(in, host, o, share, processing, sysfx_held, err, errlen)) {
+    if (input_open(in, host, o, new_id, share, processing, sysfx_held, err, errlen)) {
         input_start(in, host);
         return true;
     }
     char err2[128];
-    if (input_open(in, host, o, old_share, old_processing, sysfx_held, err2, sizeof(err2))) input_start(in, host);
+    if (input_open(in, host, o, old_id, old_share, old_processing, sysfx_held, err2, sizeof(err2)))
+        input_start(in, host);
     return false;
 }
 
@@ -337,24 +364,36 @@ int main(int argc, char** argv) {
     Generator gen, staging;
     GenCommandQueue* queue = nullptr;  // on the heap: each of its records holds a whole source
     bool have_gen = false;
+    wchar_t cap_id[256], ren_id[256];
+    if (!device_id_at(false, o.capture_device, cap_id, 256, err, sizeof(err)) ||
+        !device_id_at(true, o.render_device, ren_id, 256, err, sizeof(err))) {
+        std::printf("%s\n", err);
+        return 1;
+    }
     if (!o.no_capture) {
-        if (!input_open(&in, &host, o, o.capture_share, o.processing, false, err, sizeof(err))) {
+        if (!input_open(&in, &host, o, cap_id, o.capture_share, o.processing, false, err, sizeof(err))) {
             std::printf("capture stream: %s\n", err);
             return 1;
         }
         print_stream("input", in.ws);
     }
-    if (!o.no_render) {
-        if (!open_stream(&rs, true, o.render_device, o.render_share, PROC_RAW, o, err, sizeof(err))) {
-            std::printf("render stream: %s\n", err);
-            return 1;
-        }
-        print_stream("output", rs);
+    // The output: opened, started and closed by these steps, so that it can be reopened on another endpoint (code 64).
+    // The generator, its staging copy and the command queue are made for the output's channels and rate, and made
+    // again on a reopen; tones and sources stop.
+    ShareMode render_share = o.render_share;
+    std::atomic<int> rstop{0}, rend{-1};
+    long rhr = 0;
+    std::thread render;
+    RenderLoopConfig rcfg = {};
+    uint32_t all_channels = 0;
+    double fs_out = 0.0;
+    auto render_open = [&](const wchar_t* id, ShareMode sh, char* e, size_t elen) -> bool {
+        if (!open_stream(&rs, true, id, sh, PROC_RAW, o, e, elen)) return false;
         gen_init(&gen, rs.channels, rs.rate);
         gen_init(&staging, rs.channels, rs.rate);
-        have_gen = true;
         queue = new GenCommandQueue;
         gen_commands_init(queue, static_cast<uint32_t>(o.ramp_ms * 1e-3 * rs.rate));
+        have_gen = true;
         StreamSizing rsz = {};
         rsz.sample_rate = rs.rate;
         rsz.channels = rs.channels;
@@ -363,14 +402,84 @@ int main(int argc, char** argv) {
         rsz.min_packet_frames = rs.rate / 1000;
         rsz.ring_seconds = o.ring_seconds;
         rsz.level_limit_dbfs = o.limit_dbfs;
-        rslot = host_open_render(&host, &rsz, &gen, err, sizeof(err));
+        rslot = host_open_render(&host, &rsz, &gen, e, elen);
         if (rslot < 0) {
-            std::printf("render slot: %s\n", err);
-            return 1;
+            wasapi_close(&rs);
+            gen_commands_free(queue);
+            delete queue;
+            queue = nullptr;
+            gen_free(&gen);
+            gen_free(&staging);
+            have_gen = false;
+            return false;
         }
         host.slots[rslot].output.commands = queue;
         set_status(host_status(&host, rslot), rs);
+        render_share = sh;
+        all_channels = (rs.channels >= 32) ? 0xFFFFFFFFu : ((1u << rs.channels) - 1u);
+        fs_out = static_cast<double>(rs.rate);
+        return true;
+    };
+    auto render_start = [&]() {
+        rstop.store(0);
+        rend.store(-1);
+        rcfg.queue_frames = static_cast<uint64_t>(o.queue_ms * 1e-3 * rs.rate);
+        rcfg.tolerance_frames = rs.rate / 1000;
+        render = std::thread([&] {
+            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            rend.store(wasapi_render_loop(&rs, &host.slots[rslot].output, &rstop, &rhr, &rcfg));
+            wasapi_stop(&rs);
+            CoUninitialize();
+        });
+        host_status(&host, rslot)->stream_state = ST_RUNNING;
+    };
+    auto render_close = [&]() {
+        rstop.store(1);
+        if (render.joinable()) render.join();
+        if (rslot >= 0) {
+            host_status(&host, rslot)->stream_state = ST_CLOSED;
+            host_close_stream(&host, rslot);
+            wasapi_close(&rs);
+            rslot = -1;
+        }
+        if (have_gen) {
+            gen_commands_free(queue);
+            delete queue;
+            queue = nullptr;
+            gen_free(&gen);
+            gen_free(&staging);
+            have_gen = false;
+        }
+    };
+    if (!o.no_render) {
+        if (!render_open(ren_id, o.render_share, err, sizeof(err))) {
+            std::printf("render stream: %s\n", err);
+            return 1;
+        }
+        print_stream("output", rs);
     }
+
+    // The device list (Section 17.6): every active endpoint, for the page's device selectors.
+    SharedMapping dev_map;
+    std::memset(&dev_map, 0, sizeof(dev_map));
+    {
+        char dev_name[96];
+        std::snprintf(dev_name, sizeof(dev_name), "%s-dev-%u-%llu", kNamePrefix, host.pid,
+                      static_cast<unsigned long long>(host.start_utc_100ns));
+        if (shm_create(&dev_map, dev_name, device_list_bytes(), err, sizeof(err))) {
+            device_list_init(dev_map.base);
+            if (device_list_refresh(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr, err,
+                                    sizeof(err)) < 0)
+                std::printf("device list: %s\n", err);
+            std::snprintf(host.state.devices_mapping, sizeof(host.state.devices_mapping), "%s", dev_name);
+        } else {
+            std::printf("device list mapping: %s\n", err);
+        }
+    }
+    auto devices_mark = [&]() {
+        if (dev_map.base != nullptr)
+            device_list_mark(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr);
+    };
 
     // ---- results mapping and live processing (interfaces.md, Sections 10 and 11) -------------------------------------
     Live live;
@@ -425,28 +534,12 @@ int main(int argc, char** argv) {
     if (live_ready) std::printf("results: %s\n", host.state.results_mapping);
 
     // ---- threads -------------------------------------------------------------------------------------------------
-    long rhr = 0;
-    std::atomic<int> rend{-1};
-    std::thread render;
     if (in.slot >= 0) input_start(&in, &host);
-    RenderLoopConfig rcfg = {};
-    if (rslot >= 0) {
-        rcfg.queue_frames = static_cast<uint64_t>(o.queue_ms * 1e-3 * rs.rate);
-        rcfg.tolerance_frames = rs.rate / 1000;
-        render = std::thread([&] {
-            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            rend.store(wasapi_render_loop(&rs, &host.slots[rslot].output, &g_stop, &rhr, &rcfg));
-            wasapi_stop(&rs);
-            CoUninitialize();
-        });
-        host_status(&host, rslot)->stream_state = ST_RUNNING;
-    }
+    if (rslot >= 0) render_start();
     std::printf("running; Ctrl+C or the SHUTDOWN command stops the engine\n");
 
     // ---- main loop: commands, live processing, heartbeat, clients --------------------------------------------------
     const double limit = std::pow(10.0, o.limit_dbfs / 20.0);
-    const uint32_t all_channels = rslot >= 0 ? ((rs.channels >= 32) ? 0xFFFFFFFFu : ((1u << rs.channels) - 1u)) : 0;
-    const double fs_out = rslot >= 0 ? static_cast<double>(rs.rate) : 0.0;
     int tone_owner[kMaxTones], source_owner[kMaxSourceSlots];
     for (int& t : tone_owner) t = -1;
     for (int& s : source_owner) s = -1;
@@ -459,10 +552,12 @@ int main(int argc, char** argv) {
         *status = CS_FAILED;
     };
     // Reopen the input (Section 17): the live processing of the old slot is freed first and set up for the new one.
-    auto reopen_input = [&](ShareMode sh, ProcessingMode pm, bool held, char* e, size_t elen) -> bool {
+    auto reopen_input = [&](const wchar_t* device, ShareMode sh, ProcessingMode pm, bool held, char* e,
+                            size_t elen) -> bool {
         live_detach();
-        const bool ok = input_reopen(&in, &host, o, sh, pm, held, e, elen);
+        const bool ok = input_reopen(&in, &host, o, device, sh, pm, held, e, elen);
         if (in.slot >= 0) live_attach();
+        devices_mark();
         host_publish_state(&host);
         return ok;
     };
@@ -776,7 +871,15 @@ int main(int argc, char** argv) {
                 const int64_t m = r->iargs[0];
                 ShareMode sh = m == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
                 ProcessingMode pm = m == 1 ? PROC_DEFAULT : PROC_RAW;
-                if (reopen_input(sh, pm, sysfx_held, err, sizeof(err))) {
+                wchar_t dev[256];
+                const bool other = device_id_of_text(r->text, sizeof(r->text), dev, 256) && std::wcscmp(dev, in.ws.id) != 0;
+                if (other && sysfx_held) {  // the enhancements were switched off on the endpoint the input leaves
+                    if (sysfx_restore(in.ws.id, journal, err, sizeof(err)) == 0) {
+                        sysfx_held = false;
+                        sysfx_owner = -1;
+                    }
+                }
+                if (reopen_input(other ? dev : nullptr, sh, pm, sysfx_held, err, sizeof(err))) {
                     r->results[0] = in.slot;
                     reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
                 } else {
@@ -803,13 +906,13 @@ int main(int argc, char** argv) {
                     }
                     sysfx_held = true;
                     sysfx_owner = static_cast<int>(r->client);
-                    reopen_input(in.share, in.processing, true, err, sizeof(err));
+                    reopen_input(nullptr, in.share, in.processing, true, err, sizeof(err));
                     // If the reopened stream still lists effects, the switch did not help on this device: undo it.
                     if (in.ws.share == SHARE_SHARED && in.ws.effects_on != 0) {
                         sysfx_restore(in.ws.id, journal, err, sizeof(err));
                         sysfx_held = false;
                         sysfx_owner = -1;
-                        reopen_input(in.share, in.processing, false, err, sizeof(err));
+                        reopen_input(nullptr, in.share, in.processing, false, err, sizeof(err));
                         reply(r, 9, "no effect on this device; undone");
                     } else {
                         reply(r, 0, "enhancements off");
@@ -822,10 +925,58 @@ int main(int argc, char** argv) {
                     }
                     sysfx_held = false;
                     sysfx_owner = -1;
-                    reopen_input(in.share, in.processing, false, err, sizeof(err));
+                    reopen_input(nullptr, in.share, in.processing, false, err, sizeof(err));
                     reply(r, 0, "enhancements restored");
                 }
                 r->results[0] = host_status(&host, in.slot)->sysfx_value;
+                break;
+            }
+            case CMD_DEVICES_REFRESH: {
+                if (dev_map.base == nullptr) {
+                    fail(r, &status, 1, "no device list");
+                    break;
+                }
+                const int n = device_list_refresh(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr,
+                                                  rslot >= 0 ? rs.id : nullptr, err, sizeof(err));
+                if (n < 0) {
+                    std::printf("device list: %s\n", err);
+                    fail(r, &status, 6, "could not list the devices");
+                    break;
+                }
+                r->results[0] = n;
+                reply(r, 0, "devices listed");
+                break;
+            }
+            case CMD_OUTPUT_REOPEN: {
+                if (rslot < 0) {
+                    fail(r, &status, 1, "no output stream");
+                    break;
+                }
+                const ShareMode sh = r->iargs[0] == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
+                wchar_t dev[256], old_id[256];
+                std::wcsncpy(old_id, rs.id, 255);
+                old_id[255] = 0;
+                if (!device_id_of_text(r->text, sizeof(r->text), dev, 256)) std::wcsncpy(dev, old_id, 256);
+                const ShareMode old_share = render_share;
+                for (int& k : tone_owner) k = -1;  // the generator is made again: every tone and source stops
+                for (int& k : source_owner) k = -1;
+                if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) scope.tone_step = ~0ull;
+                render_close();
+                bool ok = render_open(dev, sh, err, sizeof(err));
+                if (!ok) {
+                    std::printf("reopening the output: %s\n", err);
+                    char e2[128];
+                    if (!render_open(old_id, old_share, e2, sizeof(e2))) std::printf("the output could not be reopened: %s\n", e2);
+                }
+                if (rslot >= 0) render_start();
+                devices_mark();
+                host_publish_state(&host);
+                if (ok) {
+                    r->results[0] = rslot;
+                    reply(r, 0, sh == SHARE_EXCLUSIVE ? "output exclusive" : "output shared");
+                } else {
+                    fail(r, &status, 6, rslot >= 0 ? "reopen failed; output as before" : "reopen failed; no output");
+                }
                 break;
             }
             case CMD_SHUTDOWN:
@@ -844,7 +995,7 @@ int main(int argc, char** argv) {
             // (a new frequency, or the tone started or stopped), the scope is set again.
             if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
                 uint64_t i0 = 0, p0 = 0, st = 0;
-                if (!gen_commands_tone_reference(queue, scope.tone, &i0, &p0, &st)) st = 0;
+                if (queue == nullptr || !gen_commands_tone_reference(queue, scope.tone, &i0, &p0, &st)) st = 0;
                 if (st != scope.tone_step || (st != 0 && (i0 != scope.tone_index0 || p0 != scope.tone_phase0))) {
                     fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
                     live_set_scope(&live, &scope.s);
@@ -892,7 +1043,7 @@ int main(int argc, char** argv) {
                         if (sysfx_restore(in.ws.id, journal, err, sizeof(err)) == 0) {
                             sysfx_held = false;
                             sysfx_owner = -1;
-                            reopen_input(in.share, in.processing, false, err, sizeof(err));
+                            reopen_input(nullptr, in.share, in.processing, false, err, sizeof(err));
                             std::printf("the client that switched the enhancements off stopped; put back\n");
                         }
                     }
@@ -922,23 +1073,14 @@ int main(int argc, char** argv) {
     if (live_ready) live_free(&live);
     live_ready = false;
     input_close(&in, &host);
-    if (render.joinable()) render.join();
+    render_close();
     if (journal[0] && sysfx_restore_all(journal, err, sizeof(err)) < 0)  // the engine stops: put every change back
         std::printf("could not put the enhancements back now (%s); the next start will\n", err);
-    if (rslot >= 0) {
-        host_status(&host, rslot)->stream_state = ST_CLOSED;
-        wasapi_close(&rs);
-    }
     host_publish_state(&host);
     shm_close(&dir_map);
     shm_close(&cmd_map);
+    if (dev_map.base != nullptr) shm_close(&dev_map);
     host_close(&host);
-    if (have_gen) {
-        gen_commands_free(queue);
-        gen_free(&gen);
-        gen_free(&staging);
-        delete queue;
-    }
     CoUninitialize();
     std::printf("stopped\n");
     return 0;

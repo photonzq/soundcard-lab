@@ -7,13 +7,20 @@ enhancements off without the user's consent is refused. Nothing is played; no Wi
 With --exclusive it also reopens the input in exclusive mode (or checks that the engine falls back to the previous mode
 if the device refuses) and then returns to the shared raw input.
 
+With --output the engine also opens a shared output (it plays nothing), and the check reopens it by its endpoint
+identifier (Section 17.6). Exclusive output is not tried: it would take the device from other programs for a moment.
+
+The device list (Section 17.6) is checked in every run: the endpoints in use are marked, the input is reopened by its
+endpoint identifier, and a refresh of the list is seen.
+
 With --sysfx it also switches off Windows' audio enhancements for the input device (a Windows setting that applies to
 every program using the device), with consent given by this check. It checks that the setting is put back: either at
 once, by the engine, when the reopened stream still lists an effect, or by the restore request. It checks the setting's
 state afterwards in the stream status and that the engine's journal no longer holds the device. Use it only with the
 consent of the computer's user.
 
-    python frontend/checks/input_processing_check.py [--port 8768] [--capture-device N] [--exclusive] [--sysfx]"""
+    python frontend/checks/input_processing_check.py [--port 8768] [--capture-device N] [--exclusive] [--output]
+                                                     [--sysfx]"""
 import argparse
 import asyncio
 import json
@@ -207,6 +214,34 @@ async def run(args):
             text = journal.read_text(encoding="utf-8") if journal.is_file() else ""
             check_true("the engine's journal holds no device", text.strip() == "", f"journal {journal}")
 
+        print("devices")
+        dv = page.state["devices"]
+        inp = page.state["input"]
+        used = [d for d in dv["inputs"] if d["in_use"]]
+        check_true("the device list marks the input in use", len(used) == 1 and used[0]["id"] == inp["device_id"],
+                   f"{len(dv['inputs'])} inputs, {len(dv['outputs'])} outputs; in use {[d['name'] for d in used]}")
+        ok, reply = await page.request("raw", "input reopened by identifier",
+                                       lambda: page.state["input_message"] == "input shared, raw"
+                                       and page.state["input"]["device_id"] == used[0]["id"], device=used[0]["id"])
+        check_true("the input reopens on the endpoint named by its identifier", ok, reply)
+        await page.live_again("input chosen by identifier")
+        n0 = dv["refreshes"]
+        await page.send(type="devices", action="refresh")
+        ok = await page.wait(lambda: page.state["devices"]["refreshes"] > n0, 15, "refresh")
+        check_true("a refresh of the device list is seen", ok, f"refreshes {page.state['devices']['refreshes']}")
+        if args.output:
+            print("output")
+            outs = [d for d in page.state["devices"]["outputs"] if d["in_use"]]
+            check_true("the device list marks the output in use", len(outs) == 1 and page.state["output"] is not None
+                       and outs[0]["id"] == page.state["output"]["device_id"])
+            if outs:
+                await page.send(type="output", mode="shared", device=outs[0]["id"])
+                ok = await page.wait(lambda: page.state["output_message"] == "output shared"
+                                     and page.state["output"] is not None
+                                     and page.state["output"]["state"] == "running", 15, "output reopened")
+                check_true("the output reopens on the endpoint named by its identifier", ok,
+                           f"reply {page.state['output_message']}, output {page.state['output'] and page.state['output']['state']}")
+
         print(f"effects listed at the start: {effects_at_start or 'none'}")
         await ws.close()
         task.cancel()
@@ -217,6 +252,7 @@ def main():
     ap.add_argument("--port", type=int, default=8768)
     ap.add_argument("--capture-device", type=int, default=None, help="capture endpoint index from device_lister")
     ap.add_argument("--exclusive", action="store_true", help="also reopen the input in exclusive mode")
+    ap.add_argument("--output", action="store_true", help="also open a shared output and reopen it by identifier")
     ap.add_argument("--sysfx", action="store_true", help="also switch Windows' enhancements off and back (consent)")
     args = ap.parse_args()
     bindir = engine_bin()
@@ -224,7 +260,7 @@ def main():
     print(f"engine {bindir / 'engine.exe'}; logs in {logdir}")
     elog = open(logdir / "engine.txt", "w")
     glog = open(logdir / "gateway.txt", "w")
-    eargs = ["--capture-shared", "--processing", "default", "--no-render"]
+    eargs = ["--capture-shared", "--processing", "default"] + (["--render-shared"] if args.output else ["--no-render"])
     if args.capture_device is not None:
         eargs += ["--capture-device", str(args.capture_device)]
     eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)

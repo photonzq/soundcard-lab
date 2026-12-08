@@ -17,7 +17,7 @@ the page are specified in `notes/framework/interfaces.md`; the design is in `not
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
 | Page | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls) |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py` |
 
 ## Running it
 
@@ -53,6 +53,14 @@ otherwise in the build folders of the presets `msvc-release`, `msvc-debug` and `
 
 ## The page
 
+- **Input** and **Output**, first in the sidebar: a device dropdown each, from the engine's list of endpoints, and a
+  mode (input: shared and raw, shared with Windows' processing, or exclusive; output: shared or exclusive), so the
+  engine reopens its input or output on another device or in another mode while it runs. Changing the output stops
+  the tone and the sources, so the page asks first when one plays. When Windows applies an effect such as noise
+  suppression to a shared input, the Input panel opens with a warning and the ways out (the raw input, exclusive
+  mode, Windows' sound settings, and, on a device without a raw input, switching the enhancements off with your
+  consent, put back when the engine closes); otherwise each panel is folded to its device and mode
+  (`notes/framework/interfaces.md`, Sections 17.3 and 17.6).
 - **Display**: which of the three plots are shown (a hidden plot is not sent by the gateway), the frequency axis of
   the spectrum and the spectrogram (logarithmic or linear), and Hold, which stops all traces.
 - **Window controls**: each plot panel has the Windows caption buttons. Minimize folds the panel to its title and
@@ -181,3 +189,14 @@ states. Nothing is played. Without `--silent` the engine also opens the output a
 off, and after a change of frequency. With `--exclusive-input` the input is opened in exclusive mode, which
 bypasses the processing Windows may apply to a shared input; the output stays shared. Either way it stops the
 engine with the `shutdown` command at the end.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\input_processing_check.py
+```
+
+starts the engine with a shared input that keeps Windows' processing, and the gateway, and acts as the page: it reads
+the input's processing, asks for the raw input and back, checks that the system-wide switch is refused without
+consent, that the engine's results follow each reopen, that the device list marks the endpoints in use, and reopens
+the input by its endpoint identifier. Nothing is played. `--exclusive` adds the exclusive input, `--output` a shared
+output reopened by its identifier (silent), and `--sysfx` switches Windows' audio enhancements off and back, a
+setting of the system, so only with the consent of the computer's user.
