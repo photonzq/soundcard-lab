@@ -138,6 +138,20 @@ class Plot {
         c.fillStyle = cssVar("--text-disabled"); c.textAlign = "center"; c.textBaseline = "middle";
         c.fillText(text, this.m.l + this.pw / 2, this.m.t + this.ph / 2);
     }
+
+    // Data that stopped coming: a line at the top of the plot area in the error colour over the last picture
+    // (usability review 3.1; the same as plot.js).
+    stale(text) {
+        const c = this.ctx;
+        c.font = FONT;
+        const tm = c.measureText(text), w = (tm && tm.width ? tm.width : 7 * text.length) + 12;
+        const x = this.m.l + this.pw / 2;
+        c.fillStyle = cssVar("--plot");
+        c.fillRect(x - w / 2, this.m.t + 2, w, 18);
+        c.fillStyle = cssVar("--error");
+        c.textAlign = "center"; c.textBaseline = "top";
+        c.fillText(text, x, this.m.t + 5);
+    }
 }
 
 function niceStep(range, n) {
@@ -237,8 +251,50 @@ phasor.m = {l: 8, r: 8, t: 8, b: 8};
 // ---- messages -------------------------------------------------------------------------------------------------------
 
 function send(obj) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+        return;
+    }
+    const st = $("status");  // not dropped in silence: the change did not reach the gateway
+    st.textContent = "the gateway is not reachable; the last change was not sent";
+    st.className = "status-error";
 }
+
+// ---- data that stopped coming (usability review 3.1) ------------------------------------------------------------
+// The snapshot comes ten times a second while the engine runs the lock-in; when the gateway connection is lost, the
+// engine is gone or no snapshot came for 2 s, the readouts and the plots say since when there has been no data.
+let lastSnapAt = 0, staleSince = null, staleWhy = "", engineSeen = true;
+
+function staleReason() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return "the gateway is not reachable";
+    if (!engineSeen) return "no engine";
+    if (lastSnapAt && Date.now() - lastSnapAt > 2000) return "nothing from the engine";
+    return "";
+}
+
+const clock = t => new Date(t).toTimeString().slice(0, 8);
+const staleText = () => `no data since ${clock(staleSince)}: ${staleWhy}`;
+
+function checkStale() {
+    const why = staleReason();
+    if (why && (!staleSince || why !== staleWhy)) {
+        staleSince = staleSince || lastSnapAt || Date.now();
+        staleWhy = why;
+        const tb = $("li-read"), tr = document.createElement("tr"), td = document.createElement("td");
+        tb.textContent = "";
+        td.colSpan = 11; td.className = "small status-error"; td.textContent = staleText();
+        tr.appendChild(td); tb.appendChild(tr);
+        for (const id of ["li-pll-read", "li-f-read", "li-c-read"]) $(id).textContent = "";
+        $("li-stats").textContent = "";
+        $("li-pll-read").textContent = staleText();
+        requestDraw();
+    } else if (!why && staleSince) {
+        staleSince = null;
+        staleWhy = "";
+        requestDraw();
+    }
+}
+setInterval(checkStale, 1000);
 
 const demodIndex = () => parseInt($("li-demod").value, 10);
 const pllIndex = () => parseInt($("li-pll").value, 10);
@@ -259,32 +315,86 @@ function sendDemod(action, extra) {
 
 // ---- settings shown -------------------------------------------------------------------------------------------------
 
-function loadDemod(j) {
+// ---- the side forms follow the gateway (usability review 3.3) ----------------------------------------------------
+// Each form shows the gateway's settings of the selected demodulator, PLL, fast demodulator or the controller at every
+// state message; a field keeps the user's value while it has focus, and after a change until the panel's Set sends
+// it ("edited"); while such edits are pending the panel says so beside its Set. Choosing another number drops the
+// edits of the one before.
+const FORMS = {
+    demod: {fields: ["li-input", "li-a", "li-b", "li-ref", "li-refn", "li-freq", "li-harm", "li-phase", "li-poles",
+                     "li-tau", "li-periods", "li-ratio"], pending: "li-pending", set: "li-set"},
+    pll: {fields: ["li-pch", "li-pf", "li-pbw", "li-plock", "li-pmin"], pending: "li-p-pending", set: "li-pset"},
+    fast: {fields: ["li-f-in", "li-f-ref", "li-f-tone", "li-f-freq", "li-f-harm", "li-f-phase", "li-f-poles",
+                    "li-f-tau"], pending: "li-f-pending", set: "li-f-set"},
+    ctl: {fields: ["li-c-demod", "li-c-q", "li-c-act", "li-c-tone", "li-c-sp", "li-c-kp", "li-c-ki", "li-c-min",
+                   "li-c-max", "li-c-slew"], pending: "li-c-pending", set: "li-c-set"},
+};
+
+function follow(id, value) {
+    const el = $(id);
+    if (document.activeElement === el || el.dataset.edited) return;
+    if (String(el.value) !== String(value)) el.value = value;
+}
+
+function clearEdits(form) {
+    for (const id of FORMS[form].fields) delete $(id).dataset.edited;
+    showPending(form);
+}
+
+function showPending(form) {
+    const f = FORMS[form];
+    $(f.pending).textContent = f.fields.some(id => $(id).dataset.edited) ? "not applied: press Set" : "";
+}
+
+for (const [form, f] of Object.entries(FORMS))
+    for (const id of f.fields) {
+        $(id).addEventListener("input", () => { $(id).dataset.edited = "1"; showPending(form); });
+        $(id).addEventListener("change", () => { $(id).dataset.edited = "1"; showPending(form); });
+        $(id).addEventListener("keydown", e => {  // Enter in a field presses the panel's Set
+            if (e.key === "Enter") { e.preventDefault(); $(f.set).click(); }
+        });
+    }
+
+// The selectors say which numbers are on: "3 (on)".
+function markOn() {
+    const opt = (sel, j, on) => { const o = $(sel).options[j]; if (o) o.text = `${j + 1}${on ? " (on)" : ""}`; };
+    cfg.demods.forEach((d, j) => opt("li-demod", j, d.on));
+    cfg.plls.forEach((p, j) => opt("li-pll", j, p.on));
+    if (cfg.fast) cfg.fast.forEach((f, j) => opt("li-f-n", j, f.on));
+}
+
+function loadDemod(j, fresh) {
     if (!cfg) return;
-    if (engineOnly(j)) {  // fill what the snapshot holds; the rest stays as the gateway has it
+    if (fresh) clearEdits("demod");
+    const d = cfg.demods[j];
+    follow("li-input", d.input); follow("li-a", d.a + 1); follow("li-b", d.b + 1);
+    follow("li-ref", d.ref); follow("li-refn", d.ref_index + 1);
+    follow("li-phase", +d.phase_deg.toFixed(3)); follow("li-periods", Math.max(1, d.periods));
+    follow("li-ratio", d.ratio_to);
+    if (engineOnly(j)) {
+        // set before this gateway started: the frequency and the filter come from the engine (usability review 3.5),
+        // never the gateway's defaults in their place; the input, reference kind and phase are not known here
         const e = snap.demods[j];
-        $("li-freq").value = e.ref_hz; $("li-harm").value = 1;
-        if (e.poles > 0) { $("li-poles").value = e.poles; $("li-tau").value = e.tau; }
-        else { $("li-poles").value = 0; }
+        follow("li-freq", e.ref_hz); follow("li-harm", 1);
+        follow("li-poles", e.poles > 0 ? e.poles : 0);
+        if (e.poles > 0) follow("li-tau", e.tau);
         $("li-msg").textContent = `Demodulator ${j + 1} was set before this gateway started. Its reference frequency ` +
             `(${g(e.ref_hz, 8)} Hz, shown as harmonic 1), filter and time constant come from the engine; its input, ` +
             "reference kind, harmonic and phase are not known here. Check them before Set.";
+    } else {
+        follow("li-freq", d.freq_hz); follow("li-harm", d.harmonic); follow("li-poles", d.poles); follow("li-tau", d.tau);
     }
-    const d = cfg.demods[j];
-    $("li-input").value = d.input; $("li-a").value = d.a + 1; $("li-b").value = d.b + 1;
-    $("li-ref").value = d.ref; $("li-refn").value = d.ref_index + 1; $("li-freq").value = d.freq_hz;
-    $("li-harm").value = d.harmonic; $("li-phase").value = +d.phase_deg.toFixed(3); $("li-poles").value = d.poles;
-    $("li-tau").value = d.tau; $("li-periods").value = Math.max(1, d.periods); $("li-ratio").value = d.ratio_to;
     loaded = j;
     lastPhase = d.phase_deg;
     fields();
 }
 
-function loadPll(p) {
+function loadPll(p, fresh) {
     if (!cfg) return;
+    if (fresh) clearEdits("pll");
     const q = cfg.plls[p];
-    $("li-pch").value = q.channel + 1; $("li-pf").value = q.f_start; $("li-pbw").value = q.bandwidth;
-    $("li-plock").value = q.lock_limit; $("li-pmin").value = q.min_amplitude;
+    follow("li-pch", q.channel + 1); follow("li-pf", q.f_start); follow("li-pbw", q.bandwidth);
+    follow("li-plock", q.lock_limit); follow("li-pmin", q.min_amplitude);
     pllLoaded = p;
 }
 
@@ -362,14 +472,17 @@ function sendStatsWindow() {
 }
 
 function showState(m) {
+    engineSeen = !!m.engine;
     const st = $("status");
     st.textContent = m.status;
     st.className = "status-" + m.level;
     if (!m.lockin) return;
     cfg = m.lockin;
     const j = demodIndex();
-    if (loaded < 0 || cfg.demods[j].phase_deg !== lastPhase) loadDemod(j);  // the first state, or after auto-phase
-    if (pllLoaded < 0) loadPll(pllIndex());
+    loadDemod(j, loaded !== j);  // every state: fields not being edited follow the gateway (usability review 3.3)
+    loadPll(pllIndex(), pllLoaded !== pllIndex());
+    markOn();
+    for (const form of Object.keys(FORMS)) showPending(form);
     if (!$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
     if (cfg.stats_window && document.activeElement !== $("li-span") && num("li-span", 30) !== cfg.stats_window) {
         $("li-span").value = cfg.stats_window;
@@ -504,6 +617,8 @@ function showHistory() {
 // ---- readouts -------------------------------------------------------------------------------------------------------
 
 function showSnapshot(m) {
+    lastSnapAt = Date.now();
+    if (staleSince) checkStale();
     snap = m;
     showFeedbackSnapshot(m);
     const tb = $("li-read");
@@ -659,6 +774,7 @@ function drawStrip() {
         c.fillText(`${name[w]} ${j + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k);
     });
     P.frame("s (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on));
+    if (staleSince) P.stale(staleText());
     $("li-chart-info").innerHTML = holding ? "held" : `${fnum(nh, 7, 0, false)} points`;
 }
 
@@ -756,6 +872,7 @@ function drawPolar() {
     c.fillStyle = cssVar("--text2"); c.textBaseline = "top";
     c.textAlign = "left"; c.fillText(`Y (${plotUnit(on)})`, sq.ox, Math.max(2, sq.oy - 18));
     c.textAlign = "right"; c.fillText("X", sq.ox + sq.side, sq.oy + sq.side + 18);
+    if (staleSince) P.stale(staleText());
 }
 
 // The phasors R∠θ of the demodulators that are on, from the newest snapshot, on circles of constant R and spokes
@@ -812,6 +929,7 @@ function drawPhasor() {
     c.lineWidth = 1;
     c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "top";
     c.fillText(`R (${plotUnit(on)})`, sq.ox + sq.side, sq.oy + 4);
+    if (staleSince) P.stale(staleText());
 }
 
 const show2 = () => $("li-quantity").value === "xy";  // colours of the X-Y plot follow the strip chart's first line
@@ -842,7 +960,6 @@ function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
-        loaded = pllLoaded = -1;
         send({type: "views", scope: false, spectrum: false, spectrogram: false, lockin: true});
     };
     ws.onmessage = ev => {
@@ -869,11 +986,17 @@ for (let j = 0; j < LI_DEMODS; j++) {
     $("li-ratio").add(new Option(`demodulator ${j + 1}`, `${j}`));
 }
 for (let p = 0; p < LI_PLLS; p++) $("li-pll").add(new Option(`${p + 1}`, `${p}`));
-$("li-demod").addEventListener("change", () => { loadDemod(demodIndex()); if (cfg) showReplies(); });
-$("li-pll").addEventListener("change", () => loadPll(pllIndex()));
+$("li-demod").addEventListener("change", () => { loadDemod(demodIndex(), true); if (cfg) showReplies(); });
+$("li-pll").addEventListener("change", () => loadPll(pllIndex(), true));
+$("li-pset").addEventListener("click", () => clearEdits("pll"));
 ["li-input", "li-ref", "li-poles"].forEach(id => $(id).addEventListener("change", fields));
 $("li-rate").addEventListener("change", () => { $("li-rate").dataset.touched = "1"; });
-$("li-set").addEventListener("click", () => sendDemod("set", {settings: settings()}));
+$("li-set").addEventListener("click", () => {
+    if (!fieldNote("li-msg", badFields(["li-a", "li-b", "li-refn", "li-freq", "li-harm", "li-phase", "li-tau",
+                                        "li-periods"]))) return;
+    sendDemod("set", {settings: settings()});
+    clearEdits("demod");
+});
 $("li-off").addEventListener("click", () => sendDemod("off"));
 $("li-auto").addEventListener("click", () => sendDemod("autophase"));
 $("li-reset").addEventListener("click", () => sendDemod("reset"));
@@ -893,9 +1016,10 @@ const ACT_LIMITS = {amplitude: [0, 0.5, 0, 1], phase: [-Math.PI, Math.PI, -2 * M
 
 function actuatorLimits() {
     const [lo, hi, min, max] = ACT_LIMITS[$("li-c-act").value];
-    for (const id of ["li-c-min", "li-c-max"]) { $(id).min = min; $(id).max = max; }
+    for (const id of ["li-c-min", "li-c-max"]) { $(id).min = min; $(id).max = max; $(id).dataset.edited = "1"; }
     $("li-c-min").value = +lo.toFixed(4);
     $("li-c-max").value = +hi.toFixed(4);
+    showPending("ctl");
 }
 
 function fbFields() {
@@ -908,12 +1032,13 @@ function fbFields() {
     $("li-c-max-label").textContent = `Actuator maximum (${ACT_UNITS[act]})`;
 }
 
-function loadFast(j) {
+function loadFast(j, fresh) {
     if (!cfg || !cfg.fast) return;
+    if (fresh) clearEdits("fast");
     const f = cfg.fast[j];
-    $("li-f-in").value = f.input + 1; $("li-f-ref").value = f.ref; $("li-f-tone").value = f.tone + 1;
-    $("li-f-freq").value = f.freq_hz; $("li-f-harm").value = f.harmonic; $("li-f-phase").value = f.phase_deg;
-    $("li-f-poles").value = f.poles; $("li-f-tau").value = f.tau;
+    follow("li-f-in", f.input + 1); follow("li-f-ref", f.ref); follow("li-f-tone", f.tone + 1);
+    follow("li-f-freq", f.freq_hz); follow("li-f-harm", f.harmonic); follow("li-f-phase", f.phase_deg);
+    follow("li-f-poles", f.poles); follow("li-f-tau", f.tau);
     fbLoaded = j;
     fbFields();
 }
@@ -921,10 +1046,10 @@ function loadFast(j) {
 function loadCtl() {
     if (!cfg || !cfg.ctl) return;
     const c = cfg.ctl;
-    $("li-c-demod").value = c.demod; $("li-c-q").value = c.quantity; $("li-c-act").value = c.actuator;
-    $("li-c-tone").value = c.tone + 1; $("li-c-sp").value = c.setpoint; $("li-c-kp").value = c.kp;
-    $("li-c-ki").value = c.ki; $("li-c-min").value = c.out_min; $("li-c-max").value = c.out_max;
-    $("li-c-slew").value = c.slew;
+    follow("li-c-demod", c.demod); follow("li-c-q", c.quantity); follow("li-c-act", c.actuator);
+    follow("li-c-tone", c.tone + 1); follow("li-c-sp", c.setpoint); follow("li-c-kp", c.kp);
+    follow("li-c-ki", c.ki); follow("li-c-min", c.out_min); follow("li-c-max", c.out_max);
+    follow("li-c-slew", c.slew);
     ctlLoaded = true;
     fbFields();
 }
@@ -934,19 +1059,50 @@ function showFeedbackState() {
         $("li-fb-sum").textContent = "Feedback: not offered by this gateway";
         return;
     }
-    if (fbLoaded < 0) loadFast(fbIndex());
-    if (!ctlLoaded) loadCtl();
-    const on = cfg.fast.map((f, j) => f.on ? j + 1 : null).filter(x => x);
-    $("li-fb-sum").textContent = `Feedback: fast demodulators ${on.length ? on.join(", ") : "off"}; controller ` +
-        (cfg.ctl.on ? `holds ${cfg.ctl.quantity === "phase" ? "θ" : cfg.ctl.quantity.toUpperCase()} by the tone's ` +
-         cfg.ctl.actuator : "off");
+    loadFast(fbIndex(), fbLoaded !== fbIndex());
+    loadCtl();
+    feedbackSummary();
     $("li-fb-loop").textContent = delta && delta.loop_ms != null ?
         `Last offset measurement: loop about ${delta.loop_ms.toFixed(1)} ms, a crossover of about ` +
         `${g(delta.crossover_hz, 2)} Hz at a 45° margin (Eq. 42 of the plan).` :
         "Measure the offset to see the loop through the interface and the crossover it allows.";
 }
 
+// The folded box's summary from what the engine reports (the snapshot), so that it never claims a controller acts
+// that is held, without a tone, or not running at all (usability review 3.2); a disagreement between the gateway's
+// settings and the engine (after an engine restart) is said in the caution colour.
+function feedbackSummary() {
+    const sum = $("li-fb-sum");
+    sum.textContent = "";
+    const add = (text, cls) => {
+        const sp = document.createElement("span");
+        sp.textContent = text;
+        if (cls) sp.className = cls;
+        sum.append(sp);
+    };
+    add("Feedback: ");
+    if (!snap || !snap.fast || !snap.ctl) {
+        add("no engine report yet");
+        return;
+    }
+    const fast = snap.fast.map((f, j) => f.enabled ? `${j + 1} ${f.valid ? "valid" : "settling"}` : null).filter(x => x);
+    add(`fast demodulators ${fast.length ? fast.join(", ") : "off"}; controller `);
+    const c = snap.ctl;
+    if (!c.on) add("off");
+    else {
+        const what = `holds ${c.quantity === "phase" ? "θ" : c.quantity.toUpperCase()} by the tone's ${c.actuator}: `;
+        const [txt, cls] = c.outside ? ["not started (present value outside the limits)", "status-error"] :
+            c.no_tone ? ["no tone to act on", "status-error"] : c.held ? ["held", "status-warning"] :
+            c.limited ? ["at a limit", "status-warning"] : ["acting", "status-ok"];
+        add(what);
+        add(txt, cls);
+    }
+    const gone = (cfg.ctl.on && !c.on) || cfg.fast.some((f, j) => f.on && !snap.fast[j].enabled);
+    if (gone) add("; set on in the gateway but not running in the engine (restarted?): Set again", "status-warning");
+}
+
 function showFeedbackSnapshot(m) {
+    if (cfg && cfg.fast) feedbackSummary();
     const fr = $("li-f-read");
     fr.textContent = "";
     if (!m.fast) return;
@@ -980,7 +1136,9 @@ function showFeedbackSnapshot(m) {
               `${c.actuator} ${fsci(c.output)} ${ACT_UNITS[c.actuator]}`));
 }
 
-$("li-f-n").addEventListener("change", () => loadFast(fbIndex()));
+$("li-f-n").addEventListener("change", () => loadFast(fbIndex(), true));
+$("li-f-set").addEventListener("click", () => { if (!$("li-f-msg").className.includes("status-error")) clearEdits("fast"); });
+$("li-c-set").addEventListener("click", () => { if (!$("li-c-msg").className.includes("status-error")) clearEdits("ctl"); });
 ["li-f-ref", "li-c-q", "li-c-act"].forEach(id => $(id).addEventListener("change", fbFields));
 $("li-c-act").addEventListener("change", actuatorLimits);  // limits of the new actuator, not the old one's numbers
 $("li-f-set").addEventListener("click", () => fieldNote("li-f-msg", badFields(["li-f-in", "li-f-tone", "li-f-freq",

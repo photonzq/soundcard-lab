@@ -117,7 +117,8 @@
             </div>
             <p id="li-filter-info" class="small"></p>
             <div class="buttons"><button id="li-set">Set</button><button id="li-off">Off</button>
-                <button id="li-auto">Auto phase</button><button id="li-reset">Restart</button></div>
+                <button id="li-auto">Auto phase</button><button id="li-reset">Restart</button>
+                <span id="li-pending" class="small status-warning"></span></div>
             <p id="li-msg" class="small"></p>
         </div>
         <div class="panel">
@@ -187,7 +188,8 @@
                     <label for="li-f-tau">Time constant (s)</label>
                     <input id="li-f-tau" type="number" min="0" step="any" value="0.005">
                 </div>
-                <div class="buttons"><button id="li-f-set">Set</button><button id="li-f-off">Off</button></div>
+                <div class="buttons"><button id="li-f-set">Set</button><button id="li-f-off">Off</button>
+                    <span id="li-f-pending" class="small status-warning"></span></div>
                 <div id="li-f-read" class="small value"></div>
                 <p id="li-f-msg" class="small"></p>
                 <h2>Controller</h2>
@@ -219,7 +221,8 @@
                     <label for="li-c-slew">Slew limit (per s, 0: none)</label>
                     <input id="li-c-slew" type="number" min="0" step="any" value="0">
                 </div>
-                <div class="buttons"><button id="li-c-set">Set</button><button id="li-c-off">Off</button></div>
+                <div class="buttons"><button id="li-c-set">Set</button><button id="li-c-off">Off</button>
+                    <span id="li-c-pending" class="small status-warning"></span></div>
                 <p id="li-c-read" class="small value"></p>
                 <p id="li-c-msg" class="small"></p>
             </details>
@@ -240,7 +243,8 @@
                 <label for="li-pmin">Minimum amplitude (FS rms)</label>
                 <input id="li-pmin" type="number" min="0" step="any" value="0.0001">
             </div>
-            <div class="buttons"><button id="li-pset">Start</button><button id="li-poff">Stop</button></div>
+            <div class="buttons"><button id="li-pset">Start</button><button id="li-poff">Stop</button>
+                <span id="li-p-pending" class="small status-warning"></span></div>
             <p id="li-p-msg" class="small"></p>
         </div>
         <div class="panel">

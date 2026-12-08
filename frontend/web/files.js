@@ -46,13 +46,14 @@ function optsSummary(f) {
 
 function showFiles(f) {
     fstate = f;
-    if (!optsSynced) {
-        $("snap-auto").checked = f.autosave;
-        $("snap-csv").checked = f.formats.includes("csv");
-        $("snap-h5").checked = f.formats.includes("hdf5");
-        $("snap-h5").hidden = $("snap-h5-label").hidden = !f.hdf5;  // HDF5 only where the gateway has h5py
-        optsSynced = true;
-    }
+    // the boxes show what the gateway saves at every state (usability review 3.4): a change made on another page, or the
+    // gateway's falling back to CSV when both are unticked, shows here; a box the user is on keeps its tick
+    const keep = el => document.activeElement === el;
+    if (!keep($("snap-auto"))) $("snap-auto").checked = f.autosave;
+    if (!keep($("snap-csv"))) $("snap-csv").checked = f.formats.includes("csv");
+    if (!keep($("snap-h5"))) $("snap-h5").checked = f.formats.includes("hdf5");
+    $("snap-h5").hidden = $("snap-h5-label").hidden = !f.hdf5;  // HDF5 only where the gateway has h5py
+    optsSynced = true;
     $("snap-opts-sum").textContent = optsSummary(f);
     const msg = $("snap-msg");
     msg.textContent = f.message || "";

@@ -634,6 +634,22 @@ fields that the gateway also stores (the scope's, the spectrum's, the band's, th
 the main page) follow the gateway's values whenever they are not being edited, so that a value the gateway clamped or
 another window changed shows, and a click never sends an old value back.
 
+No page shows old data as if it were live (usability review, Section 3). The main page (readouts five times a
+second), the Lock-in page (snapshots ten times a second), the Meters page (meters messages and readouts) and the
+generator page (its preview) note when their data last came. When the gateway connection is lost, the engine is gone
+or nothing has come for a few update intervals (2 to 3 s), the plots say "no data since hh:mm:ss: reason" over their
+last picture in the error colour, the readouts and tables show that line or "-" instead of their last values, and the
+main page stops claiming that the tone or a source plays. On the Meters page a reading taken from the main page's
+measurements says "held" while that page's spectrum average is held or complete or its scope stopped, and the trend
+takes no point from a held or stale reading. A change made while the gateway is unreachable is said not to be sent.
+The forms that set what the gateway stores follow its settings at every state message, keeping a field the user is
+editing or has changed but not sent: on the Lock-in page the demodulator, PLL, fast-demodulator and controller forms,
+which say "not applied: press Set" while such edits are pending, mark the numbers that are on ("3 (on)") and take
+Enter as Set; on the generator page the open source and tone dialogs; on the Files page the snapshot format boxes.
+The Lock-in page's folded Feedback summary is built from the engine's snapshot (acting, held, at a limit, no tone, not
+started, off) and warns when the gateway's settings and the engine disagree. While a frequency-response sweep owns
+the output, the generator's diagram says so and its On boxes wait.
+
 On the main page, a trigger level or window edge is dragged on the scope only from within 8 px of its line. A level
 outside the visible vertical range is drawn as a triangle at that edge of the plot with its value ("0.500 above"),
 and a press within 8 px of that marker brings it to the pointer; a drag keeps the level within the visible range.

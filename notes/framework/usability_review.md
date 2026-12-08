@@ -151,6 +151,25 @@ engine's replies. The trigger drag was also fixed for a level outside the visibl
 
 ## 3. Readings that look live when they are not, and forms that drift from the engine
 
+All six items are fixed; the rules are written in `interfaces.md` Section 8.3, and the checks are in
+`page_logic_check.js`, `generator_page_check.js` and `meters_page_check.js`. What was done for each item:
+
+- **3.1:** the main, Lock-in, Meters and generator pages note when their data last came. When the connection is
+  lost, the engine is gone or nothing has come for 2 to 3 s, the plots say "no data since hh:mm:ss: reason" and the
+  readouts show that line or "-". The main page's tone and sources stop claiming to play. Meter readings taken from
+  the main page's measurements say "held" while its average is held, and the trend takes no frozen points. A change
+  made while disconnected is said not to be sent, and a reconnect no longer reloads the forms over unsent edits.
+- **3.2:** the Feedback summary is built from the engine's snapshot, in the status colours, and warns when the
+  gateway and the engine disagree.
+- **3.3:** the Lock-in side forms follow the gateway, keep unsent edits and say "not applied: press Set" while edits
+  are pending. The selectors mark "(on)", and Enter presses Set.
+- **3.4:** the generator's open dialogs and the Files page's snapshot boxes follow the gateway.
+- **3.5:** a demodulator set before the gateway started shows the engine's frequency and filter.
+- **3.6:** during a frequency-response sweep, the generator's diagram says the measurement uses the output, and its
+  On boxes wait.
+
+The original findings follow.
+
 1. **Frozen readouts look live on every page.** When the gateway connection closes or the engine stops, the main
    page's traces, peaks, measurements and averaging line, the lock-in table with "settled" and "locked" in green, the
    meters' values, the generator's preview and the FRA's status all keep their last state; only the header status

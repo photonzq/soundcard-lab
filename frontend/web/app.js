@@ -119,6 +119,7 @@ function drawScope() {
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
     scopeCursor();
     if (!scopeFrame) P.message("no data");
+    if (staleSince) P.stale(staleText());
     P.frame(xUnit, "FS");
 }
 
@@ -189,6 +190,7 @@ function drawSpectrum() {
     P.unclip();
     specCursor();
     if (!specFrame) P.message("no data");
+    if (staleSince) P.stale(staleText());
     P.frame("Hz", "dBFS");
 }
 
@@ -364,6 +366,7 @@ function drawSpectrogram() {
     }
     sgCursor();
     if (sg.count === 0) P.message("no data");
+    if (staleSince) P.stale(staleText());
     if (waterfall) P.frame("Hz", "s");
     else P.frame("s", "Hz");
     drawColourBar(P);
@@ -401,8 +404,54 @@ function onResize() {
 // ---- messages ---------------------------------------------------------------------------------------------------------
 
 function send(obj) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+        return;
+    }
+    const st = $("status");  // not dropped in silence: the change did not reach the gateway
+    st.textContent = "the gateway is not reachable; the last change was not sent";
+    st.className = "status-error";
 }
+
+// ---- data that stopped coming (usability review 3.1) ------------------------------------------------------------
+// The readouts come five times a second while the engine runs; when the gateway connection is lost, the engine is
+// gone, or no readout came for 3 s while the plots are not held, the plots and the readouts say since when there has
+// been no data, instead of showing their last values as if live.
+let lastReadoutAt = 0, staleSince = null, staleWhy = "";
+
+function staleReason() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return "the gateway is not reachable";
+    if (!state) return "";
+    if (!state.engine) return "no engine";
+    if (state.running !== false && lastReadoutAt && Date.now() - lastReadoutAt > 3000) return "nothing from the engine";
+    return "";
+}
+
+const clock = t => new Date(t).toTimeString().slice(0, 8);
+const staleText = () => `no data since ${clock(staleSince)}: ${staleWhy}`;
+
+function checkStale() {
+    const why = staleReason();
+    if (why && (!staleSince || why !== staleWhy)) {
+        staleSince = staleSince || lastReadoutAt || Date.now();
+        staleWhy = why;
+        $("peaks").textContent = staleText();
+        $("scope-info").textContent = staleText();
+        $("m-wave").innerHTML = "";
+        $("m-spec").innerHTML = "";
+        $("m-source").textContent = staleText();
+        if (why === "the gateway is not reachable") {  // the gateway's state is gone too: say nothing plays for sure
+            $("tone-state").textContent = "unknown: the gateway is not reachable";
+            $("src-state").textContent = "unknown: the gateway is not reachable";
+        }
+        requestDraw();
+    } else if (!why && staleSince) {
+        staleSince = null;
+        staleWhy = "";
+        requestDraw();
+    }
+}
+setInterval(checkStale, 1000);
 
 // A number from a field, or a default when it holds none.
 function num(id, d) {
@@ -1003,6 +1052,8 @@ function showState(m) {
 }
 
 function showReadout(m) {
+    lastReadoutAt = Date.now();
+    if (staleSince) checkStale();
     const bin = state && state.spectrum.bin_hz ? state.spectrum.bin_hz : 1;
     const dec = Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(bin))));
     $("peaks").innerHTML = m.peaks.map(p =>

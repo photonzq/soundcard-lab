@@ -503,5 +503,12 @@ check("the trend plot's traces and span survive the reload (1 = six traces, 5 mi
 B.byId("mt-default").fire("click");
 check("Default panels brings back the four", B.panels().length, 4, 0);
 
+// ---- frozen and stale readings (usability review 3.1) ----------------------------------------------------------------
+A.deliver(Object.assign({}, READOUT, {hold: true}));
+const pfPanel = A.panels().find(p => titleOf(p) === "Ch 1 · Peak frequency");
+check("a readout reading says held while the main page's average is held (1 = yes)",
+      pfPanel && / held$/.test(unitOf(pfPanel)) ? 1 : 0, 1, 0);
+A.deliver(Object.assign({}, READOUT, {hold: false}));
+check("and not once it runs again (1 = yes)", pfPanel && !/held/.test(unitOf(pfPanel)) ? 1 : 0, 1, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

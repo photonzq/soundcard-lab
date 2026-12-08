@@ -107,6 +107,20 @@ class Plot {
         c.textAlign = "center"; c.textBaseline = "middle";
         c.fillText(text, this.m.l + this.pw / 2, this.m.t + this.ph / 2);
     }
+
+    // Data that stopped coming: a line at the top of the plot area in the error colour over the last trace, so that a
+    // frozen trace is not taken for a live one (usability review 3.1).
+    stale(text) {
+        const c = this.ctx;
+        c.font = FONT;
+        const tm = c.measureText(text), w = (tm && tm.width ? tm.width : 7 * text.length) + 12;
+        const x = this.m.l + this.pw / 2;
+        c.fillStyle = cssVar("--plot");
+        c.fillRect(x - w / 2, this.m.t + 2, w, 18);
+        c.fillStyle = cssVar("--error");
+        c.textAlign = "center"; c.textBaseline = "top";
+        c.fillText(text, x, this.m.t + 5);
+    }
 }
 
 function niceStep(range, n) {

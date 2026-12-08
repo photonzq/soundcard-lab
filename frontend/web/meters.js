@@ -62,6 +62,38 @@ const feeds = (reading, source) => {
     return source === "meters" ? (src === "meters" || src === "level") : (src === "spectrum" || src === "waveform");
 };
 
+// ---- data that stopped coming, and readings that are frozen (usability review 3.1) ---------------------------------
+// A reading is "live", "held" (its source still answers but does not change: the main page's spectrum average held or
+// complete, or its scope stopped) or "stale" (the gateway connection lost, or nothing from its source for a while). A
+// stale value shows as "-", a held one with "held", and the trend takes points only from live readings.
+let lastMetersAt = 0, lastReadoutAt = 0, staleSince = null;
+
+function sourceState(src) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return "stale";
+    if (src === "meters" || src === "level") {
+        const interval = parseFloat($("mt-interval").value) || 0.1;
+        return lastMetersAt && Date.now() - lastMetersAt > Math.max(2000, 4000 * interval) ? "stale" : "live";
+    }
+    if (!lastReadout) return "live";  // nothing yet: the panel shows "-" anyway
+    if (Date.now() - lastReadoutAt > 2000) return "stale";
+    if (src === "spectrum" && (lastReadout.hold || lastReadout.complete)) return "held";
+    if (src === "waveform" && lastReadout.run_state === "stopped") return "held";
+    return "live";
+}
+
+// Once a second: the panels again (a value that stopped coming becomes "-"), and the toolbar's note.
+function checkStale() {
+    panels.forEach(render);
+    const stale = sourceState("meters") === "stale";
+    if (stale && !staleSince) staleSince = lastMetersAt || Date.now();
+    if (!stale) staleSince = null;
+    if (staleSince) {
+        const why = !ws || ws.readyState !== WebSocket.OPEN ? "the gateway is not reachable" : "nothing from the engine";
+        $("mt-info").textContent = `no data since ${new Date(staleSince).toTimeString().slice(0, 8)}: ${why}`;
+        $("mt-info").className = "small status-error";
+    }
+}
+
 function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
 }
@@ -102,6 +134,7 @@ function longTitle(p) {
 function valueOf(p) {
     const r = READINGS[p.reading];
     let v = null;
+    if (sourceState(r.src) === "stale") return null;
     if (r.src === "meters" || r.src === "level") {
         const c = lastMeters && lastMeters.channels[p.ch];
         if (!c) return null;
@@ -254,6 +287,11 @@ function drawHistory(p) {
 function render(p) {
     const v = valueOf(p);
     p.el.querySelector(".meter-value .num").innerHTML = valueBox(v, p.unit, p.digits);
+    const held = v !== null && sourceState(READINGS[p.reading].src) === "held";
+    const unit = p.el.querySelector(".meter-value .unit");
+    unit.textContent = (p.unit === "ratio" ? "" : p.unit) + (held ? " held" : "");
+    unit.className = "unit small" + (held ? " status-warning" : "");
+    unit.title = held ? "The main page's average is held or complete, or its scope stopped: this value does not change" : "";
     drawHistory(p);
 }
 
@@ -286,6 +324,9 @@ function showState(m) {
 
 function showMeters(m) {
     lastMeters = m;
+    lastMetersAt = Date.now();
+    staleSince = null;
+    $("mt-info").className = "small value";
     if (m.channels.length !== channels) {
         channels = m.channels.length;
         refillChannels();
@@ -320,7 +361,7 @@ function connect() {
         const m = JSON.parse(ev.data);
         if (m.type === "state") showState(m);
         else if (m.type === "meters") showMeters(m);
-        else if (m.type === "readout") { lastReadout = m; onUpdate("readout"); }
+        else if (m.type === "readout") { lastReadout = m; lastReadoutAt = Date.now(); onUpdate("readout"); }
     };
     ws.onclose = () => {
         const st = $("status");
@@ -393,6 +434,7 @@ function trendSample(source) {
     const now = nowS();
     for (const tr of trend.traces) {
         if (!feeds(tr.reading, source)) continue;
+        if (sourceState(READINGS[tr.reading].src) !== "live") continue;  // no frozen value stamped as a new sample
         tr.ts.push(now);
         tr.vs.push(valueOf(tr));
         if (tr.ts[0] < now - TREND_KEEP_S - 60) {  // values older than an hour leave in batches
@@ -588,5 +630,6 @@ $("mt-tr-csv").addEventListener("click", saveCsv);
 $("mt-trend-box").addEventListener("toggle", scheduleTrend);
 trendPlot = new Plot($("mt-tr-plot"), 16, scheduleTrend);
 setInterval(scheduleTrend, 1000);  // the time axis moves on while no values arrive
+setInterval(checkStale, 1000);
 load();
 connect();

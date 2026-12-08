@@ -30,6 +30,7 @@ function mockContext(canvas) {
     }, {
         get(t, k) {
             if (k in t) return t[k];
+            if (k === "fillText") return text => { (t.texts = t.texts || []).push(String(text)); };  // what was written
             return (...args) => { calls[k] = (calls[k] || 0) + 1; };
         },
         set(t, k, v) {
@@ -105,6 +106,7 @@ elements.spectrum = Object.assign(elements.spectrum, mockCanvas(800, 300));
 elements.spectrogram = Object.assign(elements.spectrogram, mockCanvas(800, 300));
 
 const sent = [];
+const intervals = [];
 const confirms = [];
 const selected = {};  // document.querySelector results, one stand-in per selector
 class FakeSocket {
@@ -132,6 +134,7 @@ const sandbox = {
     ResizeObserver: class { observe() {} },
     requestAnimationFrame: cb => cb(),
     setTimeout: () => {},
+    setInterval: fn => { intervals.push(fn); return intervals.length; },  // run by the checks when they need it
     WebSocket: FakeSocket,
     Option: function (text, value) { this.text = text; this.value = value; },
     confirm: text => { confirms.push(text); return true; },
@@ -712,5 +715,21 @@ elements.level.value = "-20";
 fire("tone-toggle");
 check("with the level filled in, Start sends (count)", sent.filter(m => m.type === "tone").length - nTone, 1, 0);
 check("and the note goes (1 = empty)", elements["tone-msg"].textContent === "" ? 1 : 0, 1, 0);
+// ---- data that stopped coming (usability review 3.1) ----------------------------------------------------------------
+const noEngine = JSON.parse(JSON.stringify(baseState));
+noEngine.engine = null;
+deliver(JSON.stringify(noEngine));
+run("scopePlot.ctx").texts = [];
+intervals.forEach(fn => fn());  // the page's once-a-second check
+check("without the engine, the readouts say since when there has been no data (1 = yes)",
+      /^no data since \d\d:\d\d:\d\d: no engine$/.test(elements.peaks.textContent) ? 1 : 0, 1, 0);
+check("and the scope plot says so too (1 = yes)",
+      (run("scopePlot.ctx").texts || []).some(t => /^no data since/.test(t)) ? 1 : 0, 1, 0);
+deliver(JSON.stringify(baseState));
+intervals.forEach(fn => fn());
+run("scopePlot.ctx").texts = [];
+sandbox.requestDraw();
+check("with the engine back, the plot no longer says it (1 = gone)",
+      (run("scopePlot.ctx").texts || []).some(t => /^no data since/.test(t)) ? 0 : 1, 1, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

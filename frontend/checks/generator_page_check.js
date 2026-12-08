@@ -125,6 +125,7 @@ for (const id of ["ptime", "pfreq"]) {
 }
 
 const sent = [];
+const intervals = [];
 class FakeSocket {
     constructor() { this.readyState = 1; }
     send(m) { sent.push(JSON.parse(m)); }
@@ -151,6 +152,7 @@ const sandbox = {
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
     ResizeObserver: class { observe() {} },
     requestAnimationFrame: cb => cb(),
+    setInterval: fn => { intervals.push(fn); return intervals.length; },  // run by the checks when they need it
     setTimeout: () => {},
     WebSocket: FakeSocket,
     Option: function (text, value) { this.text = text; this.value = value; },
@@ -391,5 +393,15 @@ check("an empty level in the dialog sends nothing (count of source messages)",
       sent.filter(m => m.type === "source").length - nSrc, 0, 0);
 check("and the dialog names the field (1 = yes)", /d-level|level/i.test(elements["d-msg"].textContent) ? 1 : 0, 1, 0);
 elements["d-level"].value = "-20";
+// ---- a frequency-response sweep owns the output (usability review 3.6) ----------------------------------------------
+const fraState = JSON.parse(stateMsg(stream("output", 2), srcs));
+fraState.fra_phase = "measuring";
+deliver(JSON.stringify(fraState));
+check("during a sweep the diagram says the measurement uses the output (1 = yes)",
+      /frequency-response measurement uses the output/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+fraState.fra_phase = "complete";
+deliver(JSON.stringify(fraState));
+check("after it, the diagram says what plays again (1 = yes)",
+      /Playing|Nothing plays/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

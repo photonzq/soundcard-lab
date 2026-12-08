@@ -32,8 +32,44 @@ const freqPlot = new Plot($("pfreq"), 14, requestDraw);
 // ---- helpers ------------------------------------------------------------------------------------------------------
 
 function send(obj) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+        return;
+    }
+    const st = $("status");  // not dropped in silence: the change did not reach the gateway
+    st.textContent = "the gateway is not reachable; the last change was not sent";
+    st.className = "status-error";
 }
+
+// ---- data that stopped coming (usability review 3.1) ------------------------------------------------------------
+// The preview comes several times a second while the output plays; when the gateway connection is lost, the output
+// stream is gone, or no preview came for 3 s, the plots say since when and the table empties.
+let lastPreviewAt = 0, staleSince = null, staleWhy = "";
+
+function staleReason() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return "the gateway is not reachable";
+    if (state && !state.output) return "no output stream";
+    if (lastPreviewAt && Date.now() - lastPreviewAt > 3000) return "nothing from the gateway";
+    return "";
+}
+
+const staleText = () => `no data since ${new Date(staleSince).toTimeString().slice(0, 8)}: ${staleWhy}`;
+
+function checkStale() {
+    const why = staleReason();
+    if (why && (!staleSince || why !== staleWhy)) {
+        staleSince = staleSince || lastPreviewAt || Date.now();
+        staleWhy = why;
+        $("pv-table").innerHTML = "";
+        $("pv-meas-note").textContent = staleText();
+        requestDraw();
+    } else if (!why && staleSince) {
+        staleSince = null;
+        staleWhy = "";
+        requestDraw();
+    }
+}
+setInterval(checkStale, 1000);
 
 function num(id, d) {
     const v = parseFloat($(id).value);
@@ -51,6 +87,10 @@ function esc(t) {
 
 // What an engine or gateway reply about a block is: "error" (refused), "warning" (taken with a reservation, or a
 // source that ended), or null (a plain confirmation, not shown).
+// A frequency-response sweep owns the output while it aligns or measures (usability review 3.6): the diagram says so
+// and its On boxes wait, instead of saying "Nothing plays" while the header says "Output: FRA".
+const fraOwnsOutput = m => m.fra_phase === "aligning" || m.fra_phase === "measuring";
+
 function replyKind(text) {
     const t = text || "";
     if (!t) return null;
@@ -255,6 +295,7 @@ function showDiagram(m) {
     for (let i = 0; i <= SOURCES; i++) {
         const r = rows[i], rc = record(i), on = plays(i);
         r.on.checked = on;
+        r.on.disabled = fraOwnsOutput(m);  // during a frequency-response sweep the measurement owns the output
         r.lab.classList.toggle("accent-text", on);
         const t = i === 0 ? toneSummary(rc) : sourceSummary(rc);
         r.text.textContent = t;
@@ -286,7 +327,9 @@ function showDiagram(m) {
     const replies = [["Tone", m.tone.message], ...m.sources.map((s, k) => [`Source ${k + 1}`, s.message])]
         .map(([who, text]) => [who, text, replyKind(text)]).filter(([, , kind]) => kind);
     const line = $("diag-state");
-    line.textContent = (note ? note + " " : "") + (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.");
+    line.textContent = (note ? note + " " : "") + (fraOwnsOutput(m) ?
+        "The frequency-response measurement uses the output; the blocks wait until it ends." :
+        (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays."));
     for (const [who, text, kind] of replies) {
         const sp = document.createElement("span");
         sp.className = kind === "error" ? "status-error" : "status-warning";
@@ -310,17 +353,36 @@ function showDiagram(m) {
 
 const SUB_FIELD = {wave: "d-shape", sweep: "d-sweep", white: "d-dist", periodic: "d-colour", multitone: "d-phases"};
 
-function loadSource(k) {
+// The open dialogs follow the gateway at every state message (usability review 3.4): a field keeps the user's value
+// while it has focus, and after typing until its change is sent ("edited"), so that an edit here never sends back
+// values another page has changed since. Opening a dialog drops the edits of the one before.
+function follow(id, value, prop = "value") {
+    const el = $(id);
+    if (document.activeElement === el || el.dataset.edited) return;
+    if (String(el[prop]) !== String(value)) el[prop] = value;
+}
+
+const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-level",
+                       "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed",
+                       "d-ramp", "d-bperiod", "d-bon", "d-tones", "t-freq", "t-level"];
+
+function sentDialog() {
+    for (const id of DIALOG_FIELDS) if ($(id)) delete $(id).dataset.edited;
+}
+
+function loadSource(k, fresh) {
     const s = state.sources[k];
-    $("d-kind").value = s.kind;
-    if (SUB_FIELD[s.kind]) $(SUB_FIELD[s.kind]).value = String(s.sub);
-    $("d-freq").value = s.freq; $("d-freq2").value = s.freq2; $("d-level").value = s.level_db;
-    $("d-value").value = s.value; $("d-duty").value = s.duty * 100; $("d-phase").value = s.phase_deg;
-    $("d-length").value = s.length; $("d-fade").value = s.fade_ms; $("d-repeat").value = s.repeat;
-    $("d-period").value = String(s.period); $("d-order").value = s.order; $("d-seed").value = s.seed;
-    $("d-ramp").value = s.ramp_ms; $("d-bperiod").value = s.burst_period; $("d-bon").value = s.burst_on;
-    $("d-tones").value = s.tones.map(t => t[0]).join(" ");
-    showFields("kind", s.kind);
+    if (fresh) sentDialog();
+    const kindBefore = $("d-kind").value;
+    follow("d-kind", s.kind);
+    if (SUB_FIELD[s.kind]) follow(SUB_FIELD[s.kind], String(s.sub));
+    follow("d-freq", s.freq); follow("d-freq2", s.freq2); follow("d-level", s.level_db);
+    follow("d-value", s.value); follow("d-duty", +(s.duty * 100).toFixed(6)); follow("d-phase", s.phase_deg);
+    follow("d-length", s.length); follow("d-fade", s.fade_ms); follow("d-repeat", s.repeat);
+    follow("d-period", String(s.period)); follow("d-order", s.order); follow("d-seed", s.seed);
+    follow("d-ramp", s.ramp_ms); follow("d-bperiod", s.burst_period); follow("d-bon", s.burst_on);
+    follow("d-tones", s.tones.map(t => t[0]).join(" "));
+    if (fresh || $("d-kind").value !== kindBefore) showFields("kind", $("d-kind").value);
 }
 
 // The settings of the dialog's fields; the outputs are left out, as the diagram's crossings set them.
@@ -379,12 +441,11 @@ function openDialog(i) {
     const dlg = i === 0 ? $("tone-dialog") : $("src-dialog"), other = i === 0 ? $("src-dialog") : $("tone-dialog");
     if (other.open) other.close();
     if (i === 0) {
-        $("t-freq").value = state.tone.requested_freq_hz != null ? state.tone.requested_freq_hz : state.tone.freq_hz;
-        $("t-lock-bin").checked = !!state.tone.lock_fft_bin;
-        $("t-level").value = state.tone.dbfs;
+        sentDialog();
+        followTone();
     } else {
         editing = i - 1;
-        loadSource(editing);
+        loadSource(editing, true);
         $("d-title").textContent = rowName(i);
     }
     if (!dlg.open) dlg.show();
@@ -396,8 +457,16 @@ function openDialog(i) {
 }
 
 // The dialogs' buttons and state lines follow the gateway; their fields are left as the user typed them.
+function followTone() {
+    follow("t-freq", state.tone.requested_freq_hz != null ? state.tone.requested_freq_hz : state.tone.freq_hz);
+    follow("t-level", state.tone.dbfs);
+    follow("t-lock-bin", !!state.tone.lock_fft_bin, "checked");
+}
+
 function showDialogs() {
     if (!state) return;
+    if (editing !== null && $("src-dialog").open) loadSource(editing, false);
+    if ($("tone-dialog").open) followTone();
     if (editing !== null) {
         const s = state.sources[editing], on = s.on || s.playing;
         $("d-start").textContent = on ? "Stop" : "Start";
@@ -519,6 +588,7 @@ function drawTime() {
     }
     P.unclip();
     if (!timeFrame) P.message(state && !state.output ? "no output stream" : "no data");
+    if (staleSince && timeFrame) P.stale(staleText());
     P.frame(xUnit, "FS");
 }
 
@@ -546,6 +616,7 @@ function drawFreq() {
     }
     P.unclip();
     if (!specFrame) P.message(state && !state.output ? "no output stream" : "no data");
+    if (staleSince && specFrame) P.stale(staleText());
     P.frame("Hz", "dBFS");
 }
 
@@ -624,7 +695,11 @@ function connect() {
             else if (m.type === "out_readout") showOutReadout(m);
         } else {
             const f = parseFrame(ev.data);
-            if (f.kind === KIND_OUT_SCOPE) timeFrame = f;
+            if (f.kind === KIND_OUT_SCOPE) {
+                timeFrame = f;
+                lastPreviewAt = Date.now();
+                if (staleSince) checkStale();
+            }
             else if (f.kind === KIND_OUT_SPECTRUM) specFrame = f;
             else return;
             requestDraw();
@@ -646,7 +721,8 @@ $("d-kind").addEventListener("change", () => { showFields("kind", $("d-kind").va
 // keeps it for its next start, and the diagram shows it.
 ["d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-tones", "d-level", "d-value", "d-duty",
  "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp"].forEach(id =>
-    $(id).addEventListener("change", () => { if (dialogOk()) send(dialogMessage()); }));
+    $(id).addEventListener("change", () => { if (dialogOk()) { send(dialogMessage()); sentDialog(); } }));
+for (const id of DIALOG_FIELDS) if ($(id)) $(id).addEventListener("input", () => { $(id).dataset.edited = "1"; });
 $("d-start").addEventListener("click", () => {
     const s = state.sources[editing];
     if (s.on || s.playing) send({type: "source", slot: editing, on: false});
