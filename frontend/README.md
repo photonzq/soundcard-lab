@@ -88,7 +88,7 @@ contains the development checks and records.
 
 ## The page
 
-- **Every page** has the same header: links to the four pages with the current one marked, Stop output at the right,
+- **Every page** has the same header: links to the pages with the current one marked, Stop output at the right,
   an "Output: …" indicator while something plays, and "Input clipping" or "Output clipping" for 5 s after an
   overload. Folded panels, minimized plots and similar choices are kept across reloads
   (`notes/framework/interfaces.md`, Section 8.2).

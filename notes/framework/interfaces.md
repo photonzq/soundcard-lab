@@ -505,8 +505,9 @@ engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in No
 Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`) has the same header and loads
 `web/header.js` last:
 
-1. **Links to the pages.** Scope and spectrum, Generator, Lock-in and FRA, in that order, each opening in a window
-   of its own (`target` `scm-main`, `scm-generator`, `scm-lockin`, `scm-fra`). The page's own link is marked
+1. **Links to the pages.** Scope and spectrum, Generator, Lock-in, FRA and Meters, in that order, each opening in a
+   window of its own (`target` `scm-main`, `scm-generator`, `scm-lockin`, `scm-fra`, `scm-meters`); a new page
+   copies this header and loads `header.js` last. The page's own link is marked
    `aria-current="page"` and drawn as plain text.
 2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows beside it
    for 5 s.
