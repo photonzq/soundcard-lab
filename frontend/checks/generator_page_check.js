@@ -338,5 +338,19 @@ m = last("tone");
 check("generator tone dialog: ticking lock to FFT bin sends lock_fft_bin true (1 = yes)",
       m && m.lock_fft_bin === true ? 1 : 0, 1, 0);
 
+// ---- preview auto-zoom by default with ±1 FS tickbox -----------------------------------------------------------------
+check("preview defaults to auto-zoom (pv-fullscale unticked, pv-vrange auto) (1 = yes)",
+      !elements["pv-fullscale"].checked && elements["pv-vrange"].value === "auto" ? 1 : 0, 1, 0);
+const bAuto = run("previewYBounds({data: new Float32Array([-0.1, 0.1])})");
+check("preview auto-zoom ymin = -0.12", bAuto.ymin, -0.12, 1e-6);
+check("preview auto-zoom ymax = +0.12", bAuto.ymax, 0.12, 1e-6);
+elements["pv-fullscale"].checked = true;
+fire(elements["pv-fullscale"], "change");
+const bFs = run("previewYBounds({data: new Float32Array([-0.1, 0.1])})");
+check("ticking ±1 FS sets range to [-1, 1] (1 = yes)", bFs.ymin === -1 && bFs.ymax === 1 && elements["pv-vrange"].value === "1" ? 1 : 0, 1, 0);
+elements["pv-fullscale"].checked = false;
+fire(elements["pv-fullscale"], "change");
+check("unticking ±1 FS returns pv-vrange to auto (1 = yes)", elements["pv-vrange"].value === "auto" ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

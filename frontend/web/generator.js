@@ -393,22 +393,51 @@ function outputRate() {
     return state && state.output ? state.output.rate : 48000;
 }
 
+function previewYBounds(frame) {
+    if ($("pv-fullscale").checked) return {ymin: -1, ymax: 1};
+    const mode = $("pv-vrange").value;
+    if (mode !== "auto") {
+        const vr = parseFloat(mode) || 1;
+        return {ymin: -vr, ymax: vr};
+    }
+    if (!frame || !frame.data || frame.data.length === 0) return {ymin: -1, ymax: 1};
+    let lo = Infinity, hi = -Infinity;
+    const d = frame.data;
+    for (let i = 0; i < d.length; i++) {
+        const v = d[i];
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+    }
+    if (!isFinite(lo) || !isFinite(hi)) return {ymin: -1, ymax: 1};
+    const span = hi - lo;
+    if (span < 1e-6) {
+        if (Math.abs(lo) < 1e-6) return {ymin: -1, ymax: 1};
+        const mid = 0.5 * (lo + hi);
+        const pad = Math.max(1e-5, Math.abs(mid) * 0.1);
+        return {ymin: mid - pad, ymax: mid + pad};
+    }
+    const pad = 0.1 * span;
+    return {ymin: lo - pad, ymax: hi + pad};
+}
+
 function drawTime() {
     const P = timePlot, c = P.ctx;
     if (!P.visible) return;
     P.begin();
-    const vr = parseFloat($("pv-vrange").value), span = parseFloat($("pv-span").value);
+    const {ymin, ymax} = previewYBounds(timeFrame);
+    const span = parseFloat($("pv-span").value);
     const x0 = timeFrame ? timeFrame.x0 : -0.1 * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
     const X = t => (t - x0) / span * P.pw;
-    const Y = v => (1 - (v + vr) / (2 * vr)) * P.ph;
+    const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
     for (let i = 0; i <= 10; i++) {
         const t = x0 + i * span / 10;
         P.gridX(X(t), i % 2 === 0 ? fmt(t * xs, span * xs / 10) : null);
     }
+    const ystep = (ymax - ymin) / 8;
     for (let i = 0; i <= 8; i++) {
-        const v = -vr + i * vr / 4;
-        P.gridY(Y(v), i % 2 === 0 ? fmt(v, vr / 4) : null);
+        const v = ymin + i * ystep;
+        P.gridY(Y(v), i % 2 === 0 ? fmt(v, ystep) : null);
     }
     P.clip();
     if ($("pv-trig").value !== "free") {  // the trigger's time and level
@@ -579,7 +608,15 @@ $("t-close").addEventListener("click", () => $("tone-dialog").close());
     requestDraw();
 }));
 ["pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => { specFrame = null; }));
-["pv-vrange", "pv-xaxis", "pv-bottom"].forEach(id => $(id).addEventListener("change", requestDraw));
+$("pv-fullscale").addEventListener("change", () => {
+    $("pv-vrange").value = $("pv-fullscale").checked ? "1" : "auto";
+    requestDraw();
+});
+$("pv-vrange").addEventListener("change", () => {
+    $("pv-fullscale").checked = $("pv-vrange").value === "1";
+    requestDraw();
+});
+["pv-xaxis", "pv-bottom"].forEach(id => $(id).addEventListener("change", requestDraw));
 // Folded boxes keep their open state for the page's session (Section 9.1, item 4).
 if (typeof sessionStorage !== "undefined") {
     document.querySelectorAll("details[id]").forEach(d => {
