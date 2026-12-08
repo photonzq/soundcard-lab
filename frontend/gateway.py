@@ -220,7 +220,8 @@ class Gateway:
                            "rate": 100.0, "message": ""}
         self.t_lockin = 0.0
         self.delta = {"frames": 0.0, "source": "none", "in_key": None, "out_key": None, "set_at": None,
-                      "quality": None, "ratio": None, "coarse": None, "message": "", "measuring": False}
+                      "quality": None, "ratio": None, "coarse": None, "message": "", "measuring": False,
+                      "queue_ms": None, "outside_ms": None, "loop_ms": None, "crossover_hz": None}
         self.delta_cfg = {"level_db": -20.0, "seconds": 0.5, "outputs": 0, "input": 0}
         self.meters_seen = 0  # result number of the meters last sent (Section 19)
         self.meters_interval = 0.1
@@ -851,7 +852,8 @@ class Gateway:
         self.scope_cfg["delta"] = float(frames)
         k_in, k_out = self._stream_keys()
         self.delta.update({"frames": float(frames), "source": source, "in_key": k_in, "out_key": k_out,
-                           "set_at": time.time(), "quality": None, "ratio": None, "coarse": None})
+                           "set_at": time.time(), "quality": None, "ratio": None, "coarse": None,
+                           "queue_ms": None, "outside_ms": None, "loop_ms": None, "crossover_hz": None})
         self.delta.update(extra)
         self.state_dirty = True
         return True
@@ -954,6 +956,11 @@ class Gateway:
                 self.delta["message"] = (f"not accepted: the peak is {res['ratio']:.2f} times the next, below "
                                          f"{DELTA_ACCEPT_RATIO:g}; offset unchanged")
                 return
+            t_q = delta_est.output_queue(out_s, rate)
+            if t_q is not None:  # the loop delay of Eq. (41) and the crossover of Eq. (42) (Section 24.1)
+                loop, fc = delta_est.loop_estimate(t_q, (res["delta"] - coarse) / rate)
+                info.update(queue_ms=1e3 * t_q, outside_ms=1e3 * (res["delta"] - coarse) / rate, loop_ms=1e3 * loop,
+                            crossover_hz=fc)
             if await self._set_delta(res["delta"], "measured", **info):
                 self.delta["message"] = (f"measured {res['delta']:.3f} frames ({1e3 * res['delta'] / rate:.3f} ms); "
                                          f"{(res['delta'] - coarse) / rate * 1e3:.1f} ms beyond the time stamps")

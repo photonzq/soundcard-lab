@@ -261,6 +261,11 @@ function showDelta() {
     stat.append(tag);
     if (delta.source === "measured" && delta.ratio != null)
         stat.append(`; peak ${g(delta.ratio, 3)} times the next, quality ${g(delta.quality, 3)}`);
+    // the loop through the interface (plan Eqs. 41 and 42): what a feedback loop through this output could follow
+    $("li-d-loop").textContent = delta.loop_ms != null ?
+        `Loop through the interface about ${delta.loop_ms.toFixed(1)} ms (output queue ${delta.queue_ms.toFixed(1)} ms, ` +
+        `beyond the time stamps ${delta.outside_ms.toFixed(1)} ms, polls 4 ms): a feedback loop could follow about ` +
+        `${g(delta.crossover_hz, 2)} Hz at a 45° margin.` : "";
     $("li-d-msg").textContent = delta.message || "";
     for (const [id, key] of [["li-d-level", "level_db"], ["li-d-sec", "seconds"]])
         if (document.activeElement !== $(id) && delta[key] != null) $(id).value = delta[key];

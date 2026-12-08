@@ -41,6 +41,21 @@ def coarse_offset(out_stream, in_stream, rate):
     return float(r_in["first_index"]) + t * rate - float(r_out["device_position"])
 
 
+def output_queue(out_stream, rate):
+    """The median output queue in seconds over the newest block records: output index minus play position at each
+    write (the T_q of framework_plan.md, Eq. 41), or None without records."""
+    q = [int(r["first_index"]) - int(r["device_position"]) for r in recent_records(out_stream)
+         if int(r["qpc_100ns"]) != 0 and int(r["frames"]) > 0 and not int(r["flags"]) & L.BLK_GAP]
+    return float(np.median(q)) / rate if q else None
+
+
+def loop_estimate(t_q, t_x, polls=0.004, margin_deg=45.0):
+    """Eq. (41) without the filter's delay, T_q + T_x + T_c + T_p with the two poll intervals (2 ms each by default),
+    and Eq. (42), the crossover of an integrating loop with that delay for a phase margin: (loop s, crossover Hz)."""
+    t = t_q + t_x + polls
+    return t, (90.0 - margin_deg) / (360.0 * t)
+
+
 def correlate(x, y, min_lag, max_lag, guard):
     """Cross-correlation r[l] = sum_m x[m] y[m + l] over the lags min_lag .. max_lag (FFT, no circular wrap). Returns a
     dict: lag (frames, with a parabola through the peak and its neighbours on the signed correlation), peak, quality

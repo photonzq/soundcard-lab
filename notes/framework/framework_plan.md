@@ -2458,9 +2458,11 @@ offers. Drawing: `scripts_archive/fig_feedback_delta.py`.*
 
 The work for the chosen design, in order:
 
-1. **Measure the loop first.** An open-loop step of the generator's amplitude, applied by the render thread at a known
-   output index and seen by a fast demodulator at a known input index, measures $T_\mathrm{loop}$ of Eq. (41) on each
-   interface and mode. The plan proceeds only on an interface whose measured loop is short enough for the bandwidth
+1. **Measure the loop first.** Built in a first form: every offset measurement (Section 24.5) also reports
+   $T_q + T_x$ plus the two polls and the crossover of Eq. (42), with $T_q$ the median output queue from the output
+   ring's block records and $T_x$ the fine minus the coarse offset. An open-loop step of the generator's amplitude,
+   applied by the render thread at a known output index and seen by a fast demodulator at a known input index, would
+   measure $T_\mathrm{loop}$ of Eq. (41) directly, filter included, on each interface and mode. The plan proceeds only on an interface whose measured loop is short enough for the bandwidth
    wanted (Eq. 42).
 2. **The fast demodulators.** A second `LockinBank` with at most two demodulators, fed from a hook that the capture loop
    calls after `ingest_packet` (frames, first index, count); the atomic newest-output record; the results ring to the
