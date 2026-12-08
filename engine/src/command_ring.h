@@ -19,6 +19,10 @@ enum CommandCode : uint32_t {
     CMD_PING = 1,
     CMD_TONE_SET = 20,
     CMD_TONE_OFF = 21,
+    // Windows' processing of the input (interfaces.md, Section 17).
+    CMD_INPUT_REOPEN = 60,   // iargs[0]: 0 shared, raw mode; 1 shared, Windows' default processing; 2 exclusive
+    CMD_SYSFX_DISABLE = 61,  // iargs[0] = 1: the user agreed in this session; switch the endpoint's enhancements off
+    CMD_SYSFX_RESTORE = 62,  // put the endpoint's enhancements setting back
     CMD_SHUTDOWN = 99,
 };
 

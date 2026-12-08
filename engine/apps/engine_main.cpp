@@ -25,6 +25,7 @@
 #include "gen_commands.h"
 #include "wasapi_devices.h"
 #include "wasapi_stream.h"
+#include "wasapi_sysfx.h"
 
 static std::atomic<int> g_stop{0};
 
@@ -48,6 +49,7 @@ struct Options {
     double position_tolerance_ms;
     bool no_capture;
     bool no_render;
+    ProcessingMode processing;  // shared input: raw (default) or Windows' processing
 };
 
 static void usage() {
@@ -64,6 +66,7 @@ static void usage() {
         "  --ring-seconds T     ring length (default 10)\n"
         "  --limit-dbfs L       output level limit (default -6 dBFS)\n"
         "  --ramp-ms R          ramps of tone starts, stops and level changes (default 10)\n"
+        "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
         "  --no-capture | --no-render\n");
 }
 
@@ -91,6 +94,12 @@ static bool parse(int argc, char** argv, Options* o) {
         else if (!std::strcmp(a, "--no-capture")) o->no_capture = true;
         else if (!std::strcmp(a, "--no-render")) o->no_render = true;
         else if (!has_value) return false;
+        else if (!std::strcmp(a, "--processing")) {
+            const char* m = argv[++i];
+            if (!std::strcmp(m, "raw")) o->processing = PROC_RAW;
+            else if (!std::strcmp(m, "default")) o->processing = PROC_DEFAULT;
+            else return false;
+        }
         else if (!std::strcmp(a, "--capture-device")) o->capture_device = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--render-device")) o->render_device = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--buffer-ms")) o->buffer_ms = std::atof(argv[++i]);
@@ -104,8 +113,8 @@ static bool parse(int argc, char** argv, Options* o) {
     return !(o->no_capture && o->no_render);
 }
 
-static bool open_stream(WasapiStream* ws, bool render, int index, ShareMode share, const Options& o, char* err,
-                        size_t errlen) {
+static bool open_stream(WasapiStream* ws, bool render, int index, ShareMode share, ProcessingMode processing,
+                        const Options& o, char* err, size_t errlen) {
     std::vector<DeviceInfo> devs(32);
     const wchar_t* id = nullptr;
     if (index >= 0) {
@@ -123,6 +132,7 @@ static bool open_stream(WasapiStream* ws, bool render, int index, ShareMode shar
     sc.buffer_100ns = static_cast<uint64_t>(o.buffer_ms * 1e4);
     sc.poll_ms = o.poll_ms;
     sc.render = render;
+    sc.processing = processing;
     return wasapi_open(ws, &sc, err, errlen) == 0;
 }
 
@@ -140,6 +150,21 @@ static void set_status(StreamStatus* st, const WasapiStream& ws) {
     st->wait_mode = ws.wait;
     st->buffer_frames = ws.buffer_frames;
     st->period_100ns = ws.period_100ns;
+}
+
+// The processing state of an input (interfaces.md Section 17).
+static void set_processing(StreamStatus* st, const WasapiStream& ws, ProcessingMode mode, bool sysfx_held) {
+    st->raw_supported = ws.raw_supported;
+    st->raw_active = ws.raw_active;
+    st->effects_known = ws.effects_known;
+    st->effects_on = ws.effects_on;
+    st->effects_fixed = ws.effects_fixed;
+    st->effects_switched_off = ws.effects_switched_off;
+    int32_t v = -1;
+    char e[128];
+    st->sysfx_value = sysfx_get(ws.id, &v, e, sizeof(e)) == 0 ? v : -1;
+    st->sysfx_changed = sysfx_held ? 1u : 0u;
+    st->processing_mode = mode;
 }
 
 static uint64_t now_ms() {
@@ -161,6 +186,86 @@ static void reply(CommandRecord* r, int32_t code, const char* text) {
     std::snprintf(r->reply, sizeof(r->reply), "%s", text);
 }
 
+// The input: its stream, slot, thread and stop flag, so that it can be reopened in another mode while the output runs.
+struct Input {
+    WasapiStream ws;
+    int slot;
+    std::thread thread;
+    std::atomic<int> stop{0};
+    std::atomic<int> end{-1};
+    long hr;
+    ShareMode share;
+    ProcessingMode processing;
+};
+
+static bool input_open(Input* in, EngineHost* host, const Options& o, ShareMode share, ProcessingMode processing,
+                       bool sysfx_held, char* err, size_t errlen) {
+    if (!open_stream(&in->ws, false, o.capture_device, share, processing, o, err, errlen)) return false;
+    StreamSizing csz = {};
+    csz.sample_rate = in->ws.rate;
+    csz.channels = in->ws.channels;
+    csz.device_format = in->ws.format;
+    csz.largest_write_frames = in->ws.buffer_frames;
+    csz.min_packet_frames = in->ws.rate / 1000;
+    csz.ring_seconds = o.ring_seconds;
+    csz.gap_max_seconds = 2.0;
+    csz.position_tolerance_seconds = o.position_tolerance_ms * 1e-3;
+    csz.drop_repeats = true;
+    csz.time_tolerance_seconds = 5e-3;  // the time rule of ingest.h, with the tolerance of the FFT demo
+    in->slot = host_open_capture(host, &csz, err, errlen);
+    if (in->slot < 0) {
+        wasapi_close(&in->ws);
+        return false;
+    }
+    in->share = share;
+    in->processing = processing;
+    StreamStatus* st = host_status(host, in->slot);
+    set_status(st, in->ws);
+    set_processing(st, in->ws, processing, sysfx_held);
+    return true;
+}
+
+static void input_start(Input* in, EngineHost* host) {
+    in->stop.store(0);
+    in->end.store(-1);
+    in->thread = std::thread([in, host] {
+        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        if (wasapi_start(&in->ws) != 0) in->end.store(LOOP_ERROR);
+        else {
+            in->end.store(wasapi_capture_loop(&in->ws, &host->slots[in->slot].ingest, &in->stop, &in->hr));
+            wasapi_stop(&in->ws);
+        }
+        CoUninitialize();
+    });
+    host_status(host, in->slot)->stream_state = ST_RUNNING;
+}
+
+static void input_close(Input* in, EngineHost* host) {
+    in->stop.store(1);
+    if (in->thread.joinable()) in->thread.join();
+    if (in->slot >= 0) {
+        host_status(host, in->slot)->stream_state = ST_CLOSED;
+        host_close_stream(host, in->slot);
+        wasapi_close(&in->ws);
+        in->slot = -1;
+    }
+}
+
+// Reopen the input in a mode; if that fails, reopen it as it was. Returns true if the new mode is in use.
+static bool input_reopen(Input* in, EngineHost* host, const Options& o, ShareMode share, ProcessingMode processing,
+                         bool sysfx_held, char* err, size_t errlen) {
+    const ShareMode old_share = in->share;
+    const ProcessingMode old_processing = in->processing;
+    input_close(in, host);
+    if (input_open(in, host, o, share, processing, sysfx_held, err, errlen)) {
+        input_start(in, host);
+        return true;
+    }
+    char err2[128];
+    if (input_open(in, host, o, old_share, old_processing, sysfx_held, err2, sizeof(err2))) input_start(in, host);
+    return false;
+}
+
 int main(int argc, char** argv) {
     Options o;
     if (!parse(argc, argv, &o)) {
@@ -174,6 +279,13 @@ int main(int argc, char** argv) {
         return 1;
     }
     char err[256];
+    // Put back any endpoint setting that an earlier run changed and could not restore (for example after a crash).
+    char journal[MAX_PATH * 3] = "";
+    if (sysfx_default_journal(journal, sizeof(journal))) {
+        int restored = sysfx_restore_all(journal, err, sizeof(err));
+        if (restored > 0) std::printf("put back the enhancements setting of %d endpoint(s) left by an earlier run\n", restored);
+        if (restored < 0) std::printf("could not put back an earlier change: %s\n", err);
+    }
     EngineHost host;
     if (!host_create_control(&host, 4096, 100, err, sizeof(err))) {
         std::printf("control mapping: %s\n", err);
@@ -181,37 +293,24 @@ int main(int argc, char** argv) {
     }
 
     // ---- streams -------------------------------------------------------------------------------------------------
-    WasapiStream cs = {}, rs = {};
-    int cslot = -1, rslot = -1;
+    WasapiStream rs = {};
+    Input in;
+    in.slot = -1;
+    int rslot = -1;
+    bool sysfx_held = false;  // the engine holds the input endpoint's enhancements off
+    int sysfx_owner = -1;     // the client that asked for it
     Generator gen;
     GenCommandQueue queue;
     bool have_gen = false;
     if (!o.no_capture) {
-        if (!open_stream(&cs, false, o.capture_device, o.capture_share, o, err, sizeof(err))) {
+        if (!input_open(&in, &host, o, o.capture_share, o.processing, false, err, sizeof(err))) {
             std::printf("capture stream: %s\n", err);
             return 1;
         }
-        print_stream("input", cs);
-        StreamSizing csz = {};
-        csz.sample_rate = cs.rate;
-        csz.channels = cs.channels;
-        csz.device_format = cs.format;
-        csz.largest_write_frames = cs.buffer_frames;
-        csz.min_packet_frames = cs.rate / 1000;
-        csz.ring_seconds = o.ring_seconds;
-        csz.gap_max_seconds = 2.0;
-        csz.position_tolerance_seconds = o.position_tolerance_ms * 1e-3;
-        csz.drop_repeats = true;
-        csz.time_tolerance_seconds = 5e-3;  // the time rule of ingest.h, with the tolerance of the FFT demo
-        cslot = host_open_capture(&host, &csz, err, sizeof(err));
-        if (cslot < 0) {
-            std::printf("capture slot: %s\n", err);
-            return 1;
-        }
-        set_status(host_status(&host, cslot), cs);
+        print_stream("input", in.ws);
     }
     if (!o.no_render) {
-        if (!open_stream(&rs, true, o.render_device, o.render_share, o, err, sizeof(err))) {
+        if (!open_stream(&rs, true, o.render_device, o.render_share, PROC_RAW, o, err, sizeof(err))) {
             std::printf("render stream: %s\n", err);
             return 1;
         }
@@ -255,21 +354,10 @@ int main(int argc, char** argv) {
     std::printf("directory: %s\ncontrol: %s\ncommands: %s\n", engine_dir_name(), host.control_map.name, cmd_name);
 
     // ---- threads -------------------------------------------------------------------------------------------------
-    long chr = 0, rhr = 0;
-    std::atomic<int> cend{-1}, rend{-1};
-    std::thread capture, render;
-    if (cslot >= 0) {
-        capture = std::thread([&] {
-            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            if (wasapi_start(&cs) != 0) cend.store(LOOP_ERROR);
-            else {
-                cend.store(wasapi_capture_loop(&cs, &host.slots[cslot].ingest, &g_stop, &chr));
-                wasapi_stop(&cs);
-            }
-            CoUninitialize();
-        });
-        host_status(&host, cslot)->stream_state = ST_RUNNING;
-    }
+    long rhr = 0;
+    std::atomic<int> rend{-1};
+    std::thread render;
+    if (in.slot >= 0) input_start(&in, &host);
     RenderLoopConfig rcfg = {};
     if (rslot >= 0) {
         rcfg.queue_frames = static_cast<uint64_t>(o.queue_ms * 1e-3 * rs.rate);
@@ -290,7 +378,7 @@ int main(int argc, char** argv) {
     int tone_owner[kMaxTones];
     for (int& t : tone_owner) t = -1;
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
-    uint64_t since = 0, t_state = 0, t_clients = 0;
+    uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0;
     bool shutdown = false;
     while (!g_stop.load() && !shutdown) {
         const uint64_t t = now_ms();
@@ -345,6 +433,72 @@ int main(int argc, char** argv) {
                 reply(r, 0, text);
                 break;
             }
+            case CMD_INPUT_REOPEN: {
+                if (in.slot < 0) {
+                    reply(r, 1, "no input stream");
+                    status = CS_FAILED;
+                    break;
+                }
+                const int64_t m = r->iargs[0];
+                ShareMode sh = m == 2 ? SHARE_EXCLUSIVE : SHARE_SHARED;
+                ProcessingMode pm = m == 1 ? PROC_DEFAULT : PROC_RAW;
+                if (input_reopen(&in, &host, o, sh, pm, sysfx_held, err, sizeof(err))) {
+                    r->results[0] = in.slot;
+                    reply(r, 0, m == 2 ? "input exclusive" : (m == 1 ? "input shared, default" : "input shared, raw"));
+                } else {
+                    reply(r, 6, "reopen failed; input as before");
+                    std::printf("reopening the input: %s\n", err);
+                    status = CS_FAILED;
+                }
+                break;
+            }
+            case CMD_SYSFX_DISABLE:
+            case CMD_SYSFX_RESTORE: {
+                if (in.slot < 0 || !journal[0]) {
+                    reply(r, 1, "no input stream");
+                    status = CS_FAILED;
+                    break;
+                }
+                if (r->code == CMD_SYSFX_DISABLE && r->iargs[0] != 1) {
+                    reply(r, 7, "needs the user's consent");
+                    status = CS_FAILED;
+                    break;
+                }
+                if (r->code == CMD_SYSFX_DISABLE) {
+                    if (sysfx_disable(in.ws.id, journal, err, sizeof(err)) != 0) {
+                        std::printf("switching the enhancements off: %s\n", err);
+                        reply(r, 8, std::strstr(err, "administrator") ? "needs administrator rights" : "write refused");
+                        status = CS_FAILED;
+                        break;
+                    }
+                    sysfx_held = true;
+                    sysfx_owner = static_cast<int>(r->client);
+                    input_reopen(&in, &host, o, in.share, in.processing, true, err, sizeof(err));
+                    // If the reopened stream still lists effects, the switch did not help on this device: undo it.
+                    if (in.ws.share == SHARE_SHARED && in.ws.effects_on != 0) {
+                        sysfx_restore(in.ws.id, journal, err, sizeof(err));
+                        sysfx_held = false;
+                        sysfx_owner = -1;
+                        input_reopen(&in, &host, o, in.share, in.processing, false, err, sizeof(err));
+                        reply(r, 9, "no effect on this device; undone");
+                    } else {
+                        reply(r, 0, "enhancements off");
+                    }
+                } else {
+                    if (sysfx_restore(in.ws.id, journal, err, sizeof(err)) != 0) {
+                        std::printf("putting the enhancements back: %s\n", err);
+                        reply(r, 8, "restore refused");
+                        status = CS_FAILED;
+                        break;
+                    }
+                    sysfx_held = false;
+                    sysfx_owner = -1;
+                    input_reopen(&in, &host, o, in.share, in.processing, false, err, sizeof(err));
+                    reply(r, 0, "enhancements restored");
+                }
+                r->results[0] = host_status(&host, in.slot)->sysfx_value;
+                break;
+            }
             case CMD_SHUTDOWN:
                 reply(r, 0, "shutting down");
                 shutdown = true;
@@ -383,13 +537,30 @@ int main(int argc, char** argv) {
                             gen_commands_post(&queue, &off);
                             tone_owner[k] = -1;
                         }
+                    if (sysfx_held && sysfx_owner == static_cast<int>(i)) {  // the client that asked has gone
+                        if (sysfx_restore(in.ws.id, journal, err, sizeof(err)) == 0) {
+                            sysfx_held = false;
+                            sysfx_owner = -1;
+                            input_reopen(&in, &host, o, in.share, in.processing, false, err, sizeof(err));
+                            std::printf("the client that switched the enhancements off stopped; put back\n");
+                        }
+                    }
                     c->in_use.store(0, std::memory_order_release);
                     beat_seen_ms[i] = 0;
                 }
             }
         }
-        if ((cslot >= 0 && cend.load() >= 0) || (rslot >= 0 && rend.load() >= 0)) {
-            std::printf("a stream ended (input %d, output %d)\n", cend.load(), rend.load());
+        if (t - t_effects >= 1000 && in.slot >= 0 && in.ws.share == SHARE_SHARED) {
+            t_effects = t;
+            if (wasapi_effects_refresh(&in.ws)) {
+                set_processing(host_status(&host, in.slot), in.ws, in.processing, sysfx_held);
+                event_write(&host.control.events, static_cast<uint32_t>(in.slot), EV_EFFECTS_CHANGED,
+                            ring_write_count(&host.slots[in.slot].views.ring), 0, 0, in.ws.effects_on,
+                            in.ws.effects_fixed, nullptr);
+            }
+        }
+        if ((in.slot >= 0 && in.end.load() >= 0) || (rslot >= 0 && rend.load() >= 0)) {
+            std::printf("a stream ended (input %d, output %d)\n", in.end.load(), rend.load());
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -397,12 +568,10 @@ int main(int argc, char** argv) {
 
     // ---- stop ------------------------------------------------------------------------------------------------------
     g_stop.store(1);
-    if (capture.joinable()) capture.join();
+    input_close(&in, &host);
     if (render.joinable()) render.join();
-    if (cslot >= 0) {
-        host_status(&host, cslot)->stream_state = ST_CLOSED;
-        wasapi_close(&cs);
-    }
+    if (journal[0] && sysfx_restore_all(journal, err, sizeof(err)) < 0)  // the engine stops: put every change back
+        std::printf("could not put the enhancements back now (%s); the next start will\n", err);
     if (rslot >= 0) {
         host_status(&host, rslot)->stream_state = ST_CLOSED;
         wasapi_close(&rs);

@@ -7,7 +7,10 @@ on the cross-spectrum, switch the spectrogram's orientation, stop the tone), col
 exceptions, reads a few values from the page, and saves a screenshot after each step. At the end it stops Edge, the
 gateway, and the engine with the SHUTDOWN command.
 
-    python frontend/checks/page_render_check.py [--out DIR] [--dbfs -30] [--freq 1000] [--silent]
+    python frontend/checks/page_render_check.py [--out DIR] [--dbfs -30] [--freq 1000] [--silent] [--processing default]
+
+With --processing default the input keeps Windows' processing, so that the page shows its warning about it
+(notes/framework/interfaces.md, Section 17.3) when the device applies an effect.
 
 With --silent the engine opens no output stream and no tone is played."""
 import argparse
@@ -237,6 +240,7 @@ def main():
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--height", type=int, default=1000)
     ap.add_argument("--silent", action="store_true", help="no output stream and no tone")
+    ap.add_argument("--processing", choices=["raw", "default"], default="raw", help="Windows' processing of the input")
     args = ap.parse_args()
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="scm-page-"))
     out.mkdir(parents=True, exist_ok=True)
@@ -245,6 +249,7 @@ def main():
     logs = Path(tempfile.mkdtemp(prefix="scm-page-logs-"))
     print(f"engine {bindir / 'engine.exe'}; screenshots in {out}")
     eargs = ["--capture-shared", "--no-render"] if args.silent else ["--capture-shared", "--render-shared"]
+    eargs += ["--processing", args.processing]
     elog, glog = open(logs / "engine.txt", "w"), open(logs / "gateway.txt", "w")
     eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)
     gw = edge = None

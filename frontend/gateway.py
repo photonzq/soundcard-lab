@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import pathlib
 import struct
 import time
@@ -50,6 +51,15 @@ def _stream_info(slot, s):
         "counters": {k: int(s[k]) for k in ("packets", "gap_events", "gap_frames", "refused_packets", "discontinuities",
                                              "timestamp_errors", "silent_packets", "repeated_packets",
                                              "position_corrections", "clipped_samples", "time_mismatches")},
+        # Windows' processing of a shared-mode input (interfaces.md Section 17).
+        "processing": {
+            "raw_supported": bool(s["raw_supported"]), "raw_active": bool(s["raw_active"]),
+            "effects_known": bool(s["effects_known"]), "effects_on": L.effect_names(int(s["effects_on"])),
+            "effects_fixed": L.effect_names(int(s["effects_fixed"])),
+            "switched_off": L.effect_names(int(s["effects_switched_off"])),
+            "sysfx": {-1: "not set", 0: "on", 1: "off"}.get(int(s["sysfx_value"]), "?"),
+            "sysfx_changed": bool(s["sysfx_changed"]),
+            "mode": "exclusive" if int(s["share_mode"]) == 0 else ("raw" if int(s["processing_mode"]) == 0 else "default")},
     }
 
 
@@ -70,6 +80,8 @@ class Gateway:
                          "count": 100, "seconds": 1.0, "cross": "off", "pair": [0, 1]}
         self.tone = {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None,
                      "message": ""}
+        self.input_message = ""  # the engine's reply to the last request about the input's processing
+        self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
         self.status, self.level = "looking for the engine", "error"
         self.state = None
         self.events = deque(maxlen=30)
@@ -262,7 +274,8 @@ class Gateway:
     def _state_message(self):
         m = {"type": "state", "status": self.status, "level": self.level, "running": self.running,
              "engine": None, "input": None, "output": None, "tone": self.tone, "scope": dict(self.scope_cfg),
-             "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "events": list(self.events)[-12:], "accent_source": self.accent["source"]}
+             "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "events": list(self.events)[-12:], "accent_source": self.accent["source"],
+             "input_message": self.input_message}
         if self.engine is not None:
             m["engine"] = {"pid": self.engine.pid, "heartbeat_ms": self.engine.heartbeat_ms}
         if self.state is not None:
@@ -392,6 +405,8 @@ class Gateway:
                     self.spectrum.hold = False
         elif kind == "tone":
             await self._tone(m)
+        elif kind == "input":
+            await self._input(m)
         elif kind == "run":
             self.running = bool(m.get("running", True))
         self.state_dirty = True
@@ -431,7 +446,51 @@ class Gateway:
         else:
             t["message"] = r["reply"] or f"status {r['status']}"
 
+    async def _input(self, m):
+        """The page's requests about Windows' processing of the input (interfaces.md Section 17.3)."""
+        action = m.get("action")
+        if action == "open_settings":  # Windows' sound settings, on the engine's computer
+            try:
+                os.startfile("ms-settings:sound")
+                self.input_message = "Windows' sound settings opened on the engine's computer"
+            except OSError as e:
+                self.input_message = f"could not open the sound settings: {e}"
+            return
+        if self.engine is None:
+            self.input_message = "no engine"
+            return
+        eng = self.engine
+        if action in ("raw", "default", "exclusive"):
+            mode = {"raw": L.INPUT_SHARED_RAW, "default": L.INPUT_SHARED_DEFAULT, "exclusive": L.INPUT_EXCLUSIVE}[action]
+            call = lambda: eng.command(L.CMD_INPUT_REOPEN, target=0, iargs=(mode,), timeout=10.0)
+        elif action == "sysfx_off":
+            if m.get("consent") is not True:  # the page asks the user first; without the answer, nothing happens
+                self.input_message = "switching the enhancements off needs your consent"
+                return
+            call = lambda: eng.command(L.CMD_SYSFX_DISABLE, target=0, iargs=(1,), timeout=10.0)
+        elif action == "sysfx_restore":
+            call = lambda: eng.command(L.CMD_SYSFX_RESTORE, target=0, timeout=10.0)
+        else:
+            return
+        try:
+            r = await asyncio.get_running_loop().run_in_executor(None, call)
+        except Exception as e:  # the engine went away during the command
+            self.input_message = f"command failed: {e}"
+            return
+        ok = r["status"] == L.CS_DONE and r["result_code"] == 0
+        if action == "sysfx_off":
+            self.sysfx_by_us = ok
+        elif action == "sysfx_restore" and ok:
+            self.sysfx_by_us = False
+        self.input_message = r["reply"] or f"status {r['status']}"
+
     async def shutdown(self):
+        if self.engine is not None and self.sysfx_by_us:  # put Windows' setting back before the gateway goes
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    None, lambda: self.engine.command(L.CMD_SYSFX_RESTORE, target=0, timeout=5.0))
+            except Exception:
+                pass  # the engine restores it when this client's heartbeat stops, or at its next start
         if self.engine is not None and self.tone["on"]:
             try:
                 await asyncio.get_running_loop().run_in_executor(

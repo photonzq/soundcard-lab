@@ -248,6 +248,28 @@
             <div class="buttons"><button id="tone-on">Start</button><button id="tone-off">Stop</button></div>
             <p id="tone-state" class="small"></p>
         </div>
+        <div class="panel" id="proc-panel" hidden>
+            <h2>Input processing</h2>
+            <p id="proc-line" class="small"></p>
+            <div id="proc-warning" class="proc-warning" hidden>
+                <p id="proc-effects" class="small"></p>
+                <div class="buttons proc-buttons">
+                    <button id="proc-raw" hidden>Use the raw input</button>
+                    <button id="proc-exclusive">Use exclusive mode</button>
+                    <button id="proc-settings">Open Windows sound settings</button>
+                    <button id="proc-sysfx">Switch enhancements off while measuring&hellip;</button>
+                </div>
+            </div>
+            <div id="proc-changed" class="proc-changed" hidden>
+                <p id="proc-changed-text" class="small"></p>
+                <div class="buttons"><button id="proc-restore">Restore Windows&rsquo; setting</button></div>
+            </div>
+            <div class="buttons proc-buttons">
+                <button id="proc-shared" hidden>Use shared mode</button>
+                <button id="proc-default" hidden>Allow Windows&rsquo; processing</button>
+            </div>
+            <p id="proc-reply" class="small"></p>
+        </div>
         <div class="panel">
             <h2>Engine</h2>
             <div id="engine" class="small"></div>

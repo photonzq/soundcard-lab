@@ -126,7 +126,7 @@ const stream = dir => ({slot: dir === "input" ? 0 : 1, direction: dir, device: "
                         share_mode: "shared", wait_mode: "timer", rate: 48000, channels: 2, format: "float32",
                         buffer_frames: 9600, measured_rate_hz: 48000.1, session: 1, counters});
 run("ws").onopen();
-deliver(JSON.stringify({type: "state", status: "running", level: "ok", running: true, engine: {pid: 1, heartbeat_ms: 100},
+const state0 = {type: "state", status: "running", level: "ok", running: true, engine: {pid: 1, heartbeat_ms: 100},
     input: stream("input"), output: stream("output"),
     tone: {on: false, freq_hz: 1000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
     scope: {span: 0.01, mode: "auto", level: 0, channel: 0, slope: "rising", position: 0.1, holdoff: 0, pixels: 1200,
@@ -136,7 +136,8 @@ deliver(JSON.stringify({type: "state", status: "running", level: "ok", running: 
     spectrogram: {nfft: 2048, window: "hann", overlap: 0.75, channel: 0, bin_hz: 23.4375, bins: 1025,
                   row_interval_s: 512 / 48000, rows_averaged: 1},
     events: [{number: 0, code: 9, name: "stream open", stream: 0, index: 0, session: 0, arg0: 0, arg1: 0}],
-    accent_source: "UISettings"}));
+    accent_source: "UISettings"};
+deliver(JSON.stringify(state0));
 check("after the first state: a scope message and a views message were sent (count)",
       sent.filter(m => m.type === "scope" || m.type === "views").length >= 2 ? 1 : 0, 1, 0);
 deliver(JSON.stringify({type: "readout", peaks: [{channel: 0, freq_hz: 1000.01, level_dbfs: -20.0}], triggered: true,
@@ -246,6 +247,48 @@ run("setOpen('spectrogram', false)");
 check("closing the spectrogram with history asks first (prompts)", confirms.length, 1, 0);
 check("then it tells the gateway (1 = spectrogram off)",
       sent.filter(m => m.type === "views").pop().spectrogram === false ? 1 : 0, 1, 0);
+
+// ---- Windows' processing of the input (interfaces.md Section 17.3) --------------------------------------------------
+const baseState = JSON.parse(JSON.stringify(state0));
+const withProcessing = proc => { const m = JSON.parse(JSON.stringify(baseState)); m.input.processing = proc; return m; };
+const proc = {raw_supported: true, raw_active: false, effects_known: true, effects_on: ["noise suppression"],
+              effects_fixed: ["noise suppression"], switched_off: [], sysfx: "not set", sysfx_changed: false,
+              mode: "default"};
+check("a state without processing hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+deliver(JSON.stringify(withProcessing(proc)));
+check("an effect that is on shows the warning (1 = shown)", elements["proc-warning"].hidden ? 0 : 1, 1, 0);
+check("the warning names the effect (1 = yes)",
+      elements["proc-effects"].textContent.includes("noise suppression") ? 1 : 0, 1, 0);
+check("a device with a raw input offers it (1 = shown)", elements["proc-raw"].hidden ? 0 : 1, 1, 0);
+check("and not the system-wide switch (1 = hidden)", elements["proc-sysfx"].hidden ? 1 : 0, 1, 0);
+deliver(JSON.stringify(withProcessing(Object.assign({}, proc, {raw_active: true, effects_on: [], effects_fixed: [],
+                                                                   mode: "raw"}))));
+check("the raw input hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+check("and offers Windows' processing back (1 = shown)", elements["proc-default"].hidden ? 0 : 1, 1, 0);
+const noRaw = Object.assign({}, proc, {raw_supported: false});
+deliver(JSON.stringify(withProcessing(noRaw)));
+check("without a raw input the system-wide switch is offered (1 = shown)", elements["proc-sysfx"].hidden ? 0 : 1, 1, 0);
+check("and the raw input is not (1 = hidden)", elements["proc-raw"].hidden ? 1 : 0, 1, 0);
+const nconfirm = confirms.length;
+fire("proc-sysfx");
+check("switching the enhancements off asks first (prompts)", confirms.length - nconfirm, 1, 0);
+const req = sent.filter(m => m.type === "input").pop();
+check("then it sends the action with consent (1 = yes)", req && req.action === "sysfx_off" && req.consent === true ? 1 : 0,
+      1, 0);
+sandbox.confirm = text => { confirms.push(text); return false; };
+const nsent = sent.length;
+fire("proc-sysfx");
+check("a declined prompt sends nothing (messages)", sent.length - nsent, 0, 0);
+deliver(JSON.stringify(withProcessing(Object.assign({}, noRaw, {sysfx: "off", sysfx_changed: true}))));
+check("a changed setting shows the restore indicator (1 = shown)", elements["proc-changed"].hidden ? 0 : 1, 1, 0);
+fire("proc-restore");
+check("restore sends its action (1 = yes)", sent.filter(m => m.type === "input").pop().action === "sysfx_restore" ? 1 : 0,
+      1, 0);
+const excl = withProcessing(proc);
+excl.input.share_mode = "exclusive";
+deliver(JSON.stringify(excl));
+check("exclusive mode hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+check("and offers shared mode (1 = shown)", elements["proc-shared"].hidden ? 0 : 1, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

@@ -74,6 +74,10 @@ header {
 .status-warning { color: var(--warning); }
 .status-error { color: var(--error); }
 .accent-text { color: var(--accent-dark2); }
+[hidden] { display: none !important; }  /* the hidden attribute wins over the panels' display rules */
+/* Windows' processing of the input (interfaces.md Section 17.3): the caution colour labels the warning. */
+.proc-warning p, .proc-changed p { color: var(--warning); margin: 0.3em 0 0.6em; }
+.proc-buttons { flex-wrap: wrap; }
 
 main {
     flex: 1;

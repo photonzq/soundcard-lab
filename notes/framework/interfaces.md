@@ -31,10 +31,12 @@ Changes the engine core asks of the other parts:
 - Front end: read the scope and the spectrum from the results mapping (Section 10) and send them to the page as the
   binary messages of Section 8, setting the engine's scope and spectrum with the commands of Section 11.3 instead of
   computing them; the gateway's own computation stays as the reference in its checks.
-- Every client: the control mapping's layout version is 4. Version 3 added `time_mismatches` (64-bit unsigned, stale
+- Every client: the control mapping's layout version is 5. Version 3 added `time_mismatches` (64-bit unsigned, stale
   packets dropped by the capture's time rule) to the stream status after `clipped_samples`; version 4 added
-  `results_mapping` (64 bytes, zero-terminated) to the state record after `last_error_text`. The state record is now
-  5136 bytes. A client built for an older version refuses the mapping at rule 1 of Section 2.
+  `results_mapping` (64 bytes, zero-terminated) to the state record after `last_error_text`; version 5 added ten
+  32-bit fields to the stream status after `stream_mapping`, for Windows' processing of the input (Section 17.4), so
+  that a stream status is 656 bytes and the state record 5456 bytes. No earlier offset moved. A client built for an
+  older version refuses the mapping at rule 1 of Section 2.
 - Lock-in (Section 16): the engine core has built the demodulator bank, the PLLs, the lock-in stream and the snapshot
   slot (`engine/src/lockin.cpp`, `.h`, `engine/src/pll.cpp`, `.h`, the live processor and
   `host_create_lockin_stream`). Still to do: codes 50 to 55 in the engine executable (the command path) and the
@@ -151,6 +153,9 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 1 | `PING` | none | none | `results[0]`: engine heartbeat | Nothing; checks the path |
 | 20 | `TONE_SET` | tone number 0 to 3 | `args[0]` frequency in Hz, `args[1]` peak amplitude (full scale 1), `iargs[0]` output channel mask | `results[0]`: output index at which the change starts | Starts the tone with a ramp, or changes a playing tone: frequency phase-continuously, amplitude by a ramp |
 | 21 | `TONE_OFF` | tone number 0 to 3 | none | `results[0]`: output index of the ramp-out | Ramps the tone out |
+| 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6) |
+| 61 | `SYSFX_DISABLE` | none (the engine's input) | `iargs[0]` = 1: the user agreed to this change (Section 17.3) | `results[0]`: the endpoint's value afterwards (1 disabled, 0 enabled, $-1$ not set) | Switches the device's enhancements off and reopens the input; puts them back at once if the reopened stream still lists an effect (`result_code` 9). Refused without consent (7) or when the write is refused (8) |
+| 62 | `SYSFX_RESTORE` | none (the engine's input) | none | `results[0]`: as for 61 | Puts the device's enhancements back as they were and reopens the input |
 | 99 | `SHUTDOWN` | none | none | none | Stops the streams and ends the engine |
 
 Amplitudes above the output's level limit are held at the limit, and the reply says so.
@@ -277,12 +282,13 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `views` | `scope`, `spectrum`, `spectrogram` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with all three |
 | `run` | `running` (false: the gateway stops sending traces) |
+| `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer). Section 17.3 |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
 
 | `type` | When | Fields |
 |---|---|---|
-| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `bin_hz`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one) |
+| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `bin_hz`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `input_message` (the engine's reply to the page's last `input` request). Each stream also carries `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
 | `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span) |
 
 Scope traces are sent at the gateway's update rate (30 per second by default) when a new trace exists; a spectrum is
@@ -983,24 +989,48 @@ works. The third way stays in the page for devices on which the reopened stream 
 offers it only if raw mode is not available; if the reopened stream still lists the effect, the engine restores the
 setting at once and the page says that the switch did not help on this device.
 
-**The page is not wired yet.** The engine executable's commands and the page's warning, buttons and indicator are the
-command path's and the front end's parts (Section 1) and are still to be built.
+**The page is wired.** The engine executable takes `--processing raw|default` for its input and executes codes 60 to
+62 (Section 5). The gateway reports each stream's processing in its state message and passes the page's `input`
+requests to the engine (Section 8). The page's panel "Input processing" is shown while an input is open:
 
-### 17.4 Proposed interfaces
+1. A line says how the input is open: exclusive, shared and raw, or shared with Windows' processing, and whether the
+   device offers a raw input.
+2. While `effects_on` is not empty on a shared input, a warning in the caution colour names the effects, says which
+   of them the stream cannot switch off, and offers: "Use the raw input" (where the device has one), "Use exclusive
+   mode", "Open Windows sound settings" and, only where the device has no raw input, "Switch enhancements off while
+   measuring…". The last asks first, in a confirmation that names the device and says that the setting applies to
+   every program using it until it is restored or the engine closes; a declined confirmation sends nothing.
+3. While `sysfx_changed` is set, the panel says so permanently and offers "Restore Windows' setting".
+4. On an exclusive input it offers "Use shared mode" (shared and raw); on a raw input, "Allow Windows' processing",
+   for the comparison of Section 17.5.
+5. The engine's reply to the last request is shown under the buttons.
 
-Proposed, not built:
+The gateway asks the engine to restore the setting when the gateway stops, if it was the gateway that asked for the
+change; the engine restores it in any case when the client's heartbeat stops, when it shuts down, and at its next
+start. The checks are `frontend/checks/page_logic_check.js` (when the warning and each button show, the confirmation,
+the messages sent) and `frontend/checks/input_processing_check.py`, live. On the built-in microphone the live check
+found noise suppression listed, on and fixed, with Windows' processing; no effect listed on the raw input; Windows'
+processing back on request; the system switch refused without consent; the exclusive input opened and the shared
+input reopened after it. Its option `--sysfx`, which changes the Windows setting, was not run for this.
 
-- **State record**: the six fields of Section 17.2 in each stream's status, and a flag "system setting changed by the
-  engine"; this changes the control mapping's layout (version 5).
-- **Event**: `EV_EFFECTS_CHANGED` with the new `effects_on` in `arg0`, from an `IAudioEffectsChangedNotificationClient`
-  registered on the stream, because another program or the user can switch an effect while the engine runs.
-- **Commands** (the command path assigns the codes): reopen an input with a processing mode (raw or default) or in
-  exclusive mode; `SYSFX_DISABLE` with the input's stream slot as target and `iargs[0]` = 1 to say that the user
-  agreed to this change in this session, which the engine requires, and `SYSFX_RESTORE` with the same target; both
-  reply with the endpoint's value afterwards in `results[0]`, and with the reason in `reply` when refused (for example,
-  administrator rights needed).
-- **Page**: the warning of Section 17.3 with its three buttons, the confirmation for the third, and the permanent
-  indicator while a system setting is changed.
+### 17.4 The interfaces as built
+
+- **Stream status** (layout version 5, `engine/src/shm_layout.h`), after `stream_mapping`, all 32-bit:
+  `raw_supported` (offset 616), `raw_active` (620), `effects_known` (624), `effects_on` (628), `effects_fixed` (632),
+  `effects_switched_off` (636), `sysfx_value` (640, signed: 1 disabled, 0 enabled, $-1$ not set), `sysfx_changed`
+  (644, 1 while the engine holds a change of the setting), `processing_mode` (648, 0 raw, 1 default) and a reserved
+  word (652). The effect fields hold one bit per effect type, bit $k$ for the $k$-th `AUDIO_EFFECT_TYPE` of Windows'
+  `ksmedia.h`, from acoustic echo cancellation at bit 0 to deep noise suppression at bit 18, and bit 31 for an effect
+  of another type; `scm_client/layout.py` names them (`EFFECT_NAMES`, `effect_names`).
+- **Event** 18, `EV_EFFECTS_CHANGED`, with the input's slot as stream, `arg0` the new `effects_on` and `arg1` the
+  new `effects_fixed`. The engine lists the input's effects again once a second and writes the event when the list
+  changed, because another program or the user can switch an effect while the engine runs. A notification client
+  (`IAudioEffectsChangedNotificationClient`) would report the change at once; the polling was simpler and is fast
+  enough for a warning.
+- **Commands** 60 to 62 (Section 5). They act on the engine's input, the only one this engine executable opens, so
+  the target is not used. A reopened input takes a new stream slot; the gateway follows it, as after any reattach.
+- **Gateway and page**: the `input` message and the `processing` and `input_message` fields of Section 8, and the
+  panel of Section 17.3.
 
 ### 17.5 How to tell from a measurement
 

@@ -541,6 +541,54 @@ function streamText(s, title) {
            `${s.state}</div>`;
 }
 
+// Windows' processing of a shared-mode input (interfaces.md Section 17). The panel is shown only while an input is
+// open; the warning and its ways out only while Windows still applies an effect to the stream (Section 9.1).
+function showProcessing(m) {
+    const s = m.input, p = s ? s.processing : null;
+    $("proc-panel").hidden = !s;
+    if (!s) return;
+    const exclusive = s.share_mode === "exclusive";
+    let line;
+    if (exclusive) line = "Exclusive mode: Windows does not process this input.";
+    else if (!p) line = "Shared mode; the gateway does not report Windows' processing.";
+    else if (p.raw_active) line = "Shared mode, raw: Windows' processing is bypassed.";
+    else line = "Shared mode with Windows' processing" + (p.raw_supported ? " (the device also offers a raw input)."
+                                                                      : " (the device offers no raw input).");
+    if (p && !exclusive && p.effects_known && !p.effects_on.length) line += " No effect is on.";
+    if (p && !exclusive && !p.effects_known) line += " Windows does not list this stream's effects.";
+    $("proc-line").textContent = line;
+    const on = p && !exclusive ? p.effects_on : [];
+    $("proc-warning").hidden = !on.length;
+    if (on.length) {
+        const fixed = on.filter(e => p.effects_fixed.includes(e));
+        $("proc-effects").textContent = `Windows applies ${on.join(", ")} to this input, which alters what is measured.` +
+            (fixed.length ? ` The stream cannot switch off ${fixed.join(", ")} itself.` : "");
+        $("proc-raw").hidden = !(p.raw_supported && !p.raw_active);
+        // The system-wide switch is offered only where the stream has no raw input (Section 17.3).
+        $("proc-sysfx").hidden = p.sysfx_changed || p.raw_supported;
+    }
+    $("proc-changed").hidden = !(p && p.sysfx_changed);
+    if (p && p.sysfx_changed)
+        $("proc-changed-text").textContent = `Windows' audio enhancements for ${s.device} are switched off for every ` +
+            "program until you restore them or the engine closes.";
+    $("proc-shared").hidden = !exclusive;
+    $("proc-default").hidden = !(p && !exclusive && p.raw_active);
+    $("proc-reply").textContent = m.input_message || "";
+}
+
+function sendInput(action) {
+    if (action === "sysfx_off") {
+        const dev = state && state.input ? state.input.device : "this device";
+        if (!confirm(`Switch off Windows' audio enhancements for ${dev}?\n\nThis changes a Windows setting that " +
+                     "applies to every program using this device, until you restore it here or the engine closes. " +
+                     "The engine notes the old value first, puts it back if the switch does not help, and puts it " +
+                     "back at its next start if it stopped unexpectedly.`)) return;
+        send({type: "input", action, consent: true});
+        return;
+    }
+    send({type: "input", action});
+}
+
 function esc(t) {
     return String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
 }
@@ -608,6 +656,7 @@ function showState(m) {
     if (m.last_error) e += `<div class="status-error">${esc(m.last_error)}</div>`;
     e += `<div>Accent colour from ${m.accent_source === "UISettings" ? "Windows settings" : "the fallback value"}</div>`;
     $("engine").innerHTML = e;
+    showProcessing(m);
     $("events").innerHTML = m.events.length ? m.events.slice().reverse().map(ev =>
         `<div>${ev.number}: ${esc(ev.name)}, stream ${ev.stream}, index ${ev.index}` +
         (ev.arg0 ? `, ${ev.arg0}` : "") + `</div>`).join("") : "none";
@@ -765,6 +814,10 @@ $("run").addEventListener("click", () => {
 });
 $("tone-on").addEventListener("click", () => sendTone(true));
 $("tone-off").addEventListener("click", () => sendTone(false));
+for (const [id, action] of [["proc-raw", "raw"], ["proc-exclusive", "exclusive"], ["proc-settings", "open_settings"],
+                            ["proc-sysfx", "sysfx_off"], ["proc-restore", "sysfx_restore"], ["proc-shared", "raw"],
+                            ["proc-default", "default"]])
+    $(id).addEventListener("click", () => sendInput(action));
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
 
 averagingInputs();
