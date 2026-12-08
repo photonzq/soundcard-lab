@@ -133,6 +133,14 @@ static HRESULT init_client(WasapiStream* s, const WAVEFORMATEX* wfx, DWORD flags
     return hr;
 }
 
+bool wasapi_effects_refresh(WasapiStream* s) {
+    if (s->share != SHARE_SHARED || s->client == nullptr) return false;
+    const uint32_t on = s->effects_on, fixed = s->effects_fixed;
+    const bool known = s->effects_known;
+    survey_effects(s, false);
+    return s->effects_on != on || s->effects_fixed != fixed || s->effects_known != known;
+}
+
 int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errlen) {
     std::memset(s, 0, sizeof(*s));
     s->share = cfg->share;

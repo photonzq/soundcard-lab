@@ -87,6 +87,11 @@ struct WasapiStream {
 };
 
 int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errlen);
+
+// Shared mode: list the stream's effects again (another program or the user can switch them while the stream runs)
+// and return true if effects_on or effects_fixed changed. Switches nothing. Call it from the thread that owns the
+// stream's settings, for example once a second; it costs one COM call.
+bool wasapi_effects_refresh(WasapiStream* s);
 int wasapi_start(WasapiStream* s);
 int wasapi_stop(WasapiStream* s);
 void wasapi_close(WasapiStream* s);
