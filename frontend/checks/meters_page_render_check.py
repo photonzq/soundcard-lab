@@ -150,6 +150,17 @@ async def run(args, out):
         px = await cdp.js(PIXELS)
         prc.check("the trend plot shows the RMS trace (pixels of its colour)", px > 50, f"{px} pixels")
         await cdp.shot(out / "meters_trend.png")
+        print("save")
+        # The Save CSV link only; Snapshot is not pressed, because a snapshot is saved to the data folder by default.
+        text = await cdp.js("fetch('/api/trace/meters.csv').then(r => r.text())")
+        lines = [x for x in text.splitlines() if x.strip()]
+        head = next((x for x in lines if x.startswith("quantity,")), "")
+        nch = len((await snap(cdp))["m"]["channels"])
+        prc.check("Save CSV: the newest interval with a column per input channel and the rms row",
+                  head.count(",") == nch and any(x.startswith("rms") for x in lines) and "# info:" in text,
+                  " | ".join(lines[:3])[:160])
+        prc.check("the Snapshot button and its message line are on the page",
+                  await cdp.js("!!document.querySelector('[data-snapshot]') && !!document.querySelector('[data-snapshot-msg]')"), "")
         prc.check("no JavaScript errors", not cdp.errors, "; ".join(cdp.errors[:3]))
         await cdp.js("localStorage.removeItem('scm.meters.v1')")
         task.cancel()

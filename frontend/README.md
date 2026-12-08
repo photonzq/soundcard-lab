@@ -222,8 +222,9 @@ and publishes one row per channel at each update interval; the gateway forwards 
   Fast level, all from the engine; the peak frequency, THD, THD+N, SNR and the frequency from crossings from the
   gateway's measurements, which follow the main page's spectrum and scope settings.
 - **Toolbar**: Add meter (channel and reading), the update interval (50 ms to 1 s), Reset Leq and holds, Default
-  panels (RMS, LAF, peak to peak and peak frequency of channel 1), and a line with the channels, the interval and the
-  time Leq has integrated.
+  panels (RMS, LAF, peak to peak and peak frequency of channel 1), Snapshot (every result, listed on the Files page),
+  Save CSV (the meters' newest interval, a column per input channel), and a line with the channels, the interval and
+  the time Leq has integrated.
 - **Trend plot** (bottom, folding): chosen readings against time. Add a trace with its own controls or a panel's
   Add to trend button, remove it with the cross by its name; up to six traces on at most two axes (one per unit),
   over the last 30 s to 1 h. The browser keeps an hour of values per trace; Clear empties them and Save CSV

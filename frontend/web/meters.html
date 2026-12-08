@@ -65,7 +65,11 @@ main.meters-main { flex-direction: column; overflow: hidden; }
         </select>
         <button type="button" id="mt-reset">Reset Leq and holds</button>
         <button type="button" id="mt-default">Default panels</button>
+        <button type="button" data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button>
+        <a class="small" href="/api/trace/meters.csv" download
+           title="The newest interval of the meters: a row per quantity, a column per input channel">Save CSV</a>
         <span id="mt-info" class="small"></span>
+        <span class="small" data-snapshot-msg></span>
     </div>
     <div id="mt-grid" class="meter-grid"></div>
     <section class="panel trend">
@@ -100,6 +104,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
 </main>
 <script src="/static/plot.js"></script>
 <script src="/static/meters.js"></script>
+<script src="/static/save.js"></script>
 <script src="/static/header.js"></script>
 </body>
 </html>

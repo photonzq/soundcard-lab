@@ -1693,7 +1693,10 @@ panel shows one reading of one channel in a large number with its unit, and opti
 closes it with its close button, sets it with its gear button (channel, unit, the weighting and time weighting of a
 sound level, the number of digits, the history line) and moves it by dragging. The layout and the interval are kept
 in the browser's local storage under `scm.meters.v1`; "Default panels" restores the four default panels (rms, $L_\mathrm{AF}$,
-peak to peak and peak frequency of channel 1), and "Reset Leq and holds" sends code 81.
+peak to peak and peak frequency of channel 1), and "Reset Leq and holds" sends code 81. The toolbar also holds the
+pages' common Snapshot button (`save.js`, Section 8.2), which keeps every result the gateway has, the meters
+included, and a Save CSV link to `/api/trace/meters.csv`, the newest interval as a table with a row per quantity
+and a column per input channel.
 
 | Reading | Source | Units offered |
 |---|---|---|

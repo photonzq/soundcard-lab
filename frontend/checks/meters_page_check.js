@@ -130,7 +130,7 @@ function matches(e, simple) {
     for (const at of (m[3].match(/\[[^\]]+\]/g) || [])) {
         const am = /^\[data-([\w-]+)(?:="([^"]*)")?\]$/.exec(at);
         if (!am) throw new Error("attribute selector not supported by the stand-in: " + at);
-        const v = e.dataset[am[1]];
+        const v = e.dataset[am[1].replace(/-(\w)/g, (_, ch) => ch.toUpperCase())];  // data-a-b is dataset.aB
         if (v === undefined || (am[2] !== undefined && v !== am[2])) return false;
     }
     return true;
@@ -263,6 +263,11 @@ check(`every element the script looks up exists in meters.html (missing: ${missi
 check("the shared header: page links with Meters, Stop output, header.js (1 = yes)",
       A.body.querySelector("nav.page-links") && pageHtml.includes('href="/meters"') && A.body.querySelector(".stop-engine") &&
       pageHtml.includes("/static/header.js") && !pageHtml.includes("/static/stop.js") ? 1 : 0, 1, 0);
+check("the toolbar has Snapshot and Save CSV of the meters, and save.js loads before header.js (1 = yes)",
+      A.body.querySelector("[data-snapshot]") && A.body.querySelector("[data-snapshot-msg]") &&
+      pageHtml.includes('href="/api/trace/meters.csv" download') &&
+      pageHtml.indexOf("/static/save.js") > pageHtml.indexOf("/static/meters.js") &&
+      pageHtml.indexOf("/static/save.js") < pageHtml.indexOf("/static/header.js") ? 1 : 0, 1, 0);
 check("with nothing stored, the four default panels", A.panels().length, 4, 0);
 check("their titles: RMS, sound level A Fast, peak to peak, peak frequency (1 = yes)",
       A.panels().map(titleOf).join(" | ") ===
