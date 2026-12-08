@@ -1,6 +1,6 @@
 // Read-only probe: what signal processing Windows applies to each capture endpoint in shared mode, and whether a
-// Build from a Visual Studio x64 developer prompt:  cl /EHsc /O2 mic_effects_probe.cpp ole32.lib propsys.lib
 // stream can bypass it (raw mode) or switch it off (IAudioEffectsManager). Streams are initialised but never started.
+// Build from a Visual Studio x64 developer prompt:  cl /EHsc /O2 mic_effects_probe.cpp ole32.lib propsys.lib
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <initguid.h>
