@@ -369,6 +369,26 @@ The page uses the Windows system font: Segoe UI Variable is the system font of W
 `"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`. Controls are the browser's own (buttons, fields, lists,
 check boxes), with the accent colour given to them through the CSS `accent-color` property and no other decoration.
 
+### 9.1 Controls that appear only where they apply
+
+The user set this rule for the page's settings panels: settings that are not always needed sit in folded boxes, and a
+setting is shown only while it is used or applicable. Every part of the page follows it:
+
+1. **Folded boxes.** A group of settings that not every measurement needs is a box of the browser's own
+   `<details>`/`<summary>` element, folded by default. Its summary line names the group and states what is in force,
+   so that a folded box still informs: for example "Averaging: linear, 37 of 100 FFT frames" or "Cross-spectrum: off".
+   In the spectrum's panel, the averaging (mode, length, Restart and Stop or Continue, the progress line) and the
+   cross-spectrum (form, channel pair, the expected fall of uncorrelated noise) are such boxes; the FFT length, the
+   window and the scale stay outside.
+2. **Only what applies.** A field that the current choice does not use is hidden, not disabled: the number of FFT
+   frames only when the length is a count, the duration only when it is a time, the channel pair and the noise line
+   only when the cross-spectrum is on, a trigger's level, window, pulse width or generator fields only for the trigger
+   type that uses them, and nothing of the trigger in free-running mode. A group that cannot apply at all is hidden as
+   a whole, such as the cross-spectrum with fewer than two input channels.
+3. **One button per state change.** Where two buttons undo each other, one button changes its label instead, such as
+   Stop and Continue of an average.
+4. **Remembered.** Whether a box is open is kept for the page's session, and opening a box never changes a setting.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared
