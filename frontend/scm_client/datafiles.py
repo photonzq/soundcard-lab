@@ -8,7 +8,8 @@ against these patterns and resolved inside the folder.
 
 A trace is a dictionary: `kind` (`time`, `frequency` or `table`), `title`, `unit`; for time and frequency traces `x0`
 and `dx` (s or Hz), `columns` (the names of the rows of `values`) and `values` (rows x points, float); for a table
-`columns` and `rows` (lists of values); and `info` (a dictionary of what the trace was made with)."""
+`columns` and `rows` (lists of values); and `info` (a dictionary of what the trace was made with). A time trace
+whose points are not evenly spaced (a history with gaps) carries its axis as `x` instead of `x0` and `dx`."""
 import io
 import json
 import queue
@@ -31,6 +32,7 @@ NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 STREAM_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)_(?P<stream>input|output)\.(?P<ext>f32|blocks|json|wav)$")
 SIDE_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)\.(?P<ext>log|status\.json|stop)$")
 HISTORY = 20  # snapshots kept in memory
+LOCKIN_HISTORY_FRAMES = 100_000  # lock-in frames kept for download: the lock-in page's own strip-chart limit
 FORMATS = ("csv", "hdf5")
 
 
@@ -216,7 +218,7 @@ def trace_csv(t):
     xname = "time_s" if t["kind"] == "time" else "frequency_hz"
     out.write(",".join([xname] + list(t["columns"])) + "\n")
     v = np.asarray(t["values"], dtype=np.float64)
-    x = t["x0"] + np.arange(v.shape[1]) * t["dx"]
+    x = np.asarray(t["x"], dtype=np.float64) if "x" in t else t["x0"] + np.arange(v.shape[1]) * t["dx"]
     for i in range(v.shape[1]):
         out.write(",".join([repr(float(x[i]))] + [_num(v[c, i]) for c in range(v.shape[0])]) + "\n")
     return out.getvalue()
@@ -238,9 +240,10 @@ def write_hdf5(path, snap):
             if t["kind"] == "table":
                 g.create_dataset("rows", data=json.dumps(t["rows"], default=str))
                 continue
-            v = np.asarray(t["values"], dtype=np.float64)
+            v = np.asarray(t["values"])
             g.create_dataset("values", data=v, compression="gzip", compression_opts=4)
-            g.create_dataset("x", data=t["x0"] + np.arange(v.shape[1]) * t["dx"])
+            x = np.asarray(t["x"], dtype=np.float64) if "x" in t else t["x0"] + np.arange(v.shape[1]) * t["dx"]
+            g.create_dataset("x", data=x, compression="gzip", compression_opts=4)
             g.attrs["x_unit"] = "s" if t["kind"] == "time" else "Hz"
 
 
@@ -258,6 +261,43 @@ def write_snapshot(folder, snap, formats=("csv", "hdf5")):
     if "hdf5" in formats and h5py is not None:
         write_hdf5(d / "snapshot.h5", snap)
     return d
+
+
+# ---- the newest frames of a stream ----------------------------------------------------------------------------------
+
+class StreamHistory:
+    """The newest `capacity` frames of a stream with their indices, in a ring, for a download of what a strip chart
+    shows. Frames that the reader missed leave a gap in the indices, so the times of a download keep it. A new stream
+    (another rate, or a first index below the last one kept) starts the history again."""
+
+    def __init__(self, capacity, channels):
+        self.capacity, self.channels = int(capacity), int(channels)
+        self.values = np.zeros((self.capacity, self.channels), dtype=np.float32)
+        self.index = np.zeros(self.capacity, dtype=np.int64)
+        self.clear()
+
+    def clear(self):
+        self.n, self.head, self.rate, self.end = 0, 0, None, None
+
+    def add(self, first, rate, data):
+        data = np.asarray(data, dtype=np.float32)
+        first, m = int(first), len(data)
+        if self.rate != rate or (self.end is not None and first < self.end):
+            self.clear()
+            self.rate = rate
+        self.end = first + m  # the index after the newest frame, kept or not
+        if m > self.capacity:  # only the newest frames of a batch longer than the ring
+            first, data, m = first + m - self.capacity, data[-self.capacity:], self.capacity
+        pos = (self.head + np.arange(m)) % self.capacity
+        self.values[pos] = data
+        self.index[pos] = first + np.arange(m, dtype=np.int64)
+        self.head = (self.head + m) % self.capacity
+        self.n = min(self.capacity, self.n + m)
+
+    def frames(self):
+        """(indices, values frames x channels), the oldest first."""
+        order = (self.head - self.n + np.arange(self.n)) % self.capacity
+        return self.index[order], self.values[order]
 
 
 # ---- the history of snapshots -----------------------------------------------------------------------------------------

@@ -519,11 +519,20 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
 - **Snapshots.** A snapshot keeps every result the gateway has at that moment, as traces: the scope's samples (the
   input frames of the trace shown, at full rate, with the time from the trigger), the spectrum (dBFS, with a cross
   row if on), the measurements, the generator page's preview (the output's trace and spectrum) while it is open, the
-  frequency response, and the lock-in's snapshot; with the whole `state` message except the events as its settings.
+  frequency response, the lock-in's snapshot and its history (below); with the whole `state` message except the
+  events as its settings.
   The newest 20 stay in a history in the gateway's memory; each is saved to the data folder when taken (by default)
   or later with Save, as `settings.json` (the time, the names of the traces, the formats and the settings), one CSV
   per trace and, where h5py is installed, `snapshot.h5`. The Snapshot buttons on the main page and the generator page
   (`save.js`) take one with `POST /api/snapshot`, which answers `message` and `level`.
+- **The lock-in history.** Whenever the engine publishes results, whether or not a page shows the lock-in, the
+  gateway keeps the newest 100 000 frames of the lock-in stream (Section 16.2) with their lock-in indices
+  (`LOCKIN_HISTORY_FRAMES` in `datafiles.py`, the lock-in page's own strip-chart limit: about 17 min at 100 Sa/s,
+  6.4 MB). A new lock-in stream (another rate, or an index below the last one kept) starts it again; frames that the
+  reader missed leave a gap in the times. As the trace `lockin_stream` it holds `time_s` (the frame's index divided by
+  the output rate) and $X$ and $Y$ in FS rms of each demodulator that is on in the newest snapshot (`X1`, `Y1`,
+  `X3`, `Y3`, …; all eight when no snapshot can be read), with the rate and each demodulator's reference frequency,
+  $	au$, poles and ENBW in its `info` line.
 - **A trace as CSV**: comment lines beginning with `#` (the trace's title, its unit, and an `info` line holding as JSON
   what it was made with), one header line, then one line per point: `time_s` or `frequency_hz` followed by a column
   per channel (`ch1`, `ch2`, … for the input, `out1`, … for the output, `cross`); a table (measurements, frequency
@@ -538,7 +547,7 @@ The HTTP routes, all answering 404 for a name that is not there:
 | Route | Answer |
 |---|---|
 | `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
-| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, `lockin`) as CSV, as a download; the plots' Save CSV links |
+| `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, `lockin`, the lock-in's newest snapshot, or `lockin_stream`, its history) as CSV, as a download; the plots' Save CSV links |
 | `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
 | `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
 | `GET /api/wav/NAME_STREAM.json` | A finished recording's stream as WAV (RF64 past 4 GB), exported beside the recording first if it has not been |

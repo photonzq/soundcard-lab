@@ -18,7 +18,7 @@ from scm_client import datafiles as DF
 from scm_client import layout as L
 from scm_client.reader import copy_range
 
-TRACES = ("scope", "spectrum", "measurements", "out_scope", "out_spectrum", "fra", "lockin")
+TRACES = ("scope", "spectrum", "measurements", "out_scope", "out_spectrum", "fra", "lockin", "lockin_stream")
 WINDOW_NAMES = {0: "rect", 1: "hann", 2: "blackmanharris", 3: "flattop", 4: "blackmanharris7"}
 FRA_COLUMNS = ["frequency_hz", "gain_db", "phase_deg", "h2_gain_db", "h2_phase_deg", "coherence"]
 WAVEFORM_ROWS = [("mean", "DC", "FS"), ("rms", "RMS", "FS"), ("rms_dbfs", "RMS", "dBFS"), ("ac_rms", "AC RMS", "FS"),
@@ -38,6 +38,9 @@ class FilesService:
     def __init__(self, gw):
         self.gw = gw
         self.history = DF.History()
+        # The lock-in stream's newest frames (X and Y of the eight demodulators, interleaved), filled by the gateway
+        # whenever the engine has results, whether or not a page shows the lock-in.
+        self.lockin_history = DF.StreamHistory(DF.LOCKIN_HISTORY_FRAMES, 16)
         self.message, self.level = "", "ok"
 
     @property
@@ -165,6 +168,29 @@ class FilesService:
                 "Section 16.3)", "unit": "FS rms, rad", "columns": keys, "rows": rows,
                 "info": {"plls": snap.get("plls"), "rate": snap.get("rate")}}
 
+    def _lockin_stream(self):
+        h = self.lockin_history
+        if h.n == 0:
+            return None
+        idx, v = h.frames()
+        gw, snap = self.gw, None
+        if gw.results is not None and "lockin" in gw.results.slots:
+            snap = gw.lockin.read_snapshot(gw.results)
+        demods = (snap or {}).get("demods") or []
+        on = [j for j, d in enumerate(demods) if d.get("enabled")] if demods else list(range(8))
+        cols, rows = [], []
+        for j in on:
+            cols += [f"X{j + 1}", f"Y{j + 1}"]
+            rows += [2 * j, 2 * j + 1]
+        info = {"sample_rate": h.rate, "frames": int(h.n), "kept_at_most": h.capacity,
+                "first_index": int(idx[0]), "last_index": int(idx[-1]),
+                "demodulators": {f"{j + 1}": {k: demods[j].get(k) for k in ("ref_hz", "tau", "poles", "enbw")}
+                                 for j in on} if demods else "the snapshot was not available: all eight shown"}
+        return {"kind": "time", "title": "Lock-in history: X and Y of the demodulators that are on, in FS rms; the time "
+                "is the lock-in frame's index divided by the output rate", "unit": "FS rms",
+                "x": idx / h.rate, "x0": float(idx[0] / h.rate), "dx": 1.0 / h.rate, "columns": cols,
+                "values": v[:, rows].T, "info": info}
+
     def traces(self, keys=TRACES):
         out = {}
         for k in keys:
@@ -197,6 +223,8 @@ class FilesService:
             out.add("fra")
         if gw.results is not None and "lockin" in gw.results.slots:
             out.add("lockin")
+        if self.lockin_history.n:
+            out.add("lockin_stream")
         return out
 
     async def handle(self, m):
