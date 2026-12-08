@@ -1,0 +1,203 @@
+// The results mapping: what the engine computes from a capture stream for its clients (oscilloscope traces,
+// spectra, frequency responses), in shared memory, with one writer (the engine's processing thread) and any number of
+// readers that the writer never waits for (notes/framework/interfaces.md, Section 10).
+//
+// Layout: a 4096-byte header with a directory of result slots, then the slots. Each slot is a 64-byte control block
+// and two buffers of buffer_bytes each. A buffer is a 256-byte ResultBuffer header followed by the values, 32-bit
+// floats, channel after channel.
+//
+// Writing a result: the writer takes the buffer that is not the latest, b = published % 2, stores seq = 2 m + 1 (odd)
+// in it, writes the header fields and the values, stores seq = 2 m + 2 with release ordering, and then stores
+// published = m + 1 (release), m being the slot's published count before. Reading: load published (acquire); if 0,
+// there is no result yet; b = (published - 1) % 2; load the buffer's seq, copy the header and values, load seq again;
+// the copy is good if both loads agree and are even, and otherwise the reader starts again (the writer lapped it,
+// which at display rates almost never happens).
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
+constexpr uint32_t kResultsLayoutVersion = 1;
+constexpr uint32_t kMaxResultSlots = 8;
+constexpr uint64_t kResultsHeaderBytes = 4096;
+constexpr uint64_t kResultBufferHeaderBytes = 256;
+
+enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3 };
+
+enum ResultFlags : uint32_t {
+    RESF_MINMAX = 1u << 0,      // scope: values are (minimum, maximum) pairs, points = 2 * pairs
+    RESF_TRIGGERED = 1u << 1,   // scope: the trace was triggered (otherwise auto or free-running)
+    RESF_BREAK = 1u << 2,       // the frames used contain a break (gap, new session or missed frames)
+    RESF_COMPLETE = 1u << 3,    // spectrum: the linear average has reached its count
+    RESF_STOPPED = 1u << 4,     // scope: single mode has taken its trace and waits to be armed
+};
+
+enum SpectrumScaling : uint32_t {
+    SCALE_POWER_DBFS = 0,    // 10 log10(2 P): a bin-centred sine of peak amplitude A reads 20 log10(A); full scale 0 dB
+    SCALE_DENSITY_DB = 1,    // 10 log10(PSD) in dB re FS^2/Hz (one-sided)
+};
+
+struct ResultSlotInfo {  // 64 bytes
+    uint32_t kind;           // ResultKind
+    uint32_t stream_slot;    // the capture stream slot it is computed from
+    uint64_t offset;         // of the slot's control block, from the start of the mapping
+    uint64_t buffer_bytes;   // bytes of one buffer: 256 + 4 * max_channels * max_points
+    uint32_t max_channels;
+    uint32_t max_points;     // values per channel
+    char name[24];           // "scope", "spectrum", ...
+    uint8_t pad[8];
+};
+static_assert(sizeof(ResultSlotInfo) == 64, "slot info size");
+
+struct ResultsHeader {
+    char magic[8];
+    uint32_t layout_version;
+    uint32_t slot_count;
+    uint64_t total_bytes;
+    uint32_t engine_pid;
+    uint32_t reserved;
+    uint8_t pad[64 - 32];
+    ResultSlotInfo slots[kMaxResultSlots];
+};
+static_assert(sizeof(ResultsHeader) <= kResultsHeaderBytes, "results header size");
+
+struct alignas(64) ResultSlotControl {
+    std::atomic<uint64_t> published;  // buffers published so far; the latest is buffer (published - 1) % 2
+    uint8_t pad[56];
+};
+static_assert(sizeof(ResultSlotControl) == 64, "slot control size");
+
+struct ResultBuffer {  // 256 bytes, then the values
+    std::atomic<uint64_t> seq;  // odd while written, 2 * (published count) when complete
+    uint64_t number;            // results of this slot published so far, this one included
+    uint32_t kind;              // ResultKind
+    uint32_t channels;          // channels in the values
+    uint32_t points;            // values per channel
+    uint32_t flags;             // ResultFlags
+    uint64_t first_index;       // input index of the first frame used
+    uint64_t end_index;         // input index after the last frame used
+    double trigger_time;        // scope: fractional input index of the trigger (for an untriggered trace, where it would be)
+    double x0;                  // scope: time of the first value relative to the trigger, s; spectrum: frequency of the first value, Hz
+    double dx;                  // spacing of the values (s or Hz); for min-max pairs, the time spanned by one pair
+    double sample_rate;         // Hz
+    uint64_t segments;          // spectrum: segments in the average
+    uint32_t window;            // spectrum: WindowKind (spectrum.h)
+    uint32_t average;           // spectrum: AverageMode
+    uint32_t average_count;     // spectrum: N
+    uint32_t scaling;           // spectrum: SpectrumScaling
+    double enbw_bins;           // spectrum: the window's equivalent noise bandwidth in bins
+    uint32_t nfft;              // spectrum: segment length
+    uint32_t trigger_channel;   // scope
+    uint64_t trace_frames;      // scope: frames in the trace before any reduction to min-max pairs
+    uint8_t pad[256 - 128];
+};
+static_assert(sizeof(ResultBuffer) == kResultBufferHeaderBytes, "result buffer size");
+static_assert(offsetof(ResultBuffer, trace_frames) == 120, "result buffer layout");
+
+struct ResultSlotRequest {
+    ResultKind kind;
+    uint32_t stream_slot;
+    uint32_t max_channels;
+    uint32_t max_points;
+    const char* name;
+};
+
+inline uint64_t results_align(uint64_t x) { return (x + 63) & ~uint64_t{63}; }
+
+inline uint64_t results_buffer_bytes(uint32_t max_channels, uint32_t max_points) {
+    return results_align(kResultBufferHeaderBytes + 4ull * max_channels * max_points);
+}
+
+// Bytes for a results mapping with these slots.
+inline uint64_t results_layout_bytes(const ResultSlotRequest* req, uint32_t n) {
+    uint64_t off = kResultsHeaderBytes;
+    for (uint32_t i = 0; i < n; ++i) off += 64 + 2 * results_buffer_bytes(req[i].max_channels, req[i].max_points);
+    return off;
+}
+
+// Engine: lay out the mapping in fresh memory of at least results_layout_bytes(req, n).
+inline bool results_init(void* base, uint64_t bytes, const ResultSlotRequest* req, uint32_t n, uint32_t pid) {
+    if (n > kMaxResultSlots || bytes < results_layout_bytes(req, n)) return false;
+    std::memset(base, 0, static_cast<size_t>(kResultsHeaderBytes));
+    ResultsHeader* h = static_cast<ResultsHeader*>(base);
+    uint64_t off = kResultsHeaderBytes;
+    for (uint32_t i = 0; i < n; ++i) {
+        ResultSlotInfo* s = &h->slots[i];
+        s->kind = req[i].kind;
+        s->stream_slot = req[i].stream_slot;
+        s->offset = off;
+        s->buffer_bytes = results_buffer_bytes(req[i].max_channels, req[i].max_points);
+        s->max_channels = req[i].max_channels;
+        s->max_points = req[i].max_points;
+        std::strncpy(s->name, req[i].name ? req[i].name : "", sizeof(s->name) - 1);
+        std::memset(static_cast<uint8_t*>(base) + off, 0, static_cast<size_t>(64 + 2 * s->buffer_bytes));
+        off += 64 + 2 * s->buffer_bytes;
+    }
+    h->layout_version = kResultsLayoutVersion;
+    h->slot_count = n;
+    h->total_bytes = off;
+    h->engine_pid = pid;
+    std::memcpy(h->magic, kMagicResults, 8);  // last: a reader that sees the magic sees a complete header
+    return true;
+}
+
+inline ResultSlotControl* results_control(void* base, uint32_t slot) {
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(base);
+    return reinterpret_cast<ResultSlotControl*>(static_cast<uint8_t*>(base) + h->slots[slot].offset);
+}
+
+inline ResultBuffer* results_buffer(void* base, uint32_t slot, uint32_t b) {
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(base);
+    return reinterpret_cast<ResultBuffer*>(static_cast<uint8_t*>(base) + h->slots[slot].offset + 64 +
+                                           b * h->slots[slot].buffer_bytes);
+}
+
+inline float* results_values(ResultBuffer* b) {
+    return reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(b) + kResultBufferHeaderBytes);
+}
+
+// Writer: the buffer to fill next, already marked as being written (seq odd). Fill the header fields (not seq) and the
+// values, then call results_publish.
+inline ResultBuffer* results_begin(void* base, uint32_t slot) {
+    ResultSlotControl* c = results_control(base, slot);
+    const uint64_t m = c->published.load(std::memory_order_relaxed);
+    ResultBuffer* b = results_buffer(base, slot, static_cast<uint32_t>(m % 2));
+    b->seq.store(2 * m + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    b->number = m + 1;
+    return b;
+}
+
+inline void results_publish(void* base, uint32_t slot, ResultBuffer* b) {
+    ResultSlotControl* c = results_control(base, slot);
+    const uint64_t m = c->published.load(std::memory_order_relaxed);
+    b->seq.store(2 * m + 2, std::memory_order_release);
+    c->published.store(m + 1, std::memory_order_release);
+}
+
+// Reader: copy the latest result of a slot (header into *hdr, up to max_values floats into values). Returns the
+// result's number, or 0 if there is none yet or the copy did not succeed within `tries` attempts.
+inline uint64_t results_read(void* base, uint32_t slot, ResultBuffer* hdr, float* values, uint64_t max_values,
+                             int tries = 8) {
+    ResultSlotControl* c = results_control(base, slot);
+    for (int t = 0; t < tries; ++t) {
+        const uint64_t p = c->published.load(std::memory_order_acquire);
+        if (p == 0) return 0;
+        ResultBuffer* b = results_buffer(base, slot, static_cast<uint32_t>((p - 1) % 2));
+        const uint64_t s1 = b->seq.load(std::memory_order_acquire);
+        std::memcpy(reinterpret_cast<uint8_t*>(hdr) + 8, reinterpret_cast<uint8_t*>(b) + 8, kResultBufferHeaderBytes - 8);
+        uint64_t nv = static_cast<uint64_t>(hdr->channels) * hdr->points;
+        if (nv > max_values) nv = max_values;
+        std::memcpy(values, results_values(b), static_cast<size_t>(nv) * sizeof(float));
+        std::atomic_thread_fence(std::memory_order_acquire);
+        const uint64_t s2 = b->seq.load(std::memory_order_relaxed);
+        if (s1 == s2 && (s1 & 1) == 0 && s1 != 0) {
+            hdr->seq.store(s1, std::memory_order_relaxed);
+            return hdr->number;
+        }
+    }
+    return 0;
+}

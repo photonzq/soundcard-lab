@@ -42,6 +42,8 @@ struct EngineHost {
     StreamSlot slots[kMaxStreams];
     BlockRecord* scratch;
     uint64_t scratch_cap;
+    SharedMapping results_map;  // the results mapping (live.h), if created
+    void* results;
 };
 
 struct StreamSizing {
@@ -72,6 +74,12 @@ inline StreamStatus* host_status(EngineHost* h, int slot) { return &h->state.str
 
 void host_close_stream(EngineHost* h, int slot);
 void host_close(EngineHost* h);
+
+// Create the results mapping for live processing of a capture slot (live.h): a scope slot of max_scope_points values
+// per channel and a spectrum slot for segments of up to max_nfft frames. Its name goes into the state record at the
+// next host_publish_state. Returns the mapping's base, or null.
+void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_points, uint32_t max_nfft, char* err,
+                          size_t errlen);
 
 // Main thread, at each heartbeat: increment the heartbeat, copy every open slot's counters and measured sample rate
 // into h->state and write it to the state record.

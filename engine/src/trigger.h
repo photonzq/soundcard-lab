@@ -20,7 +20,8 @@
 // when none has come for auto_timeout frames; TRIG_NORMAL takes triggered traces only, so the last one stays;
 // TRIG_SINGLE takes one triggered trace and then stops until scope_arm; TRIG_FREE takes the newest frames without a
 // trigger. Holdoff: a trigger within holdoff frames of the previous one taken is ignored. The trace spans span
-// frames, of which pre_frames lie before the trigger.
+// frames, of which pre_frames lie before the trigger; a trigger with fewer than pre_frames frames before it in the
+// stream is not taken.
 #pragma once
 
 #include <cstdint>

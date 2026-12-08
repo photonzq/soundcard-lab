@@ -17,8 +17,10 @@
 #include "fft.h"
 #include "generator.h"
 #include "ingest.h"
+#include "live.h"
 #include "nco.h"
 #include "output.h"
+#include "results_layout.h"
 #include "ring.h"
 #include "seqlock.h"
 #include "shm_layout.h"
@@ -824,6 +826,110 @@ static void check_output_loopback() {
 
 // ---- oscillator --------------------------------------------------------------------------------------------------
 
+// ---- live processing into the results mapping -----------------------------------------------------------------------
+
+// A 1 kHz tone of amplitude 0.25 on two channels through the ingest into a stream, then the live processor with a
+// triggered scope and an averaged spectrum, publishing into a results mapping in heap memory, read back with the
+// readers' protocol.
+static void check_live() {
+    std::printf("live processing: scope and spectrum into the results mapping\n");
+    TestSourceConfig cfg;
+    std::memset(&cfg, 0, sizeof(cfg));
+    cfg.sample_rate = 48000;
+    cfg.channels = 2;
+    cfg.packet_frames = 480;
+    cfg.tones[0] = {1000.0, 0.25};
+    cfg.n_tones = 1;
+    cfg.noise_rms = 1e-4;
+    cfg.seed = 3;
+    cfg.total_frames = 48000;
+    TestStream t;
+    test_stream(&t, 1 << 17, 2, 480, 1024);
+    Ingest in;
+    ingest_init(&in, &t.v.ring, &t.v.blocks, nullptr, FMT_F32, 2, 48000, 480, 48000);
+    test_source_run(&cfg, &in, nullptr);
+
+    ResultSlotRequest req[2];
+    live_slot_requests(0, 2, 1000, 8192, req);
+    const uint64_t bytes = results_layout_bytes(req, 2);
+    Block mem = block_alloc(bytes);
+    check("results mapping laid out", results_init(mem.p, bytes, req, 2, 1234), 1, 0);
+    Live L;
+    check("live processor set up", live_init(&L, &t.v, mem.p, 0, 1, 48000, 8192), 1, 0);
+    reader_start_at(&L.reader, 0);  // read the stream from its start
+
+    LiveScopeSettings ss;
+    std::memset(&ss, 0, sizeof(ss));
+    ss.scope.trigger.type = TRIG_EDGE;
+    ss.scope.trigger.slope = SLOPE_RISING;
+    ss.scope.trigger.level = 0.0;
+    ss.scope.trigger.hysteresis = 0.01;
+    ss.scope.mode = TRIG_NORMAL;
+    ss.scope.span = 480;
+    ss.scope.pre_frames = 120;
+    ss.scope.auto_timeout = 4800;
+    ss.max_points = 1000;
+    live_set_scope(&L, &ss);
+    WelchConfig wc = {4800, 2400, 2, WIN_HANN, 48000.0, true, AVG_LINEAR, 0};
+    live_set_spectrum(&L, &wc, SCALE_POWER_DBFS, 0);
+    uint32_t n_pub = live_poll(&L);
+    check("results published by one poll (a trace and a spectrum)", n_pub, 2, 0);
+
+    std::vector<float> vals(2 * 8192);
+    ResultBuffer hdr;
+    uint64_t num = results_read(mem.p, 0, &hdr, vals.data(), vals.size());
+    check("scope: result number", static_cast<double>(num), 1, 0);
+    check("scope: triggered", (hdr.flags & RESF_TRIGGERED) != 0, 1, 0);
+    check("scope: points per channel", hdr.points, 480, 0);
+    // The rising zero crossings of channel 0 lie at multiples of 48 frames.
+    double tt = hdr.trigger_time;
+    check("scope: trigger at a rising zero crossing (frames from a multiple of 48)", tt - 48.0 * std::round(tt / 48.0), 0.0,
+          0.01);
+    check("scope: x0 = (first_index - trigger_time) / fs (s)", hdr.x0,
+          (static_cast<double>(hdr.first_index) - tt) / 48000.0, 1e-12);
+    check("scope: the trigger lies 119 to 120 frames after the trace's start", (tt - hdr.first_index > 119.0 - 1e-9) &&
+                                                                                  (tt - hdr.first_index <= 120.0 + 1e-9),
+          1, 0);
+    double worst = 0.0;
+    for (uint32_t c = 0; c < 2; ++c)
+        for (uint32_t i = 0; i < 480; ++i)
+            worst = std::max(worst, static_cast<double>(std::fabs(vals[c * 480 + i] -
+                                                                  ring_frame(&t.v.ring, hdr.first_index + i)[c])));
+    check("scope: values equal the ring's frames", worst, 0.0, 0.0);
+
+    num = results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("spectrum: result number", static_cast<double>(num), 1, 0);
+    check("spectrum: bins", hdr.points, 2401, 0);
+    check("spectrum: bin spacing (Hz)", hdr.dx, 10.0, 1e-12);
+    check("spectrum: segments (1 s at a hop of 2400)", static_cast<double>(hdr.segments), 19, 0);
+    check("spectrum: channel 0 at 1 kHz (dBFS, 20 log10 0.25)", vals[100], 20.0 * std::log10(0.25), 1e-3);
+    check("spectrum: channel 1 at 1 kHz (dBFS)", vals[2401 + 100], 20.0 * std::log10(0.25), 1e-3);
+
+    // A long trace reduced to min-max pairs: 4800 frames into 50 pairs of 96 frames, two periods each.
+    ss.scope.span = 4800;
+    ss.scope.pre_frames = 0;
+    ss.max_points = 100;
+    ss.scope.mode = TRIG_FREE;
+    L.max_trace_frames = 48000;
+    live_set_scope(&L, &ss);
+    live_poll(&L);
+    num = results_read(mem.p, 0, &hdr, vals.data(), vals.size());
+    check("scope, min-max: result number", static_cast<double>(num), 2, 0);
+    check("scope, min-max: flagged as pairs", (hdr.flags & RESF_MINMAX) != 0, 1, 0);
+    check("scope, min-max: values per channel", hdr.points, 100, 0);
+    double lo = 1.0, hi = 0.0;
+    for (uint32_t j = 0; j < 50; ++j) {
+        lo = std::min(lo, static_cast<double>(-vals[2 * j]));
+        hi = std::max(hi, static_cast<double>(vals[2 * j + 1]));
+    }
+    check("scope, min-max: every pair spans the tone (smallest of -min, FS)", lo, 0.25, 1e-3);
+    check("scope, min-max: time per pair (s)", hdr.dx, 96.0 / 48000.0, 1e-12);
+    live_free(&L);
+    ingest_free(&in);
+    block_free(&mem);
+    block_free(&t.mem);
+}
+
 static void check_oscillator() {
     std::printf("oscillator and table\n");
     const double fs = 192000.0, f = 1234.5678;
@@ -850,7 +956,7 @@ static void check_layout() {
     std::printf("shared structures\n");
     check("block record (bytes)", sizeof(BlockRecord), 32, 0);
     check("event record (bytes)", sizeof(EventRecord), 64, 0);
-    check("state record (bytes)", sizeof(StateRecord), 5072, 0);
+    check("state record (bytes)", sizeof(StateRecord), 5136, 0);
     check("ring counts start on 64-byte lines", offsetof(StreamHeader, ring) % 64, 0, 0);
     check("block count on its own 64-byte line", offsetof(StreamHeader, block_count) % 64, 0, 0);
 }
@@ -870,6 +976,7 @@ int main() {
     check_time_rule();
     check_generator();
     check_output_loopback();
+    check_live();
     check_oscillator();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

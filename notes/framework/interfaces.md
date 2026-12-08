@@ -13,7 +13,7 @@ another part's files is listed here before it is made.
 
 | Part | Files | Interfaces it provides |
 |---|---|---|
-| Engine core and streams | `engine/src/*` except those below, `engine/apps/fft_demo.cpp`, `engine/apps/loopback_probe.cpp`, `engine/checks/core_checks.cpp` | Control and stream mappings (Section 2), output ring |
+| Engine core and streams | `engine/src/*` except those below, `engine/apps/fft_demo.cpp`, `engine/apps/loopback_probe.cpp`, `engine/checks/core_checks.cpp`, `engine/checks/dsp_checks.cpp` | Control and stream mappings (Section 2), output ring, results mapping and live processing (Sections 10 and 11), generator sources (Section 12), frequency-response methods (Section 13) |
 | Engine command path | `engine/src/command_ring.h`, `engine/src/engine_dir.h`, `engine/src/engine_dir.cpp`, `engine/src/gen_commands.h`, `engine/src/gen_commands.cpp`, `engine/src/shm_access.cpp`, `engine/apps/engine_main.cpp`, `engine/checks/command_checks.cpp` | Directory mapping, command mapping, helper library (Sections 3 to 6) |
 | Front end | `frontend/` | Gateway and page protocol (Section 8), page colours and fonts (Section 9) |
 
@@ -23,10 +23,25 @@ Changes the command path makes to files of the engine core, all additive:
   engine executable sets it, and `output_render` applies the queue at the first index of each block before rendering.
 - `engine/CMakeLists.txt`: one block at the end, for the helper library, the engine executable and the command checks.
 
+Changes the engine core asks of the other parts:
+
+- Command path: create the results mapping, call the live processor and execute codes 30 to 36 and 40 to 42 in the
+  engine executable (Sections 11.4 and 12); print the results structures and the state record's `results_mapping` in
+  `tools/layout_dump.cpp`.
+- Front end: read the scope and the spectrum from the results mapping (Section 10) and send them to the page as the
+  binary messages of Section 8, setting the engine's scope and spectrum with the commands of Section 11.3 instead of
+  computing them; the gateway's own computation stays as the reference in its checks.
+- Every client: the control mapping's layout version is 4. Version 3 added `time_mismatches` (64-bit unsigned, stale
+  packets dropped by the capture's time rule) to the stream status after `clipped_samples`; version 4 added
+  `results_mapping` (64 bytes, zero-terminated) to the state record after `last_error_text`. The state record is now
+  5136 bytes. A client built for an older version refuses the mapping at rule 1 of Section 2.
+
 ## 2. The mappings that exist
 
 The engine creates a control mapping for its lifetime (header with heartbeat, state record, event ring) and one stream
-mapping per open stream slot (stream header with the ring counts, block records, interleaved 32-bit float samples).
+mapping per open stream slot (stream header with the ring counts, block records, interleaved 32-bit float samples),
+and, when it processes a capture stream for the clients, a results mapping (Section 10) whose name is in the state
+record.
 Readers follow these rules:
 
 1. Attach by name, then check the magic value and the layout version before reading anything else.
@@ -345,6 +360,228 @@ labels, text semibold 14/20 for panel titles, display semibold 20/28 for the pag
 The page uses the Windows system font: Segoe UI Variable is the system font of Windows [U5], so the font list is
 `"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`. Controls are the browser's own (buttons, fields, lists,
 check boxes), with the accent colour given to them through the CSS `accent-color` property and no other decoration.
+
+## 10. Results computed by the engine: the results mapping
+
+The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared
+memory; the gateway forwards them to the page instead of computing them. One implementation then serves the page, the
+recordings, the frequency-response measurements and later the MCA, and the gateway's NumPy code stays as the
+reference that checks the engine's results. The engine creates one results mapping for the capture stream it
+processes, under a fresh name for each run, and writes that name into the state record's field `results_mapping`
+(empty while there is none). The structures are defined in `../../engine/src/results_layout.h`, and
+`tools/layout_dump.cpp` should print them for clients in other languages.
+
+**Header**, 4096 bytes:
+
+| Offset | Field | Type | Content |
+|---|---|---|---|
+| 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
+| 8 | `layout_version` | 32-bit unsigned | 1 |
+| 12 | `slot_count` | 32-bit unsigned | Result slots in use |
+| 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
+| 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
+| 64 | `slots` | 8 × 64 bytes | The slot directory below |
+
+**Slot directory entry**, 64 bytes:
+
+| Offset | Field | Type | Content |
+|---|---|---|---|
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response |
+| 4 | `stream_slot` | 32-bit unsigned | The capture stream slot the results come from |
+| 8 | `offset` | 64-bit unsigned | Offset of the slot's control block from the start of the mapping |
+| 16 | `buffer_bytes` | 64-bit unsigned | Bytes of one buffer: 256 plus 4 × `max_channels` × `max_points`, rounded up to 64 |
+| 24 | `max_channels` | 32-bit unsigned | Channels a result can hold |
+| 28 | `max_points` | 32-bit unsigned | Values per channel a result can hold |
+| 32 | `name` | 24 bytes | `scope`, `spectrum`, zero-terminated |
+
+The first version has two slots: slot 0 `scope` and slot 1 `spectrum`. A slot is a 64-byte control block whose first
+8 bytes are the count `published` (64-bit unsigned, atomic), followed by buffer 0 at `offset + 64` and buffer 1 at
+`offset + 64 + buffer_bytes`. A buffer is a 256-byte header followed by 32-bit float values, channel after channel.
+
+**Result buffer header**, 256 bytes:
+
+| Offset | Field | Type | Content |
+|---|---|---|---|
+| 0 | `seq` | 64-bit unsigned, atomic | Odd while the engine writes the buffer; 2 × `number` when it is complete |
+| 8 | `number` | 64-bit unsigned | Results of this slot published so far, this one included |
+| 16 | `kind` | 32-bit unsigned | As in the slot directory |
+| 20 | `channels` | 32-bit unsigned | Channels in the values (all channels of the stream) |
+| 24 | `points` | 32-bit unsigned | Values per channel |
+| 28 | `flags` | 32-bit unsigned | Bit 0: minimum-maximum pairs; bit 1: triggered; bit 2: the frames used contain a break; bit 3: the linear average is complete; bit 4: the scope has taken its single trace and waits to be armed |
+| 32 | `first_index` | 64-bit unsigned | Input index of the first frame used |
+| 40 | `end_index` | 64-bit unsigned | Input index after the last frame used |
+| 48 | `trigger_time` | 64-bit float | Scope: the trigger as a fractional input index; for an untriggered trace, the place where the trigger would be |
+| 56 | `x0` | 64-bit float | Scope: time of the first value relative to the trigger, in s, $(\mathrm{first\_index} - \mathrm{trigger\_time})/f_s$; spectrum: frequency of the first value, 0 Hz |
+| 64 | `dx` | 64-bit float | Spacing of the values in s or Hz; for minimum-maximum pairs, the time one pair spans |
+| 72 | `sample_rate` | 64-bit float | Hz |
+| 80 | `segments` | 64-bit unsigned | Spectrum: segments in the average |
+| 88 | `window` | 32-bit unsigned | Spectrum: 0 rectangular, 1 Hann, 2 Blackman-Harris, 3 flat-top |
+| 92 | `average` | 32-bit unsigned | Spectrum: 0 linear, 1 exponential, 2 peak hold, 3 latest segment |
+| 96 | `average_count` | 32-bit unsigned | Spectrum: the count $N$ of the average |
+| 100 | `scaling` | 32-bit unsigned | Spectrum: 0 power in dBFS, 1 density in dB relative to FS²/Hz |
+| 104 | `enbw_bins` | 64-bit float | Spectrum: the window's equivalent noise bandwidth in bins |
+| 112 | `nfft` | 32-bit unsigned | Spectrum: segment length in frames |
+| 116 | `trigger_channel` | 32-bit unsigned | Scope |
+| 120 | `trace_frames` | 64-bit unsigned | Scope: frames in the trace before any reduction to pairs |
+
+**Reading a result.** The engine never waits for a reader:
+
+1. Load `published` with acquire ordering. If it is 0, there is no result yet.
+2. Take buffer $b = (\mathrm{published} - 1) \bmod 2$, load its `seq`, copy the header and the
+   `channels` × `points` values, and load `seq` again.
+3. The copy is good if both loads are equal, even and not 0; otherwise start again at step 1. The engine writes into
+   the other buffer, so a reader is overtaken only if two results are published during one copy, which at display
+   rates does not happen in practice.
+
+The writer's side is `results_begin` and `results_publish`, and a C++ reader is `results_read`, all in
+`results_layout.h`.
+
+**Values.** A scope value is in full-scale units (full scale = 1); value $i$ lies at $x_0 + i\,\Delta x$ seconds from
+the trigger. With minimum-maximum pairs, `points` is twice the number of pairs, the values alternate minimum and
+maximum, and pair $j$ covers the time from $x_0 + j\,\Delta x$ to $x_0 + (j + 1)\,\Delta x$. Because the trigger time
+is fractional, the trace is not resampled: a page that places value $i$ at $x_0 + i\,\Delta x$ shows a trace that does
+not jitter by a frame. A spectrum value $i$ belongs to the frequency $i\,\Delta x$ Hz, from 0 Hz to $f_s/2$. In the
+power scaling it is $10 \log_{10}(2P)$ with $P$ the one-sided power in the bin in FS², so that a sine of peak amplitude
+$A$ centred on a bin reads $20 \log_{10} A$ and a full-scale sine reads 0 dBFS; a sine between bins reads lower by the
+window's scalloping loss, and noise of density $S$ reads $10 \log_{10}(2 S\,\mathrm{ENBW}\,\Delta f)$. In the density
+scaling it is the one-sided density $10 \log_{10} S$ in dB relative to FS²/Hz. A bin with no power reads $-300$.
+
+**Rates.** The engine's processing thread polls the stream every few milliseconds. It publishes at most one scope trace
+per poll, the earliest that is ready, and a spectrum whenever new segments have entered the average, but not more
+often than once per `min_publish` (Section 11). The page's display rate is the gateway's business: it reads the latest
+result of each slot when it sends.
+
+## 11. The oscilloscope and the spectrum in the engine
+
+The live processor, `../../engine/src/live.h`, reads the capture stream with the reader of Section 2, feeds each
+continuous piece to the trigger and to the spectrum, starts both again at every break, and publishes into the results
+mapping. One thread of the engine calls it and also applies every settings command, so the settings need no lock and
+the capture thread is never touched.
+
+### 11.1 The trigger
+
+The trigger works on the stream's 64-bit index (`../../engine/src/trigger.h`). A trigger time is a fractional index:
+the crossing is interpolated linearly between the two frames that straddle the level.
+
+| Type | Code | Fires when | Parameters |
+|---|---|---|---|
+| Edge | 0 | The signal crosses `level`, rising, falling or either; it re-arms only after going back beyond `level` minus (or plus) `hysteresis` | channel, slope, level, hysteresis |
+| Window | 1 | The signal leaves the band from `low` to `high` (or enters it); arming needs the signal `hysteresis` inside the band (or outside it) | channel, low, high, exit or enter, hysteresis |
+| Pulse width | 2 | A pulse above `level` (or below it, for a negative pulse), timed from its leading to its trailing crossing, is shorter than `width_min`, longer than `width_max`, inside the two or outside them; the trigger time is the trailing crossing | channel, level, hysteresis, polarity, condition, width_min, width_max |
+| Generator | 3 | The engine's own tone passes the trigger phase: the input index $n_\mathrm{in} = n_\mathrm{out} + \Delta$ of the output index at which the tone's 64-bit phase equals it; no input is examined, so a response buried in noise still stands still | tone, phase, and the offset $\Delta$ (command 35) |
+
+| Mode | Code | Behaviour |
+|---|---|---|
+| Auto | 0 | A triggered trace when a trigger comes; an untriggered trace of the newest frames when none has come for the auto time-out |
+| Normal | 1 | Triggered traces only; the last one stays |
+| Single | 2 | One triggered trace, then the scope stops (flag bit 4) until it is armed again (command 31) |
+| Free | 3 | The newest frames, no trigger |
+
+A trace spans `span` frames, of which `pre` lie before the trigger. A trigger with fewer than `pre` frames before it in
+the stream is not taken, and after a trigger is taken, triggers within `holdoff` frames are ignored. While a taken
+trigger waits for its frames after the trigger, later triggers are ignored too, so the engine shows the first trigger
+after each trace. A trace longer than the result's `max_points` values is reduced to `max_points` / 2
+minimum-maximum pairs, so the gateway can ask for twice the plot's width in pixels and send what it receives.
+
+### 11.2 The spectrum
+
+The spectrum is Welch's method with the conventions of `scipy.signal.welch` (`../../engine/src/spectrum.h`):
+periodic windows, the mean of each segment removed, segments of `nfft` frames advanced by the hop. The averages:
+
+| Average | Code | Behaviour |
+|---|---|---|
+| Linear | 0 | The mean of the segments since the last clear; with a count $N > 0$ it stops at $N$ segments and sets flag bit 3 |
+| Exponential | 1 | The mean while fewer than $N$ segments have come, then each new segment weighted by $1/N$ |
+| Peak hold | 2 | The largest value of each bin since the last clear |
+| Latest | 3 | The latest segment only |
+
+### 11.3 Commands
+
+These codes extend the table of Section 5. The target is the capture stream slot (the engine's first input in the
+first version). Times are given in seconds and converted to frames by the engine.
+
+| Code | Name | Arguments | Results | Effect |
+|---|---|---|---|---|
+| 30 | `SCOPE_SET` | `args[0]` span (s), `args[1]` fraction of the span before the trigger (0 to 1), `args[2]` level, `args[3]` hysteresis, `args[4]` holdoff (s), `args[5]` auto time-out (s), `args[6]` window low or pulse `width_min` (s), `args[7]` window high or pulse `width_max` (s); `iargs[0]` = type + 256 × slope + 65536 × mode + 2^24 × (window: 0 exit, 1 enter; pulse: condition) + 2^32 × (pulse: 1 negative), `iargs[1]` trigger channel, `iargs[2]` `max_points`, `iargs[3]` generator trigger: tone number (0 to 3) + 256 × the trigger phase in 1/65536 of a cycle | `results[0]`: span in frames | Sets the scope and arms it |
+| 31 | `SCOPE_ARM` | none | none | Arms the scope again; in single mode it takes its next trace |
+| 32 | `SCOPE_OFF` | none | none | Stops publishing traces |
+| 33 | `SPECTRUM_SET` | `args[0]` overlap (0 to 0.875), `args[1]` shortest time between two published spectra (s); `iargs[0]` `nfft` (16 to 262144), `iargs[1]` window code, `iargs[2]` average code + 256 × scaling, `iargs[3]` count $N$ | `results[0]`: bin spacing (Hz) | Sets the spectrum and starts the average again |
+| 34 | `SPECTRUM_CLEAR` | none | none | Starts the average again |
+| 35 | `DELTA_SET` | `args[0]` the offset $\Delta$ in frames, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, as the loopback probe measures it | none | Sets the offset that the generator trigger (and later the lock-in's reference) uses |
+| 36 | `SPECTRUM_OFF` | none | none | Stops publishing spectra |
+
+### 11.4 What the engine executable does with them
+
+The functions exist in the engine core; wiring them into the engine executable is the command path's part
+(Section 1):
+
+1. After opening the capture stream, create the results mapping with `host_create_results(&host, capture_slot,
+   max_scope_points, max_nfft, ...)` (for example 8192 points and 262144), which also writes its name into the state
+   record, and set up the processor with `live_init(&live, &host.slots[capture_slot].views, results, 0, 1,
+   max_trace_frames, max_nfft)`, with `max_trace_frames` the longest span (1 s of frames).
+2. In the thread that executes the commands, call `live_poll(&live)` at least every 5 ms.
+3. Execute codes 30 to 36 in that thread by filling a `LiveScopeSettings` or a `WelchConfig` and calling
+   `live_set_scope`, `live_scope_arm`, `live_scope_off`, `live_set_spectrum`, `live_spectrum_clear` or
+   `live_spectrum_off`. For the generator trigger, fill `ref_index0`, `ref_phase0` and `ref_step` of the trigger from
+   the tone's state (its source's `ToneState`, read when the tone is set, as `tone_set` in `gen_commands.cpp` knows
+   it) and `ref_delta` from command 35.
+
+## 12. The generator's sources
+
+The generator (`../../engine/src/generator.h`) computes every output frame from its index and the settings alone, so
+any client can recompute the stimulus of any frame. Amplitudes are peak values in full-scale units, noise levels are
+root-mean-square values, and times are frames of the output index. Each source has a channel mask, a start and a stop
+index with raised-cosine ramps, and an optional burst gate (on for a number of frames out of every period).
+
+| Source | Signal | Settings |
+|---|---|---|
+| Tone | Sine from a 64-bit phase accumulator; a frequency change at a given index keeps the phase continuous | frequency, amplitude, phase |
+| Stepped sine | A schedule of tones, each with settling time, measuring window, ramps and a gap, each starting at phase 0 | frequencies, amplitude, settle, dwell, ramp, gap |
+| Noise | White, uniform or Gaussian, a function of (seed, index) | rms, seed, Gaussian or uniform |
+| Pink noise | $-3$ dB per octave from $f_s/2^{17}$, Voss-McCartney with rows that are functions of the index | rms, seed |
+| Wave | Band-limited square or pulse (duty = width), triangle (duty = symmetry) or sawtooth; aliases about $-94$ dB | shape, frequency, amplitude, duty, phase |
+| DC | A constant, only on request | value |
+| Sweep | Exponential, synchronized exponential (whole cycles of $f_1$ in $L$, harmonics in phase) or linear, with fades, once or repeated | $f_1$, $f_2$, length, amplitude, fade, period |
+| Table | A table played frame by frame (exact) or one cycle per period at any frequency with linear or cubic interpolation | table, play mode, frequency, amplitude |
+| Periodic noise | White or pink in a band, on the bins of a period of $2^k$ frames, random phases, exact rms | period, band, rms, seed |
+| Multitone | Tones on the bins of a period of $2^k$ frames, with Schroeder, random or zero phases | period, frequencies, amplitudes, phases |
+| Maximum-length sequence | Period $2^m - 1$, values $\pm$ amplitude, orders 2 to 20 | order, amplitude |
+
+Still to come: a playback ring in shared memory that a client fills ahead of the play position, for Python functions,
+one-liners and files.
+
+**Commands for the sources.** Code 20 (`TONE_SET`) and 21 (`TONE_OFF`) of Section 5 cover tones. The other kinds take
+these codes, with the source number (0 to 7, separate from the tone numbers) as target:
+
+| Code | Name | Arguments | Effect |
+|---|---|---|---|
+| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$) or order, `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs, or through a table written beforehand (later) | Starts the source with a ramp, or replaces it with a cross-fade |
+| 41 | `SOURCE_OFF` | none | Ramps the source out |
+| 42 | `SOURCE_BURST` | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | Gates the source |
+
+Sources that own memory (periodic noise, multitone, maximum-length sequence, table, stepped sine) must be built
+outside the render thread: the command thread calls the `gen_add_*` function on a staging generator, hands the
+finished source to the render thread through the queue of Section 6, and frees an old source's memory only after the
+render thread has reported, through `applied_index`, that it no longer uses it. The kinds without memory (pink noise,
+wave, DC, sweep) can be added by the render thread directly, as tones are.
+
+## 13. Frequency-response measurements
+
+The engine core has the three methods (`../../engine/src/fra.h`, `xspectrum.h`); the commands that run them and the
+result slot of kind 3 are the next part to define and build:
+
+1. **Stepped sine**: the generator's stepped sine, and for each step the ratio of the response's and the stimulus's
+   components demodulated over the measuring window, with the levels of harmonics 2 to 9 (`fra_stepped_point`).
+2. **Swept sine**: a synchronized exponential sweep, the impulse response by a regularised division of the
+   spectra (`fra_sweep_deconvolve`), the linear response windowed from it (`fra_ir_to_response`), and the harmonic
+   responses found $L \ln k$ seconds before it.
+3. **Noise correlation**: periodic or random noise, and the averaged cross-spectra giving $H_1 = G_{xy}/G_{xx}$, $H_2$
+   and the coherence (`xspectrum.h`); with periodic noise of period `nfft`, the rectangular window and no leakage.
+
+The stimulus is either the generator's frames (recomputed from the settings, or read from the output ring) aligned by
+$\Delta$, or the recorded reference on a second input. A frequency-response result will hold, per frequency, the
+frequency in Hz, $|H|$ in dB, the phase in radians and the coherence or the distortion, as four channels of a result of
+kind 3.
 
 ## References
 

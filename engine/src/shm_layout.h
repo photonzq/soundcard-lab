@@ -18,7 +18,7 @@
 #include "ring.h"
 #include "seqlock.h"
 
-constexpr uint32_t kLayoutVersion = 3;
+constexpr uint32_t kLayoutVersion = 4;
 constexpr char kMagicControl[8] = {'S', 'C', 'M', 'C', 'T', 'L', '0', '1'};
 constexpr char kMagicStream[8] = {'S', 'C', 'M', 'S', 'T', 'R', '0', '1'};
 constexpr uint64_t kPage = 4096;
@@ -91,6 +91,7 @@ struct StateFields {
     uint32_t stream_count;  // slots in use
     int32_t last_error;
     char last_error_text[128];
+    char results_mapping[64];  // name of the results mapping (results_layout.h), empty if there is none
     StreamStatus streams[kMaxStreams];
 };
 

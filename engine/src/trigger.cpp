@@ -184,6 +184,7 @@ bool scope_feed(ScopeState* s, const float* x, uint32_t stride, uint64_t first, 
             const double t = times[i];
             if (s->pending || s->stopped) break;
             if (s->last_taken >= 0.0 && t < s->last_taken + static_cast<double>(c->holdoff)) continue;
+            if (t + 1.0 < static_cast<double>(c->pre_frames)) continue;  // not enough frames before it
             s->pending = true;
             s->pending_time = t;
         }
@@ -192,7 +193,7 @@ bool scope_feed(ScopeState* s, const float* x, uint32_t stride, uint64_t first, 
     if (s->pending) {
         const double t = s->pending_time;
         const uint64_t fl = static_cast<uint64_t>(std::floor(t));
-        const uint64_t start = (fl + 1 >= c->pre_frames) ? fl + 1 - c->pre_frames : 0;
+        const uint64_t start = fl + 1 - c->pre_frames;  // fl + 1 >= pre_frames, as only such triggers are taken
         if (newest >= start + c->span) {
             out->first_index = start;
             out->frames = c->span;

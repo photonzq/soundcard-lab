@@ -1,5 +1,8 @@
 #include "engine_host.h"
 
+#include "live.h"
+#include "results_layout.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -130,8 +133,38 @@ void host_close_stream(EngineHost* h, int slot) {
     host_publish_state(h);
 }
 
+void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_points, uint32_t max_nfft, char* err,
+                          size_t errlen) {
+    if (capture_slot < 0 || static_cast<uint32_t>(capture_slot) >= kMaxStreams || !h->slots[capture_slot].open ||
+        h->slots[capture_slot].direction != DIR_CAPTURE || h->results != nullptr) {
+        std::snprintf(err, errlen, "no open capture slot %d, or results exist already", capture_slot);
+        return nullptr;
+    }
+    ResultSlotRequest req[2];
+    live_slot_requests(static_cast<uint32_t>(capture_slot), h->slots[capture_slot].views.ring.channels,
+                       max_scope_points, max_nfft, req);
+    const uint64_t bytes = results_layout_bytes(req, 2);
+    char name[96];
+    std::snprintf(name, sizeof(name), "%s-res-%u-%llu", kNamePrefix, h->pid,
+                  static_cast<unsigned long long>(h->start_utc_100ns));
+    if (!shm_create(&h->results_map, name, bytes, err, errlen)) return nullptr;
+    if (!results_init(h->results_map.base, bytes, req, 2, h->pid)) {
+        std::snprintf(err, errlen, "results layout does not fit");
+        shm_close(&h->results_map);
+        return nullptr;
+    }
+    h->results = h->results_map.base;
+    std::snprintf(h->state.results_mapping, sizeof(h->state.results_mapping), "%s", name);
+    host_publish_state(h);
+    return h->results;
+}
+
 void host_close(EngineHost* h) {
     for (uint32_t i = 0; i < kMaxStreams; ++i) host_close_stream(h, static_cast<int>(i));
+    if (h->results) {
+        shm_close(&h->results_map);
+        h->results = nullptr;
+    }
     shm_close(&h->control_map);
     std::free(h->scratch);
     h->scratch = nullptr;

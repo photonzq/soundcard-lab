@@ -1,0 +1,78 @@
+// Live processing of one capture stream for the clients: the oscilloscope (trigger.h) and the averaged spectrum
+// (spectrum.h), published in a results mapping (results_layout.h; notes/framework/interfaces.md, Section 10).
+//
+// One thread, the engine's processing thread, calls live_poll every few milliseconds and also makes every settings
+// call (live_set_scope and the others), so no lock is needed; the capture thread is never touched. live_poll reads the
+// frames written since its previous call through a reader the capture thread does not wait for (stream_reader.h),
+// feeds each continuous piece to the trigger and the spectrum, starting both again at each break, and publishes:
+//   - a scope trace whenever the trigger state machine has one (at most one per call): the frames of the trace,
+//     reduced to minimum-maximum pairs if they are more than max_points, with x0 = (first_index - trigger_time) / fs;
+//   - the spectrum of every channel, in the chosen scaling, when new segments have entered the average, at most once
+//     every min_publish_frames frames.
+#pragma once
+
+#include <cstdint>
+
+#include "results_layout.h"
+#include "spectrum.h"
+#include "stream_reader.h"
+#include "trigger.h"
+
+struct LiveScopeSettings {
+    ScopeConfig scope;    // trigger, mode, span, pre_frames, holdoff, auto_timeout (frames)
+    uint32_t max_points;  // values per channel at most; a longer trace becomes max_points / 2 min-max pairs
+};
+
+struct Live {
+    StreamViews* in;
+    uint32_t channels;
+    double fs;
+    void* res;
+    uint32_t scope_slot, spectrum_slot;
+    StreamReader reader;
+    uint64_t last_break;  // index of the latest break seen (UINT64_MAX: none)
+    // scope
+    bool scope_on;
+    LiveScopeSettings scope_set;
+    ScopeState scope;
+    float* trace;  // max_trace_frames * channels
+    uint64_t max_trace_frames;
+    // spectrum
+    bool spectrum_on;
+    Welch welch;
+    bool welch_ready;
+    SpectrumScaling scaling;
+    uint32_t max_nfft;
+    double* bins;              // max_nfft / 2 + 1
+    uint64_t published_segments;
+    uint64_t last_spectrum_end;
+    uint64_t min_publish_frames;
+};
+
+// The results slots must exist in the mapping: scope_slot of kind RES_SCOPE with max_points >= the largest
+// max_points used, spectrum_slot of kind RES_SPECTRUM with max_points >= max_nfft / 2 + 1, both with max_channels >=
+// the stream's channels.
+bool live_init(Live* L, StreamViews* in, void* results, uint32_t scope_slot, uint32_t spectrum_slot,
+               uint64_t max_trace_frames, uint32_t max_nfft);
+void live_free(Live* L);
+
+// Scope: span at most max_trace_frames, max_points at most the slot's. Taking new settings re-arms the trigger.
+bool live_set_scope(Live* L, const LiveScopeSettings* s);
+void live_scope_arm(Live* L);
+void live_scope_off(Live* L);
+
+// Spectrum: nfft at most max_nfft; channels in the configuration is replaced by the stream's. New settings or a
+// clear start the average again. min_publish_frames limits the publishing rate (0: every new segment).
+bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling, uint64_t min_publish_frames);
+void live_spectrum_clear(Live* L);
+void live_spectrum_off(Live* L);
+
+// Read, process and publish; returns the number of results published.
+uint32_t live_poll(Live* L);
+
+// The size of the results mapping that live_init needs for a stream of `channels`, with its two slots.
+inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
+                               ResultSlotRequest out[2]) {
+    out[0] = {RES_SCOPE, stream_slot, channels, max_scope_points, "scope"};
+    out[1] = {RES_SPECTRUM, stream_slot, channels, max_nfft / 2 + 1, "spectrum"};
+}
