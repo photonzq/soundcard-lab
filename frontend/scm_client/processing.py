@@ -120,6 +120,8 @@ class Scope:
         self.history = History(channels, int(rate * 2.2))  # spans up to 1 s with room to find a trigger
         self.last = None
         self.last_raw = None
+        self.last_first_index = None
+        self.last_seq = 0
         self.untriggered = 0  # updates without a trigger in auto mode
         self.triggered = False
         self._reset_chain()
@@ -218,6 +220,7 @@ class Scope:
                 else:
                     return self.last
             else:
+                s0 = h.end_index - n_span
                 seg = y[len(y) - n_span:]
         else:
             self._accept(self._crossings(y[:, self.channel], base))
@@ -241,6 +244,7 @@ class Scope:
                 self.untriggered += 1
                 if self.untriggered < 10:  # auto: keep the last trace for a third of a second
                     return self.last
+                s0 = h.end_index - n_span
                 seg = y[len(y) - n_span:]
                 x0 = -n_pre / self.rate
             else:
@@ -248,6 +252,8 @@ class Scope:
         if self.run_state == "armed":
             self.run_state = "stopped"
         self.last_raw = seg  # the raw frames of the trace, for the waveform measurements
+        self.last_first_index = s0
+        self.last_seq += 1
         dx = 1.0 / self.rate
         if n_span > 2 * pixels:
             self.last = (x0, n_span * dx / pixels, minmax(seg, pixels), True)
@@ -523,6 +529,16 @@ class Spectrum:
                 if self.fill == self.nfft:
                     self._segment_done()
             self.next_index = p_first + p_frames
+
+    def feed_triggered(self, frames):
+        """Process one exact nfft-frame block aligned to a scope trigger as a single segment."""
+        if len(frames) < self.nfft:
+            return False
+        self.seg[:] = frames[:self.nfft]
+        self.fill = self.nfft
+        self._segment_done()
+        self.fill = 0
+        return True
 
     def power(self):
         """One-sided power spectrum of every channel, channels x bins (FS^2), or None before the first segment."""

@@ -623,12 +623,33 @@ def check_fractional_octave():
         check(f"pink noise 1/{b}-oct flatness across 200 Hz..10 kHz (max-min dB)", float(mid.max() - mid.min()), 0.0, 0.05)
 
 
+def check_triggered_spectrum():
+    print("triggered spectrum")
+    fs, nfft = 48000, 1024
+    sp = Spectrum(fs, 1)
+    sp.configure(nfft=nfft, window_kind="hann", mode="none")
+    # Short burst of a 1 kHz tone at 0 dBFS, preceded and followed by silence.
+    t = np.arange(nfft) / fs
+    burst = np.sin(2 * np.pi * (round(1000 * nfft / fs) * fs / nfft) * t).astype(np.float32)[:, None]
+    ok = sp.feed_triggered(burst)
+    check("feed_triggered accepted one nfft block (1 = yes)", float(ok), 1.0, 0.0)
+    check("segments after one trigger", sp.segments, 1, 0)
+    db, _ = sp.dbfs()
+    k1k = round(1000 * nfft / fs)
+    check("triggered burst peak at 1 kHz (dBFS)", float(db[0, k1k]), 0.0, 0.01)
+    # Too-short block is rejected without overwriting the last triggered spectrum.
+    ok2 = sp.feed_triggered(burst[:nfft // 2])
+    check("short block rejected (0 = no)", float(ok2), 0.0, 0.0)
+    check("segments unchanged after rejected block", sp.segments, 1, 0)
+
+
 def main():
     check_spectrum()
     check_averaging()
     check_cross_spectrum()
     check_tone_bin_lock()
     check_fractional_octave()
+    check_triggered_spectrum()
     check_scope()
     check_scope_controls()
     check_spectrogram()

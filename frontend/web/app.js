@@ -89,11 +89,14 @@ function spectrumEnbw() {
 
 function updateSpecInfo() {
     const bin = state && state.spectrum && state.spectrum.bin_hz;
+    const trig = $("spec-triggered").checked ? ", triggered" : "";
     if ($("rta-on").checked) {
         const b = parseInt($("rta-bands").value, 10) || 3;
-        $("spec-info").textContent = bin ? `1/${b} octave bands (bin width ${bin.toFixed(3)} Hz)` : `1/${b} octave bands`;
+        $("spec-info").textContent = (bin ? `1/${b} octave bands (bin width ${bin.toFixed(3)} Hz)` : `1/${b} octave bands`) + trig;
     } else if (bin) {
-        $("spec-info").textContent = `bin width ${bin.toFixed(3)} Hz`;
+        $("spec-info").textContent = `bin width ${bin.toFixed(3)} Hz` + trig;
+    } else if (trig) {
+        $("spec-info").textContent = "triggered";
     }
 }
 
@@ -397,7 +400,8 @@ function sendSpectrum(extra) {
     send(Object.assign({type: "spectrum", nfft: parseInt($("nfft").value, 10), window: $("window").value,
                         overlap: parseFloat($("overlap").value), average, length_by: lengthBy, count: parseInt($("avg-count").value, 10) || 1,
                         seconds: parseFloat($("avg-seconds").value) || 1, cross: $("cross").value,
-                        pair: [parseInt($("cross-a").value || "0", 10), parseInt($("cross-b").value || "1", 10)]},
+                        pair: [parseInt($("cross-a").value || "0", 10), parseInt($("cross-b").value || "1", 10)],
+                        triggered: $("spec-triggered").checked},
                        extra || {}));
 }
 
@@ -713,6 +717,7 @@ function showState(m) {
         $("avg-count").value = m.spectrum.count;
         $("avg-seconds").value = m.spectrum.seconds;
         $("cross").value = m.spectrum.cross;
+        $("spec-triggered").checked = !!m.spectrum.triggered;
         averagingInputs();
         crossFields();
         $("sg-nfft").value = String(m.spectrogram.nfft);
@@ -779,6 +784,7 @@ function showState(m) {
     $("events").innerHTML = m.events.length ? m.events.slice().reverse().map(ev =>
         `<div>${ev.number}: ${esc(ev.name)}, stream ${ev.stream}, index ${ev.index}` +
         (ev.arg0 ? `, ${ev.arg0}` : "") + `</div>`).join("") : "none";
+    $("spec-triggered").checked = !!m.spectrum.triggered;
     updateSpecInfo();
     requestDraw();
 }
@@ -931,6 +937,7 @@ $("avg-hold").addEventListener("click", () => sendSpectrum({action: lastHold ? "
 ["cross", "cross-a", "cross-b"].forEach(id => $(id).addEventListener("change", () => crossFields()));
 $("rta-on").addEventListener("change", () => { rtaFields(); requestDraw(); });
 $("rta-bands").addEventListener("change", () => { updateSpecInfo(); requestDraw(); });
+$("spec-triggered").addEventListener("change", () => { updateSpecInfo(); sendSpectrum(); });
 ["sg-nfft", "sg-window", "sg-overlap", "sg-chan"].forEach(id => $(id).addEventListener("change", sendSpectrogram));
 $("sg-history").addEventListener("change", () => {
     if (sg.bins) sgReset(sg.bins, sg.dx, sg.rowInterval, sg.channel);  // a new length starts empty

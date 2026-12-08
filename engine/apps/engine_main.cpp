@@ -751,6 +751,7 @@ int main(int argc, char** argv) {
                 const double overlap = r->args[0];
                 const uint32_t window = static_cast<uint32_t>(r->iargs[1]);
                 const uint32_t average = r->iargs[2] & 0xFF, scaling = (r->iargs[2] >> 8) & 0xFF;
+                const bool triggered = (r->iargs[2] & (1u << 16)) != 0;
                 if (c.nfft < 16 || c.nfft > kMaxNfft || !(overlap >= 0.0 && overlap <= 0.875) ||
                     window > WIN_BLACKMAN_HARRIS_7 || average > AVG_NONE || scaling > SCALE_DENSITY_DB ||
                     r->iargs[3] < 0) {
@@ -762,7 +763,8 @@ int main(int argc, char** argv) {
                 c.detrend_mean = true;
                 c.average = static_cast<AverageMode>(average);
                 c.average_count = static_cast<uint32_t>(r->iargs[3]);
-                if (!live_set_spectrum(&live, &c, static_cast<SpectrumScaling>(scaling), frames_of(r->args[1], fs_in))) {
+                if (!live_set_spectrum(&live, &c, static_cast<SpectrumScaling>(scaling), frames_of(r->args[1], fs_in),
+                                       triggered)) {
                     fail(r, &status, 3, "spectrum settings out of range");
                     break;
                 }

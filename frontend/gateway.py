@@ -171,7 +171,9 @@ class Gateway:
         self.sgram_cfg = {"nfft": 2048, "window": "hann", "overlap": 0.75, "channel": 0}
         self.spec_cfg = {"nfft": 8192, "window": "flattop", "overlap": 0.5, "average": "none",
                          "length_by": "unbounded", "count": 100, "seconds": 1.0, "cross": "off", "pair": [0, 1],
-                         "hold": False}
+                         "hold": False, "triggered": False}
+        self._trig_spec_seq = 0
+        self._trig_spec_start = None
         self.meas_cfg = {"f_lo": 20.0, "f_hi": 20000.0, "harmonics": 9}
         self.tone = {"on": False, "freq_hz": 1000.0, "requested_freq_hz": 1000.0, "lock_fft_bin": False,
                      "fft_bin": None, "dbfs": -20.0, "channels": 0, "applied_dbfs": None, "message": ""}
@@ -394,7 +396,22 @@ class Gateway:
             if len(r.data):
                 if not live:  # the engine computes the scope and the spectrum when it can
                     self.scope.feed(r.first_index, r.data, r.pieces)
-                    self.spectrum.feed(r.first_index, r.data, r.pieces)
+                    if not self.spec_cfg["triggered"]:
+                        self.spectrum.feed(r.first_index, r.data, r.pieces)
+                    else:
+                        if self.scope.last_first_index is not None and self.scope.last_seq != self._trig_spec_seq:
+                            self._trig_spec_seq = self.scope.last_seq
+                            if self._trig_spec_start is None:
+                                self._trig_spec_start = self.scope.last_first_index
+                        if self._trig_spec_start is not None:
+                            h = self.scope.history
+                            first_avail = h.end_index - h.n
+                            if self._trig_spec_start < first_avail:
+                                self._trig_spec_start = None
+                            elif h.end_index >= self._trig_spec_start + self.spectrum.nfft:
+                                off = self._trig_spec_start - first_avail
+                                self.spectrum.feed_triggered(h.buf[len(h.buf) - h.n + off:len(h.buf) - h.n + off + self.spectrum.nfft])
+                                self._trig_spec_start = None
                 self.spectrogram.feed(r.first_index, r.data, r.pieces)
             if len(r.data) < self.reader.max_frames:
                 break
@@ -487,7 +504,8 @@ class Gateway:
         c = self.spec_cfg
         if self.stream is None:
             return
-        iargs = (int(c["nfft"]), L.WINDOW_CODES[c["window"]], L.AVERAGE_CODES[c["average"]],
+        avg_arg = L.AVERAGE_CODES[c["average"]] | ((1 << 16) if c["triggered"] else 0)
+        iargs = (int(c["nfft"]), L.WINDOW_CODES[c["window"]], avg_arg,
                  self._spectrum_count(self.stream.rate))
         r = await self._cmd(L.CMD_SPECTRUM_SET, args=(c["overlap"], SPECTRUM_PUBLISH_S), iargs=iargs)
         msg = r["reply"]
@@ -1099,7 +1117,7 @@ class Gateway:
     async def _spectrum_message(self, m):
         c = self.spec_cfg
         before = {k: c[k] for k in ("nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross",
-                                    "pair")}
+                                    "pair", "triggered")}
         if "nfft" in m:
             n = int(m["nfft"])
             if n & (n - 1) == 0 and 256 <= n <= 1 << 18:
@@ -1120,6 +1138,8 @@ class Gateway:
             c["cross"] = m["cross"]
         if "pair" in m:
             c["pair"] = [int(m["pair"][0]), int(m["pair"][1])]
+        if "triggered" in m:
+            c["triggered"] = bool(m["triggered"])
         changed = any(c[k] != before[k] for k in before)
         nfft_changed = c["nfft"] != before["nfft"]
         action = m.get("action")

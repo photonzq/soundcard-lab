@@ -527,5 +527,14 @@ check("log spectrum axis labels 20 Hz (1 = yes)", axLog.ticks.some(t => t.f === 
 check("RTA bands cover tightly from <=20 Hz to >=24000 Hz (1 = yes)",
       bands[0].flo <= 20 && bands[bands.length - 1].fhi >= 24000 ? 1 : 0, 1, 0);
 
+// ---- triggered spectrum checkbox -------------------------------------------------------------------------------------
+check("trigger with scope is unticked by default (0 = off)", elements["spec-triggered"].checked ? 1 : 0, 0, 0);
+elements["spec-triggered"].checked = true;
+fire("spec-triggered");
+const trigSpecMsg = sent.filter(m => m.type === "spectrum").pop();
+check("ticking trigger with scope sends triggered: true (1 = yes)",
+      trigSpecMsg && trigSpecMsg.triggered === true ? 1 : 0, 1, 0);
+check("spec-info notes triggered (1 = yes)", elements["spec-info"].textContent.includes("triggered") ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

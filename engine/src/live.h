@@ -40,6 +40,10 @@ struct Live {
     uint64_t max_trace_frames;
     // spectrum
     bool spectrum_on;
+    bool spectrum_triggered;
+    bool trig_spec_pending;
+    uint64_t trig_spec_start;
+    float* trig_spec_buf;      // max_nfft * channels
     Welch welch;
     bool welch_ready;
     SpectrumScaling scaling;
@@ -77,7 +81,9 @@ void live_scope_off(Live* L);
 
 // Spectrum: nfft at most max_nfft; channels in the configuration is replaced by the stream's. New settings or a
 // clear start the average again. min_publish_frames limits the publishing rate (0: every new segment).
-bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling, uint64_t min_publish_frames);
+// When triggered is true, segments are taken only on scope trigger events (nfft frames starting at the trace start).
+bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling, uint64_t min_publish_frames,
+                       bool triggered = false);
 void live_spectrum_clear(Live* L);
 void live_spectrum_off(Live* L);
 // The cross-spectrum of channels a and b as one more row of the spectrum (form CROSS_MAGNITUDE or CROSS_REAL), or

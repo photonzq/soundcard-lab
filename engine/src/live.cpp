@@ -27,9 +27,10 @@ bool live_init(Live* L, StreamViews* in, void* results, uint32_t scope_slot, uin
     // The reader's buffer holds what a poll can bring: the whole ring at most.
     if (!reader_init(&L->reader, in, in->ring.capacity)) return false;
     L->trace = static_cast<float*>(std::malloc(static_cast<size_t>(max_trace_frames) * L->channels * sizeof(float)));
+    L->trig_spec_buf = static_cast<float*>(std::malloc(static_cast<size_t>(max_nfft) * L->channels * sizeof(float)));
     L->bins = static_cast<double*>(std::malloc((max_nfft / 2 + 1) * sizeof(double)));
     L->cross = static_cast<double*>(std::malloc(2 * (max_nfft / 2 + 1) * sizeof(double)));
-    return L->trace && L->bins && L->cross;
+    return L->trace && L->trig_spec_buf && L->bins && L->cross;
 }
 
 bool live_lockin_init(Live* L, uint32_t lockin_slot) {
@@ -58,6 +59,7 @@ void live_free(Live* L) {
     std::free(L->lockin_out);
     reader_free(&L->reader);
     std::free(L->trace);
+    std::free(L->trig_spec_buf);
     std::free(L->bins);
     std::free(L->cross);
     if (L->welch_ready) welch_free(&L->welch);
@@ -78,7 +80,8 @@ bool live_set_scope(Live* L, const LiveScopeSettings* s) {
 void live_scope_arm(Live* L) { scope_arm(&L->scope); }
 void live_scope_off(Live* L) { L->scope_on = false; }
 
-bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling, uint64_t min_publish_frames) {
+bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling, uint64_t min_publish_frames,
+                       bool triggered) {
     if (cfg->nfft < 16 || cfg->nfft > L->max_nfft || cfg->hop == 0 || cfg->hop > cfg->nfft) return false;
     WelchConfig c = *cfg;
     c.channels = L->channels;
@@ -88,6 +91,8 @@ bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling,
     if (!L->welch_ready) return false;
     L->scaling = scaling;
     L->min_publish_frames = min_publish_frames;
+    L->spectrum_triggered = triggered;
+    L->trig_spec_pending = false;
     L->published_segments = 0;
     L->last_spectrum_end = 0;  // a restarted average publishes even over the same frames
     L->spectrum_on = true;
@@ -96,6 +101,7 @@ bool live_set_spectrum(Live* L, const WelchConfig* cfg, SpectrumScaling scaling,
 
 void live_spectrum_clear(Live* L) {
     if (L->welch_ready) welch_clear(&L->welch);
+    L->trig_spec_pending = false;
     L->published_segments = 0;
     L->last_spectrum_end = 0;
 }
@@ -336,7 +342,7 @@ uint32_t live_poll(Live* L) {
         const DataPiece* pc = &r.pieces[p];
         const sample_t* data = L->reader.buf + (pc->first_index - r.first_index) * ch;
         if (pc->after_break) L->last_break = pc->first_index;
-        if (L->spectrum_on && L->welch_ready) {
+        if (L->spectrum_on && L->welch_ready && !L->spectrum_triggered) {
             if (pc->after_break) welch_break(&L->welch);
             welch_feed(&L->welch, data, pc->frames, pc->first_index);
         }
@@ -346,6 +352,10 @@ uint32_t live_poll(Live* L) {
             if (scope_feed(&L->scope, data + tc, ch, pc->first_index, pc->frames, !pc->after_break, newest, &t)) {
                 publish_scope(L, &t);
                 ++published;
+                if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && !L->trig_spec_pending) {
+                    L->trig_spec_start = t.first_index;
+                    L->trig_spec_pending = true;
+                }
             }
         }
     }
@@ -353,9 +363,33 @@ uint32_t live_poll(Live* L) {
         if (scope_feed(&L->scope, nullptr, 1, newest, 0, true, newest, &t)) {
             publish_scope(L, &t);
             ++published;
+            if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && !L->trig_spec_pending) {
+                L->trig_spec_start = t.first_index;
+                L->trig_spec_pending = true;
+            }
         }
     }
-    if (L->spectrum_on && L->welch_ready && L->welch.segments > 0 &&
+    if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && L->trig_spec_pending) {
+        const uint32_t nfft = L->welch.cfg.nfft;
+        if (newest >= L->trig_spec_start + nfft) {
+            L->trig_spec_pending = false;
+            const bool broken = (L->last_break != UINT64_MAX && L->last_break > L->trig_spec_start &&
+                                 L->last_break < L->trig_spec_start + nfft);
+            if (!broken) {
+                const uint64_t K = L->in->hdr->largest_write_frames;
+                LossyCopy c = ring_copy_lossy(&L->in->ring, L->trig_spec_start, nfft, K, L->trig_spec_buf);
+                if (c.frames == nfft && c.first_index == L->trig_spec_start) {
+                    welch_break(&L->welch);
+                    welch_feed(&L->welch, L->trig_spec_buf, nfft, L->trig_spec_start);
+                    if (L->welch.segments > 0) {
+                        publish_spectrum(L);
+                        ++published;
+                    }
+                }
+            }
+        }
+    }
+    if (L->spectrum_on && L->welch_ready && !L->spectrum_triggered && L->welch.segments > 0 &&
         (L->welch.segments != L->published_segments || L->welch.cfg.average == AVG_NONE) &&
         L->welch.acc_end_index != L->last_spectrum_end &&
         (L->min_publish_frames == 0 || L->welch.acc_end_index >= L->last_spectrum_end + L->min_publish_frames)) {
