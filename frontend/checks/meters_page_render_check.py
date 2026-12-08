@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import page_render_check as prc  # noqa: E402
-from aiohttp import ClientSession  # noqa: E402
+from aiohttp import ClientError, ClientSession  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8")  # the page writes negative numbers with the minus sign U+2212
 
@@ -61,6 +61,22 @@ async def run(args, out):
             await cdp.call(method)
         await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
                        deviceScaleFactor=1, mobile=False)
+        # The gateway prints its address before its web server listens; Edge would keep its error page after a
+        # navigation that finds nothing, so the page is asked for only once the server answers.
+        t0 = time.monotonic()
+        while True:
+            try:
+                async with http.get(f"http://127.0.0.1:{args.port}/meters") as resp:
+                    if resp.status == 200:
+                        break
+            except (OSError, ClientError):
+                pass
+            if time.monotonic() - t0 > 30:
+                prc.check("the gateway serves /meters within 30 s", False, "no answer")
+                task.cancel()
+                return
+            await asyncio.sleep(0.3)
+        print(f"  the gateway answered /meters after {time.monotonic() - t0:.1f} s")
         await cdp.call("Page.navigate", url=f"http://127.0.0.1:{args.port}/meters")
         await asyncio.sleep(4.0)
         # The page must be the Meters page: on Edge's error page (a gateway that did not start, or another one on the
