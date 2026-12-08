@@ -14,6 +14,7 @@
 #include <cstdint>
 
 #include "lockin.h"
+#include "meters.h"
 #include "results_layout.h"
 #include "spectrum.h"
 #include "stream_reader.h"
@@ -65,6 +66,10 @@ struct Live {
     bool lockin_break_pending;  // the next block of the lock-in stream starts a session
     uint64_t lockin_last_snapshot;
     uint64_t lockin_refused;     // outputs that did not fit because a reader held the lock-in stream
+    // meters (meters.h)
+    bool meters_on;
+    MeterBank meters;
+    uint32_t meters_slot;
 };
 
 // The results slots must exist in the mapping: scope_slot of kind RES_SCOPE with max_points >= the largest
@@ -102,11 +107,19 @@ inline LockinBank* live_lockin(Live* L) { return &L->lockin; }
 void live_lockin_stream(Live* L, StreamViews* stream, const char* name, uint32_t generation);
 void live_lockin_snapshot(Live* L);  // publish the snapshot now (after a settings change)
 
+// The meters (interfaces.md, Section 19): live_meters_init sets up the bank for the stream (once, after live_init),
+// with the update interval interval_s; live_poll then feeds every continuous piece to it and publishes the last
+// completed interval in slot meters_slot (kind RES_METERS). live_meters_set changes the interval or switches the
+// meters off (interval_s <= 0) and on again; live_meters_reset starts Leq, the largest levels and the holds again.
+bool live_meters_init(Live* L, uint32_t meters_slot, double interval_s);
+void live_meters_set(Live* L, double interval_s);
+void live_meters_reset(Live* L);
+
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
 
 // Results of a capture stream, including the completed FRA run.
-constexpr uint32_t kLiveSlots = 5;
+constexpr uint32_t kLiveSlots = 6;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls;
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
@@ -116,4 +129,5 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[2] = {RES_LOCKIN, stream_slot, kLockinRows, 2 * kLockinColumns, "lockin"};
     out[kFraResultSlot] = {RES_RESPONSE, stream_slot, kFraRows, kFraMaxPoints, "fra"};
     out[kImpulseSlot] = {RES_IMPULSE, stream_slot, 1, kImpulseMaxFrames, "impulse"};
+    out[kMetersSlot] = {RES_METERS, stream_slot, channels, kMeterColumns, "meters"};
 }

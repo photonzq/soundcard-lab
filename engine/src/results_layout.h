@@ -26,11 +26,14 @@ constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
-                             RES_IMPULSE = 5 };
+                             RES_IMPULSE = 5, RES_METERS = 6 };
 constexpr uint32_t kFraMaxPoints = 128;
 constexpr uint32_t kFraRows = 6;
 constexpr uint32_t kFraResultSlot = 3;
 constexpr uint32_t kImpulseSlot = 4;
+// RES_METERS (slot 5): one row of kMeterColumns float32 values per input channel (meters.h, MeterColumn), the
+// last completed update interval; first_index and end_index give its span (interfaces.md, Section 19).
+constexpr uint32_t kMetersSlot = 5;
 constexpr uint32_t kImpulseMaxFrames = 524288;
 
 // RES_RESPONSE metadata at byte 152 of ResultBuffer, followed by the usual float32 rows.

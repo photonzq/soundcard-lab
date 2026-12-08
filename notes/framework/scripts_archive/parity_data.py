@@ -13,7 +13,8 @@ section or file):
   QA40x .............................. speclab_scope_qa40x_findings.md
   Open Sound Meter, Friture, HiFiScan,
   MATAA .............................. open_source_analysers_findings.md
-The status of this program follows the engine and front end as committed up to 9b6898f.
+The status of this program follows the engine and front end as committed up to 83347a6, with the meters of
+Section 23 (the true-RMS voltmeter and the sound level meter, in full-scale units until the calibration exists).
 """
 
 PROGRAM_GROUPS = [
@@ -34,8 +35,8 @@ AREAS = [
         ("Zoom FFT or chosen frequencies",       "Y N P N  P P N N N  Y N P  N N N P", "T"),
         ("Spectrogram or waterfall",             "Y P Y Y  Y Y Y Y N  Y Y N  Y Y N Y", "B"),
         ("Frequency counter",                    "Y N Y Y  P P Y P N  Y P P  N P N N", "B"),
-        ("True-RMS voltmeter",                   "Y Y Y P  Y P Y N N  N P Y  P P N P", "T"),
-        ("Sound level meter",                    "Y Y Y Y  P P P Y N  N N P  P N N N", "T"),
+        ("True-RMS voltmeter",                   "Y Y Y P  Y P Y N N  N P Y  P P N P", "B"),
+        ("Sound level meter",                    "Y Y Y Y  P P P Y N  N N P  P N N N", "B"),
     ]),
     ("Generator", [
         ("Waveforms and noise",                  "Y Y Y Y  Y Y Y P P  Y Y P  P P P Y", "B"),
@@ -87,7 +88,7 @@ AREAS = [
     ]),
     ("Calibration, data, automation", [
         ("Calibration in volts",                 "Y Y Y Y  Y Y Y P N  Y P Y  P N N Y", "T"),
-        ("Recording, offline analysis",          "Y P Y Y  Y Y Y P P  Y P Y  P N N Y", "T"),
+        ("Recording, offline analysis",          "Y P Y Y  Y Y Y P P  Y P Y  P N N Y", "B"),
         ("Export and import of results",         "Y Y Y Y  Y Y Y Y P  Y P Y  Y N P Y", "B"),
         ("Automation interface",                 "N N Y P  Y Y Y Y N  Y N Y  Y N P Y", "E"),
         ("Simulated input",                      "Y N N N  Y P Y P N  Y Y N  N N N P", "B"),

@@ -17,9 +17,9 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Helper library | `engine/src/shm_access.cpp`, built as `shm_access.dll` | Atomic loads, stores, fetch-and-add and compare-and-swap for the counters in shared memory; whether a client could do without it is examined in `notes/framework/interfaces.md`, Section 7.1 |
 | Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour) |
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
-| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), and the generator page `generator.html` with `generator.js` |
+| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, and the Meters page `meters.html` with `meters.js` |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `meters_page_check.js`, `meters_page_render_check.py` |
 
 ## Running it
 
@@ -208,6 +208,26 @@ Settings are shared by every page of one gateway, so a generator page beside the
 The gateway gives every page its own queue of messages and never waits for one: a page that stops reading misses
 only its own messages and is closed after 5 s.
 
+## The Meters page
+
+`http://127.0.0.1:8765/meters`, linked from every page's header, shows readings as small panels in a grid
+(`notes/framework/interfaces.md`, Section 19). The engine computes the meters on every frame of every input channel
+and publishes one row per channel at each update interval; the gateway forwards them.
+
+- **Panels**: each shows one reading of one channel in a large number with its unit. The gear button opens its
+  settings (channel, unit, the weighting and time weighting of a sound level, digits, a line of the recent history),
+  the cross closes it, and dragging moves it. The layout and the interval are kept by the browser.
+- **Readings**: RMS and AC RMS (dBFS, a full-scale sine reading 0 dBFS, or FS), DC, maximum, minimum, peak to peak,
+  peak and peak hold, crest factor, and the sound level with A, C or Z weighting and Fast, Slow, Leq or the largest
+  Fast level, all from the engine; the peak frequency, THD, THD+N, SNR and the frequency from crossings from the
+  gateway's measurements, which follow the main page's spectrum and scope settings.
+- **Toolbar**: Add meter (channel and reading), the update interval (50 ms to 1 s), Reset Leq and holds, Default
+  panels (RMS, LAF, peak to peak and peak frequency of channel 1), and a line with the channels, the interval and the
+  time Leq has integrated.
+
+The levels are in dB relative to full scale until a calibration exists. The A and C filters follow the analytic
+curves within 0.7 dB up to 12.5 kHz at 48 kHz and within 0.16 dB at 96 kHz; at 48 kHz they read 3 dB low at 16 kHz.
+
 ## Checks
 
 Build the optional `layout_dump` target before running the layout check from the repository root.
@@ -313,6 +333,23 @@ node frontend\checks\record_page_check.js
 
 runs `record.js` in Node with stand-ins and checks the messages its controls send, the fields shown for each length,
 the lists of running and finished recordings, and the error line.
+
+```powershell
+node frontend\checks\meters_page_check.js
+```
+
+runs `plot.js` and `meters.js` in Node against a stand-in document and checks the default panels, the messages the
+page sends, each reading and unit against the meters and readout messages it is fed, adding, setting, closing and
+moving panels, the history line, and the layout restored after a reload.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\meters_page_render_check.py --silent
+```
+
+starts the engine (input only) and the gateway, opens the Meters page in a headless Edge, and checks that the meters
+arrive at the interval set and advance with the capture, that each channel's values agree with one another, that a
+panel shows the newest value as the page formats it, that a new interval and a reset reach the engine, and that no
+JavaScript error occurs; it saves screenshots. Nothing is played.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\end_to_end_check.py --silent

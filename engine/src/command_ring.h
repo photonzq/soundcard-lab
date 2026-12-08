@@ -53,6 +53,8 @@ enum CommandCode : uint32_t {
     CMD_FRA_STATUS = 72,
     CMD_FRA_SWEEP_START = 73,
     CMD_RESUME = 74,
+    CMD_METERS_SET = 80,    // args[0]: update interval in seconds (> 0, on), or <= 0 (off); Section 19
+    CMD_METERS_RESET = 81,  // start Leq, the largest levels and the holds again
     CMD_SHUTDOWN = 99,
 };
 

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound card meters</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+/* Layout only: the panels' grid, the value's size and the panel's parts (notes/framework/interfaces.md, Section 19). */
+main.meters-main { flex-direction: column; overflow-y: auto; }
+.meter-tools { flex: none; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.meter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; align-content: start;
+    align-items: start; }
+.meter { display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.meter.dragging { opacity: 0.4; }
+.meter-head { display: flex; align-items: center; gap: 4px; cursor: grab; }
+.meter-head .meter-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meter-value { font-size: 32px; line-height: 40px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meter-value .unit { font-size: 16px; margin-left: 6px; }
+.meter canvas { flex: none; width: 100%; height: 40px; }
+.meter-settings { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; margin-top: 4px; }
+</style>
+</head>
+<body>
+<header>
+    <h1>Sound card meters</h1>
+    <span id="status" class="status-error">connecting to the gateway</span>
+    <nav class="page-links" aria-label="Pages">
+        <a href="/" target="scm-main">Scope and spectrum</a>
+        <a href="/generator" target="scm-generator">Generator</a>
+        <a href="/lockin" target="scm-lockin">Lock-in</a>
+        <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/meters" target="scm-meters">Meters</a>
+        <a href="/files" target="scm-files">Files</a>
+    </nav>
+    <div class="header-end">
+        <span id="hdr-output" class="small accent-text" role="status" hidden></span>
+        <span id="hdr-clip-in" class="small status-error clip-badge" role="status" hidden>Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge" role="status" hidden>Output clipping</span>
+        <button type="button" class="stop-engine">Stop output</button>
+        <span class="stop-message small" role="status"></span>
+    </div>
+</header>
+<main class="meters-main">
+    <div class="panel meter-tools">
+        <label for="mt-add-ch">Add</label>
+        <select id="mt-add-ch" aria-label="Channel of the new meter"></select>
+        <select id="mt-add-reading" aria-label="Reading of the new meter"></select>
+        <button type="button" id="mt-add">Add meter</button>
+        <label for="mt-interval">Update every</label>
+        <select id="mt-interval">
+            <option value="0.05">50 ms</option>
+            <option value="0.1" selected>100 ms</option>
+            <option value="0.2">200 ms</option>
+            <option value="0.5">500 ms</option>
+            <option value="1">1 s</option>
+        </select>
+        <button type="button" id="mt-reset">Reset Leq and holds</button>
+        <button type="button" id="mt-default">Default panels</button>
+        <span id="mt-info" class="small"></span>
+    </div>
+    <div id="mt-grid" class="meter-grid"></div>
+</main>
+<script src="/static/plot.js"></script>
+<script src="/static/meters.js"></script>
+<script src="/static/header.js"></script>
+</body>
+</html>

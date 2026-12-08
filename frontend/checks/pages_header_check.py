@@ -1,7 +1,8 @@
-"""The shared header on the five pages (notes/framework/interfaces.md, Section 8.3): loads /, /generator, /lockin, /fra
-and /files in a headless Microsoft Edge against the engine and the gateway (page_render_check.py's start-up, with its run()
-replaced), and checks on each page that the six links are there with the page's own marked, that Stop output sits to
-their right, that the header's indicators exist, and that no JavaScript error occurs; saves a screenshot of each page.
+"""The shared header on the six pages (notes/framework/interfaces.md, Section 8.3): loads /, /generator, /lockin, /fra,
+/meters and /files in a headless Microsoft Edge against the engine and the gateway (page_render_check.py's start-up,
+with its run() replaced), and checks on each page that the six links are there with the page's own marked, that Stop
+output sits to their right, that the header's indicators exist, and that no JavaScript error occurs; saves a
+screenshot of each page.
 With --silent the engine opens no output and nothing is played (the FRA page then waits for the audio streams).
 
     python frontend/checks/pages_header_check.py --silent [--port 8767] [--cdp-port 9333] [--out DIR]"""
@@ -15,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import page_render_check as prc  # noqa: E402
 from aiohttp import ClientSession  # noqa: E402
 
-PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "Lock-in"), ("/fra", "FRA"), ("/files", "Files")]
+PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "Lock-in"), ("/fra", "FRA"), ("/meters", "Meters"),
+         ("/files", "Files")]
 
 
 async def run(args, out):

@@ -82,6 +82,8 @@ static const char* command_code_name(uint32_t code) {
     case CMD_FRA_STATUS: return "FRA_STATUS";
     case CMD_FRA_SWEEP_START: return "FRA_SWEEP_START";
     case CMD_RESUME: return "RESUME";
+    case CMD_METERS_SET: return "METERS_SET";
+    case CMD_METERS_RESET: return "METERS_RESET";
     case CMD_SHUTDOWN: return "SHUTDOWN";
     default: return "UNKNOWN";
     }
@@ -581,6 +583,7 @@ int main(int argc, char** argv) {
     ScopeKeep scope = {};
     uint32_t lockin_stream_rate = 0;
     LockinKeep lockin_keep[kMaxDemods] = {};
+    double meters_interval = 0.1;  // the meters' update interval, kept across a reopen of the input (Section 19)
     // Set up the results mapping and the live processor for the input's slot; a reopened input gets new ones, under a
     // new name, which the gateway follows (it sets the scope and the spectrum again).
     auto live_attach = [&]() -> bool {
@@ -607,6 +610,8 @@ int main(int argc, char** argv) {
             lockin_stream_follow(&host, &live, &lockin_stream_rate);
             live_lockin_snapshot(&live);
         }
+        if (!live_meters_init(&live, kMetersSlot, meters_interval))  // the meters (Section 19)
+            std::printf("meters could not be set up\n");
         return true;
     };
     auto live_detach = [&]() {
@@ -1056,6 +1061,26 @@ int main(int argc, char** argv) {
                                                                          : "demodulator set");
                 break;
             }
+            case CMD_METERS_SET: {
+                if (!live_ready || live.meters.fs <= 0.0) {
+                    fail(r, &status, 1, "no meters");
+                    break;
+                }
+                meters_interval = r->args[0];
+                live_meters_set(&live, meters_interval);
+                r->results[0] = live.meters_on ? live.meters.interval_s : 0.0;
+                r->results[1] = static_cast<double>(live.meters.interval_frames);
+                reply(r, 0, live.meters_on ? "meters on" : "meters off");
+                break;
+            }
+            case CMD_METERS_RESET:
+                if (!live_ready || live.meters.fs <= 0.0) {
+                    fail(r, &status, 1, "no meters");
+                    break;
+                }
+                live_meters_reset(&live);
+                reply(r, 0, "meters reset");
+                break;
             case CMD_LOCKIN_OFF:
             case CMD_LOCKIN_AUTOPHASE:
             case CMD_LOCKIN_RESET: {

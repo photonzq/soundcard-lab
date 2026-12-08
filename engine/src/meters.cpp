@@ -1,0 +1,214 @@
+// Meters of a capture stream (meters.h).
+#include "meters.h"
+
+#include <cmath>
+#include <complex>
+#include <cstring>
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kF1 = 20.598997, kF2 = 107.65265, kF3 = 737.86223, kF4 = 12194.217;
+constexpr double kTauFast = 0.125, kTauSlow = 1.0;
+
+// The z-plane pole of a real analog pole at s = -2 pi f by the bilinear transform, prewarped to fw when fw > 0.
+double z_pole(double fs, double f, double fw) {
+    const double a = 2.0 * kPi * f;
+    double c = 2.0 * fs;
+    if (fw > 0.0) {
+        const double w = 2.0 * kPi * fw;
+        c = w / std::tan(w / (2.0 * fs));
+    }
+    return (c - a) / (c + a);
+}
+
+// A biquad with zeros z1, z2 and poles p1, p2 (all real), unit gain factor.
+MeterBiquad biquad(double z1, double z2, double p1, double p2) {
+    MeterBiquad b;
+    b.b0 = 1.0;
+    b.b1 = -(z1 + z2);
+    b.b2 = z1 * z2;
+    b.a1 = -(p1 + p2);
+    b.a2 = p1 * p2;
+    b.s1 = b.s2 = 0.0;
+    return b;
+}
+
+std::complex<double> response(const MeterBiquad* q, int n, double fs, double f) {
+    const std::complex<double> z1 = std::polar(1.0, -2.0 * kPi * f / fs);
+    const std::complex<double> z2 = z1 * z1;
+    std::complex<double> h = 1.0;
+    for (int i = 0; i < n; ++i)
+        h *= (q[i].b0 + q[i].b1 * z1 + q[i].b2 * z2) / (1.0 + q[i].a1 * z1 + q[i].a2 * z2);
+    return h;
+}
+
+// The A (n = 3) or C (n = 2) weighting as biquads, normalised to 1 at 1 kHz.
+int design(double fs, MeterWeighting w, MeterBiquad* q) {
+    const double p1 = z_pole(fs, kF1, 0.0);
+    const double p4 = z_pole(fs, kF4, kF4);
+    int n = 0;
+    if (w == MW_A) {
+        q[0] = biquad(1.0, 1.0, p1, p1);
+        q[1] = biquad(1.0, 1.0, z_pole(fs, kF2, 0.0), z_pole(fs, kF3, 0.0));
+        q[2] = biquad(-1.0, -1.0, p4, p4);
+        n = 3;
+    } else if (w == MW_C) {
+        q[0] = biquad(1.0, 1.0, p1, p1);
+        q[1] = biquad(-1.0, -1.0, p4, p4);
+        n = 2;
+    }
+    if (n > 0) {
+        const double g = 1.0 / std::abs(response(q, n, fs, 1000.0));
+        q[0].b0 *= g;
+        q[0].b1 *= g;
+        q[0].b2 *= g;
+    }
+    return n;
+}
+
+inline double run(MeterBiquad* q, double x) {
+    const double y = q->b0 * x + q->s1;
+    q->s1 = q->b1 * x - q->a1 * y + q->s2;
+    q->s2 = q->b2 * x - q->a2 * y;
+    return y;
+}
+
+void start_interval(MeterBank* m) {
+    m->interval_n = 0;
+    m->interval_break = false;
+    for (uint32_t c = 0; c < m->channels; ++c) {
+        MeterChannel* k = &m->ch[c];
+        k->sum = k->sumsq = k->peak = 0.0;
+        k->mx = -1e300;
+        k->mn = 1e300;
+        k->clipped = false;
+    }
+}
+
+void finish_interval(MeterBank* m) {
+    const double n = static_cast<double>(m->interval_n);
+    const double secs = static_cast<double>(m->leq_frames) / m->fs;
+    for (uint32_t c = 0; c < m->channels; ++c) {
+        MeterChannel* k = &m->ch[c];
+        float* r = &m->row[c * kMeterColumns];
+        std::memset(r, 0, kMeterColumns * sizeof(float));
+        const double mean = k->sum / n;
+        const double ms = k->sumsq / n;
+        const double rms = std::sqrt(ms);
+        r[MC_FLAGS] = static_cast<float>(1 + (m->interval_break ? 2 : 0) + (k->clipped ? 4 : 0));
+        r[MC_RMS] = static_cast<float>(rms);
+        r[MC_MEAN] = static_cast<float>(mean);
+        r[MC_AC_RMS] = static_cast<float>(std::sqrt(std::fmax(ms - mean * mean, 0.0)));
+        r[MC_PEAK] = static_cast<float>(k->peak);
+        r[MC_MAX] = static_cast<float>(k->mx);
+        r[MC_MIN] = static_cast<float>(k->mn);
+        r[MC_PKPK] = static_cast<float>(k->mx - k->mn);
+        r[MC_CREST] = rms > 0.0 ? static_cast<float>(k->peak / rms) : 0.0f;
+        for (int w = 0; w < 3; ++w) {
+            r[MC_LZF + 2 * w] = meters_level(k->ms_fast[w]);
+            r[MC_LZS + 2 * w] = meters_level(k->ms_slow[w]);
+            r[MC_LZEQ + w] = m->leq_frames ? meters_level(k->leq_sum[w] / static_cast<double>(m->leq_frames))
+                                           : kMeterNoLevel;
+            r[MC_LZFMAX + w] = meters_level(k->max_fast[w]);
+        }
+        r[MC_PEAK_HOLD] = static_cast<float>(k->peak_hold);
+        r[MC_MAX_HOLD] = static_cast<float>(k->max_hold);
+        r[MC_MIN_HOLD] = static_cast<float>(k->min_hold);
+        r[MC_LEQ_SECONDS] = static_cast<float>(secs);
+        r[MC_INTERVAL_S] = static_cast<float>(n / m->fs);
+    }
+    ++m->completed;
+}
+
+}  // namespace
+
+float meters_level(double ms) {
+    return ms > 0.0 ? static_cast<float>(10.0 * std::log10(2.0 * ms)) : kMeterNoLevel;
+}
+
+double meters_weighting_gain(double fs, MeterWeighting w, double f) {
+    MeterBiquad q[3];
+    const int n = design(fs, w, q);
+    return n ? std::abs(response(q, n, fs, f)) : 1.0;
+}
+
+bool meters_init(MeterBank* m, double fs, uint32_t channels, double interval_s) {
+    std::memset(m, 0, sizeof(*m));
+    if (fs <= 0.0 || channels == 0 || channels > kMeterMaxChannels) return false;
+    m->fs = fs;
+    m->channels = channels;
+    m->k_fast = 1.0 - std::exp(-1.0 / (fs * kTauFast));
+    m->k_slow = 1.0 - std::exp(-1.0 / (fs * kTauSlow));
+    for (uint32_t c = 0; c < channels; ++c) {
+        design(fs, MW_A, m->ch[c].a);
+        design(fs, MW_C, m->ch[c].c);
+    }
+    meters_set_interval(m, interval_s);
+    meters_reset(m);
+    return true;
+}
+
+void meters_set_interval(MeterBank* m, double interval_s) {
+    if (!(interval_s >= 0.001)) interval_s = 0.1;
+    m->interval_s = interval_s;
+    m->interval_frames = static_cast<uint64_t>(std::llround(interval_s * m->fs));
+    if (m->interval_frames < 1) m->interval_frames = 1;
+    start_interval(m);
+}
+
+void meters_reset(MeterBank* m) {
+    m->leq_frames = 0;
+    for (uint32_t c = 0; c < m->channels; ++c) {
+        MeterChannel* k = &m->ch[c];
+        for (int w = 0; w < 3; ++w) {
+            k->leq_sum[w] = 0.0;
+            k->max_fast[w] = 0.0;
+        }
+        k->peak_hold = 0.0;
+        k->max_hold = -1e300;
+        k->min_hold = 1e300;
+    }
+}
+
+uint32_t meters_feed(MeterBank* m, const sample_t* x, uint64_t first_index, uint64_t frames, bool after_break) {
+    uint32_t done = 0;
+    if (after_break) m->interval_break = true;
+    const uint32_t ch = m->channels;
+    for (uint64_t i = 0; i < frames; ++i) {
+        for (uint32_t c = 0; c < ch; ++c) {
+            MeterChannel* k = &m->ch[c];
+            const double v = static_cast<double>(x[i * ch + c]);
+            const double av = std::fabs(v);
+            k->sum += v;
+            k->sumsq += v * v;
+            if (av > k->peak) k->peak = av;
+            if (v > k->mx) k->mx = v;
+            if (v < k->mn) k->mn = v;
+            if (av >= 1.0) k->clipped = true;
+            double ya = v;
+            for (int j = 0; j < 3; ++j) ya = run(&k->a[j], ya);
+            double yc = v;
+            for (int j = 0; j < 2; ++j) yc = run(&k->c[j], yc);
+            const double sq[3] = {v * v, ya * ya, yc * yc};
+            for (int w = 0; w < 3; ++w) {
+                k->ms_fast[w] += m->k_fast * (sq[w] - k->ms_fast[w]);
+                k->ms_slow[w] += m->k_slow * (sq[w] - k->ms_slow[w]);
+                k->leq_sum[w] += sq[w];
+                if (k->ms_fast[w] > k->max_fast[w]) k->max_fast[w] = k->ms_fast[w];
+            }
+            if (av > k->peak_hold) k->peak_hold = av;
+            if (v > k->max_hold) k->max_hold = v;
+            if (v < k->min_hold) k->min_hold = v;
+        }
+        ++m->leq_frames;
+        if (++m->interval_n >= m->interval_frames) {
+            finish_interval(m);
+            m->published_end = first_index + i + 1;
+            ++done;
+            start_interval(m);
+        }
+    }
+    m->next_index = first_index + frames;
+    return done;
+}

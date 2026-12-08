@@ -1,0 +1,135 @@
+"""The Meters page (notes/framework/interfaces.md, Section 19) in a headless Microsoft Edge against the engine and the
+gateway (page_render_check.py's start-up, with its run() replaced). It checks that the engine's meters reach the page
+at the interval set, that each channel's values agree with one another (ac rms, peak to peak, crest factor, holds),
+that a panel shows the newest value as the page formats it, that a new interval and a reset reach the engine, and
+that no JavaScript error occurs; it saves screenshots. Whatever the input hears is measured: the checks hold for any
+signal, so that nothing has to be played (--silent opens no output).
+
+    python frontend/checks/meters_page_render_check.py --silent [--port 8767] [--cdp-port 9333] [--out DIR]"""
+import asyncio
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import page_render_check as prc  # noqa: E402
+from aiohttp import ClientSession  # noqa: E402
+
+sys.stdout.reconfigure(encoding="utf-8")  # the page writes negative numbers with the minus sign U+2212
+
+
+def check(name, value, reference, tolerance):
+    err = abs(value - reference)
+    prc.check(name, err <= tolerance, f"value {value:.6g}, reference {reference:.6g}, error {err:.3g}, tolerance {tolerance:.3g}")
+
+
+# The newest meters message and, read in the same turn of the page's event loop, what the first panel shows.
+SNAP = """JSON.stringify({m: lastMeters, first: document.querySelector('#mt-grid .meter .num').textContent,
+  firstTitle: document.querySelector('#mt-grid .meter .meter-title').textContent,
+  panels: document.querySelectorAll('#mt-grid .meter').length, info: document.getElementById('mt-info').textContent})"""
+
+
+async def snap(cdp):
+    return json.loads(await cdp.js(SNAP))
+
+
+async def run(args, out):
+    async with ClientSession() as http:
+        t0 = time.monotonic()
+        while True:
+            try:
+                targets = await (await http.get(f"http://127.0.0.1:{args.cdp_port}/json/list")).json()
+                page = next(t for t in targets if t.get("type") == "page")
+                break
+            except (OSError, StopIteration, ValueError):
+                if time.monotonic() - t0 > 20:
+                    raise
+                await asyncio.sleep(0.3)
+        ws = await http.ws_connect(page["webSocketDebuggerUrl"], max_msg_size=64 * 1024 * 1024)
+        cdp = prc.Cdp(ws)
+        task = asyncio.create_task(cdp.pump())
+        for method in ("Runtime.enable", "Log.enable", "Page.enable"):
+            await cdp.call(method)
+        await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
+                       deviceScaleFactor=1, mobile=False)
+        await cdp.call("Page.navigate", url=f"http://127.0.0.1:{args.port}/meters")
+        await asyncio.sleep(4.0)
+        await cdp.js("localStorage.removeItem('scm.meters.v1'); document.getElementById('mt-default').click()")
+        await asyncio.sleep(1.0)
+
+        print("meters arrive")
+        s = await snap(cdp)
+        m = s["m"]
+        prc.check("the page has received meters", m is not None and len(m["channels"]) >= 1,
+                  f"{len(m['channels'])} channels" if m else "none")
+        if m is None:
+            task.cancel()
+            return
+        fs = m["sample_rate"]
+        check("interval of the newest result (s)", m["interval_s"], 0.1, 1e-9)
+        check("its frames span the interval (s)", (m["end_index"] - m["first_index"]) / fs, 0.1, 1.0 / fs)
+        t_a, e_a, leq_a = time.monotonic(), m["end_index"], m["channels"][0]["leq_seconds"]
+        await asyncio.sleep(3.0)
+        s = await snap(cdp)
+        m = s["m"]
+        dt = time.monotonic() - t_a
+        check("capture time advanced by the meters over 3 s of wall time (s)", (m["end_index"] - e_a) / fs, dt, 0.4)
+        check("Leq's integration time advanced by the same (s)", m["channels"][0]["leq_seconds"] - leq_a, dt, 0.4)
+
+        print("each channel's values agree with one another")
+        for c, ch in enumerate(m["channels"]):
+            n = f"channel {c + 1}"
+            prc.check(f"{n}: valid, no break", ch["valid"] and not ch["break"], json.dumps({k: ch[k] for k in ("valid", "break", "clipped")}))
+            rms, mean = ch["rms"], ch["mean"]
+            tol = 1e-6 + 1e-5 * rms  # float32 values
+            check(f"{n}: ac rms from rms and mean (FS)", ch["ac_rms"], math.sqrt(max(rms * rms - mean * mean, 0.0)), 1e-3 * rms + 1e-6)
+            check(f"{n}: peak to peak is maximum minus minimum (FS)", ch["pkpk"], ch["max"] - ch["min"], tol)
+            check(f"{n}: peak is the larger magnitude of maximum and minimum (FS)", ch["peak"], max(abs(ch["max"]), abs(ch["min"])), tol)
+            if rms > 0:
+                check(f"{n}: crest factor is peak over rms", ch["crest"], ch["peak"] / rms, 1e-4 * ch["crest"])
+            prc.check(f"{n}: holds enclose the interval's values",
+                      ch["peak_hold"] >= ch["peak"] and ch["max_hold"] >= ch["max"] and ch["min_hold"] <= ch["min"],
+                      f"peak {ch['peak']:.4g} <= {ch['peak_hold']:.4g}, max {ch['max']:.4g} <= {ch['max_hold']:.4g}, "
+                      f"min {ch['min']:.4g} >= {ch['min_hold']:.4g}")
+            lv = ch["levels"]
+            prc.check(f"{n}: Leq and Fast max are levels or none for silence",
+                      all(lv[k] is None or (-400 < lv[k] < 10) for k in lv), json.dumps(lv))
+            if lv["zfmax"] is not None and lv["zf"] is not None:
+                prc.check(f"{n}: the largest Z Fast level is at least the present one", lv["zfmax"] >= lv["zf"] - 1e-4,
+                          f"max {lv['zfmax']:.3f}, now {lv['zf']:.3f} dB")
+        rms0 = m["channels"][0]["rms"]
+        want = "–" if rms0 <= 0 else f"{20 * math.log10(rms0 * math.sqrt(2)):.2f}".replace("-", "−")
+        prc.check("the first panel shows channel 1's newest rms in dBFS as the page formats it",
+                  s["firstTitle"] == "Ch 1 · RMS" and s["first"] == want, f"'{s['first']}' against '{want}'")
+        prc.check("the four default panels", s["panels"] == 4, str(s["panels"]))
+        await cdp.shot(out / "meters_default.png")
+
+        print("interval and reset")
+        await cdp.js(f"{prc.SET}('mt-interval', '0.5')")
+        await asyncio.sleep(1.5)
+        m = (await snap(cdp))["m"]
+        check("after choosing 500 ms, the interval of the newest result (s)", m["interval_s"], 0.5, 1e-9)
+        check("and its frames span 500 ms (s)", (m["end_index"] - m["first_index"]) / fs, 0.5, 1.0 / fs)
+        await cdp.js("document.getElementById('mt-reset').click()")
+        await asyncio.sleep(1.2)
+        m = (await snap(cdp))["m"]
+        prc.check("after Reset, Leq integrates from the reset (under 1.5 s)", m["channels"][0]["leq_seconds"] < 1.5,
+                  f"{m['channels'][0]['leq_seconds']:.2f} s")
+
+        print("panels")
+        await cdp.js("document.getElementById('mt-add-reading').value = 'level'; document.getElementById('mt-add').click();"
+                     "document.querySelector('#mt-grid .meter:last-child .meter-set').click()")
+        await asyncio.sleep(1.2)
+        s = await snap(cdp)
+        prc.check("Add meter: a fifth panel", s["panels"] == 5, str(s["panels"]))
+        await cdp.shot(out / "meters_added.png")
+        prc.check("no JavaScript errors", not cdp.errors, "; ".join(cdp.errors[:3]))
+        await cdp.js("localStorage.removeItem('scm.meters.v1')")
+        task.cancel()
+
+
+prc.run = run
+if __name__ == "__main__":
+    sys.exit(prc.main())

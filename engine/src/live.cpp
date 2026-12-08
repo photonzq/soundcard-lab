@@ -332,6 +332,48 @@ static void lockin_piece(Live* L, const sample_t* data, const DataPiece* pc) {
     L->lockin_break_pending = false;
 }
 
+// Publish the meters' last completed interval: one row per channel (meters.h, MeterColumn).
+static void publish_meters(Live* L) {
+    const MeterBank* m = &L->meters;
+    ResultBuffer* b = results_begin(L->res, L->meters_slot);
+    std::memcpy(results_values(b), m->row, sizeof(float) * m->channels * kMeterColumns);
+    b->kind = RES_METERS;
+    b->channels = m->channels;
+    b->points = kMeterColumns;
+    b->flags = 0;
+    b->end_index = m->published_end;
+    const uint64_t n = m->interval_frames;
+    b->first_index = m->published_end > n ? m->published_end - n : 0;
+    b->sample_rate = L->fs;
+    b->dx = m->interval_s;
+    results_publish(L->res, L->meters_slot, b);
+}
+
+bool live_meters_init(Live* L, uint32_t meters_slot, double interval_s) {
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
+    if (meters_slot >= h->slot_count || h->slots[meters_slot].kind != RES_METERS ||
+        h->slots[meters_slot].max_channels < L->channels || h->slots[meters_slot].max_points < kMeterColumns)
+        return false;
+    if (!meters_init(&L->meters, L->fs, L->channels, interval_s > 0.0 ? interval_s : 0.1)) return false;
+    L->meters_slot = meters_slot;
+    L->meters_on = interval_s > 0.0;
+    return true;
+}
+
+void live_meters_set(Live* L, double interval_s) {
+    if (L->meters.fs <= 0.0) return;
+    if (interval_s > 0.0) {
+        meters_set_interval(&L->meters, interval_s);
+        L->meters_on = true;
+    } else {
+        L->meters_on = false;
+    }
+}
+
+void live_meters_reset(Live* L) {
+    if (L->meters.fs > 0.0) meters_reset(&L->meters);
+}
+
 uint32_t live_poll(Live* L) {
     uint32_t published = 0;
     ReadResult r = reader_poll(&L->reader);
@@ -347,6 +389,10 @@ uint32_t live_poll(Live* L) {
             welch_feed(&L->welch, data, pc->frames, pc->first_index);
         }
         if (L->lockin_on) lockin_piece(L, data, pc);
+        if (L->meters_on && meters_feed(&L->meters, data, pc->first_index, pc->frames, pc->after_break) > 0) {
+            publish_meters(L);
+            ++published;
+        }
         if (L->scope_on) {
             const uint32_t tc = L->scope_set.scope.trigger.channel;
             if (scope_feed(&L->scope, data + tc, ch, pc->first_index, pc->frames, !pc->after_break, newest, &t)) {

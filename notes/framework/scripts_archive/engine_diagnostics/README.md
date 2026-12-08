@@ -12,6 +12,7 @@ cmake --build --preset msvc-release --target diagnostics
 | `core_checks` | Checks ring buffers, ingest, generator and engine utilities with synthetic signals |
 | `command_checks` | Checks the command protocol and render-time generator changes |
 | `dsp_checks` | Checks spectrum, triggering, frequency response and lock-in calculations |
+| `meters_checks` | Checks the meter bank: weighting filters, levels, time weighting, Leq, holds and breaks |
 | `layout_dump` | Prints the compiled shared-memory layouts for client checks |
 | `device_lister` | Lists WASAPI endpoints and probes their supported formats and buffers |
 | `sysfx_tool` | Inspects and changes audio enhancements when explicitly requested |

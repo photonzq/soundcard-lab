@@ -42,6 +42,15 @@ the plan's Sections 20 and 21, in its own commit after e28679a: `scm_client/meas
 `gateway.py` that passes the spectrum's fundamental as the hint, `check_crossing_frequency` in
 `checks/processing_checks.py`, and the same hint in `checks/engine_results_check.py`.
 
+The meters of Section 19, made by the same line of work in its own commit: in the engine core, `meters.h` and
+`meters.cpp` (new), the meters in the live processor (`live.h`, `live.cpp`: `live_meters_init`, `live_meters_set`,
+`live_meters_reset`, a sixth results slot), `RES_METERS` and `kMetersSlot` in `results_layout.h` and `meters.cpp` in
+`engine/CMakeLists.txt`; in the command path, codes 80 and 81 in `command_ring.h` and `engine_main.cpp`; the
+diagnostic `meters_checks.cpp`; in the front end, `scm_client/meters.py` (new), the `meters` view, messages and route
+and the interval sent again to a new engine in `gateway.py`, the Meters page `web/meters.html` and `web/meters.js`
+(new), the checks `checks/meters_page_check.js` and `checks/meters_page_render_check.py` (new), and `/meters` among
+the pages of `checks/pages_header_check.py`.
+
 Windows' processing of the input (Section 17), made on the branch `input-processing-ui` and merged with the
 owner's commit 6b0b584 after it: in the engine executable, the input as a structure that can be reopened
 (`Input`, `input_open`, `input_reopen`), `--processing`, codes 60 to 62, the restore of the enhancements setting
@@ -392,7 +401,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 to 50) |
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone` or `mls`), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s) |
-| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `out_scope`, `out_spectrum` and `lockin` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
+| `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `out_scope`, `out_spectrum`, `lockin` and `meters` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`), `default_dir` |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message`, `level` |
@@ -401,6 +410,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
 | `output` | `mode` (`shared` or `exclusive`), `device` (an endpoint identifier; empty: the same one): code 64; the tone and the sources stop. Section 17.6 |
 | `devices` | `action`: `refresh` (code 63) |
+| `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81. The gateway keeps the interval and sends it again to an engine it finds later. Section 19 |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
 
@@ -408,6 +418,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 |---|---|---|
 | `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, the frequency played, `requested_freq_hz`, the frequency asked for, `lock_fft_bin`, `fft_bin`, the bin played while locked or null, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `input_message` (the engine's reply to the page's last `input` request), `output_message` (to the last `output` request), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
 | `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `history_s`, `history_frames` (the frames the history holds at the stream's rate, 0 before it is known), `history_kept` (the frames kept so far), `history_capped` (true when the frame cap shortens the history), `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply) |
+| `meters` | when the engine has published a newer result, at most at the gateway's update rate, to pages that show the `meters` view; with an interval shorter than the gateway's update period, only the newest interval is sent | `first_index`, `end_index` (the interval's capture indices), `sample_rate`, `interval_s`, `channels` (per input channel, from the row of Section 19.2: `rms`, `mean`, `ac_rms`, `peak`, `max`, `min`, `pkpk` (FS), `crest`, `peak_hold`, `max_hold`, `min_hold` (FS), `leq_seconds`, `interval_s`, `levels` with `zf`, `zs`, `af`, `as`, `cf`, `cs`, `zeq`, `aeq`, `ceq`, `zfmax`, `afmax`, `cfmax` (dB re a full-scale sine; `null` for a mean square of zero), `valid`, `break`, `clipped`) |
 | `out_readout` | five times a second, to pages that show `out_scope` or `out_spectrum` | `channels` (per output channel: the waveform measurements of Section 18 over the newest `seconds` of output, `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`, with `peak`, the largest magnitude; and from the preview's spectrum `tone_hz` and `tone_dbfs`, the strongest line above 10 Hz as for `peaks` below), `seconds` (0.5 once that much output has been read), `triggered`, `segments` (FFT frames in the average), `missed_frames` (output frames the gateway's reader lost), `bin_hz`, `enbw_bins`. The preview's settings travel in `state`, field `preview`: the fields of the `preview` message, with `open` (true while the gateway reads the output ring for a page), `rate` and `bin_hz` while it is open |
 | `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `noise_a_dbfs`, `snr_a_db`, `dynamic_range_db`, `dynamic_range_a_db`, `intermod` (None, or `method`, `f_low_hz`, `f_high_hz`, `level_low_dbfs`, `level_high_dbfs`, `imd_pct`, `imd_db`, `d2_pct`, `d3_pct`, `products` [`freq_hz`, `order`, `dbc`]), `band_hz`; Section 18) |
 
@@ -710,7 +721,7 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters |
 | 4 | `stream_slot` | 32-bit unsigned | The capture stream slot the results come from |
 | 8 | `offset` | 64-bit unsigned | Offset of the slot's control block from the start of the mapping |
 | 16 | `buffer_bytes` | 64-bit unsigned | Bytes of one buffer: 256 plus 4 × `max_channels` × `max_points`, rounded up to 64 |
@@ -1579,6 +1590,124 @@ reads 0.48 dB high, and a guard of 20 bins still leaves 0.33 dB: its far sidelob
 below the tone. The 4-term Blackman-Harris window needs the guard of $h$ bins to come within 0.02 dB. Noise, SNR and
 THD+N next to a strong tone are therefore measured with the 7-term window, and the levels of the lines, where the
 flat-top window's flat top matters, with either (`frontend/checks/processing_checks.py`).
+
+## 19. The meters
+
+A meter tells how large a signal is over time rather than over the span of one trace: the true rms value of every
+sample, the sound level with its frequency and time weighting, the equivalent level over minutes, and the largest
+values since a reset. The waveform measurements of Section 18 cover only the frames of the trace on view, so they are
+not meters. This section gives the interfaces of the meters, which the engine computes on every frame of every input
+channel; the design, the comparison with the other places they could run and the checks are in the framework plan's
+meters section. Built: the engine core's part (`engine/src/meters.h`, `meters.cpp` and the live processor), codes 80
+and 81, the gateway's forwarding and the Meters page at `/meters`.
+
+### 19.1 What the engine computes
+
+For each channel the engine sums over an update interval of $N = \mathrm{round}(f_s T)$ frames, where $f_s$ is the
+capture stream's sample rate and $T$ the interval set by code 80 (0.1 s at start-up). With $x_i$ the interval's
+samples in full-scale units (FS):
+
+| Quantity | Definition |
+|---|---|
+| rms | $\sqrt{\frac{1}{N}\sum_i x_i^2}$, the true rms value |
+| mean | $\bar{x} = \frac{1}{N}\sum_i x_i$ |
+| ac rms | $\sqrt{\frac{1}{N}\sum_i x_i^2 - \bar{x}^2}$, the rms value without the mean |
+| peak | $\max_i \lvert x_i \rvert$ |
+| maximum, minimum, peak to peak | $\max_i x_i$, $\min_i x_i$ and their difference |
+| crest factor | peak over rms, 0 when the rms value is 0 |
+
+The sound levels run on every sample, independently of the interval. The signal is weighted in frequency ($x_w = x$
+for the weighting Z, or the A or C filter below), squared and smoothed by an exponential time weighting with time
+constant $\tau$:
+
+$$
+\overline{x_w^2}[n] = \overline{x_w^2}[n-1] + k\left(x_w[n]^2 - \overline{x_w^2}[n-1]\right), \qquad k = 1 - e^{-1/(f_s \tau)},
+$$
+
+with $\tau = 0.125$ s for Fast and 1 s for Slow. A level is $L = 10 \log_{10}\left(2\,\overline{x_w^2}\right)$ in dB
+relative to full scale, so that a full-scale sine reads 0 dB, as the rms level of Section 18 does (the dBFS of AES17).
+The equivalent continuous level since the last reset is
+$L_\mathrm{eq} = 10 \log_{10}\left(\frac{2}{M} \sum_{n=1}^{M} x_w[n]^2\right)$ over the $M$ frames since the reset; the
+largest Fast level since the reset is the level of the largest Fast mean square reached. The holds keep the largest
+magnitude, the largest sample and the smallest sample since the reset. The level of a mean square of exactly zero is
+$-999$ in the result.
+
+The A and C weightings are the analytic curves of IEC 61672-1, Annex E, with the pole frequencies 20.598997,
+107.65265, 737.86223 and 12194.217 Hz, built as cascades of biquad sections: the poles below 1 kHz by the bilinear
+transform, the double pole at 12194.217 Hz by the bilinear transform prewarped to its own frequency, the zeros at 0 Hz
+at $z = 1$ and those at infinite frequency at $z = -1$, and the gain normalised to 1 at 1 kHz. Their deviation from
+the analytic curves depends on the sample rate only above a few kilohertz and is the same for A and C within 0.01 dB:
+
+| Sample rate | Largest deviation up to 12.5 kHz | At 16 kHz | At 20 kHz |
+|---|---|---|---|
+| 44.1 kHz | +0.85 dB (near 8.4 kHz) | $-4.17$ dB | $-19.33$ dB |
+| 48 kHz | +0.70 dB (near 8.3 kHz) | $-3.04$ dB | $-11.75$ dB |
+| 96 kHz | +0.16 dB (near 8.0 kHz) | $-0.48$ dB | $-1.36$ dB |
+
+Whether these lie within the tolerance limits of a class 1 or class 2 sound level meter has not been checked against
+the standard's table. The levels and amplitudes stay in full-scale units in the engine: a calibration of a channel
+(in volts or pascals) later adds one offset to every level of that channel and multiplies every amplitude by one
+factor, in the gateway or the page, and changes nothing here. A break in the capture stream (a session start) marks
+the interval that holds it; the filters and the averages run on across it.
+
+### 19.2 The meters slot
+
+The results mapping (Section 10) has a sixth slot, `meters` (slot 5), of kind 6, with `max_channels` equal to the
+stream's channels and `max_points` 32. A result holds one row of 32 float32 values per channel: `points` is 32,
+`first_index` and `end_index` are the capture indices of the interval, `sample_rate` is the stream's rate and `dx` the
+interval asked for, in seconds. The engine publishes one result at the end of each interval while the meters are on.
+
+| Column | Content |
+|---|---|
+| 0 | Flags: bit 0 valid, bit 1 the interval held a break in the data, bit 2 a sample reached full scale (magnitude 1) |
+| 1 to 8 | rms, mean, ac rms, peak, maximum, minimum, peak to peak (FS), crest factor |
+| 9 to 14 | $L_\mathrm{ZF}$, $L_\mathrm{ZS}$, $L_\mathrm{AF}$, $L_\mathrm{AS}$, $L_\mathrm{CF}$, $L_\mathrm{CS}$ at the end of the interval (dB re a full-scale sine) |
+| 15 to 17 | $L_\mathrm{Zeq}$, $L_\mathrm{Aeq}$, $L_\mathrm{Ceq}$ since the reset |
+| 18 to 20 | $L_\mathrm{ZFmax}$, $L_\mathrm{AFmax}$, $L_\mathrm{CFmax}$, the largest Fast levels since the reset |
+| 21 to 23 | Peak hold, maximum hold, minimum hold since the reset (FS) |
+| 24 | Time integrated since the reset (s) |
+| 25 | Length of this interval (s) |
+| 26 to 31 | Zero, room for later columns |
+
+The symbols follow IEC 61672-1: $L$, then the frequency weighting (A, C or Z), then the time weighting (F for Fast,
+S for Slow), with "eq" for the equivalent level and "max" for the largest. `frontend/scm_client/meters.py` decodes a
+result into the message of Section 8.
+
+### 19.3 Commands
+
+These codes extend the table of Section 5. The engine fails both with "no meters" while it has no live processor.
+
+| Code | Name | Target | Arguments | Results | Effect |
+|---|---|---|---|---|---|
+| 80 | `METERS_SET` | none | `args[0]` the interval (s); 0 or less switches the meters off; between 0 and 0.001 it is taken as 0.1 | `results[0]` the interval in force (s; 0 when off), `results[1]` its length in frames | Sets the interval and starts the current one again; Leq, the largest levels and the holds go on. The engine executable keeps the interval for an input it opens again |
+| 81 | `METERS_RESET` | none | none | none | Starts Leq, the largest Fast levels and the holds again |
+
+### 19.4 The Meters page
+
+The page `frontend/web/meters.html` with `meters.js`, served at `/meters` and linked from the shared header, shows
+the readings as small panels in a grid, in the manner of the numerical panels of laboratory instrument software. Each
+panel shows one reading of one channel in a large number with its unit, and optionally a line of its recent history
+(the newest 300 values, the newest at the right). The user adds a panel by channel and reading from the toolbar,
+closes it with its close button, sets it with its gear button (channel, unit, the weighting and time weighting of a
+sound level, the number of digits, the history line) and moves it by dragging. The layout and the interval are kept
+in the browser's local storage under `scm.meters.v1`; "Default panels" restores the four default panels (rms, $L_\mathrm{AF}$,
+peak to peak and peak frequency of channel 1), and "Reset Leq and holds" sends code 81.
+
+| Reading | Source | Units offered |
+|---|---|---|
+| RMS, AC RMS | The engine's meters | dBFS, $20 \log_{10}(\sqrt{2}\,x_\mathrm{rms})$; FS |
+| DC (mean), maximum, minimum, peak to peak | The engine's meters | FS |
+| Peak, peak hold | The engine's meters | FS; dBFS, $20 \log_{10}(\mathrm{peak})$ |
+| Crest factor | The engine's meters | ratio; dB |
+| Sound level: A, C or Z with Fast, Slow, Leq or Max (Fast) | The engine's meters | dBFS (dB re a full-scale sine) |
+| Peak frequency, THD, THD+N, SNR | The gateway's spectrum measurements in `readout` (Section 18) | Hz, %, %, dB |
+| Frequency from crossings | The gateway's waveform measurements in `readout` (Section 18) | Hz |
+
+The readings from `readout` follow the main page's spectrum and scope: the measurement band, the averaging and the
+trace span set there, and they stop when the main page stops its traces. A panel title uses the standard's symbols
+for a sound level ("Ch 1 · LAF") and spells the reading out in its tooltip. Checks: `frontend/checks/meters_page_check.js`
+runs the script in Node against a stand-in document; `meters_page_render_check.py` runs the page in a headless Edge
+against the engine and the gateway.
 
 ## References
 
