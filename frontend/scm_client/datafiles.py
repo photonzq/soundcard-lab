@@ -32,7 +32,12 @@ NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
 STREAM_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)_(?P<stream>input|output)\.(?P<ext>f32|blocks|json|wav)$")
 SIDE_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)\.(?P<ext>log|status\.json|stop)$")
 HISTORY = 20  # snapshots kept in memory
-LOCKIN_HISTORY_FRAMES = 100_000  # lock-in frames kept for download: the lock-in page's own strip-chart limit
+# The lock-in history kept for download: a length in seconds that the lock-in page sets (proposed by its owner; the
+# user has not chosen them), and a cap in frames so that a high output rate cannot exhaust memory (4 000 000 frames of
+# 16 float32 values and an index: 288 MB).
+LOCKIN_HISTORY_S = 600.0
+LOCKIN_HISTORY_RANGE_S = (10.0, 3600.0)
+LOCKIN_HISTORY_MAX_FRAMES = 4_000_000
 FORMATS = ("csv", "hdf5")
 
 
@@ -266,18 +271,39 @@ def write_snapshot(folder, snap, formats=("csv", "hdf5")):
 # ---- the newest frames of a stream ----------------------------------------------------------------------------------
 
 class StreamHistory:
-    """The newest `capacity` frames of a stream with their indices, in a ring, for a download of what a strip chart
-    shows. Frames that the reader missed leave a gap in the indices, so the times of a download keep it. A new stream
-    (another rate, or a first index below the last one kept) starts the history again."""
+    """The newest frames of a stream with their indices, in a ring, for a download of what a strip chart shows. Its
+    length is set in seconds; the ring holds round(seconds x rate) frames, at most `max_frames`, and is made when the
+    stream's rate is known. Frames that the reader missed leave a gap in the indices, so the times of a download keep
+    it. A new stream (another rate, or a first index below the last one kept) starts the history again; a new length
+    keeps the newest frames that fit."""
 
-    def __init__(self, capacity, channels):
-        self.capacity, self.channels = int(capacity), int(channels)
-        self.values = np.zeros((self.capacity, self.channels), dtype=np.float32)
-        self.index = np.zeros(self.capacity, dtype=np.int64)
+    def __init__(self, seconds, channels, max_frames):
+        self.seconds, self.channels, self.max_frames = float(seconds), int(channels), int(max_frames)
+        self.capacity = 0
+        self.values = np.zeros((0, self.channels), dtype=np.float32)
+        self.index = np.zeros(0, dtype=np.int64)
         self.clear()
 
     def clear(self):
         self.n, self.head, self.rate, self.end = 0, 0, None, None
+
+    def frames_for(self, rate):
+        return int(min(self.max_frames, max(1, round(self.seconds * rate))))
+
+    def _resize(self, capacity):
+        idx, v = self.frames()
+        keep = min(len(idx), capacity)
+        self.values = np.zeros((capacity, self.channels), dtype=np.float32)
+        self.index = np.zeros(capacity, dtype=np.int64)
+        self.values[:keep] = v[len(v) - keep:]
+        self.index[:keep] = idx[len(idx) - keep:]
+        self.capacity, self.n, self.head = capacity, keep, keep % capacity
+
+    def set_seconds(self, seconds):
+        """A new length; the newest frames that fit are kept."""
+        self.seconds = float(seconds)
+        if self.rate:
+            self._resize(self.frames_for(self.rate))
 
     def add(self, first, rate, data):
         data = np.asarray(data, dtype=np.float32)
@@ -285,6 +311,7 @@ class StreamHistory:
         if self.rate != rate or (self.end is not None and first < self.end):
             self.clear()
             self.rate = rate
+            self._resize(self.frames_for(rate))
         self.end = first + m  # the index after the newest frame, kept or not
         if m > self.capacity:  # only the newest frames of a batch longer than the ring
             first, data, m = first + m - self.capacity, data[-self.capacity:], self.capacity
@@ -296,6 +323,8 @@ class StreamHistory:
 
     def frames(self):
         """(indices, values frames x channels), the oldest first."""
+        if self.n == 0:
+            return self.index[:0], self.values[:0]
         order = (self.head - self.n + np.arange(self.n)) % self.capacity
         return self.index[order], self.values[order]
 
