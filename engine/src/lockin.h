@@ -1,0 +1,119 @@
+// The lock-in: a bank of demodulators on one capture stream (framework plan, Section 22; notes/framework/interfaces.md,
+// Section 16).
+//
+// Each demodulator takes one input channel a, or the difference a - b, multiplies it by the phasor of its reference at
+// harmonic h and phase offset phi_0, and filters:  Z = X + iY = sqrt(2) LP{ x exp(-i (h phi - phi_0')) },  so that |Z|
+// is the rms amplitude of the component. The reference phase comes from
+//   - a generator tone: its 64-bit phase at the output index n - Delta (Delta from lockin_set_delta);
+//   - a fixed oscillator: a 64-bit phase on the input index at a set frequency;
+//   - a PLL locked to a reference on an input channel (pll.h).
+// Phase convention: the generator's tones and the oscillators are sines of their phase, so for them X > 0, Y = 0 means
+// a component in phase with that sine; a PLL follows the cosine phase of its input, so X > 0, Y = 0 means a component
+// in phase with the reference input.
+//
+// The low-pass filter is 1 to 4 cascaded first-order sections of time constant tau (alpha = 1 - exp(-1 / (fs tau))),
+// or a mean over a whole number of periods of h f_r, which has zeros at 2 h f_r. A demodulator can report its result
+// divided by another's (the ratio: amplitude ratio and phase difference).
+//
+// The bank decimates all demodulators by one factor D, a divisor of the sample rate so that the output rate fs / D is a
+// whole number, chosen as the largest that gives at least the requested rate and, for every demodulator, at least the
+// rate at which its filter is 40 dB down at half the output rate: sqrt(100^(2/n) - 1) / (pi tau) for n poles, 2 / T
+// for a mean over T seconds. Outputs come at the capture indices that are multiples of D.
+//
+// Threading: one thread (the engine's processing thread) calls every function. Memory is allocated by the set-up
+// functions only.
+#pragma once
+
+#include <cstdint>
+
+#include "pll.h"
+
+constexpr uint32_t kMaxDemods = 8;
+constexpr uint32_t kMaxPlls = 2;
+
+enum LockinInput : uint32_t { LI_SINGLE = 0, LI_DIFFERENCE = 1 };
+enum LockinRef : uint32_t { REF_GENERATOR = 0, REF_OSCILLATOR = 1, REF_PLL = 2 };
+
+struct DemodConfig {
+    LockinInput input;
+    uint32_t a, b;            // input channels
+    LockinRef ref;
+    uint32_t pll;             // REF_PLL: PLL number
+    uint64_t gen_index0;      // REF_GENERATOR: the tone's phase gen_phase0 holds at output index gen_index0
+    uint64_t gen_phase0;
+    uint64_t gen_step;        // its 64-bit phase step per frame
+    double freq;              // REF_OSCILLATOR: Hz
+    uint32_t harmonic;        // h >= 1
+    double phase_offset;      // phi_0, rad
+    uint32_t poles;           // 1 to 4; 0: the synchronous mean
+    double tau;               // s, for poles >= 1
+    uint32_t sync_periods;    // m, for the synchronous mean over m periods of h f_r
+    double stats_window;      // s
+    int32_t ratio_to;         // -1, or the demodulator whose result divides this one's
+};
+
+struct Demodulator {
+    bool enabled;
+    DemodConfig cfg;
+    uint64_t osc_step;
+    uint64_t offset_phase;    // phi_0 and, for sine references, a quarter cycle, as a 64-bit phase
+    double alpha;
+    double zr[4], zi[4];
+    double* sbuf;             // synchronous mean: 2 * L values (re, im)
+    uint64_t L, spos, sfilled;
+    double sr, si;
+    uint64_t reset_index;
+    double settle_frames;
+    double ref_hz;            // h f_r
+    bool overload;            // an input sample reached full scale since the last output
+    bool ref_missing;
+    double X, Y;              // the latest output
+    uint64_t out_index;
+    double* hist;             // stats_window of outputs (re, im)
+    uint32_t nw, hpos, hcount;
+};
+
+struct LockinOutput {
+    uint64_t index;           // capture index of the output
+    float xy[2 * kMaxDemods]; // X, Y of every demodulator (0 for those off)
+};
+
+struct LockinBank {
+    double fs;
+    uint32_t channels;
+    Demodulator d[kMaxDemods];
+    Pll pll[kMaxPlls];
+    bool pll_on[kMaxPlls];
+    double delta;             // frames, n_in = n_out + delta
+    bool delta_known;
+    double requested_rate;
+    uint32_t D;               // decimation
+    bool have_prev;
+    uint64_t next_index;
+};
+
+void lockin_init(LockinBank* k, double fs, uint32_t channels);
+void lockin_free(LockinBank* k);
+
+// Set demodulator j and start its filter again; returns false for an invalid setting. *enbw (Hz) and *settle (s, to
+// 99 %) receive the filter's noise bandwidth and settling time if not null. The bank's output rate is chosen again.
+bool lockin_set_demod(LockinBank* k, uint32_t j, const DemodConfig* c, double* enbw, double* settle);
+void lockin_demod_off(LockinBank* k, uint32_t j);
+bool lockin_set_pll(LockinBank* k, uint32_t p, const PllConfig* c);
+void lockin_pll_off(LockinBank* k, uint32_t p);
+void lockin_set_delta(LockinBank* k, double delta);
+// The requested output rate (Hz); returns the rate used, fs / D.
+double lockin_set_rate(LockinBank* k, double rate);
+inline double lockin_rate(const LockinBank* k) { return k->fs / k->D; }
+// Start every filter again (a break in the capture stream, or a reset) at capture index `index`.
+void lockin_restart(LockinBank* k, uint64_t index);
+// Process frames first .. first + n - 1 (interleaved, `channels` per frame) that follow on from the previous call (a
+// jump in `first` restarts the filters); store up to max_out outputs in out and return how many.
+uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_t n, LockinOutput* out, uint32_t max_out);
+// Set demodulator j's phase offset so that the mean phase over its statistics window becomes 0; returns the new offset.
+double lockin_autophase(LockinBank* k, uint32_t j);
+// Mean and standard deviation of X and Y over the statistics window.
+void lockin_stats(const LockinBank* k, uint32_t j, double* mx, double* my, double* sx, double* sy);
+bool lockin_settled(const LockinBank* k, uint32_t j);
+// Noise bandwidth (Hz) and settling time to 99 % (s) of a filter.
+void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, double* enbw, double* settle);

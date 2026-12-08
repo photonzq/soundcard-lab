@@ -11,6 +11,7 @@
 #include "demod.h"
 #include "fft.h"
 #include "generator.h"
+#include "lockin.h"
 #include "nco.h"
 #include "fra.h"
 #include "spectrum.h"
@@ -857,6 +858,251 @@ static void check_spectrum_requests() {
     }
 }
 
+// ---- the lock-in -----------------------------------------------------------------------------------------------------
+
+// Run a bank over frames in blocks of 480 and return the outputs.
+static std::vector<LockinOutput> run_bank(LockinBank* k, const std::vector<float>& frames, uint32_t ch) {
+    const uint64_t n = frames.size() / ch;
+    std::vector<LockinOutput> out(n / k->D + 16), all;
+    for (uint64_t i = 0; i < n; i += 480) {
+        uint64_t m = std::min<uint64_t>(480, n - i);
+        uint32_t c = lockin_feed(k, frames.data() + i * ch, i, m, out.data(), static_cast<uint32_t>(out.size()));
+        all.insert(all.end(), out.begin(), out.begin() + c);
+    }
+    return all;
+}
+
+static DemodConfig demod_defaults() {
+    DemodConfig c;
+    std::memset(&c, 0, sizeof(c));
+    c.harmonic = 1;
+    c.poles = 4;
+    c.tau = 0.05;
+    c.stats_window = 1.0;
+    c.ratio_to = -1;
+    return c;
+}
+
+static void check_lockin() {
+    std::printf("lock-in: demodulators and the PLL\n");
+    const double fs = kFs;
+    // Generator reference through Delta = 123.25 frames: x = 0.3 sin(phi_gen(n - Delta) + 0.5).
+    {
+        const uint32_t n = 3 * kFs;
+        const double f = 1234.5, A = 0.3, th = 0.5, delta = 123.25;
+        std::vector<float> x(n);
+        const uint64_t step = nco_step(f, fs);
+        for (uint32_t i = 0; i < n; ++i)
+            x[i] = static_cast<float>(A * std::sin(2.0 * kPiD * (static_cast<double>(step) / kTwoTo64) * (i - delta) + th));
+        LockinBank k;
+        lockin_init(&k, fs, 1);
+        lockin_set_delta(&k, delta);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_GENERATOR;
+        c.gen_step = step;
+        double enbw = 0.0, settle = 0.0;
+        lockin_set_demod(&k, 0, &c, &enbw, &settle);
+        check("filter figures: 4 poles, tau 50 ms: noise bandwidth (Hz)", enbw, 5.0 / 64.0 / 0.05, 1e-12);
+        check("filter figures: settling to 99 % (s)", settle, 10.04512069 * 0.05, 1e-9);
+        lockin_set_rate(&k, 100.0);
+        check("output rate: 100 Hz asked, 100 Hz used", lockin_rate(&k), 100.0, 0.0);
+        std::vector<LockinOutput> o = run_bank(&k, x, 1);
+        const LockinOutput& last = o.back();
+        check("generator reference: X = A cos(theta) / sqrt(2)", last.xy[0], A * std::cos(th) / std::sqrt(2.0), 2e-7);
+        check("generator reference: Y = A sin(theta) / sqrt(2)", last.xy[1], A * std::sin(th) / std::sqrt(2.0), 2e-7);
+        check("generator reference: settled after the settling time", lockin_settled(&k, 0), 1, 0);
+        // Auto-phase: the mean phase becomes 0 and R stays.
+        double off = lockin_autophase(&k, 0);
+        check("auto-phase: the new offset equals the phase (rad)", off, th, 1e-6);
+        std::vector<float> more(x.begin(), x.begin() + kFs);  // continue with one more second of the same tone
+        for (uint32_t i = 0; i < kFs; ++i)
+            more[i] = static_cast<float>(A * std::sin(2.0 * kPiD * (static_cast<double>(step) / kTwoTo64) * (n + i - delta) + th));
+        std::vector<LockinOutput> o2(200);
+        uint32_t m2 = 0;
+        for (uint32_t i = 0; i < kFs; i += 480)
+            m2 += lockin_feed(&k, more.data() + i, n + i, 480, o2.data() + m2, 200 - m2);
+        check("auto-phase: Y after it", o2[m2 - 1].xy[1], 0.0, 2e-7);
+        check("auto-phase: X after it equals R", o2[m2 - 1].xy[0], A / std::sqrt(2.0), 2e-7);
+        lockin_free(&k);
+    }
+    // Fixed oscillator at the second harmonic: x = 0.1 sin(2 phi + 0.3), phi = 2 pi f n / fs.
+    {
+        const uint32_t n = 2 * kFs;
+        const double f = 437.0;
+        std::vector<float> x(n);
+        for (uint32_t i = 0; i < n; ++i) x[i] = static_cast<float>(0.1 * std::sin(2.0 * (2.0 * kPiD * f * i / fs) + 0.3));
+        LockinBank k;
+        lockin_init(&k, fs, 1);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = f;
+        c.harmonic = 2;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        std::vector<LockinOutput> o = run_bank(&k, x, 1);
+        const double R = std::hypot(o.back().xy[0], o.back().xy[1]);
+        check("oscillator, harmonic 2: R (FS rms)", R, 0.1 / std::sqrt(2.0), 1e-7);
+        check("oscillator, harmonic 2: phase (rad)", std::atan2(o.back().xy[1], o.back().xy[0]), 0.3, 1e-5);
+        lockin_free(&k);
+    }
+    // Noise alone: the scatter of X against sqrt(S ENBW), 2 poles, tau = 10 ms.
+    {
+        const uint32_t n = 20 * kFs;
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_noise(&g, 1, 1e-3, 77, true, 0, UINT64_MAX, 0);
+        std::vector<float> x = render(&g, n);
+        gen_free(&g);
+        LockinBank k;
+        lockin_init(&k, fs, 1);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = 1000.0;
+        c.poles = 2;
+        c.tau = 0.01;
+        double enbw = 0.0;
+        lockin_set_demod(&k, 0, &c, &enbw, nullptr);
+        lockin_set_rate(&k, 1000.0);
+        std::vector<LockinOutput> o = run_bank(&k, x, 1);
+        double s2 = 0.0;
+        uint32_t m = 0;
+        for (size_t i = o.size() / 20; i < o.size(); ++i, ++m) s2 += static_cast<double>(o[i].xy[0]) * o[i].xy[0];
+        const double S = 2.0 * 1e-6 / fs;
+        std::printf("  (noise: std(X) %.4g against sqrt(S ENBW) %.4g)\n", std::sqrt(s2 / m), std::sqrt(S * enbw));
+        check("noise: std(X) / sqrt(S ENBW)", std::sqrt(s2 / m) / std::sqrt(S * enbw), 1.0, 0.05);
+        lockin_free(&k);
+    }
+    // The 2f term at 10 Hz: the synchronous mean over one period has none; 2 poles of 0.1 s leave about -44 dB.
+    {
+        const uint32_t n = 4 * kFs;
+        const double f = 10.0, A = 0.5;
+        std::vector<float> x(n);
+        for (uint32_t i = 0; i < n; ++i) x[i] = static_cast<float>(A * std::sin(2.0 * kPiD * f * i / fs));
+        double ripple[2];
+        for (int mode = 0; mode < 2; ++mode) {
+            LockinBank k;
+            lockin_init(&k, fs, 1);
+            DemodConfig c = demod_defaults();
+            c.ref = REF_OSCILLATOR;
+            c.freq = f;
+            c.poles = mode == 0 ? 0 : 2;
+            c.tau = 0.1;
+            c.sync_periods = 1;
+            lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+            lockin_set_rate(&k, 1000.0);
+            std::vector<LockinOutput> o = run_bank(&k, x, 1);
+            double lo = 1e9, hi = -1e9;
+            for (size_t i = o.size() / 2; i < o.size(); ++i) {
+                lo = std::min(lo, static_cast<double>(o[i].xy[0]));
+                hi = std::max(hi, static_cast<double>(o[i].xy[0]));
+            }
+            ripple[mode] = (hi - lo) / 2.0 / (A / std::sqrt(2.0));
+            lockin_free(&k);
+        }
+        std::printf("  (2f ripple at 10 Hz: synchronous mean %.2e, 2 poles of 0.1 s %.2e = %.1f dB)\n", ripple[0], ripple[1],
+                    20.0 * std::log10(ripple[1]));
+        check("synchronous mean: no 2f ripple (relative)", ripple[0], 0.0, 1e-6);
+        check("2 poles, tau 0.1 s: 2f ripple near -44 dB (dB)", 20.0 * std::log10(ripple[1]), -44.0, 1.0);
+    }
+    // Difference input: hum common to both channels drops out.
+    {
+        const uint32_t n = 2 * kFs;
+        std::vector<float> x(2 * n);
+        for (uint32_t i = 0; i < n; ++i) {
+            double s = 0.01 * std::sin(2.0 * kPiD * 700.0 * i / fs), hum = 0.3 * std::sin(2.0 * kPiD * 700.0 * i / fs + 1.0);
+            x[2 * i] = static_cast<float>(s + hum);
+            x[2 * i + 1] = static_cast<float>(hum);
+        }
+        LockinBank k;
+        lockin_init(&k, fs, 2);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = 700.0;
+        c.input = LI_DIFFERENCE;
+        c.a = 0;
+        c.b = 1;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        std::vector<LockinOutput> o = run_bank(&k, x, 2);
+        check("difference input: the common hum drops out (R, FS rms)", std::hypot(o.back().xy[0], o.back().xy[1]),
+              0.01 / std::sqrt(2.0), 3e-7);
+        lockin_free(&k);
+    }
+    // Ratio: response and reference drift together in amplitude; their ratio stays 0.4 at 0.3 rad.
+    {
+        const uint32_t n = 4 * kFs;
+        std::vector<float> x(2 * n);
+        for (uint32_t i = 0; i < n; ++i) {
+            double g = 1.0 + 0.3 * std::sin(2.0 * kPiD * 0.2 * i / fs);  // a slow common drift
+            double ph = 2.0 * kPiD * 1000.0 * i / fs;
+            x[2 * i] = static_cast<float>(g * 0.2 * std::sin(ph + 0.4));
+            x[2 * i + 1] = static_cast<float>(g * 0.5 * std::sin(ph + 0.1));
+        }
+        LockinBank k;
+        lockin_init(&k, fs, 2);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = 1000.0;
+        c.tau = 0.005;
+        DemodConfig r = c;
+        r.a = 1;
+        lockin_set_demod(&k, 1, &r, nullptr, nullptr);
+        c.ratio_to = 1;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        std::vector<LockinOutput> o = run_bank(&k, x, 2);
+        double worst = 0.0;
+        for (size_t i = o.size() / 4; i < o.size(); ++i) {
+            double m = std::hypot(o[i].xy[0], o[i].xy[1]), p = std::atan2(o[i].xy[1], o[i].xy[0]);
+            worst = std::max(worst, std::max(std::fabs(m - 0.4), std::fabs(p - 0.3)));
+        }
+        std::printf("  (ratio under a 30 %% amplitude drift: largest error %.2e)\n", worst);
+        check("ratio: amplitude ratio and phase difference stay put under drift (largest error)", worst, 0.0, 1e-4);
+        lockin_free(&k);
+    }
+    // Output rate: 1 Hz asked with one pole of 0.1 s needs >= 31.8 / 0.1 s = 318 Hz; the next whole rate is 320 Hz.
+    {
+        LockinBank k;
+        lockin_init(&k, fs, 1);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = 1000.0;
+        c.poles = 1;
+        c.tau = 0.1;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        check("output rate raised to the filter's bound, a divisor of fs (Hz)", lockin_set_rate(&k, 1.0), 320.0, 0.0);
+        lockin_free(&k);
+    }
+    // PLL on a reference 50 ppm above 1 kHz, started from its zero crossings; a demodulator on the PLL measures a
+    // signal 0.7 rad ahead of the reference (cosine convention).
+    {
+        const uint32_t n = 12 * kFs;
+        const double fr = 1000.0 * (1.0 + 50e-6);
+        std::vector<float> x(2 * n);
+        for (uint32_t i = 0; i < n; ++i) {
+            double psi = 2.0 * kPiD * fr * i / fs;
+            x[2 * i] = static_cast<float>(0.1 * std::cos(psi + 0.7));
+            x[2 * i + 1] = static_cast<float>(0.5 * std::cos(psi));
+        }
+        LockinBank k;
+        lockin_init(&k, fs, 2);
+        PllConfig pc = {1, 0.0, 10.0, 0.01, 0.01};
+        lockin_set_pll(&k, 0, &pc);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_PLL;
+        c.pll = 0;
+        c.tau = 0.02;
+        lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+        std::vector<LockinOutput> o = run_bank(&k, x, 2);
+        const Pll* p = &k.pll[0];
+        std::printf("  (PLL: frequency %.6f Hz, phase error rms %.2e rad, amplitude %.6f, locked %d)\n", pll_frequency(p),
+                    pll_phase_error_rms(p), p->amplitude, p->locked ? 1 : 0);
+        check("PLL: locked", p->locked, 1, 0);
+        check("PLL: frequency (Hz)", pll_frequency(p), fr, 1e-4);
+        check("PLL: reference amplitude (FS rms)", p->amplitude, 0.5 / std::sqrt(2.0), 1e-4);
+        check("demodulator on the PLL: R (FS rms)", std::hypot(o.back().xy[0], o.back().xy[1]), 0.1 / std::sqrt(2.0), 1e-5);
+        check("demodulator on the PLL: phase against the reference (rad)", std::atan2(o.back().xy[1], o.back().xy[0]), 0.7, 1e-3);
+        lockin_free(&k);
+    }
+}
+
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
@@ -868,6 +1114,7 @@ int main() {
     check_fra();
     check_precision();
     check_spectrum_requests();
+    check_lockin();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }
