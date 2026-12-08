@@ -597,5 +597,23 @@ check(`spectrogram readout: frequency, time and level ("${sgc}") (1 = yes)`,
 elements.spectrogram.dispatch("pointermove", {clientX: 5, clientY: 5});
 check("outside the plot area: no readout (1 = yes)", elements["sgram-cursor"].textContent === "" ? 1 : 0, 1, 0);
 
+// ---- multitone TD+N and crosstalk rows in spectrum measurement table -------------------------------------------------
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 4, target: 0,
+    complete: false, hold: false, data_seconds: 1.0, source: "engine", run_state: "running",
+    measurements: {waveform: [], spectrum: [
+        {f1_hz: 1000, level_dbfs: -6, harmonics: [], thd_pct: 0, thd_db: -120, thdn_pct: 0.01, thdn_db: -80,
+         sinad_db: 80, snr_db: 80, enob: 13, noise_dbfs: -86, noise_density_db: -129, noise_a_dbfs: -88,
+         snr_a_db: 82, dynamic_range_db: null, dynamic_range_a_db: null, intermod: null,
+         multitone: {tones: 4, total_dbfs: -6, tdn_pct: 0.0316, tdn_db: -70.0}, crosstalk: null, band_hz: [20, 20000]},
+        {f1_hz: 1000, level_dbfs: -86, harmonics: [], thd_pct: 0, thd_db: -120, thdn_pct: 0.1, thdn_db: -60,
+         sinad_db: 60, snr_db: 60, enob: 10, noise_dbfs: -96, noise_density_db: -139, noise_a_dbfs: -98,
+         snr_a_db: 12, dynamic_range_db: null, dynamic_range_a_db: null, intermod: null,
+         multitone: null, crosstalk: {from_channel: 0, freq_hz: 1000, db: -80.0}, band_hz: [20, 20000]}
+    ]}}));
+check("spectrum table shows Multitone TD+N row when present (1 = yes)",
+      elements["m-spec"].innerHTML.includes("Multitone TD+N (dB)") && elements["m-spec"].innerHTML.includes("−70.0") ? 1 : 0, 1, 0);
+check("spectrum table shows Crosstalk row when present (1 = yes)",
+      elements["m-spec"].innerHTML.includes("Crosstalk (dB)") && elements["m-spec"].innerHTML.includes("−80.0") ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

@@ -721,6 +721,11 @@ class Gateway:
                 out["measurements"]["spectrum"].append(m)
                 if m is not None:
                     out["peaks"].append({"channel": c, "freq_hz": m["f1_hz"], "level_dbfs": m["level_dbfs"]})
+            if p.shape[0] >= 2:
+                xt = measure.crosstalk(p, fs, nfft, enbw, lobe, mc["f_lo"], mc["f_hi"])
+                for c, x in enumerate(xt):
+                    if out["measurements"]["spectrum"][c] is not None:
+                        out["measurements"]["spectrum"][c]["crosstalk"] = x
         x = self._trace_frames()
         if x is not None and len(x) >= 2 and self.stream is not None:
             # The spectrum's fundamental, averaged and above f_lo, tells the waveform's frequency which line to follow.

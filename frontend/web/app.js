@@ -944,7 +944,13 @@ function showMeasurements(m) {
             row("Dynamic range, tone at −60 dBFS (dB)", sp, x => cell(x.dynamic_range_db, 1)) +
             row("Dynamic range, A-weighted (dB)", sp, x => cell(x.dynamic_range_a_db, 1)) : "") +
         row("H2 (dBc)", sp, h(2)) + row("H3 (dBc)", sp, h(3)) + row("H4 (dBc)", sp, h(4)) + row("H5 (dBc)", sp, h(5)) +
-        (sp.some(x => x && x.intermod) ? intermodRows(row, sp) : "") : "";
+        (sp.some(x => x && x.intermod) ? intermodRows(row, sp) : "") +
+        (sp.some(x => x && x.multitone) ?
+            row("Multitone tones", sp, x => x.multitone ? String(x.multitone.tones) : "–") +
+            row("Multitone TD+N (%)", sp, x => x.multitone ? cell(x.multitone.tdn_pct, 4) : "–") +
+            row("Multitone TD+N (dB)", sp, x => x.multitone ? cell(x.multitone.tdn_db, 1) : "–") : "") +
+        (sp.some(x => x && x.crosstalk) ?
+            row("Crosstalk (dB)", sp, x => x.crosstalk ? cell(x.crosstalk.db, 1) : "–") : "") : "";
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
     $("m-source").textContent = (m.source === "engine" ? "From the engine's trace and spectrum" :
         "From the gateway's own trace and spectrum") + (band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz.` : ".");

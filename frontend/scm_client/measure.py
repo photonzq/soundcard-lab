@@ -151,6 +151,90 @@ def intermod(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, within_db=20
     return out
 
 
+def multitone_tdn(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, within_db=12.0, min_tones=3, max_tones=64):
+    """Total distortion + noise (TD+N) of a multitone signal in the band f_lo .. f_hi, or None when fewer than
+    `min_tones` strong tones are present.
+
+    Finds all tones within `within_db` of the strongest tone (and at least 20 dB above the band's median bin power
+    so broadband noise is not mistaken for tones), sums their main-lobe powers P_tones, and reports
+    TD+N = sqrt((P_band - P_tones) / P_tones) in % and dB."""
+    p = np.asarray(p, dtype=np.float64)
+    df = fs / nfft
+    k_lo = max(1, int(math.ceil(f_lo / df)))
+    k_hi = min(len(p) - 1, int(math.floor(min(f_hi, fs / 2) / df)))
+    h = int(lobe)
+    if k_hi - k_lo < 6 * h + 6:
+        return None
+    band = p[k_lo:k_hi + 1]
+    med = float(np.median(band))
+    masked = band.copy()
+    tones = []
+    p_max = None
+    for _ in range(max_tones):
+        i = int(np.argmax(masked))
+        peak_val = float(masked[i])
+        if peak_val <= 0 or (med > 0 and peak_val < 100.0 * med):
+            break
+        k = k_lo + i
+        pk = _lobe_power(p, k, h, k_lo, k_hi, enbw_bins)
+        masked[max(0, i - 2 * h):i + 2 * h + 1] = 0.0
+        if not pk:
+            continue
+        if p_max is None:
+            p_max = pk
+        elif 10.0 * math.log10(pk / p_max) < -within_db:
+            break
+        tones.append((k, pk))
+    if len(tones) < min_tones:
+        return None
+    p_tones = sum(pk for _, pk in tones)
+    p_band = float(band.sum()) / enbw_bins
+    p_tdn = max(0.0, p_band - p_tones)
+    return {
+        "tones": len(tones),
+        "total_dbfs": _db(2.0 * p_tones),
+        "tdn_pct": 100.0 * math.sqrt(p_tdn / p_tones) if p_tdn > 0 else 0.0,
+        "tdn_db": _db(p_tdn / p_tones) if p_tdn > 0 else None,
+    }
+
+
+def crosstalk(p_channels, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, min_separation_db=20.0):
+    """Inter-channel crosstalk from the loudest driven channel to each quieter channel at the driven tone's
+    frequency. Returns a list (one entry per channel) of {'from_channel', 'freq_hz', 'db'} or None."""
+    p_ch = np.asarray(p_channels, dtype=np.float64)
+    n_ch = p_ch.shape[0]
+    out = [None] * n_ch
+    if n_ch < 2:
+        return out
+    df = fs / nfft
+    k_lo = max(1, int(math.ceil(f_lo / df)))
+    k_hi = min(p_ch.shape[1] - 1, int(math.floor(min(f_hi, fs / 2) / df)))
+    h = int(lobe)
+    if k_hi - k_lo < 2 * h + 2:
+        return out
+    best_ch, best_k, best_p = -1, -1, 0.0
+    for c in range(n_ch):
+        band = p_ch[c, k_lo:k_hi + 1]
+        k = k_lo + int(np.argmax(band))
+        pk = _lobe_power(p_ch[c], k, h, k_lo, k_hi, enbw_bins)
+        if pk and pk > best_p:
+            best_ch, best_k, best_p = c, k, pk
+    if best_ch < 0 or best_p <= 0:
+        return out
+    seg = p_ch[best_ch, best_k - h:best_k + h + 1]
+    f_src = float(np.sum(np.arange(best_k - h, best_k + h + 1) * seg) / seg.sum() * df)
+    for c in range(n_ch):
+        if c == best_ch:
+            continue
+        p_leak = _lobe_power(p_ch[c], best_k, h, k_lo, k_hi, enbw_bins)
+        if p_leak is None:
+            continue
+        ratio_db = _db(p_leak / best_p) if p_leak > 0 else None
+        if ratio_db is not None and ratio_db <= -min_separation_db:
+            out[c] = {"from_channel": best_ch, "freq_hz": f_src, "db": ratio_db}
+    return out
+
+
 def peak_frequency(y, fs):
     """Frequency of the largest line of y, from a Hann-windowed FFT zero-padded four times, with a parabola through
     the logarithms of the three highest bins; lines below two periods per record are ignored. None if y is too short
@@ -341,5 +425,6 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
         "snr_a_db": _db(p1 * float(a_weighting_power(f1)) / p_noise_a) if p_noise_a > 0 else None,
         **dyn,
         "intermod": intermod(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
+        "multitone": multitone_tdn(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
         "band_hz": [k_lo * df, k_hi * df],
     }
