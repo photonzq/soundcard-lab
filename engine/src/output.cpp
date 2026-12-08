@@ -1,0 +1,85 @@
+#include "output.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, uint32_t stream_id, uint32_t channels,
+                 uint32_t sample_rate, uint64_t largest_write, Generator* gen, double level_limit_dbfs) {
+    o->ring = ring;
+    o->blocks = blocks;
+    o->events = events;
+    o->stream_id = stream_id;
+    o->channels = channels;
+    o->sample_rate = sample_rate;
+    o->largest_write = largest_write;
+    o->gen = gen;
+    o->limit = static_cast<float>(std::pow(10.0, level_limit_dbfs / 20.0));
+    o->scratch = static_cast<float*>(std::malloc(static_cast<size_t>(largest_write) * channels * sizeof(float)));
+    o->clip_reported = false;
+    o->session = 0;
+    std::atomic<uint64_t>* all[] = {&o->counters.packets, &o->counters.frames, &o->counters.underruns,
+                                    &o->counters.skipped_frames, &o->counters.clipped_samples};
+    for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
+    output_new_session(o);
+    return o->scratch != nullptr;
+}
+
+void output_free(Output* o) {
+    std::free(o->scratch);
+    o->scratch = nullptr;
+}
+
+void output_new_session(Output* o) { ++o->session; }
+
+static void bump(std::atomic<uint64_t>* a, uint64_t n = 1) {
+    a->store(a->load(std::memory_order_relaxed) + n, std::memory_order_relaxed);  // one writer
+}
+
+const float* output_render(Output* o, uint32_t frames, uint64_t play_position, uint64_t qpc_100ns, uint32_t flags) {
+    if (frames > o->largest_write) frames = static_cast<uint32_t>(o->largest_write);
+    const uint64_t n0 = ring_write_count(o->ring);
+    gen_render(o->gen, n0, frames, o->scratch);
+    // The level limit: no sample leaves beyond it, whatever the settings.
+    uint64_t clipped = 0;
+    const size_t total = static_cast<size_t>(frames) * o->channels;
+    for (size_t i = 0; i < total; ++i) {
+        float v = o->scratch[i];
+        if (v > o->limit) {
+            o->scratch[i] = o->limit;
+            ++clipped;
+        } else if (v < -o->limit) {
+            o->scratch[i] = -o->limit;
+            ++clipped;
+        }
+    }
+    if (clipped > 0) {
+        bump(&o->counters.clipped_samples, clipped);
+        if (!o->clip_reported)
+            event_write(o->events, o->stream_id, EV_CLIPPED, n0, qpc_100ns, o->session, clipped, 0, nullptr);
+        o->clip_reported = true;
+    }
+    if (n0 == 0) flags |= BLK_SESSION_START;
+    BlockRecord rec = {n0, play_position, qpc_100ns, frames, flags};
+    blocks_append(o->blocks, &rec);
+    ring_write(o->ring, o->scratch, frames);
+    bump(&o->counters.packets);
+    bump(&o->counters.frames, frames);
+    return o->scratch;
+}
+
+void output_skip(Output* o, uint64_t frames, uint64_t play_position, uint64_t qpc_100ns) {
+    const uint64_t n0 = ring_write_count(o->ring);
+    BlockRecord rec = {n0, play_position, qpc_100ns,
+                       static_cast<uint32_t>(frames < 0xFFFFFFFFu ? frames : 0xFFFFFFFFu), BLK_GAP};
+    blocks_append(o->blocks, &rec);
+    uint64_t left = frames;
+    while (left > 0) {  // in pieces of at most K, each published (Eq. 7)
+        uint64_t piece = left < o->largest_write ? left : o->largest_write;
+        ring_write_zeros(o->ring, piece);
+        left -= piece;
+    }
+    bump(&o->counters.underruns);
+    bump(&o->counters.skipped_frames, frames);
+    event_write(o->events, o->stream_id, EV_UNDERRUN, n0, qpc_100ns, o->session, frames, play_position, nullptr);
+}

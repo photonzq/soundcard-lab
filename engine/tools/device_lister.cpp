@@ -106,10 +106,8 @@ int main(int argc, char** argv) {
         for (int i = 0; i < n; ++i) {
             print_device(i, &devs[i]);
             uint32_t mc = devs[i].mix_channels > max_channels ? devs[i].mix_channels : max_channels;
-            if (capture) {
-                print_exclusive(&devs[i], mc);
-                if (buffers) probe_buffers(&devs[i]);
-            }
+            print_exclusive(&devs[i], mc);
+            if (capture && buffers) probe_buffers(&devs[i]);
         }
         std::printf("\n");
     }

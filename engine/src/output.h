@@ -1,0 +1,60 @@
+// The render side's counterpart of the ingest (framework plan, Section 18): it renders frames from the generator at
+// the next output index, holds them within the level limit, and publishes them, with a block record, into the output
+// ring of the render stream's mapping, so that clients read the exact stimulus and a recording can include it.
+//
+// The output ring's index is the device's time line: when the device ran out of frames, output_skip writes the frames
+// it played without new data as a gap of zeros and moves the index on by as many ("skip with the device", Table 24),
+// so that a frame's index stays the number of frames the device has played before it since the stream started.
+//
+// Nothing here allocates after output_init; counters are atomics that the main thread copies into the state record.
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+
+#include "block_log.h"
+#include "events.h"
+#include "generator.h"
+#include "ring.h"
+
+struct OutputCounters {
+    std::atomic<uint64_t> packets;
+    std::atomic<uint64_t> frames;
+    std::atomic<uint64_t> underruns;
+    std::atomic<uint64_t> skipped_frames;
+    std::atomic<uint64_t> clipped_samples;
+};
+
+struct Output {
+    Ring* ring;
+    BlockRing* blocks;
+    EventRing* events;  // may be null
+    uint32_t stream_id;
+    uint32_t channels;
+    uint32_t sample_rate;
+    uint64_t largest_write;  // K of the output ring: no single publication exceeds it
+    Generator* gen;
+    float limit;      // level limit, linear (full scale = 1)
+    float* scratch;   // largest_write * channels samples, allocated by output_init
+    bool clip_reported;
+    uint32_t session;
+    OutputCounters counters;
+};
+
+bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, uint32_t stream_id, uint32_t channels,
+                 uint32_t sample_rate, uint64_t largest_write, Generator* gen, double level_limit_dbfs);
+void output_free(Output* o);
+
+// Output index of the next frame to be rendered.
+inline uint64_t output_next_index(const Output* o) { return ring_write_count(o->ring); }
+
+// Render `frames` frames (at most largest_write) at the next output index into o->scratch, within the level limit,
+// publish them into the output ring with a block record carrying the device's play position (frames since the
+// stream started) and its time, and return o->scratch for conversion into the device's buffer.
+const float* output_render(Output* o, uint32_t frames, uint64_t play_position, uint64_t qpc_100ns, uint32_t flags);
+
+// The device played `frames` frames without new data: record them as a gap of zeros and move the index on.
+void output_skip(Output* o, uint64_t frames, uint64_t play_position, uint64_t qpc_100ns);
+
+// A new session starts (the render stream was started again): the next block record carries BLK_SESSION_START.
+void output_new_session(Output* o);

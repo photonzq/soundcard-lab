@@ -45,14 +45,18 @@ endif()
 
 find_package(Threads REQUIRED)
 
-# The portable core: ring, block records, events, shared-memory layout, packet ingest, test source, FFT and
-# spectrum. It uses no operating-system interface, so it also builds on Linux (the linux-tsan preset).
+# The portable core: ring, block records, events, shared-memory layout, packet ingest, test source, FFT, spectrum,
+# generator, output ring, demodulator and delay estimator. It uses no operating-system interface, so it also builds on Linux (the linux-tsan preset).
 add_library(engine_core STATIC
     src/sample.cpp
     src/ingest.cpp
     src/test_source.cpp
     src/fft.cpp
-    src/spectrum.cpp)
+    src/spectrum.cpp
+    src/generator.cpp
+    src/output.cpp
+    src/demod.cpp
+    src/xcorr.cpp)
 target_include_directories(engine_core PUBLIC src)
 # pocketfft (BSD-3), vendored at a fixed upstream commit; see third_party/pocketfft/README.md.
 target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
@@ -76,4 +80,7 @@ if(WIN32)
 
     add_executable(fft_demo apps/fft_demo.cpp)
     target_link_libraries(fft_demo PRIVATE engine_win)
+
+    add_executable(loopback_probe apps/loopback_probe.cpp)
+    target_link_libraries(loopback_probe PRIVATE engine_win)
 endif()

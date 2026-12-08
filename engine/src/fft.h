@@ -17,3 +17,7 @@ uint32_t fft_real_length(const FftReal* f);
 // X_k = sum_{n=0}^{N-1} x_n exp(-2 pi i k n / N) for k = 0 ... N/2. out holds 2 * (N/2 + 1) floats as (re, im) pairs;
 // work holds N floats. Returns 0, or -1 if the transform could not run (out is then zero).
 int fft_real_forward(const FftReal* f, const float* in, float* out, float* work);
+
+// The inverse: x_n = (1/N) sum_k X_k exp(+2 pi i k n / N) from the half spectrum in (re, im) pairs as
+// fft_real_forward gives it (the imaginary parts of X_0 and, for even N, X_{N/2} are ignored). out holds N floats.
+int fft_real_inverse(const FftReal* f, const float* in, float* out);

@@ -1,0 +1,18 @@
+// Delay between two signals by cross-correlation through the FFT (framework plan, Section 18): the loopback probe
+// measures the offset Delta between output and input indices with it, from a broadband stimulus such as noise.
+#pragma once
+
+#include <cstdint>
+
+struct DelayEstimate {
+    bool ok;
+    double lag;      // frames: y[m + lag] best matches x[m]; with a parabolic estimate of the fraction of a frame
+    double peak;     // correlation at the peak (its sign is the sign of the gain)
+    double quality;  // |peak| / sqrt(sum x^2 sum y^2), y over the frames that line up with x: 1 for a scaled,
+                     // delayed copy
+};
+
+// Search the lags min_lag .. max_lag (within -(nx - 1) .. ny - 1). Allocates its working arrays; for analysis, not for
+// the capture or render threads.
+DelayEstimate estimate_delay(const float* x, uint64_t nx, const float* y, uint64_t ny, int64_t min_lag,
+                             int64_t max_lag);

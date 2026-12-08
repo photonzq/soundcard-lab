@@ -8,6 +8,7 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
     in->ring = ring;
     in->blocks = blocks;
     in->events = events;
+    in->stream_id = 0;
     in->format = format;
     in->channels = channels;
     in->sample_rate = sample_rate;
@@ -62,7 +63,7 @@ static void start_session(Ingest* in, uint64_t p, uint64_t w, uint64_t qpc) {
     in->repeat_reported = false;
     ++in->session;
     bump(&in->counters.sessions);
-    event_write(in->events, EV_SESSION_START, w, qpc, in->session, p, 0, nullptr);
+    event_write(in->events, in->stream_id, EV_SESSION_START, w, qpc, in->session, p, 0, nullptr);
 }
 
 // Write n device-format samples' frames into the ring at the write count, in pieces of at most K frames, publishing
@@ -110,7 +111,7 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
     if (is_repeat(in, data, frames, qpc_100ns, flags)) {
         bump(&in->counters.repeats_dropped);
         if (!in->repeat_reported)
-            event_write(in->events, EV_REPEAT_DROPPED, w, qpc_100ns, in->session, device_position, frames, nullptr);
+            event_write(in->events, in->stream_id, EV_REPEAT_DROPPED, w, qpc_100ns, in->session, device_position, frames, nullptr);
         in->repeat_reported = true;
         BlockRecord rec = {w, device_position, qpc_100ns, 0, BLK_REPEAT_DROPPED};
         blocks_append(in->blocks, &rec);
@@ -134,14 +135,14 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
     }
     if (g < 0) {
         bump(&in->counters.position_back);
-        event_write(in->events, EV_POSITION_BACK, w, qpc_100ns, in->session, device_position,
+        event_write(in->events, in->stream_id, EV_POSITION_BACK, w, qpc_100ns, in->session, device_position,
                     static_cast<uint64_t>(-g), nullptr);
         start_session(in, device_position, w, qpc_100ns);
         session_flag = BLK_SESSION_START;
         g = 0;
     } else if (static_cast<uint64_t>(g) > in->gap_max) {
         bump(&in->counters.long_gaps);
-        event_write(in->events, EV_LONG_GAP, w, qpc_100ns, in->session, static_cast<uint64_t>(g), 0, nullptr);
+        event_write(in->events, in->stream_id, EV_LONG_GAP, w, qpc_100ns, in->session, static_cast<uint64_t>(g), 0, nullptr);
         start_session(in, device_position, w, qpc_100ns);
         session_flag = BLK_SESSION_START;
         g = 0;
@@ -152,7 +153,7 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
     if (gap + frames > ring_space(in->ring)) {
         bump(&in->counters.refused_packets);
         if (!in->refusal_pending)
-            event_write(in->events, EV_REFUSED, w, qpc_100ns, in->session, device_position, frames, nullptr);
+            event_write(in->events, in->stream_id, EV_REFUSED, w, qpc_100ns, in->session, device_position, frames, nullptr);
         in->refusal_pending = true;
         // A session that would have started with this packet starts with the next one instead, so that its first
         // record still carries BLK_SESSION_START.
@@ -172,7 +173,7 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
         write_frames(in, nullptr, gap);
         bump(&in->counters.gap_events);
         bump(&in->counters.gap_frames, gap);
-        event_write(in->events, EV_GAP, w, qpc_100ns, in->session, gap, in->refusal_pending ? 1 : 0, nullptr);
+        event_write(in->events, in->stream_id, EV_GAP, w, qpc_100ns, in->session, gap, in->refusal_pending ? 1 : 0, nullptr);
         w += gap;
     }
     in->refusal_pending = false;
@@ -190,7 +191,7 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
     bump(&in->counters.frames, frames);
     if (flags & BLK_DISCONTINUITY) {
         bump(&in->counters.discontinuities);
-        if (session_flag == 0) event_write(in->events, EV_DISCONTINUITY, w, qpc_100ns, in->session, 0, 0, nullptr);
+        if (session_flag == 0) event_write(in->events, in->stream_id, EV_DISCONTINUITY, w, qpc_100ns, in->session, 0, 0, nullptr);
     }
     if (flags & BLK_TIMESTAMP_ERROR) bump(&in->counters.timestamp_errors);
     if (flags & BLK_SILENT) bump(&in->counters.silent_packets);

@@ -18,7 +18,7 @@
 #include "ring.h"
 #include "seqlock.h"
 
-constexpr uint32_t kLayoutVersion = 1;
+constexpr uint32_t kLayoutVersion = 2;
 constexpr char kMagicControl[8] = {'S', 'C', 'M', 'C', 'T', 'L', '0', '1'};
 constexpr char kMagicStream[8] = {'S', 'C', 'M', 'S', 'T', 'R', '0', '1'};
 constexpr uint64_t kPage = 4096;
@@ -47,12 +47,17 @@ struct ControlHeader {
 };
 
 enum StreamState : uint32_t { ST_CLOSED = 0, ST_OPEN = 1, ST_RUNNING = 2, ST_DEVICE_LOST = 3, ST_ERROR = 4 };
+enum StreamDirection : uint32_t { DIR_CAPTURE = 0, DIR_RENDER = 1 };
 
-// The state record: one writer (the main thread, at each heartbeat), read with the sequence count of seqlock.h.
-struct StateRecord {
-    std::atomic<uint64_t> seq;
+// One stream slot of the engine: a capture or a render stream on one device, with its own stream mapping. Several
+// slots may be open at once, on one interface or on several.
+constexpr uint32_t kMaxStreams = 8;
+
+struct StreamStatus {
+    uint32_t in_use;        // 1 while the slot holds a stream
+    uint32_t direction;     // StreamDirection
     uint32_t stream_state;  // StreamState
-    uint32_t generation;    // of the current stream mapping
+    uint32_t generation;    // of the slot's stream mapping
     uint32_t session;
     uint32_t share_mode;  // 0 exclusive, 1 shared
     uint32_t wait_mode;   // 0 event-driven, 1 timer-driven
@@ -63,8 +68,8 @@ struct StateRecord {
     uint32_t reserved0;
     uint64_t period_100ns;
     uint64_t packets;
-    uint64_t gap_events;
-    uint64_t gap_frames;
+    uint64_t gap_events;            // capture: gaps filled; render: underruns (late render thread)
+    uint64_t gap_frames;            // capture: zeros written for missing frames; render: frames skipped
     uint64_t refused_packets;
     uint64_t discontinuities;
     uint64_t timestamp_errors;
@@ -72,42 +77,38 @@ struct StateRecord {
     uint64_t repeated_packets;      // dropped as repeats of the previous packet
     uint64_t position_corrections;  // positions off by no more than the tolerance, treated as jitter
     uint64_t largest_correction;    // frames
-    uint64_t write_count;
-    double measured_rate_hz;  // frames per performance-counter second over the recent blocks
-    int32_t last_error;
-    uint32_t reserved1;
-    char device_id[256];  // UTF-8
+    uint64_t clipped_samples;       // render: samples held at the level limit
+    uint64_t write_count;           // frames in the stream mapping's ring so far
+    double measured_rate_hz;        // frames per performance-counter second over the session
+    char device_id[256];            // UTF-8
     char device_name[128];
-    char stream_mapping[64];  // name of the current stream mapping
-    char last_error_text[128];
+    char stream_mapping[64];  // name of the slot's stream mapping
 };
 
-// Fields of the state record without the sequence count, for writing and for a consistent copy.
+// The fields of the state record. One writer (the main thread, at each heartbeat).
 struct StateFields {
-    uint32_t stream_state, generation, session, share_mode, wait_mode, sample_rate, channels, device_format,
-        buffer_frames, reserved0;
-    uint64_t period_100ns, packets, gap_events, gap_frames, refused_packets, discontinuities, timestamp_errors,
-        silent_packets, repeated_packets, position_corrections, largest_correction, write_count;
-    double measured_rate_hz;
+    uint32_t stream_count;  // slots in use
     int32_t last_error;
-    uint32_t reserved1;
-    char device_id[256];
-    char device_name[128];
-    char stream_mapping[64];
     char last_error_text[128];
+    StreamStatus streams[kMaxStreams];
 };
-static_assert(sizeof(StateRecord) == sizeof(StateFields) + 8, "StateFields must mirror StateRecord after seq");
+
+// The state record: the fields behind a sequence count (seqlock.h).
+struct StateRecord {
+    std::atomic<uint64_t> seq;
+    StateFields fields;
+};
 
 inline void state_write(StateRecord* s, const StateFields* f) {
     seq_write_begin(&s->seq);
-    std::memcpy(reinterpret_cast<char*>(s) + 8, f, sizeof(StateFields));
+    std::memcpy(&s->fields, f, sizeof(StateFields));
     seq_write_end(&s->seq);
 }
 
 inline bool state_read(const StateRecord* s, StateFields* f) {
     for (int attempt = 0; attempt < 1000; ++attempt) {
         uint64_t b = seq_read_begin(&s->seq);
-        std::memcpy(f, reinterpret_cast<const char*>(s) + 8, sizeof(StateFields));
+        std::memcpy(f, &s->fields, sizeof(StateFields));
         if (seq_read_valid(&s->seq, b)) return true;
     }
     return false;

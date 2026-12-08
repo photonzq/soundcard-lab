@@ -236,7 +236,6 @@ int main(int argc, char** argv) {
         sz.device_format = FMT_F32;
         sz.largest_write_frames = test_source_largest_packet(&o.tcfg);
         sz.min_packet_frames = o.tcfg.packet_frames - o.tcfg.packet_jitter;
-        std::snprintf(host.state.device_name, sizeof(host.state.device_name), "test source");
         std::printf("source: test source, %u Hz, %u channels, %u tones, noise rms %g\n", sz.sample_rate, sz.channels,
                     o.tcfg.n_tones, o.tcfg.noise_rms);
     } else {
@@ -261,13 +260,6 @@ int main(int argc, char** argv) {
         sz.device_format = ws.format;
         sz.largest_write_frames = ws.buffer_frames;
         sz.min_packet_frames = ws.rate / 1000;  // packets of 1 ms or longer
-        std::snprintf(host.state.device_name, sizeof(host.state.device_name), "%s", ws.name);
-        WideCharToMultiByte(CP_UTF8, 0, ws.id, -1, host.state.device_id, sizeof(host.state.device_id), nullptr,
-                            nullptr);
-        host.state.share_mode = ws.share;
-        host.state.wait_mode = ws.wait;
-        host.state.buffer_frames = ws.buffer_frames;
-        host.state.period_100ns = ws.period_100ns;
         std::printf("source: %s\n  %s mode, %s, %s, %u Hz, %u channels (%u valid bits)\n  buffer %u frames = %.3f ms, "
                     "period %.3f ms%s\n",
                     ws.name, ws.share == SHARE_EXCLUSIVE ? "exclusive" : "shared",
@@ -276,21 +268,34 @@ int main(int argc, char** argv) {
                     ws.wait == WAIT_TIMER ? "" : "");
         if (ws.wait == WAIT_TIMER) std::printf("  poll every %u ms\n", ws.poll_ms);
     }
-    if (!host_create_stream(&host, &sz, err, sizeof(err))) {
+    const int slot = host_open_capture(&host, &sz, err, sizeof(err));
+    if (slot < 0) {
         std::printf("stream mapping: %s\n", err);
         if (!o.test) wasapi_close(&ws);
         host_close(&host);
         return 1;
     }
-    std::printf("stream mapping: %s (ring %llu frames = %.2f s, %llu block records)\n", host.stream_map.name,
-                static_cast<unsigned long long>(host.stream.hdr->capacity_frames),
-                double(host.stream.hdr->capacity_frames) / sz.sample_rate,
-                static_cast<unsigned long long>(host.stream.hdr->block_capacity));
-    event_write(&host.control.events, EV_STREAM_OPEN, 0, 0, 0, sz.sample_rate, sz.channels, nullptr);
+    StreamSlot* sl = &host.slots[slot];
+    StreamStatus* st = host_status(&host, slot);
+    if (o.test) {
+        std::snprintf(st->device_name, sizeof(st->device_name), "test source");
+    } else {
+        std::snprintf(st->device_name, sizeof(st->device_name), "%s", ws.name);
+        WideCharToMultiByte(CP_UTF8, 0, ws.id, -1, st->device_id, sizeof(st->device_id), nullptr, nullptr);
+        st->share_mode = ws.share;
+        st->wait_mode = ws.wait;
+        st->buffer_frames = ws.buffer_frames;
+        st->period_100ns = ws.period_100ns;
+    }
+    std::printf("stream mapping: %s (ring %llu frames = %.2f s, %llu block records)\n", sl->map.name,
+                static_cast<unsigned long long>(sl->views.hdr->capacity_frames),
+                double(sl->views.hdr->capacity_frames) / sz.sample_rate,
+                static_cast<unsigned long long>(sl->views.hdr->block_capacity));
+    event_write(&host.control.events, static_cast<uint32_t>(slot), EV_STREAM_OPEN, 0, 0, 0, sz.sample_rate, sz.channels, nullptr);
 
     // ---- reader and spectrum -------------------------------------------------------------------------------------
     StreamReader rd;
-    reader_init(&rd, &host.stream, sz.sample_rate);  // up to one second per poll
+    reader_init(&rd, &sl->views, sz.sample_rate);  // up to one second per poll
     WelchConfig wc;
     wc.nfft = o.nfft;
     wc.hop = static_cast<uint32_t>(o.nfft * (1.0 - o.overlap) + 0.5);
@@ -313,18 +318,18 @@ int main(int argc, char** argv) {
     // ---- capture thread ------------------------------------------------------------------------------------------
     std::atomic<int> loop_end{-1};
     long loop_hr = 0;
-    host.state.stream_state = ST_RUNNING;
-    event_write(&host.control.events, EV_STREAM_START, 0, 0, 0, 0, 0, nullptr);
+    st->stream_state = ST_RUNNING;
+    event_write(&host.control.events, static_cast<uint32_t>(slot), EV_STREAM_START, 0, 0, 0, 0, 0, nullptr);
     std::thread capture([&] {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (o.test) {
-            test_source_run(&o.tcfg, &host.ingest, &g_stop);
+            test_source_run(&o.tcfg, &sl->ingest, &g_stop);
             loop_end.store(LOOP_STOPPED);
         } else {
             if (wasapi_start(&ws) != 0) {
                 loop_end.store(LOOP_ERROR);
             } else {
-                loop_end.store(wasapi_capture_loop(&ws, &host.ingest, &g_stop, &loop_hr));
+                loop_end.store(wasapi_capture_loop(&ws, &sl->ingest, &g_stop, &loop_hr));
                 wasapi_stop(&ws);
             }
         }
@@ -371,7 +376,7 @@ int main(int argc, char** argv) {
         double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (t >= next_print) {
             next_print += 1.0;
-            const StateFields* s = &host.state;
+            const StreamStatus* s = st;
             std::printf("t=%4.1f s  packets %llu  gaps %llu (%llu frames)  refused %llu  discont. %llu  "
                         "repeats %llu  corrections %llu (max %llu)  rate %.2f Hz  segments %llu\n",
                         t, static_cast<unsigned long long>(s->packets), static_cast<unsigned long long>(s->gap_events),
@@ -408,9 +413,9 @@ int main(int argc, char** argv) {
     }
     capture.join();
     consume();
-    host.state.stream_state = ST_OPEN;
+    st->stream_state = ST_OPEN;
     host_publish_state(&host);
-    event_write(&host.control.events, EV_STREAM_STOP, ring_write_count(&host.stream.ring), 0, 0, 0, 0, nullptr);
+    event_write(&host.control.events, static_cast<uint32_t>(slot), EV_STREAM_STOP, ring_write_count(&sl->views.ring), 0, 0, 0, 0, nullptr);
 
     // ---- outputs -------------------------------------------------------------------------------------------------
     if (o.out_dir) {
@@ -443,9 +448,9 @@ int main(int argc, char** argv) {
             }
         }
         if (o.blocks) {
-            std::vector<BlockRecord> recs(host.stream.blocks.capacity);
+            std::vector<BlockRecord> recs(sl->views.blocks.capacity);
             bool complete = false;
-            uint64_t n = blocks_copy_since(&host.stream.blocks, 0, recs.data(), recs.size(), &complete);
+            uint64_t n = blocks_copy_since(&sl->views.blocks, 0, recs.data(), recs.size(), &complete);
             f = std::fopen((dir + "/blocks.csv").c_str(), "w");
             if (f) {
                 std::fprintf(f, "first_index,device_position,qpc_100ns,frames,flags\n");
@@ -458,7 +463,7 @@ int main(int argc, char** argv) {
         }
         f = std::fopen((dir + "/summary.json").c_str(), "w");
         if (f) {
-            const StateFields* s = &host.state;
+            const StreamStatus* s = st;
             std::fprintf(f, "{\n  \"source\": ");
             json_string(f, s->device_name);
             std::fprintf(f, ",\n  \"device_id\": ");

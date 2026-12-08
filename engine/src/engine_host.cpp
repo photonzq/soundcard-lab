@@ -32,115 +32,167 @@ bool host_create_control(EngineHost* h, uint64_t event_capacity, uint64_t heartb
     }
     h->scratch_cap = 256;
     h->scratch = static_cast<BlockRecord*>(std::malloc(h->scratch_cap * sizeof(BlockRecord)));
-    h->state.stream_state = ST_CLOSED;
     host_publish_state(h);
     return h->scratch != nullptr;
 }
 
-bool host_create_stream(EngineHost* h, const StreamSizing* s, char* err, size_t errlen) {
-    if (h->stream_open) host_close_stream(h);
+// Find a free slot and create its stream mapping. Returns the slot, or -1.
+static int open_slot(EngineHost* h, const StreamSizing* s, uint32_t direction, char* err, size_t errlen) {
+    int slot = -1;
+    for (uint32_t i = 0; i < kMaxStreams; ++i)
+        if (!h->slots[i].open) {
+            slot = static_cast<int>(i);
+            break;
+        }
+    if (slot < 0) {
+        std::snprintf(err, errlen, "all %u stream slots are in use", kMaxStreams);
+        return -1;
+    }
+    StreamSlot* sl = &h->slots[slot];
+    std::memset(sl, 0, sizeof(*sl));
     const uint64_t capacity = next_pow2(static_cast<uint64_t>(s->ring_seconds * s->sample_rate));
     uint64_t min_packet = s->min_packet_frames ? s->min_packet_frames : 1;
     const uint64_t blocks = next_pow2(2 * (capacity / min_packet) + 16);  // Eq. (6), with a factor 2 of margin
-    if (s->largest_write_frames >= capacity) {
+    if (s->largest_write_frames == 0 || s->largest_write_frames >= capacity) {
         std::snprintf(err, errlen, "ring of %llu frames is not longer than the largest packet",
                       static_cast<unsigned long long>(capacity));
-        return false;
+        return -1;
     }
-    ++h->generation;
+    uint32_t generation = ++h->generation;
     char name[96];
     std::snprintf(name, sizeof(name), "%s-str-%u-%llu-%u", kNamePrefix, h->pid,
-                  static_cast<unsigned long long>(h->start_utc_100ns), h->generation);
+                  static_cast<unsigned long long>(h->start_utc_100ns), generation);
     StreamLayout L = stream_layout(capacity, s->channels, blocks);
-    if (!shm_create(&h->stream_map, name, L.total_bytes, err, errlen)) return false;
-    if (!stream_init(h->stream_map.base, h->stream_map.bytes, h->generation, s->sample_rate, s->channels, capacity,
-                     s->largest_write_frames, blocks, &h->stream)) {
+    if (!shm_create(&sl->map, name, L.total_bytes, err, errlen)) return -1;
+    if (!stream_init(sl->map.base, sl->map.bytes, generation, s->sample_rate, s->channels, capacity,
+                     s->largest_write_frames, blocks, &sl->views)) {
         std::snprintf(err, errlen, "stream layout does not fit");
-        shm_close(&h->stream_map);
-        return false;
+        shm_close(&sl->map);
+        return -1;
     }
-    uint64_t gap_max = static_cast<uint64_t>(s->gap_max_seconds * s->sample_rate);
-    if (!ingest_init(&h->ingest, &h->stream.ring, &h->stream.blocks, &h->control.events, s->device_format,
-                     s->channels, s->sample_rate, s->largest_write_frames, gap_max)) {
-        std::snprintf(err, errlen, "out of memory for the ingest");
-        shm_close(&h->stream_map);
-        return false;
-    }
-    ingest_set_policy(&h->ingest, static_cast<uint64_t>(s->position_tolerance_seconds * s->sample_rate + 0.5),
-                      s->drop_repeats);
-    h->stream_open = true;
-    h->rate_session = 0;
-    h->rate_first_qpc = 0;
-    h->state.generation = h->generation;
-    h->state.sample_rate = s->sample_rate;
-    h->state.channels = s->channels;
-    h->state.device_format = s->device_format;
-    std::snprintf(h->state.stream_mapping, sizeof(h->state.stream_mapping), "%s", name);
-    h->state.stream_state = ST_OPEN;
-    host_publish_state(h);
-    return true;
+    sl->direction = direction;
+    StreamStatus* st = &h->state.streams[slot];
+    std::memset(st, 0, sizeof(*st));
+    st->in_use = 1;
+    st->direction = direction;
+    st->generation = generation;
+    st->sample_rate = s->sample_rate;
+    st->channels = s->channels;
+    st->device_format = s->device_format;
+    st->stream_state = ST_OPEN;
+    std::snprintf(st->stream_mapping, sizeof(st->stream_mapping), "%s", name);
+    return slot;
 }
 
-void host_close_stream(EngineHost* h) {
-    if (!h->stream_open) return;
-    ingest_free(&h->ingest);
-    shm_close(&h->stream_map);
-    std::memset(&h->stream, 0, sizeof(h->stream));
-    h->stream_open = false;
-    h->state.stream_state = ST_CLOSED;
-    h->state.stream_mapping[0] = 0;
+int host_open_capture(EngineHost* h, const StreamSizing* s, char* err, size_t errlen) {
+    int slot = open_slot(h, s, DIR_CAPTURE, err, errlen);
+    if (slot < 0) return -1;
+    StreamSlot* sl = &h->slots[slot];
+    uint64_t gap_max = static_cast<uint64_t>(s->gap_max_seconds * s->sample_rate);
+    if (!ingest_init(&sl->ingest, &sl->views.ring, &sl->views.blocks, &h->control.events, s->device_format,
+                     s->channels, s->sample_rate, s->largest_write_frames, gap_max)) {
+        std::snprintf(err, errlen, "out of memory for the ingest");
+        shm_close(&sl->map);
+        return -1;
+    }
+    sl->ingest.stream_id = static_cast<uint32_t>(slot);
+    ingest_set_policy(&sl->ingest, static_cast<uint64_t>(s->position_tolerance_seconds * s->sample_rate + 0.5),
+                      s->drop_repeats);
+    sl->open = true;
+    host_publish_state(h);
+    return slot;
+}
+
+int host_open_render(EngineHost* h, const StreamSizing* s, Generator* gen, char* err, size_t errlen) {
+    int slot = open_slot(h, s, DIR_RENDER, err, errlen);
+    if (slot < 0) return -1;
+    StreamSlot* sl = &h->slots[slot];
+    if (!output_init(&sl->output, &sl->views.ring, &sl->views.blocks, &h->control.events, static_cast<uint32_t>(slot),
+                     s->channels, s->sample_rate, s->largest_write_frames, gen, s->level_limit_dbfs)) {
+        std::snprintf(err, errlen, "out of memory for the output");
+        shm_close(&sl->map);
+        return -1;
+    }
+    sl->open = true;
+    host_publish_state(h);
+    return slot;
+}
+
+void host_close_stream(EngineHost* h, int slot) {
+    if (slot < 0 || static_cast<uint32_t>(slot) >= kMaxStreams || !h->slots[slot].open) return;
+    StreamSlot* sl = &h->slots[slot];
+    if (sl->direction == DIR_CAPTURE) ingest_free(&sl->ingest);
+    else output_free(&sl->output);
+    shm_close(&sl->map);
+    sl->open = false;
+    std::memset(&h->state.streams[slot], 0, sizeof(StreamStatus));
     host_publish_state(h);
 }
 
 void host_close(EngineHost* h) {
-    host_close_stream(h);
+    for (uint32_t i = 0; i < kMaxStreams; ++i) host_close_stream(h, static_cast<int>(i));
     shm_close(&h->control_map);
     std::free(h->scratch);
     h->scratch = nullptr;
 }
 
-// Frames per performance-counter second since the first timed record of the current session.
-static void update_rate(EngineHost* h) {
+// Frames per performance-counter second since the first timed record of the current session. A capture record's
+// position is its index (the frames recorded); a render record's position is the device's play position.
+static void update_rate(EngineHost* h, int slot, uint64_t session) {
+    StreamSlot* sl = &h->slots[slot];
     bool complete = false;
-    uint64_t from = ring_write_count(&h->stream.ring);
-    uint64_t n = blocks_copy_since(&h->stream.blocks, from, h->scratch, h->scratch_cap, &complete);
+    uint64_t n = blocks_copy_since(&sl->views.blocks, ring_write_count(&sl->views.ring), h->scratch, h->scratch_cap,
+                                   &complete);
     for (uint64_t j = 0; j < n; ++j) {
         const BlockRecord* r = &h->scratch[j];
-        if (r->qpc_100ns == 0 || r->frames == 0) continue;  // gap records and dropped repeats carry no new frames
-        uint64_t session = h->ingest.counters.sessions.load(std::memory_order_relaxed);
-        if (h->rate_session != session || h->rate_first_qpc == 0) {
-            h->rate_session = session;
-            h->rate_first_index = r->first_index;
-            h->rate_first_qpc = r->qpc_100ns;
+        if (r->qpc_100ns == 0 || r->frames == 0 || (r->flags & BLK_GAP)) continue;
+        uint64_t pos = sl->direction == DIR_CAPTURE ? r->first_index : r->device_position;
+        if (sl->rate_session != session || sl->rate_first_qpc == 0 || (r->flags & BLK_SESSION_START)) {
+            sl->rate_session = session;
+            sl->rate_first_position = pos;
+            sl->rate_first_qpc = r->qpc_100ns;
             continue;
         }
-        if (r->flags & BLK_SESSION_START) {
-            h->rate_first_index = r->first_index;
-            h->rate_first_qpc = r->qpc_100ns;
-            continue;
-        }
-        double dt = static_cast<double>(r->qpc_100ns - h->rate_first_qpc) * 1e-7;
-        if (dt > 0.5) h->state.measured_rate_hz = static_cast<double>(r->first_index - h->rate_first_index) / dt;
+        double dt = static_cast<double>(r->qpc_100ns - sl->rate_first_qpc) * 1e-7;
+        if (dt > 0.5)
+            h->state.streams[slot].measured_rate_hz = static_cast<double>(pos - sl->rate_first_position) / dt;
     }
 }
 
 void host_publish_state(EngineHost* h) {
     h->control.hdr->heartbeat.fetch_add(1, std::memory_order_release);
-    if (h->stream_open) {
-        const IngestCounters* c = &h->ingest.counters;
-        h->state.session = static_cast<uint32_t>(c->sessions.load(std::memory_order_relaxed));
-        h->state.packets = c->packets.load(std::memory_order_relaxed);
-        h->state.gap_events = c->gap_events.load(std::memory_order_relaxed);
-        h->state.gap_frames = c->gap_frames.load(std::memory_order_relaxed);
-        h->state.refused_packets = c->refused_packets.load(std::memory_order_relaxed);
-        h->state.discontinuities = c->discontinuities.load(std::memory_order_relaxed);
-        h->state.timestamp_errors = c->timestamp_errors.load(std::memory_order_relaxed);
-        h->state.silent_packets = c->silent_packets.load(std::memory_order_relaxed);
-        h->state.repeated_packets = c->repeats_dropped.load(std::memory_order_relaxed);
-        h->state.position_corrections = c->position_corrections.load(std::memory_order_relaxed);
-        h->state.largest_correction = c->largest_correction.load(std::memory_order_relaxed);
-        h->state.write_count = h->stream.ring.counts->write_count.load(std::memory_order_acquire);
-        update_rate(h);
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < kMaxStreams; ++i) {
+        StreamSlot* sl = &h->slots[i];
+        if (!sl->open) continue;
+        ++count;
+        StreamStatus* st = &h->state.streams[i];
+        uint64_t session = 0;
+        if (sl->direction == DIR_CAPTURE) {
+            const IngestCounters* c = &sl->ingest.counters;
+            session = c->sessions.load(std::memory_order_relaxed);
+            st->packets = c->packets.load(std::memory_order_relaxed);
+            st->gap_events = c->gap_events.load(std::memory_order_relaxed);
+            st->gap_frames = c->gap_frames.load(std::memory_order_relaxed);
+            st->refused_packets = c->refused_packets.load(std::memory_order_relaxed);
+            st->discontinuities = c->discontinuities.load(std::memory_order_relaxed);
+            st->timestamp_errors = c->timestamp_errors.load(std::memory_order_relaxed);
+            st->silent_packets = c->silent_packets.load(std::memory_order_relaxed);
+            st->repeated_packets = c->repeats_dropped.load(std::memory_order_relaxed);
+            st->position_corrections = c->position_corrections.load(std::memory_order_relaxed);
+            st->largest_correction = c->largest_correction.load(std::memory_order_relaxed);
+        } else {
+            const OutputCounters* c = &sl->output.counters;
+            session = 1;
+            st->packets = c->packets.load(std::memory_order_relaxed);
+            st->gap_events = c->underruns.load(std::memory_order_relaxed);
+            st->gap_frames = c->skipped_frames.load(std::memory_order_relaxed);
+            st->clipped_samples = c->clipped_samples.load(std::memory_order_relaxed);
+        }
+        st->session = static_cast<uint32_t>(session);
+        st->write_count = sl->views.ring.counts->write_count.load(std::memory_order_acquire);
+        update_rate(h, static_cast<int>(i), session);
     }
+    h->state.stream_count = count;
     state_write(h->control.state, &h->state);
 }

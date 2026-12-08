@@ -24,6 +24,8 @@ enum EventCode : uint32_t {
     EV_ERROR = 12,  // arg0: error code
     EV_MARK = 13,
     EV_REPEAT_DROPPED = 14,  // first repeated packet dropped in a session; arg0: device position
+    EV_UNDERRUN = 15,        // render: the device ran out of frames; arg0: frames skipped, arg1: play position
+    EV_CLIPPED = 16,         // render: first sample held at the level limit in a session
 };
 
 struct EventRecord {
@@ -34,7 +36,8 @@ struct EventRecord {
     uint32_t session;
     uint64_t arg0;
     uint64_t arg1;
-    char text[16];  // short text, zero-terminated if shorter
+    uint32_t stream;  // the engine's stream slot (kMaxStreams for events of the engine as a whole)
+    char text[12];    // short text, zero-terminated if shorter
 };
 static_assert(sizeof(EventRecord) == 64, "the event record is 64 bytes");
 
@@ -53,7 +56,8 @@ struct EventData {
     uint32_t session;
     uint64_t arg0;
     uint64_t arg1;
-    char text[16];
+    uint32_t stream;
+    char text[12];
 };
 
 struct EventRing {
@@ -61,8 +65,8 @@ struct EventRing {
     EventRecord* recs;
 };
 
-inline void event_write(EventRing* e, uint32_t code, uint64_t index, uint64_t qpc_100ns, uint32_t session,
-                        uint64_t arg0, uint64_t arg1, const char* text) {
+inline void event_write(EventRing* e, uint32_t stream, uint32_t code, uint64_t index, uint64_t qpc_100ns,
+                        uint32_t session, uint64_t arg0, uint64_t arg1, const char* text) {
     if (e == nullptr || e->hdr == nullptr) return;
     uint64_t i = e->hdr->count.fetch_add(1, std::memory_order_acq_rel);
     EventRecord* r = &e->recs[i & e->hdr->mask];
@@ -74,6 +78,7 @@ inline void event_write(EventRing* e, uint32_t code, uint64_t index, uint64_t qp
     r->session = session;
     r->arg0 = arg0;
     r->arg1 = arg1;
+    r->stream = stream;
     std::memset(r->text, 0, sizeof(r->text));
     if (text != nullptr) {
         size_t n = std::strlen(text);
@@ -95,6 +100,7 @@ inline bool event_read(const EventRing* e, uint64_t i, EventData* out) {
     out->session = r->session;
     out->arg0 = r->arg0;
     out->arg1 = r->arg1;
+    out->stream = r->stream;
     std::memcpy(out->text, r->text, sizeof(out->text));
     std::atomic_thread_fence(std::memory_order_acquire);
     return r->seq.load(std::memory_order_relaxed) == i + 1;
@@ -116,6 +122,8 @@ inline const char* event_name(uint32_t code) {
     case EV_ERROR: return "error";
     case EV_MARK: return "mark";
     case EV_REPEAT_DROPPED: return "repeat dropped";
+    case EV_UNDERRUN: return "underrun";
+    case EV_CLIPPED: return "clipped";
     default: return "?";
     }
 }

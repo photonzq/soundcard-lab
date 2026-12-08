@@ -46,6 +46,7 @@ struct Ingest {
     Ring* ring;
     BlockRing* blocks;
     EventRing* events;  // may be null
+    uint32_t stream_id; // the engine's stream slot, written into events
     SampleFormat format;
     uint32_t channels;
     uint32_t sample_rate;

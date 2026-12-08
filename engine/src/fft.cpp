@@ -57,3 +57,21 @@ int fft_real_forward(const FftReal* f, const float* in, float* out, float* work)
     }
     return 0;
 }
+
+int fft_real_inverse(const FftReal* f, const float* in, float* out) {
+    const uint32_t n = f->n;
+    // Pack into FFTPACK's half-complex order, then transform backwards with the 1/N normalisation.
+    out[0] = in[0];
+    for (uint32_t k = 1; k < (n + 1) / 2; ++k) {
+        out[2 * k - 1] = in[2 * k];
+        out[2 * k] = in[2 * k + 1];
+    }
+    if (n % 2 == 0 && n > 1) out[n - 1] = in[n];
+    try {
+        f->plan->exec(out, 1.0f / static_cast<float>(n), false);
+    } catch (...) {
+        std::memset(out, 0, n * sizeof(float));
+        return -1;
+    }
+    return 0;
+}

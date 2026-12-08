@@ -1,5 +1,6 @@
 #include "sample.h"
 
+#include <cmath>
 #include <cstring>
 
 uint32_t format_bytes(SampleFormat f) {
@@ -51,5 +52,50 @@ void convert_to_samples(SampleFormat f, const void* src, sample_t* dst, uint64_t
     }
     case FMT_F32: std::memcpy(dst, src, static_cast<size_t>(n) * sizeof(float)); break;
     default: std::memset(dst, 0, static_cast<size_t>(n) * sizeof(sample_t)); break;
+    }
+}
+
+static int32_t to_code(sample_t x, double scale, int32_t lo, int32_t hi) {
+    double v = std::nearbyint(static_cast<double>(x) * scale);
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return static_cast<int32_t>(v);
+}
+
+void convert_from_samples(SampleFormat f, const sample_t* src, void* dst, uint64_t n) {
+    switch (f) {
+    case FMT_I16: {
+        int16_t* d = static_cast<int16_t*>(dst);
+        for (uint64_t i = 0; i < n; ++i) d[i] = static_cast<int16_t>(to_code(src[i], 32768.0, -32768, 32767));
+        break;
+    }
+    case FMT_I24: {
+        uint8_t* d = static_cast<uint8_t*>(dst);
+        for (uint64_t i = 0; i < n; ++i) {
+            uint32_t u = static_cast<uint32_t>(to_code(src[i], 8388608.0, -8388608, 8388607));
+            d[3 * i] = static_cast<uint8_t>(u);
+            d[3 * i + 1] = static_cast<uint8_t>(u >> 8);
+            d[3 * i + 2] = static_cast<uint8_t>(u >> 16);
+        }
+        break;
+    }
+    case FMT_I24_IN_32: {
+        int32_t* d = static_cast<int32_t*>(dst);
+        for (uint64_t i = 0; i < n; ++i) {
+            uint32_t u = static_cast<uint32_t>(to_code(src[i], 8388608.0, -8388608, 8388607));
+            d[i] = static_cast<int32_t>(u << 8);  // the 24 valid bits in the top of the word
+        }
+        break;
+    }
+    case FMT_I32: {
+        int32_t* d = static_cast<int32_t*>(dst);
+        for (uint64_t i = 0; i < n; ++i) {
+            double v = std::nearbyint(static_cast<double>(src[i]) * 2147483648.0);
+            d[i] = v >= 2147483647.0 ? 2147483647 : (v <= -2147483648.0 ? INT32_MIN : static_cast<int32_t>(v));
+        }
+        break;
+    }
+    case FMT_F32: std::memcpy(dst, src, static_cast<size_t>(n) * sizeof(float)); break;
+    default: break;
     }
 }

@@ -27,3 +27,7 @@ const char* format_name(SampleFormat f);
 
 // Convert n samples (frames times channels) from the device format to sample_t, scaled so that full scale is +-1.
 void convert_to_samples(SampleFormat f, const void* src, sample_t* dst, uint64_t n);
+
+// Convert n samples from sample_t to the device format, rounding to the nearest code and holding values beyond full
+// scale at the largest code (the output's level limit keeps them within it before this).
+void convert_from_samples(SampleFormat f, const sample_t* src, void* dst, uint64_t n);

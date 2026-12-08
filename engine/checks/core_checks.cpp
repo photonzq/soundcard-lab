@@ -12,16 +12,20 @@
 #include <vector>
 
 #include "block_log.h"
+#include "demod.h"
 #include "events.h"
 #include "fft.h"
+#include "generator.h"
 #include "ingest.h"
 #include "nco.h"
+#include "output.h"
 #include "ring.h"
 #include "seqlock.h"
 #include "shm_layout.h"
 #include "spectrum.h"
 #include "stream_reader.h"
 #include "test_source.h"
+#include "xcorr.h"
 
 static int g_failures = 0;
 static const double kPiD = 3.14159265358979323846;
@@ -243,7 +247,7 @@ static void check_events() {
     for (int w = 0; w < writers; ++w)
         th.emplace_back([&, w] {
             for (uint64_t k = 0; k < per; ++k)
-                event_write(&cv.events, EV_MARK, uint64_t(w) * 1000000000ull + k, 0, 0, uint64_t(w), k, "x");
+                event_write(&cv.events, 0, EV_MARK, uint64_t(w) * 1000000000ull + k, 0, 0, uint64_t(w), k, "x");
             running.fetch_sub(1);
         });
     uint64_t read_ok = 0, torn = 0;
@@ -282,8 +286,9 @@ static void check_seqlock() {
         StateFields f;
         std::memset(&f, 0, sizeof(f));
         for (uint64_t v = 1; stop.load() == 0; ++v) {
-            f.packets = f.gap_events = f.gap_frames = f.refused_packets = f.write_count = v;
-            std::snprintf(f.device_name, sizeof(f.device_name), "%llu", static_cast<unsigned long long>(v));
+            StreamStatus* a = &f.streams[0];
+            a->packets = a->gap_events = a->gap_frames = a->refused_packets = a->write_count = v;
+            std::snprintf(a->device_name, sizeof(a->device_name), "%llu", static_cast<unsigned long long>(v));
             state_write(cv.state, &f);
         }
     });
@@ -295,12 +300,13 @@ static void check_seqlock() {
             ++failed;
             continue;
         }
-        if (f.packets == 0) continue;  // the zeroed record before the writer's first update
+        const StreamStatus* a = &f.streams[0];
+        if (a->packets == 0) continue;  // the zeroed record before the writer's first update
         ++reads;
         char expect[128];
-        std::snprintf(expect, sizeof(expect), "%llu", static_cast<unsigned long long>(f.packets));
-        if (f.gap_events != f.packets || f.gap_frames != f.packets || f.refused_packets != f.packets ||
-            f.write_count != f.packets || std::strcmp(expect, f.device_name) != 0)
+        std::snprintf(expect, sizeof(expect), "%llu", static_cast<unsigned long long>(a->packets));
+        if (a->gap_events != a->packets || a->gap_frames != a->packets || a->refused_packets != a->packets ||
+            a->write_count != a->packets || std::strcmp(expect, a->device_name) != 0)
             ++mixed;
     }
     stop.store(1);
@@ -560,6 +566,206 @@ static void check_jitter_and_repeats() {
     block_free(&t.mem);
 }
 
+// ---- generator ---------------------------------------------------------------------------------------------------
+
+// Largest difference between rendered frames and A sin(2 pi p(n) / 2^64) for a phase function p.
+template <typename PhaseFn>
+static double tone_error(const std::vector<float>& x, uint64_t first, double amp, PhaseFn phase) {
+    double worst = 0;
+    for (size_t i = 0; i < x.size(); ++i) {
+        double ref = amp * std::sin(static_cast<double>(phase(first + i)) * (2.0 * kPiD / kTwoTo64));
+        worst = std::max(worst, std::fabs(x[i] - ref));
+    }
+    return worst;
+}
+
+static void check_generator() {
+    std::printf("generator: DDS tone, retune, stepped sine, noise\n");
+    const uint32_t fs = 48000;
+    {
+        Generator g;
+        gen_init(&g, 1, fs);
+        int t = gen_add_tone(&g, 1, 1234.5678, 0.5, 0.0, 0, UINT64_MAX, 0);
+        std::vector<float> x(48000);
+        gen_render(&g, 0, 48000, x.data());
+        uint64_t step = nco_step(1234.5678, fs);
+        check("tone: frequency of the 64-bit step (Hz)", static_cast<double>(step) * fs / kTwoTo64, 1234.5678, 1e-9);
+        check("tone: largest difference from the exact sine", tone_error(x, 0, 0.5, [&](uint64_t n) { return n * step; }),
+              0, 1e-6);
+        // Phase-continuous retune at frame 60 000.
+        gen_retune(&g, t, 2000.0, 0.0, 60000);
+        std::vector<float> y(48000);
+        gen_render(&g, 48000, 48000, y.data());  // spans the change
+        uint64_t step2 = nco_step(2000.0, fs), p_at = 60000 * step;
+        double err = tone_error(y, 48000, 0.5, [&](uint64_t n) { return n < 60000 ? n * step : p_at + (n - 60000) * step2; });
+        check("retune: largest difference from the phase-continuous sine", err, 0, 1e-6);
+        check("retune: reference phase after the change equals the rendered one",
+              static_cast<double>(gen_tone_phase(&g, t, 90000) - (p_at + 30000 * step2)), 0, 0);
+        gen_free(&g);
+    }
+    {
+        Generator g;
+        gen_init(&g, 2, fs);
+        const double freqs[] = {200.0, 1000.0, 5000.0};
+        int s = gen_add_stepped_sine(&g, 2, freqs, 3, 0.3, 2400, 9600, 240, 480, 1000);  // channel 1 only
+        uint64_t end = gen_end_index(&g);
+        std::vector<float> x(static_cast<size_t>(end) * 2);
+        for (uint64_t at = 0; at < end; at += 4800) {
+            uint32_t n = static_cast<uint32_t>(std::min<uint64_t>(4800, end - at));
+            gen_render(&g, at, n, x.data() + at * 2);
+        }
+        double worst_amp = 0, worst_phase = 0, gap_peak = 0, ch0_peak = 0;
+        for (uint32_t k = 0; k < 3; ++k) {
+            double f;
+            uint64_t step, st, ws, wl;
+            gen_step_info(&g, s, k, &f, &step, &st, &ws, &wl);
+            DemodRef ref = {st, 0, step, 0.0};
+            Demod d;
+            demod_reset(&d);
+            demod_add(&d, x.data() + 1, 2, 0, end, &ref, ws, wl);
+            double a, ph;
+            demod_result(&d, &a, &ph);
+            worst_amp = std::max(worst_amp, std::fabs(a - 0.3));
+            worst_phase = std::max(worst_phase, std::fabs(ph));
+            uint64_t gap0 = st + 2400 + 9600 + 240;
+            for (uint64_t n = gap0; n < gap0 + 480; ++n) gap_peak = std::max(gap_peak, double{std::fabs(x[n * 2 + 1])});
+        }
+        for (uint64_t n = 0; n < end; ++n) ch0_peak = std::max(ch0_peak, double{std::fabs(x[n * 2])});
+        check("stepped sine: amplitude in each measuring window (largest error)", worst_amp, 0, 1e-5);
+        check("stepped sine: phase against the step's reference (rad, largest)", worst_phase, 0, 1e-5);
+        check("stepped sine: silence in the gaps (largest value)", gap_peak, 0, 0);
+        check("stepped sine: nothing on the channel outside its mask", ch0_peak, 0, 0);
+        gen_free(&g);
+    }
+    {
+        Generator g;
+        gen_init(&g, 1, fs);
+        gen_add_noise(&g, 1, 0.1, 42, false, 0, UINT64_MAX, 0);
+        gen_add_noise(&g, 1, 0.0, 0, true, 0, UINT64_MAX, 0);  // a silent second source must not disturb the first
+        std::vector<float> a(200000), b(200000);
+        gen_render(&g, 0, 200000, a.data());
+        for (uint64_t at = 0; at < 200000; at += 777)  // the same frames in other blocks
+            gen_render(&g, at, static_cast<uint32_t>(std::min<uint64_t>(777, 200000 - at)), b.data() + at);
+        double diff = 0, ss = 0;
+        for (size_t i = 0; i < a.size(); ++i) {
+            diff = std::max(diff, double{std::fabs(a[i] - b[i])});
+            ss += double{a[i]} * a[i];
+        }
+        check("noise: the same frames whatever the block boundaries", diff, 0, 0);
+        check("noise: rms / set rms (uniform)", std::sqrt(ss / a.size()) / 0.1, 1, 0.01);
+        gen_free(&g);
+        Generator h;
+        gen_init(&h, 1, fs);
+        gen_add_noise(&h, 1, 0.2, 9, true, 0, UINT64_MAX, 0);
+        gen_render(&h, 0, 200000, a.data());
+        ss = 0;
+        for (float v : a) ss += double{v} * v;
+        check("noise: rms / set rms (Gaussian)", std::sqrt(ss / a.size()) / 0.2, 1, 0.01);
+        gen_free(&h);
+    }
+}
+
+// ---- output ring and a software loopback ------------------------------------------------------------------------
+
+static void check_output_loopback() {
+    std::printf("output ring and a software loopback with both references\n");
+    const uint32_t fs = 48000;
+    const uint64_t K = 4800, delta = 1234;
+    Generator g;
+    gen_init(&g, 1, fs);
+    gen_add_noise(&g, 1, 0.1, 7, false, 480, 48000, 480);
+    const double freqs[] = {200.0, 1000.0, 5000.0, 15000.0};
+    int sweep = gen_add_stepped_sine(&g, 1, freqs, 4, 0.3, 2400, 9600, 240, 480, 60000);
+    gen_add_tone(&g, 1, 100.0, 2.0, 0.0, 40000, 41000, 100);  // a burst beyond full scale: the limit must hold it
+    TestStream out;
+    test_stream(&out, 1 << 18, 1, K, 4096);
+    Output o;
+    output_init(&o, &out.v.ring, &out.v.blocks, nullptr, 1, 1, fs, K, &g, -1.0);  // limit -1 dBFS
+    const uint64_t end = gen_end_index(&g);
+    while (output_next_index(&o) < end) {
+        uint64_t n = output_next_index(&o);
+        if (n >= 30000 && n < 30000 + K) output_skip(&o, 1000, 0, 0);  // the device ran dry for 1000 frames
+        output_render(&o, static_cast<uint32_t>(std::min<uint64_t>(K, end - output_next_index(&o))), 0, 0, 0);
+    }
+    const uint64_t n_out = ring_write_count(&out.v.ring);
+    std::vector<sample_t> y(static_cast<size_t>(n_out));
+    ring_copy_lossy(&out.v.ring, 0, n_out, K, y.data());
+    double peak = 0;
+    for (float v : y) peak = std::max(peak, double{std::fabs(v)});
+    check("level limit holds the burst at -1 dBFS (largest value)", peak, std::pow(10.0, -1.0 / 20.0), 1e-6);
+    check("samples held at the limit were counted", o.counters.clipped_samples.load() > 0, 1, 0);
+    check("underrun recorded, frames skipped", static_cast<double>(o.counters.skipped_frames.load()), 1000, 0);
+
+    // The "device": input frame n_in records output frame n_in - delta, on input 1 through a gain of 0.5 with a little
+    // noise, and on input 2 directly (the recorded reference).
+    TestStream in;
+    test_stream(&in, 1 << 18, 2, K, 4096);
+    Ingest ing;
+    ingest_init(&ing, &in.v.ring, &in.v.blocks, nullptr, FMT_F32, 2, fs, K, 48000);
+    const uint64_t n_in = n_out + delta;
+    std::vector<float> packet(480 * 2);
+    uint32_t seed = 3;
+    for (uint64_t at = 0; at < n_in; at += 480) {
+        uint32_t frames = static_cast<uint32_t>(std::min<uint64_t>(480, n_in - at));
+        for (uint32_t i = 0; i < frames; ++i) {
+            uint64_t ni = at + i;
+            float x = (ni >= delta && ni - delta < n_out) ? y[ni - delta] : 0.0f;
+            seed = seed * 1664525u + 1013904223u;
+            packet[2 * i] = 0.5f * x + 1e-5f * (static_cast<float>(seed >> 8) / 16777216.0f - 0.5f);
+            packet[2 * i + 1] = x;
+        }
+        ingest_packet(&ing, packet.data(), frames, at, 0, 0);
+    }
+    std::vector<sample_t> rec(static_cast<size_t>(n_in) * 2);
+    ring_copy_lossy(&in.v.ring, 0, n_in, K, rec.data());
+    std::vector<float> ch0(static_cast<size_t>(n_in));
+    for (uint64_t i = 0; i < n_in; ++i) ch0[i] = rec[i * 2];
+
+    // The offset from the noise burst: output frames 6000 .. 30000 against input frames from 6000 on.
+    DelayEstimate de = estimate_delay(y.data() + 6000, 24000, ch0.data() + 6000, 28000, 0, 4000);
+    check("offset Delta from the cross-correlation (frames)", de.lag, static_cast<double>(delta), 0.05);
+    check("correlation quality of the scaled, delayed copy", de.quality, 1, 0.02);
+
+    // The stepped sine, after the skip: reference from the output index with Delta, and recorded on input 2.
+    double worst_idx_a = 0, worst_idx_p = 0, worst_rec_a = 0, worst_rec_p = 0, worst_wrong = 0;
+    for (uint32_t k = 0; k < 4; ++k) {
+        double f;
+        uint64_t step, st, ws, wl;
+        gen_step_info(&g, sweep, k, &f, &step, &st, &ws, &wl);
+        DemodRef ref = {st + delta, 0, step, 0.0};
+        DemodRef wrong = {st + delta + 7, 0, step, 0.0};  // a Delta wrong by 7 frames
+        Demod d0, d1, w0, w1;
+        demod_reset(&d0);
+        demod_reset(&d1);
+        demod_reset(&w0);
+        demod_reset(&w1);
+        demod_add(&d0, rec.data(), 2, 0, n_in, &ref, ws + delta, wl);
+        demod_add(&d1, rec.data() + 1, 2, 0, n_in, &ref, ws + delta, wl);
+        demod_add(&w0, rec.data(), 2, 0, n_in, &wrong, ws + delta, wl);
+        demod_add(&w1, rec.data() + 1, 2, 0, n_in, &wrong, ws + delta, wl);
+        double a0, p0, a1, p1, b0, q0, b1, q1;
+        demod_result(&d0, &a0, &p0);
+        demod_result(&d1, &a1, &p1);
+        demod_result(&w0, &b0, &q0);
+        demod_result(&w1, &b1, &q1);
+        worst_idx_a = std::max(worst_idx_a, std::fabs(a0 / 0.3 - 0.5));
+        worst_idx_p = std::max(worst_idx_p, std::fabs(p0));
+        worst_rec_a = std::max(worst_rec_a, std::fabs(b0 / b1 - 0.5));
+        worst_rec_p = std::max(worst_rec_p, std::fabs(std::remainder(q0 - q1, 2 * kPiD)));
+        worst_wrong = std::max(worst_wrong, std::fabs(q0));
+    }
+    check("reference from the output index: gain error (largest)", worst_idx_a, 0, 1e-4);
+    check("reference from the output index: phase error (rad, largest)", worst_idx_p, 0, 1e-4);
+    check("recorded reference with a wrong Delta: gain error (largest)", worst_rec_a, 0, 1e-4);
+    check("recorded reference with a wrong Delta: phase error (rad, largest)", worst_rec_p, 0, 1e-4);
+    check("a wrong Delta does shift the index reference (largest phase, rad)", worst_wrong > 0.01, 1, 0);
+    output_free(&o);
+    ingest_free(&ing);
+    gen_free(&g);
+    block_free(&out.mem);
+    block_free(&in.mem);
+}
+
 // ---- oscillator --------------------------------------------------------------------------------------------------
 
 static void check_oscillator() {
@@ -588,7 +794,7 @@ static void check_layout() {
     std::printf("shared structures\n");
     check("block record (bytes)", sizeof(BlockRecord), 32, 0);
     check("event record (bytes)", sizeof(EventRecord), 64, 0);
-    check("state record (bytes)", sizeof(StateRecord), 736, 0);
+    check("state record (bytes)", sizeof(StateRecord), 5008, 0);
     check("ring counts start on 64-byte lines", offsetof(StreamHeader, ring) % 64, 0, 0);
     check("block count on its own 64-byte line", offsetof(StreamHeader, block_count) % 64, 0, 0);
 }
@@ -605,6 +811,8 @@ int main() {
     check_welch();
     check_end_to_end();
     check_jitter_and_repeats();
+    check_generator();
+    check_output_loopback();
     check_oscillator();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

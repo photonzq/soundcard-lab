@@ -28,6 +28,8 @@ template <typename T> static void release(T** p) {
 static IMMDevice* dev_of(WasapiStream* s) { return static_cast<IMMDevice*>(s->device); }
 static IAudioClient* client_of(WasapiStream* s) { return static_cast<IAudioClient*>(s->client); }
 static IAudioCaptureClient* capture_of(WasapiStream* s) { return static_cast<IAudioCaptureClient*>(s->capture); }
+static IAudioRenderClient* render_of(WasapiStream* s) { return static_cast<IAudioRenderClient*>(s->render_client); }
+static IAudioClock* clock_of(WasapiStream* s) { return static_cast<IAudioClock*>(s->clock); }
 
 static int fail(char* err, size_t errlen, const char* what, HRESULT hr) {
     std::snprintf(err, errlen, "%s failed, HRESULT 0x%08lx", what, static_cast<unsigned long>(hr));
@@ -36,9 +38,13 @@ static int fail(char* err, size_t errlen, const char* what, HRESULT hr) {
 
 void wasapi_close(WasapiStream* s) {
     IAudioCaptureClient* cap = capture_of(s);
+    IAudioRenderClient* rc = render_of(s);
+    IAudioClock* clk = clock_of(s);
     IAudioClient* cl = client_of(s);
     IMMDevice* dev = dev_of(s);
     release(&cap);
+    release(&rc);
+    release(&clk);
     release(&cl);
     release(&dev);
     if (s->event) CloseHandle(static_cast<HANDLE>(s->event));
@@ -75,15 +81,17 @@ int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errl
     s->share = cfg->share;
     s->wait = cfg->wait;
     s->poll_ms = cfg->poll_ms ? cfg->poll_ms : 2;
+    s->render = cfg->render;
     IMMDeviceEnumerator* en = nullptr;
     IMMDevice* dev = nullptr;
     IAudioClient* cl = nullptr;
     HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
                                   reinterpret_cast<void**>(&en));
     if (FAILED(hr)) return fail(err, errlen, "CoCreateInstance(MMDeviceEnumerator)", hr);
-    hr = cfg->device_id ? en->GetDevice(cfg->device_id, &dev) : en->GetDefaultAudioEndpoint(eCapture, eConsole, &dev);
+    hr = cfg->device_id ? en->GetDevice(cfg->device_id, &dev)
+                        : en->GetDefaultAudioEndpoint(cfg->render ? eRender : eCapture, eConsole, &dev);
     release(&en);
-    if (FAILED(hr)) return fail(err, errlen, "opening the capture endpoint", hr);
+    if (FAILED(hr)) return fail(err, errlen, "opening the endpoint", hr);
     s->device = dev;
     wchar_t* id = nullptr;
     if (SUCCEEDED(dev->GetId(&id))) {
@@ -130,7 +138,7 @@ int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errl
             period = buffer;  // event-driven exclusive: buffer duration equal to the period [W3]
         } else {
             if (buffer == 0) buffer = 2000000;  // 200 ms
-            period = 0;                         // the default device period
+            period = static_cast<REFERENCE_TIME>(cfg->period_100ns);  // 0: the default device period
         }
         const SampleFormat order[] = {FMT_I24_IN_32, FMT_I32, FMT_I24, FMT_I16, FMT_F32};
         bool found = false;
@@ -191,13 +199,29 @@ int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errl
         if (t == nullptr) t = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
         s->timer = t;
     }
-    IAudioCaptureClient* cap = nullptr;
-    hr = cl->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(&cap));
-    if (FAILED(hr)) {
-        wasapi_close(s);
-        return fail(err, errlen, "GetService(IAudioCaptureClient)", hr);
+    if (s->render) {
+        IAudioRenderClient* rc = nullptr;
+        hr = cl->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&rc));
+        if (FAILED(hr)) {
+            wasapi_close(s);
+            return fail(err, errlen, "GetService(IAudioRenderClient)", hr);
+        }
+        s->render_client = rc;
+    } else {
+        IAudioCaptureClient* cap = nullptr;
+        hr = cl->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(&cap));
+        if (FAILED(hr)) {
+            wasapi_close(s);
+            return fail(err, errlen, "GetService(IAudioCaptureClient)", hr);
+        }
+        s->capture = cap;
     }
-    s->capture = cap;
+    IAudioClock* clk = nullptr;
+    if (SUCCEEDED(cl->GetService(__uuidof(IAudioClock), reinterpret_cast<void**>(&clk)))) {
+        s->clock = clk;
+        UINT64 f = 0;
+        if (SUCCEEDED(clk->GetFrequency(&f))) s->clock_freq = f;
+    }
     return 0;
 }
 
@@ -251,7 +275,111 @@ int wasapi_capture_loop(WasapiStream* s, Ingest* in, std::atomic<int>* stop, lon
         if (end != LOOP_STOPPED) break;
     }
     if (end == LOOP_DEVICE_LOST)
-        event_write(in->events, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
+        event_write(in->events, in->stream_id, EV_DEVICE_LOST, ring_write_count(in->ring), 0, in->session,
+                    static_cast<uint64_t>(static_cast<uint32_t>(*hr_out)), 0, nullptr);
+    if (task) AvRevertMmThreadCharacteristics(task);
+    return end;
+}
+
+// The play position in frames since the stream started: the device position divided by its frequency [W17; W18].
+static uint64_t play_frames(WasapiStream* s, uint64_t* qpc) {
+    IAudioClock* clk = clock_of(s);
+    UINT64 pos = 0, q = 0;
+    *qpc = 0;
+    if (clk == nullptr || s->clock_freq == 0 || FAILED(clk->GetPosition(&pos, &q))) return 0;
+    *qpc = q;
+    return static_cast<uint64_t>(static_cast<double>(pos) * s->rate / static_cast<double>(s->clock_freq) + 0.5);
+}
+
+static HRESULT write_frames(WasapiStream* s, Output* out, uint32_t n, uint64_t play, uint64_t qpc) {
+    BYTE* data = nullptr;
+    HRESULT hr = render_of(s)->GetBuffer(n, &data);
+    if (FAILED(hr)) return hr;
+    const float* x = output_render(out, n, play, qpc, 0);
+    convert_from_samples(s->format, x, data, static_cast<uint64_t>(n) * s->channels);
+    return render_of(s)->ReleaseBuffer(n, 0);
+}
+
+int wasapi_render_loop(WasapiStream* s, Output* out, std::atomic<int>* stop, long* hr_out, const RenderLoopConfig* cfg) {
+    DWORD task_index = 0;
+    HANDLE task = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task_index);
+    IAudioClient* cl = client_of(s);
+    const bool event_excl = s->wait == WAIT_EVENT && s->share == SHARE_EXCLUSIVE;
+    uint64_t target = event_excl ? s->buffer_frames : cfg->queue_frames;
+    if (target == 0 || target > s->buffer_frames) target = s->buffer_frames;
+    if (target > out->largest_write) target = out->largest_write;
+    int end = LOOP_STOPPED;
+    *hr_out = 0;
+    uint64_t written = 0;  // frames written plus frames skipped: the device's time line
+    // Fill before starting: one buffer in event-driven exclusive mode [W3], the target queue otherwise.
+    HRESULT hr = write_frames(s, out, static_cast<uint32_t>(target), 0, 0);
+    if (FAILED(hr)) {
+        *hr_out = hr;
+        if (task) AvRevertMmThreadCharacteristics(task);
+        return LOOP_ERROR;
+    }
+    written += target;
+    if (s->timer) {
+        LARGE_INTEGER due;
+        due.QuadPart = -static_cast<LONGLONG>(s->poll_ms) * 10000;
+        SetWaitableTimer(static_cast<HANDLE>(s->timer), &due, static_cast<LONG>(s->poll_ms), nullptr, nullptr, FALSE);
+    }
+    hr = cl->Start();
+    if (FAILED(hr)) {
+        *hr_out = hr;
+        if (task) AvRevertMmThreadCharacteristics(task);
+        return LOOP_ERROR;
+    }
+    const ULONGLONG t0 = GetTickCount64();
+    bool stalled = false;
+    HANDLE wait = static_cast<HANDLE>(s->event ? s->event : s->timer);
+    while (stop->load(std::memory_order_relaxed) == 0) {
+        DWORD w = WaitForSingleObject(wait, 500);
+        if (w != WAIT_OBJECT_0 && w != WAIT_TIMEOUT) {
+            end = LOOP_ERROR;
+            *hr_out = static_cast<long>(GetLastError());
+            break;
+        }
+        if (cfg->stall_ms > 0 && !stalled && GetTickCount64() - t0 >= cfg->stall_after_ms) {
+            stalled = true;
+            Sleep(cfg->stall_ms);  // debug: the render thread is late on purpose
+        }
+        uint64_t qpc = 0;
+        uint64_t play = play_frames(s, &qpc);
+        if (play > written + cfg->tolerance_frames) {  // the device played frames that were never written
+            uint64_t k = play - written;
+            output_skip(out, k, play, qpc);
+            written += k;
+        }
+        uint64_t n = 0;
+        if (event_excl) {
+            n = s->buffer_frames;
+        } else {
+            UINT32 padding = 0;
+            hr = cl->GetCurrentPadding(&padding);
+            if (FAILED(hr)) {
+                *hr_out = hr;
+                end = (hr == AUDCLNT_E_DEVICE_INVALIDATED) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+                break;
+            }
+            if (padding == 0)  // the queue was found empty: the device ran dry or is about to
+                event_write(out->events, out->stream_id, EV_UNDERRUN, output_next_index(out), qpc, out->session, 0,
+                            play, "empty");
+            if (padding < target) n = target - padding;
+            if (n > s->buffer_frames - padding) n = s->buffer_frames - padding;
+        }
+        if (n > 0) {
+            hr = write_frames(s, out, static_cast<uint32_t>(n), play, qpc);
+            if (FAILED(hr)) {
+                *hr_out = hr;
+                end = (hr == AUDCLNT_E_DEVICE_INVALIDATED) ? LOOP_DEVICE_LOST : LOOP_ERROR;
+                break;
+            }
+            written += n;
+        }
+    }
+    if (end == LOOP_DEVICE_LOST)
+        event_write(out->events, out->stream_id, EV_DEVICE_LOST, output_next_index(out), 0, out->session,
                     static_cast<uint64_t>(static_cast<uint32_t>(*hr_out)), 0, nullptr);
     if (task) AvRevertMmThreadCharacteristics(task);
     return end;
