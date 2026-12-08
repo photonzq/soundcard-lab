@@ -140,6 +140,14 @@ const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const fire = id => (listeners[id] || []).forEach(fn => fn());
 
+// The page's own elements: every id the script looks up must exist in index.html (the stand-in above creates any
+// element asked for, so a missing one would otherwise only show in a browser, as an error at load).
+const pageIds = new Set([...html.matchAll(/id="([\w-]+)"/g)].map(m => m[1]));
+const scriptIds = new Set([...fs.readFileSync(path.join(WEB, "app.js"), "utf8").matchAll(/\$\("([\w-]+)"\)/g)].map(m => m[1]));
+const missingIds = [...scriptIds].filter(id => !pageIds.has(id));
+check(`ids the script uses that the page lacks${missingIds.length ? " (" + missingIds.join(", ") + ")" : ""}`,
+      missingIds.length, 0, 0);
+
 // ---- messages from the gateway ---------------------------------------------------------------------------------------
 console.log("page logic");
 const counters = {packets: 10, gap_events: 0, gap_frames: 0, refused_packets: 0, discontinuities: 1, timestamp_errors: 0,
@@ -148,7 +156,7 @@ const stream = dir => ({slot: dir === "input" ? 0 : 1, direction: dir, device: "
                         share_mode: "shared", wait_mode: "timer", rate: 48000, channels: 2, format: "float32",
                         buffer_frames: 9600, measured_rate_hz: 48000.1, session: 1, counters});
 run("ws").onopen();
-deliver(JSON.stringify({type: "state", status: "running", level: "ok", running: true, engine: {pid: 1, heartbeat_ms: 100},
+const state0 = {type: "state", status: "running", level: "ok", running: true, engine: {pid: 1, heartbeat_ms: 100},
     input: stream("input"), output: stream("output"),
     tone: {on: false, freq_hz: 1000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
     scope: {span: 0.01, mode: "auto", level: 0, channel: 0, slope: "rising", position: 0.1, holdoff: 0, pixels: 1200,
@@ -165,7 +173,8 @@ deliver(JSON.stringify({type: "state", status: "running", level: "ok", running: 
     spectrogram: {nfft: 2048, window: "hann", overlap: 0.75, channel: 0, bin_hz: 23.4375, bins: 1025,
                   row_interval_s: 512 / 48000, rows_averaged: 1},
     events: [{number: 0, code: 9, name: "stream open", stream: 0, index: 0, session: 0, arg0: 0, arg1: 0}],
-    accent_source: "UISettings"}));
+    accent_source: "UISettings"};
+deliver(JSON.stringify(state0));
 check("after the first state: a scope message and a views message were sent (count)",
       sent.filter(m => m.type === "scope" || m.type === "views").length >= 2 ? 1 : 0, 1, 0);
 deliver(JSON.stringify({type: "readout", peaks: [{channel: 0, freq_hz: 1000.01, level_dbfs: -20.0}], triggered: true,
@@ -368,6 +377,88 @@ fire("tmode");
 check("auto again: the trigger type shown (1 = yes)", elements.ttype.hidden ? 0 : 1, 1, 0);
 check("measurement box summary names the band (1 = yes)", elements["m-sum"].textContent.includes("20000") ? 1 : 0, 1, 0);
 check("bursts box summary says off (1 = yes)", elements["src-bursts-sum"].textContent === "Bursts: off" ? 1 : 0, 1, 0);
+
+// ---- Windows' processing of the input (interfaces.md Section 17.3) --------------------------------------------------
+const baseState = JSON.parse(JSON.stringify(state0));
+const withProcessing = proc => { const m = JSON.parse(JSON.stringify(baseState)); m.input.processing = proc; return m; };
+const proc = {raw_supported: true, raw_active: false, effects_known: true, effects_on: ["noise suppression"],
+              effects_fixed: ["noise suppression"], switched_off: [], sysfx: "not set", sysfx_changed: false,
+              mode: "default"};
+check("a state without processing hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+deliver(JSON.stringify(withProcessing(proc)));
+check("an effect that is on shows the warning (1 = shown)", elements["proc-warning"].hidden ? 0 : 1, 1, 0);
+check("and opens the folded panel (1 = open)", elements["proc-fold"].open ? 1 : 0, 1, 0);
+check("the warning names the effect (1 = yes)",
+      elements["proc-effects"].textContent.includes("noise suppression") ? 1 : 0, 1, 0);
+check("a device with a raw input offers it (1 = shown)", elements["proc-raw"].hidden ? 0 : 1, 1, 0);
+check("and not the system-wide switch (1 = hidden)", elements["proc-sysfx"].hidden ? 1 : 0, 1, 0);
+deliver(JSON.stringify(withProcessing(Object.assign({}, proc, {raw_active: true, effects_on: [], effects_fixed: [],
+                                                                   mode: "raw"}))));
+check("the raw input hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+check("and folds the panel (1 = folded)", elements["proc-fold"].open ? 0 : 1, 1, 0);
+elements["proc-fold"].open = true;  // the user opens it
+deliver(JSON.stringify(withProcessing(Object.assign({}, proc, {raw_active: true, effects_on: [], effects_fixed: [],
+                                                                   mode: "raw"}))));
+check("while nothing changes, the user's opening stands (1 = open)", elements["proc-fold"].open ? 1 : 0, 1, 0);
+check("the mode dropdown shows the raw input (1 = yes)", elements["in-mode"].value === "raw" ? 1 : 0, 1, 0);
+const noRaw = Object.assign({}, proc, {raw_supported: false});
+deliver(JSON.stringify(withProcessing(noRaw)));
+check("without a raw input the system-wide switch is offered (1 = shown)", elements["proc-sysfx"].hidden ? 0 : 1, 1, 0);
+check("and the raw input is not (1 = hidden)", elements["proc-raw"].hidden ? 1 : 0, 1, 0);
+const nconfirm = confirms.length;
+fire("proc-sysfx");
+check("switching the enhancements off asks first (prompts)", confirms.length - nconfirm, 1, 0);
+const req = sent.filter(m => m.type === "input").pop();
+check("then it sends the action with consent (1 = yes)", req && req.action === "sysfx_off" && req.consent === true ? 1 : 0,
+      1, 0);
+sandbox.confirm = text => { confirms.push(text); return false; };
+const nsent = sent.length;
+fire("proc-sysfx");
+check("a declined prompt sends nothing (messages)", sent.length - nsent, 0, 0);
+deliver(JSON.stringify(withProcessing(Object.assign({}, noRaw, {sysfx: "off", sysfx_changed: true}))));
+check("a changed setting shows the restore indicator (1 = shown)", elements["proc-changed"].hidden ? 0 : 1, 1, 0);
+fire("proc-restore");
+check("restore sends its action (1 = yes)", sent.filter(m => m.type === "input").pop().action === "sysfx_restore" ? 1 : 0,
+      1, 0);
+const excl = withProcessing(proc);
+excl.input.share_mode = "exclusive";
+deliver(JSON.stringify(excl));
+check("exclusive mode hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+check("the mode dropdown shows exclusive (1 = yes)", elements["in-mode"].value === "exclusive" ? 1 : 0, 1, 0);
+
+// The device dropdowns (Section 17.6).
+const devState = withProcessing(proc);
+devState.devices = {refreshes: 1,
+    inputs: [{direction: "input", id: "{in-1}", name: "Mic A", default: true, rate: 48000, channels: 2, format: "float32",
+              exclusive: true, in_use: false},
+             {direction: "input", id: "{in-2}", name: "Mic B", default: false, rate: 96000, channels: 2,
+              format: "int24", exclusive: false, in_use: true}],
+    outputs: [{direction: "output", id: "{out-1}", name: "Speakers", default: true, rate: 48000, channels: 2,
+               format: "float32", exclusive: true, in_use: true}]};
+deliver(JSON.stringify(devState));
+check("input devices listed", elements["in-device"].options.length, 2, 0);
+check("the input in use selected (1 = yes)", elements["in-device"].value === "{in-2}" ? 1 : 0, 1, 0);
+check("exclusive not offered for a device without exclusive formats (1 = disabled)",
+      elements["in-mode"].options.find(o => o.value === "exclusive").disabled ? 1 : 0, 1, 0);
+elements["in-device"].value = "{in-1}";
+fire("in-device");
+let im = sent.filter(m => m.type === "input").pop();
+check("choosing an input sends its identifier with the mode (1 = yes)",
+      im.device === "{in-1}" && im.action === "default" ? 1 : 0, 1, 0);
+check("the output panel shown (1 = yes)", elements["out-panel"].hidden ? 0 : 1, 1, 0);
+sandbox.confirm = text => { confirms.push(text); return true; };
+const playState = JSON.parse(JSON.stringify(devState));
+playState.tone.on = true;
+deliver(JSON.stringify(playState));
+const nc = confirms.length, ns = sent.length;
+elements["out-mode"].value = "exclusive";
+fire("out-mode");
+const om = sent.filter(m => m.type === "output").pop();
+check("changing the output while a tone plays asks first (prompts)", confirms.length - nc, 1, 0);
+check("then sends the output request (1 = yes)", om && om.mode === "exclusive" && om.device === "{out-1}" ? 1 : 0, 1, 0);
+fire("in-refresh");
+check("refresh asks for the device list (1 = yes)", sent.filter(m => m.type === "devices").pop().action === "refresh" ? 1 : 0,
+      1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

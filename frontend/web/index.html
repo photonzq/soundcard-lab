@@ -30,6 +30,54 @@
         </div>
     </section>
     <aside>
+        <div class="panel" id="in-panel" hidden>
+            <details id="proc-fold">
+            <summary><h2>Input</h2> <span id="proc-summary" class="small"></span></summary>
+            <div class="form">
+                <label for="in-device">Device</label>
+                <select id="in-device"></select>
+                <label for="in-mode">Mode</label>
+                <select id="in-mode">
+                    <option value="raw">Shared, raw</option>
+                    <option value="default">Shared, Windows&rsquo; processing</option>
+                    <option value="exclusive">Exclusive</option>
+                </select>
+            </div>
+            <p id="proc-line" class="small"></p>
+            <div id="proc-warning" class="proc-warning" hidden>
+                <p id="proc-effects" class="small"></p>
+                <div class="buttons proc-buttons">
+                    <button id="proc-raw" hidden>Use the raw input</button>
+                    <button id="proc-exclusive">Use exclusive mode</button>
+                    <button id="proc-settings">Open Windows sound settings</button>
+                    <button id="proc-sysfx">Switch enhancements off while measuring&hellip;</button>
+                </div>
+            </div>
+            <div id="proc-changed" class="proc-changed" hidden>
+                <p id="proc-changed-text" class="small"></p>
+                <div class="buttons"><button id="proc-restore">Restore Windows&rsquo; setting</button></div>
+            </div>
+            <div class="buttons"><button id="in-refresh">Refresh the device list</button></div>
+            <p id="proc-reply" class="small"></p>
+            </details>
+        </div>
+        <div class="panel" id="out-panel" hidden>
+            <details id="out-fold">
+            <summary><h2>Output</h2> <span id="out-summary" class="small"></span></summary>
+            <div class="form">
+                <label for="out-device">Device</label>
+                <select id="out-device"></select>
+                <label for="out-mode">Mode</label>
+                <select id="out-mode">
+                    <option value="shared">Shared</option>
+                    <option value="exclusive">Exclusive</option>
+                </select>
+            </div>
+            <p id="out-line" class="small"></p>
+            <div class="buttons"><button id="out-refresh">Refresh the device list</button></div>
+            <p id="out-reply" class="small"></p>
+            </details>
+        </div>
         <div class="panel">
             <h2>Display</h2>
             <div class="form">

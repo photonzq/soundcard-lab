@@ -16,7 +16,7 @@ MAGIC_STREAM = b"SCMSTR01"
 MAGIC_DIRECTORY = b"SCMDIR01"
 MAGIC_COMMAND = b"SCMCMD01"
 MAGIC_RESULTS = b"SCMRES01"
-LAYOUT_VERSION = 4  # control and stream mappings (kLayoutVersion)
+LAYOUT_VERSION = 5  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 1
 RESULTS_VERSION = 2  # the results mapping (kResultsLayoutVersion)
@@ -40,13 +40,30 @@ STREAM_STATUS = _struct([
     ("silent_packets", "<u8", 104), ("repeated_packets", "<u8", 112), ("position_corrections", "<u8", 120),
     ("largest_correction", "<u8", 128), ("clipped_samples", "<u8", 136), ("time_mismatches", "<u8", 144),
     ("write_count", "<u8", 152), ("measured_rate_hz", "<f8", 160), ("device_id", "S256", 168),
-    ("device_name", "S128", 424), ("stream_mapping", "S64", 552)], 616)
+    ("device_name", "S128", 424), ("stream_mapping", "S64", 552), ("raw_supported", "<u4", 616),
+    ("raw_active", "<u4", 620), ("effects_known", "<u4", 624), ("effects_on", "<u4", 628), ("effects_fixed", "<u4", 632),
+    ("effects_switched_off", "<u4", 636), ("sysfx_value", "<i4", 640), ("sysfx_changed", "<u4", 644),
+    ("processing_mode", "<u4", 648)], 656)
 
 STATE_FIELDS = _struct([
     ("stream_count", "<u4", 0), ("last_error", "<i4", 4), ("last_error_text", "S128", 8),
-    ("results_mapping", "S64", 136), ("streams", (STREAM_STATUS, (MAX_STREAMS,)), 200)], 5128)
+    ("results_mapping", "S64", 136), ("streams", (STREAM_STATUS, (MAX_STREAMS,)), 200),
+    ("devices_mapping", "S64", 5448)], 5512)
 STATE_RECORD_SEQ = 0
 STATE_RECORD_FIELDS = 8
+
+# The device list mapping (engine/src/device_list.h; interfaces.md, Section 17.6).
+MAGIC_DEVICES = b"SCMDEV01"
+DEVICES_VERSION = 1
+DEVICE_LIST_HEADER = _struct([
+    ("magic", "S8", 0), ("layout_version", "<u4", 8), ("capacity", "<u4", 12), ("count", "<u4", 24),
+    ("refreshes", "<u8", 32)], 64)
+DEVICE_LIST_SEQ = 16
+DEVICE_LIST_COUNT = 24  # the sequence count covers everything from here to the end of the records
+DEVICE_RECORD = _struct([
+    ("direction", "<u4", 0), ("is_default", "<u4", 4), ("mix_rate", "<u4", 8), ("mix_channels", "<u4", 12),
+    ("mix_format", "<u4", 16), ("exclusive_formats", "<u4", 20), ("in_use", "<u4", 24), ("id", "S256", 32),
+    ("name", "S128", 288)], 416)
 
 EVENT_RING_HEADER = _struct([("capacity", "<u8", 0), ("mask", "<u8", 8), ("count", "<u8", 64)], 128)
 EVENT_RING_COUNT = 64
@@ -136,13 +153,32 @@ TRIGGER_MODES = {"auto": 0, "normal": 1, "single": 2, "free": 3}
 PULSE_CONDITIONS = {"shorter": 0, "longer": 1, "inside": 2, "outside": 3}
 # Code 40: the kind of source (+ 256 x the sub-kind).
 SOURCE_KINDS = {"white": 3, "pink": 4, "wave": 5, "dc": 6, "sweep": 7, "periodic": 8, "multitone": 9, "mls": 10}
+CMD_INPUT_REOPEN, CMD_SYSFX_DISABLE, CMD_SYSFX_RESTORE = 60, 61, 62  # Windows' processing of the input
+CMD_DEVICES_REFRESH, CMD_OUTPUT_REOPEN = 63, 64  # the devices (Section 17.6)
+OUTPUT_SHARED, OUTPUT_EXCLUSIVE = 0, 2  # iargs[0] of CMD_OUTPUT_REOPEN
+INPUT_SHARED_RAW, INPUT_SHARED_DEFAULT, INPUT_EXCLUSIVE = 0, 1, 2  # iargs[0] of CMD_INPUT_REOPEN
+# The effect bits of the stream status (EffectBit in wasapi_stream.h): bit k is the k-th AUDIO_EFFECT_TYPE of ksmedia.h.
+EFFECT_NAMES = ["echo cancellation", "noise suppression", "gain control", "beamforming", "constant tone removal",
+                "equalizer", "loudness equalizer", "bass boost", "virtual surround", "virtual headphones",
+                "speaker fill", "room correction", "bass management", "environmental effects", "speaker protection",
+                "speaker compensation", "dynamic range compression", "far-field beamforming", "deep noise suppression"]
+
+
+def effect_names(bits):
+    out = [n for k, n in enumerate(EFFECT_NAMES) if bits & (1 << k)]
+    if bits & (1 << 31):
+        out.append("another effect")
+    return out
+
+
 CS_PENDING, CS_DONE, CS_FAILED, CS_ABANDONED, CS_UNKNOWN = 0, 1, 2, 3, 4
 
 STREAM_STATES = {0: "closed", 1: "open", 2: "running", 3: "device lost", 4: "error"}
 FORMATS = {0: "unknown", 1: "int16", 2: "int24", 3: "int24-in-32", 4: "int32", 5: "float32"}
 EVENT_NAMES = {1: "session start", 2: "gap", 3: "refused", 4: "discontinuity", 5: "position back", 6: "long gap",
                7: "timestamp error", 8: "device lost", 9: "stream open", 10: "stream start", 11: "stream stop",
-               12: "error", 13: "mark", 14: "repeat dropped", 15: "underrun", 16: "clipped", 17: "time mismatch"}
+               12: "error", 13: "mark", 14: "repeat dropped", 15: "underrun", 16: "clipped", 17: "time mismatch",
+               18: "effects changed"}
 
 # Structure name in layout_dump -> (dtype, {field name in layout_dump: offset in this module})
 CHECKED = {
@@ -150,7 +186,8 @@ CHECKED = {
     "EventRingHeader": EVENT_RING_HEADER, "EventRecord": EVENT_RECORD, "StreamHeader": STREAM_HEADER,
     "BlockRecord": BLOCK_RECORD, "EngineDirectory": ENGINE_DIRECTORY, "CommandHeader": COMMAND_HEADER,
     "ClientSlot": CLIENT_SLOT, "CommandRecord": COMMAND_RECORD, "ResultsHeader": RESULTS_HEADER,
-    "ResultSlotInfo": RESULT_SLOT_INFO, "ResultBuffer": RESULT_BUFFER,
+    "ResultSlotInfo": RESULT_SLOT_INFO, "ResultBuffer": RESULT_BUFFER, "DeviceListHeader": DEVICE_LIST_HEADER,
+    "DeviceRecord": DEVICE_RECORD,
 }
 EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic words read through the helper library)
     ("StateRecord", "seq"): STATE_RECORD_SEQ, ("StateRecord", "fields"): STATE_RECORD_FIELDS,
@@ -161,9 +198,9 @@ EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic wor
     ("CommandHeader", "reserved_count"): COMMAND_RESERVED_COUNT, ("CommandHeader", "done_count"): COMMAND_DONE_COUNT,
     ("ClientSlot", "in_use"): CLIENT_IN_USE, ("ClientSlot", "heartbeat"): CLIENT_HEARTBEAT,
     ("CommandRecord", "seq"): RECORD_SEQ, ("CommandRecord", "status"): RECORD_STATUS,
-    ("ResultSlotControl", "published"): SLOT_PUBLISHED,
+    ("ResultSlotControl", "published"): SLOT_PUBLISHED, ("DeviceListHeader", "seq"): DEVICE_LIST_SEQ,
 }
-SIZES = {"StateRecord": 5136, "RingCounts": 128, "ResultSlotControl": 64}
+SIZES = {"StateRecord": 5520, "RingCounts": 128, "ResultSlotControl": 64}
 CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VERSION,
              "command_version": COMMAND_VERSION, "max_streams": MAX_STREAMS, "sample_type_float32": SAMPLE_TYPE_FLOAT32,
              "results_version": RESULTS_VERSION, "max_result_slots": MAX_RESULT_SLOTS,

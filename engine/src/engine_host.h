@@ -44,6 +44,7 @@ struct EngineHost {
     uint64_t scratch_cap;
     SharedMapping results_map;  // the results mapping (live.h), if created
     void* results;
+    uint32_t results_generation;  // results mappings created so far (each after the first has a new name)
     SharedMapping lockin_map;   // the lock-in stream (live.h), if created
     StreamViews lockin_views;
     uint32_t lockin_generation;
@@ -83,6 +84,10 @@ void host_close(EngineHost* h);
 // next host_publish_state. Returns the mapping's base, or null.
 void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_points, uint32_t max_nfft, char* err,
                           size_t errlen);
+
+// Close the results mapping (before the capture slot it serves is closed) and clear its name in the state record. A
+// client that still holds it keeps it until it lets go; the next host_create_results uses a new name.
+void host_close_results(EngineHost* h);
 
 // Create a lock-in stream mapping (2 * kMaxDemods channels at `rate` frames per second, ring_seconds long) under a fresh
 // name, closing the previous one (a client that still holds it keeps it until it lets go). Returns its views, or null;

@@ -7,7 +7,10 @@ on the cross-spectrum, switch the spectrogram's orientation, stop the tone), col
 exceptions, reads a few values from the page, and saves a screenshot after each step. At the end it stops Edge, the
 gateway, and the engine with the SHUTDOWN command.
 
-    python frontend/checks/page_render_check.py [--out DIR] [--dbfs -20] [--freq 1000] [--silent]
+    python frontend/checks/page_render_check.py [--out DIR] [--dbfs -20] [--freq 1000] [--silent] [--processing default]
+
+With --processing default the input keeps Windows' processing, so that the page shows its warning about it
+(notes/framework/interfaces.md, Section 17.3) when the device applies an effect.
 
 With --silent the engine opens no output stream and no tone is played."""
 import argparse
@@ -146,6 +149,21 @@ async def run(args, out):
         status = await cdp.js("document.getElementById('status').textContent")
         check("status shown", bool(status), status)
         await cdp.shot(out / "1_start.png")
+        # The Input and Output panels (Section 17.6): the device dropdowns hold the engine's list, the endpoint in use
+        # selected. Both panels are opened for a screenshot and folded again.
+        dev = json.loads(await cdp.js(
+            "JSON.stringify({inputs: document.getElementById('in-device').options.length,"
+            " in_sel: document.getElementById('in-device').value === state.input.device_id,"
+            " outputs: state.output ? document.getElementById('out-device').options.length : -1,"
+            " out_sel: state.output ? document.getElementById('out-device').value === state.output.device_id : null,"
+            " mode: document.getElementById('in-mode').value})"))
+        check("device dropdowns: the endpoints listed, those in use selected",
+              dev["inputs"] >= 1 and dev["in_sel"] and (dev["outputs"] == -1 or (dev["outputs"] >= 1 and dev["out_sel"])),
+              json.dumps(dev))
+        await cdp.js("document.getElementById('proc-fold').open = true; document.getElementById('out-fold').open = true")
+        await asyncio.sleep(0.3)
+        await cdp.shot(out / "0_devices.png")
+        await cdp.js("document.getElementById('proc-fold').open = false; document.getElementById('out-fold').open = false")
         before = await fresh_level(cdp, args.freq)
         if not args.silent:
             await cdp.js(f"{SET}('freq', '{args.freq}')")
@@ -257,6 +275,7 @@ def main():
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--height", type=int, default=1000)
     ap.add_argument("--silent", action="store_true", help="no output stream and no tone")
+    ap.add_argument("--processing", choices=["raw", "default"], default="raw", help="Windows' processing of the input")
     args = ap.parse_args()
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="scm-page-"))
     out.mkdir(parents=True, exist_ok=True)
@@ -265,6 +284,7 @@ def main():
     logs = Path(tempfile.mkdtemp(prefix="scm-page-logs-"))
     print(f"engine {bindir / 'engine.exe'}; screenshots in {out}")
     eargs = ["--capture-shared", "--no-render"] if args.silent else ["--capture-shared", "--render-shared"]
+    eargs += ["--processing", args.processing]
     elog, glog = open(logs / "engine.txt", "w"), open(logs / "gateway.txt", "w")
     eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)
     gw = edge = None

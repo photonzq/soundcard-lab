@@ -18,7 +18,7 @@
 #include "ring.h"
 #include "seqlock.h"
 
-constexpr uint32_t kLayoutVersion = 4;
+constexpr uint32_t kLayoutVersion = 5;
 constexpr char kMagicControl[8] = {'S', 'C', 'M', 'C', 'T', 'L', '0', '1'};
 constexpr char kMagicStream[8] = {'S', 'C', 'M', 'S', 'T', 'R', '0', '1'};
 constexpr uint64_t kPage = 4096;
@@ -84,6 +84,17 @@ struct StreamStatus {
     char device_id[256];            // UTF-8
     char device_name[128];
     char stream_mapping[64];  // name of the slot's stream mapping
+    // Windows' processing of a shared-mode input (wasapi_stream.h; interfaces.md Section 17). Added in version 5.
+    uint32_t raw_supported;         // the endpoint states raw processing as supported
+    uint32_t raw_active;            // the stream was opened in raw mode
+    uint32_t effects_known;         // the stream's effects could be listed
+    uint32_t effects_on;            // effect bits (EffectBit) still on
+    uint32_t effects_fixed;         // of those, the bits the stream may not switch off
+    uint32_t effects_switched_off;  // effect bits the stream switched off itself
+    int32_t sysfx_value;            // the endpoint's enhancements setting: 0 on, 1 off, -1 not set
+    uint32_t sysfx_changed;         // 1 while the engine holds the endpoint's enhancements off (to be restored)
+    uint32_t processing_mode;       // what the engine asked for: 0 raw, 1 Windows' default
+    uint32_t reserved_v5;
 };
 
 // The fields of the state record. One writer (the main thread, at each heartbeat).
@@ -93,6 +104,7 @@ struct StateFields {
     char last_error_text[128];
     char results_mapping[64];  // name of the results mapping (results_layout.h), empty if there is none
     StreamStatus streams[kMaxStreams];
+    char devices_mapping[64];  // name of the device list mapping (device_list.h), empty if there is none
 };
 
 // The state record: the fields behind a sequence count (seqlock.h).

@@ -84,7 +84,8 @@ if(WIN32)
         src/engine_host.cpp
         src/wasapi_devices.cpp
         src/wasapi_stream.cpp
-        src/wasapi_sysfx.cpp)
+        src/wasapi_sysfx.cpp
+        src/device_list.cpp)
     target_link_libraries(engine_win PUBLIC engine_core ole32 avrt shell32)
 
     add_executable(sysfx_tool tools/sysfx_tool.cpp)

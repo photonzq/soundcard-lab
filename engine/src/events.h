@@ -28,6 +28,8 @@ enum EventCode : uint32_t {
     EV_CLIPPED = 16,         // render: first sample held at the level limit in a session
     EV_TIME_MISMATCH = 17,   // capture: a packet dropped because its position and time stamp disagree; arg0: the
                              // disagreement in frames, arg1: its frames
+    EV_EFFECTS_CHANGED = 18, // capture: Windows' effects on a shared-mode input changed; arg0: effect bits on,
+                             // arg1: of those, the bits the stream may not switch off
 };
 
 struct EventRecord {
@@ -127,6 +129,7 @@ inline const char* event_name(uint32_t code) {
     case EV_UNDERRUN: return "underrun";
     case EV_CLIPPED: return "clipped";
     case EV_TIME_MISMATCH: return "time mismatch";
+    case EV_EFFECTS_CHANGED: return "effects changed";
     default: return "?";
     }
 }

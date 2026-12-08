@@ -41,6 +41,13 @@ enum CommandCode : uint32_t {
     CMD_LOCKIN_RESET = 53,
     CMD_PLL_SET = 54,
     CMD_PLL_OFF = 55,
+    // Windows' processing of the input (interfaces.md, Section 17).
+    CMD_INPUT_REOPEN = 60,   // iargs[0]: 0 shared, raw mode; 1 shared, Windows' default processing; 2 exclusive
+    CMD_SYSFX_DISABLE = 61,  // iargs[0] = 1: the user agreed in this session; switch the endpoint's enhancements off
+    CMD_SYSFX_RESTORE = 62,  // put the endpoint's enhancements setting back
+    // Devices (interfaces.md, Section 17.6).
+    CMD_DEVICES_REFRESH = 63,  // list the endpoints again into the device list mapping
+    CMD_OUTPUT_REOPEN = 64,    // iargs[0]: 0 shared, 2 exclusive; text: endpoint identifier (empty: the same one)
     CMD_SHUTDOWN = 99,
 };
 

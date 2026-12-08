@@ -530,6 +530,119 @@ function streamText(s, title) {
            `${s.state}</div>`;
 }
 
+// Windows' processing of a shared-mode input (interfaces.md Section 17). The panel is shown only while an input is
+// open; the warning and its ways out only while Windows still applies an effect to the stream (Section 9.1).
+let procProblem = null;  // whether the panel last showed a problem; it opens or folds itself when this changes
+
+function showProcessing(m) {
+    const s = m.input, p = s ? s.processing : null;
+    $("in-panel").hidden = !s;
+    if (!s) return;
+    const exclusive = s.share_mode === "exclusive";
+    let line;
+    if (exclusive) line = "Exclusive mode: Windows does not process this input.";
+    else if (!p) line = "Shared mode; the gateway does not report Windows' processing.";
+    else if (p.raw_active) line = "Shared mode, raw: Windows' processing is bypassed.";
+    else line = "Shared mode with Windows' processing" + (p.raw_supported ? " (the device also offers a raw input)."
+                                                                      : " (the device offers no raw input).");
+    if (p && !exclusive && p.effects_known && !p.effects_on.length) line += " No effect is on.";
+    if (p && !exclusive && !p.effects_known) line += " Windows does not list this stream's effects.";
+    $("proc-line").textContent = line;
+    const on = p && !exclusive ? p.effects_on : [];
+    $("proc-warning").hidden = !on.length;
+    if (on.length) {
+        const fixed = on.filter(e => p.effects_fixed.includes(e));
+        $("proc-effects").textContent = `Windows applies ${on.join(", ")} to this input, which alters what is measured.` +
+            (fixed.length ? ` The stream cannot switch off ${fixed.join(", ")} itself.` : "");
+        $("proc-raw").hidden = !(p.raw_supported && !p.raw_active);
+        // The system-wide switch is offered only where the stream has no raw input (Section 17.3).
+        $("proc-sysfx").hidden = p.sysfx_changed || p.raw_supported;
+    }
+    $("proc-changed").hidden = !(p && p.sysfx_changed);
+    if (p && p.sysfx_changed)
+        $("proc-changed-text").textContent = `Windows' audio enhancements for ${s.device} are switched off for every ` +
+            "program until you restore them or the engine closes.";
+    $("proc-reply").textContent = m.input_message || "";
+    // Folded to one line while nothing needs the user; open by itself when an effect appears or the setting is
+    // changed. Between those changes the user's own opening or folding stands.
+    const problem = on.length > 0 || !!(p && p.sysfx_changed);
+    if (problem !== procProblem) $("proc-fold").open = problem;
+    procProblem = problem;
+    const sum = $("proc-summary");
+    if (problem) {
+        sum.textContent = on.length ? on.join(", ") + " on" : "Windows setting changed";
+        sum.className = "small status-warning";
+    } else {
+        sum.textContent = shortName(s.device) + " — " + (exclusive ? "exclusive" : (p && p.raw_active ? "shared, raw"
+                          : (p && p.effects_known ? "shared, no effect on" : "shared")));
+        sum.className = "small";
+    }
+}
+
+// The device dropdowns (Section 17.6): filled from the engine's list, the endpoint in use selected; rebuilt only when
+// the list changes, and not set while the user has the dropdown open.
+const shortName = name => String(name).replace(/\s*\(.*\)\s*$/, "");
+let deviceKey = {input: "", output: ""};
+function fillDevices(select, list, dir) {
+    const key = JSON.stringify(list.map(d => [d.id, d.name, d.default]));
+    if (key !== deviceKey[dir]) {
+        select.innerHTML = "";
+        for (const d of list) select.add(new Option(d.name + (d.default ? " (default)" : ""), d.id));
+        deviceKey[dir] = key;
+    }
+    const used = list.find(d => d.in_use);
+    if (used && document.activeElement !== select) select.value = used.id;
+    return used || null;
+}
+
+function showDevices(m) {
+    const dv = m.devices || {inputs: [], outputs: []};
+    if (m.input) {
+        const used = fillDevices($("in-device"), dv.inputs, "input");
+        const p = m.input.processing;
+        const mode = m.input.share_mode === "exclusive" ? "exclusive" : (p && p.raw_active ? "raw" : "default");
+        if (document.activeElement !== $("in-mode")) $("in-mode").value = mode;
+        // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a format.
+        for (const o of $("in-mode").options) {
+            if (o.value === "raw") o.disabled = !!(p && !p.raw_supported && m.input.share_mode !== "exclusive");
+            if (o.value === "exclusive") o.disabled = !!(used && !used.exclusive);
+        }
+    }
+    const out = m.output;
+    $("out-panel").hidden = !out;
+    if (out) {
+        const used = fillDevices($("out-device"), dv.outputs, "output");
+        if (document.activeElement !== $("out-mode")) $("out-mode").value = out.share_mode;
+        for (const o of $("out-mode").options) if (o.value === "exclusive") o.disabled = !!(used && !used.exclusive);
+        $("out-line").textContent = `${out.rate} Hz, ${out.channels} channels, ${out.format}, ${out.share_mode} mode.`;
+        $("out-summary").textContent = shortName(out.device) + " \u2014 " + out.share_mode;
+        $("out-reply").textContent = m.output_message || "";
+    }
+}
+
+// Reopening the output makes the generator again: a playing tone or source stops, so the page asks first.
+function sendOutput() {
+    const playing = state && ((state.tone && state.tone.on) || (state.sources || []).some(x => x.on || x.playing));
+    if (playing && !confirm("Changing the output stops the tone and the signal sources. Change it?")) {
+        showDevices(state);  // back to the output in use
+        return;
+    }
+    send({type: "output", mode: $("out-mode").value, device: $("out-device").value});
+}
+
+function sendInput(action) {
+    if (action === "sysfx_off") {
+        const dev = state && state.input ? state.input.device : "this device";
+        if (!confirm(`Switch off Windows' audio enhancements for ${dev}?\n\nThis changes a Windows setting that " +
+                     "applies to every program using this device, until you restore it here or the engine closes. " +
+                     "The engine notes the old value first, puts it back if the switch does not help, and puts it " +
+                     "back at its next start if it stopped unexpectedly.`)) return;
+        send({type: "input", action, consent: true});
+        return;
+    }
+    send({type: "input", action});
+}
+
 function esc(t) {
     return String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
 }
@@ -624,6 +737,8 @@ function showState(m) {
     if (m.last_error) e += `<div class="status-error">${esc(m.last_error)}</div>`;
     e += `<div>Accent colour from ${m.accent_source === "UISettings" ? "Windows settings" : "the fallback value"}</div>`;
     $("engine").innerHTML = e;
+    showProcessing(m);
+    showDevices(m);
     $("events").innerHTML = m.events.length ? m.events.slice().reverse().map(ev =>
         `<div>${ev.number}: ${esc(ev.name)}, stream ${ev.stream}, index ${ev.index}` +
         (ev.arg0 ? `, ${ev.arg0}` : "") + `</div>`).join("") : "none";
@@ -842,6 +957,15 @@ $("src-start").addEventListener("click", () => {
  "src-ramp"].forEach(id => $(id).addEventListener("change", () => { if (sourcePlays()) startSource(); }));
 $("src-burst").addEventListener("click", () => send(Object.assign(sourceMessage(), {burst: true})));
 $("tone-toggle").addEventListener("click", () => sendTone(!(state && state.tone.on)));
+for (const [id, action] of [["proc-raw", "raw"], ["proc-exclusive", "exclusive"], ["proc-settings", "open_settings"],
+                            ["proc-sysfx", "sysfx_off"], ["proc-restore", "sysfx_restore"]])
+    $(id).addEventListener("click", () => sendInput(action));
+$("in-mode").addEventListener("change", () => sendInput($("in-mode").value));
+$("in-device").addEventListener("change", () => send({type: "input", action: $("in-mode").value,
+                                                      device: $("in-device").value}));
+$("out-mode").addEventListener("change", sendOutput);
+$("out-device").addEventListener("change", sendOutput);
+for (const id of ["in-refresh", "out-refresh"]) $(id).addEventListener("click", () => send({type: "devices", action: "refresh"}));
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
 
 averagingInputs();

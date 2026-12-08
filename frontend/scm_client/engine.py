@@ -36,6 +36,38 @@ def _seq_copy(mapping, seq_offset, data_offset, nbytes, attempts=1000):
     return None
 
 
+class DeviceList:
+    """The engine's device list mapping (interfaces.md, Section 17.6): every active capture and render endpoint."""
+
+    def __init__(self, name):
+        self.name = name
+        self.map = Mapping(name)
+        hdr = self.map.view(L.DEVICE_LIST_HEADER, 0)[0]
+        if bytes(hdr["magic"]) != L.MAGIC_DEVICES or int(hdr["layout_version"]) != L.DEVICES_VERSION:
+            self.map.close()
+            raise ValueError(f"{name}: not a device list of version {L.DEVICES_VERSION}")
+        self.capacity = int(hdr["capacity"])
+
+    def read(self):
+        """(refreshes, list of dicts), or None if the copy was overtaken too often."""
+        nbytes = L.DEVICE_LIST_HEADER.itemsize - L.DEVICE_LIST_COUNT + self.capacity * L.DEVICE_RECORD.itemsize
+        data = _seq_copy(self.map, L.DEVICE_LIST_SEQ, L.DEVICE_LIST_COUNT, nbytes)
+        if data is None:
+            return None
+        count = int(np.frombuffer(data, dtype="<u4", count=1, offset=0)[0])
+        refreshes = int(np.frombuffer(data, dtype="<u8", count=1, offset=32 - L.DEVICE_LIST_COUNT)[0])
+        recs = np.frombuffer(data, dtype=L.DEVICE_RECORD, count=min(count, self.capacity),
+                             offset=L.DEVICE_LIST_HEADER.itemsize - L.DEVICE_LIST_COUNT)
+        out = [{"direction": "input" if int(r["direction"]) == 0 else "output", "id": _text(bytes(r["id"])),
+                "name": _text(bytes(r["name"])), "default": bool(r["is_default"]), "rate": int(r["mix_rate"]),
+                "channels": int(r["mix_channels"]), "format": L.FORMATS.get(int(r["mix_format"]), "?"),
+                "exclusive": int(r["exclusive_formats"]) > 0, "in_use": bool(r["in_use"])} for r in recs]
+        return refreshes, out
+
+    def close(self):
+        self.map.close()
+
+
 class StreamMapping:
     """One stream slot's mapping: the stream header, the block records and the interleaved float32 samples."""
 
