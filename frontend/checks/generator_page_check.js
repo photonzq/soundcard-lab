@@ -337,6 +337,14 @@ fire(elements["t-lock-bin"], "change");
 m = last("tone");
 check("generator tone dialog: ticking lock to FFT bin sends lock_fft_bin true (1 = yes)",
       m && m.lock_fft_bin === true ? 1 : 0, 1, 0);
+// The snapped frequency is shown to 0.001 Hz with its bin; unlocked tones keep the short form.
+const locked = {freq_hz: 1517.578125, requested_freq_hz: 1520, lock_fft_bin: true, fft_bin: 259, dbfs: -30,
+                applied_dbfs: -30, on: true};
+check("locked tone: summary shows 1517.578 Hz (bin 259) (1 = yes)",
+      run(`toneSummary(${JSON.stringify(locked)})`).includes("1517.578 Hz (bin 259)") ? 1 : 0, 1, 0);
+check("unlocked tone: summary keeps four significant figures (1 = yes)",
+      run(`toneSummary(${JSON.stringify(Object.assign({}, locked, {lock_fft_bin: false, fft_bin: null, freq_hz: 1520}))})`)
+          .includes("1.52 kHz") ? 1 : 0, 1, 0);
 
 // ---- preview auto-zoom by default with ±1 FS tickbox -----------------------------------------------------------------
 check("preview defaults to auto-zoom (pv-fullscale unticked, pv-vrange auto) (1 = yes)",
