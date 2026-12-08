@@ -5,7 +5,7 @@
       and the same residual in exclusive timer-driven mode for comparison.
   framework_first_spectra: the averaged power spectral density of channel 0 in the four modes.
 
-Style from python_plotting_guide_to_AI.md (Arial, 8 pt, notes and legend outside the axes, 600 dpi PNG and PDF).
+Style: Arial, 8 pt, notes and legend outside the axes, 600 dpi PNG and PDF with editable text.
 Run:  python fig_first_build.py
 """
 import json

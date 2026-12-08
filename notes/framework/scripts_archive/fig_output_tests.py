@@ -8,7 +8,7 @@
       the device position with the stale frames taken out, which stays on the clock, and the index the first form
       of the time rule wrote (a new session at each stale buffer), which falls behind by the frames lost.
 
-Style from python_plotting_guide_to_AI.md (Arial, 8 pt, legend and notes outside the axes, 600 dpi PNG and PDF).
+Style: Arial, 8 pt, legend and notes outside the axes, 600 dpi PNG and PDF with editable text.
 Run:  python fig_output_tests.py
 """
 import csv
@@ -86,7 +86,7 @@ def output_queue():
         "play position at each write,",
         "median over the run",
         "Exclusive mode: the driver holds",
-        "about 40 to 100 ms of its own",
+        "35 to 100 ms of its own",
     ])
     save(fig, "framework_output_queue")
 

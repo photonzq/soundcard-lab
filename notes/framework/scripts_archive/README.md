@@ -13,6 +13,8 @@ text, and records to `../research_records/`.
 | `archive_first_build.py` | Copies the outputs of the first demo runs into `../research_records/first_build/` without the raw frames and without the endpoint identifier, runs `engine/checks/welch_reference_check.py` on each run and `position_diagnostics.py` on the copies, and saves both outputs. | `../research_records/first_build/` |
 | `fig_latency_options.py` | Capture latency (Eq. 11) and slack of the ways of capturing in Table 22, on a logarithmic axis. | Figure 10, `framework_latency_options` |
 | `fig_first_build.py` | The position residuals in exclusive event- and timer-driven mode, and the averaged spectra of the four ways of capturing, from the archived records. | Figures 8 and 9, `framework_position_residuals`, `framework_first_spectra` |
+| `archive_output_tests.py` | Copies the outputs of loopback-probe runs into `../research_records/output_tests/`, with local paths replaced by the run's name, and tables the main numbers of every run (modes, queue requested and measured, input packets, latency outside the time stamps, change of the offset, underruns, stale packets dropped). | `../research_records/output_tests/`, with `runs.json` and `runs.csv` |
+| `fig_output_tests.py` | The output queue requested and measured, the correlation curves of a run without and with a render stall, and the run with stale buffers against the clock of the time stamps, from the archived records. | Figures 14 to 16, `framework_output_queue`, `framework_correlation_shapes`, `framework_stale_buffers` |
 
 The note checkers (`check_note_structure.py`, `check_previewer_rules.py`, `check_math_extract.py`, `katex_check.js`)
 are in `../../scripts_archive/` and take the note's path, so they also check `../framework_plan.md`.
@@ -20,3 +22,14 @@ are in `../../scripts_archive/` and take the note's path, so they also check `..
 The runs behind `../research_records/first_build/` were made with the engine's debug build:
 `fft_demo --exclusive --event`, `--exclusive --timer --buffer-ms 200`, `--shared --event`, `--shared --timer`, and
 `--test 1000:0.25,3000:0.01 --test-noise 1e-5 --test-faults`, each with `--seconds 10 --out DIR --blocks --raw`.
+
+The runs behind `../research_records/output_tests/` were made with `loopback_probe` of the engine's debug build, on
+the built-in loudspeakers and microphone, each with `--out DIR` and otherwise the default programme (noise 2 s,
+24 steps from 100 Hz to 16 kHz at -20 dBFS, noise 2 s, level limit -6 dBFS). The options per run:
+`excl_timer_q100` none (queue 100 ms); `excl_timer_q50` `--queue-ms 50`; `excl_timer_q20` and the runs whose names
+begin with `excl_timer_q20_` `--queue-ms 20`; `excl_timer_2ms_q20` `--period-ms 2 --queue-ms 20`; `excl_event`
+`--event`; `shared_timer` `--render-shared --capture-shared`; `excl_timer_stall` and `excl_timer_stall_2`
+`--render-stall-at 6 --render-stall-ms 400`. The run `excl_timer_q20_stale_buffer` was made before the time rule
+existed, `excl_timer_q20` and the two `rule1` runs with its first form (a new session at each stale buffer), and the
+`rule2` and `interfere` runs with the final form; during `excl_timer_q20_interfere_lister` the device lister ran
+repeatedly, and during `excl_timer_q20_interfere_open` the FFT demo tried again and again to open the microphone.

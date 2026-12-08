@@ -428,7 +428,8 @@ int main(int argc, char** argv) {
         std::printf("the offset lies far from the time stamps' estimate: searched +-1 s\n");
     }
     DelayEstimate db = fine_offset(out, in, last, coarse, window, &curve_b, &from_b);
-    if (!da.ok || !db.ok || da.quality < 0.01 || db.quality < 0.01)
+    // Good runs through the room gave qualities of 0.035 to 0.19; the run that took stale buffers in gave 0.012.
+    if (!da.ok || !db.ok || da.quality < 0.02 || db.quality < 0.02)
         std::printf("WARNING: no clear correlation peak (quality %.3f and %.3f): the offset and the response are "
                     "not reliable\n", da.quality, db.quality);
     const double span_s = static_cast<double>(last.start - first.start) / fs;

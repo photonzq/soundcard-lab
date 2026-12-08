@@ -6,6 +6,7 @@ excl_timer_2ms_q20,"exclusive, timer","exclusive, timer",20.0,9728,2837,59.1,96,
 excl_event,"exclusive, event","exclusive, event",100.0,480,4968,103.5,480,25.99,0.006,0.929,0,0,482,1229,,2
 shared_timer,"shared, timer","shared, timer",100.0,9600,4990,104.0,480,57.83,-0.005,0.961,0,0,0,0,,2
 excl_timer_stall,"exclusive, timer","exclusive, timer",100.0,9728,9449,196.9,480,31.9,237.987,0.93,1,10247,0,0,,1
+excl_timer_stall_2,"exclusive, timer","exclusive, timer",100.0,9728,9431,196.5,480,32.04,260.994,0.903,1,10155,0,0,,1
 excl_timer_q20_stale_buffer,"exclusive, timer","exclusive, timer",20.0,9728,2703,56.3,480,-249.69,16747.123,0.078,0,0,0,2,,1
 excl_timer_q20_rule1_a,"exclusive, timer","exclusive, timer",20.0,9728,2656,55.3,480,110.04,-1256.944,0.461,0,0,0,0,26,27
 excl_timer_q20_rule1_b,"exclusive, timer","exclusive, timer",20.0,9728,2655,55.3,480,104.34,-912.002,0.455,0,0,0,0,13,14

@@ -145,6 +145,8 @@ exclusive and in shared mode alike. Three reasons decide it.
    rule of the program is to lose none.
 2. **The drivers seen so far.** On the built-in microphone, timer-driven capture gave exact positions and no repeated
    packets in both modes, while event-driven exclusive capture repeated packets and jittered positions (Section 16).
+   In the later loopback tests, timer-driven exclusive capture now and then delivered a whole buffer of stale frames,
+   which the time rule below removes (Section 18).
 3. **The costs are small.** The latency added is at most one poll interval, 2 ms, far below the tens to hundreds of
    milliseconds of data that one spectrum or one lock-in value needs. The thread wakes 500 times per second at a
    2 ms poll interval, against 100 times at a 10 ms event period, and does little at each wake-up. The packets
@@ -206,6 +208,20 @@ leaves a zero-length block record with the flag `REPEAT_DROPPED`, so that the bl
 the tolerance above both come from the first tests, in which a built-in microphone delivered such repeats and
 jittering positions in exclusive event-driven mode (Section 16).
 
+**Stale buffers.** A packet can also claim more frames than the time allows. The thread compares the advance of the
+device position since the last packet written, $p - p_\mathrm{last}$, with the frames that the time stamps allow,
+$f_s\,(t - t_\mathrm{last})$, where $t$ is a packet's performance-counter time in seconds. When the two differ by more
+than a tolerance $\epsilon_\mathrm{tol}$, a setting (Section 15) that must exceed the jitter of the time stamps, the
+packet cannot hold the frames it claims. The thread drops it, counts it, and leaves an event and a zero-length block
+record with the flag `TIME_MISMATCH`. The session goes on: the thread subtracts the packet's $N$ frames from $o_s$ and
+from $p_\mathrm{last}$, because the device position counted them and the clock did not. The next packet's $g$ of
+Eq. (4) is then the number of frames the device really lost, and they are written as zeros with a gap record even when
+$g \leq g_\mathrm{tol}$, so that the index stays on the device's clock. A packet whose time stamp the driver marks as
+doubtful is not tested. The rule comes from the loopback tests, in which the built-in microphone delivered 9728 stale
+frames 0.12 ms after the previous packet while its position had advanced by 576 frames. The difference was
+$|576 - 48\,000\ \mathrm{s^{-1}} \times 0.12\ \mathrm{ms}| = |576 - 5.8| = 570$ frames, against
+$\epsilon_\mathrm{tol} = 5\ \mathrm{ms} \times 48\,000\ \mathrm{s^{-1}} = 240$ frames in the tests (Section 18).
+
 A packet whose discontinuity flag is set is recorded with the flag even when $g = 0$, because the flag may report a
 glitch that the position does not show. Every count is 64-bit: a $B$-bit count of frames wraps after
 
@@ -261,11 +277,11 @@ integer.*
 | Mapping | Region | Contents | Written by |
 |---|---|---|---|
 | Control (engine's lifetime) | Header | 8-byte magic value, layout version, sizes and offsets of the regions, engine process ID and start time, a heartbeat count that the main thread increments at a fixed interval | Main thread |
-| | State record | A sequence count (Eq. 8), the stream state, the stream generation and session numbers, the device and format, the counts of packets, gaps, gap frames, refused packets, repeated packets, position corrections (with the largest) and flags, the recording's state and file name, the measured sample rate, the last error, the name of the current stream mapping, and the names of registered results mappings | Main thread only, at each heartbeat, from the counts that the other threads keep |
-| | Event ring | Fixed 64-byte records with index, time, event code and arguments: gaps, refusals, faults, device loss and return, sessions, recording start and stop, marks, commands applied | Any engine thread; each record carries its own sequence number |
+| | State record | A sequence count (Eq. 8), the number of stream slots in use and the last error; for each of up to eight stream slots: in use or not, capture or render, the stream state, the generation and session numbers, the sharing and waiting modes, the device's identifier and name, the format, buffer and period, the counts of packets, gaps, gap frames, refused packets, discontinuities, time-stamp errors, silent packets, repeated packets, position corrections (with the largest), stale packets dropped (Section 4) and samples held at the level limit, the write count, the measured sample rate and the name of the slot's stream mapping; later the recording's state and file name and the names of registered results mappings | Main thread only, at each heartbeat, from the counts that the other threads keep |
+| | Event ring | Fixed 64-byte records with the stream slot, index, time, event code and arguments: gaps, refusals, faults, stale packets, underruns of an output, samples held at the level limit, device loss and return, sessions, recording start and stop, marks, commands applied | Any engine thread; each record carries its own sequence number |
 | Stream (one per opened stream) | Stream header | Generation number, channels, sample format, rate, ring capacity $C$, largest write $K$, block-ring capacity | Main thread, when the stream is opened |
-| | Block records | One 32-byte record per packet (Table 5), with its own 64-bit count | Capture thread |
-| | Sample ring | $C$ interleaved frames; the write count and the recorder's count, each on its own 64-byte line | Capture thread; the recorder's count by the recorder |
+| | Block records | One 32-byte record per packet (Table 5), with its own 64-bit count | Capture thread, or the render thread for an output |
+| | Sample ring | $C$ interleaved frames; the write count and the recorder's count, each on its own 64-byte line | Capture thread, or the render thread for an output; the recorder's count by the recorder |
 | Results (one per producer) | Header | Magic value, version, a directory of slots with name, kind and size | The producing process |
 | | Result slots | One slot per result stream: a sequence count, the index range of the data it was computed from, and the values | The producing process |
 
@@ -310,6 +326,7 @@ records, takes $16\,384 \times 32\ \mathrm{B} = 512$ KiB.
 | 5 | `SESSION_START` | Engine | First record of a session; phase-sensitive readers start again here |
 | 6 | `POSITION_CORRECTED` | Engine | The device position was off by no more than $g_\mathrm{tol}$ and was taken as jitter; the packet follows on |
 | 7 | `REPEAT_DROPPED` | Engine | A repeat of the previous packet was dropped; the record covers no frames |
+| 8 | `TIME_MISMATCH` | Engine | A packet whose position advance the time stamps cannot support was dropped as stale (Section 4); the record covers no frames, and the frames the device lost follow as a gap |
 
 **Counts across processes.** The counts are `std::atomic<uint64_t>` objects placed in the mapping. The engine checks at
 compile time that `std::atomic<uint64_t>::is_always_lock_free` holds [C2]. The C++ standard recommends that lock-free
@@ -529,6 +546,8 @@ engine's response.
 | Engine stopped or crashed | The heartbeat in the header stops | None | Clients report the engine as gone and reattach when a new engine runs |
 | Jittering device position | Eq. (4) gives $0 < \lvert g \rvert \leq g_\mathrm{tol}$ | Packet written at $w$, offset re-based, counted | `POSITION_CORRECTED`; the data are continuous |
 | Repeated packet | Same frames as the previous packet, time stamp less than half a packet later | Packet dropped, counted, zero-length record | `REPEAT_DROPPED`; no frames |
+| Stale buffer | Position advance and time stamps differ by more than $\epsilon_\mathrm{tol}$ (Section 4) | Packet dropped, counted, zero-length record and event; its frames taken out of the session offset; the frames lost then written as zeros | `TIME_MISMATCH`, then a gap record over the frames lost |
+| Output ran dry (late render thread) | The play position passes the frames written | The generator skips the frames missed (Section 18); gap record and underrun event in the output ring | `GAP` in the output ring's block records; $\Delta$ to be measured again (Section 18) |
 | Stale first packet after a start | The second packet steps back by more than $g_\mathrm{tol}$ | New session at the second packet | `SESSION_START` at the second packet |
 
 Microsoft documents `AUDCLNT_E_DEVICE_INVALIDATED` as the error that WASAPI methods return when the endpoint device
@@ -587,24 +606,32 @@ Table 14 lists the files, those that exist and those planned.
 | `src/seqlock.h` | Exists | The sequence-count update and read of Eq. (8) |
 | `src/shm_layout.h` | Exists | The shared structures of Table 4, placed and checked in a block of memory |
 | `src/shm_win.cpp`, `.h` | Exists | Creating and opening named mappings on Windows |
-| `src/ingest.cpp`, `.h` | Exists | Everything done with a packet: Eqs. (3) and (4), tolerance, repeats, gaps, refusal, sessions, block records |
-| `src/test_source.cpp`, `.h` | Exists | Synthetic packets with tones, noise, jittering positions and injected gaps, flags, steps back and repeats |
+| `src/ingest.cpp`, `.h` | Exists | Everything done with a packet: Eqs. (3) and (4), tolerance, repeats, stale buffers, gaps, refusal, sessions, block records |
+| `src/test_source.cpp`, `.h` | Exists | Synthetic packets with tones, noise, jittering positions and injected gaps, flags, steps back, repeats and stale buffers with lost frames |
 | `src/fft.cpp`, `.h` | Exists | Real FFT behind a C-style plan-and-execute interface, implemented with pocketfft |
 | `src/spectrum.cpp`, `.h` | Exists | Streaming averaged spectrum (Welch) with the conventions of `scipy.signal.welch` |
 | `src/stream_reader.h` | Exists | The reader of a stream mapping that the writer does not wait for: new frames, missed frames and continuous pieces |
-| `src/engine_host.cpp`, `.h` | Exists | Control and stream mappings, ingest set-up, heartbeat and state record |
+| `src/engine_host.cpp`, `.h` | Exists | The control mapping with up to eight stream slots, a stream mapping per slot, the set-up of a capture ingest or a render output in a slot, heartbeat and state record |
 | `src/wasapi_devices.cpp`, `.h` | Exists | Endpoints, mix format, device periods, formats accepted in exclusive mode |
-| `src/wasapi_stream.cpp`, `.h` | Exists | Opening a stream in exclusive or shared mode, event- or timer-driven, and the capture loop |
+| `src/wasapi_stream.cpp`, `.h` | Exists | Opening a capture or render stream in exclusive or shared mode, event- or timer-driven; the capture loop, and the render loop with the detection of a late render thread (Section 18) |
 | `src/nco.h` | Exists | 64-bit integer oscillator and the interpolated cosine table |
+| `src/generator.cpp`, `.h` | Exists | Output signals as functions of the output index: tones by direct digital synthesis, stepped sine and noise, with ramps; the kinds still to come are reserved (Section 18) |
+| `src/output.cpp`, `.h` | Exists | The output side of a stream: frames from the generator, the level limit, the output ring and its block records, and the skip after a late render thread |
+| `src/demod.cpp`, `.h` | Exists | Demodulation of a stretch of input against an exact reference phase, with a Hann window |
+| `src/xcorr.cpp`, `.h` | Exists | The delay between two signals by FFT cross-correlation, with a parabola through the peak for the fraction of a frame |
+| `src/gen_commands.cpp`, `.h` | Exists | Changes of the generator while the output plays, applied by the render thread at the first index of each block |
+| `src/command_ring.h` | Exists | The command mapping: a table of clients and a ring of fixed command records |
+| `src/engine_dir.cpp`, `.h` | Exists | The directory mapping with a fixed name, through which clients find the engine's current mappings |
+| `src/shm_access.cpp` | Exists | The helper library for Python: atomic loads, stores, fetch-and-add and compare-and-swap on shared memory |
 | `src/recorder.cpp`, `.h` | Planned | The recorder thread and the recording formats |
 | `src/control.cpp`, `.h` | Planned | The control server and the command queue |
-| `src/engine_main.cpp` | Planned | The engine executable: start-up, threads, text log |
-| `src/shm_access.cpp` | Planned | The helper library for Python: acquire load and release store of 64-bit counts |
-| `src/generator.cpp`, `.h` | Planned | Output signals as functions of the output index: sine, multitone, stepped and swept sine, noise, maximum-length sequence; level limit and ramps (Section 18) |
-| `src/wasapi_render.cpp`, `.h` | Planned | The render stream in exclusive or shared mode, event- or timer-driven, the render loop and the detection of a late render thread (Section 18) |
+| `apps/engine_main.cpp` | Exists | The engine executable: start-up, one capture and one render stream, the command mapping |
 | `tools/device_lister.cpp` | Exists | The device lister of step 2 (Section 13) |
+| `tools/layout_dump.cpp` | Exists | Sizes and offsets of the shared structures, for clients in other languages |
 | `apps/fft_demo.cpp` | Exists | The acquire-and-FFT console demo (Section 16) |
+| `apps/loopback_probe.cpp` | Exists | The loopback probe: stimulus programme, offset by cross-correlation, response per step (Section 18) |
 | `checks/core_checks.cpp` | Exists | The check runner of the portable core (Table 15) |
+| `checks/command_checks.cpp` | Exists | The check runner of the command path |
 | `checks/welch_reference_check.py` | Exists | The demo's spectrum against `scipy.signal.welch` on the same frames |
 | `third_party/pocketfft/` | Exists | pocketfft's header and licence, at a fixed upstream commit |
 
@@ -637,7 +664,7 @@ check runner: each prints its value, reference, error and tolerance.
 
 | Check | What it shows | Runs |
 |---|---|---|
-| Core checks (exist) | Layout sizes; ring wrap-around, hold and counts above $2^{32}$; every ingest path (gaps, steps back, long gaps, refusal, silent packets, jitter, repeats); the lossy reader of Eq. (7) against a writer that never waits; the event ring with four writers; the sequence count; FFT against a direct DFT; spectrum scaling; an end-to-end run of the test source through the reader and the spectrum; oscillator and table | Debug and AddressSanitizer builds [T1]; ThreadSanitizer build in WSL2 [T2; T3] |
+| Core checks (exist) | Layout sizes; ring wrap-around, hold and counts above $2^{32}$; every ingest path (gaps, steps back, long gaps, refusal, silent packets, jitter, repeats, stale buffers); the lossy reader of Eq. (7) against a writer that never waits; the event ring with four writers; the sequence count; FFT against a direct DFT; spectrum scaling; an end-to-end run of the test source through the reader and the spectrum; the generator, the level limit, the skip after an underrun and a software loopback with both references; oscillator and table | Debug and AddressSanitizer builds [T1]; ThreadSanitizer build in WSL2 [T2; T3] |
 | Spectrum against SciPy (exists) | The demo's averaged spectrum equals `scipy.signal.welch` on the frames it analysed | After any change of `spectrum.cpp` or `fft.cpp`, on test-source and device runs |
 | Layout check | C++ sizes and offsets equal the Python types | After every change of `shm_layout.h` |
 | Two processes on the test source | Every sample read in Python has the value of its index; every injected gap, flag and restart is found at its index, and nothing else | Faster than real time, for hours of data |
@@ -700,7 +727,6 @@ its cases and the step before which it is needed.
 | Starting the engine | By hand, or started by the interface as a child process | Step 8 |
 | Interface | Decided: one web page, served with the traces by a Python gateway on the engine's computer (`frontend/`, and `notes/framework/interfaces.md`, Sections 8 and 9), instead of a PySide6 window | Step 8 |
 | Names | Python package, engine executable, prefix of mapping and connection names | Step 3 |
-| The output's decisions | Section 18 | Step 4 |
 
 ## 15. Parameters set in software
 
@@ -717,6 +743,7 @@ and leaves the values to the time of building and testing (Table 18).
 | Poll interval (timer-driven mode) | 1, 2 or 5 ms | Latency added, against wake-ups per second |
 | Position tolerance $g_\mathrm{tol}$ | 0, 1 ms, 2 ms of frames | 0 demands exact positions and cuts a jittering stream into gaps and sessions (Section 16); 1 ms (48 frames at 48 kHz) covers the jitter of up to 38 frames seen on the built-in microphone; a real loss shorter than the tolerance would go unnoticed, while losses in the driver come as whole packets of at least one period |
 | Dropping repeated packets | On, off | On removes bit-identical repeats whose time stamps show they hold no new frames; off keeps every packet as the driver delivered it, for diagnosis |
+| Time tolerance $\epsilon_\mathrm{tol}$ for stale packets | Off, 5 ms, 20 ms | Off lets a stale buffer into the ring as 9728 frames of old sound and moves every later index (Section 18); the tolerance must exceed the spread of the time stamps, about 130 frames (2.7 ms) from lowest to highest in timer-driven mode on the built-in microphone (Section 18), or real packets are dropped; 5 ms caught every stale buffer seen; 20 ms still catches a whole stale buffer but misses a stale packet shorter than 20 ms |
 | Longest gap filled with zeros $g_\mathrm{max}$ | $C - K$, or a few seconds of frames | Up to it the index stays equal to the device's, with zeros in the ring and the recording; beyond it a new session starts (Section 4) |
 | Block-ring size $N_b$ | From Eq. (6) | 512 KiB for 10 s at packets of 1 ms |
 | Recorder chunk | 0.1 s or 1 s of data | 154 kB or 1.54 MB per write at 1.536 MB/s; fewer calls against more data not yet on disk |
@@ -725,7 +752,7 @@ and leaves the values to the time of building and testing (Table 18).
 | Client poll interval | 5, 10 or 20 ms | Latency added to each result (Table 11) |
 | Reopen attempts after device loss | On device notification only, or also at a fixed interval | Recovery when notifications are missed, against repeated attempts on a device that stays away |
 | Result slots | Number and size per results mapping | Memory of the results mapping |
-| Output queue (timer-driven render) | 20 ms, 100 ms, 200 ms | How long the render thread may be late before the output runs dry, against the output latency of Eq. (16), which matters only for a feedback output |
+| Output queue (timer-driven render) | 20 ms, 100 ms, 200 ms | How long the render thread may be late before the output runs dry, against the output latency of Eq. (16), which matters only for a feedback output; the exclusive driver of the built-in loudspeakers added 35 to 100 ms to the queue requested (Section 18) |
 | Output ramp | 2 ms, 10 ms, 50 ms | Shorter ramps follow parameter changes faster; longer ramps make smaller clicks at start, stop and steps |
 | Output level limit | $-20$, $-6$ or 0 dBFS | Protection of loudspeakers, amplifiers and the device under test, against the largest stimulus available |
 
@@ -958,7 +985,8 @@ own reference, a loopback test drives the converters, a signal generator is a to
 drives an actuator. The output mirrors the capture with different rules. Its samples are known before they play, so
 for most uses its latency does not matter; a late render thread is heard as a glitch and, unless it is noticed,
 silently shifts the stimulus against the input; and it drives real loads, so its level needs limits. This section
-plans the output as the capture was planned in Sections 3 to 9.
+plans the output as the capture was planned in Sections 3 to 9, records the decisions, and reports the first tests on
+the built-in loudspeakers and microphone.
 
 **The uses set the requirements.** Table 23 lists what each use needs. Only the feedback output needs low latency;
 every other use can generate its samples well ahead.
@@ -1054,8 +1082,10 @@ period, is the case to use.
 
 **A late render thread shifts the stimulus.** If the render thread fails to write a frame before the hardware needs
 it, the stream glitches [W9], and from then on the stimulus plays later than its index says, by the frames the device
-had to play without new data. Two measurements reveal it. In timer-driven mode, a padding of 0 at a wake-up means the
-queue ran dry. In any mode, `IAudioClock::GetPosition` reports the device position of the frame now playing, in
+had to play without new data. Two measurements reveal it. In timer-driven mode, a padding of 0 at a wake-up suggests
+that the queue ran dry, but on the built-in loudspeakers the padding read 0 at the start of a run while the hardware
+had already fetched frames, so the render loop counts an underrun only when the play position confirms it. In any
+mode, `IAudioClock::GetPosition` reports the device position of the frame now playing, in
 units given by `IAudioClock::GetFrequency`, so that the position divided by the frequency is the time from the start of
 the stream [W17; W18]; when that time passes the time of the frames written, the output ran dry, and the difference
 gives the frames missed. Table 24 gives the two ways to go on.
@@ -1065,9 +1095,10 @@ gives the frames missed. Table 24 gives the two ways to go on.
 | Case | The generator's next frame | Offset $\Delta$ | The stimulus |
 |---|---|---|---|
 | Continue by index | The next index, as if nothing happened | Grows by $k$ from then on; an event records the change | Continuous in itself, but $k$ frames late against the input |
-| Skip with the device | The index $k$ frames further on, so that the stimulus keeps the device's time line | Unchanged | A jump of $k$ frames at the glitch, as a sine generator's phase follows the index |
+| Skip with the device | The index $k$ frames further on, so that the stimulus keeps the device's time line | Unchanged in principle; after the underruns of the tests it moved by about 5 ms (below) | A jump of $k$ frames at the glitch, as a sine generator's phase follows the index |
 
-Skipping keeps Eq. (15) valid without re-measuring $\Delta$; continuing keeps the stimulus free of jumps. With the
+Skipping is meant to keep Eq. (15) valid without re-measuring $\Delta$, but on the built-in loudspeakers the offset
+still moved by about 5 ms at an underrun (the tests below); continuing keeps the stimulus free of jumps. With the
 reference recorded on a second input, either serves. Every late write leaves an event and a flag in the output ring's
 block records, so a reader knows which stretch of the stimulus was not played as written. The stalled-render test,
 like the stalled-capture test of Table 15, holds the render thread for longer than its slack and checks that the
@@ -1089,7 +1120,7 @@ under test:
    voltmeter, and stored with the device's settings, so that levels can be given in volts.
 
 On the laptop used for the first tests, the output is the built-in loudspeakers, a few centimetres from the
-microphone: a test there is audible and closes an acoustic loop, so it waits for the user's consent each time.
+microphone: a test there is audible and closes an acoustic loop, and audible tests there are allowed.
 
 **Duplex streams and the parts that are reused.** Capture and render are opened on two endpoints of the same device;
 their start order does not matter, because $\Delta$ is measured for each pair of sessions. The render path reuses the
@@ -1098,18 +1129,167 @@ oscillator gives the sines, and the test source has a mirror for checks without 
 feeds the generator's frames, delayed by a chosen $\Delta$ and with chosen glitches, into the capture ingest, so that
 the offset, the reference of Eq. (15) and both cases of Table 24 can be checked.
 
-**The output's own decisions.** Table 25 lists what has to be decided before step 4 is built.
+**Several streams run at once.** The engine host holds up to eight stream slots in its control mapping. Each slot is a
+capture or a render stream with its own stream mapping, its own entry in the state record and its own block records,
+and every event carries the number of its slot (Table 4). The loopback probe uses two slots, one render and one capture
+stream. More interfaces are more slots, opened the same way, so a measurement can drive the output of one interface and
+record on two others. The offset $\Delta$ of Eq. (14) holds only between streams of one interface; for streams on two
+interfaces the reference is recorded (Figure 12).
 
-*Table 25. Open decisions for the output.*
+**The generator is a set of sources, built to grow into a signal generator.** Each source computes the frame of
+output index $n$ from its settings alone, is added to the output channels in its channel mask, and has its own start
+and stop index with raised-cosine ramps; the output is the sum of the sources, held below the level limit. Table 25
+lists the kinds. Three exist, and each further kind is one more case in the function that computes a source's frame,
+so the render path, the output ring and the clients stay as they are when it is added. Signals that a client
+computes, such as a Python function, a one-liner or a file, cannot be functions of the index inside the engine. They
+come through a playback ring in shared memory that the client fills ahead of the play position, and the render thread
+reads it like any other source. Changes while the output plays, such as a new frequency or level of a tone, go through
+a queue that the render thread empties at the first index of each block, so that only the render thread touches the
+generator and every change happens at a known output index.
 
-| Decision | Cases |
-|---|---|
-| Uses in the first version | Stimuli for frequency response and lock-in, the signal generator, the feedback output, or a subset |
-| Devices | Output and input on the same interface only, or on different devices with the reference always recorded |
-| Reference | From the output index with $\Delta$ (Figure 11), recorded on a second input (Figure 12), or both, chosen per measurement |
-| After a late render thread | Continue by index or skip with the device (Table 24) |
-| The output ring | The frames themselves, or only the settings and indices from which any client recomputes them |
-| Generators first | Sine and stepped sine only, or also sweep, multitone, noise and maximum-length sequence |
+*Table 25. The generator's sources.*
+
+| Source | Signal | Settings | State |
+|---|---|---|---|
+| Tone | A sine from the 64-bit phase accumulator of `src/nco.h` (direct digital synthesis); a multitone is several tone sources | Frequency, amplitude, phase, channels, start, stop, ramp; a frequency change at a chosen index keeps the phase continuous | Exists |
+| Stepped sine | A schedule of tones; each step has a settling time, a measuring window, ramps and a gap, and starts at phase 0 | Frequencies, amplitude, settling time, measuring window, ramp, gap, start | Exists |
+| Noise | White noise, uniform or Gaussian, from a counter-based generator, so that any frame can be recomputed from its index | Level (root mean square), seed, channels | Exists |
+| Sweep | Exponential sine sweep | Start and stop frequency, duration | To come |
+| Maximum-length sequence | A binary sequence of period $2^m - 1$ | Order $m$, level | To come |
+| Sampled waveform | A table uploaded by a client, played by a phase accumulator with linear or higher-order interpolation | Table, frequency or rate, interpolation | To come |
+| Playback ring | Frames that a client writes ahead, from a Python function, a one-liner or a file | The ring's name and format | To come |
+
+**The decisions for the output.** Table 26 records the decisions that this section left open, with the reason for
+each.
+
+*Table 26. The decisions for the output.*
+
+| Decision | Decided | Reason |
+|---|---|---|
+| Uses in the first version | Stimuli for the frequency response and the lock-in, with the stepped sine for testing; the generator grows into the full signal generator of Table 25; the feedback output comes with the low-latency path of Section 17 | The stimuli need nothing that the later kinds would change |
+| Devices | Any number of render and capture streams, on one or several interfaces, each in its own slot | Several interfaces are needed, and slots keep the code the same for one interface and for many |
+| Reference | Both: from the output index with $\Delta$ (Figure 11) and recorded on a second input (Figure 12), chosen per measurement | The index needs no extra input; the recorded reference survives glitches and two clocks |
+| After a late render thread | Skip with the device (Table 24) | It keeps the stimulus on the device's time line; because the offset still moved by about 5 ms in the tests (Table 27), a measurement with the reference from the index measures $\Delta$ again after an underrun event |
+| The output ring | The frames themselves | A recording then holds the exact stimulus, and readers need no generator code |
+| Generators first | Tone, stepped sine and noise (they exist); the sweep next | The loopback probe needs these three |
+
+**The first output tests ran on the built-in loudspeakers and microphone.** The loopback probe,
+`apps/loopback_probe.cpp`, opens a render and a capture stream on one device and plays a programme of three parts: a
+noise burst of 2 s; a stepped sine of 24 logarithmic steps from 100 Hz to 16 kHz at $-20$ dBFS, with a settling time
+of 50 ms, a measuring window of 200 ms, ramps of 5 ms and gaps of 20 ms; and a second noise burst of 2 s. The programme
+lasts 12.1 s, with a level limit of $-6$ dBFS. The probe then estimates the offset in three stages. A coarse $\Delta$
+comes from the time stamps: the input index and the output index of the same performance-counter time. The fine
+$\Delta$ comes from the cross-correlation of output and input over the first noise burst, computed by FFT within
+$\pm 0.25$ s of the coarse value (within $\pm 1$ s if the peak lies at the edge), with a parabola through the highest
+peak for the fraction of a frame. The change of $\Delta$ between the two bursts, 9.2 s apart, comes from the shapes of
+the two correlation curves: each curve is taken around its own highest peak, and the shift that lines the second up
+with the first, added to the difference of the two peaks, gives the change. Each step of the stepped sine is then
+demodulated in its measuring window against the reference phase of Eq. (15), with a Hann window. The microphone hears
+the loudspeakers through the room, a few centimetres away, so the response is that of the room and the transducers;
+these tests are about time. Table 27 lists the runs, and the records are in `research_records/output_tests/`.
+
+*Table 27. The output tests at 48 kHz: the queue requested and the queue measured to the frame playing, the latency
+that the time stamps do not show (fine minus coarse $\Delta$), the change of $\Delta$ between the noise bursts, and the
+stale packets.*
+
+| Output and input | Runs | Queue requested | Queue measured (median) | Latency outside the time stamps | Change of $\Delta$ over 9.2 s | Stale packets |
+|---|---|---|---|---|---|---|
+| Exclusive, timer-driven | 1 | 100 ms | 201.3 ms | 32.0 ms | 0.005 frames | None seen |
+| Exclusive, timer-driven | 1 | 50 ms | 147.0 ms | 36.3 ms | $-0.002$ frames | None seen |
+| Exclusive, timer-driven, device period 2 ms | 1 | 20 ms | 59.1 ms | 87.5 ms | 0.000 frames | None seen |
+| Exclusive, event-driven, buffer 10 ms | 1 | 10 ms (the buffer) | 103.5 ms | 26.0 ms | 0.006 frames | None seen |
+| Shared, timer-driven | 1 | 100 ms | 104.0 ms | 57.8 ms | $-0.005$ frames | None seen |
+| Exclusive, timer-driven | 10 | 20 ms | 55.4 to 63.7 ms | 90.5 to 98.6 ms | $-0.011$ to 0.020 frames, and $-2.013$ in one run | 0 |
+| Exclusive, timer-driven, render thread held 400 ms at 6 s | 2 | 100 ms | 196.5 and 196.9 ms | 32.0 and 31.9 ms | 261.0 and 238.0 frames | None seen |
+| Exclusive, timer-driven, with stale buffers | 3 | 20 ms | 55.3 to 56.3 ms | Not valid | 16 747, $-1257$ and $-912$ frames | 2 (taken in), 26 and 13 (first form of the rule) |
+
+**One clock serves both directions.** In 14 of the 15 runs without a stall or stale buffers, $\Delta$ changed by at most
+0.02 frames over 9.2 s, a fraction of $0.02 / (9.2\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}}) = 4.5 \times 10^{-8}$,
+or 0.05 ppm. The loudspeakers and the microphone run from one clock, and Eq. (14) holds with a constant $\Delta$ for a
+pair of sessions. The one exception moved by $-2.0$ frames, for a reason that the correlation's peaks explain
+(below).
+
+**The exclusive driver keeps its own reserve.** Figure 14 compares the queue requested with the queue measured to the
+frame playing, which is the output index minus the play position of `IAudioClock` at each write. In exclusive mode
+the driver holds 35 to 100 ms beyond the request: 201 ms for 100 ms, 147 ms for 50 ms, 55 to 64 ms for 20 ms, and
+104 ms for an event-driven buffer of 10 ms. In shared mode the queue was 104 ms for 100 ms requested. The built-in
+loudspeakers therefore give no low-latency output in any mode. That matters only for a feedback output (Eq. 16), and
+the queue setting of Table 18 sets a lower bound on the output latency, not its value.
+
+![Figure 14](figures/framework_output_queue.png)
+
+*Figure 14. The output queue requested and the queue measured to the frame playing (output index minus the play
+position at each write, median over the run), for the ways of driving the built-in loudspeakers. In exclusive mode
+the driver holds 35 to 100 ms of its own. Drawing: `scripts_archive/fig_output_tests.py`.*
+
+**Through the room, the correlation has several near-equal peaks.** Figure 15(a) shows the correlation around its
+peak for the two bursts of one run. Reflections give peaks of similar height a few frames apart, at the same offsets
+in both curves but with different heights. The highest peak can therefore move from one reflection to another between
+the bursts, which in the first runs read as a drift of 1 to 4 frames. Comparing the shapes of the whole curves removes
+most of that; the run that still moved by $-2.0$ frames had the weakest shape match of its group, 0.67 against 0.74 to
+0.98. The shape match alone is no test of validity, though: the run with a 100 ms queue matched only 0.45 and moved by
+0.005 frames. With a cable instead of the room, the correlation should have the single peak of the converters'
+filters, so this ambiguity belongs to acoustic tests.
+
+![Figure 15](figures/framework_correlation_shapes.png)
+
+*Figure 15. The cross-correlation of output and input around its highest peak, for the first noise burst and the
+last, 9.2 s later: (a) a run without a stall, with several near-equal peaks at the same offsets in both curves; (b) a
+run with the render thread held for 400 ms between the bursts, after which the curve has moved by 238 frames.
+Drawing: `scripts_archive/fig_output_tests.py`.*
+
+**The time stamps do not give the offset.** The fine $\Delta$ exceeded the coarse $\Delta$ from the time stamps by 26
+to 99 ms, depending on the mode and the queue (Table 27). The time stamps tell when the device took or handed over a
+packet, not when the sound left the loudspeaker or reached the microphone, and the difference changes with the mode and
+the queue. $\Delta$ must therefore be measured, and the coarse value only centres the search.
+
+**After an underrun the offset moved by about 5 ms.** With the render thread held for 400 ms at 6 s, the render loop
+detected one underrun and skipped 10 247 and 10 155 frames in the two runs, 213 and 212 ms: the stall less the queue
+of about 197 ms, within one period. The generator went on along the device's time line (Table 24), yet $\Delta$ moved
+by 238.0 and 261.0 frames, 4.96 and 5.44 ms, with shape matches of 0.93 and 0.90 (Figure 15b). After the underrun the
+play position that the driver reports is off from the sound by an amount that differs between runs. Skipping keeps the
+stimulus on the device's time line only to within that amount, and the decision in Table 26 follows: after an underrun
+event, $\Delta$ is measured again, or the reference is recorded.
+
+**The input honours a short device period.** With a device period of 2 ms requested in timer-driven exclusive mode,
+the input packets were 96 frames long, 2 ms at 48 kHz, so the short period that Section 17 needs for low-latency
+capture is available on this device in timer-driven mode as well. The event-driven run repeated packets and jittered
+positions as in Section 16, with 482 repeats dropped and 1229 positions corrected, and the ingest handled both.
+
+**The microphone sometimes hands over a stale buffer.** In three runs at a 20 ms queue, made within a few minutes of
+each other, the microphone now and then delivered a packet of 9728 frames, its whole buffer, 0.1 to 0.2 ms after the
+previous packet. Its device position had advanced by the previous packet plus 42 to 102 frames (once by 6 frames). The
+frames could not be new: 9728 frames are 203 ms of sound, and the time stamps allowed about 6 frames. In the first of
+these runs the engine took the two such packets in. The stale frames entered the ring, every later index moved by
+9728 frames, the cross-correlation at the first burst had a quality of 0.012 against 0.035 to 0.19 in the good runs,
+and its best peak lay at the edge of the search. The probe now widens the search when the peak lies at its edge, and
+warns when the quality falls below 0.02.
+
+The time rule of Section 4 was built in two forms. The first form dropped the stale packet and started a new session
+at the next packet; in the next two runs, with 26 and 13 stale buffers, the offset then moved by $-1257$ and $-912$
+frames. Figure 16 shows why. Once the stale frames are taken out, the device position stays on the clock of the time
+stamps, so the extra 42 to 102 frames at each event are time that passed without frames delivered, and the new session
+dropped them from the index. Between the two noise bursts they add up to 1205 and 912 frames, against the measured
+changes of 1257 and 912 frames; the first run also had events inside the bursts, which count in part. The extra frames
+fall in two groups near 48 and 96, that is 1 and 2 ms, which suggests that the driver loses whole blocks of 1 ms.
+
+The final form, now in the ingest, keeps the session and writes the frames lost as a gap of zeros, so that the index
+stays on the device's clock. Its check uses a test source that delivers a stale buffer of 9728 frames and loses 48
+frames; it finds the 48 zeros, and every other frame at the index of its device time to within $7 \times 10^{-9}$ of
+full scale. On the hardware the final form has not met a stale buffer yet, since the nine runs made with it had none.
+A second program that queried the endpoints, or tried 184 times to open the microphone during a run, did not bring
+them back, so their cause is still unknown.
+
+![Figure 16](figures/framework_stale_buffers.png)
+
+*Figure 16. The run with 26 stale buffers, against the clock of the time stamps: the device position with the stale
+frames taken out stays on the clock, within the spread of the time stamps, while the index written with a new session
+at each stale buffer, the first form of the time rule, falls behind by the frames lost, 1873 in all. Shaded: the two
+noise bursts. Drawing: `scripts_archive/fig_output_tests.py`.*
+
+**What the tests leave open.** Three checks wait for an interface with a cable from an output to an input: $\Delta$
+over hours and across restarts (step 4 of Table 16), the reference recorded on a second input (Figure 12), and the
+final time rule against real stale buffers, if they come.
 
 ## References
 

@@ -5,7 +5,7 @@ Values: device period T_p 10 ms (default) or 2 ms (minimum) of the built-in micr
 mode (scheduling only) and up to the poll interval in timer-driven mode; slack about one period in event-driven
 exclusive mode, the buffer length minus one period in shared event-driven mode (buffer of 1056 frames = 22 ms), and
 the buffer length minus the poll interval in timer-driven mode (buffer 200 ms).
-Style from python_plotting_guide_to_AI.md.  Run:  python fig_latency_options.py
+Style: Arial, 8 pt, notes outside the axes, 600 dpi PNG and PDF.  Run:  python fig_latency_options.py
 """
 from pathlib import Path
 

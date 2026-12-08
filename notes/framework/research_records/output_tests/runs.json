@@ -133,6 +133,25 @@
     "input_sessions": 1
   },
   {
+    "run": "excl_timer_stall_2",
+    "output_mode": "exclusive, timer",
+    "input_mode": "exclusive, timer",
+    "queue_target_ms": 100.0,
+    "output_buffer_frames": 9728,
+    "queue_median_frames": 9431,
+    "queue_median_ms": 196.5,
+    "input_packet_frames": 480,
+    "latency_outside_timestamps_ms": 32.04,
+    "offset_change_frames": 260.994,
+    "shape_match": 0.903,
+    "underruns": 1,
+    "skipped_frames": 10155,
+    "input_repeats_dropped": 0,
+    "input_positions_corrected": 0,
+    "input_time_mismatches": null,
+    "input_sessions": 1
+  },
+  {
     "run": "excl_timer_q20_stale_buffer",
     "output_mode": "exclusive, timer",
     "input_mode": "exclusive, timer",
