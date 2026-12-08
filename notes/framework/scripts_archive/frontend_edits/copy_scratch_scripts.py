@@ -12,7 +12,7 @@ NAMES = ["debug_gateway.py", "debug_hold.py", "edit_91.py", "edit_app.py", "edit
          "edit_gateway_single.py", "edit_gateway_stale.py", "edit_index.py", "edit_interfaces3.py",
          "edit_interfaces_generator.py", "edit_layout.py", "edit_pagecheck2.py", "edit_pagecheck3.py",
          "edit_processing.py", "edit_readme3.py", "edit_readme_generator.py", "edit_results_check.py", "edit_sender.py",
-         "vsbuild.cmd"]
+         "vsbuild.cmd", "render_record_panel.py", "edit_docs_record.py"]
 
 
 def variants(path):

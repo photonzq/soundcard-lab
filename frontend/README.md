@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), and the generator page `generator.html` with `generator.js` |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js` |
 
 ## Running it
 
@@ -155,6 +155,11 @@ contains the development checks and records.
   (−6 dBFS by default) and reports the level it applied. Stopping the gateway with Ctrl+C switches the tone off; if the
   gateway ends without doing so, the engine switches the tone off at its next check of the clients (once a second),
   and if the gateway hangs, after three seconds without its heartbeat.
+- **Record**: starts the recorder (`frontend/recorder/record.py`, a process of its own that outlives the gateway)
+  for the input, the output or both, until stopped or for a set time, from up to the ring's length before the start,
+  into a folder; lists the recordings that run with their length so far, missed frames and queue and a Stop button
+  each, and the newest finished recordings of the folder with an Export button (WAV or, past 4 GB, RF64). The settings
+  sit in a folded box whose summary states them. The panel is `record.js`, with its own connection to the gateway.
 - **Engine and events**: the devices and formats, the counters of the input stream (gaps, discontinuities, repeated
   packets and the others), and the newest engine events.
 
@@ -261,6 +266,21 @@ block's text overflows, opens a dialog, and saves screenshots.
 
 checks the gateway's sending with stand-in pages: a page that stops reading holds up neither the broadcasts nor the
 other pages, misses only its own messages, and is given up after the send timeout.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\recordings_check.py
+```
+
+checks the gateway's side of the recorder without the engine: the running list from stand-in status files (and one
+left by a process that ended), Stop through the named event, Forget, the finished list and its export to WAV, the names
+the page may send, and starting stand-in recorder scripts, one that registers and one that fails with its reason.
+
+```powershell
+node frontend\checks\record_page_check.js
+```
+
+runs `record.js` in Node with stand-ins and checks the messages its controls send, the fields shown for each length,
+the lists of running and finished recordings, and the error line.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\end_to_end_check.py --silent

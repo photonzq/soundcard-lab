@@ -1,0 +1,161 @@
+// Runs the Record panel's script (web/record.js) in Node against a stand-in for the document and the WebSocket, feeds
+// it the gateway's state messages (field `record`), operates its controls, and checks the messages it sends and the
+// lists it shows. No browser and no gateway are used.
+//
+//     node frontend/checks/record_page_check.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const WEB = path.join(__dirname, "..", "web");
+const failed = [];
+function check(name, value, reference, tolerance) {
+    const err = Math.abs(value - reference), ok = err <= tolerance;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
+}
+
+// ---- stand-ins: elements made from the markup the script writes into the panel --------------------------------------
+const elements = {}, made = [];
+function makeElement(tag, a) {
+    const listeners = {};
+    const el = {tagName: tag.toUpperCase(), id: a.id, dataset: {}, hidden: false, value: "", open: false,
+                textContent: "", className: "", forId: a.for, _html: "",
+                get innerHTML() { return this._html; },
+                set innerHTML(v) { this._html = v; if (this === root) parse(v); },
+                addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+                fire(type, ev) { (listeners[type] || []).forEach(fn => fn(ev || {})); },
+                querySelectorAll(sel) {
+                    const m = /^\[data-([\w-]+)\]$/.exec(sel);
+                    return m ? made.filter(e => e.dataset[m[1]] !== undefined) : [];
+                }};
+    for (const k of Object.keys(a)) if (k.startsWith("data-")) el.dataset[k.slice(5)] = a[k];
+    return el;
+}
+function attrsOf(text) {
+    const a = {};
+    for (const m of text.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) a[m[1]] = m[2] === undefined ? true : m[2];
+    return a;
+}
+function parse(html) {
+    for (const m of html.matchAll(/<(\w+)\b([^>]*)>/g)) {
+        const a = attrsOf(m[2]);
+        if (!a.id && !Object.keys(a).some(k => k.startsWith("data-"))) continue;
+        const el = makeElement(m[1], a);
+        if (m[1] === "select") {  // the selected option
+            const body = html.slice(m.index, html.indexOf("</select>", m.index));
+            const opts = [...body.matchAll(/<option value="([^"]*)"( selected)?/g)];
+            el.value = (opts.find(o => o[2]) || opts[0])[1];
+        } else if (typeof a.value === "string") el.value = a.value;
+        made.push(el);
+        if (a.id) elements[a.id] = el;
+    }
+}
+const root = makeElement("div", {id: "rec-panel"});
+elements["rec-panel"] = root;
+
+const sent = [];
+let socket = null;
+class FakeSocket {
+    constructor(url) { this.url = url; this.readyState = 1; socket = this; }
+    send(m) { sent.push(JSON.parse(m)); }
+}
+FakeSocket.OPEN = 1;
+const store = {};
+const sandbox = {
+    console, JSON, Object, Array, Math, Number, String, parseFloat, parseInt, isFinite,
+    document: {getElementById: id => elements[id] || null},
+    location: {host: "127.0.0.1:8765"},
+    WebSocket: FakeSocket,
+    setTimeout: () => {},
+    sessionStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }},
+};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(WEB, "record.js"), "utf8"), sandbox, {filename: "record.js"});
+const $ = id => elements[id];
+const last = () => sent[sent.length - 1];
+const deliver = m => socket.onmessage({data: JSON.stringify(m)});
+
+console.log("record panel");
+check("the panel is built inside #rec-panel (1 = its fields exist)",
+      ["rec-streams", "rec-length", "rec-seconds", "rec-pre", "rec-dir", "rec-name", "rec-start"].every(id => $(id)) ? 1 : 0, 1, 0);
+socket.onopen();
+const v = last();
+check("its socket asks for the state only (1 = views all off)",
+      v.type === "views" && !v.scope && !v.spectrum && !v.spectrogram ? 1 : 0, 1, 0);
+const labelOf = id => made.find(e => e.tagName === "LABEL" && e.forId === id);
+check("until stopped: the length field and its label hidden (1 = yes)",
+      $("rec-seconds").hidden && labelOf("rec-seconds").hidden ? 1 : 0, 1, 0);
+
+const settingsIn = {streams: "input,output", seconds: null, pre: 0.5, dir: "D:\\rec"};
+function stateMsg(over) {
+    return {type: "state", record: Object.assign({settings: settingsIn, running: [], finished: [], starting: [],
+                                                 message: "", level: "ok", default_dir: "C:\\x"}, over || {})};
+}
+deliver(stateMsg());
+check("the fields follow the gateway's settings (1 = streams, pre, folder)",
+      $("rec-streams").value === "input,output" && $("rec-pre").value === 0.5 && $("rec-dir").value === "D:\\rec" ? 1 : 0, 1, 0);
+check("the box's summary states them (1 = yes)",
+      $("rec-sum").textContent === "Recording: input and output, until stopped, from 0.5 s before the start, to D:\\rec" ? 1 : 0, 1, 0);
+
+$("rec-length").value = "time";
+$("rec-length").fire("change");
+check("a set time: the length field and its label shown (1 = yes)",
+      !$("rec-seconds").hidden && !labelOf("rec-seconds").hidden ? 1 : 0, 1, 0);
+let m = last();
+check("a settings message carries the length, 10 s by default (1 = yes)",
+      m.type === "record" && !m.action && m.seconds === 10 && m.streams === "input,output" ? 1 : 0, 1, 0);
+$("rec-name").value = " take 1 ";
+$("rec-start").fire("click");
+m = last();
+check("Record: a start message with the settings and the trimmed name (1 = yes)",
+      m.action === "start" && m.name === "take 1" && m.seconds === 10 && m.pre === 0.5 && m.dir === "D:\\rec" ? 1 : 0, 1, 0);
+
+deliver(stateMsg({
+    running: [{pid: 4242, name: "take-1", dir: "D:\\rec", alive: true, streams: [
+                  {file: "take-1_input", frames: 96000, seconds: 2, frames_missed: 3, queue_seconds: 0.25, ended: null, error: null},
+                  {file: "take-1_output", frames: 96000, seconds: 2, frames_missed: 0, queue_seconds: 0, ended: null, error: null}]},
+              {pid: 99, name: "old", dir: "D:\\rec", alive: false, streams: []}],
+    starting: ["take-2"],
+    finished: [{file: "rec-a_input.json", name: "rec-a", stream: "input", device: "Mic <1>", started_utc: "", sample_rate: 48000,
+                channels: 2, frames: 4800, seconds: 0.1, frames_missed: 0, ended: "complete", error: null, exported: null,
+                exporting: false},
+               {file: "rec-b_input.json", name: "rec-b", stream: "input", device: "Mic", started_utc: "", sample_rate: 48000,
+                channels: 2, frames: 4800, seconds: 0.1, frames_missed: 0, ended: "stopped", error: null,
+                exported: "rec-b_input.wav", exporting: false}],
+    message: "Recording take-1 (process 4242) to D:\\rec."}));
+const run = $("rec-running").innerHTML, done = $("rec-done").innerHTML;
+check("running: take-1's two streams with their time, misses and queue (1 = yes)",
+      run.includes("take-1") && run.includes("input: 2.0 s, 3 missed, queue 0.25 s") && run.includes("output: 2.0 s, 0 missed") ? 1 : 0, 1, 0);
+check("running: one Stop button for take-1, a Forget button for the recorder that is gone (1 = yes)",
+      (run.match(/data-act="stop" data-pid="4242"/g) || []).length === 1 && run.includes('data-act="forget" data-pid="99"') ? 1 : 0, 1, 0);
+check("running: a recorder still starting is listed (1 = yes)", run.includes("take-2") && run.includes("starting") ? 1 : 0, 1, 0);
+check("finished: an Export button for rec-a, the WAV's name for rec-b (1 = yes)",
+      done.includes('data-act="export" data-file="rec-a_input.json"') && done.includes("rec-b_input.wav") ? 1 : 0, 1, 0);
+check("finished: a device name is escaped (1 = yes)", done.includes("Mic &lt;1&gt;") ? 1 : 0, 1, 0);
+check("finished box's summary counts them (1 = yes)",
+      $("rec-done-sum").textContent === "Finished recordings: the newest 2 in D:\\rec" ? 1 : 0, 1, 0);
+
+$("rec-running").fire("click", {target: {dataset: {act: "stop", pid: "4242"}}});
+m = last();
+check("Stop: a stop message for process 4242 (1 = yes)", m.action === "stop" && m.pid === 4242 ? 1 : 0, 1, 0);
+$("rec-running").fire("click", {target: {dataset: {act: "forget", pid: "99"}}});
+check("Forget: a forget message for process 99 (1 = yes)", last().action === "forget" && last().pid === 99 ? 1 : 0, 1, 0);
+$("rec-done").fire("click", {target: {dataset: {act: "export", file: "rec-a_input.json"}}});
+m = last();
+check("Export: an export message naming the sidecar (1 = yes)", m.action === "export" && m.file === "rec-a_input.json" ? 1 : 0, 1, 0);
+const n = sent.length;
+$("rec-done").fire("click", {target: {dataset: {}}});
+check("a click beside the buttons sends nothing", sent.length - n, 0, 0);
+
+deliver(stateMsg({message: "take-3 did not record: no engine", level: "error"}));
+check("an error reply is shown in the error colour (1 = yes)",
+      $("rec-msg").className.includes("status-error") && $("rec-msg").textContent.includes("no engine") ? 1 : 0, 1, 0);
+check("the fields are not overwritten by later states (1 = the set time kept)", $("rec-length").value === "time" ? 1 : 0, 1, 0);
+$("rec-box").open = true;
+$("rec-box").fire("toggle");
+check("the settings box's open state is kept for the session (1 = stored)", store["open:rec-box"] === "1" ? 1 : 0, 1, 0);
+
+console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+process.exit(failed.length ? 1 : 0);

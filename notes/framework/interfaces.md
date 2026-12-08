@@ -21,7 +21,7 @@ another part's files is listed here before it is made.
 The command path and the front end are edited by one line of work, which owns these files: the engine executable and
 the render-time queue, the gateway (`frontend/gateway.py`), the client package (`frontend/scm_client/`), the pages
 (`frontend/web/index.html`, `app.js`, `style.css`, the generator page `generator.html` and `generator.js`, and
-`plot.js`, the drawing both pages share) and the front end's checks. Another line of work that needs a change
+`plot.js`, the drawing both pages share, and the Record panel `record.js`) and the front end's checks. Another line of work that needs a change
 in one of them, such as the layout rules of Section 9.1 applied to a panel, waits until the owner has committed its
 edits, makes its change in its own commit, and says here what it changed; the two never edit the same file at the same
 time.
@@ -392,6 +392,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone` or `mls`), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s) |
 | `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `out_scope`, `out_spectrum` and `lockin` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
+| `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`), `default_dir` |
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none), `window` (statistics window, s); for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives |
 | `input` | `action`: `raw`, `default` or `exclusive` (code 60), `sysfx_off` with `consent` true (code 61; without it the gateway sends nothing), `sysfx_restore` (code 62), or `open_settings` (the gateway opens Windows' sound settings on its own computer); with `raw`, `default` or `exclusive`, `device`: an endpoint identifier from `devices` (empty: the same one). Section 17.3 |
@@ -1078,13 +1079,29 @@ is what `record.py --stop PID` does), a file `DIR/NAME.stop`, Ctrl+C in its cons
 then lack the final sidecar). The recorder ends a stream's recording by itself when the engine stops or when the
 stream is reopened.
 
-**Requested of the gateway and the page** (their owner, Section 1): a Record control on the page that starts
-`record.py` with the streams, the length, the time before the start and the folder; a list of the running recordings
-read from the status folder, with each one's frames, misses, queue and a Stop button that sets its event; and the
-finished recordings' sidecars, with an Export button that runs `export.py`. A start at a scope trigger or at a set
-time, and a stop at an index, need an option for a first index or a stop index per stream, which the recorder will
-gain when the gateway asks for it here. Check: a recording started and stopped from the page has the same files and
-sidecar as one started from a terminal, and `frontend/recorder/recorder_live_check.py` passes.
+**The gateway and the page** (their owner, Section 1). The Record panel on the main page (`frontend/web/record.js`)
+and the gateway's `frontend/scm_client/recordings.py` offer what this section asked for, with the `record` message of
+Section 8:
+
+- **Start.** Record starts `record.py` with the streams, the length (or until stopped), the time before the start, the
+  folder and a name. The gateway starts it detached, in a process group of its own and without a console window, with
+  the recorder's printed lines in `DIR/NAME.log`, so the recording outlives the gateway. Within 4 s it reports whether
+  the recorder registered in the status folder or why it ended (the log's last line).
+- **Running.** The list is read from the status folder, at most twice a second: each recording's length so far,
+  missed frames and queue per stream, and a Stop button that sets its named event. A status file whose process no
+  longer runs is shown with a Forget button, which removes that file.
+- **Finished.** The newest 12 sidecars with phase `ended` in the folder, each with an Export button that runs the
+  export of `export.py` in the gateway (format `auto`). The page names a sidecar by its file name only, which must
+  lie in the folder listed and be finished.
+
+The panel keeps its own WebSocket and reads only `state`, so any page can hold it. The gateway listens on 127.0.0.1
+only (Section 8); the page's settings reach `record.py` as separate arguments, never through a shell. A start at a
+scope trigger or at a set time, and a stop at an index, need an option for a first index or a stop index per stream,
+which the recorder will gain when the gateway asks for it here. Checks: `frontend/checks/recordings_check.py` (the
+gateway's side with stand-in recorder scripts and stand-in status files, no engine) and `record_page_check.js` (the
+panel in Node). Still to run against an engine of layout version 5: a recording started and stopped from the page
+compared with one started from a terminal (the same files and sidecar), and
+`frontend/recorder/recorder_live_check.py`.
 
 ## 16. The lock-in
 
