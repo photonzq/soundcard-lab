@@ -175,29 +175,51 @@ async def run(tmp):
         check("the export is left beside the recording (1 = yes)", float((tmp / "take-1_input.wav").exists()), 1.0, 0)
 
         print("the lock-in history")
-        h = DF.StreamHistory(10, 2)
+        h = DF.StreamHistory(0.1, 2, 1000)  # 0.1 s: 10 frames at 100 Sa/s
         frames = lambda a, n: np.stack([np.arange(a, a + n), -np.arange(a, a + n)], axis=1).astype(np.float32)
         h.add(0, 100.0, frames(0, 6))
         h.add(6, 100.0, frames(6, 6))
         idx, v = h.frames()
-        check("a ring of 10 frames after 12: indices 2 to 11, oldest first (1 = yes)",
-              float(list(idx) == list(range(2, 12)) and np.all(v[:, 0] == idx)), 1.0, 0)
+        check("0.1 s at 100 Sa/s: a ring of 10 frames; after 12, indices 2 to 11, oldest first (1 = yes)",
+              float(h.capacity == 10 and list(idx) == list(range(2, 12)) and np.all(v[:, 0] == idx)), 1.0, 0)
         h.add(20, 100.0, frames(20, 2))
         idx, _ = h.frames()
         check("frames missed by the reader leave a gap in the indices (1 = 11 then 20)", float(list(idx[-3:]) == [11, 20, 21]),
               1.0, 0)
+        h.set_seconds(0.05)
+        idx, _ = h.frames()
+        check("a shorter length keeps the newest frames that fit (1 = 5 frames, the newest 21)",
+              float(h.capacity == 5 and len(idx) == 5 and idx[-1] == 21), 1.0, 0)
+        h.set_seconds(0.3)
+        h.add(22, 100.0, frames(22, 3))
+        idx, _ = h.frames()
+        check("a longer length keeps them all and grows (1 = 30 frames of room, 8 kept, in order)",
+              float(h.capacity == 30 and list(idx) == [8, 9, 10, 11, 20, 21, 22, 23, 24][1:]), 1.0, 0)
         h.add(5, 100.0, frames(5, 3))
         check("an index below the last one starts the history again (frames)", h.n, 3, 0)
-        h.add(8, 200.0, frames(8, 4))
-        check("another rate starts it again (frames)", h.n, 4, 0)
-        h.add(100, 200.0, frames(100, 25))
+        h.add(8, 2000.0, frames(8, 4))
+        check("another rate starts it again with room for 0.3 s at that rate (frames, room)",
+              h.n * 10000 + h.capacity, 4 * 10000 + 600, 0)
+        h.add(100, 2000.0, frames(100, 700))
         idx, v = h.frames()
-        check("a batch longer than the ring keeps its newest frames (1 = indices 115 to 124)",
-              float(list(idx) == list(range(115, 125)) and v[-1, 0] == 124), 1.0, 0)
+        check("a batch longer than the ring keeps its newest frames (1 = indices 200 to 799)",
+              float(list(idx) == list(range(200, 800)) and v[-1, 0] == 799), 1.0, 0)
+        h.set_seconds(3600)
+        check("the frame cap limits a long history at a high rate (frames of room)", h.capacity, 1000, 0)
+        fs.set_lockin_history(5)
+        check("the gateway holds the length within 10 to 3600 s (s)", fs.lockin_history.seconds, 10.0, 0)
+        await gw.handle({"type": "lockin", "history_s": 120})
+        st = json.loads(gw._state_message())["lockin"]
+        check("the page's {type: lockin, history_s: 120} sets the length, and the state's lockin record shows it (s)",
+              st["history_s"], 120.0, 0)
+        fs.set_lockin_history(600)
         data = np.zeros((50, 16), dtype=np.float32)
         data[:, 0] = 0.001 * np.arange(50)
         data[:, 1] = -0.001 * np.arange(50)
         fs.lockin_history.add(1000, 100.0, data)
+        st = fs.lockin_history_state()
+        check("the state's lockin record: 600 s, 60 000 frames of room at 100 Sa/s, 50 kept, not capped (1 = yes)",
+              float(st == {"history_s": 600.0, "history_frames": 60000, "history_kept": 50, "history_capped": False}), 1.0, 0)
         check("the history is offered for download (1 = lockin_stream available)",
               float("lockin_stream" in fs.traces_available()), 1.0, 0)
         r = await client.get("/api/trace/lockin_stream.csv")
@@ -208,6 +230,31 @@ async def run(tmp):
         check("its first time is the first index over the rate (s)", v[0, 0], 10.0, 1e-12)
         check("X1 and Y1 as written (largest difference, FS)",
               float(max(np.max(np.abs(v[:, 1] - data[:, 0])), np.max(np.abs(v[:, 2] - data[:, 1])))), 0.0, 1e-7)
+
+        print("the lock-in readouts from the cached snapshot")
+
+        class _Results:  # a results mapping with a lockin slot; the snapshot itself is cached in Lockin.snapshot
+            slots = {"lockin": None}
+
+        demods = [dict(enabled=j == 2, settled=True, overload=False, ref_missing=False, x=0.1, y=0.0, r=0.1, phase=0.0,
+                       mean_x=0.1, mean_y=0.0, std_x=0.0, std_y=0.0, ref_hz=1000.0, tau=0.01, poles=4, enbw=12.5,
+                       rate=100.0, index=1, generation=1) for j in range(8)]
+        gw.results, gw.lockin.snapshot = _Results(), {"type": "lockin", "demods": demods, "plls": [], "rate": 100.0}
+        gw.lockin.read_snapshot = lambda results: (_ for _ in ()).throw(AssertionError("read_snapshot called"))
+        oks = 0
+        for _ in range(3):
+            r = await client.get("/api/trace/lockin.csv")
+            oks += r.status == 200
+        check("lockin.csv three times in a row, from the cached snapshot without reading a newer one (successes)",
+              oks, 3, 0)
+        r = await client.get("/api/trace/lockin_stream.csv")
+        head, _ = csv_values(await r.text())
+        check("lockin_stream.csv: only demodulator 3, which is on (1 = time_s,X3,Y3)", float(head == "time_s,X3,Y3"), 1.0, 0)
+        await fs.handle({"action": "options", "autosave": False})
+        await fs.handle({"action": "snapshot"})
+        check("a snapshot holds the lock-in's readouts and history (1 = both)",
+              float({"lockin", "lockin_stream"} <= set(fs.history.items[-1]["snap"]["traces"])), 1.0, 0)
+        gw.results = None
 
         print("a zip larger than its chunks")
         big = tmp / "big_input.f32"

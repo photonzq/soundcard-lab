@@ -40,7 +40,7 @@ class FilesService:
         self.history = DF.History()
         # The lock-in stream's newest frames (X and Y of the eight demodulators, interleaved), filled by the gateway
         # whenever the engine has results, whether or not a page shows the lock-in.
-        self.lockin_history = DF.StreamHistory(DF.LOCKIN_HISTORY_FRAMES, 16)
+        self.lockin_history = DF.StreamHistory(DF.LOCKIN_HISTORY_S, 16, DF.LOCKIN_HISTORY_MAX_FRAMES)
         self.message, self.level = "", "ok"
 
     @property
@@ -152,11 +152,30 @@ class FilesService:
                 "coherence; empty where the engine has no value", "unit": "", "columns": FRA_COLUMNS[:len(r["rows"])],
                 "rows": rows, "info": info}
 
-    def _lockin(self):
+    def set_lockin_history(self, seconds):
+        """The length of the lock-in history in seconds, held within LOCKIN_HISTORY_RANGE_S."""
+        lo, hi = DF.LOCKIN_HISTORY_RANGE_S
+        self.lockin_history.set_seconds(min(max(float(seconds), lo), hi))
+
+    def lockin_history_state(self):
+        """For the state's `lockin` record: the length asked for, the frames the ring holds at the stream's rate
+        (0 before the rate is known), the frames kept so far, and whether the frame cap shortened the history."""
+        h = self.lockin_history
+        return {"history_s": h.seconds, "history_frames": h.capacity, "history_kept": h.n,
+                "history_capped": bool(h.rate) and h.capacity < round(h.seconds * h.rate)}
+
+    def _lockin_snapshot(self):
+        """The newest lock-in snapshot the gateway has read (Lockin.snapshot). read_snapshot is the gateway's own
+        "is there a newer one" reader, so it is used only before the first snapshot has been read."""
         gw = self.gw
         if gw.results is None or "lockin" not in gw.results.slots:
             return None
-        snap = gw.lockin.read_snapshot(gw.results)
+        snap = gw.lockin.snapshot
+        return snap if snap is not None else gw.lockin.read_snapshot(gw.results)
+
+    def _lockin(self):
+        gw = self.gw
+        snap = self._lockin_snapshot()
         if not snap:
             return None
         demods = snap.get("demods") or []
@@ -173,9 +192,7 @@ class FilesService:
         if h.n == 0:
             return None
         idx, v = h.frames()
-        gw, snap = self.gw, None
-        if gw.results is not None and "lockin" in gw.results.slots:
-            snap = gw.lockin.read_snapshot(gw.results)
+        snap = self._lockin_snapshot()
         demods = (snap or {}).get("demods") or []
         on = [j for j, d in enumerate(demods) if d.get("enabled")] if demods else list(range(8))
         cols, rows = [], []
@@ -221,7 +238,7 @@ class FilesService:
             out.update(("out_scope", "out_spectrum"))
         if gw.fra_result is not None:
             out.add("fra")
-        if gw.results is not None and "lockin" in gw.results.slots:
+        if gw.results is not None and "lockin" in gw.results.slots and gw.lockin.snapshot is not None:
             out.add("lockin")
         if self.lockin_history.n:
             out.add("lockin_stream")

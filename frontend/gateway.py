@@ -728,7 +728,7 @@ class Gateway:
              "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "measure": dict(self.meas_cfg),
              "sources": sources, "engine_live": self.results is not None, "preview": dict(self.prev_cfg),
              "record": self.recordings.state(), "files": self.files.state(),
-             "lockin": self.lockin_cfg, "fra_available": self.results is not None and "fra" in self.results.slots,
+             "lockin": dict(self.lockin_cfg, **self.files.lockin_history_state()), "fra_available": self.results is not None and "fra" in self.results.slots,
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "input_message": self.input_message, "output_message": self.output_message,
              "devices": self.device_view}
@@ -793,6 +793,8 @@ class Gateway:
         st = m.get("settings") or {}
         if "rate" in m:
             c["rate"] = max(1.0, _num(m.get("rate"), c["rate"]))
+        if "history_s" in m:  # the length of the lock-in history kept for download (scm_client.filesweb)
+            self.files.set_lockin_history(_num(m["history_s"], self.files.lockin_history.seconds))
         if act in ("set", "off", "autophase", "reset") and 0 <= j < LK.MAX_DEMODS:
             d = c["demods"][j]
             for k, v in st.items():
