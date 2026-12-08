@@ -189,6 +189,26 @@ function showState(m) {
     if (pllLoaded < 0) loadPll(pllIndex());
     if (!$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
     $("li-msg").textContent = cfg.message || "";
+    showHistory();
+}
+
+// The history of the lock-in stream that the gateway keeps for the strip chart's Save CSV (state field lockin.history_s,
+// and history_frames when a frame limit shortens it; interfaces.md, Section 8.2).
+function showHistory() {
+    const h = cfg ? cfg.history_s : undefined;
+    if (h === undefined || h === null) {
+        $("li-hist-sum").textContent = "History for Save CSV: not offered by this gateway";
+        $("li-hist").disabled = true;
+        return;
+    }
+    $("li-hist").disabled = false;
+    if (document.activeElement !== $("li-hist")) $("li-hist").value = h;
+    $("li-hist-sum").textContent = `History for Save CSV: ${g(h, 4)} s`;
+    const rate = snap ? (snap.demods.find(d => d.enabled) || {}).rate : 0;
+    const frames = cfg.history_frames;
+    $("li-hist-info").textContent = (frames ? `${frames} frames kept` : "") +
+        (frames && rate && frames < Math.round(h * rate) ? " (the gateway's frame limit shortens it)" : "") +
+        (rate ? `${frames ? "; " : ""}at ${g(rate, 6)} Sa/s that is ${Math.round(h * rate)} frames` : "");
 }
 
 // ---- readouts -------------------------------------------------------------------------------------------------------
@@ -496,6 +516,11 @@ $("li-pset").addEventListener("click", () => send({type: "lockin", action: "pll_
     settings: {channel: parseInt($("li-pch").value, 10) - 1, f_start: num("li-pf", 1000), bandwidth: num("li-pbw", 10),
                lock_limit: num("li-plock", 0.05), min_amplitude: num("li-pmin", 1e-4)}}));
 $("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_off", index: pllIndex()}));
+$("li-hist").addEventListener("change", () => {
+    const h = Math.min(3600, Math.max(10, num("li-hist", 600)));
+    $("li-hist").value = h;
+    send({type: "lockin", history_s: h});
+});
 $("li-hold").addEventListener("click", () => {
     holding = !holding;
     $("li-hold").textContent = holding ? "Run" : "Hold";

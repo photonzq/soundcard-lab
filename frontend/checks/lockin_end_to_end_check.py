@@ -186,6 +186,15 @@ def main():
     ap.add_argument("--silent", action="store_true", help="no output stream and no tone")
     args = ap.parse_args()
     bindir = engine_bin()
+    try:  # only one engine can run on a computer: never start a second one or stop another program's
+        probe = Engine("lockin-check-probe")
+        probe.connect()
+        pid = probe.pid
+        probe.close()
+        print(f"an engine is already running (process {pid}); not started. Run this check when no engine runs.")
+        sys.exit(2)
+    except (EngineGone, FileNotFoundError, ValueError, OSError):
+        pass
     logs = Path(tempfile.mkdtemp(prefix="scm-lockin-check-"))
     elog = open(logs / "engine.log", "w")
     glog = open(logs / "gateway.log", "w")
@@ -205,7 +214,8 @@ def main():
         try:
             e = Engine("lockin-check")
             e.connect()
-            e.command(L.CMD_SHUTDOWN)
+            if e.pid == eng.pid:  # SHUTDOWN only to the engine this check started
+                e.command(L.CMD_SHUTDOWN)
             e.close()
         except (EngineGone, FileNotFoundError, ValueError, OSError):
             pass

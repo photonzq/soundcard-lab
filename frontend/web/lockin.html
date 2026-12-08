@@ -30,7 +30,7 @@
 <main>
     <section class="plots">
         <div class="panel" style="flex: none">
-            <div class="plot-head"><h2>Demodulators</h2><span id="li-info" class="small"></span></div>
+            <div class="plot-head"><h2>Demodulators</h2><span id="li-info" class="small"></span><a class="small" href="/api/trace/lockin.csv" download title="The newest readouts of the demodulators and PLLs, with the settings">Save CSV</a></div>
             <div style="overflow-x: auto">
                 <table class="counters">
                     <thead><tr><th>#</th><th class="num">R (FS rms)</th><th class="num">R (dBFS)</th>
@@ -44,7 +44,7 @@
         </div>
         <div style="flex: 1; min-height: 0; display: flex; gap: 12px">
             <div class="panel plot" style="flex: 3; min-width: 0">
-                <div class="plot-head"><h2>Strip chart</h2><span id="li-chart-info" class="small"></span></div>
+                <div class="plot-head"><h2>Strip chart</h2><span id="li-chart-info" class="small"></span><a class="small" href="/api/trace/lockin_stream.csv" download title="The gateway's recent history of X and Y of the demodulators that are on, with the settings">Save CSV</a></div>
                 <canvas id="li-strip"></canvas>
             </div>
             <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px">
@@ -150,9 +150,20 @@
                 <label for="li-hold">Plotting</label>
                 <button id="li-hold">Hold</button>
             </div>
+            <details id="li-hist-box">
+                <summary id="li-hist-sum">History for Save CSV</summary>
+                <div class="form">
+                    <label for="li-hist">Kept by the gateway (s)</label>
+                    <input id="li-hist" type="number" min="10" max="3600" step="any" value="600">
+                </div>
+                <p id="li-hist-info" class="small"></p>
+            </details>
+            <div class="buttons"><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
+            <p class="small" data-snapshot-msg></p>
         </div>
     </aside>
 </main>
+<script src="/static/save.js"></script>
 <script src="/static/lockin.js"></script>
 <script src="/static/header.js"></script>
 </body>
