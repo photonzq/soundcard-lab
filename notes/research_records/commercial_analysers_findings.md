@@ -6,7 +6,7 @@ All four programs were surveyed. The facts below come from each maker's own page
 - **SpectraPLUS-SC and RightMark.** I fetched these pages raw and extracted the text.
 - **Virtins.** Most pages were fetched raw. The home page was read through a summarising fetch.
 - **Rational Acoustics (Smaart).** www.rationalacoustics.com refuses direct fetches (HTTP 403), so I read those pages through a summarising fetch. I confirmed the Smaart prices against an Internet Archive capture of the pricing page dated 18 Feb 2026.
-- **PDF manuals.** I rendered the cited pages to PNG and read the images; text extraction was used only to find pages. The PDFs are saved under sources/parity/{rmaa,multi-instrument,smaart}\. Other agents' folders also sit under parity_sources\. My working files are in (working files, not kept)/ and in the scratchpad's web\ folder, under the prefixes sp_, vt_, rmaa_ and ra_.
+- **PDF manuals.** I rendered the cited pages to PNG and read the images; text extraction was used only to find pages. The PDFs are saved under sources/parity/{rmaa,multi-instrument,smaart}\. Intermediate working files were not kept.
 
 ---
 

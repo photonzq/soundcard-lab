@@ -11,8 +11,8 @@ This report has the same content as the one I delivered a moment ago. What chang
 **How the sources were read.**
 - **PDF manuals.** I rendered the cited pages to PNG and read the images; text extraction was used only to find pages.
 - **Rational Acoustics site.** It refuses direct downloads (HTTP 403), so I read it through a summarising fetch. The prices were then confirmed against an Internet Archive capture dated 18 Feb 2026, read raw.
-- **Downloaded PDFs.** They are under sources/parity/{rmaa,multi-instrument,smaart}\. Other agents' folders also sit under parity_sources\.
-- **My working files.** They are in (working files, not kept)/ and in the scratchpad's web\ folder, under the prefixes sp_, vt_, rmaa_ and ra_.
+- **Downloaded PDFs.** They are under sources/parity/{rmaa,multi-instrument,smaart}\. 
+- **Working files.** Intermediate working files were not kept.
 
 ---
 
