@@ -79,8 +79,11 @@ header {
 /* Windows' processing of the input (interfaces.md Section 17.3): the caution colour labels the warning. */
 .proc-warning p, .proc-changed p { color: var(--warning); margin: 0.3em 0 0.6em; }
 .proc-buttons { flex-wrap: wrap; }
-#proc-fold > summary, #out-fold > summary { cursor: default; }
-#proc-fold > summary h2, #out-fold > summary h2 { display: inline; }
+/* Folding panels: the title and a one-line summary of what is in force. */
+#proc-fold > summary, #out-fold > summary, .panel-fold > summary { cursor: default; }
+#proc-fold > summary h2, #out-fold > summary h2, .panel-fold > summary h2 { display: inline; }
+/* The cursor readouts beside a plot's title: figures in columns of equal width, so that they do not jitter. */
+.cursor-readout { font-variant-numeric: tabular-nums; }
 
 main {
     flex: 1;
@@ -242,13 +245,12 @@ a {
     color: var(--accent-dark2);
 }
 
-header a {
-    margin-left: auto;
-}
-
-header a ~ a {
-    margin-left: 0;  /* further links follow the first, at the header's gap */
-}
+/* The header shared by the pages (header.js): the links after the status, the current page as plain text; Stop
+   output and the indicators at the right end. */
+.page-links { display: flex; gap: 12px; }
+.page-links a[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: none; }
+.header-end { margin-left: auto; display: flex; align-items: baseline; gap: 12px; }
+.clip-badge { font-weight: 600; }
 
 /* The generator page: the block diagram beside the preview of the output. */
 main.generator > .diagram-panel {

@@ -572,5 +572,30 @@ elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 42.5, pointerId:
 check("window trigger drag adjusts twhigh to +0.75 FS", parseFloat(elements["twhigh"].value), 0.75, 1e-4);
 check("window trigger drag leaves twlow unchanged", parseFloat(elements["twlow"].value), -0.5, 1e-4);
 
+// The folding panels' summaries and the cursor readouts over the plots.
+check("tone summary repeats the tone's state (1 = yes)",
+      elements["sum-tone"].textContent === elements["tone-state"].textContent ? 1 : 0, 1, 0);
+check("scope summary names the span (1 = yes)", elements["sum-scope"].textContent.length > 0 ? 1 : 0, 1, 0);
+check("sources summary says how many play (1 = yes)", /playing/.test(elements["sum-sources"].textContent) ? 1 : 0, 1, 0);
+deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));  // a trace again: changed settings dropped the last one
+elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
+const sc = elements["scope-cursor"].textContent;
+check(`scope readout: time, value and channel 1 ("${sc}") (1 = yes)`, /FS/.test(sc) && /Ch 1/.test(sc) ? 1 : 0, 1, 0);
+elements.scope.dispatch("pointerleave", {});
+check("scope readout cleared on leaving (1 = yes)", elements["scope-cursor"].textContent === "" ? 1 : 0, 1, 0);
+elements.spectrum.dispatch("pointermove", {clientX: 400, clientY: 100});
+const spc = elements["spec-cursor"].textContent;
+check(`spectrum readout: frequency and levels ("${spc}") (1 = yes)`, /Hz/.test(spc) && /Ch 1 .*dBFS/.test(spc) ? 1 : 0, 1, 0);
+elements.spectrum.dispatch("pointerleave", {});
+// The newest rows: at the top in the waterfall orientation, at the right in the classic one (plot area 60 to 730 by
+// 10 to 270 on the 800 by 300 stand-in canvas).
+const newest = elements["sg-orient"].value === "waterfall" ? {clientX: 400, clientY: 11} : {clientX: 729, clientY: 100};
+elements.spectrogram.dispatch("pointermove", newest);
+const sgc = elements["sgram-cursor"].textContent;
+check(`spectrogram readout: frequency, time and level ("${sgc}") (1 = yes)`,
+      /Hz/.test(sgc) && / s/.test(sgc) && /dBFS/.test(sgc) ? 1 : 0, 1, 0);
+elements.spectrogram.dispatch("pointermove", {clientX: 5, clientY: 5});
+check("outside the plot area: no readout (1 = yes)", elements["sgram-cursor"].textContent === "" ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

@@ -402,7 +402,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 
 | `type` | When | Fields |
 |---|---|---|
-| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `input_message` (the engine's reply to the page's last `input` request), `output_message` (to the last `output` request), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
+| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `input_message` (the engine's reply to the page's last `input` request), `output_message` (to the last `output` request), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). `fra_phase` (the frequency-response run's phase as last read: `idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; read only while a page shows the FRA, Section 8.2). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
 | `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply) |
 | `out_readout` | five times a second, to pages that show `out_scope` or `out_spectrum` | `channels` (per output channel: the waveform measurements of Section 18 over the newest `seconds` of output, `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`, with `peak`, the largest magnitude; and from the preview's spectrum `tone_hz` and `tone_dbfs`, the strongest line above 10 Hz as for `peaks` below), `seconds` (0.5 once that much output has been read), `triggered`, `segments` (FFT frames in the average), `missed_frames` (output frames the gateway's reader lost), `bin_hz`, `enbw_bins`. The preview's settings travel in `state`, field `preview`: the fields of the `preview` message, with `open` (true while the gateway reads the output ring for a page), `rate` and `bin_hz` while it is open |
 | `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `noise_a_dbfs`, `snr_a_db`, `dynamic_range_db`, `dynamic_range_a_db`, `intermod` (None, or `method`, `f_low_hz`, `f_high_hz`, `level_low_dbfs`, `level_high_dbfs`, `imd_pct`, `imd_db`, `d2_pct`, `d3_pct`, `products` [`freq_hz`, `order`, `dbc`]), `band_hz`; Section 18) |
@@ -498,6 +498,50 @@ The engine does not report its level limit yet (Section 15.4), so the sum block 
 engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
 `generator_render_check.py` (headless Edge against a stand-in gateway, no engine), the output monitor in
 `processing_checks.py`, and `end_to_end_check.py --quiet-output` (the output stream open, nothing played).
+
+### 8.2 What every page shares
+
+Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`) has the same header and loads
+`web/header.js` last:
+
+1. **Links to the pages.** Scope and spectrum, Generator, Lock-in and FRA, in that order, each opening in a window
+   of its own (`target` `scm-main`, `scm-generator`, `scm-lockin`, `scm-fra`). The page's own link is marked
+   `aria-current="page"` and drawn as plain text.
+2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows beside it
+   for 5 s.
+3. **Indicators** before it, shown only when they apply: "Output: …" while a tone, a source or a
+   frequency-response sweep plays (the state's `tone.on`, the sources' `on` or `playing`, `fra_phase` `aligning` or
+   `measuring`); "Input clipping" and "Output clipping" in the error colour while the stream's
+   `clipped_samples` count has risen within the last 5 s, so that a short overload is still seen, with the count
+   since the stream opened in the tooltip. A falling count (a reopened stream) is not a rise.
+4. **Its own connection.** `header.js` opens a WebSocket of its own and sends `views` with `scope`, `spectrum` and
+   `spectrogram` false, so it receives the state messages and no traces, whatever the page's script does.
+5. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
+   `details` element with an id, and the value of every control marked `data-persist` (restored with a `change`
+   event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked.
+
+On the scope and spectrum page:
+
+- The sidebar's panels fold, like Input and Output, each to its title and a one-line summary of what is in force
+  (the scope's span and trigger mode, the spectrum's FFT length and window, the tone's state, the sources
+  playing, the engine's status). Display, Scope and Spectrum start open, the others folded; the Input panel still
+  opens by itself when Windows applies an effect (Section 17.3).
+- A pointer over a plot draws a crosshair and puts a readout beside the plot's title, read through the same axis
+  mapping the plot was drawn with: on the scope the time, the value under the pointer and each channel's sample at
+  that time (or the minimum and maximum of the pixel column); on the spectrum the frequency, the level under the
+  pointer and each row's level in the nearest bin; on the spectrogram the frequency, the time before the newest
+  row and the level of that bin in that row.
+- Minimized and maximized plots, and plots closed with the Show boxes, are kept across reloads.
+
+On the frequency-response page, the impulse gate's edges are drawn on the impulse plot and can be dragged; the
+view holds still while an edge moves, the Start or End field follows, and releasing the edge applies the gate.
+The choice between the full record and the gate view, and the phase wrap, are kept across reloads.
+
+Checks: `frontend/checks/header_check.js` (header.js in Node with stand-ins: the marked link, the indicators,
+the clipping hold, the Stop reply cleared, a folding box kept), `page_logic_check.js` (the summaries and the
+three readouts against known frames) and `page_render_check.py` (the header, the readouts and a reload in a
+browser). The gate's dragging has been tried only by reading the code, for want of a measured impulse in the
+checks.
 
 ## 9. Colours and fonts of the page
 

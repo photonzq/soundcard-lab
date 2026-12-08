@@ -11,7 +11,12 @@ const message = el("message");
 const endpoint = document.getElementById("status");
 let socket, deviceState, result, cursor = null;
 let steppedResult, gatedResult, impulse, impulseSamples, gateRevision = 0;
-let fullImpulse = false;
+// The impulse plot shows the full record or the gate (the Zoom button); the choice is kept across reloads.
+const fullKey = "scm-ui:/fra:full-impulse";
+const recallFull = () => { try { return localStorage.getItem(fullKey) === "1"; } catch (_) { return false; } };
+let fullImpulse = recallFull();
+let impulseView = null;  // the frames shown and the gate drawn, as drawImpulse last drew them
+let gateDrag = null;     // "start" or "end" while an edge of the gate is dragged
 let status = {run: 0, phase: "idle", done: 0, total: 0};
 let pending = false;
 const measuring = () => ["aligning", "measuring", "analyzing"].includes(status.phase);
@@ -173,7 +178,7 @@ async function loadImpulse(data) {
     el("gate-taper").value = Math.min(1, (Number(right.value) - Number(left.value)) / 2);
     el("gate-message").textContent = "";
     el("at-peak").checked = false;
-    fullImpulse = false;
+    fullImpulse = recallFull();
     displayResult();
     if (impulseMode()) requestGate();
 }
@@ -184,11 +189,13 @@ function drawImpulse() {
     const scale = 1000 / impulse.sample_rate;
     const min = impulse.first_frame;
     const max = impulse.end_frame;
-    const applied = gatedResult?.run === impulse.run ? gatedResult : null;
+    const applied = !gateDrag && gatedResult?.run === impulse.run ? gatedResult : null;
     const gateStart = applied?.start_ms ?? Number(el("gate-start").value);
     const gateEnd = applied?.end_ms ?? Number(el("gate-end").value);
-    const from = fullImpulse ? min : Math.max(min, Math.floor((gateStart - 10) / scale));
-    const to = fullImpulse ? max : Math.min(max, Math.ceil((gateEnd + 10) / scale));
+    const held = gateDrag && impulseView;
+    const from = held ? impulseView.from : fullImpulse ? min : Math.max(min, Math.floor((gateStart - 10) / scale));
+    const to = held ? impulseView.to : fullImpulse ? max : Math.min(max, Math.ceil((gateEnd + 10) / scale));
+    impulseView = {from, to, scale, gateStart, gateEnd};
     const x = frame => p.pw * (frame - from) / (to - from);
     let low = 0, high = 0;
     for (let i = from - min; i < to - min; ++i) {
@@ -211,6 +218,13 @@ function drawImpulse() {
     c.globalAlpha = 0.10;
     c.fillRect(p.m.l + x(gateStart / scale), p.m.t, x(gateEnd / scale) - x(gateStart / scale), p.ph);
     c.globalAlpha = 1;
+    c.strokeStyle = cssVar("--accent-dark1");
+    for (const [edge, ms] of [["start", gateStart], ["end", gateEnd]]) {
+        const gx = Math.round(p.m.l + x(ms / scale)) + 0.5;
+        c.lineWidth = gateDrag === edge ? 2 : 1;
+        c.beginPath(); c.moveTo(gx, p.m.t); c.lineTo(gx, p.m.t + p.ph); c.stroke();
+    }
+    c.lineWidth = 1;
     c.strokeStyle = cssVar("--marker");
     c.beginPath();
     c.moveTo(p.m.l + x(impulse.peak_frame), p.m.t);
@@ -449,7 +463,55 @@ method.addEventListener("change", () => {
     if (impulseMode() && !gatedResult && impulseSamples) requestGate();
 });
 el("gate-form").addEventListener("submit", event => { event.preventDefault(); requestGate(); });
-el("zoom").addEventListener("click", () => { fullImpulse = !fullImpulse; drawImpulse(); });
+el("zoom").addEventListener("click", () => {
+    fullImpulse = !fullImpulse;
+    try { localStorage.setItem(fullKey, fullImpulse ? "1" : "0"); } catch (_) {}
+    drawImpulse();
+});
+
+// Dragging an edge of the gate on the impulse plot sets the Start or End field; releasing it applies the gate.
+const gateEdgeAt = x => {
+    if (!impulseView || !impulseSamples) return null;
+    const p = impulsePlot, v = impulseView;
+    const px = ms => p.m.l + p.pw * (ms / v.scale - v.from) / (v.to - v.from);
+    const ds = Math.abs(x - px(v.gateStart)), de = Math.abs(x - px(v.gateEnd));
+    return Math.min(ds, de) > 6 ? null : ds <= de ? "start" : "end";
+};
+const msAt = x => {
+    const p = impulsePlot, v = impulseView;
+    return (v.from + (x - p.m.l) / p.pw * (v.to - v.from)) * v.scale;
+};
+const canvasX = e => e.clientX - impulsePlot.canvas.getBoundingClientRect().left;
+impulsePlot.canvas.style.touchAction = "none";
+impulsePlot.canvas.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || measuring()) return;
+    gateDrag = gateEdgeAt(canvasX(e));
+    if (!gateDrag) return;
+    impulsePlot.canvas.setPointerCapture(e.pointerId);
+    drawImpulse();
+});
+impulsePlot.canvas.addEventListener("pointermove", e => {
+    const x = canvasX(e);
+    if (!gateDrag) {
+        impulsePlot.canvas.style.cursor = gateEdgeAt(x) ? "ew-resize" : "";
+        return;
+    }
+    const left = el("gate-start"), right = el("gate-end");
+    const lo = Number(left.min), hi = Number(left.max), gap = 0.01;  // ms between the edges at least
+    let ms = Math.max(lo, Math.min(hi, msAt(x)));
+    if (gateDrag === "start") left.value = Math.min(ms, Number(right.value) - gap).toFixed(3);
+    else right.value = Math.max(ms, Number(left.value) + gap).toFixed(3);
+    drawImpulse();
+});
+const endGateDrag = e => {
+    if (!gateDrag) return;
+    gateDrag = null;
+    try { impulsePlot.canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+    requestGate();
+    drawImpulse();
+};
+impulsePlot.canvas.addEventListener("pointerup", endGateDrag);
+impulsePlot.canvas.addEventListener("pointercancel", endGateDrag);
 el("normalize").addEventListener("change", showState);
 el("wrap-phase").addEventListener("change", redraw);
 el("excitation").addEventListener("change", showState);

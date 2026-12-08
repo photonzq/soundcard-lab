@@ -196,8 +196,13 @@ async def run(args, out, received):
         await cdp.call("Page.navigate", url=f"http://127.0.0.1:{args.port}/generator")
         await asyncio.sleep(2.0)
         views = [m for m in received if m.get("type") == "views"]
+        # The page's own request names the preview views; the shared header's connection (header.js) asks for no traces.
+        page_views = [m for m in views if "out_scope" in m]
+        header_views = [m for m in views if "out_scope" not in m]
         check("the page asked for the preview views only",
-              bool(views) and views[-1].get("out_scope") and not views[-1].get("scope"))
+              bool(page_views) and page_views[-1].get("out_scope") and not page_views[-1].get("scope"))
+        check("the header's connection asked for no traces",
+              all(not any(m.get(v) for v in ("scope", "spectrum", "spectrogram")) for m in header_views))
         g = await cdp.js(GEOMETRY)
         boxes, lines, blocks = g["boxes"], g["lines"], g["blocks"]
         check("18 routing boxes (9 rows, 2 outputs)", len(boxes) == 18, f"{len(boxes)}")

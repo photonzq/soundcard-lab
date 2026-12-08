@@ -11,10 +11,19 @@
 <header>
     <h1>Generator</h1>
     <span id="status" class="status-error">connecting to the gateway</span>
-    <a id="to-main" href="/" target="scm-main">Scope and spectrum</a>
-    <a href="/fra" target="scm-fra">FRA</a>
-    <button type="button" class="stop-engine">Stop output</button>
-    <span class="stop-message small" role="status"></span>
+    <nav class="page-links" aria-label="Pages">
+        <a id="to-main" href="/" target="scm-main">Scope and spectrum</a>
+        <a href="/generator" target="scm-generator">Generator</a>
+        <a href="/lockin" target="scm-lockin">Lock-in</a>
+        <a href="/fra" target="scm-fra">FRA</a>
+    </nav>
+    <div class="header-end">
+        <span id="hdr-output" class="small accent-text" role="status" hidden></span>
+        <span id="hdr-clip-in" class="small status-error clip-badge" role="status" hidden>Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge" role="status" hidden>Output clipping</span>
+        <button type="button" class="stop-engine">Stop output</button>
+        <span class="stop-message small" role="status"></span>
+    </div>
 </header>
 <main class="generator">
     <section class="panel diagram-panel" id="diagram-panel">
@@ -224,6 +233,6 @@
 </dialog>
 <script src="/static/plot.js"></script>
 <script src="/static/generator.js"></script>
-<script src="/static/stop.js"></script>
+<script src="/static/header.js"></script>
 </body>
 </html>

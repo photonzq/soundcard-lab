@@ -260,6 +260,38 @@ async def run(args, out):
         st = await cdp.js("({shown: document.getElementById('scope').offsetParent !== null, "
                           "fresh: window.__frameBefore !== scopeFrame})")
         check("reopened scope: shown, frames again", st["shown"] and st["fresh"], json.dumps(st))
+        # The shared header (header.js): this page marked among the links, Stop output at the right end.
+        hdr = json.loads(await cdp.js(
+            "JSON.stringify({current: (document.querySelector('.page-links a[aria-current=\"page\"]') || {}).textContent,"
+            " links: document.querySelectorAll('.page-links a').length,"
+            " stopRight: document.querySelector('.stop-engine').getBoundingClientRect().left >"
+            "  document.querySelector('.page-links').getBoundingClientRect().right})"))
+        check("header: four page links, this one marked, Stop to their right",
+              hdr["links"] == 4 and hdr["current"] == "Scope and spectrum" and hdr["stopRight"], json.dumps(hdr))
+        # Cursor readouts: a pointer over the scope and the spectrum.
+        cur = {}
+        for canvas, readout in (("scope", "scope-cursor"), ("spectrum", "spec-cursor")):  # one plot under the pointer
+            cur[canvas] = await cdp.js(
+                f"(() => {{ const e = document.getElementById('{canvas}'), b = e.getBoundingClientRect();"
+                f" e.dispatchEvent(new PointerEvent('pointermove', {{clientX: b.left + b.width / 2,"
+                f"  clientY: b.top + b.height / 3, bubbles: true}}));"
+                f" return new Promise(res => requestAnimationFrame(() => requestAnimationFrame(() =>"
+                f"  res(document.getElementById('{readout}').textContent)))); }})()")
+        check("cursor readouts over the scope and the spectrum",
+              "FS" in cur["scope"] and "Hz" in cur["spectrum"] and "dBFS" in cur["spectrum"], json.dumps(cur, ensure_ascii=False))
+        await cdp.shot(out / "8_cursor.png")
+        # The layout across a reload: a panel opened by the user stays open.
+        await cdp.js("document.getElementById('fold-tone').open = true")
+        await asyncio.sleep(0.3)
+        await cdp.call("Page.reload")
+        t0 = time.monotonic()
+        while not await cdp.js("typeof state !== 'undefined' && state !== null && state.input !== null"):
+            if time.monotonic() - t0 > 20:
+                raise TimeoutError("no state after the reload")
+            await asyncio.sleep(0.2)
+        kept = await cdp.js("document.getElementById('fold-tone').open && !document.getElementById('fold-engine').open")
+        check("layout across a reload: the panel opened stays open, the others as they were", kept, str(kept))
+        await cdp.js("document.getElementById('fold-tone').open = false")
         check("no JavaScript errors", not cdp.errors, "; ".join(cdp.errors[:5]))
         task.cancel()
         await ws.close()

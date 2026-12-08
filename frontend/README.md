@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), and the generator page `generator.html` with `generator.js` |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `header_check.js`, `pages_header_check.py` |
 
 ## Running it
 
@@ -88,6 +88,12 @@ contains the development checks and records.
 
 ## The page
 
+- **Every page** has the same header: links to the four pages with the current one marked, Stop output at the right,
+  an "Output: …" indicator while something plays, and "Input clipping" or "Output clipping" for 5 s after an
+  overload. Folded panels, minimized plots and similar choices are kept across reloads
+  (`notes/framework/interfaces.md`, Section 8.2).
+- **Cursor readouts**: the pointer over the scope, the spectrum or the spectrogram shows the coordinates and each
+  trace's value beside the plot's title.
 - **Input** and **Output**, first in the sidebar: a device dropdown each, from the engine's list of endpoints, and a
   mode (input: shared and raw, shared with Windows' processing, or exclusive; output: shared or exclusive), so the
   engine reopens its input or output on another device or in another mode while it runs. Changing the output stops

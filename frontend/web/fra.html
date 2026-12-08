@@ -11,11 +11,19 @@
 <header class="fra-header">
     <h1>Frequency response</h1>
     <span id="status" class="status-error">Connecting to the gateway</span>
-    <a href="/" target="scm-main">Scope and spectrum</a>
-    <a href="/generator" target="scm-generator">Generator</a>
-    <a href="/lockin" target="scm-lockin">Lock-in</a>
-    <button type="button" class="stop-engine">Stop output</button>
-    <span class="stop-message small" role="status"></span>
+    <nav class="page-links" aria-label="Pages">
+        <a href="/" target="scm-main">Scope and spectrum</a>
+        <a href="/generator" target="scm-generator">Generator</a>
+        <a href="/lockin" target="scm-lockin">Lock-in</a>
+        <a href="/fra" target="scm-fra">FRA</a>
+    </nav>
+    <div class="header-end">
+        <span id="hdr-output" class="small accent-text" role="status" hidden></span>
+        <span id="hdr-clip-in" class="small status-error clip-badge" role="status" hidden>Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge" role="status" hidden>Output clipping</span>
+        <button type="button" class="stop-engine">Stop output</button>
+        <span class="stop-message small" role="status"></span>
+    </div>
 </header>
 <main class="fra-main">
     <aside>
@@ -129,7 +137,7 @@
         <div class="panel plot">
             <div class="plot-head">
                 <h2>Phase</h2><span id="fra-phase-cursor" class="small"></span>
-                <label class="fra-phase-mode small"><input id="fra-wrap-phase" type="checkbox"> Wrap at ±180°</label>
+                <label class="fra-phase-mode small"><input id="fra-wrap-phase" type="checkbox" data-persist> Wrap at ±180°</label>
             </div>
             <canvas id="fra-phase" aria-label="Phase against frequency"></canvas>
         </div>
@@ -141,6 +149,6 @@
 </main>
 <script src="/static/plot.js"></script>
 <script src="/static/fra.js"></script>
-<script src="/static/stop.js"></script>
+<script src="/static/header.js"></script>
 </body>
 </html>

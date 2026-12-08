@@ -13,6 +13,7 @@ let synced = false;  // controls set from the gateway's first state message
 let state = null;
 let scopeFrame = null, specFrame = null;
 let drawPending = false;
+let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (cursor readouts)
 
 // ---- plots ----------------------------------------------------------------------------------------------------------
 
@@ -70,6 +71,7 @@ function drawScope() {
     const span = parseFloat($("span").value);
     const x0 = scopeFrame ? scopeFrame.x0 : -parseFloat($("tpos").value) * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
+    scopeMap = {x0, span, ymin, ymax, xs, xUnit};
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
     for (let i = 0; i <= 10; i++) {
@@ -115,6 +117,7 @@ function drawScope() {
         }
     }
     P.unclip();
+    scopeCursor();
     if (!scopeFrame) P.message("no data");
     P.frame(xUnit, "FS");
 }
@@ -152,6 +155,7 @@ function drawSpectrum() {
     const rate = inputRate();
     const ax = freqAxis(rate, specFrame ? specFrame.dx : rate / 8192);
     const top = 0, bottom = parseFloat($("ybottom").value);
+    specMap = {ax, top, bottom};
     const X = f => ax.frac(f) * P.pw;
     const Y = db => (top - db) / (top - bottom) * P.ph;
     for (const t of ax.ticks) P.gridX(X(t.f), t.label);
@@ -183,6 +187,7 @@ function drawSpectrum() {
         }
     }
     P.unclip();
+    specCursor();
     if (!specFrame) P.message("no data");
     P.frame("Hz", "dBFS");
 }
@@ -322,6 +327,7 @@ function drawSpectrogram() {
     const waterfall = $("sg-orient").value === "waterfall";
     const ax = freqAxis(inputRate(), sg.dx || inputRate() / 2048);
     const span = sg.cap ? sg.cap * sg.rowInterval : parseFloat($("sg-history").value);
+    sgMap = {waterfall, ax, span};
     if (sg.count > 0) {
         sgPrepare();
         c.save();
@@ -356,6 +362,7 @@ function drawSpectrogram() {
         else { const x = Math.round(P.m.l + (1 - age) * P.pw) + 0.5; c.moveTo(x, P.m.t + P.ph); c.lineTo(x, P.m.t + P.ph - 8); }
         c.stroke();
     }
+    sgCursor();
     if (sg.count === 0) P.message("no data");
     if (waterfall) P.frame("Hz", "s");
     else P.frame("s", "Hz");
@@ -421,15 +428,6 @@ function triggerFields() {
 }
 
 // Folded boxes keep their open state for the page's session (Section 9.1, item 4).
-function rememberBoxes() {
-    if (typeof sessionStorage === "undefined") return;
-    document.querySelectorAll("details[id]").forEach(d => {
-        const k = "open:" + d.id;
-        if (sessionStorage.getItem(k) !== null) d.open = sessionStorage.getItem(k) === "1";
-        d.addEventListener("toggle", () => sessionStorage.setItem(k, d.open ? "1" : "0"));
-    });
-}
-
 function sendMeasure() {
     send({type: "measure", f_lo: num("m-flo", 20), f_hi: num("m-fhi", 20000),
           harmonics: parseInt($("m-harm").value, 10) || 9});
@@ -727,6 +725,28 @@ function esc(t) {
 
 const RUN_STATES = {running: "running", armed: "single: waiting for a trigger", stopped: "stopped"};
 
+// The one-line summaries of the folding panels: what is in force, in the words the panels use.
+function optText(id) {
+    const e = $(id), o = e.options && e.selectedIndex >= 0 ? e.options[e.selectedIndex] : null;
+    return o && o.text ? o.text : String(e.value);
+}
+
+function showSummaries(m) {
+    $("sum-display").textContent = `${optText("xaxis")} frequency axis` + (m.running === false ? ", held" : "");
+    $("sum-scope").textContent = `${optText("span")}, ${optText("tmode")}` +
+        ($("scope-state").textContent ? " · " + $("scope-state").textContent.replace(/^Scope /, "") : "");
+    $("sum-spectrum").textContent = `${optText("nfft")} points, ${optText("window")}`;
+    $("sum-spectrogram").textContent = `${optText("sg-nfft")} points, ${optText("sg-history")}`;
+    $("sum-measure").textContent = m.measure ? `${m.measure.f_lo} to ${m.measure.f_hi} Hz` : "";
+    $("sum-tone").textContent = $("tone-state").textContent;
+    $("sum-tone").className = "small" + (m.tone && m.tone.on ? " accent-text" : "");
+    const playing = (m.sources || []).filter(x => x.on || x.playing).length;
+    $("sum-sources").textContent = playing ? `${playing} playing` : "none playing";
+    $("sum-sources").className = "small" + (playing ? " accent-text" : "");
+    $("sum-engine").textContent = m.status;
+    $("sum-events").textContent = m.events && m.events.length ? `latest: ${m.events[m.events.length - 1].name}` : "none";
+}
+
 function showState(m) {
     state = m;
     const st = $("status");
@@ -821,6 +841,7 @@ function showState(m) {
     $("engine").innerHTML = e;
     showProcessing(m);
     showDevices(m);
+    showSummaries(m);
     $("events").innerHTML = m.events.length ? m.events.slice().reverse().map(ev =>
         `<div>${ev.number}: ${esc(ev.name)}, stream ${ev.stream}, index ${ev.index}` +
         (ev.arg0 ? `, ${ev.arg0}` : "") + `</div>`).join("") : "none";
@@ -993,6 +1014,10 @@ $("sg-history").addEventListener("change", () => {
 const PANELS = ["scope", "spectrum", "spectrogram"];
 const GLYPH = {min: "\uE921", max: "\uE922", restore: "\uE923"};  // Segoe Fluent Icons [U9]
 let maxed = null;
+// The plots' layout across reloads (localStorage, per page); the Show boxes are remembered by header.js.
+const layoutStore = (() => { try { return window.localStorage || null; } catch (_) { return null; } })();
+function remember(k, v) { if (layoutStore) layoutStore.setItem("scm-ui:/:plot-" + k, v); }
+function recalled(k) { return layoutStore ? layoutStore.getItem("scm-ui:/:plot-" + k) : null; }
 const panelEl = v => $(v + "-panel");
 const capButton = (v, act) => document.querySelector(`.caption[data-panel="${v}"] button[data-act="${act}"]`);
 
@@ -1005,12 +1030,14 @@ function label(b, glyph, text) {
 
 function setMinimized(v, on) {
     panelEl(v).classList.toggle("minimized", on);
+    remember("min:" + v, on ? "1" : "0");
     label(capButton(v, "min"), on ? GLYPH.restore : GLYPH.min, on ? "Restore" : "Minimize (keeps receiving data)");
     requestDraw();
 }
 
 function setMaximized(v) {
     maxed = maxed === v ? null : v;
+    remember("max", maxed || "");
     document.querySelector(".plots").classList.toggle("maximized", maxed !== null);
     for (const p of PANELS) {
         panelEl(p).classList.toggle("maxed", p === maxed);
@@ -1157,11 +1184,107 @@ function endTriggerDrag(e) {
 scopePlot.canvas.addEventListener("pointerup", endTriggerDrag);
 scopePlot.canvas.addEventListener("pointercancel", endTriggerDrag);
 
+// ---- cursor readouts --------------------------------------------------------------------------------------------------
+// The pointer over a plot draws a crosshair, and the line beside the plot's title gives its coordinates and each
+// trace's value there. The draw functions record their axis mapping (scopeMap, specMap, sgMap), so that the readout
+// reads the axes exactly as they were drawn.
+let hover = null;  // {plot: "scope" | "spectrum" | "spectrogram", x, y}, in CSS pixels of the canvas
+const minus = t => t.replace(/-/g, "\u2212");
+const hzText = f => f >= 1000 ? (f / 1000).toPrecision(5) + " kHz" : f.toPrecision(4) + " Hz";
+
+function crosshair(P) {
+    const c = P.ctx;
+    c.save();
+    c.beginPath(); c.rect(P.m.l, P.m.t, P.pw, P.ph); c.clip();
+    c.strokeStyle = cssVar("--text2");
+    c.lineWidth = 1;
+    c.setLineDash([3, 3]);
+    const x = Math.round(hover.x) + 0.5, y = Math.round(hover.y) + 0.5;
+    c.beginPath();
+    c.moveTo(x, P.m.t); c.lineTo(x, P.m.t + P.ph);
+    c.moveTo(P.m.l, y); c.lineTo(P.m.l + P.pw, y);
+    c.stroke();
+    c.restore();
+}
+
+function scopeCursor() {
+    const out = $("scope-cursor");
+    if (!hover || hover.plot !== "scope" || !scopeMap) { out.textContent = ""; return; }
+    const P = scopePlot, {x0, span, ymin, ymax, xs, xUnit} = scopeMap;
+    crosshair(P);
+    const t = x0 + (hover.x - P.m.l) / P.pw * span, v = ymax - (hover.y - P.m.t) / P.ph * (ymax - ymin);
+    const parts = [(t * xs).toFixed(Math.max(0, 3 - Math.floor(Math.log10(span * xs)))) + " " + xUnit,
+                   v.toPrecision(4) + " FS"];
+    const f = scopeFrame;
+    if (f) {
+        for (let ch = 0; ch < f.channels; ch++) {
+            const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
+            if (f.flags & 1) {  // minimum-maximum pairs
+                const n = f.points / 2, i = Math.max(0, Math.min(n - 1, Math.floor((t - f.x0) / f.dx)));
+                parts.push(`Ch ${ch + 1} ${d[2 * i].toPrecision(4)} to ${d[2 * i + 1].toPrecision(4)}`);
+            } else {
+                const i = Math.max(0, Math.min(f.points - 1, Math.round((t - f.x0) / f.dx)));
+                parts.push(`Ch ${ch + 1} ${d[i].toPrecision(4)}`);
+            }
+        }
+    }
+    out.textContent = minus(parts.join(" · "));
+}
+
+function specCursor() {
+    const out = $("spec-cursor");
+    if (!hover || hover.plot !== "spectrum" || !specMap) { out.textContent = ""; return; }
+    const P = specPlot, {ax, top, bottom} = specMap;
+    crosshair(P);
+    const fr = ax.at((hover.x - P.m.l) / P.pw), db = top - (hover.y - P.m.t) / P.ph * (top - bottom);
+    const parts = [hzText(fr), db.toFixed(1) + " dBFS"];
+    const f = specFrame;
+    if (f) {
+        const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;
+        const i = Math.max(0, Math.min(f.points - 1, Math.round((fr - f.x0) / f.dx)));
+        for (let ch = 0; ch < f.channels; ch++)
+            parts.push(`${ch === crossRow ? "Cross" : "Ch " + (ch + 1)} ${f.data[ch * f.points + i].toFixed(1)} dBFS`);
+    }
+    out.textContent = minus(parts.join(" · "));
+}
+
+function sgCursor() {
+    const out = $("sgram-cursor");
+    if (!hover || hover.plot !== "spectrogram" || !sgMap) { out.textContent = ""; return; }
+    const P = sgramPlot, {waterfall, ax, span} = sgMap;
+    crosshair(P);
+    const u = waterfall ? (hover.x - P.m.l) / P.pw : 1 - (hover.y - P.m.t) / P.ph;
+    const age = (waterfall ? (hover.y - P.m.t) / P.ph : 1 - (hover.x - P.m.l) / P.pw) * span;
+    const fr = ax.at(u), parts = [hzText(fr), (-age).toFixed(2) + " s"];
+    const k = Math.floor(age / sg.rowInterval);
+    if (sg.count > 0 && k >= 0 && k < sg.count) {
+        const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
+        const bin = Math.max(0, Math.min(sg.bins - 1, Math.round(fr / sg.dx)));
+        parts.push(sg.rows[slot * sg.bins + bin].toFixed(1) + " dBFS");
+    }
+    out.textContent = minus(parts.join(" · "));
+}
+
+for (const [name, P] of [["scope", scopePlot], ["spectrum", specPlot], ["spectrogram", sgramPlot]]) {
+    P.canvas.addEventListener("pointermove", e => {
+        const r = P.canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+        const inPlot = x >= P.m.l && x <= P.m.l + P.pw && y >= P.m.t && y <= P.m.t + P.ph;
+        hover = inPlot ? {plot: name, x, y} : (hover && hover.plot === name ? null : hover);
+        requestDraw();
+    });
+    P.canvas.addEventListener("pointerleave", () => {
+        if (hover && hover.plot === name) { hover = null; requestDraw(); }
+    });
+}
+
+// The plots' layout as it was left: minimized plots, and the maximized one.
+for (const v of PANELS) if (recalled("min:" + v) === "1") setMinimized(v, true);
+if (PANELS.includes(recalled("max"))) setMaximized(recalled("max"));
+
 averagingInputs();
 crossFields();
 rtaFields();
 triggerFields();
 showFields("kind", $("src-kind").value);
-rememberBoxes();
 connect();
 requestDraw();
