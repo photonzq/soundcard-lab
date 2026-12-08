@@ -1,0 +1,44 @@
+1. equivalent noise bandwidth, tau = 1 s
+  ok   n = 1: ENBW (Hz), closed form 1/4, 1/8, 3/32, 5/64: value 0.25, reference 0.25, error 0, tolerance 1e-09
+  ok   n = 2: ENBW (Hz), closed form 1/4, 1/8, 3/32, 5/64: value 0.125, reference 0.125, error 2.8e-17, tolerance 1e-09
+  ok   n = 3: ENBW (Hz), closed form 1/4, 1/8, 3/32, 5/64: value 0.09375, reference 0.09375, error 1.4e-17, tolerance 1e-09
+  ok   n = 4: ENBW (Hz), closed form 1/4, 1/8, 3/32, 5/64: value 0.078125, reference 0.078125, error 1.4e-17, tolerance 1e-09
+2. settling of the step response (multiples of tau)
+  ok   n = 1: to 99 %: value 4.60517, reference 4.60517, error 8.9e-16, tolerance 1e-09
+  ok   n = 1: to 99.9 %: value 6.90776, reference 6.90776, error 3e-14, tolerance 1e-09
+  ok   n = 2: to 99 %: value 6.63835, reference 6.63835, error 3.6e-15, tolerance 1e-09
+  ok   n = 2: to 99.9 %: value 9.23341, reference 9.23341, error 1.6e-14, tolerance 1e-09
+  ok   n = 3: to 99 %: value 8.40595, reference 8.40595, error 3.6e-15, tolerance 1e-09
+  ok   n = 3: to 99.9 %: value 11.2289, reference 11.2289, error 4.4e-14, tolerance 1e-09
+  ok   n = 4: to 99 %: value 10.0451, reference 10.0451, error 3.5e-13, tolerance 1e-09
+  ok   n = 4: to 99.9 %: value 13.0622, reference 13.0622, error 6e-14, tolerance 1e-09
+3. attenuation of the 2f component (dB)
+  f = 1000 Hz, tau = 0.01 s, n = 4: |H(2f)| = -167.9 dB
+  f = 10 Hz, tau = 0.1 s, n = 4: |H(2f)| = -88.0 dB
+  f = 10 Hz, tau = 0.1 s, n = 2: |H(2f)| = -44.0 dB
+4. noise of one quadrature against sqrt(S * ENBW), simulated (fs = 48 kHz, tau = 10 ms, n = 2)
+  ok   std(X) / sqrt(S ENBW): value 1.00217, reference 1, error 0.0022, tolerance 0.03
+  (example: a floor of S = 1e-15 FS^2/Hz, -150 dB re FS^2/Hz, with tau = 1 s and four poles, ENBW = 5/64 Hz: 8.84e-09 FS rms, -161.1 dBFS)
+5. PLL with loop noise bandwidth B_L and damping 1/sqrt(2), fs = 48 kHz
+  B_L = 0.1 Hz: omega_n = 0.1886 rad/s, kp = 8.842e-07 cycles per frame per rad, ki = 2.456e-12
+  B_L = 1 Hz: omega_n = 1.886 rad/s, kp = 8.842e-06 cycles per frame per rad, ki = 2.456e-10
+  B_L = 10 Hz: omega_n = 18.86 rad/s, kp = 8.842e-05 cycles per frame per rad, ki = 2.456e-08
+  ok   PLL, B_L = 1 Hz: phase error 20 s after a 0.05 Hz step (rad): value 6.22236e-13, reference 0, error 6.2e-13, tolerance 1e-06
+  (peak phase error during the pull-in of a 0.05 Hz step: 0.076 rad)
+6. a fixed oscillator against a source on another clock
+  f = 1000 Hz, offset 50 ppm: 0.05 Hz, one cycle of phase every 20 s
+  f = 10000 Hz, offset 50 ppm: 0.5 Hz, one cycle of phase every 2 s
+7. a fixed oscillator 0.05 Hz off (50 ppm of 1 kHz) seen through tau = 1 s, four poles
+  |H(0.05 Hz)| = 0.8284 (-1.64 dB), and X, Y rotate once every 20 s
+8. the lowest output rate at which the filter's response at f_out / 2 is -40 dB: f_out >= sqrt(100^(2/n) - 1) / (pi tau)
+  ok   n = 1: f_out tau = 31.8; response at f_out / 2 (dB): value -40, reference -40, error 0, tolerance 1e-09
+  ok   n = 2: f_out tau = 3.17; response at f_out / 2 (dB): value -40, reference -40, error 0, tolerance 1e-09
+  ok   n = 3: f_out tau = 1.44; response at f_out / 2 (dB): value -40, reference -40, error 0, tolerance 1e-09
+  ok   n = 4: f_out tau = 0.955; response at f_out / 2 (dB): value -40, reference -40, error 0, tolerance 1e-09
+9. phase jitter of a PLL on a noisy reference: sigma^2 = N0 B_L / P_r, simulated (fs = 8 kHz)
+  ok   PLL phase jitter: simulated / sqrt(N0 B_L / P_r): value 1.06485, reference 1, error 0.065, tolerance 0.1
+  (example: N0 = 1e-15 FS^2/Hz, B_L = 1 Hz, A = 0.5: sigma = 8.94e-08 rad)
+10. common-mode rejection of a difference input a - b with gains g (1 + e/2) and g (1 - e/2): g / (g e)
+  gains matched to 0.1 dB (e = 0.0116): rejection 38.7 dB
+  gains matched to 0.01 dB (e = 0.00115): rejection 58.8 dB
+all checks passed
