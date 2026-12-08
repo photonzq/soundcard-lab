@@ -68,7 +68,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
         <button type="button" data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button>
         <a class="small" href="/api/trace/meters.csv" download
            title="The newest interval of the meters: a row per quantity, a column per input channel">Save CSV</a>
-        <span id="mt-info" class="small"></span>
+        <span id="mt-info" class="small value"></span>
         <span class="small" data-snapshot-msg></span>
     </div>
     <div id="mt-grid" class="meter-grid"></div>
@@ -94,7 +94,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
                     </select>
                     <button type="button" id="mt-tr-clear">Clear</button>
                     <button type="button" id="mt-tr-csv">Save CSV</button>
-                    <span id="mt-tr-info" class="small" role="status"></span>
+                    <span id="mt-tr-info" class="small value" role="status"></span>
                 </div>
                 <div id="mt-tr-list" class="trend-list small"></div>
                 <canvas id="mt-tr-plot"></canvas>

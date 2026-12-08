@@ -110,7 +110,7 @@
                     <label for="fra-gate-taper">Taper per edge (ms)</label>
                     <input id="fra-gate-taper" type="number" min="0" step="any" required>
                     <label for="fra-at-peak">Phase relative to peak</label>
-                    <input id="fra-at-peak" type="checkbox">
+                    <input id="fra-at-peak" class="value" type="checkbox">
                 </div>
                 <div class="buttons">
                     <button id="fra-apply-gate" type="submit">Apply gate</button>
@@ -122,19 +122,19 @@
     </aside>
     <section class="plots fra-plots" aria-label="Measurement results">
         <div class="fra-result-bar">
-            <span id="fra-result-info" class="small">Run a measurement to display its response.</span>
+            <span id="fra-result-info" class="small value">Run a measurement to display its response.</span>
             <span id="fra-legend" class="small" hidden><span class="fra-h1">H1</span> <span class="fra-h2">H2</span></span>
         </div>
         <div id="fra-impulse-panel" class="panel plot" hidden>
             <div class="plot-head">
-                <h2>Impulse response</h2><span id="fra-impulse-info" class="small"></span>
+                <h2>Impulse response</h2><span id="fra-impulse-info" class="small value"></span>
                 <button id="fra-zoom" class="fra-zoom" type="button">Full record</button>
             </div>
             <canvas id="fra-impulse" aria-label="Impulse response against time"></canvas>
         </div>
         <div class="panel plot">
             <div class="plot-head">
-                <h2>Magnitude</h2><span id="fra-magnitude-cursor" class="small"></span>
+                <h2>Magnitude</h2><span id="fra-magnitude-cursor" class="small value"></span>
                 <label class="fra-phase-mode small">Smoothing
                     <select id="fra-smooth" data-persist>
                         <option value="0" selected>Off</option>
@@ -150,18 +150,18 @@
         </div>
         <div class="panel plot">
             <div class="plot-head">
-                <h2>Phase</h2><span id="fra-phase-cursor" class="small"></span>
+                <h2>Phase</h2><span id="fra-phase-cursor" class="small value"></span>
                 <label class="fra-phase-mode small"><input id="fra-wrap-phase" type="checkbox" data-persist> Wrap at ±180°</label>
             </div>
             <canvas id="fra-phase" aria-label="Phase against frequency"></canvas>
         </div>
         <div id="fra-coherence-panel" class="panel plot fra-coherence-panel" hidden>
-            <div class="plot-head"><h2>Coherence</h2><span id="fra-coherence-cursor" class="small"></span></div>
+            <div class="plot-head"><h2>Coherence</h2><span id="fra-coherence-cursor" class="small value"></span></div>
             <canvas id="fra-coherence" aria-label="Coherence against frequency"></canvas>
         </div>
         <div id="fra-distortion-panel" class="panel plot" hidden>
             <div class="plot-head">
-                <h2>Distortion</h2><span id="fra-distortion-cursor" class="small"></span>
+                <h2>Distortion</h2><span id="fra-distortion-cursor" class="small value"></span>
                 <span class="small" style="margin-left: auto">THD · H2 · H3 · H4</span>
             </div>
             <canvas id="fra-distortion" aria-label="Harmonic distortion against frequency"></canvas>

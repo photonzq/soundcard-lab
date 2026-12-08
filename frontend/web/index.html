@@ -30,15 +30,15 @@
 <main>
     <section class="plots">
         <div class="panel plot" id="scope-panel">
-            <div class="plot-head"><h2>Scope</h2><span id="scope-info" class="small"></span><span id="scope-cursor" class="small cursor-readout"></span><a class="small" href="/api/trace/scope.csv" download title="The input's samples of the trace shown, with the settings">Save CSV</a><span class="caption" data-panel="scope"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
+            <div class="plot-head"><h2>Scope</h2><span id="scope-info" class="small value"></span><span id="scope-cursor" class="small cursor-readout"></span><a class="small" href="/api/trace/scope.csv" download title="The input's samples of the trace shown, with the settings">Save CSV</a><span class="caption" data-panel="scope"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
             <canvas id="scope"></canvas>
         </div>
         <div class="panel plot" id="spectrum-panel">
-            <div class="plot-head"><h2>Spectrum</h2><span id="spec-info" class="small"></span><span id="spec-cursor" class="small cursor-readout"></span><a class="small" href="/api/trace/spectrum.csv" download title="The spectrum shown, in dBFS, with the settings">Save CSV</a><span class="caption" data-panel="spectrum"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
+            <div class="plot-head"><h2>Spectrum</h2><span id="spec-info" class="small value"></span><span id="spec-cursor" class="small cursor-readout"></span><a class="small" href="/api/trace/spectrum.csv" download title="The spectrum shown, in dBFS, with the settings">Save CSV</a><span class="caption" data-panel="spectrum"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
             <canvas id="spectrum"></canvas>
         </div>
         <div class="panel plot" id="spectrogram-panel">
-            <div class="plot-head"><h2>Spectrogram</h2><span id="sgram-info" class="small"></span><span id="sgram-cursor" class="small cursor-readout"></span><span class="caption" data-panel="spectrogram"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
+            <div class="plot-head"><h2>Spectrogram</h2><span id="sgram-info" class="small value"></span><span id="sgram-cursor" class="small cursor-readout"></span><span class="caption" data-panel="spectrogram"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
             <canvas id="spectrogram"></canvas>
         </div>
     </section>
@@ -86,7 +86,7 @@
                     <option value="exclusive">Exclusive</option>
                 </select>
             </div>
-            <p id="out-line" class="small"></p>
+            <p id="out-line" class="small value"></p>
             <div class="buttons"><button id="out-refresh">Refresh the device list</button></div>
             <p id="out-reply" class="small"></p>
             </details>
@@ -213,7 +213,7 @@
             <div class="buttons">
                 <button id="scope-run">Stop</button><button id="scope-single">Single</button>
             </div>
-            <p id="scope-state" class="small"></p>
+            <p id="scope-state" class="small value"></p>
             </details>
         </div>
         <div class="panel">
@@ -290,7 +290,7 @@
                     <input id="avg-seconds" data-avglen="seconds" type="number" min="0.001" step="any" value="1">
                 </div>
                 <div class="buttons"><button id="avg-restart">Restart</button><button id="avg-hold">Stop</button></div>
-                <p id="avg-state" class="small"></p>
+                <p id="avg-state" class="small value"></p>
             </details>
             <details id="cross-box">
                 <summary id="cross-sum">Cross-spectrum: off</summary>
@@ -304,9 +304,9 @@
                     <label for="cross-a" data-crosson="on">Channels</label>
                     <span class="pair" data-crosson="on"><select id="cross-a"></select> and <select id="cross-b"></select></span>
                 </div>
-                <p id="cross-info" class="small" data-crosson="on"></p>
+                <p id="cross-info" class="small value" data-crosson="on"></p>
             </details>
-            <div id="peaks"></div>
+            <div id="peaks" class="value"></div>
             </details>
         </div>
         <div class="panel">
@@ -414,7 +414,7 @@
                 <span id="outs" class="small">no output stream</span>
             </div>
             <div class="buttons"><button id="tone-toggle">Start</button></div>
-            <p id="tone-state" class="small"></p>
+            <p id="tone-state" class="small value"></p>
             </details>
         </div>
         <div class="panel">
@@ -523,19 +523,19 @@
                 </div>
                 <div class="buttons"><button id="src-burst">Set the bursts</button></div>
             </details>
-            <p id="src-state" class="small"></p>
+            <p id="src-state" class="small value"></p>
             </details>
         </div>
         <div class="panel">
             <details class="panel-fold" id="fold-engine">
             <summary><h2>Engine</h2> <span id="sum-engine" class="small"></span></summary>
-            <div id="engine" class="small"></div>
+            <div id="engine" class="small value"></div>
             </details>
         </div>
         <div class="panel">
             <details class="panel-fold" id="fold-events">
             <summary><h2>Events</h2> <span id="sum-events" class="small"></span></summary>
-            <div id="events" class="small"></div>
+            <div id="events" class="small value"></div>
             </details>
         </div>
     </aside>

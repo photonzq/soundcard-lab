@@ -43,6 +43,17 @@ button, input, select {
     font: inherit;
 }
 
+/* Every displayed value and all plot text in a fixed-width font (interfaces.md, Section 9), so that digits keep their
+   places as values change; controls, field labels and headings keep the Windows font. The canvases take the same stack
+   (FONT in plot.js and lockin.js). */
+:root {
+    --mono: "Cascadia Mono", Consolas, monospace;
+}
+
+.value, table.counters td, td.num, .cursor-readout, .meter-value {
+    font-family: var(--mono);
+}
+
 h1 {
     font-size: 20px;
     line-height: 28px;

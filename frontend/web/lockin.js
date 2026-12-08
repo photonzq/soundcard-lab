@@ -6,7 +6,7 @@
 
 const $ = id => document.getElementById(id);
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const FONT = '12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';  // small, 12/16 [U5]
+const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot text in a fixed-width font (style.css)
 const KIND_LOCKIN = 4;
 const LI_DEMODS = 8, LI_PLLS = 2, LI_MAX_FRAMES = 100000;
 const COLOURS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];

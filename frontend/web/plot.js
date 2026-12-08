@@ -5,7 +5,7 @@
 
 const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const TRACES = ["--ch1", "--ch2", "--ch3", "--ch4"];
-const FONT = '12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';  // small, 12/16 [U5]
+const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot text in a fixed-width font (style.css)
 
 class Plot {
     // onResize: called after the canvas changes size (the page redraws).

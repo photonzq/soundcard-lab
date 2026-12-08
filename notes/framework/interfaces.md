@@ -680,6 +680,14 @@ The page uses the Windows system font: Segoe UI Variable is the system font of W
 `"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`. Controls are the browser's own (buttons, fields, lists,
 check boxes), with the accent colour given to them through the CSS `accent-color` property and no other decoration.
 
+Every displayed value and all text inside the plots use a fixed-width font, on every page, so that digits keep their
+places as the values change: `"Cascadia Mono", Consolas, monospace` (Cascadia Mono is the monospaced font that
+comes with Windows 11, Consolas the older one). The list is the variable `--mono` of `style.css`; the class `value`
+gives it to an element, and readout-table cells (`table.counters td`, `td.num`), cursor readouts and the meters'
+values have it already. The canvases take the same list (`FONT` in `plot.js` and `lockin.js`). Controls, field labels,
+headings and explanations keep the system font. A new page or readout follows the same rule: a value goes in an
+element of class `value` (or a readout table), and canvas text uses `FONT`.
+
 ### 9.1 Controls that appear only where they apply
 
 The user set this rule for the page's settings panels: settings that are not always needed sit in folded boxes, and a

@@ -31,7 +31,7 @@
     <section class="panel diagram-panel" id="diagram-panel">
         <h2>Block diagram</h2>
         <div id="diagram" class="diagram"></div>
-        <p id="diag-state" class="small"></p>
+        <p id="diag-state" class="small value"></p>
         <details id="out-box">
             <summary id="out-sum">Output stream: none</summary>
             <table class="counters" id="out-table"></table>
@@ -39,11 +39,11 @@
     </section>
     <section class="plots">
         <div class="panel plot">
-            <div class="plot-head"><h2>Output in time</h2><span id="pt-info" class="small"></span><label class="small" style="margin-left: auto"><input id="pv-fullscale" type="checkbox"> ±1 FS</label><a class="small" href="/api/trace/out_scope.csv" download title="The output's samples of the trace shown, with the settings">Save CSV</a></div>
+            <div class="plot-head"><h2>Output in time</h2><span id="pt-info" class="small value"></span><label class="small" style="margin-left: auto"><input id="pv-fullscale" type="checkbox"> ±1 FS</label><a class="small" href="/api/trace/out_scope.csv" download title="The output's samples of the trace shown, with the settings">Save CSV</a></div>
             <canvas id="ptime"></canvas>
         </div>
         <div class="panel plot">
-            <div class="plot-head"><h2>Output spectrum</h2><span id="pf-info" class="small"></span><a class="small" style="margin-left: auto" href="/api/trace/out_spectrum.csv" download title="The output spectrum shown, with the settings">Save CSV</a></div>
+            <div class="plot-head"><h2>Output spectrum</h2><span id="pf-info" class="small value"></span><a class="small" style="margin-left: auto" href="/api/trace/out_spectrum.csv" download title="The output spectrum shown, with the settings">Save CSV</a></div>
             <canvas id="pfreq"></canvas>
         </div>
         <div class="panel">
@@ -218,7 +218,7 @@
         </div>
         <div class="buttons"><button id="d-burst">Set the bursts</button></div>
     </details>
-    <p id="d-state" class="small"></p>
+    <p id="d-state" class="small value"></p>
     <div class="buttons dialog-buttons"><button id="d-start">Start</button><button id="d-close">Close</button></div>
 </dialog>
 
@@ -232,7 +232,7 @@
         <label for="t-level">Level (dBFS)</label>
         <input id="t-level" type="number" max="0" step="0.5" value="-20">
     </div>
-    <p id="t-state" class="small"></p>
+    <p id="t-state" class="small value"></p>
     <div class="buttons dialog-buttons"><button id="t-start">Start</button><button id="t-close">Close</button></div>
 </dialog>
 <script src="/static/plot.js"></script>

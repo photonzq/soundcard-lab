@@ -30,7 +30,7 @@
 <main>
     <section class="plots">
         <div class="panel" style="flex: none">
-            <div class="plot-head"><h2>Demodulators</h2><span id="li-info" class="small"></span><a class="small" href="/api/trace/lockin.csv" download title="The newest readouts of the demodulators and PLLs, with the settings">Save CSV</a></div>
+            <div class="plot-head"><h2>Demodulators</h2><span id="li-info" class="small value"></span><a class="small" href="/api/trace/lockin.csv" download title="The newest readouts of the demodulators and PLLs, with the settings">Save CSV</a></div>
             <div style="overflow-x: auto">
                 <table class="counters">
                     <thead><tr><th>#</th><th class="num">R</th><th class="num">R (dB)</th>
@@ -41,11 +41,11 @@
                 </table>
             </div>
             <p id="li-sync" class="small status-warning" hidden></p>
-            <div id="li-pll-read" class="small"></div>
+            <div id="li-pll-read" class="small value"></div>
         </div>
         <div style="flex: 1; min-height: 0; display: flex; gap: 12px">
             <div class="panel plot" style="flex: 3; min-width: 0">
-                <div class="plot-head"><h2>Strip chart</h2><span id="li-chart-info" class="small"></span><a class="small" href="/api/trace/lockin_stream.csv" download title="The gateway's recent history of X and Y of the demodulators that are on, with the settings">Save CSV</a></div>
+                <div class="plot-head"><h2>Strip chart</h2><span id="li-chart-info" class="small value"></span><a class="small" href="/api/trace/lockin_stream.csv" download title="The gateway's recent history of X and Y of the demodulators that are on, with the settings">Save CSV</a></div>
                 <canvas id="li-strip"></canvas>
             </div>
             <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px">
@@ -125,7 +125,7 @@
                 <p class="small">A demodulator with the generator as reference needs the offset between the output's and
                     the input's frame numbers; one offset serves the lock-in and the scope's generator trigger. Measure
                     it through a loopback cable, or through the room for acoustic tests.</p>
-                <p id="li-d-stat" class="small"></p>
+                <p id="li-d-stat" class="small value"></p>
                 <p id="li-d-loop" class="small"></p>
                 <div class="form">
                     <label for="li-d-level">Burst level (dBFS)</label>
@@ -178,7 +178,7 @@
                     <input id="li-f-tau" type="number" min="0" step="any" value="0.005">
                 </div>
                 <div class="buttons"><button id="li-f-set">Set</button><button id="li-f-off">Off</button></div>
-                <div id="li-f-read" class="small"></div>
+                <div id="li-f-read" class="small value"></div>
                 <h2>Controller</h2>
                 <div class="form">
                     <label for="li-c-demod">Fast demodulator</label>
@@ -209,7 +209,7 @@
                     <input id="li-c-slew" type="number" min="0" step="any" value="0">
                 </div>
                 <div class="buttons"><button id="li-c-set">Set</button><button id="li-c-off">Off</button></div>
-                <p id="li-c-read" class="small"></p>
+                <p id="li-c-read" class="small value"></p>
             </details>
         </div>
         <div class="panel">
@@ -259,7 +259,7 @@
                     <label for="li-hist">Kept by the gateway (s)</label>
                     <input id="li-hist" type="number" min="10" max="3600" step="any" value="600">
                 </div>
-                <p id="li-hist-info" class="small"></p>
+                <p id="li-hist-info" class="small value"></p>
             </details>
             <div class="buttons"><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
             <p class="small" data-snapshot-msg></p>
