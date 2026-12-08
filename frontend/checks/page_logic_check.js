@@ -589,6 +589,27 @@ elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 42.5, pointerId:
 check("window trigger drag adjusts twhigh to +0.75 FS", parseFloat(elements["twhigh"].value), 0.75, 1e-4);
 check("window trigger drag leaves twlow unchanged", parseFloat(elements["twlow"].value), -0.5, 1e-4);
 
+// A level outside the visible range (vertical range +-0.1 FS, level 0.5): an edge marker, grabbed there, and a drag
+// kept within the visible range.
+elements["ttype"].value = "edge";
+elements["tlevel"].value = "0.500";
+elements["vrange"].value = "0.1";
+fire("vrange");
+const offMarks = sandbox.scopeLevelMarks();
+check("a level above the range is marked at the top edge (1 = above, at y 10)",
+      offMarks[0].off === "above" && offMarks[0].y === 10 ? 1 : 0, 1, 0);
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 400, clientY: 14, pointerId: 3});
+elements["scope"].dispatch("pointerup", {clientX: 400, clientY: 14, pointerId: 3});
+check("a press at the top edge away from the marker leaves the level (FS)", parseFloat(elements["tlevel"].value), 0.5, 0);
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 60 + 30, clientY: 14, pointerId: 4});  // on its label
+check("a press on the edge marker grabs the level into view (FS, y 14 is 0.097)", parseFloat(elements["tlevel"].value),
+      0.097, 1e-4);
+elements["scope"].dispatch("pointermove", {clientX: 90, clientY: -40, pointerId: 4});  // dragged far above the plot
+elements["scope"].dispatch("pointerup", {clientX: 90, clientY: -40, pointerId: 4});
+check("a drag past the edge stops at the visible range (FS)", parseFloat(elements["tlevel"].value), 0.1, 1e-9);
+elements["vrange"].value = "1";
+fire("vrange");
+
 // The folding panels' summaries and the cursor readouts over the plots.
 check("tone summary repeats the tone's state (1 = yes)",
       elements["sum-tone"].textContent === elements["tone-state"].textContent ? 1 : 0, 1, 0);
@@ -662,5 +683,34 @@ check("Start sends the edited level (dBFS)", toneSent.dbfs, -10, 0);
 check("and the edit counts as sent (1 = cleared)", elements.level.dataset.edited ? 0 : 1, 1, 0);
 deliver(JSON.stringify(followed));
 check("after sending, the field follows the state again (dBFS)", parseFloat(elements.level.value), -40, 0);
+// ---- the engine's scope and spectrum replies, and fields following the gateway (usability review 2.1) ---------------
+const replied = JSON.parse(JSON.stringify(baseState));
+replied.scope.message = "scope settings out of range";
+replied.spectrum.message = "spectrum set; cross-spectrum set";
+replied.measure.f_hi = 15000;
+deliver(JSON.stringify(replied));
+check("a scope refusal shows under the Scope panel (1 = shown, error colour)",
+      !elements["scope-msg"].hidden && /status-error/.test(elements["scope-msg"].className) ? 1 : 0, 1, 0);
+check("a plain spectrum confirmation stays hidden (1 = hidden)", elements["spec-msg"].hidden ? 1 : 0, 1, 0);
+replied.scope.message = "scope set; the trigger's tone does not play";
+replied.spectrum.message = "spectrum set; cross-spectrum settings out of range, or no spectrum set";
+deliver(JSON.stringify(replied));
+check("a scope warning shows in the caution colour (1 = yes)",
+      !elements["scope-msg"].hidden && /status-warning/.test(elements["scope-msg"].className) ? 1 : 0, 1, 0);
+check("a cross-spectrum refusal shows under the Spectrum panel (1 = shown)", elements["spec-msg"].hidden ? 0 : 1, 1, 0);
+check("the band field follows the gateway's value (Hz)", parseFloat(elements["m-fhi"].value), 15000, 0);
+// ---- empty fields are named, not sent (usability review 2.8) -------------------------------------------------------
+const nTone = sent.filter(m => m.type === "tone").length;
+deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)), {})));
+elements.level.value = "";
+elements.level.dataset.edited = "1";
+fire("tone-toggle");
+check("Start with an empty level sends nothing (count of tone messages)", sent.filter(m => m.type === "tone").length - nTone, 0, 0);
+check("and names the field next to the button (1 = yes)",
+      /level/i.test(elements["tone-msg"].textContent) && /status-error/.test(elements["tone-msg"].className) ? 1 : 0, 1, 0);
+elements.level.value = "-20";
+fire("tone-toggle");
+check("with the level filled in, Start sends (count)", sent.filter(m => m.type === "tone").length - nTone, 1, 0);
+check("and the note goes (1 = empty)", elements["tone-msg"].textContent === "" ? 1 : 0, 1, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

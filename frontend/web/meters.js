@@ -170,7 +170,10 @@ function addPanel(p, store = true) {
         el.remove();
         save();
     });
-    el.querySelector('[data-act="trend"]').addEventListener("click", () => addTrace(traceSpec(panel)));
+    el.querySelector('[data-act="trend"]').addEventListener("click", () => {
+        $("mt-trend-box").open = true;  // the trend's answer (added, or why not) is written inside that box
+        addTrace(traceSpec(panel));
+    });
     el.querySelector(".meter-set").addEventListener("click", () => {
         const s = el.querySelector(".meter-settings");
         s.hidden = !s.hidden;
@@ -271,6 +274,14 @@ function showState(m) {
     const st = $("status");
     st.textContent = m.status;
     st.className = "status-" + m.level;
+    // the engine's reply to the interval or the reset; a refusal in the error colour (usability review 2.4)
+    const msg = m.meters_message || "";
+    $("mt-msg").textContent = msg;
+    $("mt-msg").className = "small" + (/refused/.test(msg) ? " status-error" : "");
+    // the interval in force, also after a refusal or a change from another Meters page
+    const sel = $("mt-interval"), v = m.meters_interval != null ? String(m.meters_interval) : null;
+    if (v && document.activeElement !== sel && sel.value !== v && [...sel.options].some(o => o.value === v))
+        sel.value = v;
 }
 
 function showMeters(m) {

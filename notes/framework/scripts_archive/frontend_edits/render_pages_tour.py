@@ -64,6 +64,17 @@ async def tour(out):
                 full = await cdp.js("JSON.stringify([document.documentElement.scrollWidth, "
                                     "document.documentElement.scrollHeight])")
                 print(f"  {name} at {w}x{h}: document size {full}")
+                if not p and w == SIZES[0][0]:  # the scope with its trigger level above the visible range
+                    await cdp.js("(function(){ const set = (id, v) => { const e = document.getElementById(id); "
+                                 "e.value = v; e.dispatchEvent(new Event('change')); }; set('tmode', 'normal'); "
+                                 "set('vrange', '0.01'); set('tlevel', '0.500'); return true; })()")
+                    await asyncio.sleep(2.0)
+                    await cdp.shot(out / f"{name}_{w}x{h}_trigger_above.png")
+                    marks = await cdp.js("JSON.stringify(scopeLevelMarks())")
+                    print(f"  trigger marks with the level above the range: {marks}")
+                    await cdp.js("(function(){ const set = (id, v) => { const e = document.getElementById(id); "
+                                 "e.value = v; e.dispatchEvent(new Event('change')); }; set('tlevel', '0.000'); "
+                                 "set('vrange', '1'); set('tmode', 'auto'); return true; })()")
         print("console errors:", cdp.errors or "none")
         task.cancel()
         await ws.close()

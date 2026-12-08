@@ -91,11 +91,9 @@ function drawScope() {
         c.lineWidth = 1;
         const tx = Math.round(P.m.l + X(0)) + 0.5;
         c.beginPath(); c.moveTo(tx, P.m.t); c.lineTo(tx, P.m.t + P.ph); c.stroke();
-        const type = $("ttype").value;
-        const levels = type === "window" ? [["twlow", num("twlow", -0.5)], ["twhigh", num("twhigh", 0.5)]]
-                     : type === "generator" ? [] : [["tlevel", num("tlevel", 0)]];
-        for (const [id, lv] of levels) {
-            const ty = Math.round(P.m.t + Y(lv)) + 0.5;
+        for (const mk of scopeLevelMarks()) {
+            if (mk.off) continue;  // drawn at the plot's edge below, outside the clip
+            const id = mk.id, ty = Math.round(mk.y) + 0.5;
             c.lineWidth = dragTrig === id ? 2 : 1;
             c.beginPath(); c.moveTo(P.m.l, ty); c.lineTo(P.m.l + P.pw, ty); c.stroke();
             // Small drag handle on the left edge of the trigger level line.
@@ -118,6 +116,7 @@ function drawScope() {
         }
     }
     P.unclip();
+    if ($("tmode").value !== "free") drawOffscreenLevels(P);
     scopeCursor();
     if (!scopeFrame) P.message("no data");
     P.frame(xUnit, "FS");
@@ -422,6 +421,39 @@ function showOffset(m) {
     f.title = `The offset shared with the Lock-in page: ${how}` + (d.stale ? ", for streams since reopened (stale)" : "");
 }
 
+// An engine reply shown under its panel only when it says something: a refusal in the error colour, a warning (a
+// setting taken with a reservation, after "; ") in the caution colour; plain confirmations such as "scope set" stay
+// hidden (interfaces.md, Section 8).
+function showReply(id, text) {
+    const el = $(id), t = text || "";
+    const refused = /out of range|refused|failed|no engine|unknown|not offered|no spectrum|no input/i.test(t);
+    const warned = !refused && /;|not play|does not/i.test(t) && !/^[^;]*set; cross-spectrum (set|off)$/.test(t);
+    el.hidden = !(refused || warned);
+    el.textContent = refused || warned ? t : "";
+    el.className = "small " + (refused ? "status-error" : "status-warning");
+}
+
+// The scope's, the spectrum's and the band's fields follow the gateway's values whenever they are not being edited,
+// so that a value the gateway clamped or another window changed shows here; the trigger level waits while it is
+// dragged.
+function followScopeFields(m) {
+    const sc = m.scope, sp = m.spectrum;
+    follow("span", String(sc.span)); follow("tmode", sc.mode); follow("tslope", sc.slope);
+    follow("tpos", String(sc.position)); follow("tholdoff", +(sc.holdoff * 1000).toFixed(6));
+    const typeBefore = $("ttype").value;
+    follow("ttype", sc.type); follow("thyst", sc.hysteresis); follow("twwhen", sc.window_when);
+    follow("tpneg", sc.pulse_negative ? "1" : "0"); follow("tpcond", sc.pulse_condition);
+    follow("tpmin", +(sc.width_min * 1000).toFixed(6)); follow("tpmax", +(sc.width_max * 1000).toFixed(6));
+    follow("tgtone", String(sc.gen_tone)); follow("tgphase", sc.gen_phase_deg);
+    if (!dragTrig) {
+        follow("tlevel", fixedText(sc.level, 3));
+        follow("twlow", fixedText(sc.low, 3)); follow("twhigh", fixedText(sc.high, 3));
+    }
+    if ($("ttype").value !== typeBefore) triggerFields();
+    follow("nfft", String(sp.nfft)); follow("window", sp.window); follow("overlap", String(sp.overlap));
+    follow("m-flo", m.measure.f_lo); follow("m-fhi", m.measure.f_hi); follow("m-harm", m.measure.harmonics);
+}
+
 function sendScope(action) {
     const m = {type: "scope", span: parseFloat($("span").value), mode: $("tmode").value, trigger: $("ttype").value,
                level: num("tlevel", 0), channel: parseInt($("tchan").value || "0", 10),
@@ -511,9 +543,38 @@ function outputMask() {
     return mask;
 }
 
+// Number fields left empty or outside their min and max: their labels, so that the page names what to correct instead
+// of sending nothing or a default (usability review 2.8). Hidden and disabled fields do not count.
+function badFields(ids) {
+    const label = id => {
+        const l = document.querySelector ? document.querySelector(`label[for="${id}"]`) : null;
+        return (l && l.textContent && l.textContent.trim()) || id;
+    };
+    return ids.filter(id => {
+        const el = $(id);
+        if (!el || el.hidden || el.disabled) return false;
+        if (String(el.value).trim() === "" || !Number.isFinite(parseFloat(el.value))) return true;
+        return typeof el.checkValidity === "function" && !el.checkValidity();
+    }).map(label);
+}
+
+function fieldNote(id, bad) {
+    $(id).textContent = bad.length ? `Enter a valid value for: ${bad.join(", ")}.` : "";
+    $(id).className = "small" + (bad.length ? " status-error" : "");
+    return bad.length === 0;
+}
+
 function sendTone(on) {
+    if (on && !fieldNote("tone-msg", badFields(["freq", "level"]))) return;
+    if (!on) fieldNote("tone-msg", []);
     const mask = outputMask();
-    // The engine reads a mask of 0 as every channel, so a tone with no output ticked is switched off instead.
+    // The engine reads a mask of 0 as every channel, so a tone with no output ticked is not started; the page says so,
+    // as it does for the sources.
+    if (mask === 0 && on && document.querySelectorAll("#outs input").length > 0) {
+        $("tone-msg").textContent = "Tick at least one output.";
+        $("tone-msg").className = "small status-error";
+        return;
+    }
     if (mask === 0) on = false;
     send({type: "tone", on: on, freq_hz: parseFloat($("freq").value), dbfs: parseFloat($("level").value),
           channels: mask, lock_fft_bin: $("tone-lock-bin").checked});
@@ -598,6 +659,7 @@ function sourceMessage() {
 }
 
 function startSource() {
+    if (!fieldNote("src-msg", badFields(["src-freq", "src-freq2", "src-level", "src-value", "src-duty", "src-phase", "src-length", "src-fade", "src-repeat", "src-order", "src-seed", "src-ramp"]))) return;
     const m = sourceMessage();
     // The engine reads a mask of 0 as every channel, so a source with no output ticked is not started.
     if (m.channels === 0 && document.querySelectorAll("#src-outs input").length > 0) {
@@ -664,7 +726,15 @@ function setOutputs(n) {
         const lab = document.createElement("label");
         const cb = document.createElement("input");
         cb.type = "checkbox"; cb.checked = true;
-        cb.addEventListener("change", () => { if (state && state.tone.on) sendTone(true); });
+        cb.addEventListener("change", () => {
+            if (state && state.tone.on && outputMask() === 0) {  // a playing tone keeps at least one output
+                cb.checked = true;
+                $("tone-msg").textContent = "The tone keeps at least one output; Stop switches it off.";
+                $("tone-msg").className = "small";
+                return;
+            }
+            if (state && state.tone.on) sendTone(true);
+        });
         lab.append(cb, " " + (i + 1) + " ");
         box.append(lab);
     }
@@ -709,7 +779,13 @@ function showProcessing(m) {
     if (p && p.sysfx_changed)
         $("proc-changed-text").textContent = `Windows' audio enhancements for ${s.device} are switched off for every ` +
             "program until you restore them or the engine closes.";
-    $("proc-reply").textContent = m.input_message || "";
+    if (refreshAsked !== null && m.devices && m.devices.refreshes > refreshAsked) {
+        refreshNote = {text: `Device list refreshed: ${m.devices.inputs.length} inputs, ${m.devices.outputs.length} ` +
+                             "outputs.", at: Date.now()};
+        refreshAsked = null;
+    }
+    const note = refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "";
+    $("proc-reply").textContent = (m.input_message || "") + note;
     // Folded to one line while nothing needs the user; open by itself when an effect appears or the setting is
     // changed. Between those changes the user's own opening or folding stands.
     const problem = on.length > 0 || !!(p && p.sysfx_changed);
@@ -763,7 +839,8 @@ function showDevices(m) {
         for (const o of $("out-mode").options) if (o.value === "exclusive") o.disabled = !!(used && !used.exclusive);
         $("out-line").textContent = `${out.rate} Hz, ${out.channels} channels, ${out.format}, ${out.share_mode} mode.`;
         $("out-summary").textContent = shortName(out.device) + " \u2014 " + out.share_mode;
-        $("out-reply").textContent = m.output_message || "";
+        $("out-reply").textContent = (m.output_message || "") +
+            (refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "");
     }
 }
 
@@ -771,7 +848,9 @@ function showDevices(m) {
 function sendOutput() {
     const playing = state && ((state.tone && state.tone.on) || (state.sources || []).some(x => x.on || x.playing));
     if (playing && !confirm("Changing the output stops the tone and the signal sources. Change it?")) {
-        showDevices(state);  // back to the output in use
+        // back to the output in use at once: the dropdowns are not refilled while they have focus, so let go of it
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        showDevices(state);
         return;
     }
     send({type: "output", mode: $("out-mode").value, device: $("out-device").value});
@@ -780,10 +859,10 @@ function sendOutput() {
 function sendInput(action) {
     if (action === "sysfx_off") {
         const dev = state && state.input ? state.input.device : "this device";
-        if (!confirm(`Switch off Windows' audio enhancements for ${dev}?\n\nThis changes a Windows setting that " +
+        if (!confirm(`Switch off Windows' audio enhancements for ${dev}?\n\nThis changes a Windows setting that ` +
                      "applies to every program using this device, until you restore it here or the engine closes. " +
                      "The engine notes the old value first, puts it back if the switch does not help, and puts it " +
-                     "back at its next start if it stopped unexpectedly.`)) return;
+                     "back at its next start if it stopped unexpectedly.")) return;
         send({type: "input", action, consent: true});
         return;
     }
@@ -858,6 +937,9 @@ function showState(m) {
         sendScope();
         sendViews();
     }
+    else followScopeFields(m);
+    showReply("scope-msg", m.scope.message);
+    showReply("spec-msg", m.spectrum.message);
     const nin = m.input ? m.input.channels : 0;
     setOptions($("tchan"), nin, i => "Channel " + (i + 1));
     setOptions($("sg-chan"), nin, i => "Channel " + (i + 1));
@@ -1067,6 +1149,8 @@ $("tdelta").addEventListener("change", () => send({type: "scope", delta: num("td
 $("tmode").addEventListener("change", triggerFields);
 ["span", "tmode", "tlevel", "tchan", "tslope", "tpos", "tholdoff", "ttype", "thyst", "twlow", "twhigh", "twwhen", "tpneg",
  "tpcond", "tpmin", "tpmax", "tgtone", "tgphase"].forEach(id => $(id).addEventListener("change", () => {
+    const bad = badFields(["tlevel", "thyst", "tholdoff", "twlow", "twhigh", "tpmin", "tpmax", "tgphase"].filter(f => f === id));
+    if (bad.length) { showReply("scope-msg", `refused here: enter a valid value for ${bad.join(", ")}`); return; }
     if (!state || state.scope.run_state === "running") scopeFrame = null;
     sendScope(); requestDraw();
 }));
@@ -1158,7 +1242,9 @@ $("run").addEventListener("click", () => {
     $("run").textContent = running ? "Hold" : "Run";
     send({type: "run", running: running});
 });
-["m-flo", "m-fhi", "m-harm"].forEach(id => $(id).addEventListener("change", sendMeasure));
+["m-flo", "m-fhi", "m-harm"].forEach(id => $(id).addEventListener("change", () => {
+    if (fieldNote("m-msg", badFields(["m-flo", "m-fhi", "m-harm"]))) sendMeasure();
+}));
 $("src-kind").addEventListener("change", () => showFields("kind", $("src-kind").value));
 $("src-slot").addEventListener("change", () => followSource(parseInt($("src-slot").value, 10), true));
 // a field the user changes keeps its value until a message carries it (followTone, followSource)
@@ -1189,7 +1275,12 @@ $("in-device").addEventListener("change", () => send({type: "input", action: $("
                                                       device: $("in-device").value}));
 $("out-mode").addEventListener("change", sendOutput);
 $("out-device").addEventListener("change", sendOutput);
-for (const id of ["in-refresh", "out-refresh"]) $(id).addEventListener("click", () => send({type: "devices", action: "refresh"}));
+// Refresh the device list: the page notes the list's count of refreshes and says what the new list holds once it comes.
+let refreshAsked = null, refreshNote = null;
+for (const id of ["in-refresh", "out-refresh"]) $(id).addEventListener("click", () => {
+    refreshAsked = state && state.devices ? state.devices.refreshes : 0;
+    send({type: "devices", action: "refresh"});
+});
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
 $("tone-lock-bin").addEventListener("change", () => sendTone(!!(state && state.tone.on)));
 
@@ -1199,10 +1290,51 @@ function scopeEventY(e) {
     return {x: e.clientX - (r.left || 0), y: e.clientY - (r.top || 0)};
 }
 
+// A pointer height as a trigger value, kept within the visible range (and full scale), so that a drag past the
+// plot's edge cannot push the level out of sight; a value beyond the range is typed in the field.
 function scopeYToValue(y) {
     const P = scopePlot, {ymin, ymax} = lastScopeY;
     const raw = ymax - (y - P.m.t) / P.ph * (ymax - ymin);
-    return Math.max(-1, Math.min(1, raw));
+    return Math.max(Math.max(-1, ymin), Math.min(Math.min(1, ymax), raw));
+}
+
+// The trigger's level lines: per field its value, its height in CSS pixels of the canvas, and for a level outside the
+// visible range `off` ("above" or "below") with the height of that edge and the x of its marker there.
+const OFF_MARK_X = [24, 130];  // the markers' x from the plot's left edge: the first and, for a window, the second
+function scopeLevelMarks() {
+    const P = scopePlot, {ymin, ymax} = lastScopeY;
+    const type = $("ttype").value;
+    if (type === "generator") return [];
+    const ids = type === "window" ? ["twlow", "twhigh"] : ["tlevel"];
+    const marks = [];
+    let offCount = 0;
+    for (const id of ids) {
+        const v = num(id, id === "twlow" ? -0.5 : id === "twhigh" ? 0.5 : 0);
+        const off = v > ymax ? "above" : v < ymin ? "below" : null;
+        const y = off === "above" ? P.m.t : off === "below" ? P.m.t + P.ph : P.m.t + (ymax - v) / (ymax - ymin) * P.ph;
+        marks.push({id, v, y, off, x: off ? P.m.l + OFF_MARK_X[offCount++ % 2] : P.m.l});
+    }
+    return marks;
+}
+
+// A level outside the visible range: a triangle at that edge pointing out of the plot, with the value and the side.
+function drawOffscreenLevels(P) {
+    const c = P.ctx;
+    for (const mk of scopeLevelMarks()) {
+        if (!mk.off) continue;
+        const up = mk.off === "above", y0 = Math.round(mk.y) + (up ? 1 : -1), dir = up ? 1 : -1;
+        c.fillStyle = cssVar("--marker");
+        c.beginPath();
+        c.moveTo(mk.x - 5, y0 + dir * 9);
+        c.lineTo(mk.x, y0);
+        c.lineTo(mk.x + 5, y0 + dir * 9);
+        c.closePath();
+        c.fill();
+        c.font = FONT;
+        c.textAlign = "left";
+        c.textBaseline = up ? "top" : "bottom";
+        c.fillText(`${fixedText(mk.v, 3)} ${mk.off}`, mk.x + 9, y0 + dir * 1);
+    }
 }
 
 function setDraggedTrigger(id, v) {
@@ -1229,7 +1361,7 @@ scopePlot.canvas.addEventListener("pointerdown", e => {
     if (!scopePointerInPlot(pt)) return;
     // only a press within 8 px of a level line grabs it (the hover cursor's rule); a click elsewhere, to read a value or
     // to focus the window, leaves the trigger alone
-    const near = scopeLevelNear(pt.y);
+    const near = scopeLevelNear(pt);
     if (!near) return;
     const v = scopeYToValue(pt.y);
     dragTrig = near;
@@ -1257,19 +1389,18 @@ scopePlot.canvas.addEventListener("pointermove", e => {
         scopePlot.canvas.style.cursor = "";
         return;
     }
-    scopePlot.canvas.style.cursor = scopeLevelNear(pt.y) ? "ns-resize" : "";
+    scopePlot.canvas.style.cursor = scopeLevelNear(pt) ? "ns-resize" : "";
 });
 
-// The trigger field whose level line lies within 8 px of the height y (CSS pixels of the canvas), the nearest one if
-// both window edges do, or null.
-function scopeLevelNear(y) {
-    const P = scopePlot, {ymin, ymax} = lastScopeY;
-    const Y = v => P.m.t + (ymax - v) / (ymax - ymin) * P.ph;
-    const ids = $("ttype").value === "window" ? ["twlow", "twhigh"] : ["tlevel"];
+// The trigger field whose level line lies within 8 px of the point (CSS pixels of the canvas), the nearest one if
+// both window edges do, or null. A level outside the visible range is grabbed at its edge marker: within 8 px of
+// that edge, and from the marker to the end of its value.
+function scopeLevelNear(pt) {
     let best = null, dist = 8;
-    for (const id of ids) {
-        const d = Math.abs(y - Y(num(id, id === "twlow" ? -0.5 : id === "twhigh" ? 0.5 : 0)));
-        if (d <= dist) { best = id; dist = d; }
+    for (const mk of scopeLevelMarks()) {
+        if (mk.off && (pt.x < mk.x - 8 || pt.x > mk.x + 90)) continue;
+        const d = Math.abs(pt.y - mk.y);
+        if (d <= dist) { best = mk.id; dist = d; }
     }
     return best;
 }

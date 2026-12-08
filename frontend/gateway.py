@@ -216,15 +216,19 @@ class Gateway:
         self.sent_spec = None
         self.state_dirty = True
         self.tasks = set()
+        self.request_message = ""  # the last page request the gateway could not understand, with its time
         self.counters_message = ""  # the last reset of the streams' counters (command 66), as the pages show it
         self.lockin = LK.Lockin()
         self.lockin_cfg = {"demods": [{"on": False, "input": "single", "a": 0, "b": 1, "ref": "oscillator",
                                      "ref_index": 0, "freq_hz": 1000.0, "harmonic": 1, "phase_deg": 0.0,
-                                     "poles": 4, "tau": 0.1, "periods": 0, "ratio_to": -1, "window": 1.0}
+                                     "poles": 4, "tau": 0.1, "periods": 0, "ratio_to": -1, "window": 1.0,
+                                     "enbw": 0.0, "settle_s": 0.0}
                                     for _ in range(LK.MAX_DEMODS)],
                            "plls": [{"on": False, "channel": 0, "f_start": 1000.0, "bandwidth": 10.0,
                                    "lock_limit": 0.05, "min_amplitude": 1e-4} for _ in range(LK.MAX_PLLS)],
                            "rate": 100.0, "message": "",
+                           # the last reply per panel, so that each panel shows only its own (usability review 2.2)
+                           "messages": {"demod": "", "pll": "", "fast": "", "ctl": "", "stats": ""},
                            # one statistics window for all demodulators (s): the page's strip-chart span
                            "stats_window": 30.0,
                            # feedback (Section 16.6): the fast demodulators and the controller
@@ -241,6 +245,7 @@ class Gateway:
         self.delta_cfg = {"level_db": -20.0, "seconds": 0.5, "outputs": 0, "input": 0}
         self.meters_seen = 0  # result number of the meters last sent (Section 19)
         self.meters_interval = 0.1
+        self.meters_message = ""  # the engine's reply to the last refused interval or to a reset, for the Meters page
         self.fra_polling = False
         self.fra_phase = "idle"  # the last FRA status read (FRA_STATES), for the pages' headers (Section 8.3)
         self.fra_result_number = 0
@@ -771,7 +776,8 @@ class Gateway:
              "delta": self._delta_state(),
              "lockin": dict(self.lockin_cfg, **self.files.lockin_history_state()), "fra_available": self.results is not None and "fra" in self.results.slots, "fra_phase": self.fra_phase,
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
-             "counters_message": self.counters_message,
+             "counters_message": self.counters_message, "request_message": self.request_message,
+             "meters_message": self.meters_message, "meters_interval": self.meters_interval,
              "input_message": self.input_message, "output_message": self.output_message,
              "devices": self.device_view}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
@@ -837,11 +843,19 @@ class Gateway:
         """Page message {type: "meters", interval_s} sets the update interval (0 switches the meters off), and
         {type: "meters", action: "reset"} starts Leq, the largest levels and the holds again."""
         if m.get("action") == "reset":
-            await self._cmd(MT.CMD_METERS_RESET)
+            r = await self._cmd(MT.CMD_METERS_RESET)
+            self.meters_message = "Leq and holds started again" if self._ok(r) else f"reset refused: {r['reply']}"
+            self.state_dirty = True
             return
         if "interval_s" in m:
-            self.meters_interval = float(m["interval_s"])
-            await self._cmd(MT.CMD_METERS_SET, args=(self.meters_interval,))
+            interval = _num(m["interval_s"], self.meters_interval)
+            r = await self._cmd(MT.CMD_METERS_SET, args=(interval,))
+            if self._ok(r):  # an interval the engine refuses is not kept, so the page's select returns to the one in force
+                self.meters_interval = interval
+                self.meters_message = ""
+            else:
+                self.meters_message = f"interval refused: {r['reply']}"
+            self.state_dirty = True
 
     async def _send_lockin(self, t):
         """Forwards new lock-in stream frames (binary kind 4, channel-major) at every pass and the snapshot (JSON
@@ -1026,6 +1040,20 @@ class Gateway:
         act = m.get("action")
         j = int(_num(m.get("index"), 0))
         st = m.get("settings") or {}
+
+        def merged(rec):  # the stored settings with the page's, typed as stored; applied only when accepted
+            out = dict(rec)
+            for k, v in st.items():
+                if k in rec and k != "on":
+                    out[k] = v if isinstance(rec[k], str) else type(rec[k])(_num(v, rec[k]))
+            return out
+
+        def say(panel, text):
+            c["messages"][panel] = text
+            c["message"] = text
+
+        def refused(r, was_on):
+            return f"refused: {r['reply']}" + ("; the settings in force stay" if was_on else "")
         if "rate" in m:
             c["rate"] = max(1.0, _num(m.get("rate"), c["rate"]))
         if "history_s" in m:  # the length of the lock-in history kept for download (scm_client.filesweb)
@@ -1040,23 +1068,21 @@ class Gateway:
                     c["stats_window"] = window
                     for d in c["demods"]:
                         d["window"] = window
-            c["message"] = f"statistics: {r['reply']}"
+            say("stats", f"statistics: {r['reply']}")
         elif act in ("set", "off", "autophase", "reset") and 0 <= j < LK.MAX_DEMODS:
             d = c["demods"][j]
-            for k, v in st.items():
-                if k in d and k != "on":
-                    d[k] = v if isinstance(d[k], str) else type(d[k])(_num(v, d[k]))
-            d["window"] = c["stats_window"]  # one window for all: the statistics setting, not the demodulator's
             if act == "set":
-                args, iargs = LK.demod_command(dict(d, rate=c["rate"]))
+                nd = merged(d)
+                nd["window"] = c["stats_window"]  # one window for all: the statistics setting, not the demodulator's
+                args, iargs = LK.demod_command(dict(nd, rate=c["rate"]))
                 r = await self._cmd(LK.CMD_LOCKIN_SET, j, args, iargs)
                 if self._ok(r):
-                    d["on"] = True
                     res = r["results"]
-                    c["message"] = (f"demodulator {j + 1}: ENBW {res[0]:.4f} Hz, settles in {res[1]:.2f} s, "
-                                    f"output rate {res[2]:.1f} Sa/s")
+                    d.update(nd, on=True, enbw=float(res[0]), settle_s=float(res[1]))
+                    say("demod", f"demodulator {j + 1}: ENBW {res[0]:.4f} Hz, settles in {res[1]:.2f} s, "
+                                 f"output rate {res[2]:.1f} Sa/s")
                 else:
-                    c["message"] = f"demodulator {j + 1}: {r['reply']}"
+                    say("demod", f"demodulator {j + 1}: {refused(r, d['on'])}")
             else:
                 code = {"off": LK.CMD_LOCKIN_OFF, "autophase": LK.CMD_LOCKIN_AUTOPHASE,
                         "reset": LK.CMD_LOCKIN_RESET}[act]
@@ -1066,51 +1092,52 @@ class Gateway:
                         d["on"] = False
                     elif act == "autophase":
                         d["phase_deg"] = math.degrees(r["results"][0])
-                c["message"] = f"demodulator {j + 1}: {r['reply']}"
+                say("demod", f"demodulator {j + 1}: {r['reply']}")
         elif act in ("pll_set", "pll_off") and 0 <= j < LK.MAX_PLLS:
             p = c["plls"][j]
-            for k, v in st.items():
-                if k in p and k != "on":
-                    p[k] = type(p[k])(_num(v, p[k]))
             if act == "pll_set":
-                r = await self._cmd(LK.CMD_PLL_SET, j, (p["f_start"], p["bandwidth"], p["lock_limit"],
-                                                        p["min_amplitude"]), (p["channel"],))
+                np_ = merged(p)
+                r = await self._cmd(LK.CMD_PLL_SET, j, (np_["f_start"], np_["bandwidth"], np_["lock_limit"],
+                                                        np_["min_amplitude"]), (np_["channel"],))
+                if self._ok(r):
+                    p.update(np_, on=True)
+                say("pll", f"PLL {j + 1}: {r['reply'] if self._ok(r) else refused(r, p['on'])}")
             else:
                 r = await self._cmd(LK.CMD_PLL_OFF, j)
-            if self._ok(r):
-                p["on"] = act == "pll_set"
-            c["message"] = f"PLL {j + 1}: {r['reply']}"
+                if self._ok(r):
+                    p["on"] = False
+                say("pll", f"PLL {j + 1}: {r['reply']}")
         elif act in ("fast_set", "fast_off") and 0 <= j < LK.MAX_FAST:  # feedback (Section 16.6)
             fs = c["fast"][j]
-            for k, v in st.items():
-                if k in fs and k != "on":
-                    fs[k] = v if isinstance(fs[k], str) else type(fs[k])(_num(v, fs[k]))
             if act == "fast_set":
-                args, iargs = LK.fast_command(fs)
+                nf = merged(fs)
+                args, iargs = LK.fast_command(nf)
                 r = await self._cmd(LK.CMD_FAST_SET, j, args, iargs)
                 if self._ok(r):
                     res = r["results"]
-                    c["message"] = (f"fast demodulator {j + 1}: ENBW {res[0]:.4f} Hz, settles in {res[1]:.2f} s")
+                    fs.update(nf, on=True)
+                    say("fast", f"fast demodulator {j + 1}: ENBW {res[0]:.4f} Hz, settles in {res[1]:.2f} s")
                 else:
-                    c["message"] = f"fast demodulator {j + 1}: {r['reply']}"
+                    say("fast", f"fast demodulator {j + 1}: {refused(r, fs['on'])}")
             else:
                 r = await self._cmd(LK.CMD_FAST_OFF, j)
-                c["message"] = f"fast demodulator {j + 1}: {r['reply']}"
-            if self._ok(r):
-                fs["on"] = act == "fast_set"
+                if self._ok(r):
+                    fs["on"] = False
+                say("fast", f"fast demodulator {j + 1}: {r['reply']}")
         elif act in ("ctl_set", "ctl_off"):
             cc = c["ctl"]
-            for k, v in st.items():
-                if k in cc and k != "on":
-                    cc[k] = v if isinstance(cc[k], str) else type(cc[k])(_num(v, cc[k]))
             if act == "ctl_set":
-                args, iargs = LK.ctl_command(cc)
+                nc = merged(cc)
+                args, iargs = LK.ctl_command(nc)
                 r = await self._cmd(LK.CMD_CTL_SET, 0, args, iargs)
+                if self._ok(r):
+                    cc.update(nc, on=True)
+                say("ctl", f"controller: {r['reply'] if self._ok(r) else refused(r, cc['on'])}")
             else:
                 r = await self._cmd(LK.CMD_CTL_OFF, 0)
-            if self._ok(r):
-                cc["on"] = act == "ctl_set"
-            c["message"] = f"controller: {r['reply']}"
+                if self._ok(r):
+                    cc["on"] = False
+                say("ctl", f"controller: {r['reply']}")
 
     # ---- the loop ---------------------------------------------------------------------------------------------------
 
@@ -1488,12 +1515,12 @@ class Gateway:
 
     async def _tone(self, m):
         t = self.tone
-        if "freq_hz" in m:
-            t["requested_freq_hz"] = float(m["freq_hz"])
+        if "freq_hz" in m:  # an empty field arrives as null: kept as not a number, and said so below
+            t["requested_freq_hz"] = _num(m["freq_hz"], math.nan)
         if "lock_fft_bin" in m:
             t["lock_fft_bin"] = bool(m["lock_fft_bin"])
         if "dbfs" in m:
-            t["dbfs"] = float(m["dbfs"])
+            t["dbfs"] = _num(m["dbfs"], math.nan)
         if "channels" in m:
             t["channels"] = int(m["channels"])
         self._resolve_tone_freq()
@@ -1787,8 +1814,11 @@ def make_app(gw):
                         m["_socket"] = ws
                         try:
                             await gw.handle(m)
-                        except (TypeError, ValueError, KeyError, IndexError):
-                            pass
+                        except (TypeError, ValueError, KeyError, IndexError) as e:
+                            # a malformed request is not dropped in silence: the shared header shows this on every page
+                            gw.request_message = (f"{time.strftime('%H:%M:%S')}: a {m.get('type', 'page')} request "
+                                                  f"was not understood ({type(e).__name__}: {e})")
+                            gw.state_dirty = True
         finally:
             sender = gw._drop_socket(ws)
             if sender is not None:

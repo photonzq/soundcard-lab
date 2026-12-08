@@ -371,5 +371,25 @@ deliver(JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), sr
 check("the gateway's reply shows under the button (1 = yes)",
       elements["out-counters-msg"].textContent === "output counters reset at 12:00:00" ? 1 : 0, 1, 0);
 
+// ---- replies under the diagram: refusals and warnings only (usability review 2.6) -----------------------------------
+const rs = JSON.parse(stateMsg(stream("output", 2), srcs));
+rs.tone.message = "tone set";
+rs.sources[2].message = "settings out of range";
+rs.sources[4].message = "held at the level limit";
+deliver(JSON.stringify(rs));
+const kids = elements["diag-state"].children || [];
+check("a plain confirmation is left out, a refusal and a warning shown (count)", kids.length, 2, 0);
+check("the refusal in the error colour (1 = yes)",
+      kids.some(k => k.className === "status-error" && k.textContent.includes("Source 3: settings out of range")) ? 1 : 0, 1, 0);
+check("the warning in the caution colour (1 = yes)",
+      kids.some(k => k.className === "status-warning" && k.textContent.includes("level limit")) ? 1 : 0, 1, 0);
+// ---- an empty dialog field is named, not sent (usability review 2.8) ------------------------------------------------
+const nSrc = sent.filter(m => m.type === "source").length;
+elements["d-level"].value = "";
+fire(elements["d-level"], "change");
+check("an empty level in the dialog sends nothing (count of source messages)",
+      sent.filter(m => m.type === "source").length - nSrc, 0, 0);
+check("and the dialog names the field (1 = yes)", /d-level|level/i.test(elements["d-msg"].textContent) ? 1 : 0, 1, 0);
+elements["d-level"].value = "-20";
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

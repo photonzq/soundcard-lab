@@ -72,18 +72,30 @@ function showState() {
     cancel.disabled = !available || !active || pending;
     progress.max = status.total || 1;
     progress.value = status.done;
+    // The header gives the gateway's status as on every page (warnings such as breaks in the input included); the
+    // setup panel says what the FRA has, or what it lacks (usability review 2.7).
+    if (socket?.readyState !== WebSocket.OPEN || !deviceState) {
+        endpoint.className = "status-error";
+        endpoint.textContent = "the gateway is not reachable; retrying";
+    } else {
+        endpoint.className = "status-" + (deviceState.level || "ok");
+        endpoint.textContent = deviceState.status || "";
+    }
+    const devices = el("devices");
     if (available) {
         const inputMode = ins.processing.mode === "exclusive" ? "exclusive" :
             ins.processing.raw_active ? "shared raw" : "shared processed";
-        el("devices").textContent = (external ? "" : outs.device + " → ") + ins.device + " (" + inputMode + ")";
-        endpoint.className = incompatible ? "status-warning" : "status-ok";
-        endpoint.textContent = incompatible ? "Input and output rates differ" :
-            "Connected · " + (ins.rate / 1000).toLocaleString() + " kHz";
+        devices.textContent = (external ? "" : outs.device + " → ") + ins.device + " (" + inputMode + "), " +
+            (incompatible ? `rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz` : `${ins.rate} Hz`);
+        devices.className = "small" + (incompatible ? " status-warning" : "");
     } else {
-        el("devices").textContent = "Open the input and output from Scope and spectrum.";
-        endpoint.className = "status-error";
-        endpoint.textContent = socket?.readyState !== WebSocket.OPEN ? "Gateway disconnected" :
-            deviceState?.engine && !deviceState.fra_available ? "FRA unavailable on this engine" : "Waiting for audio streams";
+        const inRun = ins?.state === "running", outRun = external || outs?.state === "running";
+        const missing = deviceState?.engine && !deviceState.fra_available ? "This engine offers no FRA." :
+            !inRun && !outRun ? "No input and no output stream running: open both from Scope and spectrum." :
+            !inRun ? "No input stream running: open it from Scope and spectrum." :
+            "No output stream running: open it from Scope and spectrum.";
+        devices.textContent = socket?.readyState !== WebSocket.OPEN ? "The gateway is not reachable." : missing;
+        devices.className = "small status-error";
     }
     el("reference-help").textContent = insufficient ? "Two capture channels are required." :
         external ? "Trigger on the " + (paired ? "recorded reference" : "response input") +

@@ -252,6 +252,8 @@ function settings() {
 }
 
 function sendDemod(action, extra) {
+    if (action === "set" && !fieldNote("li-msg", badFields(["li-a", "li-b", "li-refn", "li-freq", "li-harm", "li-phase",
+                                                             "li-tau", "li-periods"]))) return;
     send(Object.assign({type: "lockin", action: action, index: demodIndex(), rate: num("li-rate", 100)}, extra || {}));
 }
 
@@ -373,20 +375,64 @@ function showState(m) {
         $("li-span").value = cfg.stats_window;
         requestDraw();
     }
-    $("li-msg").textContent = cfg.message || "";
-    // the controller's own reply beside it (the gateway keeps one message for the whole lock-in): a refusal such as
-    // "controller settings out of range" in the error colour, so that it is seen where Set was pressed
-    if ((cfg.message || "").startsWith("controller:")) {
-        const ok = /controller (set|off)$/.test(cfg.message);
-        $("li-c-msg").textContent = ok ? cfg.message : cfg.message + (cfg.ctl.actuator === "amplitude" ?
-            " (an amplitude limit is at most 1 FS peak, the minimum below the maximum)" : "");
-        $("li-c-msg").className = "small" + (ok ? "" : " status-error");
-    }
+    showReplies();
     showHistory();
     delta = m.delta || null;
     outChannels = m.output ? m.output.channels : 0;
     showDelta();
     showFeedbackState();
+}
+
+// Number fields left empty or outside their min and max: their labels, so that the page names what to correct instead
+// of sending nothing or a default (usability review 2.8). Hidden and disabled fields do not count.
+function badFields(ids) {
+    const label = id => {
+        const l = document.querySelector ? document.querySelector(`label[for="${id}"]`) : null;
+        return (l && l.textContent && l.textContent.trim()) || id;
+    };
+    return ids.filter(id => {
+        const el = $(id);
+        if (!el || el.hidden || el.disabled) return false;
+        if (String(el.value).trim() === "" || !Number.isFinite(parseFloat(el.value))) return true;
+        return typeof el.checkValidity === "function" && !el.checkValidity();
+    }).map(label);
+}
+
+// A page note in a panel's reply line, kept for 8 s against the gateway's replies, which showReplies writes there.
+const notes = {};
+function fieldNote(id, bad) {
+    if (!bad.length) { delete notes[id]; return true; }
+    notes[id] = {text: `Enter a valid value for: ${bad.join(", ")}.`, at: Date.now()};
+    $(id).textContent = notes[id].text;
+    $(id).className = "small status-error";
+    return false;
+}
+
+// Each panel's own reply from the gateway (usability review 2.2): the demodulator's, the PLL's, the fast
+// demodulators', the controller's, and under the strip chart only a refused statistics request. A refusal is shown in
+// the error colour where its Set was pressed. The selected demodulator's filter as last set stays beside its time
+// constant: the ENBW and the settling time to 99 %.
+const isRefusal = t => /refused|out of range|no lock-in|no such|no output|not |failed|unknown/i.test(t || "");
+function reply(id, text, hint) {
+    if (notes[id] && Date.now() - notes[id].at < 8000) return;  // the page's own note about a field stays a while
+    const bad = isRefusal(text);
+    $(id).textContent = (text || "") + (bad && hint ? ` (${hint})` : "");
+    $(id).className = "small" + (bad ? " status-error" : "");
+}
+
+function showReplies() {
+    const msgs = cfg.messages || {};
+    const j = demodIndex();
+    if (!engineOnly(j)) reply("li-msg", msgs.demod);
+    reply("li-p-msg", msgs.pll);
+    reply("li-f-msg", msgs.fast);
+    reply("li-c-msg", msgs.ctl, cfg.ctl.actuator === "amplitude" ?
+          "an amplitude limit is at most 1 FS peak, the minimum below the maximum" :
+          cfg.ctl.actuator === "frequency" ? "frequency limits above 0 Hz and below half the sample rate" : "");
+    $("li-stats-msg").textContent = isRefusal(msgs.stats) ? msgs.stats : "";
+    const d = cfg.demods[j];
+    $("li-filter-info").textContent = d.on && d.enbw > 0 ?
+        `As set: ENBW ${fixedText(d.enbw, 4)} Hz, settles to 99 % in ${fixedText(d.settle_s, 2)} s` : "";
 }
 
 // The offset: value in frames and milliseconds, where it came from, and whether it belongs to the present streams.
@@ -823,7 +869,7 @@ for (let j = 0; j < LI_DEMODS; j++) {
     $("li-ratio").add(new Option(`demodulator ${j + 1}`, `${j}`));
 }
 for (let p = 0; p < LI_PLLS; p++) $("li-pll").add(new Option(`${p + 1}`, `${p}`));
-$("li-demod").addEventListener("change", () => loadDemod(demodIndex()));
+$("li-demod").addEventListener("change", () => { loadDemod(demodIndex()); if (cfg) showReplies(); });
 $("li-pll").addEventListener("change", () => loadPll(pllIndex()));
 ["li-input", "li-ref", "li-poles"].forEach(id => $(id).addEventListener("change", fields));
 $("li-rate").addEventListener("change", () => { $("li-rate").dataset.touched = "1"; });
@@ -937,13 +983,15 @@ function showFeedbackSnapshot(m) {
 $("li-f-n").addEventListener("change", () => loadFast(fbIndex()));
 ["li-f-ref", "li-c-q", "li-c-act"].forEach(id => $(id).addEventListener("change", fbFields));
 $("li-c-act").addEventListener("change", actuatorLimits);  // limits of the new actuator, not the old one's numbers
-$("li-f-set").addEventListener("click", () => send({type: "lockin", action: "fast_set", index: fbIndex(), settings: {
+$("li-f-set").addEventListener("click", () => fieldNote("li-f-msg", badFields(["li-f-in", "li-f-tone", "li-f-freq",
+    "li-f-harm", "li-f-phase", "li-f-tau"])) && send({type: "lockin", action: "fast_set", index: fbIndex(), settings: {
     input: Math.max(0, Math.round(num("li-f-in", 1)) - 1), ref: $("li-f-ref").value,
     tone: Math.max(0, Math.round(num("li-f-tone", 1)) - 1), freq_hz: num("li-f-freq", 1000),
     harmonic: Math.max(1, Math.round(num("li-f-harm", 1))), phase_deg: num("li-f-phase", 0),
     poles: parseInt($("li-f-poles").value, 10), tau: num("li-f-tau", 0.005)}}));
 $("li-f-off").addEventListener("click", () => send({type: "lockin", action: "fast_off", index: fbIndex()}));
-$("li-c-set").addEventListener("click", () => send({type: "lockin", action: "ctl_set", settings: {
+$("li-c-set").addEventListener("click", () => fieldNote("li-c-msg", badFields(["li-c-tone", "li-c-sp", "li-c-kp", "li-c-ki",
+    "li-c-min", "li-c-max", "li-c-slew"])) && send({type: "lockin", action: "ctl_set", settings: {
     demod: parseInt($("li-c-demod").value, 10), quantity: $("li-c-q").value, actuator: $("li-c-act").value,
     tone: Math.max(0, Math.round(num("li-c-tone", 1)) - 1), setpoint: num("li-c-sp", 0.01), kp: num("li-c-kp", 0),
     ki: num("li-c-ki", 1), out_min: num("li-c-min", 0), out_max: num("li-c-max", 0.5), slew: num("li-c-slew", 0)}}));

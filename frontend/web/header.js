@@ -31,7 +31,7 @@
             const result = await response.json();
             if (id === request) say(result.message, false);
         } catch {
-            if (id === request) say("Could not reach the engine.", false);
+            if (id === request) say("Could not reach the gateway.", false);  // the fetch itself failed
         }
     }
     document.querySelector(".stop-engine").addEventListener("click", stopOutput);
@@ -72,9 +72,14 @@
         badge.hidden = now - c.at > HOLD_MS;
         badge.title = `${n} clipped samples since the ${dir} stream opened or its counters were reset`;
     }
-    let lastState = null;
+    let lastState = null, lastRequestMessage = "";
     function show(m) {
         lastState = m;
+        // a page request the gateway could not understand, said once on every page (usability review 2.8)
+        if (m.request_message && m.request_message !== lastRequestMessage) {
+            lastRequestMessage = m.request_message;
+            say(m.request_message, false);
+        }
         const now = Date.now();
         const parts = [];
         if (m.tone && m.tone.on) parts.push("tone");

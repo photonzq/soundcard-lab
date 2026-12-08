@@ -214,11 +214,13 @@
                 <button id="scope-run">Stop</button><button id="scope-single">Single</button>
             </div>
             <p id="scope-state" class="small value"></p>
+            <p id="scope-msg" class="small" hidden></p>
             </details>
         </div>
         <div class="panel">
             <details class="panel-fold" id="fold-spectrum" open>
             <summary><h2>Spectrum</h2> <span id="sum-spectrum" class="small"></span></summary>
+            <p id="spec-msg" class="small" hidden></p>
             <div class="form">
                 <label for="nfft">FFT length</label>
                 <select id="nfft">
@@ -393,6 +395,7 @@
                     <label for="m-harm">Harmonics</label>
                     <input id="m-harm" type="number" min="1" max="50" step="1" value="9">
                 </div>
+                <p id="m-msg" class="small"></p>
             </details>
             <p class="small" id="m-source"></p>
             <table class="counters" id="m-wave"></table>
@@ -414,6 +417,7 @@
                 <span id="outs" class="small">no output stream</span>
             </div>
             <div class="buttons"><button id="tone-toggle">Start</button></div>
+            <p id="tone-msg" class="small"></p>
             <p id="tone-state" class="small value"></p>
             </details>
         </div>
@@ -513,6 +517,7 @@
                 <span id="src-outs" class="small">no output stream</span>
             </div>
             <div class="buttons"><button id="src-start">Start</button></div>
+            <p id="src-msg" class="small"></p>
             <details id="src-bursts">
                 <summary id="src-bursts-sum">Bursts: off</summary>
                 <div class="form">

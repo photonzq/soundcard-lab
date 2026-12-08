@@ -25,16 +25,19 @@ def check(name, value, reference, tolerance):
           f"tolerance {tolerance:.3g}")
 
 
-def stand_in(gw, refuse_burst=False):
-    """Replace the gateway's command call with a recorder; returns the list of (code, target, args) sent."""
+def stand_in(gw, refuse_burst=False, refuse=()):
+    """Replace the gateway's command call with a recorder; returns the list of (code, target, args) sent. Codes in
+    `refuse` are answered as the engine refuses settings out of range."""
     sent = []
 
     async def cmd(code, target=0, args=(), iargs=(), text=""):
         sent.append((code, target, tuple(args)))
+        if code in refuse:
+            return {"status": L.CS_DONE, "result_code": 3, "results": [0.0] * 4, "reply": "settings out of range"}
         if code == L.CMD_SOURCE_BURST and refuse_burst:
             return {"status": L.CS_DONE, "result_code": 3, "results": [0.0] * 4, "reply": "burst settings out of range"}
         reply = {L.CMD_SOURCE_SET: "source set", L.CMD_SOURCE_BURST: "burst set", L.CMD_SOURCE_OFF: "source off"}
-        return {"status": L.CS_DONE, "result_code": 0, "results": [0.0, 0.1, 0.0, 0.0],
+        return {"status": L.CS_DONE, "result_code": 0, "results": [1.5625, 0.5, 100.0, 480.0],
                 "reply": reply.get(code, "ok")}
 
     gw._cmd = cmd
@@ -95,8 +98,50 @@ async def run():
           float("plays continuously" in gw2.sources[1]["message"]), 1.0, 0)
 
 
+async def run_lockin():
+    """Lock-in replies per panel, and settings kept only when the engine accepts them (usability review 2.2, 2.3)."""
+    from scm_client import lockin as LK
+    gw = gateway.Gateway(30.0)
+    stand_in(gw)
+    print("lock-in: replies per panel, settings kept only when accepted")
+    await gw._lockin_message({"type": "lockin", "action": "set", "index": 0, "settings": {"freq_hz": 1234.0, "tau": 0.05}})
+    d = gw.lockin_cfg["demods"][0]
+    check("an accepted set is stored (Hz)", d["freq_hz"], 1234.0, 0)
+    check("its ENBW is kept for the panel (Hz)", d["enbw"], 1.5625, 0)
+    check("its settling time is kept for the panel (s)", d["settle_s"], 0.5, 0)
+    check("the reply goes to the demodulator panel (1 = yes)",
+          float(gw.lockin_cfg["messages"]["demod"].startswith("demodulator 1: ENBW")), 1.0, 0)
+    gw2 = gateway.Gateway(30.0)
+    stand_in(gw2, refuse=(LK.CMD_LOCKIN_SET, LK.CMD_CTL_SET, LK.CMD_PLL_SET))
+    gw2.lockin_cfg["demods"][0].update(on=True, freq_hz=1000.0)
+    await gw2._lockin_message({"type": "lockin", "action": "set", "index": 0, "settings": {"freq_hz": 5.0e6}})
+    check("a refused set leaves the settings in force (Hz)", gw2.lockin_cfg["demods"][0]["freq_hz"], 1000.0, 0)
+    check("and says so in the demodulator panel (1 = yes)",
+          float("refused" in gw2.lockin_cfg["messages"]["demod"] and "in force stay" in gw2.lockin_cfg["messages"]["demod"]),
+          1.0, 0)
+    await gw2._lockin_message({"type": "lockin", "action": "ctl_set", "settings": {"out_max": 2.0}})
+    check("a refused controller setting is not stored (FS peak)", gw2.lockin_cfg["ctl"]["out_max"], 0.5, 0)
+    check("its refusal goes to the controller panel, not the demodulator's (1 = yes)",
+          float(gw2.lockin_cfg["messages"]["ctl"].startswith("controller: refused")
+                and "demodulator" in gw2.lockin_cfg["messages"]["demod"]), 1.0, 0)
+    await gw2._lockin_message({"type": "lockin", "action": "pll_set", "index": 1, "settings": {"bandwidth": -3.0}})
+    check("a refused PLL setting is not stored (Hz)", gw2.lockin_cfg["plls"][1]["bandwidth"], 10.0, 0)
+
+
+async def run_invalid():
+    """A tone request with an empty field is answered, not dropped (usability review 2.8)."""
+    gw = gateway.Gateway(30.0)
+    sent = stand_in(gw)
+    print("invalid requests")
+    await gw._tone({"type": "tone", "on": True, "freq_hz": None, "dbfs": -20.0, "channels": 0})
+    check("a tone with an empty frequency is not sent to the engine (count)", float(len(sent)), 0.0, 0)
+    check("and the tone's message says why (1 = yes)", float("not a number" in gw.tone["message"]), 1.0, 0)
+
+
 def main():
     asyncio.run(run())
+    asyncio.run(run_lockin())
+    asyncio.run(run_invalid())
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
     return 1 if FAILED else 0
 

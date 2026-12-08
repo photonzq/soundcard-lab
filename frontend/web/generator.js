@@ -49,6 +49,16 @@ function esc(t) {
     return String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
 }
 
+// What an engine or gateway reply about a block is: "error" (refused), "warning" (taken with a reservation, or a
+// source that ended), or null (a plain confirmation, not shown).
+function replyKind(text) {
+    const t = text || "";
+    if (!t) return null;
+    if (/refused|out of range|no engine|not a number|using the output|failed|no output|full|no such/i.test(t)) return "error";
+    if (/level limit|bursts kept|continuously|ended|not play/i.test(t)) return "warning";
+    return null;
+}
+
 function cell(v, digits) {
     return v === null || v === undefined ? "-" : fixedText(Number(v), digits);
 }
@@ -271,10 +281,18 @@ function showDiagram(m) {
     drawWires();
     const playing = [];
     for (let i = 0; i <= SOURCES; i++) if (plays(i)) playing.push(rowName(i));
-    const msgs = m.sources.map((s, k) => s.message ? `Source ${k + 1}: ${s.message}.` : "").filter(x => x);
-    if (m.tone.message) msgs.unshift(`Tone: ${m.tone.message}.`);
-    $("diag-state").textContent = (note ? note + " " : "") +
-        (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.") + (msgs.length ? " " + msgs.join(" ") : "");
+    // the engine's replies that say something: a refusal in the error colour, a warning in the caution colour; plain
+    // confirmations ("tone set", "source off", ...) are left out (usability review 2.6)
+    const replies = [["Tone", m.tone.message], ...m.sources.map((s, k) => [`Source ${k + 1}`, s.message])]
+        .map(([who, text]) => [who, text, replyKind(text)]).filter(([, , kind]) => kind);
+    const line = $("diag-state");
+    line.textContent = (note ? note + " " : "") + (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.");
+    for (const [who, text, kind] of replies) {
+        const sp = document.createElement("span");
+        sp.className = kind === "error" ? "status-error" : "status-warning";
+        sp.textContent = ` ${who}: ${text}.`;
+        line.append(sp);
+    }
     if (m.output) {
         $("out-sum").textContent = `Output stream: ${m.output.device}, ${m.output.state}`;
         $("out-counters-msg").textContent = m.counters_message || "";
@@ -306,6 +324,41 @@ function loadSource(k) {
 }
 
 // The settings of the dialog's fields; the outputs are left out, as the diagram's crossings set them.
+// Number fields left empty or outside their min and max: their labels, so that the page names what to correct instead
+// of sending nothing or a default (usability review 2.8). Hidden and disabled fields do not count.
+function badFields(ids) {
+    const label = id => {
+        const l = document.querySelector ? document.querySelector(`label[for="${id}"]`) : null;
+        return (l && l.textContent && l.textContent.trim()) || id;
+    };
+    return ids.filter(id => {
+        const el = $(id);
+        if (!el || el.hidden || el.disabled) return false;
+        if (String(el.value).trim() === "" || !Number.isFinite(parseFloat(el.value))) return true;
+        return typeof el.checkValidity === "function" && !el.checkValidity();
+    }).map(label);
+}
+
+function fieldNote(id, bad) {
+    $(id).textContent = bad.length ? `Enter a valid value for: ${bad.join(", ")}.` : "";
+    $(id).className = "small" + (bad.length ? " status-error" : "");
+    return bad.length === 0;
+}
+
+// The source dialog's number fields, checked before anything is sent; and a note when the multitone list holds more
+// than the four tones the engine plays.
+const DIALOG_NUM = ["d-freq", "d-freq2", "d-level", "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat",
+                    "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon"];
+function dialogOk() {
+    if (!fieldNote("d-msg", badFields(DIALOG_NUM))) return false;
+    const n = $("d-tones").value.split(/[\s,;]+/).filter(x => x).length;
+    if ($("d-kind").value === "multitone" && n > 4) {
+        $("d-msg").textContent = `Only the first four of the ${n} tones are played.`;
+        $("d-msg").className = "small status-warning";
+    }
+    return true;
+}
+
 function dialogMessage() {
     const kind = $("d-kind").value, sub = SUB_FIELD[kind];
     const level = num("d-level", -20);
@@ -593,13 +646,13 @@ $("d-kind").addEventListener("change", () => { showFields("kind", $("d-kind").va
 // keeps it for its next start, and the diagram shows it.
 ["d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-tones", "d-level", "d-value", "d-duty",
  "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp"].forEach(id =>
-    $(id).addEventListener("change", () => send(dialogMessage())));
+    $(id).addEventListener("change", () => { if (dialogOk()) send(dialogMessage()); }));
 $("d-start").addEventListener("click", () => {
     const s = state.sources[editing];
     if (s.on || s.playing) send({type: "source", slot: editing, on: false});
-    else send(Object.assign(dialogMessage(), {on: true}));
+    else if (dialogOk()) send(Object.assign(dialogMessage(), {on: true}));
 });
-$("d-burst").addEventListener("click", () => send(Object.assign(dialogMessage(), {burst: true})));
+$("d-burst").addEventListener("click", () => { if (dialogOk()) send(Object.assign(dialogMessage(), {burst: true})); });
 $("d-close").addEventListener("click", () => $("src-dialog").close());
 ["src-dialog", "tone-dialog"].forEach(id => $(id).addEventListener("keydown", e => {
     if (e.key === "Escape") $(id).close();  // a dialog that is not modal has no Escape of its own

@@ -291,6 +291,13 @@ console.log("readings");
 A.deliver({type: "state", status: "engine running", level: "ok"});
 check("the gateway's status is shown in its colour (1 = yes)",
       A.byId("status").textContent === "engine running" && A.byId("status").className === "status-ok" ? 1 : 0, 1, 0);
+A.deliver({type: "state", status: "engine running", level: "ok", meters_message: "interval refused: no meters",
+           meters_interval: 0.5});
+check("a refused interval shows in the toolbar in the error colour (1 = yes)",
+      A.byId("mt-msg").textContent === "interval refused: no meters" && /status-error/.test(A.byId("mt-msg").className)
+      ? 1 : 0, 1, 0);
+check("the interval select shows the interval in force (s)", parseFloat(A.byId("mt-interval").value), 0.5, 0);
+A.deliver({type: "state", status: "engine running", level: "ok", meters_message: "", meters_interval: 0.1});
 A.deliver(metersMsg());
 const [rms, level, pkpk, pf] = A.panels();
 check("the first meters message gives each trace one value (RMS of the 0.5 sine, dBFS)",
@@ -439,7 +446,9 @@ check("its remove button takes the trace away", nTraces(), 2, 0);
 check("and the stored layout follows (1 = two traces stored)",
       JSON.parse(store["scm.meters.v1"]).trend.traces.length === 2 ? 1 : 0, 1, 0);
 const crestPanel = A.panels().find(p => titleOf(p) === "Ch 1 · Crest factor");
+A.byId("mt-trend-box").open = false;  // folded: the panel's button opens it, so that its answer is seen
 crestPanel.querySelector('[data-act="trend"]').fire("click");
+check("a panel's Add to trend opens the folded trend box (1 = open)", A.byId("mt-trend-box").open ? 1 : 0, 1, 0);
 check("a panel's Add to trend adds its reading in its unit (1 = crest factor in dB)",
       A.ev("trend.traces[2].reading + ' ' + trend.traces[2].unit") === "crest dB" ? 1 : 0, 1, 0);
 addTraceVia(0, "level", "dBFS", "z", "f");

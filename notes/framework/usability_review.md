@@ -88,8 +88,30 @@ of FS peak per second or none.
 
 ## 2. Replies and refusals that never reach the user
 
-When the engine or the gateway refuses a setting, the page usually keeps showing the value the user typed. Each item
-below hides a refusal or an important state.
+When the engine or the gateway refused a setting, the page usually kept showing the value the user typed. All nine
+items are fixed; the rule they now follow is written in `interfaces.md` Section 8.3, and the checks are in
+`page_logic_check.js`, `generator_page_check.js`, `meters_page_check.js` and `gateway_actions_check.py`. What was
+done for each item:
+
+- **2.1:** the scope's and the spectrum's replies show under their panels, and their fields and the band follow the
+  gateway's values.
+- **2.2 and 2.3:** the lock-in keeps one reply per panel, and the selected demodulator's ENBW and settling time stay
+  beside its time constant. A refused setting is no longer stored.
+- **2.4:** the meters' refused interval or reset shows in the toolbar, and the interval select shows the interval in
+  force.
+- **2.5:** a panel's Add to trend opens the folded trend box.
+- **2.6:** under the generator's diagram, only refusals (in the error colour) and warnings (in the caution colour)
+  are shown.
+- **2.7:** the FRA header shows the gateway's status, and the setup panel names the missing stream.
+- **2.8:** the pages name empty or invalid fields before sending, the generator dialog notes multitone tones beyond
+  four, and the gateway reports a request it cannot understand in the shared header.
+- **2.9:** the tone needs an output ticked, as sources do, and a playing tone keeps its last one. Cancelling an output
+  change resets the dropdowns. Refresh says what it found. Stop output names the gateway. The consent text for
+  Windows' enhancements reads as one sentence.
+
+The engine's own refusals still name no field ("settings out of range"); naming it would need a change of the
+engine's replies. The trigger drag was also fixed for a level outside the visible range (Section 8.3 of
+`interfaces.md`).
 
 1. **Main page:** the engine's replies to scope and spectrum settings ("scope settings out of range", "the trigger's
    tone does not play", "cross-spectrum settings out of range") are stored in `scope.message` and `spectrum.message`
