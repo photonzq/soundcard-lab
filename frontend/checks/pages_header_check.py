@@ -1,6 +1,6 @@
-"""The shared header on the four pages (notes/framework/interfaces.md, Section 8.2): loads /, /generator, /lockin and
-/fra in a headless Microsoft Edge against the engine and the gateway (page_render_check.py's start-up, with its run()
-replaced), and checks on each page that the five links are there with the page's own marked, that Stop output sits to
+"""The shared header on the five pages (notes/framework/interfaces.md, Section 8.3): loads /, /generator, /lockin, /fra
+and /files in a headless Microsoft Edge against the engine and the gateway (page_render_check.py's start-up, with its run()
+replaced), and checks on each page that the six links are there with the page's own marked, that Stop output sits to
 their right, that the header's indicators exist, and that no JavaScript error occurs; saves a screenshot of each page.
 With --silent the engine opens no output and nothing is played (the FRA page then waits for the audio streams).
 
@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import page_render_check as prc  # noqa: E402
 from aiohttp import ClientSession  # noqa: E402
 
-PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "Lock-in"), ("/fra", "FRA")]
+PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "Lock-in"), ("/fra", "FRA"), ("/files", "Files")]
 
 
 async def run(args, out):
@@ -47,8 +47,8 @@ async def run(args, out):
                 " stopRight: document.querySelector('.stop-engine').getBoundingClientRect().left >"
                 "  document.querySelector('.page-links').getBoundingClientRect().right,"
                 " badges: ['hdr-output', 'hdr-clip-in', 'hdr-clip-out'].every(i => !!document.getElementById(i))})"))
-            prc.check(f"{path}: five links, '{name}' marked, Stop at the right, indicators present",
-                      len(h["links"]) == 5 and h["current"] == name and h["stopRight"] and h["badges"], json.dumps(h))
+            prc.check(f"{path}: six links, '{name}' marked, Stop at the right, indicators present",
+                      len(h["links"]) == 6 and h["current"] == name and h["stopRight"] and h["badges"], json.dumps(h))
             prc.check(f"{path}: no JavaScript errors", len(cdp.errors) == n_err, "; ".join(cdp.errors[n_err:n_err + 3]))
             await cdp.shot(out / f"header{path.replace('/', '_') if path != '/' else '_main'}.png")
         task.cancel()

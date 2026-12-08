@@ -1,0 +1,324 @@
+"""The gateway's side of the Files page (notes/framework/interfaces.md, Section 8.2): the measurement results as traces,
+CSV downloads of each, snapshots and their history, and the data folder's listing, downloads (single files, a zip of a
+recording or a snapshot, a recording's WAV export) and deletions.
+
+It reads the gateway's own results (the engine's scope and spectrum or the reference code's, the readout's
+measurements, the generator page's preview, the frequency response, the lock-in's snapshot), so it lives beside the
+gateway and is created by it: `FilesService(gateway)`. The data folder is the recorder's folder."""
+import asyncio
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+from aiohttp import web
+
+from recorder import export as X
+from scm_client import datafiles as DF
+from scm_client import layout as L
+from scm_client.reader import copy_range
+
+TRACES = ("scope", "spectrum", "measurements", "out_scope", "out_spectrum", "fra", "lockin")
+WINDOW_NAMES = {0: "rect", 1: "hann", 2: "blackmanharris", 3: "flattop", 4: "blackmanharris7"}
+FRA_COLUMNS = ["frequency_hz", "gain_db", "phase_deg", "h2_gain_db", "h2_phase_deg", "coherence"]
+WAVEFORM_ROWS = [("mean", "DC", "FS"), ("rms", "RMS", "FS"), ("rms_dbfs", "RMS", "dBFS"), ("ac_rms", "AC RMS", "FS"),
+                 ("max", "maximum", "FS"), ("min", "minimum", "FS"), ("pp", "peak to peak", "FS"),
+                 ("crest", "crest factor", ""), ("freq_hz", "frequency", "Hz")]
+SPECTRUM_ROWS = [("f1_hz", "fundamental", "Hz"), ("level_dbfs", "fundamental level", "dBFS"), ("thd_pct", "THD", "%"),
+                 ("thd_db", "THD", "dB"), ("thdn_pct", "THD+N", "%"), ("thdn_db", "THD+N", "dB"),
+                 ("sinad_db", "SINAD", "dB"), ("snr_db", "SNR", "dB"), ("enob", "ENOB", "bits"),
+                 ("noise_dbfs", "noise in band", "dBFS"), ("noise_density_db", "noise density", "dB re FS^2/Hz")]
+
+
+def _chan(n, prefix="ch"):
+    return [f"{prefix}{c + 1}" for c in range(n)]
+
+
+class FilesService:
+    def __init__(self, gw):
+        self.gw = gw
+        self.history = DF.History()
+        self.message, self.level = "", "ok"
+
+    @property
+    def folder(self):
+        return Path(self.gw.recordings.cfg["dir"])
+
+    def _say(self, text, level="ok"):
+        self.message, self.level = text, level
+
+    # ---- the results as traces ----------------------------------------------------------------------------------
+
+    def _scope(self):
+        gw = self.gw
+        if gw.results is not None:
+            r = gw.scope_res
+            if r is None or gw.stream is None:
+                return None
+            x = copy_range(gw.stream, int(r.first_index), int(r.end_index))
+            if x is None:
+                return None
+            rate, x0 = gw.stream.rate, float(r.x0)
+            info = {"source": "engine", "first_index": int(r.first_index), "triggered": bool(r.flag_set & L.RESF_TRIGGERED)}
+        else:
+            sc = gw.scope
+            if sc is None or sc.last_raw is None or sc.last is None:
+                return None
+            x, x0, rate = sc.last_raw, float(sc.last[0]), sc.rate
+            info = {"source": "gateway", "triggered": bool(sc.triggered)}
+        info.update(sample_rate=rate, settings=dict(gw.scope_cfg))
+        return {"kind": "time", "title": "Scope: the input's samples of the trace shown, time from the trigger",
+                "unit": "FS", "x0": x0, "dx": 1.0 / rate, "columns": _chan(x.shape[1]),
+                "values": np.asarray(x, dtype=np.float64).T, "info": info}
+
+    def _spectrum(self):
+        gw = self.gw
+        if gw.results is not None:
+            r = gw.spec_res
+            if r is None:
+                return None
+            v, cross = np.asarray(r.values, dtype=np.float64), bool(r.flag_set & L.RESF_CROSS)
+            x0, dx = float(r.x0), float(r.dx)
+            info = {"source": "engine", "nfft": int(r.nfft), "window": WINDOW_NAMES.get(int(r.window), str(r.window)),
+                    "segments": int(r.segments), "enbw_bins": float(r.enbw_bins), "sample_rate": float(r.sample_rate)}
+        else:
+            sp = gw.spectrum
+            if sp is None:
+                return None
+            db, cross = sp.dbfs()
+            if db is None:
+                return None
+            v, x0, dx = np.asarray(db, dtype=np.float64), 0.0, sp.rate / sp.nfft
+            info = {"source": "gateway", "nfft": sp.nfft, "window": sp.window_kind, "segments": sp.segments,
+                    "enbw_bins": float(sp.enbw_bins), "sample_rate": sp.rate}
+        info["settings"] = dict(gw.spec_cfg)
+        cols = _chan(v.shape[0] - (1 if cross else 0)) + (["cross"] if cross else [])
+        return {"kind": "frequency", "title": "Spectrum: one-sided power of the input in dBFS (a full-scale sine reads "
+                "0 dBFS); a cross row holds the cross-spectrum of the pair; -300 stands for a value that is not positive",
+                "unit": "dBFS", "x0": x0, "dx": dx, "columns": cols, "values": v, "info": info}
+
+    def _measurements(self):
+        m = json.loads(self.gw._readout()).get("measurements", {})
+        w, s = m.get("waveform") or [], m.get("spectrum") or []
+        n = max(len(w), len(s))
+        if n == 0:
+            return None
+        rows = []
+        for key, name, unit in WAVEFORM_ROWS:
+            rows.append([f"{name} ({unit})" if unit else name] + [(w[c] or {}).get(key) if c < len(w) else None
+                                                                  for c in range(n)])
+        for key, name, unit in SPECTRUM_ROWS:
+            rows.append([f"{name} ({unit})"] + [(s[c] or {}).get(key) if c < len(s) and s[c] else None
+                                                for c in range(n)])
+        for k in range(2, 11):
+            rows.append([f"H{k} (dBc)"] + [next((h["dbc"] for h in (s[c] or {}).get("harmonics", []) if h["n"] == k), None)
+                                          if c < len(s) and s[c] else None for c in range(n)])
+        return {"kind": "table", "title": "Measurements of the input (interfaces.md, Section 18)", "unit": "",
+                "columns": ["quantity"] + _chan(n), "rows": rows, "info": {"band": dict(self.gw.meas_cfg)}}
+
+    def _out_scope(self):
+        mon = self.gw.outmon
+        if mon is None or mon.scope.last_raw is None or mon.scope.last is None:
+            return None
+        x = mon.scope.last_raw
+        return {"kind": "time", "title": "Output: the samples given to the output device, time from the preview's "
+                "trigger", "unit": "FS", "x0": float(mon.scope.last[0]), "dx": 1.0 / mon.rate,
+                "columns": _chan(x.shape[1], "out"), "values": np.asarray(x, dtype=np.float64).T,
+                "info": {"sample_rate": mon.rate, "settings": dict(self.gw.prev_cfg)}}
+
+    def _out_spectrum(self):
+        mon = self.gw.outmon
+        if mon is None:
+            return None
+        db, _ = mon.spectrum.dbfs()
+        if db is None:
+            return None
+        return {"kind": "frequency", "title": "Output spectrum in dBFS", "unit": "dBFS", "x0": 0.0,
+                "dx": mon.rate / mon.spectrum.nfft, "columns": _chan(db.shape[0], "out"),
+                "values": np.asarray(db, dtype=np.float64),
+                "info": {"sample_rate": mon.rate, "nfft": mon.spectrum.nfft, "window": mon.spectrum.window_kind,
+                         "segments": mon.spectrum.segments, "settings": dict(self.gw.prev_cfg)}}
+
+    def _fra(self):
+        if self.gw.fra_result is None:
+            return None
+        r = json.loads(self.gw.fra_result)
+        rows = [list(p) for p in zip(*r["rows"])]
+        info = {k: v for k, v in r.items() if k not in ("rows", "type")}
+        return {"kind": "table", "title": "Frequency response: frequency, gain and phase (H1 in two-channel mode), H2, "
+                "coherence; empty where the engine has no value", "unit": "", "columns": FRA_COLUMNS[:len(r["rows"])],
+                "rows": rows, "info": info}
+
+    def _lockin(self):
+        gw = self.gw
+        if gw.results is None or "lockin" not in gw.results.slots:
+            return None
+        snap = gw.lockin.read_snapshot(gw.results)
+        if not snap:
+            return None
+        demods = snap.get("demods") or []
+        if not demods:
+            return None
+        keys = [k for k in demods[0].keys() if not isinstance(demods[0][k], (dict, list))]
+        rows = [[d.get(k) for k in keys] for d in demods]
+        return {"kind": "table", "title": "Lock-in: the newest snapshot of the eight demodulators (interfaces.md, "
+                "Section 16.3)", "unit": "FS rms, rad", "columns": keys, "rows": rows,
+                "info": {"plls": snap.get("plls"), "rate": snap.get("rate")}}
+
+    def traces(self, keys=TRACES):
+        out = {}
+        for k in keys:
+            try:
+                t = getattr(self, "_" + k)()
+            except (ValueError, KeyError, TypeError, AttributeError):
+                t = None
+            if t is not None:
+                out[k] = t
+        return out
+
+    # ---- messages from the page ------------------------------------------------------------------------------------
+
+    def state(self):
+        s = self.history.state()
+        s.update(message=self.message, level=self.level, available=sorted(self.traces_available()))
+        return s
+
+    def traces_available(self):
+        """The traces a CSV can be made of now (cheap tests only: no copying)."""
+        gw, out = self.gw, set()
+        if (gw.scope_res is not None) if gw.results is not None else (gw.scope is not None and gw.scope.last_raw is not None):
+            out.add("scope")
+        if (gw.spec_res is not None) if gw.results is not None else (gw.spectrum is not None and gw.spectrum.segments):
+            out.add("spectrum")
+            out.add("measurements")
+        if gw.outmon is not None:
+            out.update(("out_scope", "out_spectrum"))
+        if gw.fra_result is not None:
+            out.add("fra")
+        if gw.results is not None and "lockin" in gw.results.slots:
+            out.add("lockin")
+        return out
+
+    async def handle(self, m):
+        action = m.get("action")
+        h = self.history
+        try:
+            if action == "snapshot":
+                st = json.loads(self.gw._state_message())
+                st.pop("events", None)
+                item = h.add(st, self.traces())
+                if not item["snap"]["traces"]:
+                    h.discard(item["id"])
+                    self._say("Nothing to take: no trace has arrived yet.", "error")
+                    return
+                text = f"Took {item['snap']['name']} ({', '.join(sorted(item['snap']['traces']))})"
+                if h.autosave:
+                    d = h.save(self.folder, item)
+                    text += f", saved to {d}"
+                self._say(text + ".")
+            elif action == "save":
+                item = h.find(m.get("id", -1))
+                if item is None:
+                    self._say("That snapshot is no longer in the history.", "error")
+                    return
+                self._say(f"Saved {item['snap']['name']} to {h.save(self.folder, item)}.")
+            elif action == "save_all":
+                n = 0
+                for item in list(h.items):
+                    if not item["saved"]:
+                        h.save(self.folder, item)
+                        n += 1
+                self._say(f"Saved {n} snapshot{'s' if n != 1 else ''}.")
+            elif action == "discard":
+                self._say("Discarded." if h.discard(m.get("id", -1)) else "That snapshot is no longer in the history.")
+            elif action == "options":
+                if "autosave" in m:
+                    h.autosave = bool(m["autosave"])
+                if isinstance(m.get("formats"), list):
+                    f = [x for x in m["formats"] if x in DF.FORMATS and (x != "hdf5" or DF.h5py is not None)]
+                    h.formats = f or ["csv"]
+            elif action == "delete_recording":
+                running = {r["name"] for r in self.gw.recordings.running() if r["alive"]}
+                n = DF.delete_recording(self.folder, m.get("name", ""), running)
+                self._say(f"Deleted recording {m.get('name')} ({n} files).")
+            elif action == "delete_snapshot":
+                DF.delete_snapshot(self.folder, m.get("name", ""))
+                self._say(f"Deleted snapshot {m.get('name')}.")
+        except (OSError, ValueError) as e:
+            self._say(str(e), "error")
+
+    # ---- HTTP: listing and downloads ---------------------------------------------------------------------------------
+
+    def add_routes(self, app, web_dir):
+        async def page(request):
+            return web.FileResponse(web_dir / "files.html", headers={"Cache-Control": "no-store"})
+
+        async def files(request):
+            running = {r["name"] for r in self.gw.recordings.running() if r["alive"]}
+            return web.json_response(DF.listing(self.folder, running), headers={"Cache-Control": "no-store"})
+
+        def attachment(name):
+            return {"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"}
+
+        async def trace(request):
+            key = request.match_info["key"]
+            if key not in TRACES:
+                raise web.HTTPNotFound(text=f"no trace {key}")
+            t = self.traces((key,)).get(key)
+            if t is None:
+                raise web.HTTPNotFound(text=f"no {key} result yet")
+            name = f"{key}-{time.strftime('%Y%m%d-%H%M%S')}.csv"
+            return web.Response(text=DF.trace_csv(t), content_type="text/csv", headers=attachment(name))
+
+        async def download(request):
+            p = DF.inside(self.folder, request.match_info["rel"])
+            if p is None or not p.is_file():
+                raise web.HTTPNotFound(text="no such file in the data folder")
+            return web.FileResponse(p, headers=attachment(p.name))
+
+        async def zipped(request):
+            what, name = request.match_info["what"], request.match_info["name"]
+            if what == "recording":
+                paths = [(p, p.name) for p in DF.recording_files(self.folder, name)]
+            elif what == "snapshot":
+                d = DF.inside(self.folder, f"snapshots/{name}")
+                paths = [(p, f"{name}/{p.name}") for p in sorted(d.iterdir()) if p.is_file()] if d and d.is_dir() else []
+            else:
+                paths = []
+            if not paths:
+                raise web.HTTPNotFound(text=f"no {what} {name} in the data folder")
+            resp = web.StreamResponse(headers=attachment(f"{name}.zip"))
+            resp.content_type = "application/zip"
+            await resp.prepare(request)
+            async for chunk in DF.zip_chunks(paths, asyncio.get_running_loop()):
+                await resp.write(chunk)
+            await resp.write_eof()
+            return resp
+
+        async def wav(request):
+            """A recording's stream as WAV (RF64 past 4 GB), exported first if it has not been."""
+            side = DF.inside(self.folder, request.match_info["sidecar"])
+            m = DF.STREAM_RE.match(side.name) if side else None
+            if side is None or not side.is_file() or not m or m["ext"] != "json":
+                raise web.HTTPNotFound(text="no such recording in the data folder")
+            meta = json.loads(side.read_text(encoding="utf-8"))
+            if meta.get("phase") != "ended":
+                raise web.HTTPConflict(text="the recording has not ended")
+            out = side.with_name(meta["files"]["samples"]).with_suffix(".wav")
+            if not out.exists():
+                await asyncio.get_running_loop().run_in_executor(None, X.export, str(side), None, "auto")
+            return web.FileResponse(out, headers=attachment(out.name))
+
+        async def snapshot(request):
+            """The Snapshot buttons of the pages (save.js): take one, and answer with the message."""
+            await self.handle({"action": "snapshot"})
+            self.gw.state_dirty = True
+            return web.json_response({"message": self.message, "level": self.level})
+
+        app.router.add_post("/api/snapshot", snapshot)
+        app.router.add_get("/files", page)
+        app.router.add_get("/api/files", files)
+        app.router.add_get(r"/api/trace/{key}.csv", trace)
+        app.router.add_get(r"/api/download/{rel:.+}", download)
+        app.router.add_get(r"/api/zip/{what}/{name}", zipped)
+        app.router.add_get(r"/api/wav/{sidecar}", wav)

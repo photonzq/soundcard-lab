@@ -31,6 +31,7 @@ from scm_client.monitor import OutputMonitor
 from scm_client.processing import (AVERAGE_MODES, CROSS_KINDS, LENGTHS, LOBE_HALF_WIDTH, WINDOWS, Scope, Spectrogram,
                                    Spectrum, hop_from_overlap, segments_for_seconds, snap_to_fft_bin, window_enbw_bins)
 from scm_client.reader import StreamReader, copy_range
+from scm_client.filesweb import FilesService
 from scm_client.recordings import Recordings
 from scm_client.results import ResultsMapping
 
@@ -187,6 +188,7 @@ class Gateway:
         self.sources = [_source_defaults() for _ in range(SOURCE_SLOTS)]
         self.source_playing = 0
         self.recordings = Recordings()  # the recorder processes (scm_client.recordings, interfaces.md Section 15.5)
+        self.files = FilesService(self)  # the Files page: snapshots, downloads (scm_client.filesweb, Section 8.2)
         # The generator page's preview of the output (scm_client.monitor): open only while a page shows it.
         self.prev_cfg = {"span": 0.005, "trigger": "auto", "channel": 0, "level": 0.0, "nfft": 8192,
                          "window": "blackmanharris7", "average": 0, "pixels": 1000}
@@ -726,7 +728,7 @@ class Gateway:
              "engine": None, "input": None, "output": None, "tone": self.tone, "scope": dict(self.scope_cfg),
              "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "measure": dict(self.meas_cfg),
              "sources": sources, "engine_live": self.results is not None, "preview": dict(self.prev_cfg),
-             "record": self.recordings.state(),
+             "record": self.recordings.state(), "files": self.files.state(),
              "lockin": self.lockin_cfg, "fra_available": self.results is not None and "fra" in self.results.slots, "fra_phase": self.fra_phase,
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "input_message": self.input_message, "output_message": self.output_message,
@@ -1015,6 +1017,8 @@ class Gateway:
             self._preview_message(m)
         elif kind == "record":
             await self.recordings.handle(m, self._spawn)
+        elif kind == "files":
+            await self.files.handle(m)
         elif kind == "spectrum":
             await self._spectrum_message(m)
         elif kind == "measure":
@@ -1488,6 +1492,7 @@ def make_app(gw):
     app = web.Application(middlewares=[no_cache])
     app.router.add_get("/", index)
     app.router.add_get("/generator", generator)
+    gw.files.add_routes(app, WEB)  # /files, /api/files, /api/trace, /api/download, /api/zip, /api/wav
     app.router.add_get("/lockin", lockin_page)
     app.router.add_get("/fra", fra_page)
     app.router.add_post("/stop", stop_control)

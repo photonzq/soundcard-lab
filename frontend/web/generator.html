@@ -17,6 +17,7 @@
         <a href="/lockin" target="scm-lockin">Lock-in</a>
         <a href="/fra" target="scm-fra">FRA</a>
         <a href="/meters" target="scm-meters">Meters</a>
+        <a href="/files" target="scm-files">Files</a>
     </nav>
     <div class="header-end">
         <span id="hdr-output" class="small accent-text" role="status" hidden></span>
@@ -38,11 +39,11 @@
     </section>
     <section class="plots">
         <div class="panel plot">
-            <div class="plot-head"><h2>Output in time</h2><span id="pt-info" class="small"></span><label class="small" style="margin-left: auto"><input id="pv-fullscale" type="checkbox"> ±1 FS</label></div>
+            <div class="plot-head"><h2>Output in time</h2><span id="pt-info" class="small"></span><label class="small" style="margin-left: auto"><input id="pv-fullscale" type="checkbox"> ±1 FS</label><a class="small" href="/api/trace/out_scope.csv" download title="The output's samples of the trace shown, with the settings">Save CSV</a></div>
             <canvas id="ptime"></canvas>
         </div>
         <div class="panel plot">
-            <div class="plot-head"><h2>Output spectrum</h2><span id="pf-info" class="small"></span></div>
+            <div class="plot-head"><h2>Output spectrum</h2><span id="pf-info" class="small"></span><a class="small" style="margin-left: auto" href="/api/trace/out_spectrum.csv" download title="The output spectrum shown, with the settings">Save CSV</a></div>
             <canvas id="pfreq"></canvas>
         </div>
         <div class="panel">
@@ -118,6 +119,8 @@
                     </select>
                 </div>
             </details>
+            <div class="buttons" style="margin-top: 8px"><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
+            <p class="small" data-snapshot-msg></p>
             <p id="pv-meas-note" class="small"></p>
             <table class="counters" id="pv-table"></table>
         </div>
@@ -234,6 +237,7 @@
 </dialog>
 <script src="/static/plot.js"></script>
 <script src="/static/generator.js"></script>
+<script src="/static/save.js"></script>
 <script src="/static/header.js"></script>
 </body>
 </html>

@@ -1,0 +1,219 @@
+"""Checks of the Files page's gateway side (frontend/scm_client/datafiles.py and filesweb.py) without the engine,
+the browser or sound. The gateway object is made but its loop is not started, so it cannot attach to an engine that
+another program runs; its scope and spectrum are fed a synthetic sine, and its data folder is a temporary folder with
+a stand-in recording. The HTTP routes are called through aiohttp's test server. Each check prints its value, the
+reference, the error and the tolerance.
+
+    python frontend/checks/files_check.py"""
+import asyncio
+import io
+import json
+import struct
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+import numpy as np
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+from yarl import URL
+
+FRONTEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(FRONTEND))
+import gateway  # noqa: E402
+from scm_client import datafiles as DF  # noqa: E402
+from scm_client.processing import Scope, Spectrum  # noqa: E402
+
+FAILED = []
+RATE = 48000
+
+
+def check(name, value, reference, tolerance):
+    err = abs(value - reference)
+    ok = err <= tolerance
+    if not ok:
+        FAILED.append(name)
+    print(f"  {'ok  ' if ok else 'FAIL'} {name}: value {value:.6g}, reference {reference:.6g}, error {err:.3g}, "
+          f"tolerance {tolerance:.3g}")
+
+
+def csv_values(text):
+    """The numbers of a trace CSV: (header line, array of the data lines)."""
+    lines = [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
+    rows = [[float(v) if v else np.nan for v in ln.split(",")] for ln in lines[1:]]
+    return lines[0], np.array(rows)
+
+
+def fake_recording(folder, name, frames=48000, channels=2):
+    x = (0.25 * np.sin(2 * np.pi * 1000 * np.arange(frames) / RATE)).astype("<f4")
+    data = np.repeat(x[:, None], channels, axis=1)
+    (folder / f"{name}_input.f32").write_bytes(data.tobytes())
+    (folder / f"{name}_input.blocks").write_bytes(bytes(64))
+    (folder / f"{name}.log").write_text("recording input\n", encoding="utf-8")
+    side = {"phase": "ended", "started_utc": "2026-12-08T10:00:00Z", "stream": {"direction": "input", "device": "x"},
+            "sample_rate": RATE, "channels": channels, "files": {"samples": f"{name}_input.f32",
+                                                                   "blocks": f"{name}_input.blocks"},
+            "ended": "complete", "frames": frames, "frames_missed": 0}
+    (folder / f"{name}_input.json").write_text(json.dumps(side), encoding="utf-8")
+    return data
+
+
+async def run(tmp):
+    print("names inside the data folder")
+    for rel, ok in (("a.csv", True), ("snapshots/s1/scope.csv", True), ("../a.csv", False), ("a/../../b", False),
+                    ("C:/x", False), ("a\\b", False), ("", False), ("/etc", False)):
+        check(f"{rel!r} {'accepted' if ok else 'refused'} (1 = as expected)", float((DF.inside(tmp, rel) is not None) == ok),
+              1.0, 0)
+
+    print("the gateway's results as traces")
+    gw = gateway.Gateway(30.0)  # its loop (pump) is not started: no engine is looked for
+    gw.recordings.cfg["dir"] = str(tmp)
+    t = np.arange(RATE) / RATE
+    x = np.stack([0.5 * np.sin(2 * np.pi * 1000 * t), 0.1 * np.sin(2 * np.pi * 3000 * t)], axis=1).astype(np.float32)
+    gw.scope = Scope(RATE, 2)
+    gw.scope.configure(span=0.005, mode="auto", level=0.0, channel=0, slope="rising", position=0.1)
+    gw.scope.feed(0, x, [(0, len(x), True)])
+    gw.scope.trace(1000)
+    gw.spectrum = Spectrum(RATE, 2)
+    gw.spectrum.configure(nfft=8192, window_kind="blackmanharris7", mode="linear", length_by="unbounded")
+    gw.spectrum.feed(0, x, [(0, len(x), True)])
+    fs = gw.files
+    check("traces available now: scope, spectrum, measurements",
+          len(fs.traces_available() & {"scope", "spectrum", "measurements"}), 3, 0)
+    rec = fake_recording(tmp, "take-1")
+
+    app = web.Application()
+    fs.add_routes(app, FRONTEND / "web")
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    try:
+        print("CSV of the current results")
+        r = await client.get("/api/trace/scope.csv")
+        head, v = csv_values(await r.text())
+        check("scope.csv: HTTP status", r.status, 200, 0)
+        check("scope.csv: sent as a download (1 = attachment)",
+              float("attachment" in r.headers.get("Content-Disposition", "")), 1.0, 0)
+        check("scope.csv: columns time and two channels (1 = yes)", float(head == "time_s,ch1,ch2"), 1.0, 0)
+        check("scope.csv: 240 samples (5 ms)", len(v), 240, 0)
+        model = 0.5 * np.sin(2 * np.pi * 1000 * v[:, 0])
+        check("scope.csv: channel 1 is the sine on the trace's time axis (largest difference, FS)",
+              float(np.max(np.abs(v[:, 1] - model))), 0.0, 1e-5)
+        r = await client.get("/api/trace/spectrum.csv")
+        head, v = csv_values(await r.text())
+        k = int(round(1000 / (RATE / 8192)))
+        check("spectrum.csv: 4097 bins", len(v), 4097, 0)
+        check("spectrum.csv: frequency of bin 1 (Hz)", v[1, 0], RATE / 8192, 1e-9)
+        check("spectrum.csv: channel 1 near 1 kHz within 0.1 dB of the peak of a -6.02 dBFS sine's lobe (dBFS)",
+              float(np.max(v[k - 3:k + 4, 1])), 20 * np.log10(0.5), 1.0)
+        r = await client.get("/api/trace/measurements.csv")
+        text = await r.text()
+        check("measurements.csv: the fundamental row has 1 kHz on channel 1 (1 = yes)",
+              float(any(ln.startswith("fundamental (Hz),1000") or ln.startswith("fundamental (Hz),999.99")
+                        for ln in text.splitlines())), 1.0, 0)
+        r = await client.get("/api/trace/fra.csv")
+        check("fra.csv without a result: HTTP 404", r.status, 404, 0)
+        r = await client.get("/api/trace/secret.csv")
+        check("an unknown trace: HTTP 404", r.status, 404, 0)
+
+        print("snapshots")
+        r = await client.post("/api/snapshot")
+        m = await r.json()
+        check("a snapshot is taken and saved at once (1 = message says saved)", float("saved to" in m["message"]), 1.0, 0)
+        item = fs.history.items[-1]
+        d = Path(item["saved"])
+        names = sorted(p.name for p in d.iterdir())
+        check("its folder holds settings.json, one CSV per trace and snapshot.h5 (files)", len(names),
+              1 + len(item["snap"]["traces"]) + 1, 0)
+        import h5py
+        with h5py.File(d / "snapshot.h5", "r") as f:
+            hv = f["scope"]["values"][()]
+            settings = json.loads(f.attrs["settings_json"])
+        check("HDF5: the scope's values equal the trace's (largest difference)",
+              float(np.max(np.abs(hv - np.asarray(item["snap"]["traces"]["scope"]["values"])))), 0.0, 0)
+        check("HDF5: the settings carry the scope's span (s)", settings["scope"]["span"], gw.scope_cfg["span"], 0)
+        await fs.handle({"action": "options", "autosave": False, "formats": ["csv"]})
+        await fs.handle({"action": "snapshot"})
+        check("without autosave the snapshot stays in the history only (1 = not saved)",
+              float(fs.history.items[-1]["saved"] is None), 1.0, 0)
+        await fs.handle({"action": "save", "id": fs.history.items[-1]["id"]})
+        d2 = Path(fs.history.items[-1]["saved"])
+        check("saved later as CSV only (1 = no HDF5 file)", float(not (d2 / "snapshot.h5").exists()), 1.0, 0)
+        await fs.handle({"action": "snapshot"})
+        n = len(fs.history.items)
+        await fs.handle({"action": "discard", "id": fs.history.items[-1]["id"]})
+        check("discard removes it from the history", len(fs.history.items), n - 1, 0)
+
+        print("the folder's listing and downloads")
+        r = await client.get("/api/files")
+        lst = await r.json()
+        check("listing: one recording with one stream", len(lst["recordings"]) * 10 + len(lst["recordings"][0]["streams"]),
+              11, 0)
+        check("listing: its length (s)", lst["recordings"][0]["streams"][0]["seconds"], 1.0, 1e-12)
+        check("listing: the saved snapshots", len(lst["snapshots"]), 2, 0)
+        r = await client.get(f"/api/download/snapshots/{d.name}/scope.csv")
+        check("a snapshot's file downloads (HTTP status)", r.status, 200, 0)
+        # Paths that would leave the data folder once decoded (sent encoded, so that the client does not tidy them).
+        for bad in ("/api/download/..%2Ftake-1.log", "/api/download/%2E%2E%2F%2E%2E%2Fgateway.py",
+                    "/api/download/snapshots%2F%2E%2E%2F%2E%2E%2Fgateway.py", "/api/download/nofile.csv"):
+            r = await client.get(URL(bad, encoded=True))
+            check(f"{bad}: refused (HTTP 404)", r.status, 404, 0)
+        r = await client.get("/api/zip/recording/take-1")
+        z = zipfile.ZipFile(io.BytesIO(await r.read()))
+        check("the recording's zip holds its four files", len(z.namelist()), 4, 0)
+        check("its samples equal the recording's (1 = equal)",
+              float(z.read("take-1_input.f32") == rec.tobytes()), 1.0, 0)
+        r = await client.get(f"/api/zip/snapshot/{d.name}")
+        z = zipfile.ZipFile(io.BytesIO(await r.read()))
+        check("the snapshot's zip holds its files in a folder of its name (1 = yes)",
+              float(all(n.startswith(d.name + "/") for n in z.namelist()) and len(z.namelist()) == len(names)), 1.0, 0)
+        r = await client.get("/api/wav/take-1_input.json")
+        wav = await r.read()
+        check("WAV of the recording, exported on the way (HTTP status)", r.status, 200, 0)
+        check("its data chunk holds the frames (bytes)", struct.unpack_from("<I", wav, wav.find(b"data") + 4)[0],
+              rec.nbytes, 0)
+        check("the export is left beside the recording (1 = yes)", float((tmp / "take-1_input.wav").exists()), 1.0, 0)
+
+        print("a zip larger than its chunks")
+        big = tmp / "big_input.f32"
+        payload = np.random.default_rng(2).standard_normal(3_000_000).astype("<f4").tobytes()  # 12 MB
+        big.write_bytes(payload)
+        chunks = []
+        async for c in DF.zip_chunks([(big, big.name)], asyncio.get_running_loop()):
+            chunks.append(c)
+        z = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
+        check("12 MB in chunks of at most 1 MiB (chunks)", len(chunks), 12, 1)
+        check("read back equal (1 = equal)", float(z.read(big.name) == payload), 1.0, 0)
+        big.unlink()
+
+        print("deleting")
+        await fs.handle({"action": "delete_snapshot", "name": d2.name})
+        check("a snapshot is deleted (1 = gone)", float(not d2.exists()), 1.0, 0)
+        await fs.handle({"action": "delete_snapshot", "name": "../take-1"})
+        check("a name outside the snapshots is refused (1 = error, recording still there)",
+              float(fs.level == "error" and (tmp / "take-1_input.f32").exists()), 1.0, 0)
+        check("a recording that runs is not deleted (1 = refused)",
+              float(_refuses_running(tmp)), 1.0, 0)
+        await fs.handle({"action": "delete_recording", "name": "take-1"})
+        check("a recording is deleted with all its files (files left)", len(list(tmp.glob("take-1*"))), 0, 0)
+    finally:
+        await client.close()
+
+
+def _refuses_running(tmp):
+    try:
+        DF.delete_recording(tmp, "take-1", running_names={"take-1"})
+    except ValueError:
+        return (tmp / "take-1_input.f32").exists()
+    return False
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="scm-files-") as d:
+        asyncio.run(run(Path(d)))
+    print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

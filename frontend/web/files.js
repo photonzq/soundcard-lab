@@ -1,0 +1,169 @@
+// The Files page (notes/framework/interfaces.md, Section 8.2), after LabOne's File Manager and history lists: the
+// Record panel (record.js), the snapshots of the results with their history, links that download each current result
+// as CSV, and the data folder's recordings and snapshots with their downloads and Delete.
+//
+// The snapshots' history and options travel in the gateway's state (field `files`) and change with `files` messages;
+// the folder's contents come from GET /api/files, read every three seconds and after each change. Downloads are plain
+// links to the gateway (/api/trace, /api/download, /api/zip, /api/wav), so the browser saves them in its download
+// folder as it saves any file.
+"use strict";
+
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
+const TRACE_NAMES = {scope: "Scope (the input's samples)", spectrum: "Spectrum", measurements: "Measurements",
+                     out_scope: "Output trace (generator page)", out_spectrum: "Output spectrum (generator page)",
+                     fra: "Frequency response", lockin: "Lock-in demodulators"};
+let ws = null, fstate = null, optsSynced = false, listing = null;
+
+function send(m) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+}
+
+function size(b) {
+    if (b >= 1e9) return (b / 1e9).toFixed(2) + " GB";
+    if (b >= 1e6) return (b / 1e6).toFixed(1) + " MB";
+    if (b >= 1e3) return (b / 1e3).toFixed(0) + " kB";
+    return b + " B";
+}
+
+function link(href, text) {
+    return `<a href="${esc(href)}" download>${esc(text)}</a>`;
+}
+
+// ---- snapshots ------------------------------------------------------------------------------------------------------
+
+function sendOptions() {
+    const formats = [];
+    if ($("snap-csv").checked) formats.push("csv");
+    if ($("snap-h5").checked && !$("snap-h5").hidden) formats.push("hdf5");
+    send({type: "files", action: "options", autosave: $("snap-auto").checked, formats});
+}
+
+function optsSummary(f) {
+    const names = f.formats.map(x => x === "csv" ? "CSV" : "HDF5").join(" and ");
+    return `Saving: ${f.autosave ? "at once" : "when asked"}, as ${names || "CSV"}`;
+}
+
+function showFiles(f) {
+    fstate = f;
+    if (!optsSynced) {
+        $("snap-auto").checked = f.autosave;
+        $("snap-csv").checked = f.formats.includes("csv");
+        $("snap-h5").checked = f.formats.includes("hdf5");
+        $("snap-h5").hidden = $("snap-h5-label").hidden = !f.hdf5;  // HDF5 only where the gateway has h5py
+        optsSynced = true;
+    }
+    $("snap-opts-sum").textContent = optsSummary(f);
+    const msg = $("snap-msg");
+    msg.textContent = f.message || "";
+    msg.className = "small" + (f.level === "error" ? " status-error" : "");
+    const LINE = 'style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px"';
+    $("snap-list").innerHTML = f.items.map(s => {
+        const act = s.saved ? `<span class="small">saved</span>` :
+            `<span><button data-act="save" data-id="${s.id}">Save</button> <button data-act="discard" data-id="${s.id}">Discard</button></span>`;
+        const what = s.traces.map(t => t.key).join(", ");
+        return `<div ${LINE}><span>${esc(s.name)}</span>${act}</div><div class="small">${esc(what)}</div>`;
+    }).join("");
+    $("snap-save-all").hidden = !f.items.some(s => !s.saved);
+    $("trace-links").innerHTML = f.available.length ?
+        f.available.map(k => `<div>${link(`/api/trace/${k}.csv`, TRACE_NAMES[k] || k)}</div>`).join("") :
+        "No result has arrived yet.";
+}
+
+// ---- the data folder ------------------------------------------------------------------------------------------------
+
+function showListing(d) {
+    listing = d;
+    $("dir").textContent = d.dir;
+    const recs = d.recordings.map(r => {
+        const streams = r.streams.map(s => {
+            const ended = s.phase === "ended";
+            let t = `${s.stream}: ` + (ended ?
+                `${s.seconds !== null ? s.seconds.toFixed(2) : "?"} s, ${s.sample_rate} Hz, ${s.channels} channels, ${s.ended}` +
+                (s.frames_missed ? `, ${s.frames_missed} frames missed` : "") : "recording");
+            return `<div>${esc(t)}${ended ? " " + link(`/api/wav/${s.sidecar}`, "WAV") : ""}</div>`;
+        }).join("");
+        const act = link(`/api/zip/recording/${r.name}`, "Zip of the raw files") +
+            (r.running ? "" : ` <button data-act="delete_recording" data-name="${esc(r.name)}">Delete</button>`);
+        return `<tr><td>${esc(r.name)}${r.running ? " <span class=\"small accent-text\">recording</span>" : ""}</td>` +
+               `<td class="small">${streams}</td><td class="num">${size(r.bytes)}</td><td class="num">${act}</td></tr>`;
+    });
+    $("rec-files").innerHTML = recs.length ? "<tr><th>Recording</th><th>Streams</th><th class=\"num\">Size</th><th></th></tr>" +
+        recs.join("") : "<tr><td class=\"small\">No recordings in this folder.</td></tr>";
+    const snaps = d.snapshots.map(s => {
+        const files = s.files.map(f => link(`/api/download/snapshots/${s.name}/${f.file}`, f.file)).join(" ");
+        const bytes = s.files.reduce((a, f) => a + f.bytes, 0);
+        return `<tr><td>${esc(s.name)}</td><td class="small">${files}</td><td class="num">${size(bytes)}</td>` +
+               `<td class="num">${link(`/api/zip/snapshot/${s.name}`, "Zip")} ` +
+               `<button data-act="delete_snapshot" data-name="${esc(s.name)}">Delete</button></td></tr>`;
+    });
+    $("snap-files").innerHTML = snaps.length ? "<tr><th>Snapshot</th><th>Files</th><th class=\"num\">Size</th><th></th></tr>" +
+        snaps.join("") : "<tr><td class=\"small\">No saved snapshots in this folder.</td></tr>";
+}
+
+async function refresh() {
+    try {
+        const r = await fetch("/api/files", {cache: "no-store"});
+        if (r.ok) {
+            showListing(await r.json());
+            $("files-msg").textContent = "";
+        }
+    } catch (e) {
+        $("files-msg").textContent = "The gateway is not reachable.";
+    }
+}
+
+// Delete asks first: the files are removed from the disk, not moved to the recycle bin.
+function onFolderClick(ev) {
+    const b = ev.target;
+    if (!b || !b.dataset || !b.dataset.act) return;
+    const what = b.dataset.act === "delete_recording" ? "recording" : "snapshot";
+    if (!confirm(`Delete the ${what} ${b.dataset.name} and all its files from the disk? This cannot be undone.`)) return;
+    send({type: "files", action: b.dataset.act, name: b.dataset.name});
+    setTimeout(refresh, 300);
+}
+
+function onSnapClick(ev) {
+    const b = ev.target;
+    if (!b || !b.dataset || !b.dataset.act) return;
+    send({type: "files", action: b.dataset.act, id: parseInt(b.dataset.id, 10)});
+    setTimeout(refresh, 300);
+}
+
+function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onopen = () => {
+        optsSynced = false;
+        send({type: "views", scope: false, spectrum: false, spectrogram: false});  // the state only
+    };
+    ws.onmessage = ev => {
+        if (typeof ev.data !== "string") return;
+        const m = JSON.parse(ev.data);
+        if (m.type !== "state") return;
+        const st = $("status");
+        st.textContent = m.status;
+        st.className = "status-" + m.level;
+        if (m.files) showFiles(m.files);
+    };
+    ws.onclose = () => {
+        $("status").textContent = "the gateway is not reachable; retrying";
+        $("status").className = "status-error";
+        setTimeout(connect, 1000);
+    };
+}
+
+$("snap-take").addEventListener("click", () => { send({type: "files", action: "snapshot"}); setTimeout(refresh, 500); });
+$("snap-save-all").addEventListener("click", () => { send({type: "files", action: "save_all"}); setTimeout(refresh, 500); });
+["snap-auto", "snap-csv", "snap-h5"].forEach(id => $(id).addEventListener("change", sendOptions));
+$("snap-list").addEventListener("click", onSnapClick);
+$("rec-files").addEventListener("click", onFolderClick);
+$("snap-files").addEventListener("click", onFolderClick);
+$("refresh").addEventListener("click", refresh);
+if (typeof sessionStorage !== "undefined") {
+    const d = $("snap-opts"), k = "open:snap-opts";
+    if (sessionStorage.getItem(k) !== null) d.open = sessionStorage.getItem(k) === "1";
+    d.addEventListener("toggle", () => sessionStorage.setItem(k, d.open ? "1" : "0"));
+}
+connect();
+refresh();
+setInterval(refresh, 3000);

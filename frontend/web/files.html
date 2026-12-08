@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound card files</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+    <h1>Files</h1>
+    <span id="status" class="status-error">connecting to the gateway</span>
+    <nav class="page-links" aria-label="Pages">
+        <a href="/" target="scm-main">Scope and spectrum</a>
+        <a href="/generator" target="scm-generator">Generator</a>
+        <a href="/lockin" target="scm-lockin">Lock-in</a>
+        <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/meters" target="scm-meters">Meters</a>
+        <a href="/files" target="scm-files">Files</a>
+    </nav>
+    <div class="header-end">
+        <span id="hdr-output" class="small accent-text" role="status" hidden></span>
+        <span id="hdr-clip-in" class="small status-error clip-badge" role="status" hidden>Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge" role="status" hidden>Output clipping</span>
+        <button type="button" class="stop-engine">Stop output</button>
+        <span class="stop-message small" role="status"></span>
+    </div>
+</header>
+<main>
+    <aside>
+        <div class="panel" id="rec-panel" data-finished="off"></div>
+        <div class="panel">
+            <h2>Snapshots</h2>
+            <p class="small" style="margin: 0 0 8px 0">A snapshot keeps every result the gateway has now (the scope's samples,
+                the spectrum, the measurements, the generator's preview, the frequency response, the lock-in) with all
+                settings. The newest 20 stay in this list.</p>
+            <div class="buttons"><button id="snap-take">Take a snapshot</button></div>
+            <details id="snap-opts">
+                <summary id="snap-opts-sum">Saving: at once, as CSV and HDF5</summary>
+                <div class="form" style="grid-template-columns: 1fr auto">
+                    <label for="snap-auto">Save each snapshot to the data folder at once</label>
+                    <input id="snap-auto" type="checkbox" checked>
+                    <label for="snap-csv">CSV files, with the settings as JSON</label>
+                    <input id="snap-csv" type="checkbox" checked>
+                    <label for="snap-h5" id="snap-h5-label">One HDF5 file</label>
+                    <input id="snap-h5" type="checkbox" checked>
+                </div>
+            </details>
+            <p id="snap-msg" class="small"></p>
+            <div id="snap-list"></div>
+            <div class="buttons" style="margin-top: 8px"><button id="snap-save-all" hidden>Save all unsaved</button></div>
+        </div>
+        <div class="panel">
+            <h2>Current results as CSV</h2>
+            <p class="small" style="margin: 0 0 8px 0">Each link downloads that result as it is now, with its settings in
+                the first lines.</p>
+            <div id="trace-links" class="small"></div>
+        </div>
+    </aside>
+    <section class="plots">
+        <div class="panel" style="flex: 1; min-height: 0; overflow: auto">
+            <div class="plot-head"><h2>Data folder</h2><span id="dir" class="small"></span>
+                <span style="margin-left: auto"><button id="refresh">Refresh</button></span></div>
+            <p id="files-msg" class="small"></p>
+            <h2 style="margin-top: 12px">Recordings</h2>
+            <table class="counters" id="rec-files"></table>
+            <h2 style="margin-top: 16px">Snapshots</h2>
+            <table class="counters" id="snap-files"></table>
+        </div>
+    </section>
+</main>
+<script src="/static/record.js"></script>
+<script src="/static/files.js"></script>
+<script src="/static/header.js"></script>
+</body>
+</html>

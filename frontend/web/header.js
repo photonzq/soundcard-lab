@@ -1,4 +1,4 @@
-// The header shared by every page (notes/framework/interfaces.md, Section 8.2): the links to the other pages with the
+// The header shared by every page (notes/framework/interfaces.md, Section 8.3): the links to the other pages with the
 // current one marked, Stop output, an indicator while the output plays, clipping badges for the input and the output,
 // and the page's layout remembered across reloads. It keeps its own WebSocket to the gateway that asks for no traces,
 // so that it works the same on every page without the page's script.
