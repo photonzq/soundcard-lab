@@ -174,6 +174,41 @@ async def run(tmp):
               rec.nbytes, 0)
         check("the export is left beside the recording (1 = yes)", float((tmp / "take-1_input.wav").exists()), 1.0, 0)
 
+        print("the lock-in history")
+        h = DF.StreamHistory(10, 2)
+        frames = lambda a, n: np.stack([np.arange(a, a + n), -np.arange(a, a + n)], axis=1).astype(np.float32)
+        h.add(0, 100.0, frames(0, 6))
+        h.add(6, 100.0, frames(6, 6))
+        idx, v = h.frames()
+        check("a ring of 10 frames after 12: indices 2 to 11, oldest first (1 = yes)",
+              float(list(idx) == list(range(2, 12)) and np.all(v[:, 0] == idx)), 1.0, 0)
+        h.add(20, 100.0, frames(20, 2))
+        idx, _ = h.frames()
+        check("frames missed by the reader leave a gap in the indices (1 = 11 then 20)", float(list(idx[-3:]) == [11, 20, 21]),
+              1.0, 0)
+        h.add(5, 100.0, frames(5, 3))
+        check("an index below the last one starts the history again (frames)", h.n, 3, 0)
+        h.add(8, 200.0, frames(8, 4))
+        check("another rate starts it again (frames)", h.n, 4, 0)
+        h.add(100, 200.0, frames(100, 25))
+        idx, v = h.frames()
+        check("a batch longer than the ring keeps its newest frames (1 = indices 115 to 124)",
+              float(list(idx) == list(range(115, 125)) and v[-1, 0] == 124), 1.0, 0)
+        data = np.zeros((50, 16), dtype=np.float32)
+        data[:, 0] = 0.001 * np.arange(50)
+        data[:, 1] = -0.001 * np.arange(50)
+        fs.lockin_history.add(1000, 100.0, data)
+        check("the history is offered for download (1 = lockin_stream available)",
+              float("lockin_stream" in fs.traces_available()), 1.0, 0)
+        r = await client.get("/api/trace/lockin_stream.csv")
+        head, v = csv_values(await r.text())
+        check("lockin_stream.csv without a snapshot: time and X, Y of all eight demodulators (1 = yes)",
+              float(head == "time_s," + ",".join(f"X{j},Y{j}" for j in range(1, 9))), 1.0, 0)
+        check("lockin_stream.csv: 50 frames", len(v), 50, 0)
+        check("its first time is the first index over the rate (s)", v[0, 0], 10.0, 1e-12)
+        check("X1 and Y1 as written (largest difference, FS)",
+              float(max(np.max(np.abs(v[:, 1] - data[:, 0])), np.max(np.abs(v[:, 2] - data[:, 1])))), 0.0, 1e-7)
+
         print("a zip larger than its chunks")
         big = tmp / "big_input.f32"
         payload = np.random.default_rng(2).standard_normal(3_000_000).astype("<f4").tobytes()  # 12 MB

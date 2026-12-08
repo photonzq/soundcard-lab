@@ -23,6 +23,7 @@ from aiohttp import WSMsgType, web
 
 from scm_client import layout as L
 from scm_client import lockin as LK
+from scm_client import meters as MT
 from scm_client import measure
 from scm_client.accent import read_accent
 from scm_client.engine import DeviceList, Engine, EngineGone, StreamMapping
@@ -40,7 +41,7 @@ HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (inte
 SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
 KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM, KIND_LOCKIN = 1, 2, 3, 4
 KIND_OUT_SCOPE, KIND_OUT_SPECTRUM = 5, 6  # the generator page's preview (kind 4 is the lock-in's)
-VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra")
+VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters")
 DEFAULT_VIEWS = ("scope", "spectrum", "spectrogram")  # what a page gets until it says otherwise
 OUT_VIEWS = ("out_scope", "out_spectrum")
 FRA_INFO = struct.Struct("<QddddIIiI")  # metadata in the results header at byte 152
@@ -212,6 +213,8 @@ class Gateway:
                                    "lock_limit": 0.05, "min_amplitude": 1e-4} for _ in range(LK.MAX_PLLS)],
                            "rate": 100.0, "message": ""}
         self.t_lockin = 0.0
+        self.meters_seen = 0  # result number of the meters last sent (Section 19)
+        self.meters_interval = 0.1
         self.fra_polling = False
         self.fra_result_number = 0
         self.fra_result = None
@@ -380,6 +383,7 @@ class Gateway:
             if rname:
                 try:
                     self.results = ResultsMapping(rname)
+                    self.meters_seen = 0  # a new mapping counts its results from 0
                     self.results_name = rname
                     self._spawn(self._engine_setup())
                     _log(f"results mapping attached: {rname}")
@@ -765,6 +769,27 @@ class Gateway:
 
     # ---- lock-in (interfaces.md, Section 16) --------------------------------------------------------------------
 
+    async def _send_meters(self):
+        """The engine's meters (Section 19), as the message {type: "meters"} to the pages that show them, each new
+        interval once."""
+        if "meters" not in self.results.slots or not self._wanted("meters"):
+            return
+        r = self.results.read("meters", self.meters_seen)
+        if r is None:
+            return
+        self.meters_seen = self.results.published("meters")
+        await self._broadcast(json.dumps(MT.decode(r)), "meters")
+
+    async def _meters_message(self, m):
+        """Page message {type: "meters", interval_s} sets the update interval (0 switches the meters off), and
+        {type: "meters", action: "reset"} starts Leq, the largest levels and the holds again."""
+        if m.get("action") == "reset":
+            await self._cmd(MT.CMD_METERS_RESET)
+            return
+        if "interval_s" in m:
+            self.meters_interval = float(m["interval_s"])
+            await self._cmd(MT.CMD_METERS_SET, args=(self.meters_interval,))
+
     async def _send_lockin(self, t):
         """Forwards new lock-in stream frames (binary kind 4, channel-major) at every pass and the snapshot (JSON
         type \"lockin\") at most ten times a second."""
@@ -776,6 +801,8 @@ class Gateway:
             if snap is not None and self._wanted("lockin"):
                 await self._broadcast(json.dumps(snap), "lockin")
         got = self.lockin.poll_stream()
+        if got is not None:
+            self.files.lockin_history.add(*got)  # kept for /api/trace/lockin_stream.csv (scm_client.filesweb)
         if got is not None and self._wanted("lockin"):
             first, rate, data = got
             frames, ch = data.shape
@@ -956,8 +983,9 @@ class Gateway:
                         self._read()
                         if self.running and self.sockets:
                             await self._send_traces()
-                        if self.sockets and self.results is not None:
+                        if self.results is not None:  # also without a page: the lock-in history keeps filling
                             await self._send_lockin(t)
+                            await self._send_meters()
                         if self.sockets and t >= t_readout:
                             t_readout = t + 0.2
                             await self._broadcast(self._readout())
@@ -1034,6 +1062,8 @@ class Gateway:
             await self._source(m)
         elif kind == "lockin":
             await self._lockin_message(m)
+        elif kind == "meters":
+            await self._meters_message(m)
         elif kind == "fra":
             await self._fra_message(m)
         elif kind == "run":
@@ -1402,6 +1432,9 @@ def make_app(gw):
     async def generator(request):
         return web.FileResponse(WEB / "generator.html", headers={"Cache-Control": "no-store"})
 
+    async def meters_page(request):
+        return web.FileResponse(WEB / "meters.html", headers={"Cache-Control": "no-store"})
+
     async def lockin_page(request):
         return web.FileResponse(WEB / "lockin.html", headers={"Cache-Control": "no-store"})
 
@@ -1490,6 +1523,7 @@ def make_app(gw):
     app.router.add_get("/generator", generator)
     gw.files.add_routes(app, WEB)  # /files, /api/files, /api/trace, /api/download, /api/zip, /api/wav
     app.router.add_get("/lockin", lockin_page)
+    app.router.add_get("/meters", meters_page)
     app.router.add_get("/fra", fra_page)
     app.router.add_post("/stop", stop_control)
     app.router.add_get("/fra/impulse/{run}", impulse_data)
