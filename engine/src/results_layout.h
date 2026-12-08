@@ -28,7 +28,7 @@ constexpr uint64_t kResultBufferHeaderBytes = 256;
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
                              RES_IMPULSE = 5, RES_METERS = 6 };
 constexpr uint32_t kFraMaxPoints = 128;
-constexpr uint32_t kFraRows = 6;
+constexpr uint32_t kFraRows = 10;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc
 constexpr uint32_t kFraResultSlot = 3;
 constexpr uint32_t kImpulseSlot = 4;
 // RES_METERS (slot 5): one row of kMeterColumns float32 values per input channel (meters.h, MeterColumn), the

@@ -132,6 +132,11 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
 
     std::array<std::complex<double>, kFraMaxPoints + 1> h1{}, h2{};
     std::array<double, kFraMaxPoints + 1> coherence{};
+    std::array<double, kFraMaxPoints + 1> thd_dbc{}, h2_dbc{}, h3_dbc{}, h4_dbc{};
+    thd_dbc.fill(kMissing);
+    h2_dbc.fill(kMissing);
+    h3_dbc.fill(kMissing);
+    h4_dbc.fill(kMissing);
     std::array<bool, kFraMaxPoints + 1> valid{};
     run.first = pilot_index + s.prelude + s.settle;
     for (uint32_t k = 0; k < s.n; ++k) {
@@ -153,6 +158,9 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             return;
         }
         const float* y = captured.data() + info.response_channel;
+        const uint32_t max_h = s.freq[k] > 0.0 ? static_cast<uint32_t>(std::floor((0.49 * run.rate) / s.freq[k])) : 1u;
+        const uint32_t n_harm = std::clamp(max_h, 1u, 5u);
+        const auto to_dbc = [](double r) { return 20.0 * std::log10(std::max(r, 1e-10)); };
         if (info.reference_channel >= 0) {
             SteppedPair point;
             valid[k] = fra_stepped_pair(captured.data() + alignment_channel, y, in_ch, s.dwell, s.step[k], &point);
@@ -160,15 +168,30 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
                 h1[k] = point.h1;
                 h2[k] = point.h2;
                 coherence[k] = point.coherence;
+                SteppedPoint dist;
+                if (n_harm >= 2 && fra_stepped_point(nullptr, 0, y, in_ch, 0, s.dwell, 0, 0, s.step[k], amplitude,
+                                                     0, s.dwell, n_harm, &dist) && dist.y_amplitude > 1e-6) {
+                    thd_dbc[k] = to_dbc(dist.thd);
+                    h2_dbc[k] = to_dbc(dist.harmonic[0]);
+                    if (n_harm >= 3) h3_dbc[k] = to_dbc(dist.harmonic[1]);
+                    if (n_harm >= 4) h4_dbc[k] = to_dbc(dist.harmonic[2]);
+                }
             }
         } else {
             SteppedPoint point;
             // The copied window starts s.settle frames after this tone's phase reset.
             valid[k] = fra_stepped_point(nullptr, 0, y, in_ch, s.settle, s.dwell, 0, 0, s.step[k], amplitude,
-                                         s.settle, s.dwell, 1, &point) && point.y_amplitude > 1e-6;
-            if (valid[k])
+                                         s.settle, s.dwell, n_harm, &point) && point.y_amplitude > 1e-6;
+            if (valid[k]) {
                 h1[k] = std::complex<double>(point.h_re, point.h_im) *
                         std::polar(1.0, 2.0 * kPi * s.freq[k] * residual / run.rate);
+                if (n_harm >= 2) {
+                    thd_dbc[k] = to_dbc(point.thd);
+                    h2_dbc[k] = to_dbc(point.harmonic[0]);
+                    if (n_harm >= 3) h3_dbc[k] = to_dbc(point.harmonic[1]);
+                    if (n_harm >= 4) h4_dbc[k] = to_dbc(point.harmonic[2]);
+                }
+            }
         }
         run.end = window + s.dwell;
         run.done.store(k + 1, std::memory_order_relaxed);
@@ -198,6 +221,10 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         run.rows[3][col] = pair ? db(h2[k]) : kMissing;
         run.rows[4][col] = pair ? deg(h2[k]) : kMissing;
         run.rows[5][col] = pair ? static_cast<float>(coherence[k]) : kMissing;
+        run.rows[6][col] = valid[k] ? static_cast<float>(thd_dbc[k]) : kMissing;
+        run.rows[7][col] = valid[k] ? static_cast<float>(h2_dbc[k]) : kMissing;
+        run.rows[8][col] = valid[k] ? static_cast<float>(h3_dbc[k]) : kMissing;
+        run.rows[9][col] = valid[k] ? static_cast<float>(h4_dbc[k]) : kMissing;
         usable += valid[k] ? 1u : 0u;
     }
     if (usable == 0) {

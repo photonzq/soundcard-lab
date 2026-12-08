@@ -27,6 +27,7 @@ const plots = [
     {id: "magnitude", unit: "dB", rows: [1, 3]},
     {id: "phase", unit: "°", rows: [2, 4]},
     {id: "coherence", unit: "γ²", rows: [5], limits: [0, 1]},
+    {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "H2 ", "H3 ", "H4 "]},
 ].map(config => ({
     ...config,
     plot: new Plot(el(config.id), 18, () => redraw()),
@@ -115,7 +116,10 @@ function displayResult() {
     const swept = impulseMode();
     const data = result = swept ? gatedResult : steppedResult;
     const dual = !!data && data.reference >= 0 && !swept;
+    const hasDistortion = !!data && !swept && data.rows.length >= 10 &&
+        data.rows[6].some(Number.isFinite);
     el("legend").hidden = el("coherence-panel").hidden = !dual;
+    el("distortion-panel").hidden = !hasDistortion;
     el("gate-panel").hidden = el("impulse-panel").hidden = !swept || !impulseSamples;
     el("export").disabled = !data;
     if (data) {
@@ -327,10 +331,12 @@ function redraw() {
         const swept = result.method === "impulse";
         const dual = result.reference >= 0 && !swept;
         const phase = item.id === "phase";
+        const distortion = item.id === "distortion";
         const wrapped = phase && el("wrap-phase").checked;
         const smooth = item.id === "magnitude" ? Number(el("smooth")?.value || 0) : 0;
         const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
-        const traces = item.rows.slice(0, dual ? 2 : 1).map(row => {
+        const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
+        const traces = rowIndices.map(row => {
             if (phase && !wrapped) return result.unwrapped_phase_deg ?? unwrapPhase(rows[row], anchor);
             return smooth > 0 ? smoothFractionalOctave(frequencies, rows[row], smooth) : rows[row];
         });
@@ -366,7 +372,7 @@ function redraw() {
             const color = cssVar(TRACES[series]);
             c.strokeStyle = c.fillStyle = color;
             c.lineWidth = 1.5;
-            c.setLineDash(series === 1 ? [5, 4] : []);
+            c.setLineDash(!distortion && series === 1 ? [5, 4] : []);
             c.beginPath();
             let previous = null;
             let previousX = 0;
@@ -414,7 +420,7 @@ function redraw() {
             c.stroke();
             const val = traces.map((trace, i) => {
                 const value = trace[cursor];
-                const label = dual && traces.length > 1 ? "H" + (i + 1) + " " : "";
+                const label = item.labels ? item.labels[i] : (dual && traces.length > 1 ? "H" + (i + 1) + " " : "");
                 return label + (Number.isFinite(value) ? value.toFixed(2) + " " + item.unit : "unavailable");
             });
             item.readout.textContent = frequencies[cursor].toPrecision(5) + " Hz · " + val.join(" · ");
@@ -594,9 +600,14 @@ el("wav").addEventListener("click", () => {
 el("export").addEventListener("click", () => {
     const swept = result.method === "impulse";
     const dual = result.reference >= 0 && !swept;
-    const headers = dual ? "frequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence" :
+    const hasDist = !swept && result.rows.length >= 10 && result.rows[6].some(Number.isFinite);
+    let headers = dual ? "frequency_hz,h1_db,h1_phase_deg,h2_db,h2_phase_deg,coherence" :
         (result.normalized ? "frequency_hz,relative_gain_db,relative_phase_deg" : "frequency_hz,gain_db,phase_deg");
     const rows = result.rows.slice(0, dual ? 6 : 3);
+    if (hasDist) {
+        headers += ",thd_dbc,h2_dbc,h3_dbc,h4_dbc";
+        rows.push(...result.rows.slice(6, 10));
+    }
     const columns = rows[0].map((_, i) => rows.map(row => row[i]).join(","));
     const url = URL.createObjectURL(new Blob([[headers, ...columns, ""].join("\r\n")], {type: "text/csv"}));
     downloadFile(url, "fra-run-" + result.run + (swept ? "-gated.csv" : ".csv"));
