@@ -1,0 +1,61 @@
+Distortion-analysis floors, fs = 48 kHz, N = 65536, tone near 1 kHz, band 20 Hz to 20 kHz
+bin spacing = fs/N = 0.732422 Hz
+
+1. Highest sidelobe of each window (zero-padded 64x)
+PASS  Rectangular: value -13.26 dB, reference -13.26 dB, error -0.00367 dB, tolerance 0.1 dB
+PASS  Hann: value -31.47 dB, reference -31.47 dB, error +0.00237 dB, tolerance 0.1 dB
+PASS  Blackman-Harris, 4 terms: value -92.01 dB, reference -92 dB, error -0.00975 dB, tolerance 0.5 dB
+PASS  Blackman-Harris, 7 terms: value -180.1 dB, reference -180 dB, error -0.0605 dB, tolerance 5 dB
+PASS  Flat top (SciPy): value -93.03 dB, reference -93 dB, error -0.0256 dB, tolerance 3 dB
+
+2. Quantisation floor of an ideal B-bit converter for a full-scale sine: SNR = 6.02 B + 1.76 dB
+PASS  16-bit SNR from q/sqrt(12): value 98.09 dB, reference 98.09 dB, error +0.000511 dB, tolerance 0.01 dB
+      as THD+N of a full-scale tone: 0.00125 %
+PASS  24-bit SNR from q/sqrt(12): value 146.3 dB, reference 146.3 dB, error -0.00469 dB, tolerance 0.01 dB
+      as THD+N of a full-scale tone: 0.00000 %
+
+3. Bin offset that a 100 ppm clock difference gives at 1 kHz
+PASS  offset = f * 1e-4 / (fs/N): value 0.1365 bins, reference 0.1365 bins, error +3.33e-05 bins, tolerance 0.001 bins
+
+4. THD+N floor of the FFT estimator for a pure tone (dB below the fundamental)
+   Rectangular                m = 1:  offset 0:   -250.3 dB   offset 0.137:    -16.3 dB   offset 0.5:     -7.7 dB
+   Hann                       m = 2:  offset 0:   -253.7 dB   offset 0.137:    -42.8 dB   offset 0.5:    -33.0 dB
+   Blackman-Harris, 4 terms   m = 4:  offset 0:   -253.6 dB   offset 0.137:    -94.4 dB   offset 0.5:    -86.5 dB
+   Blackman-Harris, 7 terms   m = 7:  offset 0:   -253.4 dB   offset 0.137:   -169.1 dB   offset 0.5:   -161.5 dB
+   Flat top (SciPy)           m = 5:  offset 0:   -253.4 dB   offset 0.137:    -87.3 dB   offset 0.5:    -79.7 dB
+
+5. Checks of the estimator
+PASS  rectangular window, tone on a bin centre: floor below -250 dB (arithmetic only): value 1, reference 1, error +0, tolerance 0
+PASS  bin-centred tone with a -100 dB second harmonic, rectangular window: value -100 dB, reference -100 dB, error -1.8e-10 dB, tolerance 1e-06 dB
+PASS  bin-centred tone with white noise, THD+N against the noise in the band: value -77.81 dB, reference -77.79 dB, error -0.0256 dB, tolerance 0.1 dB
+
+6. Floors set by the number formats, for a full-scale bin-centred tone (rectangular window, m = 1)
+   samples rounded to 32-bit float, FFT in double precision:  -154.5 dB
+   samples in 32-bit float, FFT in single precision:           -136.7 dB
+PASS  single-precision FFT floor lies above the ideal 24-bit floor (-146.3 dB): value 1, reference 1, error +0, tolerance 0
+PASS  32-bit float samples lie below the ideal 24-bit floor (-146.3 dB): value 1, reference 1, error +0, tolerance 0
+
+7. Daqarta's published digital floors (THD_Meter, dw_0d0t) against the white-noise model
+PASS  THD+N of an ideal 16-bit full-scale tone against Daqarta's 0.0012 %: value 0.001246 %, reference 0.0012 %, error +4.59e-05 %, tolerance 0.0001 %
+PASS  THD from the same noise in 23 harmonic bins against Daqarta's 0.0002 %: value 0.0002646 %, reference 0.0002 %, error +6.46e-05 %, tolerance 0.0001 %
+
+8. The test frequency of 997 Hz on a bin centre: a record of fs frames, and the 64-bit phase increment
+   phase error after 48000 frames with the increment computed in double precision: 5.818e-14 cycles
+   phase error after 48000 frames: 8.882e-16 cycles
+PASS  phase error of the rounded 64-bit increment over one record, below 1e-12 cycles: value 1, reference 1, error +0, tolerance 0
+PASS  gcd(997, 48000) = 1, so the record visits 48000 distinct phases: value 1, reference 1, error +0, tolerance 0
+   THD+N floor of the 997 Hz tone over 48000 frames, rectangular window: -298.9 dB
+PASS  997 Hz over a record of fs frames lies below -250 dB: value 1, reference 1, error +0, tolerance 0
+
+9. A-weighting with the published pole frequencies (IEC 61672-1, Annex E; the standard itself not read)
+PASS  un-normalised A(1 kHz), the normalisation offset: value -2 dB, reference -2 dB, error +0.000344 dB, tolerance 0.01 dB
+PASS  A(31.5 Hz) against the rounded value of the usual tables: value -39.52 dB, reference -39.4 dB, error -0.125 dB, tolerance 0.15 dB
+PASS  A(100 Hz) against the rounded value of the usual tables: value -19.14 dB, reference -19.1 dB, error -0.0428 dB, tolerance 0.15 dB
+PASS  A(10000 Hz) against the rounded value of the usual tables: value -2.492 dB, reference -2.5 dB, error +0.00821 dB, tolerance 0.15 dB
+PASS  A(20000 Hz) against the rounded value of the usual tables: value -9.347 dB, reference -9.3 dB, error -0.0469 dB, tolerance 0.15 dB
+   noise bandwidth of the A-weighting over 20 Hz to 20 kHz: 12467 Hz
+PASS  white noise reads lower A-weighted than flat 20 Hz to 20 kHz by 10 log10(19980 / ENBW): value 2.048 dB, reference 2.05 dB, error -0.00173 dB, tolerance 0.03 dB
+
+10. SMPTE intermodulation of a known nonlinearity y = x + a2 x^2 + a3 x^3, tones on bin centres
+   tones 60.059 Hz and 6999.756 Hz, 4:1
+PASS  IMD (rss of the four sidebands over the upper tone) from the FFT against the analytic value: value 0.1318 %, reference 0.1318 %, error +4.82e-14 %, tolerance 1e-09 %

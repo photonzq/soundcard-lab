@@ -1,7 +1,9 @@
 """Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, Section 8).
 
-It finds the engine, reads its input stream, computes the scope, the spectrum and the spectrogram rows, serves the page, and passes the
-page's tone settings to the engine as commands. Run it after the engine:
+It finds the engine, sets the engine's live oscilloscope and spectrum with commands and forwards their results
+(Sections 10 and 11), computes the spectrogram rows and the measurements (Section 15), serves the page, and passes
+the page's tone and signal-source settings to the engine. With an engine that publishes no results mapping it computes
+the scope and the spectrum itself, with the reference code of scm_client.processing. Run it after the engine:
 
     python frontend/gateway.py [--host 127.0.0.1] [--port 8765]
 
@@ -20,10 +22,13 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from scm_client import layout as L
+from scm_client import measure
 from scm_client.accent import read_accent
 from scm_client.engine import Engine, EngineGone, StreamMapping
-from scm_client.processing import AVERAGE_MODES, CROSS_KINDS, LENGTHS, WINDOWS, Scope, Spectrogram, Spectrum
-from scm_client.reader import StreamReader
+from scm_client.processing import (AVERAGE_MODES, CROSS_KINDS, LENGTHS, LOBE_HALF_WIDTH, WINDOWS, Scope, Spectrogram,
+                                   Spectrum, hop_from_overlap, segments_for_seconds)
+from scm_client.reader import StreamReader, copy_range
+from scm_client.results import ResultsMapping
 
 WEB = pathlib.Path(__file__).resolve().parent / "web"
 HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (interfaces.md, Section 8)
@@ -32,7 +37,12 @@ KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM = 1, 2, 3
 VIEWS = ("scope", "spectrum", "spectrogram")
 FLAG_MINMAX = 1
 FLAG_CROSS = 2  # spectrum: the last row is the cross-spectrum of the pair
-SCOPE_KEYS = ("span", "mode", "level", "channel", "slope", "position", "holdoff")
+SCOPE_KEYS = ("span", "mode", "level", "channel", "slope", "position", "holdoff")  # the Python reference's settings
+SCOPE_POINTS = 8192  # the engine's scope slot holds this many values per channel
+AUTO_TIMEOUT_S = 0.25
+SPECTRUM_PUBLISH_S = 1.0 / 30.0  # the shortest time between two spectra the engine publishes
+SOURCE_SLOTS = 8
+RMS_KINDS = ("white", "pink", "periodic")  # their level is an rms value; the others' a peak value
 
 
 def _text(b):
@@ -63,6 +73,21 @@ def _stream_info(slot, s):
     }
 
 
+def _num(v, default):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    return v if math.isfinite(v) else default
+
+
+def _source_defaults():
+    return {"kind": "wave", "sub": 0, "freq": 1000.0, "freq2": 10000.0, "level_db": -20.0, "value": 0.0,
+            "duty": 0.5, "phase_deg": 0.0, "seed": 1, "period": 65536, "order": 16, "length": 1.0, "fade_ms": 10.0,
+            "repeat": 0.0, "ramp_ms": 10.0, "tones": [[1000.0, -20.0]], "channels": 0, "on": False,
+            "burst_period": 0.0, "burst_on": 0.0, "applied_db": None, "info": None, "message": ""}
+
+
 class Gateway:
     def __init__(self, fps):
         self.period = 1.0 / fps
@@ -70,18 +95,31 @@ class Gateway:
         self.stream = None  # input StreamMapping
         self.stream_key = None
         self.reader = self.scope = self.spectrum = self.spectrogram = None
+        self.results = None  # the engine's results mapping, when it has one
+        self.results_name = ""
+        self.res_scope_n = self.res_spec_n = 0  # numbers of the results last read
+        self.scope_res = self.spec_res = None
+        self.cached = {}  # view -> the latest binary message, sent to a page when it connects
         self.sockets = set()
         self.views = {}  # socket -> the views it shows
         self.running = True
         self.scope_cfg = {"span": 0.01, "mode": "auto", "level": 0.0, "channel": 0, "slope": "rising",
-                          "position": 0.1, "holdoff": 0.0, "pixels": 1200}
+                          "position": 0.1, "holdoff": 0.0, "type": "edge", "hysteresis": 0.0, "low": -0.5,
+                          "high": 0.5, "window_when": "exit", "pulse_negative": False, "pulse_condition": "shorter",
+                          "width_min": 0.001, "width_max": 0.002, "gen_tone": 0, "gen_phase_deg": 0.0, "delta": 0.0,
+                          "pixels": 1200}
+        self.scope_state = "running"  # running, armed (single: waiting), stopped
         self.sgram_cfg = {"nfft": 2048, "window": "hann", "overlap": 0.75, "channel": 0}
-        self.spec_cfg = {"nfft": 8192, "window": "flattop", "average": "linear", "length_by": "unbounded",
-                         "count": 100, "seconds": 1.0, "cross": "off", "pair": [0, 1]}
+        self.spec_cfg = {"nfft": 8192, "window": "flattop", "overlap": 0.5, "average": "linear",
+                         "length_by": "unbounded", "count": 100, "seconds": 1.0, "cross": "off", "pair": [0, 1],
+                         "hold": False}
+        self.meas_cfg = {"f_lo": 20.0, "f_hi": 20000.0, "harmonics": 9}
         self.tone = {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None,
                      "message": ""}
         self.input_message = ""  # the engine's reply to the last request about the input's processing
         self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
+        self.sources = [_source_defaults() for _ in range(SOURCE_SLOTS)]
+        self.source_playing = 0
         self.status, self.level = "looking for the engine", "error"
         self.state = None
         self.events = deque(maxlen=30)
@@ -90,6 +128,7 @@ class Gateway:
         self.sent_scope = None
         self.sent_spec = None
         self.state_dirty = True
+        self.tasks = set()
 
     # ---- engine connection ----------------------------------------------------------------------------------------
 
@@ -105,6 +144,7 @@ class Gateway:
 
     def _disconnect(self, why):
         self._close_stream()
+        self._close_results()
         if self.engine is not None:
             try:
                 self.engine.close()
@@ -113,6 +153,9 @@ class Gateway:
         self.engine = None
         self.state = None
         self.tone.update(on=False, applied_dbfs=None, message="")
+        for s in self.sources:
+            s.update(on=False, applied_db=None, message="")
+        self.source_playing = 0
         self._set_status(why, "error")
 
     def _close_stream(self):
@@ -120,6 +163,14 @@ class Gateway:
             self.reader = None
             self.stream.close()
         self.stream = self.stream_key = self.scope = self.spectrum = self.spectrogram = None
+
+    def _close_results(self):
+        if self.results is not None:
+            self.results.close()
+        self.results = None
+        self.results_name = ""
+        self.res_scope_n = self.res_spec_n = 0
+        self.scope_res = self.spec_res = None
 
     def _set_status(self, text, level):
         if (text, level) != (self.status, self.level):
@@ -140,6 +191,11 @@ class Gateway:
                 return i, s
         return None, None
 
+    def _spawn(self, coro):
+        task = asyncio.ensure_future(coro)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
     def _check_stream(self):
         st = self.engine.state()
         if st is None:
@@ -148,6 +204,7 @@ class Gateway:
         slot, s = self._input_slot()
         if slot is None:
             self._close_stream()
+            self._close_results()
             self._set_status("the engine has no input stream", "warning")
             return
         key = (_text(s["stream_mapping"]), int(s["generation"]))
@@ -164,6 +221,17 @@ class Gateway:
             self._configure_spectrogram()
             self.sent_scope = self.sent_spec = None
             self.state_dirty = True
+        rname = _text(st["results_mapping"])
+        if rname != self.results_name:
+            self._close_results()
+            if rname:
+                try:
+                    self.results = ResultsMapping(rname)
+                    self.results_name = rname
+                    self._spawn(self._engine_setup())
+                except (FileNotFoundError, ValueError):
+                    self.results = None  # not complete yet: tried again at the next check
+            self.state_dirty = True
         state = L.STREAM_STATES.get(int(s["stream_state"]), "?")
         c = s
         # The first packet of every session carries the driver's discontinuity flag in shared mode, so only
@@ -179,11 +247,13 @@ class Gateway:
             self._set_status("running", "ok")
 
     def _read(self):
+        live = self.results is not None
         for _ in range(4):  # catch up if more than a second is waiting
             r = self.reader.poll()
             if len(r.data):
-                self.scope.feed(r.first_index, r.data, r.pieces)
-                self.spectrum.feed(r.first_index, r.data, r.pieces)
+                if not live:  # the engine computes the scope and the spectrum when it can
+                    self.scope.feed(r.first_index, r.data, r.pieces)
+                    self.spectrum.feed(r.first_index, r.data, r.pieces)
                 self.spectrogram.feed(r.first_index, r.data, r.pieces)
             if len(r.data) < self.reader.max_frames:
                 break
@@ -195,15 +265,108 @@ class Gateway:
             self.events.extend(evs)
             self.state_dirty = True
 
+    # ---- commands to the engine -----------------------------------------------------------------------------------
+
+    async def _cmd(self, code, target=0, args=(), iargs=(), text=""):
+        eng = self.engine
+        if eng is None:
+            return {"status": -1, "result_code": -1, "results": [0.0] * 4, "reply": "no engine"}
+        try:
+            return await asyncio.get_running_loop().run_in_executor(
+                None, lambda: eng.command(code, target=target, args=args, iargs=iargs, text=text))
+        except Exception as e:  # the engine went away during the command
+            return {"status": -1, "result_code": -1, "results": [0.0] * 4, "reply": f"command failed: {e}"}
+
+    @staticmethod
+    def _ok(r):
+        return r["status"] == L.CS_DONE and r["result_code"] == 0
+
+    async def _engine_setup(self):
+        """Send every setting to an engine just found."""
+        await self._cmd(L.CMD_DELTA_SET, args=(self.scope_cfg["delta"],))
+        if self.scope_state == "stopped":
+            await self._cmd(L.CMD_SCOPE_OFF)
+        else:
+            await self._scope_set()
+        await self._spectrum_set()
+
+    def _scope_args(self, mode):
+        c = self.scope_cfg
+        typ = c["type"]
+        sub = 0
+        if typ == "window":
+            sub = 1 if c["window_when"] == "enter" else 0
+        elif typ == "pulse":
+            sub = L.PULSE_CONDITIONS[c["pulse_condition"]]
+        neg = 1 if typ == "pulse" and c["pulse_negative"] else 0
+        code = L.TRIGGER_TYPES[typ] + 256 * L.TRIGGER_SLOPES[c["slope"]] + 65536 * L.TRIGGER_MODES[mode] + \
+            (sub << 24) + (neg << 32)
+        a6, a7 = (c["low"], c["high"]) if typ == "window" else (c["width_min"], c["width_max"])
+        args = (c["span"], c["position"], c["level"], c["hysteresis"], c["holdoff"], AUTO_TIMEOUT_S, a6, a7)
+        phase16 = int(round((c["gen_phase_deg"] % 360.0) / 360.0 * 65536.0)) % 65536
+        iargs = (code, int(c["channel"]), min(SCOPE_POINTS, max(2, 2 * int(c["pixels"]))),
+                 int(c["gen_tone"]) + 256 * phase16)
+        return args, iargs
+
+    async def _scope_set(self):
+        # Single: the engine's single mode takes one triggered trace. Free-running has no trigger, so Single there
+        # runs the free mode and stops after the first trace (in _send_engine_traces), as an oscilloscope does.
+        if self.scope_state == "armed":
+            mode = "free" if self.scope_cfg["mode"] == "free" else "single"
+        else:
+            mode = self.scope_cfg["mode"]
+        args, iargs = self._scope_args(mode)
+        r = await self._cmd(L.CMD_SCOPE_SET, args=args, iargs=iargs)
+        self._forget("scope")
+        self.scope_cfg["message"] = r["reply"]
+        self.state_dirty = True
+
+    def _forget(self, slot):
+        """Drop the results published before a command that changed the settings, so that the page and the readout
+        never show a trace or an average of the old settings."""
+        if self.results is None:
+            return
+        n = self.results.published(slot)
+        if slot == "scope":
+            self.res_scope_n, self.scope_res = n, None
+        else:
+            self.res_spec_n, self.spec_res = n, None
+
+    def _spectrum_count(self, fs):
+        c = self.spec_cfg
+        if c["average"] in ("peak", "none"):
+            return 0
+        if c["length_by"] == "seconds":
+            return segments_for_seconds(c["seconds"], fs, c["nfft"], hop_from_overlap(c["nfft"], c["overlap"]))
+        if c["length_by"] == "unbounded" and c["average"] == "linear":
+            return 0
+        return int(c["count"])
+
+    async def _spectrum_set(self):
+        c = self.spec_cfg
+        if self.stream is None:
+            return
+        iargs = (int(c["nfft"]), L.WINDOW_CODES[c["window"]], L.AVERAGE_CODES[c["average"]],
+                 self._spectrum_count(self.stream.rate))
+        r = await self._cmd(L.CMD_SPECTRUM_SET, args=(c["overlap"], SPECTRUM_PUBLISH_S), iargs=iargs)
+        msg = r["reply"]
+        if self._ok(r) and c["cross"] != "off":
+            r2 = await self._cmd(L.CMD_SPECTRUM_CROSS, iargs=(L.CROSS_CODES[c["cross"]], c["pair"][0], c["pair"][1]))
+            msg += "; " + r2["reply"]
+        self._forget("spectrum")
+        c["hold"] = False
+        c["message"] = msg
+        self.state_dirty = True
+
     # ---- messages to the page ---------------------------------------------------------------------------------------
 
     def _configure_spectrum(self):
         c = self.spec_cfg
         sp = self.spectrum
         sp.configure(nfft=c["nfft"], window_kind=c["window"], mode=c["average"], length_by=c["length_by"],
-                     count=c["count"], seconds=c["seconds"], cross=c["cross"], pair=c["pair"])
+                     count=c["count"], seconds=c["seconds"], cross=c["cross"], pair=c["pair"], overlap=c["overlap"])
         c.update(nfft=sp.nfft, window=sp.window_kind, average=sp.mode, length_by=sp.length_by, count=sp.count,
-                 seconds=sp.seconds, cross=sp.cross, pair=list(sp.pair))
+                 seconds=sp.seconds, cross=sp.cross, pair=list(sp.pair), overlap=sp.overlap)
 
     def _configure_spectrogram(self):
         c = self.sgram_cfg
@@ -214,9 +377,10 @@ class Gateway:
     def _wanted(self, view):
         return [ws for ws in self.sockets if view in self.views.get(ws, ())]
 
-    async def _broadcast(self, data, view=None):
+    async def _broadcast(self, data, view=None, sockets=None):
         dead = []
-        for ws in (list(self.sockets) if view is None else self._wanted(view)):
+        targets = sockets if sockets is not None else (list(self.sockets) if view is None else self._wanted(view))
+        for ws in targets:
             try:
                 if isinstance(data, bytes):
                     await ws.send_bytes(data)
@@ -227,22 +391,58 @@ class Gateway:
         for ws in dead:
             self.sockets.discard(ws)
 
-    async def _send_traces(self):
+    async def _send_frame(self, view, data):
+        self.cached[view] = data
+        if self._wanted(view):
+            await self._broadcast(data, view)
+
+    async def _send_engine_traces(self):
+        r = self.results.read("scope", self.res_scope_n)
+        if r is not None:
+            self.res_scope_n = r.number
+            self.scope_res = r
+            if self.scope_state == "armed" and (r.flag_set & L.RESF_STOPPED or self.scope_cfg["mode"] == "free"):
+                self.scope_state = "stopped"
+                self.state_dirty = True
+                if not r.flag_set & L.RESF_STOPPED:  # free-running Single: the first trace, then the scope stops
+                    self._spawn(self._cmd(L.CMD_SCOPE_OFF))
+            await self._send_frame("scope", HEADER.pack(KIND_SCOPE, r.channels, r.points,
+                                                        FLAG_MINMAX if r.flag_set & L.RESF_MINMAX else 0, r.x0, r.dx) +
+                                   np.ascontiguousarray(r.values, dtype="<f4").tobytes())
+        r = self.results.read("spectrum", self.res_spec_n)
+        if r is not None:
+            self.res_spec_n = r.number
+            self.spec_res = r
+            held = bool(r.flag_set & L.RESF_HELD)
+            if held != self.spec_cfg["hold"]:
+                self.spec_cfg["hold"] = held
+                self.state_dirty = True
+            await self._send_frame("spectrum", HEADER.pack(KIND_SPECTRUM, r.channels, r.points,
+                                                           FLAG_CROSS if r.flag_set & L.RESF_CROSS else 0, r.x0, r.dx) +
+                                   np.ascontiguousarray(r.values, dtype="<f4").tobytes())
+
+    async def _send_reference_traces(self):
         tr = self.scope.trace(int(self.scope_cfg["pixels"]))
-        if tr is not None and tr is not self.sent_scope and self._wanted("scope"):
+        if tr is not None and tr is not self.sent_scope:
             self.sent_scope = tr
             x0, dx, v, mm = tr
             ch, pts = v.shape
-            await self._broadcast(HEADER.pack(KIND_SCOPE, ch, pts, FLAG_MINMAX if mm else 0, x0, dx) +
-                                  np.ascontiguousarray(v, dtype="<f4").tobytes(), "scope")
+            await self._send_frame("scope", HEADER.pack(KIND_SCOPE, ch, pts, FLAG_MINMAX if mm else 0, x0, dx) +
+                                   np.ascontiguousarray(v, dtype="<f4").tobytes())
         key = (self.spectrum.version, self.spectrum.total)
-        if self.spectrum.segments and key != self.sent_spec and self._wanted("spectrum"):
+        if self.spectrum.segments and key != self.sent_spec:
             self.sent_spec = key
             db, cross = self.spectrum.dbfs()
             ch, pts = db.shape
-            await self._broadcast(HEADER.pack(KIND_SPECTRUM, ch, pts, FLAG_CROSS if cross else 0, 0.0,
-                                              self.spectrum.rate / self.spectrum.nfft) +
-                                  np.ascontiguousarray(db, dtype="<f4").tobytes(), "spectrum")
+            await self._send_frame("spectrum", HEADER.pack(KIND_SPECTRUM, ch, pts, FLAG_CROSS if cross else 0, 0.0,
+                                                           self.spectrum.rate / self.spectrum.nfft) +
+                                   np.ascontiguousarray(db, dtype="<f4").tobytes())
+
+    async def _send_traces(self):
+        if self.results is not None:
+            await self._send_engine_traces()
+        else:
+            await self._send_reference_traces()
         rows = self.spectrogram.take()  # taken even without a viewer, so that rows do not pile up
         if rows is not None and self._wanted("spectrogram"):
             r, flags, t0 = rows
@@ -252,19 +452,64 @@ class Gateway:
                                   SGRAM.pack(len(flags), sg.channel, sg.row_interval, t0) + flags.tobytes() +
                                   bytes(pad) + np.ascontiguousarray(r, dtype="<f4").tobytes(), "spectrogram")
 
+    def _spectrum_power(self):
+        """(power rows of the channels in FS^2 per bin, nfft, enbw in bins, main-lobe half width, segments info) of the
+        spectrum shown, or None."""
+        if self.results is not None:
+            r = self.spec_res
+            if r is None or r.scaling != 0:
+                return None
+            rows = r.values[:r.channels - 1] if r.flag_set & L.RESF_CROSS else r.values
+            p = np.power(10.0, rows.astype(np.float64) / 10.0) / 2.0
+            p[rows <= -299.0] = 0.0
+            fs = r.sample_rate
+            info = {"segments": int(r.segments), "target": int(r.average_count),
+                    "complete": bool(r.flag_set & L.RESF_COMPLETE), "hold": bool(r.flag_set & L.RESF_HELD),
+                    "data_seconds": (r.end_index - r.first_index) / fs if fs > 0 else 0.0,
+                    "equivalent_segments": float(r.equivalent_segments)}
+            return p, int(r.nfft), float(r.enbw_bins), measure.LOBE_BY_CODE.get(int(r.window), 5), fs, info
+        sp = self.spectrum
+        if sp is None:
+            return None
+        p = sp.power()
+        if p is None:
+            return None
+        info = {"segments": sp.segments, "target": sp.target, "complete": sp.complete, "hold": sp.hold,
+                "data_seconds": sp.data_seconds, "equivalent_segments": float(sp.segments)}
+        return p, sp.nfft, float(sp.enbw_bins), LOBE_HALF_WIDTH[sp.window_kind], float(sp.rate), info
+
+    def _trace_frames(self):
+        """The raw frames of the trace shown, for the waveform measurements."""
+        if self.results is not None:
+            r = self.scope_res
+            if r is None or self.stream is None:
+                return None
+            return copy_range(self.stream, int(r.first_index), int(r.end_index))
+        return self.scope.last_raw if self.scope is not None else None
+
     def _readout(self):
-        out = {"type": "readout", "peaks": [], "triggered": False, "missed_frames": 0, "segments": 0}
-        if self.spectrum is not None:
-            p = self.spectrum.power()
-            sp = self.spectrum
-            out.update(segments=sp.segments, target=sp.target, complete=sp.complete, hold=sp.hold,
-                       data_seconds=sp.data_seconds)
-            if p is not None:
-                for c in range(p.shape[0]):
-                    pk = self.spectrum.peak(p, c)
-                    if pk:
-                        out["peaks"].append({"channel": c, **pk})
-        if self.scope is not None:
+        out = {"type": "readout", "peaks": [], "triggered": False, "missed_frames": 0, "segments": 0,
+               "run_state": self.scope_state, "measurements": {"waveform": [], "spectrum": []},
+               "source": "engine" if self.results is not None else "gateway"}
+        sp = self._spectrum_power()
+        if sp is not None:
+            p, nfft, enbw, lobe, fs, info = sp
+            out.update(info)
+            if self.results is not None:
+                out["hold"] = bool(self.spec_cfg["hold"])  # the engine publishes a held average only if it has segments
+            mc = self.meas_cfg
+            for c in range(p.shape[0]):
+                m = measure.spectrum(p[c], fs, nfft, enbw, lobe, mc["f_lo"], mc["f_hi"], int(mc["harmonics"]))
+                out["measurements"]["spectrum"].append(m)
+                if m is not None:
+                    out["peaks"].append({"channel": c, "freq_hz": m["f1_hz"], "level_dbfs": m["level_dbfs"]})
+        x = self._trace_frames()
+        if x is not None and len(x) >= 2 and self.stream is not None:
+            out["measurements"]["waveform"] = measure.waveform(x, self.stream.rate)
+        if self.results is not None:
+            if self.scope_res is not None:
+                out["triggered"] = bool(self.scope_res.flag_set & L.RESF_TRIGGERED)
+        elif self.scope is not None:
             out["triggered"] = bool(self.scope.triggered)
             out["run_state"] = self.scope.run_state
         if self.reader is not None:
@@ -272,10 +517,19 @@ class Gateway:
         return json.dumps(out)
 
     def _state_message(self):
+        sources = []
+        for k, s in enumerate(self.sources):
+            d = {key: s[key] for key in s}
+            d["playing"] = bool(self.source_playing >> k & 1)
+            sources.append(d)
         m = {"type": "state", "status": self.status, "level": self.level, "running": self.running,
              "engine": None, "input": None, "output": None, "tone": self.tone, "scope": dict(self.scope_cfg),
-             "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "events": list(self.events)[-12:], "accent_source": self.accent["source"],
+             "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "measure": dict(self.meas_cfg),
+             "sources": sources, "engine_live": self.results is not None,
+             "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "input_message": self.input_message}
+        m["scope"]["run_state"] = self.scope_state if self.results is not None else (
+            self.scope.run_state if self.scope is not None else "running")
         if self.engine is not None:
             m["engine"] = {"pid": self.engine.pid, "heartbeat_ms": self.engine.heartbeat_ms}
         if self.state is not None:
@@ -287,11 +541,13 @@ class Gateway:
                 m["output"] = _stream_info(o, s)
             if int(self.state["last_error"]):
                 m["last_error"] = _text(self.state["last_error_text"])
-        if self.spectrum is not None:
-            m["spectrum"].update(bin_hz=self.spectrum.rate / self.spectrum.nfft, target=self.spectrum.target,
-                                 hold=self.spectrum.hold, complete=self.spectrum.complete)
-        if self.scope is not None:
-            m["scope"]["run_state"] = self.scope.run_state
+        if self.stream is not None:
+            c = self.spec_cfg
+            fs = self.stream.rate
+            m["spectrum"].update(bin_hz=fs / c["nfft"], target=self._spectrum_count(fs),
+                                 hop=hop_from_overlap(c["nfft"], c["overlap"]))
+            if self.results is None and self.spectrum is not None:
+                m["spectrum"].update(hold=self.spectrum.hold, complete=self.spectrum.complete)
         if self.spectrogram is not None:
             sg = self.spectrogram
             m["spectrogram"].update(bin_hz=sg.rate / sg.nfft, bins=sg.bins, row_interval_s=sg.row_interval,
@@ -300,8 +556,20 @@ class Gateway:
 
     # ---- the loop ---------------------------------------------------------------------------------------------------
 
+    async def _poll_sources(self):
+        r = await self._cmd(L.CMD_SOURCE_STATUS)
+        if self._ok(r):
+            playing = int(r["results"][0])
+            if playing != self.source_playing:
+                self.source_playing = playing
+                for k, s in enumerate(self.sources):
+                    if s["on"] and not playing >> k & 1:
+                        s["on"] = False  # a sweep played once has ended
+                        s["message"] = "ended"
+                self.state_dirty = True
+
     async def pump(self):
-        t_retry = t_state = t_readout = t_check = 0.0
+        t_retry = t_state = t_readout = t_check = t_sources = 0.0
         while True:
             t = time.monotonic()
             try:
@@ -316,6 +584,9 @@ class Gateway:
                         t_check = t + 0.25
                         self._check_stream()
                         self._read_events()
+                    if t >= t_sources and self._output_slot()[0] is not None:
+                        t_sources = t + 1.0
+                        self._spawn(self._poll_sources())
                     if self.reader is not None:
                         self._read()
                         if self.running and self.sockets:
@@ -336,31 +607,7 @@ class Gateway:
     async def handle(self, m):
         kind = m.get("type")
         if kind == "scope":
-            for k in ("span", "level", "position", "holdoff"):
-                if k in m:
-                    self.scope_cfg[k] = float(m[k])
-            if m.get("mode") in ("auto", "normal", "free"):
-                self.scope_cfg["mode"] = m["mode"]
-            if m.get("slope") in ("rising", "falling"):
-                self.scope_cfg["slope"] = m["slope"]
-            if "channel" in m:
-                self.scope_cfg["channel"] = int(m["channel"])
-            if "pixels" in m:
-                self.scope_cfg["pixels"] = int(min(max(int(m["pixels"]), 100), 4000))
-            if self.scope is not None:
-                sc = self.scope
-                sc.configure(**{k: self.scope_cfg[k] for k in SCOPE_KEYS})
-                action = m.get("action")
-                if action == "run":
-                    sc.run()
-                elif action == "stop":
-                    sc.stop()
-                elif action == "single":
-                    sc.single()
-                if sc.run_state == "running" and action is None:
-                    sc.last = None  # new settings: the next trace follows them
-                self.scope_cfg.update(span=sc.span, level=sc.level, channel=sc.channel, position=sc.position,
-                                      holdoff=sc.holdoff)
+            await self._scope_message(m)
         elif kind == "spectrogram":
             for k in ("nfft", "channel"):
                 if k in m:
@@ -377,39 +624,125 @@ class Gateway:
                 self.views[ws] = {v for v in VIEWS if m.get(v, True)}
                 self.sent_scope = self.sent_spec = None
         elif kind == "spectrum":
-            c = self.spec_cfg
-            if "nfft" in m:
-                c["nfft"] = int(m["nfft"])
-            if m.get("window") in WINDOWS:
-                c["window"] = m["window"]
-            if m.get("average") in AVERAGE_MODES:
-                c["average"] = m["average"]
-            if m.get("length_by") in LENGTHS:
-                c["length_by"] = m["length_by"]
-            if "count" in m:
-                c["count"] = int(m["count"])
-            if "seconds" in m:
-                c["seconds"] = float(m["seconds"])
-            if m.get("cross") in CROSS_KINDS:
-                c["cross"] = m["cross"]
-            if "pair" in m:
-                c["pair"] = [int(m["pair"][0]), int(m["pair"][1])]
-            if self.spectrum is not None:
-                self._configure_spectrum()
-                action = m.get("action")
-                if action == "restart":
-                    self.spectrum.clear()
-                elif action == "stop":
-                    self.spectrum.hold = True
-                elif action == "continue":
-                    self.spectrum.hold = False
+            await self._spectrum_message(m)
+        elif kind == "measure":
+            c = self.meas_cfg
+            c["f_lo"] = max(0.0, _num(m.get("f_lo"), c["f_lo"]))
+            c["f_hi"] = max(c["f_lo"] + 1.0, _num(m.get("f_hi"), c["f_hi"]))
+            c["harmonics"] = int(min(max(_num(m.get("harmonics"), c["harmonics"]), 1), 50))
         elif kind == "tone":
             await self._tone(m)
         elif kind == "input":
             await self._input(m)
+        elif kind == "source":
+            await self._source(m)
         elif kind == "run":
             self.running = bool(m.get("running", True))
         self.state_dirty = True
+
+    async def _scope_message(self, m):
+        c = self.scope_cfg
+        for k in ("span", "level", "position", "holdoff", "hysteresis", "low", "high", "width_min", "width_max",
+                  "gen_phase_deg"):
+            if k in m:
+                c[k] = _num(m[k], c[k])
+        c["span"] = min(max(c["span"], 1e-4), 1.0)
+        c["position"] = min(max(c["position"], 0.0), 1.0)
+        c["holdoff"] = min(max(c["holdoff"], 0.0), 1.0)
+        c["hysteresis"] = max(c["hysteresis"], 0.0)
+        if m.get("mode") in ("auto", "normal", "free"):
+            c["mode"] = m["mode"]
+        if m.get("slope") in L.TRIGGER_SLOPES:
+            c["slope"] = m["slope"]
+        if m.get("trigger") in L.TRIGGER_TYPES:
+            c["type"] = m["trigger"]
+        if m.get("window_when") in ("exit", "enter"):
+            c["window_when"] = m["window_when"]
+        if m.get("pulse_condition") in L.PULSE_CONDITIONS:
+            c["pulse_condition"] = m["pulse_condition"]
+        if "pulse_negative" in m:
+            c["pulse_negative"] = bool(m["pulse_negative"])
+        if "channel" in m:
+            c["channel"] = int(m["channel"])
+        if "gen_tone" in m:
+            c["gen_tone"] = int(min(max(int(m["gen_tone"]), 0), 3))
+        if "pixels" in m:
+            c["pixels"] = int(min(max(int(m["pixels"]), 100), 4000))
+        action = m.get("action")
+        if self.results is not None:
+            if "delta" in m and _num(m["delta"], c["delta"]) != c["delta"]:
+                c["delta"] = _num(m["delta"], c["delta"])
+                await self._cmd(L.CMD_DELTA_SET, args=(c["delta"],))
+            if action == "stop":
+                self.scope_state = "stopped"
+                await self._cmd(L.CMD_SCOPE_OFF)
+            elif action in ("run", "single") or (action is None and self.scope_state != "stopped"):
+                if action == "run":
+                    self.scope_state = "running"
+                elif action == "single":
+                    self.scope_state = "armed"
+                await self._scope_set()
+            return
+        if "delta" in m:
+            c["delta"] = _num(m["delta"], c["delta"])
+        if self.scope is not None:  # the Python reference: edge trigger only
+            sc = self.scope
+            sc.configure(**{k: c[k] for k in SCOPE_KEYS if k != "slope"},
+                         slope=c["slope"] if c["slope"] in ("rising", "falling") else "rising")
+            if action == "run":
+                sc.run()
+            elif action == "stop":
+                sc.stop()
+            elif action == "single":
+                sc.single()
+            if sc.run_state == "running" and action is None:
+                sc.last = None  # new settings: the next trace follows them
+
+    async def _spectrum_message(self, m):
+        c = self.spec_cfg
+        before = {k: c[k] for k in ("nfft", "window", "overlap", "average", "length_by", "count", "seconds", "cross",
+                                    "pair")}
+        if "nfft" in m:
+            n = int(m["nfft"])
+            if n & (n - 1) == 0 and 256 <= n <= 1 << 18:
+                c["nfft"] = n
+        if m.get("window") in WINDOWS:
+            c["window"] = m["window"]
+        if "overlap" in m:
+            c["overlap"] = min(max(_num(m["overlap"], c["overlap"]), 0.0), 0.875)
+        if m.get("average") in AVERAGE_MODES:
+            c["average"] = m["average"]
+        if m.get("length_by") in LENGTHS:
+            c["length_by"] = m["length_by"]
+        if "count" in m:
+            c["count"] = int(min(max(_num(m["count"], c["count"]), 1), 10 ** 7))
+        if "seconds" in m:
+            c["seconds"] = min(max(_num(m["seconds"], c["seconds"]), 1e-3), 86400.0)
+        if m.get("cross") in CROSS_KINDS:
+            c["cross"] = m["cross"]
+        if "pair" in m:
+            c["pair"] = [int(m["pair"][0]), int(m["pair"][1])]
+        changed = any(c[k] != before[k] for k in before)
+        action = m.get("action")
+        if self.results is not None:
+            if changed:
+                await self._spectrum_set()
+            if action == "restart":
+                await self._cmd(L.CMD_SPECTRUM_CLEAR)
+                self._forget("spectrum")
+                c["hold"] = False
+            elif action in ("stop", "continue"):
+                await self._cmd(L.CMD_SPECTRUM_HOLD, iargs=(1 if action == "stop" else 0,))
+                c["hold"] = action == "stop"
+            return
+        if self.spectrum is not None:
+            self._configure_spectrum()
+            if action == "restart":
+                self.spectrum.clear()
+            elif action == "stop":
+                self.spectrum.hold = True
+            elif action == "continue":
+                self.spectrum.hold = False
 
     async def _tone(self, m):
         t = self.tone
@@ -426,20 +759,14 @@ class Gateway:
         if not (math.isfinite(t["freq_hz"]) and math.isfinite(t["dbfs"])):
             t["message"] = "frequency or level is not a number"
             return
-        eng = self.engine
         if on:
-            call = lambda: eng.command(L.CMD_TONE_SET, target=0, args=(t["freq_hz"], 10.0 ** (t["dbfs"] / 20.0)),
-                                       iargs=(t["channels"],))
+            r = await self._cmd(L.CMD_TONE_SET, target=0, args=(t["freq_hz"], 10.0 ** (t["dbfs"] / 20.0)),
+                                iargs=(t["channels"],))
         elif t["on"]:
-            call = lambda: eng.command(L.CMD_TONE_OFF, target=0)
+            r = await self._cmd(L.CMD_TONE_OFF, target=0)
         else:
             return
-        try:
-            r = await asyncio.get_running_loop().run_in_executor(None, call)
-        except Exception as e:  # the engine went away during the command
-            t["message"] = f"command failed: {e}"
-            return
-        if r["status"] == L.CS_DONE and r["result_code"] == 0:
+        if self._ok(r):
             t["on"] = on
             t["applied_dbfs"] = 20.0 * math.log10(r["results"][1]) if on and r["results"][1] > 0 else None
             t["message"] = r["reply"]
@@ -484,6 +811,78 @@ class Gateway:
             self.sysfx_by_us = False
         self.input_message = r["reply"] or f"status {r['status']}"
 
+    def _source_command(self, s):
+        """(args, iargs, text) of code 40 for a source's settings (interfaces.md, Section 5)."""
+        kind = s["kind"]
+        if kind == "dc":
+            amp = s["value"]
+        elif kind in RMS_KINDS:
+            amp = 10.0 ** (s["level_db"] / 20.0) / math.sqrt(2.0)  # rms of a full-scale sine at 0 dBFS
+        else:
+            amp = 10.0 ** (s["level_db"] / 20.0)  # peak
+        code = L.SOURCE_KINDS[kind] + 256 * int(s["sub"])
+        i2 = i3 = 0
+        if kind in ("white", "pink"):
+            i2 = int(s["seed"])
+        elif kind == "periodic":
+            i2, i3 = int(s["period"]), int(s["seed"])
+        elif kind == "multitone":
+            i2, i3 = int(s["period"]), min(len(s["tones"]), 4)
+        elif kind == "mls":
+            i2 = int(s["order"])
+        f1 = s["freq"]
+        fade = (s["fade_ms"] if kind == "sweep" else s["ramp_ms"]) / 1000.0
+        args = (f1, amp, s["duty"], s["freq2"], s["length"], fade, s["repeat"], math.radians(s["phase_deg"]))
+        text = ""
+        if kind == "multitone":
+            text = " ".join(f"{f:.6g} {10.0 ** (l / 20.0):.6g}" for f, l in s["tones"][:4])
+        return args, (code, int(s["channels"]), i2, i3), text
+
+    async def _source(self, m):
+        k = int(min(max(int(m.get("slot", 0)), 0), SOURCE_SLOTS - 1))
+        s = self.sources[k]
+        if m.get("kind") in L.SOURCE_KINDS:
+            s["kind"] = m["kind"]
+        for key in ("sub", "seed", "period", "order", "channels"):
+            if key in m:
+                s[key] = int(_num(m[key], s[key]))
+        for key in ("freq", "freq2", "level_db", "value", "duty", "phase_deg", "length", "fade_ms", "repeat",
+                    "ramp_ms", "burst_period", "burst_on"):
+            if key in m:
+                s[key] = _num(m[key], s[key])
+        if "tones" in m and isinstance(m["tones"], list):
+            s["tones"] = [[_num(t[0], 1000.0), _num(t[1], -20.0)] for t in m["tones"][:4]
+                          if isinstance(t, (list, tuple)) and len(t) == 2]
+        if self.engine is None:
+            s["message"] = "no engine"
+            return
+        if "burst" in m:
+            r = await self._cmd(L.CMD_SOURCE_BURST, target=k, args=(s["burst_period"], s["burst_on"]))
+            s["message"] = r["reply"]
+            return
+        if m.get("on") is False:
+            r = await self._cmd(L.CMD_SOURCE_OFF, target=k)
+            if self._ok(r):
+                s["on"] = False
+                s["applied_db"] = None
+            s["message"] = r["reply"]
+            return
+        if m.get("on") is True or (s["on"] and m.get("on") is None):
+            args, iargs, text = self._source_command(s)
+            r = await self._cmd(L.CMD_SOURCE_SET, target=k, args=args, iargs=iargs, text=text)
+            if self._ok(r):
+                s["on"] = True
+                a = r["results"][1]
+                if s["kind"] == "dc":
+                    s["applied_db"] = None
+                elif s["kind"] in RMS_KINDS:
+                    s["applied_db"] = 20.0 * math.log10(a * math.sqrt(2.0)) if a > 0 else None
+                else:
+                    s["applied_db"] = 20.0 * math.log10(a) if a > 0 else None
+                s["info"] = r["results"][2]
+                self.source_playing |= 1 << k
+            s["message"] = r["reply"]
+
     async def shutdown(self):
         if self.engine is not None and self.sysfx_by_us:  # put Windows' setting back before the gateway goes
             try:
@@ -491,12 +890,12 @@ class Gateway:
                     None, lambda: self.engine.command(L.CMD_SYSFX_RESTORE, target=0, timeout=5.0))
             except Exception:
                 pass  # the engine restores it when this client's heartbeat stops, or at its next start
-        if self.engine is not None and self.tone["on"]:
-            try:
-                await asyncio.get_running_loop().run_in_executor(
-                    None, lambda: self.engine.command(L.CMD_TONE_OFF, target=0, timeout=1.0))
-            except Exception:
-                pass
+        if self.engine is not None:
+            if self.tone["on"]:
+                await self._cmd(L.CMD_TONE_OFF, target=0)
+            for k, s in enumerate(self.sources):
+                if s["on"]:
+                    await self._cmd(L.CMD_SOURCE_OFF, target=k)
         self._disconnect("gateway stopped")
 
 
@@ -523,6 +922,9 @@ def make_app(gw):
         gw.views[ws] = set(VIEWS)
         gw.state_dirty = True
         gw.sent_scope = gw.sent_spec = None
+        for view in ("scope", "spectrum"):  # the latest traces, so that a new page does not wait for the next ones
+            if view in gw.cached:
+                await gw._broadcast(gw.cached[view], sockets=[ws])
         try:
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
@@ -534,7 +936,7 @@ def make_app(gw):
                         m["_socket"] = ws
                         try:
                             await gw.handle(m)
-                        except (TypeError, ValueError):
+                        except (TypeError, ValueError, KeyError, IndexError):
                             pass
         finally:
             gw.sockets.discard(ws)

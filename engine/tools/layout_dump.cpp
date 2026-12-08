@@ -8,6 +8,7 @@
 #include "command_ring.h"
 #include "engine_dir.h"
 #include "events.h"
+#include "results_layout.h"
 #include "ring.h"
 #include "shm_layout.h"
 
@@ -97,9 +98,32 @@ int main() {
     F(CommandRecord, target); F(CommandRecord, result_code); F(CommandRecord, args); F(CommandRecord, iargs);
     F(CommandRecord, results); F(CommandRecord, text); F(CommandRecord, reply);
     end();
+    begin("ResultsHeader", sizeof(ResultsHeader));
+    F(ResultsHeader, magic); F(ResultsHeader, layout_version); F(ResultsHeader, slot_count);
+    F(ResultsHeader, total_bytes); F(ResultsHeader, engine_pid); F(ResultsHeader, slots);
+    end();
+    begin("ResultSlotInfo", sizeof(ResultSlotInfo));
+    F(ResultSlotInfo, kind); F(ResultSlotInfo, stream_slot); F(ResultSlotInfo, offset); F(ResultSlotInfo, buffer_bytes);
+    F(ResultSlotInfo, max_channels); F(ResultSlotInfo, max_points); F(ResultSlotInfo, name);
+    end();
+    begin("ResultSlotControl", sizeof(ResultSlotControl));
+    F(ResultSlotControl, published);
+    end();
+    begin("ResultBuffer", sizeof(ResultBuffer));
+    F(ResultBuffer, seq); F(ResultBuffer, number); F(ResultBuffer, kind); F(ResultBuffer, channels);
+    F(ResultBuffer, points); F(ResultBuffer, flags); F(ResultBuffer, first_index); F(ResultBuffer, end_index);
+    F(ResultBuffer, trigger_time); F(ResultBuffer, x0); F(ResultBuffer, dx); F(ResultBuffer, sample_rate);
+    F(ResultBuffer, segments); F(ResultBuffer, window); F(ResultBuffer, average); F(ResultBuffer, average_count);
+    F(ResultBuffer, scaling); F(ResultBuffer, enbw_bins); F(ResultBuffer, nfft); F(ResultBuffer, trigger_channel);
+    F(ResultBuffer, trace_frames); F(ResultBuffer, cross_form); F(ResultBuffer, cross_a); F(ResultBuffer, cross_b);
+    F(ResultBuffer, hop); F(ResultBuffer, equivalent_segments);
+    end();
     std::printf(",\n  \"constants\": {\"layout_version\": %u, \"directory_version\": %u, \"command_version\": %u, "
-                "\"max_streams\": %u, \"sample_type_float32\": %u}",
-                kLayoutVersion, kDirectoryLayoutVersion, kCommandLayoutVersion, kMaxStreams, kSampleTypeFloat32);
+                "\"max_streams\": %u, \"sample_type_float32\": %u, \"results_version\": %u, \"max_result_slots\": %u, "
+                "\"results_header_bytes\": %llu, \"result_buffer_header_bytes\": %llu}",
+                kLayoutVersion, kDirectoryLayoutVersion, kCommandLayoutVersion, kMaxStreams, kSampleTypeFloat32,
+                kResultsLayoutVersion, kMaxResultSlots, static_cast<unsigned long long>(kResultsHeaderBytes),
+                static_cast<unsigned long long>(kResultBufferHeaderBytes));
     std::printf("\n}\n");
     return 0;
 }

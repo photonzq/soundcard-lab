@@ -1,0 +1,76 @@
+"""The engine's results mapping (notes/framework/interfaces.md, Section 10): the latest oscilloscope trace and spectrum
+that the engine's live processor publishes, read without the engine ever waiting for the reader."""
+import numpy as np
+
+from . import atomics
+from . import layout as L
+from .shm import Mapping
+
+
+def _text(b):
+    return bytes(b).split(b"\0", 1)[0].decode("utf-8", errors="replace")
+
+
+class Result:
+    """One published result: its 256-byte header (fields of layout.RESULT_BUFFER) and its values, channels x points."""
+
+    def __init__(self, header, values):
+        self.h = header
+        self.values = values
+
+    def __getattr__(self, name):
+        return self.h[name].item()
+
+    @property
+    def flag_set(self):
+        return int(self.h["flags"])
+
+
+class ResultsMapping:
+    def __init__(self, name):
+        self.name = name
+        self.map = Mapping(name)
+        hdr = self.map.view(L.RESULTS_HEADER, 0)[0]
+        if bytes(hdr["magic"]) != L.MAGIC_RESULTS:
+            self.map.close()
+            raise ValueError(f"{name}: not a complete results mapping")
+        if int(hdr["layout_version"]) != L.RESULTS_VERSION:
+            self.map.close()
+            raise ValueError(f"{name}: results layout {int(hdr['layout_version'])}, expected {L.RESULTS_VERSION}")
+        self.slots = {}
+        for i in range(int(hdr["slot_count"])):
+            info = hdr["slots"][i]
+            self.slots[_text(info["name"])] = {
+                "index": i, "kind": int(info["kind"]), "offset": int(info["offset"]),
+                "buffer_bytes": int(info["buffer_bytes"]), "max_channels": int(info["max_channels"]),
+                "max_points": int(info["max_points"])}
+
+    def published(self, slot):
+        s = self.slots[slot]
+        return atomics.load_u64(self.map.address(s["offset"] + L.SLOT_PUBLISHED))
+
+    def read(self, slot, newer_than=0, tries=8):
+        """The latest result of a slot, or None if there is none, it is not newer than result number `newer_than`, or
+        the copy was overtaken `tries` times (the reading protocol of Section 10)."""
+        s = self.slots[slot]
+        pub = self.map.address(s["offset"] + L.SLOT_PUBLISHED)
+        cap = s["max_channels"] * s["max_points"]
+        for _ in range(tries):
+            p = atomics.load_u64(pub)
+            if p == 0 or p <= newer_than:
+                return None
+            off = s["offset"] + 64 + ((p - 1) % 2) * s["buffer_bytes"]
+            seq = self.map.address(off + L.RESULT_SEQ)
+            s1 = atomics.load_u64(seq)
+            hdr = np.frombuffer(self.map.copy(off, L.RESULT_BUFFER_HEADER_BYTES), dtype=L.RESULT_BUFFER)[0].copy()
+            ch, pts = int(hdr["channels"]), int(hdr["points"])
+            n = min(ch * pts, cap)
+            vals = np.frombuffer(self.map.copy(off + L.RESULT_BUFFER_HEADER_BYTES, 4 * n), dtype="<f4")
+            atomics.fence()
+            s2 = atomics.load_u64(seq)
+            if s1 == s2 and s1 % 2 == 0 and s1 != 0 and n == ch * pts:
+                return Result(hdr, vals.reshape(ch, pts))
+        return None
+
+    def close(self):
+        self.map.close()

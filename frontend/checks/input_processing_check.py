@@ -59,13 +59,16 @@ class Page:
         self.ws = ws
         self.state = None
         self.states = 0
+        self.frames = 0  # binary messages (traces)
 
     async def send(self, **m):
         await self.ws.send_str(json.dumps(m))
 
     async def pump(self):
         async for msg in self.ws:
-            if msg.type == WSMsgType.TEXT:
+            if msg.type == WSMsgType.BINARY:
+                self.frames += 1
+            elif msg.type == WSMsgType.TEXT:
                 m = json.loads(msg.data)
                 if m.get("type") == "state":
                     self.state = m
@@ -96,6 +99,15 @@ class Page:
 
     def proc(self):
         return self.state["input"]["processing"]
+
+    async def live_again(self, what):
+        """After a reopen: the engine computes the traces again for the new input (a new results mapping, which the
+        gateway follows) and the gateway sends them."""
+        ok = await self.wait(lambda: self.state["engine_live"] is True, 10, "engine_live")
+        n0 = self.frames
+        ok2 = await self.wait(lambda: self.frames >= n0 + 3, 10, "traces")
+        check_true(f"{what}: the engine's results followed (engine_live, traces)", ok and ok2,
+                   f"engine_live {self.state.get('engine_live')}, {self.frames - n0} traces")
 
 
 def describe(page):
@@ -140,6 +152,7 @@ async def run(args):
             ok, reply = await page.request("raw", "raw input", lambda: page.proc()["raw_active"])
             print(f"  reply: {reply}; state: {describe(page)}")
             check_true("the raw input is active", ok)
+            await page.live_again("raw input")
             await asyncio.sleep(1.5)
             check_true("no effect is listed on the raw input", page.proc()["effects_on"] == [],
                        f"listed {page.proc()['effects_on']}")
@@ -171,6 +184,7 @@ async def run(args):
             ok, reply = await page.request("raw", "shared input", lambda: page.state["input"]["share_mode"] == "shared")
             print(f"  reply: {reply}; state: {describe(page)}")
             check_true("the input is shared again", ok)
+            await page.live_again("shared input after exclusive")
             await page.request("default", "default input", lambda: page.proc()["mode"] == "default")
 
         if args.sysfx:

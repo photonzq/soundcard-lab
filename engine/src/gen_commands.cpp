@@ -1,5 +1,7 @@
 #include "gen_commands.h"
 
+#include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 static const double kPiD = 3.14159265358979323846;
@@ -14,8 +16,18 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
         q->freq[t] = 0.0;
         q->amplitude[t] = 0.0;
         q->mask[t] = 0;
+        ToneReference* r = &q->tone_ref[t];
+        r->seq.store(0, std::memory_order_relaxed);
+        r->playing = 0;
+        r->index0 = r->phase0 = r->step = 0;
     }
+    for (uint32_t k = 0; k < kMaxSourceSlots; ++k) q->slot_source[k] = -1;
     q->applied_index.store(0, std::memory_order_relaxed);
+    q->slot_playing.store(0, std::memory_order_relaxed);
+    q->dropped.store(0, std::memory_order_relaxed);
+    std::memset(q->retire, 0, sizeof(q->retire));
+    q->retire_head.store(0, std::memory_order_relaxed);
+    q->retire_tail.store(0, std::memory_order_relaxed);
 }
 
 bool gen_commands_post(GenCommandQueue* q, const GenCommand* c) {
@@ -26,23 +38,84 @@ bool gen_commands_post(GenCommandQueue* q, const GenCommand* c) {
     return true;
 }
 
-// Remove tone sources whose ramp-out has ended before `index`, moving the last source into the freed place.
+void gen_source_release(Source* s) {
+    std::free(s->steps);
+    std::free(s->table);
+    std::free(s->coef);
+    s->steps = nullptr;
+    s->table = nullptr;
+    s->coef = nullptr;
+}
+
+// ---- render thread ------------------------------------------------------------------------------------------------
+
+// Hand the memory a source owns back to the command thread. False if the retire queue has no room for it.
+static bool retire_source(GenCommandQueue* q, Source* s) {
+    const uint32_t need = (s->steps != nullptr) + (s->table != nullptr) + (s->coef != nullptr);
+    if (need == 0) return true;
+    uint64_t h = q->retire_head.load(std::memory_order_relaxed);
+    if (kRetireQueue - (h - q->retire_tail.load(std::memory_order_acquire)) < need) return false;
+    if (s->steps) q->retire[h++ & (kRetireQueue - 1)] = s->steps;
+    if (s->table) q->retire[h++ & (kRetireQueue - 1)] = s->table;
+    if (s->coef) q->retire[h++ & (kRetireQueue - 1)] = s->coef;
+    s->steps = nullptr;
+    s->table = nullptr;
+    s->coef = nullptr;
+    q->retire_head.store(h, std::memory_order_release);
+    return true;
+}
+
+static bool source_ended(const Source* s, uint64_t index) {
+    if (s->kind == SRC_SWEEP) return s->sweep.period == 0 && index >= s->start_index + s->sweep.frames;
+    if (s->kind == SRC_STEPPED_SINE)
+        return s->steps != nullptr && index >= s->start_index + s->steps->n * s->steps->length;
+    return s->stop_index != UINT64_MAX && index >= s->stop_index + s->ramp_frames;
+}
+
+// Let a source end from `index`: a ramp-out of its ramp_frames. A sweep has no ramp of its own: it finishes the sweep
+// it is in, with its fade, and does not repeat.
+static void end_source(Source* s, uint64_t index) {
+    if (s->kind == SRC_SWEEP) {
+        if (s->sweep.period > 0 && index > s->start_index) {
+            const uint64_t k = (index - s->start_index) / s->sweep.period;
+            s->start_index += k * s->sweep.period;  // the sweep in progress keeps its frames
+        }
+        s->sweep.period = 0;
+        return;
+    }
+    if (s->stop_index == UINT64_MAX || s->stop_index > index) s->stop_index = index;
+}
+
+static void remap(GenCommandQueue* q, int from, int to) {
+    for (uint32_t t = 0; t < kMaxTones; ++t)
+        if (q->source[t] == from) q->source[t] = to;
+    for (uint32_t k = 0; k < kMaxSourceSlots; ++k)
+        if (q->slot_source[k] == from) q->slot_source[k] = to;
+}
+
+// Remove the sources that have ended before `index` (a source a tone still plays stays), moving the last source into
+// the freed place; their memory goes to the retire queue. A sweep that has ended by itself frees its source number.
 static void collect(GenCommandQueue* q, Generator* g, uint64_t index) {
     for (uint32_t si = 0; si < g->n_sources;) {
-        const Source* s = &g->src[si];
-        bool ended = s->kind == SRC_TONE && s->stop_index != UINT64_MAX && index >= s->stop_index + s->ramp_frames;
-        bool playing = false;
-        for (uint32_t t = 0; t < kMaxTones; ++t) playing = playing || q->source[t] == static_cast<int>(si);
-        if (!ended || playing) {
+        Source* s = &g->src[si];
+        bool keep = !source_ended(s, index);
+        for (uint32_t t = 0; t < kMaxTones && !keep; ++t) keep = q->source[t] == static_cast<int>(si);
+        if (keep) {
             ++si;
             continue;
         }
-        uint32_t last = g->n_sources - 1;
+        if (!retire_source(q, s)) {  // no room to hand its memory back now: try at a later block
+            ++si;
+            continue;
+        }
+        for (uint32_t k = 0; k < kMaxSourceSlots; ++k)
+            if (q->slot_source[k] == static_cast<int>(si)) q->slot_source[k] = -1;
+        const uint32_t last = g->n_sources - 1;
         if (si != last) {
             g->src[si] = g->src[last];
-            for (uint32_t t = 0; t < kMaxTones; ++t)
-                if (q->source[t] == static_cast<int>(last)) q->source[t] = static_cast<int>(si);
+            remap(q, static_cast<int>(last), static_cast<int>(si));
         }
+        std::memset(&g->src[last], 0, sizeof(Source));
         --g->n_sources;
     }
 }
@@ -80,29 +153,218 @@ static void tone_off(GenCommandQueue* q, Generator* g, uint32_t t, uint64_t inde
     q->source[t] = -1;
 }
 
+// Copy a finished source into the generator, starting at `index`. Returns its number, or -1 if the generator is full.
+static int insert_source(GenCommandQueue* q, Generator* g, const Source* s, uint64_t index) {
+    if (g->n_sources >= kMaxSources) collect(q, g, index);
+    if (g->n_sources >= kMaxSources) return -1;
+    Source* d = &g->src[g->n_sources];
+    *d = *s;
+    d->start_index = index;
+    if (d->kind != SRC_SWEEP) d->stop_index = UINT64_MAX;
+    if (d->kind == SRC_WAVE || d->kind == SRC_TONE || (d->kind == SRC_TABLE && d->table_play != TABLE_NATIVE)) {
+        d->tone.index0 = index;  // the starting phase holds at the source's first frame
+        d->tone.pending = false;
+    }
+    return static_cast<int>(g->n_sources++);
+}
+
+static void source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t index) {
+    const uint32_t k = c->tone;
+    const int n = (k < kMaxSourceSlots) ? insert_source(q, g, &c->source, index) : -1;
+    if (n < 0) {  // the generator is full (or the number is wrong): the old source keeps playing
+        retire_source(q, &c->source);
+        q->dropped.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    c->source.steps = nullptr;  // the generator's copy owns the memory now
+    c->source.table = nullptr;
+    c->source.coef = nullptr;
+    const int old = q->slot_source[k];  // read after insert_source, which may have moved sources
+    if (old >= 0) end_source(&g->src[old], index);  // cross-fade: the old ramps out as the new ramps in
+    q->slot_source[k] = n;
+}
+
+static void publish_tone(GenCommandQueue* q, Generator* g, uint32_t t, uint64_t index) {
+    ToneReference* r = &q->tone_ref[t];
+    const uint64_t s0 = r->seq.load(std::memory_order_relaxed);
+    r->seq.store(s0 + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    const int s = q->source[t];
+    if (s < 0) {
+        r->playing = 0;
+    } else {
+        const ToneState* ts = &g->src[s].tone;
+        r->playing = 1;
+        r->index0 = index;
+        r->phase0 = gen_tone_phase(g, s, index);
+        r->step = (ts->pending && index >= ts->pending_index) ? ts->pending_step : ts->step;
+    }
+    r->seq.store(s0 + 2, std::memory_order_release);
+}
+
 void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
     uint64_t tail = q->tail.load(std::memory_order_relaxed);
     const uint64_t head = q->head.load(std::memory_order_acquire);
-    if (tail == head) {
-        collect(q, g, index);
-        return;
-    }
-    // The latest command per tone wins, so that several changes queued within one block become one change.
-    GenCommand latest[kMaxTones];
-    bool have[kMaxTones] = {};
-    for (; tail != head; ++tail) {
-        const GenCommand* c = &q->items[tail & (kGenQueue - 1)];
-        if (c->tone < kMaxTones) {
-            latest[c->tone] = *c;
-            have[c->tone] = true;
-        }
-    }
-    q->tail.store(tail, std::memory_order_release);
     collect(q, g, index);
-    for (uint32_t t = 0; t < kMaxTones; ++t) {
-        if (!have[t]) continue;
-        if (latest[t].kind == GC_TONE_SET) tone_set(q, g, &latest[t], index);
-        if (latest[t].kind == GC_TONE_OFF) tone_off(q, g, t, index);
+    if (tail != head) {
+        // The latest command per tone wins, so that several changes queued within one block become one change. Source
+        // changes are applied in order, each with its own cross-fade.
+        GenCommand latest[kMaxTones];
+        bool have[kMaxTones] = {};
+        for (; tail != head; ++tail) {
+            GenCommand* c = &q->items[tail & (kGenQueue - 1)];
+            switch (c->kind) {
+            case GC_TONE_SET:
+            case GC_TONE_OFF:
+                if (c->tone < kMaxTones) {
+                    latest[c->tone].kind = c->kind;
+                    latest[c->tone].tone = c->tone;
+                    latest[c->tone].channel_mask = c->channel_mask;
+                    latest[c->tone].freq_hz = c->freq_hz;
+                    latest[c->tone].amplitude = c->amplitude;
+                    have[c->tone] = true;
+                }
+                break;
+            case GC_SOURCE_SET: source_set(q, g, c, index); break;
+            case GC_SOURCE_OFF:
+                if (c->tone < kMaxSourceSlots && q->slot_source[c->tone] >= 0) {
+                    end_source(&g->src[q->slot_source[c->tone]], index);
+                    q->slot_source[c->tone] = -1;
+                }
+                break;
+            case GC_SOURCE_BURST:
+                if (c->tone < kMaxSourceSlots && q->slot_source[c->tone] >= 0)
+                    gen_set_burst(g, q->slot_source[c->tone], c->burst_period, c->burst_on);
+                break;
+            default: break;
+            }
+        }
+        q->tail.store(tail, std::memory_order_release);
+        for (uint32_t t = 0; t < kMaxTones; ++t) {
+            if (!have[t]) continue;
+            if (latest[t].kind == GC_TONE_SET) tone_set(q, g, &latest[t], index);
+            if (latest[t].kind == GC_TONE_OFF) tone_off(q, g, t, index);
+            publish_tone(q, g, t, index);
+        }
+        q->applied_index.store(index, std::memory_order_release);
     }
-    q->applied_index.store(index, std::memory_order_release);
+    uint32_t playing = 0;
+    for (uint32_t k = 0; k < kMaxSourceSlots; ++k)
+        if (q->slot_source[k] >= 0) playing |= 1u << k;
+    q->slot_playing.store(playing, std::memory_order_relaxed);
+}
+
+// ---- command thread -------------------------------------------------------------------------------------------------
+
+bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_ramp, Source* out, double* info,
+                        const char** why) {
+    st->n_sources = 0;  // the staging generator holds no source between calls
+    const double fs = st->sample_rate, nyq = 0.5 * fs;
+    const uint32_t ramp = r->fade_s > 0.0 ? static_cast<uint32_t>(std::llround(r->fade_s * fs)) : default_ramp;
+    const uint32_t mask = r->channel_mask;
+    *info = 0.0;
+    *why = "settings out of range";
+    int n = -1;
+    switch (r->kind) {
+    case SRK_WHITE_NOISE:
+        if (!(r->amplitude >= 0.0)) return false;
+        n = gen_add_noise(st, mask, r->amplitude, r->seed, r->sub == 1, 0, UINT64_MAX, ramp);
+        break;
+    case SRK_PINK_NOISE:
+        if (!(r->amplitude >= 0.0)) return false;
+        n = gen_add_pink(st, mask, r->amplitude, r->seed, 0, UINT64_MAX, ramp);
+        break;
+    case SRK_WAVE:
+        if (!(r->freq > 0.0 && r->freq < nyq) || r->sub > WAVE_SAWTOOTH || !(r->amplitude >= 0.0)) return false;
+        n = gen_add_wave(st, mask, static_cast<WaveShape>(r->sub), r->freq, r->amplitude, r->duty, r->phase_rad, 0,
+                         UINT64_MAX, ramp);
+        break;
+    case SRK_DC:
+        if (!std::isfinite(r->amplitude)) return false;
+        n = gen_add_dc(st, mask, r->amplitude, 0, UINT64_MAX, ramp);
+        break;
+    case SRK_SWEEP: {
+        if (!(r->freq > 0.0 && r->freq <= nyq && r->freq2 > 0.0 && r->freq2 <= nyq && r->length_s > 0.0) ||
+            !(r->amplitude >= 0.0) || r->sub > SWEEP_LINEAR)
+            return false;
+        const uint64_t frames = static_cast<uint64_t>(std::llround(r->length_s * fs));
+        const uint64_t fade = r->fade_s > 0.0 ? static_cast<uint64_t>(std::llround(r->fade_s * fs)) : 0;
+        const uint64_t period = r->period_s > 0.0 ? static_cast<uint64_t>(std::llround(r->period_s * fs)) : 0;
+        n = gen_add_sweep(st, mask, static_cast<SweepKind>(r->sub), r->freq, r->freq2, frames, r->amplitude, fade,
+                          period, 0);
+        if (n >= 0) *info = static_cast<double>(st->src[n].sweep.frames) / fs;
+        break;
+    }
+    case SRK_PERIODIC_NOISE:
+        if (r->period < 16 || (r->period & (r->period - 1)) != 0 || !(r->freq >= 0.0 && r->freq2 > r->freq) ||
+            !(r->freq2 <= nyq) || !(r->amplitude >= 0.0))
+            return false;
+        n = gen_add_periodic_noise(st, mask, r->period, r->sub == 1, r->freq, r->freq2, r->amplitude, r->seed, 0,
+                                   UINT64_MAX, ramp);
+        break;
+    case SRK_MULTITONE:
+        if (r->period < 16 || (r->period & (r->period - 1)) != 0 || r->n_tones < 1 || r->n_tones > 4 ||
+            r->sub > PHASES_ZERO)
+            return false;
+        for (uint32_t i = 0; i < r->n_tones; ++i)
+            if (!(r->tone_freq[i] > 0.0 && r->tone_freq[i] < nyq) || !(r->tone_amp[i] >= 0.0)) return false;
+        n = gen_add_multitone(st, mask, r->period, r->tone_freq, r->tone_amp, r->n_tones,
+                              static_cast<MultitonePhases>(r->sub), r->seed, 0, UINT64_MAX, ramp, info);
+        break;
+    case SRK_MLS:
+        if (r->order < 2 || r->order > 20 || !(r->amplitude >= 0.0)) return false;
+        n = gen_add_mls(st, mask, r->order, r->amplitude, 0, UINT64_MAX, ramp);
+        break;
+    default:
+        *why = "unknown source kind";
+        return false;
+    }
+    if (n < 0) return false;
+    *out = st->src[n];
+    std::memset(&st->src[n], 0, sizeof(Source));  // the memory belongs to *out now
+    st->n_sources = 0;
+    *why = "";
+    return true;
+}
+
+uint32_t gen_commands_reclaim(GenCommandQueue* q) {
+    uint64_t t = q->retire_tail.load(std::memory_order_relaxed);
+    const uint64_t h = q->retire_head.load(std::memory_order_acquire);
+    uint32_t n = 0;
+    for (; t != h; ++t, ++n) {
+        std::free(q->retire[t & (kRetireQueue - 1)]);
+        q->retire[t & (kRetireQueue - 1)] = nullptr;
+    }
+    q->retire_tail.store(t, std::memory_order_release);
+    return n;
+}
+
+bool gen_commands_tone_reference(GenCommandQueue* q, uint32_t t, uint64_t* index0, uint64_t* phase0, uint64_t* step) {
+    if (t >= kMaxTones) return false;
+    ToneReference* r = &q->tone_ref[t];
+    for (int tries = 0; tries < 1000; ++tries) {
+        const uint64_t s1 = r->seq.load(std::memory_order_acquire);
+        if (s1 & 1) continue;
+        const uint32_t playing = r->playing;
+        const uint64_t a = r->index0, b = r->phase0, c = r->step;
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (r->seq.load(std::memory_order_relaxed) != s1) continue;
+        if (!playing) return false;
+        *index0 = a;
+        *phase0 = b;
+        *step = c;
+        return true;
+    }
+    return false;
+}
+
+void gen_commands_free(GenCommandQueue* q) {
+    gen_commands_reclaim(q);
+    uint64_t tail = q->tail.load(std::memory_order_relaxed);
+    const uint64_t head = q->head.load(std::memory_order_acquire);
+    for (; tail != head; ++tail) {
+        GenCommand* c = &q->items[tail & (kGenQueue - 1)];
+        if (c->kind == GC_SOURCE_SET) gen_source_release(&c->source);
+    }
+    q->tail.store(tail, std::memory_order_relaxed);
 }

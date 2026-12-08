@@ -177,6 +177,14 @@ canvas {
     width: auto;
 }
 
+details {
+    margin-top: 8px;
+}
+
+details > .form {
+    margin-top: 6px;
+}
+
 .buttons {
     display: flex;
     gap: 8px;
@@ -196,5 +204,15 @@ table.counters td {
 }
 
 table.counters td.num {
+    text-align: right;
+}
+
+table.counters th {
+    font-weight: 600;  /* text semibold of the type ramp [U5] */
+    text-align: left;
+    padding: 0 8px 0 0;
+}
+
+table.counters th.num {
     text-align: right;
 }

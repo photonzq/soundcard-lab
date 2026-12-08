@@ -2,6 +2,7 @@
 the reference, the error and the tolerance.
 
     python frontend/checks/processing_checks.py"""
+import math
 import sys
 from pathlib import Path
 
@@ -286,6 +287,57 @@ def check_spectrogram():
     check("break flags (rows 1 and 3 flagged: 101 in binary)", int(flags[0]) * 4 + int(flags[1]) * 2 + int(flags[2]), 5, 0)
 
 
+def check_measurements():
+    """The measurements of scm_client.measure on signals whose answers are known."""
+    print("measurements")
+    from scm_client import measure
+    from scm_client.processing import LOBE_HALF_WIDTH
+    rate = 48000
+    t = np.arange(rate // 10) / rate
+    x = (0.1 + 0.5 * np.sin(2 * np.pi * 997.0 * t))[:, None]
+    w = measure.waveform(x, rate)[0]
+    check("waveform: DC (FS)", w["mean"], 0.1, 2e-3)
+    check("waveform: rms, sqrt(0.1^2 + 0.5^2 / 2) (FS)", w["rms"], math.sqrt(0.01 + 0.125), 2e-3)
+    check("waveform: ac rms, 0.5 / sqrt(2) (FS)", w["ac_rms"], 0.5 / math.sqrt(2), 2e-3)
+    check("waveform: peak to peak (FS)", w["pp"], 1.0, 3e-3)
+    check("waveform: crest factor, 0.6 / rms", w["crest"], 0.6 / math.sqrt(0.135), 0.01)
+    check("waveform: frequency from the crossings (Hz)", w["freq_hz"], 997.0, 0.05)
+    # A tone with second and third harmonics and white noise, analysed with the flat-top window.
+    n = rate * 4
+    t = np.arange(n) / rate
+    a1, a2, a3, sigma = 0.5, 0.005, 0.0005, 1e-4
+    rng = np.random.default_rng(5)
+    f = 997.0
+    y = (a1 * np.sin(2 * np.pi * f * t) + a2 * np.sin(2 * np.pi * 2 * f * t) + a3 * np.sin(2 * np.pi * 3 * f * t) +
+         sigma * rng.standard_normal(n))[:, None].astype(np.float64)
+    sp = Spectrum(rate, 1)
+    sp.configure(nfft=16384, window_kind="flattop", mode="linear", length_by="unbounded")
+    sp.feed(0, y, [(0, n, True)])
+    m = measure.spectrum(sp.power()[0], rate, sp.nfft, sp.enbw_bins, LOBE_HALF_WIDTH["flattop"], 20.0, 20000.0, 9)
+    p1 = a1 ** 2 / 2
+    p_h = (a2 ** 2 + a3 ** 2) / 2
+    p_n = sigma ** 2 * (m["band_hz"][1] - m["band_hz"][0] + rate / sp.nfft) / (rate / 2)
+    check("spectrum: fundamental (Hz)", m["f1_hz"], f, 0.01)
+    check("spectrum: level, 20 log10 0.5 (dBFS)", m["level_dbfs"], 20 * math.log10(a1), 0.01)
+    check("spectrum: H2, 20 log10(0.005 / 0.5) (dBc)", m["harmonics"][0]["dbc"], -40.0, 0.05)
+    check("spectrum: H3, 20 log10(0.0005 / 0.5) (dBc)", m["harmonics"][1]["dbc"], -60.0, 0.2)
+    check("spectrum: THD, sqrt(a2^2 + a3^2) / a1 (%)", m["thd_pct"], 100 * math.sqrt(a2 ** 2 + a3 ** 2) / a1, 0.002)
+    check("spectrum: THD+N (%)", m["thdn_pct"], 100 * math.sqrt((p_h + p_n) / p1), 0.002)
+    # Noise next to a strong tone: with the 7-term Blackman-Harris window, whose sidelobes stay far below the noise.
+    sp.configure(window_kind="blackmanharris7")
+    sp.feed(0, y, [(0, n, True)])
+    m7 = measure.spectrum(sp.power()[0], rate, sp.nfft, sp.enbw_bins, LOBE_HALF_WIDTH["blackmanharris7"], 20.0,
+                          20000.0, 9)
+    p_n = sigma ** 2 * (m7["band_hz"][1] - m7["band_hz"][0] + rate / sp.nfft) / (rate / 2)
+    check("spectrum, 7-term window: SNR, P1 / noise in the band (dB)", m7["snr_db"], 10 * math.log10(p1 / p_n), 0.1)
+    check("spectrum, 7-term window: noise in the band (dBFS)", m7["noise_dbfs"], 10 * math.log10(2 * p_n), 0.1)
+    check("spectrum, 7-term window: noise density, sigma^2 / (fs / 2) (dB re FS^2/Hz)", m7["noise_density_db"],
+          10 * math.log10(sigma ** 2 / (rate / 2)), 0.1)
+    check("spectrum, 7-term window: THD (%)", m7["thd_pct"], 100 * math.sqrt(a2 ** 2 + a3 ** 2) / a1, 0.002)
+    check("spectrum: ENOB, (10 log10(0.5 / (P_h + P_n)) - 1.76) / 6.02 (bits)", m["enob"],
+          (10 * math.log10(0.5 / (p_h + p_n)) - 1.76) / 6.02, 0.02)
+
+
 class FakeStream:
     """An in-process stand-in for StreamMapping: the reader only needs these attributes and methods."""
 
@@ -366,6 +418,7 @@ def main():
     check_scope()
     check_scope_controls()
     check_spectrogram()
+    check_measurements()
     check_reader()
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
     return 1 if FAILED else 0

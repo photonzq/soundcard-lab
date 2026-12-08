@@ -218,6 +218,189 @@ static void check_tones() {
     gen_free(&g);
 }
 
+static double rms(const std::vector<float>& x, size_t from, size_t to) {
+    double s = 0;
+    for (size_t i = from; i < to; ++i) s += double{x[i]} * x[i];
+    return std::sqrt(s / static_cast<double>(to - from));
+}
+
+// Build a source on the staging generator and post it as source number k.
+static bool post_source(GenCommandQueue* q, Generator* staging, uint32_t k, const SourceRequest& r, double* info) {
+    Source s;
+    const char* why = "";
+    double inf = 0;
+    if (!gen_commands_build(staging, &r, q->ramp_frames, &s, &inf, &why)) return false;
+    if (info) *info = inf;
+    GenCommand c = {};
+    c.kind = GC_SOURCE_SET;
+    c.tone = k;
+    c.source = s;
+    if (!gen_commands_post(q, &c)) {
+        gen_source_release(&s);
+        return false;
+    }
+    return true;
+}
+
+static void check_sources() {
+    std::printf("sources started, replaced, gated and stopped by the render thread\n");
+    const uint32_t fs = 48000;
+    Generator g, staging;
+    gen_init(&g, 1, fs);
+    gen_init(&staging, 1, fs);
+    GenCommandQueue q;
+    gen_commands_init(&q, 480);  // 10 ms ramps
+    uint64_t n = 0;
+    std::vector<float> x;
+    uint32_t freed = 0;
+
+    // A square wave on source 0: starts with a ramp, plays at its frequency.
+    SourceRequest w = {};
+    w.kind = SRK_WAVE;
+    w.sub = WAVE_SQUARE;
+    w.channel_mask = 1;
+    w.freq = 1000.0;
+    w.amplitude = 0.25;
+    w.duty = 0.5;
+    check("square wave built and posted (1 = yes)", post_source(&q, &staging, 0, w, nullptr), 1, 0);
+    render_blocks(&q, &g, &n, 20, &x);  // 0.2 s
+    check("square: zero crossings at 1 kHz in 0.1 s", crossings(x, 4800, 9600), 200, 2);
+    check("square: rms after the ramp-in (A for a square)", rms(x, 4800, 9600), 0.25, 0.25 * 0.02);
+    check("square: first frame of the ramp-in is silent", std::fabs(double{x[0]}), 0, 1e-6);
+    check("source 0 reported playing (bit 0)", q.slot_playing.load() & 1, 1, 0);
+
+    // Replaced by a multitone (a table built by the command thread): the two cross-fade, then the square is removed.
+    SourceRequest m = {};
+    m.kind = SRK_MULTITONE;
+    m.sub = PHASES_SCHROEDER;
+    m.channel_mask = 1;
+    m.period = 4096;
+    m.n_tones = 2;
+    m.seed = 1;
+    m.tone_freq[0] = 1000.0;
+    m.tone_freq[1] = 3000.0;
+    m.tone_amp[0] = m.tone_amp[1] = 0.1;
+    double crest = 0;
+    check("multitone built and posted (1 = yes)", post_source(&q, &staging, 0, m, &crest), 1, 0);
+    check("multitone crest factor reported (> 1)", crest > 1.0, 1, 0);
+    render_blocks(&q, &g, &n, 1, &x);
+    check("sources during the cross-fade (square ramping out, multitone ramping in)", g.n_sources, 2, 0);
+    render_blocks(&q, &g, &n, 19, &x);
+    check("sources after the cross-fade (the square removed)", g.n_sources, 1, 0);
+    // Two tones of amplitude 0.1: rms sqrt(2 * 0.1^2 / 2) = 0.1.
+    check("multitone rms (two tones of 0.1)", rms(x, 14400, 19200), 0.1, 0.002);
+
+    // Stopped: ramps out, is removed, and its table comes back to the command thread, which frees it.
+    GenCommand off = {};
+    off.kind = GC_SOURCE_OFF;
+    off.tone = 0;
+    gen_commands_post(&q, &off);
+    render_blocks(&q, &g, &n, 20, &x);
+    check("silence after the multitone's ramp-out", peak(x, 24000, 28800), 0, 0);
+    check("sources after the stop", g.n_sources, 0, 0);
+    freed += gen_commands_reclaim(&q);
+    check("blocks of memory handed back and freed (the multitone's table)", freed, 1, 0);
+    check("source 0 no longer playing", q.slot_playing.load() & 1, 0, 0);
+
+    // White noise on source 1, gated: 50 ms on in every 100 ms.
+    SourceRequest wn = {};
+    wn.kind = SRK_WHITE_NOISE;
+    wn.sub = 1;  // Gaussian
+    wn.channel_mask = 1;
+    wn.amplitude = 0.1;
+    wn.seed = 7;
+    post_source(&q, &staging, 1, wn, nullptr);
+    GenCommand burst = {};
+    burst.kind = GC_SOURCE_BURST;
+    burst.tone = 1;
+    burst.burst_period = 4800;
+    burst.burst_on = 2400;
+    gen_commands_post(&q, &burst);
+    const size_t at = x.size();
+    render_blocks(&q, &g, &n, 40, &x);  // 0.4 s
+    // The gate starts at the source's first frame; the second period lies at at + 4800 .. at + 9600.
+    check("burst: rms in the middle of an on time (0.1)", rms(x, at + 4800 + 600, at + 4800 + 1800), 0.1, 0.02);
+    check("burst: silent in the middle of an off time", peak(x, at + 4800 + 3000, at + 4800 + 4200), 0, 0);
+    gen_commands_post(&q, &(off = {GC_SOURCE_OFF, 1}));
+    render_blocks(&q, &g, &n, 20, &x);
+
+    // A sweep played once ends by itself: its source number is freed and the source removed.
+    SourceRequest sw = {};
+    sw.kind = SRK_SWEEP;
+    sw.sub = SWEEP_EXPONENTIAL;
+    sw.channel_mask = 1;
+    sw.freq = 100.0;
+    sw.freq2 = 10000.0;
+    sw.length_s = 0.05;
+    sw.fade_s = 0.005;
+    sw.amplitude = 0.2;
+    double len = 0;
+    post_source(&q, &staging, 2, sw, &len);
+    check("sweep length reported (s)", len, 0.05, 1e-3);
+    render_blocks(&q, &g, &n, 2, &x);
+    check("sweep playing (bit 2)", (q.slot_playing.load() >> 2) & 1, 1, 0);
+    render_blocks(&q, &g, &n, 10, &x);
+    check("sweep once: source number freed after its end", (q.slot_playing.load() >> 2) & 1, 0, 0);
+    check("sweep once: source removed", g.n_sources, 0, 0);
+
+    // A repeated sweep stopped in the middle finishes the sweep it is in, with its fade, and then stays silent.
+    sw.period_s = 0.05;
+    post_source(&q, &staging, 2, sw, nullptr);
+    const size_t s0 = x.size();
+    render_blocks(&q, &g, &n, 7, &x);  // into the second sweep (at 70 ms of 50 ms sweeps)
+    gen_commands_post(&q, &(off = {GC_SOURCE_OFF, 2}));
+    render_blocks(&q, &g, &n, 10, &x);
+    const double bound = 2 * kPiD * 10000.0 * 0.2 / fs * 1.1;
+    check("repeated sweep stopped: no step larger than the sweep's own", largest_step(x, s0 + 3000, s0 + 6000), 0,
+          bound);
+    check("repeated sweep stopped: silent after the sweep in progress", peak(x, s0 + 4900, s0 + 8000), 0, 0);
+
+    // The tone reference that the generator trigger reads.
+    GenCommand tone = {GC_TONE_SET, 0, 1, 0, 1000.0, 0.5};
+    gen_commands_post(&q, &tone);
+    render_blocks(&q, &g, &n, 1, &x);
+    uint64_t i0 = 0, p0 = 0, st = 0;
+    check("tone reference published (1 = yes)", gen_commands_tone_reference(&q, 0, &i0, &p0, &st), 1, 0);
+    check("tone reference: step of 1 kHz", static_cast<double>(st), static_cast<double>(nco_step(1000.0, fs)), 0);
+    check("tone reference: phase at index0 equals the tone's", static_cast<double>(p0 - gen_tone_phase(&g, q.source[0], i0)),
+          0, 0);
+    tone.freq_hz = 1250.0;
+    gen_commands_post(&q, &tone);
+    render_blocks(&q, &g, &n, 1, &x);
+    gen_commands_tone_reference(&q, 0, &i0, &p0, &st);
+    check("tone reference after a retune: step of 1.25 kHz", static_cast<double>(st),
+          static_cast<double>(nco_step(1250.0, fs)), 0);
+    const uint64_t later = i0 + 1000;
+    check("tone reference after a retune: phase 1000 frames on equals the tone's",
+          static_cast<double>(p0 + 1000 * st - gen_tone_phase(&g, q.source[0], later)), 0, 0);
+    gen_commands_post(&q, &(tone = {GC_TONE_OFF, 0}));
+    render_blocks(&q, &g, &n, 1, &x);
+    check("tone reference after the switch-off (0 = not playing)", gen_commands_tone_reference(&q, 0, &i0, &p0, &st),
+          0, 0);
+
+    // Requests the build refuses.
+    SourceRequest bad = w;
+    bad.freq = 30000.0;  // above fs / 2
+    Source s;
+    double info;
+    const char* why;
+    check("wave above half the sample rate refused (0 = refused)", gen_commands_build(&staging, &bad, 480, &s, &info, &why),
+          0, 0);
+    bad = m;
+    bad.n_tones = 0;
+    check("multitone without tones refused", gen_commands_build(&staging, &bad, 480, &s, &info, &why), 0, 0);
+    bad = {};
+    bad.kind = SRK_MLS;
+    bad.order = 21;
+    bad.amplitude = 0.1;
+    check("maximum-length sequence of order 21 refused", gen_commands_build(&staging, &bad, 480, &s, &info, &why), 0, 0);
+    render_blocks(&q, &g, &n, 20, &x);
+    gen_commands_reclaim(&q);
+    gen_commands_free(&q);
+    gen_free(&g);
+    gen_free(&staging);
+}
+
 int main() {
     std::printf("checks of the command path\n");
     check_layout();
@@ -225,6 +408,7 @@ int main() {
     check_abandoned();
     check_clients();
     check_tones();
+    check_sources();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }

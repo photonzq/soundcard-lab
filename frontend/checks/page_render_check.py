@@ -7,7 +7,7 @@ on the cross-spectrum, switch the spectrogram's orientation, stop the tone), col
 exceptions, reads a few values from the page, and saves a screenshot after each step. At the end it stops Edge, the
 gateway, and the engine with the SHUTDOWN command.
 
-    python frontend/checks/page_render_check.py [--out DIR] [--dbfs -30] [--freq 1000] [--silent] [--processing default]
+    python frontend/checks/page_render_check.py [--out DIR] [--dbfs -20] [--freq 1000] [--silent] [--processing default]
 
 With --processing default the input keeps Windows' processing, so that the page shows its warning about it
 (notes/framework/interfaces.md, Section 17.3) when the device applies an effect.
@@ -153,7 +153,7 @@ async def run(args, out):
         if not args.silent:
             await cdp.js(f"{SET}('freq', '{args.freq}')")
             await cdp.js(f"{SET}('level', '{args.dbfs}')")
-            await cdp.js("document.getElementById('tone-on').click()")
+            await cdp.js("document.getElementById('tone-toggle').click()")
             await asyncio.sleep(0.5)
             tone = await cdp.js("document.getElementById('tone-state').textContent")
             check("tone playing", tone.startswith("Playing"), tone)
@@ -185,8 +185,28 @@ async def run(args, out):
         await asyncio.sleep(3.0)
         avg = await cdp.js("document.getElementById('avg-state').textContent")
         check("linear average of 20 FFT frames completes", "complete" in avg, avg)
+        # Folded boxes (interfaces.md, Section 9.1): open both and check that only the fields that apply are shown.
+        shown = "(id => document.getElementById(id).offsetParent !== null)"
+        await cdp.js("(() => { for (const id of ['avg-box', 'cross-box']) document.getElementById(id).open = true; "
+                     "document.getElementById('avg-box').scrollIntoView(); })()")
+        await asyncio.sleep(0.5)
+        st = await cdp.js(f"({{count: {shown}('avg-count'), secs: {shown}('avg-seconds'), "
+                          f"hold: {shown}('avg-hold'), restart: {shown}('avg-restart'), pair: {shown}('cross-a'), "
+                          f"sum: document.getElementById('avg-sum').textContent}})")
+        check("averaging box: the frame count shown, the duration hidden, only Restart once complete",
+              st["count"] and not st["secs"] and st["restart"] and not st["hold"] and st["pair"], json.dumps(st))
+        await cdp.shot(out / "7_spectrum_boxes_open.png")
+        await cdp.js(f"{SET}('avg', 'linear:unbounded')")
+        await cdp.js(f"{SET}('cross', 'off')")
+        await asyncio.sleep(1.0)
+        st = await cdp.js(f"({{count: {shown}('avg-count'), secs: {shown}('avg-seconds'), "
+                          f"pair: {shown}('cross-a'), info: {shown}('cross-info'), "
+                          f"sum: document.getElementById('cross-sum').textContent}})")
+        check("until stopped and cross-spectrum off: no length field, no pair, summary says off",
+              not st["count"] and not st["secs"] and not st["pair"] and not st["info"] and st["sum"].endswith("off"),
+              json.dumps(st))
         if not args.silent:
-            await cdp.js("document.getElementById('tone-off').click()")
+            await cdp.js("document.getElementById('tone-toggle').click()")
             await asyncio.sleep(0.6)
             tone = await cdp.js("document.getElementById('tone-state').textContent")
             check("tone off", tone.startswith("Off"), tone)
@@ -236,7 +256,7 @@ def main():
     ap.add_argument("--port", type=int, default=8767)
     ap.add_argument("--cdp-port", type=int, default=9333)
     ap.add_argument("--freq", type=int, default=1000)
-    ap.add_argument("--dbfs", type=float, default=-30.0)
+    ap.add_argument("--dbfs", type=float, default=-20.0)
     ap.add_argument("--width", type=int, default=1600)
     ap.add_argument("--height", type=int, default=1000)
     ap.add_argument("--silent", action="store_true", help="no output stream and no tone")

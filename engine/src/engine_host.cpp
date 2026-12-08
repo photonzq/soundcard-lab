@@ -147,6 +147,10 @@ void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_po
     char name[96];
     std::snprintf(name, sizeof(name), "%s-res-%u-%llu", kNamePrefix, h->pid,
                   static_cast<unsigned long long>(h->start_utc_100ns));
+    if (h->results_generation > 0) {  // a client may still hold the previous mapping: a new name, not the old one
+        const size_t n = std::strlen(name);
+        std::snprintf(name + n, sizeof(name) - n, "-%u", h->results_generation);
+    }
     if (!shm_create(&h->results_map, name, bytes, err, errlen)) return nullptr;
     if (!results_init(h->results_map.base, bytes, req, kLiveSlots, h->pid)) {
         std::snprintf(err, errlen, "results layout does not fit");
@@ -154,9 +158,18 @@ void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_po
         return nullptr;
     }
     h->results = h->results_map.base;
+    h->results_generation++;
     std::snprintf(h->state.results_mapping, sizeof(h->state.results_mapping), "%s", name);
     host_publish_state(h);
     return h->results;
+}
+
+void host_close_results(EngineHost* h) {
+    if (h->results != nullptr) {
+        shm_close(&h->results_map);
+        h->results = nullptr;
+    }
+    h->state.results_mapping[0] = 0;
 }
 
 StreamViews* host_create_lockin_stream(EngineHost* h, uint32_t rate, double ring_seconds, char* err, size_t errlen) {
