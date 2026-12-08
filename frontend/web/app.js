@@ -1,13 +1,10 @@
 // The page: draws the scope, spectrum and spectrogram that the gateway sends, and sends the settings back
-// (notes/framework/interfaces.md, Section 8). Colours are read from the CSS variables of style.css and theme.css; the
-// spectrogram's colour maps come from colormaps.js.
+// (notes/framework/interfaces.md, Section 8). The plot area, the axis helpers and the colour variables come from
+// plot.js; the spectrogram's colour maps from colormaps.js.
 "use strict";
 
 const $ = id => document.getElementById(id);
-const cssVar = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const TRACES = ["--ch1", "--ch2", "--ch3", "--ch4"];
-const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, FLAG_MINMAX = 1, FLAG_CROSS = 2;
-const FONT = '12px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';  // small, 12/16 [U5]
+const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, FLAG_CROSS = 2;
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
 
@@ -19,132 +16,16 @@ let drawPending = false;
 
 // ---- plots ----------------------------------------------------------------------------------------------------------
 
-class Plot {
-    constructor(canvas, marginRight) {
-        this.canvas = canvas;
-        this.ctx = canvas.getContext("2d");
-        this.m = {l: 60, r: marginRight, t: 10, b: 30};
-        new ResizeObserver(() => { this.resize(); onResize(); }).observe(canvas);
-        this.resize();
-    }
-
-    resize() {
-        const r = this.canvas.getBoundingClientRect();
-        this.dpr = window.devicePixelRatio || 1;
-        this.w = Math.max(1, r.width);
-        this.h = Math.max(1, r.height);
-        this.canvas.width = Math.round(this.w * this.dpr);
-        this.canvas.height = Math.round(this.h * this.dpr);
-        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    }
-
-    get pw() { return Math.max(1, this.w - this.m.l - this.m.r); }
-    get ph() { return Math.max(1, this.h - this.m.t - this.m.b); }
-    get visible() { return this.canvas.offsetParent !== null; }
-
-    begin() {
-        const c = this.ctx;
-        c.clearRect(0, 0, this.w, this.h);
-        c.fillStyle = cssVar("--plot");
-        c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
-        c.font = FONT;
-    }
-
-    gridX(x, label) {
-        const c = this.ctx, X = Math.round(this.m.l + x) + 0.5;
-        c.strokeStyle = cssVar("--grid");
-        c.lineWidth = 1;
-        c.beginPath(); c.moveTo(X, this.m.t); c.lineTo(X, this.m.t + this.ph); c.stroke();
-        if (label !== null) {
-            c.fillStyle = cssVar("--text2");
-            c.textAlign = "center"; c.textBaseline = "top";
-            c.fillText(label, X, this.m.t + this.ph + 6);
-        }
-    }
-
-    gridY(y, label) {
-        const c = this.ctx, Y = Math.round(this.m.t + y) + 0.5;
-        c.strokeStyle = cssVar("--grid");
-        c.lineWidth = 1;
-        c.beginPath(); c.moveTo(this.m.l, Y); c.lineTo(this.m.l + this.pw, Y); c.stroke();
-        if (label !== null) {
-            c.fillStyle = cssVar("--text2");
-            c.textAlign = "right"; c.textBaseline = "middle";
-            c.fillText(label, this.m.l - 6, Y);
-        }
-    }
-
-    frame(xUnit, yUnit) {
-        const c = this.ctx;
-        c.strokeStyle = cssVar("--frame");
-        c.lineWidth = 1;
-        c.strokeRect(this.m.l + 0.5, this.m.t + 0.5, this.pw - 1, this.ph - 1);
-        c.fillStyle = cssVar("--text2");
-        c.textAlign = "left"; c.textBaseline = "top";
-        c.fillText(yUnit, 4, this.m.t);
-        c.textAlign = "right";
-        c.fillText(xUnit, this.m.l + this.pw, this.m.t + this.ph + 18);
-    }
-
-    clip() {
-        this.ctx.save();
-        this.ctx.beginPath();
-        this.ctx.rect(this.m.l, this.m.t, this.pw, this.ph);
-        this.ctx.clip();
-    }
-
-    unclip() { this.ctx.restore(); }
-
-    message(text) {
-        const c = this.ctx;
-        c.fillStyle = cssVar("--text-disabled");
-        c.textAlign = "center"; c.textBaseline = "middle";
-        c.fillText(text, this.m.l + this.pw / 2, this.m.t + this.ph / 2);
-    }
-}
-
 // The spectrum and the spectrogram share the right margin (the spectrogram's colour bar), so that in the waterfall
 // orientation their frequency axes line up.
-const scopePlot = new Plot($("scope"), 14);
-const specPlot = new Plot($("spectrum"), 70);
-const sgramPlot = new Plot($("spectrogram"), 70);
+const scopePlot = new Plot($("scope"), 14, onResize);
+const specPlot = new Plot($("spectrum"), 70, onResize);
+const sgramPlot = new Plot($("spectrogram"), 70, onResize);
 
-function niceStep(range, n) {
-    const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
-    return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
-}
-
-function fmt(v, step) {
-    const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-    return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d).replace("-", "−");
-}
-
-// The frequency axis shared by the spectrum and the spectrogram: range, position of a frequency as a fraction of the
-// axis, the frequency at a fraction, and the grid lines with their labels.
+// The frequency axis shared by the spectrum and the spectrogram (plot.js), linear or logarithmic as the Display
+// panel says.
 function freqAxis(rate, df) {
-    const log = $("xaxis").value === "log";
-    const fmax = rate / 2, fmin = log ? Math.max(10, df) : 0;
-    const lmin = Math.log10(fmin), lmax = Math.log10(fmax);
-    const ax = {
-        log, fmin, fmax,
-        frac: f => log ? (Math.log10(f) - lmin) / (lmax - lmin) : (f - fmin) / (fmax - fmin),
-        at: u => log ? Math.pow(10, lmin + u * (lmax - lmin)) : fmin + u * (fmax - fmin),
-        ticks: [],
-    };
-    if (log) {
-        for (let dec = Math.floor(lmin); dec <= Math.ceil(lmax); dec++) {
-            for (let k = 1; k <= 9; k++) {
-                const f = k * Math.pow(10, dec);
-                if (f < fmin || f > fmax) continue;
-                ax.ticks.push({f, label: k === 1 ? (f >= 1000 ? (f / 1000) + "k" : String(f)) : null});
-            }
-        }
-    } else {
-        const st = niceStep(fmax - fmin, 10);
-        for (let f = 0; f <= fmax + 1e-9; f += st)
-            ax.ticks.push({f, label: f >= 1000 ? fmt(f / 1000, st / 1000) + "k" : fmt(f, st)});
-    }
-    return ax;
+    return freqAxisOf($("xaxis").value === "log", rate, df);
 }
 
 function inputRate() {
@@ -184,26 +65,12 @@ function drawScope() {
         }
     }
     if (scopeFrame) {
-        const f = scopeFrame, mm = (f.flags & FLAG_MINMAX) !== 0;
+        const f = scopeFrame;
         for (let ch = 0; ch < f.channels; ch++) {
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
-            c.beginPath();
-            if (mm) {
-                const n = f.points / 2;
-                for (let i = 0; i < n; i++) {
-                    const x = P.m.l + X(f.x0 + (i + 0.5) * f.dx);
-                    if (i === 0) c.moveTo(x, P.m.t + Y(d[0]));
-                    else c.lineTo(x, P.m.t + Y(d[2 * i]));
-                    c.lineTo(x, P.m.t + Y(d[2 * i + 1]));
-                }
-            } else {
-                for (let i = 0; i < f.points; i++) {
-                    const x = P.m.l + X(f.x0 + i * f.dx), y = P.m.t + Y(d[i]);
-                    if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
-                }
-            }
+            scopePath(P, X, Y, f, d);
             c.stroke();
         }
     }
@@ -232,29 +99,9 @@ function drawSpectrum() {
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
             c.strokeStyle = cssVar(ch === crossRow ? "--cross" : TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
-            c.beginPath();
-            // Several bins in one pixel column: draw the column's lowest and highest value; otherwise join the bins.
-            let col = null, lo = 0, hi = 0, started = false;
-            const flush = () => {
-                if (col === null) return;
-                const x = P.m.l + col + 0.5;
-                if (!started) { c.moveTo(x, P.m.t + Y(hi)); started = true; } else c.lineTo(x, P.m.t + Y(hi));
-                if (lo !== hi) c.lineTo(x, P.m.t + Y(lo));
-            };
-            for (let i = 0; i < f.points; i++) {
-                const fr = f.x0 + i * f.dx;
-                if (fr < ax.fmin || fr > ax.fmax) continue;
-                if (ch === crossRow && d[i] <= -299) {  // not positive (real part): leave a gap, not a plunge
-                    flush();
-                    col = null;
-                    started = false;
-                    continue;
-                }
-                const xc = Math.floor(X(fr));
-                if (xc !== col) { flush(); col = xc; lo = hi = d[i]; }
-                else { lo = Math.min(lo, d[i]); hi = Math.max(hi, d[i]); }
-            }
-            flush();
+            // Several bins in one pixel column: the column's lowest and highest value; the cross row's values
+            // that are not positive (real part) leave a gap.
+            spectrumPath(P, ax, X, Y, f, d, ch === crossRow);
             c.stroke();
         }
     }

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound card generator</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+    <h1>Generator</h1>
+    <span id="status" class="status-error">connecting to the gateway</span>
+    <a id="to-main" href="/" target="scm-main">Scope and spectrum</a>
+</header>
+<main class="generator">
+    <section class="panel diagram-panel" id="diagram-panel">
+        <h2>Block diagram</h2>
+        <div id="diagram" class="diagram"></div>
+        <p id="diag-state" class="small"></p>
+        <details id="out-box">
+            <summary id="out-sum">Output stream: none</summary>
+            <table class="counters" id="out-table"></table>
+        </details>
+    </section>
+    <section class="plots">
+        <div class="panel plot">
+            <div class="plot-head"><h2>Output in time</h2><span id="pt-info" class="small"></span></div>
+            <canvas id="ptime"></canvas>
+        </div>
+        <div class="panel plot">
+            <div class="plot-head"><h2>Output spectrum</h2><span id="pf-info" class="small"></span></div>
+            <canvas id="pfreq"></canvas>
+        </div>
+        <div class="panel">
+            <p class="small preview-note">What the engine gives the output device: the sum of the tone and the sources on
+                each output, after the level limit.</p>
+            <details id="pv-box">
+                <summary id="pv-sum">Preview settings</summary>
+                <div class="form">
+                    <label for="pv-span">Time span</label>
+                    <select id="pv-span">
+                        <option value="0.001">1 ms</option>
+                        <option value="0.002">2 ms</option>
+                        <option value="0.005" selected>5 ms</option>
+                        <option value="0.01">10 ms</option>
+                        <option value="0.02">20 ms</option>
+                        <option value="0.05">50 ms</option>
+                        <option value="0.1">100 ms</option>
+                        <option value="0.2">200 ms</option>
+                        <option value="0.5">500 ms</option>
+                        <option value="1">1 s</option>
+                    </select>
+                    <label for="pv-trig">Trigger</label>
+                    <select id="pv-trig">
+                        <option value="free">Free running</option>
+                    </select>
+                    <label for="pv-level" data-pvtrig="auto">Trigger level (FS)</label>
+                    <input id="pv-level" data-pvtrig="auto" type="number" min="-1" max="1" step="0.01" value="0">
+                    <label for="pv-vrange">Vertical range</label>
+                    <select id="pv-vrange">
+                        <option value="1" selected>±1 FS</option>
+                        <option value="0.5">±0.5 FS</option>
+                        <option value="0.2">±0.2 FS</option>
+                        <option value="0.1">±0.1 FS</option>
+                        <option value="0.01">±0.01 FS</option>
+                    </select>
+                    <label for="pv-nfft">FFT length</label>
+                    <select id="pv-nfft">
+                        <option value="1024">1024</option>
+                        <option value="2048">2048</option>
+                        <option value="4096">4096</option>
+                        <option value="8192" selected>8192</option>
+                        <option value="16384">16384</option>
+                        <option value="32768">32768</option>
+                        <option value="65536">65536</option>
+                    </select>
+                    <label for="pv-window">Window</label>
+                    <select id="pv-window">
+                        <option value="rect">Rectangular</option>
+                        <option value="hann">Hann</option>
+                        <option value="blackmanharris">Blackman-Harris, 4 terms</option>
+                        <option value="blackmanharris7" selected>Blackman-Harris, 7 terms</option>
+                        <option value="flattop">Flat top</option>
+                    </select>
+                    <label for="pv-avg">Averaging</label>
+                    <select id="pv-avg">
+                        <option value="0">None (latest FFT frame)</option>
+                        <option value="4">Exponential, 4 FFT frames</option>
+                        <option value="8" selected>Exponential, 8 FFT frames</option>
+                        <option value="32">Exponential, 32 FFT frames</option>
+                    </select>
+                    <label for="pv-xaxis">Frequency axis</label>
+                    <select id="pv-xaxis">
+                        <option value="lin">Linear</option>
+                        <option value="log" selected>Logarithmic</option>
+                    </select>
+                    <label for="pv-bottom">Spectrum bottom</label>
+                    <select id="pv-bottom">
+                        <option value="-100">−100 dBFS</option>
+                        <option value="-140">−140 dBFS</option>
+                        <option value="-180" selected>−180 dBFS</option>
+                        <option value="-220">−220 dBFS</option>
+                    </select>
+                </div>
+            </details>
+            <p id="pv-meas-note" class="small"></p>
+            <table class="counters" id="pv-table"></table>
+        </div>
+    </section>
+</main>
+
+<dialog id="src-dialog" class="floating" aria-labelledby="d-title">
+    <h2 id="d-title">Source</h2>
+    <div class="form">
+        <label for="d-kind">Kind</label>
+        <select id="d-kind">
+            <option value="wave" selected>Square, triangle or sawtooth</option>
+            <option value="white">White noise</option>
+            <option value="pink">Pink noise</option>
+            <option value="sweep">Sine sweep</option>
+            <option value="periodic">Periodic noise</option>
+            <option value="multitone">Multitone</option>
+            <option value="mls">Maximum-length sequence</option>
+            <option value="dc">DC</option>
+        </select>
+        <label for="d-shape" data-kind="wave">Shape</label>
+        <select id="d-shape" data-kind="wave">
+            <option value="0" selected>Square or pulse</option>
+            <option value="1">Triangle</option>
+            <option value="2">Sawtooth</option>
+        </select>
+        <label for="d-sweep" data-kind="sweep">Sweep</label>
+        <select id="d-sweep" data-kind="sweep">
+            <option value="0" selected>Exponential</option>
+            <option value="1">Exponential, synchronized</option>
+            <option value="2">Linear</option>
+        </select>
+        <label for="d-dist" data-kind="white">Distribution</label>
+        <select id="d-dist" data-kind="white">
+            <option value="1" selected>Gaussian</option>
+            <option value="0">Uniform</option>
+        </select>
+        <label for="d-colour" data-kind="periodic">Spectrum</label>
+        <select id="d-colour" data-kind="periodic">
+            <option value="0" selected>White</option>
+            <option value="1">Pink</option>
+        </select>
+        <label for="d-phases" data-kind="multitone">Phases</label>
+        <select id="d-phases" data-kind="multitone">
+            <option value="0" selected>Schroeder</option>
+            <option value="1">Random</option>
+            <option value="2">Zero</option>
+        </select>
+        <label for="d-freq" data-kind="wave sweep periodic">Frequency (Hz)</label>
+        <input id="d-freq" data-kind="wave sweep periodic" type="number" min="0" step="any" value="1000">
+        <label for="d-freq2" data-kind="sweep periodic">To frequency (Hz)</label>
+        <input id="d-freq2" data-kind="sweep periodic" type="number" min="0" step="any" value="10000">
+        <label for="d-tones" data-kind="multitone">Tones (Hz)</label>
+        <input id="d-tones" data-kind="multitone" type="text" value="1000 3000">
+        <label for="d-level" data-kind="wave white pink sweep periodic multitone mls">Level (dBFS)</label>
+        <input id="d-level" data-kind="wave white pink sweep periodic multitone mls" type="number" max="0" step="0.5"
+               value="-20">
+        <label for="d-value" data-kind="dc">Value (FS)</label>
+        <input id="d-value" data-kind="dc" type="number" min="-1" max="1" step="0.01" value="0">
+        <label for="d-duty" data-kind="wave">Duty or symmetry (%)</label>
+        <input id="d-duty" data-kind="wave" type="number" min="1" max="99" step="any" value="50">
+        <label for="d-phase" data-kind="wave">Starting phase (degrees)</label>
+        <input id="d-phase" data-kind="wave" type="number" min="0" max="360" step="any" value="0">
+        <label for="d-length" data-kind="sweep">Length (s)</label>
+        <input id="d-length" data-kind="sweep" type="number" min="0.01" step="any" value="1">
+        <label for="d-fade" data-kind="sweep">Fade (ms)</label>
+        <input id="d-fade" data-kind="sweep" type="number" min="0" step="any" value="10">
+        <label for="d-repeat" data-kind="sweep">Repeat every (s, 0: once)</label>
+        <input id="d-repeat" data-kind="sweep" type="number" min="0" step="any" value="0">
+        <label for="d-period" data-kind="periodic multitone">Period (frames)</label>
+        <select id="d-period" data-kind="periodic multitone">
+            <option value="4096">4096</option>
+            <option value="8192">8192</option>
+            <option value="16384">16384</option>
+            <option value="32768">32768</option>
+            <option value="65536" selected>65536</option>
+            <option value="131072">131072</option>
+            <option value="262144">262144</option>
+        </select>
+        <label for="d-order" data-kind="mls">Order</label>
+        <input id="d-order" data-kind="mls" type="number" min="2" max="20" step="1" value="16">
+        <label for="d-seed" data-kind="white pink periodic">Seed</label>
+        <input id="d-seed" data-kind="white pink periodic" type="number" min="1" step="1" value="1">
+        <label for="d-ramp" data-kind="wave white pink periodic multitone mls dc">Ramp (ms)</label>
+        <input id="d-ramp" data-kind="wave white pink periodic multitone mls dc" type="number" min="0" step="any"
+               value="10">
+    </div>
+    <details id="d-bursts">
+        <summary id="d-bursts-sum">Bursts: off</summary>
+        <div class="form">
+            <label for="d-bperiod">Burst period (s, 0: off)</label>
+            <input id="d-bperiod" type="number" min="0" step="any" value="0">
+            <label for="d-bon">On time (s)</label>
+            <input id="d-bon" type="number" min="0" step="any" value="0">
+        </div>
+        <div class="buttons"><button id="d-burst">Set the bursts</button></div>
+    </details>
+    <p id="d-state" class="small"></p>
+    <div class="buttons dialog-buttons"><button id="d-start">Start</button><button id="d-close">Close</button></div>
+</dialog>
+
+<dialog id="tone-dialog" class="floating" aria-labelledby="t-title">
+    <h2 id="t-title">Tone</h2>
+    <div class="form">
+        <label for="t-freq">Frequency (Hz)</label>
+        <input id="t-freq" type="number" min="1" step="any" value="1000">
+        <label for="t-level">Level (dBFS)</label>
+        <input id="t-level" type="number" max="0" step="0.5" value="-20">
+    </div>
+    <p id="t-state" class="small"></p>
+    <div class="buttons dialog-buttons"><button id="t-start">Start</button><button id="t-close">Close</button></div>
+</dialog>
+<script src="/static/plot.js"></script>
+<script src="/static/generator.js"></script>
+</body>
+</html>

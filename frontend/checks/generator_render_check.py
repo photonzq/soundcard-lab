@@ -1,0 +1,279 @@
+"""Renders the generator page in a headless Microsoft Edge against a stand-in gateway, so that the block diagram and
+the preview can be looked at and JavaScript errors are caught. No engine is started and nothing is played.
+
+The stand-in serves the real page files (frontend/web) and the accent colours as the gateway does, and talks to the
+page over a WebSocket with synthetic messages: a state in which source 3 plays a square wave on output 2 and source 5
+pink noise on both outputs, the preview frames (kinds 5 and 6) that scm_client.monitor computes from one second of
+such output, and the output readout. Edge runs with a fresh temporary profile and its debugging port; the check reads
+the positions of the routing boxes against the wires they sit on, opens a source's settings dialog, collects console
+errors and uncaught exceptions, and saves a screenshot after each step.
+
+    python frontend/checks/generator_render_check.py [--out DIR] [--width 1600] [--height 1000]"""
+import argparse
+import asyncio
+import json
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+from aiohttp import ClientSession, WSMsgType, web
+
+FRONTEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(FRONTEND))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from page_render_check import EDGE, Cdp  # noqa: E402
+from processing_checks import FakeStream  # noqa: E402
+from scm_client import layout as L  # noqa: E402
+from scm_client import reader as R  # noqa: E402
+from scm_client.accent import read_accent  # noqa: E402
+from scm_client.monitor import OutputMonitor  # noqa: E402
+
+WEB = FRONTEND / "web"
+HEADER = struct.Struct("<IIIIdd")
+RATE = 48000
+FAILED = []
+
+
+def check(name, ok, detail=""):
+    if not ok:
+        FAILED.append(name)
+    print(f"  {'ok  ' if ok else 'FAIL'} {name}{': ' + detail if detail else ''}")
+
+
+def synthetic_output():
+    """One second of two output channels: output 1 pink noise of rms 10^(-30/20)/sqrt(2) (-30 dBFS), output 2 the
+    same noise plus a square wave of peak 0.1 at 1 kHz."""
+    rng = np.random.default_rng(3)
+    n = RATE
+    spec = np.fft.rfft(rng.standard_normal(n))
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    spec[1:] /= np.sqrt(f[1:])
+    spec[0] = 0
+    pink = np.fft.irfft(spec, n)
+    pink *= 10 ** (-30 / 20) / np.sqrt(2) / np.sqrt(np.mean(pink ** 2))
+    t = np.arange(n) / RATE
+    square = 0.1 * np.where(np.sin(2 * np.pi * 1000 * t + 1e-9) >= 0, 1.0, -1.0)
+    return np.stack([pink, pink + square], axis=1).astype(np.float32)
+
+
+def preview_messages():
+    """The binary frames and the readout the gateway would send for the synthetic output."""
+    R.atomics.fence = lambda: None
+    s = FakeStream(capacity=1 << 17, channels=2, largest_write=480, block_capacity=512)
+    s.rate = RATE
+    mon = OutputMonitor(s)
+    mon.configure({"span": 0.005, "trigger": "auto", "channel": 1, "level": 0.0, "nfft": 8192,
+                   "window": "blackmanharris7", "average": 8})
+    mon.poll()
+    x = synthetic_output()
+    for k in range(0, RATE, 480):
+        s.write(x[k:k + 480], L.BLK_SESSION_START if k == 0 else 0)
+    mon.poll()
+    x0, dx, v, mm = mon.scope_trace(726)
+    scope = HEADER.pack(5, v.shape[0], v.shape[1], 1 if mm else 0, x0, dx) + np.ascontiguousarray(v, "<f4").tobytes()
+    db = mon.spectrum_rows()
+    spec = HEADER.pack(6, db.shape[0], db.shape[1], 0, 0.0, RATE / 8192) + np.ascontiguousarray(db, "<f4").tobytes()
+    readout = json.dumps(dict(type="out_readout", **mon.readout()))
+    return scope, spec, readout
+
+
+def state_message():
+    counters = {k: 0 for k in ("packets", "gap_events", "gap_frames", "refused_packets", "discontinuities",
+                               "timestamp_errors", "silent_packets", "repeated_packets", "position_corrections",
+                               "clipped_samples", "time_mismatches")}
+    counters.update(packets=1200, discontinuities=1)
+
+    def stream(direction):
+        return {"slot": 0 if direction == "input" else 1, "direction": direction,
+                "device": "Speakers (stand-in device)" if direction == "output" else "Microphone (stand-in device)",
+                "state": "running", "share_mode": "shared", "wait_mode": "event", "rate": RATE, "channels": 2,
+                "format": "float32", "buffer_frames": 480, "measured_rate_hz": 48000.02, "session": 1,
+                "counters": counters}
+
+    def source(**over):
+        s = {"kind": "wave", "sub": 0, "freq": 1000.0, "freq2": 10000.0, "level_db": -20.0, "value": 0.0, "duty": 0.5,
+             "phase_deg": 0.0, "seed": 1, "period": 65536, "order": 16, "length": 1.0, "fade_ms": 10.0, "repeat": 0.0,
+             "ramp_ms": 10.0, "tones": [[1000.0, -20.0]], "channels": 0, "on": False, "burst_period": 0.0,
+             "burst_on": 0.0, "applied_db": None, "info": None, "message": "", "playing": False}
+        s.update(over)
+        return s
+
+    sources = [source() for _ in range(8)]
+    sources[2] = source(on=True, playing=True, channels=2, applied_db=-20.0, message="playing")
+    sources[4] = source(kind="pink", level_db=-30.0, on=True, playing=True, applied_db=-30.0)
+    sources[6] = source(kind="sweep", freq=20.0, freq2=20000.0, length=2.0, level_db=-12.0)
+    return json.dumps({
+        "type": "state", "status": "running", "level": "ok", "running": True, "engine": {"pid": 1, "heartbeat_ms": 100},
+        "input": stream("input"), "output": stream("output"),
+        "tone": {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None, "message": ""},
+        "scope": {}, "spectrum": {}, "spectrogram": {}, "measure": {}, "engine_live": True, "events": [],
+        "accent_source": "UISettings", "sources": sources,
+        "preview": {"span": 0.005, "trigger": "auto", "channel": 1, "level": 0.0, "nfft": 8192,
+                    "window": "blackmanharris7", "average": 8, "pixels": 1000, "open": True, "rate": RATE,
+                    "bin_hz": RATE / 8192}})
+
+
+def make_app(received):
+    accent = read_accent()
+    scope, spec, readout = preview_messages()
+    state = state_message()
+
+    async def page(request):
+        return web.FileResponse(WEB / "generator.html")
+
+    async def theme(request):
+        css = (":root {\n" f"    --accent: {accent['Accent']};\n" f"    --accent-dark1: {accent['AccentDark1']};\n"
+               f"    --accent-dark2: {accent['AccentDark2']};\n" "}\n")
+        return web.Response(text=css, content_type="text/css")
+
+    async def ws_handler(request):
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+
+        async def feed():
+            await ws.send_str(state)
+            while not ws.closed:
+                await ws.send_bytes(scope)
+                await ws.send_bytes(spec)
+                await ws.send_str(readout)
+                await asyncio.sleep(0.2)
+
+        task = asyncio.create_task(feed())
+        async for msg in ws:
+            if msg.type == WSMsgType.TEXT:
+                received.append(json.loads(msg.data))
+        task.cancel()
+        return ws
+
+    app = web.Application()
+    app.router.add_get("/generator", page)
+    app.router.add_get("/theme.css", theme)
+    app.router.add_get("/favicon.ico", lambda request: web.Response(status=204))  # as the gateway
+    app.router.add_get("/ws", ws_handler)
+    app.router.add_static("/static/", WEB)
+    return app
+
+
+# Centre of every routing box relative to the diagram, and where the diagram's wires run (from the SVG lines).
+GEOMETRY = """(function () {
+  const d = document.getElementById('diagram').getBoundingClientRect();
+  const boxes = [...document.querySelectorAll('#diagram .junction')].map(b => {
+    const r = b.getBoundingClientRect(); return [r.left + r.width / 2 - d.left, r.top + r.height / 2 - d.top]; });
+  const lines = [...document.querySelectorAll('#diagram line')].map(l =>
+    ['x1', 'y1', 'x2', 'y2'].map(k => parseFloat(l.getAttribute(k))));
+  const blocks = [...document.querySelectorAll('#diagram .block')].map(b => {
+    const r = b.getBoundingClientRect(); return [r.left - d.left, r.top - d.top, r.width, r.height,
+      b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1]; });
+  return {boxes, lines, blocks};
+})()"""
+
+
+async def run(args, out, received):
+    async with ClientSession() as http:
+        t0 = time.monotonic()
+        while True:
+            try:
+                targets = await (await http.get(f"http://127.0.0.1:{args.cdp_port}/json/list")).json()
+                target = next(t for t in targets if t.get("type") == "page")
+                break
+            except (OSError, StopIteration, ValueError):
+                if time.monotonic() - t0 > 20:
+                    raise
+                await asyncio.sleep(0.3)
+        ws = await http.ws_connect(target["webSocketDebuggerUrl"], max_msg_size=64 * 1024 * 1024)
+        cdp = Cdp(ws)
+        task = asyncio.create_task(cdp.pump())
+        await cdp.call("Runtime.enable")
+        await cdp.call("Log.enable")
+        await cdp.call("Page.enable")
+        await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
+                       deviceScaleFactor=1, mobile=False)
+        await cdp.call("Page.navigate", url=f"http://127.0.0.1:{args.port}/generator")
+        await asyncio.sleep(2.0)
+        views = [m for m in received if m.get("type") == "views"]
+        check("the page asked for the preview views only",
+              bool(views) and views[-1].get("out_scope") and not views[-1].get("scope"))
+        g = await cdp.js(GEOMETRY)
+        boxes, lines, blocks = g["boxes"], g["lines"], g["blocks"]
+        check("18 routing boxes (9 rows, 2 outputs)", len(boxes) == 18, f"{len(boxes)}")
+        # Every box is centred on a horizontal wire and on a vertical bus, to within a pixel.
+        hy = sorted({round(l[1], 1) for l in lines if l[1] == l[3]})
+        vx = sorted({round(l[0], 1) for l in lines if l[0] == l[2]})
+        off = max(min(abs(by - y) for y in hy) + min(abs(bx - x) for x in vx) for bx, by in boxes)
+        check("each routing box sits on the crossing of its wire and its bus (largest offset, px)", off <= 1.0,
+              f"{off:.2f}")
+        check("no block's text overflows its box", not any(b[4] for b in blocks),
+              ", ".join(str(i) for i, b in enumerate(blocks) if b[4]))
+        live = await cdp.js("document.querySelectorAll('#diagram line.live').length")
+        check("wires of what plays drawn in the accent colour (6 segments)", live == 6, f"{live}")
+        await cdp.shot(out / "generator_1_page.png")
+        await cdp.js("document.querySelectorAll('#diagram .block button')[3].click()")
+        await asyncio.sleep(0.5)
+        check("Settings of source 3 opens its dialog", await cdp.js("document.getElementById('src-dialog').open"))
+        check("the dialog is not modal (the page behind it still takes clicks)",
+              not await cdp.js("document.getElementById('src-dialog').matches(':modal')"))
+        dl = await cdp.js("(function () { const r = document.getElementById('src-dialog').getBoundingClientRect(),"
+                          " p = document.getElementById('diagram-panel').getBoundingClientRect();"
+                          " return [r.left - p.right, r.bottom <= innerHeight, r.top >= 0]; })()")
+        check("the dialog sits right of the diagram, inside the window", dl[0] >= 0 and dl[1] and dl[2],
+              f"gap {dl[0]:.0f} px")
+        await cdp.shot(out / "generator_2_dialog.png")
+        await cdp.js("document.getElementById('d-close').click()")
+        await cdp.js("document.getElementById('pv-box').open = true")
+        await asyncio.sleep(0.3)
+        await cdp.shot(out / "generator_3_preview_settings.png")
+        check("no JavaScript errors", not cdp.errors, "; ".join(cdp.errors))
+        task.cancel()
+        await ws.close()
+
+
+async def serve_and_run(args, out):
+    received = []
+    runner = web.AppRunner(make_app(received))
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", args.port)
+    await site.start()
+    try:
+        await run(args, out, received)
+    finally:
+        await runner.cleanup()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=None, help="folder for the screenshots (default: a new temporary folder)")
+    ap.add_argument("--port", type=int, default=8768)
+    ap.add_argument("--cdp-port", type=int, default=9334)
+    ap.add_argument("--width", type=int, default=1600)
+    ap.add_argument("--height", type=int, default=1000)
+    args = ap.parse_args()
+    out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="scm-generator-"))
+    out.mkdir(parents=True, exist_ok=True)
+    profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
+    print(f"screenshots in {out}")
+    edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
+                             "--no-default-browser-check", "--disable-extensions", "--mute-audio",
+                             f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
+                             f"--window-size={args.width},{args.height}", "about:blank"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        asyncio.run(serve_and_run(args, out))
+    finally:
+        edge.terminate()
+        try:
+            edge.wait(10)
+        except subprocess.TimeoutExpired:
+            edge.kill()
+        time.sleep(0.5)
+        shutil.rmtree(profile, ignore_errors=True)
+    print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

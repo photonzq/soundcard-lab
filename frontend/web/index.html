@@ -11,7 +11,8 @@
 <header>
     <h1>Sound card scope and spectrum</h1>
     <span id="status" class="status-error">connecting to the gateway</span>
-    <a href="/lockin" target="scm-lockin" class="small">Lock-in</a>
+    <a id="to-generator" href="/generator" target="scm-generator">Generator</a>
+    <a id="to-lockin" href="/lockin" target="scm-lockin">Lock-in</a>
 </header>
 <main>
     <section class="plots">
@@ -444,6 +445,7 @@
     </aside>
 </main>
 <script src="/static/colormaps.js"></script>
+<script src="/static/plot.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
