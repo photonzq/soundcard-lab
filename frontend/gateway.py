@@ -22,6 +22,7 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from scm_client import layout as L
+from scm_client import delta as delta_est
 from scm_client import lockin as LK
 from scm_client import meters as MT
 from scm_client import measure
@@ -53,6 +54,11 @@ SCOPE_POINTS = 8192  # the engine's scope slot holds this many values per channe
 AUTO_TIMEOUT_S = 0.25
 SPECTRUM_PUBLISH_S = 1.0 / 30.0  # the shortest time between two spectra the engine publishes
 SOURCE_SLOTS = 8
+# The offset's measurement (framework_plan.md, Table 44: the cases chosen for the first version)
+DELTA_WINDOWS_S = (0.25, 1.0)  # search round the coarse offset, widened when the peak lies at the edge
+DELTA_GUARD_S = 0.0005  # the main lobe: lags within this of the peak do not count as the next peak
+DELTA_ACCEPT_RATIO = 3.0  # the peak over the next peak, at least
+DELTA_SEED = 4321
 RMS_KINDS = ("white", "pink", "periodic")  # their level is an rms value; the others' a peak value
 SEND_QUEUE = 64  # messages waiting for one page, about two seconds of its traces; beyond that it misses messages
 SEND_TIMEOUT_S = 5.0  # a page that takes longer than this to take one message is closed
@@ -213,6 +219,9 @@ class Gateway:
                                    "lock_limit": 0.05, "min_amplitude": 1e-4} for _ in range(LK.MAX_PLLS)],
                            "rate": 100.0, "message": ""}
         self.t_lockin = 0.0
+        self.delta = {"frames": 0.0, "source": "none", "in_key": None, "out_key": None, "set_at": None,
+                      "quality": None, "ratio": None, "coarse": None, "message": "", "measuring": False}
+        self.delta_cfg = {"level_db": -20.0, "seconds": 0.5, "outputs": 0, "input": 0}
         self.meters_seen = 0  # result number of the meters last sent (Section 19)
         self.meters_interval = 0.1
         self.fra_polling = False
@@ -735,6 +744,7 @@ class Gateway:
              "spectrum": dict(self.spec_cfg), "spectrogram": dict(self.sgram_cfg), "measure": dict(self.meas_cfg),
              "sources": sources, "engine_live": self.results is not None, "preview": dict(self.prev_cfg),
              "record": self.recordings.state(), "files": self.files.state(),
+             "delta": self._delta_state(),
              "lockin": dict(self.lockin_cfg, **self.files.lockin_history_state()), "fra_available": self.results is not None and "fra" in self.results.slots, "fra_phase": self.fra_phase,
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "input_message": self.input_message, "output_message": self.output_message,
@@ -811,6 +821,150 @@ class Gateway:
             frames, ch = data.shape
             await self._broadcast(HEADER.pack(KIND_LOCKIN, ch, frames, 0, first / rate, 1.0 / rate) +
                                   np.ascontiguousarray(data.T, dtype="<f4").tobytes(), "lockin")
+
+    # ---- the offset Delta (framework_plan.md, Sections 24.3 to 24.5; interfaces.md, Section 8) ----------------------
+
+    def _stream_keys(self):
+        """(input key, output key): each the stream's mapping name, generation and session, or None. Delta belongs to
+        one pair of sessions; a reopen of either stream changes its key."""
+        keys = []
+        for slot in (self._input_slot, self._output_slot):
+            i, st = slot() if self.state is not None else (None, None)
+            keys.append(None if i is None else
+                        [_text(st["stream_mapping"]), int(st["generation"]), int(st["session"])])
+        return keys
+
+    def _delta_state(self):
+        d = dict(self.delta)
+        d.update(self.delta_cfg)
+        k_in, k_out = self._stream_keys()
+        d["stale"] = d["source"] != "none" and (d["in_key"] != k_in or d["out_key"] != k_out)
+        d["rate"] = float(self.stream.rate) if self.stream is not None else 0.0
+        return d
+
+    async def _set_delta(self, frames, source, **extra):
+        """Sets Delta in the engine (code 35, for the generator trigger and the lock-in) and in the record."""
+        r = await self._cmd(L.CMD_DELTA_SET, args=(float(frames),))
+        if not self._ok(r):
+            self.delta["message"] = f"the engine refused the offset: {r['reply']}"
+            return False
+        self.scope_cfg["delta"] = float(frames)
+        k_in, k_out = self._stream_keys()
+        self.delta.update({"frames": float(frames), "source": source, "in_key": k_in, "out_key": k_out,
+                           "set_at": time.time(), "quality": None, "ratio": None, "coarse": None})
+        self.delta.update(extra)
+        self.state_dirty = True
+        return True
+
+    async def _delta_message(self, m):
+        """Page message {type: "delta", action: "measure" | "set", ...}: measure from a noise burst with the settings
+        level_db, seconds, outputs (mask, 0 all) and input (channel), or set `frames` by hand."""
+        c = self.delta_cfg
+        if "level_db" in m:
+            c["level_db"] = min(-6.0, max(-60.0, _num(m["level_db"], c["level_db"])))
+        if "seconds" in m:
+            c["seconds"] = min(2.0, max(0.1, _num(m["seconds"], c["seconds"])))
+        if "outputs" in m:
+            c["outputs"] = int(_num(m["outputs"], c["outputs"]))
+        if "input" in m:
+            c["input"] = max(0, int(_num(m["input"], c["input"])))
+        act = m.get("action")
+        if act == "set":
+            if self.engine is None:
+                self.delta["message"] = "no engine"
+                return
+            f = _num(m.get("frames"), float("nan"))
+            if not math.isfinite(f):
+                self.delta["message"] = "the offset must be a number of frames"
+                return
+            if await self._set_delta(f, "hand"):
+                self.delta["message"] = f"offset set by hand: {f:.3f} frames"
+        elif act == "measure" and not self.delta["measuring"]:
+            self.delta["measuring"] = True
+            self.delta["message"] = "measuring: a noise burst plays"
+            self.state_dirty = True
+            self._spawn(self._delta_measure())
+
+    async def _delta_measure(self):
+        """The loopback probe's method (scm_client.delta): a white-noise burst on the chosen outputs from a free source
+        number, its output frames correlated with the input frames round the coarse offset from the time stamps."""
+        c = self.delta_cfg
+        in_s = out_s = None
+        try:
+            if self.engine is None or self.state is None:
+                self.delta["message"] = "no engine"
+                return
+            i, si = self._input_slot()
+            o, so = self._output_slot()
+            if i is None or o is None:
+                self.delta["message"] = "the offset needs an input and an output stream"
+                return
+            in_s = StreamMapping(_text(si["stream_mapping"]))
+            out_s = StreamMapping(_text(so["stream_mapping"]))
+            rate = in_s.rate
+            if out_s.rate != rate:
+                self.delta["message"] = f"the output runs at {out_s.rate} Hz and the input at {rate} Hz"
+                return
+            if c["input"] >= in_s.channels:
+                self.delta["message"] = f"the input has {in_s.channels} channels"
+                return
+            mask = c["outputs"] & ((1 << out_s.channels) - 1)
+            out_ch = (mask & -mask).bit_length() - 1 if mask else 0
+            free = [k for k in range(SOURCE_SLOTS - 1, -1, -1)
+                    if not self.sources[k]["on"] and not (self.source_playing >> k) & 1]
+            if not free:
+                self.delta["message"] = "every source number is in use; stop one to measure the offset"
+                return
+            k = free[0]
+            amp = 10.0 ** (c["level_db"] / 20.0) / math.sqrt(2.0)  # rms, referred to a full-scale sine
+            ramp = 0.005
+            r = await self._cmd(L.CMD_SOURCE_SET, target=k, args=(0.0, amp, 0.5, 0.0, 0.0, ramp, 0.0, 0.0),
+                                iargs=(L.SOURCE_KINDS["white"], mask, DELTA_SEED, 0))
+            if not self._ok(r):
+                self.delta["message"] = f"the burst could not start: {r['reply']}"
+                return
+            start = int(r["results"][0]) + int(ramp * rate)
+            await asyncio.sleep(c["seconds"])
+            await self._cmd(L.CMD_SOURCE_OFF, target=k)
+            frames = max(int(c["seconds"] * rate) - 2 * int(ramp * rate), int(0.05 * rate))
+            coarse = delta_est.coarse_offset(out_s, in_s, rate)
+            if coarse is None:
+                self.delta["message"] = "no time stamps in the rings yet"
+                return
+            guard = max(4, int(DELTA_GUARD_S * rate))
+            res = None
+            for window_s in DELTA_WINDOWS_S:
+                window = int(window_s * rate)
+                need = start + frames // 4 + frames // 2 + int(round(coarse)) + window + 1
+                t0 = time.monotonic()
+                while in_s.write_count() < need and time.monotonic() - t0 < 5.0:
+                    await asyncio.sleep(0.05)
+                res = delta_est.fine_offset(out_s, in_s, out_ch, c["input"], start, frames, coarse, window, guard)
+                if res is not None and not res["at_edge"]:
+                    break
+            if res is None:
+                self.delta["message"] = "the burst's frames were not found in both rings"
+                return
+            if res["at_edge"]:
+                self.delta["message"] = "no clear peak within 1 s of the coarse offset; is the output connected?"
+                return
+            info = dict(quality=res["quality"], ratio=res["ratio"], coarse=coarse)
+            if res["ratio"] < DELTA_ACCEPT_RATIO:
+                self.delta.update(info)
+                self.delta["message"] = (f"not accepted: the peak is {res['ratio']:.2f} times the next, below "
+                                         f"{DELTA_ACCEPT_RATIO:g}; offset unchanged")
+                return
+            if await self._set_delta(res["delta"], "measured", **info):
+                self.delta["message"] = (f"measured {res['delta']:.3f} frames ({1e3 * res['delta'] / rate:.3f} ms); "
+                                         f"{(res['delta'] - coarse) / rate * 1e3:.1f} ms beyond the time stamps")
+        except (EngineGone, FileNotFoundError, ValueError, OSError) as e:
+            self.delta["message"] = f"measurement failed: {e}"
+        finally:
+            for st in (in_s, out_s):
+                if st is not None:
+                    st.close()
+            self.delta["measuring"] = False
+            self.state_dirty = True
 
     async def _lockin_message(self, m):
         """Page message {type: \"lockin\", action, index, settings}: action set, off, autophase or reset for
@@ -1070,6 +1224,8 @@ class Gateway:
             await self._source(m)
         elif kind == "lockin":
             await self._lockin_message(m)
+        elif kind == "delta":
+            await self._delta_message(m)
         elif kind == "meters":
             await self._meters_message(m)
         elif kind == "fra":
@@ -1133,8 +1289,7 @@ class Gateway:
         action = m.get("action")
         if self.results is not None:
             if "delta" in m and _num(m["delta"], c["delta"]) != c["delta"]:
-                c["delta"] = _num(m["delta"], c["delta"])
-                await self._cmd(L.CMD_DELTA_SET, args=(c["delta"],))
+                await self._set_delta(_num(m["delta"], c["delta"]), "hand")  # the one offset (Section 8)
             if action == "stop":
                 self.scope_state = "stopped"
                 await self._cmd(L.CMD_SCOPE_OFF)

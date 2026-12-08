@@ -1,0 +1,103 @@
+"""The offset Delta between the output and input indices, n_in = n_out + Delta (framework_plan.md, Eq. 14 and Sections
+24.3 to 24.5; interfaces.md, Section 8): a coarse value from the block records of the two rings, and the fine value
+from the cross-correlation of the output frames of a noise burst with the input frames, with a parabola for the
+fraction of a frame. The method is the loopback probe's (scripts_archive/engine_diagnostics/loopback_probe.cpp,
+coarse_offset and fine_offset, with engine/src/xcorr.cpp, estimate_delay_curve), here in NumPy for the gateway."""
+import numpy as np
+
+from . import atomics
+from . import layout as L
+from .reader import copy_range
+
+
+def recent_records(s, n=64):
+    """The newest block records of a stream mapping that cannot have been overwritten, newest first (structured
+    array of layout.BLOCK_RECORD)."""
+    cap = s.block_capacity
+    c1 = s.block_count()
+    limit = min(c1, cap - 1, n)
+    if limit <= 0:
+        return s.blocks[:0].copy()
+    idx = (c1 - 1 - np.arange(limit, dtype=np.int64)) & (cap - 1)
+    recs = s.blocks[idx].copy()
+    atomics.fence()
+    c2 = s.block_count()
+    oldest = c2 + 1 - cap if c2 + 1 > cap else 0
+    keep = max(0, min(limit, c1 - oldest))  # recs[j] has sequence number c1 - 1 - j
+    return recs[:keep]
+
+
+def coarse_offset(out_stream, in_stream, rate):
+    """Delta from time stamps: an output record says which output index plays at its time (its play position, the
+    output ring's index following the device's time line), an input record which input index was recorded at its.
+    None if either ring has no usable record."""
+    ro = [r for r in recent_records(out_stream)
+          if int(r["qpc_100ns"]) != 0 and int(r["frames"]) > 0 and not int(r["flags"]) & L.BLK_GAP]
+    ri = [r for r in recent_records(in_stream) if int(r["qpc_100ns"]) != 0 and int(r["frames"]) > 0]
+    if not ro or not ri:
+        return None
+    r_out, r_in = ro[0], ri[0]
+    t = (float(r_out["qpc_100ns"]) - float(r_in["qpc_100ns"])) * 1e-7
+    return float(r_in["first_index"]) + t * rate - float(r_out["device_position"])
+
+
+def correlate(x, y, min_lag, max_lag, guard):
+    """Cross-correlation r[l] = sum_m x[m] y[m + l] over the lags min_lag .. max_lag (FFT, no circular wrap). Returns a
+    dict: lag (frames, with a parabola through the peak and its neighbours on the signed correlation), peak, quality
+    (|peak| over sqrt(sum x^2 sum y^2), y over the frames that line up with x: 1 for a scaled, delayed copy), and
+    ratio (|peak| over the largest |r| more than `guard` lags away from it), or None if no lag can be searched."""
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    nx, ny = len(x), len(y)
+    if nx == 0 or ny == 0:
+        return None
+    n = 1
+    while n < nx + ny:
+        n <<= 1
+    r = np.fft.irfft(np.conj(np.fft.rfft(x, n)) * np.fft.rfft(y, n), n)
+    lo, hi = max(min_lag, -(nx - 1)), min(max_lag, ny - 1)
+    if lo > hi:
+        return None
+    lags = np.arange(lo, hi + 1)
+    vals = r[lags % n]
+    j = int(np.argmax(np.abs(vals)))
+    best = int(lags[j])
+    frac = 0.0
+    if 0 < j < len(vals) - 1:
+        sgn = -1.0 if vals[j] < 0 else 1.0
+        a, b, c = sgn * vals[j - 1], sgn * vals[j], sgn * vals[j + 1]
+        den = a - 2.0 * b + c
+        if den < 0.0:
+            frac = 0.5 * (a - c) / den
+    peak = float(vals[j])
+    m = np.arange(nx)
+    jj = m + best
+    ok = (jj >= 0) & (jj < ny)
+    ey = float(np.sum(y[jj[ok]] ** 2))
+    ex = float(np.sum(x ** 2))
+    quality = abs(peak) / np.sqrt(ex * ey) if ex > 0 and ey > 0 else 0.0
+    away = np.abs(lags - best) > guard
+    second = float(np.max(np.abs(vals[away]))) if np.any(away) else 0.0
+    ratio = abs(peak) / second if second > 0 else float("inf")
+    return {"lag": best + frac, "peak": peak, "quality": float(quality), "ratio": float(ratio),
+            "at_edge": j == 0 or j == len(vals) - 1}
+
+
+def fine_offset(out_stream, in_stream, out_channel, in_channel, start, frames, coarse, window, guard):
+    """Delta from the burst: output frames start .. start + frames (the burst's middle half is used) against input
+    frames around where `coarse` puts them, searching coarse +- window. Returns the dict of `correlate` with `delta`
+    (input index minus output index) added, None if the frames are not (or no longer) in both rings, or the dict with
+    lag at the window's edge (the caller widens the window)."""
+    a, n = start + frames // 4, frames // 2
+    x = copy_range(out_stream, a, a + n)
+    frm = a + int(round(coarse)) - window
+    if x is None or frm < 0:
+        return None
+    y = copy_range(in_stream, frm, frm + n + 2 * window)
+    if y is None:
+        return None
+    res = correlate(x[:, out_channel], y[:, in_channel], 0, 2 * window, guard)
+    if res is None:
+        return None
+    res["delta"] = frm + res["lag"] - a
+    return res

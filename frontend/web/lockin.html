@@ -120,6 +120,32 @@
                 rate and is fast enough for the shortest filter. It applies at the next Set.</p>
         </div>
         <div class="panel">
+            <details id="li-d-box">
+                <summary id="li-d-sum">Output-to-input offset: not set</summary>
+                <p class="small">A demodulator with the generator as reference needs the offset between the output's and
+                    the input's frame numbers; one offset serves the lock-in and the scope's generator trigger. Measure
+                    it through a loopback cable, or through the room for acoustic tests.</p>
+                <p id="li-d-stat" class="small"></p>
+                <div class="form">
+                    <label for="li-d-level">Burst level (dBFS)</label>
+                    <input id="li-d-level" type="number" min="-60" max="-6" step="1" value="-20">
+                    <label for="li-d-sec">Burst length (s)</label>
+                    <input id="li-d-sec" type="number" min="0.1" max="2" step="0.1" value="0.5">
+                    <label for="li-d-out">Outputs</label>
+                    <select id="li-d-out"><option value="0">all</option></select>
+                    <label for="li-d-in">Input channel</label>
+                    <input id="li-d-in" type="number" min="1" max="32" step="1" value="1">
+                </div>
+                <div class="buttons"><button id="li-d-measure" title="Plays a short noise burst">Measure</button></div>
+                <div class="form">
+                    <label for="li-d-frames">Set by hand (frames)</label>
+                    <input id="li-d-frames" type="number" step="any">
+                </div>
+                <div class="buttons"><button id="li-d-set">Set</button></div>
+                <p id="li-d-msg" class="small"></p>
+            </details>
+        </div>
+        <div class="panel">
             <h2>PLL</h2>
             <div class="form">
                 <label for="li-pll">PLL</label>

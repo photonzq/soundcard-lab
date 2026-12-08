@@ -13,6 +13,7 @@ const COLOURS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
 const INPUT_TEXT = {single: "", difference: "−"};
 
 let ws = null;
+let delta = null, outChannels = 0;  // the gateway's offset record (state field delta) and the output's channels
 let snap = null, cfg = null, loaded = -1, pllLoaded = -1, lastPhase = null, holding = false, drawPending = false;
 const chart = {rate: 0, t: [], v: []};  // t: lock-in time (s), v: Float32Array(16) per frame
 
@@ -190,15 +191,23 @@ function plotUnit(on) {
     return ratios === 0 ? "FS rms" : ratios === on.length ? "ratio" : "FS rms or ratio";
 }
 
+// A demodulator with the generator as reference whose offset is not set, or belongs to other streams.
+function deltaProblem(j) {
+    if (!cfg || !cfg.demods[j].on || cfg.demods[j].ref !== "generator" || !delta) return "";
+    if (delta.source === "none") return "offset not set";
+    return delta.stale ? "offset stale" : "";
+}
+
 function describe(j) {
     if (!cfg) return "";
     if (engineOnly(j)) return "set before this gateway started: input and reference not known here";
+    const dp = deltaProblem(j);
     const d = cfg.demods[j];
     const inp = d.input === "difference" ? `in ${d.a + 1} − in ${d.b + 1}` : `in ${d.a + 1}`;
     const ref = d.ref === "oscillator" ? `oscillator ${g(d.freq_hz, 7)} Hz` :
         d.ref === "generator" ? `tone ${d.ref_index + 1}` : `PLL ${d.ref_index + 1}`;
     return `${inp}, ${ref}` + (d.harmonic > 1 ? `, harmonic ${d.harmonic}` : "") +
-        (d.ratio_to >= 0 ? `, ratio to ${d.ratio_to + 1}` : "");
+        (d.ratio_to >= 0 ? `, ratio to ${d.ratio_to + 1}` : "") + (dp ? `; ${dp}` : "");
 }
 
 function showState(m) {
@@ -213,6 +222,49 @@ function showState(m) {
     if (!$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
     $("li-msg").textContent = cfg.message || "";
     showHistory();
+    delta = m.delta || null;
+    outChannels = m.output ? m.output.channels : 0;
+    showDelta();
+}
+
+// The offset: value in frames and milliseconds, where it came from, and whether it belongs to the present streams.
+function showDelta() {
+    const sum = $("li-d-sum"), stat = $("li-d-stat");
+    const sel = $("li-d-out");
+    if (sel.options.length !== outChannels + 1) {
+        const keep = sel.value;
+        sel.textContent = "";
+        sel.add(new Option("all", "0"));
+        for (let c = 0; c < outChannels; c++) sel.add(new Option(`${c + 1}`, `${1 << c}`));
+        sel.value = [...sel.options].some(o => o.value === keep) ? keep : "0";
+    }
+    if (!delta) {
+        sum.textContent = "Output-to-input offset: not offered by this gateway";
+        $("li-d-measure").disabled = $("li-d-set").disabled = true;
+        return;
+    }
+    $("li-d-measure").disabled = !!delta.measuring;
+    $("li-d-set").disabled = false;
+    const ms = delta.rate > 0 ? ` = ${(1e3 * delta.frames / delta.rate).toFixed(3)} ms` : "";
+    const val = `${delta.frames.toFixed(3)} frames${ms}`;
+    let state, cls;
+    if (delta.measuring) { state = "measuring"; cls = "status-warning"; }
+    else if (delta.source === "none") { state = "not set"; cls = "status-warning"; }
+    else if (delta.stale) { state = "stale: the streams were reopened"; cls = "status-error"; }
+    else { state = delta.source === "measured" ? "measured for these streams" : "set by hand for these streams";
+           cls = "status-ok"; }
+    sum.textContent = delta.source === "none" ? "Output-to-input offset: not set" : `Output-to-input offset: ${val}`;
+    stat.textContent = "";
+    const tag = document.createElement("span");
+    tag.textContent = state;
+    tag.className = cls;
+    stat.append(tag);
+    if (delta.source === "measured" && delta.ratio != null)
+        stat.append(`; peak ${g(delta.ratio, 3)} times the next, quality ${g(delta.quality, 3)}`);
+    $("li-d-msg").textContent = delta.message || "";
+    for (const [id, key] of [["li-d-level", "level_db"], ["li-d-sec", "seconds"]])
+        if (document.activeElement !== $(id) && delta[key] != null) $(id).value = delta[key];
+    if (document.activeElement !== $("li-d-in") && delta.input != null) $("li-d-in").value = delta.input + 1;
 }
 
 // The history of the lock-in stream that the gateway keeps for the strip chart's Save CSV (state field lockin.history_s,
@@ -253,7 +305,7 @@ function showSnapshot(m) {
         const cells = [[`${j + 1}`, ""], [g(d.r), "num"], [dbfs(d.r), "num"], [(d.phase * 180 / Math.PI).toFixed(2), "num"],
                        [g(d.x), "num"], [g(d.y), "num"], [`${g(d.mean_x, 4)} ± ${g(d.std_x, 2)}`, "num"],
                        [`${g(d.mean_y, 4)} ± ${g(d.std_y, 2)}`, "num"], [g(d.ref_hz, 8), "num"], [g(d.enbw, 3), "num"],
-                       [unit, ""], [describe(j), engineOnly(j) ? "status-warning" : ""], [st[0], st[1]]];
+                       [unit, ""], [describe(j), engineOnly(j) || deltaProblem(j) ? "status-warning" : ""], [st[0], st[1]]];
         const tr = document.createElement("tr");
         for (const [text, cls] of cells) {
             const td = document.createElement("td");
@@ -558,6 +610,10 @@ $("li-pset").addEventListener("click", () => send({type: "lockin", action: "pll_
     settings: {channel: parseInt($("li-pch").value, 10) - 1, f_start: num("li-pf", 1000), bandwidth: num("li-pbw", 10),
                lock_limit: num("li-plock", 0.05), min_amplitude: num("li-pmin", 1e-4)}}));
 $("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_off", index: pllIndex()}));
+$("li-d-measure").addEventListener("click", () => send({type: "delta", action: "measure",
+    level_db: num("li-d-level", -20), seconds: num("li-d-sec", 0.5), outputs: parseInt($("li-d-out").value, 10),
+    input: Math.max(0, Math.round(num("li-d-in", 1)) - 1)}));
+$("li-d-set").addEventListener("click", () => send({type: "delta", action: "set", frames: num("li-d-frames", NaN)}));
 $("li-hist").addEventListener("change", () => {
     const h = Math.min(3600, Math.max(10, num("li-hist", 600)));
     $("li-hist").value = h;

@@ -2346,8 +2346,8 @@ strongest line lay near 60 Hz.
 ## 24. Feedback from the lock-in, and the offset on the lock-in page
 
 Two extensions of the lock-in were asked for: a lock-in fast enough to close a feedback loop through the program's own
-output, and a way to see, measure and set the offset $\Delta$ of Eq. (14) on the lock-in page. Both are plans in this
-section; nothing of it is built. The first is decided by a number that the program cannot change, the delay of the
+output, and a way to see, measure and set the offset $\Delta$ of Eq. (14) on the lock-in page. The offset on the lock-in page is
+built (Section 24.5); the feedback path is a plan. The first is decided by a number that the program cannot change, the delay of the
 loop through the audio interface, so the section starts there. The second matters wherever a demodulator takes its
 reference from the generator, because $\Delta$ fixes what zero phase means.
 
@@ -2652,7 +2652,10 @@ demodulators. Drawing: `scripts_archive/fig_feedback_delta.py`.*
 *Figure 46. The rejected method: the offset from the time stamps alone, kept only to centre the correlation's window.
 Drawing: `scripts_archive/fig_feedback_delta.py`.*
 
-The work, in order:
+The work, in order. Items 1 to 4 are built (`frontend/scm_client/delta.py`, the gateway's `delta` record and
+message, the lock-in page's folded section, and `interfaces.md` Section 8), with the cases of Table 44 marked
+below as the first version's; `frontend/checks/delta_check.py` checks the estimator on synthetic signals. Nothing
+of it has run on the hardware yet.
 
 1. **One offset in the gateway.** A record `delta` in the gateway's state, replacing the `delta` field of the scope's
    settings: the value in frames with its fraction, its source (measured, set by hand, or not set), the input and
