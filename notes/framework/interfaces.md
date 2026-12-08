@@ -572,7 +572,7 @@ Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`, `files.ht
    for 5 s.
 3. **Indicators** before it, shown only when they apply: "Output: …" while a tone, a source or a
    frequency-response sweep plays (the state's `tone.on`, the sources' `on` or `playing`, and `fra_phase`
-   `aligning` or `measuring` once the gateway reports it, see below); "Input clipping" and "Output clipping" in the error colour while the stream's
+   `aligning` or `measuring`); "Input clipping" and "Output clipping" in the error colour while the stream's
    `clipped_samples` count has risen within the last 5 s, so that a short overload is still seen, with the count
    since the stream opened in the tooltip. A falling count (a reopened stream) is not a rise.
 4. **Its own connection.** `header.js` opens a WebSocket of its own and sends `views` with `scope`, `spectrum` and
@@ -598,10 +598,10 @@ On the frequency-response page, the impulse gate's edges are drawn on the impuls
 view holds still while an edge moves, the Start or End field follows, and releasing the edge applies the gate.
 The choice between the full record and the gate view, and the phase wrap, are kept across reloads.
 
-Requested of the gateway: a state field `fra_phase`, the frequency-response run's phase as last read (`idle`,
-`aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`), set in `_poll_fra` from the status
-it reads, with `state_dirty` on a change. `header.js` already reads it; until it exists, the indicator does not
-show a sweep that plays.
+The gateway's state field `fra_phase` is the frequency-response run's phase as last read (`idle`, `aligning`,
+`measuring`, `analyzing`, `complete`, `cancelled` or `failed`), set in `_poll_fra` from the status it reads, with
+a state message on a change. The gateway reads the status only while a page shows the frequency response, which
+is where a sweep is started.
 
 Checks: `frontend/checks/header_check.js` (header.js in Node with stand-ins: the marked link, the indicators,
 the clipping hold, the Stop reply cleared, a folding box kept), `page_logic_check.js` (the summaries and the
