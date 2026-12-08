@@ -520,11 +520,30 @@ function sendSpectrum(extra) {
                        extra || {}));
 }
 
-// Only the length the chosen averaging uses can be edited.
+// The averaging's box (interfaces.md, Section 9.1): only the length the mode uses, Restart only where an average can
+// start again, and a summary line that names the mode until the first readout states the progress.
+const AVG_TEXT = {"linear:unbounded": "linear, until stopped", "linear:count": "linear, a number of FFT frames",
+                  "linear:seconds": "linear, a duration", "exponential:count": "exponential",
+                  "exponential:seconds": "exponential", "peak:unbounded": "peak hold",
+                  "none:unbounded": "latest FFT frame only"};
+let lastHold = false;  // from the newest readout: Stop and Continue share one button
+
 function averagingInputs() {
-    const lengthBy = $("avg").value.split(":")[1];
-    $("avg-count").disabled = lengthBy !== "count";
-    $("avg-seconds").disabled = lengthBy !== "seconds";
+    const [average, lengthBy] = $("avg").value.split(":");
+    showFields("avglen", lengthBy);
+    $("avg-restart").hidden = average === "none";
+    $("avg-sum").textContent = "Averaging: " + (AVG_TEXT[$("avg").value] || "");
+}
+
+// The cross-spectrum's box: the channel pair and the noise line only while it is on, and the form and pair in its
+// summary line; the whole box is hidden with fewer than two input channels (in showState).
+function crossFields(extra) {
+    const form = $("cross").value, on = form !== "off";
+    showFields("crosson", on ? "on" : "");
+    const a = parseInt($("cross-a").value || "0", 10) + 1, b = parseInt($("cross-b").value || "1", 10) + 1;
+    $("cross-sum").textContent = on ?
+        `Cross-spectrum: ${form === "real" ? "real part" : "magnitude"}, channels ${a} and ${b}${extra || ""}` :
+        "Cross-spectrum: off";
 }
 
 function sendSpectrogram() {
@@ -701,6 +720,7 @@ function showState(m) {
         $("avg-seconds").value = m.spectrum.seconds;
         $("cross").value = m.spectrum.cross;
         averagingInputs();
+        crossFields();
         $("sg-nfft").value = String(m.spectrogram.nfft);
         $("sg-window").value = m.spectrogram.window;
         $("sg-overlap").value = String(m.spectrogram.overlap);
@@ -718,8 +738,9 @@ function showState(m) {
         setOptions($("cross-a"), nin, i => String(i + 1));
         setOptions($("cross-b"), nin, i => String(i + 1));
         if (nin >= 2) { $("cross-a").value = String(m.spectrum.pair[0]); $("cross-b").value = String(m.spectrum.pair[1]); }
+        crossFields();
     }
-    for (const id of ["cross", "cross-a", "cross-b"]) $(id).disabled = nin < 2;
+    $("cross-box").hidden = nin < 2;
     if (m.input && String(m.scope.channel) !== $("tchan").value) $("tchan").value = String(m.scope.channel);
     if (m.input && String(m.spectrogram.channel) !== $("sg-chan").value) $("sg-chan").value = String(m.spectrogram.channel);
     $("scope-state").textContent = m.scope.run_state ? "Scope " + RUN_STATES[m.scope.run_state] : "";
@@ -742,6 +763,7 @@ function showState(m) {
     if (t.message) ts += ` (${esc(t.message)})`;
     $("tone-state").innerHTML = ts;
     $("tone-state").className = t.on ? "small accent-text" : "small";
+    $("tone-toggle").textContent = t.on ? "Stop" : "Start";
     let e = "";
     if (m.engine) e += `<div>Engine process ${m.engine.pid}; scope and spectrum computed by ` +
                        `${m.engine_live ? "the engine" : "the gateway's reference code (the engine publishes no results)"}</div>`;
@@ -787,6 +809,10 @@ function showReadout(m) {
     if (m.complete) as += ", complete";
     else if (m.hold) as += ", stopped";
     $("avg-state").textContent = as;
+    $("avg-sum").textContent = "Averaging: " + as.replace(/^Linear: /, "linear, ").replace(/^./, ch => ch.toLowerCase());
+    lastHold = !!m.hold;
+    $("avg-hold").textContent = lastHold ? "Continue" : "Stop";
+    $("avg-hold").hidden = !!m.complete;  // a complete average takes no more segments: only Restart applies
     let ci = "";
     if (sp.cross !== "off" && n > 0) {
         // Equivalent number of averages: the linear mean of n segments; an exponential average of time constant N
@@ -798,6 +824,10 @@ function showReadout(m) {
              `Noise they share stays.`;
     }
     $("cross-info").textContent = ci;
+    if (ci) {
+        const mEq = sp.average === "none" ? 1 : (sp.average === "exponential" && n > N ? 2 * N - 1 : n);
+        crossFields(`; uncorrelated noise about ${(5 * Math.log10(mEq)).toFixed(1)} dB down`);
+    }
     showMeasurements(m);
 }
 
@@ -879,8 +909,8 @@ $("ybottom").addEventListener("change", requestDraw);
     $(id).addEventListener("change", () => sendSpectrum()));
 $("avg").addEventListener("change", () => { averagingInputs(); sendSpectrum(); });
 $("avg-restart").addEventListener("click", () => sendSpectrum({action: "restart"}));
-$("avg-stop").addEventListener("click", () => sendSpectrum({action: "stop"}));
-$("avg-continue").addEventListener("click", () => sendSpectrum({action: "continue"}));
+$("avg-hold").addEventListener("click", () => sendSpectrum({action: lastHold ? "continue" : "stop"}));
+["cross", "cross-a", "cross-b"].forEach(id => $(id).addEventListener("change", () => crossFields()));
 ["sg-nfft", "sg-window", "sg-overlap", "sg-chan"].forEach(id => $(id).addEventListener("change", sendSpectrogram));
 $("sg-history").addEventListener("change", () => {
     if (sg.bins) sgReset(sg.bins, sg.dx, sg.rowInterval, sg.channel);  // a new length starts empty
@@ -964,11 +994,11 @@ $("src-start").addEventListener("click", () => {
  "src-value", "src-duty", "src-phase", "src-length", "src-fade", "src-repeat", "src-period", "src-order", "src-seed",
  "src-ramp"].forEach(id => $(id).addEventListener("change", () => { if (sourcePlays()) startSource(); }));
 $("src-burst").addEventListener("click", () => send(Object.assign(sourceMessage(), {burst: true})));
-$("tone-on").addEventListener("click", () => sendTone(true));
-$("tone-off").addEventListener("click", () => sendTone(false));
+$("tone-toggle").addEventListener("click", () => sendTone(!(state && state.tone.on)));
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
 
 averagingInputs();
+crossFields();
 triggerFields();
 showFields("kind", $("src-kind").value);
 rememberBoxes();

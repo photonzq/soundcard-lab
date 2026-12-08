@@ -188,34 +188,42 @@
                     <option value="-80">−80 dBFS</option>
                     <option value="-60">−60 dBFS</option>
                 </select>
-                <label for="avg">Averaging</label>
-                <select id="avg">
-                    <option value="linear:unbounded" selected>Linear, until stopped</option>
-                    <option value="linear:count">Linear, number of FFT frames</option>
-                    <option value="linear:seconds">Linear, duration</option>
-                    <option value="exponential:count">Exponential, time constant in FFT frames</option>
-                    <option value="exponential:seconds">Exponential, time constant in seconds</option>
-                    <option value="peak:unbounded">Peak hold</option>
-                    <option value="none:unbounded">None (latest FFT frame)</option>
-                </select>
-                <label for="avg-count">FFT frames</label>
-                <input id="avg-count" type="number" min="1" step="1" value="100">
-                <label for="avg-seconds">Duration (s)</label>
-                <input id="avg-seconds" type="number" min="0.001" step="any" value="1">
-                <label for="cross">Cross-spectrum</label>
-                <select id="cross">
-                    <option value="off" selected>Off</option>
-                    <option value="real">Real part (preferred)</option>
-                    <option value="magnitude">Magnitude</option>
-                </select>
-                <label for="cross-a">Cross-spectrum channels</label>
-                <span class="pair"><select id="cross-a"></select> and <select id="cross-b"></select></span>
             </div>
-            <div class="buttons">
-                <button id="avg-restart">Restart</button><button id="avg-stop">Stop</button><button id="avg-continue">Continue</button>
-            </div>
-            <p id="avg-state" class="small"></p>
-            <p id="cross-info" class="small"></p>
+            <details id="avg-box">
+                <summary id="avg-sum">Averaging: linear, until stopped</summary>
+                <div class="form">
+                    <label for="avg">Mode</label>
+                    <select id="avg">
+                        <option value="linear:unbounded" selected>Linear, until stopped</option>
+                        <option value="linear:count">Linear, number of FFT frames</option>
+                        <option value="linear:seconds">Linear, duration</option>
+                        <option value="exponential:count">Exponential, time constant in FFT frames</option>
+                        <option value="exponential:seconds">Exponential, time constant in seconds</option>
+                        <option value="peak:unbounded">Peak hold</option>
+                        <option value="none:unbounded">None (latest FFT frame)</option>
+                    </select>
+                    <label for="avg-count" data-avglen="count">FFT frames</label>
+                    <input id="avg-count" data-avglen="count" type="number" min="1" step="1" value="100">
+                    <label for="avg-seconds" data-avglen="seconds">Duration (s)</label>
+                    <input id="avg-seconds" data-avglen="seconds" type="number" min="0.001" step="any" value="1">
+                </div>
+                <div class="buttons"><button id="avg-restart">Restart</button><button id="avg-hold">Stop</button></div>
+                <p id="avg-state" class="small"></p>
+            </details>
+            <details id="cross-box">
+                <summary id="cross-sum">Cross-spectrum: off</summary>
+                <div class="form">
+                    <label for="cross">Form</label>
+                    <select id="cross">
+                        <option value="off" selected>Off</option>
+                        <option value="real">Real part (preferred)</option>
+                        <option value="magnitude">Magnitude</option>
+                    </select>
+                    <label for="cross-a" data-crosson="on">Channels</label>
+                    <span class="pair" data-crosson="on"><select id="cross-a"></select> and <select id="cross-b"></select></span>
+                </div>
+                <p id="cross-info" class="small" data-crosson="on"></p>
+            </details>
             <div id="peaks"></div>
         </div>
         <div class="panel">
@@ -314,7 +322,7 @@
                 <span>Outputs</span>
                 <span id="outs" class="small">no output stream</span>
             </div>
-            <div class="buttons"><button id="tone-on">Start</button><button id="tone-off">Stop</button></div>
+            <div class="buttons"><button id="tone-toggle">Start</button></div>
             <p id="tone-state" class="small"></p>
         </div>
         <div class="panel">

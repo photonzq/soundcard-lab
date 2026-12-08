@@ -24,6 +24,12 @@ in one of them, such as the layout rules of Section 9.1 applied to a panel, wait
 edits, makes its change in its own commit, and says here what it changed; the two never edit the same file at the same
 time.
 
+Changes made under this rule by another line of work: Section 9.1 applied to the spectrum's panel (the averaging and
+the cross-spectrum in folded boxes whose summaries state what is in force, the frame count, the duration, the channel
+pair and the noise line shown only where they apply, the cross-spectrum box hidden with fewer than two input channels,
+Stop and Continue as one button `avg-hold`), the tone's Start and Stop merged into one button `tone-toggle`, with
+`page_logic_check.js` and `page_render_check.py` following them, in the commit that adds this paragraph.
+
 Changes the command path makes to files of the engine core, all additive:
 
 - `output.h` and `output.cpp`: the output gains a pointer to a render-time command queue (Section 6), null unless the

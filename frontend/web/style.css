@@ -171,6 +171,14 @@ canvas {
     width: auto;
 }
 
+details {
+    margin-top: 8px;
+}
+
+details > .form {
+    margin-top: 6px;
+}
+
 .buttons {
     display: flex;
     gap: 8px;

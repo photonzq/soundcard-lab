@@ -94,7 +94,10 @@ for (const m of html.matchAll(/<input\b([^>]*)>/g)) {
     if (a.type === "checkbox") element(a.id, {checked: a.checked !== undefined, dataset: datasetOf(a)});
     else element(a.id, {value: typeof a.value === "string" ? a.value : "", dataset: datasetOf(a)});
 }
-for (const m of html.matchAll(/id="([\w-]+)"/g)) if (!elements[m[1]]) element(m[1]);
+for (const m of html.matchAll(/<\w+\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {  // other tags with an id, with their dataset
+    const a = attrsOf(m[1]);
+    if (!elements[a.id]) element(a.id, {dataset: datasetOf(a)});
+}
 elements.scope = Object.assign(elements.scope, mockCanvas(800, 300));
 elements.spectrum = Object.assign(elements.spectrum, mockCanvas(800, 300));
 elements.spectrogram = Object.assign(elements.spectrogram, mockCanvas(800, 300));
@@ -187,14 +190,25 @@ fire("avg");
 let sm = sent.filter(m => m.type === "spectrum").pop();
 check("averaging set to 100 FFT frames: message carries linear, count, 100 (1 = yes)",
       sm.average === "linear" && sm.length_by === "count" && sm.count === 100 ? 1 : 0, 1, 0);
-check("only the frame count can be edited then (1 = seconds disabled, count enabled)",
-      elements["avg-seconds"].disabled && !elements["avg-count"].disabled ? 1 : 0, 1, 0);
+check("only the frame count is shown then (1 = seconds hidden, count shown)",
+      elements["avg-seconds"].hidden && !elements["avg-count"].hidden ? 1 : 0, 1, 0);
+check("cross-spectrum off: its noise line hidden, its box shown with two channels (1 = yes)",
+      elements["cross-info"].hidden && !elements["cross-box"].hidden ? 1 : 0, 1, 0);
 elements.cross.value = "real";
 fire("cross");
 sm = sent.filter(m => m.type === "spectrum").pop();
 check("cross-spectrum switched on: message carries real part and pair 0, 1 (1 = yes)",
       sm.cross === "real" && sm.pair[0] === 0 && sm.pair[1] === 1 ? 1 : 0, 1, 0);
-for (const id of ["avg-restart", "avg-stop", "avg-continue"]) fire(id);
+check("cross-spectrum on: noise line shown, summary names form and pair (1 = yes)",
+      !elements["cross-info"].hidden && elements["cross-sum"].textContent.includes("real part, channels 1 and 2") ? 1 : 0,
+      1, 0);
+fire("avg-restart");
+fire("avg-hold");  // no readout has said held: Stop
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: false, missed_frames: 0, segments: 7, target: 100,
+                        complete: false, hold: true, data_seconds: 0.6, run_state: "running"}));
+check("held average: the one button reads Continue (1 = yes)", elements["avg-hold"].textContent === "Continue" ? 1 : 0,
+      1, 0);
+fire("avg-hold");  // now Continue
 check("Restart, Stop and Continue sent as spectrum actions (count)",
       sent.filter(m => m.type === "spectrum" && ["restart", "stop", "continue"].includes(m.action)).length, 3, 0);
 run("state").spectrum.cross = "real";
@@ -204,6 +218,8 @@ check("readout with the cross-spectrum on: 100 FFT frames give 10.0 dB (1 = text
       elements["cross-info"].textContent.includes("about 10.0 dB below") ? 1 : 0, 1, 0);
 check("readout: averaging state shown (1 = text names 100 FFT frames)",
       elements["avg-state"].textContent.includes("100 FFT frames") ? 1 : 0, 1, 0);
+check("folded averaging box: its summary carries the progress (1 = yes)",
+      elements["avg-sum"].textContent.startsWith("Averaging: linear, 100 FFT frames") ? 1 : 0, 1, 0);
 
 // Spectrogram rows: row 1 at the bottom of the colour scale and below, row 2 at the top, row 3 a ramp.
 const bins = 1025, nrows = 3, pad = (4 - nrows % 4) % 4;
