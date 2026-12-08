@@ -223,7 +223,10 @@ function num(id, d) {
 
 const g = (v, n) => Number.isFinite(v) ? v.toPrecision(n || 5) : "-";  // settings and messages, not live values
 const dbfs = v => v > 0 ? (20 * Math.log10(v)).toFixed(2) : "-inf";
-const dbOf = v => v > 0 ? 20 * Math.log10(v) : -Infinity;  // for fnum: fixedText shows -Infinity as "-inf"
+// An rms value in dBFS as the rest of the program gives it: 20 log10(sqrt(2) x), a full-scale sine at 0 dBFS (AES17;
+// interfaces.md, Section 19.1). For fnum, -Infinity shows as "-inf".
+const dbOf = v => v > 0 ? 20 * Math.log10(Math.SQRT2 * v) : -Infinity;
+const dbRatio = v => v > 0 ? 20 * Math.log10(v) : -Infinity;  // a ratio of two demodulators in dB, without the sqrt(2)
 const deg = rad => rad * 180 / Math.PI;
 let stripAuto = null, polarAuto = null, phasorAuto = null;  // automatic ranges last drawn, kept while they fit
 const strip = new Plot($("li-strip"), 14);
@@ -371,6 +374,14 @@ function showState(m) {
         requestDraw();
     }
     $("li-msg").textContent = cfg.message || "";
+    // the controller's own reply beside it (the gateway keeps one message for the whole lock-in): a refusal such as
+    // "controller settings out of range" in the error colour, so that it is seen where Set was pressed
+    if ((cfg.message || "").startsWith("controller:")) {
+        const ok = /controller (set|off)$/.test(cfg.message);
+        $("li-c-msg").textContent = ok ? cfg.message : cfg.message + (cfg.ctl.actuator === "amplitude" ?
+            " (an amplitude limit is at most 1 FS peak, the minimum below the maximum)" : "");
+        $("li-c-msg").className = "small" + (ok ? "" : " status-error");
+    }
     showHistory();
     delta = m.delta || null;
     outChannels = m.output ? m.output.channels : 0;
@@ -461,7 +472,7 @@ function showSnapshot(m) {
         const unit = isRatio(j) ? "ratio; dB" : "FS rms; dBFS";
         // R, X, Y, means and deviations in scientific notation of one width; dB and degrees with 2 decimals, the
         // reference and ENBW in hertz with 4 (interfaces.md, Section 9)
-        const cells = [[`${j + 1}`, ""], [sciText(d.r), "num"], [fixedText(dbOf(d.r), 2), "num"],
+        const cells = [[`${j + 1}`, ""], [sciText(d.r), "num"], [fixedText(isRatio(j) ? dbRatio(d.r) : dbOf(d.r), 2), "num"],
                        [fixedText(deg(d.phase), 2), "num"], [sciText(d.x), "num"], [sciText(d.y), "num"],
                        [fixedText(d.ref_hz, 4), "num"],
                        [fixedText(d.enbw, 4), "num"],
@@ -829,6 +840,17 @@ $("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_
 let fbLoaded = -1, ctlLoaded = false;
 const fbIndex = () => parseInt($("li-f-n").value, 10);
 const ACT_UNITS = {amplitude: "FS peak", phase: "rad", frequency: "Hz"};
+// Limits offered when the actuator changes, and the fields' bounds: an amplitude never above 1 FS peak (the engine
+// refuses more), a phase within a turn either side, a frequency within the audio band.
+const ACT_LIMITS = {amplitude: [0, 0.5, 0, 1], phase: [-Math.PI, Math.PI, -2 * Math.PI, 2 * Math.PI],
+                    frequency: [20, 20000, 1, 24000]};
+
+function actuatorLimits() {
+    const [lo, hi, min, max] = ACT_LIMITS[$("li-c-act").value];
+    for (const id of ["li-c-min", "li-c-max"]) { $(id).min = min; $(id).max = max; }
+    $("li-c-min").value = +lo.toFixed(4);
+    $("li-c-max").value = +hi.toFixed(4);
+}
 
 function fbFields() {
     const gen = $("li-f-ref").value === "generator";
@@ -896,6 +918,13 @@ function showFeedbackSnapshot(m) {
     cr.textContent = "";
     if (!c || !c.on) return;
     const tag = document.createElement("span");
+    if (c.outside) {  // not started: clamping to the limits would step the output, so the engine does not act
+        tag.textContent = "not started: the tone's present value lies outside the limits";
+        tag.className = "status-error";
+        cr.append(tag, htmlSpan(`; ${c.actuator} now ${fsci(c.output)} ${ACT_UNITS[c.actuator]}, limits ` +
+                  `${fsci(c.out_min)} to ${fsci(c.out_max)}; widen them or change the tone, then Set`));
+        return;
+    }
     const [txt, cls] = c.no_tone ? ["no tone to act on", "status-error"] : c.held ? ["held: no valid fast output",
         "status-warning"] : c.limited ? ["at a limit", "status-warning"] : ["acting", "status-ok"];
     tag.textContent = txt;
@@ -907,6 +936,7 @@ function showFeedbackSnapshot(m) {
 
 $("li-f-n").addEventListener("change", () => loadFast(fbIndex()));
 ["li-f-ref", "li-c-q", "li-c-act"].forEach(id => $(id).addEventListener("change", fbFields));
+$("li-c-act").addEventListener("change", actuatorLimits);  // limits of the new actuator, not the old one's numbers
 $("li-f-set").addEventListener("click", () => send({type: "lockin", action: "fast_set", index: fbIndex(), settings: {
     input: Math.max(0, Math.round(num("li-f-in", 1)) - 1), ref: $("li-f-ref").value,
     tone: Math.max(0, Math.round(num("li-f-tone", 1)) - 1), freq_hz: num("li-f-freq", 1000),

@@ -563,8 +563,11 @@ el("normalize").addEventListener("change", showState);
 el("wrap-phase").addEventListener("change", redraw);
 el("smooth")?.addEventListener("change", redraw);
 el("excitation").addEventListener("change", showState);
-form.addEventListener("submit", event => {
-    event.preventDefault();
+// Run is a plain button: Enter in a field must not start a measurement, which plays the stimulus. The form only
+// checks the fields' ranges, and a submission of it (Enter, where the browser allows one) does nothing.
+form.addEventListener("submit", event => event.preventDefault());
+start.addEventListener("click", () => {
+    if (!form.reportValidity()) return;
     if (start.disabled || socket.readyState !== WebSocket.OPEN) return;
     const get = name => Number(el(name).value);
     const ref = mode.value === "pair" ? get("reference") : -1;
@@ -608,7 +611,7 @@ el("export").addEventListener("click", () => {
         (result.normalized ? "frequency_hz,relative_gain_db,relative_phase_deg" : "frequency_hz,gain_db,phase_deg");
     const rows = result.rows.slice(0, dual ? 6 : 3);
     if (hasDist) {
-        headers += ",thd_dbc,h2_dbc,h3_dbc,h4_dbc";
+        headers += ",thd_dbc,hd2_dbc,hd3_dbc,hd4_dbc";  // hd: harmonics, as the gateway's CSV names them
         rows.push(...result.rows.slice(6, 10));
     }
     const columns = rows[0].map((_, i) => rows.map(row => row[i]).join(","));

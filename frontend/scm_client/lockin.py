@@ -65,7 +65,7 @@ def _row_ctl(r):
     q = {v: k for k, v in CTL_QUANTITIES.items()}.get(int(r[8]), "r")
     a = {v: k for k, v in CTL_ACTUATORS.items()}.get(int(r[9]), "amplitude")
     return {"on": bool(flags & 1), "acting": bool(flags & 2), "held": bool(flags & 4), "limited": bool(flags & 8),
-            "no_tone": bool(flags & 16), "measured": r[1], "error": r[2], "output": r[3], "setpoint": r[4], "kp": r[5],
+            "no_tone": bool(flags & 16), "outside": bool(flags & 32), "measured": r[1], "error": r[2], "output": r[3], "setpoint": r[4], "kp": r[5],
             "ki": r[6], "demod": int(r[7]), "quantity": q, "actuator": a, "tone": int(r[10]), "out_min": r[11],
             "out_max": r[12], "slew": r[13], "index": int(r[14])}
 

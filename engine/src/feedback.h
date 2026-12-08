@@ -124,7 +124,8 @@ struct CtlState {
     double measured;   // the quantity
     double error;      // setpoint - measured (phase wrapped to +-pi)
     double output;     // the actuator's value
-    uint32_t flags;    // 1 on, 2 acting, 4 held (no valid fast output), 8 at a limit, 16 no tone to act on
+    uint32_t flags;    // 1 on, 2 acting, 4 held (no valid fast output), 8 at a limit, 16 no tone to act on,
+                       // 32 not started: the actuator's present value lies outside the limits (output = that value)
 };
 
 struct Controller {

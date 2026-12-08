@@ -12,6 +12,7 @@ import struct
 import sys
 import tempfile
 import zipfile
+from types import SimpleNamespace
 from pathlib import Path
 
 import numpy as np
@@ -314,6 +315,25 @@ async def run(tmp):
               float(_refuses_running(tmp)), 1.0, 0)
         await fs.handle({"action": "delete_recording", "name": "take-1"})
         check("a recording is deleted with all its files (files left)", len(list(tmp.glob("take-1*"))), 0, 0)
+
+        print("frequency-response traces (usability review 1.8)")
+        rows10 = [[100.0, 1000.0]] + [[-1.0, -2.0]] * 9
+        gw.fra_result = json.dumps({"type": "fra_result", "run": 7, "reference": -1, "normalized": True, "rows": rows10})
+        gw.impulse = SimpleNamespace(run=8, first=-48, rate=RATE, samples=np.arange(96, dtype=np.float32),
+                                     message=lambda: {"type": "fra_impulse", "run": 8})
+        gw.fra_gated = {"type": "fra_gate", "run": 8, "start_ms": -1.0, "end_ms": 50.0,
+                        "rows": [[100.0, 200.0], [-3.0, -4.0], [10.0, 20.0]], "unwrapped_phase_deg": [10.0, 380.0]}
+        tr = fs.traces(("fra", "fra_impulse", "fra_gated"))
+        check("all three frequency-response traces offered (count)", len(tr), 3, 0)
+        check("stepped sine: ten columns named (count)", len(tr["fra"]["columns"]), 10, 0)
+        check("stepped sine, normalized: relative gain named as on the FRA page (1 = yes)",
+              float(tr["fra"]["columns"][1] == "relative_gain_db" and tr["fra"]["columns"][7] == "hd2_dbc"), 1.0, 0)
+        check("stepped sine: the run in the title (1 = yes)", float("run 7" in tr["fra"]["title"]), 1.0, 0)
+        check("impulse: a time trace of its samples (points)", tr["fra_impulse"]["values"].shape[1], 96, 0)
+        check("impulse: time from the reference origin (s)", tr["fra_impulse"]["x0"], -48 / RATE, 1e-15)
+        check("gated response: four columns with the unwrapped phase (count)", len(tr["fra_gated"]["columns"]), 4, 0)
+        check("gated response: rows (count)", len(tr["fra_gated"]["rows"]), 2, 0)
+        gw.fra_result = gw.impulse = gw.fra_gated = None
     finally:
         await client.close()
 

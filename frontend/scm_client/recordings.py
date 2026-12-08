@@ -157,6 +157,14 @@ class Recordings:
             c["dir"] = m["dir"].strip()
             self._t_finished = 0.0
 
+    def name_taken(self, folder, name):
+        """True if a recording of this name is in the folder (any of its stream files, sidecars, WAVs or its log) or is
+        starting now."""
+        if name in self.starting.values() or (folder / f"{name}.log").exists():
+            return True
+        return any((folder / f"{name}_{stream}.{ext}").exists()
+                   for stream in ("input", "output") for ext in ("f32", "blocks", "json", "wav"))
+
     def start(self, name=""):
         """Start record.py with the settings; returns its process, or None with the reason in the message."""
         c = self.cfg
@@ -169,6 +177,10 @@ class Recordings:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             self._say(f"The folder cannot be made: {e}", "error")
+            return None
+        if self.name_taken(folder, name):  # the recorder opens its files for writing: never over an earlier recording
+            self._say(f"A recording named {name} is already in {folder}; choose another name, or leave the name "
+                      "empty for the date and time.", "error")
             return None
         args = [self.python, str(self.record_py), "--streams", c["streams"], "--pre", f"{c['pre']:g}",
                 "--dir", str(folder), "--name", name]

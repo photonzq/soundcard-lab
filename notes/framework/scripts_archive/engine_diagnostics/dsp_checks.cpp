@@ -1312,6 +1312,27 @@ static void check_feedback() {
         ctl_render(ctl, g, 10 * kFs, 480);
         ctl_latest(ctl, &st, &got);
         check("controller: off (flags 0)", static_cast<double>(st.flags), 0.0, 0.0);
+        // switched on with limits that do not hold the tone's present amplitude: it must not step the output
+        const double a_now = g->src[src].amplitude;
+        CtlConfig high = cc;
+        high.out_min = 0.2;  // above the present amplitude (about 0.057)
+        check("controller: limits above the present amplitude accepted (1 = yes)", ctl_set(ctl, &high) ? 1.0 : 0.0, 1.0,
+              0.0);
+        for (uint64_t n0 = 10 * kFs; n0 < 10 * kFs + 4800; n0 += 480) ctl_render(ctl, g, n0, 480);
+        ctl_latest(ctl, &st, &got);
+        check("controller: not started, the present value outside the limits (flag 32)",
+              static_cast<double>(st.flags & 32u), 32.0, 0.0);
+        check("controller: the amplitude unchanged (FS peak)", g->src[src].amplitude, a_now, 0.0);
+        check("controller: the readout gives the present value (FS peak)", st.output, a_now, 1e-12);
+        CtlConfig over = cc;
+        over.out_max = 1.5;
+        check("controller: an amplitude limit above 1 FS peak refused (1 = refused)", ctl_set(ctl, &over) ? 0.0 : 1.0,
+              1.0, 0.0);
+        ctl_set(ctl, &cc);  // limits 0 to 0.5 again: it starts
+        ctl_render(ctl, g, 10 * kFs + 4800, 480);
+        ctl_latest(ctl, &st, &got);
+        check("controller: with limits that hold the present value it starts (flag 32 gone)",
+              static_cast<double>(st.flags & 32u), 0.0, 0.0);
         gen_commands_free(q);
         delete q;
         gen_free(g);

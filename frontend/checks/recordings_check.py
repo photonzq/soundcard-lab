@@ -153,6 +153,11 @@ async def run(tmp):
     await r.watch_start(proc, str(rec_dir), "take-2")
     check("a recorder that exits with 1 is reported with its last line (1 = yes)",
           float(r.level == "error" and "no engine: a stand-in that fails" in r.message), 1.0, 0)
+    # a name already used: take-1 left its log in the folder, and a finished recording "old" its stream files
+    check("a name already in the folder is refused (1 = no process)", float(r.start("take-1") is None), 1.0, 0)
+    check("the refusal names the clash (1 = yes)", float(r.level == "error" and "already in" in r.message), 1.0, 0)
+    sidecar(rec_dir, "old", "input", 480)
+    check("a finished recording's name is refused too (1 = no process)", float(r.start("old") is None), 1.0, 0)
 
 
 def main():

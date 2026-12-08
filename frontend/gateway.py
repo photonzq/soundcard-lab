@@ -247,6 +247,7 @@ class Gateway:
         self.fra_result = None
         self.impulse_number = 0
         self.impulse = None
+        self.fra_gated = None  # the newest gated response a page asked for (snapshots, Files page)
 
     # ---- engine connection ----------------------------------------------------------------------------------------
 
@@ -323,6 +324,7 @@ class Gateway:
         self.fra_result = None
         self.impulse_number = 0
         self.impulse = None
+        self.fra_gated = None  # the newest gated response a page asked for (snapshots, Files page)
         self.cached.pop("fra", None)
 
     def _close_monitor(self):
@@ -1154,6 +1156,7 @@ class Gateway:
                 if captured is not None:
                     self.impulse_number = captured.number
                     self.impulse = ImpulseResponse(captured)
+                    self.fra_gated = None  # a gate of the earlier impulse no longer applies
                     await self._broadcast(json.dumps(self.impulse.message()), "fra")
             if self.cached.get("fra") != status:
                 await self._send_frame("fra", status)
@@ -1177,6 +1180,8 @@ class Gateway:
                                                      m.get("at_peak") is True)
                 except ValueError as e:
                     result = {"type": "fra_gate", "error": str(e)}
+            if "error" not in result:
+                self.fra_gated = result
             await self._broadcast(json.dumps({**result, "revision": revision}, allow_nan=False), sockets=[ws])
             return
         if action == "cancel":
@@ -1597,9 +1602,12 @@ class Gateway:
             if key in m:
                 s[key] = int(_num(m[key], s[key]))
         for key in ("freq", "freq2", "level_db", "value", "duty", "phase_deg", "length", "fade_ms", "repeat",
-                    "ramp_ms", "burst_period", "burst_on"):
+                    "ramp_ms"):
             if key in m:
                 s[key] = _num(m[key], s[key])
+        # The bursts change only with "Set the bursts" (a message with `burst`), and are stored only when valid.
+        period = _num(m.get("burst_period"), s["burst_period"]) if "burst" in m else s["burst_period"]
+        on_s = _num(m.get("burst_on"), s["burst_on"]) if "burst" in m else s["burst_on"]
         if "tones" in m and isinstance(m["tones"], list):
             s["tones"] = [[_num(t[0], 1000.0), _num(t[1], -20.0)] for t in m["tones"][:4]
                           if isinstance(t, (list, tuple)) and len(t) == 2]
@@ -1607,8 +1615,19 @@ class Gateway:
             s["message"] = "no engine"
             return
         if "burst" in m:
-            r = await self._cmd(L.CMD_SOURCE_BURST, target=k, args=(s["burst_period"], s["burst_on"]))
-            s["message"] = r["reply"]
+            if period < 0 or (period > 0 and not 0 < on_s <= period):
+                s["message"] = "bursts refused: the on time must be above 0 and at most the period; the previous stay"
+                return
+            if not s["on"]:  # nothing plays in that slot: the bursts start with the source (sent after its set)
+                s["burst_period"], s["burst_on"] = period, on_s
+                s["message"] = "bursts kept; they start with the source" if period > 0 else "bursts off"
+                return
+            r = await self._cmd(L.CMD_SOURCE_BURST, target=k, args=(period, on_s))
+            if self._ok(r):
+                s["burst_period"], s["burst_on"] = period, on_s
+                s["message"] = r["reply"] if period > 0 else "bursts off"
+            else:
+                s["message"] = f"bursts refused: {r['reply']}; the previous stay"
             return
         if m.get("on") is False:
             r = await self._cmd(L.CMD_SOURCE_OFF, target=k)
@@ -1632,6 +1651,13 @@ class Gateway:
                 s["info"] = r["results"][2]
                 self.source_playing |= 1 << k
             s["message"] = r["reply"]
+            if self._ok(r) and s["burst_period"] > 0:
+                # a source set makes a new source in the engine, without bursts: send them again (the generator
+                # applies the two commands in order, so the bursts take hold from the new source's start)
+                rb = await self._cmd(L.CMD_SOURCE_BURST, target=k, args=(s["burst_period"], s["burst_on"]))
+                if not self._ok(rb):
+                    s["burst_period"], s["burst_on"] = 0.0, 0.0
+                    s["message"] += f"; bursts refused ({rb['reply']}), so it plays continuously"
 
     async def _output(self, m):
         """The page's request to reopen the output, on another endpoint or in another mode (Section 17.6). The engine

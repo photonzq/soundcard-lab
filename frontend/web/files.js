@@ -12,7 +12,8 @@ const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
 const TRACE_NAMES = {scope: "Scope (the input's samples)", spectrum: "Spectrum", measurements: "Measurements",
                      out_scope: "Output trace (generator page)", out_spectrum: "Output spectrum (generator page)",
-                     fra: "Frequency response", lockin: "Lock-in demodulators",
+                     fra: "Frequency response (stepped sine)", fra_impulse: "Impulse response (swept)",
+                     fra_gated: "Frequency response (gated impulse)", lockin: "Lock-in demodulators",
                      lockin_stream: "Lock-in history (X and Y over time)", meters: "Meters (the newest interval)"};
 let ws = null, fstate = null, optsSynced = false, listing = null;
 

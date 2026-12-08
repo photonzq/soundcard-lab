@@ -19,9 +19,23 @@ from scm_client import layout as L
 from scm_client import meters as MT
 from scm_client.reader import copy_range
 
-TRACES = ("scope", "spectrum", "measurements", "out_scope", "out_spectrum", "fra", "lockin", "lockin_stream", "meters")
+TRACES = ("scope", "spectrum", "measurements", "out_scope", "out_spectrum", "fra", "fra_impulse", "fra_gated", "lockin",
+          "lockin_stream", "meters")
 WINDOW_NAMES = {0: "rect", 1: "hann", 2: "blackmanharris", 3: "flattop", 4: "blackmanharris7"}
-FRA_COLUMNS = ["frequency_hz", "gain_db", "phase_deg", "h2_gain_db", "h2_phase_deg", "coherence"]
+# The stepped-sine result's columns (engine/src/results_layout.h, kFraRows), named as the FRA page's Export CSV names
+# them: H1 and H2 with a reference input, the gain relative to 1 kHz when normalized, the plain gain otherwise; the
+# harmonics are hd2 to hd4, so that "h2" means only the H2 estimator.
+FRA_DIST_COLUMNS = ["thd_dbc", "hd2_dbc", "hd3_dbc", "hd4_dbc"]
+
+
+def fra_columns(dual, normalized):
+    if dual:
+        head = ["frequency_hz", "h1_db", "h1_phase_deg", "h2_db", "h2_phase_deg", "coherence"]
+    elif normalized:
+        head = ["frequency_hz", "relative_gain_db", "relative_phase_deg", "unused_db", "unused_deg", "unused"]
+    else:
+        head = ["frequency_hz", "gain_db", "phase_deg", "unused_db", "unused_deg", "unused"]
+    return head + FRA_DIST_COLUMNS
 WAVEFORM_ROWS = [("mean", "DC", "FS"), ("rms", "RMS", "FS"), ("rms_dbfs", "RMS", "dBFS"), ("ac_rms", "AC RMS", "FS"),
                  ("max", "maximum", "FS"), ("min", "minimum", "FS"), ("pp", "peak to peak", "FS"),
                  ("crest", "crest factor", ""), ("freq_hz", "frequency", "Hz")]
@@ -162,9 +176,33 @@ class FilesService:
         r = json.loads(self.gw.fra_result)
         rows = [list(p) for p in zip(*r["rows"])]
         info = {k: v for k, v in r.items() if k not in ("rows", "type")}
-        return {"kind": "table", "title": "Frequency response: frequency, gain and phase (H1 in two-channel mode), H2, "
-                "coherence; empty where the engine has no value", "unit": "", "columns": FRA_COLUMNS[:len(r["rows"])],
-                "rows": rows, "info": info}
+        cols = fra_columns(r.get("reference", -1) >= 0, bool(r.get("normalized")))
+        return {"kind": "table", "title": f"Frequency response, stepped sine, run {r.get('run')}: frequency, gain and "
+                "phase (H1 and H2 with a reference input, with the coherence), THD and harmonics in dBc; empty where "
+                "the engine has no value", "unit": "", "columns": cols[:len(r["rows"])], "rows": rows, "info": info}
+
+    def _fra_impulse(self):
+        """The impulse response of the newest swept measurement (scm_client.fra.ImpulseResponse), time from the
+        reference origin."""
+        imp = self.gw.impulse
+        if imp is None:
+            return None
+        info = {k: v for k, v in imp.message().items() if k != "type"}
+        return {"kind": "time", "title": f"Impulse response, swept measurement, run {imp.run}: time from the "
+                "reference origin", "unit": "FS", "x0": imp.first / imp.rate, "dx": 1.0 / imp.rate,
+                "columns": ["impulse"], "values": np.asarray(imp.samples, dtype=np.float64)[np.newaxis, :], "info": info}
+
+    def _fra_gated(self):
+        """The frequency response of the newest gate a page applied to that impulse."""
+        g = self.gw.fra_gated
+        if g is None:
+            return None
+        rows = [list(p) for p in zip(*(g["rows"] + [g["unwrapped_phase_deg"]]))]
+        info = {k: v for k, v in g.items() if k not in ("rows", "unwrapped_phase_deg", "type")}
+        return {"kind": "table", "title": f"Frequency response, gated impulse, run {g.get('run')}, gate "
+                f"{g.get('start_ms'):.3f} to {g.get('end_ms'):.3f} ms: frequency, gain, phase and unwrapped phase",
+                "unit": "", "columns": ["frequency_hz", "gain_db", "phase_deg", "unwrapped_phase_deg"], "rows": rows,
+                "info": info}
 
     def _meters(self):
         """The newest interval of the engine's meters, read without changing what the gateway sends the Meters page
@@ -384,7 +422,8 @@ class FilesService:
             if meta.get("phase") != "ended":
                 raise web.HTTPConflict(text="the recording has not ended")
             out = side.with_name(meta["files"]["samples"]).with_suffix(".wav")
-            if not out.exists():
+            # a WAV older than the recording's sidecar belongs to an earlier recording of the same name: export again
+            if not out.exists() or out.stat().st_mtime < side.stat().st_mtime:
                 await asyncio.get_running_loop().run_in_executor(None, X.export, str(side), None, "auto")
             return web.FileResponse(out, headers=attachment(out.name))
 

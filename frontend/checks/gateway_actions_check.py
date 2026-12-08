@@ -1,0 +1,105 @@
+"""Checks of the gateway's handling of page actions against a stand-in engine that records the commands it is sent and
+answers as the engine does, without the engine, a browser or a network (usability review, notes/framework/
+usability_review.md, Section 1). Covered: a source's bursts survive a change of its settings and a start (they are sent
+again after every source set), and burst values are stored only when valid or accepted. Each check prints its value,
+the reference, the error and the tolerance.
+
+    python frontend/checks/gateway_actions_check.py"""
+import asyncio
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import gateway  # noqa: E402
+from scm_client import layout as L  # noqa: E402
+
+FAILED = []
+
+
+def check(name, value, reference, tolerance):
+    err = abs(value - reference)
+    ok = err <= tolerance
+    if not ok:
+        FAILED.append(name)
+    print(f"  {'ok  ' if ok else 'FAIL'} {name}: value {value:.6g}, reference {reference:.6g}, error {err:.3g}, "
+          f"tolerance {tolerance:.3g}")
+
+
+def stand_in(gw, refuse_burst=False):
+    """Replace the gateway's command call with a recorder; returns the list of (code, target, args) sent."""
+    sent = []
+
+    async def cmd(code, target=0, args=(), iargs=(), text=""):
+        sent.append((code, target, tuple(args)))
+        if code == L.CMD_SOURCE_BURST and refuse_burst:
+            return {"status": L.CS_DONE, "result_code": 3, "results": [0.0] * 4, "reply": "burst settings out of range"}
+        reply = {L.CMD_SOURCE_SET: "source set", L.CMD_SOURCE_BURST: "burst set", L.CMD_SOURCE_OFF: "source off"}
+        return {"status": L.CS_DONE, "result_code": 0, "results": [0.0, 0.1, 0.0, 0.0],
+                "reply": reply.get(code, "ok")}
+
+    gw._cmd = cmd
+    gw.engine = object()  # the handlers ask only whether there is one
+    return sent
+
+
+def codes(sent):
+    return [c for c, _, _ in sent]
+
+
+async def run():
+    gw = gateway.Gateway(30.0)  # its loop is not started: no engine is looked for
+    sent = stand_in(gw)
+    print("bursts on a playing source")
+    await gw._source({"slot": 2, "on": True, "kind": "sine", "freq": 1000.0, "level_db": -20.0})
+    check("a source without bursts: one source set, no burst command (count)",
+          float(codes(sent).count(L.CMD_SOURCE_BURST)), 0.0, 0)
+    sent.clear()
+    await gw._source({"slot": 2, "burst": True, "burst_period": 1.0, "burst_on": 0.25})
+    check("Set the bursts while it plays: one burst command (count)", float(codes(sent).count(L.CMD_SOURCE_BURST)),
+          1.0, 0)
+    check("bursts stored: period (s)", gw.sources[2]["burst_period"], 1.0, 0)
+    sent.clear()
+    await gw._source({"slot": 2, "level_db": -26.0, "burst_period": 9.0, "burst_on": 9.0})  # a level change
+    check("a level change sends the source set, then the bursts again (1 = in that order)",
+          float(codes(sent) == [L.CMD_SOURCE_SET, L.CMD_SOURCE_BURST]), 1.0, 0)
+    check("the bursts sent again are the stored ones, not the message's (period, s)", sent[1][2][0], 1.0, 0)
+    check("burst fields in a message without `burst` change nothing (period, s)", gw.sources[2]["burst_period"], 1.0, 0)
+
+    print("bursts set while the source is stopped")
+    sent.clear()
+    await gw._source({"slot": 4, "burst": True, "burst_period": 0.5, "burst_on": 0.1})
+    check("no command while nothing plays in the slot (count)", float(len(sent)), 0.0, 0)
+    check("the bursts are kept (period, s)", gw.sources[4]["burst_period"], 0.5, 0)
+    check("and the message says they start with the source (1 = yes)",
+          float("start with the source" in gw.sources[4]["message"]), 1.0, 0)
+    await gw._source({"slot": 4, "on": True, "kind": "sine", "freq": 500.0, "level_db": -30.0})
+    check("Start sends the source set, then the bursts (1 = in that order)",
+          float(codes(sent) == [L.CMD_SOURCE_SET, L.CMD_SOURCE_BURST]), 1.0, 0)
+
+    print("invalid and refused bursts")
+    sent.clear()
+    await gw._source({"slot": 2, "burst": True, "burst_period": 1.0, "burst_on": 2.0})
+    check("an on time longer than the period is refused without a command (count)", float(len(sent)), 0.0, 0)
+    check("the previous bursts stay (period, s)", gw.sources[2]["burst_period"], 1.0, 0)
+    gw2 = gateway.Gateway(30.0)
+    sent2 = stand_in(gw2, refuse_burst=True)
+    await gw2._source({"slot": 1, "on": True, "kind": "sine", "freq": 1000.0, "level_db": -20.0})
+    await gw2._source({"slot": 1, "burst": True, "burst_period": 1.0, "burst_on": 0.5})
+    check("bursts the engine refuses are not stored (period, s)", gw2.sources[1]["burst_period"], 0.0, 0)
+    check("and the refusal is said (1 = yes)", float(gw2.sources[1]["message"].startswith("bursts refused")), 1.0, 0)
+    gw2.sources[1]["burst_period"], gw2.sources[1]["burst_on"] = 1.0, 0.5  # as if accepted earlier
+    sent2.clear()
+    await gw2._source({"slot": 1, "level_db": -24.0})
+    check("refused when sent again after a set: bursts cleared (period, s)", gw2.sources[1]["burst_period"], 0.0, 0)
+    check("and the message says it plays continuously (1 = yes)",
+          float("plays continuously" in gw2.sources[1]["message"]), 1.0, 0)
+
+
+def main():
+    asyncio.run(run())
+    print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -215,7 +215,7 @@ bool ctl_set(Controller* c, const CtlConfig* cfg) {
     if (cfg->demod >= kFastDemods || cfg->quantity > CTL_PHASE || cfg->actuator > ACT_FREQUENCY ||
         cfg->tone >= kMaxTones || !std::isfinite(cfg->setpoint) || !std::isfinite(cfg->kp) ||
         !std::isfinite(cfg->ki) || !(cfg->out_min < cfg->out_max) || !(cfg->slew >= 0.0) ||
-        (cfg->actuator == ACT_AMPLITUDE && cfg->out_min < 0.0) ||
+        (cfg->actuator == ACT_AMPLITUDE && (cfg->out_min < 0.0 || cfg->out_max > 1.0)) ||
         (cfg->actuator == ACT_FREQUENCY && !(cfg->out_min > 0.0 && cfg->out_max < 0.5 * c->fs)))
         return false;
     seq_write(&c->cfg_seq, [&] {
@@ -284,8 +284,17 @@ void ctl_render(Controller* c, Generator* g, uint64_t n0, uint32_t frames) {
     }
     Source* src = &g->src[s];
     if (!c->started) {  // the actuator starts from the tone's present value
-        c->u0 = c->cfg.actuator == ACT_AMPLITUDE ? src->amplitude
-              : c->cfg.actuator == ACT_FREQUENCY ? q->freq[t] : 0.0;
+        const double now = c->cfg.actuator == ACT_AMPLITUDE ? src->amplitude
+                         : c->cfg.actuator == ACT_FREQUENCY ? q->freq[t] : 0.0;
+        if (now < c->cfg.out_min || now > c->cfg.out_max) {
+            // clamping would step the output at once: do not act, and say why; checked again at every block, so new
+            // limits that hold the present value start the controller
+            st.flags |= 32;
+            st.output = now;
+            ctl_publish(c, st);
+            return;
+        }
+        c->u0 = now;
         c->u = c->u0;
         c->integ = 0.0;
         c->phase_applied = 0.0;

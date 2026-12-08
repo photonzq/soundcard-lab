@@ -152,7 +152,13 @@
         sock.onmessage = ev => {
             if (typeof ev.data !== "string") return;
             const m = JSON.parse(ev.data);
-            if (m.type === "state" && m.record) showRecord(m.record);
+            if (m.type === "state" && m.record) {
+                showRecord(m.record);
+                if (startedName && (m.record.message || "").startsWith(`Starting ${startedName} `)) {
+                    if (document.activeElement !== $r("rec-name")) $r("rec-name").value = "";
+                    startedName = null;
+                }
+            }
         };
         sock.onclose = () => setTimeout(connect, 1000);
     }
@@ -160,8 +166,12 @@
     ["rec-streams", "rec-seconds", "rec-pre", "rec-dir"].forEach(id =>
         $r(id).addEventListener("change", () => { fields(); send(settings()); }));
     $r("rec-length").addEventListener("change", () => { fields(); send(settings()); });
-    $r("rec-start").addEventListener("click", () =>
-        send(Object.assign(settings(), {action: "start", name: $r("rec-name").value.trim()})));
+    // The name is cleared once the gateway says the recording starts, so that the next one does not reuse it.
+    let startedName = null;
+    $r("rec-start").addEventListener("click", () => {
+        startedName = $r("rec-name").value.trim();
+        send(Object.assign(settings(), {action: "start", name: startedName}));
+    });
     $r("rec-running").addEventListener("click", onListClick);
     $r("rec-done").addEventListener("click", onListClick);
     if (typeof sessionStorage !== "undefined") {

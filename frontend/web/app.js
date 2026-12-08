@@ -10,6 +10,7 @@ const SGRAM_MAX_ROWS = 4096;
 
 let ws = null;
 let synced = false;  // controls set from the gateway's first state message
+let sourcesFollowed = false;  // the source fields filled from the state at least once (followSource)
 let state = null;
 let scopeFrame = null, specFrame = null;
 let drawPending = false;
@@ -410,6 +411,17 @@ function num(id, d) {
     return isFinite(v) ? v : d;
 }
 
+// The output-to-input offset is the gateway's one offset, shared with the lock-in (interfaces.md, Section 8): the
+// field shows it whenever it is not being edited, and an edit is sent on its own, so that the scope's other messages
+// never put an old value back over one measured on the Lock-in page.
+function showOffset(m) {
+    const d = m.delta, f = $("tdelta");
+    if (document.activeElement !== f) f.value = d ? d.frames : m.scope.delta;
+    if (!d) return;
+    const how = d.source === "measured" ? "measured" : d.source === "hand" ? "set by hand" : "not set";
+    f.title = `The offset shared with the Lock-in page: ${how}` + (d.stale ? ", for streams since reopened (stale)" : "");
+}
+
 function sendScope(action) {
     const m = {type: "scope", span: parseFloat($("span").value), mode: $("tmode").value, trigger: $("ttype").value,
                level: num("tlevel", 0), channel: parseInt($("tchan").value || "0", 10),
@@ -418,7 +430,7 @@ function sendScope(action) {
                low: num("twlow", -0.5), high: num("twhigh", 0.5), window_when: $("twwhen").value,
                pulse_negative: $("tpneg").value === "1", pulse_condition: $("tpcond").value,
                width_min: num("tpmin", 1) / 1000, width_max: num("tpmax", 2) / 1000,
-               gen_tone: parseInt($("tgtone").value, 10) || 0, gen_phase_deg: num("tgphase", 0), delta: num("tdelta", 0),
+               gen_tone: parseInt($("tgtone").value, 10) || 0, gen_phase_deg: num("tgphase", 0),
                pixels: Math.max(100, Math.round(scopePlot.pw * scopePlot.dpr))};
     if (action) m.action = action;
     send(m);
@@ -505,6 +517,64 @@ function sendTone(on) {
     if (mask === 0) on = false;
     send({type: "tone", on: on, freq_hz: parseFloat($("freq").value), dbfs: parseFloat($("level").value),
           channels: mask, lock_fft_bin: $("tone-lock-bin").checked});
+    sentEdits(TONE_FIELDS);
+    delete $("outs").dataset.edited;
+}
+
+// ---- fields shared with other pages: the tone and the sources (interfaces.md, Section 8.1) ----------------------
+// They follow the gateway's state at every state message, so that a click here never sends back values another page
+// has changed since. A field keeps the user's value while it has focus, and after the user changed it until a message
+// carries it ("edited").
+const TONE_FIELDS = ["freq", "level"];
+const SOURCE_FIELDS = ["src-kind", "src-shape", "src-sweep", "src-dist", "src-colour", "src-phases", "src-freq",
+                       "src-freq2", "src-level", "src-value", "src-duty", "src-phase", "src-length", "src-fade",
+                       "src-repeat", "src-period", "src-order", "src-seed", "src-ramp", "src-bperiod", "src-bon",
+                       "src-tones"];
+const SUB_FIELD = {wave: "src-shape", sweep: "src-sweep", white: "src-dist", periodic: "src-colour",
+                   multitone: "src-phases"};
+
+function sentEdits(ids) {
+    for (const id of ids) delete $(id).dataset.edited;
+}
+
+function follow(id, value, prop = "value") {
+    const el = $(id);
+    if (document.activeElement === el || el.dataset.edited) return;
+    if (String(el[prop]) !== String(value)) el[prop] = value;
+}
+
+// Output boxes from a channel mask; 0 means every output, as the engine reads it.
+function followMask(boxId, mask) {
+    const box = $(boxId);
+    if (box.dataset.edited || box.contains(document.activeElement)) return;
+    box.querySelectorAll("input").forEach((cb, i) => { cb.checked = mask === 0 || ((mask >> i) & 1) === 1; });
+}
+
+function followTone(t) {
+    follow("freq", t.requested_freq_hz != null ? t.requested_freq_hz : t.freq_hz);
+    follow("level", t.dbfs);
+    follow("tone-lock-bin", !!t.lock_fft_bin, "checked");
+    followMask("outs", t.channels || 0);
+}
+
+// The source fields from the gateway's record of source number k; `fresh` (another source number chosen, or the first
+// state) drops the user's unsent edits first.
+function followSource(k, fresh) {
+    if (!state || !state.sources) return;
+    const s = state.sources[k];
+    if (fresh) { sentEdits(SOURCE_FIELDS); delete $("src-outs").dataset.edited; }
+    const kindBefore = $("src-kind").value;
+    follow("src-kind", s.kind);
+    const sub = SUB_FIELD[s.kind];
+    if (sub) follow(sub, String(s.sub));
+    follow("src-freq", s.freq); follow("src-freq2", s.freq2); follow("src-level", s.level_db);
+    follow("src-value", s.value); follow("src-duty", +(s.duty * 100).toFixed(6)); follow("src-phase", s.phase_deg);
+    follow("src-length", s.length); follow("src-fade", s.fade_ms); follow("src-repeat", s.repeat);
+    follow("src-period", String(s.period)); follow("src-order", s.order); follow("src-seed", s.seed);
+    follow("src-ramp", s.ramp_ms); follow("src-bperiod", s.burst_period); follow("src-bon", s.burst_on);
+    follow("src-tones", s.tones.map(t => t[0]).join(" "));
+    followMask("src-outs", s.channels || 0);
+    if (fresh || $("src-kind").value !== kindBefore) showFields("kind", $("src-kind").value);
 }
 
 function maskOf(boxId) {
@@ -536,23 +606,10 @@ function startSource() {
     }
     m.on = true;
     send(m);
+    sentEdits(SOURCE_FIELDS);
+    delete $("src-outs").dataset.edited;
 }
 
-// Fill the source fields from the gateway's record of a source number.
-function loadSource(k) {
-    if (!state || !state.sources) return;
-    const s = state.sources[k];
-    $("src-kind").value = s.kind;
-    const sub = {wave: "src-shape", sweep: "src-sweep", white: "src-dist", periodic: "src-colour", multitone: "src-phases"}[s.kind];
-    if (sub) $(sub).value = String(s.sub);
-    $("src-freq").value = s.freq; $("src-freq2").value = s.freq2; $("src-level").value = s.level_db;
-    $("src-value").value = s.value; $("src-duty").value = s.duty * 100; $("src-phase").value = s.phase_deg;
-    $("src-length").value = s.length; $("src-fade").value = s.fade_ms; $("src-repeat").value = s.repeat;
-    $("src-period").value = String(s.period); $("src-order").value = s.order; $("src-seed").value = s.seed;
-    $("src-ramp").value = s.ramp_ms; $("src-bperiod").value = s.burst_period; $("src-bon").value = s.burst_on;
-    $("src-tones").value = s.tones.map(t => t[0]).join(" ");
-    showFields("kind", s.kind);
-}
 
 const SOURCE_NAMES = {wave: ["square", "triangle", "sawtooth"], white: "white noise", pink: "pink noise", sweep: "sweep",
                       periodic: "periodic noise", multitone: "multitone", mls: "maximum-length sequence", dc: "DC"};
@@ -766,6 +823,7 @@ function showState(m) {
     const st = $("status");
     st.textContent = m.status;
     st.className = "status-" + m.level;
+    showOffset(m);
     if (!synced) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;
@@ -779,13 +837,11 @@ function showState(m) {
         $("tpneg").value = m.scope.pulse_negative ? "1" : "0"; $("tpcond").value = m.scope.pulse_condition;
         $("tpmin").value = m.scope.width_min * 1000; $("tpmax").value = m.scope.width_max * 1000;
         $("tgtone").value = String(m.scope.gen_tone); $("tgphase").value = m.scope.gen_phase_deg;
-        $("tdelta").value = m.scope.delta;
         triggerFields();
         $("nfft").value = String(m.spectrum.nfft);
         $("window").value = m.spectrum.window;
         $("overlap").value = String(m.spectrum.overlap);
         $("m-flo").value = m.measure.f_lo; $("m-fhi").value = m.measure.f_hi; $("m-harm").value = m.measure.harmonics;
-        loadSource(parseInt($("src-slot").value, 10));
         const avg = m.spectrum.average, by = (avg === "peak" || avg === "none") ? "unbounded" : m.spectrum.length_by;
         $("avg").value = avg + ":" + (avg === "exponential" && by === "unbounded" ? "count" : by);
         $("avg-count").value = m.spectrum.count;
@@ -797,9 +853,6 @@ function showState(m) {
         $("sg-nfft").value = String(m.spectrogram.nfft);
         $("sg-window").value = m.spectrogram.window;
         $("sg-overlap").value = String(m.spectrogram.overlap);
-        $("freq").value = m.tone.requested_freq_hz != null ? m.tone.requested_freq_hz : m.tone.freq_hz;
-        $("tone-lock-bin").checked = !!m.tone.lock_fft_bin;
-        $("level").value = m.tone.dbfs;
         $("run").textContent = m.running ? "Hold" : "Run";
         synced = true;
         sendScope();
@@ -821,6 +874,9 @@ function showState(m) {
     setOutputs(m.output ? m.output.channels : 0);
     setSourceOutputs(m.output ? m.output.channels : 0);
     const k = parseInt($("src-slot").value, 10);
+    followTone(m.tone);
+    followSource(k, !sourcesFollowed);
+    sourcesFollowed = true;
     const lines = m.sources.map((s, i) => (s.on || s.playing) ? sourceText(s, i) : null).filter(x => x);
     let ss = lines.length ? lines.join("; ") : "No source plays.";
     if (m.sources[k].message) ss += ` Source ${k + 1}: ${m.sources[k].message}.`;
@@ -832,7 +888,6 @@ function showState(m) {
     $("m-sum").textContent = `Band: ${m.measure.f_lo} to ${m.measure.f_hi} Hz, ${m.measure.harmonics} harmonics`;
     $("scope-run").textContent = m.scope.run_state === "running" ? "Stop" : "Run";
     const t = m.tone;
-    $("tone-lock-bin").checked = !!t.lock_fft_bin;
     const freqLabel = (t.lock_fft_bin && t.fft_bin != null) ? `${t.freq_hz.toFixed(3)} Hz (bin ${t.fft_bin})` : `${t.freq_hz} Hz`;
     let ts = t.on ? `Playing ${freqLabel} at ${t.applied_dbfs !== null ? t.applied_dbfs.toFixed(1) : t.dbfs} dBFS`
                   : (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${t.freq_hz.toFixed(3)} Hz)` : "Off");
@@ -1008,9 +1063,10 @@ function connect() {
 
 $("counters-reset").addEventListener("click", () => send({type: "counters", action: "reset", streams: "input"}));
 $("ttype").addEventListener("change", triggerFields);
+$("tdelta").addEventListener("change", () => send({type: "scope", delta: num("tdelta", 0)}));  // the edit alone
 $("tmode").addEventListener("change", triggerFields);
 ["span", "tmode", "tlevel", "tchan", "tslope", "tpos", "tholdoff", "ttype", "thyst", "twlow", "twhigh", "twwhen", "tpneg",
- "tpcond", "tpmin", "tpmax", "tgtone", "tgphase", "tdelta"].forEach(id => $(id).addEventListener("change", () => {
+ "tpcond", "tpmin", "tpmax", "tgtone", "tgphase"].forEach(id => $(id).addEventListener("change", () => {
     if (!state || state.scope.run_state === "running") scopeFrame = null;
     sendScope(); requestDraw();
 }));
@@ -1104,7 +1160,10 @@ $("run").addEventListener("click", () => {
 });
 ["m-flo", "m-fhi", "m-harm"].forEach(id => $(id).addEventListener("change", sendMeasure));
 $("src-kind").addEventListener("change", () => showFields("kind", $("src-kind").value));
-$("src-slot").addEventListener("change", () => loadSource(parseInt($("src-slot").value, 10)));
+$("src-slot").addEventListener("change", () => followSource(parseInt($("src-slot").value, 10), true));
+// a field the user changes keeps its value until a message carries it (followTone, followSource)
+for (const id of [...TONE_FIELDS, ...SOURCE_FIELDS]) $(id).addEventListener("input", () => { $(id).dataset.edited = "1"; });
+for (const id of ["outs", "src-outs"]) $(id).addEventListener("change", () => { $(id).dataset.edited = "1"; });
 // One button for Start and Stop of the source chosen; while it plays, a changed setting is sent at once.
 function sourcePlays() {
     const k = parseInt($("src-slot").value, 10);
@@ -1117,7 +1176,10 @@ $("src-start").addEventListener("click", () => {
 ["src-shape", "src-sweep", "src-dist", "src-colour", "src-phases", "src-freq", "src-freq2", "src-tones", "src-level",
  "src-value", "src-duty", "src-phase", "src-length", "src-fade", "src-repeat", "src-period", "src-order", "src-seed",
  "src-ramp"].forEach(id => $(id).addEventListener("change", () => { if (sourcePlays()) startSource(); }));
-$("src-burst").addEventListener("click", () => send(Object.assign(sourceMessage(), {burst: true})));
+$("src-burst").addEventListener("click", () => {
+    send(Object.assign(sourceMessage(), {burst: true}));
+    sentEdits(["src-bperiod", "src-bon"]);
+});
 $("tone-toggle").addEventListener("click", () => sendTone(!(state && state.tone.on)));
 for (const [id, action] of [["proc-raw", "raw"], ["proc-exclusive", "exclusive"], ["proc-settings", "open_settings"],
                             ["proc-sysfx", "sysfx_off"], ["proc-restore", "sysfx_restore"]])
@@ -1165,13 +1227,12 @@ scopePlot.canvas.addEventListener("pointerdown", e => {
     if (!scopeTriggerDraggable()) return;
     const pt = scopeEventY(e);
     if (!scopePointerInPlot(pt)) return;
+    // only a press within 8 px of a level line grabs it (the hover cursor's rule); a click elsewhere, to read a value or
+    // to focus the window, leaves the trigger alone
+    const near = scopeLevelNear(pt.y);
+    if (!near) return;
     const v = scopeYToValue(pt.y);
-    if ($("ttype").value === "window") {
-        const lo = num("twlow", -0.5), hi = num("twhigh", 0.5);
-        dragTrig = Math.abs(v - lo) <= Math.abs(v - hi) ? "twlow" : "twhigh";
-    } else {
-        dragTrig = "tlevel";
-    }
+    dragTrig = near;
     if (scopePlot.canvas.setPointerCapture && e.pointerId !== undefined)
         scopePlot.canvas.setPointerCapture(e.pointerId);
     setDraggedTrigger(dragTrig, v);
@@ -1196,11 +1257,22 @@ scopePlot.canvas.addEventListener("pointermove", e => {
         scopePlot.canvas.style.cursor = "";
         return;
     }
+    scopePlot.canvas.style.cursor = scopeLevelNear(pt.y) ? "ns-resize" : "";
+});
+
+// The trigger field whose level line lies within 8 px of the height y (CSS pixels of the canvas), the nearest one if
+// both window edges do, or null.
+function scopeLevelNear(y) {
     const P = scopePlot, {ymin, ymax} = lastScopeY;
     const Y = v => P.m.t + (ymax - v) / (ymax - ymin) * P.ph;
-    const levels = $("ttype").value === "window" ? [num("twlow", -0.5), num("twhigh", 0.5)] : [num("tlevel", 0)];
-    scopePlot.canvas.style.cursor = levels.some(lv => Math.abs(pt.y - Y(lv)) <= 8) ? "ns-resize" : "";
-});
+    const ids = $("ttype").value === "window" ? ["twlow", "twhigh"] : ["tlevel"];
+    let best = null, dist = 8;
+    for (const id of ids) {
+        const d = Math.abs(y - Y(num(id, id === "twlow" ? -0.5 : id === "twhigh" ? 0.5 : 0)));
+        if (d <= dist) { best = id; dist = d; }
+    }
+    return best;
+}
 
 function endTriggerDrag(e) {
     if (!dragTrig) return;

@@ -65,7 +65,7 @@ function element(id, props) {
         setAttribute() {},
         addEventListener(type, fn) { (listeners[id] = listeners[id] || []).push(fn); },
         add(opt) { this.options.push(opt); if (this.options.length === 1) this.value = opt.value; },
-        querySelectorAll: () => [], append() {}}, props);
+        querySelectorAll: () => [], append() {}, contains: () => false}, props);
     Object.defineProperty(el, "innerHTML", {
         get() { return this._html || ""; },
         set(v) { this._html = v; this.textContent = String(v).replace(/<[^>]*>/g, ""); if (v === "") this.options = []; },
@@ -322,6 +322,9 @@ elements.tdelta.value = "123";
 fire("tdelta");
 scm = sent.filter(m => m.type === "scope").pop();
 check("generator trigger: offset sent (frames)", scm.delta, 123, 0);
+check("the offset edit goes alone (no other scope settings in it)", Object.keys(scm).length, 2, 0);
+fire("tlevel");
+check("other scope messages carry no offset (1 = none)", "delta" in sent.filter(m => m.type === "scope").pop() ? 0 : 1, 1, 0);
 check("generator trigger: the channel field hidden (1 = yes)", elements.tchan.hidden ? 1 : 0, 1, 0);
 
 // Spectrum overlap and the measurement settings.
@@ -562,9 +565,13 @@ elements["tmode"].value = "auto";
 elements["ttype"].value = "edge";
 elements["tlevel"].value = "0";
 // Scope canvas is 800x300 with margins t=10, b=30 -> ph=260, l=60, r=14 -> pw=726.
-// With vrange=1 (ymin=-1, ymax=1), y = t + 0.25 * ph = 10 + 65 = 75 corresponds to +0.5 FS.
+// With vrange=1 (ymin=-1, ymax=1), y = t + 0.25 * ph = 10 + 65 = 75 corresponds to +0.5 FS, the level 0 lies at
+// y = 140. A press far from the level line leaves the trigger alone; a press within 8 px grabs the line.
 elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: 75, pointerId: 1});
-check("pointerdown at 25% height sets tlevel to +0.5 FS", parseFloat(elements["tlevel"].value), 0.5, 1e-4);
+elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 75, pointerId: 1});
+check("a press 65 px from the level line leaves tlevel at 0", parseFloat(elements["tlevel"].value), 0, 0);
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: 143, pointerId: 1});
+check("a press 3 px from the line grabs it (y 143 is -0.023 FS)", parseFloat(elements["tlevel"].value), -0.023, 1e-4);
 // Drag to 75% height: y = 10 + 195 = 205 corresponds to -0.5 FS.
 elements["scope"].dispatch("pointermove", {clientX: 200, clientY: 205, pointerId: 1});
 elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 205, pointerId: 1});
@@ -576,7 +583,8 @@ check("trigger drag sends updated level to gateway", dragMsg.level, -0.5, 1e-4);
 elements["ttype"].value = "window";
 elements["twlow"].value = "-0.5";
 elements["twhigh"].value = "0.5";
-elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: 42.5, pointerId: 2});  // +0.75 FS -> closer to twhigh
+elements["scope"].dispatch("pointerdown", {button: 0, clientX: 200, clientY: 73, pointerId: 2});  // 2 px from twhigh at y 75
+elements["scope"].dispatch("pointermove", {clientX: 200, clientY: 42.5, pointerId: 2});  // to +0.75 FS
 elements["scope"].dispatch("pointerup", {clientX: 200, clientY: 42.5, pointerId: 2});
 check("window trigger drag adjusts twhigh to +0.75 FS", parseFloat(elements["twhigh"].value), 0.75, 1e-4);
 check("window trigger drag leaves twlow unchanged", parseFloat(elements["twlow"].value), -0.5, 1e-4);
@@ -634,5 +642,25 @@ deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)),
 check("the gateway's reply shows under the button (1 = yes)",
       elements["counters-msg"].textContent === "input counters reset at 12:00:00" ? 1 : 0, 1, 0);
 
+// ---- the tone and source fields follow the gateway's state (usability review 1.6) ------------------------------------
+const followed = JSON.parse(JSON.stringify(baseState));
+followed.tone.dbfs = -33; followed.tone.requested_freq_hz = 1234;
+const ks = parseInt(elements["src-slot"].value, 10);
+followed.sources[ks].level_db = -17;
+deliver(JSON.stringify(followed));
+check("tone level follows a change made on another page (dBFS)", parseFloat(elements.level.value), -33, 0);
+check("tone frequency follows (Hz)", parseFloat(elements.freq.value), 1234, 0);
+check("source level follows (dBFS)", parseFloat(elements["src-level"].value), -17, 0);
+elements.level.value = "-10";
+elements.level.dataset.edited = "1";  // the user typed it and has not sent it yet
+followed.tone.dbfs = -40;
+deliver(JSON.stringify(followed));
+check("an unsent edit is kept against the state (dBFS)", parseFloat(elements.level.value), -10, 0);
+fire("tone-toggle");
+const toneSent = sent.filter(m => m.type === "tone").pop();
+check("Start sends the edited level (dBFS)", toneSent.dbfs, -10, 0);
+check("and the edit counts as sent (1 = cleared)", elements.level.dataset.edited ? 0 : 1, 1, 0);
+deliver(JSON.stringify(followed));
+check("after sending, the field follows the state again (dBFS)", parseFloat(elements.level.value), -40, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);
