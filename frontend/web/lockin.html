@@ -13,6 +13,9 @@
     <span id="status" class="status-error">connecting to the gateway</span>
     <a href="/" target="scm-main" class="small">Scope and spectrum</a>
     <a href="/fra" target="scm-fra" class="small">FRA</a>
+    <button type="button" class="stop-engine">Stop analysis</button>
+    <button type="button" class="resume-engine">Resume</button>
+    <span class="stop-message small" role="status"></span>
 </header>
 <main>
     <section class="plots">
@@ -141,5 +144,6 @@
     </aside>
 </main>
 <script src="/static/lockin.js"></script>
+<script src="/static/stop.js"></script>
 </body>
 </html>

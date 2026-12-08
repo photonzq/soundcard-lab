@@ -405,6 +405,7 @@ int main(int argc, char** argv) {
     ShareMode render_share = o.render_share;
     std::atomic<int> rstop{0}, rend{-1};
     long rhr = 0;
+    CommandHeader* urgent = nullptr;
     std::thread render;
     RenderLoopConfig rcfg = {};
     uint32_t all_channels = 0;
@@ -443,6 +444,8 @@ int main(int argc, char** argv) {
         return true;
     };
     auto render_start = [&]() {
+        host.slots[rslot].output.stop_requested = &urgent->stop_requested;
+        host.slots[rslot].output.stop_resumed = &urgent->stop_resumed;
         rstop.store(0);
         rend.store(-1);
         rcfg.queue_frames = static_cast<uint64_t>(o.queue_ms * 1e-3 * rs.rate);
@@ -565,6 +568,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("directory: %s\ncontrol: %s\ncommands: %s\n", engine_dir_name(), host.control_map.name, cmd_name);
+    urgent = cmd.hdr;
     if (live_ready) std::printf("results: %s\n", host.state.results_mapping);
 
     // ---- threads -------------------------------------------------------------------------------------------------
@@ -582,6 +586,18 @@ int main(int argc, char** argv) {
     uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0;
     bool shutdown = false;
     FraRun fra;
+    fra.urgent_stop = &urgent->stop_requested;
+    uint64_t seen_stop = 0;
+    auto observe_stop = [&]() {
+        const uint64_t requested = urgent->stop_requested.load(std::memory_order_acquire);
+        if (requested != seen_stop) {
+            seen_stop = requested;
+            fra_cancel(fra, queue);
+            for (int& owner : tone_owner) owner = -1;
+            for (int& owner : source_owner) owner = -1;
+        }
+        return requested != urgent->stop_resumed.load(std::memory_order_acquire);
+    };
     int fra_owner = -1;
     auto fail = [](CommandRecord* r, uint32_t* status, int32_t code, const char* text) {
         reply(r, code, text);
@@ -600,11 +616,19 @@ int main(int argc, char** argv) {
         return ok;
     };
     while (!g_stop.load() && !shutdown) {
+        observe_stop();
         fra_poll(fra, queue, host.results);
         const uint64_t t = now_ms();
         uint64_t number = 0;
         while (CommandRecord* r = command_next(&cmd, t, 1000, &since, &number)) {
             uint32_t status = CS_DONE;
+            const bool stopped = observe_stop();
+            if (stopped && (r->code == CMD_TONE_SET || r->code == CMD_SOURCE_SET ||
+                            r->code == CMD_FRA_START || r->code == CMD_FRA_SWEEP_START)) {
+                fail(r, &status, 6, "Stopped. Resume first.");
+                command_finish(&cmd, r, number, status);
+                continue;
+            }
             switch (r->code) {
             case CMD_PING:
                 r->results[0] = static_cast<double>(host.control.hdr->heartbeat.load(std::memory_order_relaxed));
@@ -1169,6 +1193,7 @@ int main(int argc, char** argv) {
                                         static_cast<uint64_t>(0.5 * fs_out);
                 auto& capture = host.slots[in.slot];
                 auto& output = host.slots[rslot];
+                fra.stop_generation = seen_stop;
                 const char* why = fra_start(fra, cfg, staging, *queue, capture.views, output.views,
                                             output.output.counters, limit, search);
                 if (why) {
@@ -1184,6 +1209,24 @@ int main(int argc, char** argv) {
             case CMD_FRA_CANCEL:
                 fra_cancel(fra, queue);
                 reply(r, 0, "Cancellation requested.");
+                break;
+            case CMD_RESUME:
+                if (static_cast<uint64_t>(r->iargs[0]) != seen_stop) {
+                    fail(r, &status, 6, "A newer Stop was requested.");
+                    break;
+                }
+                if (stopped && (fra.worker.joinable() ||
+                    (queue && (queue->stop_seen.load(std::memory_order_acquire) != seen_stop ||
+                               queue->head.load(std::memory_order_acquire) != queue->tail.load(std::memory_order_acquire))))) {
+                    fail(r, &status, 6, "Stop still settling. Try again.");
+                    break;
+                }
+                if (stopped && live_ready) {
+                    live.reader.next_index = ring_write_count(&live.in->ring);
+                    live.reader.pending_break = true;
+                }
+                urgent->stop_resumed.store(seen_stop, std::memory_order_release);
+                reply(r, 0, "Analysis resumed.");
                 break;
             case CMD_FRA_STATUS: {
                 // Publish the data before reporting completion, even if the worker finished during the command loop.
@@ -1213,7 +1256,7 @@ int main(int argc, char** argv) {
             }
             command_finish(&cmd, r, number, status);
         }
-        if (live_ready) {
+        if (live_ready && !observe_stop()) {
             // The generator trigger follows its tone: when the render thread has published a new reference for it
             // (a new frequency, or the tone started or stopped), the scope is set again.
             if (scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {

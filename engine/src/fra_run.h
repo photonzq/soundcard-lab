@@ -25,6 +25,8 @@ struct FraSettings {
 struct FraRun {
     std::thread worker;
     std::atomic<bool> stop{false};
+    const std::atomic<uint64_t>* urgent_stop = nullptr;
+    uint64_t stop_generation = 0;
     std::atomic<FraRunState> state{FRA_IDLE};
     std::atomic<uint32_t> done{0};
     uint64_t id = 0;

@@ -11,7 +11,7 @@
 #include <new>
 
 constexpr char kMagicCommand[8] = {'S', 'C', 'M', 'C', 'M', 'D', '0', '1'};
-constexpr uint32_t kCommandLayoutVersion = 1;
+constexpr uint32_t kCommandLayoutVersion = 2;
 constexpr uint32_t kCommandRecords = 256;  // a power of two
 constexpr uint32_t kClientSlots = 16;
 
@@ -52,6 +52,7 @@ enum CommandCode : uint32_t {
     CMD_FRA_CANCEL = 71,
     CMD_FRA_STATUS = 72,
     CMD_FRA_SWEEP_START = 73,
+    CMD_RESUME = 74,
     CMD_SHUTDOWN = 99,
 };
 
@@ -72,7 +73,8 @@ struct CommandHeader {
     uint64_t total_bytes;
     uint64_t clients_offset;
     uint64_t records_offset;
-    uint64_t reserved2[2];
+    std::atomic<uint64_t> stop_requested; // incremented out of band by any client
+    std::atomic<uint64_t> stop_resumed;   // last generation explicitly resumed by the engine
     alignas(64) std::atomic<uint64_t> reserved_count;  // records reserved by clients
     alignas(64) std::atomic<uint64_t> done_count;      // records the engine has finished
 };

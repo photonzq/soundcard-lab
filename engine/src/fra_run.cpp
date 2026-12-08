@@ -29,8 +29,13 @@ struct SweepPlan {
     uint32_t fft_length;
 };
 
+bool stopped(const FraRun& run) {
+    return run.stop.load(std::memory_order_relaxed) ||
+           (run.urgent_stop && run.urgent_stop->load(std::memory_order_acquire) != run.stop_generation);
+}
+
 void finish(FraRun& run, FraRunState state, const char* message) {
-    if (run.stop.load(std::memory_order_relaxed)) {
+    if (stopped(run)) {
         state = FRA_CANCELLED;
         message = "Measurement cancelled.";
     }
@@ -49,10 +54,10 @@ bool read_window(const FraRun& run, const StreamViews& stream, uint64_t first, u
     const double remaining = end > written ? static_cast<double>(end - written) / stream.hdr->sample_rate : 0;
     const auto deadline = Clock::now() + std::chrono::duration<double>(remaining + 3.0);
     while (ring_write_count(&stream.ring) < end) {
-        if (run.stop.load(std::memory_order_relaxed) || Clock::now() >= deadline) return false;
+        if (stopped(run) || Clock::now() >= deadline) return false;
         std::this_thread::sleep_for(4ms);
     }
-    if (run.stop.load(std::memory_order_relaxed)) return false;
+    if (stopped(run)) return false;
     samples.resize(frames * stream.ring.channels);
     const LossyCopy copy = ring_copy_lossy(&stream.ring, first, frames, largest, samples.data());
     if (copy.first_index != first || copy.frames != frames) return false;
@@ -79,7 +84,7 @@ bool clipped(const std::vector<float>& data, uint32_t stride, uint32_t channel) 
 uint64_t await_output(FraRun& run, const GenCommandQueue& queue) {
     const auto deadline = Clock::now() + 3s;
     while (queue.fra_ticket.load(std::memory_order_acquire) != run.id) {
-        if (run.stop.load(std::memory_order_relaxed) || Clock::now() >= deadline) {
+        if (stopped(run) || Clock::now() >= deadline) {
             finish(run, FRA_FAILED, "The output did not start the measurement.");
             return UINT64_MAX;
         }
@@ -130,6 +135,10 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
     std::array<bool, kFraMaxPoints + 1> valid{};
     run.first = pilot_index + s.prelude + s.settle;
     for (uint32_t k = 0; k < s.n; ++k) {
+        if (stopped(run)) {
+            finish(run, FRA_CANCELLED, "Measurement cancelled.");
+            return;
+        }
         const uint64_t step = s.prelude + k * s.length;
         const uint64_t window = pilot_index + step + s.settle;
         if (counters.underruns.load(std::memory_order_relaxed) != underruns ||
@@ -281,7 +290,8 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
 
     std::vector<double> circular(plan.fft_length);
     if (!fra_sweep_deconvolve(reference.data(), response.data(), static_cast<uint32_t>(plan.record), run.rate,
-                               info.low_hz, info.high_hz, plan.fft_length, circular.data())) {
+                               info.low_hz, info.high_hz, plan.fft_length, circular.data(),
+                               [](void* context) { return stopped(*static_cast<FraRun*>(context)); }, &run)) {
         finish(run, FRA_FAILED, "Could not deconvolve the sweep recording.");
         return;
     }
@@ -472,6 +482,7 @@ void fra_cancel(FraRun& run, GenCommandQueue* queue) {
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {
     if (!run.worker.joinable() || fra_active(run)) return;
     run.worker.join();
+    if (stopped(run)) finish(run, FRA_CANCELLED, "Measurement cancelled.");
     if (run.state.load(std::memory_order_acquire) != FRA_COMPLETE) {
         silence(queue);
         return;

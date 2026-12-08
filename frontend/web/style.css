@@ -73,6 +73,7 @@ header {
 .status-ok { color: var(--ok); }
 .status-warning { color: var(--warning); }
 .status-error { color: var(--error); }
+.stop-engine { color: var(--error); font-weight: 600; }
 .accent-text { color: var(--accent-dark2); }
 [hidden] { display: none !important; }  /* the hidden attribute wins over the panels' display rules */
 /* Windows' processing of the input (interfaces.md Section 17.3): the caution colour labels the warning. */

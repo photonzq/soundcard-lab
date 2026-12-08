@@ -42,6 +42,8 @@ struct Output {
     // Changes while the stream plays (gen_commands.h): null unless the engine executable sets it; output_render applies
     // the queue at the first index of each block, before rendering (notes/framework/interfaces.md, Section 6).
     struct GenCommandQueue* commands;
+    const std::atomic<uint64_t>* stop_requested;
+    const std::atomic<uint64_t>* stop_resumed;
 };
 
 bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, uint32_t stream_id, uint32_t channels,

@@ -18,7 +18,7 @@ MAGIC_COMMAND = b"SCMCMD01"
 MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 5  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
-COMMAND_VERSION = 1
+COMMAND_VERSION = 2
 RESULTS_VERSION = 2  # the results mapping (kResultsLayoutVersion)
 MAX_RESULT_SLOTS = 8
 RESULTS_HEADER_BYTES = 4096
@@ -106,6 +106,8 @@ DIRECTORY_SEQUENCE = 24
 COMMAND_HEADER = _struct([
     ("magic", "S8", 0), ("layout_version", "<u4", 8), ("record_capacity", "<u4", 12), ("client_capacity", "<u4", 16),
     ("total_bytes", "<u8", 24), ("clients_offset", "<u8", 32), ("records_offset", "<u8", 40)], 192)
+COMMAND_STOP_REQUESTED = 48
+COMMAND_STOP_RESUMED = 56
 COMMAND_RESERVED_COUNT = 64
 COMMAND_DONE_COUNT = 128
 CLIENT_SLOT = _struct([("in_use", "<u4", 0), ("pid", "<u4", 4), ("heartbeat", "<u8", 8), ("name", "S48", 16)], 64)
@@ -156,6 +158,7 @@ SOURCE_KINDS = {"white": 3, "pink": 4, "wave": 5, "dc": 6, "sweep": 7, "periodic
 CMD_INPUT_REOPEN, CMD_SYSFX_DISABLE, CMD_SYSFX_RESTORE = 60, 61, 62  # Windows' processing of the input
 CMD_DEVICES_REFRESH, CMD_OUTPUT_REOPEN = 63, 64  # the devices (Section 17.6)
 CMD_FRA_START, CMD_FRA_CANCEL, CMD_FRA_STATUS, CMD_FRA_SWEEP_START = 70, 71, 72, 73
+CMD_RESUME = 74
 OUTPUT_SHARED, OUTPUT_EXCLUSIVE = 0, 2  # iargs[0] of CMD_OUTPUT_REOPEN
 INPUT_SHARED_RAW, INPUT_SHARED_DEFAULT, INPUT_EXCLUSIVE = 0, 1, 2  # iargs[0] of CMD_INPUT_REOPEN
 # The effect bits of the stream status (EffectBit in wasapi_stream.h): bit k is the k-th AUDIO_EFFECT_TYPE of ksmedia.h.
@@ -197,6 +200,7 @@ EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic wor
     ("RingCounts", "write_count"): RING_WRITE_COUNT, ("RingCounts", "read_count"): RING_READ_COUNT,
     ("RingCounts", "hold"): RING_HOLD, ("EngineDirectory", "sequence"): DIRECTORY_SEQUENCE,
     ("CommandHeader", "reserved_count"): COMMAND_RESERVED_COUNT, ("CommandHeader", "done_count"): COMMAND_DONE_COUNT,
+    ("CommandHeader", "stop_requested"): COMMAND_STOP_REQUESTED, ("CommandHeader", "stop_resumed"): COMMAND_STOP_RESUMED,
     ("ClientSlot", "in_use"): CLIENT_IN_USE, ("ClientSlot", "heartbeat"): CLIENT_HEARTBEAT,
     ("CommandRecord", "seq"): RECORD_SEQ, ("CommandRecord", "status"): RECORD_STATUS,
     ("ResultSlotControl", "published"): SLOT_PUBLISHED, ("DeviceListHeader", "seq"): DEVICE_LIST_SEQ,

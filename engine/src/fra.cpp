@@ -12,7 +12,9 @@
 static const double kPi = 3.14159265358979323846;
 
 bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs, double f_lo, double f_hi,
-                          uint32_t n_fft, double* ir) {
+                          uint32_t n_fft, double* ir, bool (*cancel)(void*), void* context) {
+    const auto cancelled = [&]() { return cancel && cancel(context); };
+    if (cancelled()) return false;
     if (!x || !y || !ir || n == 0 || n_fft < 4 || n > n_fft / 2 || (n_fft & (n_fft - 1)) != 0 ||
         !(f_lo >= 0.0 && f_hi > f_lo && f_hi <= 0.5 * fs) || !std::isfinite(fs)) return false;
     for (uint32_t i = 0; i < n; ++i)
@@ -24,16 +26,16 @@ bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs,
     double* X = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
     double* Y = static_cast<double*>(std::malloc(2 * bins * sizeof(double)));
     bool ok = f && buf && work && X && Y;
-    if (ok) {
+    if (ok && !cancelled()) {
         for (uint32_t i = 0; i < n; ++i) buf[i] = x[i];
         ok = fft_reald_forward(f, buf, X, work) == 0;
-    }
-    if (ok) {
+    } else ok = false;
+    if (ok && !cancelled()) {
         std::memset(buf, 0, n_fft * sizeof(double));
         for (uint32_t i = 0; i < n; ++i) buf[i] = y[i];
         ok = fft_reald_forward(f, buf, Y, work) == 0;
-    }
-    if (ok) {
+    } else ok = false;
+    if (ok && !cancelled()) {
         double xmax = 0.0;
         for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
         ok = xmax > 0.0 && std::isfinite(xmax);
@@ -47,15 +49,15 @@ bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs,
                 X[2 * k] = (yr * xr + yi * xi) / den;
                 X[2 * k + 1] = (yi * xr - yr * xi) / den;
             }
-            ok = fft_reald_inverse(f, X, ir) == 0;
+            ok = !cancelled() && fft_reald_inverse(f, X, ir) == 0;
         }
-    }
+    } else ok = false;
     fft_reald_destroy(f);
     std::free(buf);
     std::free(work);
     std::free(X);
     std::free(Y);
-    return ok;
+    return ok && !cancelled();
 }
 
 bool fra_ir_to_response(const double* ir, uint32_t n_fft, int64_t centre, uint32_t pre, uint32_t post,

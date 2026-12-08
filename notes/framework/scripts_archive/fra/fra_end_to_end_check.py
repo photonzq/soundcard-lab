@@ -19,6 +19,7 @@ from aiohttp import ClientSession, WSMsgType
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "frontend" / "checks"))
 from end_to_end_check import FRONTEND, Engine, EngineGone, L, Page, engine_bin
 from lockin_end_to_end_check import DEMOD, Page as LockinPage
+from scm_client.reader import copy_range
 
 
 async def wait_until(condition, timeout=20):
@@ -188,6 +189,35 @@ async def exercise(port, level, engine):
                 await terminal(run, "cancelled")
                 assert fra["fra_impulse"]["run"] == last_impulse
                 print("A sweep cancelled during playback without replacing the completed impulse.")
+
+                run = await start_run(method="impulse", sweep_s=3, tail_s=0.35)
+                await wait_until(lambda: fra.get("fra_status", {}).get("run") == run and
+                                 fra["fra_status"]["phase"] == "measuring")
+                with engine._lock:
+                    generation = await asyncio.wait_for(asyncio.to_thread(engine.stop_now), 0.5)
+                async with http.post(base + "/stop", json={}) as posted:
+                    assert posted.status == 200
+                    assert (await posted.json())["generation"] == generation + 1
+                assert engine.stop_state() == (generation + 1, True)
+                await terminal(run, "cancelled")
+                assert fra["fra_impulse"]["run"] == last_impulse
+                state = engine.state()
+                slot = next(i for i, stream in enumerate(state["streams"])
+                            if stream["in_use"] and int(stream["direction"]) == 1)
+                output = engine.stream(slot)
+                try:
+                    first = output.write_count()
+                    await wait_until(lambda: output.write_count() >= first + output.rate // 3)
+                    end = output.write_count()
+                    assert np.count_nonzero(copy_range(output, end - 480, end)) == 0
+                finally:
+                    output.close()
+                reply = await asyncio.to_thread(engine.command, L.CMD_RESUME, iargs=(generation,))
+                assert reply["result_code"] != 0
+                async with http.post(base + "/resume", json={}) as posted:
+                    assert posted.status == 200, await posted.text()
+                assert engine.stop_state() == (generation + 1, False)
+                print("Urgent Stop bypassed the command lock, cancelled playback, and required a matching Resume.")
                 await scope_ws.close()
                 await gen_ws.close()
                 await lockin_ws.close()

@@ -106,6 +106,7 @@ struct GenCommandQueue {
     int slot_source[kMaxSourceSlots + 1];
     std::atomic<uint64_t> applied_index;  // output index of the last change applied (for diagnostics)
     std::atomic<uint32_t> slot_playing;   // bit k: source number k plays (written by the render thread)
+    std::atomic<uint64_t> stop_seen;
     std::atomic<uint32_t> dropped;        // source changes dropped because the generator was full
     std::atomic<uint64_t> fra_ticket;      // release-publishes fra_start for this job
     std::atomic<uint64_t> fra_start;       // exact render index, or UINT64_MAX if the source was refused
@@ -123,6 +124,7 @@ bool gen_commands_post(GenCommandQueue* q, const GenCommand* c);
 
 // Render thread, at the first index of a block, before gen_render: apply every queued change at `index`.
 void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index);
+void gen_commands_stop(GenCommandQueue* q, Generator* g, uint64_t index, uint64_t generation);
 
 // Command thread: build the source a request describes on a staging generator with the output's channels and rate
 // (never the generator that plays). On success *out holds the source, which owns its memory until it is posted, and

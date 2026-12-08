@@ -99,6 +99,7 @@ int main() {
     F(CommandHeader, magic); F(CommandHeader, layout_version); F(CommandHeader, record_capacity);
     F(CommandHeader, client_capacity); F(CommandHeader, total_bytes); F(CommandHeader, clients_offset);
     F(CommandHeader, records_offset); F(CommandHeader, reserved_count); F(CommandHeader, done_count);
+    F(CommandHeader, stop_requested); F(CommandHeader, stop_resumed);
     end();
     begin("ClientSlot", sizeof(ClientSlot));
     F(ClientSlot, in_use); F(ClientSlot, pid); F(ClientSlot, heartbeat); F(ClientSlot, name);

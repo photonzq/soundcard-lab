@@ -24,6 +24,7 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
     for (int& slot : q->slot_source) slot = -1;
     q->applied_index.store(0, std::memory_order_relaxed);
     q->slot_playing.store(0, std::memory_order_relaxed);
+    q->stop_seen.store(0, std::memory_order_relaxed);
     q->dropped.store(0, std::memory_order_relaxed);
     q->fra_ticket.store(0, std::memory_order_relaxed);
     q->fra_start.store(UINT64_MAX, std::memory_order_relaxed);
@@ -268,6 +269,22 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
         if (q->slot_source[k] >= 0) playing |= 1u << k;
     q->slot_playing.store(playing, std::memory_order_relaxed);
     if (tail != first) q->tail.store(tail, std::memory_order_release);
+}
+
+void gen_commands_stop(GenCommandQueue* q, Generator* g, uint64_t index, uint64_t generation) {
+    for (uint32_t i = 0; i < g->n_sources; ++i) {
+        g->src[i].stop_index = index;
+        g->src[i].ramp_frames = 0;
+    }
+    for (int& slot : q->slot_source) slot = -1;
+    for (uint32_t t = 0; t < kMaxTones; ++t) {
+        if (q->source[t] < 0) continue;
+        q->source[t] = -1;
+        publish_tone(q, g, t, index);
+    }
+    collect(q, g, index);
+    q->slot_playing.store(0, std::memory_order_relaxed);
+    q->stop_seen.store(generation, std::memory_order_release);
 }
 
 // ---- command thread -------------------------------------------------------------------------------------------------

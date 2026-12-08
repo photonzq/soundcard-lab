@@ -21,7 +21,7 @@
 // Impulse response of `y` against `x` (n frames each, aligned): n_fft real values (a power of two >= 2 n) into ir.
 // Returns false for invalid settings, an invalid or silent reference, or insufficient memory.
 bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs, double f_lo, double f_hi,
-                          uint32_t n_fft, double* ir);
+                          uint32_t n_fft, double* ir, bool (*cancel)(void*) = nullptr, void* context = nullptr);
 
 // The time, in seconds before the linear response, at which harmonic k's response lies, for an exponential sweep of
 // rate constant L (gen_sweep_frames).

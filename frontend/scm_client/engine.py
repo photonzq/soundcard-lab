@@ -246,6 +246,15 @@ class Engine:
 
     # ---- commands ----------------------------------------------------------------------------------------------------
 
+    def stop_now(self):
+        """Latch Stop without acquiring the command lock or reserving a record."""
+        return atomics.fetch_add_u64(self.cmd.address(L.COMMAND_STOP_REQUESTED), 1) + 1
+
+    def stop_state(self):
+        resumed = atomics.load_u64(self.cmd.address(L.COMMAND_STOP_RESUMED))
+        requested = atomics.load_u64(self.cmd.address(L.COMMAND_STOP_REQUESTED))
+        return requested, requested != resumed
+
     def command(self, code, target=0, args=(), iargs=(), text="", timeout=2.0):
         """Send a command and wait for its result: a dictionary with status, result_code, results and reply."""
         with self._lock:

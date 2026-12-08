@@ -703,6 +703,7 @@ class Gateway:
             self.scope.run_state if self.scope is not None else "running")
         if self.engine is not None:
             m["engine"] = {"pid": self.engine.pid, "heartbeat_ms": self.engine.heartbeat_ms}
+        m["engine_stopped"] = self.engine is not None and self.engine.stop_state()[1]
         if self.state is not None:
             i, s = self._input_slot()
             if i is not None:
@@ -851,7 +852,11 @@ class Gateway:
         if action == "gate":
             impulse = self.impulse
             revision = m.get("revision")
-            if impulse is None or impulse.run != m.get("run"):
+            engine = self.engine
+            stop_state = engine.stop_state() if engine is not None else None
+            if not stop_state or stop_state[1]:
+                result = {"type": "fra_gate", "error": "Analysis stopped. Resume first."}
+            elif impulse is None or impulse.run != m.get("run"):
                 result = {"type": "fra_gate", "error": "The impulse response is no longer available."}
             else:
                 try:
@@ -860,6 +865,8 @@ class Gateway:
                                                      m.get("at_peak") is True)
                 except ValueError as e:
                     result = {"type": "fra_gate", "error": str(e)}
+                if engine is not self.engine or engine.stop_state() != stop_state:
+                    result = {"type": "fra_gate", "error": "Analysis stopped."}
             await self._broadcast(json.dumps({**result, "revision": revision}, allow_nan=False), sockets=[ws])
             return
         if action == "cancel":
@@ -914,7 +921,13 @@ class Gateway:
                             self.results is not None and "fra" in self.results.slots):
                         t_fra = t + 0.25
                         self._spawn(self._poll_fra())
-                    if self.reader is not None:
+                    analysis_stopped = self.engine.stop_state()[1]
+                    if analysis_stopped:
+                        for reader in (self.reader, self.outmon.reader if self.outmon is not None else None):
+                            if reader is not None:
+                                reader.start_at(reader.s.write_count())
+                                reader.pending_break = True
+                    if not analysis_stopped and self.reader is not None:
                         self._read()
                         if self.running and self.sockets:
                             await self._send_traces()
@@ -923,7 +936,7 @@ class Gateway:
                         if self.sockets and t >= t_readout:
                             t_readout = t + 0.2
                             await self._broadcast(self._readout())
-                    if self.outmon is not None:  # the preview is not held by the Run and Hold of the main page
+                    if not analysis_stopped and self.outmon is not None:
                         self.outmon.poll()
                         await self._send_preview()
                         if t >= t_out:
@@ -1353,6 +1366,25 @@ def make_app(gw):
                "}\n")
         return web.Response(text=css, content_type="text/css", headers={"Cache-Control": "no-store"})
 
+    async def stop_control(request):
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        engine = gw.engine
+        if engine is None:
+            return web.json_response({"message": "Engine disconnected."}, status=503)
+        if request.path == "/stop":
+            generation = engine.stop_now()
+            gw.tone.update(on=False, applied_dbfs=None)
+            for source in gw.sources:
+                source.update(on=False, applied_db=None)
+            gw.source_playing = 0
+            gw.state_dirty = True
+            return web.json_response({"generation": generation, "message": "Stop sent."})
+        generation, _ = engine.stop_state()
+        reply = await gw._cmd(L.CMD_RESUME, iargs=(generation,))
+        gw.state_dirty = True
+        return web.json_response({"message": reply["reply"]}, status=200 if gw._ok(reply) else 409)
+
     async def ws_handler(request):
         ws = web.WebSocketResponse(heartbeat=10.0, max_msg_size=1 << 16)
         await ws.prepare(request)
@@ -1393,6 +1425,8 @@ def make_app(gw):
     app.router.add_get("/generator", generator)
     app.router.add_get("/lockin", lockin_page)
     app.router.add_get("/fra", fra_page)
+    app.router.add_post("/stop", stop_control)
+    app.router.add_post("/resume", stop_control)
     app.router.add_get("/fra/impulse/{run}", impulse_data)
     app.router.add_get("/theme.css", theme)
     app.router.add_get("/favicon.ico", lambda request: web.Response(status=204))  # no icon; spares a 404

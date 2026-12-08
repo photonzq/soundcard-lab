@@ -21,6 +21,7 @@ bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, ui
     o->clip_reported = false;
     o->session = 0;
     o->commands = nullptr;
+    o->stop_requested = o->stop_resumed = nullptr;
     std::atomic<uint64_t>* all[] = {&o->counters.packets, &o->counters.frames, &o->counters.underruns,
                                     &o->counters.skipped_frames, &o->counters.clipped_samples};
     for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
@@ -43,7 +44,19 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
     if (frames > o->largest_write) frames = static_cast<uint32_t>(o->largest_write);
     const uint64_t n0 = ring_write_count(o->ring);
     if (o->commands != nullptr) gen_commands_apply(o->commands, o->gen, n0);
-    gen_render(o->gen, n0, frames, o->scratch);
+    const auto stopped = [&]() {
+        if (!o->stop_requested) return false;
+        const uint64_t generation = o->stop_requested->load(std::memory_order_acquire);
+        if (generation == o->stop_resumed->load(std::memory_order_acquire)) return false;
+        gen_commands_stop(o->commands, o->gen, n0, generation);
+        return true;
+    };
+    bool muted = stopped();
+    if (!muted) {
+        gen_render(o->gen, n0, frames, o->scratch);
+        muted = stopped();
+    }
+    if (muted) std::memset(o->scratch, 0, static_cast<size_t>(frames) * o->channels * sizeof(float));
     // The level limit: no sample leaves beyond it, whatever the settings.
     uint64_t clipped = 0;
     const size_t total = static_cast<size_t>(frames) * o->channels;
