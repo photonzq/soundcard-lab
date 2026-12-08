@@ -51,7 +51,20 @@ async def run(args, out):
         await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
                        deviceScaleFactor=1, mobile=False)
         url = f"http://127.0.0.1:{args.port}/lockin"
-        print(f"page {url}")
+        # the gateway logs its address before its web server listens: wait until the page answers, or the browser
+        # would keep Edge's error page
+        t_wait = time.monotonic()
+        while True:
+            try:
+                async with http.get(url) as resp:
+                    if resp.status == 200:
+                        break
+            except OSError:
+                pass
+            if time.monotonic() - t_wait > 30:
+                raise TimeoutError(f"{url} did not answer within 30 s")
+            await asyncio.sleep(0.2)
+        print(f"page {url} (answered after {time.monotonic() - t_wait:.1f} s)")
         await cdp.call("Page.navigate", url=url)
         t0 = time.monotonic()
         while not await cdp.js("document.getElementById('li-msg') !== null && "
