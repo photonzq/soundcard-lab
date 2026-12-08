@@ -1,0 +1,36 @@
+"""Named shared-memory mappings of the engine, opened read-write by name, with NumPy views and raw addresses for the
+atomic operations of atomics.py."""
+import ctypes
+from multiprocessing import shared_memory
+
+import numpy as np
+
+
+class Mapping:
+    def __init__(self, name):
+        self.name = name
+        # create=False attaches to an existing mapping and fails if there is none; track=False keeps Python's
+        # resource tracker away from a mapping that belongs to the engine.
+        self._shm = shared_memory.SharedMemory(name=name, create=False, track=False)
+        self.buf = self._shm.buf
+        self.size = self._shm.size
+        self._anchor = ctypes.c_char.from_buffer(self.buf)
+        self.base = ctypes.addressof(self._anchor)
+
+    def view(self, dtype, offset, count=1):
+        return np.frombuffer(self.buf, dtype=dtype, count=count, offset=offset)
+
+    def copy(self, offset, nbytes):
+        return bytes(self.buf[offset:offset + nbytes])
+
+    def address(self, offset):
+        return self.base + offset
+
+    def close(self):
+        # Views into the buffer keep it exported; the mapping is released when the last view is gone.
+        self._anchor = None
+        self.buf = None
+        try:
+            self._shm.close()
+        except BufferError:
+            pass

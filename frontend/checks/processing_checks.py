@@ -1,0 +1,178 @@
+"""Checks of the Python reader, spectrum and scope on synthetic data, without the engine. Each check prints its value,
+the reference, the error and the tolerance.
+
+    python frontend/checks/processing_checks.py"""
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scm_client import layout as L  # noqa: E402
+from scm_client import reader as R  # noqa: E402
+from scm_client.processing import Scope, Spectrum, window  # noqa: E402
+
+FAILED = []
+
+
+def check(name, value, reference, tolerance):
+    err = abs(value - reference)
+    ok = err <= tolerance
+    if not ok:
+        FAILED.append(name)
+    print(f"  {'ok  ' if ok else 'FAIL'} {name}: value {value:.6g}, reference {reference:.6g}, error {err:.3g}, "
+          f"tolerance {tolerance:.3g}")
+
+
+def check_spectrum():
+    print("spectrum")
+    rate, n = 48000, 8192
+    df = rate / n
+    t = np.arange(rate * 2) / rate
+    for kind in ("hann", "blackmanharris", "flattop"):
+        sp = Spectrum(rate, 1)
+        sp.configure(nfft=n, window_kind=kind, averages=8)
+        x = (1.0 * np.sin(2 * np.pi * 100 * df * t)).astype(np.float32)[:, None]
+        sp.feed(0, x, [(0, len(x), True)])
+        check(f"{kind}: full-scale sine centred on bin 100, peak bin in dBFS", float(sp.dbfs()[0, 100]), 0.0, 1e-4)
+        x = (0.1 * np.sin(2 * np.pi * (123.5 * df) * t)).astype(np.float32)[:, None]
+        sp.configure(nfft=n, window_kind=kind, averages=8)
+        sp.clear()
+        sp.feed(0, x, [(0, len(x), True)])
+        pk = sp.peak(sp.power(), 0)
+        tol = {"hann": 0.05, "blackmanharris": 0.01, "flattop": 0.005}[kind]
+        check(f"{kind}: -20 dBFS sine half-way between bins, level from the main lobe", pk["level_dbfs"], -20.0, tol)
+        check(f"{kind}: same, frequency (Hz)", pk["freq_hz"], 123.5 * df, 0.05 * df)
+    # Against scipy.signal.welch with the same conventions.
+    try:
+        from scipy.signal import welch
+        rng = np.random.default_rng(1)
+        x = rng.standard_normal((n * 6, 2)).astype(np.float32) * 0.01
+        sp = Spectrum(rate, 2)
+        sp.configure(nfft=n, window_kind="hann", averages=1000)
+        sp.feed(0, x, [(0, len(x), True)])
+        f, p = welch(x[:, 1].astype(np.float64), fs=rate, window=window("hann", n), nperseg=n, noverlap=n // 2,
+                     detrend="constant", scaling="spectrum", return_onesided=True)
+        mine = sp.power()[1]
+        check("noise, Hann: largest relative difference from scipy.signal.welch", float(np.max(np.abs(mine / p - 1))),
+              0.0, 1e-5)
+        check("segments averaged (2 per nfft with 50 % overlap, minus 1)", len(sp.segs), 11, 0)
+    except ImportError:
+        print("  (scipy not available; comparison skipped)")
+    # A break drops the partial segment: two pieces of 0.75 nfft each, after a break, make no segment.
+    sp = Spectrum(rate, 1)
+    sp.configure(nfft=n, window_kind="hann", averages=4)
+    x = np.zeros((2 * n, 1), dtype=np.float32)
+    sp.feed(0, x, [(0, 3 * n // 4, True), (n, 3 * n // 4, True)])
+    check("segments after two short pieces separated by a break", sp.total, 0, 0)
+
+
+def check_scope():
+    print("scope")
+    rate = 48000
+    sc = Scope(rate, 2)
+    sc.configure(span=0.005, mode="normal", level=0.2, channel=0)
+    t = np.arange(rate // 10) / rate
+    f = 997.0
+    x = np.stack([np.sin(2 * np.pi * f * t), 0.5 * np.cos(2 * np.pi * f * t)], axis=1).astype(np.float32)
+    sc.feed(0, x, [(0, len(x), True)])
+    x0, dx, v, mm = sc.trace(2000)
+    n_pre = int(round(0.1 * round(0.005 * rate)))
+    # The value at t = 0 (between samples n_pre - 1 + ... ) interpolated from the trace equals the trigger level.
+    times = x0 + np.arange(v.shape[1]) * dx
+    level_at_zero = float(np.interp(0.0, times, v[0]))
+    check("trigger: trace value at t = 0 (FS)", level_at_zero, 0.2, 2e-3)
+    slope = float(np.interp(1e-5, times, v[0]) - np.interp(-1e-5, times, v[0]))
+    check("trigger: rising at t = 0 (1 if the slope is positive)", float(slope > 0), 1.0, 0)
+    check("trace length (samples in 5 ms)", v.shape[1], 240, 0)
+    check("first time of the trace (s)", x0, -n_pre / rate, 1.0 / rate)
+    sc.configure(span=1.0, mode="free")
+    sc.feed(len(x), np.zeros((rate, 2), dtype=np.float32), [(len(x), rate, False)])
+    x0, dx, v, mm = sc.trace(1000)
+    check("1 s span: sent as minimum-maximum pairs (1 = yes)", float(mm), 1.0, 0)
+    check("1 s span: values per channel (2 per pixel)", v.shape[1], 2000, 0)
+
+
+class FakeStream:
+    """An in-process stand-in for StreamMapping: the reader only needs these attributes and methods."""
+
+    def __init__(self, capacity, channels, largest_write, block_capacity):
+        self.capacity, self.channels, self.largest_write = capacity, channels, largest_write
+        self.block_capacity = block_capacity
+        self.samples = np.zeros((capacity, channels), dtype=np.float32)
+        self.blocks = np.zeros(block_capacity, dtype=L.BLOCK_RECORD)
+        self.w = 0
+        self.nb = 0
+
+    def write(self, frames, flags=0):
+        i = np.arange(self.w, self.w + len(frames)) % self.capacity
+        self.samples[i] = frames
+        r = self.blocks[self.nb % self.block_capacity]
+        r["first_index"], r["frames"], r["flags"] = self.w, len(frames), flags
+        self.blocks[self.nb % self.block_capacity] = r
+        self.nb += 1
+        self.w += len(frames)
+
+    def write_count(self):
+        return self.w
+
+    def block_count(self):
+        return self.nb
+
+
+def check_reader():
+    print("reader")
+    R.atomics.fence = lambda: None  # no shared memory here
+    s = FakeStream(capacity=1024, channels=2, largest_write=64, block_capacity=64)
+    rd = R.StreamReader(s, max_frames=4096)
+    r = rd.poll()
+    check("first poll returns nothing", len(r.data), 0, 0)
+    ramp = lambda a, n: np.stack([np.arange(a, a + n), -np.arange(a, a + n)], axis=1).astype(np.float32)
+    for k in range(12):  # 12 packets of 50 frames
+        s.write(ramp(k * 50, 50), L.BLK_SESSION_START if k == 0 else 0)
+    r = rd.poll()
+    check("frames after 12 packets of 50", len(r.data), 600, 0)
+    check("first index", r.first_index, 0, 0)
+    check("pieces (one, after the session start)", len(r.pieces), 1, 0)
+    check("the first piece starts after a break (1 = yes)", float(r.pieces[0][2]), 1.0, 0)
+    for k in range(12, 24):  # 12 more, crossing the end of the 1024-frame ring
+        s.write(ramp(k * 50, 50))
+    r = rd.poll()
+    check("frames after 12 more packets", len(r.data), 600, 0)
+    check("data continuous across the end of the ring (largest step)", float(np.max(np.abs(np.diff(r.data[:, 0])))),
+          1.0, 0)
+    check("data values follow on from the previous poll (first value)", float(r.data[0, 0]), 600.0, 0)
+    check("the piece follows on (1 = after a break)", float(r.pieces[0][2]), 0.0, 0)
+    # Fall behind by more than the ring: the frames that may have been overwritten are counted as missed (Eq. 7).
+    for k in range(24, 64):
+        s.write(ramp(k * 50, 50))
+    r = rd.poll()
+    oldest = s.w + s.largest_write - s.capacity
+    check("missed frames when 2000 frames arrive into a 1024-frame ring", r.missed, oldest - 1200, 0)
+    check("first index after the loss", r.first_index, oldest, 0)
+    check("the piece after the loss starts after a break (1 = yes)", float(r.pieces[0][2]), 1.0, 0)
+    # A gap record (zeros) in the middle splits the data into two pieces and removes the zeros.
+    s.write(ramp(3000, 40))
+    s.write(np.zeros((30, 2), dtype=np.float32), L.BLK_GAP)
+    s.write(ramp(3070, 40))
+    r = rd.poll()
+    check("pieces around a gap", len(r.pieces), 2, 0)
+    check("frames in the pieces (gap excluded)", sum(p[1] for p in r.pieces), 80, 0)
+    check("the piece after the gap starts after a break (1 = yes)", float(r.pieces[1][2]), 1.0, 0)
+    # blocks_pieces on its own: a discontinuity on a packet starts a new piece at its first frame.
+    recs = [(0, 100, L.BLK_SESSION_START), (100, 100, 0), (200, 100, L.BLK_DISCONTINUITY), (300, 100, 0)]
+    p = R.blocks_pieces(recs, 50, 350, False)
+    check("discontinuity: pieces", len(p), 2, 0)
+    check("discontinuity: second piece starts at its packet", p[1][0], 200, 0)
+
+
+def main():
+    check_spectrum()
+    check_scope()
+    check_reader()
+    print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
+    return 1 if FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

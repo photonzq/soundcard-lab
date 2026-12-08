@@ -1,0 +1,161 @@
+/* Every colour below is listed, with its source, in notes/framework/interfaces.md, Section 9. WinUI writes a colour
+   with transparency as #AARRGGBB; CSS writes the same four bytes as #RRGGBBAA, which is the form used here. The
+   accent variables come from /theme.css, which the gateway writes from the user's Windows accent. */
+:root {
+    --page: #F3F3F3;            /* SolidBackgroundFillColorBase, WinUI light theme [U1] */
+    --panel: #FFFFFFB3;         /* CardBackgroundFillColorDefault #B3FFFFFF [U1] */
+    --panel-stroke: #0000000F;  /* CardStrokeColorDefault #0F000000 [U1] */
+    --plot: #FFFFFF;            /* SolidBackgroundFillColorQuarternary [U1] */
+    --grid: #0000000F;          /* DividerStrokeColorDefault #0F000000 [U1] */
+    --frame: #00000029;         /* ControlStrokeColorSecondary #29000000 [U1] */
+    --text: #000000E4;          /* TextFillColorPrimary #E4000000 [U1] */
+    --text2: #0000009E;         /* TextFillColorSecondary #9E000000 [U1] */
+    --text-disabled: #0000005C; /* TextFillColorDisabled #5C000000 [U1] */
+    --ok: #0F7B0F;              /* SystemFillColorSuccess [U1] */
+    --warning: #9D5D00;         /* SystemFillColorCaution [U1] */
+    --error: #C42B1C;           /* SystemFillColorCritical [U1] */
+    --ch1: #637CEF;             /* Fluent charting palette, qualitative 1 [U4] */
+    --ch2: #E3008C;             /* qualitative 2 [U4] */
+    --ch3: #2AA0A4;             /* qualitative 3 [U4] */
+    --ch4: #9373C0;             /* qualitative 4 [U4] */
+    --marker: #CA5010;          /* qualitative 7 [U4] */
+}
+
+/* Type sizes from the Windows type ramp [U5]: text 14/20, small 12/16, display semibold 20/28, text semibold 14/20. */
+html, body {
+    margin: 0;
+    height: 100%;
+}
+
+body {
+    background: var(--page);
+    color: var(--text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 20px;
+    accent-color: var(--accent-dark1);
+    display: flex;
+    flex-direction: column;
+}
+
+button, input, select {
+    font: inherit;
+}
+
+h1 {
+    font-size: 20px;
+    line-height: 28px;
+    font-weight: 600;
+    margin: 0;
+}
+
+h2 {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 600;
+    margin: 0 0 8px 0;
+}
+
+.small {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text2);
+}
+
+header {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding: 12px 16px 8px 16px;
+}
+
+.status-ok { color: var(--ok); }
+.status-warning { color: var(--warning); }
+.status-error { color: var(--error); }
+.accent-text { color: var(--accent-dark2); }
+
+main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 12px;
+    padding: 0 16px 16px 16px;
+}
+
+.plots {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+aside {
+    width: 320px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+}
+
+.panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-stroke);
+    padding: 12px;
+}
+
+.plot {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.plot-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+}
+
+canvas {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: block;
+}
+
+.form {
+    display: grid;
+    grid-template-columns: 1fr 150px;
+    gap: 6px 8px;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.form input, .form select {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.buttons {
+    display: flex;
+    gap: 8px;
+}
+
+p {
+    margin: 8px 0 0 0;
+}
+
+table.counters {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+table.counters td {
+    padding: 0 8px 0 0;
+}
+
+table.counters td.num {
+    text-align: right;
+}

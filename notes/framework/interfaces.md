@@ -165,12 +165,30 @@ The gateway is a Python process on the engine's computer. It reads the shared me
 spectrum with NumPy, serves the page and its files over HTTP, and talks to the page over one WebSocket. It listens on
 127.0.0.1 unless told otherwise.
 
-**Page to gateway**: text messages, one JSON object each, with a `type` field: `scope` (time span, trigger mode, level
-and channel), `spectrum` (FFT length, window, averaging), `tone` (on or off, frequency, amplitude in dBFS, channels),
-`run` (display running or held).
+The gateway is `frontend/gateway.py`; it uses the client package `frontend/scm_client` (Sections 3 to 7) and serves
+`frontend/web` at `/static/`, the page at `/`, the accent colours at `/theme.css` (Section 9) and the WebSocket at
+`/ws`. Settings are shared by every page connected to one gateway. The gateway uses tone 0 of the generator; other
+clients can use tones 1 to 3.
 
-**Gateway to page**: text messages for the state (JSON, `type` = `state`, once a second and on change) and binary
-messages for traces. A binary message starts with a 32-byte header, little-endian:
+**Page to gateway**: text messages, one JSON object each, with a `type` field. Fields left out keep their value.
+
+| `type` | Fields |
+|---|---|
+| `scope` | `span` (s, 0.0001 to 1), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs) |
+| `spectrum` | `nfft` (a power of two from 256 to 262144), `window` (`rect`, `hann`, `blackmanharris` or `flattop`), `averages` (segments in the average, 1 to 1000), `clear` (true: drop the average) |
+| `tone` | `on` (true or false), `freq_hz`, `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all) |
+| `run` | `running` (false: the gateway stops sending traces) |
+
+**Gateway to page**: text messages (JSON) and binary messages for traces.
+
+| `type` | When | Fields |
+|---|---|---|
+| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` and `spectrum` (the settings, with `bin_hz`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one) |
+| `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average) |
+
+Scope traces are sent at the gateway's update rate (30 per second by default) when a new trace exists; a spectrum is
+sent when a new segment has entered the average, with every bin from 0 Hz to half the sample rate. A binary message
+starts with a 32-byte header, little-endian:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
@@ -217,7 +235,13 @@ colour has a source:
 | Trigger level and markers | `#CA5010` | Fluent charting palette, qualitative 7 [U4] |
 
 On this computer the accent read at start-up is `#0078D4`, with dark shades `#0067C0` and `#003E92`. Colours with
-eight hex digits carry an alpha channel first (`#AARRGGBB`, as in the WinUI source), written as `rgba()` in CSS.
+eight hex digits carry an alpha channel first (`#AARRGGBB`, as in the WinUI source); CSS writes the same four bytes
+with the alpha last (`#RRGGBBAA`), so `#E4000000` becomes `#000000E4`. The page's colours are all in the variables at
+the top of `frontend/web/style.css`, and the accent variables `--accent`, `--accent-dark1` and `--accent-dark2` in the
+`/theme.css` that the gateway writes.
+
+Type sizes follow the Windows type ramp [U5]: text 14/20 epx (size/line height), small 12/16 for captions and axis
+labels, text semibold 14/20 for panel titles, display semibold 20/28 for the page title.
 
 The page uses the Windows system font: Segoe UI Variable is the system font of Windows [U5], so the font list is
 `"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`. Controls are the browser's own (buttons, fields, lists,

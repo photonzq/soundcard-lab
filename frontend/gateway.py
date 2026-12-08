@@ -1,0 +1,432 @@
+"""Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, Section 8).
+
+It finds the engine, reads its input stream, computes the scope and the spectrum, serves the page, and passes the
+page's tone settings to the engine as commands. Run it after the engine:
+
+    python frontend/gateway.py [--host 127.0.0.1] [--port 8765]
+
+and open http://127.0.0.1:8765/ in a browser."""
+import argparse
+import asyncio
+import json
+import math
+import pathlib
+import struct
+import time
+from collections import deque
+
+import numpy as np
+from aiohttp import WSMsgType, web
+
+from scm_client import layout as L
+from scm_client.accent import read_accent
+from scm_client.engine import Engine, EngineGone, StreamMapping
+from scm_client.processing import WINDOWS, Scope, Spectrum
+from scm_client.reader import StreamReader
+
+WEB = pathlib.Path(__file__).resolve().parent / "web"
+HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (interfaces.md, Section 8)
+KIND_SCOPE, KIND_SPECTRUM = 1, 2
+FLAG_MINMAX = 1
+
+
+def _text(b):
+    return bytes(b).split(b"\0", 1)[0].decode("utf-8", errors="replace")
+
+
+def _stream_info(slot, s):
+    return {
+        "slot": slot, "direction": "input" if int(s["direction"]) == 0 else "output",
+        "device": _text(s["device_name"]), "state": L.STREAM_STATES.get(int(s["stream_state"]), "?"),
+        "share_mode": "exclusive" if int(s["share_mode"]) == 0 else "shared",
+        "wait_mode": "event" if int(s["wait_mode"]) == 0 else "timer",
+        "rate": int(s["sample_rate"]), "channels": int(s["channels"]),
+        "format": L.FORMATS.get(int(s["device_format"]), "?"), "buffer_frames": int(s["buffer_frames"]),
+        "measured_rate_hz": float(s["measured_rate_hz"]), "session": int(s["session"]),
+        "counters": {k: int(s[k]) for k in ("packets", "gap_events", "gap_frames", "refused_packets", "discontinuities",
+                                             "timestamp_errors", "silent_packets", "repeated_packets",
+                                             "position_corrections", "clipped_samples", "time_mismatches")},
+    }
+
+
+class Gateway:
+    def __init__(self, fps):
+        self.period = 1.0 / fps
+        self.engine = None
+        self.stream = None  # input StreamMapping
+        self.stream_key = None
+        self.reader = self.scope = self.spectrum = None
+        self.sockets = set()
+        self.running = True
+        self.scope_cfg = {"span": 0.01, "mode": "auto", "level": 0.0, "channel": 0, "pixels": 1200}
+        self.spec_cfg = {"nfft": 8192, "window": "flattop", "averages": 4}
+        self.tone = {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None,
+                     "message": ""}
+        self.status, self.level = "looking for the engine", "error"
+        self.state = None
+        self.events = deque(maxlen=30)
+        self.event_next = None
+        self.accent = read_accent()
+        self.sent_scope = None
+        self.sent_spec = None
+        self.state_dirty = True
+
+    # ---- engine connection ----------------------------------------------------------------------------------------
+
+    def _connect(self):
+        try:
+            self.engine = Engine("gateway").connect()
+        except EngineGone as e:
+            self.engine = None
+            self._set_status(f"no engine running ({e})", "error")
+            return
+        self.event_next = max(0, self.engine.event_count() - 30)
+        self._set_status("engine found", "ok")
+
+    def _disconnect(self, why):
+        self._close_stream()
+        if self.engine is not None:
+            try:
+                self.engine.close()
+            except Exception:
+                pass
+        self.engine = None
+        self.state = None
+        self.tone.update(on=False, applied_dbfs=None, message="")
+        self._set_status(why, "error")
+
+    def _close_stream(self):
+        if self.stream is not None:
+            self.reader = None
+            self.stream.close()
+        self.stream = self.stream_key = self.scope = self.spectrum = None
+
+    def _set_status(self, text, level):
+        if (text, level) != (self.status, self.level):
+            self.status, self.level = text, level
+            self.state_dirty = True
+
+    def _input_slot(self):
+        for i in range(int(self.state["stream_count"]) if self.state is not None else 0):
+            s = self.state["streams"][i]
+            if int(s["in_use"]) and int(s["direction"]) == 0:
+                return i, s
+        return None, None
+
+    def _output_slot(self):
+        for i in range(int(self.state["stream_count"]) if self.state is not None else 0):
+            s = self.state["streams"][i]
+            if int(s["in_use"]) and int(s["direction"]) == 1:
+                return i, s
+        return None, None
+
+    def _check_stream(self):
+        st = self.engine.state()
+        if st is None:
+            return
+        self.state = st
+        slot, s = self._input_slot()
+        if slot is None:
+            self._close_stream()
+            self._set_status("the engine has no input stream", "warning")
+            return
+        key = (_text(s["stream_mapping"]), int(s["generation"]))
+        if key != self.stream_key:
+            self._close_stream()
+            self.stream = StreamMapping(key[0])
+            self.stream_key = key
+            self.reader = StreamReader(self.stream, self.stream.rate)
+            self.scope = Scope(self.stream.rate, self.stream.channels)
+            self.scope.configure(**{k: self.scope_cfg[k] for k in ("span", "mode", "level", "channel")})
+            self.spectrum = Spectrum(self.stream.rate, self.stream.channels)
+            self.spectrum.configure(self.spec_cfg["nfft"], self.spec_cfg["window"], self.spec_cfg["averages"])
+            self.sent_scope = self.sent_spec = None
+            self.state_dirty = True
+        state = L.STREAM_STATES.get(int(s["stream_state"]), "?")
+        c = s
+        warn = int(c["gap_events"]) + int(c["discontinuities"]) + int(c["repeated_packets"]) + \
+            int(c["time_mismatches"]) + int(c["refused_packets"])
+        if state != "running":
+            self._set_status(f"input stream {state}", "warning")
+        elif warn:
+            self._set_status("running, with breaks in the input (see the counters)", "warning")
+        else:
+            self._set_status("running", "ok")
+
+    def _read(self):
+        for _ in range(4):  # catch up if more than a second is waiting
+            r = self.reader.poll()
+            if len(r.data):
+                self.scope.feed(r.first_index, r.data, r.pieces)
+                self.spectrum.feed(r.first_index, r.data, r.pieces)
+            if len(r.data) < self.reader.max_frames:
+                break
+
+    def _read_events(self):
+        evs, count = self.engine.events(self.event_next)
+        self.event_next = count
+        if evs:
+            self.events.extend(evs)
+            self.state_dirty = True
+
+    # ---- messages to the page ---------------------------------------------------------------------------------------
+
+    async def _broadcast(self, data):
+        dead = []
+        for ws in self.sockets:
+            try:
+                if isinstance(data, bytes):
+                    await ws.send_bytes(data)
+                else:
+                    await ws.send_str(data)
+            except (ConnectionError, RuntimeError):
+                dead.append(ws)
+        for ws in dead:
+            self.sockets.discard(ws)
+
+    async def _send_traces(self):
+        tr = self.scope.trace(int(self.scope_cfg["pixels"]))
+        if tr is not None and tr is not self.sent_scope:
+            self.sent_scope = tr
+            x0, dx, v, mm = tr
+            ch, pts = v.shape
+            await self._broadcast(HEADER.pack(KIND_SCOPE, ch, pts, FLAG_MINMAX if mm else 0, x0, dx) +
+                                  np.ascontiguousarray(v, dtype="<f4").tobytes())
+        key = (self.spectrum.version, self.spectrum.total)
+        if self.spectrum.segs and key != self.sent_spec:
+            self.sent_spec = key
+            db = self.spectrum.dbfs()
+            ch, pts = db.shape
+            await self._broadcast(HEADER.pack(KIND_SPECTRUM, ch, pts, 0, 0.0, self.spectrum.rate / self.spectrum.nfft) +
+                                  np.ascontiguousarray(db, dtype="<f4").tobytes())
+
+    def _readout(self):
+        out = {"type": "readout", "peaks": [], "triggered": False, "missed_frames": 0, "segments": 0}
+        if self.spectrum is not None:
+            p = self.spectrum.power()
+            out["segments"] = len(self.spectrum.segs)
+            if p is not None:
+                for c in range(p.shape[0]):
+                    pk = self.spectrum.peak(p, c)
+                    if pk:
+                        out["peaks"].append({"channel": c, **pk})
+        if self.scope is not None:
+            out["triggered"] = bool(self.scope.triggered)
+        if self.reader is not None:
+            out["missed_frames"] = int(self.reader.missed_total)
+        return json.dumps(out)
+
+    def _state_message(self):
+        m = {"type": "state", "status": self.status, "level": self.level, "running": self.running,
+             "engine": None, "input": None, "output": None, "tone": self.tone, "scope": self.scope_cfg,
+             "spectrum": dict(self.spec_cfg), "events": list(self.events)[-12:], "accent_source": self.accent["source"]}
+        if self.engine is not None:
+            m["engine"] = {"pid": self.engine.pid, "heartbeat_ms": self.engine.heartbeat_ms}
+        if self.state is not None:
+            i, s = self._input_slot()
+            if i is not None:
+                m["input"] = _stream_info(i, s)
+            o, s = self._output_slot()
+            if o is not None:
+                m["output"] = _stream_info(o, s)
+            if int(self.state["last_error"]):
+                m["last_error"] = _text(self.state["last_error_text"])
+        if self.spectrum is not None:
+            m["spectrum"]["bin_hz"] = self.spectrum.rate / self.spectrum.nfft
+        return json.dumps(m)
+
+    # ---- the loop ---------------------------------------------------------------------------------------------------
+
+    async def pump(self):
+        t_retry = t_state = t_readout = t_check = 0.0
+        while True:
+            t = time.monotonic()
+            try:
+                if self.engine is None:
+                    if t >= t_retry:
+                        t_retry = t + 1.0
+                        self._connect()
+                if self.engine is not None:
+                    if not self.engine.alive():
+                        raise EngineGone("the engine stopped (its heartbeat stopped)")
+                    if t >= t_check:
+                        t_check = t + 0.25
+                        self._check_stream()
+                        self._read_events()
+                    if self.reader is not None:
+                        self._read()
+                        if self.running and self.sockets:
+                            await self._send_traces()
+                        if self.sockets and t >= t_readout:
+                            t_readout = t + 0.2
+                            await self._broadcast(self._readout())
+            except (EngineGone, FileNotFoundError, ValueError) as e:
+                self._disconnect(str(e))
+            if self.sockets and (self.state_dirty or t >= t_state):
+                t_state = t + 1.0
+                self.state_dirty = False
+                await self._broadcast(self._state_message())
+            await asyncio.sleep(max(0.0, self.period - (time.monotonic() - t)))
+
+    # ---- messages from the page ---------------------------------------------------------------------------------------
+
+    async def handle(self, m):
+        kind = m.get("type")
+        if kind == "scope":
+            for k in ("span", "level"):
+                if k in m:
+                    self.scope_cfg[k] = float(m[k])
+            if m.get("mode") in ("auto", "normal", "free"):
+                self.scope_cfg["mode"] = m["mode"]
+            if "channel" in m:
+                self.scope_cfg["channel"] = int(m["channel"])
+            if "pixels" in m:
+                self.scope_cfg["pixels"] = int(min(max(int(m["pixels"]), 100), 4000))
+            if self.scope is not None:
+                self.scope.configure(**{k: self.scope_cfg[k] for k in ("span", "mode", "level", "channel")})
+                self.scope.last = None
+                self.scope_cfg.update(span=self.scope.span, level=self.scope.level, channel=self.scope.channel)
+        elif kind == "spectrum":
+            if "nfft" in m:
+                n = int(m["nfft"])
+                if n & (n - 1) == 0 and 256 <= n <= 1 << 18:
+                    self.spec_cfg["nfft"] = n
+            if m.get("window") in WINDOWS:
+                self.spec_cfg["window"] = m["window"]
+            if "averages" in m:
+                self.spec_cfg["averages"] = int(min(max(int(m["averages"]), 1), 1000))
+            if self.spectrum is not None:
+                self.spectrum.configure(self.spec_cfg["nfft"], self.spec_cfg["window"], self.spec_cfg["averages"])
+                if m.get("clear"):
+                    self.spectrum.clear()
+        elif kind == "tone":
+            await self._tone(m)
+        elif kind == "run":
+            self.running = bool(m.get("running", True))
+        self.state_dirty = True
+
+    async def _tone(self, m):
+        t = self.tone
+        if "freq_hz" in m:
+            t["freq_hz"] = float(m["freq_hz"])
+        if "dbfs" in m:
+            t["dbfs"] = float(m["dbfs"])
+        if "channels" in m:
+            t["channels"] = int(m["channels"])
+        on = bool(m.get("on", t["on"]))
+        if self.engine is None:
+            t["message"] = "no engine"
+            return
+        if not (math.isfinite(t["freq_hz"]) and math.isfinite(t["dbfs"])):
+            t["message"] = "frequency or level is not a number"
+            return
+        eng = self.engine
+        if on:
+            call = lambda: eng.command(L.CMD_TONE_SET, target=0, args=(t["freq_hz"], 10.0 ** (t["dbfs"] / 20.0)),
+                                       iargs=(t["channels"],))
+        elif t["on"]:
+            call = lambda: eng.command(L.CMD_TONE_OFF, target=0)
+        else:
+            return
+        try:
+            r = await asyncio.get_running_loop().run_in_executor(None, call)
+        except Exception as e:  # the engine went away during the command
+            t["message"] = f"command failed: {e}"
+            return
+        if r["status"] == L.CS_DONE and r["result_code"] == 0:
+            t["on"] = on
+            t["applied_dbfs"] = 20.0 * math.log10(r["results"][1]) if on and r["results"][1] > 0 else None
+            t["message"] = r["reply"]
+        else:
+            t["message"] = r["reply"] or f"status {r['status']}"
+
+    async def shutdown(self):
+        if self.engine is not None and self.tone["on"]:
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    None, lambda: self.engine.command(L.CMD_TONE_OFF, target=0, timeout=1.0))
+            except Exception:
+                pass
+        self._disconnect("gateway stopped")
+
+
+def make_app(gw):
+    async def index(request):
+        return web.FileResponse(WEB / "index.html", headers={"Cache-Control": "no-store"})
+
+    async def theme(request):
+        a = gw.accent
+        css = ("/* The user's Windows accent, read with UISettings.GetColorValue when the gateway started\n"
+               "   (interfaces.md, Section 9, [U2]); fallback #0F6CBD, Fluent 2 brandWeb 80 [U3].\n"
+               f"   Source of these values: {a['source']}. */\n"
+               ":root {\n"
+               f"    --accent: {a['Accent']};\n"
+               f"    --accent-dark1: {a['AccentDark1']};  /* AccentFillColorDefault in the light theme [U1] */\n"
+               f"    --accent-dark2: {a['AccentDark2']};  /* AccentTextFillColorPrimary in the light theme [U1] */\n"
+               "}\n")
+        return web.Response(text=css, content_type="text/css", headers={"Cache-Control": "no-store"})
+
+    async def ws_handler(request):
+        ws = web.WebSocketResponse(heartbeat=10.0, max_msg_size=1 << 16)
+        await ws.prepare(request)
+        gw.sockets.add(ws)
+        gw.state_dirty = True
+        gw.sent_scope = gw.sent_spec = None
+        try:
+            async for msg in ws:
+                if msg.type == WSMsgType.TEXT:
+                    try:
+                        m = json.loads(msg.data)
+                    except ValueError:
+                        continue
+                    if isinstance(m, dict):
+                        try:
+                            await gw.handle(m)
+                        except (TypeError, ValueError):
+                            pass
+        finally:
+            gw.sockets.discard(ws)
+        return ws
+
+    @web.middleware
+    async def no_cache(request, handler):
+        resp = await handler(request)
+        if request.path.startswith("/static/"):
+            resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    app = web.Application(middlewares=[no_cache])
+    app.router.add_get("/", index)
+    app.router.add_get("/theme.css", theme)
+    app.router.add_get("/ws", ws_handler)
+    app.router.add_static("/static/", WEB)
+
+    async def start(app):
+        app["pump"] = asyncio.create_task(gw.pump())
+
+    async def stop(app):
+        app["pump"].cancel()
+        try:
+            await app["pump"]
+        except asyncio.CancelledError:
+            pass
+        await gw.shutdown()
+
+    app.on_startup.append(start)
+    app.on_cleanup.append(stop)
+    return app
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--fps", type=float, default=30.0, help="trace updates per second")
+    a = ap.parse_args()
+    gw = Gateway(a.fps)
+    print(f"accent {gw.accent['AccentDark1']} ({gw.accent['source']}); open http://{a.host}:{a.port}/")
+    web.run_app(make_app(gw), host=a.host, port=a.port, print=None)
+
+
+if __name__ == "__main__":
+    main()

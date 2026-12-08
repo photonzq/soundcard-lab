@@ -1,6 +1,6 @@
 // Prints the size and the field offsets of every structure in shared memory as JSON, from the compiled headers, so
 // that a client written in another language (the Python front end) can check its own definitions against them
-// (frontend/checks/layout_check.py). Usage: layout_dump > layout.json
+// (frontend/checks/layout_check.py), and the layout versions and constants. Usage: layout_dump > layout.json
 #include <cstddef>
 #include <cstdio>
 
@@ -49,7 +49,8 @@ int main() {
     F(StreamStatus, period_100ns); F(StreamStatus, packets); F(StreamStatus, gap_events); F(StreamStatus, gap_frames);
     F(StreamStatus, refused_packets); F(StreamStatus, discontinuities); F(StreamStatus, timestamp_errors);
     F(StreamStatus, silent_packets); F(StreamStatus, repeated_packets); F(StreamStatus, position_corrections);
-    F(StreamStatus, largest_correction); F(StreamStatus, clipped_samples); F(StreamStatus, write_count);
+    F(StreamStatus, largest_correction); F(StreamStatus, clipped_samples); F(StreamStatus, time_mismatches);
+    F(StreamStatus, write_count);
     F(StreamStatus, measured_rate_hz); F(StreamStatus, device_id); F(StreamStatus, device_name);
     F(StreamStatus, stream_mapping);
     end();
@@ -92,6 +93,9 @@ int main() {
     F(CommandRecord, target); F(CommandRecord, result_code); F(CommandRecord, args); F(CommandRecord, iargs);
     F(CommandRecord, results); F(CommandRecord, text); F(CommandRecord, reply);
     end();
+    std::printf(",\n  \"constants\": {\"layout_version\": %u, \"directory_version\": %u, \"command_version\": %u, "
+                "\"max_streams\": %u, \"sample_type_float32\": %u}",
+                kLayoutVersion, kDirectoryLayoutVersion, kCommandLayoutVersion, kMaxStreams, kSampleTypeFloat32);
     std::printf("\n}\n");
     return 0;
 }

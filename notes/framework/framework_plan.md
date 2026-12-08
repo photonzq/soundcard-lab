@@ -468,10 +468,18 @@ stops reading is disconnected. Table 9 lists the commands of the first version.
 | `shutdown` | None | Always | Stops everything and ends the engine |
 | `debug_stall` | Milliseconds | Debug builds, stream running | The capture thread sleeps once, to test the gap path |
 
-The transport and the message format are open (Table 10). In either case the engine accepts only clients on its own
-computer; access over the LAN is a separate gateway later, with its own token. A Windows named pipe accepts remote
-clients by default and rejects them only when created with `PIPE_REJECT_REMOTE_CLIENTS` [W13], so the engine sets
-that flag if it uses a pipe.
+The transport and the message format were decided for the first front end: commands travel through a command ring in
+the shared memory, as fixed binary records of 256 bytes, instead of through a connection. The engine already polls the
+shared memory, every client already maps it, and a named mapping in the `Local\` namespace is visible only to
+processes in the same Windows session, so no connection, server thread or parser is needed. A client registers in a
+client table with a heartbeat; the engine executes each record in turn, writes the result into the same record and
+switches off the tones of a client whose heartbeat stops. The records, the protocol and the command codes are
+specified in `notes/framework/interfaces.md` (Sections 3 to 5); the commands built so far are `ping`, `tone_set`,
+`tone_off` and `shutdown`, and the commands of Table 9 join the ring as their parts are built. Figure 6 and the
+paragraph before Table 9 describe the first plan with a control server, and Table 10 keeps the cases that were
+weighed. Either way the engine accepts only clients on its own computer; access over the LAN is a separate gateway
+later, with its own token. A Windows named pipe, had it been chosen, accepts remote clients by default and rejects
+them only when created with `PIPE_REJECT_REMOTE_CLIENTS` [W13].
 
 *Table 10. The cases for the control connection.*
 
@@ -549,6 +557,13 @@ modules of the client package.
 | `recording` | Opening a recording (sample file, block log, sidecar; or RF64) |
 | `replay` | Feeding a recording to the processors exactly like live data, as fast as the processors run |
 | `processing.spectra`, `.lockin`, `.response`, `.mca` | The measurements, each a state structure and a function that takes the state, a block of samples, its first index and its block records |
+
+The first version of the package is `frontend/scm_client`, written for the first front end: `layout` and `shm` as in
+Table 13, with `atomics` for the helper library; `engine`, which finds the engine through the directory mapping,
+reads the state record and the events, registers the client and sends commands through the command ring, in place of
+`connection`; `reader`, the reader of Eq. (7) with the block records, in place of `ring_reader`; and `processing`,
+the scope and the averaged spectrum that the page shows. `frontend/checks/layout_check.py` is the layout check of
+step 5.
 
 Every processor carries its state between blocks, takes its reference phase from the sample index through the 64-bit
 oscillator, $A(n) = n\,D \bmod 2^{64}$ with $D = \mathrm{round}(f_r\,2^{64}/f_s)$ for a reference frequency $f_r$,
@@ -678,12 +693,12 @@ its cases and the step before which it is needed.
 | Sample format in the ring and the recording | 32-bit float or 32-bit integer (Table 7); the code uses float through one typedef until this is decided | The recorder of step 3 |
 | Recording format | Three plain files, one RF64 file, or plain files converted on request (Table 8) | Step 3 |
 | Recording across a new session (a device's return, a long gap or a fault) | Continue the same files with a session record, or start new files | Step 3 |
-| Control transport | Named pipe or TCP on 127.0.0.1 (Table 10) | Step 5 |
-| Message format | Fixed binary records or JSON lines (Table 10) | Step 5 |
+| Control transport | Decided: a command ring in the shared memory (Section 7), instead of a named pipe or TCP (Table 10) | Step 5 |
+| Message format | Decided: fixed binary records of 256 bytes (Section 7) | Step 5 |
 | Noticing new data | Polling, event objects or notification messages (Table 11) | Step 5 |
 | Configuration | Command-line arguments only, or a configuration file as well | Step 3 |
 | Starting the engine | By hand, or started by the interface as a child process | Step 8 |
-| Interface | PySide6 window or one web page | Step 8 |
+| Interface | Decided: one web page, served with the traces by a Python gateway on the engine's computer (`frontend/`, and `notes/framework/interfaces.md`, Sections 8 and 9), instead of a PySide6 window | Step 8 |
 | Names | Python package, engine executable, prefix of mapping and connection names | Step 3 |
 | The output's decisions | Section 18 | Step 4 |
 

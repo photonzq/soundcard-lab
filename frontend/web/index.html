@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound card scope and spectrum</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+    <h1>Sound card scope and spectrum</h1>
+    <span id="status" class="status-error">connecting to the gateway</span>
+</header>
+<main>
+    <section class="plots">
+        <div class="panel plot">
+            <div class="plot-head"><h2>Scope</h2><span id="scope-info" class="small"></span></div>
+            <canvas id="scope"></canvas>
+        </div>
+        <div class="panel plot">
+            <div class="plot-head"><h2>Spectrum</h2><span id="spec-info" class="small"></span></div>
+            <canvas id="spectrum"></canvas>
+        </div>
+    </section>
+    <aside>
+        <div class="panel">
+            <h2>Display</h2>
+            <div class="buttons"><button id="run">Hold</button></div>
+        </div>
+        <div class="panel">
+            <h2>Scope</h2>
+            <div class="form">
+                <label for="span">Time span</label>
+                <select id="span">
+                    <option value="0.001">1 ms</option>
+                    <option value="0.002">2 ms</option>
+                    <option value="0.005">5 ms</option>
+                    <option value="0.01" selected>10 ms</option>
+                    <option value="0.02">20 ms</option>
+                    <option value="0.05">50 ms</option>
+                    <option value="0.1">100 ms</option>
+                    <option value="0.2">200 ms</option>
+                    <option value="0.5">500 ms</option>
+                    <option value="1">1 s</option>
+                </select>
+                <label for="vrange">Vertical range</label>
+                <select id="vrange">
+                    <option value="1" selected>±1 FS</option>
+                    <option value="0.5">±0.5 FS</option>
+                    <option value="0.2">±0.2 FS</option>
+                    <option value="0.1">±0.1 FS</option>
+                    <option value="0.05">±0.05 FS</option>
+                    <option value="0.01">±0.01 FS</option>
+                    <option value="0.001">±0.001 FS</option>
+                </select>
+                <label for="tmode">Trigger</label>
+                <select id="tmode">
+                    <option value="auto" selected>Auto</option>
+                    <option value="normal">Normal</option>
+                    <option value="free">Free running</option>
+                </select>
+                <label for="tlevel">Trigger level (FS)</label>
+                <input id="tlevel" type="number" min="-1" max="1" step="0.01" value="0">
+                <label for="tchan">Trigger channel</label>
+                <select id="tchan"></select>
+            </div>
+        </div>
+        <div class="panel">
+            <h2>Spectrum</h2>
+            <div class="form">
+                <label for="nfft">FFT length</label>
+                <select id="nfft">
+                    <option value="1024">1024</option>
+                    <option value="2048">2048</option>
+                    <option value="4096">4096</option>
+                    <option value="8192" selected>8192</option>
+                    <option value="16384">16384</option>
+                    <option value="32768">32768</option>
+                    <option value="65536">65536</option>
+                    <option value="131072">131072</option>
+                    <option value="262144">262144</option>
+                </select>
+                <label for="window">Window</label>
+                <select id="window">
+                    <option value="flattop" selected>Flat top</option>
+                    <option value="blackmanharris">Blackman-Harris</option>
+                    <option value="hann">Hann</option>
+                    <option value="rect">Rectangular</option>
+                </select>
+                <label for="averages">Averages</label>
+                <input id="averages" type="number" min="1" max="1000" step="1" value="4">
+                <label for="xaxis">Frequency axis</label>
+                <select id="xaxis">
+                    <option value="log" selected>Logarithmic</option>
+                    <option value="lin">Linear</option>
+                </select>
+                <label for="ybottom">Bottom of the scale</label>
+                <select id="ybottom">
+                    <option value="-200">−200 dBFS</option>
+                    <option value="-180">−180 dBFS</option>
+                    <option value="-160" selected>−160 dBFS</option>
+                    <option value="-140">−140 dBFS</option>
+                    <option value="-120">−120 dBFS</option>
+                    <option value="-100">−100 dBFS</option>
+                    <option value="-80">−80 dBFS</option>
+                    <option value="-60">−60 dBFS</option>
+                </select>
+            </div>
+            <div class="buttons"><button id="clear">Clear the average</button></div>
+            <div id="peaks"></div>
+        </div>
+        <div class="panel">
+            <h2>Tone generator</h2>
+            <div class="form">
+                <label for="freq">Frequency (Hz)</label>
+                <input id="freq" type="number" min="1" step="any" value="1000">
+                <label for="level">Level (dBFS)</label>
+                <input id="level" type="number" max="0" step="0.5" value="-20">
+                <span>Outputs</span>
+                <span id="outs" class="small">no output stream</span>
+            </div>
+            <div class="buttons"><button id="tone-on">Start</button><button id="tone-off">Stop</button></div>
+            <p id="tone-state" class="small"></p>
+        </div>
+        <div class="panel">
+            <h2>Engine</h2>
+            <div id="engine" class="small"></div>
+        </div>
+        <div class="panel">
+            <h2>Events</h2>
+            <div id="events" class="small"></div>
+        </div>
+    </aside>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

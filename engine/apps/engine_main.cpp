@@ -202,6 +202,7 @@ int main(int argc, char** argv) {
         csz.gap_max_seconds = 2.0;
         csz.position_tolerance_seconds = o.position_tolerance_ms * 1e-3;
         csz.drop_repeats = true;
+        csz.time_tolerance_seconds = 5e-3;  // the time rule of ingest.h, with the tolerance of the FFT demo
         cslot = host_open_capture(&host, &csz, err, sizeof(err));
         if (cslot < 0) {
             std::printf("capture slot: %s\n", err);
