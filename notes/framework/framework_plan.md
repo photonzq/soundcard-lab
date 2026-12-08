@@ -2486,13 +2486,61 @@ Table 43 lists the choices this path leaves open; they are settings of the progr
 | Safety | Level limit only; level and slew limits; hold on overload | Protection of the device and the loudspeakers against a loop that runs away |
 | Crossover target | Set from the measured $T_\mathrm{loop}$ by Eq. (42), or by hand | A stable loop against a fast one |
 
-### 24.3 The offset decides what zero phase means
+### 24.3 What the offset is
 
-A demodulator with the generator as reference multiplies the input at index $n_\mathrm{in}$ by the tone's phase at
+The engine numbers the frames of its two streams independently. The generator computes every output frame as a
+function of its index $n_\mathrm{out}$, which the render stream counts from 0 when it starts (Section 18); the capture
+stream counts the frames it records from 0 when it starts, and the input ring keeps each frame under its index
+$n_\mathrm{in}$. Nothing links the two counters by itself. The offset $\Delta$ of Eq. (14),
+$n_\mathrm{in} = n_\mathrm{out} + \Delta$, is that link: with the output wired back to the input, a signal that the
+generator produced at output frame $n_\mathrm{out}$ appears at input frame $n_\mathrm{out} + \Delta$. It is counted in
+frames, with a fraction of a frame.
+
+Its parts follow from the two time bases. Output frame $n_\mathrm{out}$ leaves the converter at
+$t^\mathrm{out}_0 + n_\mathrm{out}/f_s$, where $t^\mathrm{out}_0$ is the time at which output frame 0 played. After a
+delay $\tau$ it is sampled as input frame $n_\mathrm{in}$ at $t^\mathrm{in}_0 + n_\mathrm{in}/f_s$, where
+$t^\mathrm{in}_0$ is the time at which input frame 0 was captured. Setting the two times equal and using Eq. (14) gives
+
+$$
+\Delta = f_s\,(t^\mathrm{out}_0 - t^\mathrm{in}_0) + f_s\,\tau, \tag{43}
+$$
+
+with $\tau$ the delay of the converters' digital filters, of the cable or the acoustic path, and of any part of the
+drivers that the stream positions do not show. The first term is the offset of the two counters' starts; it is
+arbitrary, because it depends on when each stream began. The block records' time stamps estimate it, since they give
+the input index and the output index of the same instant of the performance counter: the coarse $\Delta$ of Section
+18. The second term is invisible to the time stamps, and only a measurement through the signal path finds it: the fine
+$\Delta$. On this laptop it was 26.0 to 98.6 ms in Table 27, that is
+$0.0260\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}} = 1248$ to $0.0986\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}} = 4733$
+frames.
+
+Three properties follow from Eq. (43).
+
+1. **It belongs to one pair of sessions.** A reopen of either stream (another mode, another device, a restart) starts
+   its counter again and so changes $t^\mathrm{out}_0$ or $t^\mathrm{in}_0$. A measured $\Delta$ is stale after every
+   reopen.
+2. **On one clock it is constant.** With input and output on one crystal, $\tau$ and the two counters' rates stay the
+   same; the output tests found $\Delta$ moving by at most 0.02 frames over 9.2 s, or 0.05 ppm (Table 27). With two
+   devices on separate clocks it drifts with the clocks' difference, as Section 24.4 works out.
+3. **It is not the latency in the everyday sense.** Its value contains the arbitrary offset of the counters, so
+   $\Delta/f_s$ is no delay that could be timed with a stopwatch. And it does not contain the render queue, the frames
+   written but not yet played ($T_q$ of Eq. 41): the queue changes when a frame is computed, not which output index
+   plays when. The queue limits feedback (Section 24.1); $\Delta$ decides phase (Section 24.4).
+
+$\Delta$ describes the measuring system, the two counters with the converters and the cable or path between them, so
+it is measured through a loopback and not through the device under test. Measured through the device, the device's
+own group delay becomes part of $\Delta$ and is then removed as if it were the system's, so the device's phase reads
+nearly flat. That is right only when the device's delay is meant to be removed.
+
+### 24.4 The offset decides what zero phase means
+
+The offset lets the program compare what it sent with what came back, sample by sample, across two
+independent streams. Four parts of the program rest on it, the lock-in first. A demodulator with the generator as
+reference multiplies the input at index $n_\mathrm{in}$ by the tone's phase at
 $n_\mathrm{in} - \Delta$ (Eq. 15). An error $\delta$ in $\Delta$ turns the measured phase by
 
 $$
-\delta\theta = \frac{2\pi h f\, \delta}{f_s}, \tag{43}
+\delta\theta = \frac{2\pi h f\, \delta}{f_s}, \tag{44}
 $$
 
 with $h$ the harmonic and $f$ the tone's frequency. Rounding $\Delta$ to whole frames, $\delta = 0.5$, gives
@@ -2504,32 +2552,46 @@ $0.1^\circ$ at 20 kHz would need $\delta \le 0.1^\circ/360^\circ \times 48\,000/
 Auto-phase hides an error at one frequency only. After it, at $f_1$, a demodulator retuned to $f_2$ shows
 
 $$
-\delta\theta = \frac{2\pi h (f_2 - f_1)\, \delta}{f_s}. \tag{44}
+\delta\theta = \frac{2\pi h (f_2 - f_1)\, \delta}{f_s}. \tag{45}
 $$
 
 A $\Delta$ taken from the time stamps alone misses the latency outside them, at least 26.0 ms in Table 27, or
 $0.026\ \mathrm{s} \times 48\,000\ \mathrm{s^{-1}} = 1248$ frames; retuning by 1 Hz then turns the phase by
 $2\pi \times 1\ \mathrm{Hz} \times 1248/48\,000\ \mathrm{Hz} = 0.163$ rad $= 9.4^\circ$, and by 10 Hz by $93.6^\circ$.
 
+The amplitude does not depend on $\Delta$: $R$ is the same for any offset. That is why a lock-in with
+$\Delta = 0$ seems to work as long as only $R$ is read, or the phase is set once by auto-phase and the tone is never
+retuned.
+
+Three other parts of the program rest on the same offset. The scope's generator trigger maps the generator's output
+frames onto input frames with $\Delta$ to find the input sample at a chosen phase of the tone; a wrong $\Delta$ still
+gives a steady trace, since it is constant, but at the wrong phase, which is why the engine keeps one offset for the
+trigger and the lock-in (code 35). A frequency response computed from output and input frames carries the factor
+$e^{-j 2\pi f \Delta / f_s}$ unless $\Delta$ is removed, which shows as a steep ramp of the phase and adds $\Delta/f_s$
+to the group delay; conversely, the peak of an impulse response measured through a loopback lies at $\Delta$, which
+is one of the ways of measuring it in Section 24.5. And wherever the stimulus in the output ring and the response in
+the input ring are recorded or analysed side by side, $\Delta$ lines them up.
+
 Two clocks make $\Delta$ drift. With input and output on different devices whose clocks differ by the fraction
 $\epsilon$, $\Delta$ moves by $\epsilon f_s$ frames per second and the phase walks at
 
 $$
-\frac{d\theta}{dt} = 2\pi h f \epsilon. \tag{45}
+\frac{d\theta}{dt} = 2\pi h f \epsilon. \tag{46}
 $$
 
 On one device the output tests found at most 0.05 ppm (Table 27), which gives
 $2\pi \times 1000\ \mathrm{Hz} \times 5 \times 10^{-8} = 3.1 \times 10^{-4}$ rad/s, or $0.018^\circ$/s, at 1 kHz.
-For two devices, 10 ppm and 100 ppm are cases, not measurements: $3.6^\circ$/s and $36^\circ$/s at 1 kHz. With two clocks a generator reference cannot hold a phase; the
-PLL on a recorded reference (Table 36) or the ratio to a second input does.
+For two devices, 10 ppm and 100 ppm are cases, not measurements: $3.6^\circ$/s and $36^\circ$/s at 1 kHz.
+With two clocks a generator reference cannot hold a phase; the PLL on a recorded reference (Table 36) or the ratio to a
+second input does.
 
 The ratio to a reference channel removes $\Delta$ altogether. If the output feeds both the device under test and,
 by a cable, a second input, a demodulator on the device's channel divided by one on the cable's channel shares the
-same $\Delta$ in numerator and denominator, and their phase difference is the device's alone, including any delay of
-the converters common to both channels. This needs a second input but no measurement of $\Delta$; Section 24.4 is for
+same $\Delta$ in numerator and denominator, and their phase difference is the device's alone, with any delay common to
+both channels cancelled, that of the converters included. This needs a second input but no measurement of $\Delta$; Section 24.5 is for
 the single-channel case.
 
-### 24.4 Measuring the offset from the page
+### 24.5 Measuring the offset from the page
 
 What exists: the engine takes $\Delta$ in frames with a fraction by code 35 (`DELTA_SET`), for the generator trigger
 and the lock-in together (`lockin_set_delta`); the gateway sends it with the scope's settings (the `delta` field of the
@@ -2550,7 +2612,7 @@ both rings carry their own indices.
 
 Three other methods were weighed. The impulse response of an FRA sweep through a loopback (Figure 44) gives the same
 offset from its peak and costs no extra sound when a sweep is run anyway, but it needs that sweep. The phase slope of
-two generator-referenced demodulators at two frequencies (Figure 45) refines the fraction by Eq. (44) read backwards,
+two generator-referenced demodulators at two frequencies (Figure 45) refines the fraction by Eq. (45) read backwards,
 $\delta = \delta\theta\, f_s / [2\pi h (f_2 - f_1)]$, with an ambiguity of $f_s/(f_2 - f_1)$ frames, so it can only
 refine a known offset; measured through a device, the device's own group delay adds in, which is wrong for an offset
 meant to describe the measuring system and right only if the device's delay is to be removed. The time stamps alone
@@ -2607,7 +2669,7 @@ Table 44 lists the choices of the measurement, likewise left open.
 | Search window | $\pm 0.25$ s round the coarse value, widened to $\pm 1$ s when the peak lies at its edge (as the probe does) | Time to compute against the chance of missing the peak |
 | Acceptance | Peak over the next peak at least 2, 3 or 5 | A wrong offset against a refused measurement in a reverberant room |
 | When to measure | On the user's command only; or offered after each reopen | No unexpected sound against an offset that is always current |
-| Refinement | None; the phase slope of Eq. (44) through a loopback | A fraction to about 0.02 frames (Table 27) against a finer one at high frequencies |
+| Refinement | None; the phase slope of Eq. (45) through a loopback | A fraction to about 0.02 frames (Table 27) against a finer one at high frequencies |
 
 ## References
 

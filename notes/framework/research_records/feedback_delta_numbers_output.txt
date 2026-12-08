@@ -16,7 +16,11 @@ Eq. (41) T_loop = T_q + T_x + T_c + T_p + T_f, and Eq. (42) f_c = (90 deg - 45 d
     T_q + T_x = 10.0 ms: processing thread T_loop = 15.0 ms, f_c = 8.33 Hz; capture thread T_loop = 13.0 ms, f_c = 9.62 Hz; saving 13.3 %
     T_q + T_x = 5.0 ms: processing thread T_loop = 10.0 ms, f_c = 12.50 Hz; capture thread T_loop = 8.0 ms, f_c = 15.62 Hz; saving 20.0 %
 
-Eq. (43) dtheta = 2 pi h f delta / f_s (h = 1)
+Eq. (43) Delta = f_s (t0_out - t0_in) + f_s tau; the second term, tau from Table 27 (latency outside the time stamps)
+  tau = 26.0 ms: f_s tau = 1248 frames
+  tau = 98.6 ms: f_s tau = 4733 frames
+
+Eq. (44) dtheta = 2 pi h f delta / f_s (h = 1)
   delta = 0.5 frames (rounding to whole frames), f = 1000 Hz: 0.0654 rad = 3.75 deg
   delta = 0.5 frames (rounding to whole frames), f = 10000 Hz: 0.6545 rad = 37.50 deg
   delta = 0.5 frames (rounding to whole frames), f = 20000 Hz: 1.3090 rad = 75.00 deg
@@ -25,12 +29,12 @@ Eq. (43) dtheta = 2 pi h f delta / f_s (h = 1)
   delta = 0.02 frames (largest change over 9.2 s in Table 27, 14 of 15 runs), f = 20000 Hz: 0.0524 rad = 3.00 deg
   delta for 0.1 deg at 20000 Hz: 6.67e-04 frames
 
-Eq. (44) after auto-phase at f_1, the error at f_2: dtheta = 2 pi h (f_2 - f_1) delta / f_s
+Eq. (45) after auto-phase at f_1, the error at f_2: dtheta = 2 pi h (f_2 - f_1) delta / f_s
   delta = 1248 frames (a Delta from time stamps alone, 26.0 ms short)
     f_2 - f_1 = 1 Hz: 0.163 rad = 9.4 deg
     f_2 - f_1 = 10 Hz: 1.634 rad = 93.6 deg
 
-Eq. (45) d theta / dt = 2 pi h f epsilon (h = 1, f = 1000 Hz)
+Eq. (46) d theta / dt = 2 pi h f epsilon (h = 1, f = 1000 Hz)
   epsilon = 5.00e-08 (one clock, the largest change in Table 27 (0.05 ppm)): 3.142e-04 rad/s = 0.018 deg/s; offset drift epsilon f_s = 0.0024 frames/s
   epsilon = 1.00e-05 (case: 10 ppm): 6.283e-02 rad/s = 3.6 deg/s; offset drift epsilon f_s = 0.48 frames/s
   epsilon = 1.00e-04 (case: 100 ppm): 6.283e-01 rad/s = 36 deg/s; offset drift epsilon f_s = 4.8 frames/s
