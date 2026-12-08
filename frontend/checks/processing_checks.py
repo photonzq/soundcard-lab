@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
 from scm_client.monitor import OutputMonitor  # noqa: E402
-from scm_client.processing import Scope, Spectrogram, Spectrum, segments_for_seconds, window  # noqa: E402
+from scm_client.processing import Scope, Spectrogram, Spectrum, segments_for_seconds, snap_to_fft_bin, window  # noqa: E402
 
 FAILED = []
 
@@ -557,10 +557,38 @@ def check_output_monitor():
           float(mon.spectrum.mode == "none" and mon.spectrum.nfft == 4096), 1.0, 0)
 
 
+def check_tone_bin_lock():
+    print("tone locked to an FFT bin")
+    f, k = snap_to_fft_bin(1000.0, 48000, 8192)
+    check("1000 Hz at 48 kHz, nfft 8192: bin index", k, 171, 0)
+    check("1000 Hz at 48 kHz, nfft 8192: snapped frequency (Hz)", f, 171 * 48000 / 8192, 1e-12)
+    f2, k2 = snap_to_fft_bin(1000.0, 48000, 16384)
+    check("1000 Hz at 48 kHz, nfft 16384: bin index", k2, 341, 0)
+    check("1000 Hz at 48 kHz, nfft 16384: snapped frequency (Hz)", f2, 341 * 48000 / 16384, 1e-12)
+    f_lo, k_lo = snap_to_fft_bin(0.1, 48000, 8192)
+    check("very low frequency clamps to bin 1", k_lo, 1, 0)
+    check("bin 1 frequency (Hz)", f_lo, 48000 / 8192, 1e-12)
+    f_hi, k_hi = snap_to_fft_bin(30000.0, 48000, 8192)
+    check("above Nyquist clamps to nfft/2 - 1", k_hi, 4095, 0)
+    check("bin nfft/2 - 1 frequency (Hz)", f_hi, 4095 * 48000 / 8192, 1e-12)
+    # A snapped tone with a rectangular window has zero spectral leakage into neighbouring bins.
+    fs, nfft = 48000, 4096
+    f_snap, k_snap = snap_to_fft_bin(1000.0, fs, nfft)
+    t = np.arange(nfft) / fs
+    x = np.sin(2 * np.pi * f_snap * t).astype(np.float32)[:, None]
+    sp = Spectrum(fs, 1)
+    sp.configure(nfft=nfft, window_kind="rect", overlap=0.0)
+    sp.feed(0, x, [(0, nfft, False)])
+    db, _ = sp.dbfs()
+    check("snapped tone on rect window: peak bin at 0 dBFS", float(db[0, k_snap]), 0.0, 1e-4)
+    check("snapped tone on rect window: adjacent bin below -120 dBFS", float(db[0, k_snap + 1] < -120.0), 1.0, 0.0)
+
+
 def main():
     check_spectrum()
     check_averaging()
     check_cross_spectrum()
+    check_tone_bin_lock()
     check_scope()
     check_scope_controls()
     check_spectrogram()

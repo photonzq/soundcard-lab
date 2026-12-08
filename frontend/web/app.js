@@ -414,7 +414,7 @@ function sendTone(on) {
     // The engine reads a mask of 0 as every channel, so a tone with no output ticked is switched off instead.
     if (mask === 0) on = false;
     send({type: "tone", on: on, freq_hz: parseFloat($("freq").value), dbfs: parseFloat($("level").value),
-          channels: mask});
+          channels: mask, lock_fft_bin: $("tone-lock-bin").checked});
 }
 
 function maskOf(boxId) {
@@ -684,7 +684,8 @@ function showState(m) {
         $("sg-nfft").value = String(m.spectrogram.nfft);
         $("sg-window").value = m.spectrogram.window;
         $("sg-overlap").value = String(m.spectrogram.overlap);
-        $("freq").value = m.tone.freq_hz;
+        $("freq").value = m.tone.requested_freq_hz != null ? m.tone.requested_freq_hz : m.tone.freq_hz;
+        $("tone-lock-bin").checked = !!m.tone.lock_fft_bin;
         $("level").value = m.tone.dbfs;
         $("run").textContent = m.running ? "Hold" : "Run";
         synced = true;
@@ -718,8 +719,10 @@ function showState(m) {
     $("m-sum").textContent = `Band: ${m.measure.f_lo} to ${m.measure.f_hi} Hz, ${m.measure.harmonics} harmonics`;
     $("scope-run").textContent = m.scope.run_state === "running" ? "Stop" : "Run";
     const t = m.tone;
-    let ts = t.on ? `Playing ${t.freq_hz} Hz at ${t.applied_dbfs !== null ? t.applied_dbfs.toFixed(1) : t.dbfs} dBFS`
-                  : "Off";
+    $("tone-lock-bin").checked = !!t.lock_fft_bin;
+    const freqLabel = (t.lock_fft_bin && t.fft_bin != null) ? `${t.freq_hz.toFixed(3)} Hz (bin ${t.fft_bin})` : `${t.freq_hz} Hz`;
+    let ts = t.on ? `Playing ${freqLabel} at ${t.applied_dbfs !== null ? t.applied_dbfs.toFixed(1) : t.dbfs} dBFS`
+                  : (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${t.freq_hz.toFixed(3)} Hz)` : "Off");
     if (t.message) ts += ` (${esc(t.message)})`;
     $("tone-state").innerHTML = ts;
     $("tone-state").className = t.on ? "small accent-text" : "small";
@@ -986,6 +989,7 @@ $("out-mode").addEventListener("change", sendOutput);
 $("out-device").addEventListener("change", sendOutput);
 for (const id of ["in-refresh", "out-refresh"]) $(id).addEventListener("click", () => send({type: "devices", action: "refresh"}));
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
+$("tone-lock-bin").addEventListener("change", () => sendTone(!!(state && state.tone.on)));
 
 averagingInputs();
 crossFields();

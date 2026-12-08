@@ -45,7 +45,7 @@ AREAS = [
         ("Maximum-length sequence",              "N Y N N  N N Y N N  N N N  Y N N Y", "B"),
         ("Arbitrary waveform",                   "Y N Y N  P Y Y Y N  Y P Y  N N N Y", "E"),
         ("Modulation and bursts",                "P N Y P  N Y Y N N  Y P P  P P N P", "E"),
-        ("Tone locked to an FFT bin",            "P N Y Y  N N Y P N  N N Y  N N N Y", "T"),
+        ("Tone locked to an FFT bin",            "P N Y Y  N N Y P N  N N Y  N N N Y", "B"),
         ("Dither, J-test, jitter signal",        "Y Y P Y  N P Y N P  N N Y  N N N N", "T"),
     ]),
     ("Distortion and noise", [

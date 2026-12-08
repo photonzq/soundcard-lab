@@ -482,5 +482,19 @@ fire("in-refresh");
 check("refresh asks for the device list (1 = yes)", sent.filter(m => m.type === "devices").pop().action === "refresh" ? 1 : 0,
       1, 0);
 
+// ---- tone locked to an FFT bin ---------------------------------------------------------------------------------------
+elements["tone-lock-bin"].checked = true;
+fire("tone-lock-bin");
+const tm = sent.filter(m => m.type === "tone").pop();
+check("ticking lock to FFT bin sends lock_fft_bin true (1 = yes)", tm && tm.lock_fft_bin === true ? 1 : 0, 1, 0);
+const lockedState = JSON.parse(JSON.stringify(playState));
+lockedState.tone.lock_fft_bin = true;
+lockedState.tone.fft_bin = 171;
+lockedState.tone.freq_hz = 171 * 48000 / 8192;
+lockedState.tone.requested_freq_hz = 1000;
+deliver(JSON.stringify(lockedState));
+check("locked playing tone shows bin number in status (1 = yes)",
+      elements["tone-state"].innerHTML.includes("bin 171") && elements["tone-lock-bin"].checked ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

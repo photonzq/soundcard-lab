@@ -29,7 +29,7 @@ from scm_client.engine import DeviceList, Engine, EngineGone, StreamMapping
 from scm_client.fra import ImpulseResponse
 from scm_client.monitor import OutputMonitor
 from scm_client.processing import (AVERAGE_MODES, CROSS_KINDS, LENGTHS, LOBE_HALF_WIDTH, WINDOWS, Scope, Spectrogram,
-                                   Spectrum, hop_from_overlap, segments_for_seconds)
+                                   Spectrum, hop_from_overlap, segments_for_seconds, snap_to_fft_bin)
 from scm_client.reader import StreamReader, copy_range
 from scm_client.results import ResultsMapping
 
@@ -173,8 +173,8 @@ class Gateway:
                          "length_by": "unbounded", "count": 100, "seconds": 1.0, "cross": "off", "pair": [0, 1],
                          "hold": False}
         self.meas_cfg = {"f_lo": 20.0, "f_hi": 20000.0, "harmonics": 9}
-        self.tone = {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None,
-                     "message": ""}
+        self.tone = {"on": False, "freq_hz": 1000.0, "requested_freq_hz": 1000.0, "lock_fft_bin": False,
+                     "fft_bin": None, "dbfs": -20.0, "channels": 0, "applied_dbfs": None, "message": ""}
         self.input_message = ""  # the engine's reply to the last request about the input's processing
         self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
         self.sources = [_source_defaults() for _ in range(SOURCE_SLOTS)]
@@ -357,6 +357,7 @@ class Gateway:
             self.scope.configure(**{k: self.scope_cfg[k] for k in SCOPE_KEYS})
             self.spectrum = Spectrum(self.stream.rate, self.stream.channels)
             self._configure_spectrum()
+            self._resolve_tone_freq()
             self.spectrogram = Spectrogram(self.stream.rate, self.stream.channels)
             self._configure_spectrogram()
             self.sent_scope = self.sent_spec = None
@@ -1119,6 +1120,7 @@ class Gateway:
         if "pair" in m:
             c["pair"] = [int(m["pair"][0]), int(m["pair"][1])]
         changed = any(c[k] != before[k] for k in before)
+        nfft_changed = c["nfft"] != before["nfft"]
         action = m.get("action")
         if self.results is not None:
             if changed:
@@ -1130,8 +1132,7 @@ class Gateway:
             elif action in ("stop", "continue"):
                 await self._cmd(L.CMD_SPECTRUM_HOLD, iargs=(1 if action == "stop" else 0,))
                 c["hold"] = action == "stop"
-            return
-        if self.spectrum is not None:
+        elif self.spectrum is not None:
             self._configure_spectrum()
             if action == "restart":
                 self.spectrum.clear()
@@ -1139,15 +1140,40 @@ class Gateway:
                 self.spectrum.hold = True
             elif action == "continue":
                 self.spectrum.hold = False
+        if nfft_changed and self.tone["lock_fft_bin"]:
+            self._resolve_tone_freq()
+            if self.tone["on"] and self.engine is not None:
+                await self._tone({"on": True})
+
+    def _resolve_tone_freq(self):
+        t = self.tone
+        fs = 0.0
+        if self.stream is not None:
+            fs = float(self.stream.rate)
+        elif self.state is not None:
+            ins = self.state.streams[0]
+            outs = self.state.streams[1]
+            if ins.active and ins.sample_rate:
+                fs = float(ins.sample_rate)
+            elif outs.active and outs.sample_rate:
+                fs = float(outs.sample_rate)
+        if t["lock_fft_bin"] and fs > 0:
+            t["freq_hz"], t["fft_bin"] = snap_to_fft_bin(t["requested_freq_hz"], fs, self.spec_cfg["nfft"])
+        else:
+            t["freq_hz"] = t["requested_freq_hz"]
+            t["fft_bin"] = None
 
     async def _tone(self, m):
         t = self.tone
         if "freq_hz" in m:
-            t["freq_hz"] = float(m["freq_hz"])
+            t["requested_freq_hz"] = float(m["freq_hz"])
+        if "lock_fft_bin" in m:
+            t["lock_fft_bin"] = bool(m["lock_fft_bin"])
         if "dbfs" in m:
             t["dbfs"] = float(m["dbfs"])
         if "channels" in m:
             t["channels"] = int(m["channels"])
+        self._resolve_tone_freq()
         on = bool(m.get("on", t["on"]))
         if self.engine is None:
             t["message"] = "no engine"

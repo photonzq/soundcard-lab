@@ -208,7 +208,8 @@ function sourceSummary(s) {
 }
 
 function toneSummary(t) {
-    return `Sine, ${hz(t.freq_hz)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS`;
+    const bin = (t.lock_fft_bin && t.fft_bin != null) ? ` (bin ${t.fft_bin})` : "";
+    return `Sine, ${hz(t.freq_hz)}${bin}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS`;
 }
 
 function toggleRow(i, cb) {
@@ -319,7 +320,8 @@ function openDialog(i) {
     const dlg = i === 0 ? $("tone-dialog") : $("src-dialog"), other = i === 0 ? $("src-dialog") : $("tone-dialog");
     if (other.open) other.close();
     if (i === 0) {
-        $("t-freq").value = state.tone.freq_hz;
+        $("t-freq").value = state.tone.requested_freq_hz != null ? state.tone.requested_freq_hz : state.tone.freq_hz;
+        $("t-lock-bin").checked = !!state.tone.lock_fft_bin;
         $("t-level").value = state.tone.dbfs;
     } else {
         editing = i - 1;
@@ -349,8 +351,11 @@ function showDialogs() {
             "Bursts: off";
     }
     const t = state.tone;
+    $("t-lock-bin").checked = !!t.lock_fft_bin;
     $("t-start").textContent = t.on ? "Stop" : "Start";
-    $("t-state").textContent = (t.on ? `Playing: ${toneSummary(t)}` : "Off") + (t.message ? ` (${t.message})` : "");
+    $("t-state").textContent = (t.on ? `Playing: ${toneSummary(t)}` :
+        (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${hz(t.freq_hz)})` : "Off")) +
+        (t.message ? ` (${t.message})` : "");
 }
 
 // ---- the preview ---------------------------------------------------------------------------------------------------
@@ -561,10 +566,11 @@ $("d-close").addEventListener("click", () => $("src-dialog").close());
     if (e.key === "Escape") $(id).close();  // a dialog that is not modal has no Escape of its own
 }));
 $("src-dialog").addEventListener("close", () => { editing = null; });
-["t-freq", "t-level"].forEach(id => $(id).addEventListener("change", () =>
-    send({type: "tone", freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20)})));
+["t-freq", "t-level", "t-lock-bin"].forEach(id => $(id).addEventListener("change", () =>
+    send({type: "tone", freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20), lock_fft_bin: $("t-lock-bin").checked})));
 $("t-start").addEventListener("click", () =>
-    send({type: "tone", on: !state.tone.on, freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20)}));
+    send({type: "tone", on: !state.tone.on, freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20),
+          lock_fft_bin: $("t-lock-bin").checked}));
 $("t-close").addEventListener("click", () => $("tone-dialog").close());
 ["pv-span", "pv-trig", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
     previewFields();

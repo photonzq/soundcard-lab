@@ -331,5 +331,12 @@ check("no output stream: the sum block says so (1 = yes)",
       all2.some(e => e.textContent === "No output stream") ? 1 : 0, 1, 0);
 check("no output stream: only free running is offered", elements["pv-trig"].options.length, 1, 0);
 
+// ---- tone locked to an FFT bin in the tone dialog ---------------------------------------------------------------------
+elements["t-lock-bin"].checked = true;
+fire(elements["t-lock-bin"], "change");
+m = last("tone");
+check("generator tone dialog: ticking lock to FFT bin sends lock_fft_bin true (1 = yes)",
+      m && m.lock_fft_bin === true ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

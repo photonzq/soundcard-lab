@@ -4,6 +4,8 @@ The spectrum follows the conventions of engine/src/spectrum.h, which are those o
 windows, the mean of each segment removed, segments of nfft samples advanced by nfft / 2, and the one-sided power
 spectrum, in which a sine of amplitude A centred on a bin reads A^2 / 2 (full scale = sample value 1). It is shown in
 dB relative to full scale with a full-scale sine at 0 dBFS (AES17), that is 10 log10(P / 0.5)."""
+import math
+
 import numpy as np
 
 WINDOWS = {  # cosine-sum coefficients, as in scipy.signal.windows and engine/src/spectrum.cpp
@@ -22,6 +24,15 @@ LOBE_HALF_WIDTH = {"rect": 1, "hann": 2, "blackmanharris": 4, "flattop": 5, "bla
 def hop_from_overlap(nfft, overlap):
     """Frames between segment starts: round(nfft (1 - overlap)), at least 1 (welch_hop_from_overlap)."""
     return max(1, int(round(nfft * (1.0 - overlap))))
+
+
+def snap_to_fft_bin(freq_hz, fs, nfft):
+    """Snap a requested tone frequency to the nearest interior FFT bin k * fs / nfft (1 <= k <= nfft // 2 - 1)."""
+    if fs <= 0 or nfft < 4 or not math.isfinite(freq_hz):
+        return float(freq_hz), None
+    k = int(round(float(freq_hz) * nfft / fs))
+    k = max(1, min(k, nfft // 2 - 1))
+    return k * fs / nfft, k
 
 
 def window(kind, n):
