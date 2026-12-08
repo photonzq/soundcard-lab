@@ -1,0 +1,29 @@
+1, 2. rates and the WAV limit
+  48 kHz x 2 ch: R = 48000 x 2 x 4 B = 384000 B/s = 0.384 MB/s, 1.38 GB/h, 723.4 h per TB; WAV limit 2^32 / R = 11185 s = 3.11 h
+  96 kHz x 2 ch: R = 96000 x 2 x 4 B = 768000 B/s = 0.768 MB/s, 2.76 GB/h, 361.7 h per TB; WAV limit 2^32 / R = 5592 s = 1.55 h
+  192 kHz x 2 ch: R = 192000 x 2 x 4 B = 1536000 B/s = 1.536 MB/s, 5.53 GB/h, 180.8 h per TB; WAV limit 2^32 / R = 2796 s = 0.78 h
+  192 kHz x 8 ch: R = 192000 x 8 x 4 B = 6144000 B/s = 6.144 MB/s, 22.12 GB/h, 45.2 h per TB; WAV limit 2^32 / R = 699 s = 0.19 h
+  ok   48 kHz stereo rate (MB/s): value 0.384, reference 0.384, error 0, tolerance 1e-12
+  ok   192 kHz, 8 channels, rate (MB/s): value 6.144, reference 6.144, error 0, tolerance 1e-12
+  ok   48 kHz stereo, WAV limit (h): value 3.10689, reference 3.1069, error 8.1e-06, tolerance 0.0001
+  ok   192 kHz, 8 channels, WAV limit (min): value 11.6508, reference 11.651, error 0.00016, tolerance 0.001
+  ok   192 kHz, 8 channels, hours per TB: value 45.2112, reference 45.211, error 0.00023, tolerance 0.001
+3, 4. rings, the slack of a reader the engine does not wait for, and the slack of a holding recorder
+  48 kHz x 2 ch, ring 10 s: C = next_pow2(480000) = 524288 frames = 10.923 s, 4.2 MB; slack (C - K) / f_s with K = 9600: 10.723 s
+  48 kHz x 2 ch, ring 60 s: C = next_pow2(2880000) = 4194304 frames = 87.381 s, 33.6 MB; slack (C - K) / f_s with K = 9600: 87.181 s
+  192 kHz x 8 ch, ring 10 s: C = next_pow2(1920000) = 2097152 frames = 10.923 s, 67.1 MB; slack (C - K) / f_s with K = 38400: 10.723 s
+  192 kHz x 8 ch, ring 60 s: C = next_pow2(11520000) = 16777216 frames = 87.381 s, 536.9 MB; slack (C - K) / f_s with K = 38400: 87.181 s
+  ok   ring of 10 s at 48 kHz (frames): value 524288, reference 524288, error 0, tolerance 0
+  ok   ring of 10 s at 48 kHz (s): value 10.9227, reference 10.9227, error 3.3e-05, tolerance 0.0001
+  ok   slack of a reader, 10 s ring, K = 9600 (s): value 10.7227, reference 10.7227, error 3.3e-05, tolerance 0.0001
+  ok   ring of 60 s at 48 kHz (frames): value 4.1943e+06, reference 4.1943e+06, error 0, tolerance 0
+  ok   slack of a reader, 60 s ring, K = 9600 (s): value 87.1813, reference 87.181, error 0.00033, tolerance 0.001
+  ok   ring of 60 s at 192 kHz, 8 channels (MB): value 536.871, reference 536.871, error 8.8e-05, tolerance 0.001
+5. a queue in RAM for disk stalls
+  48 kHz x 2 ch, T_q = 60 s: M = R T_q = 23.0 MB
+  48 kHz x 2 ch, T_q = 600 s: M = R T_q = 230.4 MB
+  192 kHz x 8 ch, T_q = 60 s: M = R T_q = 368.6 MB
+  192 kHz x 8 ch, T_q = 600 s: M = R T_q = 3686.4 MB
+  ok   queue of 60 s at 48 kHz stereo (MB): value 23.04, reference 23.04, error 0, tolerance 1e-09
+  ok   queue of 60 s at 192 kHz, 8 channels (MB): value 368.64, reference 368.64, error 0, tolerance 1e-09
+all checks passed

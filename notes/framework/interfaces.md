@@ -751,6 +751,41 @@ they are done, the gateway reads the results mapping and forwards the engine's s
 code for the checks. The layout of the state record changed to version 4 with `results_mapping`; the Python mirror
 follows it (`frontend/scm_client/layout.py`), and `layout_dump` prints the new field.
 
+## 15. Requests from the front end to the engine: recording
+
+The page will record the input and the output. Where the recorder runs is still open: `recording.md` compares six
+designs and suggests a recorder process of its own that reads the rings like any client, with a queue in RAM between
+the copying and the writing. Whichever design is chosen, a recording needs three things from the engine core, listed
+here with the check that shows each is met.
+
+### 15.1 The generator's changes as events
+
+A recording of the input cannot say from its own files what was played: a tone set with command 20 and the sources of
+Section 12 leave no event. Requested: an event for every change the render thread applies to the generator (a source
+started, retuned, changed in level or channels, or stopped), with the output index at which the change takes effect
+in `index`, and the source's number, kind and parameters in the arguments, encoded as the engine core chooses, so that
+a recorder can copy the events of its span into the sidecar and a client can rebuild what the generator alone
+produced. Check: frames rebuilt from the events of a recording's span agree with a recording of the output ring to the
+rounding of 32-bit floats, wherever no sample was held at the level limit and no frame was skipped.
+
+### 15.2 The offset between output and input in the state record
+
+The loopback probe measures the offset $\Delta$, $n_\mathrm{in} = n_\mathrm{out} + \Delta$, and command 35 gives it to
+the engine, but no client can read it back. Requested: $\Delta$ in frames as a 64-bit float in the state record, NaN
+while it is unknown, so that a recorder writes it into both sidecars and starts the output's file at the input's first
+index less $\Delta$. This changes the control mapping's layout (Section 2). Check: after command 35 the state record
+shows the same $\Delta$, and `frontend/checks/layout_check.py` passes against the new layout.
+
+### 15.3 The output ring and a hold
+
+`output_render` appends its block record and then calls `ring_write` without looking at its result
+(`engine/src/output.cpp`, line 69). If a reader held the output ring and the ring filled, the frames would reach the
+device but not the ring, the write count, which is the output index, would stop, and the generator would render the
+same indices again. Requested: either a refused write handled as the capture handles one (the frames still go to the
+device, the index moves on, and a gap record marks the frames missing from the ring), or a stated rule that the
+output ring is never held. Only the designs that hold a ring need it (`recording.md`, Sections 3.1 and 3.4). Check: a
+held output ring that fills keeps the output index equal to the device's play position.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme
