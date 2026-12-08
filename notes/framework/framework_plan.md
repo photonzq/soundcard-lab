@@ -619,6 +619,11 @@ Table 14 lists the files, those that exist and those planned.
 | `src/output.cpp`, `.h` | Exists | The output side of a stream: frames from the generator, the level limit, the output ring and its block records, and the skip after a late render thread |
 | `src/demod.cpp`, `.h` | Exists | Demodulation of a stretch of input against an exact reference phase, with a Hann window |
 | `src/xcorr.cpp`, `.h` | Exists | The delay between two signals by FFT cross-correlation, with a parabola through the peak for the fraction of a frame |
+| `src/xspectrum.cpp`, `.h` | Exists | Cross-spectra of a stimulus and a response: $H_1$, $H_2$ and coherence (Section 19) |
+| `src/trigger.cpp`, `.h` | Exists | The oscilloscope's trigger types and modes on the 64-bit index (Section 19) |
+| `src/fra.cpp`, `.h` | Exists | Swept-sine deconvolution, windowed responses and stepped-sine points (Section 19) |
+| `src/results_layout.h` | Exists | The results mapping in which the engine publishes traces and spectra (Section 19) |
+| `src/live.cpp`, `.h` | Exists | Live processing of a capture stream into the results mapping (Section 19) |
 | `src/gen_commands.cpp`, `.h` | Exists | Changes of the generator while the output plays, applied by the render thread at the first index of each block |
 | `src/command_ring.h` | Exists | The command mapping: a table of clients and a ring of fixed command records |
 | `src/engine_dir.cpp`, `.h` | Exists | The directory mapping with a fixed name, through which clients find the engine's current mappings |
@@ -632,6 +637,7 @@ Table 14 lists the files, those that exist and those planned.
 | `apps/loopback_probe.cpp` | Exists | The loopback probe: stimulus programme, offset by cross-correlation, response per step (Section 18) |
 | `checks/core_checks.cpp` | Exists | The check runner of the portable core (Table 15) |
 | `checks/command_checks.cpp` | Exists | The check runner of the command path |
+| `checks/dsp_checks.cpp` | Exists | The check runner of signal generation and processing (Section 19) |
 | `checks/welch_reference_check.py` | Exists | The demo's spectrum against `scipy.signal.welch` on the same frames |
 | `third_party/pocketfft/` | Exists | pocketfft's header and licence, at a fixed upstream commit |
 
@@ -665,6 +671,7 @@ check runner: each prints its value, reference, error and tolerance.
 | Check | What it shows | Runs |
 |---|---|---|
 | Core checks (exist) | Layout sizes; ring wrap-around, hold and counts above $2^{32}$; every ingest path (gaps, steps back, long gaps, refusal, silent packets, jitter, repeats, stale buffers); the lossy reader of Eq. (7) against a writer that never waits; the event ring with four writers; the sequence count; FFT against a direct DFT; spectrum scaling; an end-to-end run of the test source through the reader and the spectrum; the generator, the level limit, the skip after an underrun and a software loopback with both references; oscillator and table | Debug and AddressSanitizer builds [T1]; ThreadSanitizer build in WSL2 [T2; T3] |
+| DSP checks (exist) | The generator's sources against their formulas and spectra, the spectrum's averages, cross-spectra, the trigger and the scope modes, swept-sine and stepped-sine responses (Section 19) | Debug build, no audio device |
 | Spectrum against SciPy (exists) | The demo's averaged spectrum equals `scipy.signal.welch` on the frames it analysed | After any change of `spectrum.cpp` or `fft.cpp`, on test-source and device runs |
 | Layout check | C++ sizes and offsets equal the Python types | After every change of `shm_layout.h` |
 | Two processes on the test source | Every sample read in Python has the value of its index; every injected gap, flag and restart is found at its index, and nothing else | Faster than real time, for hours of data |
@@ -1290,6 +1297,44 @@ noise bursts. Drawing: `scripts_archive/fig_output_tests.py`.*
 **What the tests leave open.** Three checks wait for an interface with a cable from an output to an input: $\Delta$
 over hours and across restarts (step 4 of Table 16), the reference recorded on a second input (Figure 12), and the
 final time rule against real stale buffers, if they come.
+
+## 19. Signal generation, live processing and the interface to the front end
+
+The front end is written in a separate part of the program, and more than one tool works on the code, so what the
+engine offers the front end has to be complete in the engine and written down as a contract before both sides build on
+it. Three decisions shaped this step. The engine itself holds the basic FFT and signal generation, and the generator is
+built to grow into the full signal generator of Table 25, followed by the methods for frequency responses. The engine
+computes the oscilloscope's traces and the spectrum and publishes them in shared memory, and the gateway only forwards
+them to the page; one implementation then serves the page, the recordings and the measurements, and the gateway's
+NumPy code remains as the reference for checks. The trigger has four types (edge with hysteresis, window, pulse width,
+and a trigger locked to the generator's own tone) and four modes (auto, normal, single and free-running).
+
+**What exists and how it was checked.** Table 28 lists the new parts with the result of each check; the checks run
+without an audio device, in `checks/dsp_checks.cpp` (68 checks) and `checks/core_checks.cpp` (115 checks, including a
+run of the whole path from the capture ring through the live processor to a reader of the results mapping).
+
+*Table 28. The engine's signal generation and processing after this step, and what their checks found.*
+
+| Part | Content | Checked |
+|---|---|---|
+| Generator (`src/generator.cpp`) | Tones, stepped sine, white and pink noise, band-limited square, pulse, triangle and sawtooth, DC, exponential, synchronized and linear sweeps, tables played natively or interpolated, periodic noise, multitones on FFT bins, maximum-length sequences, bursts; every frame a function of its index | Harmonics of the square, triangle and sawtooth within $6 \times 10^{-5}$ dB of their Fourier series; the largest line between the harmonics of a 1234.5 Hz square at $-94.0$ dB of the fundamental, against $-27.7$ dB without the band-limiting corrections; pink noise falling 3.16 dB per octave from 100 Hz to 10 kHz (3.01 expected), within 0.86 dB of the fitted line; periodic noise flat to $6 \times 10^{-7}$ in its band; multitone crest factors 4.10 with Schroeder phases, 4.13 with random and 7.75 with zero phases; maximum-length sequences of orders 2 to 20 with the full period and an exact autocorrelation |
+| Spectrum averages (`src/spectrum.cpp`) | Linear up to a count, exponential, peak hold, latest segment | Each mode against its formula, to the float precision of the frames ($10^{-7}$ relative) |
+| Cross-spectra (`src/xspectrum.cpp`) | $H_1 = G_{xy}/G_{xx}$, $H_2$, coherence, removal of a known delay | A two-tap filter with noise at a tenth of the signal: $H_1$ within 0.15 dB and 0.022 rad over 54 bins, coherence 0.984 against $S/(S + N) = 0.990$ |
+| Trigger (`src/trigger.cpp`) | Edge, window, pulse width and generator triggers; auto, normal, single and free-running modes, holdoff, pre-trigger frames | One trigger per period on a noisy 1 kHz sine with hysteresis (1005 without); crossings within 0.0033 frames of the exact ones; pulse width, window and generator triggers at their exact times |
+| Frequency responses (`src/fra.cpp`) | Swept-sine deconvolution and windowed responses, harmonic positions, stepped-sine points with harmonic levels | Through a two-tap filter with a squared term, the swept-sine $\lvert H \rvert$ within 0.009 dB from 200 Hz to 10 kHz and the second harmonic's response within 3.3 frames of $L \ln 2$; the stepped sine's $\lvert H \rvert$ and harmonic levels within $10^{-5}$ |
+| Results mapping and live processing (`src/results_layout.h`, `src/live.cpp`) | Scope traces (reduced to minimum-maximum pairs when long) and spectra published for readers that the engine never waits for | A triggered trace at a rising zero crossing within 0.01 frames, its values equal to the ring's frames; a tone of amplitude 0.25 at $-12.041$ dBFS; pairs spanning the tone |
+
+**The interface.** `notes/framework/interfaces.md` is the contract between the parts. Its Section 10 gives the
+results mapping byte by byte with the reading protocol, Section 11 the trigger, the spectrum and their commands
+(codes 30 to 36) with the steps the engine executable takes to run them, Section 12 the generator's sources and their
+commands (codes 40 to 42), and Section 13 the frequency-response methods. The control mapping's layout version is now
+4: the state record carries the results mapping's name.
+
+**What is still to do.** The engine executable has to create the results mapping, run the live processor and execute
+the new commands, and the gateway has to forward the engine's results instead of computing them; both are listed in
+Section 1 of the interface note for the parts that own those files. The frequency-response measurements need their
+commands and their result slot, the generator its playback ring for signals computed by a client, and the trigger and
+the spectrum a test on the hardware.
 
 ## References
 
