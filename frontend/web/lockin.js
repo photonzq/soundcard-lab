@@ -204,11 +204,13 @@ function showHistory() {
     $("li-hist").disabled = false;
     if (document.activeElement !== $("li-hist")) $("li-hist").value = h;
     $("li-hist-sum").textContent = `History for Save CSV: ${g(h, 4)} s`;
-    const rate = snap ? (snap.demods.find(d => d.enabled) || {}).rate : 0;
-    const frames = cfg.history_frames;
-    $("li-hist-info").textContent = (frames ? `${frames} frames kept` : "") +
-        (frames && rate && frames < Math.round(h * rate) ? " (the gateway's frame limit shortens it)" : "") +
-        (rate ? `${frames ? "; " : ""}at ${g(rate, 6)} Sa/s that is ${Math.round(h * rate)} frames` : "");
+    // history_frames: what the length holds at the stream's rate (0 until the rate is known); history_kept: frames held
+    // so far; history_capped: the gateway's frame limit shortens the history
+    const frames = cfg.history_frames, kept = cfg.history_kept;
+    const parts = [];
+    if (frames) parts.push(`room for ${frames} frames`);
+    if (kept !== undefined && kept !== null) parts.push(`${kept} kept so far`);
+    $("li-hist-info").textContent = parts.join(", ") + (cfg.history_capped ? " (shortened by the gateway's frame limit)" : "");
 }
 
 // ---- readouts -------------------------------------------------------------------------------------------------------
