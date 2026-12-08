@@ -26,6 +26,7 @@
 #include "shm_layout.h"
 #include "spectrum.h"
 #include "stream_reader.h"
+#include "sysfx_journal.h"
 #include "test_source.h"
 #include "xcorr.h"
 
@@ -997,6 +998,32 @@ static void check_live() {
     block_free(&t.mem);
 }
 
+// ---- the journal of changed system settings ------------------------------------------------------------------------
+
+// In a file of its own in the working folder, never the real journal: the first value noted stays, a removal removes
+// only its endpoint, a missing file is an empty journal, and the file goes when it is empty.
+static void check_sysfx_journal() {
+    std::printf("journal of changed system settings\n");
+    const char* path = "check_sysfx_journal.txt";
+    std::remove(path);
+    JournalEntry e[kJournalMax];
+    check("missing journal: no entries", journal_load(path, e, kJournalMax), 0, 0);
+    journal_add(path, "{0.0.1.00000000}.{aaaa}", 0);
+    journal_add(path, "{0.0.1.00000000}.{bbbb}", -1);
+    journal_add(path, "{0.0.1.00000000}.{aaaa}", 1);  // a second change of the same endpoint
+    int32_t v = 99;
+    check("two endpoints noted", journal_load(path, e, kJournalMax), 2, 0);
+    check("the first value noted stays", journal_find(path, "{0.0.1.00000000}.{aaaa}", &v) ? v : 99, 0, 0);
+    check("\"not set\" is kept as -1", journal_find(path, "{0.0.1.00000000}.{bbbb}", &v) ? v : 99, -1, 0);
+    journal_remove(path, "{0.0.1.00000000}.{aaaa}");
+    check("removal leaves the other endpoint", journal_load(path, e, kJournalMax), 1, 0);
+    check("the removed endpoint is gone", journal_find(path, "{0.0.1.00000000}.{aaaa}", &v), 0, 0);
+    journal_remove(path, "{0.0.1.00000000}.{bbbb}");
+    FILE* f = std::fopen(path, "rb");
+    check("an empty journal leaves no file", f != nullptr, 0, 0);
+    if (f) std::fclose(f);
+}
+
 static void check_oscillator() {
     std::printf("oscillator and table\n");
     const double fs = 192000.0, f = 1234.5678;
@@ -1045,6 +1072,7 @@ int main() {
     check_output_loopback();
     check_live();
     check_oscillator();
+    check_sysfx_journal();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }

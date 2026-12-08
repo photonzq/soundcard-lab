@@ -60,6 +60,7 @@ add_library(engine_core STATIC
     src/xspectrum.cpp
     src/trigger.cpp
     src/fra.cpp
+    src/sysfx_journal.cpp
     src/live.cpp
     src/pll.cpp
     src/lockin.cpp)
@@ -82,8 +83,12 @@ if(WIN32)
         src/shm_win.cpp
         src/engine_host.cpp
         src/wasapi_devices.cpp
-        src/wasapi_stream.cpp)
-    target_link_libraries(engine_win PUBLIC engine_core ole32 avrt)
+        src/wasapi_stream.cpp
+        src/wasapi_sysfx.cpp)
+    target_link_libraries(engine_win PUBLIC engine_core ole32 avrt shell32)
+
+    add_executable(sysfx_tool tools/sysfx_tool.cpp)
+    target_link_libraries(sysfx_tool PRIVATE engine_win)
 
     add_executable(device_lister tools/device_lister.cpp)
     target_link_libraries(device_lister PRIVATE engine_win)

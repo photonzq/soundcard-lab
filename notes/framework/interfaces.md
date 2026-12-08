@@ -923,11 +923,32 @@ shows a warning on that input, naming the effects, and offers three ways out:
    (`ENDPOINT_SYSFX_ENABLED` 0, `ENDPOINT_SYSFX_DISABLED` 1), set it to 1 and reopen the stream. It restores the kept
    value when the stream closes, when the engine stops, and, if it stopped without restoring, at its next start from a
    file in which it noted the change before making it. Writing an endpoint's properties is expected to need
-   administrator rights, which the engine does not have; until that is tried, this third way is to be built only if
-   the first two do not suffice.
+   administrator rights, which the engine does not have; without them the write is refused and nothing changes.
 
 While a setting of the system is changed, the page shows it permanently next to the input, with a button that
 restores it at once.
+
+**The third way is built in the engine core** (`engine/src/wasapi_sysfx.h`, `sysfx_journal.h`), with a
+command-line tool, `sysfx_tool` (`list`, read only; `disable N`; `restore N`; `restore-all`; `settings`, which opens
+Windows' sound settings for the second way):
+
+1. `sysfx_disable` reads the endpoint's value (0 enabled, 1 disabled, $-1$ not set), notes the endpoint and that value
+   in the journal, and only then writes 1 through the endpoint's property store (`IMMDevice::OpenPropertyStore` with
+   `STGM_READWRITE`, `SetValue`, `Commit`). If the write fails, the note it made is removed and nothing has changed.
+2. `sysfx_restore` writes back the value noted for the endpoint and removes the note; a value that was not set is
+   written back as 0, which is what "not set" means.
+3. `sysfx_restore_all` puts back every value left in the journal.
+4. The journal is `%LOCALAPPDATA%\soundcard-engine\sysfx_journal.txt`, one line per endpoint (previous value, a tab,
+   the endpoint's identifier), rewritten through a temporary file and a rename. The first value noted for an endpoint
+   is kept, so switching the same endpoint off twice still returns it to the value it had before the first time.
+   The core checks test these rules on a journal of their own.
+
+The engine executable (the command path's part) calls `sysfx_restore_all` at start-up, before it opens any stream, so a
+change left by a crash is undone; restores every endpoint it changed when the client that asked for the change
+disconnects or its heartbeat stops (Section 4, rule 5) and when it shuts down; and reopens the input after each change,
+so that the stream's effects show the result. Whether a written value takes effect for a stream opened afterwards
+varies by driver, so the page trusts the reopened stream's `effects_on`, not the write. On the development computer
+the built-in microphone's value is not set (enhancements on), and the write itself has not been tried yet.
 
 ### 17.4 Proposed interfaces
 
@@ -937,9 +958,11 @@ Proposed, not built:
   engine"; this changes the control mapping's layout (version 5).
 - **Event**: `EV_EFFECTS_CHANGED` with the new `effects_on` in `arg0`, from an `IAudioEffectsChangedNotificationClient`
   registered on the stream, because another program or the user can switch an effect while the engine runs.
-- **Commands** (codes for the command path to assign): reopen an input with a processing mode (raw or default) or in
-  exclusive mode; switch the endpoint's enhancements off with the user's consent, and restore them. The engine refuses
-  the switch unless the command says that the user agreed in this session.
+- **Commands** (the command path assigns the codes): reopen an input with a processing mode (raw or default) or in
+  exclusive mode; `SYSFX_DISABLE` with the input's stream slot as target and `iargs[0]` = 1 to say that the user
+  agreed to this change in this session, which the engine requires, and `SYSFX_RESTORE` with the same target; both
+  reply with the endpoint's value afterwards in `results[0]`, and with the reason in `reply` when refused (for example,
+  administrator rights needed).
 - **Page**: the warning of Section 17.3 with its three buttons, the confirmation for the third, and the permanent
   indicator while a system setting is changed.
 
