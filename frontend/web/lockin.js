@@ -551,8 +551,10 @@ function drawPhasor() {
     for (let q = step; q <= rs * (1 + 1e-9); q += step) {
         c.strokeStyle = cssVar(q >= rs * (1 - 1e-9) ? "--frame" : "--grid");
         c.beginPath(); c.arc(cx, cy, q / rs * rad, 0, 2 * Math.PI); c.stroke();
-        c.fillStyle = cssVar("--text2"); c.textAlign = "left"; c.textBaseline = "bottom";
-        c.fillText(fmt(q, step), cx + q / rs * rad * Math.cos(Math.PI / 3) + 3, cy - q / rs * rad * Math.sin(Math.PI / 3));  // along 60 deg
+        if (q >= rs * (1 - 1e-9)) {  // only the outer circle is labelled: it gives the full scale; inner ones are grid
+            c.fillStyle = cssVar("--text2"); c.textAlign = "left"; c.textBaseline = "bottom";
+            c.fillText(fmt(q, step), cx + rad * Math.cos(Math.PI / 3) + 3, cy - rad * Math.sin(Math.PI / 3));  // at 60 deg
+        }
     }
     for (let a = 0; a < 360; a += 30) {
         const ca = Math.cos(a * Math.PI / 180), sa = Math.sin(a * Math.PI / 180);
