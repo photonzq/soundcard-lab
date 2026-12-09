@@ -66,6 +66,7 @@ function checkStale() {
         staleWhy = why;
         $("pv-table").innerHTML = "";
         $("pv-meas-note").textContent = staleText();
+        $("pv-meas-about-i").hidden = true;
         requestDraw();
     } else if (!why && staleSince) {
         staleSince = null;
@@ -724,8 +725,8 @@ function showOutReadout(m) {
         row("Crest factor", x => cell(x.crest, 3)) + row("DC (FS)", x => cell(x.mean, 5)) +
         row("Frequency (Hz)", x => cell(x.freq_hz, 2)) + row("Largest tone (Hz)", x => cell(x.tone_hz, 2)) +
         row("Largest tone (dBFS)", x => cell(x.tone_dbfs, 2)) : "");
-    showIn($("pv-meas-note"), ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output; the ` +
-        "largest tone is the strongest line of the spectrum above 10 Hz, in dBFS of a sine's peak." : "");
+    showIn($("pv-meas-note"), ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output.` : "");
+    $("pv-meas-about-i").hidden = !ch.length;  // what the largest tone is: in the information bubble
     let ti = $("pv-trig").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
     if (m.missed_frames) ti += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
     showIn($("pt-info"), ti);

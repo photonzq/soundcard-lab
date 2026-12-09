@@ -109,4 +109,63 @@
         };
     }
     connect();
+
+    // ---- information icons ------------------------------------------------------------------------------------------
+    // A description that need not be read every time sits behind an information icon (interfaces.md, Section 9.3): a
+    // button of class "info" showing the Windows Info glyph, whose data-info names its bubble, an element of class
+    // "info-pop" with popover="manual" (the browser's own popover element). The bubble shows while the pointer rests on
+    // the icon or on the bubble, and while the icon has the keyboard focus; a click pins it until a click elsewhere, a
+    // second click on the icon, or Escape. One bubble shows at a time. A page that writes a bubble's text itself hides
+    // the icon while the text is empty.
+    let openPop = null, pinned = false, hideTimer = 0;
+    const isOpen = pop => pop.matches(":popover-open");
+    function hideInfo() {
+        clearTimeout(hideTimer);
+        if (openPop && isOpen(openPop)) openPop.hidePopover();
+        openPop = null;
+        pinned = false;
+    }
+    // Shows a bubble below its icon, or above it where the window ends, kept inside the window.
+    function showInfo(btn, pop) {
+        clearTimeout(hideTimer);
+        if (openPop !== pop) hideInfo();
+        if (!isOpen(pop)) pop.showPopover();
+        openPop = pop;
+        const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+        let top = r.bottom + 4;
+        if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 4);
+        pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+        pop.style.top = `${top}px`;
+    }
+    // The pointer left: the bubble goes after a short delay, which lets the pointer move from the icon onto the bubble.
+    function hideLater() {
+        clearTimeout(hideTimer);
+        if (!pinned) hideTimer = setTimeout(() => { if (!pinned) hideInfo(); }, 300);
+    }
+    for (const btn of document.querySelectorAll("button.info")) {
+        const pop = $(btn.dataset.info);
+        if (!pop || typeof pop.showPopover !== "function") continue;
+        btn.setAttribute("aria-describedby", pop.id);
+        btn.addEventListener("mouseenter", () => { if (!pinned) showInfo(btn, pop); });
+        btn.addEventListener("mouseleave", hideLater);
+        btn.addEventListener("focus", () => { if (!pinned) showInfo(btn, pop); });
+        btn.addEventListener("blur", hideLater);
+        pop.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+        pop.addEventListener("mouseleave", hideLater);
+        pop.addEventListener("click", ev => ev.preventDefault());  // a bubble inside a summary does not fold its box
+        btn.addEventListener("click", ev => {
+            ev.preventDefault();  // nor does its icon
+            if (pinned && openPop === pop) { hideInfo(); return; }
+            showInfo(btn, pop);
+            pinned = true;
+        });
+    }
+    if (document.addEventListener) {
+        document.addEventListener("pointerdown", ev => {
+            const t = ev.target;
+            if (!openPop || openPop.contains(t) || (t.closest && t.closest("button.info"))) return;
+            hideInfo();
+        });
+        document.addEventListener("keydown", ev => { if (ev.key === "Escape" && openPop) hideInfo(); });
+    }
 })();

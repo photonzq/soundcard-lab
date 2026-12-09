@@ -124,22 +124,17 @@
             <p id="li-msg" class="small"></p>
         </div>
         <div class="panel">
-            <h2>Output rate</h2>
+            <h2>Output rate<button type="button" class="info" id="li-rate-about-i" data-info="li-rate-about" aria-label="Information">&#xE946;</button><span id="li-rate-about" class="info-pop" popover="manual">One rate serves all demodulators; the engine takes the nearest rate that divides the sample rate and is fast enough for the shortest filter. It applies at the next Set.</span></h2>
             <div class="form">
                 <label for="li-rate">Rate asked for (Sa/s)</label>
                 <input id="li-rate" type="number" min="1" step="any" value="100">
             </div>
-            <p class="small">One rate serves all demodulators; the engine takes the nearest rate that divides the sample
-                rate and is fast enough for the shortest filter. It applies at the next Set.</p>
         </div>
         <div class="panel">
             <details id="li-d-box">
-                <summary id="li-d-sum">Output-to-input offset: not set</summary>
-                <p class="small">A demodulator with the generator as reference needs the offset between the output's and
-                    the input's frame numbers; one offset serves the lock-in and the scope's generator trigger. Measure
-                    it through a loopback cable, or through the room for acoustic tests.</p>
+                <summary><span id="li-d-sum">Output-to-input offset: not set</span><button type="button" class="info" id="li-d-about-i" data-info="li-d-about" aria-label="Information">&#xE946;</button><span id="li-d-about" class="info-pop" popover="manual">A demodulator with the generator as reference needs the offset between the output's and the input's frame numbers; one offset serves the lock-in and the scope's generator trigger. Measure it through a loopback cable, or through the room for acoustic tests.</span></summary>
                 <p id="li-d-stat" class="small value"></p>
-                <p id="li-d-loop" class="small"></p>
+                <p class="small"><span id="li-d-loop"></span><button type="button" class="info" id="li-d-loop-about-i" data-info="li-d-loop-about" aria-label="Information" hidden>&#xE946;</button><span id="li-d-loop-about" class="info-pop" popover="manual"></span></p>
                 <div class="form">
                     <label for="li-d-level">Burst level (dBFS)</label>
                     <input id="li-d-level" type="number" min="-60" max="-6" step="1" value="-20">
@@ -161,11 +156,8 @@
         </div>
         <div class="panel">
             <details id="li-fb-box">
-                <summary id="li-fb-sum">Feedback: off</summary>
-                <p class="small">Fast demodulators run where the samples arrive; the controller sets a tone's amplitude,
-                    phase or frequency where the output is written. The loop through the interface limits how fast it
-                    can follow.</p>
-                <p id="li-fb-loop" class="small"></p>
+                <summary><span id="li-fb-sum">Feedback: off</span><button type="button" class="info" id="li-fb-about-i" data-info="li-fb-about" aria-label="Information">&#xE946;</button><span id="li-fb-about" class="info-pop" popover="manual">Fast demodulators run where the samples arrive; the controller sets a tone's amplitude, phase or frequency where the output is written. The loop through the interface limits how fast it can follow.</span></summary>
+                <p class="small"><span id="li-fb-loop"></span><button type="button" class="info" id="li-fb-loop-about-i" data-info="li-fb-loop-about" aria-label="Information" hidden>&#xE946;</button><span id="li-fb-loop-about" class="info-pop" popover="manual"></span></p>
                 <h2>Fast demodulator</h2>
                 <div class="form">
                     <label for="li-f-n">Fast demodulator</label>

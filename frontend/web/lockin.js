@@ -729,10 +729,13 @@ function showDelta() {
     if (delta.source === "measured" && delta.ratio != null)
         stat.append(`; peak ${g(delta.ratio, 3)} times the next, quality ${g(delta.quality, 3)}`);
     // the loop through the interface (plan Eqs. 41 and 42): what a feedback loop through this output could follow
-    $("li-d-loop").textContent = delta.loop_ms != null ?
-        `Loop through the interface about ${delta.loop_ms.toFixed(1)} ms (output queue ${delta.queue_ms.toFixed(1)} ms, ` +
-        `beyond the time stamps ${delta.outside_ms.toFixed(1)} ms, polls 4 ms): a feedback loop could follow about ` +
-        `${g(delta.crossover_hz, 2)} Hz at a 45° margin.` : "";
+    // the values in view, what the loop is made of in the information bubble
+    const loop = delta.loop_ms != null;
+    $("li-d-loop").textContent = loop ? `Loop through the interface about ${delta.loop_ms.toFixed(1)} ms: a feedback ` +
+        `loop could follow about ${g(delta.crossover_hz, 2)} Hz at a 45° margin.` : "";
+    $("li-d-loop-about").textContent = loop ? `The loop is the output queue (${delta.queue_ms.toFixed(1)} ms), the ` +
+        `time beyond the time stamps (${delta.outside_ms.toFixed(1)} ms) and the gateway's polls (4 ms).` : "";
+    $("li-d-loop-about-i").hidden = !loop;
     $("li-d-msg").textContent = delta.message || "";
     for (const [id, key] of [["li-d-level", "level_db"], ["li-d-sec", "seconds"]])
         if (document.activeElement !== $(id) && delta[key] != null) $(id).value = delta[key];
@@ -1233,10 +1236,14 @@ function showFeedbackState() {
     loadFast(fbIndex(), fbLoaded !== fbIndex());
     loadCtl();
     feedbackSummary();
-    $("li-fb-loop").textContent = delta && delta.loop_ms != null ?
+    const loop = delta && delta.loop_ms != null;  // the values in view, where the crossover comes from in the bubble
+    $("li-fb-loop").textContent = loop ?
         `Last offset measurement: loop about ${delta.loop_ms.toFixed(1)} ms, a crossover of about ` +
-        `${g(delta.crossover_hz, 2)} Hz at a 45° margin (Eq. 42 of the plan).` :
+        `${g(delta.crossover_hz, 2)} Hz at a 45° margin.` :
         "Measure the offset to see the loop through the interface and the crossover it allows.";
+    $("li-fb-loop-about").textContent = loop ? "The crossover is the highest frequency a loop with this delay can " +
+        "follow at a 45° phase margin (Eq. 42 of the plan)." : "";
+    $("li-fb-loop-about-i").hidden = !loop;
 }
 
 // The folded box's summary from what the engine reports (the snapshot), so that it never claims a controller acts

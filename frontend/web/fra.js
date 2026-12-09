@@ -149,7 +149,11 @@ function showState() {
         devices.textContent = socket?.readyState !== WebSocket.OPEN ? "The gateway is not reachable." : missing;
         devices.className = "small status-error";
     }
-    el("reference-help").textContent = insufficient ? "Two capture channels are required." :
+    // what the reference is: in the setup title's information bubble; a missing channel stays in view
+    el("reference-warn").textContent = insufficient ? "Two capture channels are required." : "";
+    el("reference-warn").hidden = !insufficient;
+    el("reference-help-i").hidden = insufficient;
+    el("reference-help").textContent = insufficient ? "" :
         external ? "Trigger on the " + (paired ? "recorded reference" : "response input") +
             ". Positive levels trigger on a rising crossing, negative levels on a falling crossing." :
         paired ? "Route the stimulus to the reference input and the DUT output to the response input." :

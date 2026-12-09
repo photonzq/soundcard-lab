@@ -30,7 +30,7 @@
 <main class="fra-main">
     <aside>
         <section class="panel">
-            <h2>Measurement setup</h2>
+            <h2>Measurement setup<button type="button" class="info" id="fra-reference-help-i" data-info="fra-reference-help" aria-label="Information">&#xE946;</button><span id="fra-reference-help" class="info-pop" popover="manual">Normalized gain and phase are relative to the measured 1 kHz point.</span></h2>
             <p id="fra-devices" class="small">Waiting for the audio streams.</p>
             <form id="fra-form">
                 <fieldset id="fra-settings" class="fra-settings">
@@ -89,7 +89,7 @@
                         <input id="fra-tail" type="number" min="0.05" max="5" step="any" value="1" data-fra-impulse required disabled hidden>
                     </div>
                 </fieldset>
-                <p id="fra-reference-help" class="small">Normalized gain and phase are relative to the measured 1 kHz point.</p>
+                <p id="fra-reference-warn" class="small status-error" hidden></p>
                 <div class="buttons">
                     <button id="fra-start" type="button" disabled title="Starts the measurement: plays the stimulus on the output chosen">Run</button>
                     <button id="fra-cancel" type="button" disabled>Cancel</button>

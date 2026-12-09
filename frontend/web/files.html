@@ -31,10 +31,7 @@
     <aside>
         <div class="panel" id="rec-panel" data-finished="off"></div>
         <div class="panel">
-            <h2>Snapshots</h2>
-            <p class="small" style="margin: 0 0 8px 0">A snapshot keeps every result the gateway has now (the scope's samples,
-                the spectrum, the measurements, the generator's preview, the frequency responses (stepped sine; the impulse and its gated response), the lock-in, the meters) with all
-                settings. The newest 20 stay in this list.</p>
+            <h2>Snapshots<button type="button" class="info" id="snap-about-i" data-info="snap-about" aria-label="Information">&#xE946;</button><span id="snap-about" class="info-pop" popover="manual">A snapshot keeps every result the gateway has now (the scope's samples, the spectrum, the measurements, the generator's preview, the frequency responses (stepped sine; the impulse and its gated response), the lock-in, the meters) with all settings. The newest 20 stay in this list.</span></h2>
             <div class="buttons"><button id="snap-take">Take a snapshot</button></div>
             <details id="snap-opts">
                 <summary id="snap-opts-sum">Saving: at once, as CSV and HDF5</summary>
@@ -52,9 +49,7 @@
             <div class="buttons" style="margin-top: 8px"><button id="snap-save-all" hidden>Save all unsaved</button></div>
         </div>
         <div class="panel">
-            <h2>Current results as CSV</h2>
-            <p class="small" style="margin: 0 0 8px 0">Each link downloads that result as it is now, with its settings in
-                the first lines.</p>
+            <h2>Current results as CSV<button type="button" class="info" id="csv-about-i" data-info="csv-about" aria-label="Information">&#xE946;</button><span id="csv-about" class="info-pop" popover="manual">Each link downloads that result as it is now, with its settings in the first lines.</span></h2>
             <div id="trace-links" class="small"></div>
         </div>
     </aside>

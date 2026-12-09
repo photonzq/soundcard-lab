@@ -1018,6 +1018,35 @@ the frequency response, the X-Y plot and the meters' trend keep their own axes.
    y unit, is 18 px on the main and generator pages and 20 px on the lock-in page; the left (60 px) and bottom (30 px)
    margins hold the tick labels and the x unit and stay.
 
+### 9.3 Descriptions behind information icons
+
+The user asked for the pages' descriptive text to sit behind an information icon, shown on hover or click, so that the
+panels show settings, values and messages and a description is read only when wanted.
+
+1. **The icon.** The browser's own button showing the Info glyph (U+E946) of the Windows icon font, Segoe Fluent Icons
+   or Segoe MDL2 Assets, as the plot panels' window buttons do; only its size is set. It sits after the panel title,
+   the folded box's summary or the line it explains.
+2. **The bubble.** The browser's own popover element (`popover="manual"`), with its default frame and colours, in the
+   small text of the type ramp, at most 340 px wide, placed below the icon, or above it where the window ends, and kept
+   inside the window. It shows while the pointer rests on the icon or on the bubble, and while the icon has the
+   keyboard focus; it goes 300 ms after the pointer leaves both, so that the pointer can move onto it and its text can
+   be selected. A click on the icon pins it until a click elsewhere, a second click on the icon, or Escape. One bubble
+   shows at a time. A click on an icon or a bubble inside a summary does not fold or unfold the box.
+3. **What goes behind an icon.** Descriptions: what a panel or box does and how its result is meant (the Files page's
+   snapshots and CSV links, the FRA's reference, what the generator's preview shows, the lock-in page's output rate,
+   output-to-input offset and feedback). In a live line the values stay in view and the explanation or the breakdown
+   goes behind the icon: the generator's measurement line keeps its window ("Measured over the newest 2.00 s of
+   output.") and explains the largest tone in its bubble; the lock-in page's loop lines keep the loop and the
+   crossover, and give the loop's parts and where the crossover comes from in theirs. Warnings, refusals, status lines
+   and instructions for the next step stay in view, such as Windows' processing of the input, "Two capture channels
+   are required." on the FRA page, and "Measure the offset to see the loop through the interface and the crossover it
+   allows." Tooltips of single controls (`title`) stay as they are.
+4. **Code.** An icon is `<button type="button" class="info" id="<bubble id>-i" data-info="<bubble id>">`, its bubble a
+   `<span class="info-pop" popover="manual">` (a span, so that it can sit inside a paragraph, a heading or a summary).
+   `header.js`, which every page loads, gives the icons their behaviour. A page whose script writes a bubble's text
+   hides the icon while there is none (`<bubble id>-i`). `frontend/checks/info_icons_check.js` checks the markup of
+   every page and the behaviour.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared

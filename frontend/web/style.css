@@ -213,6 +213,33 @@ aside {
     min-width: 28px;
 }
 
+/* Information icons (interfaces.md, Section 9.3): the browser's own button showing the Info glyph (U+E946) of the
+   same icon font, and its bubble, the browser's own popover with its default frame and colours. Only sizes and the
+   bubble's place are set (header.js places it at the icon); the bubble's text is the small text of the type ramp, in
+   the normal weight and wrapping also where it sits inside a heading or a one-line plot heading. */
+button.info {
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-size: 12px;
+    font-weight: normal;
+    line-height: 16px;
+    min-width: 24px;
+    margin-left: 4px;
+    vertical-align: baseline;
+}
+
+.info-pop {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    max-width: 340px;
+    padding: 6px 8px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: normal;
+    white-space: normal;
+    text-align: left;
+}
+
 .panel.minimized {
     flex: none;
 }
@@ -267,7 +294,7 @@ details > .form {
 .fra-outputs label { white-space: nowrap; margin-right: 6px; }  /* the stimulus outputs' tick boxes */
 .fra-settings { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .fra-settings .form { grid-template-columns: 1fr 145px; }
-.fra-main #fra-devices, .fra-main #fra-reference-help { margin-bottom: 8px; }
+.fra-main #fra-devices, .fra-main #fra-reference-warn { margin-bottom: 8px; }
 .fra-main progress { display: block; width: 100%; margin-top: 12px; }
 .fra-result-bar { display: flex; justify-content: space-between; gap: 12px; padding: 2px 4px; }
 .fra-result-bar #fra-legend { white-space: nowrap; }
@@ -391,10 +418,6 @@ main.generator > .diagram-panel {
 .wire.live {
     stroke: var(--accent-dark1);
     stroke-width: 2;
-}
-
-.preview-note {
-    margin: 0 0 4px 0;
 }
 
 /* The generator page's settings dialogs are not modal and float where the script places them. */

@@ -41,7 +41,7 @@
     </section>
     <section class="plots">
         <div class="panel plot">
-            <div class="plot-head"><h2>Output in time</h2><span id="pt-info" class="small value shrink"></span><span class="scales"><span class="scale small" title="The time span across the plot, as Time span in Preview settings"><span>x</span><button id="pv-x-dn" title="Shorter time span: the next of 1, 2, 5 times a power of ten" aria-label="Shorter time span">&minus;</button><span id="pv-x-val" class="fw" style="width: 6ch"></span><button id="pv-x-up" title="Longer time span: the next of 1, 2, 5 times a power of ten" aria-label="Longer time span">+</button></span><span class="scale small" title="The vertical range, as Vertical range in Preview settings"><span>y</span><button id="pv-y-dn" title="Smaller vertical range: the next of 1, 2, 5 times a power of ten" aria-label="Smaller vertical range">&minus;</button><span id="pv-y-val" class="fw" style="width: 9ch"></span><button id="pv-y-up" title="Larger vertical range: the next of 1, 2, 5 times a power of ten" aria-label="Larger vertical range">+</button><button id="pv-y-auto" title="The vertical range follows the trace (Auto, min/max)">Auto</button></span></span><a class="small" href="/api/trace/out_scope.csv" download title="The output's samples of the trace shown, with the settings">Save CSV</a></div>
+            <div class="plot-head"><h2>Output in time</h2><button type="button" class="info" id="pv-about-i" data-info="pv-about" aria-label="Information">&#xE946;</button><span id="pv-about" class="info-pop" popover="manual">What the engine gives the output device: the sum of the tone and the sources on each output, after the level limit.</span><span id="pt-info" class="small value shrink"></span><span class="scales"><span class="scale small" title="The time span across the plot, as Time span in Preview settings"><span>x</span><button id="pv-x-dn" title="Shorter time span: the next of 1, 2, 5 times a power of ten" aria-label="Shorter time span">&minus;</button><span id="pv-x-val" class="fw" style="width: 6ch"></span><button id="pv-x-up" title="Longer time span: the next of 1, 2, 5 times a power of ten" aria-label="Longer time span">+</button></span><span class="scale small" title="The vertical range, as Vertical range in Preview settings"><span>y</span><button id="pv-y-dn" title="Smaller vertical range: the next of 1, 2, 5 times a power of ten" aria-label="Smaller vertical range">&minus;</button><span id="pv-y-val" class="fw" style="width: 9ch"></span><button id="pv-y-up" title="Larger vertical range: the next of 1, 2, 5 times a power of ten" aria-label="Larger vertical range">+</button><button id="pv-y-auto" title="The vertical range follows the trace (Auto, min/max)">Auto</button></span></span><a class="small" href="/api/trace/out_scope.csv" download title="The output's samples of the trace shown, with the settings">Save CSV</a></div>
             <canvas id="ptime"></canvas>
         </div>
         <div class="panel plot">
@@ -49,8 +49,6 @@
             <canvas id="pfreq"></canvas>
         </div>
         <div class="panel">
-            <p class="small preview-note">What the engine gives the output device: the sum of the tone and the sources on
-                each output, after the level limit.</p>
             <details id="pv-box">
                 <summary id="pv-sum">Preview settings</summary>
                 <div class="form">
@@ -128,7 +126,7 @@
             </details>
             <div class="buttons" style="margin-top: 8px"><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
             <p class="small" data-snapshot-msg></p>
-            <p id="pv-meas-note" class="small"></p>
+            <p class="small"><span id="pv-meas-note"></span><button type="button" class="info" id="pv-meas-about-i" data-info="pv-meas-about" aria-label="Information" hidden>&#xE946;</button><span id="pv-meas-about" class="info-pop" popover="manual">The largest tone is the strongest line of the spectrum above 10 Hz, in dBFS of a sine's peak.</span></p>
             <table class="counters" id="pv-table"></table>
         </div>
     </section>
