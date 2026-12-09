@@ -3685,7 +3685,7 @@ noise; a level sweep there needs an amplitude per step in the generator and THD+
 gateway already has the tone and the measurement, needs no new engine code, and its THD+N is the main page's by
 construction. Its timing is coarser: the settling time must cover the loop through the interface, 132 to 167 ms as
 measured on this computer (Section 24.1), which the default of 300 ms does. With the default dwell of 500 ms at
-48 kHz the bins are 2 Hz apart; the live check took 0.83 s per level (Table 53), so the default 31 levels from
+48 kHz the bins are 2 Hz apart; the live check took 0.84 s per level (Table 53), so the default 31 levels from
 $-60$ to 0 dBFS take about 26 s.
 
 What the curve shows follows from a device $y = g x - c x^3$ driven at a peak amplitude $A$. With
@@ -3742,7 +3742,7 @@ white noise of $3 \times 10^{-6}$ FS rms at its input, each level measured by `f
 | `frontend/checks/fra_math_check.js` (Node) | `web/fra_math.js` on an integrator with a delay of 125 µs ($f_c = 1$ kHz, 50 points a decade from 10 Hz to 40 kHz) | Phase margin $45^\circ$ exactly; gain margin 6.0202 dB at 1999.9 Hz against 6.0206 dB at 2 kHz, within Eq. (70); the five phase crossings below 40 kHz; the same margins from the wrapped phase and from $H = -T$ unstable at $0^\circ$; the group delay exact to $3 \times 10^{-17}$ s |
 | | The same functions on a first-order low-pass and on an integrator with a resonance ($f_c = 100$ Hz, $f_n = 1$ kHz, damping 0.04) | The low-pass's delay within $1.8 \times 10^{-4}$ of $(2\pi f_p)^{-1}/(1 + (f/f_p)^2)$; three gain crossings within 0.004 Hz of the roots found by bisection and their phase margins within $0.015^\circ$, the least $-32.6^\circ$; one phase crossing at 1 kHz with a gain margin of $-1.94$ dB, an unstable loop |
 | `frontend/checks/level_sweep_check.py` | `levelsweep.py` and the gateway's sweep through stand-ins for the engine and the input | One block: the fundamental within $6 \times 10^{-6}$ dB, THD $-60.004$ dB against $-60$ dB, THD+N within 0.005 dB of Eq. (73); a device $y = 0.5x - 0.2x^3$ at 10 levels: THD within 0.0011 dB of Eq. (72), the gain within $10^{-7}$ dB; the stop at the first clipped level; Cancel and Stop output; the tone set back; the refusals |
-| `frontend/checks/fra_level_render_check.py` (Edge, engine and gateway; plays sound) | The page given the delayed integrator at 60 points from 100 Hz to 20 kHz, then a level sweep from $-50$ to $-10$ dBFS through the loudspeaker and the microphone | Phase margin $44.96^\circ$ and gain margin 6.013 dB at 1998 Hz, within Eq. (70); the group delay 125 µs; 11 levels in 9.1 s, the tone found at 9; the tone off again; no script errors |
+| `frontend/checks/fra_level_render_check.py` (Edge, engine and gateway; plays sound) | The page given the delayed integrator at 60 points from 100 Hz to 20 kHz, then a level sweep from $-50$ to $-10$ dBFS through the loudspeaker and the microphone | Phase margin $44.96^\circ$ and gain margin 6.013 dB at 1998 Hz, within Eq. (70); the group delay 125 µs; 11 levels in 9.2 s, the tone found at 9; the tone off again; no script errors |
 
 **What is not built.** The page's CSV holds one row per frequency and leaves the margins out; they are on the page
 only. The level sweep measures the raw input, not the filtered input of Section 27, at one frequency per sweep.
