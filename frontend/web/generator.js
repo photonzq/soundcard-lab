@@ -146,6 +146,8 @@ function place(e, x, y, w, h) {
     e.style.left = x + "px"; e.style.top = y + "px"; e.style.width = w + "px"; e.style.height = h + "px";
 }
 
+// One name for the tone on every page (usability review 6.2): the tone generator, the engine's tone 0, shown as tone 1
+// where a number is asked for; tones 2 to 4 are the engine's tones 1 to 3 (Section 8.5).
 const xk = i => i - SOURCES;  // the engine's tone number (1 to 3) of a row of tones 2 to 4
 const isXtone = i => i > SOURCES && i < FRA_ROW;
 const xtone = k => (state && state.tones && state.tones[k - 1]) ||
@@ -153,7 +155,7 @@ const xtone = k => (state && state.tones && state.tones[k - 1]) ||
 // The excitation as a row: its outputs are the measurement's (state.fra_out), and it plays while the measurement runs.
 const fraRecord = () => ({channels: state && state.fra_out ? state.fra_out.outputs : 1,
                           on: !!(state && state.fra_out && state.fra_out.playing)});
-const rowName = i => i === 0 ? "Tone 1" : i <= SOURCES ? `Source ${i}` : i === FRA_ROW ? "FRA excitation" :
+const rowName = i => i === 0 ? "Tone generator" : i <= SOURCES ? `Source ${i}` : i === FRA_ROW ? "FRA excitation" :
     `Tone ${xk(i) + 1}`;
 const record = i => i === 0 ? state.tone : i <= SOURCES ? state.sources[i - 1] : i === FRA_ROW ? fraRecord() :
     xtone(xk(i));
@@ -370,7 +372,7 @@ function showDiagram(m) {
     for (let i = 0; i <= LAST_ROW; i++) if (plays(i)) playing.push(rowName(i));
     // the engine's replies that say something: a refusal in the error colour, a warning in the caution colour; plain
     // confirmations ("tone set", "source off", ...) are left out (usability review 2.6)
-    const replies = [["Tone 1", m.tone.message], ...m.sources.map((s, k) => [`Source ${k + 1}`, s.message]),
+    const replies = [["Tone generator", m.tone.message], ...m.sources.map((s, k) => [`Source ${k + 1}`, s.message]),
                      ...(m.tones || []).map((t, k) => [`Tone ${k + 2}`, t.message])]
         .map(([who, text]) => [who, text, replyKind(text)]).filter(([, , kind]) => kind);
     const line = $("diag-state");
@@ -393,9 +395,10 @@ function showDiagram(m) {
         $("out-sum").textContent = `Output stream: ${m.output.device}, ${m.output.state}`;
         $("out-counters-msg").textContent = m.counters_message || "";
         const c = m.output.counters;
-        $("out-table").innerHTML = Object.keys(c).map(k =>
+        // the readouts through showIn (plot.js): a selection in them stays while values arrive (usability review 7)
+        showIn($("out-table"), Object.keys(c).map(k =>
             `<tr><td>${k.replace(/_/g, " ")}</td><td class="num">${c[k]}</td></tr>`).join("") +
-            `<tr><td>measured rate (Hz)</td><td class="num">${m.output.measured_rate_hz.toFixed(2)}</td></tr>`;
+            `<tr><td>measured rate (Hz)</td><td class="num">${m.output.measured_rate_hz.toFixed(2)}</td></tr>`);
     } else {
         $("out-sum").textContent = "Output stream: none";
         $("out-table").innerHTML = "";
@@ -435,7 +438,14 @@ function loadSource(k, fresh) {
     follow("d-period", String(s.period)); follow("d-order", s.order); follow("d-seed", s.seed);
     follow("d-ramp", s.ramp_ms); follow("d-bperiod", s.burst_period); follow("d-bon", s.burst_on);
     follow("d-tones", s.tones.map(t => t[0]).join(" "));
-    if (fresh || $("d-kind").value !== kindBefore) showFields("kind", $("d-kind").value);
+    if (fresh || $("d-kind").value !== kindBefore) kindFields();
+}
+
+// The source's fields for its kind, and its level labelled peak or rms as the kind takes it (usability review 6.3).
+function kindFields() {
+    showFields("kind", $("d-kind").value);
+    const lab = document.querySelector ? document.querySelector('label[for="d-level"]') : null;
+    if (lab) lab.textContent = sourceLevelLabel($("d-kind").value);
 }
 
 // The settings of the dialog's fields; the outputs are left out, as the diagram's crossings set them.
@@ -709,18 +719,18 @@ function showOutReadout(m) {
     const head = "<tr><th></th>" + ch.map((_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Out ${c + 1}</th>`).join("") + "</tr>";
     const row = (name, f) => `<tr><td>${name}</td>` + ch.map(x => `<td class="num">${f(x)}</td>`).join("") + "</tr>";
-    $("pv-table").innerHTML = ch.length ? head +
+    showIn($("pv-table"), ch.length ? head +
         row("RMS (dBFS)", x => cell(x.rms_dbfs, 2)) + row("Peak (FS)", x => cell(x.peak, 4)) +
         row("Crest factor", x => cell(x.crest, 3)) + row("DC (FS)", x => cell(x.mean, 5)) +
         row("Frequency (Hz)", x => cell(x.freq_hz, 2)) + row("Largest tone (Hz)", x => cell(x.tone_hz, 2)) +
-        row("Largest tone (dBFS)", x => cell(x.tone_dbfs, 2)) : "";
-    $("pv-meas-note").innerHTML = ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output; the ` +
-        "largest tone is the strongest line of the spectrum above 10 Hz, in dBFS of a sine's peak." : "";
+        row("Largest tone (dBFS)", x => cell(x.tone_dbfs, 2)) : "");
+    showIn($("pv-meas-note"), ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output; the ` +
+        "largest tone is the strongest line of the spectrum above 10 Hz, in dBFS of a sine's peak." : "");
     let ti = $("pv-trig").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
     if (m.missed_frames) ti += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
-    $("pt-info").innerHTML = ti;
-    if (m.bin_hz) $("pf-info").innerHTML = `bin width ${m.bin_hz.toFixed(3)} Hz, ${fnum(m.segments, 6, 0, false)} FFT ` +
-        "frames averaged";
+    showIn($("pt-info"), ti);
+    if (m.bin_hz) showIn($("pf-info"), `bin width ${m.bin_hz.toFixed(3)} Hz, ${fnum(m.segments, 6, 0, false)} FFT ` +
+        "frames averaged");
 }
 
 // ---- messages ------------------------------------------------------------------------------------------------------
@@ -793,7 +803,7 @@ function connect() {
 // ---- controls ------------------------------------------------------------------------------------------------------
 
 $("out-counters-reset").addEventListener("click", () => send({type: "counters", action: "reset", streams: "output"}));
-$("d-kind").addEventListener("change", () => { showFields("kind", $("d-kind").value); send(dialogMessage()); });
+$("d-kind").addEventListener("change", () => { kindFields(); send(dialogMessage()); });
 // A changed setting goes to the gateway at once: a source that plays changes (with a cross-fade); one that does not
 // keeps it for its next start, and the diagram shows it.
 ["d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-tones", "d-level", "d-value", "d-duty",
@@ -807,9 +817,13 @@ $("d-start").addEventListener("click", () => {
 });
 $("d-burst").addEventListener("click", () => { if (dialogOk()) send(Object.assign(dialogMessage(), {burst: true})); });
 $("d-close").addEventListener("click", () => $("src-dialog").close());
-["src-dialog", "tone-dialog"].forEach(id => $(id).addEventListener("keydown", e => {
-    if (e.key === "Escape") $(id).close();  // a dialog that is not modal has no Escape of its own
-}));
+// A dialog that is not modal has no Escape of its own: Escape anywhere on the page shuts the open one, also when the
+// focus has gone back to the diagram or the preview (usability review 9). An Escape that closes a dropdown list or
+// that a field used first does not.
+document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    for (const id of ["src-dialog", "tone-dialog"]) if ($(id).open) $(id).close();
+});
 $("src-dialog").addEventListener("close", () => { editing = null; });
 ["t-freq", "t-level", "t-lock-bin"].forEach(id => $(id).addEventListener("change", () => send(toneMessage())));
 $("t-start").addEventListener("click", () => send(toneMessage({on: !curTone().on})));
@@ -841,7 +855,7 @@ if (typeof sessionStorage !== "undefined") {
     });
 }
 
-showFields("kind", $("d-kind").value);
+kindFields();
 previewFields();
 buildDiagram(0);
 connect();

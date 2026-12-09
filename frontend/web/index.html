@@ -51,11 +51,12 @@
                 <select id="in-device"></select>
                 <label for="in-mode">Mode</label>
                 <select id="in-mode">
-                    <option value="raw">Shared, raw</option>
-                    <option value="default">Shared, Windows&rsquo; processing</option>
-                    <option value="exclusive">Exclusive</option>
+                    <option value="raw" title="Shared with other programs, with Windows' processing (effects) bypassed">Shared, raw</option>
+                    <option value="default" title="Shared with other programs, through the effects Windows applies to the device">Shared, Windows&rsquo; processing</option>
+                    <option value="exclusive" title="This program alone uses the device, without Windows' mixing or effects">Exclusive</option>
                 </select>
             </div>
+            <p id="in-line" class="small value"></p>
             <p id="proc-line" class="small"></p>
             <div id="proc-warning" class="proc-warning" hidden>
                 <p id="proc-effects" class="small"></p>
@@ -102,12 +103,12 @@
                     <label><input type="checkbox" id="show-spectrogram" checked data-persist> Spectrogram</label>
                 </span>
                 <label for="xaxis">Frequency axis</label>
-                <select id="xaxis">
+                <select id="xaxis" data-persist>
                     <option value="log" selected>Logarithmic</option>
                     <option value="lin">Linear</option>
                 </select>
             </div>
-            <div class="buttons"><button id="run">Hold</button><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
+            <div class="buttons"><button id="run" title="Freezes the scope, the spectrum and the spectrogram on this page; the engine goes on measuring">Hold plots</button><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
             <p class="small" data-snapshot-msg></p>
             </details>
         </div>
@@ -129,7 +130,7 @@
                     <option value="1">1 s</option>
                 </select>
                 <label for="vrange">Vertical range</label>
-                <select id="vrange">
+                <select id="vrange" data-persist>
                     <option value="auto">Auto (min/max)</option>
                     <option value="1" selected>±1 FS</option>
                     <option value="0.5">±0.5 FS</option>
@@ -165,8 +166,8 @@
                 </select>
                 <label for="tlevel" data-trig="edge pulse">Trigger level (FS)</label>
                 <input id="tlevel" data-trig="edge pulse" type="number" min="-1" max="1" step="0.001" value="0.000">
-                <label for="thyst" data-trig="edge window pulse">Hysteresis (FS)</label>
-                <input id="thyst" data-trig="edge window pulse" type="number" min="0" max="1" step="0.001" value="0">
+                <label for="thyst" data-trig="edge window pulse" title="The signal must first come back this far past the level before the next crossing counts, so that noise on a slow edge does not trigger again and again">Hysteresis (FS)</label>
+                <input id="thyst" data-trig="edge window pulse" type="number" min="0" max="1" step="0.001" value="0.000">
                 <label for="twlow" data-trig="window">Window low (FS)</label>
                 <input id="twlow" data-trig="window" type="number" min="-1" max="1" step="0.001" value="-0.500">
                 <label for="twhigh" data-trig="window">Window high (FS)</label>
@@ -192,14 +193,17 @@
                 <input id="tpmin" data-trig="pulse" type="number" min="0" step="any" value="1">
                 <label for="tpmax" data-trig="pulse">Maximum width (ms)</label>
                 <input id="tpmax" data-trig="pulse" type="number" min="0" step="any" value="2">
-                <label for="tgtone" data-trig="generator">Tone</label>
+                <label for="tgtone" data-trig="generator" title="The engine's tones: tone 1 is the tone generator of these pages; tones 2 to 4 are left for other programs that drive the engine">Tone</label>
                 <select id="tgtone" data-trig="generator">
-                    <option value="0" selected>Tone generator (tone 0)</option>
+                    <option value="0" selected>Tone 1 (the tone generator)</option>
+                    <option value="1">Tone 2 (other programs)</option>
+                    <option value="2">Tone 3 (other programs)</option>
+                    <option value="3">Tone 4 (other programs)</option>
                 </select>
                 <label for="tgphase" data-trig="generator">Trigger phase (degrees)</label>
                 <input id="tgphase" data-trig="generator" type="number" min="0" max="360" step="any" value="0">
                 <label for="tdelta" data-trig="generator" title="The offset shared with the Lock-in page, where it can be measured">Output-to-input offset (frames)</label>
-                <input id="tdelta" data-trig="generator" type="number" step="any" value="0">
+                <input id="tdelta" data-trig="generator" type="number" step="any" value="0" title="The offset between the output's and the input's frame numbers, shared with the Lock-in page, where it can be measured">
                 <label for="tpos">Trigger position</label>
                 <select id="tpos">
                     <option value="0">0 % (left edge)</option>
@@ -210,11 +214,11 @@
                     <option value="0.9">90 %</option>
                     <option value="1">100 % (right edge)</option>
                 </select>
-                <label for="tholdoff">Holdoff (ms)</label>
+                <label for="tholdoff" title="After a trigger, crossings within this time are ignored">Holdoff (ms)</label>
                 <input id="tholdoff" type="number" min="0" max="1000" step="any" value="0">
             </div>
             <div class="buttons">
-                <button id="scope-run">Stop</button><button id="scope-single">Single</button>
+                <button id="scope-run">Stop scope</button><button id="scope-single" title="Takes one triggered trace and stops">Single trace</button>
             </div>
             <p id="scope-state" class="small value"></p>
             <p id="scope-msg" class="small" hidden></p>
@@ -253,27 +257,27 @@
                     <option value="0.875">87.5 %</option>
                 </select>
                 <label for="ybottom">Bottom of the scale</label>
-                <select id="ybottom">
-                    <option value="-200">−200 dBFS</option>
-                    <option value="-180">−180 dBFS</option>
-                    <option value="-160" selected>−160 dBFS</option>
-                    <option value="-140">−140 dBFS</option>
-                    <option value="-120">−120 dBFS</option>
-                    <option value="-100">−100 dBFS</option>
-                    <option value="-80">−80 dBFS</option>
-                    <option value="-60">−60 dBFS</option>
+                <select id="ybottom" data-persist>
+                    <option value="-200">-200 dBFS</option>
+                    <option value="-180">-180 dBFS</option>
+                    <option value="-160" selected>-160 dBFS</option>
+                    <option value="-140">-140 dBFS</option>
+                    <option value="-120">-120 dBFS</option>
+                    <option value="-100">-100 dBFS</option>
+                    <option value="-80">-80 dBFS</option>
+                    <option value="-60">-60 dBFS</option>
                 </select>
-                <label for="rta-on">Octave bands (RTA)</label>
-                <input id="rta-on" type="checkbox">
+                <label for="rta-on" title="Sums the spectrum into fractional-octave bands (IEC 61260-1, base 10) and draws them as bars over it, as a real-time analyser shows them">Octave bands (RTA)</label>
+                <input id="rta-on" type="checkbox" data-persist>
                 <label for="rta-bands" data-rta="on">Resolution</label>
-                <select id="rta-bands" data-rta="on">
+                <select id="rta-bands" data-rta="on" data-persist>
                     <option value="1">1/1 octave</option>
                     <option value="3" selected>1/3 octave</option>
                     <option value="6">1/6 octave</option>
                     <option value="12">1/12 octave</option>
                     <option value="24">1/24 octave</option>
                 </select>
-                <label for="spec-triggered">Trigger with scope</label>
+                <label for="spec-triggered" title="Each FFT frame starts at the scope's trigger, one frame per trigger, so that a repeating event is analysed from the same point; off, the frames follow each other with the overlap">Trigger with scope</label>
                 <input id="spec-triggered" type="checkbox">
             </div>
             <details id="avg-box">
@@ -294,7 +298,7 @@
                     <label for="avg-seconds" data-avglen="seconds">Duration (s)</label>
                     <input id="avg-seconds" data-avglen="seconds" type="number" min="0.001" step="any" value="1">
                 </div>
-                <div class="buttons"><button id="avg-restart">Restart</button><button id="avg-hold">Stop</button></div>
+                <div class="buttons"><button id="avg-restart" title="Drops the average and starts it again">Restart averaging</button><button id="avg-hold" title="Stop: adds no more FFT frames and keeps the average; Continue: adds them again">Stop averaging</button></div>
                 <p id="avg-state" class="small value"></p>
             </details>
             <details id="cross-box">
@@ -303,8 +307,8 @@
                     <label for="cross">Form</label>
                     <select id="cross">
                         <option value="off" selected>Off</option>
-                        <option value="real">Real part (preferred)</option>
-                        <option value="magnitude">Magnitude</option>
+                        <option value="real" title="The real part of the averaged cross-spectrum, which the noise the two channels do not share does not bias; it assumes the common signal arrives in phase on both">Real part (preferred)</option>
+                        <option value="magnitude" title="The magnitude of the averaged cross-spectrum, never negative, but with the residue of the uncorrelated noise as a bias">Magnitude</option>
                     </select>
                     <label for="cross-a" data-crosson="on">Channels</label>
                     <span class="pair" data-crosson="on"><select id="cross-a"></select> and <select id="cross-b"></select></span>
@@ -345,12 +349,12 @@
                     <option value="0.875">87.5 %</option>
                 </select>
                 <label for="sg-orient">Orientation</label>
-                <select id="sg-orient">
+                <select id="sg-orient" data-persist>
                     <option value="waterfall" selected>Waterfall (time down)</option>
                     <option value="classic">Classic (time across)</option>
                 </select>
                 <label for="sg-history">History</label>
-                <select id="sg-history">
+                <select id="sg-history" data-persist>
                     <option value="5">5 s</option>
                     <option value="10" selected>10 s</option>
                     <option value="20">20 s</option>
@@ -358,28 +362,28 @@
                     <option value="60">60 s</option>
                 </select>
                 <label for="sg-cmap">Colour map</label>
-                <select id="sg-cmap">
+                <select id="sg-cmap" data-persist>
                     <option value="viridis" selected>viridis</option>
                     <option value="magma">magma</option>
                     <option value="inferno">inferno</option>
                     <option value="cividis">cividis</option>
                 </select>
                 <label for="sg-top">Top of the colour scale</label>
-                <select id="sg-top">
+                <select id="sg-top" data-persist>
                     <option value="0" selected>0 dBFS</option>
-                    <option value="-20">−20 dBFS</option>
-                    <option value="-40">−40 dBFS</option>
-                    <option value="-60">−60 dBFS</option>
+                    <option value="-20">-20 dBFS</option>
+                    <option value="-40">-40 dBFS</option>
+                    <option value="-60">-60 dBFS</option>
                 </select>
                 <label for="sg-bottom">Bottom of the colour scale</label>
-                <select id="sg-bottom">
-                    <option value="-200">−200 dBFS</option>
-                    <option value="-180">−180 dBFS</option>
-                    <option value="-160">−160 dBFS</option>
-                    <option value="-140" selected>−140 dBFS</option>
-                    <option value="-120">−120 dBFS</option>
-                    <option value="-100">−100 dBFS</option>
-                    <option value="-80">−80 dBFS</option>
+                <select id="sg-bottom" data-persist>
+                    <option value="-200">-200 dBFS</option>
+                    <option value="-180">-180 dBFS</option>
+                    <option value="-160">-160 dBFS</option>
+                    <option value="-140" selected>-140 dBFS</option>
+                    <option value="-120">-120 dBFS</option>
+                    <option value="-100">-100 dBFS</option>
+                    <option value="-80">-80 dBFS</option>
                 </select>
             </div>
             </details>
@@ -408,18 +412,18 @@
         </div>
         <div class="panel">
             <details class="panel-fold" id="fold-tone">
-            <summary><h2>Tone generator</h2> <span id="sum-tone" class="small"></span></summary>
+            <summary><h2>Tone generator</h2> <span class="small">(tone 1)</span> <span id="sum-tone" class="small"></span></summary>
             <div class="form">
                 <label for="freq">Frequency (Hz)</label>
                 <input id="freq" type="number" min="1" step="any" value="1000">
-                <label for="tone-lock-bin">Lock to FFT bin</label>
+                <label for="tone-lock-bin" title="Plays the centre of the main page's spectrum bin nearest to the frequency asked for, so that a rectangular window shows the tone without leakage. The bin follows the FFT length of the Spectrum panel on the main page, not the generator preview's.">Lock to a spectrum bin</label>
                 <input id="tone-lock-bin" type="checkbox">
-                <label for="level">Level (dBFS)</label>
+                <label for="level" title="The peak amplitude in dB relative to full scale; a full-scale sine is 0 dBFS">Peak level (dBFS)</label>
                 <input id="level" type="number" max="0" step="0.5" value="-20">
                 <span>Outputs</span>
                 <span id="outs" class="small">no output stream</span>
             </div>
-            <div class="buttons"><button id="tone-toggle">Start</button></div>
+            <div class="buttons"><button id="tone-toggle">Start tone</button></div>
             <p id="tone-msg" class="small"></p>
             <p id="tone-state" class="small value"></p>
             </details>
@@ -484,7 +488,7 @@
                 <input id="src-freq2" data-kind="sweep periodic" type="number" min="0" step="any" value="10000">
                 <label for="src-tones" data-kind="multitone">Tones (Hz)</label>
                 <input id="src-tones" data-kind="multitone" type="text" value="1000 3000">
-                <label for="src-level" data-kind="wave white pink sweep periodic multitone mls">Level (dBFS)</label>
+                <label for="src-level" data-kind="wave white pink sweep periodic multitone mls">Peak level (dBFS)</label>
                 <input id="src-level" data-kind="wave white pink sweep periodic multitone mls" type="number" max="0"
                        step="0.5" value="-20">
                 <label for="src-value" data-kind="dc">Value (FS)</label>
@@ -519,7 +523,7 @@
                 <span>Outputs</span>
                 <span id="src-outs" class="small">no output stream</span>
             </div>
-            <div class="buttons"><button id="src-start">Start</button></div>
+            <div class="buttons"><button id="src-start">Start source 1</button></div>
             <p id="src-msg" class="small"></p>
             <details id="src-bursts">
                 <summary id="src-bursts-sum">Bursts: off</summary>

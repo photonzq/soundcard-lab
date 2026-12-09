@@ -64,6 +64,36 @@ function scopeAutoRange(frame) {
     return niceRange(lo, hi, 8, scopeAuto);  // 8 grid steps, as drawScope draws them
 }
 
+// The trigger level's decimals (the owner's decision, usability review 9): they follow the vertical range in force,
+// so that half the range holds at least a thousand steps: 3 decimals on +-1 FS, 4 on +-0.5 to +-0.1, 5 on +-0.05
+// and +-0.01, 6 on +-0.001, at most 7. A value set more finely keeps its own decimals, so that showing it never
+// rounds a setting. The range is the Vertical range chosen, or with Auto the range last drawn.
+function levelRange() {
+    const v = parseFloat($("vrange").value);
+    return v > 0 ? v : (lastScopeY.ymax - lastScopeY.ymin) / 2;
+}
+
+function rangeDecimals() {
+    return Math.min(7, Math.max(3, Math.ceil(3 - Math.log10(levelRange()) - 1e-9)));
+}
+
+// the fewest decimals (up to 7) that give v back, allowing for a value that went through single precision
+function valueDecimals(v) {
+    for (let k = 0; k < 7; k++) if (Math.abs(v - Math.round(v * 10 ** k) / 10 ** k) < 5e-9 + 1e-7 * Math.abs(v)) return k;
+    return 7;
+}
+
+const levelDecimals = v => Math.max(rangeDecimals(), Number.isFinite(v) ? valueDecimals(v) : 0);
+const levelText = v => fixedText(v, levelDecimals(v));
+
+// The fields' step, so that their arrows move by one shown digit and the browser takes the value shown as valid.
+function levelSteps() {
+    for (const id of ["tlevel", "twlow", "twhigh", "thyst"]) {
+        const step = String(10 ** -levelDecimals(num(id, 0)));
+        if ($(id).step !== step) $(id).step = step;
+    }
+}
+
 function drawScope() {
     const P = scopePlot, c = P.ctx;
     refreshScopeX(); refreshScopeY();  // the heading stays in step with the side panel, the plot minimized or not
@@ -71,6 +101,7 @@ function drawScope() {
     P.begin();
     const {ymin, ymax} = scopeYBounds(scopeFrame);
     lastScopeY = {ymin, ymax};
+    levelSteps();
     const span = parseFloat($("span").value);
     const x0 = scopeFrame ? scopeFrame.x0 : -parseFloat($("tpos").value) * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
@@ -121,6 +152,7 @@ function drawScope() {
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
     scopeCursor();
     if (!scopeFrame) P.message("no data");
+    if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(xUnit, "FS");
 }
@@ -192,6 +224,7 @@ function drawSpectrum() {
     P.unclip();
     specCursor();
     if (!specFrame) P.message("no data");
+    if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame("Hz", "dBFS");
 }
@@ -368,6 +401,7 @@ function drawSpectrogram() {
     }
     sgCursor();
     if (sg.count === 0) P.message("no data");
+    if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     if (waterfall) P.frame("Hz", "s");
     else P.frame("s", "Hz");
@@ -496,13 +530,13 @@ function followScopeFields(m) {
     follow("span", String(sc.span)); follow("tmode", sc.mode); follow("tslope", sc.slope);
     follow("tpos", String(sc.position)); follow("tholdoff", +(sc.holdoff * 1000).toFixed(6));
     const typeBefore = $("ttype").value;
-    follow("ttype", sc.type); follow("thyst", sc.hysteresis); follow("twwhen", sc.window_when);
+    follow("ttype", sc.type); follow("thyst", levelText(sc.hysteresis)); follow("twwhen", sc.window_when);
     follow("tpneg", sc.pulse_negative ? "1" : "0"); follow("tpcond", sc.pulse_condition);
     follow("tpmin", +(sc.width_min * 1000).toFixed(6)); follow("tpmax", +(sc.width_max * 1000).toFixed(6));
     follow("tgtone", String(sc.gen_tone)); follow("tgphase", sc.gen_phase_deg);
     if (!dragTrig) {
-        follow("tlevel", fixedText(sc.level, 3));
-        follow("twlow", fixedText(sc.low, 3)); follow("twhigh", fixedText(sc.high, 3));
+        follow("tlevel", levelText(sc.level));
+        follow("twlow", levelText(sc.low)); follow("twhigh", levelText(sc.high));
     }
     if ($("ttype").value !== typeBefore) triggerFields();
     follow("nfft", String(sp.nfft)); follow("window", sp.window); follow("overlap", String(sp.overlap));
@@ -564,6 +598,7 @@ const AVG_TEXT = {"linear:unbounded": "linear, until stopped", "linear:count": "
                   "exponential:seconds": "exponential", "peak:unbounded": "peak hold",
                   "none:unbounded": "latest FFT frame only"};
 let lastHold = false;  // from the newest readout: Stop and Continue share one button
+let lastSegments = 0;  // FFT frames in the spectrum's average, which an input reopening restarts
 
 function averagingInputs() {
     const [average, lengthBy] = $("avg").value.split(":");
@@ -577,6 +612,9 @@ function averagingInputs() {
 function crossFields(extra) {
     const form = $("cross").value, on = form !== "off";
     showFields("crosson", on ? "on" : "");
+    // each list offers every channel but the one chosen in the other: a channel with itself is its own spectrum
+    for (const [id, other] of [["cross-a", "cross-b"], ["cross-b", "cross-a"]])
+        for (const o of $(id).options || []) o.disabled = o.value === $(other).value;
     const a = parseInt($("cross-a").value || "0", 10) + 1, b = parseInt($("cross-b").value || "1", 10) + 1;
     $("cross-sum").textContent = on ?
         `Cross-spectrum: ${form === "real" ? "real part" : "magnitude"}, channels ${a} and ${b}${extra || ""}` :
@@ -691,7 +729,14 @@ function followSource(k, fresh) {
     follow("src-ramp", s.ramp_ms); follow("src-bperiod", s.burst_period); follow("src-bon", s.burst_on);
     follow("src-tones", s.tones.map(t => t[0]).join(" "));
     followMask("src-outs", s.channels || 0);
-    if (fresh || $("src-kind").value !== kindBefore) showFields("kind", $("src-kind").value);
+    if (fresh || $("src-kind").value !== kindBefore) kindFields();
+}
+
+// The source's fields for its kind, and its level labelled peak or rms as the kind takes it (usability review 6.3).
+function kindFields() {
+    showFields("kind", $("src-kind").value);
+    const lab = document.querySelector ? document.querySelector('label[for="src-level"]') : null;
+    if (lab) lab.textContent = sourceLevelLabel($("src-kind").value);
 }
 
 function maskOf(boxId) {
@@ -799,7 +844,7 @@ function setOutputs(n) {
 function streamText(s, title) {
     if (!s) return `<div>${title}: none</div>`;
     return `<div>${title}: ${esc(s.device)}<br>${s.rate} Hz, ${s.channels} channels, ${s.format}, ${s.share_mode}, ` +
-           `${s.wait_mode}-driven, buffer ${s.buffer_frames} frames, measured ${s.measured_rate_hz.toFixed(2)} Hz, ` +
+           `${s.wait_mode}-driven, buffer ${s.buffer_frames} frames, measured ${fnum(s.measured_rate_hz, 6, 2, false)} Hz, ` +
            `${s.state}</div>`;
 }
 
@@ -886,6 +931,9 @@ function showDevices(m) {
         const p = m.input.processing;
         const mode = m.input.share_mode === "exclusive" ? "exclusive" : (p && p.raw_active ? "raw" : "default");
         if (document.activeElement !== $("in-mode")) $("in-mode").value = mode;
+        // the stream's rate, channels and format, as the Output panel gives them (interfaces.md, Section 17.6)
+        $("in-line").textContent = `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}, ` +
+            `${m.input.share_mode} mode.`;
         // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a format.
         for (const o of $("in-mode").options) {
             if (o.value === "raw") o.disabled = !!(p && !p.raw_supported && m.input.share_mode !== "exclusive");
@@ -918,7 +966,23 @@ function sendOutput() {
     send({type: "output", mode: $("out-mode").value, device: $("out-device").value});
 }
 
+// Reopening the input (a new device or mode) restarts the spectrum's average and empties the spectrogram, so the page
+// asks first when either holds something, naming it (usability review 5.3); the gateway reports "reopening the input"
+// until the engine answers.
+function reopenInput(action, device) {
+    const lost = [];
+    if (lastSegments > 1) lost.push(`the average of ${lastSegments} FFT frames`);
+    if (sg.count > 0 && $("show-spectrogram").checked) lost.push("the spectrogram's history");
+    if (lost.length && !confirm(`Reopening the input restarts ${lost.join(" and ")}. Reopen it?`)) {
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        showDevices(state);  // back to the device and mode in use
+        return;
+    }
+    send(device === undefined ? {type: "input", action} : {type: "input", action, device});
+}
+
 function sendInput(action) {
+    if (action === "raw" || action === "default" || action === "exclusive") return reopenInput(action);
     if (action === "sysfx_off") {
         const dev = state && state.input ? state.input.device : "this device";
         if (!confirm(`Switch off Windows' audio enhancements for ${dev}?\n\nThis changes a Windows setting that ` +
@@ -968,13 +1032,13 @@ function showState(m) {
     if (!synced) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;
-        $("tlevel").value = fixedText(m.scope.level, 3);
+        $("tlevel").value = levelText(m.scope.level);
         $("tslope").value = m.scope.slope;
         $("tpos").value = String(m.scope.position);
         $("tholdoff").value = m.scope.holdoff * 1000;
         $("ttype").value = m.scope.type;
-        $("thyst").value = m.scope.hysteresis;
-        $("twlow").value = fixedText(m.scope.low, 3); $("twhigh").value = fixedText(m.scope.high, 3); $("twwhen").value = m.scope.window_when;
+        $("thyst").value = levelText(m.scope.hysteresis);
+        $("twlow").value = levelText(m.scope.low); $("twhigh").value = levelText(m.scope.high); $("twwhen").value = m.scope.window_when;
         $("tpneg").value = m.scope.pulse_negative ? "1" : "0"; $("tpcond").value = m.scope.pulse_condition;
         $("tpmin").value = m.scope.width_min * 1000; $("tpmax").value = m.scope.width_max * 1000;
         $("tgtone").value = String(m.scope.gen_tone); $("tgphase").value = m.scope.gen_phase_deg;
@@ -994,12 +1058,15 @@ function showState(m) {
         $("sg-nfft").value = String(m.spectrogram.nfft);
         $("sg-window").value = m.spectrogram.window;
         $("sg-overlap").value = String(m.spectrogram.overlap);
-        $("run").textContent = m.running ? "Hold" : "Run";
         synced = true;
         sendScope();
         sendViews();
     }
     else followScopeFields(m);
+    if ($("run").textContent !== HOLD_TEXT[m.running !== false]) {
+        $("run").textContent = HOLD_TEXT[m.running !== false];
+        requestDraw();  // the plots' "held" mark
+    }
     showReply("scope-msg", m.scope.message);
     showReply("spec-msg", m.spectrum.message);
     const nin = m.input ? m.input.channels : 0;
@@ -1026,19 +1093,19 @@ function showState(m) {
     if (m.sources[k].message) ss += ` Source ${k + 1}: ${m.sources[k].message}.`;
     $("src-state").textContent = ss;
     const cur = m.sources[k];
-    $("src-start").textContent = cur.on || cur.playing ? "Stop" : "Start";
+    $("src-start").textContent = `${cur.on || cur.playing ? "Stop" : "Start"} source ${k + 1}`;
     $("src-bursts-sum").textContent = cur.burst_period > 0 ?
         `Bursts: ${cur.burst_on} s on every ${cur.burst_period} s` : "Bursts: off";
     $("m-sum").textContent = `Band: ${m.measure.f_lo} to ${m.measure.f_hi} Hz, ${m.measure.harmonics} harmonics`;
-    $("scope-run").textContent = m.scope.run_state === "running" ? "Stop" : "Run";
+    $("scope-run").textContent = m.scope.run_state === "running" ? "Stop scope" : "Run scope";
     const t = m.tone;
     const freqLabel = (t.lock_fft_bin && t.fft_bin != null) ? `${t.freq_hz.toFixed(3)} Hz (bin ${t.fft_bin})` : `${t.freq_hz} Hz`;
     let ts = t.on ? `Playing ${freqLabel} at ${t.applied_dbfs !== null ? t.applied_dbfs.toFixed(1) : t.dbfs} dBFS`
                   : (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${t.freq_hz.toFixed(3)} Hz)` : "Off");
     if (t.message) ts += ` (${esc(t.message)})`;
-    $("tone-state").innerHTML = ts;
+    showIn($("tone-state"), ts);
     $("tone-state").className = t.on ? "small accent-text" : "small";
-    $("tone-toggle").textContent = t.on ? "Stop" : "Start";
+    $("tone-toggle").textContent = t.on ? "Stop tone" : "Start tone";
     let e = "";
     if (m.engine) e += `<div>Engine process ${m.engine.pid}; scope and spectrum computed by ` +
                        `${m.engine_live ? "the engine" : "the gateway's reference code (the engine publishes no results)"}</div>`;
@@ -1046,19 +1113,19 @@ function showState(m) {
     if (m.input) {
         const rows = Object.entries(m.input.counters).filter(([k, v]) => v !== 0 && k !== "packets")
             .map(([k, v]) => `<tr><td>${k.replace(/_/g, " ")}</td><td class="num">${v}</td></tr>`).join("");
-        e += `<div>Input packets: ${m.input.counters.packets}</div>`;
+        e += `<div>Input packets: ${fnum(m.input.counters.packets, 10, 0, false)}</div>`;
         if (rows) e += `<table class="counters">${rows}</table>`;
     }
     if (m.last_error) e += `<div class="status-error">${esc(m.last_error)}</div>`;
     e += `<div>Accent colour from ${m.accent_source === "UISettings" ? "Windows settings" : "the fallback value"}</div>`;
-    $("engine").innerHTML = e;
+    showIn($("engine"), e);
     $("counters-msg").textContent = m.counters_message || "";
     showProcessing(m);
     showDevices(m);
     showSummaries(m);
-    $("events").innerHTML = m.events.length ? m.events.slice().reverse().map(ev =>
+    showIn($("events"), m.events.length ? m.events.slice().reverse().map(ev =>
         `<div>${ev.number}: ${esc(ev.name)}, stream ${ev.stream}, index ${ev.index}` +
-        (ev.arg0 ? `, ${ev.arg0}` : "") + `</div>`).join("") : "none";
+        (ev.arg0 ? `, ${ev.arg0}` : "") + `</div>`).join("") : "none");
     $("spec-triggered").checked = !!m.spectrum.triggered;
     updateSpecInfo();
     requestDraw();
@@ -1069,19 +1136,20 @@ function showReadout(m) {
     if (staleSince) checkStale();
     const bin = state && state.spectrum.bin_hz ? state.spectrum.bin_hz : 1;
     const dec = Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(bin))));
-    $("peaks").innerHTML = m.peaks.map(p =>
+    showIn($("peaks"), m.peaks.map(p =>
         `<p><span style="color: var(${TRACES[p.channel % TRACES.length]})">Channel ${p.channel + 1}</span>: largest ` +
-        `tone ${fnum(p.freq_hz, 5, dec, false)} Hz, ${fnum(p.level_dbfs, 3, 2, true)} dBFS</p>`).join("");
+        `tone ${fnum(p.freq_hz, 5, dec, false)} Hz, ${fnum(p.level_dbfs, 3, 2, true)} dBFS</p>`).join(""));
     let si;
     if (m.run_state === "stopped") si = "stopped";
     else if (m.run_state === "armed") si = "single: waiting for a trigger";
     else si = $("tmode").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
     if (m.missed_frames) si += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
-    $("scope-info").innerHTML = si;
+    showIn($("scope-info"), si);
     // Averaging and, with the cross-spectrum on, how far noise the two channels do not share has gone down. The counts
     // and seconds sit in fixed-width boxes (interfaces.md, Section 9).
     const sp = state ? state.spectrum : null;
     if (!sp) return;
+    lastSegments = sp.average === "none" ? 0 : (m.segments || 0);
     // The boxes are as wide as the target count (4 digits without one), so that the sentence has no wide gaps; the
     // folded box's summary line, in the system font, gets the same text without boxes.
     const cw = m.target > 0 ? String(Math.round(m.target)).length : 4;
@@ -1098,10 +1166,10 @@ function showReadout(m) {
         return t;
     };
     const as = avgText((v, int, dec) => fnum(v, int, dec, false)), plain = avgText((v, int, dec) => fixedText(v, dec));
-    $("avg-state").innerHTML = as;
+    showIn($("avg-state"), as);
     $("avg-sum").textContent = "Averaging: " + plain.replace(/^Linear: /, "linear, ").replace(/^./, ch => ch.toLowerCase());
     lastHold = !!m.hold;
-    $("avg-hold").textContent = lastHold ? "Continue" : "Stop";
+    $("avg-hold").textContent = lastHold ? "Continue averaging" : "Stop averaging";
     $("avg-hold").hidden = !!m.complete;  // a complete average takes no more segments: only Restart applies
     let ci = "";
     const nSeg = m.segments, nTarget = m.target;
@@ -1114,7 +1182,7 @@ function showReadout(m) {
              `own floor after ${fnum(mEq, 6, 0, false)} FFT frames (5 dB for every tenfold more; a little less with ` +
              `overlapping segments). Noise they share stays.`;
     }
-    $("cross-info").innerHTML = ci;
+    showIn($("cross-info"), ci);
     if (ci) {
         crossFields(`; uncorrelated noise about ${(5 * Math.log10(mEq)).toFixed(1)} dB down`);
     }
@@ -1147,15 +1215,19 @@ function showMeasurements(m) {
     const row = (name, list, f) => `<tr><td>${name}</td>` + Array.from({length: n}, (_, c) =>
         `<td class="num">${list[c] ? f(list[c]) : "-"}</td>`).join("") + "</tr>";
     const w = ms.waveform;
-    $("m-wave").innerHTML = w.length ? head +
+    showIn($("m-wave"), w.length ? head +
         row("DC (FS)", w, x => cell(x.mean, 5)) + row("RMS (FS)", w, x => cell(x.rms, 5)) +
         row("RMS (dBFS)", w, x => cell(x.rms_dbfs, 2)) + row("AC RMS (FS)", w, x => cell(x.ac_rms, 5)) +
         row("Maximum (FS)", w, x => cell(x.max, 4)) + row("Minimum (FS)", w, x => cell(x.min, 4)) +
         row("Peak to peak (FS)", w, x => cell(x.pp, 4)) + row("Crest factor", w, x => cell(x.crest, 3)) +
-        row("Frequency (Hz)", w, x => cell(x.freq_hz, 2)) : "";
+        row("Frequency (Hz)", w, x => cell(x.freq_hz, 2)) : "");
     const sp = ms.spectrum;
     const h = k => x => { const e = x.harmonics.find(y => y.n === k); return e ? cell(e.dbc, 1) : "-"; };
-    $("m-spec").innerHTML = sp.length ? head +
+    // a row per harmonic the measurement reports, 2 up to the Harmonics setting (usability review 9), not 2 to 5
+    const nh = Math.max(1, ...sp.filter(x => x).map(x => Math.max(1, ...x.harmonics.map(y => y.n))));
+    let harmonicRows = "";
+    for (let k = 2; k <= nh; k++) harmonicRows += row(`Harmonic ${k} (dBc)`, sp, h(k));
+    showIn($("m-spec"), sp.length ? head +
         row("Fundamental (Hz)", sp, x => cell(x.f1_hz, 3)) + row("Level (dBFS)", sp, x => cell(x.level_dbfs, 2)) +
         row("THD (%)", sp, x => cell(x.thd_pct, 4)) + row("THD (dB)", sp, x => cell(x.thd_db, 1)) +
         row("THD+N (%)", sp, x => cell(x.thdn_pct, 4)) + row("THD+N (dB)", sp, x => cell(x.thdn_db, 1)) +
@@ -1167,14 +1239,14 @@ function showMeasurements(m) {
         (sp.some(x => x && x.dynamic_range_db != null) ?
             row("Dynamic range, tone at -60 dBFS (dB)", sp, x => cell(x.dynamic_range_db, 1)) +
             row("Dynamic range, A-weighted (dB)", sp, x => cell(x.dynamic_range_a_db, 1)) : "") +
-        row("H2 (dBc)", sp, h(2)) + row("H3 (dBc)", sp, h(3)) + row("H4 (dBc)", sp, h(4)) + row("H5 (dBc)", sp, h(5)) +
+        harmonicRows +
         (sp.some(x => x && x.intermod) ? intermodRows(row, sp) : "") +
         (sp.some(x => x && x.multitone) ?
             row("Multitone tones", sp, x => x.multitone ? String(x.multitone.tones) : "-") +
             row("Multitone TD+N (%)", sp, x => x.multitone ? cell(x.multitone.tdn_pct, 4) : "-") +
             row("Multitone TD+N (dB)", sp, x => x.multitone ? cell(x.multitone.tdn_db, 1) : "-") : "") +
         (sp.some(x => x && x.crosstalk) ?
-            row("Crosstalk (dB)", sp, x => x.crosstalk ? cell(x.crosstalk.db, 1) : "-") : "") : "";
+            row("Crosstalk (dB)", sp, x => x.crosstalk ? cell(x.crosstalk.db, 1) : "-") : "") : "");
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
     $("m-source").textContent = (m.source === "engine" ? "From the engine's trace and spectrum" :
         "From the gateway's own trace and spectrum") + (band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz.` : ".");
@@ -1219,7 +1291,7 @@ $("tmode").addEventListener("change", triggerFields);
     sendScope(); requestDraw();
 }));
 // One button for Run and Stop (Section 9.1, item 3): it reads what the scope does now.
-$("scope-run").addEventListener("click", () => sendScope($("scope-run").textContent === "Stop" ? "stop" : "run"));
+$("scope-run").addEventListener("click", () => sendScope($("scope-run").textContent === "Stop scope" ? "stop" : "run"));
 $("scope-single").addEventListener("click", () => sendScope("single"));
 $("vrange").addEventListener("change", requestDraw);
 // The scope's scale controls in its heading (interfaces.md, Section 9.2): they step the side panel's Time span and
@@ -1308,17 +1380,25 @@ document.querySelectorAll(".caption button").forEach(b => b.addEventListener("cl
     const v = b.closest(".caption").dataset.panel, act = b.dataset.act;
     if (act === "min") setMinimized(v, !panelEl(v).classList.contains("minimized"));
     else if (act === "max") setMaximized(v);
-    else if (act === "close") setOpen(v, false);
+    else if (act === "close") {
+        const box = $("show-" + v);
+        box.checked = false;
+        if (typeof Event === "function" && box.dispatchEvent) box.dispatchEvent(new Event("change"));
+        else setOpen(v, false);
+    }
 }));
+// Hold freezes every window of this page; the label follows the gateway's state at every message, so that a hold set
+// elsewhere shows here too, and the plots say "held" (usability review 6.8).
+const HOLD_TEXT = {true: "Hold plots", false: "Resume plots"};
 $("run").addEventListener("click", () => {
-    const running = $("run").textContent !== "Hold";
-    $("run").textContent = running ? "Hold" : "Run";
+    const running = $("run").textContent === HOLD_TEXT[false];  // the button offers to resume
+    $("run").textContent = HOLD_TEXT[running];
     send({type: "run", running: running});
 });
 ["m-flo", "m-fhi", "m-harm"].forEach(id => $(id).addEventListener("change", () => {
     if (fieldNote("m-msg", badFields(["m-flo", "m-fhi", "m-harm"]))) sendMeasure();
 }));
-$("src-kind").addEventListener("change", () => showFields("kind", $("src-kind").value));
+$("src-kind").addEventListener("change", kindFields);
 $("src-slot").addEventListener("change", () => followSource(parseInt($("src-slot").value, 10), true));
 // a field the user changes keeps its value until a message carries it (followTone, followSource)
 for (const id of [...TONE_FIELDS, ...SOURCE_FIELDS]) $(id).addEventListener("input", () => { $(id).dataset.edited = "1"; });
@@ -1344,8 +1424,7 @@ for (const [id, action] of [["proc-raw", "raw"], ["proc-exclusive", "exclusive"]
                             ["proc-sysfx", "sysfx_off"], ["proc-restore", "sysfx_restore"]])
     $(id).addEventListener("click", () => sendInput(action));
 $("in-mode").addEventListener("change", () => sendInput($("in-mode").value));
-$("in-device").addEventListener("change", () => send({type: "input", action: $("in-mode").value,
-                                                      device: $("in-device").value}));
+$("in-device").addEventListener("change", () => reopenInput($("in-mode").value, $("in-device").value));
 $("out-mode").addEventListener("change", sendOutput);
 $("out-device").addEventListener("change", sendOutput);
 // Refresh the device list: the page notes the list's count of refreshes and says what the new list holds once it comes.
@@ -1390,7 +1469,7 @@ function scopeLevelMarks() {
         const off = v > ymax ? "above" : v < ymin ? "below" : null;
         const y = off === "above" ? P.m.t : off === "below" ? P.m.t + P.ph : P.m.t + (ymax - v) / (ymax - ymin) * P.ph;
         if (!off) { marks.push({id, v, y, off, x: P.m.l, w: 0}); continue; }
-        const w = 9 + textWidth(`${fixedText(v, 3)} ${off}`);
+        const w = 9 + textWidth(`${levelText(v)} ${off}`);
         let x = nextX;
         if (tx !== null && tx > x - 8 && tx < x + w + 6) x = tx + 14;  // clear of the trigger-time line
         marks.push({id, v, y, off, x, w});
@@ -1415,15 +1494,18 @@ function drawOffscreenLevels(P) {
         c.font = FONT;
         c.textAlign = "left";
         c.textBaseline = up ? "top" : "bottom";
-        c.fillText(`${fixedText(mk.v, 3)} ${mk.off}`, mk.x + 9, y0 + dir * 1);
+        c.fillText(`${levelText(mk.v)} ${mk.off}`, mk.x + 9, y0 + dir * 1);
     }
 }
 
 function setDraggedTrigger(id, v) {
-    let val = Math.round(v * 1000) / 1000;  // three decimals of full scale, shown as such (interfaces.md, Section 9)
+    // a dragged level has the decimals of the range (interfaces.md, Section 9): the pointer is no finer than that
+    const d = rangeDecimals(), k = 10 ** d;
+    let val = Math.round(v * k) / k;
     if (id === "twlow") val = Math.min(val, num("twhigh", 0.5));
     else if (id === "twhigh") val = Math.max(val, num("twlow", -0.5));
-    $(id).value = fixedText(val, 3);
+    $(id).value = fixedText(val, d);
+    levelSteps();
 }
 
 function scopeTriggerDraggable() {
@@ -1603,6 +1685,6 @@ averagingInputs();
 crossFields();
 rtaFields();
 triggerFields();
-showFields("kind", $("src-kind").value);
+kindFields();
 connect();
 requestDraw();

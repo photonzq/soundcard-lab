@@ -220,7 +220,8 @@ fire("avg-restart");
 fire("avg-hold");  // no readout has said held: Stop
 deliver(JSON.stringify({type: "readout", peaks: [], triggered: false, missed_frames: 0, segments: 7, target: 100,
                         complete: false, hold: true, data_seconds: 0.6, run_state: "running"}));
-check("held average: the one button reads Continue (1 = yes)", elements["avg-hold"].textContent === "Continue" ? 1 : 0,
+check("held average: the one button reads Continue averaging (1 = yes)",
+      elements["avg-hold"].textContent === "Continue averaging" ? 1 : 0,
       1, 0);
 fire("avg-hold");  // now Continue
 check("Restart, Stop and Continue sent as spectrum actions (count)",
@@ -278,7 +279,7 @@ fire("sg-history");
 check("new history length: rows cleared", sg.count, 0, 0);
 fire("scope-single");
 fire("scope-run");  // its label is Stop while the scope runs
-elements["scope-run"].textContent = "Run";
+elements["scope-run"].textContent = "Run scope";
 fire("scope-run");
 check("Single, Stop and Run sent as scope actions (count)", sent.filter(m => m.type === "scope" && m.action).length, 3, 0);
 elements["show-spectrogram"].checked = false;
@@ -350,6 +351,9 @@ deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_fram
 check("waveform table shows the frequency (1 = yes)", elements["m-wave"].innerHTML.includes("1000.02") ? 1 : 0, 1, 0);
 check("spectrum table shows the THD and H2 (1 = yes)",
       elements["m-spec"].innerHTML.includes("0.0860") && elements["m-spec"].innerHTML.includes("-61.3") ? 1 : 0, 1, 0);
+check("a row per reported harmonic: Harmonic 2 and no Harmonic 3 (1 = yes)",
+      elements["m-spec"].innerHTML.includes("Harmonic 2 (dBc)") && !elements["m-spec"].innerHTML.includes("Harmonic 3")
+      ? 1 : 0, 1, 0);
 check("measurement source named (1 = engine)", elements["m-source"].textContent.includes("engine") ? 1 : 0, 1, 0);
 check("no intermodulation or dynamic-range rows for a single tone (1 = none)",
       !elements["m-spec"].innerHTML.includes("Intermodulation") &&
@@ -470,6 +474,16 @@ check("input devices listed", elements["in-device"].options.length, 2, 0);
 check("the input in use selected (1 = yes)", elements["in-device"].value === "{in-2}" ? 1 : 0, 1, 0);
 check("exclusive not offered for a device without exclusive formats (1 = disabled)",
       elements["in-mode"].options.find(o => o.value === "exclusive").disabled ? 1 : 0, 1, 0);
+// Reopening the input restarts the average and the spectrogram: the page asks first while either holds something
+// (usability review 5.3); a No sends nothing and a Yes sends the device with the mode.
+run("lastSegments = 12");
+elements["in-device"].value = "{in-1}";
+const nIn = confirms.length, nInSent = sent.length;
+fire("in-device");
+check("reopening the input during an average asks first (prompts)", confirms.length - nIn, 1, 0);
+check("the question names the average (1 = yes)", confirms[confirms.length - 1].includes("12 FFT frames") ? 1 : 0, 1, 0);
+check("a declined reopening sends nothing (messages)", sent.length - nInSent, 0, 0);
+sandbox.confirm = text => { confirms.push(text); return true; };
 elements["in-device"].value = "{in-1}";
 fire("in-device");
 let im = sent.filter(m => m.type === "input").pop();
@@ -610,11 +624,18 @@ elements["scope"].dispatch("pointerdown", {button: 0, clientX: 700, clientY: T +
 elements["scope"].dispatch("pointerup", {clientX: 700, clientY: T + 4, pointerId: 3});
 check("a press at the top edge away from the marker leaves the level (FS)", parseFloat(elements["tlevel"].value), 0.5, 0);
 elements["scope"].dispatch("pointerdown", {button: 0, clientX: offMarks[0].x + 20, clientY: T + 4, pointerId: 4});
-check("a press on the edge marker grabs the level into view (FS, 4 px below the top of +-0.1)",
-      parseFloat(elements["tlevel"].value), Math.round((0.1 - 4 / PH * 0.2) * 1000) / 1000, 1e-4);
+check("a press on the edge marker grabs the level into view (FS, 4 px below the top of +-0.1, 4 decimals)",
+      parseFloat(elements["tlevel"].value), Math.round((0.1 - 4 / PH * 0.2) * 10000) / 10000, 1e-9);
 elements["scope"].dispatch("pointermove", {clientX: 90, clientY: -40, pointerId: 4});  // dragged far above the plot
 elements["scope"].dispatch("pointerup", {clientX: 90, clientY: -40, pointerId: 4});
 check("a drag past the edge stops at the visible range (FS)", parseFloat(elements["tlevel"].value), 0.1, 1e-9);
+// The trigger level's decimals follow the vertical range (the owner's decision; interfaces.md, Section 9).
+for (const [range, dec] of [["1", 3], ["0.5", 4], ["0.1", 4], ["0.01", 5], ["0.001", 6]]) {
+    elements["vrange"].value = range;
+    check(`decimals of the trigger level on +-${range} FS`, run("rangeDecimals()"), dec, 0);
+}
+check("a level set more finely keeps its decimals (text of 0.00025 on +-1 FS)",
+      run("(() => { $(\"vrange\").value = \"1\"; return levelText(0.00025); })()") === "0.00025" ? 1 : 0, 1, 0);
 elements["vrange"].value = "1";
 fire("vrange");
 

@@ -205,7 +205,8 @@ aside {
     gap: 4px;
 }
 
-.caption button {
+/* The same glyphs on single buttons outside a caption (a trend trace's Remove on the Meters page). */
+.caption button, button.caption-glyph {
     font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
     font-size: 10px;
     line-height: 16px;
@@ -271,6 +272,11 @@ details > .form {
 .fra-result-bar { display: flex; justify-content: space-between; gap: 12px; padding: 2px 4px; }
 .fra-result-bar #fra-legend { white-space: nowrap; }
 .fra-h1 { color: var(--ch1); font-weight: 600; }
+/* A colour key: a name in the colour of its trace (the FRA distortion plot; usability review 6.4). */
+.trace-key-1 { color: var(--ch1); font-weight: 600; }
+.trace-key-2 { color: var(--ch2); font-weight: 600; }
+.trace-key-3 { color: var(--ch3); font-weight: 600; }
+.trace-key-4 { color: var(--ch4); font-weight: 600; }
 .fra-h2 { color: var(--ch2); font-weight: 600; margin-left: 8px; }
 .fra-coherence-panel { flex: 0.65; }
 .fra-zoom { margin-left: auto; white-space: nowrap; }

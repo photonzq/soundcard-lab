@@ -126,6 +126,20 @@ class Plot {
         c.fillText(text, this.m.l + this.pw / 2, this.m.t + this.ph / 2);
     }
 
+    // A plot the user has held: "held" at the top right of the plot area in the caution colour, so that a frozen
+    // trace is not taken for a live one (usability review 6.8).
+    held(text = "held") {
+        const c = this.ctx;
+        c.font = FONT;
+        const tm = c.measureText(text), w = (tm && tm.width ? tm.width : 7 * text.length) + 12;
+        const x = this.m.l + this.pw - w - 4;
+        c.fillStyle = cssVar("--plot");
+        c.fillRect(x, this.m.t + 2, w, 18);
+        c.fillStyle = cssVar("--warning");
+        c.textAlign = "left"; c.textBaseline = "top";
+        c.fillText(text, x + 6, this.m.t + 5);
+    }
+
     // Data that stopped coming: a line at the top of the plot area in the error colour over the last trace, so that a
     // frozen trace is not taken for a live one (usability review 3.1).
     stale(text) {
@@ -139,6 +153,53 @@ class Plot {
         c.textAlign = "center"; c.textBaseline = "top";
         c.fillText(text, x, this.m.t + 5);
     }
+}
+
+// ---- copying values (usability review 7) ----------------------------------------------------------------------------
+// Readouts are written again several times a second. So that a value can be selected and copied, a readout the user has
+// selected text in is left as it is until the selection goes, and otherwise only the text and attributes that changed
+// are written: the elements stay, and a cell whose text has not changed keeps a selection made in it. (The same code is
+// in lockin.js.)
+function selectionIn(el) {
+    const s = typeof getSelection === "function" ? getSelection() : null;
+    if (!s || s.isCollapsed || !s.rangeCount || typeof el.contains !== "function") return false;
+    return el.contains(s.anchorNode) || el.contains(s.focusNode);
+}
+
+function morphNodes(a, b) {
+    const an = a.childNodes, bn = b.childNodes;
+    if (an.length !== bn.length) { a.replaceChildren(...Array.from(bn, n => n.cloneNode(true))); return; }
+    for (let i = 0; i < an.length; i++) {
+        const x = an[i], y = bn[i];
+        if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y.cloneNode(true), x); continue; }
+        if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
+        if (x.nodeType !== 1) continue;
+        for (const at of Array.from(y.attributes)) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+        for (const at of Array.from(x.attributes)) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+        morphNodes(x, y);
+    }
+}
+
+// The content of el becomes `html`, a string of HTML; setText does the same for plain text.
+function showIn(el, html) {
+    if (selectionIn(el)) return;
+    const t = el.childNodes && typeof el.replaceChildren === "function" ? document.createElement("template") : null;
+    if (!t || !t.content) { el.innerHTML = html; return; }  // (the checks' stand-in elements)
+    t.innerHTML = html;
+    morphNodes(el, t.content);
+}
+
+function setText(el, text) {
+    if (el.textContent !== text && !selectionIn(el)) el.textContent = text;
+}
+
+// What a source's level means, by kind (usability review 6.3; interfaces.md, the `source` message): a peak amplitude
+// for the wave, the sweep, each tone of the multitone and the sequence; an rms value referred to a full-scale sine for
+// the noises, so that a sine and a noise of the same dBFS have the same rms.
+const RMS_KINDS = ["white", "pink", "periodic"];
+function sourceLevelLabel(kind) {
+    if (RMS_KINDS.includes(kind)) return "RMS level (dBFS, a full-scale sine is 0)";
+    return kind === "multitone" ? "Peak level of each tone (dBFS)" : "Peak level (dBFS)";
 }
 
 function niceStep(range, n) {

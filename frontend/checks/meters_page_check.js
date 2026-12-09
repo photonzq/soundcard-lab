@@ -175,7 +175,7 @@ function openPage(store) {
     const body = new El("body");
     parseInto(body, pageHtml.slice(pageHtml.indexOf("<body>") + 6, pageHtml.indexOf("</body>")));
     const byId = id => { for (const e of body.walk()) if (e.id === id) return e; return null; };
-    const page = {body, byId, sent: [], socket: null, frames: [], blobs: []};
+    const page = {body, byId, sent: [], socket: null, frames: [], blobs: [], confirms: [], answer: true};
     class FakeDate extends Date {
         constructor(...a) { if (a.length) super(...a); else super(clock * 1000); }
         static now() { return clock * 1000; }
@@ -188,6 +188,9 @@ function openPage(store) {
     const sandbox = {
         console, JSON, Object, Array, Math, Number, String, parseFloat, parseInt, isFinite,
         document: {getElementById: byId, createElement: tag => new El(tag), documentElement: body},
+        // the page asks before it throws something away (usability review 5.1): the questions are kept, and
+        // page.answer is the reply
+        confirm: text => { page.confirms.push(text); return page.answer; },
         getComputedStyle: () => ({getPropertyValue: () => "#3366cc"}),
         window: {devicePixelRatio: 1, addEventListener() {}},
         location: {host: "127.0.0.1:8765"},
@@ -385,9 +388,10 @@ console.log("moving panels");
 const order = () => A.panels().map(titleOf).join(" | ");
 const lastPanel = A.panels()[A.panels().length - 1], firstPanel = A.panels()[0];
 const transfer = {data: "", setData(t, v) { this.data = v; }, getData() { return this.data; }};
-lastPanel.fire("dragstart", {dataTransfer: transfer});
+// only the head moves a panel (usability review 7), so that the value can be selected
+lastPanel.querySelector(".meter-head").fire("dragstart", {dataTransfer: transfer});
 firstPanel.fire("drop", {dataTransfer: transfer});
-lastPanel.fire("dragend");
+lastPanel.querySelector(".meter-head").fire("dragend");
 check("a panel dropped on the first one moves before it (1 = yes)", A.panels()[0] === lastPanel ? 1 : 0, 1, 0);
 check("the stored layout has the new order (1 = yes)",
       JSON.parse(store["scm.meters.v1"]).panels[0].reading === "crest" ? 1 : 0, 1, 0);
@@ -398,6 +402,13 @@ A.byId("mt-interval").value = "0.5";
 A.byId("mt-interval").fire("change");
 check("a new interval is sent (s)", A.last().type === "meters" ? A.last().interval_s : NaN, 0.5, 0);
 check("and stored (1 = yes)", JSON.parse(store["scm.meters.v1"]).interval === "0.5" ? 1 : 0, 1, 0);
+A.answer = false;
+const nSentBefore = A.sent.length;
+A.byId("mt-reset").fire("click");
+check("Reset Leq and holds asks first, and a No sends nothing (messages sent)", A.sent.length - nSentBefore, 0, 0);
+check("the question names the history lines (1 = yes)",
+      (A.confirms[A.confirms.length - 1] || "").includes("history line") ? 1 : 0, 1, 0);
+A.answer = true;
 A.byId("mt-reset").fire("click");
 check("Reset Leq and holds sends the reset (1 = yes)", A.last().type === "meters" && A.last().action === "reset" ? 1 : 0, 1, 0);
 A.deliver(metersMsg({}, {clipped: true, break: true}));
@@ -485,7 +496,9 @@ clock += 3700;
 A.deliver(metersMsg());
 check("values older than an hour are dropped (age of the oldest RMS value, s, at most 3600)",
       Math.min(A.ev("nowS() - trend.traces[0].ts[0]"), 3600), A.ev("nowS() - trend.traces[0].ts[0]"), 0);
+const nAsked = A.confirms.length;
 A.byId("mt-tr-clear").fire("click");
+check("Clear asks first while the trend holds values (questions)", A.confirms.length - nAsked, 1, 0);
 check("Clear empties every trace (values left)", A.ev("trend.traces.reduce((n, t) => n + t.ts.length, 0)"), 0, 0);
 check("and keeps the traces", nTraces(), 6, 0);
 
@@ -500,6 +513,11 @@ const lv = panelTitled(B, "Ch 2 · LCFmax");
 check("a panel's settings survive the reload (1 = the LCFmax panel on channel 2)", lv ? 1 : 0, 1, 0);
 check("the trend plot's traces and span survive the reload (1 = six traces, 5 min)",
       B.ev("trend.traces.length") === 6 && B.byId("mt-tr-span").value === "300" ? 1 : 0, 1, 0);
+B.answer = false;
+const nBefore = B.panels().length;
+B.byId("mt-default").fire("click");
+check("Default panels asks first, and a No keeps the panels (panels)", B.panels().length, nBefore, 0);
+B.answer = true;
 B.byId("mt-default").fire("click");
 check("Default panels brings back the four", B.panels().length, 4, 0);
 

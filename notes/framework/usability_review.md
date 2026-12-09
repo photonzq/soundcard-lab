@@ -243,6 +243,16 @@ The main page's measurement tables also lost their en dashes for missing values 
 
 ## 5. Destructive or surprising actions without a warning
 
+All five items are fixed; the rule is in `interfaces.md` Section 8.3. What was done for each item:
+
+- **5.1:** Reset Leq and holds, Default panels and the trend's Clear ask first and name what is lost (Clear only while the trend holds values).
+- **5.2:** Discard asks first, as Delete does.
+- **5.3:** a new input device or mode asks first while the spectrum's average holds more than one FFT frame or the spectrogram has rows, naming which; the gateway reports "reopening the input" until the engine answers.
+- **5.4:** the gate last applied is kept across runs, its edges taken relative to the impulse's peak.
+- **5.5:** a WAV that does not exist yet is linked as "Export as WAV", with a tooltip saying that it is written into the data folder first; after a click the page shows the per cent written (from the file's growing length in the folder listing) and the seconds so far, until the listing shows the WAV complete.
+
+The findings as they were made:
+
 1. **Meters page:** Reset Leq and holds (which also wipes every panel's history line, including readings it does not
    reset), Default panels and the trend's Clear act at once (`meters.js` 541-575). Fix: ask first, naming what is lost.
 2. **Files page:** Discard drops an unsaved snapshot without asking, beside Save, while Delete on disk asks
@@ -254,6 +264,19 @@ The main page's measurement tables also lost their en dashes for missing values 
    saying so (`filesweb.py` 377-389).
 
 ## 6. Naming, units and consistency
+
+All eight items are fixed. What was done for each item:
+
+- **6.1:** the controller shows every phase in degrees, for the held quantity and the actuator, and converts to the engine's radians when it sends (`interfaces.md` 16.6). The gains carry their units, for example "FS peak per FS rms per s", and so do the limits and the slew limit; the labels follow the quantity and the actuator.
+- **6.2:** the engine's tone 0 is "the tone generator" on every page and "tone 1" where a number is asked for (tones 2 to 4 are left for other programs).
+- **6.3:** the level's label follows the kind: "Peak level (dBFS)", "Peak level of each tone (dBFS)" for the multitone, and "RMS level (dBFS, a full-scale sine is 0)" for the noises.
+- **6.4:** the FRA legend says "H1 estimator" and "H2 estimator" with their definitions as tooltips; the distortion plot names its traces THD, 2nd, 3rd and 4th harmonic, each in its trace's colour.
+- **6.5:** the box says "Lock to a spectrum bin" on the main page and "Lock to a bin of the main page's spectrum" on the generator page, with a tooltip.
+- **6.6:** the main page's buttons say what they act on (Hold plots, Stop scope, Single trace, Restart averaging, Stop averaging, Start tone, Start source 1); the FRA page says Save CSV and Save WAV, and its disconnection text is the one of the other pages.
+- **6.7:** a demodulator keeps one colour wherever it is drawn, from its number; with X and Y shown, Y is dashed. The number in both tables is written in that colour as the key.
+- **6.8:** the main page's Hold label follows the gateway's state at every message, and every held plot says "held" in the caution colour; on the Lock-in page Hold also freezes the statistics.
+
+The findings as they were made:
 
 1. **The controller mixes units:** the phase setpoint in degrees, its readout and limits in radians, gains without
    units, the amplitude limits in FS peak against an $R$ setpoint in FS rms, a slew limit "per s" of nothing
@@ -275,12 +298,16 @@ The main page's measurement tables also lost their en dashes for missing values 
 
 ## 7. Values cannot be copied
 
+Fixed. The readouts of the main, generator, Lock-in and Meters pages go through `showIn` (`plot.js`, the same code in `lockin.js`): a readout with text selected in it is left alone until the selection goes, and otherwise only the text and attributes that changed are written, so that the elements stay. A meter panel moves only by its head. The finding as it was made:
+
 The fixed-width boxes were made so that copied values carry no padding, but the readouts are rebuilt 5 to 10 times a
 second (`app.js` 871-957; `lockin.js` 333-499; `meters.js` 253), so a selection disappears at once; on the Meters page
 the whole panel is draggable, so a drag moves the panel instead of selecting. Fix: update only cells whose text
 changed, pause an element while a selection lies in it, and make only the meter's head the drag handle.
 
 ## 8. Settings forgotten on reload
+
+Fixed. The view-only controls listed below carry `data-persist`, and Close on a plot goes through its Show box's change event, so that the shared header stores it (`interfaces.md` 8.3, item 5). The finding as it was made:
 
 View-only controls lack `data-persist` and return to their defaults on reload: the main page's frequency axis, vertical
 range, bottom of the scale, octave bands and every spectrogram display setting; the generator's preview view settings;
@@ -289,7 +316,16 @@ the lock-in's strip quantity, X-Y persistence and fading. A plot closed with its
 
 ## 9. Polish
 
-These are small but numerous:
+All items are fixed. What was done:
+
+- **Tooltips** on every control listed below.
+- **ASCII numbers:** "-" in the option labels, "about" for the gate's resolution, "length not recorded" for a recording without a frame count; `toLocaleString` was already gone.
+- **Fixed-width boxes** for "Input packets" and "measured ... Hz".
+- **Small faults:** θ lines break at the ±180° wrap; the plot is headed "X-Y plot" with "Y up, X across"; each cross-spectrum list offers every channel but the other one's, and the gateway does not take one channel twice; the Measurements table has a row per reported harmonic, up to the Harmonics setting; the generator trigger offers tones 1 to 4; Escape anywhere on the generator page shuts the open dialog; the meters' buttons use the Segoe caption glyphs.
+- **Trigger level decimals:** by the owner's decision they follow the vertical range (3 on ±1 FS up to 6 on ±0.001 FS, `interfaces.md` Section 9); a value set more finely keeps its own.
+- **`interfaces.md`** has the `spectrum` row's `overlap`, `triggered` and `blackmanharris7`, the Meters page in Section 8.3, and the Input panel now has the rate line that Section 17.6 describes.
+
+The findings as they were made:
 
 - **Tooltips missing** on cryptic controls: Lock to FFT bin, Trigger with scope, Octave bands, Hysteresis, Holdoff, the
   shared offset field, Real part (preferred), the input modes, Hold, Set, Off, Auto phase, Restart, Harmonic, Lock

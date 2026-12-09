@@ -17,6 +17,7 @@ const recallFull = () => { try { return localStorage.getItem(fullKey) === "1"; }
 let fullImpulse = recallFull();
 let impulseView = null;  // the frames shown and the gate drawn, as drawImpulse last drew them
 let gateDrag = null;     // "start" or "end" while an edge of the gate is dragged
+let lastGate = null;     // the gate last applied, its edges in ms from the impulse's peak, for the next run
 let status = {run: 0, phase: "idle", done: 0, total: 0};
 let pending = false;
 const measuring = () => ["aligning", "measuring", "analyzing"].includes(status.phase);
@@ -27,7 +28,8 @@ const plots = [
     {id: "magnitude", unit: "dB", rows: [1, 3]},
     {id: "phase", unit: "°", rows: [2, 4]},
     {id: "coherence", unit: "γ²", rows: [5], limits: [0, 1]},
-    {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "H2 ", "H3 ", "H4 "]},
+    // the harmonics by number, not "H2": H1 and H2 name the estimators of the response on this page
+    {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "2nd ", "3rd ", "4th "]},
 ].map(config => ({
     ...config,
     plot: new Plot(el(config.id), 18, () => redraw()),
@@ -207,6 +209,9 @@ function requestGate() {
     const gate = el("gate-form");
     if (!gate.reportValidity()) return;
     const startMs = Number(el("gate-start").value), endMs = Number(el("gate-end").value);
+    const peakMs = impulse.peak_frame * 1000 / impulse.sample_rate;
+    lastGate = {start: startMs - peakMs, end: endMs - peakMs, taper: Number(el("gate-taper").value),
+                atPeak: el("at-peak").checked};
     socket.send(JSON.stringify({type: "fra", action: "gate", run: impulse.run, revision: ++gateRevision,
         start_ms: startMs, end_ms: endMs, taper_ms: Number(el("gate-taper").value), at_peak: el("at-peak").checked}));
     el("apply-gate").disabled = true;
@@ -240,11 +245,15 @@ async function loadImpulse(data) {
     const left = el("gate-start"), right = el("gate-end");
     left.min = right.min = first.toFixed(3);
     left.max = right.max = end.toFixed(3);
-    left.value = Math.max(first, peak - 5).toFixed(3);
-    right.value = Math.min(end, peak + 50).toFixed(3);
-    el("gate-taper").value = Math.min(1, (Number(right.value) - Number(left.value)) / 2);
+    // The gate last applied is kept across runs (usability review 5.4), relative to the impulse's peak, which moves
+    // with the delay of the path; the first run of the page gets 5 ms before the peak to 50 ms after it.
+    const g = lastGate || {start: -5, end: 50, taper: null, atPeak: false};
+    left.value = Math.min(Math.max(first, peak + g.start), end).toFixed(3);
+    right.value = Math.max(Math.min(end, peak + g.end), Number(left.value)).toFixed(3);
+    const room = (Number(right.value) - Number(left.value)) / 2;
+    el("gate-taper").value = g.taper === null ? Math.min(1, room) : Math.min(g.taper, room);
     el("gate-message").textContent = "";
-    el("at-peak").checked = false;
+    el("at-peak").checked = g.atPeak;
     fullImpulse = recallFull();
     displayResult();
     if (impulseMode()) requestGate();
@@ -315,6 +324,7 @@ function drawImpulse() {
     p.unclip();
     el("impulse-info").textContent = "Peak " + (impulse.peak_frame * scale).toFixed(2) + " ms";
     el("zoom").textContent = fullImpulse ? "Fit gate" : "Full record";
+    el("zoom").title = fullImpulse ? "Shows the gate with 10 ms either side" : "Shows the whole impulse recording";
 }
 
 function unwrapPhase(values, anchor) {
@@ -534,7 +544,7 @@ function connect() {
             el("apply-gate").disabled = false;
             el("gate-message").className = m.error ? "small status-error" : "small";
             el("gate-message").textContent = m.error || "Gate " + (m.end_ms - m.start_ms).toFixed(2) +
-                " ms · 1/T ≈ " + m.gate_resolution_hz.toFixed(1) + " Hz";
+                " ms, resolution 1/T about " + m.gate_resolution_hz.toFixed(1) + " Hz";
             if (!m.error && impulse?.run === m.run) showResult(m);
         }
         else if (m.type === "fra_reply") {
@@ -555,7 +565,7 @@ function connect() {
     socket.addEventListener("close", () => {
         deviceState = null;
         pending = false;
-        showStatus({run: status.run, phase: "idle", done: 0, total: 0, message: "Waiting to reconnect."});
+        showStatus({run: status.run, phase: "idle", done: 0, total: 0, message: "The gateway is not reachable; retrying."});
         setTimeout(connect, 1000);
     });
 }

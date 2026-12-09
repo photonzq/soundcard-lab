@@ -74,7 +74,7 @@
                     <label for="pv-level" data-pvtrig="auto">Trigger level (FS)</label>
                     <input id="pv-level" data-pvtrig="auto" type="number" min="-1" max="1" step="0.01" value="0">
                     <label for="pv-vrange">Vertical range</label>
-                    <select id="pv-vrange">
+                    <select id="pv-vrange" data-persist>
                         <option value="auto" selected>Auto (min/max)</option>
                         <option value="1">±1 FS</option>
                         <option value="0.5">±0.5 FS</option>
@@ -113,16 +113,16 @@
                         <option value="32">Exponential, 32 FFT frames</option>
                     </select>
                     <label for="pv-xaxis">Frequency axis</label>
-                    <select id="pv-xaxis">
+                    <select id="pv-xaxis" data-persist>
                         <option value="lin">Linear</option>
                         <option value="log" selected>Logarithmic</option>
                     </select>
                     <label for="pv-bottom">Spectrum bottom</label>
-                    <select id="pv-bottom">
-                        <option value="-100">−100 dBFS</option>
-                        <option value="-140">−140 dBFS</option>
-                        <option value="-180" selected>−180 dBFS</option>
-                        <option value="-220">−220 dBFS</option>
+                    <select id="pv-bottom" data-persist>
+                        <option value="-100">-100 dBFS</option>
+                        <option value="-140">-140 dBFS</option>
+                        <option value="-180" selected>-180 dBFS</option>
+                        <option value="-220">-220 dBFS</option>
                     </select>
                 </div>
             </details>
@@ -182,7 +182,7 @@
         <input id="d-freq2" data-kind="sweep periodic" type="number" min="0" step="any" value="10000">
         <label for="d-tones" data-kind="multitone">Tones (Hz)</label>
         <input id="d-tones" data-kind="multitone" type="text" value="1000 3000">
-        <label for="d-level" data-kind="wave white pink sweep periodic multitone mls">Level (dBFS)</label>
+        <label for="d-level" data-kind="wave white pink sweep periodic multitone mls">Peak level (dBFS)</label>
         <input id="d-level" data-kind="wave white pink sweep periodic multitone mls" type="number" max="0" step="0.5"
                value="-20">
         <label for="d-value" data-kind="dc">Value (FS)</label>
@@ -231,13 +231,13 @@
 </dialog>
 
 <dialog id="tone-dialog" class="floating" aria-labelledby="t-title">
-    <h2 id="t-title">Tone</h2>
+    <h2 id="t-title">Tone generator (tone 1)</h2>
     <div class="form">
         <label for="t-freq">Frequency (Hz)</label>
         <input id="t-freq" type="number" min="1" step="any" value="1000">
-        <label for="t-lock-bin" id="t-lock-lab">Lock to FFT bin</label>
+        <label for="t-lock-bin" id="t-lock-lab" title="Plays the centre of the main page's spectrum bin nearest to the frequency asked for, so that a rectangular window shows the tone without leakage. The bin follows the FFT length of the Spectrum panel on the main page, not the generator preview's.">Lock to a bin of the main page's spectrum</label>
         <input id="t-lock-bin" type="checkbox">
-        <label for="t-level">Level (dBFS)</label>
+        <label for="t-level" title="The peak amplitude in dB relative to full scale; a full-scale sine is 0 dBFS">Peak level (dBFS)</label>
         <input id="t-level" type="number" max="0" step="0.5" value="-20">
     </div>
     <p id="t-state" class="small value"></p>
