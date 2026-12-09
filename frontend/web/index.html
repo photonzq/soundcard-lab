@@ -30,7 +30,7 @@
 <main>
     <section class="plots">
         <div class="panel plot" id="scope-panel">
-            <div class="plot-head"><h2>Scope</h2><span id="scope-info" class="small value"></span><span id="scope-cursor" class="small cursor-readout"></span><a class="small" href="/api/trace/scope.csv" download title="The input's samples of the trace shown, with the settings">Save CSV</a><span class="caption" data-panel="scope"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
+            <div class="plot-head"><h2>Scope</h2><span id="scope-info" class="small value"></span><span id="scope-cursor" class="small cursor-readout"></span><a class="small" href="/api/trace/scope.csv" download title="The input's samples of the trace shown, with the settings">Save CSV</a><span class="scales"><span class="scale small" title="The time span across the plot, as Time span in the side panel"><span>x</span><button id="scope-x-dn" title="Shorter time span: the next of 1, 2, 5 times a power of ten" aria-label="Shorter time span">&minus;</button><span id="scope-x-val" class="fw" style="width: 6ch"></span><button id="scope-x-up" title="Longer time span: the next of 1, 2, 5 times a power of ten" aria-label="Longer time span">+</button></span><span class="scale small" title="The vertical range, as Vertical range in the side panel"><span>y</span><button id="scope-y-dn" title="Smaller vertical range: the next of 1, 2, 5 times a power of ten" aria-label="Smaller vertical range">&minus;</button><span id="scope-y-val" class="fw" style="width: 9ch"></span><button id="scope-y-up" title="Larger vertical range: the next of 1, 2, 5 times a power of ten" aria-label="Larger vertical range">+</button><button id="scope-y-auto" title="The vertical range follows the trace (Auto, min/max)">Auto</button></span></span><span class="caption" data-panel="scope"><button data-act="min" title="Minimize (keeps receiving data)" aria-label="Minimize">&#xE921;</button><button data-act="max" title="Maximize" aria-label="Maximize">&#xE922;</button><button data-act="close" title="Close" aria-label="Close">&#xE8BB;</button></span></div>
             <canvas id="scope"></canvas>
         </div>
         <div class="panel plot" id="spectrum-panel">
@@ -137,7 +137,10 @@
                     <option value="0.2">±0.2 FS</option>
                     <option value="0.1">±0.1 FS</option>
                     <option value="0.05">±0.05 FS</option>
+                    <option value="0.02">±0.02 FS</option>
                     <option value="0.01">±0.01 FS</option>
+                    <option value="0.005">±0.005 FS</option>
+                    <option value="0.002">±0.002 FS</option>
                     <option value="0.001">±0.001 FS</option>
                 </select>
                 <label for="tmode">Trigger mode</label>

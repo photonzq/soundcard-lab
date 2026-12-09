@@ -36,6 +36,7 @@ function inputRate() {
 
 let lastScopeY = {ymin: -1, ymax: 1};
 let scopeAuto = null;  // the automatic range last drawn, kept while it still fits (niceRange)
+let refreshScopeX = () => {}, refreshScopeY = () => {};  // the scale controls in the heading, set at the end of the file
 let dragTrig = null;  // null, "tlevel", "twlow", or "twhigh"
 let dragTrigLastSend = 0;
 
@@ -65,6 +66,7 @@ function scopeAutoRange(frame) {
 
 function drawScope() {
     const P = scopePlot, c = P.ctx;
+    refreshScopeX(); refreshScopeY();  // the heading stays in step with the side panel, the plot minimized or not
     if (!P.visible) return;
     P.begin();
     const {ymin, ymax} = scopeYBounds(scopeFrame);
@@ -1261,6 +1263,15 @@ $("tmode").addEventListener("change", triggerFields);
 $("scope-run").addEventListener("click", () => sendScope($("scope-run").textContent === "Stop scope" ? "stop" : "run"));
 $("scope-single").addEventListener("click", () => sendScope("single"));
 $("vrange").addEventListener("change", requestDraw);
+// The scope's scale controls in its heading (interfaces.md, Section 9.2): they step the side panel's Time span and
+// Vertical range lists through their 1-2-5 values, and those lists' own handlers send the span and redraw.
+const SPAN_VALUES = listValues($("span")), VRANGE_VALUES = listValues($("vrange"));
+refreshScopeX = scaleControl("scope-x", {values: () => SPAN_VALUES, get: () => parseFloat($("span").value),
+    set: v => setField($("span"), v), text: v => listText($("span"), v)});
+refreshScopeY = scaleControl("scope-y", {values: () => VRANGE_VALUES,
+    get: () => $("vrange").value === "auto" ? "auto" : parseFloat($("vrange").value),
+    set: v => setField($("vrange"), v), text: v => v === "auto" ? "Auto" : listText($("vrange"), v),
+    auto: () => scopeAuto ? Math.max(Math.abs(scopeAuto.ymin), Math.abs(scopeAuto.ymax)) : null});
 $("xaxis").addEventListener("change", requestDraw);
 $("ybottom").addEventListener("change", requestDraw);
 ["nfft", "window", "overlap", "avg-count", "avg-seconds", "cross", "cross-a", "cross-b"].forEach(id =>

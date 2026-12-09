@@ -533,9 +533,9 @@ function outputRate() {
 
 // The automatic range in nice steps, kept while the trace still fits it (niceRange in plot.js).
 let previewAuto = null;
+let refreshTimeX = () => {}, refreshTimeY = () => {};  // the scale controls in the heading, set at the end of the file
 
 function previewYBounds(frame) {
-    if ($("pv-fullscale").checked) { previewAuto = null; return {ymin: -1, ymax: 1}; }
     const mode = $("pv-vrange").value;
     if (mode !== "auto") {
         previewAuto = null;
@@ -562,6 +562,7 @@ function previewAutoRange(frame) {
 
 function drawTime() {
     const P = timePlot, c = P.ctx;
+    refreshTimeX(); refreshTimeY();  // the heading stays in step with Preview settings
     if (!P.visible) return;
     P.begin();
     const {ymin, ymax} = previewYBounds(timeFrame);
@@ -761,14 +762,16 @@ $("t-close").addEventListener("click", () => $("tone-dialog").close());
     requestDraw();
 }));
 ["pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => { specFrame = null; }));
-$("pv-fullscale").addEventListener("change", () => {
-    $("pv-vrange").value = $("pv-fullscale").checked ? "1" : "auto";
-    requestDraw();
-});
-$("pv-vrange").addEventListener("change", () => {
-    $("pv-fullscale").checked = $("pv-vrange").value === "1";
-    requestDraw();
-});
+$("pv-vrange").addEventListener("change", requestDraw);
+// The time preview's scale controls in its heading (interfaces.md, Section 9.2): they step Preview settings' Time span
+// and Vertical range lists through their 1-2-5 values, and those lists' own handlers send the span and redraw.
+const PV_SPAN_VALUES = listValues($("pv-span")), PV_VRANGE_VALUES = listValues($("pv-vrange"));
+refreshTimeX = scaleControl("pv-x", {values: () => PV_SPAN_VALUES, get: () => parseFloat($("pv-span").value),
+    set: v => setField($("pv-span"), v), text: v => listText($("pv-span"), v)});
+refreshTimeY = scaleControl("pv-y", {values: () => PV_VRANGE_VALUES,
+    get: () => $("pv-vrange").value === "auto" ? "auto" : parseFloat($("pv-vrange").value),
+    set: v => setField($("pv-vrange"), v), text: v => v === "auto" ? "Auto" : listText($("pv-vrange"), v),
+    auto: () => previewAuto ? Math.max(Math.abs(previewAuto.ymin), Math.abs(previewAuto.ymax)) : null});
 ["pv-xaxis", "pv-bottom"].forEach(id => $(id).addEventListener("change", requestDraw));
 // Folded boxes keep their open state for the page's session (Section 9.1, item 4).
 if (typeof sessionStorage !== "undefined") {

@@ -29,7 +29,7 @@ class Plot {
     constructor(canvas, marginRight, onResize) {
         this.canvas = canvas;
         this.ctx = canvas.getContext("2d");
-        this.m = {l: 60, r: marginRight, t: 22, b: 30};  // the unit of y above the plot area, clear of the tick labels
+        this.m = {l: 60, r: marginRight, t: 18, b: 30};  // the unit of y above the plot area, clear of the tick labels
         new ResizeObserver(() => { this.resize(); if (onResize) onResize(); }).observe(canvas);
         this.resize();
     }
@@ -269,6 +269,90 @@ function niceRange(lo, hi, div, prev) {
         step = niceCeil(step * 1.01);  // the next of 1, 2, 5, 10
     }
     return {ymin: lo, ymax: hi};
+}
+
+// Scale controls in a plot's heading (interfaces.md, Section 9.2): the axis's letter, "-" and "+" around the value in
+// force, which step through 1, 2 and 5 times the powers of ten, and for a y axis an Auto button. The same code is in
+// lockin.js, which does not load this file.
+// steps125 lists the 1-2-5 values from lo to hi, ascending, each rounded to one significant digit so that a value is
+// written as plainly as an option of a list ("0.005", not "0.005000000000000001").
+function steps125(lo, hi) {
+    const out = [];
+    for (let e = Math.floor(Math.log10(lo)) - 1; e <= Math.ceil(Math.log10(hi)); e++)
+        for (const m of [1, 2, 5]) {
+            const v = Number((m * Math.pow(10, e)).toPrecision(1));
+            if (v >= lo * (1 - 1e-9) && v <= hi * (1 + 1e-9)) out.push(v);
+        }
+    return out;
+}
+
+// One step of a scale control: the first value of the ascending list `values` above `cur` (dir > 0) or the last below it
+// (dir < 0), or null past the end of the list. `cur` need not be in the list: a typed value, or the range Auto drew,
+// steps to the next 1-2-5 value.
+function scaleStep(values, cur, dir) {
+    if (!(cur > 0)) return null;
+    if (dir > 0) {
+        for (const v of values) if (v > cur * (1 + 1e-9)) return v;
+        return null;
+    }
+    for (let i = values.length - 1; i >= 0; i--) if (values[i] < cur * (1 - 1e-9)) return values[i];
+    return null;
+}
+
+// A scale control's behaviour. Its parts are elements of the page: buttons `${id}-dn` and `${id}-up`, the value's box
+// `${id}-val` (absent where an input field of the page shows the value) and, for a y axis that has it, the button
+// `${id}-auto`. The page gives:
+//   values()  the values to step through, ascending;
+//   get()     the value in force: a number, or "auto";
+//   set(v)    puts a value, a number or "auto", in force (the page's own field and what changing it does);
+//   text(v)   the value's text in the box;
+//   auto()    with Auto in force, the value Auto draws now (half the range of a y axis), or null before a trace;
+//   fixed()   optional: true while the axis has a fixed scale (the lock-in page's theta), which greys the control;
+//   fixedText the box's text then.
+// It returns refresh(), which the page calls whenever it draws the plot: it writes the box and greys a button that
+// cannot step, writing to the page only what changed.
+function scaleControl(id, o) {
+    const dn = document.getElementById(id + "-dn"), up = document.getElementById(id + "-up");
+    const val = document.getElementById(id + "-val"), auto = document.getElementById(id + "-auto");
+    let shown = null;
+    const base = () => {
+        const cur = o.get();
+        return cur === "auto" ? (o.auto ? o.auto() : null) : cur;
+    };
+    const setDisabled = (el, on) => { if (el && el.disabled !== on) el.disabled = on; };
+    const refresh = () => {
+        const cur = o.get(), fixed = o.fixed ? o.fixed() : false, b = base(), list = o.values();
+        const text = fixed ? o.fixedText : o.text(cur);
+        if (val && text !== shown) { val.textContent = text; shown = text; }
+        setDisabled(dn, fixed || scaleStep(list, b, -1) === null);
+        setDisabled(up, fixed || scaleStep(list, b, 1) === null);
+        setDisabled(auto, fixed || cur === "auto");
+    };
+    const step = dir => {
+        const next = scaleStep(o.values(), base(), dir);
+        if (next !== null) { o.set(next); refresh(); }
+    };
+    dn.addEventListener("click", () => step(-1));
+    up.addEventListener("click", () => step(1));
+    if (auto) auto.addEventListener("click", () => { o.set("auto"); refresh(); });
+    return refresh;
+}
+
+// A list's numeric options, ascending (a scale control over a list of the side panel), and the text of the option in
+// force; the value itself where the list has no such option.
+function listValues(sel) {
+    return Array.from(sel.options, opt => parseFloat(opt.value)).filter(v => v > 0).sort((a, b) => a - b);
+}
+
+function listText(sel, v) {
+    const opt = Array.from(sel.options).find(o => o.value === String(v));
+    return opt && opt.text ? opt.text : String(v);
+}
+
+// Puts a value in a field of the page as a person would: the field's own change handlers do the rest.
+function setField(el, v) {
+    el.value = String(v);
+    if (typeof Event === "function" && el.dispatchEvent) el.dispatchEvent(new Event("change"));
 }
 
 // A frequency axis from 0 (linear) or 20 Hz (logarithmic) to half the sample rate: range, position of a frequency as a

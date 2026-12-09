@@ -715,6 +715,58 @@ which follow the loop and start again when it is set (code 54); and the fast dem
 keep no statistics (the controller's integral starts again with each `ctl_set`). The gateway's own count of frames it
 missed is not the engine's and is not covered here.
 
+### 8.5 The FRA and the lock-in beside the generator's sources (proposed)
+
+A measurement should not need the whole output: a frequency response measured on output 1 can leave output 2 free for
+a tone or a noise source, and a lock-in's reference can play on one output while a source plays on another. This
+section states what the engine allows today, what would have to change for the generator page to show the
+frequency-response excitation and the lock-in's oscillators as rows beside the tone and the sources, wired to the
+outputs like them, and the decisions that remain open.
+
+**What the engine already does.** Every signal the engine plays is one source of the same generator
+(`engine/src/generator.cpp`): each source has a channel mask, and the render thread adds each source into the channels
+of its mask (`add_to_channels`) before the level limit. The FRA's excitation is such a source, in a slot of its own,
+`kFraSourceSlot` (number 8, after the user's sources 0 to 7; `engine/src/gen_commands.h`), with the mask of the
+FRA's output channel; nothing in the generator mutes the other sources while it plays. The lock-in plays nothing of
+its own: a demodulator's reference is a generator tone (`REF_GENERATOR`), an internal oscillator (`REF_OSCILLATOR`,
+not played) or a PLL that follows an input (`REF_PLL`), and its controllers act on a generator tone.
+
+**What stops them playing together** is a rule of the engine executable, not of the generator
+(`engine/apps/engine_main.cpp`):
+
+1. `FRA_START` and `FRA_SWEEP_START` are refused while any tone or source plays ("stop tones and sources first").
+2. `TONE_SET` and `SOURCE_SET` are refused while a sweep runs ("the FRA sweep is using output").
+3. A running FRA fails when the output stream's count of samples held at the level limit changes at all
+   (`fra_run.cpp`: `counters.clipped_samples` against the value at its start), and that count is the stream's, not
+   the channel's: a source clipping on another output would fail the measurement.
+
+**What would change.**
+
+1. *Engine.* Rules 1 and 2 give way to a warning: the command is done, and its reply (and a result flag) says when
+   another signal plays on the FRA's own output channel, which the response then contains. The FRA judges clipping by
+   its own channel: either a count of held samples per output channel in the output's counters (a layout change of
+   the stream status), or a look at its channel's samples in the output ring, which the FRA already reads, for values
+   at the limit (no layout change). Underruns stay a failure of the run, since they break every channel.
+2. *Gateway.* The state carries the FRA's excitation as a row: its output channel, whether it plays, its level. The
+   output channel becomes one shared setting, set from the FRA page's Output list or from the diagram, so both agree.
+   The lock-in's oscillator rows map to generator tones 2 to 4 (tone 1 is the gateway's tone): wiring an oscillator to
+   an output starts that tone at the oscillator's frequency and switches the demodulators that used the oscillator to
+   the tone (`REF_GENERATOR`), whose phase the lock-in already reads from the generator.
+3. *Generator page.* Below the tone and the eight sources, a row "FRA excitation" (On follows the measurement; its
+   settings stay on the FRA page) and rows "Lock-in oscillator 1" and up, with the same crossing boxes. A crossing
+   that puts a second signal on the FRA's channel is allowed and marked with a warning on the row and the bus; the
+   preview and the sum block already show the channel's total.
+
+**Limits that stay.** A signal on another output can still reach the response input through the room (speakers to a
+microphone) or through crosstalk, which no rule in the engine can see; the FRA's coherence (two-channel runs) shows
+it, a single-channel run does not. The level limit applies to each channel's sum, so signals sharing the FRA's
+channel leave the excitation less room before clipping. A PLL-following output (a tone that tracks a PLL's frequency)
+would be new in the render thread and is not part of this proposal.
+
+**Open decisions (the user's).** Whether the FRA row may drive several outputs at once (its excitation on a mask
+rather than one channel); which lock-in outputs the diagram offers (the oscillators as tones, as above, or also the
+controllers' tones); whether the warning on a shared channel should also hold the measurement until confirmed.
+
 ## 9. Colours and fonts of the page
 
 The page uses the light theme of Windows 11 apps and the user's own Windows accent, with no colour of its own. Every
@@ -777,7 +829,7 @@ review 4.5): the class `value` no longer sets the font. A new page or readout fo
 goes in a box (`fnum`, `fsci`) or a `td.num` cell, and canvas text uses `FONT`.
 
 The layout keeps its parts usable in a 1280 × 720 window (usability review, Section 4). A plot panel is at least about
-200 px tall with its padding, and the column of plots scrolls when they do not fit, so that a plot never shrinks to a
+180 px tall with its padding, and the column of plots scrolls when they do not fit, so that a plot never shrinks to a
 sliver; three plots still fit a 720 px window. The plot helpers thin their grid labels: a y label is drawn only 16 px
 or more from the last one, an x label only where it clears the last by 6 px; the grid lines stay. A plot's heading
 stays on one line, a cursor readout that does not fit being cut with an ellipsis rather than pushing a second line, and
@@ -863,6 +915,40 @@ setting is shown only while it is used or applicable. Every part of the page fol
 3. **One button per state change.** Where two buttons undo each other, one button changes its label instead, such as
    Stop and Continue of an average.
 4. **Remembered.** Whether a box is open is kept for the page's session, and opening a box never changes a setting.
+
+### 9.2 Scale controls in the plot headings, and the spacing
+
+The user asked for controls that set a plot's x and y scale in the free space of its heading, beside the window
+buttons, stepping 1, 2, 5, and for a tighter layout. The controls are on the plots with a time axis only: the main
+page's scope, the generator page's output in time, and the lock-in page's strip chart. The spectra, the spectrogram,
+the frequency response, the X-Y plot and the meters' trend keep their own axes.
+
+1. **Form.** Each axis has its letter, a "−" button, the value in force in a fixed-width box and a "+" button; a y axis
+   also has Auto. The buttons are the browser's own; only their size is set, as for the window buttons. "−" makes the
+   value smaller (a shorter time span, a smaller vertical range, so the trace grows), "+" larger. A button that cannot
+   step further is greyed, and Auto is greyed while Auto is in force.
+2. **Values.** A step goes to the next value of 1, 2 and 5 times a power of ten above or below the value in force. A
+   value outside that sequence, such as a span typed into the lock-in page's field, steps to the nearest sequence value
+   in that direction. With Auto in force, a step starts from the range Auto draws now (half its height), so that the
+   first press gives the 1-2-5 range next to what is shown.
+3. **One setting, two places.** On the main and generator pages the heading steps the lists that already hold the
+   setting (Time span and Vertical range in the side panel or in Preview settings), and those lists' own handlers do
+   the rest: send the span to the gateway and redraw. The generator preview has no separate ±1 FS box: ±1 FS
+   is a value of the vertical range, one press of + from ±0.5 FS. The lists hold the full sequences: 1 ms to 1 s
+   for the spans, ±1 FS to ±0.001 FS for the vertical ranges. The heading follows the list, also when the gateway
+   changes it, because the plot refreshes the heading each time it draws, minimized or not.
+4. **The lock-in strip chart.** The x buttons sit on either side of the Time span field and step it from 1 s to 10 000 s;
+   a step changes the window of the engine's statistics as typing does (Section 8.4). The y scale is the page's own
+   setting: Auto, or a value v for which the axis spans −v to v for X and Y and 0 to v for R, in the unit above the
+   plot (FS rms or ratio), from 10⁻⁹ to 10; a trace beyond it is cut at the frame. θ keeps −180° to 180° and greys the
+   y control. The y scale is not stored; a reloaded page starts at Auto.
+5. **Code.** `steps125`, `scaleStep` and `scaleControl` are in `plot.js`, with a copy in `lockin.js`, which does not load
+   it. A control's parts are elements with the ids `<name>-dn`, `<name>-val`, `<name>-up` and `<name>-auto`.
+   `frontend/checks/scale_controls_check.js` checks the stepping in both copies.
+6. **Spacing.** 6 px between panels and inside a panel, 6 px between the parts of a plot heading, 8 px at the window's
+   edges, 4 px between the rows of a settings form and below a panel title. The plot area's top margin, which holds the
+   y unit, is 18 px on the main and generator pages and 20 px on the lock-in page; the left (60 px) and bottom (30 px)
+   margins hold the tick labels and the x unit and stay.
 
 ## 10. Results computed by the engine: the results mapping
 
