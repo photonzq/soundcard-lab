@@ -618,6 +618,7 @@ function checkStale() {
         if (why === "the gateway is not reachable") {  // the gateway's state is gone too: say nothing plays for sure
             $("tone-state").textContent = "unknown: the gateway is not reachable";
             $("src-state").textContent = "unknown: the gateway is not reachable";
+            $("tone-state").hidden = $("src-state").hidden = false;  // these say more than the summaries now
         }
         requestDraw();
     } else if (!why && staleSince) {
@@ -900,6 +901,7 @@ function startSource() {
     // The engine reads a mask of 0 as every channel, so a source with no output ticked is not started.
     if (m.channels === 0 && document.querySelectorAll("#src-outs input").length > 0) {
         $("src-state").textContent = "Tick at least one output.";
+        $("src-state").hidden = false;
         return;
     }
     m.on = true;
@@ -1163,6 +1165,9 @@ function showSummaries(m) {
     $("sum-spectrogram").textContent = `${optText("sg-nfft")} points, ${optText("sg-history")}`;
     $("sum-measure").textContent = m.measure ? `${m.measure.f_lo} to ${m.measure.f_hi} Hz` : "";
     $("sum-tone").textContent = $("tone-state").textContent;
+    // A status line that only repeats its box's summary is hidden (the scope's run state and the averaging progress
+    // are hidden in the page itself and feed their summaries); one that says more stays.
+    $("tone-state").hidden = true;
     $("sum-tone").className = "small" + (m.tone && m.tone.on ? " accent-text" : "");
     const playing = (m.sources || []).filter(x => x.on || x.playing).length;
     $("sum-sources").textContent = playing ? `${playing} playing` : "none playing";
@@ -1241,6 +1246,7 @@ function showState(m) {
     let ss = lines.length ? lines.join("; ") : "No source plays.";
     if (m.sources[k].message) ss += ` Source ${k + 1}: ${m.sources[k].message}.`;
     $("src-state").textContent = ss;
+    $("src-state").hidden = ss === "No source plays.";  // the summary says "none playing"
     const cur = m.sources[k];
     $("src-start").textContent = `${cur.on || cur.playing ? "Stop" : "Start"} source ${k + 1}`;
     $("src-bursts-sum").textContent = cur.burst_period > 0 ?

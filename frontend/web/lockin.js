@@ -817,6 +817,7 @@ function showDelta() {
     stat.append(tag);
     if (delta.source === "measured" && delta.ratio != null)
         stat.append(`; peak ${g(delta.ratio, 3)} times the next, quality ${g(delta.quality, 3)}`);
+    stat.hidden = state === "not set";  // the summary already says "not set"
     // the loop through the interface (plan Eqs. 41 and 42): what a feedback loop through this output could follow
     // the values in view, what the loop is made of in the information bubble
     const loop = delta.loop_ms != null;
