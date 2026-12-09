@@ -61,7 +61,7 @@
             </div>
             <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px">
                 <div class="panel" style="flex: none; display: flex; flex-direction: column">
-                    <div class="plot-head"><h2>X against Y</h2></div>
+                    <div class="plot-head"><h2>X-Y plot</h2><span class="small">Y up, X across</span></div>
                     <canvas id="li-polar" style="flex: none; aspect-ratio: 1; max-height: 55vh"></canvas>
                 </div>
                 <div class="panel plot">
@@ -92,11 +92,11 @@
                     <option value="generator">Generator tone</option>
                     <option value="pll">PLL</option>
                 </select>
-                <label for="li-refn" id="li-refn-label">Tone number</label>
+                <label for="li-refn" id="li-refn-label" title="Tone 1 is the tone generator of the main and generator pages; tones 2 to 4 are left for other programs that drive the engine">Tone (1: the tone generator)</label>
                 <input id="li-refn" type="number" min="1" max="8" step="1" value="1">
                 <label for="li-freq">Frequency (Hz)</label>
                 <input id="li-freq" type="number" min="0" step="any" value="1000">
-                <label for="li-harm">Harmonic</label>
+                <label for="li-harm" title="Demodulates at this multiple of the reference frequency, for example 2 for the second harmonic of a tone">Harmonic</label>
                 <input id="li-harm" type="number" min="1" step="1" value="1">
                 <label for="li-phase">Phase offset (°)</label>
                 <input id="li-phase" type="number" step="any" value="0">
@@ -116,8 +116,8 @@
                 <select id="li-ratio"><option value="-1">none</option></select>
             </div>
             <p id="li-filter-info" class="small"></p>
-            <div class="buttons"><button id="li-set">Set</button><button id="li-off">Off</button>
-                <button id="li-auto">Auto phase</button><button id="li-reset">Restart</button>
+            <div class="buttons"><button id="li-set" title="Sends these settings to the selected demodulator and switches it on">Set</button><button id="li-off" title="Switches the selected demodulator off">Off</button>
+                <button id="li-auto" title="Sets the phase offset to the mean phase over the statistics window, so that θ reads about 0 and Y about 0">Auto phase</button><button id="li-reset" title="Starts the selected demodulator's filters again from zero; its settings stay">Restart</button>
                 <span id="li-pending" class="small status-warning"></span></div>
             <p id="li-msg" class="small"></p>
         </div>
@@ -175,11 +175,11 @@
                         <option value="generator">Generator tone</option>
                         <option value="oscillator">Fixed oscillator</option>
                     </select>
-                    <label for="li-f-tone">Tone number</label>
+                    <label for="li-f-tone" title="Tone 1 is the tone generator of the main and generator pages; tones 2 to 4 are left for other programs that drive the engine">Tone (1: the tone generator)</label>
                     <input id="li-f-tone" type="number" min="1" max="4" step="1" value="1">
                     <label for="li-f-freq">Frequency (Hz)</label>
                     <input id="li-f-freq" type="number" min="0" step="any" value="1000">
-                    <label for="li-f-harm">Harmonic</label>
+                    <label for="li-f-harm" title="Demodulates at this multiple of the reference frequency">Harmonic</label>
                     <input id="li-f-harm" type="number" min="1" step="1" value="1">
                     <label for="li-f-phase">Phase offset (°)</label>
                     <input id="li-f-phase" type="number" step="any" value="0">
@@ -188,7 +188,7 @@
                     <label for="li-f-tau">Time constant (s)</label>
                     <input id="li-f-tau" type="number" min="0" step="any" value="0.005">
                 </div>
-                <div class="buttons"><button id="li-f-set">Set</button><button id="li-f-off">Off</button>
+                <div class="buttons"><button id="li-f-set" title="Sends these settings to the selected fast demodulator and switches it on">Set</button><button id="li-f-off" title="Switches the selected fast demodulator off">Off</button>
                     <span id="li-f-pending" class="small status-warning"></span></div>
                 <div id="li-f-read" class="small value"></div>
                 <p id="li-f-msg" class="small"></p>
@@ -206,22 +206,22 @@
                         <option value="amplitude">Amplitude</option><option value="phase">Phase</option>
                         <option value="frequency">Frequency</option>
                     </select>
-                    <label for="li-c-tone">Tone number</label>
+                    <label for="li-c-tone" title="The tone the controller sets: tone 1 is the tone generator of the main and generator pages">Tone (1: the tone generator)</label>
                     <input id="li-c-tone" type="number" min="1" max="4" step="1" value="1">
-                    <label for="li-c-sp" id="li-c-sp-label">Setpoint (FS rms)</label>
+                    <label for="li-c-sp" id="li-c-sp-label" title="The value of the held quantity the controller keeps">Setpoint (FS rms)</label>
                     <input id="li-c-sp" type="number" step="any" value="0.01">
-                    <label for="li-c-kp">Proportional gain</label>
+                    <label for="li-c-kp" id="li-c-kp-label" title="The change of the actuator for each unit of error at once">Proportional gain (FS peak per FS rms)</label>
                     <input id="li-c-kp" type="number" step="any" value="0">
-                    <label for="li-c-ki">Integral gain (per s)</label>
+                    <label for="li-c-ki" id="li-c-ki-label" title="The change of the actuator per second for each unit of error, which removes a lasting error">Integral gain (FS peak per FS rms per s)</label>
                     <input id="li-c-ki" type="number" step="any" value="1">
-                    <label for="li-c-min" id="li-c-min-label">Actuator minimum</label>
+                    <label for="li-c-min" id="li-c-min-label">Actuator minimum (FS peak)</label>
                     <input id="li-c-min" type="number" step="any" min="0" max="1" value="0">
-                    <label for="li-c-max" id="li-c-max-label">Actuator maximum</label>
+                    <label for="li-c-max" id="li-c-max-label">Actuator maximum (FS peak)</label>
                     <input id="li-c-max" type="number" step="any" min="0" max="1" value="0.5">
-                    <label for="li-c-slew">Slew limit (per s, 0: none)</label>
+                    <label for="li-c-slew" id="li-c-slew-label" title="The largest change of the tone's amplitude, phase or frequency per second; 0 sets no limit">Slew limit (FS peak per s, 0: none)</label>
                     <input id="li-c-slew" type="number" min="0" step="any" value="0">
                 </div>
-                <div class="buttons"><button id="li-c-set">Set</button><button id="li-c-off">Off</button>
+                <div class="buttons"><button id="li-c-set" title="Sends these settings to the controller and starts it">Set</button><button id="li-c-off" title="Stops the controller; the tone keeps its present value">Off</button>
                     <span id="li-c-pending" class="small status-warning"></span></div>
                 <p id="li-c-read" class="small value"></p>
                 <p id="li-c-msg" class="small"></p>
@@ -238,7 +238,7 @@
                 <input id="li-pf" type="number" min="0" step="any" value="1000">
                 <label for="li-pbw">Loop bandwidth (Hz)</label>
                 <input id="li-pbw" type="number" min="0" step="any" value="10">
-                <label for="li-plock">Lock limit (rad rms)</label>
+                <label for="li-plock" title="The PLL counts as locked while the rms of its phase error stays below this">Lock limit (rad rms)</label>
                 <input id="li-plock" type="number" min="0" step="any" value="0.05">
                 <label for="li-pmin">Minimum amplitude (FS rms)</label>
                 <input id="li-pmin" type="number" min="0" step="any" value="0.0001">
@@ -251,21 +251,21 @@
             <h2>Plots</h2>
             <div class="form">
                 <label for="li-quantity">Strip chart shows</label>
-                <select id="li-quantity">
+                <select id="li-quantity" data-persist>
                     <option value="r">R</option>
                     <option value="xy">X and Y</option>
                     <option value="theta">θ</option>
                 </select>
                 <label for="li-persist" title="How long a point stays on the X-Y plot; 0 keeps everything until Clear">X-Y persistence (s, 0: until Clear)</label>
-                <input id="li-persist" type="number" min="0" step="any" value="10">
+                <input id="li-persist" type="number" min="0" step="any" value="10" data-persist>
                 <label for="li-fade">X-Y fading</label>
-                <select id="li-fade">
+                <select id="li-fade" data-persist>
                     <option value="linear" selected>Linear with age</option>
                     <option value="exponential">Exponential with age</option>
                     <option value="none">None</option>
                 </select>
                 <label for="li-hold">Plotting</label>
-                <span class="buttons"><button id="li-hold">Hold</button></span>
+                <span class="buttons"><button id="li-hold" title="Freezes the strip chart, the X-Y plot and the statistics below the chart; frames that arrive meanwhile are not added to the page's history (the gateway keeps its own for Save CSV); the table and the phasors stay live">Hold plots</button></span>
             </div>
             <details id="li-hist-box">
                 <summary id="li-hist-sum">History for Save CSV</summary>

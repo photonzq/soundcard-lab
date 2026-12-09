@@ -158,6 +158,20 @@ class Plot {
         c.fillText(text, this.m.l + this.pw / 2, this.m.t + this.ph / 2);
     }
 
+    // A plot the user has held: "held" at the top right of the plot area in the caution colour (usability review
+    // 6.8; the same as plot.js).
+    held(text = "held") {
+        const c = this.ctx;
+        c.font = FONT;
+        const tm = c.measureText(text), w = (tm && tm.width ? tm.width : 7 * text.length) + 12;
+        const x = this.m.l + this.pw - w - 4;
+        c.fillStyle = cssVar("--plot");
+        c.fillRect(x, this.m.t + 2, w, 18);
+        c.fillStyle = cssVar("--warning");
+        c.textAlign = "left"; c.textBaseline = "top";
+        c.fillText(text, x + 6, this.m.t + 5);
+    }
+
     // Data that stopped coming: a line at the top of the plot area in the error colour over the last picture
     // (usability review 3.1; the same as plot.js).
     stale(text) {
@@ -240,6 +254,44 @@ function niceRange(lo, hi, div, prev) {
     }
     return {ymin: lo, ymax: hi};
 }
+
+// ---- copying values (usability review 7; the same code as in plot.js) ----------------------------------------------
+// The snapshot comes ten times a second. So that a value can be selected and copied, a readout the user has selected
+// text in is left as it is until the selection goes, and otherwise only the text and attributes that changed are
+// written: the readouts are built apart and then laid over the page's elements, which stay.
+function selectionIn(el) {
+    const s = typeof getSelection === "function" ? getSelection() : null;
+    if (!s || s.isCollapsed || !s.rangeCount || typeof el.contains !== "function") return false;
+    return el.contains(s.anchorNode) || el.contains(s.focusNode);
+}
+
+function morphNodes(a, b) {
+    const an = a.childNodes, bn = b.childNodes;
+    if (an.length !== bn.length) { a.replaceChildren(...Array.from(bn, n => n.cloneNode(true))); return; }
+    for (let i = 0; i < an.length; i++) {
+        const x = an[i], y = bn[i];
+        if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y.cloneNode(true), x); continue; }
+        if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
+        if (x.nodeType !== 1) continue;
+        for (const at of Array.from(y.attributes)) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+        for (const at of Array.from(x.attributes)) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+        morphNodes(x, y);
+    }
+}
+
+// el takes the children of `built`, an element made apart (document.createElement) and filled as el would be.
+function showNodes(el, built) {
+    if (!selectionIn(el)) morphNodes(el, built);
+}
+
+function showIn(el, html) {
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    showNodes(el, t.content);
+}
+
+// The colour of demodulator j wherever it is drawn or listed, whatever else is on (usability review 6.7).
+const colourOf = j => COLOURS[j % COLOURS.length];
 
 // HTML (numbers in fixed-width boxes) as a node to append to a line built from text and status tags.
 function htmlSpan(html) {
@@ -423,7 +475,7 @@ function fields() {
     $("li-b").disabled = !diff;
     $("li-freq").disabled = ref !== "oscillator";
     $("li-refn").disabled = ref === "oscillator";
-    $("li-refn-label").textContent = ref === "pll" ? "PLL number" : "Tone number";
+    $("li-refn-label").textContent = ref === "pll" ? "PLL number" : "Tone (1: the tone generator)";
     $("li-tau").disabled = sync;
     $("li-periods").disabled = !sync;
 }
@@ -463,26 +515,33 @@ function describe(j) {
 // The engine's statistics of each demodulator that is on: mean and standard deviation of X and Y over its statistics
 // window, which follows the strip chart's time span (the gateway's stats_window); Clear starts them again.
 function showStats(m) {
-    const tb = $("li-stats");
-    tb.textContent = "";
+    const tb = document.createElement("tbody");
     for (let j = 0; j < LI_DEMODS; j++) {
         const d = m.demods[j];
         if (!d.enabled) continue;
-        const tr = document.createElement("tr");
-        for (const [text, cls] of [[`${j + 1}`, ""], [sciText(d.mean_x), "num"], [sciText(d.std_x), "num"],
-                                   [sciText(d.mean_y), "num"], [sciText(d.std_y), "num"], ["", ""]]) {
-            const td = document.createElement("td");
-            td.textContent = text;
-            if (cls) td.className = cls;
-            tr.appendChild(td);
-        }
-        tb.appendChild(tr);
+        tb.appendChild(tableRow([[`${j + 1}`, ""], [sciText(d.mean_x), "num"], [sciText(d.std_x), "num"],
+                                 [sciText(d.mean_y), "num"], [sciText(d.std_y), "num"], ["", ""]], j));
     }
+    showNodes($("li-stats"), tb);
     // the table only while there is something in it: no empty heading under the chart (usability review 4.8)
-    tb.parentElement.hidden = tb.children.length === 0;
+    $("li-stats").parentElement.hidden = tb.children.length === 0;
     const w = cfg && cfg.stats_window ? cfg.stats_window : num("li-span", 30);
     $("li-stats-head").textContent = `engine statistics over ${+w.toFixed(3)} s, or since Clear or Set if that is shorter; ` +
         (isRatio(firstOn()) ? "ratio" : "FS rms");
+}
+
+// A table row of [text, class] cells; the first cell, the demodulator's number, in its colour as the colour key of the
+// plots (usability review 6.7).
+function tableRow(cells, j) {
+    const tr = document.createElement("tr");
+    cells.forEach(([text, cls], i) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (cls) td.className = cls;
+        if (i === 0) { td.style.color = `var(${colourOf(j)})`; td.style.fontWeight = "600"; }
+        tr.appendChild(td);
+    });
+    return tr;
 }
 const firstOn = () => { const on = enabled(); return on.length ? on[0] : 0; };
 
@@ -640,8 +699,7 @@ function showSnapshot(m) {
     if (staleSince) checkStale();
     snap = m;
     showFeedbackSnapshot(m);
-    const tb = $("li-read");
-    tb.textContent = "";
+    const tb = document.createElement("tbody");  // built apart, then laid over the table (showNodes)
     let any = false;
     for (let j = 0; j < LI_DEMODS; j++) {
         const d = m.demods[j];
@@ -657,21 +715,15 @@ function showSnapshot(m) {
                        [fixedText(d.ref_hz, 4), "num"],
                        [fixedText(d.enbw, 4), "num"],
                        [unit, ""], [describe(j), engineOnly(j) || deltaProblem(j) ? "status-warning" : ""], [st[0], st[1]]];
-        const tr = document.createElement("tr");
-        for (const [text, cls] of cells) {
-            const td = document.createElement("td");
-            td.textContent = text;
-            if (cls) td.className = cls;
-            tr.appendChild(td);
-        }
-        tb.appendChild(tr);
+        tb.appendChild(tableRow(cells, j));
     }
     if (!any) {
         const tr = document.createElement("tr"), td = document.createElement("td");
         td.colSpan = 11; td.className = "small"; td.textContent = "No demodulator is on: set one in the panel on the right.";
         tr.appendChild(td); tb.appendChild(tr);
     }
-    showStats(m);
+    showNodes($("li-read"), tb);
+    if (!holding) showStats(m);  // Hold freezes the statistics with the plots (usability review 6.8)
     // (1) the gateway's settings against the engine: demodulators the engine runs that the gateway does not know, and
     // ones the gateway thinks are on that the engine does not run (the engine was restarted)
     const unknown = [], gone = [];
@@ -686,8 +738,7 @@ function showSnapshot(m) {
         "settings but not running in the engine (it may have been restarted): Set them again.");
     $("li-sync").textContent = sync.join(" ");
     $("li-sync").hidden = sync.length === 0;
-    const pl = $("li-pll-read");
-    pl.textContent = "";
+    const pl = document.createElement("div");
     for (let p = 0; p < LI_PLLS; p++) {
         const q = m.plls[p];
         if (!q.enabled) continue;
@@ -700,6 +751,7 @@ function showSnapshot(m) {
                     (q.locked ? `, locked for ${fnum(q.locked_s, 6, 1, false)} s` : "")));
         pl.appendChild(line);
     }
+    showNodes($("li-pll-read"), pl);
     const on = m.demods.find(d => d.enabled);
     $("li-info").textContent = on ? `output rate ${g(on.rate, 6)} Sa/s` : "";
     const onKey = enabled().join(",");  // the strip chart and the X-Y plot show only the demodulators that are on
@@ -772,27 +824,33 @@ function drawStrip() {
     for (let y = Math.ceil(lo / sy - 1e-9) * sy; y <= hi + sy * 1e-9; y += sy) P.gridY(Y(y), fmt(y, sy));
     P.clip();
     const c = P.ctx;
-    lines.forEach(([j, w], k) => {
-        c.strokeStyle = cssVar(COLOURS[k % COLOURS.length]);
+    // Each demodulator in its own colour, whatever else is on (usability review 6.7); with X and Y shown, Y is dashed.
+    lines.forEach(([j, w]) => {
+        c.strokeStyle = cssVar(colourOf(j));
+        c.setLineDash(w ? [5, 4] : []);
         c.lineWidth = 1.25;
         c.beginPath();
-        let started = false, tp = 0;
+        let started = false, tp = 0, vp = 0;
         const gap = 1.5 / chart.rate;  // frames further apart than this lie on either side of missed frames
         for (let i = i0; i < nh; i++) {
-            const ti = histT(i), px = P.m.l + X(ti), py = P.m.t + Y(value(i, j, w));
-            if (started && ti - tp <= gap) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
-            tp = ti;
+            const ti = histT(i), v = value(i, j, w), px = P.m.l + X(ti), py = P.m.t + Y(v);
+            // θ jumps by a turn where it wraps at ±180°: the line breaks there instead of crossing the plot
+            const wrap = show === "theta" && Math.abs(v - vp) > 180;
+            if (started && ti - tp <= gap && !wrap) c.lineTo(px, py); else { c.moveTo(px, py); started = true; }
+            tp = ti; vp = v;
         }
         c.stroke();
     });
+    c.setLineDash([]);
     P.unclip();
     c.font = FONT; c.textAlign = "left"; c.textBaseline = "top";
-    const name = show === "xy" ? ["X", "Y"] : show === "theta" ? ["θ"] : ["R"];
+    const name = show === "xy" ? ["X", "Y (dashed)"] : show === "theta" ? ["θ"] : ["R"];
     lines.forEach(([j, w], k) => {
-        c.fillStyle = cssVar(COLOURS[k % COLOURS.length]);
+        c.fillStyle = cssVar(colourOf(j));
         c.fillText(`${name[w]} ${j + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k);
     });
     P.frame("s (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on));
+    if (holding) P.held();
     if (staleSince) P.stale(staleText());
     $("li-chart-info").innerHTML = holding ? "held" : `${fnum(nh, 7, 0, false)} points`;
 }
@@ -822,7 +880,7 @@ function squareMessage(P, sq, text) {
 }
 
 // Colour of demodulator number k among those on: that of its first line in the strip chart.
-const demodColour = k => cssVar(COLOURS[(show2() ? 2 * k : k) % COLOURS.length]);
+const demodColour = j => cssVar(colourOf(j));  // by the demodulator's number (usability review 6.7)
 
 // X against Y over the strip chart's span, equal scales on both axes, the newest point marked.
 // The X-Y trail's persistence: points older than `persist` seconds are not drawn (0: all kept since Clear), and the
@@ -862,8 +920,8 @@ function drawPolar() {
         c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(fmt(q, s), sq.ox - 6, py);
     }
     c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip();
-    on.forEach((j, k) => {
-        c.strokeStyle = demodColour(k);
+    on.forEach(j => {
+        c.strokeStyle = demodColour(j);
         const gap = 1.5 / chart.rate;
         // one path per band of opacity: a new band starts at the point where the age crosses into it
         let band = -1, px0 = 0, py0 = 0, have = false, tp = 0;
@@ -891,6 +949,7 @@ function drawPolar() {
     c.fillStyle = cssVar("--text2"); c.textBaseline = "top";
     c.textAlign = "left"; c.fillText(`Y (${plotUnit(on)})`, sq.ox, Math.max(2, sq.oy - 18));
     c.textAlign = "right"; c.fillText("X", sq.ox + sq.side, sq.oy + sq.side + 18);
+    if (holding) P.held();
     if (staleSince) P.stale(staleText());
 }
 
@@ -939,7 +998,7 @@ function drawPhasor() {
     on.forEach((j, k) => {
         const d = snap.demods[j], L = d.r / rs * rad;
         const ex = cx + L * Math.cos(d.phase), ey = cy - L * Math.sin(d.phase);
-        c.strokeStyle = c.fillStyle = demodColour(k);
+        c.strokeStyle = c.fillStyle = demodColour(j);
         c.lineWidth = 2;
         c.beginPath(); c.moveTo(cx, cy); c.lineTo(ex, ey); c.stroke();
         if (L > 8) {  // arrowhead
@@ -957,8 +1016,6 @@ function drawPhasor() {
     c.fillText(`R (${plotUnit(on)})`, sq.ox + sq.side, sq.oy + 4);
     if (staleSince) P.stale(staleText());
 }
-
-const show2 = () => $("li-quantity").value === "xy";  // colours of the X-Y plot follow the strip chart's first line
 
 // The plots to draw in the next animation frame: new lock-in frames mark the strip chart and the X-Y plot, a snapshot
 // the phasor diagram (and all three when the set of demodulators that are on changed); settings and resizing mark
@@ -1034,15 +1091,25 @@ $("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_
 
 let fbLoaded = -1, ctlLoaded = false;
 const fbIndex = () => parseInt($("li-f-n").value, 10);
-const ACT_UNITS = {amplitude: "FS peak", phase: "rad", frequency: "Hz"};
-// Limits offered when the actuator changes, and the fields' bounds: an amplitude never above 1 FS peak (the engine
-// refuses more), a phase within a turn either side, a frequency within the audio band.
-const ACT_LIMITS = {amplitude: [0, 0.5, 0, 1], phase: [-Math.PI, Math.PI, -2 * Math.PI, 2 * Math.PI],
-                    frequency: [20, 20000, 1, 24000]};
+// Units on the page (usability review 6.1): phase in degrees throughout, for the held quantity and for the actuator,
+// although the engine works in radians; the page converts when it sends and when it shows (interfaces.md 16.6). The
+// gateway takes the setpoint in degrees already and every other number in the engine's units.
+const ACT_UNITS = {amplitude: "FS peak", phase: "°", frequency: "Hz"};
+const Q_UNITS = {r: "FS rms", x: "FS rms", y: "FS rms", phase: "°"};
+const RAD = Math.PI / 180;
+const actScale = a => a === "phase" ? RAD : 1;  // engine units per page unit of the actuator
+const qScale = q => q === "phase" ? RAD : 1;    // the same for the held quantity (its error)
+// A gain is actuator change per unit of error: k_engine = k_page × actScale / qScale.
+const gainToEngine = (k, q, a) => k * actScale(a) / qScale(q);
+const gainToPage = (k, q, a) => k * qScale(q) / actScale(a);
+const round6 = v => +Number(v).toPrecision(6);
+// Limits offered when the actuator changes, and the fields' bounds, in page units: an amplitude never above 1 FS peak
+// (the engine refuses more), a phase within a turn either side, a frequency within the audio band.
+const ACT_LIMITS = {amplitude: [0, 0.5, 0, 1], phase: [-180, 180, -360, 360], frequency: [20, 20000, 1, 24000]};
 
 function actuatorLimits() {
-    const [lo, hi, min, max] = ACT_LIMITS[$("li-c-act").value];
-    for (const id of ["li-c-min", "li-c-max"]) { $(id).min = min; $(id).max = max; $(id).dataset.edited = "1"; }
+    const [lo, hi] = ACT_LIMITS[$("li-c-act").value];
+    for (const id of ["li-c-min", "li-c-max"]) $(id).dataset.edited = "1";
     $("li-c-min").value = +lo.toFixed(4);
     $("li-c-max").value = +hi.toFixed(4);
     showPending("ctl");
@@ -1052,10 +1119,16 @@ function fbFields() {
     const gen = $("li-f-ref").value === "generator";
     $("li-f-tone").disabled = !gen;
     $("li-f-freq").disabled = gen;
-    const q = $("li-c-q").value, act = $("li-c-act").value;
-    $("li-c-sp-label").textContent = q === "phase" ? "Setpoint (°)" : "Setpoint (FS rms)";
-    $("li-c-min-label").textContent = `Actuator minimum (${ACT_UNITS[act]})`;
-    $("li-c-max-label").textContent = `Actuator maximum (${ACT_UNITS[act]})`;
+    const q = $("li-c-q").value, act = $("li-c-act").value, qu = Q_UNITS[q], au = ACT_UNITS[act];
+    $("li-c-sp-label").textContent = `Setpoint (${qu})`;
+    $("li-c-kp-label").textContent = `Proportional gain (${au} per ${qu})`;
+    $("li-c-ki-label").textContent = `Integral gain (${au} per ${qu} per s)`;
+    $("li-c-min-label").textContent = `Actuator minimum (${au})`;
+    $("li-c-max-label").textContent = `Actuator maximum (${au})`;
+    $("li-c-slew-label").textContent = `Slew limit (${au} per s, 0: none)`;
+    // the fields' bounds follow the actuator shown, also when it comes from the gateway's settings
+    const [, , min, max] = ACT_LIMITS[act];
+    for (const id of ["li-c-min", "li-c-max"]) { $(id).min = min; $(id).max = max; }
 }
 
 function loadFast(j, fresh) {
@@ -1071,11 +1144,12 @@ function loadFast(j, fresh) {
 
 function loadCtl() {
     if (!cfg || !cfg.ctl) return;
-    const c = cfg.ctl;
-    follow("li-c-demod", c.demod); follow("li-c-q", c.quantity); follow("li-c-act", c.actuator);
-    follow("li-c-tone", c.tone + 1); follow("li-c-sp", c.setpoint); follow("li-c-kp", c.kp);
-    follow("li-c-ki", c.ki); follow("li-c-min", c.out_min); follow("li-c-max", c.out_max);
-    follow("li-c-slew", c.slew);
+    const c = cfg.ctl, q = c.quantity, a = c.actuator;
+    follow("li-c-demod", c.demod); follow("li-c-q", q); follow("li-c-act", a);
+    follow("li-c-tone", c.tone + 1); follow("li-c-sp", c.setpoint);
+    follow("li-c-kp", round6(gainToPage(c.kp, q, a))); follow("li-c-ki", round6(gainToPage(c.ki, q, a)));
+    follow("li-c-min", round6(c.out_min / actScale(a))); follow("li-c-max", round6(c.out_max / actScale(a)));
+    follow("li-c-slew", round6(c.slew / actScale(a)));
     ctlLoaded = true;
     fbFields();
 }
@@ -1129,10 +1203,8 @@ function feedbackSummary() {
 
 function showFeedbackSnapshot(m) {
     if (cfg && cfg.fast) feedbackSummary();
-    const fr = $("li-f-read");
-    fr.textContent = "";
-    if (!m.fast) return;
-    m.fast.forEach((f, j) => {
+    const fr = document.createElement("div");
+    (m.fast || []).forEach((f, j) => {
         if (!f.enabled) return;
         const line = document.createElement("div"), tag = document.createElement("span");
         tag.textContent = f.valid ? "valid" : "settling";
@@ -1142,24 +1214,31 @@ function showFeedbackSnapshot(m) {
                     `ENBW ${fnum(f.enbw, 3, 4, false)} Hz; `), tag);
         fr.appendChild(line);
     });
-    const c = m.ctl, cr = $("li-c-read");
-    cr.textContent = "";
+    showNodes($("li-f-read"), fr);
+    if (!m.fast) return;
+    const cr = document.createElement("div");
+    ctlRead(m.ctl, cr);
+    showNodes($("li-c-read"), cr);
+}
+
+function ctlRead(c, cr) {
     if (!c || !c.on) return;
     const tag = document.createElement("span");
     if (c.outside) {  // not started: clamping to the limits would step the output, so the engine does not act
         tag.textContent = "not started: the tone's present value lies outside the limits";
         tag.className = "status-error";
-        cr.append(tag, htmlSpan(`; ${c.actuator} now ${fsci(c.output)} ${ACT_UNITS[c.actuator]}, limits ` +
-                  `${fsci(c.out_min)} to ${fsci(c.out_max)}; widen them or change the tone, then Set`));
+        const as = actScale(c.actuator);
+        cr.append(tag, htmlSpan(`; ${c.actuator} now ${fsci(c.output / as)} ${ACT_UNITS[c.actuator]}, limits ` +
+                  `${fsci(c.out_min / as)} to ${fsci(c.out_max / as)}; widen them or change the tone, then Set`));
         return;
     }
     const [txt, cls] = c.no_tone ? ["no tone to act on", "status-error"] : c.held ? ["held: no valid fast output",
         "status-warning"] : c.limited ? ["at a limit", "status-warning"] : ["acting", "status-ok"];
     tag.textContent = txt;
     tag.className = cls;
-    const unit = c.quantity === "phase" ? "rad" : "FS rms";
-    cr.append(tag, htmlSpan(`; measured ${fsci(c.measured)} ${unit}, error ${fsci(c.error)} ${unit}, ` +
-              `${c.actuator} ${fsci(c.output)} ${ACT_UNITS[c.actuator]}`));
+    const unit = Q_UNITS[c.quantity], qs = qScale(c.quantity);
+    cr.append(tag, htmlSpan(`; measured ${fsci(c.measured / qs)} ${unit}, error ${fsci(c.error / qs)} ${unit}, ` +
+              `${c.actuator} ${fsci(c.output / actScale(c.actuator))} ${ACT_UNITS[c.actuator]}`));
 }
 
 $("li-f-n").addEventListener("change", () => loadFast(fbIndex(), true));
@@ -1175,10 +1254,19 @@ $("li-f-set").addEventListener("click", () => fieldNote("li-f-msg", badFields(["
     poles: parseInt($("li-f-poles").value, 10), tau: num("li-f-tau", 0.005)}}));
 $("li-f-off").addEventListener("click", () => send({type: "lockin", action: "fast_off", index: fbIndex()}));
 $("li-c-set").addEventListener("click", () => fieldNote("li-c-msg", badFields(["li-c-tone", "li-c-sp", "li-c-kp", "li-c-ki",
-    "li-c-min", "li-c-max", "li-c-slew"])) && send({type: "lockin", action: "ctl_set", settings: {
-    demod: parseInt($("li-c-demod").value, 10), quantity: $("li-c-q").value, actuator: $("li-c-act").value,
-    tone: Math.max(0, Math.round(num("li-c-tone", 1)) - 1), setpoint: num("li-c-sp", 0.01), kp: num("li-c-kp", 0),
-    ki: num("li-c-ki", 1), out_min: num("li-c-min", 0), out_max: num("li-c-max", 0.5), slew: num("li-c-slew", 0)}}));
+    "li-c-min", "li-c-max", "li-c-slew"])) && sendCtl());
+
+// The controller's settings in the gateway's units: the setpoint as shown (degrees for θ), the gains, limits and slew
+// converted from the page's degrees to the engine's radians where the quantity or the actuator is a phase.
+function sendCtl() {
+    const q = $("li-c-q").value, a = $("li-c-act").value, as = actScale(a);
+    send({type: "lockin", action: "ctl_set", settings: {
+        demod: parseInt($("li-c-demod").value, 10), quantity: q, actuator: a,
+        tone: Math.max(0, Math.round(num("li-c-tone", 1)) - 1), setpoint: num("li-c-sp", 0.01),
+        kp: gainToEngine(num("li-c-kp", 0), q, a), ki: gainToEngine(num("li-c-ki", 1), q, a),
+        out_min: num("li-c-min", 0) * as, out_max: num("li-c-max", 0.5) * as, slew: num("li-c-slew", 0) * as}});
+    return true;
+}
 $("li-c-off").addEventListener("click", () => send({type: "lockin", action: "ctl_off"}));
 
 $("li-d-measure").addEventListener("click", () => send({type: "delta", action: "measure",
@@ -1192,7 +1280,7 @@ $("li-hist").addEventListener("change", () => {
 });
 $("li-hold").addEventListener("click", () => {
     holding = !holding;
-    $("li-hold").textContent = holding ? "Run" : "Hold";
+    $("li-hold").textContent = holding ? "Resume plots" : "Hold plots";
     requestDraw();
 });
 // Clear: the page's history behind the strip chart and the X-Y plot starts again from the next frames (the phasor

@@ -174,13 +174,13 @@ function addPanel(p, store = true) {
     if (!r.units.includes(panel.unit)) panel.unit = r.units[0];
     const el = document.createElement("div");
     el.className = "panel meter";
-    el.draggable = true;
     el.dataset.id = panel.id;
+    // Only the head moves the panel, so that the value below can be selected and copied (usability review 7); the
+    // buttons show the caption glyphs of the Windows icon font as the plot panels do (Settings E713, Close E8BB).
     el.innerHTML = `
-        <div class="meter-head">
+        <div class="meter-head" draggable="true" title="Drag the head to move the panel">
             <span class="meter-title small"></span>
-            <button type="button" class="meter-set" title="Settings" aria-label="Settings">⚙</button>
-            <button type="button" class="meter-close" title="Close" aria-label="Close">✕</button>
+            <span class="caption"><button type="button" class="meter-set" title="Settings" aria-label="Settings">&#xE713;</button><button type="button" class="meter-close" title="Close" aria-label="Close">&#xE8BB;</button></span>
         </div>
         <div class="meter-value"><span class="num">-</span><span class="unit small"></span></div>
         <canvas hidden></canvas>
@@ -219,8 +219,13 @@ function addPanel(p, store = true) {
         render(panel);
         save();
     }));
-    el.addEventListener("dragstart", ev => { el.classList.add("dragging"); ev.dataTransfer.setData("text/plain", String(panel.id)); });
-    el.addEventListener("dragend", () => el.classList.remove("dragging"));
+    const head = el.querySelector(".meter-head");
+    head.addEventListener("dragstart", ev => {
+        el.classList.add("dragging");
+        ev.dataTransfer.setData("text/plain", String(panel.id));
+        if (ev.dataTransfer.setDragImage) ev.dataTransfer.setDragImage(el, 12, 12);  // the whole panel moves
+    });
+    head.addEventListener("dragend", () => el.classList.remove("dragging"));
     el.addEventListener("dragover", ev => ev.preventDefault());
     el.addEventListener("drop", ev => {
         ev.preventDefault();
@@ -286,10 +291,10 @@ function drawHistory(p) {
 
 function render(p) {
     const v = valueOf(p);
-    p.el.querySelector(".meter-value .num").innerHTML = valueBox(v, p.unit, p.digits);
+    showIn(p.el.querySelector(".meter-value .num"), valueBox(v, p.unit, p.digits));  // a selection stays (review 7)
     const held = v !== null && sourceState(READINGS[p.reading].src) === "held";
     const unit = p.el.querySelector(".meter-value .unit");
-    unit.textContent = (p.unit === "ratio" ? "" : p.unit) + (held ? " held" : "");
+    setText(unit, (p.unit === "ratio" ? "" : p.unit) + (held ? " held" : ""));
     unit.className = "unit small" + (held ? " status-warning" : "");
     unit.title = held ? "The main page's average is held or complete, or its scope stopped: this value does not change" : "";
     drawHistory(p);
@@ -423,7 +428,7 @@ function renderTraceList() {
     $("mt-tr-list").innerHTML = trend.traces.map(t =>
         `<span class="trace-chip" title="${longTitle(t)}"><span class="swatch" style="background: var(${t.color})"></span>` +
         `${title(t)} (${unitLabel(t.unit)})<button type="button" data-remove="${t.id}" title="Remove" ` +
-        `aria-label="Remove ${title(t)}">✕</button></span>`).join("");
+        `aria-label="Remove ${title(t)}" class="caption-glyph">&#xE8BB;</button></span>`).join("");
     const n = trend.traces.length;
     $("mt-tr-sum").textContent = n ? `Trend plot: ${n} trace${n === 1 ? "" : "s"}, the last ${SPANS[trend.span]}`
                                    : "Trend plot: no traces";
@@ -591,11 +596,16 @@ $("mt-interval").addEventListener("change", () => {
     send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
     save();
 });
+// The three buttons that throw something away ask first and name what is lost (usability review 5.1).
 $("mt-reset").addEventListener("click", () => {
+    if (!confirm("Reset the Leq and the max and min holds in the engine, and clear every panel's history line " +
+                 "(of all readings, also those the engine does not reset)?")) return;
     send({type: "meters", action: "reset"});
     panels.forEach(p => { p.hist = []; });
 });
 $("mt-default").addEventListener("click", () => {
+    if (!confirm(`Replace the ${panels.length} panels on this page, with their settings and history lines, by the ` +
+                 "default panels?")) return;
     panels.forEach(p => p.el.remove());
     panels = [];
     DEFAULTS.forEach(p => addPanel(p, false));
@@ -622,6 +632,9 @@ $("mt-tr-span").addEventListener("change", () => {
     scheduleTrend();
 });
 $("mt-tr-clear").addEventListener("click", () => {
+    const n = trend.traces.reduce((s, t) => s + t.ts.length, 0);
+    if (n && !confirm(`Clear the ${n} values of the trend? The traces stay and collect again; Save CSV keeps the ` +
+                      "values first.")) return;
     trend.traces.forEach(t => { t.ts = []; t.vs = []; });
     trendSay("");
     scheduleTrend();

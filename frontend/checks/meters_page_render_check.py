@@ -90,6 +90,8 @@ async def run(args, out):
             task.cancel()
             return
         n_err = len(cdp.errors)
+        # Default panels, Reset and Clear ask first (usability review 5.1): the check answers yes without a dialog
+        await cdp.js("window.confirm = () => true")
         err = await cdp.js("(() => { try { localStorage.removeItem('scm.meters.v1'); "
                            "document.getElementById('mt-default').click(); return ''; } "
                            "catch (e) { return String((e && e.stack) || e); } })()")

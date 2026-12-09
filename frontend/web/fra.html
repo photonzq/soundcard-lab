@@ -10,7 +10,7 @@
 <body>
 <header class="fra-header">
     <h1>Frequency response</h1>
-    <span id="status" class="status-error">Connecting to the gateway</span>
+    <span id="status" class="status-error">connecting to the gateway</span>
     <nav class="page-links" aria-label="Pages">
         <a href="/" target="scm-main">Scope and spectrum</a>
         <a href="/generator" target="scm-generator">Generator</a>
@@ -93,7 +93,7 @@
                 <div class="buttons">
                     <button id="fra-start" type="button" disabled title="Starts the measurement: plays the stimulus on the output chosen">Run</button>
                     <button id="fra-cancel" type="button" disabled>Cancel</button>
-                    <button id="fra-export" type="button" disabled>Export CSV</button>
+                    <button id="fra-export" type="button" disabled>Save CSV</button>
                 </div>
             </form>
             <progress id="fra-progress" max="1" value="0" aria-label="Measurement progress"></progress>
@@ -114,7 +114,7 @@
                 </div>
                 <div class="buttons">
                     <button id="fra-apply-gate" type="submit">Apply gate</button>
-                    <button id="fra-wav" type="button">Export WAV</button>
+                    <button id="fra-wav" type="button" title="The impulse response as a WAV file">Save WAV</button>
                 </div>
             </form>
             <p id="fra-gate-message" class="small" role="status"></p>
@@ -123,12 +123,12 @@
     <section class="plots fra-plots" aria-label="Measurement results">
         <div class="fra-result-bar">
             <span id="fra-result-info" class="small value">Run a measurement to display its response.</span>
-            <span id="fra-legend" class="small" hidden><span class="fra-h1">H1</span> <span class="fra-h2">H2</span></span>
+            <span id="fra-legend" class="small" hidden><span class="fra-h1" title="H1 = G_xy / G_xx: unbiased by noise at the measured input">H1 estimator</span> <span class="fra-h2" title="H2 = G_yy / G_yx: unbiased by noise at the reference input">H2 estimator</span></span>
         </div>
         <div id="fra-impulse-panel" class="panel plot" hidden>
             <div class="plot-head">
                 <h2>Impulse response</h2><span id="fra-impulse-info" class="small value"></span>
-                <button id="fra-zoom" class="fra-zoom" type="button">Full record</button>
+                <button id="fra-zoom" class="fra-zoom" type="button" title="Shows the whole impulse recording">Full record</button>
             </div>
             <canvas id="fra-impulse" aria-label="Impulse response against time"></canvas>
         </div>
@@ -162,7 +162,7 @@
         <div id="fra-distortion-panel" class="panel plot" hidden>
             <div class="plot-head">
                 <h2>Distortion</h2><span id="fra-distortion-cursor" class="small value"></span>
-                <span class="small" style="margin-left: auto">THD · H2 · H3 · H4</span>
+                <span class="small" style="margin-left: auto"><span class="trace-key-1">THD</span> <span class="trace-key-2">2nd</span> <span class="trace-key-3">3rd</span> <span class="trace-key-4">4th harmonic</span></span>
             </div>
             <canvas id="fra-distortion" aria-label="Harmonic distortion against frequency"></canvas>
         </div>

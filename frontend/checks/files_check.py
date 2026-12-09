@@ -175,6 +175,10 @@ async def run(tmp):
         check("its data chunk holds the frames (bytes)", struct.unpack_from("<I", wav, wav.find(b"data") + 4)[0],
               rec.nbytes, 0)
         check("the export is left beside the recording (1 = yes)", float((tmp / "take-1_input.wav").exists()), 1.0, 0)
+        # the listing says the WAV is complete, so that the page links it as a plain download (usability review 5.5)
+        st = [s for r in DF.listing(tmp)["recordings"] for s in r["streams"] if s["sidecar"] == "take-1_input.json"]
+        check("the listing reports the exported WAV as complete (1 = yes)", float(bool(st) and st[0]["wav"]), 1.0, 0)
+        check("and the fraction written as 1", st[0]["wav_done"] if st else -1.0, 1.0, 0)
 
         print("the lock-in history")
         h = DF.StreamHistory(0.1, 2, 1000)  # 0.1 s: 10 frames at 100 Sa/s

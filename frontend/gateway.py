@@ -1470,7 +1470,7 @@ class Gateway:
             c["seconds"] = min(max(_num(m["seconds"], c["seconds"]), 1e-3), 86400.0)
         if m.get("cross") in CROSS_KINDS:
             c["cross"] = m["cross"]
-        if "pair" in m:
+        if "pair" in m and int(m["pair"][0]) != int(m["pair"][1]):  # one channel twice is its own spectrum
             c["pair"] = [int(m["pair"][0]), int(m["pair"][1])]
         if "triggered" in m:
             c["triggered"] = bool(m["triggered"])
@@ -1577,6 +1577,9 @@ class Gateway:
                 self.input_message = "endpoint identifier too long for the command"
                 return
             call = lambda: eng.command(L.CMD_INPUT_REOPEN, target=0, iargs=(mode,), text=device, timeout=10.0)
+            # the reopening takes up to some seconds: the pages say so until the engine answers (usability review 5.3)
+            self.input_message = "reopening the input"
+            self.state_dirty = True
         elif action == "sysfx_off":
             if m.get("consent") is not True:  # the page asks the user first; without the answer, nothing happens
                 self.input_message = "switching the enhancements off needs your consent"

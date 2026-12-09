@@ -81,7 +81,18 @@ def listing(folder, running_names=()):
                 side = _read_json(p) or {}
                 rate = int(side.get("sample_rate") or 0)
                 frames = side.get("frames")
+                # The WAV export (recorder/export.py) writes its file as it goes: the samples after a header of at least
+                # 58 bytes. A WAV newer than the sidecar and that long is complete; a shorter one is being written, and
+                # its length against the samples' gives the fraction done. An older one belongs to an earlier recording
+                # of the same name, and the WAV link exports again.
+                samples = p.with_name((side.get("files") or {}).get("samples") or p.name)
+                wav = samples.with_suffix(".wav")
+                n_samples = samples.stat().st_size if samples.is_file() else 0
+                wst = wav.stat() if wav.is_file() else None
+                current = wst is not None and wst.st_mtime >= st.st_mtime
                 r["streams"][m["stream"]] = {
+                    "wav": current and wst.st_size >= n_samples + 58,
+                    "wav_done": min(wst.st_size / n_samples, 1.0) if current and n_samples else None,
                     "stream": m["stream"], "sidecar": p.name, "phase": side.get("phase"),
                     "sample_rate": rate, "channels": side.get("channels"), "frames": frames,
                     "seconds": frames / rate if frames is not None and rate else None,

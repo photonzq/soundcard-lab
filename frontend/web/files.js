@@ -73,6 +73,35 @@ function showFiles(f) {
 
 // ---- the data folder ------------------------------------------------------------------------------------------------
 
+// A recording's WAV: a plain download once the export exists; before that the gateway first writes the WAV into the
+// data folder, which takes a while for a long recording, so the link says so and the page counts the seconds until
+// the listing shows the WAV (usability review 5.5), with the fraction written so far as the listing reports it.
+const exporting = new Map();  // sidecar -> {name, at}
+
+function wavLink(name, s) {
+    const href = `/api/wav/${s.sidecar}`;
+    if (s.wav) return link(href, "WAV");
+    const file = s.sidecar.replace(/\.json$/, ".wav");
+    return `<a href="${esc(href)}" download data-wav="${esc(s.sidecar)}" data-name="${esc(name)}" ` +
+           `title="${esc(`Writes ${file} into the data folder first, then downloads it; a long recording takes a while`)}"` +
+           `>Export as WAV</a>`;
+}
+
+function showExports() {
+    if (listing) for (const r of listing.recordings) for (const s of r.streams) if (s.wav) exporting.delete(s.sidecar);
+    if (!exporting.size) {
+        if ($("files-msg").dataset.wav) { $("files-msg").textContent = ""; delete $("files-msg").dataset.wav; }
+        return;
+    }
+    const now = Date.now(), done = {};
+    if (listing) for (const r of listing.recordings) for (const s of r.streams) done[s.sidecar] = s.wav_done;
+    $("files-msg").textContent = [...exporting.entries()].map(([side, e]) =>
+        `Exporting ${e.name} to WAV in the data folder: ` +
+        (typeof done[side] === "number" ? `${Math.floor(100 * done[side])} % written, ` : "") +
+        `${Math.round((now - e.at) / 1000)} s so far; the download starts when the export is done.`).join(" ");
+    $("files-msg").dataset.wav = "1";
+}
+
 function showListing(d) {
     listing = d;
     $("dir").textContent = d.dir;
@@ -80,9 +109,10 @@ function showListing(d) {
         const streams = r.streams.map(s => {
             const ended = s.phase === "ended";
             let t = `${s.stream}: ` + (ended ?
-                `${s.seconds !== null ? s.seconds.toFixed(2) : "?"} s, ${s.sample_rate} Hz, ${s.channels} channels, ${s.ended}` +
+                `${s.seconds !== null ? s.seconds.toFixed(2) + " s" : "length not recorded"}, ${s.sample_rate} Hz, ` +
+                `${s.channels} channels, ${s.ended}` +
                 (s.frames_missed ? `, ${s.frames_missed} frames missed` : "") : "recording");
-            return `<div>${esc(t)}${ended ? " " + link(`/api/wav/${s.sidecar}`, "WAV") : ""}</div>`;
+            return `<div>${esc(t)}${ended ? " " + wavLink(r.name, s) : ""}</div>`;
         }).join("");
         const act = link(`/api/zip/recording/${r.name}`, "Zip of the raw files") +
             (r.running ? "" : ` <button data-act="delete_recording" data-name="${esc(r.name)}">Delete</button>`);
@@ -107,7 +137,8 @@ async function refresh() {
         const r = await fetch("/api/files", {cache: "no-store"});
         if (r.ok) {
             showListing(await r.json());
-            $("files-msg").textContent = "";
+            if (!$("files-msg").dataset.wav) $("files-msg").textContent = "";
+            showExports();
         }
     } catch (e) {
         $("files-msg").textContent = "The gateway is not reachable.";
@@ -117,6 +148,11 @@ async function refresh() {
 // Delete asks first: the files are removed from the disk, not moved to the recycle bin.
 function onFolderClick(ev) {
     const b = ev.target;
+    if (b && b.dataset && b.dataset.wav) {  // the browser follows the link; the page notes the export meanwhile
+        exporting.set(b.dataset.wav, {name: b.dataset.name, at: Date.now()});
+        showExports();
+        return;
+    }
     if (!b || !b.dataset || !b.dataset.act) return;
     const what = b.dataset.act === "delete_recording" ? "recording" : "snapshot";
     if (!confirm(`Delete the ${what} ${b.dataset.name} and all its files from the disk? This cannot be undone.`)) return;
@@ -124,9 +160,14 @@ function onFolderClick(ev) {
     setTimeout(refresh, 300);
 }
 
+// Discard drops a snapshot that was never saved, so it asks first, as Delete does (usability review 5.2).
 function onSnapClick(ev) {
     const b = ev.target;
     if (!b || !b.dataset || !b.dataset.act) return;
+    if (b.dataset.act === "discard") {
+        const s = fstate ? fstate.items.find(x => x.id === parseInt(b.dataset.id, 10)) : null;
+        if (!confirm(`Discard the unsaved snapshot${s ? " " + s.name : ""}? It was never written to the disk.`)) return;
+    }
     send({type: "files", action: b.dataset.act, id: parseInt(b.dataset.id, 10)});
     setTimeout(refresh, 300);
 }
@@ -168,3 +209,4 @@ if (typeof sessionStorage !== "undefined") {
 connect();
 refresh();
 setInterval(refresh, 3000);
+setInterval(() => { if (exporting.size) showExports(); }, 1000);

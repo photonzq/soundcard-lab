@@ -132,6 +132,7 @@ class FakeSocket {
 }
 FakeSocket.OPEN = 1;
 
+const docListeners = {};
 const sandbox = {
     console, Math, JSON, Object, Array, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Int32Array,
     DataView, ArrayBuffer, Infinity, parseFloat, parseInt, String, Number, Proxy, isFinite,
@@ -148,6 +149,8 @@ const sandbox = {
             return [];
         },
         documentElement: {},
+        // the page's own listeners (Escape anywhere shuts the open dialog, usability review 9)
+        addEventListener: (type, fn) => { (docListeners[type] = docListeners[type] || []).push(fn); },
     },
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
     ResizeObserver: class { observe() {} },
@@ -279,8 +282,9 @@ check("the dialog's Stop: source 3 off (1 = yes)", m.type === "source" && m.slot
 fire(buttons[0], "click");
 check("Settings of the tone while the source dialog is open: the tone dialog only (1 = yes)",
       elements["tone-dialog"].open && !elements["src-dialog"].open ? 1 : 0, 1, 0);
-listeners.get(elements["tone-dialog"]).keydown.forEach(fn => fn({key: "Escape"}));
-check("Escape shuts the tone dialog (1 = yes)", !elements["tone-dialog"].open ? 1 : 0, 1, 0);
+(docListeners.keydown || []).forEach(fn => fn({key: "Escape", defaultPrevented: false}));
+check("Escape on the page, wherever the focus is, shuts the tone dialog (1 = yes)",
+      !elements["tone-dialog"].open ? 1 : 0, 1, 0);
 fire(buttons[3], "click");
 fire(elements["d-close"], "click");
 check("Close shuts the source dialog (1 = yes)", !elements["src-dialog"].open ? 1 : 0, 1, 0);
