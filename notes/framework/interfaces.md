@@ -1035,9 +1035,10 @@ the frequency response, the X-Y plot and the meters' trend keep their own axes.
 The user asked for the pages' descriptive text to sit behind an information icon, shown on hover or click, so that the
 panels show settings, values and messages and a description is read only when wanted.
 
-1. **The icon.** The browser's own button showing the Info glyph (U+E946) of the Windows icon font, Segoe Fluent Icons
-   or Segoe MDL2 Assets, as the plot panels' window buttons do; only its size is set. It sits after the panel title,
-   the folded box's summary or the line it explains.
+1. **The icon.** A button showing the Info glyph (U+E946) of the Windows icon font, Segoe Fluent Icons or Segoe MDL2
+   Assets, as the plot panels' window buttons do, but without the button's frame: about 14 px square, in the
+   secondary text colour and the accent colour under the pointer, with the keyboard focus ring kept. It sits after the
+   panel title, the folded box's summary or the line it explains.
 2. **The bubble.** The browser's own popover element (`popover="manual"`), with its default frame and colours, in the
    small text of the type ramp, at most 340 px wide, placed below the icon, or above it where the window ends, and kept
    inside the window. It shows while the pointer rests on the icon or on the bubble, and while the icon has the
