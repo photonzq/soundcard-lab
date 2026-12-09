@@ -2974,6 +2974,16 @@ $10^{-4}$ of its largest power (there the regularisation errs by at most $10^{-4
 with a filter on slot 12, and 1 without one, within $2 \times 10^{-4}$. Without a filter, the excitation rendered
 for the reference also equals the output frame for frame.
 
+The live check is `frontend/checks/genfilter_live_check.py`. It starts its own engine and loads one filter (a
+fourth-order Butterworth high-pass at 200 Hz, a peaking section at 2 kHz, +6 dB, $Q = 1$, and a 255-tap FIR from a
+wanted response) with codes 93 to 95, then plays each case at $-30$ dBFS on outputs 1 and 2 and reads the output ring.
+A tone's complex amplitude against the frame count equals $A\,H(f)$ within $10^{-5}$ relative. Each harmonic below
+$0.40 f_s$ of a filtered pulse wave is that of the same wave unfiltered times $H(kf)$, also within $10^{-5}$. A
+filtered periodic noise equals the unfiltered one filtered circularly, and a filtered white noise equals the
+unfiltered one run through the filter offline, each within $10^{-7}$ of full scale. Code 43's bits follow the
+filtered slots, and code 96 clears them. On the built-in output at 48 kHz the errors were $6.4 \times 10^{-9}$,
+$6.5 \times 10^{-7}$, $7.4 \times 10^{-9}$ and $6.3 \times 10^{-9}$.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme

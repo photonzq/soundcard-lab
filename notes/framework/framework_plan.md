@@ -4475,7 +4475,7 @@ $C_0 = T[0]/L$ and $C_k = 2T[k]/L$ for $1 \le k < L/2$ and is played by Eq. (88)
 | Stepped sine (the FRA) | Exact | (87) per step | The command thread, when the source is built | A new run |
 | Wave (square or pulse, triangle, sawtooth) | Exact, by harmonic synthesis | (88), (89) | The command thread | A change of frequency or filter: built again and cross-faded |
 | DC | Exact | $H(0)$ | The render thread | A change of filter, over the ramp |
-| Table played frame by frame (periodic noise, multitone, maximum-length sequence) | Exact, circular | (90) | The command thread | A change of filter: built again and cross-faded |
+| Table played frame by frame (periodic noise, multitone, maximum-length sequence) | Exact, circular; the FRA's periodic noise and MLS stream (Section 31.4) | (90) | The command thread | A change of filter: built again and cross-faded |
 | Table played by phase | Exact, by harmonic synthesis | (88) | The command thread | A change of frequency or filter |
 | White and pink noise, sweep, the pass-through of Section 30 | Streaming | (86) per sample | The render thread, 64-bit state | Runs on; a change of filter cross-fades from the old filter to the new |
 
@@ -4538,6 +4538,22 @@ Section 31.3. A sweep starts with its fade-in, and a noise has no steady wavefor
 which it reaches within $n_\varepsilon$ frames. The FIR's delay (Section 31.6) shifts a filtered sweep against its own
 reference, so the impulse response deconvolved from it shows that delay as part of the filter's response, as an
 uncorrected run should.
+
+The FRA's runs measure the filter times the device in every method, as the user decided (Table 62). The stepped sine
+does so by itself: it demodulates against the tone's own, unfiltered phase. The swept and periodic methods deconvolve
+the recorded response by a reference, which without a recorded reference input used to be the output ring. With a
+filter on the FRA's slot, the ring holds the filtered excitation, so that reference divided the filter out. In a
+loopback with a filter whose $\lvert H \rvert$ is 1.995 near 1 kHz, the old reference measured 1.000006 (synchronized
+sweep), 1.045744 (periodic noise) and 1.038173 (maximum-length sequence). The reference is therefore the unfiltered
+excitation, which the FRA renders itself from the source it is about to play, because every source is a function of
+the output index. The deconvolution is linear over the whole record, so it holds only if the excitation that plays is
+filtered linearly as well: from zero state at its start, and with the filter's free response after its end. The
+exact circular path starts in steady state and leaves no tail. It left errors of 4.52 and 3.92 relative for the
+periodic noise and the maximum-length sequence. So, with a filter on the FRA's slot, its periodic excitations take
+the streaming filter like its sweeps, held to 1023 taps. The filter's free response is kept exact for as long as the
+run records after the excitation. With these changes the loopback measures $H$ within $2 \times 10^{-4}$ in all four
+swept and periodic methods. Other sources that share the excitation's outputs are then no longer in the reference.
+They reach the response as interference, which the deconvolution does not explain.
 
 ### 31.5 The graphic equaliser
 
@@ -4658,6 +4674,9 @@ other rows are software settings built with the value marked "built"; they can b
 | Measurement runs | Filtered and not corrected, decided | The FRA, the lock-in and the level sweep measure the filter times the device; a cable from output to input measures the filter |
 | | Filtered and divided out by the gateway | The device's response alone, as for the input filter; runs need the filter's response at every point |
 | | Not filtered (Tonebench) | Runs ignore the filter; the filter serves only listening and free-running sources |
+| The FRA's reference | The unfiltered excitation in every method, decided | Swept, periodic and stepped-sine runs all measure the filter times the device; the FRA's periodic excitations stream, held to 1023 taps |
+| | The filtered excitation in every method | Every FRA method measures the device alone; the lock-in and the level sweep stay uncorrected |
+| | As first built: the output ring for swept and periodic runs | Swept and periodic runs measure the device alone, the stepped sine the filter times the device |
 | Kinds | High- and low-pass of the input filter's families; peaking, notch, shelves; graphic equaliser; FIR from a response; decided | As Sections 31.5 and 31.6 |
 | The level set | Before the filter, as Tonebench, built | The filter's gain shows in the output level; a level the user sets is not the level played |
 | | After the filter, at a reference frequency | The level set is played at that frequency; another frequency differs by the response |

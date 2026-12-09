@@ -344,8 +344,10 @@ const GenFilter = (() => {
         } else if (m.ok) parts.push("No filter");
         if (!m.output) parts.push(`designed at ${m.fs / 1000} kHz: no output stream`);
         setText(designEl, parts.join(", "));
-        const probs = (m.problems || []).concat(m.ok && !m.streaming_ok ?
-            ["More than 1023 taps: noise and sweeps refuse it."] : []);
+        // the FRA streams its swept and periodic excitations through the filter (Section 25.3)
+        const probs = (m.problems || []).concat(m.ok && !m.streaming_ok ? [m.slot === "fra" ?
+            "More than 1023 taps: the FRA's swept and periodic runs refuse it." :
+            "More than 1023 taps: noise and sweeps refuse it."] : []);
         setText(problemsEl, probs.join(" "));
         problemsEl.className = "small " + (m.ok ? "status-warning" : "status-error");
         problemsEl.hidden = !probs.length;

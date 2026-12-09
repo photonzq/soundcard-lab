@@ -62,7 +62,7 @@ def chain(d, keys, **kw):
 def chosen():
     d = Diagram(cols=6, rows=2, verdict="Chosen: periodic sources filtered exactly when built, sweeps and noise "
                                          "through a streaming filter", verdict_kind="good", **GRID)
-    d.block("page", 0, 0, "Generator or", ["FRA page:", "blocks per", "source"], role="ui")
+    d.block("page", 0, 0, "Generator page", ["a filter box", "after each", "signal"], role="ui")
     d.block("gw", 1, 0, "Gateway", ["designs the", "sections and", "the taps"], role="ui")
     d.block("cmd", 2, 0, "Command thread", ["stages the filter;", "builds tables and", "harmonics with H"], role="new")
     d.block("ren", 3, 0, "Render thread", ["tones: |H| and", "arg H; others:", "sections, FIR"], role="new")
@@ -84,7 +84,7 @@ def chosen():
 def exact_only():
     d = Diagram(cols=5, rows=2, verdict="Set aside: sweeps and continuous noise cannot be filtered at all",
                 verdict_kind="limited", **GRID)
-    d.block("page", 0, 0, "Generator or", ["FRA page"], role="ui")
+    d.block("page", 0, 0, "Generator page", ["filter boxes"], role="ui")
     d.block("gw", 1, 0, "Gateway", ["designs the", "filter"], role="ui")
     d.block("cmd", 2, 0, "Command thread", ["builds every", "source with", "the filter's H"], role="new")
     d.block("ren", 3, 0, "Render thread", ["plays the", "sources as now"], role="native")
@@ -101,7 +101,7 @@ def exact_only():
 def streaming():
     d = Diagram(cols=5, rows=2, verdict="Set aside: every start and retune carries the filter's transient",
                 verdict_kind="limited", **GRID)
-    d.block("page", 0, 0, "Generator or", ["FRA page"], role="ui")
+    d.block("page", 0, 0, "Generator page", ["filter boxes"], role="ui")
     d.block("gw", 1, 0, "Gateway", ["designs the", "filter"], role="ui")
     d.block("ren", 2, 0, "Render thread", ["every source", "through sections", "and the FIR"], role="new")
     d.block("lim", 3, 0, "Level limit", ["and the", "output ring"], role="native")
