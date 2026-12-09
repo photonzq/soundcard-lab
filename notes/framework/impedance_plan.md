@@ -775,6 +775,25 @@ The flags of Section 7 follow the same choice: with the open skipped in the seri
 stated $R_\mathrm{in2}$; a skipped short leaves no estimate of $Z_L$, so the page says that results of a few ohms carry
 the leads in full.
 
+**The symbols are defined on the page.** Under the equation the panel lists every symbol of the mode shown, what it
+is and the step that measures it, so that the equation reads without this note:
+
+- $Z$: the device's impedance, corrected.
+- $H_m$: the measured ratio of input 2 to input 1 at this frequency.
+- $H_\mathrm{thru}$: the same ratio with both probes on one node, the channels' gain and phase ratio; from the thru.
+- $R'$: the effective reference; in the series mode $R$ with its reactance and the lead to the high clip, in the shunt
+  mode $R$ in parallel with input 2 and its cable; from the load.
+- $Y_\mathrm{sh}$ (series mode): the admittance from the high clip to ground beside the device, input 2 with its cable
+  and the stray across the clips; from the open.
+- $Y_p$ (shunt mode): the stray admittance across the clips; from the open.
+- $Z_L$: the impedance in series with the device; in the series mode the return lead and the shared ground, in the shunt
+  mode whatever lies between the low clip and input 2's sense point; from the short.
+
+A skipped step's line is greyed like its term, and says what stands in for it ("not measured: taken as 0"). In the
+running app each line also gives the parameter's value at the cursor's frequency (for example $Y_\mathrm{sh}$ as a
+resistance in parallel with a capacitance, $Z_L$ as a resistance with an inductance), so that the user can see whether
+the standards found what the fixture should have, as Section 5.7 checks.
+
 **How the equation is drawn.** KaTeX renders each form as MathML (its `mathml` output), which Edge draws without any
 KaTeX script, style sheet or font on the page; a skipped term is wrapped in `\textcolor`, which becomes a `mathcolor`
 attribute. Each mode has $2^4 = 16$ combinations of skipped steps, so a build script renders all 32 once and the page
@@ -784,13 +803,13 @@ receives them as fixed strings: nothing is typeset while the page runs. Figure 1
 ![Figure 12](figures/impedance_panel_series.png)
 
 *Figure 12. The calibration panel in the series mode with the short skipped: $Z_L$ and its label greyed in the equation,
-and the warning below it. A mock with placeholder statuses, rendered from KaTeX's MathML in a headless Edge
-(`scripts_archive/impedance_panel_shots.py`).*
+its definition greyed with its stand-in, and the warning below. A mock with placeholder statuses and without the
+parameters' values, rendered from KaTeX's MathML in a headless Edge (`scripts_archive/impedance_panel_shots.py`).*
 
 ![Figure 13](figures/impedance_panel_shunt.png)
 
-*Figure 13. The calibration panel in the shunt mode with the thru skipped: $H_\mathrm{thru}$ greyed, and the warning that
-the load absorbs the gain ratio. The same mock.*
+*Figure 13. The calibration panel in the shunt mode with the thru skipped: $H_\mathrm{thru}$ and its definition greyed,
+and the warning that the load absorbs the gain ratio. The same mock.*
 
 ## 9. Order of work
 

@@ -76,6 +76,47 @@ const HOW = {
     load: "known resistor at the clips",
 };
 
+// The symbols of each display form, defined under the equation (impedance_plan.md, Section 8.1): the symbol, what it
+// is, and the step that measures it (null: measured in every case). A skipped step's line is greyed and says what
+// stands in for the term (Table 3 of the plan).
+const DEFS = {
+    series: [
+        ["Z", "the device's impedance, corrected", null, ""],
+        ["H_m", "the measured ratio of input 2 to input 1 at this frequency", null, ""],
+        [String.raw`H_\mathrm{thru}`, "the same ratio with both probes on one node: the channels' gain and phase ratio",
+         "thru", String.raw`taken as $1$`],
+        ["R'", "the effective reference: $R$ with its reactance and the lead to the high clip", "load",
+         String.raw`taken as $R$ as entered`],
+        [String.raw`Y_\mathrm{sh}`, "the admittance from the high clip to ground beside the device: input 2 with its " +
+         "cable, and the stray across the clips", "open",
+         String.raw`taken as $1/R_\mathrm{in2}$, the stated resistance of input 2's type`],
+        ["Z_L", "the impedance in series with the device: the return lead and the shared ground", "short",
+         String.raw`taken as $0$`],
+    ],
+    shunt: [
+        ["Z", "the device's impedance, corrected", null, ""],
+        ["H_m", "the measured ratio of input 2 to input 1 at this frequency", null, ""],
+        [String.raw`H_\mathrm{thru}`, "the same ratio with both probes on one node: the channels' gain and phase ratio",
+         "thru", String.raw`taken as $1$`],
+        ["R'", "the effective reference: $R$ in parallel with input 2 and its cable", "load",
+         String.raw`taken as $R \parallel R_\mathrm{in2}$, with the stated resistance of input 2's type`],
+        ["Z_L", "the impedance between the low clip and input 2's sense point", "short", String.raw`taken as $0$`],
+        ["Y_p", "the stray admittance across the clips", "open", String.raw`taken as $0$`],
+    ],
+};
+
+function definitions(mode, skip) {
+    const rows = DEFS[mode].map(([sym, what, step, standin]) => {
+        const skipped = step && skip[step];
+        const from = step ? `from the ${step}` : "";
+        const tail = skipped ? `<span class="warn">not measured: ${withMath(standin)}</span>` : from;
+        return `<tr${skipped ? " class=\"skipped\"" : ""}><td class="sym">` +
+               `${katex.renderToString(sym, {output: "mathml", throwOnError: true})}</td>` +
+               `<td>${withMath(what)}</td><td>${tail}</td></tr>`;
+    }).join("\n");
+    return `<table class="defs"><caption>where</caption>\n${rows}\n</table>`;
+}
+
 function page(mode, skip) {
     const tex = mode === "series" ? seriesTex(skip) : shuntTex(skip);
     const math = katex.renderToString(tex, {output: "mathml", displayMode: true, throwOnError: true});
@@ -99,12 +140,19 @@ td { padding: 3px 10px 3px 0; }
 .eq { margin: 10px 0; font-size: 22px; }
 ul { margin: 4px 0; padding-left: 20px; }
 h2 { font-size: 15px; margin: 4px 0 8px; }
+.defs { margin: 0 0 6px; }
+.defs caption { text-align: left; padding-bottom: 2px; }
+.defs td { padding: 1px 12px 1px 0; vertical-align: top; }
+.defs td.sym { text-align: right; font-size: 16px; }
+.defs tr.skipped td { color: #A0A0A0; }
+.defs tr.skipped td .warn { color: #9D5D00; }
 </style></head><body>
 <h2>Calibration: ${title}</h2>
 <table>
 ${rows}
 </table>
 <div class="eq">${math}</div>
+${definitions(mode, skip)}
 <ul>
 ${warnings}
 </ul>
