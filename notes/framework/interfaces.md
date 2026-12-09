@@ -603,9 +603,14 @@ Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`, `meters.h
    `aria-current="page"` and drawn as plain text.
 2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows beside it
    for 5 s.
-3. **Indicators** before it, shown only when they apply: "Output: …" while a tone, a source or a
-   frequency-response sweep plays (the state's `tone.on`, the sources' `on` or `playing`, and `fra_phase`
-   `aligning` or `measuring`); "Input clipping" and "Output clipping" in the error colour while the stream's
+3. **Indicators** before it. Right beside it, always shown, an icon of whether anything sends output, which the
+   user asked for: the speaker glyph of the Windows icon font (U+E767) in the success colour while a tone, a source
+   or a frequency-response sweep plays (the state's `tone.on` and `tones[k].on`, the sources' `on` or `playing`, and
+   `fra_phase` `aligning` or `measuring`); the mute glyph (U+E74F) in the text colour while the output stream is open
+   and nothing plays; the mute glyph in the disabled text colour without an output stream or a connection to the
+   gateway. Its tooltip, also its accessible name, says which: "Sending output: tone 1, 2 sources, FRA" (the tones by
+   their numbers on the generator page), "Output open; nothing is sending", "No output stream" or "No connection to
+   the gateway". Shown only when they apply: "Input clipping" and "Output clipping" in the error colour while the stream's
    `clipped_samples` count has risen within the last 5 s, so that a short overload is still seen, with the count
    since the stream opened in the tooltip. A falling count (a reopened stream) is not a rise.
 4. **Its own connection.** `header.js` opens a WebSocket of its own and sends `views` with `scope`, `spectrum` and

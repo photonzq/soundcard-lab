@@ -84,13 +84,27 @@ const state = (extra) => Object.assign({type: "state", tone: {on: false}, source
                                         input: stream(0), output: stream(0)}, extra);
 const deliver = m => ws.onmessage({data: JSON.stringify(m)});
 deliver(state({}));
-check("nothing plays: no output indicator (1 = hidden)", ids["hdr-output"].hidden ? 1 : 0, 1, 0);
+const icon = ids["hdr-output"];
+const SPEAKER = "\uE767", MUTE = "\uE74F";
+check("nothing plays, output open: the mute glyph in the text colour (1 = yes)",
+      icon.textContent === MUTE && icon.className === "output-icon" && !icon.hidden ? 1 : 0, 1, 0);
+check(`  its tooltip ("${icon.title}") (1 = says nothing is sending)`, icon.title.includes("nothing is sending") ? 1 : 0, 1, 0);
 check("no clipping: no input badge (1 = hidden)", ids["hdr-clip-in"].hidden ? 1 : 0, 1, 0);
 deliver(state({tone: {on: true}, sources: [{on: true}, {playing: true}, {}]}));
-check(`tone and two sources: indicator says so ("${ids["hdr-output"].textContent}") (1 = yes)`,
-      !ids["hdr-output"].hidden && ids["hdr-output"].textContent === "Output: tone, 2 sources" ? 1 : 0, 1, 0);
+check("tone and two sources: the speaker glyph in the success colour (1 = yes)",
+      icon.textContent === SPEAKER && icon.className === "output-icon status-ok" ? 1 : 0, 1, 0);
+check(`  its tooltip ("${icon.title}") (1 = names them)`, icon.title === "Sending output: tone 1, 2 sources" ? 1 : 0, 1, 0);
+check("  and the same for screen readers (1 = yes)", icon.attrs["aria-label"] === icon.title ? 1 : 0, 1, 0);
 deliver(state({fra_phase: "measuring"}));
-check("an FRA sweep: indicator says FRA (1 = yes)", ids["hdr-output"].textContent === "Output: FRA" ? 1 : 0, 1, 0);
+check(`an FRA sweep: tooltip ("${icon.title}") (1 = names the FRA)`, icon.title === "Sending output: FRA" ? 1 : 0, 1, 0);
+deliver(state({tones: [{on: false}, {on: true}, {on: false}]}));
+check(`tone 3 of the generator page: tooltip ("${icon.title}") (1 = names it)`,
+      icon.title === "Sending output: tone 3" && icon.textContent === SPEAKER ? 1 : 0, 1, 0);
+deliver(state({output: null}));
+check("no output stream: the mute glyph greyed (1 = yes)",
+      icon.textContent === MUTE && icon.className === "output-icon output-none" && icon.title === "No output stream" ? 1 : 0,
+      1, 0);
+deliver(state({}));
 advance(1000);
 deliver(state({input: stream(12)}));
 check("input clipped samples rise: badge shown (1 = yes)", ids["hdr-clip-in"].hidden ? 0 : 1, 1, 0);
