@@ -5,21 +5,28 @@ span it claims, or marks each frame it could not copy, and it states the engine 
 replay of the file through the same processing then gives what the live processing gave, and a recording of the input
 can be related frame by frame to a recording of the output. This guide explains how to make a recording from the page
 or from a terminal, how to choose its settings, what the files hold, how to read them in Python and MATLAB, how to
-recognise missing frames, how to line up the input with the output, and how to export a file that audio programs
-open. The design behind the recorder, and the reasons it runs as a process of its own, are in
+recognise missing frames, how to line up the input with the output, and how to export a WAV file for audio programs
+or an HDF5 file for analysis. The design behind the recorder, and the reasons it runs as a process of its own, are in
 `notes/framework/recording.md`; its interfaces for the gateway are in `notes/framework/interfaces.md`, Section 15.5.
 
 ## 1. Making a recording from the page
 
-The quickest way to record is the Record panel of the main page, because it needs no terminal and lists the
+The quickest way to record is the Record panel of the Files page, `http://127.0.0.1:8765/files`, which every page
+links from its header. It needs no terminal, says before the start how much space a recording will take, and lists the
 recordings with their state. The panel holds a folded box of settings, whose summary line states what a recording
-started now would be, a Record button, a list of the recordings that run, and a folded list of the finished ones.
+started now would be, a line with the size estimate, a Record button, a list of the recordings that run, and a folded
+list of the finished ones.
 
 The settings are these:
 
 - **Streams**: the input, the output (the frames the engine hands to the sound card), or both. Each stream is recorded
   with all its channels.
 - **Length**: "Until stopped", or "A set time" with the length in seconds.
+- **Size limit**: "None", or "Stop at a size" with the size in GB of $10^9$ bytes. The gateway turns the size into a
+  length and the recording ends `complete` when it is reached (Section 3).
+- **When it ends, also save as**: nothing more, a WAV file of 32-bit float samples (RF64 past 4 GB), or an HDF5 file
+  with the samples, the block records and the sidecar (Section 9). HDF5 is offered only where the gateway's Python has
+  the package `h5py`. The gateway writes the file when the recording ends, provided the gateway still runs then.
 - **Start in the past (s)**: how far before the moment of the click the recording starts. The engine keeps the last
   seconds of each stream in a ring, so a recording can begin before the event that made you press Record. Section 3
   gives the limit.
@@ -28,12 +35,19 @@ The settings are these:
 - **Name**: the base name of the files. Empty means `rec-` followed by the local date and time, such as
   `rec-20261208-101500`. The page accepts letters, digits, dots, hyphens and underscores, up to 64 characters.
 
+The estimate line gives the data rate of the streams chosen, the size of a recording with a length or a size limit,
+the free space on the folder's disk and how long it lasts. A recording with a length or a size limit is not started
+when its size, or twice its size when an export is chosen, exceeds the free space; the panel then says how much it
+would need. A recording without either starts, and the line says how long the space lasts.
+
 The settings are shared by every page of the gateway, so a second page shows the same ones. While a recording runs,
 its line shows for each stream the seconds recorded, the frames missed so far and the seconds of audio waiting in the
 recorder's queue for the disk; a Stop button ends it. A line with a Forget button instead belongs to a recorder that
 was killed before it could remove its status file; Forget removes that file. The finished recordings list shows the
 newest twelve recordings in the folder, each with its length, rate, channels, how it ended and the frames missed, and
-an Export button that writes a WAV or RF64 file beside it (Section 9).
+an Export button that writes a WAV or RF64 file beside it (Section 9). Further down, the Files page's data folder lists
+every recording with, per stream, a WAV link and an HDF5 link that export first if the file does not exist yet, a zip
+of the raw files, and Delete, which asks first and removes the files from the disk.
 
 The recorder runs as a process of its own, so closing the page or stopping the gateway does not stop a recording.
 What the recorder prints goes to `NAME.log` in the recording's folder, which is the first place to look when a
@@ -98,8 +112,18 @@ $$
 R = 4\ \mathrm{B} \times N_\mathrm{ch} f_s \tag{2}
 $$
 
-per second: $4 \times 2 \times 48\,000 = 384\,000$ B/s for stereo at 48 kHz, which is 1.38 GB per hour. The queue in RAM
-holds up to $R\,T_q$ bytes for a queue of $T_q$ seconds: 23.0 MB for the default 60 s at 48 kHz stereo.
+per second of samples: $4 \times 2 \times 48\,000 = 384\,000$ B/s for stereo at 48 kHz, which is 1.38 GB per hour.
+The block records add 32 bytes per packet, $32 \times 100 = 3200$ B/s at one packet every 10 ms, so the Record panel's
+estimate counts $384\,000 + 3200 = 387\,200$ B/s, 1.39 GB per hour, for such a stream; the input and the output
+together write twice that. The queue in RAM holds up to $R\,T_q$ bytes for a queue of $T_q$ seconds: 23.0 MB for the
+default 60 s at 48 kHz stereo.
+
+**How a size limit becomes a length.** The recorder itself knows only lengths. A size limit $S$ set in the Record
+panel becomes the length $T = \min(T_\mathrm{set},\ S/R_\mathrm{all})$, with $T_\mathrm{set}$ the length set (if any)
+and $R_\mathrm{all}$ the bytes per second of all streams chosen, samples and block records; the gateway passes $T$ to
+the recorder as `--seconds`. For $S = 1$ GB and one stereo stream at 48 kHz,
+$T = 10^9 / 387\,200 = 2583$ s, which is 43 min. The sidecar, the status file and the log add a few kilobytes. From a
+terminal, the same limit is `--seconds` computed in the same way.
 
 **How long the computer may stall.** If the disk does not accept writes for a while, the queue fills first and the
 engine's ring then holds the frames, so a disk stall of up to $T_q + (C-K)/f_s = 60 + 10.72 = 70.7$ s at the defaults
@@ -125,6 +149,7 @@ a whole.
 | `NAME_input.json`, `NAME_output.json` | The sidecar (Table 3) |
 | `NAME.status.json` | The recorder's last status: per stream the frames written, the next index, the frames missed, the queue and how it ended |
 | `NAME.log` | What the recorder printed, when the page started it |
+| `NAME_input.wav`, `NAME_input.h5` (and the same for the output) | The exports of Section 9, when they have been made; an HDF5 export is named `.h5.tmp` until it is complete |
 
 The raw file grows as the recording runs and is usable at any moment, even after a crash, because it has no header to
 complete. Its length in frames is its size in bytes divided by $4 N_\mathrm{ch}$.
@@ -209,6 +234,25 @@ first frame. `np.memmap` refuses a file of zero bytes, which a recording stopped
 Python's own `wave` module reads only integer WAV files, so for the exported files use `scipy.io.wavfile.read`, which
 returns the 32-bit float samples unchanged.
 
+An HDF5 export (Section 9) holds the same content in one file, which suits sharing a recording or opening it in a
+program that reads HDF5. With the package `h5py` it reads as follows; a dataset is read only where it is sliced, so a
+long recording does not have to fit in memory:
+
+```python
+import h5py
+
+with h5py.File("rec-20261208-101500_input.h5", "r") as f:
+    samples = f["samples"]  # frames x channels, float32, full scale = 1
+    rate_h5 = float(samples.attrs["sample_rate"])
+    first_index_h5 = int(samples.attrs["first_index"])
+    first_second = samples[:int(rate_h5)]  # the first second as a NumPy array
+    blocks_h5 = f["blocks"][()]  # a structured array with the fields of BLOCK_RECORD
+    missed_h5 = f["missed"][()]  # first index and length of each span filled with zeros
+    side_h5 = json.loads(f.attrs["sidecar_json"])  # the whole sidecar
+print(f"read {len(first_second)} of {side_h5['frames']} frames; first index {first_index_h5}; "
+      f"{len(blocks_h5)} block records; {len(missed_h5)} spans missed")
+```
+
 ## 6. Reading a recording in MATLAB
 
 MATLAB reads the same files with `fread`, and the block records by reinterpreting their bytes with `typecast`:
@@ -238,6 +282,18 @@ The conversion to `double` matters because MATLAB's unsigned integers saturate a
 the indices exactly up to $2^{53}$ frames. `jsondecode` turns `missed` into an array of two columns (first index and
 length), empty when nothing was missed, and `stop_index` into an empty array when it is null. `audioread` opens the
 exported WAV files as well.
+
+An HDF5 export reads with `h5read`. MATLAB lists the dimensions of an HDF5 dataset in the reverse order, so the
+samples arrive as channels × frames and are transposed:
+
+```matlab
+h5 = "rec-20261208-101500_input.h5";
+x = h5read(h5, "/samples").';                     % frames x channels
+rate = h5readatt(h5, "/samples", "sample_rate");
+first_index = double(h5readatt(h5, "/samples", "first_index"));
+blocks = h5read(h5, "/blocks");                    % a structure with one field per record field
+side = jsondecode(h5readatt(h5, "/", "sidecar_json"));
+```
 
 ## 7. Missing frames, zeros, and how a recording ended
 
@@ -428,10 +484,22 @@ off, the tone's end reached the microphones about 15 to 25 ms after it was playe
 with an overshoot: the speakers' own processing evidently mutes the first 40 ms or so of a sound that follows silence.
 A correlation over seconds of noise is not affected by the part that is missing.
 
-## 9. Exporting for audio programs
+## 9. Exporting to WAV and HDF5
 
-Audio programs do not read the raw files without being told their format, so the recorder writes a standard file on
-request. The Export button of the page, or
+Audio programs and most analysis tools do not read the raw files without being told their format, so a recording can
+be exported to a standard file: WAV for audio programs, HDF5 for analysis and sharing. There are three ways to
+export:
+
+- **When the recording ends**, if "When it ends, also save as" was set to WAV or HDF5 in the Record panel. The gateway
+  writes the file once the recorder has ended, provided the gateway still runs then.
+- **From the Files page**: the Export button of a finished recording in the Record panel writes WAV (or RF64 when it
+  is too long), and the WAV and HDF5 links in the data folder's list export first if the file does not exist yet, then
+  download it.
+- **From a terminal or a script**, as below.
+
+Either export needs as much free space again as the raw samples.
+
+**WAV.** The Export button, or
 
 ```
 python frontend/recorder/export.py NAME_input.json
@@ -446,8 +514,21 @@ $$
 
 $4\,294\,967\,296 / 384\,000 = 11\,185$ s, 3.1 h, for stereo at 48 kHz. A longer recording is written as RF64, the
 extension of WAV with 64-bit sizes (EBU Tech 3306), which libsndfile and the programs built on it read; the file
-keeps the extension `.wav`. `--format wav` or `--format rf64` forces one of the two. The export holds the samples only: the first index, the gaps
-and the time stamps stay in the sidecar and the block log, so keep them with the exported file.
+keeps the extension `.wav`. `--format wav` or `--format rf64` forces one of the two. The WAV export holds the samples
+only: the first index, the gaps and the time stamps stay in the sidecar and the block log, so keep them with the
+exported file.
+
+**HDF5.** The HDF5 export (`frontend/scm_client/datafiles.py`, `export_hdf5`) keeps everything in one file
+`NAME_input.h5`: the dataset `samples` (frames × channels, 32-bit float, full scale = 1, with the attributes
+`sample_rate`, `first_index` and `unit`), the dataset `blocks` (the block records of Table 4), the dataset `missed`
+(first index and length of each span the recorder filled with zeros), and the whole sidecar as the text attribute
+`sidecar_json` of the file's root. It copies the samples a million frames at a time, so a long recording never sits
+in memory, and writes under the name `NAME_input.h5.tmp` until the file is complete. Sections 5 and 6 show how to read
+it. From a script, with the folder `frontend` on Python's path:
+
+```
+python -c "import sys; sys.path.insert(0, 'frontend'); from scm_client.datafiles import export_hdf5; print(export_hdf5('NAME_input.json'))"
+```
 
 ## 10. The engine's events in the sidecar
 
