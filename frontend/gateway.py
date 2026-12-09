@@ -26,6 +26,7 @@ from scm_client import delta as delta_est
 from scm_client import input_filter as IF
 from scm_client import lockin as LK
 from scm_client.impedanceweb import ImpedanceService
+from scm_client.calibrationweb import CalibrationService
 from scm_client import meters as MT
 from scm_client import measure
 from scm_client import levelsweep as LS
@@ -45,7 +46,7 @@ HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (inte
 SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
 KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM, KIND_LOCKIN = 1, 2, 3, 4
 KIND_OUT_SCOPE, KIND_OUT_SPECTRUM = 5, 6  # the generator page's preview (kind 4 is the lock-in's)
-VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "impedance", "filter")
+VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "impedance", "filter", "calibration")
 DEFAULT_VIEWS = ("scope", "spectrum", "spectrogram")  # what a page gets until it says otherwise
 OUT_VIEWS = ("out_scope", "out_spectrum")
 FRA_INFO = struct.Struct("<QddddIIiI")  # metadata in the results header at byte 152
@@ -219,6 +220,7 @@ class Gateway:
         self.recordings = Recordings(streams=self._stream_formats)
         self.files = FilesService(self)  # the Files page: snapshots, downloads (scm_client.filesweb, Section 8.2)
         self.impedance = ImpedanceService(self)  # the impedance page (scm_client.impedanceweb; interfaces.md, Section 13.1)
+        self.calibration = CalibrationService(self)  # the calibration (scm_client.calibrationweb; interfaces.md, Section 22)
         # The generator page's preview of the output (scm_client.monitor): open only while a page shows it.
         self.prev_cfg = {"span": 0.005, "trigger": "auto", "channel": 0, "level": 0.0, "nfft": 8192,
                          "window": "blackmanharris7", "average": 0, "pixels": 1000}
@@ -470,7 +472,8 @@ class Gateway:
             self.state_dirty = True
             _log(f"input stream attached: {_text(s['device_name'])} ({self.stream.rate} Hz, {self.stream.channels} ch)"
                  f"{', filtered stream' if '-flt-' in self.stream.name else ''}")
-            if self.filt_applied and abs(self.stream.rate - self.filt_fs) > 0.5:
+            if ((self.filt_applied and abs(self.stream.rate - self.filt_fs) > 0.5) or
+                    self.calibration.needs_reload()):
                 self._spawn(self._filter_reapply())  # designed for another rate: the engine has switched it off
         rname = _text(st["results_mapping"])
         if rname != self.results_name:
@@ -559,8 +562,8 @@ class Gateway:
         await self._spectrum_set()
         if self.results is not None and "meters" in self.results.slots:
             await self._cmd(MT.CMD_METERS_SET, args=(self.meters_interval,))  # the interval a page set (Section 19)
-        if self.filt_applied:
-            await self._filter_reapply()  # the input filter a page applied (Section 20)
+        if self.filt_applied or self.calibration.compensation_on():
+            await self._filter_reapply()  # the input filter a page applied (Section 20), the equalisers (Section 22)
 
     def _scope_args(self, mode):
         c = self.scope_cfg
@@ -857,7 +860,7 @@ class Gateway:
              "record": self.recordings.state(), "files": self.files.state(),
              "delta": self._delta_state(),
              "lockin": dict(self.lockin_cfg, **self.files.lockin_history_state()), "fra_available": self.results is not None and "fra" in self.results.slots, "fra_phase": self.fra_phase, "tones": self.tones, "fra_out": self._fra_out(),
-             "impedance": self.impedance.state(),
+             "impedance": self.impedance.state(), "calibration": self.calibration.state(),
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "counters_message": self.counters_message, "request_message": self.request_message,
              "meters_message": self.meters_message, "meters_interval": self.meters_interval,
@@ -912,6 +915,9 @@ class Gateway:
         if self.engine is None or fs <= 0.0 or not chans:
             return "no engine or no input"
         mask = sum(1 << c for c in chans)
+        if any(self.calibration.eq_rows(c) for c in chans):  # an equaliser makes each channel's load its own
+            msgs = [await self._filter_load_channel(cfg, c) for c in chans]
+            return "; ".join(dict.fromkeys(msgs))
         if cfg is None or not (cfg["highpass"]["on"] or cfg["lowpass"]["on"]):
             r = await self._cmd(L.CMD_FILTER_OFF, iargs=(0, 0, mask, 0))
             if not self._ok(r):
@@ -940,78 +946,65 @@ class Gateway:
         settle = r["results"][2]
         return f"applied: {d['summary']}" + (f"; settles in {settle:.3g} s" if settle > 0 else "")
 
-    async def _filter_reapply(self):
-        """Load every channel's filter again (a new engine, or a new sample rate), grouped by settings."""
+    async def _filter_load_channel(self, cfg, c):
+        """One input channel's high-pass and low-pass (cfg, None for none) with its equaliser (interfaces.md, Section
+        22.2): the filter's serial sections, then the equaliser's, then the filter's parallel group, under the
+        channel's own mask; a channel with neither is switched off."""
+        fs = self._filter_fs()
+        on = cfg is not None and (cfg["highpass"]["on"] or cfg["lowpass"]["on"])
+        d = await asyncio.to_thread(IF.design, cfg, fs) if on else None
+        if d is not None and d["problems"]:
+            return "; ".join(d["problems"])
+        eq = self.calibration.eq_rows(c)
+        serial = IF.sos_rows({"sos": d["sos"], "par": []}) if d is not None else []
+        par = IF.sos_rows({"sos": d["par"], "par": []}) if d is not None and len(d["par"]) else []
+        rows = serial + eq + par
+        if len(rows) > IF.MAX_SECTIONS:
+            return f"input {c + 1}: the filter and the equaliser need more than {IF.MAX_SECTIONS} sections"
+        if not rows:
+            r = await self._cmd(L.CMD_FILTER_OFF, iargs=(0, 0, 1 << c, 0))
+            self.filt_applied.pop(c, None)
+            self.filt_design.pop(c, None)
+            return "no filter" if self._ok(r) else f"switching off refused: {r['reply']}"
+        self.filt_load += 1
+        for k, row in enumerate(rows):
+            r = await self._cmd(L.CMD_FILTER_LOAD, args=row, iargs=(k, self.filt_load))
+            if not self._ok(r):
+                return f"a section was refused: {r['reply']}"
+        r = await self._cmd(L.CMD_FILTER_APPLY, args=(fs, d["sigma"] if d is not None else 0.0),
+                            iargs=(len(rows), self.filt_load, 1 << c, len(par)))
+        if not self._ok(r):
+            return f"refused: {r['reply']}"
+        if d is not None:
+            self.filt_applied[c] = d["cfg"]
+            self.filt_design[c] = d  # the high-pass and low-pass alone: the FRA's correction leaves the equaliser in
+        else:
+            self.filt_applied.pop(c, None)
+            self.filt_design.pop(c, None)
+        self.filt_fs = fs
+        parts = ([d["summary"]] if d is not None else []) + ([f"compensation, {len(eq)} biquads"] if eq else [])
+        return "applied: " + "; ".join(parts)
+
+    async def _filter_reload_all(self):
+        """Every input channel's filter and equaliser loaded again: after a change of the compensation, or a new rate
+        or engine (interfaces.md, Section 22.2)."""
+        if self.engine is None or self.stream is None:
+            return ""
+        await self.calibration.refresh_for_rate()
         groups = {}
-        for c, cfg in self.filt_applied.items():
+        for c in range(self.stream.channels):
+            cfg = self.filt_applied.get(c)
             groups.setdefault(json.dumps(cfg, sort_keys=True), (cfg, []))[1].append(c)
         msgs = []
         for cfg, chans in groups.values():
-            chans = [c for c in chans if self.stream is None or c < self.stream.channels]
-            if chans:
-                msgs.append(await self._filter_apply(cfg, chans))
-        self.filt_message = "; ".join(msgs) if msgs else self.filt_message
+            msgs.append(await self._filter_apply(cfg, chans))
+        self.filt_message = "; ".join(m for m in msgs if m and m != "no filter") or self.filt_message
         self.state_dirty = True
+        return self.filt_message
 
-    async def _filter_message(self, m):
-        """Page message {type: "filter", action: "preview" | "apply" | "off", highpass, lowpass, channels,
-        time: bool} (interfaces.md, Section 20.5). A preview is designed here and answered to that page alone; apply
-        and off go to the engine and every page that shows the "filter" view gets the new plots."""
-        action = m.get("action")
-        chans = self._filter_channels(m.get("channels"))
-        if action in ("apply", "off"):
-            self.filt_message = await self._filter_apply(IF.normalize(m) if action == "apply" else None, chans)
-            self.state_dirty = True
-            await self._send_filter_view(m, None)
-        elif action == "preview":  # a task of its own, so that the page's next request can replace a waiting one
-            self._spawn(self._send_filter_view(m, m.get("_socket")))
-
-    async def _send_filter_view(self, m, ws):
-        """Coalesce the requests of one page: while its plots are computed, a newer request replaces the waiting one,
-        and only the newest is computed next, so that plots arrive in order and keep up with a drag."""
-        if ws in self.filt_views:
-            self.filt_views[ws] = m
-            return
-        self.filt_views[ws] = None
-        try:
-            while m is not None:
-                await self._build_filter_view(m, ws)
-                m = self.filt_views.get(ws)
-                self.filt_views[ws] = None
-        finally:
-            self.filt_views.pop(ws, None)
-
-    async def _build_filter_view(self, m, ws):
-        """{type: "filter_view", fs, channel, applied: {cfg, summary, plots}, preview: {cfg, summary, problems, plots}}:
-        the applied filter of the first channel asked for, and the settings the page is editing."""
-        fs = self._filter_fs()
-        if fs <= 0.0:
-            return
-        chans = self._filter_channels(m.get("channels"))
-        ch = chans[0] if chans else 0
-        want_time = m.get("time", True) is not False
-
-        def build():
-            out = {"type": "filter_view", "fs": fs, "channel": ch, "applied": None, "preview": None}
-            d = self.filt_design.get(ch)
-            if d is not None and abs(self.filt_fs - fs) < 0.5:
-                key = (id(d), fs, want_time)  # the applied design changes only on an apply: analyse it once
-                if self.filt_applied_plots[0] != key:
-                    self.filt_applied_plots = (key, IF.analysis(d, fs, time_responses=want_time))
-                out["applied"] = {"cfg": d["cfg"], "summary": d["summary"], "plots": self.filt_applied_plots[1]}
-            if m.get("highpass") is not None or m.get("lowpass") is not None:
-                p = IF.design(IF.normalize(m), fs)
-                out["preview"] = {"cfg": p["cfg"], "summary": p["summary"], "problems": p["problems"],
-                                  "plots": IF.analysis(p, fs, time_responses=want_time) if not p["problems"] and
-                                  (p["cfg"]["highpass"]["on"] or p["cfg"]["lowpass"]["on"]) else None}
-            return json.dumps(out, allow_nan=False)
-
-        try:
-            text = await asyncio.to_thread(build)
-        except ValueError as e:  # a design SciPy cannot make
-            text = json.dumps({"type": "filter_view", "fs": fs, "channel": ch, "applied": None,
-                               "preview": {"cfg": IF.normalize(m), "summary": "", "problems": [str(e)], "plots": None}})
-        await self._broadcast(text, sockets=[ws] if ws is not None else None, view=None if ws is not None else "filter")
+    async def _filter_reapply(self):
+        """Load every channel's filter and equaliser again (a new engine, or a new sample rate)."""
+        await self._filter_reload_all()
 
     def _read_filter_slot(self):
         """The engine's filter slot (Section 20.3): per channel whether a filter is set, has settled or was set for
@@ -1435,6 +1428,7 @@ class Gateway:
                 filtered = bool(result.flag_set & L.RESF_FILTERED)
                 if filtered:
                     rows = self._fra_unfilter(rows, int(response), int(ref))
+                rows = self.calibration.fra_correct(rows, int(response), int(ref), filtered)  # Section 22.2
                 values = [[float(v) if math.isfinite(v) else None for v in row] for row in rows]
                 self.fra_result = json.dumps({"type": "fra_result", "run": run_id, "level_dbfs": level,
                                              "settle_ms": 1000 * settle, "dwell_ms": 1000 * dwell,
@@ -1784,6 +1778,8 @@ class Gateway:
                     for msg in (self.level_status, self.level_result):
                         if msg is not None:
                             await self._broadcast(msg, sockets=[ws])
+                if "calibration" in self.views[ws] - old:
+                    await self.calibration.page_opened(ws)
                 if "impedance" in self.views[ws] - old:
                     await self.impedance.page_opened(ws)
                 self._check_output()
@@ -1832,6 +1828,8 @@ class Gateway:
             await self._fra_message(m)
         elif kind == "impedance":
             await self.impedance.handle(m)
+        elif kind == "calibration":
+            await self.calibration.handle(m)
         elif kind == "run":
             self.running = bool(m.get("running", True))
         self.state_dirty = True
@@ -2408,6 +2406,7 @@ def make_app(gw):
     app.router.add_get("/", index)
     app.router.add_get("/generator", generator)
     gw.files.add_routes(app, WEB)  # /files, /api/files, /api/trace, /api/download, /api/zip, /api/wav
+    gw.calibration.add_routes(app, WEB)  # /calibration, its CSV parts and files (interfaces.md, Section 22)
     gw.impedance.add_routes(app, WEB)  # /impedance, its result as CSV and ZMA, its calibration sets
     app.router.add_get("/lockin", lockin_page)
     app.router.add_get("/meters", meters_page)
