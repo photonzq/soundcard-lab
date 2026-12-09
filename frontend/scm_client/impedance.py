@@ -308,7 +308,8 @@ def correct(mode, f, h_m, steps, r_spec, std_spec, input_type, method="linear"):
 
 def representations(f, z):
     """Every quantity of Eq. (27) at the frequencies f for the impedances z: |Z| (ohm), phase (deg), Rs, Xs (ohm), Cs (F),
-    Ls (H), Gp, Bp (S), Cp (F), Lp (H), Rp (ohm), Q and D (positive magnitudes)."""
+    Ls (H), Gp, Bp (S), Cp (F), Lp (H), Rp (ohm), Q = |Xs|/Rs and D = Rs/|Xs|, which take the sign of Rs (negative
+    for a negative resistance, which the flags mark)."""
     f = np.asarray(f, dtype=float)
     z = np.asarray(z, dtype=complex) * np.ones(f.shape)
     w = 2 * np.pi * f
@@ -326,8 +327,10 @@ def representations(f, z):
 
 def flags(mode, f, result, r_ohm, coherence=None, sample_rate=None, limits=None, steps_used=()):
     """The flag bits of each point (Section 7) for the dict `correct` returns. r_ohm: R as entered (the ratio flag);
-    coherence: gamma^2 per point or None; steps_used: the steps measured (kept for the callers; the stand-ins of
-    skipped steps flag nothing)."""
+    coherence: gamma^2 per point or None; steps_used: the steps measured (kept for the callers). A skipped step's
+    stand-in adds no flag of its own, but it enters the flags that use its parameter: in series mode the input
+    loading uses Y_sh, which is 1/R_in2 (the input type) when the open was skipped, since the input's loading is then
+    exactly what the flag warns of; near a standard uses Z_L and Y_p, whose stand-ins of 0 flag nothing."""
     lim = dict(LIMITS, **(limits or {}))
     f = np.asarray(f, dtype=float)
     z = result["z"]

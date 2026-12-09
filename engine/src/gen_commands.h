@@ -79,7 +79,7 @@ struct SourceRequest {
     double duty;            // wave: 0 < duty < 1
     double freq2;           // sweep f2, band high of the periodic noise (Hz)
     double length_s;        // sweep length
-    double fade_s;          // sweep: fades at its ends; the other kinds: the ramp (0: the queue's ramp)
+    double fade_s;          // sweep: fades at its ends; the other kinds: the ramp (0: the queue's ramp; < 0: none)
     double period_s;        // sweep: repeat period (0: once)
     double phase_rad;       // wave: starting phase
     double tone_freq[4];    // multitone

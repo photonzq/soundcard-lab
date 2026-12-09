@@ -319,7 +319,9 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
                         const char** why) {
     st->n_sources = 0;  // the staging generator holds no source between calls
     const double fs = st->sample_rate, nyq = 0.5 * fs;
-    const uint32_t ramp = r->fade_s > 0.0 ? static_cast<uint32_t>(std::llround(r->fade_s * fs)) : default_ramp;
+    // the ramp: fade_s seconds; 0 takes the queue's ramp; a negative value means none (a ramp of 0 ms asked for)
+    const uint32_t ramp = r->fade_s > 0.0 ? static_cast<uint32_t>(std::llround(r->fade_s * fs))
+                          : r->fade_s < 0.0 ? 0u : default_ramp;
     const uint32_t mask = r->channel_mask;
     *info = 0.0;
     *why = "settings out of range";

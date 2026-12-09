@@ -68,6 +68,16 @@ async def run():
     check("the bursts sent again are the stored ones, not the message's (period, s)", sent[1][2][0], 1.0, 0)
     check("burst fields in a message without `burst` change nothing (period, s)", gw.sources[2]["burst_period"], 1.0, 0)
 
+    print("a source's ramp of 0 ms")
+    sent.clear()
+    await gw._source({"slot": 3, "on": True, "kind": "dc", "value": 0.1, "ramp_ms": 0.0})
+    sets = [a for c, _, a in sent if c == L.CMD_SOURCE_SET]
+    check("a ramp of 0 ms is sent as -1, none (the engine reads 0 as its default ramp)", sets[-1][5] if sets else 0.0, -1.0, 0)
+    sent.clear()
+    await gw._source({"slot": 3, "ramp_ms": 20.0})
+    sets = [a for c, _, a in sent if c == L.CMD_SOURCE_SET]
+    check("a ramp of 20 ms is sent as 0.02 s", sets[-1][5] if sets else 0.0, 0.02, 1e-12)
+
     print("bursts set while the source is stopped")
     sent.clear()
     await gw._source({"slot": 4, "burst": True, "burst_period": 0.5, "burst_on": 0.1})

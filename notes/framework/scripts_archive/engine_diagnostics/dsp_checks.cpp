@@ -1427,6 +1427,37 @@ static double sum_squares(const std::vector<double>& h) {
     return s;
 }
 
+// Setting or switching off one demodulator leaves another's statistics alone while the output rate stays; a change
+// of the rate starts every demodulator's statistics again, since their history holds outputs at the old rate.
+static void check_stats_kept() {
+    std::printf("lock-in: statistics kept while the output rate stays\n");
+    const double fs = kFs;
+    std::vector<float> x(kFs);
+    for (uint32_t i = 0; i < kFs; ++i) x[i] = static_cast<float>(0.3 * std::sin(2.0 * kPiD * 1000.0 * i / fs));
+    LockinBank k;
+    lockin_init(&k, fs, 1);
+    lockin_set_rate(&k, 100.0);
+    DemodConfig c = demod_defaults();
+    c.ref = REF_OSCILLATOR;
+    c.freq = 1000.0;
+    c.poles = 1;
+    c.tau = 1.0;  // the rate rule asks 31.8 Hz: 100 outputs per second stay
+    lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+    run_bank(&k, x, 1);
+    const double before = k.d[0].hcount;
+    check("demodulator 1: outputs in its statistics after 1 s at 100 Hz", before, 100.0, 1.0);
+    lockin_set_demod(&k, 1, &c, nullptr, nullptr);
+    check("demodulator 2 set at the same rate: demodulator 1's statistics kept (outputs)", k.d[0].hcount, before, 0.0);
+    lockin_demod_off(&k, 1);
+    check("demodulator 2 off: demodulator 1's statistics kept (outputs)", k.d[0].hcount, before, 0.0);
+    c.tau = 0.01;  // the rule asks 3183 Hz: the rate changes
+    lockin_set_demod(&k, 1, &c, nullptr, nullptr);
+    check("demodulator 2 with a faster filter raises the rate (Hz, 1 = above 3000)", lockin_rate(&k) > 3000.0 ? 1.0 : 0.0,
+          1.0, 0.0);
+    check("  and demodulator 1's statistics start again (outputs)", k.d[0].hcount, 0.0, 0.0);
+    lockin_free(&k);
+}
+
 static void check_lockin_means() {
     std::printf("lock-in: means before each output (interfaces.md, Section 16.7)\n");
     const double fs = kFs, fout = 100.0, B = 0.5;
@@ -1814,6 +1845,7 @@ int main() {
     check_lockin();
     check_lockin_stats();
     check_feedback();
+    check_stats_kept();
     check_lockin_means();
     check_fast_mean();
     check_named_refusals();

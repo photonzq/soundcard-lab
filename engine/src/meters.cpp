@@ -50,7 +50,10 @@ int design(double fs, MeterWeighting w, MeterBiquad* q) {
     // The analog A and C responses have four and two zeros at s=0 respectively, and both have two zeros
     // at infinity. The bilinear transform puts them at z=1 (DC) and z=-1 (Nyquist).
     const double p1 = z_pole(fs, kF1, 0.0);
-    const double p4 = z_pole(fs, kF4, kF4);
+    // The double pole at 12.2 kHz is prewarped to its own frequency only while that lies well below half the sample
+    // rate: at f4 >= fs/2 the prewarped constant c = 2 pi f4 / tan(pi f4 / fs) is zero or negative and puts the pole
+    // outside the unit circle (16 to 24 kHz rates); there the plain transform keeps it inside.
+    const double p4 = z_pole(fs, kF4, kF4 < 0.45 * fs ? kF4 : 0.0);
     int n = 0;
     if (w == MW_A) {
         q[0] = biquad(1.0, 1.0, p1, p1);

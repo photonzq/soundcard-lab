@@ -8,7 +8,8 @@
 //
 // Frequency weightings: the analytic A and C curves of IEC 61672-1, Annex E (poles at 20.598997, 107.65265,
 // 737.86223 and 12194.217 Hz), as IIR filters: the poles below 1 kHz by the bilinear transform, the double pole at
-// 12194.217 Hz by the bilinear transform prewarped to its own frequency, normalised to 0 dB at 1 kHz. At 48 kHz the
+// 12194.217 Hz by the bilinear transform prewarped to its own frequency (below sample rates of 27.1 kHz, where that
+// frequency is not well below fs/2, by the plain transform, which keeps the filter stable), normalised to 0 dB at 1 kHz. At 48 kHz the
 // A filter lies within 0.7 dB of the analytic curve up to 12.5 kHz, 3.0 dB low at 16 kHz and 11.8 dB low at 20 kHz;
 // at 96 kHz within 0.2 dB up to 12.5 kHz and 1.4 dB low at 20 kHz (meters_checks in the engine diagnostics).
 //

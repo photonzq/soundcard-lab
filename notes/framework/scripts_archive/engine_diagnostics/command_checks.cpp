@@ -401,6 +401,38 @@ static void check_sources() {
     gen_free(&staging);
 }
 
+// A source's ramp (code 40's args[5]): 0 takes the queue's ramp, so a DC source starts from silence; a negative value
+// means none, so the DC value plays from its first frame (the page's ramp of 0 ms).
+static void check_no_ramp() {
+    std::printf("a source with no ramp, and one with the queue's ramp\n");
+    const uint32_t fs = 48000;
+    for (int none = 0; none < 2; ++none) {
+        Generator g, staging;
+        gen_init(&g, 1, fs);
+        gen_init(&staging, 1, fs);
+        GenCommandQueue q;
+        gen_commands_init(&q, 480);  // 10 ms ramps
+        uint64_t n = 0;
+        std::vector<float> x;
+        SourceRequest d = {};
+        d.kind = SRK_DC;
+        d.channel_mask = 1;
+        d.amplitude = 0.3;
+        d.fade_s = none ? -1.0 : 0.0;
+        post_source(&q, &staging, 0, d, nullptr);
+        render_blocks(&q, &g, &n, 2, &x);
+        if (none) {
+            check("ramp -1 (none): the first frame holds the DC value", x[0], 0.3, 1e-6);
+            check("ramp -1 (none): and the 100th", x[99], 0.3, 1e-6);
+        } else {
+            check("ramp 0 (the queue's 10 ms): the first frame is silent", std::fabs(double{x[0]}), 0.0, 1e-6);
+            check("ramp 0: the value is reached after the ramp, at frame 480", x[480], 0.3, 1e-6);
+        }
+        gen_free(&g);
+        gen_free(&staging);
+    }
+}
+
 // Phases counted from output frame 0 (interfaces.md, Section 8.6): two tones of one frequency started at different
 // frames keep the difference of their phases; a stopped and restarted tone returns to it; a new phase or frequency by
 // command lands on the phase from the origin; two copies of one multitone table started at different frames agree.
@@ -522,6 +554,7 @@ int main() {
     check_clients();
     check_tones();
     check_sources();
+    check_no_ramp();
     check_coherence();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

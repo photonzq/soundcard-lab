@@ -264,7 +264,7 @@ the peak amplitude, the rms value of a noise and the value of DC alike, and to e
 | Maximum-length sequence | 10 | | order, 2 to 20 | | `args[1]` amplitude, `args[5]` ramp |
 
 `iargs[1]` is the channel mask (0: every channel). Times are in seconds; a ramp of 0 takes the engine's ramp
-(`--ramp-ms`). White noise (kind 3) is an addition of the command path to the kinds of Section 12.
+(`--ramp-ms`), and a negative ramp means none: the gateway sends −1 when the page asks for a ramp of 0 ms. White noise (kind 3) is an addition of the command path to the kinds of Section 12.
 
 **Codes 30 to 38 in detail.** Code 30 with an auto time-out of 0 (`args[5]`) takes 0.25 s. The generator trigger
 reads the tone's phase reference, which the render thread publishes after every change of the tone, and the engine

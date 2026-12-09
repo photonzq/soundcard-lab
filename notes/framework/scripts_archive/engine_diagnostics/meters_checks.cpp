@@ -77,6 +77,36 @@ static void check_weighting_filters() {
     check("fs 48 kHz: A at 1 kHz (dB)", 20.0 * std::log10(meters_weighting_gain(48000.0, MW_A, 1000.0)), 0.0, 1e-9);
 }
 
+// Below 27.1 kHz the A and C filters use the plain bilinear transform for their double pole at 12.2 kHz, which a
+// transform prewarped to that frequency would put outside the unit circle at 16 to 24 kHz: a 1 kHz tone then reads
+// its level through A and C, and 10 s of full-scale noise leaves every level finite.
+static void check_low_rates() {
+    std::printf("the A and C weightings at low sample rates\n");
+    for (double fs : {16000.0, 22050.0, 24000.0}) {
+        MeterBank m;
+        meters_init(&m, fs, 1, 0.1);
+        const std::vector<float> r = run(&m, tone(fs, 1000.0, 0.5, 2.0));
+        char name[128];
+        std::snprintf(name, sizeof name, "fs %.0f Hz: LAF of a 1 kHz tone of amplitude 0.5 (dB)", fs);
+        check(name, r[MC_LAF], 20.0 * std::log10(0.5), 0.02);
+        std::snprintf(name, sizeof name, "fs %.0f Hz: LCF of the same tone (dB)", fs);
+        check(name, r[MC_LCF], 20.0 * std::log10(0.5), 0.02);
+        std::vector<float> noise(static_cast<size_t>(10.0 * fs));
+        uint64_t s = 99;
+        for (float& v : noise) {
+            s = s * 6364136223846793005ull + 1442695040888963407ull;
+            v = static_cast<float>(2.0 * (static_cast<double>(s >> 11) / 9007199254740992.0) - 1.0);
+        }
+        MeterBank n;
+        meters_init(&n, fs, 1, 0.1);
+        const std::vector<float> q = run(&n, noise);
+        const bool finite = std::isfinite(q[MC_LAF]) && std::isfinite(q[MC_LCF]) && q[MC_LAF] < 10.0 && q[MC_LCF] < 10.0;
+        std::snprintf(name, sizeof name, "fs %.0f Hz: LAF and LCF of 10 s of full-scale noise finite, below +10 dB (1 = yes)",
+                      fs);
+        check(name, finite ? 1.0 : 0.0, 1.0, 0.0);
+    }
+}
+
 static void check_tone_levels() {
     std::printf("a 1 kHz tone of amplitude 0.5 over 2 s\n");
     const double fs = 48000.0;
@@ -192,6 +222,7 @@ static void check_break_flag() {
 
 int main() {
     check_weighting_filters();
+    check_low_rates();
     check_tone_levels();
     check_weighted_tone();
     check_time_weighting();

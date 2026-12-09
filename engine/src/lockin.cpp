@@ -264,7 +264,9 @@ static void choose_D(LockinBank* k) {
         }
         demod_figures(k, d);
     }
-    // A statistics window counts outputs, so it depends on the rate.
+    // A statistics window counts outputs, so it depends on the rate: when the rate changes, every demodulator's
+    // statistics start again (their history holds outputs at the old rate); otherwise they go on, so that setting or
+    // switching off one demodulator leaves the others' statistics alone.
     for (uint32_t j = 0; j < kMaxDemods; ++j) {
         Demodulator* d = &k->d[j];
         if (!d->enabled) continue;
@@ -273,8 +275,10 @@ static void choose_D(LockinBank* k) {
             std::free(d->hist);
             d->hist = static_cast<double*>(std::calloc(2 * static_cast<size_t>(nw), sizeof(double)));
             d->nw = nw;
+            d->hpos = d->hcount = 0;
+        } else if (changed) {
+            d->hpos = d->hcount = 0;
         }
-        d->hpos = d->hcount = 0;
     }
 }
 
