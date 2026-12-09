@@ -637,7 +637,8 @@ another window changed shows, and a click never sends an old value back.
 The engine's refusals name the setting at fault, for example "time constant must be above 0", "channel A not in the
 input", "amplitude limits: 0 to 1 FS", "overlap out of range" or, for a source, "1 to 4 tones". A reply holds at most
 31 characters (`CommandRecord.reply`, 32 bytes of the 256-byte record every client shares), so every reply is written
-to fit; the full explanation goes to the engine's console. For the lock-in demodulators, the PLLs, the fast
+to fit; the full explanation goes to the engine's console. The owner decided to keep the field at 32 bytes rather than
+change the shared record's layout. For the lock-in demodulators, the PLLs, the fast
 demodulators and the controller the reason comes from a problem function that the setter itself uses
 (`lockin_demod_problem`, `lockin_pll_problem`, `fast_problem`, `ctl_problem`), so that the check and its message cannot
 drift apart; the scope, spectrum, cross-spectrum, burst and source refusals are split by cause. The gateway marks a
