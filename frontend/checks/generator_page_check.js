@@ -205,8 +205,12 @@ function stateMsg(output, sources, tone) {
         scope: {}, spectrum: {}, spectrogram: {}, measure: {}, engine_live: true, events: [], accent_source: "UISettings",
         preview: {span: 0.005, trigger: "auto", channel: 0, level: 0, nfft: 8192, window: "blackmanharris7", average: 8,
                   pixels: 1000, open: true, rate: 48000, bin_hz: 48000 / 8192},
-        sources});
+        sources, generator: {rows: ALL_ROWS, added: ALL_ROWS.slice(1, -1), filters: {}, filter_messages: {},
+                             engine_slots: []}});
 }
+// Every row shown, in the order of the slot numbers the checks below use: the tone generator, sources 1 to 8, tones 2
+// to 4, the FRA excitation (Section 25.5).
+const ALL_ROWS = ["tone0", ...Array.from({length: 8}, (_, k) => `source${k}`), "tone1", "tone2", "tone3", "fra"];
 // Source 3 (number 2) plays a square on output 2 only; source 5 (number 4) plays pink noise on every output (mask 0).
 const srcs = Array.from({length: 8}, (_, k) => source(k));
 srcs[2] = source(2, {on: true, playing: true, channels: 2, applied_db: -20});
@@ -268,7 +272,8 @@ check("unticking output 2 of the tone: tone message with channels 1 (1 = yes)",
       m.type === "tone" && m.channels === 1 && !("on" in m) ? 1 : 0, 1, 0);
 
 // ---- the source dialog -------------------------------------------------------------------------------------------------
-const buttons = all.filter(e => e.tagName === "BUTTON");
+const isSettings = e => e.tagName === "BUTTON" && /^(Settings|FRA page)/.test(e.textContent);  // not remove, not a box
+const buttons = all.filter(isSettings);
 check("one Settings button per row (the FRA row's opens the FRA page)", buttons.length, 13, 0);
 fire(buttons[3], "click");
 check("Settings of source 3: the dialog opens, titled Source 3 (1 = yes)",
@@ -457,7 +462,7 @@ fraState.tones[0].phase_deg = 90;
 deliver(JSON.stringify(fraState));
 check("tone 2's row shows its phase of 90 degrees (1 = yes)", /, 90°$/.test(descendants(d).filter(e =>
       typeof e.className === "string" && e.className.startsWith("small block-text"))[9].textContent) ? 1 : 0, 1, 0);
-const btnsF = descendants(d).filter(e => e.tagName === "BUTTON");
+const btnsF = descendants(d).filter(isSettings);
 fire(btnsF[9], "click");  // tone 2's Settings
 elements["t-phase"].value = "45";
 nF = sent.length;
@@ -547,7 +552,7 @@ check("the bubble beside Units names output 2 as without a factor (1 = yes)",
 
 // The source dialog of source 1 in dBV, then in dBu: the field shows the level, its limits are converted, what it sends
 // stays in dBFS.
-const btnU = descendants(d).filter(e => e.tagName === "BUTTON");
+const btnU = descendants(d).filter(isSettings);
 fire(btnU[1], "click");
 check("source 1's level field in dBV: -20 dBFS + 3.0103 dB (shown to 0.01 dB)", parseFloat(elements["d-level"].value),
       -20 + DBV1, 0.005);
@@ -829,48 +834,148 @@ for (let i = 0; i < mlsLen; i++) {
 check("rms per unit peak of a maximum-length sequence: 1", run(`peakRms("mls", 0, 0.5)`), Math.sqrt(ss / mlsLen), 0);
 check("no rms for a duty the engine refuses (100 %) or for a noise (1 = both null)",
       run(`peakRms("wave", 0, 1)`) === null && run(`peakRms("pink", 0, 0.5)`) === null ? 1 : 0, 1, 0);
-// ---- the filter on each generator source (interfaces.md, Section 25.5) ---------------------------------------------
-console.log("the dialogs' filter lines");
-const sg = JSON.parse(stateMsg(stream("output", 2), Array.from({length: 8}, (_, k) => source(k))));
-sg.generator = {filters: {
-    source2: {blocks: [{kind: "notch", bypass: false, freq_hz: 50, q: 5}], summary: "notch 50 Hz, Q 5", sections: 1,
-              parallel: 0, taps: 0, delay_ms: 0, streaming_ok: true, message: "applied", loaded: true},
-    tone1: {blocks: [], summary: "FIR from 2 points, 255 taps", sections: 0, parallel: 0, taps: 255, delay_ms: 2.65625,
-            streaming_ok: true, message: "", loaded: false}}, filter_messages: {}};
-deliver(JSON.stringify(sg));
-const btnG = () => descendants(elements.diagram).filter(e => e.tagName === "BUTTON");
-fire(btnG()[3], "click");  // source 3's Settings
-check("source 3's dialog: its filter line shows the summary of slot source2 (1 = yes)",
-      elements["d-filter"].textContent === "notch 50 Hz, Q 5" && elements["d-filter"].className === "value" ? 1 : 0, 1, 0);
-fire(elements["d-filter-edit"], "click");
-let gfm = sent.filter(x => x.type === "genfilter").pop();
-check("its Edit opens the filter editor, not modal, for slot source2, and asks for a preview (1 = yes)",
-      run("GenFilter.isOpen()") && !run("GenFilter.dialog").modal && gfm && gfm.slot === "source2" &&
-      gfm.action === "preview" && gfm.blocks.length === 1 ? 1 : 0, 1, 0);
+// ---- the rows and their filter boxes (interfaces.md, Section 25.5) -------------------------------------------------
+console.log("rows and filter boxes");
+const rowsState = (rows, gen, srcOver) => {
+    const s = JSON.parse(stateMsg(stream("output", 2), Array.from({length: 8}, (_, k) => source(k, (srcOver || {})[k]))));
+    s.generator = Object.assign({rows, added: rows.filter(r => r !== "tone0" && r !== "fra"), filters: {},
+                                 filter_messages: {}, engine_slots: []}, gen || {});
+    return s;
+};
+for (const id of ["src-dialog", "tone-dialog"]) if (elements[id].open) elements[id].close();
+deliver(JSON.stringify(rowsState(["tone0", "fra"])));
+const dg = () => descendants(elements.diagram);
+const rowNames = () => dg().filter(e => e.className === "block-name").map(e => e.textContent.trim());
+const boxes = () => dg().filter(e => e.className === "block filter-box");
+const boxLines = k => boxes()[k].children.map(c => [c.textContent, c.className]);
+const settingsOf = name => dg().filter(e => e.tagName === "BUTTON" && e.attrs["aria-label"] === `${name} settings`)[0];
+const removeOf = name => dg().filter(e => e.className === "row-remove" && e.attrs["aria-label"] === `Remove ${name}`)[0];
+check("one row at first: the tone generator, and the FRA excitation below (1 = those two rows)",
+      rowNames().join("|") === "Tone generator|FRA excitation" ? 1 : 0, 1, 0);
+check("neither has a remove button (count)", dg().filter(e => e.className === "row-remove").length, 0, 0);
+check("a filter box per row (count)", boxes().length, 2, 0);
+check("a slot without a filter: 'No filter', dimmed (1 = yes)",
+      boxLines(0)[0][0] === "No filter" && /\bnone\b/.test(boxLines(0)[0][1]) ? 1 : 0, 1, 0);
+check("the Add button is in the diagram, enabled, its reason's icon hidden (1 = yes)",
+      dg().includes(elements["row-add-box"]) && !elements["row-add"].disabled && elements["row-add-full-i"].hidden ? 1 : 0,
+      1, 0);
+check("Add sits between the last row and the excitation's (top px: 26 + 62)",
+      parseFloat(elements["row-add-box"].style.top), 26 + 62, 0);
+let nR = sent.length;
+fire(elements["row-add"], "click");
+let mR = sent[sent.length - 1];
+check("Add sends generator_rows add (1 = yes)",
+      sent.length === nR + 1 && mR.type === "generator_rows" && mR.action === "add" ? 1 : 0, 1, 0);
+deliver(JSON.stringify({type: "generator_rows_reply", action: "add", ok: true, slot: "tone1", message: ""}));
+check("the reply before the state shows the row: no dialog yet (1 = yes)", elements["tone-dialog"].open ? 0 : 1, 1, 0);
+deliver(JSON.stringify(rowsState(["tone0", "tone1", "fra"])));
+check("the new row shown, Tone 2, between the tone generator and the excitation (1 = yes)",
+      rowNames().join("|") === "Tone generator|Tone 2|FRA excitation" ? 1 : 0, 1, 0);
+check("and its settings open at once, with Sine in its Kind list (1 = yes)",
+      elements["tone-dialog"].open && elements["t-title"].textContent === "Tone 2" && !elements["t-kind"].hidden &&
+      elements["t-kind"].value === "sine" ? 1 : 0, 1, 0);
+check("an added row has a remove button, the tone generator none (count)",
+      dg().filter(e => e.className === "row-remove").length, 1, 0);
+fire(elements["row-add"], "click");
+deliver(JSON.stringify({type: "generator_rows_reply", action: "add", ok: true, slot: "source0", message: ""}));
+const filt = {source0: {blocks: [{kind: "highpass", bypass: false, type: "butterworth", order: 2, corner_hz: 20},
+                                 {kind: "peaking", bypass: false, freq_hz: 1000, q: 1, gain_db: 6}],
+                        summary: "high-pass 20 Hz (Butterworth, order 2); peaking 1 kHz, +6 dB, Q 1", sections: 2,
+                        parallel: 0, taps: 0, delay_ms: 0, streaming_ok: true, message: "applied", loaded: true},
+              tone1: {blocks: [{kind: "response", bypass: false, points: [[100, 0], [10000, -6]], taps: 255}],
+                      summary: "FIR from 2 points, 255 taps", sections: 0, parallel: 0, taps: 255, delay_ms: 2.65625,
+                      streaming_ok: true, message: "", loaded: false},
+              fra: {blocks: [{kind: "notch", bypass: true, freq_hz: 50, q: 5}], summary: "all blocks bypassed",
+                    sections: 0, parallel: 0, taps: 0, delay_ms: 0, streaming_ok: true, message: "", loaded: true}};
+deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"], {filters: filt})));
+check("Add again: Source 1 shown below Tone 2, and its settings open (1 = yes)",
+      rowNames().join("|") === "Tone generator|Tone 2|Source 1|FRA excitation" && elements["src-dialog"].open &&
+      !elements["tone-dialog"].open && elements["d-title"].textContent === "Source 1" ? 1 : 0, 1, 0);
+check("Add moved below the new row (top px: 26 + 3 x 62)", parseFloat(elements["row-add-box"].style.top), 26 + 3 * 62, 0);
+check("Source 1's box: the blocks in short, then the sections (1 = yes)",
+      boxLines(2)[0][0] === "High-pass 20 Hz, peaking 1 kHz +6 dB" && boxLines(2)[1][0] === "2 sections" &&
+      boxes()[2].title === filt.source0.summary ? 1 : 0, 1, 0);
+check("Tone 2's box: taps and delay, '(not loaded)' as a warning (1 = yes)",
+      boxLines(1)[0][0] === "FIR from 2 points" && boxLines(1)[1][0] === "255 taps, 2.66 ms (not loaded)" &&
+      /status-warning/.test(boxLines(1)[1][1]) ? 1 : 0, 1, 0);
+check("the excitation's box: every block bypassed, said dimmed (1 = yes)",
+      boxLines(3)[0][0] === "All blocks bypassed" && /\bnone\b/.test(boxLines(3)[0][1]) && boxLines(3)[1][0] === "1 block" ?
+      1 : 0, 1, 0);
+fire(boxes()[2], "click");
+let gm = sent.filter(x => x.type === "genfilter").pop();
+check("a click on Source 1's box opens the filter editor, not modal, for slot source0, titled Filter: Source 1 (1 = yes)",
+      run("GenFilter.isOpen()") && !run("GenFilter.dialog").modal && gm && gm.slot === "source0" &&
+      gm.action === "preview" && gm.blocks.length === 2 &&
+      descendants(run("GenFilter.dialog")).find(e => e.id === "gf-title").textContent === "Filter: Source 1" ? 1 : 0, 1, 0);
 const esc = {key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }};
 (docListeners.keydown || []).forEach(fn => fn(esc));  // one event for every listener, as the browser has
 check("Escape shuts the editor first, the source dialog stays (1 = yes)",
       !run("GenFilter.isOpen()") && elements["src-dialog"].open ? 1 : 0, 1, 0);
-fire(btnG()[9], "click");  // tone 2's Settings
-check("tone 2's dialog: the summary of slot tone1, marked not loaded as a warning (1 = yes)",
-      elements["t-filter"].textContent === "FIR from 2 points, 255 taps (not loaded)" &&
-      elements["t-filter"].className === "value status-warning" ? 1 : 0, 1, 0);
-fire(elements["t-filter-edit"], "click");
-gfm = sent.filter(x => x.type === "genfilter").pop();
-check("its Edit opens the editor for slot tone1, titled Filter: Tone 2 (1 = yes)",
-      gfm && gfm.slot === "tone1" && run("GenFilter.debug().slot") === "tone1" &&
-      descendants(run("GenFilter.dialog")).find(e => e.id === "gf-title").textContent === "Filter: Tone 2" ? 1 : 0, 1, 0);
-fire(btnG()[0], "click");  // the tone generator's Settings
-check("the tone generator's dialog: slot tone0 has no filter, 'none' (1 = yes)",
-      elements["t-filter"].textContent === "none" ? 1 : 0, 1, 0);
-fire(elements["t-filter-edit"], "click");
-gfm = sent.filter(x => x.type === "genfilter").pop();
-check("its Edit: slot tone0 (1 = yes)", gfm && gfm.slot === "tone0" ? 1 : 0, 1, 0);
+fire(boxes()[3], "click");
+gm = sent.filter(x => x.type === "genfilter").pop();
+check("the excitation's box: slot fra (1 = yes)", gm && gm.slot === "fra" && run("GenFilter.debug().slot") === "fra" ? 1 : 0,
+      1, 0);
+fire(boxes()[0], "click");
+gm = sent.filter(x => x.type === "genfilter").pop();
+check("the tone generator's box: slot tone0 (1 = yes)", gm && gm.slot === "tone0" ? 1 : 0, 1, 0);
 deliver(JSON.stringify({type: "genfilter_view", slot: "tone0", fs: 48000, output: true, ok: true, summary: "no filter",
                         sections: 0, parallel: 0, taps: 0, delay_ms: 0, streaming_ok: true, problems: [], f: [],
                         mag_db: [], phase_deg: [], gd_ms: []}));
-check("a genfilter_view reaches the editor (1 = its design line says No filter)",
+check("a genfilter_view reaches the editor (1 = yes)",
       run("GenFilter.debug().view") && run("GenFilter.debug().view").slot === "tone0" ? 1 : 0, 1, 0);
+run("GenFilter").close();
+// a change of kind: Sine on Source 1 moves it to a tone slot, and back
+nR = sent.length;
+elements["d-kind"].value = "sine";
+fire(elements["d-kind"], "change");
+mR = sent[sent.length - 1];
+check("Sine chosen for Source 1: generator_rows convert of source0 to sine, nothing else sent (1 = yes)",
+      sent.length === nR + 1 && mR.type === "generator_rows" && mR.action === "convert" && mR.slot === "source0" &&
+      mR.kind === "sine" ? 1 : 0, 1, 0);
+deliver(JSON.stringify({type: "generator_rows_reply", action: "convert", ok: true, from: "source0", slot: "tone2",
+                        message: ""}));
+check("the reply shuts the source dialog (1 = yes)", elements["src-dialog"].open ? 0 : 1, 1, 0);
+deliver(JSON.stringify(rowsState(["tone0", "tone1", "tone2", "fra"])));
+check("the row is Tone 3 now, in Source 1's place, and its settings open (1 = yes)",
+      rowNames().join("|") === "Tone generator|Tone 2|Tone 3|FRA excitation" && elements["tone-dialog"].open &&
+      elements["t-title"].textContent === "Tone 3" ? 1 : 0, 1, 0);
+nR = sent.length;
+elements["t-kind"].value = "white";
+fire(elements["t-kind"], "change");
+mR = sent[sent.length - 1];
+check("White noise chosen for Tone 3: convert of tone2 to white (1 = yes)",
+      sent.length === nR + 1 && mR.action === "convert" && mR.slot === "tone2" && mR.kind === "white" ? 1 : 0, 1, 0);
+const why = "refused: no free source slot (sources 1 to 8); remove a row first";
+deliver(JSON.stringify({type: "generator_rows_reply", action: "convert", ok: false, from: "tone2", slot: "tone2",
+                        message: why}));
+check("a refusal: the tone dialog stays, its Kind back on Sine (1 = yes)",
+      elements["tone-dialog"].open && elements["t-kind"].value === "sine" ? 1 : 0, 1, 0);
+const rsR = rowsState(["tone0", "tone1", "tone2", "fra"]);
+rsR.tones = [2000, 3000, 4000].map((f, k) => ({on: false, freq_hz: f, dbfs: -20, channels: 0, applied_dbfs: null,
+                                               phase_deg: 0, message: k === 1 ? why : ""}));
+deliver(JSON.stringify(rsR));
+check("the gateway's reason, the row's message, in the dialog's state line and under the diagram as an error (1 = yes)",
+      elements["t-state"].textContent.includes(why) && (elements["diag-state"].children || []).some(k =>
+          k.className === "status-error" && k.textContent.includes("Tone 3: " + why)) ? 1 : 0, 1, 0);
+fire(settingsOf("Tone generator"), "click");
+check("the tone generator's dialog has no Kind list (1 = yes)",
+      elements["tone-dialog"].open && elements["t-kind"].hidden && elements["t-kind-lab"].hidden ? 1 : 0, 1, 0);
+nR = sent.length;
+fire(removeOf("Tone 3"), "click");
+mR = sent[sent.length - 1];
+check("Tone 3's remove button: generator_rows remove of tone2 (1 = yes)",
+      sent.length === nR + 1 && mR.type === "generator_rows" && mR.action === "remove" && mR.slot === "tone2" ? 1 : 0, 1, 0);
+fire(settingsOf("Tone 3"), "click");
+deliver(JSON.stringify(rowsState(["tone0", "tone1", "fra"])));
+check("the row gone from the state: gone from the diagram, and its open dialog shut (1 = yes)",
+      rowNames().join("|") === "Tone generator|Tone 2|FRA excitation" && !elements["tone-dialog"].open ? 1 : 0, 1, 0);
+// a slot that plays without a row of its own is shown by the gateway; every slot shown: Add disabled
+const every = ["tone0", "tone1", "tone2", "tone3", ...Array.from({length: 8}, (_, k) => `source${k}`), "fra"];
+deliver(JSON.stringify(rowsState(every)));
+check("every tone and source slot shown: 13 rows, Add disabled, its reason's icon shown (1 = yes)",
+      rowNames().length === 13 && elements["row-add"].disabled && !elements["row-add-full-i"].hidden ? 1 : 0, 1, 0);
+check("the dialogs have no filter lines (1 = no t-filter, d-filter in the page)",
+      !/id="(t|d)-filter/.test(html) ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

@@ -17,6 +17,7 @@
 #include "lockin.h"
 #include "nco.h"
 #include "fra.h"
+#include "fra_run.h"
 #include "spectrum.h"
 #include "trigger.h"
 #include "xspectrum.h"
@@ -2579,6 +2580,143 @@ static void check_gen_filter_changes() {
     std::free(F2);
 }
 
+// The FRA's swept and periodic runs through the filter of its slot (interfaces.md, Section 25.3), each excitation built
+// as prepare_sweep in fra_run.cpp builds it (-12 dBFS, 20 Hz to 20 kHz, ramps of 5 ms) and filtered as fra_start filters
+// it (the streaming filter, gf_prepare_stream), through a loopback stand-in: the input is the output, recorded for the
+// excitation and 0.5 s after it. Without a recorded reference input the run divides by the rendered output, or, with a
+// filter on the slot, by the excitation that fra_excitation_reference renders without the filter. fra_sweep_deconvolve
+// gives the impulse response; its DFT is compared, bin by bin from 100 Hz to 10 kHz, with H of the filter (Eq. 86), or
+// with 1 without a filter. Only bins where the reference holds at least 1e-4 of its largest power are compared: there
+// the deconvolution's regularisation (1e-8 of that power, fra.cpp) shrinks the response by at most 1e-4, and the
+// tolerance is twice that for the float32 rounding of the reference and the response.
+static int fra_excitation(Generator* st, int method, uint64_t* length) {
+    const double amplitude = std::pow(10.0, -12.0 / 20.0);
+    int n = -1;
+    if (method < 2) {
+        const SweepKind kind = method == 0 ? SWEEP_SYNCHRONIZED : SWEEP_LINEAR;
+        n = gen_add_sweep(st, 1, kind, 20.0, 20000.0, kFs, amplitude, kFs / 50, 0, 0);  // 1 s, fades of 20 ms
+        *length = st->src[n].sweep.frames;
+    } else {
+        const uint32_t period = method == 2 ? 4096u : 4095u;  // order 12; 8 periods
+        *length = 8ull * period;
+    }
+    const uint32_t ramp = static_cast<uint32_t>(std::min<uint64_t>(kFs / 200, *length / 4));
+    if (method == 2)
+        n = gen_add_periodic_noise(st, 1, 4096, false, 20.0, 20000.0, 1.0, 1, 0, *length - ramp, ramp, false);
+    if (method == 3) n = gen_add_mls(st, 1, 12, amplitude, 0, *length - ramp, ramp);
+    Source& s = st->src[n];
+    s.ramp_frames = ramp;
+    if (method == 2) {  // scaled to its peak, as prepare_sweep does
+        double peak = 0.0;
+        for (uint32_t i = 0; i < s.table_len; ++i) peak = std::max(peak, std::fabs(static_cast<double>(s.table[i])));
+        s.amplitude = amplitude / peak;
+    }
+    return n;
+}
+
+struct FraMeasure {
+    double worst;   // largest relative error over the compared bins
+    double at_1k;   // |H| measured at the compared bin nearest 1 kHz
+    double h_1k;    // |H| expected there
+    uint32_t bins;  // bins compared
+};
+
+// Deconvolve `response` by `excitation` (its frames, then zeros, as run_sweep places them) and compare with H of
+// `expect` (null: 1).
+static FraMeasure fra_measure(const std::vector<float>& excitation, const std::vector<float>& response, uint32_t record,
+                              const GenFilter* expect) {
+    uint32_t nfft = 4;
+    while (nfft < 2 * record) nfft *= 2;  // as prepare_sweep chooses it
+    std::vector<float> reference(record, 0.0f);
+    for (size_t i = 0; i < excitation.size() && i < record; ++i) reference[i] = excitation[i];
+    std::vector<double> ir(nfft), H(nfft + 2), X(nfft + 2), xd(nfft, 0.0), work(nfft);
+    fra_sweep_deconvolve(reference.data(), response.data(), record, kFs, 20.0, 20000.0, nfft, ir.data());
+    for (uint32_t i = 0; i < record; ++i) xd[i] = reference[i];
+    FftRealD* p = fft_reald_create(nfft);
+    fft_reald_forward(p, ir.data(), H.data(), work.data());
+    fft_reald_forward(p, xd.data(), X.data(), work.data());
+    fft_reald_destroy(p);
+    double xmax = 0.0;
+    for (uint32_t k = 0; k <= nfft / 2; ++k) xmax = std::max(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
+    FraMeasure m = {0.0, 0.0, 0.0, 0};
+    double nearest = 1e300;
+    for (uint32_t k = static_cast<uint32_t>(100.0 * nfft / kFs); k <= static_cast<uint32_t>(10000.0 * nfft / kFs); ++k) {
+        if (X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1] < 1e-4 * xmax) continue;
+        double tr = 1.0, ti = 0.0;
+        if (expect != nullptr) gf_response_bin(expect, k, nfft, &tr, &ti);
+        m.worst = std::max(m.worst, std::hypot(H[2 * k] - tr, H[2 * k + 1] - ti) / std::hypot(tr, ti));
+        ++m.bins;
+        const double d = std::fabs(static_cast<double>(k) * kFs / nfft - 1000.0);
+        if (d < nearest) {
+            nearest = d;
+            m.at_1k = std::hypot(H[2 * k], H[2 * k + 1]);
+            m.h_1k = std::hypot(tr, ti);
+        }
+    }
+    return m;
+}
+
+static void check_fra_generator_filter() {
+    std::printf("FRA through the filter of its slot: swept and periodic runs through a loopback\n");
+    GenFilter* F = gf_new(kGfSos, 3, nullptr, 0, kGfFir, 255);
+    const char* names[4] = {"synchronized sweep", "linear sweep", "periodic noise", "MLS"};
+    for (int method = 0; method < 4; ++method) {
+        for (int filtered = 0; filtered < 2; ++filtered) {
+            Generator ref_g, out_g;  // two copies of the excitation: one for the reference, one played
+            gen_init(&ref_g, 1, kFs);
+            gen_init(&out_g, 1, kFs);
+            uint64_t length = 0;
+            fra_excitation(&ref_g, method, &length);
+            fra_excitation(&out_g, method, &length);
+            const uint32_t record = static_cast<uint32_t>(length) + kFs / 2;
+            if (filtered) {  // as fra_start does for swept and periodic runs, the hold covering the recorded tail
+                gf_prepare_stream(F, &out_g.src[0], 480);
+                out_g.src[0].gf.hold = record - length;
+            }
+            const std::vector<float> played = render(&out_g, record);  // the output ring, and the loopback's input
+            std::vector<float> excitation;
+            fra_excitation_reference(ref_g.src[0], kFs, length, excitation);
+            const std::vector<float> ring(played.begin(), played.begin() + static_cast<std::ptrdiff_t>(length));
+            char what[200];
+            if (!filtered) {
+                double d = 0.0;
+                for (uint64_t i = 0; i < length; ++i) d = std::max(d, std::fabs(static_cast<double>(excitation[i]) - played[i]));
+                std::snprintf(what, sizeof(what),
+                              "%s: the excitation rendered for the reference against the output without a filter "
+                              "(largest, FS)", names[method]);
+                check(what, d, 0.0, 0.0);
+                const FraMeasure m = fra_measure(ring, played, record, nullptr);  // as before: the output is the reference
+                std::snprintf(what, sizeof(what), "%s, no filter: measured response against 1 over %u bins (largest relative)",
+                              names[method], m.bins);
+                check(what, m.worst, 0.0, 2e-4);
+            } else {
+                const FraMeasure m = fra_measure(excitation, played, record, F);
+                std::snprintf(what, sizeof(what),
+                              "%s, filter on the FRA's slot: measured response against H of the filter over %u bins "
+                              "(largest relative)", names[method], m.bins);
+                check(what, m.worst, 0.0, 2e-4);
+                const FraMeasure old = fra_measure(ring, played, record, F);
+                std::printf("  (%s: the output as the reference, as before, would measure |H| = %.6f near 1 kHz, where "
+                            "the filter's is %.6f)\n", names[method], old.at_1k, old.h_1k);
+                if (method >= 2) {  // the exact, circular filtering against the same reference: not a linear filtering
+                    Generator ex_g;
+                    gen_init(&ex_g, 1, kFs);
+                    fra_excitation(&ex_g, method, &length);
+                    gf_prepare(F, &ex_g.src[0], 480);
+                    const std::vector<float> exact = render(&ex_g, record);
+                    gen_free(&ex_g);
+                    const FraMeasure e = fra_measure(excitation, exact, record, F);
+                    std::printf("  (%s: played by the exact, circular filtering instead, the run would err by %.3g)\n",
+                                names[method], e.worst);
+                }
+            }
+            gen_free(&ref_g);
+            gen_free(&out_g);
+        }
+    }
+    std::free(F);
+}
+
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
@@ -2602,6 +2740,7 @@ int main() {
     check_gen_filter_exact();
     check_gen_filter_streaming();
     check_gen_filter_changes();
+    check_fra_generator_filter();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

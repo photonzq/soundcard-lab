@@ -25,6 +25,10 @@
 //                                 not step. A change of filter runs the old and the new filter (the new one from zero
 //                                 state) side by side for the ramp and cross-fades between their outputs.
 //
+// The FRA's swept and periodic runs deconvolve their record by the excitation rendered without the filter, so their
+// periodic excitations take the streaming path as well, and the free response plays on exactly while the run records
+// (GfSource::hold); the stepped sine stays exact (fra_run.cpp).
+//
 // Ownership. The command thread keeps its own copy of each slot's filter (GfBank) and builds sources with it. The render
 // thread keeps a second copy per slot (GenCommandQueue::filter), handed over through the command queue (GC_FILTER_SET)
 // and handed back through the retire queue when it is replaced; a tone holds a borrowed pointer to it. A source owns its
@@ -94,6 +98,10 @@ struct GfSource {
     GfStream* fading;
     GfStream* next;
     uint64_t fade_start;
+    // Frames the free response of a filter with sections plays on exactly after the FIR's length, before its fade:
+    // 0 for the generator's sources; for an FRA run, the frames it records after its excitation, so that what it
+    // records is the excitation filtered linearly (fra_run.cpp).
+    uint64_t hold;
 };
 
 // ---- the response ---------------------------------------------------------------------------------------------------
@@ -158,6 +166,9 @@ void gf_source_free(GfSource* f);
 // Attach a filter to a source just built for its slot (null: none). Returns null, or the reason it cannot apply (in at
 // most 31 characters): a streaming kind with more than kGfMaxStreamTaps taps, or no memory.
 const char* gf_prepare(const GenFilter* f, Source* s, uint32_t ramp);
+// The streaming filter for a source of any kind: the FRA's swept and periodic excitations, which a run deconvolves
+// over its whole record, so that what plays must be the excitation filtered linearly from zero state (fra_run.cpp).
+const char* gf_prepare_stream(const GenFilter* f, Source* s, uint32_t ramp);
 
 // The staging area of one slot: what codes 93 and 94 stored under a load number.
 struct GfStage {
@@ -204,6 +215,9 @@ const char* gf_bank_off(GfBank* b, GenCommandQueue* q, Generator* staging, uint3
 uint32_t gf_bank_bits(const GfBank* b);
 // A source just built for slot f (codes 40, 70, 73): attach the slot's filter (see gf_prepare).
 const char* gf_bank_prepare(const GfBank* b, uint32_t f, Source* s);
+// The same with the streaming filter whatever the source's kind (gf_prepare_stream): the FRA's swept and periodic runs
+// (code 73).
+const char* gf_bank_prepare_stream(const GfBank* b, uint32_t f, Source* s);
 // Bookkeeping of what plays: a source request posted for slot f (code 40), a burst set (code 42), a source switched
 // off (code 41, or its client stopped).
 void gf_bank_started(GfBank* b, uint32_t f, const SourceRequest* r, const GenCommandQueue* q);

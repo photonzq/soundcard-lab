@@ -708,6 +708,22 @@ static void check_gen_filter_commands() {
               said(gf_bank_prepare(&b, 12, &staging.src[k]), "streaming kind: over 1023 taps"), 1, 0);
         gen_source_release(&staging.src[k]);
         staging.n_sources = 0;
+        // the FRA's periodic excitations stream through the filter too (fra_start), so the same limit holds for them
+        const int m = gen_add_mls(&staging, 1, 12, 0.25, 0, 8 * 4095 - 240, 240);
+        check("code 73: the FRA's MLS in a slot with 1025 taps",
+              said(gf_bank_prepare_stream(&b, 12, &staging.src[m]), "streaming kind: over 1023 taps"), 1, 0);
+        gen_source_release(&staging.src[m]);
+        staging.n_sources = 0;
+        gf_bank_load_section(&b, 12, 0, 25, sec);
+        gf_bank_apply(&b, q, &staging, 12, fs, 1, 25, 0, 0, false, true, &code);
+        const int m2 = gen_add_mls(&staging, 1, 12, 0.25, 0, 8 * 4095 - 240, 240);
+        std::vector<float> table_before(staging.src[m2].table, staging.src[m2].table + staging.src[m2].table_len);
+        const bool streamed = gf_bank_prepare_stream(&b, 12, &staging.src[m2]) == nullptr &&
+                              staging.src[m2].gf.stream != nullptr &&
+                              std::equal(table_before.begin(), table_before.end(), staging.src[m2].table);
+        check("code 73: the FRA's MLS takes the streaming filter, its table unfiltered (1 = yes)", streamed, 1, 0);
+        gen_source_release(&staging.src[m2]);
+        staging.n_sources = 0;
         check("the FRA's slot, its filter switched off while the FRA runs",
               said(gf_bank_off(&b, q, &staging, 12, true, true, &code), "the FRA runs in this slot"), 1, 0);
     }

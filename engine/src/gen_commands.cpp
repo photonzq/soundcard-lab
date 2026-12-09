@@ -345,6 +345,7 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
                     Source& source = g->src[q->slot_source[kFraSourceSlot]];
                     if (source.start_index >= index) source.ramp_frames = 0;
                     if (source.stop_index > index) source.stop_index = index;
+                    source.gf.hold = 0;  // nothing records it any more: a filter's free response fades at once
                     q->slot_source[kFraSourceSlot] = -1;
                 }
                 break;

@@ -42,6 +42,10 @@ struct FraRun {
     FraResultInfo info = {};
     ImpulseResultInfo impulse_info = {};
     std::vector<float> impulse;
+    // A swept or periodic run without a recorded reference input, with a filter on the FRA's slot: the excitation as
+    // the generator plays it without that filter, one value per frame of the excitation, which the run divides by in
+    // place of the rendered output (fra_start fills it; empty otherwise).
+    std::vector<float> excitation;
     uint64_t first = 0, end = 0;
     uint32_t rate = 0, points = 0;
     std::array<std::array<float, kFraMaxPoints>, kFraRows> rows = {};
@@ -54,10 +58,17 @@ inline bool fra_active(const FraRun& run) {
 
 // The command thread owns the worker's lifetime and publishes its results after joining. Stop and join before
 // closing either stream. The staging generator must be empty. The excitation plays through the filter of the FRA's
-// slot in `filters` (gen_filter.h; null: none), which nothing divides out (interfaces.md, Section 25).
+// slot in `filters` (gen_filter.h; null: none), which nothing divides out (interfaces.md, Section 25.3): the stepped
+// sine's reference is the generator's phase, and a swept or periodic run without a recorded reference input divides
+// by the excitation rendered without the filter (FraRun::excitation) instead of the rendered output.
 const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, GenCommandQueue& queue,
                       StreamViews& input, StreamViews& output, const OutputCounters& counters, double limit,
                       uint64_t search_frames, const GfBank* filters = nullptr);
+// The frames 0 .. frames - 1 of a source as the generator renders it alone on one channel from its start, without a
+// filter, into `out` (the source's memory is only read). Every source is a function of the frames since its start, so
+// these are the frames the output plays from the source's first frame on, less its filter and the other sources.
+// False if out of memory.
+bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t frames, std::vector<float>& out);
 void fra_cancel(FraRun& run, GenCommandQueue* queue);
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input);
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results);

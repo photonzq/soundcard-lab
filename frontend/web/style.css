@@ -574,3 +574,32 @@ dialog.gf-dialog .form {
     flex: none;
     height: 110px;
 }
+
+/* The Generator page's rows (interfaces.md, Section 25.5): a row's Settings and remove buttons side by side; its filter
+   box, a button over the row's wire, with its two lines of text at the left and "No filter" dimmed; the Add button's
+   row below the others. Layout only, but for the dimmed text in the theme's disabled colour. */
+.block-buttons {
+    display: flex;
+    gap: 4px;
+}
+
+.filter-box {
+    text-align: left;
+}
+
+.filter-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.filter-box .none {
+    color: var(--text-disabled);
+}
+
+.row-add {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}

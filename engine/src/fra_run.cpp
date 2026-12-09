@@ -4,6 +4,9 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <new>
+#include <stdexcept>
 #include <vector>
 
 #include "fra.h"
@@ -311,8 +314,13 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
             finish(run, FRA_FAILED, "Could not align the generated sweep with the input clock.");
             return;
         }
-        for (size_t i = 0; i < plan.frames; ++i) reference[insertion + i] = rendered[i * out_ch + info.output_channel];
+        // With a filter on the FRA's slot the reference is the excitation without it (fra_start), so that the run
+        // measures the filter times the device; otherwise the rendered output, as it was.
+        const bool unfiltered = run.excitation.size() >= plan.frames;
+        for (size_t i = 0; i < plan.frames; ++i)
+            reference[insertion + i] = unfiltered ? run.excitation[i] : rendered[i * out_ch + info.output_channel];
     }
+    std::vector<float>().swap(run.excitation);  // not needed any more
     if (!has_signal(reference) || !has_signal(response)) {
         finish(run, FRA_FAILED, "The sweep reference or response was too weak.");
         return;
@@ -429,6 +437,29 @@ void run_external(FraRun& run, const StreamViews& input, double level, double wa
     }
     finish(run, FRA_FAILED, "External trigger timed out.");
 }
+}
+
+bool fra_excitation_reference(const Source& unfiltered, uint32_t rate, uint64_t frames, std::vector<float>& out) {
+    std::unique_ptr<Generator> g(new (std::nothrow) Generator);
+    if (!g) return false;
+    gen_init(g.get(), 1, rate);
+    g->src[0] = unfiltered;  // a copy that only reads the source's table
+    g->src[0].channel_mask = 1;
+    g->src[0].gf = GfSource{};
+    g->n_sources = 1;
+    bool ok = true;
+    try {
+        out.assign(static_cast<size_t>(frames), 0.0f);
+    } catch (const std::exception&) {
+        ok = false;
+    }
+    for (uint64_t first = 0; ok && first < frames;) {
+        const uint32_t n = static_cast<uint32_t>(std::min<uint64_t>(4096, frames - first));
+        gen_render(g.get(), first, n, out.data() + first);
+        first += n;
+    }
+    g->n_sources = 0;  // the table belongs to the caller's source: gen_free must not free it, and nothing else is owned
+    return ok;
 }
 
 static const char* prepare_steps(const FraSettings& cfg, Generator& staging, const StreamViews& input,
@@ -553,14 +584,35 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     const char* why = swept ? prepare_sweep(cfg, staging, input, output, search, amplitude, sweep)
                              : prepare_steps(cfg, staging, input, output, search, amplitude, steps);
     if (why) return why;
+    // A swept or periodic run without a recorded reference input divides the response by a reference. The output ring
+    // holds the excitation after the FRA slot's filter, which would divide the filter out; with a filter the reference
+    // is the excitation rendered here, before the filter is attached, from the source the generator will play, so that
+    // the run measures the filter times the device (interfaces.md, Section 25.3). Without a filter it stays the output.
+    run.excitation.clear();
+    const bool filtered = filters != nullptr && filters->filter[kGfFraSlot] != nullptr;
+    const char* refused = nullptr;
+    if (swept && cfg.reference < 0 && filtered &&
+        !fra_excitation_reference(staging.src[0], fs, sweep.frames, run.excitation))
+        refused = "No memory for the excitation's reference.";
     // The filter of the FRA's slot (interfaces.md, Section 25.1), after the level is set: the level means the level
-    // before the filter. A sweep (a streaming kind) with a longer FIR than the render thread runs is refused.
-    if (const char* refused = filters != nullptr ? gf_bank_prepare(filters, kGfFraSlot, &staging.src[0]) : nullptr) {
+    // before the filter. A swept or periodic run deconvolves its whole record, which holds only if what plays is the
+    // excitation filtered linearly from zero state, its start transient and its tail included: so its periodic
+    // excitations take the streaming filter as its sweep does (the exact, circular filtering starts in steady state and
+    // leaves no tail, which the deconvolution would read as an error between the period's lines). Either refuses a
+    // longer FIR than the render thread runs. The stepped sine is filtered exactly, step by step.
+    if (refused == nullptr && filters != nullptr)
+        refused = swept ? gf_bank_prepare_stream(filters, kGfFraSlot, &staging.src[0])
+                        : gf_bank_prepare(filters, kGfFraSlot, &staging.src[0]);
+    if (refused != nullptr) {
         gen_source_release(&staging.src[0]);
         staging.src[0] = {};
         staging.n_sources = 0;
+        std::vector<float>().swap(run.excitation);
         return refused;
     }
+    // The filter's free response plays on exactly for as long as the run records after the excitation (its tail and the
+    // search for the device's delay), so that the record holds the excitation filtered linearly; only then does it fade.
+    if (swept) staging.src[0].gf.hold = sweep.tail + search;
     GenCommand start = {};
     start.kind = GC_FRA_SET;
     start.tone = kFraSourceSlot;

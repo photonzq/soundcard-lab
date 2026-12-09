@@ -507,7 +507,8 @@ the gateway's loop nor the other pages. Check: `frontend/checks/gateway_send_che
 The generator page, `frontend/web/generator.html` with `generator.js`, shows a block diagram of the generator beside a
 preview of what the engine gives the output device, in time and in frequency. It uses only the messages above: the
 diagram is drawn from `state` (`tone`, `sources`, `output`), and every change goes out as a `tone` or `source` message,
-so pages open side by side agree.
+so pages open side by side agree. Which rows the diagram shows, each row's filter box, and adding, removing and
+moving rows between a tone slot and a source slot are described in Section 25.5.
 
 - **Blocks.** The gateway's tone and sources 1 to 8 stand in a column, each with an On box (a `tone` or `source`
   message with `on`), a Settings button and a line that states what the block plays. The settings open in a dialog
@@ -2829,11 +2830,28 @@ After a streaming source's own end (its ramp-out, or a sweep's last frame) its f
 for $L - 1$ frames and, when the filter has sections, then fades out over the ramp, so that the end does not step. The
 source keeps its place in the generator for those frames; an urgent stop cuts them.
 
-One conflict with this section is left for the user. The FRA's swept and periodic runs without a recorded reference
-channel take the rendered output ring as their reference (Section 8.5). That ring holds the filtered excitation, so
-those runs divide the filter out and measure the device alone, and a streaming filter's response past the excitation's
-last frame is missing from that reference. The stepped sine's reference is the generator's phase, so it measures the
-filter times the device, as this section intends.
+Every method of the FRA measures the filter times the device, as the user decided. The stepped sine's reference is the
+generator's phase, which the filter does not change, and each step plays with $\lvert H(f_k)\rvert$ and
+$\arg H(f_k)$. A swept or periodic run (code 73) deconvolves its whole record by a reference. Without a recorded
+reference input and without a filter on slot 12, that reference is still the rendered output ring, as in Section 8.5.
+With a filter on slot 12, `fra_start` renders the excitation itself, from the source the generator will play and
+before the filter is attached, alone on one channel and over the excitation's frames (`fra_excitation_reference`).
+The worker divides by that copy in place of the ring's frames, at the same place on the input's time line. Such a
+deconvolution holds only if what plays is the excitation filtered linearly, from zero state at its start and with its
+free response after its end. So with a filter, the FRA's periodic excitations (periodic noise, MLS) take the streaming
+filter, as its sweep does, instead of the exact circular filtering of Section 25.2. The circular filtering starts in
+steady state and leaves no tail, which a deconvolution reads as an error between the period's lines: the check
+measured an error of about 4 relative there. The streaming filter's free response then plays on exactly for as long
+as the run records after its excitation (its tail and the search for the device's delay) before it fades. A cancelled
+run fades it at once. Both swept and periodic excitations are therefore held to 1023 taps, with the reply "streaming
+kind: over 1023 taps" from code 73. A recorded reference input measures the device alone, since it records the filtered
+excitation; that is inherent.
+
+When other sources play on the excitation's outputs, the ring's reference included them, so the run took them as part
+of the stimulus. The rendered excitation holds the excitation alone. The other sources then reach the response only,
+as an interference that the deconvolution does not explain. They add to the measured response wherever they have power,
+as noise or extra lines, rather than cancel out. Without a filter nothing changes. The gateway's warning when sources
+share the excitation's outputs (Section 8.5) applies all the more with a filter.
 
 ### 25.4 The gateway
 
@@ -2875,19 +2893,59 @@ loads of all slots go one after the other, each under a new load number. A load 
 `result_code` 3 waits for the next output stream or rate; one that met no output stream or a full queue (1, 4) is
 tried again at the next check, a quarter of a second later.
 
+**Rows** (Section 25.5). The gateway keeps the rows the user added, as it keeps its other generator settings. **Page to
+gateway**: `{type: "generator_rows", action, slot, kind}` with `action` `add` (no `slot`), `remove` (the row's
+`slot`) or `convert` (the row's `slot` and the `kind` chosen: `sine` or a source kind of code 40). Add takes the
+first tone slot `tone1` to `tone3` that no row shows, as a sine, and otherwise the first such source slot with its
+kept settings; it is refused when every tone and source slot has a row. Remove stops the slot if it plays (code 21 or
+41), sends code 96 if it has a filter, and drops it from the rows added; the slot keeps its settings, and `tone0` and
+`fra` cannot be removed. Convert of a source slot to `sine`, or of a tone slot to a source kind, takes the first free
+slot of the other sort and, in one step: stops the old slot if it played; carries over the frequency, the level (a
+sine's peak in dBFS and a source's level in dBFS, as each defines it), the phase and the outputs (a tone has no ramp
+of its own to carry); gives a source its new kind, the kind's own sub-kind starting at its default when the kind
+changes; applies the old slot's blocks to the new slot and sends code 96 to the old one; starts the new slot if the old
+one played; and puts the new slot in the old one's place among the rows added. With no slot of that sort free it is
+refused, and the row's message (the tone's or the source's `message`) says why. **Gateway to page**: the answer
+`{type: "generator_rows_reply", action, ok, slot, from, message}` to the asking page alone, `slot` being the row's
+slot after the action (the new one after a convert, the added one after an add), which the page then opens; and the
+state's field `generator` gains `rows`, the slots shown in their order (`tone0`, the rows added, every other slot
+that plays or has a filter, `fra`), `added`, the rows added, and `engine_slots`, the slots whose bit of code 43 is set
+(null before the first status). A slot whose bit is set without a filter the gateway knows, such as one loaded before
+the gateway started, counts as having a filter.
+
 ### 25.5 The pages
 
-The Generator page's tone and source dialogs carry a filter line: the filter's summary and an Edit button that opens
-the filter editor, a non-modal dialog for that slot: the block list (add a block of any kind, its fields, bypass, move
-up or down, remove), the response of the blocks being edited (magnitude, phase and group delay, from previews), and
-Apply, Off and Close. The FRA page carries the same line for its excitation (slot `fra`). The editor is one script,
-`frontend/web/genfilter.js`, shared by both pages; its explanations sit behind information icons (Section 9.3).
+The Generator page's block diagram shows the rows of `generator.rows` (Section 25.4): the tone generator (tone 0)
+first, which stays a sine and cannot be removed, and the FRA excitation last, both always; between them the rows the
+user added and every other slot that plays or has a filter, so that nothing plays unseen. Each row has a filter box
+between its block and the output buses, on the row's wire, which is drawn through it in the accent colour while the
+row plays. The box reads "No filter", dimmed, or a short summary of the active blocks ("High-pass 20 Hz, peaking 1 kHz
++6 dB") over a second line with the sections, the taps and the FIR's delay; it adds "(not loaded)" as a warning when
+the engine does not have the filter, says so when every block is bypassed, and warns of a filter the engine reports
+that the gateway does not know. A click on the box opens the filter editor for that slot beside it, a non-modal
+dialog: the block list (add a block of any kind, its fields, bypass, move up or down, remove), the response of the
+blocks being edited (magnitude, phase and group delay, from previews), and Apply, Off and Close. The editor is one
+script, `frontend/web/genfilter.js`, which only the Generator page loads; its explanations sit behind information
+icons (Section 9.3). The dialogs and the FRA page have no filter line: the excitation's filter is set from its box.
+
+An Add button below the last row asks the gateway for a row: a free tone slot (Tone 2 to 4) as a sine if one is free,
+otherwise a free source slot (Source 1 to 8) with its kept settings, and the new row's settings open at once. Add is
+disabled, with the reason behind an information icon, when every tone and source slot has a row. Each row but the
+tone generator and the excitation has a remove button (×) in its head, which stops its signal, switches its filter off
+and hides it; the slot keeps its settings for its next use. One list of signals serves every added row: the tone
+dialog of Tone 2 to 4 has a Kind list with Sine and the source kinds, and the source dialog's Kind list offers Sine.
+Choosing Sine for a source, or another kind for a tone, moves the row to a free slot of the other sort, its settings
+and its filter with it (Section 25.4), and the row takes that slot's name ("Tone 3", "Source 2"), so that the lock-in
+page's tone numbers still match; its settings open in the other dialog. With no slot of that sort free the choice is
+refused, the Kind list returns to what the row plays, and the row's message says why. The tone generator's dialog has
+no Kind list.
 
 As built, the editor also has Revert, which takes back the applied blocks. It keeps each slot's blocks being edited
 while the page is open, and blocks not changed there follow a filter that another page applies. `genfilter.js` builds
 the dialog when it loads, before the page's own script and `header.js`, so that `header.js` gives its icons their
 behaviour and Escape shuts the editor before the page's own dialogs. For the slot `fra`, Apply and Off are disabled
-while a measurement runs. A filter line reads "none", the summary, or the summary with "(not loaded)" as a warning.
+while a measurement runs. The Add button and its information icon are in the page's markup, so that `header.js` gives
+the icon its behaviour, and `generator.js` moves them into the diagram at each build of it.
 
 ### 25.6 Checks
 
@@ -2909,7 +2967,12 @@ and an inverting section). The steady state of every exact kind is the filter ru
 $A\,[\lvert m_1 - m_0\rvert\,\pi/(2R) + \max(m_0, m_1)\,(2\pi f/f_s + \lvert a_1 - a_0\rvert\,\pi/(2R))] + 2^{-24}$,
 the unfiltered tone's own step scaled by the response plus the rate of the move, with $m$ and $a$ the response's
 magnitude and phase before and after and $R$ the ramp in frames; a cross-fade of streaming filters is compared with the
-two filters run offline and cross-faded.
+two filters run offline and cross-faded. The FRA's swept and periodic runs (a synchronized and a linear sweep, a
+periodic noise, an MLS, built as `fra_start` builds them) go through a loopback stand-in, with the input equal to the
+output. Their deconvolution is compared bin by bin from 100 Hz to 10 kHz, wherever the reference holds at least
+$10^{-4}$ of its largest power (there the regularisation errs by at most $10^{-4}$). It must equal $H$ of the filter
+with a filter on slot 12, and 1 without one, within $2 \times 10^{-4}$. Without a filter, the excitation rendered
+for the reference also equals the output frame for frame.
 
 ## References
 

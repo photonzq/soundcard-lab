@@ -1,8 +1,8 @@
 // The filter on a generator source and its editor (notes/framework/interfaces.md, Section 25.5; framework_plan.md,
-// Section 31): one dialog, not modal, shared by the Generator page (its tones and sources) and the FRA page (its
-// excitation, slot "fra"). A page loads this script after plot.js and before its own script, gives it a send function
-// (init), every state message (update) and every genfilter_view message (view), and opens the editor for a slot
-// (open). The editor holds the slot's blocks being edited: a block of any kind is added, its fields set, bypassed,
+// Section 31): one dialog, not modal, opened from the filter boxes of the Generator page's rows (its tones, sources and
+// the FRA excitation, slot "fra"), and the text of those boxes (box). The page loads this script after plot.js and
+// before its own script, gives it a send function (init), every state message (update) and every genfilter_view
+// message (view), and opens the editor for a slot (open). The editor holds the slot's blocks being edited: a block of any kind is added, its fields set, bypassed,
 // moved up or down and removed. Every change asks the gateway for a preview, at most ten times a second, and the
 // response it answers, the magnitude, phase and group delay of the blocks being edited, is drawn with plot.js. Apply
 // loads the blocks into the engine, Revert takes back the applied ones, Off removes the slot's filter, and Close or
@@ -132,8 +132,8 @@ const GenFilter = (() => {
                         state.generator.filter_messages[s]) || "";
     const blocks = () => (slot !== null && edits[slot]) || [];
 
-    // The applied filter of a slot in one line, for the pages' dialogs: its summary, or "none", and a warning when the
-    // engine does not have it.
+    // The applied filter of a slot in one line, for the editor: its summary, or "none", and a warning when the engine
+    // does not have it.
     function summary(s) {
         const a = applied(s);
         if (!a) return {text: "none", warn: false};
@@ -141,10 +141,45 @@ const GenFilter = (() => {
         return {text: a.summary, warn: false};
     }
 
-    function line(el, s) {
-        const t = summary(s);
-        setText(el, t.text);
-        el.className = "value" + (t.warn ? " status-warning" : "");
+    // The active blocks in a few words each, for a row's filter box: "High-pass 20 Hz, peaking 1 kHz +6 dB".
+    const hzText = f => !isFinite(f) ? "?" : f >= 1000 ? `${+(f / 1000).toPrecision(3)} kHz` : `${+f.toPrecision(3)} Hz`;
+    const dbText = g => !isFinite(g) ? "?" : `${g > 0 ? "+" : g < 0 ? "−" : ""}${+Math.abs(g).toPrecision(3)} dB`;
+    const SHORT = {
+        highpass: b => `high-pass ${hzText(b.corner_hz)}`,
+        lowpass: b => `low-pass ${hzText(b.corner_hz)}`,
+        peaking: b => `peaking ${hzText(b.freq_hz)} ${dbText(b.gain_db)}`,
+        notch: b => `notch ${hzText(b.freq_hz)}`,
+        lowshelf: b => `low shelf ${hzText(b.freq_hz)} ${dbText(b.gain_db)}`,
+        highshelf: b => `high shelf ${hzText(b.freq_hz)} ${dbText(b.gain_db)}`,
+        graphic: b => `${Number(b.bands_per_octave) === 3 ? "third-octave" : "octave"} equaliser`,
+        response: b => `FIR from ${(b.points || []).length} point${(b.points || []).length === 1 ? "" : "s"}`,
+    };
+    function short(list) {
+        const text = (list || []).filter(b => !b.bypass && SHORT[b.kind]).map(b => SHORT[b.kind](b)).join(", ");
+        return text ? text[0].toUpperCase() + text.slice(1) : "";
+    }
+
+    // A row's filter box: two lines, each {text, cls} with cls "none" (dimmed), "status-warning" or "", and the full
+    // summary as the box's title. The second line gives the sections, the taps and the FIR's delay.
+    function box(s) {
+        const a = applied(s), eng = state && state.generator && state.generator.engine_slots;
+        if (!a && Array.isArray(eng) && eng.includes(s))
+            return {lines: [{text: "Filter of an earlier session", cls: "status-warning"},
+                            {text: "Off or Apply replaces it", cls: ""}], title: ""};
+        if (!a) return {lines: [{text: "No filter", cls: "none"}, {text: "", cls: ""}], title: ""};
+        const n = a.blocks.length;
+        if (!a.blocks.some(b => !b.bypass))
+            return {lines: [{text: "All blocks bypassed", cls: "none"}, {text: `${n} block${n === 1 ? "" : "s"}`, cls: ""}],
+                    title: a.summary};
+        const parts = [];
+        if (a.sections) parts.push(`${a.sections} section${a.sections === 1 ? "" : "s"}`);
+        if (a.taps) parts.push(`${a.taps} taps`, `${+Number(a.delay_ms).toPrecision(3)} ms`);
+        let second = parts.join(", "), cls = "";
+        if (!a.loaded) {
+            second = (second ? second + " " : "") + "(not loaded)";
+            cls = "status-warning";
+        }
+        return {lines: [{text: short(a.blocks), cls: ""}, {text: second, cls}], title: a.summary};
     }
 
     // ---- the block list ----------------------------------------------------------------------------------------------
@@ -472,7 +507,7 @@ const GenFilter = (() => {
 
     return {
         init(o) { if (o && o.send) sendFn = o.send; },
-        update, view, open, close, line, summary,
+        update, view, open, close, summary, box, short,
         isOpen: () => dlg.open,
         dialog: dlg,
         // for the checks: the slot open, the blocks being edited and the previews asked for

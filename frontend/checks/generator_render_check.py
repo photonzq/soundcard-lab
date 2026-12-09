@@ -113,6 +113,10 @@ def state_message():
         "tone": {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None, "message": ""},
         "scope": {}, "spectrum": {}, "spectrogram": {}, "measure": {}, "engine_live": True, "events": [],
         "accent_source": "UISettings", "sources": sources,
+        # every row shown (interfaces.md, Section 25.5), in the order of the rows' numbers the checks below use
+        "generator": {"rows": ["tone0"] + [f"source{k}" for k in range(8)] + ["tone1", "tone2", "tone3", "fra"],
+                      "added": [f"source{k}" for k in range(8)] + ["tone1", "tone2", "tone3"], "filters": {},
+                      "filter_messages": {}, "engine_slots": []},
         "preview": {"span": 0.005, "trigger": "auto", "channel": 1, "level": 0.0, "nfft": 8192,
                     "window": "blackmanharris7", "average": 8, "pixels": 1000, "open": True, "rate": RATE,
                     "bin_hz": RATE / 8192}})
@@ -217,7 +221,7 @@ async def run(args, out, received):
         live = await cdp.js("document.querySelectorAll('#diagram line.live').length")
         check("wires of what plays drawn in the accent colour (6 segments)", live == 6, f"{live}")
         await cdp.shot(out / "generator_1_page.png")
-        await cdp.js("document.querySelectorAll('#diagram .block button')[3].click()")
+        await cdp.js("document.querySelector('#diagram button[aria-label=\"Source 3 settings\"]').click()")
         await asyncio.sleep(0.5)
         check("Settings of source 3 opens its dialog", await cdp.js("document.getElementById('src-dialog').open"))
         check("the dialog is not modal (the page behind it still takes clicks)",

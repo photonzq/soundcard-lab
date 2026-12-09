@@ -368,7 +368,7 @@ static uint64_t input_end(const Source* s) {
 }
 
 // After the end: the free response exactly for the FIR's length (after which an FIR alone is silent), then, if there
-// are sections, a raised-cosine fade over the ramp.
+// are sections, for the source's hold (an FRA run's recording), and then a raised-cosine fade over the ramp.
 static void tail_parts(const GfSource* f, uint64_t* exact, uint64_t* fade) {
     uint64_t d = 0;
     bool iir = false;
@@ -378,7 +378,7 @@ static void tail_parts(const GfSource* f, uint64_t* exact, uint64_t* fade) {
         if (s->taps > 0 && s->taps - 1u > d) d = s->taps - 1u;
         iir = iir || s->sections > 0;
     }
-    *exact = d;
+    *exact = d + (iir ? f->hold : 0);
     *fade = iir ? f->ramp : 0;
 }
 
@@ -619,6 +619,12 @@ const char* gf_prepare(const GenFilter* f, Source* s, uint32_t ramp) {
     default: break;
     }
     if (!gf_streaming_kind(s->kind)) return nullptr;
+    return gf_prepare_stream(f, s, ramp);
+}
+
+const char* gf_prepare_stream(const GenFilter* f, Source* s, uint32_t ramp) {
+    s->gf.ramp = ramp;
+    if (f == nullptr) return nullptr;
     if (f->taps > kGfMaxStreamTaps) return "streaming kind: over 1023 taps";
     s->gf.stream = gf_stream_new(f);
     return s->gf.stream != nullptr ? nullptr : "no memory for the filter";
@@ -836,6 +842,11 @@ uint32_t gf_bank_bits(const GfBank* b) {
 const char* gf_bank_prepare(const GfBank* b, uint32_t f, Source* s) {
     if (f >= kGfSlots) return nullptr;
     return gf_prepare(b->filter[f], s, b->ramp);
+}
+
+const char* gf_bank_prepare_stream(const GfBank* b, uint32_t f, Source* s) {
+    if (f >= kGfSlots) return nullptr;
+    return gf_prepare_stream(b->filter[f], s, b->ramp);
 }
 
 void gf_bank_started(GfBank* b, uint32_t f, const SourceRequest* r, const GenCommandQueue* q) {
