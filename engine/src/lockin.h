@@ -78,7 +78,9 @@ struct Demodulator {
     double ms_r, ms_i, mp_r, mp_i, mq_r, mq_i;
     uint64_t means_index;     // capture index from which the means hold only frames of the present block layout
     double ref_hz;            // h f_r
-    bool overload;            // an input sample reached |x| >= 0.999 since the filter last started (set, restart)
+    bool overload;            // an input sample reached |x| >= 0.999 within the hold before the latest output
+    uint64_t overload_last;   // 1 + the capture index of the last such sample, 0 for none since the filter started
+    double overload_hold;     // frames the flag holds after it: 7 tau for sections, T + K (D - 1) for the mean
     bool ref_missing;
     double X, Y;              // the latest output
     uint64_t out_index;

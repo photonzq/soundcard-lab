@@ -1807,7 +1807,7 @@ at most ten times per second of capture and once after a settings change:
 
 | Column | Demodulator row | PLL row |
 |---|---|---|
-| 0 | Flags: bit 0 enabled, bit 1 settled (the time since the last change exceeds the filter's settling to 99 %), bit 2 input overload, bit 3 reference missing | Flags: bit 0 enabled, bit 1 locked |
+| 0 | Flags: bit 0 enabled, bit 1 settled (the time since the last change exceeds the filter's settling to 99 %), bit 2 input overload (a sample at $\lvert x \rvert \ge 0.999$ within the hold before the latest output: $7	au$ for the first-order sections, the user's choice, when 0.09 % to 8.2 % of that sample's effect is still to come for one to four sections; the length of the synchronous mean plus the means' $K(D-1)/f_s$), bit 3 reference missing | Flags: bit 0 enabled, bit 1 locked |
 | 1, 2 | Latest $X$, $Y$ (FS rms) | Frequency (Hz, on the capture stream's clock), phase error rms (rad) |
 | 3, 4 | Latest $R$ (FS rms), $\theta$ (rad) | Reference amplitude (FS rms, averaged over $1/B_L$), loop noise bandwidth (Hz) |
 | 5, 6 | Mean of $X$, $Y$ over the statistics window | Input channel, harmonic used for lock detection (1) |

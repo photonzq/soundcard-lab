@@ -1427,6 +1427,41 @@ static double sum_squares(const std::vector<double>& h) {
     return s;
 }
 
+// The overload flag holds for 7 time constants after the last clipped sample (the user's choice): one full-scale
+// sample in a quiet tone raises it at the next output, it still stands 6.5 tau later and is gone by 7.5 tau.
+static void check_overload_hold() {
+    std::printf("lock-in: the overload flag holds 7 time constants after a clipped sample\n");
+    const double fs = kFs, tau = 0.05;
+    const uint64_t clip = kFs;  // the clipped sample, after 1 s of a tone at 0.3
+    std::vector<float> x(3 * kFs);
+    for (size_t i = 0; i < x.size(); ++i) x[i] = static_cast<float>(0.3 * std::sin(2.0 * kPiD * 1000.0 * i / fs));
+    x[clip] = 1.0f;
+    LockinBank k;
+    lockin_init(&k, fs, 1);
+    lockin_set_rate(&k, 1000.0);
+    DemodConfig c = demod_defaults();
+    c.ref = REF_OSCILLATOR;
+    c.freq = 1000.0;
+    c.poles = 1;
+    c.tau = tau;
+    lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+    std::vector<LockinOutput> out(4096);
+    uint64_t fed = 0;
+    const auto feed_to = [&](uint64_t end) {  // whole outputs only: stop at the last output frame before `end`
+        end -= end % k.D;
+        if (end > fed) lockin_feed(&k, x.data() + fed, fed, end - fed + 1, out.data(), 4096), fed = end + 1;
+    };
+    feed_to(clip - 10 * k.D);
+    check("before the clipped sample: no overload (1 = flag)", k.d[0].overload ? 1.0 : 0.0, 0.0, 0.0);
+    feed_to(clip + 2 * k.D);
+    check("at the next outputs: overload (1 = flag)", k.d[0].overload ? 1.0 : 0.0, 1.0, 0.0);
+    feed_to(clip + static_cast<uint64_t>(6.5 * tau * fs));
+    check("6.5 time constants later: still overload (1 = flag)", k.d[0].overload ? 1.0 : 0.0, 1.0, 0.0);
+    feed_to(clip + static_cast<uint64_t>(7.5 * tau * fs));
+    check("7.5 time constants later: cleared (1 = flag)", k.d[0].overload ? 1.0 : 0.0, 0.0, 0.0);
+    lockin_free(&k);
+}
+
 // Setting or switching off one demodulator leaves another's statistics alone while the output rate stays; a change
 // of the rate starts every demodulator's statistics again, since their history holds outputs at the old rate.
 static void check_stats_kept() {
@@ -1846,6 +1881,7 @@ int main() {
     check_lockin_stats();
     check_feedback();
     check_stats_kept();
+    check_overload_hold();
     check_lockin_means();
     check_fast_mean();
     check_named_refusals();

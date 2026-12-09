@@ -199,6 +199,11 @@ static void demod_figures(const LockinBank* k, Demodulator* d) {
     d->enbw = e;
     d->settle_s = st;
     d->settle_frames = st * k->fs;
+    // the overload flag's hold after the last clipped sample (the user's choice): 7 time constants of the sections,
+    // when 0.09 % (one section) to 8.2 % (four) of that sample's effect is still to come; for the synchronous mean
+    // its length and the means', after which the sample has left the output
+    d->overload_hold = d->cfg.poles > 0 ? 7.0 * d->cfg.tau * k->fs
+                                        : static_cast<double>(d->L) + k->K * (k->D - 1.0);
 }
 
 static void clear_means(Demodulator* d) {
@@ -292,6 +297,7 @@ static void reset_demod(Demodulator* d, uint64_t index) {
     d->reset_index = index;
     d->hpos = d->hcount = 0;
     d->overload = false;
+    d->overload_last = 0;
 }
 
 static uint64_t phase_of_rad(double rad) {
@@ -441,9 +447,9 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
             if (!d->enabled) continue;
             const DemodConfig* c = &d->cfg;
             double x = fr[c->a];
-            if (std::fabs(x) >= 0.999) d->overload = true;
+            if (std::fabs(x) >= 0.999) d->overload_last = idx + 1;
             if (c->input == LI_DIFFERENCE) {
-                if (std::fabs(fr[c->b]) >= 0.999) d->overload = true;
+                if (std::fabs(fr[c->b]) >= 0.999) d->overload_last = idx + 1;
                 x -= fr[c->b];
             }
             uint64_t P;
@@ -505,6 +511,9 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                 d->mq_i = d->mp_i;
                 d->ms_r = d->ms_i = d->mp_r = d->mp_i = 0.0;
                 d->out_index = idx;
+                // overload: a clipped sample within the hold before this output (the filter still carries it)
+                d->overload = d->overload_last != 0 &&
+                              static_cast<double>(idx + 1 - d->overload_last) < d->overload_hold;
             }
         }
         for (uint32_t p = 0; p < kMaxPlls; ++p)
