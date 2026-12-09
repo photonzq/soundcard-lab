@@ -42,6 +42,55 @@ function channelOptions(input, count, defaultValue) {
     if (count) input.value = String(Math.min(selected, count - 1));
 }
 
+// The stimulus outputs: a tick box per output channel, set from the gateway's shared setting (state.fra_out.outputs),
+// which the generator page's wiring of the FRA excitation also sets (interfaces.md, Section 8.5).
+function outputBoxes(count) {
+    const box = el("output");
+    if (box.childElementCount !== count) {
+        box.replaceChildren();
+        for (let j = 0; j < count; j++) {
+            const lab = document.createElement("label");
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.value = String(j);
+            cb.addEventListener("change", () => {
+                const mask = outputMask();
+                if (mask === 0) { cb.checked = true; return; }  // at least one output
+                if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type: "fra_outputs", mask}));
+            });
+            lab.append(cb, " " + (j + 1) + " ");
+            box.append(lab);
+        }
+    }
+    const shared = deviceState?.fra_out?.outputs ?? 1;
+    for (const cb of box.querySelectorAll("input")) {
+        if (document.activeElement !== cb) cb.checked = (shared >> Number(cb.value) & 1) === 1;
+        cb.disabled = measuring() || pending;
+    }
+}
+
+function outputMask() {
+    let mask = 0;
+    for (const cb of el("output").querySelectorAll("input")) if (cb.checked) mask |= 1 << Number(cb.value);
+    return mask >>> 0;
+}
+
+// Other sources on a driven output: allowed, and said, since the response then contains them.
+function showShared() {
+    const shared = deviceState?.fra_out?.shared ?? {};
+    const note = el("shared");
+    const entries = Object.entries(shared);
+    note.hidden = externalMode() || entries.length === 0;
+    if (note.hidden) return;
+    note.replaceChildren("Other sources are active on the driven output " +
+        entries.map(([o, n]) => `${o} (${n.join(", ")})`).join(", ") + ". The response contains them: check the ");
+    const a = document.createElement("a");
+    a.href = "/generator";
+    a.target = "scm-generator";
+    a.textContent = "Generator page";
+    note.append(a, ".");
+}
+
 function showState() {
     const ins = deviceState?.input;
     const outs = deviceState?.output;
@@ -53,7 +102,8 @@ function showState() {
     const periodic = !external && Number(el("excitation").value) >= 2;
     channelOptions(el("response"), ins?.channels ?? 0, 0);
     channelOptions(el("reference"), ins?.channels ?? 0, 0);
-    channelOptions(el("output"), Math.min(outs?.channels ?? 0, 32), 0);
+    outputBoxes(Math.min(outs?.channels ?? 0, 32));
+    showShared();
     for (const item of document.querySelectorAll("[data-fra-pair]")) item.hidden = !paired;
     for (const item of document.querySelectorAll("[data-fra-step], [data-fra-impulse], [data-fra-generated]")) {
         item.hidden = (item.hasAttribute("data-fra-step") && swept) ||
@@ -490,7 +540,8 @@ function connect() {
         else if (m.type === "fra_reply") {
             pending = false;
             if (m.ok && m.action === "start" && m.run > status.run)
-                showStatus({run: m.run, phase: "aligning", done: 0, total: m.total, message: m.message});
+                showStatus({run: m.run, phase: "aligning", done: 0, total: m.total,
+                            message: m.message + (m.warning ? " " + m.warning : "")});
             else if (m.ok && m.action === "cancel") {
                 message.textContent = m.message;
                 message.className = "small";
@@ -592,7 +643,8 @@ start.addEventListener("click", () => {
     pending = true;
     showState();
     socket.send(JSON.stringify({
-        type: "fra", action: "start", method: method.value, output: get("output"), response: get("response"), reference: ref,
+        type: "fra", action: "start", method: method.value, output: Math.max(0, Math.clz32(0) - 1 - Math.clz32(outputMask() & -outputMask())),
+        outputs: outputMask(), response: get("response"), reference: ref,
         normalize: el("normalize").checked, low_hz: get("low"), high_hz: get("high"), points: get("points"),
         dbfs: get("level"), settle_ms: get("settle"), dwell_ms: get("dwell"),
         sweep_s: externalMode() ? get("timeout") : get("sweep"), tail_s: get("tail"),

@@ -753,10 +753,6 @@ int main(int argc, char** argv) {
                 break;
             case CMD_TONE_SET:
             case CMD_TONE_OFF: {
-                if (r->code == CMD_TONE_SET && fra.worker.joinable()) {
-                    fail(r, &status, 6, "the FRA sweep is using output");
-                    break;
-                }
                 if (rslot < 0) {
                     fail(r, &status, 1, "no output stream");
                     break;
@@ -987,10 +983,6 @@ int main(int argc, char** argv) {
                 reply(r, 0, "offset set");
                 break;
             case CMD_SOURCE_SET: {
-                if (fra.worker.joinable()) {
-                    fail(r, &status, 6, "the FRA sweep is using output");
-                    break;
-                }
                 if (rslot < 0) {
                     fail(r, &status, 1, "no output stream");
                     break;
@@ -1529,18 +1521,23 @@ int main(int argc, char** argv) {
                     fail(r, &status, 6, "an FRA sweep is running");
                     break;
                 }
-                bool output_busy = queue && (queue->head.load(std::memory_order_acquire) !=
-                                   queue->tail.load(std::memory_order_acquire) ||
-                                   queue->slot_playing.load(std::memory_order_acquire) != 0);
-                for (int owner : tone_owner) output_busy |= owner >= 0;
-                if (output_busy) {
-                    fail(r, &status, 6, "stop tones and sources first");
-                    break;
-                }
+                // Tones and sources may play beside the excitation (interfaces.md, Section 8.5); the gateway warns when
+                // they share its outputs. iargs[1]: the output channel, and in bits 32 to 63 a mask of outputs.
                 const auto order = r->args[7] >= 10 && r->args[7] <= 17 ? static_cast<uint32_t>(r->args[7]) : 0u;
-                const FraSettings cfg = {r->args[0], r->args[1], r->args[2], r->args[3], r->args[4],
+                FraSettings cfg = {r->args[0], r->args[1], r->args[2], r->args[3], r->args[4],
                                          r->iargs[0], r->iargs[1], r->iargs[2], r->iargs[3], r->args[5] == 1.0,
-                                         swept, r->args[3], r->args[4], excitation, order, r->args[5]};
+                                         swept, r->args[3], r->args[4], excitation, order, r->args[5], 0u};
+                {
+                    const uint64_t packed = static_cast<uint64_t>(r->iargs[1]);
+                    const uint32_t mask = static_cast<uint32_t>(packed >> 32);
+                    cfg.output = static_cast<int64_t>(packed & 0xFFu);
+                    if (mask != 0) {
+                        cfg.output_mask = mask;
+                        uint32_t lowest = 0;
+                        while (!(mask >> lowest & 1u)) ++lowest;
+                        cfg.output = lowest;  // the reference channel: the mask's lowest output
+                    }
+                }
                 const uint64_t search = rcfg.queue_frames + rs.buffer_frames + in.ws.buffer_frames +
                                         static_cast<uint64_t>(0.5 * fs_out);
                 auto& capture = host.slots[in.slot];

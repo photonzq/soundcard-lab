@@ -803,6 +803,25 @@ static void check_output_loopback() {
     check("level limit holds the burst at -1 dBFS (largest value)", peak, std::pow(10.0, -1.0 / 20.0), 1e-6);
     check("samples held at the limit were counted", o.counters.clipped_samples.load() > 0, 1, 0);
     check("underrun recorded, frames skipped", static_cast<double>(o.counters.skipped_frames.load()), 1000, 0);
+    {  // Held samples per channel: a burst beyond full scale on output 2 only, a quiet tone on output 1 (Section 8.5).
+        Generator g2;
+        gen_init(&g2, 2, fs);
+        gen_add_tone(&g2, 1u, 1000.0, 0.1, 0.0, 0, 9600, 100);
+        gen_add_tone(&g2, 2u, 100.0, 2.0, 0.0, 0, 9600, 100);
+        TestStream out2;
+        test_stream(&out2, 1 << 16, 2, K, 4096);
+        Output o2;
+        output_init(&o2, &out2.v.ring, &out2.v.blocks, nullptr, 1, 2, fs, K, &g2, -1.0);
+        while (output_next_index(&o2) < 9600) output_render(&o2, static_cast<uint32_t>(K), 0, 0, 0);
+        const uint64_t on1 = output_clipped_on(o2.counters, 1u), on2 = output_clipped_on(o2.counters, 2u);
+        check("per channel: output 1 (quiet tone) held no samples", static_cast<double>(on1), 0, 0);
+        check("per channel: output 2 (burst) held samples", on2 > 0, 1, 0);
+        check("per channel: the two outputs add up to the stream's count",
+              static_cast<double>(output_clipped_on(o2.counters, 3u)),
+              static_cast<double>(o2.counters.clipped_samples.load()), 0);
+        output_free(&o2);
+        gen_free(&g2);
+    }
 
     // The "device": input frame n_in records output frame n_in - delta, on input 1 through a gain of 0.5 with a little
     // noise, and on input 2 directly (the recorded reference).

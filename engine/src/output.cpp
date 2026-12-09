@@ -27,6 +27,7 @@ bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, ui
     std::atomic<uint64_t>* all[] = {&o->counters.packets, &o->counters.frames, &o->counters.underruns,
                                     &o->counters.skipped_frames, &o->counters.clipped_samples};
     for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
+    for (auto& a : o->counters.clipped_channel) a.store(0, std::memory_order_relaxed);
     o->counters.reset_request.store(0, std::memory_order_relaxed);
     o->counters.reset_done.store(0, std::memory_order_relaxed);
     output_new_session(o);
@@ -52,6 +53,7 @@ static void apply_counter_reset(Output* o) {
     if (rq == c->reset_done.load(std::memory_order_relaxed)) return;
     std::atomic<uint64_t>* reset[] = {&c->packets, &c->underruns, &c->skipped_frames, &c->clipped_samples};
     for (std::atomic<uint64_t>* a : reset) a->store(0, std::memory_order_relaxed);
+    for (auto& a : c->clipped_channel) a.store(0, std::memory_order_relaxed);
     o->clip_reported = false;
     c->reset_done.store(rq, std::memory_order_release);
 }
@@ -77,19 +79,23 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
     if (muted) std::memset(o->scratch, 0, static_cast<size_t>(frames) * o->channels * sizeof(float));
     // The level limit: no sample leaves beyond it, whatever the settings.
     uint64_t clipped = 0;
-    const size_t total = static_cast<size_t>(frames) * o->channels;
-    for (size_t i = 0; i < total; ++i) {
-        float v = o->scratch[i];
-        if (v > o->limit) {
-            o->scratch[i] = o->limit;
+    uint64_t per_channel[kClipChannels] = {};
+    const uint32_t C = o->channels;
+    for (uint32_t f = 0; f < frames; ++f) {
+        float* row = o->scratch + static_cast<size_t>(f) * C;
+        for (uint32_t ch = 0; ch < C; ++ch) {
+            const float v = row[ch];
+            if (v > o->limit) row[ch] = o->limit;
+            else if (v < -o->limit) row[ch] = -o->limit;
+            else continue;
             ++clipped;
-        } else if (v < -o->limit) {
-            o->scratch[i] = -o->limit;
-            ++clipped;
+            if (ch < kClipChannels) ++per_channel[ch];
         }
     }
     if (clipped > 0) {
         bump(&o->counters.clipped_samples, clipped);
+        for (uint32_t ch = 0; ch < kClipChannels; ++ch)
+            if (per_channel[ch]) bump(&o->counters.clipped_channel[ch], per_channel[ch]);
         if (!o->clip_reported)
             event_write(o->events, o->stream_id, EV_CLIPPED, n0, qpc_100ns, o->session, clipped, 0, nullptr);
         o->clip_reported = true;

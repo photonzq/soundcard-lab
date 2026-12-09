@@ -23,11 +23,24 @@ struct OutputCounters {
     std::atomic<uint64_t> underruns;
     std::atomic<uint64_t> skipped_frames;
     std::atomic<uint64_t> clipped_samples;
+    // Samples held at the level limit on each of the first kClipChannels channels, so that a measurement on some
+    // outputs is not failed by clipping on another (interfaces.md, Section 8.5). Reset with clipped_samples.
+    std::atomic<uint64_t> clipped_channel[32];
     // A reset of packets, underruns, skipped frames and clipped samples (CMD_COUNTERS_RESET), applied by the render
     // thread at its next block as for IngestCounters.
     std::atomic<uint32_t> reset_request;
     std::atomic<uint32_t> reset_done;
 };
+
+constexpr uint32_t kClipChannels = 32;
+
+// Samples held at the level limit on the channels of a mask, so far.
+inline uint64_t output_clipped_on(const OutputCounters& c, uint32_t mask) {
+    uint64_t n = 0;
+    for (uint32_t ch = 0; ch < kClipChannels; ++ch)
+        if (mask >> ch & 1u) n += c.clipped_channel[ch].load(std::memory_order_relaxed);
+    return n;
+}
 
 struct Output {
     Ring* ring;

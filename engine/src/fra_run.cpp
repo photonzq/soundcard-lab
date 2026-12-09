@@ -75,6 +75,11 @@ bool read_window(const FraRun& run, const StreamViews& stream, uint64_t first, u
     return true;
 }
 
+// The outputs the excitation plays on: the mask, or the one output channel when no mask is given.
+uint32_t fra_output_mask(const FraSettings& cfg) {
+    return cfg.output_mask ? cfg.output_mask : (cfg.output >= 0 && cfg.output < 32 ? 1u << cfg.output : 0u);
+}
+
 bool clipped(const std::vector<float>& data, uint32_t stride, uint32_t channel) {
     for (size_t i = channel; i < data.size(); i += stride)
         if (!(std::abs(data[i]) < 0.99999f)) return true;
@@ -147,7 +152,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
         const uint64_t step = s.prelude + k * s.length;
         const uint64_t window = pilot_index + step + s.settle;
         if (counters.underruns.load(std::memory_order_relaxed) != underruns ||
-            counters.clipped_samples.load(std::memory_order_relaxed) != limited ||
+            output_clipped_on(counters, run.output_mask) != limited ||
             !read_window(run, input, window, s.dwell, captured, blocks)) {
             finish(run, FRA_FAILED, "A stream was interrupted or the output reached its level limit.");
             return;
@@ -198,7 +203,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
     }
 
     if (counters.underruns.load(std::memory_order_relaxed) != underruns ||
-        counters.clipped_samples.load(std::memory_order_relaxed) != limited) {
+        output_clipped_on(counters, run.output_mask) != limited) {
         finish(run, FRA_FAILED, "The output was interrupted or reached its level limit.");
         return;
     }
@@ -282,7 +287,7 @@ void run_sweep(FraRun& run, const SweepPlan& plan, const GenCommandQueue& queue,
     run.done.store(1, std::memory_order_relaxed);
     if (!read_window(run, input, capture_start, plan.record, captured, blocks) ||
         counters.underruns.load(std::memory_order_relaxed) != underruns ||
-        counters.clipped_samples.load(std::memory_order_relaxed) != limited) {
+        output_clipped_on(counters, run.output_mask) != limited) {
         finish(run, FRA_FAILED, "The sweep recording was interrupted, overwritten or limited.");
         return;
     }
@@ -464,7 +469,7 @@ static const char* prepare_steps(const FraSettings& cfg, Generator& staging, con
         plan.anchor = static_cast<int>(freqs.size());
         freqs.push_back(kAnchorHz);
     }
-    const int n = gen_add_stepped_sine(&staging, 1u << cfg.output, freqs.data(),
+    const int n = gen_add_stepped_sine(&staging, fra_output_mask(cfg), freqs.data(),
                                       static_cast<uint32_t>(freqs.size()), amplitude, settle, dwell, ramp, gap, 0);
     if (n < 0) return "Could not allocate the stimulus schedule.";
     Source& source = staging.src[n];
@@ -498,7 +503,7 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
     if (record > input.ring.capacity - input.hdr->largest_write_frames ||
         length > output.ring.capacity - output.hdr->largest_write_frames)
         return "The audio rings are too short for the sweep and tail.";
-    const uint32_t mask = 1u << cfg.output;
+    const uint32_t mask = fra_output_mask(cfg);
     const auto ramp = static_cast<uint32_t>(std::min(frames(0.005), length / 4));
     int n;
     if (!periodic)
@@ -532,7 +537,11 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
         return "Choose a range from at least 10 Hz to below Nyquist.";
     if (!(cfg.level_dbfs >= -75.0 && cfg.level_dbfs <= 20.0 * std::log10(limit)))
         return "Choose a stimulus level between -75 dBFS and the output limit.";
-    if (cfg.output < 0 || cfg.output >= output.ring.channels || cfg.output >= 32 ||
+    const uint32_t out_mask = fra_output_mask(cfg);
+    const uint32_t out_ch = output.ring.channels;
+    if (out_mask == 0 || (out_ch < 32 && (out_mask >> out_ch) != 0) ||
+        !(out_mask >> cfg.output & 1u) || (out_mask & ((1u << cfg.output) - 1u)) != 0 ||
+        cfg.output < 0 || cfg.output >= output.ring.channels || cfg.output >= 32 ||
         cfg.response < 0 || cfg.response >= input.ring.channels || cfg.reference < -1 ||
         cfg.reference >= input.ring.channels || cfg.reference == cfg.response)
         return "Choose valid output and input channels, with separate reference and response inputs.";
@@ -555,7 +564,8 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     const uint64_t written = ring_write_count(&input.ring);
     const uint64_t capture_start = written > sweep.before ? written - sweep.before : written;
     const auto underruns = counters.underruns.load(std::memory_order_relaxed);
-    const auto limited = counters.clipped_samples.load(std::memory_order_relaxed);
+    const auto limited = output_clipped_on(counters, out_mask);
+    run.output_mask = out_mask;
     if (!gen_commands_post(&queue, &start)) {
         gen_source_release(&start.source);
         return "The generator command queue is busy.";

@@ -23,6 +23,8 @@ struct FraSettings {
     uint32_t excitation; // 0 log, 1 linear, 2 white, 3 pink, 4 MLS, 5 speech-shaped, 6 external
     uint32_t order;
     double trigger_level;
+    uint32_t output_mask;  // the outputs the excitation plays on (0: `output` alone); `output` is its lowest channel,
+                           // whose rendered samples are the reference (interfaces.md, Section 8.5)
 };
 
 struct FraRun {
@@ -34,6 +36,7 @@ struct FraRun {
     std::atomic<uint32_t> done{0};
     uint64_t id = 0;
     uint32_t total = 0;
+    uint32_t output_mask = 0;  // the excitation's outputs: clipping is judged on these channels only
     const char* message = "";
     FraResultInfo info = {};
     ImpulseResultInfo impulse_info = {};

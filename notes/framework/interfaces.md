@@ -397,7 +397,8 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 |---|---|
 | `scope` | `span` (s, 0.0001 to 1), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `slope` (`rising` or `falling`), `position` (fraction of the span before the trigger, 0 to 1), `holdoff` (s, 0 to 1: after an accepted trigger, crossings within this time are ignored; triggers are accepted in time order over all the data), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs), `action` (`run`; `stop`, which keeps the last trace; `single`, which arms the scope, shows the first trigger after the arming and stops; in free-running mode `single` takes the first full span after the arming) |
 | `spectrum` | `nfft` (a power of two from 256 to 262144), `window` (`rect`, `hann`, `blackmanharris` or `flattop`), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 10^7), `seconds`, `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
-| `tone` | `on` (true or false), `freq_hz` (the frequency asked for), `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all), `lock_fft_bin` (true: the gateway plays the bin centre nearest to `freq_hz` in the live spectrum, $f = k f_s / N_\mathrm{fft}$ with $k = \mathrm{round}(f_\mathrm{asked} N_\mathrm{fft} / f_s)$ held to $1 \le k \le N_\mathrm{fft}/2 - 1$, so that a rectangular window shows the tone without leakage; when the spectrum's `nfft` changes the gateway snaps again from the frequency asked for and, if the tone plays, sets it again) |
+| `tone` | `index` (absent or 0: tone 1; 1 to 3: tones 2 to 4, Section 8.5, without `lock_fft_bin`), `on` (true or false), `freq_hz` (the frequency asked for), `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all), `lock_fft_bin` (true: the gateway plays the bin centre nearest to `freq_hz` in the live spectrum, $f = k f_s / N_\mathrm{fft}$ with $k = \mathrm{round}(f_\mathrm{asked} N_\mathrm{fft} / f_s)$ held to $1 \le k \le N_\mathrm{fft}/2 - 1$, so that a rectangular window shows the tone without leakage; when the spectrum's `nfft` changes the gateway snaps again from the frequency asked for and, if the tone plays, sets it again) |
+| `fra_outputs` | `mask`: the outputs the frequency-response excitation plays on (bit $c$ = output $c+1$; 0 is ignored). Section 8.5 |
 | `scope`, further fields | `trigger` (`edge`, `window`, `pulse` or `generator`), `slope` may also be `either`, `hysteresis` (FS), `low` and `high` (the window, FS), `window_when` (`exit` or `enter`), `pulse_negative` (true or false), `pulse_condition` (`shorter`, `longer`, `inside` or `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3), `gen_phase_deg` (the trigger phase in degrees), `delta` (the offset $\Delta$ in frames, code 35; it sets the gateway's one offset, the `delta` record of the state, as set by hand). With the engine's results, `action` `single` in free-running mode takes the first trace and then stops the scope |
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 to 50) |
@@ -709,57 +710,70 @@ which follow the loop and start again when it is set (code 54); and the fast dem
 keep no statistics (the controller's integral starts again with each `ctl_set`). The gateway's own count of frames it
 missed is not the engine's and is not covered here.
 
-### 8.5 The FRA and the lock-in beside the generator's sources (proposed)
+### 8.5 The FRA and the lock-in beside the generator's sources
 
-A measurement should not need the whole output: a frequency response measured on output 1 can leave output 2 free for
-a tone or a noise source, and a lock-in's reference can play on one output while a source plays on another. This
-section states what the engine allows today, what would have to change for the generator page to show the
-frequency-response excitation and the lock-in's oscillators as rows beside the tone and the sources, wired to the
-outputs like them, and the decisions that remain open.
+A measurement need not take the whole output: a frequency response measured on output 1 leaves output 2 free for a tone
+or a noise source, and a tone that the lock-in references can play on one output while a source plays on another. The
+generator page shows the frequency-response excitation and tones 2 to 4 as rows beside tone 1 and the eight sources,
+wired to the outputs with the same crossing boxes; a signal may share an output with the excitation, with a warning,
+since the response then contains it.
 
-**What the engine already does.** Every signal the engine plays is one source of the same generator
-(`engine/src/generator.cpp`): each source has a channel mask, and the render thread adds each source into the channels
-of its mask (`add_to_channels`) before the level limit. The FRA's excitation is such a source, in a slot of its own,
-`kFraSourceSlot` (number 8, after the user's sources 0 to 7; `engine/src/gen_commands.h`), with the mask of the
-FRA's output channel; nothing in the generator mutes the other sources while it plays. The lock-in plays nothing of
-its own: a demodulator's reference is a generator tone (`REF_GENERATOR`), an internal oscillator (`REF_OSCILLATOR`,
-not played) or a PLL that follows an input (`REF_PLL`), and its controllers act on a generator tone.
+**One generator.** Every signal the engine plays is one source of the same generator (`engine/src/generator.cpp`): each
+has a channel mask, and the render thread adds each into the channels of its mask before the level limit. The
+excitation is such a source, in its own slot, `kFraSourceSlot` (number 8, after the user's sources 0 to 7), on the mask
+of its outputs; nothing mutes the other sources while it plays. The lock-in plays nothing of its own: a demodulator's
+reference is a generator tone, an internal oscillator (not played) or a PLL that follows an input, and its controllers
+act on a generator tone. Tones 2 to 4 are the engine's tones 1 to 3, which the lock-in can reference and act on by
+number; tone 1 (the engine's tone 0) is the main page's tone.
 
-**What stops them playing together** is a rule of the engine executable, not of the generator
-(`engine/apps/engine_main.cpp`):
+**Engine.**
 
-1. `FRA_START` and `FRA_SWEEP_START` are refused while any tone or source plays ("stop tones and sources first").
-2. `TONE_SET` and `SOURCE_SET` are refused while a sweep runs ("the FRA sweep is using output").
-3. A running FRA fails when the output stream's count of samples held at the level limit changes at all
-   (`fra_run.cpp`: `counters.clipped_samples` against the value at its start), and that count is the stream's, not
-   the channel's: a source clipping on another output would fail the measurement.
+1. `FRA_START` and `FRA_SWEEP_START` are no longer refused while tones or sources play, and `TONE_SET` and `SOURCE_SET`
+   no longer while a measurement runs. Reopening the input or output during a measurement is still refused.
+2. The excitation plays on a mask of outputs. The start commands' `iargs[1]` carries the mask in bits 32 to 63 and the
+   output channel in bits 0 to 7; with a mask, the output channel is the mask's lowest output, whose rendered samples
+   are the measurement's reference (the alignment pilot and, for a sweep, the generated stimulus). A mask of 0 keeps the
+   old meaning: the one output channel. As a signed 64-bit value, a mask with output 32 is negative.
+3. A measurement fails on the level limit only when its own outputs are held there: the output keeps a count of held
+   samples per channel (`OutputCounters::clipped_channel`, the first 32 channels; `output_clipped_on(counters, mask)`)
+   beside the stream's total, and the measurement compares the sum over its mask. Underruns still fail it, since they
+   break every channel.
 
-**What would change.**
+**Gateway.**
 
-1. *Engine.* Rules 1 and 2 give way to a warning: the command is done, and its reply (and a result flag) says when
-   another signal plays on the FRA's own output channel, which the response then contains. The FRA judges clipping by
-   its own channel: either a count of held samples per output channel in the output's counters (a layout change of
-   the stream status), or a look at its channel's samples in the output ring, which the FRA already reads, for values
-   at the limit (no layout change). Underruns stay a failure of the run, since they break every channel.
-2. *Gateway.* The state carries the FRA's excitation as a row: its output channel, whether it plays, its level. The
-   output channel becomes one shared setting, set from the FRA page's Output list or from the diagram, so both agree.
-   The lock-in's oscillator rows map to generator tones 2 to 4 (tone 1 is the gateway's tone): wiring an oscillator to
-   an output starts that tone at the oscillator's frequency and switches the demodulators that used the oscillator to
-   the tone (`REF_GENERATOR`), whose phase the lock-in already reads from the generator.
-3. *Generator page.* Below the tone and the eight sources, a row "FRA excitation" (On follows the measurement; its
-   settings stay on the FRA page) and rows "Lock-in oscillator 1" and up, with the same crossing boxes. A crossing
-   that puts a second signal on the FRA's channel is allowed and marked with a warning on the row and the bus; the
-   preview and the sum block already show the channel's total.
+- `fra_out` in the state: `outputs` (the excitation's mask, bit $c$ = output $c+1$), `playing` (true while the
+  measurement aligns or measures) and `shared` (per output number as text, the names of the signals that play there,
+  "tone 1" to "tone 4" and "source 1" to "source 8"). The mask is one setting for every page: the message
+  `{type: "fra_outputs", mask}` sets it (the generator page's crossings of the excitation's row, the FRA page's boxes),
+  and an FRA start with `outputs` sets it too.
+- The start's reply `fra_reply` carries `warning` when other signals play on the driven outputs: "Other sources are
+  active on the driven output (output N: names). The response contains them: check the Generator page."
+- `tones` in the state: tones 2 to 4 (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, `message`); the `tone`
+  message with `index` 1 to 3 sets them (no lock to an FFT bin; that stays tone 1's). Every reset of the tone (Stop
+  output, a reopened output, the gateway stopping) also resets them.
 
-**Limits that stay.** A signal on another output can still reach the response input through the room (speakers to a
-microphone) or through crosstalk, which no rule in the engine can see; the FRA's coherence (two-channel runs) shows
-it, a single-channel run does not. The level limit applies to each channel's sum, so signals sharing the FRA's
-channel leave the excitation less room before clipping. A PLL-following output (a tone that tracks a PLL's frequency)
-would be new in the render thread and is not part of this proposal.
+**Pages.** The generator page has thirteen rows: tone 1, the eight sources, tones 2 to 4 and "FRA excitation". The
+excitation's On box shows whether the measurement plays and cannot be switched; its button opens the FRA page; its
+crossings set the outputs. A row whose signal shares an output with the excitation, and the excitation's own row, say so
+in the caution colour, and the line under the diagram says "Other sources are active on the FRA's driven output N
+(names): the response contains them." The other rows stay usable during a measurement. The FRA page has a tick box per
+output ("Stimulus outputs", at least one ticked) and the same warning under its message, with a link to the generator
+page.
 
-**Open decisions (the user's).** Whether the FRA row may drive several outputs at once (its excitation on a mask
-rather than one channel); which lock-in outputs the diagram offers (the oscillators as tones, as above, or also the
-controllers' tones); whether the warning on a shared channel should also hold the measurement until confirmed.
+**Limits.** A signal on another output can still reach the response input through the room (speakers to a microphone)
+or through crosstalk, which no rule in the engine sees; the coherence of a two-channel measurement shows it, a
+single-channel one does not. The level limit applies to each channel's sum, so signals sharing the excitation's outputs
+leave it less room before clipping. A tone that follows a PLL's frequency would be new in the render thread and is not
+built.
+
+**Checks.** `scripts_archive/engine_diagnostics/core_checks.cpp` (held samples counted per channel: a burst beyond the
+limit on output 2 is counted there and not on output 1, and the channels add up to the stream's count);
+`frontend/checks/fra_outputs_check.py` (the gateway without the engine: the shared outputs, the warning, the state row,
+the packed output argument, tones 2 to 4); `generator_page_check.js` (the thirteen rows, the excitation's row and its
+crossings, the warnings, tones 2 to 4 by number); `frontend/checks/fra_parallel_check.py`, live: a stepped response on
+output 1 while output 2 is held at the level limit and a second tone starts during the measurement. Two runs completed;
+a third failed on gaps in the input (the input stream's time rule dropped packets from the start, before any tone), and
+the same measurement with nothing else playing (`--alone`) completed.
 
 ## 9. Colours and fonts of the page
 

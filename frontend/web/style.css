@@ -263,6 +263,7 @@ details > .form {
 }
 
 .fra-header { flex-wrap: wrap; }
+.fra-outputs label { white-space: nowrap; margin-right: 6px; }  /* the stimulus outputs' tick boxes */
 .fra-settings { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .fra-settings .form { grid-template-columns: 1fr 145px; }
 .fra-main #fra-devices, .fra-main #fra-reference-help { margin-bottom: 8px; }

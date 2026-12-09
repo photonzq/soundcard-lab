@@ -55,8 +55,8 @@
                             <option value="single">Single channel</option>
                             <option value="pair">Two channels</option>
                         </select>
-                        <label for="fra-output" data-fra-generated>Stimulus output</label>
-                        <select id="fra-output" data-fra-generated></select>
+                        <span data-fra-generated>Stimulus outputs</span>
+                        <span id="fra-output" class="fra-outputs" data-fra-generated></span>
                         <label for="fra-response">Response input</label>
                         <select id="fra-response"></select>
                         <label for="fra-reference" data-fra-pair hidden>Reference input</label>
@@ -98,6 +98,7 @@
             </form>
             <progress id="fra-progress" max="1" value="0" aria-label="Measurement progress"></progress>
             <p id="fra-message" class="small" role="status" aria-live="polite"></p>
+            <p id="fra-shared" class="small status-warning" role="status" hidden></p>
         </section>
         <section id="fra-gate-panel" class="panel" hidden>
             <h2>Impulse gate</h2>

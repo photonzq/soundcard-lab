@@ -12,6 +12,9 @@
 const $ = id => document.getElementById(id);
 const KIND_OUT_SCOPE = 5, KIND_OUT_SPECTRUM = 6;
 const SOURCES = 8;
+// Below the tone and the sources: tones 2 to 4 (the engine's tones 1 to 3, which the lock-in can reference and act
+// on) and the frequency-response measurement's excitation, wired to the outputs like the others (Section 8.5).
+const XTONES = 3, FRA_ROW = SOURCES + XTONES + 1, LAST_ROW = FRA_ROW;
 // Geometry of the diagram in CSS pixels: rows of blocks at the left, a bus per output channel to their right running
 // down through the sum block to the output device.
 const G = {head: 26, row: 62, bw: 250, bh: 54, gap: 44, bus: 52, sumGap: 22, sumH: 62, outGap: 24, outH: 64, right: 12};
@@ -24,6 +27,7 @@ let built = -1;  // output channels the diagram was built for
 let rows = [];  // row 0: the tone, rows 1 to 8: sources 1 to 8
 let svg = null, sumLines = null, outLines = null, geo = null;
 let editing = null;  // the source number (0 to 7) whose dialog is open
+let toneIndex = 0;  // the tone the tone dialog edits: 0 for tone 1, 1 to 3 for tones 2 to 4
 let note = "";  // what the last refused action was, shown under the diagram
 
 const timePlot = new Plot($("ptime"), 14, requestDraw);
@@ -87,9 +91,6 @@ function esc(t) {
 
 // What an engine or gateway reply about a block is: "error" (refused), "warning" (taken with a reservation, or a
 // source that ended), or null (a plain confirmation, not shown).
-// A frequency-response sweep owns the output while it aligns or measures (usability review 3.6): the diagram says so
-// and its On boxes wait, instead of saying "Nothing plays" while the header says "Output: FRA".
-const fraOwnsOutput = m => m.fra_phase === "aligning" || m.fra_phase === "measuring";
 
 function replyKind(text) {
     const t = text || "";
@@ -121,7 +122,7 @@ function geometry(C) {
     const sumX = G.bw + G.gap - 16;
     const lastBus = C > 0 ? busX(C - 1) : sumX;
     const sumW = Math.max(lastBus + 16 - sumX, 220);
-    const ySum = rowY(SOURCES) + G.bh + G.sumGap;
+    const ySum = rowY(LAST_ROW) + G.bh + G.sumGap;
     const yOut = ySum + G.sumH + G.outGap;
     const W = sumX + sumW + G.right;
     return {sumX, sumW, ySum, yOut, W, H: yOut + G.outH + 4, lastBus};
@@ -145,9 +146,21 @@ function place(e, x, y, w, h) {
     e.style.left = x + "px"; e.style.top = y + "px"; e.style.width = w + "px"; e.style.height = h + "px";
 }
 
-const rowName = i => i === 0 ? "Tone" : `Source ${i}`;
-const record = i => i === 0 ? state.tone : state.sources[i - 1];
-const plays = i => i === 0 ? !!state.tone.on : !!(state.sources[i - 1].on || state.sources[i - 1].playing);
+const xk = i => i - SOURCES;  // the engine's tone number (1 to 3) of a row of tones 2 to 4
+const isXtone = i => i > SOURCES && i < FRA_ROW;
+const xtone = k => (state && state.tones && state.tones[k - 1]) ||
+    {on: false, freq_hz: 1000 * (k + 1), dbfs: -20, channels: 0, applied_dbfs: null, message: ""};
+// The excitation as a row: its outputs are the measurement's (state.fra_out), and it plays while the measurement runs.
+const fraRecord = () => ({channels: state && state.fra_out ? state.fra_out.outputs : 1,
+                          on: !!(state && state.fra_out && state.fra_out.playing)});
+const rowName = i => i === 0 ? "Tone 1" : i <= SOURCES ? `Source ${i}` : i === FRA_ROW ? "FRA excitation" :
+    `Tone ${xk(i) + 1}`;
+const record = i => i === 0 ? state.tone : i <= SOURCES ? state.sources[i - 1] : i === FRA_ROW ? fraRecord() :
+    xtone(xk(i));
+const plays = i => i === 0 ? !!state.tone.on : i <= SOURCES ? !!(state.sources[i - 1].on || state.sources[i - 1].playing) :
+    !!record(i).on;
+// The names the gateway uses for the signals that share the excitation's outputs ("tone 1", "source 3"), per row.
+const sharedName = i => i === 0 ? "tone 1" : i <= SOURCES ? `source ${i}` : isXtone(i) ? `tone ${xk(i) + 1}` : null;
 const allMask = () => built > 0 ? (1 << built) - 1 : 0;
 // The outputs a block plays on: a mask of 0 means every output to the engine (Section 5).
 const maskOf = r => (r.channels ? r.channels & allMask() : allMask()) || allMask();
@@ -161,17 +174,19 @@ function buildDiagram(C) {
     d.style.height = geo.H + "px";
     svg = svgEl("svg", {width: geo.W, height: geo.H, "aria-hidden": "true"}, d);
     rows = [];
-    for (let i = 0; i <= SOURCES; i++) {
+    for (let i = 0; i <= LAST_ROW; i++) {
         const b = el("div", "block", d);
         place(b, 0, rowY(i), G.bw, G.bh);
         const head = el("div", "block-head", b);
         const lab = el("label", "block-name", head);
         const on = el("input", null, lab);
         on.type = "checkbox";
-        on.title = `${rowName(i)}: on or off`;
+        on.title = i === FRA_ROW ? "Plays while a frequency-response measurement runs (FRA page)" :
+            `${rowName(i)}: on or off`;
+        on.disabled = i === FRA_ROW;
         lab.append(" " + rowName(i));
         const edit = el("button", null, head);
-        edit.textContent = "Settings…";
+        edit.textContent = i === FRA_ROW ? "FRA page…" : "Settings…";
         edit.setAttribute("aria-label", rowName(i) + " settings");
         const text = el("div", "small block-text", b);
         on.addEventListener("change", () => toggleRow(i, on));
@@ -214,7 +229,7 @@ function drawWires() {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     const C = built, live = [];
     const busTop = Array(C).fill(null);  // the topmost playing row on each bus
-    for (let i = 0; i <= SOURCES; i++) {
+    for (let i = 0; i <= LAST_ROW; i++) {
         const y = midY(i) + 0.5;
         if (C > 0) line(G.bw, y, geo.lastBus, y, false);
         if (!plays(i) || C === 0) continue;
@@ -263,12 +278,27 @@ function toneFreq(t) {
     return (t.lock_fft_bin && t.fft_bin != null) ? `${Number(t.freq_hz).toFixed(3)} Hz (bin ${t.fft_bin})` : hz(t.freq_hz);
 }
 
+function xtoneSummary(t) {
+    return `Sine, ${hz(t.freq_hz)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS`;
+}
+
+function fraSummary(m) {
+    const f = m.fra_out;
+    if (!f) return "Set on the FRA page";
+    const outs = [];
+    for (let j = 0; j < 32; j++) if (f.outputs >> j & 1) outs.push(j + 1);
+    return (f.playing ? "Playing the measurement's excitation" : "Plays while a measurement runs") +
+        ` on output${outs.length === 1 ? "" : "s"} ${outs.join(", ")}`;
+}
+
 function toneSummary(t) {
     return `Sine, ${toneFreq(t)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS`;
 }
 
 function toggleRow(i, cb) {
+    if (i === FRA_ROW) return;  // the excitation follows the measurement
     if (i === 0) send({type: "tone", on: cb.checked});
+    else if (isXtone(i)) send({type: "tone", index: xk(i), on: cb.checked});
     else send({type: "source", slot: i - 1, on: cb.checked});
     note = "";
 }
@@ -286,20 +316,36 @@ function route(i, j, cb) {
     }
     note = "";
     if (i === 0) send({type: "tone", channels: next});
+    else if (isXtone(i)) send({type: "tone", index: xk(i), channels: next});
+    else if (i === FRA_ROW) send({type: "fra_outputs", mask: next});
     else send({type: "source", slot: i - 1, channels: next});
 }
 
 function showDiagram(m) {
     const C = m.output ? m.output.channels : 0;
     if (C !== built) buildDiagram(C);
-    for (let i = 0; i <= SOURCES; i++) {
+    // The outputs the excitation shares with signals that play, and who plays there (the gateway's fra_out.shared).
+    const shared = (m.fra_out && m.fra_out.shared) || {};
+    const sharing = new Map();  // signal name -> the shared outputs
+    for (const [out, names] of Object.entries(shared))
+        for (const n of names) sharing.set(n, (sharing.get(n) || []).concat(out));
+    for (let i = 0; i <= LAST_ROW; i++) {
         const r = rows[i], rc = record(i), on = plays(i);
         r.on.checked = on;
-        r.on.disabled = fraOwnsOutput(m);  // during a frequency-response sweep the measurement owns the output
         r.lab.classList.toggle("accent-text", on);
-        const t = i === 0 ? toneSummary(rc) : sourceSummary(rc);
+        let t = i === 0 ? toneSummary(rc) : i <= SOURCES ? sourceSummary(rc) : i === FRA_ROW ? fraSummary(m) :
+            xtoneSummary(rc);
+        let warn = false;
+        if (i === FRA_ROW && Object.keys(shared).length) {
+            t += ` · shared with ${Object.entries(shared).map(([o, n]) => `${n.join(", ")} on output ${o}`).join("; ")}`;
+            warn = true;
+        } else if (sharing.has(sharedName(i))) {
+            t += ` · shares output ${sharing.get(sharedName(i)).join(", ")} with the FRA excitation`;
+            warn = true;
+        }
         r.text.textContent = t;
         r.text.title = t;
+        r.text.className = "small block-text" + (warn ? " status-warning" : "");
         const mask = maskOf(rc);
         r.junctions.forEach((cb, j) => { cb.checked = (mask >> j & 1) === 1; });
     }
@@ -321,15 +367,22 @@ function showDiagram(m) {
     }
     drawWires();
     const playing = [];
-    for (let i = 0; i <= SOURCES; i++) if (plays(i)) playing.push(rowName(i));
+    for (let i = 0; i <= LAST_ROW; i++) if (plays(i)) playing.push(rowName(i));
     // the engine's replies that say something: a refusal in the error colour, a warning in the caution colour; plain
     // confirmations ("tone set", "source off", ...) are left out (usability review 2.6)
-    const replies = [["Tone", m.tone.message], ...m.sources.map((s, k) => [`Source ${k + 1}`, s.message])]
+    const replies = [["Tone 1", m.tone.message], ...m.sources.map((s, k) => [`Source ${k + 1}`, s.message]),
+                     ...(m.tones || []).map((t, k) => [`Tone ${k + 2}`, t.message])]
         .map(([who, text]) => [who, text, replyKind(text)]).filter(([, , kind]) => kind);
     const line = $("diag-state");
-    line.textContent = (note ? note + " " : "") + (fraOwnsOutput(m) ?
-        "The frequency-response measurement uses the output; the blocks wait until it ends." :
-        (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays."));
+    line.textContent = (note ? note + " " : "") + (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.");
+    if (Object.keys(shared).length) {  // the measurement's outputs carry other signals: its response contains them
+        const sp = document.createElement("span");
+        sp.className = "status-warning";
+        sp.textContent = " Other sources are active on the FRA's driven output " +
+            Object.entries(shared).map(([o, n]) => `${o} (${n.join(", ")})`).join(", ") +
+            ": the response contains them.";
+        line.append(sp);
+    }
     for (const [who, text, kind] of replies) {
         const sp = document.createElement("span");
         sp.className = kind === "error" ? "status-error" : "status-warning";
@@ -438,9 +491,21 @@ function dialogMessage() {
 // Close or Escape shuts it. Settings of another source while the source dialog is open load that source into it.
 function openDialog(i) {
     if (!state) return;
-    const dlg = i === 0 ? $("tone-dialog") : $("src-dialog"), other = i === 0 ? $("src-dialog") : $("tone-dialog");
+    if (i === FRA_ROW) {  // the excitation's settings are the measurement's
+        window.open("/fra", "scm-fra");
+        return;
+    }
+    const toneRow = i === 0 || isXtone(i);
+    const dlg = toneRow ? $("tone-dialog") : $("src-dialog"), other = toneRow ? $("src-dialog") : $("tone-dialog");
     if (other.open) other.close();
-    if (i === 0) {
+    if (toneRow) {
+        if (toneIndex !== (i === 0 ? 0 : xk(i))) {
+            for (const id of ["t-freq", "t-level"]) delete $(id).dataset.edited;
+        }
+        toneIndex = i === 0 ? 0 : xk(i);
+        $("t-title").textContent = rowName(i);
+        // only tone 1 locks to an FFT bin of the main page's spectrum
+        for (const id of ["t-lock-bin", "t-lock-lab"]) $(id).hidden = toneIndex !== 0;
         sentDialog();
         followTone();
     } else {
@@ -457,10 +522,21 @@ function openDialog(i) {
 }
 
 // The dialogs' buttons and state lines follow the gateway; their fields are left as the user typed them.
+const curTone = () => toneIndex === 0 ? state.tone : xtone(toneIndex);
+
 function followTone() {
-    follow("t-freq", state.tone.requested_freq_hz != null ? state.tone.requested_freq_hz : state.tone.freq_hz);
-    follow("t-level", state.tone.dbfs);
-    follow("t-lock-bin", !!state.tone.lock_fft_bin, "checked");
+    const t = curTone();
+    follow("t-freq", t.requested_freq_hz != null ? t.requested_freq_hz : t.freq_hz);
+    follow("t-level", t.dbfs);
+    if (toneIndex === 0) follow("t-lock-bin", !!t.lock_fft_bin, "checked");
+}
+
+// The tone dialog's message: tone 1 with its lock to an FFT bin, tones 2 to 4 by their number.
+function toneMessage(extra) {
+    const m = {type: "tone", freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20)};
+    if (toneIndex === 0) m.lock_fft_bin = $("t-lock-bin").checked;
+    else m.index = toneIndex;
+    return Object.assign(m, extra || {});
 }
 
 function showDialogs() {
@@ -478,10 +554,10 @@ function showDialogs() {
         $("d-bursts-sum").textContent = s.burst_period > 0 ? `Bursts: ${s.burst_on} s on every ${s.burst_period} s` :
             "Bursts: off";
     }
-    const t = state.tone;
-    $("t-lock-bin").checked = !!t.lock_fft_bin;
+    const t = curTone();
+    if (toneIndex === 0) $("t-lock-bin").checked = !!t.lock_fft_bin;
     $("t-start").textContent = t.on ? "Stop" : "Start";
-    $("t-state").textContent = (t.on ? `Playing: ${toneSummary(t)}` :
+    $("t-state").textContent = (t.on ? `Playing: ${toneIndex === 0 ? toneSummary(t) : xtoneSummary(t)}` :
         (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${Number(t.freq_hz).toFixed(3)} Hz)` : "Off")) +
         (t.message ? ` (${t.message})` : "");
 }
@@ -735,11 +811,8 @@ $("d-close").addEventListener("click", () => $("src-dialog").close());
     if (e.key === "Escape") $(id).close();  // a dialog that is not modal has no Escape of its own
 }));
 $("src-dialog").addEventListener("close", () => { editing = null; });
-["t-freq", "t-level", "t-lock-bin"].forEach(id => $(id).addEventListener("change", () =>
-    send({type: "tone", freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20), lock_fft_bin: $("t-lock-bin").checked})));
-$("t-start").addEventListener("click", () =>
-    send({type: "tone", on: !state.tone.on, freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20),
-          lock_fft_bin: $("t-lock-bin").checked}));
+["t-freq", "t-level", "t-lock-bin"].forEach(id => $(id).addEventListener("change", () => send(toneMessage())));
+$("t-start").addEventListener("click", () => send(toneMessage({on: !curTone().on})));
 $("t-close").addEventListener("click", () => $("tone-dialog").close());
 ["pv-span", "pv-trig", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
     previewFields();

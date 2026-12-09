@@ -196,6 +196,11 @@ class Gateway:
         self.meas_cfg = {"f_lo": 20.0, "f_hi": 20000.0, "harmonics": 9}
         self.tone = {"on": False, "freq_hz": 1000.0, "requested_freq_hz": 1000.0, "lock_fft_bin": False,
                      "fft_bin": None, "dbfs": -20.0, "channels": 0, "applied_dbfs": None, "message": ""}
+        # Tones 2 to 4 (the engine's tone numbers 1 to 3): rows of the generator page that the lock-in can reference
+        # and act on (interfaces.md, Section 8.5).
+        self.tones = [{"on": False, "freq_hz": 1000.0 * (k + 2), "dbfs": -20.0, "channels": 0, "applied_dbfs": None,
+                       "message": ""} for k in range(3)]
+        self.fra_outputs = 1  # the outputs the FRA's excitation plays on (bit c: output c + 1), shared by the pages
         self.input_message = ""  # the engine's reply to the last request about the input's processing
         self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
         self.sources = [_source_defaults() for _ in range(SOURCE_SLOTS)]
@@ -279,6 +284,8 @@ class Gateway:
         self.engine = None
         self.state = None
         self.tone.update(on=False, applied_dbfs=None, message="")
+        for t in self.tones:
+            t.update(on=False, applied_dbfs=None, message="")
         for s in self.sources:
             s.update(on=False, applied_db=None, message="")
         self.source_playing = 0
@@ -779,7 +786,7 @@ class Gateway:
              "sources": sources, "engine_live": self.results is not None, "preview": dict(self.prev_cfg),
              "record": self.recordings.state(), "files": self.files.state(),
              "delta": self._delta_state(),
-             "lockin": dict(self.lockin_cfg, **self.files.lockin_history_state()), "fra_available": self.results is not None and "fra" in self.results.slots, "fra_phase": self.fra_phase,
+             "lockin": dict(self.lockin_cfg, **self.files.lockin_history_state()), "fra_available": self.results is not None and "fra" in self.results.slots, "fra_phase": self.fra_phase, "tones": self.tones, "fra_out": self._fra_out(),
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "counters_message": self.counters_message, "request_message": self.request_message,
              "meters_message": self.meters_message, "meters_interval": self.meters_interval,
@@ -1230,20 +1237,36 @@ class Gateway:
             else:
                 args += (_num(m.get("settle_ms"), 0.0) / 1000, _num(m.get("dwell_ms"), 0.0) / 1000,
                          float(m.get("normalize") is True))
+            warning = ""
             try:
                 channels = tuple(int(m[k]) for k in ("output", "response", "reference"))
                 iargs = (int(m.get("repeats", 4)) if swept else int(m["points"]), *channels)
                 if any(abs(v) > 2**31 - 1 for v in iargs):
                     raise ValueError("index out of range")
+                # The outputs: the page's mask, else the shared setting; the output argument carries the mask in its
+                # high 32 bits and the lowest output (the reference channel) in its low bits (Section 5).
+                mask = int(m["outputs"]) if m.get("outputs") else self.fra_outputs
+                mask &= 0xFFFFFFFF
+                if not mask:
+                    raise ValueError("no output")
+                lowest = (mask & -mask).bit_length() - 1
+                packed = (mask << 32) | lowest
+                if packed >= 1 << 63:
+                    packed -= 1 << 64
+                iargs = (iargs[0], packed, iargs[2], iargs[3])
+                self.fra_outputs = mask
+                warning = self._fra_warning(mask)
             except (TypeError, ValueError, KeyError, OverflowError):
                 reply = {"status": -1, "result_code": -1, "reply": "Invalid measurement settings.", "results": []}
             else:
                 reply = await self._cmd(L.CMD_FRA_SWEEP_START if swept else L.CMD_FRA_START, args=args, iargs=iargs)
+                self.state_dirty = True
         else:
             return
         ok = self._ok(reply)
         await self._broadcast(json.dumps({"type": "fra_reply", "action": action, "ok": ok,
                                           "message": reply["reply"],
+                                          "warning": warning if action == "start" and ok else "",
                                           "run": int(reply["results"][0]) if ok and action == "start" else None,
                                           "total": int(reply["results"][1]) if ok and action == "start" else None}),
                               sockets=[ws])
@@ -1344,7 +1367,15 @@ class Gateway:
             c["f_hi"] = max(c["f_lo"] + 1.0, _num(m.get("f_hi"), c["f_hi"]))
             c["harmonics"] = int(min(max(_num(m.get("harmonics"), c["harmonics"]), 1), 50))
         elif kind == "tone":
-            await self._tone(m)
+            if int(_num(m.get("index"), 0)) in (1, 2, 3):
+                await self._extra_tone(m)
+            else:
+                await self._tone(m)
+        elif kind == "fra_outputs":  # from the generator page's wiring or the FRA page's boxes (Section 8.5)
+            mask = int(_num(m.get("mask"), 0)) & 0xFFFFFFFF
+            if mask:
+                self.fra_outputs = mask
+                self.state_dirty = True
         elif kind == "input":
             await self._input(m)
         elif kind == "output":
@@ -1517,6 +1548,79 @@ class Gateway:
         else:
             t["freq_hz"] = t["requested_freq_hz"]
             t["fft_bin"] = None
+
+    def _outputs_mask(self, channels):
+        """A block's channel mask as the outputs it plays on: 0 means every output (Section 5)."""
+        slot, st = self._output_slot()
+        n = int(st["channels"]) if slot is not None else 0
+        every = (1 << min(n, 32)) - 1 if n else 0xFFFFFFFF
+        return (int(channels) & every) if int(channels) else every
+
+    def _fra_shared(self, mask):
+        """The outputs (1-based) where a tone or a source that plays shares the FRA's mask, and what plays there."""
+        playing = []
+        if self.tone["on"]:
+            playing.append(("tone 1", self._outputs_mask(self.tone["channels"])))
+        for k, t in enumerate(self.tones):
+            if t["on"]:
+                playing.append((f"tone {k + 2}", self._outputs_mask(t["channels"])))
+        for k, src in enumerate(self.sources):
+            if src["on"] or (self.source_playing >> k & 1):
+                playing.append((f"source {k + 1}", self._outputs_mask(src["channels"])))
+        shared = {}
+        for name, m in playing:
+            for c in range(32):
+                if (m & mask) >> c & 1:
+                    shared.setdefault(c + 1, []).append(name)
+        return shared
+
+    def _fra_out(self):
+        """The FRA's excitation as a row of the generator page: its outputs, whether it plays, and the outputs it shares
+        with other signals (interfaces.md, Section 8.5)."""
+        shared = self._fra_shared(self.fra_outputs)
+        return {"outputs": self.fra_outputs, "playing": self.fra_phase in ("aligning", "measuring"),
+                "shared": {str(c): names for c, names in shared.items()}}
+
+    def _fra_warning(self, mask):
+        shared = self._fra_shared(mask)
+        if not shared:
+            return ""
+        where = "; ".join(f"output {c}: {', '.join(names)}" for c, names in sorted(shared.items()))
+        return (f"Other sources are active on the driven output ({where}). The response contains them: check the "
+                f"Generator page.")
+
+    async def _extra_tone(self, m):
+        """Tones 2 to 4 (the engine's tones 1 to 3), set like the tone without the lock to an FFT bin."""
+        k = int(_num(m.get("index"), 1))
+        t = self.tones[k - 1]
+        if "freq_hz" in m:
+            t["freq_hz"] = _num(m["freq_hz"], math.nan)
+        if "dbfs" in m:
+            t["dbfs"] = _num(m["dbfs"], math.nan)
+        if "channels" in m:
+            t["channels"] = int(m["channels"])
+        on = bool(m.get("on", t["on"]))
+        self.state_dirty = True
+        if self.engine is None:
+            t["message"] = "no engine"
+            return
+        if not (math.isfinite(t["freq_hz"]) and math.isfinite(t["dbfs"])):
+            t["message"] = "frequency or level is not a number"
+            return
+        if on:
+            r = await self._cmd(L.CMD_TONE_SET, target=k, args=(t["freq_hz"], 10.0 ** (t["dbfs"] / 20.0)),
+                                iargs=(t["channels"],))
+        elif t["on"]:
+            r = await self._cmd(L.CMD_TONE_OFF, target=k)
+        else:
+            return
+        if self._ok(r):
+            t["on"] = on
+            t["applied_dbfs"] = 20.0 * math.log10(r["results"][1]) if on and r["results"][1] > 0 else None
+            t["message"] = r["reply"]
+            _log(f"tone {k + 1} {'on' if on else 'off'}: {t['freq_hz']:.3f} Hz, {t['dbfs']:.1f} dBFS, mask={t['channels']}")
+        else:
+            t["message"] = self._said(r)
 
     async def _tone(self, m):
         t = self.tone
@@ -1710,6 +1814,8 @@ class Gateway:
             self.output_message = f"command failed: {e}"
             return
         self.tone.update(on=False, applied_dbfs=None, message="")
+        for t in self.tones:
+            t.update(on=False, applied_dbfs=None, message="")
         for src in self.sources:
             src.update(on=False, applied_db=None, message="")
         self.source_playing = 0
@@ -1736,6 +1842,9 @@ class Gateway:
         if self.engine is not None:
             if self.tone["on"]:
                 await self._cmd(L.CMD_TONE_OFF, target=0)
+            for k, t in enumerate(self.tones):
+                if t["on"]:
+                    await self._cmd(L.CMD_TONE_OFF, target=k + 1)
             for k, s in enumerate(self.sources):
                 if s["on"]:
                     await self._cmd(L.CMD_SOURCE_OFF, target=k)
@@ -1789,6 +1898,8 @@ def make_app(gw):
             return web.json_response({"message": "Engine disconnected."}, status=503)
         generation = engine.stop_now()
         gw.tone.update(on=False, applied_dbfs=None)
+        for tone in gw.tones:
+            tone.update(on=False, applied_dbfs=None)
         for source in gw.sources:
             source.update(on=False, applied_db=None)
         gw.source_playing = 0

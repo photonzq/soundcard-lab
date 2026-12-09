@@ -205,7 +205,7 @@ async def run(args, out, received):
               all(not any(m.get(v) for v in ("scope", "spectrum", "spectrogram")) for m in header_views))
         g = await cdp.js(GEOMETRY)
         boxes, lines, blocks = g["boxes"], g["lines"], g["blocks"]
-        check("18 routing boxes (9 rows, 2 outputs)", len(boxes) == 18, f"{len(boxes)}")
+        check("26 routing boxes (13 rows: tone 1, 8 sources, tones 2 to 4, the FRA excitation; 2 outputs)", len(boxes) == 26, f"{len(boxes)}")
         # Every box is centred on a horizontal wire and on a vertical bus, to within a pixel.
         hy = sorted({round(l[1], 1) for l in lines if l[1] == l[3]})
         vx = sorted({round(l[0], 1) for l in lines if l[0] == l[2]})

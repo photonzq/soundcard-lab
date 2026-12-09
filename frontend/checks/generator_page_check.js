@@ -199,13 +199,13 @@ deliver(stateMsg(stream("output", 2), srcs));
 const d = elements.diagram;
 const all = descendants(d);
 const junctions = all.filter(e => e.className === "junction");
-check("diagram for two outputs: 9 rows x 2 crossings", junctions.length, 18, 0);
+check("diagram for two outputs: 13 rows (tone 1, 8 sources, tones 2 to 4, FRA) x 2 crossings", junctions.length, 26, 0);
 const junc = (i, j) => junctions[i * 2 + j];
 check("source 3 routed to output 2 only (1 = boxes off, on)", !junc(3, 0).checked && junc(3, 1).checked ? 1 : 0, 1, 0);
 check("source 5 with mask 0 shown on both outputs (1 = yes)", junc(5, 0).checked && junc(5, 1).checked ? 1 : 0, 1, 0);
 check("the tone, mask 0, shown on both outputs (1 = yes)", junc(0, 0).checked && junc(0, 1).checked ? 1 : 0, 1, 0);
 const onBoxes = all.filter(e => e.tagName === "INPUT" && e.type === "checkbox" && e.className !== "junction");
-check("one On box per row", onBoxes.length, 9, 0);
+check("one On box per row", onBoxes.length, 13, 0);
 check("On boxes ticked for the playing sources 3 and 5 only (1 = yes)",
       onBoxes.map((b, i) => b.checked === (i === 3 || i === 5)).every(x => x) ? 1 : 0, 1, 0);
 const texts = all.filter(e => e.className === "small block-text");
@@ -218,7 +218,7 @@ const liveLines = lines.filter(e => e.attrs.class === "wire live");
 // Live: the wires of rows 3 and 5, and on each bus a segment from its topmost playing row to the sum and one from the
 // sum to the output device: 2 + 2 x 2.
 check("wires in the accent colour for what plays", liveLines.length, 6, 0);
-check("idle wires: 9 rows and 2 segments per bus", lines.length - liveLines.length, 9 + 4, 0);
+check("idle wires: 13 rows and 2 segments per bus", lines.length - liveLines.length, 13 + 4, 0);
 const pv = last("preview");
 check("after the first state: the preview settings with this page's plot width are sent (1 = yes)",
       pv && pv.nfft === 8192 && pv.window === "blackmanharris7" && pv.trigger === "auto" && pv.pixels === 726 ? 1 : 0, 1, 0);
@@ -252,7 +252,7 @@ check("unticking output 2 of the tone: tone message with channels 1 (1 = yes)",
 
 // ---- the source dialog -------------------------------------------------------------------------------------------------
 const buttons = all.filter(e => e.tagName === "BUTTON");
-check("one Settings button per row", buttons.length, 9, 0);
+check("one Settings button per row (the FRA row's opens the FRA page)", buttons.length, 13, 0);
 fire(buttons[3], "click");
 check("Settings of source 3: the dialog opens, titled Source 3 (1 = yes)",
       elements["src-dialog"].open && elements["d-title"].textContent === "Source 3" ? 1 : 0, 1, 0);
@@ -393,15 +393,52 @@ check("an empty level in the dialog sends nothing (count of source messages)",
       sent.filter(m => m.type === "source").length - nSrc, 0, 0);
 check("and the dialog names the field (1 = yes)", /d-level|level/i.test(elements["d-msg"].textContent) ? 1 : 0, 1, 0);
 elements["d-level"].value = "-20";
-// ---- a frequency-response sweep owns the output (usability review 3.6) ----------------------------------------------
+// ---- the FRA beside the tone and the sources (Section 8.5) --------------------------------------------------------------
+// Rows: 0 tone 1, 1 to 8 the sources, 9 to 11 tones 2 to 4, 12 the FRA excitation.
 const fraState = JSON.parse(stateMsg(stream("output", 2), srcs));
 fraState.fra_phase = "measuring";
+fraState.tones = [{on: false, freq_hz: 2000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
+                  {on: false, freq_hz: 3000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
+                  {on: false, freq_hz: 4000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""}];
+fraState.fra_out = {outputs: 1, playing: true, shared: {"1": ["source 5"]}};  // source 5 plays on every output
 deliver(JSON.stringify(fraState));
-check("during a sweep the diagram says the measurement uses the output (1 = yes)",
-      /frequency-response measurement uses the output/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+const allF = descendants(d);
+const onF = allF.filter(e => e.tagName === "INPUT" && e.type === "checkbox" && e.className !== "junction");
+const juncF = allF.filter(e => e.className === "junction");
+check("the FRA row's On box shows the measurement playing and cannot be switched (1 = yes)",
+      onF[12].checked && onF[12].disabled ? 1 : 0, 1, 0);
+check("the sources' On boxes stay usable during the measurement (1 = yes)", !onF[1].disabled && !onF[3].disabled ? 1 : 0, 1, 0);
+check("the FRA row is routed to output 1 only (1 = yes)", juncF[24].checked && !juncF[25].checked ? 1 : 0, 1, 0);
+const textsF = allF.filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
+check("source 5's block warns that it shares output 1 with the FRA (1 = yes)",
+      /shares output 1 with the FRA excitation/.test(textsF[5].textContent) && /status-warning/.test(textsF[5].className) ? 1 : 0,
+      1, 0);
+check("the FRA row names what shares its output (1 = yes)", /shared with source 5 on output 1/.test(textsF[12].textContent) ? 1 : 0, 1, 0);
+check("the line under the diagram warns of other sources on the driven output (1 = yes)",
+      /Other sources are active on the FRA's driven output 1/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+let nF = sent.length;
+juncF[25].checked = true;
+fire(juncF[25], "change");
+let mF = sent[sent.length - 1];
+check("ticking output 2 of the FRA row: fra_outputs with mask 3 (1 = yes)",
+      sent.length === nF + 1 && mF.type === "fra_outputs" && mF.mask === 3 ? 1 : 0, 1, 0);
+nF = sent.length;
+onF[9].checked = true;
+fire(onF[9], "change");
+mF = sent[sent.length - 1];
+check("switching on tone 2: a tone message with index 1 (1 = yes)",
+      sent.length === nF + 1 && mF.type === "tone" && mF.index === 1 && mF.on === true ? 1 : 0, 1, 0);
+nF = sent.length;
+juncF[2 * 10 + 1].checked = false;
+fire(juncF[2 * 10 + 1], "change");
+mF = sent[sent.length - 1];
+check("taking tone 3 off output 2: a tone message with index 2 and channels 1 (1 = yes)",
+      sent.length === nF + 1 && mF.type === "tone" && mF.index === 2 && mF.channels === 1 ? 1 : 0, 1, 0);
 fraState.fra_phase = "complete";
+fraState.fra_out = {outputs: 1, playing: false, shared: {}};
 deliver(JSON.stringify(fraState));
-check("after it, the diagram says what plays again (1 = yes)",
-      /Playing|Nothing plays/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+check("after the measurement, no warning and the line says what plays (1 = yes)",
+      /Playing|Nothing plays/.test(elements["diag-state"].textContent) &&
+      !/Other sources are active/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);
