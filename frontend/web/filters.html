@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound card input filter</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+/* Layout only: the plots' heights (notes/framework/interfaces.md, Section 20.5). */
+.filter-plots .plot { min-height: 170px; }
+.filter-plots .plot.tall { min-height: 260px; }
+.filter-readouts { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
+.legend-line { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--ch1); vertical-align: middle;
+    margin-right: 4px; }
+.legend-line.preview { border-top: 2px dashed var(--ch2); }
+.show-boxes { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.show-boxes label { white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+    <h1>Sound card input filter</h1>
+    <span id="status" class="status-error">connecting to the gateway</span>
+    <nav class="page-links" aria-label="Pages">
+        <a href="/" target="scm-main">Scope and spectrum</a>
+        <a href="/generator" target="scm-generator">Generator</a>
+        <a href="/lockin" target="scm-lockin">Lock-in</a>
+        <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/meters" target="scm-meters">Meters</a>
+        <a href="/files" target="scm-files">Files</a>
+        <a href="/filters" target="scm-filters">Filters</a>
+    </nav>
+    <div class="header-end">
+        <span id="hdr-output" class="small accent-text" role="status" hidden></span>
+        <span id="hdr-clip-in" class="small status-error clip-badge" role="status" hidden>Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge" role="status" hidden>Output clipping</span>
+        <button type="button" class="stop-engine">Stop output</button>
+        <span class="stop-message small" role="status"></span>
+    </div>
+</header>
+<main>
+    <section class="plots filter-plots">
+        <div class="panel plot tall" id="f-mag-panel">
+            <div class="plot-head"><h2>Magnitude</h2><span class="small"><span class="legend-line"></span>applied
+                <span class="legend-line preview"></span>being edited</span><span id="f-cursor" class="small cursor-readout"></span></div>
+            <canvas id="f-mag"></canvas>
+        </div>
+        <div class="panel plot" id="f-phase-panel">
+            <div class="plot-head"><h2>Phase</h2><label class="small"><input type="checkbox" id="f-wrap" data-persist> Wrapped to &plusmn;180&deg;</label></div>
+            <canvas id="f-phase"></canvas>
+        </div>
+        <div class="panel plot" id="f-gd-panel" hidden>
+            <div class="plot-head"><h2>Group delay</h2></div>
+            <canvas id="f-gd"></canvas>
+        </div>
+        <div class="panel plot" id="f-imp-panel">
+            <div class="plot-head"><h2>Impulse response</h2><span class="small">h[n] &times; f<sub>s</sub> in 1/s, against time; samples along the top</span></div>
+            <canvas id="f-imp"></canvas>
+        </div>
+        <div class="panel plot" id="f-step-panel">
+            <div class="plot-head"><h2>Step response</h2><span class="small">against logarithmic time; samples along the top</span></div>
+            <canvas id="f-step"></canvas>
+        </div>
+    </section>
+    <aside>
+        <div class="panel">
+            <h2>Input filter<button type="button" class="info" id="f-about-i" data-info="f-about" aria-label="Information">&#xE946;</button><span id="f-about" class="info-pop" popover="manual">A filter you set in software, applied by the engine to the input before the scope, the spectrum, the spectrogram and the meters. It is not the converter's own decimation filter, which is fixed in the chip and shapes the response near half the sample rate. The lock-in always reads the unfiltered input; the FRA and the recorder do unless asked otherwise.</span></h2>
+            <p id="f-applied" class="small value">no filter</p>
+            <p id="f-engine" class="small"></p>
+            <div class="small show-boxes">Show
+                <label><input type="checkbox" id="f-show-gd" data-persist> Group delay</label>
+                <label><input type="checkbox" id="f-show-impulse" data-persist checked> Impulse</label>
+                <label><input type="checkbox" id="f-show-step" data-persist checked> Step</label>
+            </div>
+        </div>
+        <div class="panel">
+            <h2><label><input type="checkbox" id="f-highpass-on"> High-pass</label></h2>
+            <div class="form">
+                <label for="f-highpass-type">Type<button type="button" class="info" id="f-highpass-desc-i" data-info="f-highpass-desc" aria-label="Information">&#xE946;</button><span id="f-highpass-desc" class="info-pop" popover="manual">The flattest passband for its order, with a monotonic response; a step overshoots (16 % at order 8, more near half the sample rate). The usual band limit of an audio analyser.</span></label>
+                <select id="f-highpass-type"></select>
+                <label for="f-highpass-order">Order</label>
+                <select id="f-highpass-order"></select>
+                <label for="f-highpass-corner">Corner, &minus;3 dB (Hz)</label>
+                <input type="number" id="f-highpass-corner" min="0.1" step="any" value="20">
+            </div>
+        </div>
+        <div class="panel">
+            <h2><label><input type="checkbox" id="f-lowpass-on"> Low-pass</label></h2>
+            <div class="form">
+                <label for="f-lowpass-type">Type<button type="button" class="info" id="f-lowpass-desc-i" data-info="f-lowpass-desc" aria-label="Information">&#xE946;</button><span id="f-lowpass-desc" class="info-pop" popover="manual">The flattest passband for its order, with a monotonic response; a step overshoots (16 % at order 8, more near half the sample rate). The usual band limit of an audio analyser.</span></label>
+                <select id="f-lowpass-type"></select>
+                <label for="f-lowpass-order">Order</label>
+                <select id="f-lowpass-order"></select>
+                <label for="f-lowpass-corner">Corner, &minus;3 dB (Hz)</label>
+                <input type="number" id="f-lowpass-corner" min="0.1" step="any" value="20000">
+            </div>
+        </div>
+        <div class="panel">
+            <h2>Channels and presets</h2>
+            <div class="form">
+                <label for="f-same">Channels</label>
+                <label class="small"><input type="checkbox" id="f-same" checked> The same filter on every channel</label>
+                <label for="f-channel">Channel</label>
+                <select id="f-channel" disabled></select>
+                <label for="f-preset">Preset</label>
+                <select id="f-preset"><option value="">(choose)</option></select>
+            </div>
+            <div class="buttons">
+                <button type="button" id="f-apply">Apply</button>
+                <button type="button" id="f-revert">Revert</button>
+                <button type="button" id="f-off">All off</button>
+            </div>
+            <p id="f-diff" class="small status-warning" hidden>The settings differ from the applied filter: Apply starts every average again.</p>
+            <p id="f-msg" class="small"></p>
+        </div>
+        <div class="panel">
+            <h2>Readouts</h2>
+            <div class="filter-readouts small" id="f-readouts"></div>
+        </div>
+    </aside>
+</main>
+<script src="/static/plot.js"></script>
+<script src="/static/filters.js"></script>
+<script src="/static/save.js"></script>
+<script src="/static/header.js"></script>
+</body>
+</html>

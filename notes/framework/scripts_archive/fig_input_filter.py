@@ -1,6 +1,6 @@
 """Figures of the input filter (framework_plan.md, the section on a digital filter ahead of the measurements).
 
-  framework_filter_stream: a filtered ring beside the raw ring, written in the capture thread (proposed).
+  framework_filter_stream: a filtered ring beside the raw ring, written in the capture thread (built).
   framework_filter_ingest: the filter inside ingest, so that the ring holds filtered frames only (limited).
   framework_filter_reader: a filter inside each reader (rejected).
   framework_filter_bode: an example of what the Filters page plots: the audio band of 20 Hz to 20 kHz with
@@ -57,7 +57,7 @@ def chain(d, keys, **kw):
 
 # ---- the three designs ------------------------------------------------------------------------------------------
 def stream():
-    d = Diagram(cols=6, rows=2, verdict="Proposed: a filtered ring beside the raw ring; each reader takes one, and "
+    d = Diagram(cols=6, rows=2, verdict="Chosen: a filtered ring beside the raw ring; each reader takes one, and "
                                          "the raw frames stay", verdict_kind="good", **{**GRID, "legend_ncol": 5})
     d.block("adc", 0, 0, "Converter", ["ADC and its", "decimation filter,", "fixed in the chip"], role="hw")
     d.block("ingest", 1, 0, "Ingest", ["float samples,", "gaps and breaks", "marked"], role="native")
@@ -68,8 +68,8 @@ def stream():
     chain(d, ["adc", "ingest", "raw", "filt", "fring", "live"])
     d.block("rawr", 2, 1, "Raw readers", ["recorder, FRA,", "lock-in and", "feedback"], role="native")
     d.link("raw", "rawr", sa="b", sb="t")
-    d.block("gw", 3, 1, "Gateway", ["sends settings,", "passes on the", "coefficients"], role="ui")
-    d.block("page", 4, 1, "Filters page", ["settings, Bode", "plot of the", "realised filter"], role="ui")
+    d.block("gw", 3, 1, "Gateway", ["designs (SciPy),", "loads sections,", "reads the slot"], role="ui")
+    d.block("page", 4, 1, "Filters page", ["settings, Bode", "plot, impulse", "and step"], role="ui")
     d.link("gw", "filt", sa="t", sb="b", fa=0.3, fb=0.3, kind="control")
     d.link("filt", "gw", sa="b", sb="t", fa=0.7, fb=0.7)
     d.link("page", "gw", sa="l", sb="r", fa=0.3, fb=0.3, kind="control")
@@ -214,7 +214,9 @@ def bode_figure():
     a4.set_xlim(0, 0.25)
     a4.set_xlabel("Time (ms)")
     a4.set_ylabel("Impulse response (1/ms)")
-    a4.set_title("(d) impulse response", loc="left")
+    a4.set_title("(d) impulse response", loc="left", pad=16)
+    top4 = a4.secondary_xaxis("top", functions=(lambda ms: ms * FS_EX / 1e3, lambda n: n * 1e3 / FS_EX))
+    top4.set_xlabel("Samples", labelpad=2)
     for yv in (0.0, 1.0):
         a5.axhline(yv, color=COLORS["annotation"], linewidth=0.6)
     a5.set_xscale("log")
@@ -222,12 +224,15 @@ def bode_figure():
     a5.set_ylim(-0.45, 1.3)
     a5.set_xlabel("Time (s)")
     a5.set_ylabel("Step response")
-    a5.set_title("(e) step response", loc="left")
+    a5.set_title("(e) step response", loc="left", pad=16)
+    top5 = a5.secondary_xaxis("top", functions=(lambda s: s * FS_EX, lambda n: n / FS_EX))
+    top5.set_xlabel("Samples", labelpad=2)
     hnd, lab = a1.get_legend_handles_labels()
     leg = notes.legend(hnd, lab, loc="upper left", bbox_to_anchor=(0.0, 1.0), borderaxespad=0.0, borderpad=0.0)
     notes.annotate("\n".join(["High-pass 20 Hz,", "fourth order;", "low-pass 20 kHz,", "eighth order;",
                               "sampled at 96 kHz.", "(a)-(c) Dotted lines:", "the corners; line at",
-                              "-3 dB in (a).", "(d) One point per", "sample, times the", "sample rate.",
+                              "-3 dB in (a).", "(d), (e) Time below,", "samples above.",
+                              "(d) h[n] times the", "sample rate, one", "point per sample.",
                               "(e) Logarithmic time:", "the low-pass sets the", "rise, the high-pass", "the decay."]),
                    xy=(0.0, 0.0), xycoords=leg, xytext=(0, -10), textcoords="offset points", ha="left", va="top",
                    linespacing=1.5)

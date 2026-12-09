@@ -18,6 +18,7 @@
         <a href="/fra" target="scm-fra">FRA</a>
         <a href="/meters" target="scm-meters">Meters</a>
         <a href="/files" target="scm-files">Files</a>
+        <a href="/filters" target="scm-filters">Filters</a>
     </nav>
     <div class="header-end">
         <span id="hdr-output" class="small accent-text" role="status" hidden></span>
@@ -30,6 +31,7 @@
 <main>
     <section class="plots">
         <div class="panel" style="flex: none">
+            <p class="small">The lock-in reads the unfiltered input: the input filter of the Filters page does not act here.</p>
             <div class="plot-head"><h2>Demodulators</h2><span id="li-info" class="small value"></span><a class="small" href="/api/trace/lockin.csv" download title="The newest readouts of the demodulators and PLLs, with the settings">Save CSV</a></div>
             <div style="overflow-x: auto">
                 <table class="counters">

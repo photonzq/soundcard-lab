@@ -924,8 +924,18 @@ function fillDevices(select, list, dir) {
     return used || null;
 }
 
+// The input filter (interfaces.md, Section 20.5): its summary in the Input panel, and a mark on every plot that
+// shows the filtered input while a filter is set.
+function showFilter(m) {
+    const f = m.filter;
+    if (!f) return;
+    $("filt-line").textContent = "Input filter: " + f.summary;
+    for (const el of document.querySelectorAll(".filtered-mark")) el.hidden = !f.active;
+}
+
 function showDevices(m) {
     const dv = m.devices || {inputs: [], outputs: []};
+    showFilter(m);
     if (m.input) {
         const used = fillDevices($("in-device"), dv.inputs, "input");
         const p = m.input.processing;
@@ -1429,6 +1439,7 @@ $("out-mode").addEventListener("change", sendOutput);
 $("out-device").addEventListener("change", sendOutput);
 // Refresh the device list: the page notes the list's count of refreshes and says what the new list holds once it comes.
 let refreshAsked = null, refreshNote = null;
+$("in-filters").addEventListener("click", () => window.open("/filters", "scm-filters"));  // Section 20.5
 for (const id of ["in-refresh", "out-refresh"]) $(id).addEventListener("click", () => {
     refreshAsked = state && state.devices ? state.devices.refreshes : 0;
     send({type: "devices", action: "refresh"});

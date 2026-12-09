@@ -175,6 +175,7 @@ function showStatus(next) {
 }
 
 function showResult(data) {
+    el("filtered-note").hidden = !data.filtered;
     if (data.method === "impulse") gatedResult = data;
     else steppedResult = data;
     displayResult();
@@ -532,6 +533,9 @@ function connect() {
         if (typeof event.data !== "string") return;
         const m = JSON.parse(event.data);
         if (m.type === "state") {
+            const fb = el("filtered");  // the filtered input is offered while a filter is set (Section 20.4)
+            fb.disabled = !(m.filter && m.filter.active);
+            if (fb.disabled) fb.checked = false;
             if (deviceState?.engine?.pid !== m.engine?.pid) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
                 if (deviceState) {
@@ -663,6 +667,7 @@ start.addEventListener("click", () => {
         dbfs: get("level"), settle_ms: get("settle"), dwell_ms: get("dwell"),
         sweep_s: externalMode() ? get("timeout") : get("sweep"), tail_s: get("tail"),
         excitation: get("excitation"), order: get("order"), repeats: get("repeats"), trigger_level: get("trigger"),
+        filtered: el("filtered").checked,  // interfaces.md, Section 20.4
     }));
 });
 cancel.addEventListener("click", () => {

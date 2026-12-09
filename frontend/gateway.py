@@ -23,6 +23,7 @@ from aiohttp import WSMsgType, web
 
 from scm_client import layout as L
 from scm_client import delta as delta_est
+from scm_client import input_filter as IF
 from scm_client import lockin as LK
 from scm_client import meters as MT
 from scm_client import measure
@@ -42,7 +43,7 @@ HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (inte
 SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
 KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM, KIND_LOCKIN = 1, 2, 3, 4
 KIND_OUT_SCOPE, KIND_OUT_SPECTRUM = 5, 6  # the generator page's preview (kind 4 is the lock-in's)
-VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters")
+VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "filter")
 DEFAULT_VIEWS = ("scope", "spectrum", "spectrogram")  # what a page gets until it says otherwise
 OUT_VIEWS = ("out_scope", "out_spectrum")
 FRA_INFO = struct.Struct("<QddddIIiI")  # metadata in the results header at byte 152
@@ -254,6 +255,19 @@ class Gateway:
         self.meters_seen = 0  # result number of the meters last sent (Section 19)
         self.meters_interval = 0.1
         self.meters_message = ""  # the engine's reply to the last refused interval or to a reset, for the Meters page
+        # The input filter (framework_plan.md, Section 27; interfaces.md, Section 20): per input channel the settings
+        # applied and their design (at filt_fs), the last reply, and the engine's filter slot as read last.
+        self.filt_applied = {}
+        self.filt_design = {}
+        self.filt_fs = 0.0
+        self.filt_message = ""
+        self.filt_views = {}  # per page (None: every page), the preview request waiting while one is computed
+        self.filt_applied_plots = (None, None)  # (key, plots) of the applied design last analysed
+        self.filt_load = 0
+        self.filt_seen = 0
+        self.filt_slot = {}
+        self.filt_name = ""
+        self.fra_filtered = False  # the last FRA run was asked to measure on the filtered input
         self.fra_polling = False
         self.fra_phase = "idle"  # the last FRA status read (FRA_STATES), for the pages' headers (Section 8.3)
         self.fra_result_number = 0
@@ -388,6 +402,8 @@ class Gateway:
             i, s = slot()
             if i is not None:
                 out[name] = {"rate": int(s["sample_rate"]), "channels": int(s["channels"])}
+        if "input" in out and self.filt_name:  # the filtered input (Section 20.2), the input's rate and channels
+            out["filtered"] = dict(out["input"])
         return out
 
     def _output_slot(self):
@@ -417,7 +433,12 @@ class Gateway:
         key = (_text(s["stream_mapping"]), int(s["generation"]))
         if key != self.stream_key:
             self._close_stream()
-            self.stream = StreamMapping(key[0])
+            # The filtered stream (interfaces.md, Section 20.2), when the engine has one: the spectrogram and the
+            # waveform measurements then read what the scope and the spectrum show.
+            try:
+                self.stream = StreamMapping(key[0].replace("-str-", "-flt-", 1))
+            except (OSError, ValueError):
+                self.stream = StreamMapping(key[0])
             self.stream_key = key
             self.reader = StreamReader(self.stream, self.stream.rate)
             self.scope = Scope(self.stream.rate, self.stream.channels)
@@ -429,7 +450,10 @@ class Gateway:
             self._configure_spectrogram()
             self.sent_scope = self.sent_spec = None
             self.state_dirty = True
-            _log(f"input stream attached: {_text(s['device_name'])} ({self.stream.rate} Hz, {self.stream.channels} ch)")
+            _log(f"input stream attached: {_text(s['device_name'])} ({self.stream.rate} Hz, {self.stream.channels} ch)"
+                 f"{', filtered stream' if '-flt-' in self.stream.name else ''}")
+            if self.filt_applied and abs(self.stream.rate - self.filt_fs) > 0.5:
+                self._spawn(self._filter_reapply())  # designed for another rate: the engine has switched it off
         rname = _text(st["results_mapping"])
         if rname != self.results_name:
             self._close_results()
@@ -517,6 +541,8 @@ class Gateway:
         await self._spectrum_set()
         if self.results is not None and "meters" in self.results.slots:
             await self._cmd(MT.CMD_METERS_SET, args=(self.meters_interval,))  # the interval a page set (Section 19)
+        if self.filt_applied:
+            await self._filter_reapply()  # the input filter a page applied (Section 20)
 
     def _scope_args(self, mode):
         c = self.scope_cfg
@@ -802,6 +828,7 @@ class Gateway:
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "counters_message": self.counters_message, "request_message": self.request_message,
              "meters_message": self.meters_message, "meters_interval": self.meters_interval,
+             "filter": self._filter_state(),
              "input_message": self.input_message, "output_message": self.output_message,
              "devices": self.device_view}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
@@ -834,6 +861,167 @@ class Gateway:
             m["spectrogram"].update(bin_hz=sg.rate / sg.nfft, bins=sg.bins, row_interval_s=sg.row_interval,
                                     rows_averaged=sg.average)
         return json.dumps(m)
+
+    # ---- the input filter (interfaces.md, Section 20) -------------------------------------------------------------
+
+    def _filter_channels(self, chans):
+        n = self.stream.channels if self.stream is not None else 0
+        if not chans:
+            return list(range(n))
+        return sorted({int(c) for c in chans if 0 <= int(c) < n})
+
+    def _filter_fs(self):
+        return float(self.stream.rate) if self.stream is not None else 0.0
+
+    async def _filter_apply(self, cfg, chans):
+        """Design cfg (None: off) for the channels at the input's rate and load it; returns the text for the page."""
+        fs = self._filter_fs()
+        if self.engine is None or fs <= 0.0 or not chans:
+            return "no engine or no input"
+        mask = sum(1 << c for c in chans)
+        if cfg is None or not (cfg["highpass"]["on"] or cfg["lowpass"]["on"]):
+            r = await self._cmd(L.CMD_FILTER_OFF, iargs=(0, 0, mask, 0))
+            if not self._ok(r):
+                return f"switching off refused: {r['reply']}"
+            for c in chans:
+                self.filt_applied.pop(c, None)
+                self.filt_design.pop(c, None)
+            return "no filter"
+        d = await asyncio.to_thread(IF.design, cfg, fs)
+        if d["problems"]:
+            return "; ".join(d["problems"])
+        rows = IF.sos_rows(d)
+        self.filt_load += 1
+        for k, row in enumerate(rows):
+            r = await self._cmd(L.CMD_FILTER_LOAD, args=row, iargs=(k, self.filt_load))
+            if not self._ok(r):
+                return f"a section was refused: {r['reply']}"
+        r = await self._cmd(L.CMD_FILTER_APPLY, args=(fs, d["sigma"]), iargs=(len(rows), self.filt_load, mask,
+                                                                                 len(d["par"])))
+        if not self._ok(r):
+            return f"refused: {r['reply']}"
+        for c in chans:
+            self.filt_applied[c] = d["cfg"]
+            self.filt_design[c] = d
+        self.filt_fs = fs
+        settle = r["results"][2]
+        return f"applied: {d['summary']}" + (f"; settles in {settle:.3g} s" if settle > 0 else "")
+
+    async def _filter_reapply(self):
+        """Load every channel's filter again (a new engine, or a new sample rate), grouped by settings."""
+        groups = {}
+        for c, cfg in self.filt_applied.items():
+            groups.setdefault(json.dumps(cfg, sort_keys=True), (cfg, []))[1].append(c)
+        msgs = []
+        for cfg, chans in groups.values():
+            chans = [c for c in chans if self.stream is None or c < self.stream.channels]
+            if chans:
+                msgs.append(await self._filter_apply(cfg, chans))
+        self.filt_message = "; ".join(msgs) if msgs else self.filt_message
+        self.state_dirty = True
+
+    async def _filter_message(self, m):
+        """Page message {type: "filter", action: "preview" | "apply" | "off", highpass, lowpass, channels,
+        time: bool} (interfaces.md, Section 20.5). A preview is designed here and answered to that page alone; apply
+        and off go to the engine and every page that shows the "filter" view gets the new plots."""
+        action = m.get("action")
+        chans = self._filter_channels(m.get("channels"))
+        if action in ("apply", "off"):
+            self.filt_message = await self._filter_apply(IF.normalize(m) if action == "apply" else None, chans)
+            self.state_dirty = True
+            await self._send_filter_view(m, None)
+        elif action == "preview":  # a task of its own, so that the page's next request can replace a waiting one
+            self._spawn(self._send_filter_view(m, m.get("_socket")))
+
+    async def _send_filter_view(self, m, ws):
+        """Coalesce the requests of one page: while its plots are computed, a newer request replaces the waiting one,
+        and only the newest is computed next, so that plots arrive in order and keep up with a drag."""
+        if ws in self.filt_views:
+            self.filt_views[ws] = m
+            return
+        self.filt_views[ws] = None
+        try:
+            while m is not None:
+                await self._build_filter_view(m, ws)
+                m = self.filt_views.get(ws)
+                self.filt_views[ws] = None
+        finally:
+            self.filt_views.pop(ws, None)
+
+    async def _build_filter_view(self, m, ws):
+        """{type: "filter_view", fs, channel, applied: {cfg, summary, plots}, preview: {cfg, summary, problems, plots}}:
+        the applied filter of the first channel asked for, and the settings the page is editing."""
+        fs = self._filter_fs()
+        if fs <= 0.0:
+            return
+        chans = self._filter_channels(m.get("channels"))
+        ch = chans[0] if chans else 0
+        want_time = m.get("time", True) is not False
+
+        def build():
+            out = {"type": "filter_view", "fs": fs, "channel": ch, "applied": None, "preview": None}
+            d = self.filt_design.get(ch)
+            if d is not None and abs(self.filt_fs - fs) < 0.5:
+                key = (id(d), fs, want_time)  # the applied design changes only on an apply: analyse it once
+                if self.filt_applied_plots[0] != key:
+                    self.filt_applied_plots = (key, IF.analysis(d, fs, time_responses=want_time))
+                out["applied"] = {"cfg": d["cfg"], "summary": d["summary"], "plots": self.filt_applied_plots[1]}
+            if m.get("highpass") is not None or m.get("lowpass") is not None:
+                p = IF.design(IF.normalize(m), fs)
+                out["preview"] = {"cfg": p["cfg"], "summary": p["summary"], "problems": p["problems"],
+                                  "plots": IF.analysis(p, fs, time_responses=want_time) if not p["problems"] and
+                                  (p["cfg"]["highpass"]["on"] or p["cfg"]["lowpass"]["on"]) else None}
+            return json.dumps(out, allow_nan=False)
+
+        try:
+            text = await asyncio.to_thread(build)
+        except ValueError as e:  # a design SciPy cannot make
+            text = json.dumps({"type": "filter_view", "fs": fs, "channel": ch, "applied": None,
+                               "preview": {"cfg": IF.normalize(m), "summary": "", "problems": [str(e)], "plots": None}})
+        await self._broadcast(text, sockets=[ws] if ws is not None else None, view=None if ws is not None else "filter")
+
+    def _read_filter_slot(self):
+        """The engine's filter slot (Section 20.3): per channel whether a filter is set, has settled or was set for
+        another rate, where it started and settled; and the filtered stream's name."""
+        if self.results is None or "filter" not in self.results.slots:
+            return
+        r = self.results.read("filter", self.filt_seen)
+        if r is None:
+            return
+        self.filt_seen = r.number
+        self.filt_name = r.raw[160:224].split(b"\0", 1)[0].decode("utf-8", "replace")
+        slot = {}
+        for c, row in enumerate(r.values):
+            flags = int(row[L.FC_FLAGS])
+            slot[c] = {"set": bool(flags & 1), "settled": bool(flags & 2), "other_rate": bool(flags & 4),
+                       "start": int(row[L.FC_START]), "settled_index": int(row[L.FC_SETTLED]),
+                       "settle_s": float(row[L.FC_SETTLE_S]), "sections": int(row[L.FC_SECTIONS]),
+                       "parallel": int(row[L.FC_PARALLEL]), "taps": int(row[L.FC_TAPS])}
+        self.filt_slot = slot
+        self.state_dirty = True
+
+    def _filter_state(self):
+        """The state message's field "filter" (Section 20.5): small, for every page; the plots go in filter_view."""
+        per = {str(c): {"summary": self.filt_design[c]["summary"], "cfg": self.filt_applied[c]}
+               for c in sorted(self.filt_applied)}
+        summaries = sorted({v["summary"] for v in per.values()})
+        return {"active": bool(self.filt_applied), "channels": per,
+                "summary": (summaries[0] if len(summaries) == 1 else "different on each channel") if summaries
+                else "no filter",
+                "fs": self.filt_fs, "message": self.filt_message, "engine": {str(c): v for c, v in self.filt_slot.items()},
+                "mapping": self.filt_name, "fra_filtered": self.fra_filtered,
+                "types": IF.TYPES, "side_types": {k: list(v) for k, v in IF.SIDE_TYPES.items()},
+                "presets": {k: v["label"] for k, v in IF.PRESETS.items()},
+                "preset_settings": {k: {s: v.get(s) for s in ("highpass", "lowpass")} for k, v in IF.PRESETS.items()},
+                "limits": {"min_corner_hz": IF.MIN_CORNER_HZ, "max_corner_fs": IF.MAX_CORNER_FS,
+                           "max_order": IF.MAX_ORDER}}
+
+    def _filter_correction(self, ch, f):
+        """The applied filter's response of an input channel at f (1 for none), for the FRA's correction."""
+        d = self.filt_design.get(ch)
+        if d is None or self.filt_fs <= 0.0:
+            return np.ones(np.shape(f), dtype=complex)
+        return IF.response(d, f, self.filt_fs)
 
     # ---- lock-in (interfaces.md, Section 16) --------------------------------------------------------------------
 
@@ -1195,12 +1383,17 @@ class Gateway:
                 self.fra_result_number = result.number
                 run_id, level, settle, dwell, offset, out, response, ref, normalized = FRA_INFO.unpack_from(
                     result.raw, 152)
-                values = [[float(v) if math.isfinite(v) else None for v in row] for row in result.values]
+                rows = np.array(result.values, dtype=float)
+                filtered = bool(result.flag_set & L.RESF_FILTERED)
+                if filtered:
+                    rows = self._fra_unfilter(rows, int(response), int(ref))
+                values = [[float(v) if math.isfinite(v) else None for v in row] for row in rows]
                 self.fra_result = json.dumps({"type": "fra_result", "run": run_id, "level_dbfs": level,
                                              "settle_ms": 1000 * settle, "dwell_ms": 1000 * dwell,
                                              "offset_frames": offset, "sample_rate": result.sample_rate,
                                              "output": out, "response": response, "reference": ref,
-                                             "normalized": bool(normalized), "rows": values}, allow_nan=False)
+                                             "normalized": bool(normalized), "rows": values,
+                                             "filtered": filtered}, allow_nan=False)
                 await self._broadcast(self.fra_result, "fra")
             if "impulse" in mapping.slots:
                 captured = mapping.read("impulse", self.impulse_number)
@@ -1213,6 +1406,29 @@ class Gateway:
                 await self._send_frame("fra", status)
         finally:
             self.fra_polling = False
+
+    def _fra_unfilter(self, rows, response, ref):
+        """An FRA result measured on the filtered input, divided by the filter's known response (Section 20.4):
+        H1 and H2 by H_response / H_reference (H_reference = 1 against the generator), the harmonics' levels relative
+        to the fundamental by |H(f)| / |H(k f)|. THD+N stays as measured, since its harmonics are not kept apart."""
+        f = rows[0]
+        ok = np.isfinite(f) & (f > 0)
+        fv = np.where(ok, f, 1.0)
+        hr = self._filter_correction(response, fv)
+        hq = self._filter_correction(ref, fv) if ref >= 0 else np.ones_like(hr)
+        h = hr / hq
+        out = rows.copy()
+        db = 20 * np.log10(np.maximum(np.abs(h), 1e-300))
+        deg = np.degrees(np.angle(h))
+        for gain_row, phase_row in ((1, 2), (3, 4)):
+            out[gain_row] = np.where(ok, rows[gain_row] - db, rows[gain_row])
+            ph = rows[phase_row] - deg
+            out[phase_row] = np.where(ok, (ph + 180.0) % 360.0 - 180.0, rows[phase_row])
+        for k, row in ((2, 7), (3, 8), (4, 9)):
+            hk = self._filter_correction(response, np.minimum(k * fv, 0.4999 * self.filt_fs))
+            corr = 20 * np.log10(np.maximum(np.abs(hr), 1e-300)) - 20 * np.log10(np.maximum(np.abs(hk), 1e-300))
+            out[row] = np.where(ok & (k * fv < 0.5 * self.filt_fs), rows[row] + corr, rows[row])
+        return out
 
     async def _fra_message(self, m):
         ws = m.get("_socket")
@@ -1263,6 +1479,11 @@ class Gateway:
                     raise ValueError("no output")
                 lowest = (mask & -mask).bit_length() - 1
                 packed = (mask << 32) | lowest
+                # On the filtered input when the page asks (interfaces.md, Section 20.4); the result is then divided by
+                # the filter's response below.
+                self.fra_filtered = m.get("filtered") is True and bool(self.filt_applied)
+                if self.fra_filtered:
+                    packed |= L.FRA_FILTERED_BIT
                 if packed >= 1 << 63:
                     packed -= 1 << 64
                 iargs = (iargs[0], packed, iargs[2], iargs[3])
@@ -1314,6 +1535,7 @@ class Gateway:
                         if self.results is not None:  # also without a page: the lock-in history keeps filling
                             await self._send_lockin(t)
                             await self._send_meters()
+                            self._read_filter_slot()
                         if self.sockets and t >= t_readout:
                             t_readout = t + 0.2
                             await self._broadcast(self._readout())
@@ -1405,6 +1627,8 @@ class Gateway:
             await self._delta_message(m)
         elif kind == "meters":
             await self._meters_message(m)
+        elif kind == "filter":
+            await self._filter_message(m)
         elif kind == "counters":
             await self._counters_message(m)
         elif kind == "fra":
@@ -1885,6 +2109,9 @@ def make_app(gw):
     async def meters_page(request):
         return web.FileResponse(WEB / "meters.html", headers={"Cache-Control": "no-store"})
 
+    async def filters_page(request):
+        return web.FileResponse(WEB / "filters.html", headers={"Cache-Control": "no-store"})
+
     async def lockin_page(request):
         return web.FileResponse(WEB / "lockin.html", headers={"Cache-Control": "no-store"})
 
@@ -1979,6 +2206,7 @@ def make_app(gw):
     gw.files.add_routes(app, WEB)  # /files, /api/files, /api/trace, /api/download, /api/zip, /api/wav
     app.router.add_get("/lockin", lockin_page)
     app.router.add_get("/meters", meters_page)
+    app.router.add_get("/filters", filters_page)
     app.router.add_get("/fra", fra_page)
     app.router.add_post("/stop", stop_control)
     app.router.add_get("/fra/impulse/{run}", impulse_data)

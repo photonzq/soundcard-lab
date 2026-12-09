@@ -18,6 +18,7 @@
         <a href="/fra" target="scm-fra">FRA</a>
         <a href="/meters" target="scm-meters">Meters</a>
         <a href="/files" target="scm-files">Files</a>
+        <a href="/filters" target="scm-filters">Filters</a>
     </nav>
     <div class="header-end">
         <span id="hdr-output" class="small accent-text" role="status" hidden></span>
@@ -89,6 +90,8 @@
                         <input id="fra-tail" type="number" min="0.05" max="5" step="any" value="1" data-fra-impulse required disabled hidden>
                     </div>
                 </fieldset>
+                <p class="small"><label><input type="checkbox" id="fra-filtered" disabled> Measure on the filtered input</label><button type="button" class="info" id="fra-filtered-about-i" data-info="fra-filtered-about" aria-label="Information">&#xE946;</button><span id="fra-filtered-about" class="info-pop" popover="manual">The response is measured on the input after the input filter (Filters page) and then divided by the filter's known response, so the result is the device's. THD+N stays as measured, since its harmonics are not kept apart. Without this the FRA reads the unfiltered input. Offered while a filter is set.</span></p>
+                <p id="fra-filtered-note" class="small accent-text" hidden>Measured on the filtered input; gain and phase divided by the filter's response.</p>
                 <p id="fra-reference-warn" class="small status-error" hidden></p>
                 <div class="buttons">
                     <button id="fra-start" type="button" disabled title="Starts the measurement: plays the stimulus on the output chosen">Run</button>

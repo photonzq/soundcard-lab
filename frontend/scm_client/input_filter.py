@@ -88,17 +88,19 @@ def _fir_gain(taps, f, fs):
 
 
 def gaussian_sigma(fc, fs):
-    """The width (frames) for which the engine's Gaussian FIR is -3 dB at fc; None if it needs more than 255 taps."""
+    """The width (frames) for which the engine's Gaussian FIR is -3 dB at fc; None if none of at most 255 taps is.
+    The width of the continuous Gaussian, fs sqrt(ln 2) / (2 pi fc), is only a start: near half the sample rate the
+    few taps of a narrow Gaussian attenuate less, so the width is found on the taps themselves, from a bracket."""
     target = 10 ** (-3.0103 / 20)
-    sigma0 = fs * math.sqrt(math.log(2.0)) / (2 * math.pi * fc)
-    if 2 * math.ceil(4 * sigma0) + 1 > MAX_TAPS + 8:
-        return None
-    lo, hi = 0.5 * sigma0, 1.5 * sigma0
-    try:
-        s = optimize.brentq(lambda x: _fir_gain(gaussian_taps(x), fc, fs) - target, lo, hi, xtol=1e-12)
-    except ValueError:
-        s = sigma0
-    return s if 2 * math.ceil(4 * s) + 1 <= MAX_TAPS else None
+    gain = lambda x: _fir_gain(gaussian_taps(x), fc, fs) - target
+    s_max = (MAX_TAPS - 1) / 8.0
+    grid = np.geomspace(0.05, s_max, 400)
+    vals = [gain(x) for x in grid]
+    for k in range(len(grid) - 1):
+        if vals[k] > 0 >= vals[k + 1]:  # the first width at which the gain at fc falls below -3 dB
+            s = optimize.brentq(gain, grid[k], grid[k + 1], xtol=1e-12)
+            return s if 2 * math.ceil(4 * s) + 1 <= MAX_TAPS else None
+    return None
 
 
 def step_invariant_bessel(order, fa, fs):
@@ -150,7 +152,7 @@ def design_side(side, s, fs):
         sigma = gaussian_sigma(fc, fs)
         if sigma is None:
             lowest = fs * math.sqrt(math.log(2.0)) / (2 * math.pi * ((MAX_TAPS - 1) / 8.0))
-            return None, 0.0, f"the Gaussian FIR needs a corner of at least {lowest:.0f} Hz at this rate (255 taps)"
+            return None, 0.0, f"the Gaussian FIR needs a corner of at least {math.ceil(lowest)} Hz at this rate (255 taps)"
         return np.zeros((0, 6)), sigma, None
     if not 1 <= order <= MAX_ORDER:
         return None, 0.0, f"the {name} order must be 1 to {MAX_ORDER}"
@@ -257,7 +259,7 @@ def analysis(d, fs, time_responses=True):
     if hp["on"] and lp["on"]:
         f_ref = math.sqrt(hp["corner_hz"] * lp["corner_hz"])
     elif hp["on"]:
-        f_ref = math.sqrt(hp["corner_hz"] * MAX_CORNER_FS * fs)
+        f_ref = 0.499 * fs  # near half the sample rate, where a high-pass made by the bilinear transform has gain 1
     elif lp["on"]:
         f_ref = lp["corner_hz"] / 1000.0  # near dc, where the low-pass's gain is 1
     else:
@@ -265,14 +267,14 @@ def analysis(d, fs, time_responses=True):
     ph = np.unwrap(np.angle(h))
     i_ref = int(np.argmin(np.abs(f - f_ref)))
     ph -= 2 * np.pi * np.round(ph[i_ref] / (2 * np.pi))
-    fd = np.logspace(math.log10(f_lo) - 0.02, math.log10(0.4995 * fs), 20000)
+    fd = np.logspace(math.log10(f_lo) - 0.02, math.log10(0.4995 * fs), 3000)
     phd = np.unwrap(np.angle(response(d, fd, fs)))
     gd = np.interp(f, fd, -np.gradient(phd, 2 * np.pi * fd))
     mag = 20 * np.log10(np.maximum(np.abs(h), 1e-30))
     out = {"f": _sig(f), "mag_db": _sig(mag), "phase_deg": _sig(np.degrees(ph)), "group_delay_s": _sig(gd),
            "f_ref": f_ref}
     # noise bandwidth: the integral of |H|^2 over 0 to fs/2 relative to the passband gain
-    fl = np.linspace(0.0, 0.5 * fs, 1 << 16)[1:]
+    fl = np.linspace(0.0, 0.5 * fs, 1 << 13)[1:]
     g_ref = abs(response(d, [f_ref], fs)[0]) ** 2
     out["enbw_hz"] = float(np.trapezoid(np.abs(response(d, fl, fs)) ** 2, fl) / g_ref) if g_ref > 0 else None
     sf = settle_frames(d["sos"], d["sigma"], d.get("par"))

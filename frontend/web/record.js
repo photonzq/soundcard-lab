@@ -24,6 +24,9 @@
                     <option value="input" selected>Input</option>
                     <option value="output">Output</option>
                     <option value="input,output">Input and output</option>
+                    <option value="filtered">Filtered input</option>
+                    <option value="filtered,output">Filtered input and output</option>
+                    <option value="input,filtered">Input and filtered input</option>
                 </select>
                 <label for="rec-length">Length</label>
                 <select id="rec-length">
@@ -66,7 +69,9 @@
     const fix = (v, d) => v === null || v === undefined ? "-" : Number(v).toFixed(d);
     // a live number in a fixed-width box of the monospaced font, adding no characters (interfaces.md, Section 9)
     const box = (t, w) => `<span class="fw" style="width:${w}ch">${t}</span>`;
-    const STREAM_NAMES = {"input": "input", "output": "output", "input,output": "input and output"};
+    const STREAM_NAMES = {"input": "input", "output": "output", "input,output": "input and output",
+                          "filtered": "filtered input", "filtered,output": "filtered input and output",
+                          "input,filtered": "input and filtered input"};
     const EXPORT_NAMES = {wav: "WAV", h5: "HDF5"};
     // Sizes in decimal units (1 GB = 10^9 bytes), durations in h, min and s.
     const bytes = b => b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` :
