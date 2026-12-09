@@ -2498,8 +2498,12 @@ its generation, `arg1` the frames until it has settled, so that a recording carr
 the filtered stream when bit 16 of `iargs[1]` of code 70 or 73 is set; its result then has `RESF_FILTERED` set. The
 gateway divides such a result by the filter's known response: $H_1$ and $H_2$ by
 $H_\mathrm{response}/H_\mathrm{reference}$ ($H_\mathrm{reference} = 1$ against the generator), the levels of the second
-to fourth harmonics relative to the fundamental by $\lvert H(f)\rvert/\lvert H(kf)\rvert$; THD+N stays as measured,
-since its harmonics are not kept apart.
+to fourth harmonics relative to the fundamental by $\lvert H(f)\rvert/\lvert H(kf)\rvert$, and the THD row follows
+from the corrected second to fourth harmonics, with the fifth, which the result does not keep apart, as measured (the
+same after the calibration's equaliser, Section 22.2). For a result normalized at 1 kHz the correction is taken
+relative to its value at 1 kHz, so that the 1 kHz point stays at 0 dB and 0°. For the swept methods the impulse is
+kept as measured, through the filter, and each gated response is divided by $H_\mathrm{response}/H_\mathrm{reference}$
+as the filter was set for that measurement. `frontend/checks/fra_filtered_check.py` checks the three.
 
 ### 20.5 The gateway and the pages
 

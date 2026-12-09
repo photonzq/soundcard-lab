@@ -162,8 +162,7 @@ section and $10.0\tau$ for four, before the means."""
 STATS = r"""Over the statistics window $W$ (the strip chart's time span), from the newest $m$ outputs,
 $m\le Wf_s/D$:
 $$\bar{X}=\frac{1}{m}\sum_i X_i,\qquad s_X=\sqrt{\frac{1}{m-1}\sum_i\left(X_i-\bar{X}\right)^2},$$
-and the same for $Y$, from the outputs after any ratio. The statistics start again at Clear, and at a Set or Off of any
-demodulator, which may change the output rate. Consecutive outputs are correlated through the filter, so
+and the same for $Y$, from the outputs after any ratio. The statistics start again at Clear, at a Set of the demodulator itself, and when the output rate changes, which a Set or Off of another demodulator can cause. Consecutive outputs are correlated through the filter, so
 $s_X/\sqrt{m}$ understates the uncertainty of the mean unless the outputs lie further apart than the settling time.
 Auto phase adds $\arg(\bar{X}+i\bar{Y})$ to the phase offset, so that the mean phase becomes 0."""
 
@@ -230,7 +229,7 @@ ENTRIES += [
 METERS = r"""Each meter works on every input sample $x[n]$ of its channel (the filtered input when an input filter is
 on). The frequency weightings are filters from the analytic curves of IEC 61672-1 (bilinear transform), set to exactly
 0 dB at 1 kHz: A, C, and Z (no filter). At 48 kHz the A weighting follows its curve within 0.7 dB up to 12.5 kHz and
-falls below it above (−11.8 dB at 20 kHz). The time weightings are
+falls below it above (−11.8 dB at 20 kHz); below a sample rate of 27.1 kHz the pole at 12.2 kHz takes the plain transform, which keeps the filter stable. The time weightings are
 $$P[n]=P[n-1]+k\left(x_w[n]^2-P[n-1]\right),\qquad k=1-e^{-1/(f_s\tau)},$$
 with $\tau$ = 0.125 s (Fast, F) or 1 s (Slow, S), and a level is $L=10\log_{10}(2P)$ dBFS: 0 dBFS for a full-scale sine
 (AES17). The equivalent level and Max (Fast) run since Reset Leq and holds:
@@ -307,7 +306,7 @@ fundamental $A_1$ and its harmonics $A_k$ at $k\varphi$, $k=2,\ldots,K$ with $K=
 $$\mathrm{HD}_k=20\log_{10}\frac{A_k}{A_1}\ \mathrm{dBc},\qquad
 \mathrm{THD}=20\log_{10}\sqrt{\sum_{k=2}^{K}\left(\frac{A_k}{A_1}\right)^2}\ \mathrm{dB},$$
 relative to the response's fundamental. The THD includes the 5th harmonic, which is not drawn, and no noise. Above
-$0.245f_s$ no harmonic lies in band."""
+$0.245f_s$ no harmonic lies in band. On the filtered input the harmonics are corrected for the filter at their own frequencies, and the THD follows from the corrected 2nd to 4th harmonics, with the 5th as measured."""
 
 LEVELDIST = r"""At each level $L_g$ (dBFS peak) the tone plays at $f$; after the settle time a block of the dwell is taken
 from the response input (unfiltered), its mean removed, windowed with the 7-term Blackman-Harris window and transformed.
@@ -329,13 +328,13 @@ over reference. With two inputs $x$ is the recorded reference input; with one, t
 placed on the input's time line by the streams' time stamps, which sets time zero. A periodic excitation is divided as
 one block, not averaged period by period; the harmonics of a logarithmic sweep fall at negative times, outside the
 window. External trigger: with one input the impulse is the recorded response itself from the trigger sample on; with
-two, the division above."""
+two, the division above. On the filtered input the impulse is shown as measured, through the filter; its gated response (Impulse gate) is divided by the filter's response."""
 
 GATE = r"""The gate keeps the impulse from its start to its end (ms on the impulse's time axis), with raised-cosine tapers
 of the given length $T$ at both edges, $w_m=\tfrac{1}{2}-\tfrac{1}{2}\cos(\pi(m+\tfrac{1}{2})/T)$. Its spectrum,
 zero-padded to at least $2n$ samples, is the response shown, $20\log_{10}|H|$ dB, with a frequency resolution of $f_s/n$
 for a gate of $n$ samples. The phase is taken relative to time zero or, with Phase relative to peak, to the impulse's
-peak, which removes the pure delay up to it."""
+peak, which removes the pure delay up to it. On the filtered input the gated response is divided by the filter's response as it was set for the measurement."""
 
 MARGINS_OLD = "The response must not move by 180° or more between neighbouring points.</span>"
 MARGINS_NEW = ("The response must not move by 180° or more between neighbouring points. Each crossing is placed by "
