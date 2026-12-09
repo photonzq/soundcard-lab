@@ -239,6 +239,8 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 40 | `SOURCE_SET` | source number 0 to 7 | as in Section 12, with the details below | `results[0]`: output index at which the change starts, `results[1]`: the amplitude applied, `results[2]`: the multitone's crest factor or the sweep's length in s | Starts the source with a ramp, or replaces the source of that number with a cross-fade |
 | 41 | `SOURCE_OFF` | source number | none | none | Ramps the source out (a sweep finishes the sweep in progress) |
 | 42 | `SOURCE_BURST` | source number | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | none | Gates the source (not a sweep, Section 1) |
+| 44 | `PASS_SET` | none | the pass-through's margin, latency and gain limit (Section 23.2) | none | Sets the pass-through and measures its offset again |
+| 45 | `PASS_STATUS` | 0 or 1 | none | the state, the offset, the latency, the missing frames; the least offset, the headroom and the drift (Section 23.2) | Reads the pass-through's status |
 | 43 | `SOURCE_STATUS` | none | none | `results[0]`: bit $k$ set while source number $k$ plays, `results[1]`: source changes dropped because the generator was full | The command path's query, so that a client sees a sweep played once end by itself |
 | 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). Leaving an endpoint whose enhancements the engine switched off puts them back first |
 | 61 | `SYSFX_DISABLE` | none (the engine's input) | `iargs[0]` = 1: the user agreed to this change (Section 17.3) | `results[0]`: the endpoint's value afterwards (1 disabled, 0 enabled, $-1$ not set) | Switches the device's enhancements off and reopens the input; puts them back at once if the reopened stream still lists an effect (`result_code` 9). Refused without consent (7) or when the write is refused (8) |
@@ -408,7 +410,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `scope`, further fields | `trigger` (`edge`, `window`, `pulse` or `generator`), `slope` may also be `either`, `hysteresis` (FS), `low` and `high` (the window, FS), `window_when` (`exit` or `enter`), `pulse_negative` (true or false), `pulse_condition` (`shorter`, `longer`, `inside` or `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3), `gen_phase_deg` (the trigger phase in degrees), `delta` (the offset $\Delta$ in frames, code 35; it sets the gateway's one offset, the `delta` record of the state, as set by hand). With the engine's results, `action` `single` in free-running mode takes the first trace and then stops the scope |
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 to 50) |
-| `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone` or `mls`), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
+| `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone`, `mls`, or `pass` and `control` with the fields of Section 23.5), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
 | `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `out_scope`, `out_spectrum`, `lockin`, `meters` and `impedance` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the recording starts), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
@@ -1333,7 +1335,7 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 
 | Code | Name | Arguments | Effect |
 |---|---|---|---|
-| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$) or order, `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs, or through a table written beforehand (later) | Starts the source with a ramp, or replaces it with a cross-fade |
+| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence, 11 pass-through and 12 control output with the arguments of Section 23.1) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$) or order, `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs, or through a table written beforehand (later) | Starts the source with a ramp, or replaces it with a cross-fade |
 | 41 | `SOURCE_OFF` | none | Ramps the source out |
 | 42 | `SOURCE_BURST` | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | Gates the source |
 
@@ -2736,6 +2738,128 @@ the engine; `calibration_page_check.js`; and live: the scale at two Windows volu
 of an output calibrated with a DMM and read back through the input.
 
 As built: `calibration_check.py` (the calculations), `calibration_gateway_check.py` (the gateway's actions, the equaliser loaded with the input filter, the FRA and lock-in factors, `filter.compensation`, the volume warning, the files), `calibration_export_check.py` (the exports), `calibration_page_check.js` (the Calibration page), `lockin_units_check.js` and the units checks added to `page_logic_check.js`, `meters_page_check.js`, `generator_page_check.js` and `fra_math_check.js`; live, `volume_live_check.py` and `calibration_end_to_end_check.py` (the chain of Eq. (77) with stand-in DMM readings through the speaker and the microphone, the spectrum's CSV in dBV, the equaliser in the engine against SciPy, the page). The scale at two Windows volume settings needs a change of a system setting and a real DMM for the chain; both wait for the user.
+
+## 23. The pass-through and the control outputs
+
+The pass-through plays input frames on the outputs while the program runs, and a control output plays a value of the
+lock-in or of the feedback controller as an output level (framework plan, Section 30, with the decisions of its Table
+60). Both are sources of the generator, started, changed and stopped with codes 40 and 41 like the others, so their
+ramps, cross-fades, channel masks and the level limit are those of every source; code 44 sets the pass-through's
+settings and code 45 reads its status. The engine's parts are `engine/src/passthrough.h` and `.cpp`, the two source
+kinds in `generator.h` and `gen_commands.h`, and `control_block` in `output.cpp`.
+
+### 23.1 The sources: code 40, kinds 11 and 12
+
+| Kind | `iargs[0]` | `iargs[1]` | `iargs[2]` | `args[0]` | `args[1]` | `args[5]` |
+|---|---|---|---|---|---|---|
+| 11, pass-through | 11 + 256 × ring (0 the filtered ring, 1 the raw ring) | output channel mask | input channel (0-based) | not used | gain (linear) | ramp (s; 0 the queue's ramp; less than 0 none) |
+| 12, control output | 12 + 256 × quantity (0 X, 1 Y, 2 R, 3 the phase, 4 the controller's actuator value) | output channel mask | fast demodulator (0 or 1) | offset (FS) | scale (FS per unit) | ramp, as for kind 11 |
+
+A pass-through source is refused (`result_code` 3, the reason in `reply`) without an input stream ("no input stream"),
+for an input channel the input does not have, when the input's and the output's sample rates differ, for a gain above
+the gain limit of code 44 ("gain above the gain limit"), for a gain between 0 and $-60$ dB ("gain below -60 dB"), and
+for a ring other than 0 or 1. A gain of 0 plays nothing. The gain is not held at the level limit as a level is (Section
+5); the output is. A control output is refused for a quantity above 4, a demodulator other than 0 or 1, or a scale or
+offset that is not a number. `results[1]` of the reply is the gain or the scale.
+
+A pass-through source plays output frame $n$ as the gain times input frame $n - L$ of its channel, with one offset $L$
+for all such sources (framework plan, Eq. 84). The filtered ring is the one the Filters page and the calibration's
+equaliser write (Section 20); without a filtered stream the raw ring is read. A control output plays
+$y = \mathrm{scale} \cdot x + \mathrm{offset}$ in FS, with $x$ the newest value of the fast demodulator (X, Y and R in
+FS rms, the phase in rad, Section 16.6) or the controller's actuator value in its own units (a tone's amplitude in FS
+peak, its phase in rad or its frequency in Hz). The render thread takes the value at every block and the output moves
+from the last value to the new one in a straight line over the block; a value that is not valid (the demodulator off
+or not settled, the controller off or not started) keeps the last one, and a control output plays nothing until a
+first value comes. Almost every interface couples its outputs through a capacitor, so a value that changes slowly
+reaches the jack only as its changes; a control output needs an output coupled down to DC.
+
+### 23.2 The settings and the status: codes 44 and 45
+
+| Code | Name | Arguments | Results | Effect |
+|---|---|---|---|---|
+| 44 | `PASS_SET` | `args[0]` margin $T_m$ (s, above 0 and at most 0.05), `args[1]` latency (s; 0: the least the interface allows plus the margin; otherwise the latency $D/f_s$ from input jack to output jack, at most half the input ring), `args[2]` gain limit (dB, $-60$ to 40) | none | The settings; the engine measures the offset again (the sources play silence for one second). The gain limit holds for pass-through sources started after it. The engine starts with 2 ms, 0 and 0 dB |
+| 45 | `PASS_STATUS` | target 0 or 1 | target 0: `results[0]` the state (0 off, 1 measuring, 2 playing, 3 refused, 4 no input, 5 the rates differ), `results[1]` $L$ (frames), `results[2]` $D = L + \Delta$ (frames, with the $\Delta$ of code 35), `results[3]` missing frames played as silence since $L$ was chosen; target 1: `results[0]` the least offset measured (frames), `results[1]` the headroom (frames), `results[2]` its smallest value since $L$ was chosen, `results[3]` the drift (frames) | Reads the status the render thread published at its last block; "status busy, ask again" (`result_code` 4) if no consistent copy was had |
+
+A latency set by the user gives $L = \mathrm{round}(\mathrm{latency} \cdot f_s - \Delta)$ with the $\Delta$ of code
+35, and a new $\Delta$ sets it again; it is refused (state 3, silence) if $L$ is below the least offset plus the
+margin. Without a measured $\Delta$ (code 35 never sent, so $\Delta = 0$), $D$ leaves out the latency of the converters
+and the drivers, up to 32 ms on this computer (Section 30.7 of the plan).
+
+### 23.3 The events
+
+| Code | Name | `index` | `arg0` | `arg1` | `text` |
+|---|---|---|---|---|---|
+| 21 | `EV_PASS_OFFSET` | output index of the block at which $L$ was chosen | $L$ (frames, signed 64-bit) | the least offset (frames, signed) | `playing`, or `refused` |
+| 22 | `EV_PASS_MISSING` | the first output index of a run of missing frames | frames of the run in this block | the first input index of the run | none |
+| 23 | `EV_PASS_DRIFT` | output index | the drift (frames, signed) | $L$ | `drift` |
+
+A run of missing frames that goes on into the next block gives no second event; the status counts every frame.
+`EV_PASS_DRIFT` comes once per choice of $L$.
+
+### 23.4 What the engine does
+
+**The offset.** When a pass-through source first plays on an input, and again after code 44, a new input stream or a
+new output session, the render thread measures for one second the largest value of $n_0 + B - w_\mathrm{in}$ over its
+blocks of $B$ frames from $n_0$, with $w_\mathrm{in}$ the input's write count: the least $L$ for which the frames are
+there. It then sets $L$ to that value plus $T_m f_s$ (or to the latency set) and writes `EV_PASS_OFFSET`; the gate
+ramps in over $R$ frames. $L$ is kept while the input and the settings stay, also when every pass-through source is
+switched off and one is started again.
+
+**Missing frames.** At each block the render thread copies, with the lossy reader (Eq. 7 of the plan), the frames
+$n_0 - L$ to $n_0 - L + B - 1$ of each ring a source reads, plus up to $R$ frames beyond, where
+$R = \min(T_m f_s, \text{the generator's ramp})$. A frame is missing if it has not been written yet, was overwritten,
+lies in a gap or silent record, or is the first frame after a break (a discontinuity, a new session, or a change of the
+input filter in the filtered ring). Missing frames play as silence; the gate falls over the $R$ frames before them as
+far as the lookahead shows them, and rises over the $R$ frames after them, with the weight
+$w(d) = \tfrac{1}{2} - \tfrac{1}{2}\cos(\pi (d + \tfrac{1}{2})/R)$ for a frame $d$ frames from the nearest missing
+one. A frame that has not been written cannot be seen ahead, so a late capture thread gives a ramp after its gap and a
+step at its start.
+
+**The clocks.** The headroom $w_\mathrm{in} + L - (n_0 + B)$ is how far the input is ahead of what the block needs. Its
+smallest value in each second of output is compared with that of the first second after $L$ was chosen: on one clock
+the two agree within a frame whatever the packets' jitter, while an input and an output on different clocks move it
+steadily (about one frame a second for 20 ppm at 48 kHz). The difference is the drift of code 45; one beyond the margin
+gives `EV_PASS_DRIFT`.
+
+**Threads.** The input reaches the render thread as a pointer that the main thread exchanges: before the input is
+reopened or closed, the main thread takes it back and waits until the render thread has finished a block without it
+(at most 1 s; if it has not, the buffers are kept rather than freed). Settings come from the command thread under a
+sequence count. Nothing in the render thread allocates, waits or takes a lock.
+
+### 23.5 The gateway
+
+The page's `source` message (Section 9) takes the kinds `pass` and `control` with the fields `sub` (the ring or the
+quantity), `input` (0-based input channel), `gain_db`, `demod`, `scale` and `offset`; the gateway sends code 40 with
+the gain $10^{\mathrm{gain\_db}/20}$. The message `{"type": "passthrough", "margin_ms", "latency_ms", "gain_limit_db"}`
+sends code 44; a refusal keeps the settings before it, and the reply goes to the page as `passthrough.message`. The
+gateway sends the settings again to an engine it finds, if they differ from the engine's defaults. While a pass-through
+source plays it reads code 45 (targets 0 and 1) once a second. The state message carries `passthrough` with the
+settings, `state` (the names of code 45), `L`, `D`, `latency_now_ms` ($D/f_s$ in ms), `least`, `headroom_ms`,
+`headroom_min_ms`, `drift`, `missing`, `delta_measured` (whether $\Delta$ was measured, Section 8) and `acoustic`: true
+when the input's endpoint name contains "microphone" and the output's "speaker", a rule from the names only, for the
+warning that the pass-through can howl through the air.
+
+### 23.6 The Generator page
+
+The source dialog has the kinds "Pass-through of an input" and "Control output". For a pass-through: Input, Signal
+(filtered or raw), Gain (dB) and Ramp, and a box with Margin (0.5, 1, 2 or 5 ms), Latency (ms, 0: the least), Gain
+limit (dB), the button "Set the pass-through" and the status line (latency, $L$, headroom and its smallest value, drift,
+missing frames), and the warning "Microphone and loudspeaker: the pass-through can howl." when `acoustic` is true. For a
+control output: Value (X, Y, R, the phase or the controller's output), Fast demodulator, Scale (FS per unit), Offset
+(FS) and Ramp. The explanations sit behind information icons.
+
+### 23.7 Checks
+
+`engine_diagnostics/pass_checks.cpp`: a software loopback in memory with the render path, checking the least offset and
+$L$, silence while measuring, the output equal to the gain times the input $L$ frames earlier to the bit, the ramp-in,
+a gap and a break (silence on their frames, raised-cosine ramps either side, one event at the right index), a late
+capture (the frames not written counted as missing), a latency set and refused, rates that differ, a drifting clock (one
+event) and jitter on one clock (none), the hand-over of the input, the control values (linear over a block, held when
+not valid, X, Y, R and the phase), and the refusals of code 40. `frontend/checks/passthrough_gateway_check.py`: the
+gateway's commands and status without an engine. `passthrough_render_check.py`: the dialog in a headless Edge with a
+fresh profile. `passthrough_live_check.py`: the engine on the interface, playing input 1 on the outputs at $-20$ dB,
+checking the state, $L$, no missing frames, no drift, the output against the input frame by frame, and measuring
+$\Delta$ from a noise burst for $D = L + \Delta$.
 
 ## 24. The scope's persistence
 
