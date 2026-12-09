@@ -3919,10 +3919,23 @@ $$
 At 48 kHz with $N = 8192$ and $B = 512$ that is $10 \times 10 + 8 \times 16 = 228$ operations, 22 million per second
 for two channels, with a resolution of 5.86 Hz; at 192 kHz with $N = 32768$ and $B = 1024$, 366 operations and 141
 million per second at the same resolution. The filtered ring then lags the raw ring by one block, 10.7 ms and 5.3 ms in
-these cases. The other way fits second-order sections to the curve and loads them into the input filter's existing
-64-bit sections: no new engine code and no block's lag, but a fit whose residual must be shown and that may not
-converge for an arbitrary curve. Minimum phase corrects the phase of a minimum-phase response along with its
-magnitude; a curve whose file gives a phase can instead be used as measured (Section 29.7). Beyond the curve's own range,
+these cases.
+
+The other way needs no FIR at all: an IIR equaliser filter, a cascade of second-order IIR sections (biquads, two poles
+and two zeros each) of the kinds a parametric equaliser uses, peaking sections and low and high shelves. The gateway
+chooses each one's centre frequency, gain and width by least squares, so that the equaliser's digital response matches
+the target $-20 \log_{10} |C_n(f)|$ on a log-frequency grid, and loads the result into the input filter's existing
+64-bit sections of Section 27, which the engine already runs. Each biquad costs nine operations per frame, the five
+multiplications and four additions of Eq. (60), so ten cost 90, with no block's lag, since every frame is filtered as
+it arrives. Its resolution does not depend on a length: a shelf at 20 Hz costs as much at 192 kHz as one at 2 kHz,
+where the FIR needs 32768 taps for 5.86 Hz, and the 64-bit coefficients keep such low corners exact (Section 27.4).
+Peaking and shelving biquads have their zeros inside the unit circle as well as their poles, so the equaliser is
+minimum phase, as the FIR is. What it cannot promise is accuracy for every curve: a smooth curve, such as a
+microphone's or an interface's roll-off, needs a handful of biquads, a curve with fine ripple needs many, and the
+least squares may stop short of the tolerance, so the gateway shows the equaliser's remaining error against the target
+before it loads the biquads. Minimum phase, in either way, corrects the phase of a minimum-phase response along with
+its magnitude. A curve whose file gives a phase can instead be used as measured, which only the FIR can do, since such
+a phase is in general not minimum phase (Section 29.7). Beyond the curve's own range,
 and where it would boost by more than a limit, the compensation needs a rule, since boosting where the interface or
 the microphone has rolled off raises noise (Section 29.7).
 
@@ -3995,8 +4008,8 @@ compensation's slot and commands) and the gateway's messages once Table 56 is se
 
 | Decision | Cases | Consequence |
 |---|---|---|
-| How the engine realises the compensation | A minimum-phase FIR by partitioned convolution (suggested) | Follows any curve within $f_s/N$; new engine code; the filtered ring lags by one block (Eq. 81) |
-| | Fitted second-order sections in the input filter's stage | No new engine code and no lag; a fit residual to show; may not converge for some curves |
+| How the engine realises the compensation | A minimum-phase FIR by partitioned convolution (suggested) | Follows any curve within $f_s/N$, and can use a file's own phase; new engine code; the filtered ring lags by one block (Eq. 81) |
+| | An IIR equaliser filter: peaking and shelving biquads whose settings the gateway chooses by least squares, run in the input filter's 64-bit stage | No new engine code, no lag, nine operations per biquad and frame at any resolution; minimum phase; its remaining error shown, since a curve with fine ripple needs many biquads or misses the tolerance |
 | Where it acts | Ahead of the filtered ring, raw readers corrected at their frequencies (Figure 59, suggested) | Scope, meters, spectra, FRA and lock-in agree; the recorder stays raw |
 | | Spectra and FRA results only (Figure 60) | Simpler; the scope, meters and recordings uncorrected |
 | Phase | Minimum phase from the magnitude | Corrects minimum-phase responses in phase too |
