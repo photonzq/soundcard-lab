@@ -1182,10 +1182,9 @@ function showReadout(m) {
     $("avg-hold").textContent = lastHold ? "Continue averaging" : "Stop averaging";
     $("avg-hold").hidden = !!m.complete;  // a complete average takes no more segments: only Restart applies
     let ci = "";
-    const nSeg = m.segments, nTarget = m.target;
-    // Equivalent number of averages: the linear mean of n segments; an exponential average of time constant N
-    // settles at 2N - 1. The uncorrelated part falls as 1 / sqrt(m), 5 dB per tenfold more segments.
-    const mEq = sp.average === "none" ? 1 : (sp.average === "exponential" && nSeg > nTarget ? 2 * nTarget - 1 : nSeg);
+    const nSeg = m.segments;
+    // The uncorrelated cross-spectrum falls as 1 / sqrt(mEq), 5 dB per tenfold more independent averages.
+    const mEq = m.equivalent_segments > 0 ? m.equivalent_segments : nSeg;
     if (sp.cross !== "off" && nSeg > 0) {
         ci = `Cross-spectrum of channels ${sp.pair[0] + 1} and ${sp.pair[1] + 1} (${sp.cross === "real" ? "real part" : "magnitude"}): ` +
              `noise the two channels do not share is about ${fnum(5 * Math.log10(mEq), 2, 1, false)} dB below one channel's ` +

@@ -481,6 +481,16 @@ class Spectrum:
         return self.mode == "linear" and self.target > 0 and self.segments >= self.target
 
     @property
+    def equivalent_segments(self):
+        """Equivalent count of independent segments, including the exponential average's startup."""
+        m, n = self.segments, self.target
+        if self.mode != "exponential" or n <= 0 or m <= n:
+            return float(m)
+        a = 1.0 / n
+        steady = a / (2.0 - a)
+        return 1.0 / (steady + (a - steady) * (1.0 - a) ** (2 * (m - n)))
+
+    @property
     def data_seconds(self):
         """Length of continuous data the averaged segments span (without breaks)."""
         return 0.0 if self.segments == 0 else ((self.segments - 1) * self.hop + self.nfft) / self.rate

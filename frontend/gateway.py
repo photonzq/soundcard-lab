@@ -783,7 +783,7 @@ class Gateway:
         if p is None:
             return None
         info = {"segments": sp.segments, "target": sp.target, "complete": sp.complete, "hold": sp.hold,
-                "data_seconds": sp.data_seconds, "equivalent_segments": float(sp.segments)}
+                "data_seconds": sp.data_seconds, "equivalent_segments": sp.equivalent_segments}
         return p, sp.nfft, float(sp.enbw_bins), LOBE_HALF_WIDTH[sp.window_kind], float(sp.rate), info
 
     def _trace_frames(self):

@@ -669,6 +669,30 @@ static void check_fra() {
     check("stepped sine: |H| = Y / X", std::hypot(sp.h_re, sp.h_im), a1 / 0.5, 1e-5);
     check("stepped sine: 2nd harmonic / fundamental", sp.harmonic[0], a2 / a1, 1e-5);
     check("stepped sine: 3rd harmonic / fundamental", sp.harmonic[1], a3 / a1, 1e-5);
+
+    // The image of a 23,998 Hz tone in a 48 kHz stream lies 4 Hz from DC after mixing.
+    const uint32_t near_frames = kFs / 20;
+    const uint64_t near_step = nco_step(kFs / 2.0 - 2.0, kFs);
+    for (uint32_t i = 0; i < near_frames; ++i) {
+        const double phi = nco_radians(i * near_step);
+        xs[i] = static_cast<float>(0.5 * std::sin(phi));
+        ys[i] = static_cast<float>(0.5 * std::cos(phi));
+    }
+    SteppedPair pair{};
+    check("stepped sine near Nyquist: pair usable",
+          fra_stepped_pair(xs.data(), ys.data(), 1, near_frames, near_step, &pair), 1, 0);
+    const std::complex<double> quadrature(0.0, 1.0);
+    check("stepped sine near Nyquist: H1 agrees with +90 degrees", std::abs(pair.h1 - quadrature), 0, 1e-5);
+    check("stepped sine near Nyquist: H2 agrees with +90 degrees", std::abs(pair.h2 - quadrature), 0, 1e-5);
+    check("stepped sine near Nyquist: coherence", pair.coherence, 1, 1e-10);
+    SteppedPoint single{};
+    check("stepped sine near Nyquist: single channel usable",
+          fra_stepped_point(nullptr, 0, ys.data(), 1, 0, near_frames, 0, 0, near_step, 0.5, 0, near_frames, 1, &single),
+          1, 0);
+    check("stepped sine near Nyquist: single channel agrees with +90 degrees",
+          std::abs(std::complex<double>(single.h_re, single.h_im) - quadrature), 0, 1e-5);
+    check("stepped sine at Nyquist: paired quadratures unresolved",
+          fra_stepped_pair(ys.data(), ys.data(), 1, near_frames, uint64_t{1} << 63, &pair), 0, 0);
 }
 
 // ---- precision of the generator, and the high-dynamic-range window -------------------------------------------------
@@ -851,11 +875,16 @@ static void check_spectrum_requests() {
         Welch w;
         WelchConfig cfg = {256, 256, 1, WIN_HANN, static_cast<double>(kFs), true, AVG_EXPONENTIAL, 4};
         welch_init(&w, &cfg);
-        std::vector<float> x(256 * 10, 0.1f);
+        std::vector<float> x(256 * 128, 0.1f);
         welch_feed(&w, x.data(), 256 * 3, 0);
         check("exponential average, N = 4, after 3 segments: equivalent count", welch_equivalent_segments(&w), 3, 0);
-        welch_feed(&w, x.data(), 256 * 7, 256 * 3);
-        check("exponential average, N = 4, settled: equivalent count 2N - 1", welch_equivalent_segments(&w), 7, 0);
+        welch_feed(&w, x.data(), 256, 256 * 3);
+        check("exponential average, N = 4, at the end of the arithmetic mean", welch_equivalent_segments(&w), 4, 0);
+        welch_feed(&w, x.data(), 256, 256 * 4);
+        // Four weights of 3/16 and one of 1/4.
+        check("exponential average, N = 4, first EMA update", welch_equivalent_segments(&w), 64.0 / 13.0, 1e-12);
+        welch_feed(&w, x.data(), 256 * 123, 256 * 5);
+        check("exponential average, N = 4, approaches 2N - 1", welch_equivalent_segments(&w), 7, 1e-12);
         welch_free(&w);
     }
 }
@@ -1333,6 +1362,17 @@ static void check_feedback() {
         ctl_latest(ctl, &st, &got);
         check("controller: with limits that hold the present value it starts (flag 32 gone)",
               static_cast<double>(st.flags & 32u), 0.0, 0.0);
+        const double held = g->src[src].amplitude;
+        f->out[0].valid = false;
+        ctl_render(ctl, g, 10 * kFs + 5280, 480);
+        check("controller: invalid observation holds the actuator", g->src[src].amplitude, held, 0);
+        f->out[0] = {12 * kFs, 0, 0, true, 0};
+        ctl_render(ctl, g, 10 * kFs + 5760, 480);
+        check("controller: recovery does not integrate the gap", g->src[src].amplitude, held, 0);
+        f->out[0].index += 480;
+        ctl_render(ctl, g, 10 * kFs + 6240, 480);
+        check("controller: the next valid sample integrates its own interval",
+              g->src[src].amplitude, held + cc.ki * setpoint * 480 / kFs, 1e-12);
         gen_commands_free(q);
         delete q;
         gen_free(g);
@@ -1703,6 +1743,16 @@ static void check_named_refusals() {
     c.ref = REF_OSCILLATOR;
     c.freq = 1000.0;
     check("demodulator: valid settings give no reason (1 = none)", lockin_demod_problem(&k, 0, &c) ? 0.0 : 1.0, 1.0, 0.0);
+    double long_enbw = 0.0;
+    lockin_chain_figures(kFs, 1, 1, 10000.0, 480, 2, &long_enbw, nullptr);
+    check("lock-in: ENBW of a very long pole followed by the output means", long_enbw, 2.499998833337367e-5, 1e-10);
+    DemodConfig aliased = c;
+    aliased.freq = kFs / 2.0;
+    check("demodulator: exactly Nyquist refused", says(lockin_demod_problem(&k, 0, &aliased), "Nyquist"), 1, 0);
+    aliased.freq = kFs / 4.0;
+    aliased.harmonic = 3;
+    check("demodulator: an oscillator harmonic above Nyquist refused",
+          says(lockin_demod_problem(&k, 0, &aliased), "Nyquist"), 1, 0);
     DemodConfig bad = c;
     bad.a = 5;
     check("demodulator: channel A named (1 = yes)", says(lockin_demod_problem(&k, 0, &bad), "channel A") ? 1.0 : 0.0, 1.0, 0.0);

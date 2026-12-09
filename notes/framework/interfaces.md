@@ -1196,10 +1196,10 @@ $-92$ dB. The averages:
 | Peak hold | 2 | The largest value of each bin since the last clear |
 | Latest | 3 | The latest segment only |
 
-**The equivalent count.** The result's `equivalent_segments` is the number of segments a linear mean would need for
-the same scatter: the count itself for the linear mean; for the exponential average the count while fewer than $N$
-segments have come, and then $2N - 1$, because weighting independent segment estimates of variance $\sigma^2$ by
-$\alpha = 1/N$ settles at the variance $\alpha\sigma^2/(2 - \alpha) = \sigma^2/(2N - 1)$.
+**The equivalent count.** The result's `equivalent_segments` is the number of independent segments a linear mean
+would need for the same scatter. The first $N$ segments have equal weights in either mean. After that, each
+exponential update scales the sum of squared weights $q$ by $(1-\alpha)^2$ and adds $\alpha^2$, where $\alpha=1/N$.
+The equivalent count $1/q$ starts at $N$ and approaches $2N-1$. This estimate omits correlations due to overlap.
 
 **Holding.** A held average keeps forming segments on the hop grid but adds none, and its last result stays
 published with flag bit 6; continuing adds again. "Until stopped" is the linear average with $N = 0$, held and
@@ -1500,9 +1500,8 @@ variance $\sigma^2$ settles at the variance
 
 $$\sigma_\infty^2 = \frac{\alpha}{2 - \alpha}\,\sigma^2 = \frac{1/N}{2 - 1/N}\,\sigma^2 = \frac{\sigma^2}{2N - 1},$$
 
-the variance of a linear mean of $m = 2N - 1$ segments; while fewer than $N$ segments have come it is the linear mean
-of those. Requested: the same statement next to `AVG_EXPONENTIAL` in `spectrum.h` and in Section 11.2, so that the
-engine's readers and the page agree.
+the variance of a linear mean of $m = 2N - 1$ segments. Between the arithmetic mean of the first $N$ segments and
+steady state, the page uses the equivalent count published by the engine or the gateway, as described in Section 11.2.
 
 ### 14.6 On the front end's side
 

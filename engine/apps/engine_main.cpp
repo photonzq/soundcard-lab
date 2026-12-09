@@ -1257,20 +1257,20 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, "means must be 1 or 2");
                     break;
                 }
-                if (means != 0.0) {
+                const char* problem = lockin_demod_problem(live_lockin(&live), j, &c);
+                if (!problem && means != 0.0) {
                     lockin_set_means(live_lockin(&live), static_cast<uint32_t>(means));
                     lockin_means_keep = static_cast<uint32_t>(means);
                 }
-                if (r->args[3] > 0.0) lockin_set_rate(live_lockin(&live), r->args[3]);
+                if (!problem && r->args[3] > 0.0) lockin_set_rate(live_lockin(&live), r->args[3]);
                 double enbw = 0.0, settle = 0.0;
-                if (!lockin_set_demod(live_lockin(&live), j, &c, &enbw, &settle)) {
+                if (problem || !lockin_set_demod(live_lockin(&live), j, &c, &enbw, &settle)) {
                     DETAIL("requested: demodulator %u, input %s, channels A %u and B %u, reference %u (number %u), "
                            "frequency %g Hz, harmonic %u, poles %u, tau %g s, periods %u, ratio to %d; the input "
                            "stream has %u channels", j, c.input == LI_DIFFERENCE ? "difference" : "one channel", c.a,
                            c.b, static_cast<unsigned>(c.ref), ref_number, c.freq, c.harmonic, c.poles, c.tau,
                            c.sync_periods, c.ratio_to, live_lockin(&live)->channels);
-                    fail(r, &status, 3, lockin_demod_problem(live_lockin(&live), j, &c) ? lockin_demod_problem(live_lockin(&live), j, &c)
-                                                                         : "demodulator settings out of range");
+                    fail(r, &status, 3, problem ? problem : "demodulator settings out of range");
                     break;
                 }
                 if (r->args[3] > 0.0 && std::fabs(lockin_rate(live_lockin(&live)) - r->args[3]) > 1e-9)

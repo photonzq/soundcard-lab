@@ -229,8 +229,12 @@ double welch_enbw_bins(const Welch* s) { return s->cfg.nfft * s->sum_w2 / (s->su
 
 double welch_equivalent_segments(const Welch* s) {
     const uint64_t m = s->segments, N = s->cfg.average_count;
-    if (s->cfg.average == AVG_EXPONENTIAL && N > 0 && m >= N) return 2.0 * N - 1.0;
-    return static_cast<double>(m);
+    if (s->cfg.average != AVG_EXPONENTIAL || N == 0 || m <= N) return static_cast<double>(m);
+    const double a = 1.0 / N, steady = a / (2.0 - a);
+    // Each EMA update scales the previous squared-weight sum by (1-a)^2 and adds a^2.
+    // It starts at 1/N after the initial arithmetic mean of N segments.
+    const double remaining = std::pow(1.0 - a, 2.0 * static_cast<double>(m - N));
+    return 1.0 / (steady + (a - steady) * remaining);
 }
 
 void welch_hold(Welch* s, bool held) { s->held = held; }

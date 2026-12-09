@@ -70,12 +70,13 @@ static double chain_step(double fs, double T, uint32_t n, double tau, uint32_t D
 // frames (D > 1). Composite Simpson's rule between the zeros of the fastest factor, and on a geometric grid around the
 // sections' corner below them, so that a narrow filter is resolved too.
 static double band_power(double fs, uint64_t L, uint32_t n, double tau, uint32_t D, uint32_t K) {
-    const double a = n ? 1.0 - std::exp(-1.0 / (fs * tau)) : 0.0, b = 1.0 - a;
+    const double a = n ? -std::expm1(-1.0 / (fs * tau)) : 0.0, b = 1.0 - a;
     const bool rect = L > 1, means = D > 1 && K > 0;
     auto power = [&](double f) {
         const double w = 2.0 * kPi * f / fs, s = std::sin(0.5 * w);
         double v = 1.0;
-        if (n) v *= std::pow(a * a / (1.0 - 2.0 * b * std::cos(w) + b * b), static_cast<double>(n));
+        // |1 - b exp(-i w)|^2 = (1-b)^2 + 4 b sin^2(w/2), avoiding cancellation near DC.
+        if (n) v *= std::pow(a * a / (a * a + 4.0 * b * s * s), static_cast<double>(n));
         if (rect && s != 0.0) {
             const double r = std::sin(0.5 * w * static_cast<double>(L)) / (static_cast<double>(L) * s);
             v *= r * r;
@@ -306,6 +307,8 @@ const char* lockin_demod_problem(const LockinBank* k, uint32_t j, const DemodCon
     if (c->ref > REF_PLL) return "reference kind out of range";
     if (c->ref == REF_PLL && c->pll >= kMaxPlls) return "no such PLL for the reference";
     if (c->ref == REF_OSCILLATOR && !(c->freq > 0.0)) return "oscillator Hz must be above 0";
+    if (c->ref == REF_OSCILLATOR && !(c->freq * c->harmonic < 0.5 * k->fs))
+        return "oscillator harmonic must be below Nyquist";
     if (c->ratio_to >= 0 && static_cast<uint32_t>(c->ratio_to) == j) return "ratio to itself not allowed";
     if (c->ratio_to >= 0 && static_cast<uint32_t>(c->ratio_to) >= kMaxDemods) return "no such demodulator for ratio";
     return nullptr;
@@ -337,7 +340,7 @@ bool lockin_set_demod(LockinBank* k, uint32_t j, const DemodConfig* c, double* e
         d->sbuf = static_cast<double*>(std::calloc(2 * static_cast<size_t>(d->L), sizeof(double)));
         if (!d->sbuf) return d->enabled = false;
     } else {
-        d->alpha = 1.0 - std::exp(-1.0 / (k->fs * c->tau));
+        d->alpha = -std::expm1(-1.0 / (k->fs * c->tau));
     }
     choose_D(k);  // also the figures of every demodulator, this one's with the bank's means
     reset_demod(d, k->next_index);
