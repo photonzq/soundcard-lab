@@ -244,6 +244,124 @@ def fixtures():
     dw.save(str((FIG / "impedance_fixtures").with_suffix(".pdf")))
 
 
+# ---- the two modes in detail, with their parasitic elements ----------------------------------------------------------
+
+GREY = "#6F6F6F"
+
+
+def fixtures_detail():
+    """Series mode (low impedances) and shunt mode (high impedances), each with the elements the calibration solves
+    for drawn in grey: the output's resistance, input 2's impedance with its cable, the stray across the clips and the
+    lead in series with the device. Both input probes sense at the clips."""
+    schemdraw.config(fontsize=8, font="Arial", lw=1.0, unit=2.0)
+    dw = schemdraw.Drawing(show=False)
+
+    def title(x, text):
+        dw.add(elm.Label().at((x, 6.4)).label(text, halign="left", valign="bottom"))
+
+    def probe(at, text, up=1.0):
+        dw.add(elm.Line().at(at).up(up))
+        dw.add(elm.Dot(open=True).label(text, loc="top"))
+
+    for x, text in ((-0.6, "(a) Series mode, for low impedances"), (10.4, "(b) Shunt mode, for high impedances")):
+        title(x, text)
+
+    # (a) output, R, then the device to ground; input 2 at the high clip
+    src = dw.add(elm.SourceSin().at((0, 0)).up())
+    dw.add(elm.Ground().at(src.start))
+    dw.add(elm.Line().at(src.end).up(1.0))
+    dw.add(elm.Resistor().right(2.0).color(GREY).label("$R_\\mathrm{out}$", color=GREY))
+    a = dw.add(elm.Dot())
+    dw.add(elm.Resistor().right().label("$R$"))
+    b = dw.add(elm.Dot())
+    dw.add(elm.Line().right(2.2))
+    cp = dw.add(elm.Dot(open=True).label("clip +", loc="top"))
+    dw.add(elm.RBox().down(2.4).label("$Z$", loc="bottom"))
+    cm = dw.add(elm.Dot(open=True).label("clip -", loc="left"))
+    dw.add(elm.Resistor().down(1.2).color(GREY).label("$Z_L$", loc="bottom", color=GREY))
+    dw.add(elm.Ground())
+    # the stray across the clips, dashed
+    dw.add(elm.Line().at(cp.center).right(1.4).color(GREY).linestyle("--"))
+    dw.add(elm.Capacitor().down(2.4).color(GREY).linestyle("--").label("$C_p$", loc="bottom", color=GREY))
+    dw.add(elm.Line().left(1.4).color(GREY).linestyle("--"))
+    # input 2 with its cable, from the high clip's node to ground
+    dw.add(elm.Line().at(b.center).down(0.6).color(GREY))
+    dw.add(elm.RBox().down(2.4).color(GREY).label("$Z_\\mathrm{in2}$", loc="top", color=GREY))
+    dw.add(elm.Ground())
+    probe(a.center, "input 1: $U_1$")
+    probe(b.center, "input 2: $U_2$")
+
+    # (b) output, then the device, then R to ground; input 1 at the high clip, input 2 at the low clip
+    x0 = 11.0
+    src = dw.add(elm.SourceSin().at((x0, 0)).up())
+    dw.add(elm.Ground().at(src.start))
+    dw.add(elm.Line().at(src.end).up(1.0))
+    dw.add(elm.Resistor().right(2.0).color(GREY).label("$R_\\mathrm{out}$", color=GREY))
+    a = dw.add(elm.Dot())
+    dw.add(elm.Line().right(0.6))
+    cp = dw.add(elm.Dot(open=True).label("clip +", loc="bottom"))
+    dw.add(elm.RBox().right(2.4).label("$Z$", loc="bottom"))
+    cm = dw.add(elm.Dot(open=True).label("clip -", loc="bottom"))
+    dw.add(elm.Resistor().right(1.4).color(GREY).label("$Z_L$", color=GREY))
+    b = dw.add(elm.Dot())
+    dw.add(elm.Resistor().down(3.0).label("$R$"))
+    dw.add(elm.Ground())
+    # the stray across the clips, above the device, dashed
+    dw.add(elm.Line().at(cp.center).up(1.3).color(GREY).linestyle("--"))
+    dw.add(elm.Capacitor().right(2.4).color(GREY).linestyle("--").label("$C_p$", color=GREY))
+    dw.add(elm.Line().down(1.3).color(GREY).linestyle("--"))
+    # input 2 with its cable, beside R
+    dw.add(elm.Line().at(b.center).right(1.6).color(GREY))
+    dw.add(elm.RBox().down(3.0).color(GREY).label("$Z_\\mathrm{in2}$", loc="bottom", color=GREY))
+    dw.add(elm.Ground())
+    probe(a.center, "input 1: $U_1$", up=1.9)
+    probe(b.center, "input 2: $U_2$", up=1.9)
+
+    dw.save(str((FIG / "impedance_modes").with_suffix(".png")), dpi=600)
+    dw.save(str((FIG / "impedance_modes").with_suffix(".pdf")))
+
+
+# ---- the calibration designs as flow diagrams --------------------------------------------------------------------------
+
+def cal_sequence():
+    d = Diagram(cols=6, rows=2, verdict="Chosen: thru, then open, short and load; each step yields one parameter, "
+                                         "and together they correct exactly", verdict_kind="good", **GRID)
+    d.block("thru", 0, 0, "Thru", ["both probes on", "one node:", "gain ratio g"], role="fixture")
+    d.block("open", 1, 0, "Open", ["clips open:", "the shunt", "admittance"], role="fixture")
+    d.block("short", 2, 0, "Short", ["clips shorted:", "the series", "lead $Z_L$"], role="fixture")
+    d.block("load", 3, 0, "Load", ["$R_\\mathrm{std}$ at the", "clips: the", "reference $R'$"], role="fixture")
+    d.block("dev", 4, 0, "Device", ["H, then Z", "by the mode's", "formula"], role="ui")
+    d.block("page", 5, 0, "Result", ["Z per", "frequency,", "with flags"], role="ui")
+    chain(d, ["thru", "open", "short", "load", "dev", "page"])
+    d.block("store", 2, 1, "Stored", ["with interface,", "inputs, rate,", "mode, R, leads"], role="ui")
+    d.link("store", "dev", sa="r", sb="b", kind="info")
+    return d
+
+
+def cal_limp():
+    d = Diagram(cols=5, rows=1, verdict="Limited: LIMP's one open step corrects the gain ratio and input 2's impedance, "
+                                         "not the leads or the strays", verdict_kind="limited", **GRID)
+    d.block("rin", 0, 0, "Entered", ["R in parallel", "with the input's", "resistance"], role="ui")
+    d.block("open", 1, 0, "Open", ["device removed:", "$g\\,Z_\\mathrm{in}/(R + Z_\\mathrm{in})$", "in one factor"], role="fixture")
+    d.block("dev", 2, 0, "Device", ["U2 over U1,", "divided by the", "open's ratio"], role="ui")
+    d.block("z", 3, 0, "Impedance", ["exact without", "leads or strays"], role="ui")
+    d.block("cable", 4, 0, "Cable", ["R and L entered", "by hand and", "subtracted"], role="ui")
+    chain(d, ["rin", "open", "dev", "z"])
+    d.link("cable", "z", sa="l", sb="r", kind="info")
+    return d
+
+
+def cal_none():
+    d = Diagram(cols=4, rows=1, verdict="Rejected: no calibration; the channels' mismatch alone gives errors of per cents "
+                                         "away from |Z| = R", verdict_kind="bad", **GRID)
+    d.block("r", 0, 0, "Nominal R", ["from the", "resistor's label"], role="ui")
+    d.block("h", 1, 0, "Raw ratio", ["U2 over U1,", "channels taken", "as equal"], role="native")
+    d.block("z", 2, 0, "Impedance", ["by the mode's", "formula only"], role="ui")
+    d.block("err", 3, 0, "Errors kept", ["mismatch, input", "loading, leads,", "strays, crosstalk"], role="ui")
+    chain(d, ["r", "h", "z", "err"])
+    return d
+
+
 # ---- error of |Z| against |Z|/R --------------------------------------------------------------------------------------
 
 def rel_noise_ref_first(x, rho):
@@ -313,10 +431,13 @@ def error_plot():
 if __name__ == "__main__":
     FIG.mkdir(parents=True, exist_ok=True)
     for name, build in [("impedance_series_ref", series_ref), ("impedance_differential", differential),
-                        ("impedance_tia", tia), ("impedance_single", single), ("impedance_software", software)]:
+                        ("impedance_tia", tia), ("impedance_single", single), ("impedance_software", software),
+                        ("impedance_cal_sequence", cal_sequence), ("impedance_cal_limp", cal_limp),
+                        ("impedance_cal_none", cal_none)]:
         print(name)
         build().save(FIG / name)
     fixtures()
+    fixtures_detail()
     rho = error_plot()
     for x in (1e-3, 1e-2, 1.0, 1e2, 1e3):
         print(f"x = {x:g}: reference first {rel_noise_ref_first(x, rho):.3g}, device first "

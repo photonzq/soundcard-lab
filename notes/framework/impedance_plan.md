@@ -3,11 +3,12 @@
 The program can already measure a two-channel frequency response and run a lock-in with ratios. An impedance analyser
 needs little more than that: a known resistor in series with the device, the ratio of two input voltages, and a
 correction that removes the fixture and the interface from the result. This note plans that app as an extension of the
-frequency-response measurement (`interfaces.md`, Section 13) and of the lock-in (Section 16). Section 3 reviews how
-Zurich Instruments' MFIA, Red Pitaya, Keysight's measurement handbook and the sound-card programs that already measure
-impedance go about it. The sections after it give the fixtures, one flow diagram for each, the error budget that decides
-between them, the calibration, the results, the software and an order of work. Nothing here is built yet; the decisions
-that are the owner's are collected in Section 10.
+frequency-response measurement (`interfaces.md`, Section 13) and of the lock-in (Section 16), on a page of its own.
+Section 3 reviews how Zurich Instruments' MFIA, Red Pitaya, Keysight's measurement handbook and the sound-card programs
+that already measure impedance go about it. Section 4 compares the fixtures, and Section 5 works out the two that the
+first version offers, a series mode for low impedances and a shunt mode for high ones: the circuit with its imperfect
+inputs and leads, and which calibration step solves for which parameter. The sections after it give the error budget,
+the results, the software and an order of work. Nothing here is built yet; the decisions still open are in Section 10.
 
 ## 1. The measurement in two equations
 
@@ -21,25 +22,27 @@ H = \frac{U_2}{U_1}
 $$
 
 is what the program already measures: the frequency response of input 2 against input 1 as the reference ($H_1$ of the
-two-channel stepped sine), or the ratio of two lock-in demodulators on the same tone. With the reference resistor first
-and the device to ground (Figure 1 a), the current is $(U_1 - U_2)/R$ and
+two-channel stepped sine), or the ratio of two lock-in demodulators on the same tone. In the series mode the reference
+resistor comes first and the device goes to ground (Figure 1 a); the current is $(U_1 - U_2)/R$ and
 
 $$
-Z = R\,\frac{H}{1 - H} ; \tag{1}
+Z = R\,\frac{H}{1 - H} . \tag{1}
 $$
 
-with the device first and the resistor to ground as a shunt (Figure 1 b), the current is $U_2/R$ and
+In the shunt mode the device comes first and the resistor goes to ground as a shunt (Figure 1 b); the current is
+$U_2/R$ and
 
 $$
 Z = R\,\frac{1 - H}{H} . \tag{2}
 $$
 
 $Z$ is in ohms when $R$ is; $U_1$ and $U_2$ may be in volts or in full-scale units, since only their ratio enters. LIMP
-and REW use the first order, LIMP writing $Z = R/(U_1/U_2 - 1)$ [A7, §2.1, p. 4] and REW
-$Z = R_\mathrm{sense}\,V_\mathrm{right}/(V_\mathrm{left} - V_\mathrm{right})$ [R13]; Red Pitaya uses the second
-[RP1; RP2, lines 483–513]. Section 6 shows why the app should offer both and pick the order by $|Z|$ against $R$.
+and REW use the series mode, LIMP writing $Z = R/(U_1/U_2 - 1)$ [A7, §2.1, p. 4] and REW
+$Z = R_\mathrm{sense}\,V_\mathrm{right}/(V_\mathrm{left} - V_\mathrm{right})$ [R13]; Red Pitaya uses the shunt mode
+[RP1; RP2, lines 483–513]. Section 6 shows why the series mode suits impedances below $R$ and the shunt mode those
+above it.
 
-**A worked case.** A loudspeaker of nominal 8 Ω behind $R = 100$ Ω (reference first), measured at 1 kHz with
+**A worked case.** A loudspeaker of nominal 8 Ω behind $R = 100$ Ω (series mode), measured at 1 kHz with
 $H = 0.0741\,e^{j\,2.0°}$: $Z = 100 \times 0.0741\,e^{j\,2.0°}/(1 - 0.0741\,e^{j\,2.0°}) = 8.00 + 0.30j$ Ω, so
 $|Z| = 8.00$ Ω at a phase of 2.2°.
 
@@ -59,10 +62,9 @@ The extension rests on four pieces that exist and are checked.
   maximum-length sequence with input 1 recorded as the reference gives $H(f)$ over the whole band in one run.
 - **The lock-in** (Section 16). A demodulator takes one channel or the difference of two, a generator tone as its
   reference, and "Ratio to" another demodulator, which divides their complex outputs in the engine
-  (`engine/src/lockin.cpp`). With the reference first, a demodulator on input 2 with ratio to a demodulator on input 1
-  minus input 2 outputs $U_2/(U_1 - U_2) = Z/R$ directly; with the device first, a demodulator on input 1 minus input 2
-  with ratio to one on input 2 does the same. The engine also gives their mean and standard deviation over the
-  statistics window.
+  (`engine/src/lockin.cpp`). In the series mode, a demodulator on input 2 with ratio to a demodulator on input 1 minus
+  input 2 outputs $U_2/(U_1 - U_2) = Z/R$ directly; in the shunt mode, a demodulator on input 1 minus input 2 with ratio
+  to one on input 2 does the same. The engine also gives their mean and standard deviation over the statistics window.
 - **Outputs beside each other** (Section 8.5). The excitation plays on chosen outputs while the others stay free.
 
 Two pieces are missing: calibration in volts (the plan's step A1), needed only to state the drive level and the
@@ -117,22 +119,19 @@ of 1 % on the STEMlab 125-14 [RP4].
 makes every such method U-shaped in $|Z|$: a short-offset term $Z_s/Z_x$ that dominates at low impedance and an
 open-offset term $Y_o Z_x$ that dominates at high impedance, on top of a proportional term [K1, App. A.2, pp. 139–140].
 It prints the open/short correction $Z_\mathrm{dut} = (Z_{xm} - Z_s)/[1 - (Z_{xm} - Z_s)Y_o]$ [K1, Fig. 4-4(d),
-p. 74] and the open/short/load correction [K1, App. C, Eq. (14), p. 148], which is Eq. (7) below. It suggests the
+p. 74] and the open/short/load correction [K1, App. C, Eq. (14), p. 148], which is Eq. (6) below. It suggests the
 series model below 1 kΩ and the parallel model above 100 kΩ [K1, Fig. 1-15, p. 15], and notes that for $D < 0.03$ the
 series and parallel capacitances differ by less than 0.1 % [K1, p. 18].
 
-**The sound-card programs and two low-cost instruments.** LIMP models the inputs' impedance and the channels' gain
-ratio and removes them with one open calibration [A7, §4.7, Fig. 4.22]; it refuses a calibration whose channels differ
-by more than 3 dB and warns that 0.1 dB of mismatch can turn a capacitor into an inductor [A8, pp. 27, 45]. REW
-calibrates in three steps, open (the gain ratio), short (the leads) and a reference resistor (the channels' frequency
-response), refuses an open calibration above 2 dB of mismatch, and repeats them when the leads or the sample rate change
-[R13]. The QA40x software measures across a small sense resistor and warns of the "zero-current floor" set by the
-current amplifier's common-mode rejection [Q2]. Digilent's WaveForms lets the user choose the order of the device and
-the resistor, enter the probes' resistance and capacitance, and warns when the ratio of $|Z|$ to $R$ passes 25 [W1].
-The AD5933 calibrates with one known resistor as a gain factor and a system phase [AD1, pp. 17–20].
+**The sound-card programs and two low-cost instruments.** LIMP and REW are the closest relatives; Section 5.1 collects
+what they teach about the fixture and its calibration. The QA40x software measures across a small sense resistor and
+warns of the "zero-current floor" set by its current amplifier's common-mode rejection [Q2]. Digilent's WaveForms lets
+the user choose the order of the device and the resistor, enter the probes' resistance and capacitance, and warns when
+the ratio of $|Z|$ to $R$ passes 25 [W1]. The AD5933 calibrates with one known resistor as a gain factor and a system
+phase [AD1, pp. 17–20].
 
 **What this plan takes from them.** Two layers of calibration (a channel match, then a fixture compensation of open,
-short and load); the correction of Eq. (7); a frequency grid for the compensation with interpolation; validation of the
+short and load); the correction of Eq. (6); a frequency grid for the compensation with interpolation; validation of the
 load and a warning for a strong correction; both orders of device and resistor; a ratio window that suggests another
 resistor; representations chosen by the user with the Keysight guide as a suggestion; flags per point; accuracy stated
 for $|Z|$. What does not transfer: dc bias and dc resistance (the interface's inputs and outputs are ac-coupled),
@@ -142,20 +141,21 @@ acquisition details.
 ## 4. The fixtures
 
 The fixture decides which voltages the inputs read and therefore how errors enter. Figure 1 draws the four that suit a
-sound card, and Figures 2 to 5 give each design as a flow diagram with its verdict.
+sound card. The series pair of Section 4.1 is what the first version offers, as the series mode and the shunt mode;
+the others are options or rejected.
 
 ![Figure 1](figures/impedance_fixtures.png)
 
-*Figure 1. The fixtures: (a) the reference resistor $R$ first and the device $Z$ to ground; (b) the device first and
-$R$ to ground; in both, input 1 reads $U_1$ at the output and input 2 reads $U_2$ across the part at ground; (c) the
-device on the high side and $R$ to ground, each read by a balanced input; (d) the device into the virtual ground of a
-current-to-voltage converter with feedback resistor $R_f$. The source is an output of the interface. Drawing:
-`scripts_archive/fig_impedance.py`.*
+*Figure 1. The fixtures: (a) the reference resistor $R$ first and the device $Z$ to ground (the series mode); (b) the
+device first and $R$ to ground (the shunt mode); in both, input 1 reads $U_1$ at the output and input 2 reads $U_2$
+across the part at ground; (c) the device on the high side and $R$ to ground, each read by a balanced input; (d) the
+device into the virtual ground of a current-to-voltage converter with feedback resistor $R_f$. The source is an output
+of the interface. Drawing: `scripts_archive/fig_impedance.py`.*
 
-### 4.1 A series pair in either order (chosen)
+### 4.1 A series pair in either order: the series and the shunt mode (chosen)
 
 This fixture works with any interface that has two inputs, balanced or not, and needs only a resistor, leads and a way
-to swap the two parts. Reference first is what LIMP and REW use [A7, Fig. 2.1; R13], device first what Red Pitaya uses
+to swap the two parts. The series mode is what LIMP and REW use [A7, Fig. 2.1; R13], the shunt mode what Red Pitaya uses
 [RP1], and WaveForms offers both [W1]. Figure 2 gives its flow.
 
 ![Figure 2](figures/impedance_series_ref.png)
@@ -164,12 +164,12 @@ to swap the two parts. Reference first is what LIMP and REW use [A7, Fig. 2.1; R
 output and input 2 reads $U_2$ across the part at ground; the engine gives the ratio and the gateway the corrected
 impedance by Eq. (1) or (2).*
 
-The two orders differ in what the inputs load and in where an error after the calibration is amplified (Section 6).
-With the reference first, input 2 sits across the device, so its impedance loads the device and matters for large
-$|Z|$; and the subtraction in Eq. (1) amplifies a drift of the gain ratio when $|Z| \gg R$. With the device first, input
-2 sits across $R$, so its impedance only changes $R$ by a known, small amount and never touches the device; and Eq. (2)
-amplifies a drift when $|Z| \ll R$. So the reference first suits $|Z| < R$ and the device first $|Z| > R$; the page
-suggests the order from the last sweep and records it with the result.
+The two modes differ in what input 2 loads and in where an error left after the calibration is amplified (Sections 5.5
+and 6). In the series mode input 2 sits across the device, so its impedance loads the device and matters for large
+$|Z|$, and the subtraction in Eq. (1) amplifies a drift of the gain ratio when $|Z| \gg R$. In the shunt mode input 2
+sits across $R$, so its impedance only changes $R$ and never touches the device, and Eq. (2) amplifies a drift when
+$|Z| \ll R$. So the series mode suits $|Z| < R$ and the shunt mode $|Z| > R$; the page suggests the mode from the last
+sweep and records it with the result.
 
 ### 4.2 Balanced inputs across the device and across the reference (an option)
 
@@ -219,108 +219,315 @@ calibrating them out needs the same standards as Section 5 and still leaves thei
 
 *Figure 5. One input with the generated waveform as the reference: the drive is not measured.*
 
-## 5. The calibration: a channel match, then open, short and load
+## 5. The series and the shunt mode in detail, and their calibration
 
-Every fixed, linear imperfection between the device and the numbers turns the true impedance $Z$ into a measured one
-$Z_m$ by a bilinear map, and three known standards determine that map at each frequency. So one procedure covers the
-channels' gain and phase mismatch, the inputs' own impedance, the leads, the crosstalk between the inputs and the
-reference resistor's tolerance. Following Zurich Instruments' two layers, the app separates a channel match, which
-belongs to the interface, from a fixture compensation, which belongs to the leads and the resistor.
+The two modes share the parts and the steps of the calibration but not what each step tells. This section draws both
+with every imperfection the calibration must remove, takes from LIMP and REW what they learned about such fixtures,
+and works out, for each step, what is connected, what it measures and which parameter it solves for.
 
-**Why the map is bilinear.** For the reference-first order, the inputs' impedance $Z_\mathrm{in}$ loads both nodes and
-input 2 reads $a U_2$ with a complex gain ratio $a$ against input 1. LIMP's analysis of this circuit [A7, §4.7,
-pp. 27–28, Fig. 4.22] gives
+### 5.1 What LIMP and REW teach about the fixture
+
+Both programs measure loudspeakers with a sound card and a series resistor, and their manuals record practice that
+this plan adopts:
+
+- **The drive.** LIMP drives the fixture from the headphone output with $R = 47$ Ω, or from a power amplifier with
+  27 Ω [A8, Figs. 3.1–3.2, p. 9], and gives the resistor by output: 10 to 27 Ω with a power amplifier, 40 to 100 Ω with a
+  headphone output, and more than 600 Ω with a line output, because of its limited current [A8, p. 7]. REW gives 100 Ω
+  for a headphone output, about 1 kΩ for a line output, and 33 Ω or less with a power amplifier [R13].
+- **Protecting the inputs.** With a power amplifier both programs put a divider before each input: LIMP's probe of
+  8.2 kΩ and 910 Ω with two 4.1 V Zener diodes attenuates by 20.7 dB into a 10 kΩ input [A8, Fig. 3.3, p. 9], and REW
+  asks for about 20 dB of attenuation with back-to-back Zeners clamping below 5 V [R13]. A probe changes the input's
+  gain and impedance, so it belongs inside the calibration: the channel match and the standards are measured with the
+  probes in place.
+- **The level.** LIMP cites the AES's 0.1 to 0.2 V for loudspeakers and finds lower drives better, since a large one
+  drives the speaker into its nonlinear range [A8, p. 7]; REW gives 100 to 200 mV at the terminals [R13].
+- **Matched channels.** REW asks for the input gains to match within 1 dB and abandons an open calibration above 2 dB of
+  difference [R13]; LIMP calibrates when the channels differ by more than 0.2 dB and rejects a calibration above 3 dB,
+  "because some soundcards change input impedance if gain changes" [A8, pp. 26–27].
+- **The inputs' impedance.** LIMP's analysis shows that the measurement gives $Z \parallel Z_\mathrm{in}$, not $Z$, and
+  asks the user to enter $R \parallel R_\mathrm{in}$ instead of $R$ for an accuracy better than 1 % [A8, pp. 27–29,
+  Fig. 4.22]; REW asks for the input resistance as RINPUT until its reference calibration replaces it [R13].
+- **The leads.** LIMP subtracts a cable resistance and inductance entered by hand [A8, §4.7.2, p. 29]; REW's short
+  calibration measures the leads' series impedance, which "particularly improves high frequency accuracy" [R13].
+- **The resistor.** REW asks for a non-inductive resistor with a low temperature coefficient, rated to survive a short at
+  the drive level, whose value is known to 0.1 % or better [R13].
+- **Repeating the calibration** when the leads, the sample rate or the sequence length change [A8, p. 27; R13].
+- **Swapped inputs.** REW notes that inputs connected the wrong way round show the impedance about $R$ too high, with the
+  phase shifted by about 180° [R13]; Section 5.6 shows how the calibration catches it.
+- **The method.** LIMP prefers the stepped sine, which it puts 36 dB above a 1/48-octave multitone in signal-to-noise
+  ratio for the same peak level [A8, p. 5], and names the loudspeaker acting as a microphone as the main noise [A8,
+  p. 7]; REW recommends sweeps of 10 s or more for the same reason [R13].
+
+### 5.2 The inputs are not ideal
+
+The inputs of an audio interface are not the megaohm inputs of an instrument, and they differ by type. The Scarlett 2i2's
+user guide gives 3 kΩ for the microphone input, 60 kΩ for the line input and 1 MΩ for the instrument input
+[S1, p. 43]. Their impedance is also not a plain resistance: the cable to the fixture adds its capacitance, the
+ac-coupling capacitor in each input adds a reactance at low frequencies, and LIMP warns that some interfaces change the
+input impedance with the gain [A8, p. 27]. Three consequences follow.
+
+- **Input 1's impedance does not matter.** Input 1 reads $U_1$ where it is connected, so the current it draws only
+  loads the output, whose voltage is measured anyway.
+- **Input 2's impedance is part of the circuit.** In the series mode it is in parallel with the device, so the
+  measurement first gives $Z \parallel Z_\mathrm{in2}$; in the shunt mode it is in parallel with $R$, so the effective
+  reference is $R \parallel Z_\mathrm{in2}$. The model of Section 5.4 keeps $Y_\mathrm{in2} = 1/Z_\mathrm{in2}$ as a
+  complex admittance at each frequency, and the calibration measures it; nothing assumes it large or real.
+- **Its size decides how well the result survives a change after the calibration.** Section 6 derives the error that
+  a fractional change $\epsilon$ of $Z_\mathrm{in2}$ leaves: $|Z|/|Z_\mathrm{in2}|$ times $\epsilon$ in the series mode,
+  $R/|R + Z_\mathrm{in2}|$ times $\epsilon$ in the shunt mode (Eqs. 24 and 25). With the microphone input's 3 kΩ, a
+  device of 3 kΩ in the series mode carries the whole change; with the instrument input's 1 MΩ, a device of 1 MΩ does.
+
+So the page asks for input 2 on the instrument input where the interface has one, and on the line input otherwise, and
+says so when input 2 is a microphone input. A microphone input has two more problems: phantom power must be off, since
+48 V on the fixture would reach the device and the resistor [S1, p. 44, the 48V switch], and it takes at most 16 dBu at
+its lowest gain against the line input's 22 dBu [S1, p. 43]. The thru step of Section 5.4 is made with the input types and
+gains of the measurement, and the calibration is stored with them.
+
+### 5.3 The fixture as built
+
+Figure 6 draws both modes with the elements the calibration solves for, in grey. The rules for building the fixture
+follow from them.
+
+![Figure 6](figures/impedance_modes.png)
+
+*Figure 6. (a) The series mode, for low impedances, and (b) the shunt mode, for high impedances, with the parasitic
+elements in grey: the output's resistance $R_\mathrm{out}$, input 2's impedance $Z_\mathrm{in2}$ with its cable, the
+stray capacitance $C_p$ across the device's clips (dashed), and the lead impedance $Z_L$ in series with the device. In
+(a) $Z_L$ is the return lead from the low clip to the ground point; in (b) it is whatever lies between the low clip and
+input 2's sense point. Input 1's impedance is left out: it loads only the output. Drawing:
+`scripts_archive/fig_impedance.py`.*
+
+- **Sense at the clips.** Each input's probe connects at the device's clip, not at the resistor or the output, so that
+  the leads carrying the current between those points add nothing that the probes see. In the series mode input 2 sits
+  on the high clip, and only the return lead from the low clip to the ground point stays in series with the device
+  ($Z_L$); in the shunt mode input 1 sits on the high clip and input 2 at the top of $R$, and only the connection between
+  the low clip and $R$ stays in series. With two inputs that share one ground this is the closest a sound card comes to
+  four-terminal sensing.
+- **One ground point.** The return of the device (series mode) or of $R$ (shunt mode), the output's ground and both
+  probes' grounds meet at one point, so that the current does not flow through a probe's ground lead.
+- **The output's resistance does not matter,** since $U_1$ is measured after it; only its current limit does
+  (Section 6).
+- **A protection probe** goes before each input when a power amplifier drives the fixture (Section 5.1), and stays in
+  place for the calibration.
+
+### 5.4 The model, and what each calibration step solves for
+
+Every imperfection in Figure 6 is linear, and so are the inputs' gains, the channels' mismatch and the crosstalk
+between them. A linear fixture with a linear interface makes the measured ratio a bilinear (Möbius) function of the
+device's impedance, so the true impedance follows from three standards at each frequency; LIMP's analysis of its
+circuit [A7, §4.7, Fig. 4.22] is one case of this. The plan takes this route, and splits it so that each step yields one
+physical parameter that the page can show and check.
+
+**The general correction.** Let $m$ be any quantity measured from the ratio that is a bilinear function of $Z$ and
+finite for an open circuit: the raw ratio $H_m$, the impedance $Z_m$ of Eq. (1) or (2), or the coordinates $w$ and $v$
+below. Any such function can be written $m(Z) = m_o + B/(Z + C)$, with $m_o$ its value for an open. With the readings
+$m_o$ (open), $m_s$ (short), $m_l$ (a load of known impedance $Z_\mathrm{std}$) and $m_x$ (the device), the constants
+$B$ and $C$ cancel:
 
 $$
-Z = \frac{R\,Z_\mathrm{in}}{R + Z_\mathrm{in}}\;\frac{1}{\dfrac{U_1}{U_2}\,\dfrac{a\,Z_\mathrm{in}}{R + Z_\mathrm{in}} - 1} , \tag{5}
+Z = Z_\mathrm{std}\,\frac{(m_s - m_x)(m_l - m_o)}{(m_x - m_o)(m_s - m_l)} . \tag{5}
 $$
 
-and its open calibration measures the factor $a Z_\mathrm{in}/(R + Z_\mathrm{in}) = U_{2,\mathrm{cal}}/U_{1,\mathrm{cal}}$
-with the device removed. In general the fixture with the interface is a linear two-port between the device and the two
-inputs, so $H$ is a bilinear function of $Z$, and $Z_m$ of Eq. (1) or (2) is a bilinear function of $H$; their
-composition is again bilinear:
+With $m$ the measured impedance this is Keysight's open/short/load formula [K1, App. C, Eq. (14), p. 148]. It holds
+whatever the channels' gain ratio, the inputs' impedance, the leads, the strays and the crosstalk, as long as they stay
+as they were during the calibration. For a device near the open's reading or near the short's, Eq. (5) divides small
+differences, so the flags of Section 7 mark it.
+
+**Step 1, the thru: both probes on one node.** With input 2's probe clipped to input 1's (the output terminal), both
+read the same voltage, and the measured ratio is the channels' gain ratio $g$, in gain and phase, with the crosstalk
+$k$ from input 1 into input 2 included:
 
 $$
-Z_m = \frac{\alpha Z + \beta}{\gamma Z + 1} . \tag{6}
+H_\mathrm{thru} = g\,(1 + k), \qquad H = \frac{H_m}{H_\mathrm{thru}} . \tag{6}
 $$
 
-**The three standards.** A short ($Z = 0$) gives $Z_s = \beta$, an open ($Z \to \infty$) gives $Z_o = \alpha/\gamma$,
-and a load of known impedance $Z_\mathrm{std}$ gives $Z_{lm}$. Solving Eq. (6) for $Z$ and eliminating $\alpha$, $\beta$
-and $\gamma$ with these three readings:
+$g$ belongs to the interface, its input types and gains, the probes and the sample rate, not to the fixture, so it is
+stored apart, as the MFIA keeps its internal calibration apart from the user's compensation [Z2, Table 5]. All later
+steps use $H$, the ratio with the channels matched. This step removes the 0.1 dB typical mismatch of the converter's
+channels [IF3, p. 6] and the phase that their ac-coupling corners add at low frequencies.
+
+**The series mode measures an admittance.** In Figure 6 (a), input 2 sees the device in series with $Z_L$, in parallel
+with $Y_\mathrm{sh} = Y_\mathrm{in2} + Y_p$ (input 2 with its cable, and the stray across the clips), behind the effective
+reference $R'$ ($R$ with its own reactance and the lead from it to the high clip). Then $H = Z_B/(R' + Z_B)$ with
+$1/Z_B = Y_\mathrm{sh} + 1/(Z + Z_L)$, and the coordinate $w = 1/H - 1 = R'/Z_B$ is an admittance in units of $1/R'$:
 
 $$
-\gamma = \frac{Z_{lm} - Z_s}{Z_\mathrm{std}\,(Z_o - Z_{lm})} , \qquad
-Z = \frac{Z_m - Z_s}{\gamma\,(Z_o - Z_m)} = Z_\mathrm{std}\,\frac{(Z_o - Z_{lm})(Z_m - Z_s)}{(Z_{lm} - Z_s)(Z_o - Z_m)} , \tag{7}
+w = R'\left(Y_\mathrm{sh} + \frac{1}{Z + Z_L}\right) . \tag{7}
 $$
 
-the same as Keysight's Eq. (14) [K1, p. 148] with the signs of both factors reversed. Every quantity is complex and
-taken at the same frequency. With the open and the short alone, the fixture is a series impedance $Z_s$ followed by a
-shunt admittance $Y_o = 1/(Z_o - Z_s)$, and
+The standards then give one parameter each:
 
 $$
-Z = \frac{Z_m - Z_s}{1 - (Z_m - Z_s)\,Y_o} , \tag{8}
+\text{open: } Y_\mathrm{sh} = \frac{w_o}{R'} , \qquad \text{short: } Z_L = \frac{R'}{w_s - w_o} , \qquad
+\text{load: } R' = R_\mathrm{std}\,\frac{(w_l - w_o)(w_s - w_o)}{w_s - w_l} , \tag{8}
 $$
 
-Keysight's Fig. 4-4(d) [K1, p. 74]; it corrects the leads and the inputs' loading but not the gain ratio of the two
-channels, which Zurich Instruments states for its SO mode [Z2, Table 5]. A numerical check with a random bilinear map
-recovered the true impedance from Eq. (7) to machine precision, and a series-plus-shunt fixture from Eq. (8).
-
-**The channel match.** With both inputs connected to the same node (the output, through the fixture's input-1 lead),
-the stepped sine measures $H_\mathrm{match}(f)$, the gain and phase of input 2 against input 1. Every later ratio is
-divided by it,
+and the device's impedance is
 
 $$
-H = \frac{H_\mathrm{meas}}{H_\mathrm{match}} , \tag{9}
+Z = R'\left(\frac{1}{w_x - w_o} - \frac{1}{w_s - w_o}\right) . \tag{9}
 $$
 
-before Eq. (1) or (2). This step belongs to the interface, its inputs, their gain settings and the sample rate, not to a
-fixture, so it is kept apart, as the MFIA's internal calibration is, and as REW's reference step and Red Pitaya's Bode
-thru calibration correct the channels' frequency responses [R13; RP5]. It is the step that removes the inputs'
-ac-coupling corners from the phase at low frequencies; Section 6 shows that it is not optional.
+Substituting $R'$ from Eq. (8) into Eq. (9) gives Eq. (5) with $m = w$.
 
-**The fixture compensation.** On top of the channel match the app offers, after Zurich Instruments' list [Z2, Table 5]:
-open and short (Eq. 8) when no load is at hand; open, short and load (Eq. 7) as the default; and later three loads
-(LLL), the same bilinear map fitted to three known impedances, for when the open or the short is too noisy. The short
-and the open are the fixture's own leads shorted and left open at the device's terminals; the load is a resistor of known
-value, ideally near $R$ and near the impedances to be measured, whose value sets the scale of every result (a 0.1 %
-resistor gives 0.1 % at best), and which the app describes as $R$ in parallel with $C$, as the MFIA does [Z2, Table 5].
-The standards are measured on the sweep's frequency grid or a denser one and interpolated in $\log f$, linearly or by
-PCHIP, real and imaginary parts separately; a measurement outside the calibrated range is flagged.
+**The shunt mode measures an impedance.** In Figure 6 (b), the device in parallel with the stray $Y_p$, in series with
+$Z_L$, drives the effective reference $R' = R \parallel Z_\mathrm{in2}$ (with $R$'s own reactance). Then
+$H = R'/(R' + Z_d)$ with $Z_d = Z_L + 1/(Y_p + 1/Z)$, and the coordinate $v = 1/H - 1 = Z_d/R'$ is an impedance in units
+of $R'$:
 
-**Checks and storage.** After the load is measured, the app compares its corrected value with the stated one and
-refuses a compensation that misses by more than a limit (Zurich Instruments' Validation, LIMP's and REW's refusal above
-3 and 2 dB [A8, p. 27; R13]). A channel match and a compensation are stored with the interface, inputs, output, sample
-rate, fixture order, reference resistor, standards, frequency grid and time; the app warns when any differs from the
-present settings, as REW asks for a new calibration when the leads or the sample rate change [R13]. The interface's gain
-knobs cannot be read by the program, so the warning names them as a thing to keep.
+$$
+v = \frac{1}{R'}\left(Z_L + \frac{1}{Y_p + 1/Z}\right) . \tag{10}
+$$
 
-## 6. The error budget, and the choice of $R$ and of the order
+The standards give, in the order that solves them:
 
-The budget decides the fixture, the order and the reference resistor: which impedances one $R$ can measure, and when
-noise, a drift after the calibration or the inputs' loading sets the limit. Figure 6 draws the first two for a real
-$Z = x R$.
+$$
+\text{short: } Z_L = R'\,v_s , \qquad \text{open: } Y_p = \frac{1}{R'\,(v_o - v_s)} , \qquad
+\text{load: } R' = R_\mathrm{std}\left(\frac{1}{v_l - v_s} - \frac{1}{v_o - v_s}\right) , \tag{11}
+$$
+
+and the device's impedance is
+
+$$
+Z = \frac{R'}{\dfrac{1}{v_x - v_s} - \dfrac{1}{v_o - v_s}} . \tag{12}
+$$
+
+The two modes are duals: in the series mode the parallel elements add to $w$ and the open measures them directly, in the
+shunt mode the series elements add to $v$ and the short does.
+
+*Table 2. The calibration steps: what is connected, and what each solves for in each mode.*
+
+| Step | Connection at the clips | Series mode solves for | Shunt mode solves for | Corrects |
+|---|---|---|---|---|
+| Thru | Input 2's probe on input 1's node; the fixture as it is | $g$, Eq. (6) | $g$, Eq. (6) | The channels' gain and phase mismatch, including the probes, the input types and gains, and the ac-coupling corners |
+| Open | Nothing, the leads in place as for a device | $Y_\mathrm{sh}$: input 2 with its cable, and the stray across the clips, Eq. (8) | $Y_p$: the stray across the clips, and the crosstalk as an apparent stray, Eq. (11) | Series: the inputs' loading of the device, LIMP's $Z \parallel Z_\mathrm{in}$. Shunt: the strays that limit high impedances |
+| Short | The clips joined by a short wire | $Z_L$: the return lead and the shared ground, Eq. (8) | $Z_L$: anything between the low clip and input 2's sense point, Eq. (11) | Series: the leads that limit low impedances. Shunt: usually negligible |
+| Load | A known resistor $R_\mathrm{std}$ at the clips | $R'$: the reference with its reactance and the lead to the high clip, Eq. (8) | $R'$: the reference in parallel with input 2 and its cable, Eq. (11) | The scale of every result, and in the shunt mode input 2's loading of $R$ |
+
+Figure 7 shows the sequence, and Figures 8 and 9 two simpler designs that Section 5.5 compares with it.
+
+![Figure 7](figures/impedance_cal_sequence.png)
+
+*Figure 7. The calibration as planned: the thru, then open, short and load; each step yields one parameter of Table 2,
+and together they give the device's impedance exactly by Eq. (9) or (12).*
+
+**The check.** `scripts_archive/impedance_calibration_check.py` simulates both modes with every element of Figure 6 at
+random values (a gain and phase mismatch, crosstalk, input 2 as a resistance with a capacitance, a stray across the
+clips, a lead resistance with inductance, a reference with a parasitic capacitance), over 200 random fixtures and
+devices from 0.1 Ω to 1 MΩ and 20 Hz to 20 kHz each. The thru with Eqs. (8) and (9) in the series mode, and Eqs. (11)
+and (12) in the shunt mode, give the device back to a relative error of $5 \times 10^{-12}$ at most; Eq. (5) on the raw
+ratio, without the thru, does the same. At 1 kHz without crosstalk, each step returns its parameter of Table 2 to
+$10^{-9}$, and LIMP's open-only formula [A8, p. 29] returns the device exactly when its assumptions hold.
+
+### 5.5 Which steps each mode needs
+
+The full sequence is exact, but each step costs a connection, and each mode depends on some steps far more than on
+others. The first-order error of leaving a step out shows which.
+
+**Series mode.** Leaving out the open sets $Y_\mathrm{sh} = 0$ in Eq. (7), an error of
+
+$$
+\frac{\delta Z}{Z} \approx -\,Z\,Y_\mathrm{sh} ; \tag{13}
+$$
+
+with the line input's 60 kΩ alone [S1, p. 43] that is $1.3 \times 10^{-4}$ for an 8 Ω loudspeaker and 1 % at 600 Ω, and a
+cable capacitance $C$ adds $\omega C |Z|$, which stays below $10^{-3}$ at 20 kHz and 100 Ω only while $C < 80$ pF.
+Leaving out the short leaves the whole lead impedance: $\delta Z = Z_L$, which for a loudspeaker of a few ohms is the step
+that matters most. Leaving out the load leaves $R'$ at its nominal value: the resistor's tolerance and the lead to the
+high clip enter in full.
+
+**Shunt mode.** Leaving out the open sets $Y_p = 0$ in Eq. (10), an error of
+
+$$
+\frac{\delta Z}{Z} \approx -\,Z\,Y_p ; \tag{14}
+$$
+
+a stray capacitance $C_p$ gives $\omega C_p |Z|$, which stays below $10^{-3}$ at 1 kHz and 1 MΩ only while
+$C_p < 0.16$ pF, so the open is the step that matters most at high impedance. Leaving out the load leaves
+$R' = R/(1 + R\,Y_\mathrm{in2})$ at the nominal $R$:
+
+$$
+\frac{\delta Z}{Z} \approx -\,R\,Y_\mathrm{in2} ; \tag{15}
+$$
+
+with the line input that is 17 % at $R = 10$ kΩ, and its cable's capacitance $C$ adds a phase of $\omega R C$, which stays
+below 1 mrad at 20 kHz and 10 kΩ only while $C < 0.8$ pF. So the load is needed whenever $R$ is not small against input
+2's impedance, which LIMP handles by asking for $R \parallel R_\mathrm{in}$ [A8, p. 27]. Leaving out the short leaves only
+the connection between the low clip and $R$, negligible against a large $Z$.
+
+**The thru.** With all three standards the thru is not needed for the result: Eq. (5) on the raw ratio absorbs $g$
+(Section 5.4, the check). It is needed when the load is left out, since then nothing else measures $g$ and its 0.1 dB is
+a scale error; and it is what makes the other steps' parameters physical, so that the page can show input 2's
+impedance, the leads and the strays in ohms and farads and check them against their expected sizes. Without the thru,
+the open of the series mode reports the channels' mismatch as an apparent shunt: a 1.2 % gain ratio behind 100 Ω looks
+like 8.3 kΩ.
+
+**Two simpler designs.** LIMP's single open calibration, with $R \parallel R_\mathrm{in}$ entered and cable values
+subtracted by hand [A8, pp. 27–29], is the series mode's open step with the thru folded into it: exact for the gain ratio
+and a real input impedance, but blind to the leads and to the input's capacitance (Figure 8). REW's three steps, open,
+short and reference resistor [R13], are the full sequence without the thru and correct as fully, though their open
+mixes the gain ratio into the shunt admittance. Measuring with no calibration, as Red Pitaya's current code does
+[RP2, lines 209–210], leaves every error of Figure 6 (Figure 9).
+
+![Figure 8](figures/impedance_cal_limp.png)
+
+*Figure 8. LIMP's calibration: one open step gives the gain ratio and input 2's loading in one factor; the leads are
+entered by hand.*
+
+![Figure 9](figures/impedance_cal_none.png)
+
+*Figure 9. No calibration: the converter's 0.1 dB channel mismatch alone gives 13 % at $|Z| = 10\,R$ in the series mode
+(Eq. 22), and the other errors add to it.*
+
+### 5.6 Swapped inputs, and the wrong mode
+
+Inputs swapped measure $1/H$ instead of $H$: in the series mode Eq. (1) then gives $R/(H - 1)$, that is
+$-(R + Z)$, a magnitude near $|R + Z|$ and a phase near 180°, as REW describes [R13]. The standards catch it before any
+device is measured: in the series mode the short gives $|H_s| \approx 0$ and the open $|H_o| \approx 1$, in the shunt
+mode the reverse, $|H_s| \approx 1$ and $|H_o| \approx 0$. The page compares $|H_s|$ with $|H_o|$ after those steps and
+refuses the calibration, naming a swap or the other mode, when they are the wrong way round.
+
+### 5.7 Storage and validation
+
+**What a calibration belongs to.** The thru belongs to the interface, its input types and gains, the probes and the
+sample rate; open, short and load belong to the mode, the reference resistor, the leads and the fixture. Both are stored
+with those settings and their time, on the sweep's frequency grid or a denser one, and interpolated in $\log f$, real
+and imaginary parts separately, linearly or by PCHIP as the MFIA offers [Z2, Table 5]. The page warns when a setting
+differs from the calibration's, as REW asks for a new calibration when the leads or the sample rate change [R13]; the
+interface's gain knobs cannot be read by the program, so the warning names them.
+
+**Checks on the standards.** Each step's parameter of Table 2 has an expected size: $g$ within the 2 dB that REW accepts
+[R13]; $Y_\mathrm{sh}$ near input 2's stated impedance in the series mode; $Z_L$ below an ohm; $R'$ within the
+resistor's tolerance in the series mode and near $R \parallel Z_\mathrm{in2}$ in the shunt mode. A step whose parameter
+falls far outside is refused with the reason, as the MFIA's Validation refuses a compensation that misses the stated load
+[Z2, Table 5]. A spot measurement uses standards measured at its frequency, or the sweep's interpolated.
+
+## 6. The error budget, and the choice of $R$ and of the mode
+
+The budget decides the mode and the reference resistor: which impedances one $R$ can measure, and when noise, a drift
+after the calibration or the inputs' loading sets the limit. Figure 10 draws the first two for a real $Z = x R$.
 
 **Noise.** Let $\sigma$ be the rms noise of each input over the measurement's equivalent noise bandwidth $B$, the same on
-both inputs and independent, and $\rho = \sigma/|U_1|$. For the reference first, differentiating Eq. (1),
+both inputs and independent, and $\rho = \sigma/|U_1|$. In the series mode, differentiating Eq. (1),
 $\delta Z = R\,(U_1 n_2 - U_2 n_1)/(U_1 - U_2)^2$ for noise $n_1$, $n_2$ on the two inputs, and with
 $U_2 = U_1 Z/(R+Z)$ and $U_1 - U_2 = U_1 R/(R+Z)$:
 
 $$
-\frac{\sigma_Z}{|Z|} = \rho\,\sqrt{1 + \Big(\frac{x}{1+x}\Big)^2}\;\frac{(1+x)^2}{x} . \tag{10}
+\frac{\sigma_Z}{|Z|} = \rho\,\sqrt{1 + \Big(\frac{x}{1+x}\Big)^2}\;\frac{(1+x)^2}{x} . \tag{16}
 $$
 
-For the device first, Eq. (2) gives the same expression $\sigma\sqrt{|U_1|^2 + |U_2|^2}/(|U_2|\,|U_1 - U_2|)$, now with
+In the shunt mode, Eq. (2) gives the same expression $\sigma\sqrt{|U_1|^2 + |U_2|^2}/(|U_2|\,|U_1 - U_2|)$, now with
 $U_2 = U_1 R/(R+Z)$:
 
 $$
-\frac{\sigma_Z}{|Z|} = \rho\,\sqrt{1 + \Big(\frac{1}{1+x}\Big)^2}\;\frac{(1+x)^2}{x} . \tag{11}
+\frac{\sigma_Z}{|Z|} = \rho\,\sqrt{1 + \Big(\frac{1}{1+x}\Big)^2}\;\frac{(1+x)^2}{x} . \tag{17}
 $$
 
 For the balanced fixture, $\delta Z/Z = n_1/V_Z - n_2/V_R$ from Eq. (3), and with $V_Z = E Z/(R+Z)$, $V_R = E R/(R+Z)$
 for a source voltage $E$ and $\rho = \sigma/|E|$:
 
 $$
-\frac{\sigma_Z}{|Z|} = \rho\,(1+x)\,\frac{\sqrt{1 + x^2}}{x} . \tag{12}
+\frac{\sigma_Z}{|Z|} = \rho\,(1+x)\,\frac{\sqrt{1 + x^2}}{x} . \tag{18}
 $$
 
 All three are smallest near $x = 1$ and grow as $1/x$ below and as $x$ above, the U-shape that Keysight's error model
@@ -331,7 +538,7 @@ Hann window of length $T_w$ has an equivalent noise bandwidth of $1.5/T_w$, and 
 divides the noise power by four, so
 
 $$
-B = \frac{1}{4}\cdot\frac{1.5}{T_d/4} = \frac{1.5}{T_d} = \frac{1.5}{0.24\ \mathrm{s}} = 6.25\ \mathrm{Hz} \tag{13}
+B = \frac{1}{4}\cdot\frac{1.5}{T_d/4} = \frac{1.5}{T_d} = \frac{1.5}{0.24\ \mathrm{s}} = 6.25\ \mathrm{Hz} \tag{19}
 $$
 
 for the default dwell of 240 ms (`frontend/web/fra.html`). The Scarlett 2i2's line input takes +22 dBu at its lowest
@@ -339,94 +546,96 @@ gain [S1, p. 43], $V_\mathrm{FS} = 22 - 2.22 = 19.78$ dBV, and a loopback measur
 unweighted, from 20 Hz to 20 kHz [S2]. Over that band of 19 980 Hz the density is
 
 $$
-e_n = 19.78 - 110.4 - 10\log_{10}19\,980 = -133.6\ \mathrm{dBV/\sqrt{Hz}} = 208\ \mathrm{nV/\sqrt{Hz}} , \tag{14}
+e_n = 19.78 - 110.4 - 10\log_{10}19\,980 = -133.6\ \mathrm{dBV/\sqrt{Hz}} = 208\ \mathrm{nV/\sqrt{Hz}} , \tag{20}
 $$
 
 so with a drive of $|U_1| = 1$ V rms
 
 $$
-\rho = \frac{208\ \mathrm{nV/\sqrt{Hz}} \times \sqrt{6.25\ \mathrm{Hz}}}{1\ \mathrm{V}} = 5.2 \times 10^{-7} . \tag{15}
+\rho = \frac{208\ \mathrm{nV/\sqrt{Hz}} \times \sqrt{6.25\ \mathrm{Hz}}}{1\ \mathrm{V}} = 5.2 \times 10^{-7} . \tag{21}
 $$
 
-Eqs. (10) and (11) then give $2.3 \times 10^{-6}$ at $x = 1$, $5.3 \times 10^{-5}$ and $7.5 \times 10^{-5}$ at
-$x = 0.01$, and $7.5 \times 10^{-5}$ and $5.3 \times 10^{-5}$ at $x = 100$; Eq. (12) gives $1.5 \times 10^{-6}$,
-$5.3 \times 10^{-5}$ and $5.3 \times 10^{-5}$. Noise is far below the other terms over four decades of $|Z|/R$.
+Eqs. (16) and (17) then give $2.3 \times 10^{-6}$ at $x = 1$, $5.3 \times 10^{-5}$ and $7.5 \times 10^{-5}$ at
+$x = 0.01$, and $7.5 \times 10^{-5}$ and $5.3 \times 10^{-5}$ at $x = 100$; Eq. (18) gives $1.5 \times 10^{-6}$,
+$5.3 \times 10^{-5}$ and $5.3 \times 10^{-5}$. Noise is far below the other terms over four decades of $|Z|/R$. A
+microphone input at high gain, or a drive far below 1 V, raises $\rho$ in proportion.
 
 **A drift of the gain ratio after the calibration.** If the gain ratio of the two inputs changes by a fraction $\delta$
-after the channel match, $H$ is off by the factor $1 + \delta$. For the reference first, Eq. (1) gives
+after the calibration, $H$ is off by the factor $1 + \delta$. In the series mode, Eq. (1) gives
 $\delta Z/Z = \delta/(1 - H)$, and with $1 - H = R/(R+Z)$:
 
 $$
-\frac{\delta Z}{Z} = \frac{R + Z}{R}\;\delta ; \tag{16}
+\frac{\delta Z}{Z} = \frac{R + Z}{R}\;\delta ; \tag{22}
 $$
 
-for the device first, Eq. (2) gives $\delta Z = -R\,\delta/H$, and with $H = R/(R+Z)$:
+in the shunt mode, Eq. (2) gives $\delta Z = -R\,\delta/H$, and with $H = R/(R+Z)$:
 
 $$
-\frac{\delta Z}{Z} = -\,\frac{R + Z}{Z}\;\delta ; \tag{17}
+\frac{\delta Z}{Z} = -\,\frac{R + Z}{Z}\;\delta ; \tag{23}
 $$
 
-and for the balanced fixture $\delta Z/Z = \delta$. The reference first amplifies the drift as $|Z|/R$ above $x = 1$,
-the device first as $R/|Z|$ below it, so choosing the reference first for $|Z| < R$ and the device first for $|Z| > R$
-keeps the amplification below 2 at every $x$. The Scarlett's two channels share one converter, the CS5381, whose full
-scale follows its analog supply and drifts by ±100 ppm/°C typical [IF3, p. 6]; that drift is common to both channels and
-cancels in the ratio, and what remains is the drift of the two analog gain stages, which nobody has measured on this
-interface. Figure 6 draws $\delta = 10^{-4}$ as a case.
+and for the balanced fixture $\delta Z/Z = \delta$. The series mode amplifies the drift as $|Z|/R$ above $x = 1$, the
+shunt mode as $R/|Z|$ below it, so choosing the series mode for $|Z| < R$ and the shunt mode for $|Z| > R$ keeps the
+amplification below 2 at every $x$. The Scarlett's two channels share one converter, the CS5381, whose full scale follows
+its analog supply and drifts by ±100 ppm/°C typical [IF3, p. 6]; that drift is common to both channels and cancels in the
+ratio, and what remains is the drift of the two analog gain stages, which nobody has measured on this interface.
+Figure 10 draws $\delta = 10^{-4}$ as a case.
 
 **Before any calibration.** The converter's two channels differ by 0.1 dB typical [IF3, p. 6], a ratio error of
-$10^{0.1/20} - 1 = 1.2$ %. By Eqs. (16) and (17) that is 13 % at $|Z| = 10\,R$ with the reference first and 13 % at
-$|Z| = R/10$ with the device first, and in phase it is what LIMP warns turns a capacitor into an inductor [A8, p. 45].
-The channel match is not optional.
+$10^{0.1/20} - 1 = 1.2$ %. By Eqs. (22) and (23) that is 13 % at $|Z| = 10\,R$ in the series mode and 13 % at
+$|Z| = R/10$ in the shunt mode, and in phase it is what LIMP warns turns a capacitor into an inductor [A8, p. 45]. The
+thru, or the load, is not optional.
 
-**The inputs' own impedance.** For the reference first, the channel match and the open remove the loading of the device
-by input 2, but if $Z_\mathrm{in}$ changes by a fraction $\epsilon$ afterwards, then from $Z_p = Z\,Z_\mathrm{in}/(Z +
-Z_\mathrm{in})$
-
-$$
-\frac{\delta Z}{Z} = -\,\frac{Z}{Z_\mathrm{in}}\;\epsilon ; \tag{18}
-$$
-
-with the line input's 60 kΩ [S1, p. 43] a device of 60 kΩ carries the whole change of $Z_\mathrm{in}$, and the
-instrument input's 1 MΩ moves that limit up by a factor of 17. For the device first, input 2 loads only $R$, which
-becomes $R_\mathrm{eff} = R\,Z_\mathrm{in}/(R + Z_\mathrm{in})$, and
+**A change of input 2's impedance after the calibration.** In the series mode the calibration removes input 2's loading
+of the device, but if $Z_\mathrm{in2}$ changes by a fraction $\epsilon$ afterwards (with the gain, as LIMP warns, or with
+temperature), then from $Z_p = Z\,Z_\mathrm{in2}/(Z + Z_\mathrm{in2})$
 
 $$
-\frac{\delta Z}{Z} = \frac{R}{R + Z_\mathrm{in}}\;\epsilon , \tag{19}
+\frac{\delta Z}{Z} = -\,\frac{Z}{Z_\mathrm{in2}}\;\epsilon ; \tag{24}
 $$
 
-independent of $|Z|$ and small while $R \ll Z_\mathrm{in}$. This is the second reason for the device-first order at high
-impedance. How much $Z_\mathrm{in}$ changes with temperature or gain is not known; it is a condition to measure.
+with the line input's 60 kΩ [S1, p. 43] a device of 60 kΩ carries the whole change, with the microphone input's 3 kΩ a
+device of 3 kΩ, and the instrument input's 1 MΩ moves that limit to 1 MΩ. In the shunt mode input 2 loads only $R$, which
+becomes $R' = R\,Z_\mathrm{in2}/(R + Z_\mathrm{in2})$, and
+
+$$
+\frac{\delta Z}{Z} = \frac{R}{R + Z_\mathrm{in2}}\;\epsilon , \tag{25}
+$$
+
+independent of $|Z|$ and small while $R \ll |Z_\mathrm{in2}|$. This is the second reason for the shunt mode at high
+impedance. How much $Z_\mathrm{in2}$ changes with temperature or gain is not known; it is a condition to measure.
 
 **Crosstalk.** Crosstalk from input 1 into input 2 of amplitude ratio $k$ adds $k$ to $H$; by Eqs. (1) and (2),
-$|\delta Z/Z| = k/|H(1 - H)|$ in either order, that is
+$|\delta Z/Z| = k/|H(1 - H)|$ in either mode, that is
 
 $$
-\Big|\frac{\delta Z}{Z}\Big| = k\,\frac{(1 + x)^2}{x} , \tag{20}
+\Big|\frac{\delta Z}{Z}\Big| = k\,\frac{(1 + x)^2}{x} , \tag{26}
 $$
 
-which grows as $k/x$ at low and as $k\,x$ at high impedance. The loopback measured $-95.2$ dB of crosstalk at 48 kHz
-[S2], $k = 10^{-95.2/20} = 1.7 \times 10^{-5}$, so 0.17 % at $x = 0.01$ or $x = 100$. The compensation removes a
-stable crosstalk entirely ($\beta$ in Eq. 6).
+which grows as $k/x$ at low and as $k\,x$ at high impedance. The same loopback measured $-95.2$ dB of crosstalk at 48 kHz
+[S2], $k = 10^{-95.2/20} = 1.7 \times 10^{-5}$, so 0.17 % at $x = 0.01$ or $x = 100$. The calibration removes a
+stable crosstalk entirely (Eq. 6, and in Eq. (5) it is one of the constants that cancel).
 
-![Figure 6](figures/impedance_error.png)
+![Figure 10](figures/impedance_error.png)
 
-*Figure 6. Relative error of $|Z|$ against $|Z|/R$: the noise of Eqs. (10) and (11) with the inputs of Eq. (15), and a
-drift of the gain ratio of $10^{-4}$ after the calibration by Eqs. (16) and (17) and for the balanced inputs, a case,
-since the drift is not measured. Drawing: `scripts_archive/fig_impedance.py`.*
+*Figure 10. Relative error of $|Z|$ against $|Z|/R$: the noise of Eqs. (16) and (17) with the inputs of Eq. (21), and a
+drift of the gain ratio of $10^{-4}$ after the calibration by Eqs. (22) and (23) and for balanced inputs, a case, since
+the drift is not measured. "Reference first" is the series mode and "device first" the shunt mode. Drawing:
+`scripts_archive/fig_impedance.py`.*
 
 **Choosing $R$.** Noise and drift are both smallest near $|Z| \approx R$, so the reference resistor should sit near the
-middle of the impedances to be measured, in decades: 10 Ω, 100 Ω, 1 kΩ and 10 kΩ, all well below the inputs' 60 kΩ,
-cover loudspeakers, coils, capacitors and sensors, and with the device first a 10 kΩ resistor reaches devices of
-megaohms. The page suggests a decade and an order from the last sweep's $|Z|$ and flags points far from $R$, as Red
-Pitaya steps its shunt to keep $|V_2/V_1|$ between 0.15 and 0.85 [RP2, lines 283–295], LIMP states a range of $R/100$ to
-$100\,R$ [A8, p. 29] and WaveForms warns beyond a ratio of 25 [W1].
+middle of the impedances to be measured, in decades: 10 Ω, 100 Ω, 1 kΩ and 10 kΩ, all well below the line input's
+60 kΩ, cover loudspeakers, coils, capacitors and sensors, and in the shunt mode a 10 kΩ resistor reaches devices of
+megaohms. With input 2 on the instrument input (1 MΩ), the shunt mode can use 100 kΩ at the cost of Eq. (15)'s
+correction of 10 %, which the load measures. The page suggests a decade and a mode from the last sweep's $|Z|$ and flags
+points far from $R$, as Red Pitaya steps its shunt to keep $|V_2/V_1|$ between 0.15 and 0.85 [RP2, lines 283–295], LIMP
+states a range of $R/100$ to $100\,R$ [A8, p. 29] and WaveForms warns beyond a ratio of 25 [W1].
 
 **The drive.** The output must drive $R + Z$: the Scarlett's line outputs have 100 Ω of output impedance and its
 headphone output 50 Ω, delivering at most 2.5 dBu (1.03 V rms) into 33 Ω [S1, p. 43], and both carry the same signal
 [S1, p. 44]. The output impedance does not matter, since $U_1$ is measured after it, but the current does: 1 V across
-10 Ω plus a loudspeaker is 0.1 A, beyond the headphone output, so the lowest decade needs an amplifier, while REW's
-100 Ω on a headphone output suits loudspeakers [R13]. The device must also stay linear at the drive level, which for a
-loudspeaker REW puts at 100 to 200 mV [R13].
+10 Ω plus a loudspeaker is 0.1 A, beyond the headphone output, so the lowest decade needs an amplifier with the
+protection probes of Section 5.1, while LIMP's 40 to 100 Ω on a headphone output suits loudspeakers [A8, p. 7].
 
 ## 7. What the app shows
 
@@ -435,7 +644,7 @@ loudspeaker REW puts at 100 to 200 mV [R13].
 
 $$
 C_s = -\frac{1}{\omega X_s}, \quad L_s = \frac{X_s}{\omega}, \quad C_p = \frac{B_p}{\omega}, \quad
-L_p = -\frac{1}{\omega B_p}, \quad R_p = \frac{1}{G_p}, \quad Q = \frac{|X_s|}{R_s} = \frac{1}{D} . \tag{21}
+L_p = -\frac{1}{\omega B_p}, \quad R_p = \frac{1}{G_p}, \quad Q = \frac{|X_s|}{R_s} = \frac{1}{D} . \tag{27}
 $$
 
 $Q$ and $D$ are shown as positive magnitudes, as Keysight defines them [K1, Fig. 1-4, p. 7], not signed as Red Pitaya's
@@ -448,37 +657,43 @@ or $L$ with $D$ or $Q$, series or parallel; $G_p$ and $B_p$. The page suggests s
 
 **Plots and readouts.** A sweep shows $|Z|$ and phase against frequency on logarithmic axes, the chosen
 representation's two values as a second view, and the complex plane (Nyquist) as a third; the cursor reads every
-quantity of Eq. (21) at a frequency. The spot mode shows the quantities as live numbers with their spread over the
+quantity of Eq. (27) at a frequency. The spot mode shows the quantities as live numbers with their spread over the
 statistics window, as the lock-in page does, and a strip chart of one of them. As Zurich Instruments states, the
 accuracy applies to $|Z|$; a component value inherits it only where it is the dominant part [Z3, Table 2, note].
 
 **Flags.** Each point carries flags, shown as marks on the plots and in the readout and exported as a bit field, after
 the MFIA's confidence indicators [Z2, Tables 2 and 3]:
 
-- **Ratio:** $|Z|/R$ outside a window around 1, or the other order would be better (Section 6).
+- **Ratio:** $|Z|/R$ outside a window around 1, or the other mode would be better (Section 6).
 - **Level:** an input near its noise or clipped (the MFIA's under- and overflow).
 - **Coherence:** $\gamma^2$ below a limit (a nonlinear device, or interference such as a loudspeaker picking up sound,
-  which REW names as the main source of noise [R13]).
+  which LIMP and REW name as the main noise [A8, p. 7; R13]).
 - **Suppression:** the secondary value unreliable because $D$ or $Q$ is large, as the MFIA's error amplification
   ratio.
 - **Strong compensation:** the corrected $Z$ far from the raw $Z_m$.
-- **Near a standard:** $|Z|$ near the open's or the short's reading, where Eq. (7) divides by a small difference.
+- **Near a standard:** $|Z|$ near the open's or the short's reading, where Eq. (5) divides by a small difference.
+- **Input 2's loading:** in the series mode, $|Z|$ not small against input 2's measured impedance (Eq. 24).
 - **Band edge:** a frequency within a few times the inputs' high-pass corner, or near the anti-alias roll-off.
 - **Calibration:** a frequency outside the calibrated range, or settings that differ from the calibration's.
 - **Negative $Q$ or $D$:** a result the chosen model cannot represent.
 
 Where each limit sits is a software setting for the owner to choose (Section 10).
 
-## 8. The software
+## 8. The software: a page of its own on the FRA's engine side
 
-Figure 7 shows how the pieces connect. The engine needs no new measurement for a first version; the gateway gains a
-module and the pages a view.
+Figure 11 shows how the pieces connect. The engine needs no new measurement for a first version; the gateway gains a
+module, and the impedance analyser gets a page of its own, `/impedance`, which reuses the FRA page's code.
 
-![Figure 7](figures/impedance_software.png)
+![Figure 11](figures/impedance_software.png)
 
-*Figure 7. The app: the stepped sine or the lock-in (or later a broadband response) gives the ratio of the two inputs;
-the gateway turns it into the raw impedance by the fixture's formula, corrects it with the stored channel match and
-standards, derives the representations and sends them to the page and the files.*
+*Figure 11. The app: the stepped sine or the lock-in (or later a broadband response) gives the ratio of the two inputs;
+the gateway turns it into the raw impedance by the mode's formula, corrects it with the stored thru and standards,
+derives the representations and sends them to the page and the files.*
+
+**Why a page of its own.** The FRA page shows a transfer function with its gate and impulse; the impedance analyser
+needs a fixture panel, a calibration sequence with five connections, a live LCR readout and other plots. Folding them
+into the FRA page would double its controls. A page of its own shares the engine's measurement and the FRA page's code
+instead.
 
 **Three ways to measure.**
 
@@ -493,16 +708,28 @@ standards, derives the representations and sends them to the page and the files.
 3. **A broadband response** with a sweep or periodic noise and input 1 as the reference (command 73): fast, as REW
    measures loudspeakers, but with less signal per frequency and the device's nonlinearity spread over the band. Later.
 
-**Gateway.** A module `scm_client/impedance.py` of plain functions that the checks can call without the engine: Eqs. (1)
-to (4), the channel match (Eq. 9), the corrections (Eqs. 7 and 8), the interpolation of the standards, the
-representations (Eq. 21), the flags, and the ZMA and CSV writers. The gateway keeps the fixture settings, the channel
-matches and the compensations in the data folder with their settings and age, and sends an `impedance` message per
-result and an `impedance` row in the state.
+**Shared with the FRA page.** The run control, the step list, the progress and cancel, the logarithmic plots with their
+cursor and the CSV export of `fra.js` move into a module that both pages load; the impedance page adds its own panels.
+The engine runs one frequency-response measurement at a time, so each page shows when the other's run holds the engine.
 
-**Page.** Either a mode of the FRA page or a page of its own that reuses the FRA page's plots (Section 10): a fixture
-panel (order, $R$, inputs, output, drive level), a calibration panel with the channel match and a button per standard,
-each with its age and status, a sweep panel and a spot panel, the plots and the readout of Section 7. Descriptions sit
-behind information icons, as on the other pages (`interfaces.md`, Section 9.3).
+**The page.** From top to bottom in the sidebar:
+
+- **Fixture:** the mode (series or shunt), $R$ (nominal, or a measured value), which input is $U_1$ and which $U_2$, input
+  2's type, the output or outputs, the drive level. The page draws the chosen mode's connection, as Figure 6 does, so
+  that the user wires what the program assumes, as the MFIA draws its circuit [Z2, Fig. 2].
+- **Calibration:** the thru and the three standards as a sequence, each with a button, its status, its age, the parameter
+  it found (Table 2) and the reason when it was refused (Section 5.7).
+- **Sweep** and **spot:** the frequency range and points, the dwell, the representation, Start and Stop; the spot
+  frequency and the lock-in's time constant.
+
+The plots and the readout of Section 7 fill the main area. Descriptions sit behind information icons, as on the other
+pages (`interfaces.md`, Section 9.3).
+
+**Gateway.** A module `scm_client/impedance.py` of plain functions that the checks can call without the engine: Eqs. (1)
+to (4), the thru (Eq. 6), the corrections of both modes (Eqs. 7 to 12) and the general one (Eq. 5), the interpolation of
+the standards, the representations (Eq. 27), the flags, the swap check, and the ZMA and CSV writers. The gateway keeps
+the thru and the standards in the data folder with their settings and age, and sends an `impedance` message per result
+and an `impedance` row in the state.
 
 **Engine, later.** Nothing for the first version. Possible additions: a stepped sine whose dwell grows until the
 coherence or the spread reaches a target, as the MFIA's sweeper settles and averages by rules [Z6]; a stepped sine with
@@ -511,36 +738,40 @@ an impedance result kind, if the page should receive $Z$ without the gateway's c
 
 ## 9. Order of work
 
-*Table 2. The steps, each with the condition that ends it.*
+*Table 3. The steps, each with the condition that ends it.*
 
 | Step | Content | Builds on | Done when |
 |---|---|---|---|
-| I1. Formulas | `impedance.py`: Eqs. (1) to (4), (7) to (9) and (21), the interpolation and the flags; offline checks | nothing | Synthetic ratios from known networks, with a gain and phase mismatch, the inputs' impedance, lead impedance and crosstalk added, give the networks back to $10^{-9}$ after the correction, in both orders |
-| I2. Sweep | The gateway converts the two-channel stepped sine; the page shows $\lvert Z\rvert$, phase, the representations and the flags | I1; command 70 | A 1 % resistor and a 1 % film capacitor read within their tolerance from 20 Hz to 20 kHz, in both orders |
-| I3. Calibration | The channel match, open, short and load stored with their settings; the corrections applied; the validation and the warnings | I2 | The same parts read within 0.1 % of a calibrated meter's value after the correction, and the warnings appear when the sample rate, the order or $R$ changes |
+| I1. Formulas | `impedance.py`: Eqs. (1) to (12) and (27), the interpolation, the flags and the swap check; offline checks, starting from `impedance_calibration_check.py` | nothing | Synthetic ratios from known networks with every element of Figure 6 give the networks back to $10^{-9}$ in both modes, and the swap check catches swapped inputs |
+| I2. Page and sweep | The `/impedance` page with the shared FRA module; the gateway converts the two-channel stepped sine; $\lvert Z\rvert$, phase, the representations and the flags | I1; command 70 | A 1 % resistor and a 1 % film capacitor read within their tolerance from 20 Hz to 20 kHz, in both modes |
+| I3. Calibration | The thru and the three standards stored with their settings; the corrections applied; the checks of Section 5.7 and the warnings | I2 | The same parts read within 0.1 % of a calibrated meter's value after the correction, and the warnings appear when the sample rate, the mode, the input type or $R$ changes |
 | I4. Spot | The lock-in mode with live readouts and statistics | I1, I3; the lock-in's ratio | The spot reading agrees with the sweep at the same frequency within the sweep's spread |
 | I5. Files | ZMA and CSV export with the flags, snapshots | I2 | An exported curve opens in REW and in LIMP with the same values |
 | I6. Loudspeakers | Thiele–Small parameters from the impedance, as LIMP and REW offer | I2, I3 | The parameters of a driver agree with REW's from the same curve |
 | I7. Broadband and options | The broadband mode; the balanced fixture; the current-to-voltage board; three-load compensation | I3 | Each agrees with the stepped sweep on the same parts |
 
-The drift of the two inputs' gain ratio (Eqs. 16 and 17) and of their impedance (Eqs. 18 and 19) is measured in step I3
-by repeating the channel match and the load over hours; it sets how often the calibration must be repeated, and
-replaces the case of Figure 6 by a measured value.
+The drift of the two inputs' gain ratio (Eqs. 22 and 23) and of input 2's impedance (Eqs. 24 and 25) is measured in step
+I3 by repeating the thru and the load over hours, on the line and the instrument input; it sets how often the
+calibration must be repeated, and replaces the case of Figure 10 by a measured value.
 
-## 10. Decisions for the owner
+## 10. Decisions
 
-1. **Fixtures.** Whether the first version offers the series pair in both orders only, or also the balanced fixture of
-   Section 4.2, and whether the current-to-voltage board of Section 4.3 is wanted at all.
+Decided by the owner: the first version offers the series and the shunt mode of the series pair (Section 4.1), and the
+impedance analyser gets a page of its own that reuses the FRA page's code (Section 8). Still open:
+
+1. **The options.** Whether the balanced fixture of Section 4.2 and the current-to-voltage board of Section 4.3 come
+   later or not at all.
 2. **Reference resistors.** Which decades to support and suggest, and whether the page asks for a measured value of
    $R$ or takes a nominal one (the load standard corrects a nominal $R$, but only if the load itself is known).
-3. **Page.** A mode of the FRA page, or a page of its own reusing the FRA page's plots.
+3. **Which steps are required.** Whether the page requires the full sequence, or lets the user skip steps with the
+   errors of Section 5.5 stated (for example the open in the series mode at a few ohms, the short in the shunt mode).
 4. **Flag limits.** Each flag of Section 7 needs a limit, a software setting with these consequences:
-   - **Ratio window:** a narrow window of $|Z|/R$ (0.18 to 5.7, as Red Pitaya's) flags points whose error Figure 6 shows
+   - **Ratio window:** a narrow window of $|Z|/R$ (0.18 to 5.7, as Red Pitaya's) flags points whose error Figure 10 shows
      still small; a wide one (0.01 to 100, as LIMP's) lets points dominated by drift pass unflagged.
    - **Coherence:** a strict limit (0.99) flags points near the noise of a loudspeaker in a noisy room; a loose one
      (0.9) passes them.
-   - **Suppression, correction size and distance to the standards:** the same trade, between flagging usable points and
-     passing doubtful ones.
+   - **Suppression, correction size, distance to the standards and input 2's loading:** the same trade, between flagging
+     usable points and passing doubtful ones.
 5. **Thiele–Small parameters** in the first version or later.
 
 ## References
@@ -549,9 +780,11 @@ replaces the case of Figure 6 by a measured value.
   $Z = R/(U_1/U_2 - 1)$); §2.2, p. 4 (stepped sine preferred); §4.7, pp. 27–28, Fig. 4.22 (the circuit with the inputs'
   impedance and the gain ratio, and the open calibration).
 - [A8] ARTA, LIMP user manual, version 1.9.8, December 2024 (local copy
-  `../sources/impedance/arta/LIMP-user-manual_v1.9.8.pdf`): p. 27 (calibration refused above 3 dB of channel
-  difference); p. 29 (range $R/100$ to $100\,R$); p. 45 (0.1 dB of mismatch can make a capacitor read as an inductor).
-  https://www.artalabs.hr/download/LIMP-user-manual.pdf
+  `../sources/impedance/arta/LIMP-user-manual_v1.9.8.pdf`): p. 5 (stepped sine against multitone); p. 7 (drive level,
+  noise, the resistor by output); p. 9, Figs. 3.1–3.3 (the setups and the protected voltage probe); pp. 26–27
+  (calibrating above 0.2 dB, rejecting above 3 dB, entering $R \parallel R_\mathrm{in}$); p. 29 (the error without
+  $R_\mathrm{in}$, the range $R/100$ to $100\,R$, cable compensation); p. 45 (0.1 dB of mismatch can make a capacitor read
+  as an inductor). https://www.artalabs.hr/download/LIMP-user-manual.pdf
 - [R13] REW help, "Impedance Measurement" (local copy `../sources/rew/betahelp/impedancemeasurement.html`).
   https://www.roomeqwizard.com/betahelp/help/html/impedancemeasurement.html
 - [Q2] QuantAsylum, QA40x wiki, "Speaker Impedance Testing" (local copy
@@ -561,8 +794,9 @@ replaces the case of Figure 6 by a measured value.
   "Test Fixtures and Compensation" (Fig. 3), "Which Compensation Method?" (Table 1) (local copy
   `../sources/impedance/zi/mfia_signal_processing_basics.html`).
   https://docs.zhinst.com/mfia_user_manual/signal_processing_basics.html
-- [Z2] Zurich Instruments, MFIA User Manual, "Impedance Analyzer Tab": Tables 2–5 (confidence indicators, settings,
-  compensation) (local copy `../sources/impedance/zi/mfia_impedance_analyzer_tab.html`).
+- [Z2] Zurich Instruments, MFIA User Manual, "Impedance Analyzer Tab": Fig. 2 (the tab with its circuit diagram),
+  Tables 2–5 (confidence indicators, settings, compensation) (local copy
+  `../sources/impedance/zi/mfia_impedance_analyzer_tab.html`).
   https://docs.zhinst.com/mfia_user_manual/functional_description/impedance_analyzer.html
 - [Z3] Zurich Instruments, MFIA User Manual, "Specifications": Table 2 (impedance analyser), Table 10 (current input
   ranges) (local copy `../sources/impedance/zi/mfia_specifications.html`).
@@ -588,9 +822,6 @@ replaces the case of Figure 6 by a measured value.
   `../sources/impedance/redpitaya/old_lcr_v098.c`).
 - [RP4] Red Pitaya documentation, "LCR meter" (basic accuracy by board).
   https://redpitaya.readthedocs.io/en/latest/appsFeatures/applications/lcr_meter/lcr_meter.html
-- [RP5] Red Pitaya documentation, "Bode analyzer" (calibration with input and output connected) and
-  `rp-api/api-app/src/bodeApp.cpp`, lines 479–546 (local copy `../sources/impedance/redpitaya/rp-api_api-app_src_bodeApp.cpp`).
-  https://redpitaya.readthedocs.io/en/latest/appsFeatures/applications/bode/bode.html
 - [RP6] Red Pitaya, `apps-tools/impedance_analyzer/src/main.cpp`, lines 508–526 (averaging of derived values) (local
   copy `../sources/impedance/redpitaya/apps-tools_impedance_analyzer_src_main.cpp`).
 - [K1] Keysight Technologies, Impedance Measurement Handbook, 5950-3000, 10 July 2020 (local copy
@@ -603,8 +834,9 @@ replaces the case of Figure 6 by a measured value.
 - [AD1] Analog Devices, AD5933 data sheet, Rev. F, pp. 17–20 (gain factor and system phase) (local copy
   `../sources/impedance/analog/AD5933_revF.pdf`).
 - [S1] Focusrite, Scarlett 2i2 4th Gen User Guide, version 4.0, 13 June 2024 (local copy
-  `../sources/interfaces/scarlett_2i2_4th_gen_user_guide_v4-pdf-en.pdf`): Specifications, p. 43 (input impedances,
-  output impedances and levels); p. 44 (the line and headphone outputs share one feed).
+  `../sources/interfaces/scarlett_2i2_4th_gen_user_guide_v4-pdf-en.pdf`): Specifications, p. 43 (input impedances by
+  type, output impedances and levels); p. 44 (the 48V phantom-power switch; the line and headphone outputs share one
+  feed).
 - [S2] AV Watch (K. Fujimoto), the Scarlett 2i2 4th Gen measured with RightMark Audio Analyzer 6.4.5 Pro in an
   external loopback from line output to line input, 24 March 2025: crosstalk at 48 kHz and the noise level at 192 kHz.
   https://av.watch.impress.co.jp/docs/series/dal/1672230.html
