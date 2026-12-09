@@ -1088,6 +1088,15 @@ panels show settings, values and messages and a description is read only when wa
    there, so that the pages carry plain MathML. A bubble must follow the code: a change of what a quantity means
    changes its bubble in the same commit. A bubble is not placed inside an element whose text a script rewrites
    (`textContent` would remove the icon), such as the generator's level label.
+6. **Terse pages.** The user asked that text too verbose for the page be folded into the bubbles: visible text keeps
+   labels, values, short states and warnings, and explanations move behind an icon. So the Impedance page's notes
+   under the reference resistor and the load standard sit in icons on their labels; a step not measured says only
+   that (the stand-in rule is in the Calibration bubble); the symbols under the equation show each definition's name,
+   the full definitions in the bubble beside "where"; and the skipped steps' consequences are one warning line,
+   "Not used: …", whose bubble holds the list (`imp-warnings`). The lock-in's note that it reads the unfiltered input
+   ends the Demodulators bubble. The Calibration page explains each panel in its bubble (Section 22.5), and every
+   page's Units choice in its own. A bubble that holds a list or other block content is a `div`, not a `span` inside
+   a `p`: the HTML parser closes a `p` at a `ul`, which would put the list on the page.
 
 ## 10. Results computed by the engine: the results mapping
 

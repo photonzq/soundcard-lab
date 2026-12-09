@@ -361,7 +361,7 @@ check("spectrum table shows the THD and H2 (1 = yes)",
 check("a row per reported harmonic: Harmonic 2 and no Harmonic 3 (1 = yes)",
       elements["m-spec"].innerHTML.includes("Harmonic 2 (dBc)") && !elements["m-spec"].innerHTML.includes("Harmonic 3")
       ? 1 : 0, 1, 0);
-check("measurement source named (1 = engine)", elements["m-source"].textContent.includes("engine") ? 1 : 0, 1, 0);
+check("measurement source named (1 = engine)", /engine/i.test(elements["m-source"].textContent) ? 1 : 0, 1, 0);
 check("no intermodulation or dynamic-range rows for a single tone (1 = none)",
       !elements["m-spec"].innerHTML.includes("Intermodulation") &&
       !elements["m-spec"].innerHTML.includes("Dynamic range") ? 1 : 0, 1, 0);
@@ -833,8 +833,8 @@ check("dBV: ratios stay (THD of channel 1, dB)", cellNum("m-spec", "THD (dB)", 0
 check("dBV: ratios stay (harmonic 2 of channel 1, dBc)", cellNum("m-spec", "Harmonic 2 (dBc)", 0), -61.3, 0);
 check("dBV: the summary of the Display panel names the units (1 = yes)",
       elements["sum-display"].textContent.includes("volts (dBV, V)") ? 1 : 0, 1, 0);
-check("dBV: the measurements name the calibration (1 = yes)",
-      elements["m-source"].textContent.includes("calibration bench") ? 1 : 0, 1, 0);
+check("dBV: the Units list names the calibration in its tooltip (1 = yes)",
+      (elements["units"].title || "").includes("bench") ? 1 : 0, 1, 0);
 
 // The scope: ranges of 1-2-5 volts from niceCeil(K) = 2 V down, traces K x, the trigger drawn on the trace's axis.
 elements.vrange.value = "1"; fire("vrange");

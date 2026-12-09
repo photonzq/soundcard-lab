@@ -166,7 +166,7 @@ function stepStatus(s, st) {
         if (st.skipped) parts.push(`<div class="status-warning">skipped: the reading is kept but not used</div>`);
     } else if (!pending) {
         parts.push(st.skipped ? `<div class="status-warning">skipped</div>` :
-            `<div class="status-warning">not measured: its stand-in is used until it is</div>`);
+            `<div class="status-warning">not measured</div>`);  // the stand-in rule is in the Calibration bubble
     }
     return parts.join("");
 }
@@ -193,16 +193,19 @@ function showCalibration() {
         $("measure-" + s).disabled = busy;
     }
     showDefinitions(mode, used);
-    const warns = [];
-    for (const s of STEPS) {
-        if (used.includes(s)) continue;
-        const why = imp.steps[s].skipped ? "" : "Not measured yet. ";
-        warns.push(`<li>${why}${IMPEDANCE_MATH.warn[mode][s]}</li>`);
-    }
-    if (imp.device?.differs?.length)
-        warns.push(`<li>The device's sweep was measured with other settings: ${imp.device.differs.join("; ")}.</li>`);
-    const html = warns.join("");
+    // One warning line names the steps not used; what each leaves in the result is in its bubble (interfaces.md,
+    // Section 9.3), the list keeping its id.
+    const notUsed = STEPS.filter(s => !used.includes(s));
+    const html = notUsed.map(s => `<li>${imp.steps[s].skipped ? "" : "Not measured yet. "}` +
+        `${IMPEDANCE_MATH.warn[mode][s]}</li>`).join("");
     if ($("warnings").innerHTML !== html) $("warnings").innerHTML = html;
+    const line = notUsed.length ? `Not used: ${notUsed.join(", ")}; their errors stay in the result.` : "";
+    if ($("warn-text").textContent !== line) $("warn-text").textContent = line;
+    $("warn-line").hidden = $("warn-help-i").hidden = !notUsed.length;
+    const differs = imp.device?.differs?.length ?
+        `The device's sweep was measured with other settings: ${imp.device.differs.join("; ")}.` : "";
+    if ($("device-differs").textContent !== differs) $("device-differs").textContent = differs;
+    $("device-differs").hidden = !differs;
 }
 
 // The value of a parameter at the cursor (Section 8.1): H_thru as gain and phase, R' as magnitude and phase, Y as a
@@ -225,17 +228,33 @@ function paramText(key, i) {
     return "";
 }
 
+// A definition's name: its text before the first ": " outside the markup (the whole one is in the symbols' bubble).
+function shortWhat(html) {
+    let depth = 0;
+    for (let i = 0; i + 1 < html.length; i++) {
+        const c = html[i];
+        if (c === "<") depth++;
+        else if (c === ">") depth--;
+        else if (depth === 0 && c === ":" && html[i + 1] === " ") return html.slice(0, i);
+    }
+    return html;
+}
+
 function showDefinitions(mode, used) {
+    const full = IMPEDANCE_MATH.defs[mode].map(d => `<div>${d.sym} ${d.what}</div>`).join("");
+    if ($("defs-help").innerHTML !== full) $("defs-help").innerHTML = full;
+    $("defs-help-i").hidden = false;
     const rows = IMPEDANCE_MATH.defs[mode].map(d => {
         const skipped = d.step && !used.includes(d.step);
         const tail = d.step ? (skipped ? `<span class="status-warning">not measured: ${d.standin}</span>` :
             `<span class="imp-from">from the ${d.step}</span>`) : "";
         const value = cursor !== null ? paramText(d.value, cursor) : "";
-        return `<tr${skipped ? ' class="imp-skipped"' : ""}><td class="imp-sym">${d.sym}</td><td>${d.what}</td>` +
+        return `<tr${skipped ? ' class="imp-skipped"' : ""}><td class="imp-sym">${d.sym}</td><td>${shortWhat(d.what)}</td>` +
             `<td>${tail}</td><td class="imp-val">${value}</td></tr>`;
     });
     const at = cursor !== null && result?.f?.length ? ` (values at ${hz(result.f[cursor])})` : " (values at the cursor)";
-    const html = `<caption class="small">where${at}</caption>` + rows.join("");
+    if ($("defs-at").textContent !== "where" + at) $("defs-at").textContent = "where" + at;
+    const html = rows.join("");
     if ($("defs").innerHTML !== html) $("defs").innerHTML = html;
 }
 
@@ -570,7 +589,7 @@ function drawNyquist(p) {
 function showCursorTable() {
     const t = $("cursor-table");
     if (!result?.f?.length || cursor === null) {
-        const html = `<tr><td class="small">Move the pointer over a plot to read every quantity at a frequency.</td></tr>`;
+        const html = `<tr><td class="small">Move the pointer over a plot.</td></tr>`;
         if (t.innerHTML !== html) t.innerHTML = html;
         return;
     }

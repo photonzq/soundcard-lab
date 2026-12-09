@@ -1457,10 +1457,10 @@ function showMeasurements(m) {
         (sp.some(x => x && x.crosstalk) ?
             row("Crosstalk (dB)", sp, x => x.crosstalk ? cell(x.crosstalk.db, 1) : "-") : "") : "");
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
-    $("m-source").textContent = (m.source === "engine" ? "From the engine's trace and spectrum" :
-        "From the gateway's own trace and spectrum") + (band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz.` : ".") +
-        (CalUnits.system() !== "fs" ? ` Units: ${CalUnits.SYSTEMS[CalUnits.system()].label}, calibration ` +
-            `${(CalUnits.calibration() || {}).name || "(unsaved)"}.` : "");  // the volume warning sits by the list
+    // Kept short: who computed the tables and their band. The units are in the Display summary and the Units list,
+    // whose tooltip names the calibration; the definitions are in the Measurements bubble.
+    $("m-source").textContent = (m.source === "engine" ? "By the engine" : "By the gateway") +
+        (band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz` : "");
 }
 
 function connect() {
