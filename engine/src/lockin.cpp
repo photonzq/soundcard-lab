@@ -19,7 +19,9 @@ void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, doub
         if (settle) *settle = sync_seconds;
         return;
     }
-    static const double g[5] = {0.0, 0.25, 0.125, 0.09375, 0.078125};  // Gamma(n - 1/2) / (4 sqrt(pi) Gamma(n))
+    // For n analog sections, |H(f)|^2 = [1 + (2 pi f tau)^2]^(-n). Substituting u = 2 pi f tau in
+    // its integral over positive frequencies gives Gamma(n - 1/2) / [4 sqrt(pi) Gamma(n) tau].
+    static const double g[5] = {0.0, 0.25, 0.125, 0.09375, 0.078125};
     if (enbw) *enbw = g[poles] / tau;
     if (settle) *settle = kSettle99[poles] * tau;
 }
@@ -225,7 +227,8 @@ static double ref_hz(const LockinBank* k, const Demodulator* d) {
     return f * c->harmonic;
 }
 
-// The lowest output rate a filter of n >= 1 poles allows: 40 dB down at half the rate.
+// Using the analog n-section model, |H(r/2)| = [1 + (pi r tau)^2]^(-n/2).
+// Setting this magnitude to 0.01 (-40 dB) gives the minimum output rate r used here.
 static double min_rate(const Demodulator* d) {
     const double n = d->cfg.poles;
     return std::sqrt(std::pow(100.0, 2.0 / n) - 1.0) / (kPi * d->cfg.tau);
@@ -474,7 +477,10 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                 yr = pr;
                 yi = pi;
             }
-            // the means over the D frames before each output (integrate and dump)
+            // Two cascaded D-frame boxcars give weights 1, 2, ..., D, ..., 2, 1 over the latest 2D-1 samples.
+            // In chronological block order (pos = 0..D-1), their unnormalized weights are D-pos in this block
+            // and pos in the preceding block. The plain and position-weighted sums give the result at each
+            // output without running either boxcar at every intermediate frame.
             d->ms_r += yr;
             d->ms_i += yi;
             d->mp_r += pos * yr;

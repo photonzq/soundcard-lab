@@ -120,6 +120,9 @@ void xspec_response(const XSpectrum* s, double delay_frames, double* h1, double*
                     double* gyy) {
     const uint32_t n = s->cfg.nfft, bins = n / 2 + 1;
     const double dens = 1.0 / (s->cfg.sample_rate * s->sum_w2);
+    // For Y = H X, Gxy = H Gxx and Gyy = |H|^2 Gxx. Both quotients recover H, and coherence is one.
+    // Uncorrelated response noise adds to Gyy, so H1 avoids that bias. Uncorrelated reference noise adds to Gxx,
+    // so H2 avoids the corresponding bias. Common one-sided and window factors cancel in all three ratios.
     for (uint32_t k = 0; k < bins; ++k) {
         const double pxx = s->gxx[k], pyy = s->gyy[k], cr = s->gxy[2 * k], ci = s->gxy[2 * k + 1];
         // exp(+2 pi i k d / n) removes a delay of d frames from y relative to x

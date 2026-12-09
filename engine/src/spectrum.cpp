@@ -208,10 +208,14 @@ static void spectrum_out(const Welch* s, uint32_t channel, double scale, double*
 }
 
 void welch_density(const Welch* s, uint32_t channel, double* out) {
+    // The forward FFT has no 1/N factor. With bin width fs/N, summing the one-sided PSD times that width gives
+    // sum((w x)^2) / sum(w^2) by Parseval, where x is the segment after any detrending.
     spectrum_out(s, channel, 1.0 / (s->cfg.sample_rate * s->sum_w2), out);
 }
 
 void welch_power(const Welch* s, uint32_t channel, double* out) {
+    // For an isolated, bin-centred sinusoid, the positive-frequency coefficient has magnitude A sum(w)/2.
+    // Squaring, dividing by sum(w)^2 and folding the negative-frequency bin gives the sinusoid's RMS power A^2/2.
     spectrum_out(s, channel, 1.0 / (s->sum_w * s->sum_w), out);
 }
 
@@ -219,6 +223,8 @@ bool welch_complete(const Welch* s) {
     return s->cfg.average == AVG_LINEAR && s->cfg.average_count > 0 && s->segments >= s->cfg.average_count;
 }
 
+// Power spectrum / density = fs sum(w^2) / sum(w)^2, the window's equivalent noise bandwidth in Hz.
+// Divide that bandwidth by the bin spacing fs/N to express it in bins.
 double welch_enbw_bins(const Welch* s) { return s->cfg.nfft * s->sum_w2 / (s->sum_w * s->sum_w); }
 
 double welch_equivalent_segments(const Welch* s) {

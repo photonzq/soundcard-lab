@@ -221,13 +221,18 @@ uint64_t gen_sweep_frames(SweepKind kind, double f1, double f2, uint64_t frames,
         *L = T / lr;
         return frames;
     }
-    double cycles = std::round(f1 * T / lr);  // SWEEP_SYNCHRONIZED: f1 L is a whole number
+    // With phi(t) = 2 pi f1 L [exp(t/L) - 1], phi(t + L log(k)) - k phi(t) = 2 pi f1 L (k - 1).
+    // Choose whole f1 L for the synchronized sweep so the shifted fundamental and the kth harmonic have
+    // the same phase modulo 2 pi. Recompute the duration from the resulting L.
+    double cycles = std::round(f1 * T / lr);
     if (cycles < 1.0) cycles = 1.0;
     *L = cycles / f1;
     return static_cast<uint64_t>(std::llround(*L * lr * fs));
 }
 
 double gen_sweep_phase(const SweepState* sw, double t, double fs) {
+    // Phase is the integral of 2 pi f(t). For an exponential sweep f(t) = f1 exp(t/L), expm1 preserves
+    // the first samples' precision when t/L is small.
     if (sw->kind == SWEEP_LINEAR) {
         const double T = static_cast<double>(sw->frames) / fs;
         return 2.0 * kPi * (sw->f1 * t + (sw->f2 - sw->f1) * t * t / (2.0 * T));

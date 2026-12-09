@@ -8,6 +8,10 @@
 static const double kPi = 3.14159265358979323846;
 
 static void set_gains(Pll* p, double f_ref) {
+    // For the continuous PI loop with a unity-gain phase detector, the denominator is
+    // s^2 + 2 zeta wn s + wn^2. Its one-sided noise bandwidth is wn (zeta + 1/(4 zeta)) / 2.
+    // Convert the phase advance from radians/second to cycles/frame. The integral is a running sum of
+    // errors sampled once per frame, so ki includes a second factor of 1/fs.
     const double zeta = 1.0 / std::sqrt(2.0);
     const double wn = 2.0 * p->cfg.bandwidth / (zeta + 1.0 / (4.0 * zeta));
     p->kp = 2.0 * zeta * wn / (2.0 * kPi * p->fs);
@@ -92,6 +96,8 @@ void pll_feed(Pll* p, float r, uint64_t index) {
     double c, s;
     nco_cos_sin_exact(p->phase, &c, &s);
     const double pr = r * c, pi = -r * s;  // r exp(-i theta)
+    // With r = A cos(phi), the mixer gives (A/2)[exp(i(phi-theta)) + exp(-i(phi+theta))].
+    // The two sections attenuate the sum-frequency image. A positive remaining phase error advances the NCO.
     p->z1r += p->alpha_pd * (pr - p->z1r);
     p->z1i += p->alpha_pd * (pi - p->z1i);
     p->z2r += p->alpha_pd * (p->z1r - p->z2r);
@@ -99,8 +105,8 @@ void pll_feed(Pll* p, float r, uint64_t index) {
     const double e = std::atan2(p->z2i, p->z2r);
     p->e = e;
     p->acc += e;
-    // The detector's filter leaves a ripple at twice the reference frequency (about -52 dB for its corner a twentieth
-    // of 2 f_r), so the amplitude readout is averaged with the lock detector's time constant 1 / B_L.
+    // The detector returns half the tone's peak amplitude, so sqrt(2) |z| converts it to RMS.
+    // Average residual image ripple with the lock detector's time constant 1 / B_L.
     const double amp_now = std::sqrt(2.0) * std::sqrt(p->z2r * p->z2r + p->z2i * p->z2i);
     p->amplitude = p->amplitude > 0.0 ? p->amplitude + p->alpha_lock * (amp_now - p->amplitude) : amp_now;
     p->e2 += p->alpha_lock * (e * e - p->e2);

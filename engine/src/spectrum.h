@@ -15,10 +15,11 @@
 // average_count = N > 0 it stops at N segments (welch_complete); AVG_EXPONENTIAL starts as the mean and then weights
 // each new segment by 1/N, a time constant of N segments; AVG_PEAK_HOLD keeps the largest value of each bin;
 // AVG_NONE shows the latest segment. A zero-initialised configuration gives the unbounded linear mean.
-// The equivalent number of averaged segments (welch_equivalent_segments): the count itself for the linear mean; for
-// the exponential average the count while fewer than N segments have come, and then 2N - 1, because weighting
-// independent segment estimates of variance s^2 by a = 1/N settles at the variance a / (2 - a) s^2 = s^2 / (2N - 1),
-// that of a linear mean of 2N - 1 segments.
+// The reported equivalent segment count is nominal. It is the count for the linear mean and the count before the
+// exponential mean reaches N segments, then the exponential's steady-state value 2N - 1. With independent segments
+// and new-sample weight a = 1/N, the steady-state sum of squared weights is a^2 / (1 - (1-a)^2) = a / (2-a).
+// At exactly N segments the weights are still equal, giving N effective segments. The estimate also omits
+// correlations between overlapping segments.
 //
 // Holding (welch_hold): while held, segments are still formed on the hop grid but not added, and the average stays as
 // it was; continuing adds again, so "until stopped" is a linear average with N = 0 that the user holds and continues.
@@ -29,7 +30,8 @@
 //
 // Data must be continuous: welch_feed compares each call's first index with the index expected after the previous
 // call and starts a new segment if they differ. The caller starts one as well at a break that the block records show
-// (blocks_continuous_from in block_log.h). Memory is allocated in welch_init only.
+// (blocks_continuous_from in block_log.h). Welch preallocates its buffers in welch_init. The FFT backend allocates
+// transform scratch space on each call (fft.cpp).
 #pragma once
 
 #include <cstdint>

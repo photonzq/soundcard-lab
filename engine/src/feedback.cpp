@@ -75,6 +75,8 @@ static void mean_history(FastLockin* f, double fs) {
 }
 
 uint64_t fast_mean_length(double fs, double fd) {
+    // The L-point boxcar has zeros at m fs/L. A window of one demodulation period places the second zero
+    // at the mixer's 2 f_d image when fs/f_d is an integer and the image is distinct from DC.
     const double cap = std::ceil(fs / kFastMeanMinHz);
     if (!(fd > 0.0)) return 1;
     const double L = std::floor(fs / fd + 0.5);  // halves upwards, as llround does for positive values
@@ -430,12 +432,16 @@ void ctl_render(Controller* c, Generator* g, uint64_t n0, uint32_t frames) {
         ctl_publish(c, st);
         return;
     }
+    // Integrate in capture-clock seconds between accepted observations. This interval includes any time
+    // spent holding the output for an invalid demodulator reading.
     const double dt = c->last_index ? static_cast<double>(o.index - c->last_index) / c->fs : 0.0;
     c->last_index = o.index;
     c->integ += c->cfg.ki * e * dt;
     double target = c->u0 + c->cfg.kp * e + c->integ;
     bool limited = false;
-    if (target > c->cfg.out_max || target < c->cfg.out_min) {  // at a limit: hold the integral where it reaches it
+    if (target > c->cfg.out_max || target < c->cfg.out_min) {
+        // Back-calculate I from u = u0 + Kp e + I at the amplitude/phase/frequency bounds. Slew limiting
+        // and delayed retunes below this step can still make the applied actuator differ from the PI target.
         const double lim = target > c->cfg.out_max ? c->cfg.out_max : c->cfg.out_min;
         c->integ = lim - c->u0 - c->cfg.kp * e;
         target = lim;
