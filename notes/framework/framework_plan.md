@@ -2866,7 +2866,7 @@ in the lock-in alike. This section lists where the program filters before it kee
 does and what it cannot do, bounds its effect on the lock-in as built, states what a zoom spectrum needs, derives a
 proper decimation for the lock-in and its delay, also for the value that the feedback controller reads, and lists the
 choices. `scripts_archive/lockin_alias_checks.py` checks every number: it copies the lock-in's filter and decimation
-from `engine/src/lockin.cpp` and runs 55 checks, whose output is in
+from `engine/src/lockin.cpp` and runs 56 checks, whose output is in
 `research_records/lockin_alias_checks_output.txt`. Figure 48 comes from `scripts_archive/fig_alias.py`.
 
 **Four stages filter before fewer values are kept.** Table 47 lists them with the kind of filter each one is.
@@ -3095,21 +3095,24 @@ where a period of 47.5 frames rounds to 48, $-39.6$ dB (check 12), still 7.5 dB 
 the one-period mean, lines that are not harmonics of the reference still fold at the read rate, with the attenuation
 of the one section that remains.
 
-**What can be chosen.** Table 49 lists the choices with their consequences; none is made here. The lock-in's code
-belongs to its own line of work (interface note, Section 1).
+**What can be chosen.** Table 49 lists the choices with their consequences. The user decided two of them: the lock-in's
+outputs take $K$ means over the $D$ frames before each output, with $K = 1$ or 2 as a setting of the bank and 2 by
+default, and the fast demodulator's two sections become a mean over one period of $f_d$ followed by one section. The
+interface note specifies both (Section 16.7). They are not built yet; the lock-in's code belongs to its own line of
+work (interface note, Section 1). The other choices are open.
 
-*Table 49. Choices about folding.*
+*Table 49. Choices about folding; the two decided cases are marked.*
 
 | Choice | Cases | Consequence |
 |---|---|---|
 | How the lock-in keeps one value in $D$ | Pick the filter's value at every $D$-th frame (as built) | A line at the frequencies above leaves a constant or slowly wobbling error of up to $\lvert H(f_\mathrm{out}) \rvert$ (Table 48), and up to about $1/(\pi f_\mathrm{out} T)$ with the synchronous mean |
-| | Means over the $D$ frames before each output, $K = 1$ or 2 in cascade (Eq. 55): one running sum per demodulator and order | Every residue at a whole multiple of $f_\mathrm{out}$ is nulled (check 1: below $10^{-12}$), and one at $\delta$ from it is reduced by about $(\lvert \delta \rvert/f_\mathrm{out})^K$ more: 40 dB per order for a 1 Hz wobble at 100 Hz (check 9). The delay grows by Eq. (56), per order 1.5 % of the sections' own for one section and 13 % for four at the rule's limit; the noise bandwidth falls by 1.0 to 3.4 % and the settling time grows by at most $K(D - 1)/f_s$, which command 50 must include; a steady reading has no droop |
+| | Means over the $D$ frames before each output, $K = 1$ or 2 in cascade (Eq. 55): one running sum per demodulator and order. Decided, with $K$ a setting of the bank and 2 by default | Every residue at a whole multiple of $f_\mathrm{out}$ is nulled (check 1: below $10^{-12}$), and one at $\delta$ from it is reduced by about $(\lvert \delta \rvert/f_\mathrm{out})^K$ more: 40 dB per order for a 1 Hz wobble at 100 Hz (check 9). The delay grows by Eq. (56), per order 1.5 % of the sections' own for one section and 13 % for four at the rule's limit; the noise bandwidth falls by 1.0 to 3.4 % and the settling time grows by at most $K(D - 1)/f_s$, which command 50 must include; a steady reading has no droop |
 | | Keep picking, with a larger margin in the rule, such as 60 or 80 dB at half the rate | Smaller errors, at the cost of higher output rates: more data in the stream and the history |
 | The output rate of the synchronous mean | Any rate at or above $2/T$ (as built) | A non-harmonic line one output rate away can pass at about $-18$ dB |
 | | A whole multiple of $1/T$ | Every multiple of $f_\mathrm{out}$ lands on a zero of the mean |
 | What the feedback controller reads | The fast demodulator's newest value at each render block (as built) | The $2f$ term lands on 0 Hz whenever $2 f_d$ is a multiple of the read rate: an error of 2.5 % of the signal, up to 1.42° in phase, with two sections of 0.5 ms at 1 kHz and blocks of 10 ms (check 10) |
 | | The mean over the block before each read | Every multiple of the read rate is nulled; 4.99 ms more delay with blocks of 10 ms at 48 kHz, 3.7 % of a 134.5 ms loop and 38 % of a 13.0 ms loop |
-| | A mean over one period of $f_d$ in the fast demodulator, with one section after it | The $2f$ term and the reference's harmonics are removed wherever the reads fall, at 0.99 ms in all, as with two sections of 0.5 ms; exact when $f_s/f_d$ is a whole number, otherwise at least 39.6 dB down (check 12); other lines still fold at the read rate |
+| | A mean over one period of $f_d$ in the fast demodulator, with one section after it. Decided, in place of the second section | The $2f$ term and the reference's harmonics are removed wherever the reads fall, at 0.99 ms in all, as with two sections of 0.5 ms; exact when $f_s/f_d$ is a whole number, otherwise at least 39.6 dB down (check 12); other lines still fold at the read rate |
 | A zoom spectrum | An FFT of the lock-in's output stream | About 1.5 % of the output rate is flat and protected; a view of what the demodulator passes |
 | | An engine stage with halving FIR filters to Eq. (54) | Flat to 0.4 $f_\mathrm{out}$ and 100 dB down from 0.6 $f_\mathrm{out}$, with tens of taps per stage |
 

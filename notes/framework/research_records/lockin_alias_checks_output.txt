@@ -67,4 +67,6 @@
   ok   f_d = 1010.526 Hz, L = 48, eps = 0.010526: the 2f residue relative to the line: value 0.0104395, reference 0.0104395, error 8.33e-17, tolerance 1e-09
        in dB: -39.63
   ok   the worst case 1 / (2 L cos(pi f_d / fs)) for L = 48 (dB): value -39.6264, reference -39.6, error 0.0264, tolerance 0.05
+13. K = 2 from two sums per block, (D S_this - P_this + P_last) / D^2, against two means in cascade
+  ok   largest difference over 18 outputs (random input): value 6.20634e-17, reference 0, error 6.21e-17, tolerance 1e-12
 all checks passed
