@@ -1,8 +1,9 @@
-// Runs the Meters page's script (web/plot.js, then web/meters.js) in Node against a stand-in for the document, the
-// canvas, the local storage and the WebSocket, feeds it the gateway's messages (meters, readout, state), operates its
-// controls, panels and trend plot, and checks what each panel shows, which traces the trend plot keeps and draws,
-// what the page sends and which layout it keeps. The page's clock is the check's, so that times are exact. No
-// browser and no gateway are used.
+// Runs the Meters page's script (web/plot.js, web/units.js, then web/meters.js) in Node against a stand-in for the
+// document, the canvas, the local storage and the WebSocket, feeds it the gateway's messages (meters, readout, state),
+// operates its controls, panels and trend plot, and checks what each panel shows, which traces the trend plot keeps
+// and draws, what the page sends and which layout it keeps, and the readings in physical units with a stand-in
+// calibration (interfaces.md, Section 22.6). The page's clock is the check's, so that times are exact. No browser and
+// no gateway are used.
 //
 //     node frontend/checks/meters_page_check.js
 "use strict";
@@ -22,15 +23,19 @@ function check(name, value, reference, tolerance) {
 const VOID = new Set(["input", "br", "meta", "link", "img", "hr"]);
 
 function mockContext() {
-    const calls = {};
+    const calls = {}, texts = [];  // texts: what fillText wrote, such as the axes' units
     const ctx = new Proxy({}, {
         get(t, k) {
             if (k in t) return t[k];
-            return (...args) => { calls[k] = (calls[k] || 0) + 1; };  // eslint-disable-line no-unused-vars
+            return (...args) => {
+                calls[k] = (calls[k] || 0) + 1;
+                if (k === "fillText") texts.push(String(args[0]));
+            };
         },
         set(t, k, v) { t[k] = v; return true; },
     });
     ctx.calls = calls;
+    ctx.texts = texts;
     return ctx;
 }
 
@@ -107,6 +112,22 @@ class El {
         const p = this.parentNode;
         if (p) { p.children.splice(p.children.indexOf(this), 1); this.parentNode = null; }
     }
+    after(c) {  // units.js puts its warning right after the units list
+        c.remove();
+        c.parentNode = this.parentNode;
+        this.parentNode.children.splice(this.parentNode.children.indexOf(this) + 1, 0, c);
+    }
+    replaceChildren(...nodes) {  // units.js fills its list of units this way
+        for (const c of this.children) c.parentNode = null;
+        this.children = [];
+        this.options = [];
+        this.selectedIndex = -1;
+        for (const n of nodes) { if (n.tagName === "OPTION") this.add(n); else this.appendChild(n); }
+    }
+    setAttribute(k, v) {
+        this.attrs = Object.assign(this.attrs || {}, {[k]: String(v)});
+        if (k.startsWith("data-")) this.dataset[k.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = String(v);
+    }
     addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
     fire(type, ev) { (this.listeners[type] || []).forEach(fn => fn(Object.assign({preventDefault() {}}, ev || {}))); }
     *walk() { for (const c of this.children) { yield c; yield* c.walk(); } }
@@ -168,7 +189,8 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "meters.html"), "utf8");
-const scripts = ["plot.js", "meters.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const scripts = ["plot.js", "units.js", "meters.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const metersJs = scripts.find(([f]) => f === "meters.js")[1];
 
 // One page: its document, its socket, what it sent; `store` is the local storage, kept across pages to check a reload.
 function openPage(store) {
@@ -193,7 +215,7 @@ function openPage(store) {
         confirm: text => { page.confirms.push(text); return page.answer; },
         getComputedStyle: () => ({getPropertyValue: () => "#3366cc"}),
         window: {devicePixelRatio: 1, addEventListener() {}},
-        location: {host: "127.0.0.1:8765"},
+        location: {host: "127.0.0.1:8765", pathname: "/meters"},  // units.js keeps the choice per page by its path
         WebSocket: FakeSocket,
         Option: function Option(text, value) {
             const o = new El("option", {value: String(value)});
@@ -260,7 +282,7 @@ const store = {};
 const A = openPage(store);
 
 console.log("the page");
-const looked = [...scripts[1][1].matchAll(/\$\("([\w-]+)"\)/g)].map(m => m[1]);
+const looked = [...metersJs.matchAll(/\$\("([\w-]+)"\)/g)].map(m => m[1]);
 const missing = [...new Set(looked)].filter(id => !A.byId(id));
 check(`every element the script looks up exists in meters.html (missing: ${missing.join(", ") || "none"})`,
       missing.length, 0, 0);
@@ -272,6 +294,12 @@ check("the toolbar has Snapshot and Save CSV of the meters, and save.js loads be
       pageHtml.includes('href="/api/trace/meters.csv" download') &&
       pageHtml.indexOf("/static/save.js") > pageHtml.indexOf("/static/meters.js") &&
       pageHtml.indexOf("/static/save.js") < pageHtml.indexOf("/static/header.js") ? 1 : 0, 1, 0);
+check("units.js loads right after plot.js, before meters.js (1 = yes)",
+      /<script src="\/static\/plot\.js"><\/script>\s*<script src="\/static\/units\.js"><\/script>\s*<script src="\/static\/meters\.js">/
+          .test(pageHtml) ? 1 : 0, 1, 0);
+check("the toolbar has a list of units with the label Units (1 = yes)",
+      A.byId("mt-units") && A.byId("mt-units").parentNode.querySelectorAll("label").some(l => l.textContent === "Units")
+      ? 1 : 0, 1, 0);
 check("with nothing stored, the four default panels", A.panels().length, 4, 0);
 check("their titles: RMS, sound level A Fast, peak to peak, peak frequency (1 = yes)",
       A.panels().map(titleOf).join(" | ") ===
@@ -528,5 +556,178 @@ check("a readout reading says held while the main page's average is held (1 = ye
       pfPanel && / held$/.test(unitOf(pfPanel)) ? 1 : 0, 1, 0);
 A.deliver(Object.assign({}, READOUT, {hold: false}));
 check("and not once it runs again (1 = yes)", pfPanel && !/held/.test(unitOf(pfPanel)) ? 1 : 0, 1, 0);
+
+// ---- physical units (interfaces.md, Section 22.6; plan, Eqs. 75, 76 and 79) -----------------------------------------
+// A stand-in for the state's `calibration` (scm_client/calibrationweb.py, state()): input 1 has K = 2.5 V/FS and
+// L_FS = 120 dB SPL, input 2 has neither. Channel 1 carries the sine of amplitude 0.5 (rms 0.3536 FS, LAF -7.5 dBFS),
+// channel 2 an rms value of 0.1 FS. A fresh page with its own storage, so that the pages above are not touched.
+console.log("physical units");
+const K1 = 2.5, LFS1 = 120, P0 = 20e-6;
+const DBU = -20 * Math.log10(Math.sqrt(0.6));  // dBu - dBV (Eq. 76)
+const calOf = (k, lfs, over) => Object.assign({
+    name: "bench", note: "", f_cal_hz: 1000, files: ["bench"], instruments: "", outputs: [],
+    inputs: [{channel: 0, k_v_per_fs: k, fs_spl_db: lfs, date: null, curve: null},
+             {channel: 1, k_v_per_fs: null, fs_spl_db: null, date: null, curve: null}],
+    compensation: {on: false, tolerance_db: 0.1, loaded: []}, volume_ok: true, volume_message: "", volume: {},
+    devices: {}, message: "", reading: null}, over || {});
+const stateWith = cal => ({type: "state", status: "engine running", level: "ok", calibration: cal});
+const cstore = {};
+const C = openPage(cstore);
+C.socket.onopen();
+const units = C.byId("mt-units");
+const choose = sys => { units.value = sys; units.fire("change"); };
+const ch2 = {rms: 0.1, levels: channel().levels};
+C.deliver(metersMsg({}, ch2));
+C.deliver(READOUT);
+const addVia = (ch, reading, unit, digits) => {
+    C.byId("mt-add-ch").value = String(ch);
+    C.byId("mt-add-reading").value = reading;
+    C.byId("mt-add").fire("click");
+    const p = C.panels()[C.panels().length - 1];
+    if (unit) setting(p, "unit", unit);
+    if (digits !== undefined) setting(p, "digits", String(digits));
+    return p;
+};
+const [cRms, cLaf, cPkpk, cPf] = C.panels();
+const cRmsV = addVia(0, "rms", "FS", 5), cPeak = addVia(0, "peak", "dBFS", 3), cMean = addVia(0, "mean", "FS", 5);
+const cCrest = addVia(0, "crest", "ratio", 4), c2Rms = addVia(1, "rms", "dBFS", 3), c2RmsV = addVia(1, "rms", "FS", 4);
+setting(cRms, "history", true);
+const xr = 0.5 / Math.SQRT2;  // channel 1's rms value, FS
+
+check("with no calibration the units list offers full scale alone (1 = yes)",
+      units.options.map(o => o.value).join() === "fs" && units.value === "fs" ? 1 : 0, 1, 0);
+C.deliver(stateWith(calOf(K1, LFS1)));
+check("a calibration with K and L_FS offers full scale, dBV, dBu and SPL (1 = yes)",
+      units.options.map(o => o.value).join() === "fs,dbv,dbu,spl" ? 1 : 0, 1, 0);
+check("full scale stays until the user picks other units (1 = RMS still in dBFS)",
+      units.value === "fs" && unitOf(cRms) === "dBFS" ? 1 : 0, 1, 0);
+
+choose("dbv");
+check("dBV: the choice is kept for this page (1 = yes)", cstore["scm-ui:/meters:units"] === "dbv" ? 1 : 0, 1, 0);
+check("dBV: RMS level of channel 1, 20 log10(sqrt 2 x) + 20 log10(K / sqrt 2) = 20 log10(K x) (dBV)",
+      shown(cRms), 20 * Math.log10(K1 * xr), 0.005);
+check("dBV: its unit (1 = dBV)", unitOf(cRms) === "dBV" ? 1 : 0, 1, 0);
+check("dBV: LAF of channel 1, the engine's -7.5 dBFS plus 20 log10(K / sqrt 2) (dBV)",
+      shown(cLaf), -7.5 + 20 * Math.log10(K1 / Math.SQRT2), 0.05);
+check("dBV: the peak level, 20 log10(peak) + 20 log10(K / sqrt 2), the level of the sine with that peak (dBV)",
+      shown(cPeak), 20 * Math.log10(0.5) + 20 * Math.log10(K1 / Math.SQRT2), 0.0005);
+check("V: RMS of channel 1, K x_rms (Eq. 75) (V)", shown(cRmsV), K1 * xr, 0.000005);
+check("V: peak to peak, K times 0.999 FS (V)", shown(cPkpk), K1 * 0.999, 0.00005);
+check("V: the DC, K times 0.001 FS (V)", shown(cMean), K1 * 0.001, 0.000005);
+check("V: the units read V, V and V (1 = yes)",
+      [cRmsV, cPkpk, cMean].every(p => unitOf(p) === "V") ? 1 : 0, 1, 0);
+check("the crest factor stays a ratio, no unit (ratio)", unitOf(cCrest) === "" ? shown(cCrest) : NaN, Math.SQRT2, 0.00005);
+check("the peak frequency stays in Hz (Hz)", unitOf(cPf) === "Hz" ? shown(cPf) : NaN, 1000.00, 0.005);
+check("channel 2 has no K: its RMS level stays in dBFS and says so (dBFS)",
+      unitOf(c2Rms) === "dBFS" ? shown(c2Rms) : NaN, 20 * Math.log10(Math.SQRT2 * 0.1), 0.0005);
+check("and its RMS value stays in FS (FS)", unitOf(c2RmsV) === "FS" ? shown(c2RmsV) : NaN, 0.1, 0.00005);
+check("the unit's tooltip says why channel 2 stays in full scale (1 = yes)",
+      /Channel 2 has no factor K/.test(c2Rms.querySelector(".meter-value .unit").title) ? 1 : 0, 1, 0);
+check("a panel's unit list names the units shown (1 = dBV, V on channel 1; dBFS, FS on channel 2)",
+      cRms.querySelector('[data-f="unit"]').options.map(o => o.textContent).join() === "dBV,V" &&
+      c2Rms.querySelector('[data-f="unit"]').options.map(o => o.textContent).join() === "dBFS,FS" ? 1 : 0, 1, 0);
+check("and keeps the full-scale unit as its value (1 = the stored layout still says dBFS)",
+      JSON.parse(cstore["scm.meters.v1"]).panels[0].unit === "dBFS" ? 1 : 0, 1, 0);
+clock += 0.1;
+C.deliver(metersMsg({}, ch2));
+check("the history line keeps full-scale values (dBFS)", C.ev("panels[0].hist[panels[0].hist.length - 1]"),
+      20 * Math.log10(0.5), 1e-9);
+check("the trend keeps full-scale values too (dBFS)", C.ev("trend.traces[0].vs[trend.traces[0].vs.length - 1]"),
+      20 * Math.log10(0.5), 1e-9);
+check("the trend's list names the units shown (1 = RMS and LAF in dBV)",
+      C.byId("mt-tr-list").innerHTML.includes("Ch 1 · RMS (dBV)") &&
+      C.byId("mt-tr-list").innerHTML.includes("Ch 1 · LAF (dBV)") ? 1 : 0, 1, 0);
+const cPlot = C.byId("mt-tr-plot");
+cPlot.ctx.texts.length = 0;
+C.flush();
+check("the trend's axis is labelled dBV, not dBFS (1 = yes)",
+      cPlot.ctx.texts.includes("dBV") && !cPlot.ctx.texts.includes("dBFS") ? 1 : 0, 1, 0);
+const rangeV = C.ev("trendAuto.get('dBV')");
+check("and its range holds the converted values, not the full-scale ones (1 = yes)",
+      rangeV && rangeV.ymin <= -7.5 + 20 * Math.log10(K1 / Math.SQRT2) && rangeV.ymax >= 20 * Math.log10(K1 * xr) &&
+      rangeV.ymin > -7.5 ? 1 : 0, 1, 0);
+const cCsv = C.ev("trendCsv()").split("\r\n");
+check("CSV in dBV: the header adds the full-scale value and the calibration (1 = yes)",
+      cCsv[0] === "time_utc,seconds,trace,value,unit,value_fs,unit_fs,calibration" ? 1 : 0, 1, 0);
+const rmsRow = cCsv.find(r => r.includes('"Channel 1: rms"')).split(",");
+check("CSV in dBV: an RMS row's value (dBV)", parseFloat(rmsRow[3]), 20 * Math.log10(K1 * xr), 1e-9);
+check("CSV in dBV: its unit, its full-scale value and unit, and the calibration's name (1 = yes)",
+      rmsRow[4] === "dBV" && Math.abs(parseFloat(rmsRow[5]) - 20 * Math.log10(0.5)) < 1e-9 && rmsRow[6] === "dBFS" &&
+      rmsRow.slice(7).join(",").includes("calibration bench") ? 1 : 0, 1, 0);
+
+// the trend's axes go by the unit shown: channel 2's RMS level stays in dBFS and takes the second axis
+const addTraceC = (ch, reading, unit) => {
+    C.byId("mt-tr-ch").value = String(ch);
+    C.byId("mt-tr-ch").fire("change");
+    C.byId("mt-tr-reading").value = reading;
+    C.byId("mt-tr-reading").fire("change");
+    if (unit) C.byId("mt-tr-unit").value = unit;
+    C.byId("mt-tr-add").fire("click");
+};
+addTraceC(1, "rms", "dBFS");
+check("a new trace's unit list names channel 2's units in full scale (1 = dBFS, FS)",
+      C.byId("mt-tr-unit").options.map(o => o.textContent).join() === "dBFS,FS" ? 1 : 0, 1, 0);
+check("channel 2's RMS level joins as a second axis, in dBFS (traces)", C.ev("trend.traces.length"), 3, 0);
+addTraceC(0, "peak_freq", "Hz");
+check("a third unit shown is refused, and the reason names dBV and dBFS (1 = yes)",
+      C.ev("trend.traces.length") === 3 && C.byId("mt-tr-info").textContent.includes("two axes, in dBV and dBFS")
+      ? 1 : 0, 1, 0);
+choose("fs");
+addTraceC(0, "peak_freq", "Hz");
+check("in full scale the three levels share one axis, and the peak frequency joins (traces)", C.ev("trend.traces.length"),
+      4, 0);
+choose("dbv");
+check("back in dBV the units shown are three: the third's trace is listed as not drawn (1 = yes)",
+      C.byId("mt-tr-list").innerHTML.includes("Ch 1 · Peak frequency (Hz; not drawn, the plot has two axes)") ? 1 : 0,
+      1, 0);
+clock += 0.1;
+C.deliver(metersMsg({}, ch2));  // a value for channel 2's new trace, so that its axis has a range to draw
+cPlot.ctx.texts.length = 0;
+C.flush();
+check("and the plot draws the dBV and dBFS axes only (1 = yes)",
+      cPlot.ctx.texts.includes("dBV") && cPlot.ctx.texts.includes("dBFS") && !cPlot.ctx.texts.includes("Hz") ? 1 : 0,
+      1, 0);
+
+choose("dbu");
+check("dBu: RMS level of channel 1, the dBV value plus 2.2185 dB (Eq. 76) (dBu)", shown(cRms),
+      20 * Math.log10(K1 * xr) + DBU, 0.005);
+check("dBu: the units read dBu for the levels and V for the values (1 = yes)",
+      unitOf(cRms) === "dBu" && unitOf(cLaf) === "dBu" && unitOf(cRmsV) === "V" ? 1 : 0, 1, 0);
+check("dBu: LAF of channel 1 (dBu)", shown(cLaf), -7.5 + 20 * Math.log10(K1 / Math.SQRT2) + DBU, 0.05);
+check("dBu: the RMS value is still K x_rms (V)", shown(cRmsV), K1 * xr, 0.000005);
+
+choose("spl");
+check("SPL: RMS level of channel 1, 20 log10(sqrt 2 x) + L_FS (Eq. 79) (dB SPL)", shown(cRms),
+      20 * Math.log10(0.5) + LFS1, 0.005);
+check("SPL: LAF of channel 1, -7.5 + L_FS (dB SPL)", shown(cLaf), -7.5 + LFS1, 0.05);
+check("SPL: RMS value in Pa, x sqrt 2 p0 10^(L_FS / 20) (Pa)", shown(cRmsV),
+      xr * Math.SQRT2 * P0 * 10 ** (LFS1 / 20), 0.000005);
+check("SPL: the units read dB SPL and Pa (1 = yes)",
+      unitOf(cRms) === "dB SPL" && unitOf(cLaf) === "dB SPL" && unitOf(cRmsV) === "Pa" ? 1 : 0, 1, 0);
+check("SPL: channel 2 stays in dBFS, and the tooltip names the missing L_FS (1 = yes)",
+      unitOf(c2Rms) === "dBFS" && /L_FS/.test(c2Rms.querySelector(".meter-value .unit").title) ? 1 : 0, 1, 0);
+
+choose("dbv");
+C.deliver(stateWith(calOf(2 * K1, LFS1)));
+check("a new K redraws at once, before the next meters message (V)", shown(cRmsV), 2 * K1 * xr, 0.000005);
+C.deliver(stateWith(calOf(2 * K1, LFS1, {volume_ok: false, volume_message: "Windows' input volume differs from the file's"})));
+const warn = C.body.querySelector(".units-warning");
+check("the volume warning shows beside the units list (1 = yes)",
+      warn && !warn.hidden && warn.textContent === "Windows' input volume differs from the file's." ? 1 : 0, 1, 0);
+C.deliver(stateWith(calOf(null, null)));
+check("a calibration without K: the page falls back to full scale (1 = RMS in dBFS, list full scale alone)",
+      unitOf(cRms) === "dBFS" && units.options.map(o => o.value).join() === "fs" ? 1 : 0, 1, 0);
+check("and its value is the full-scale one again (dBFS)", shown(cRms), 20 * Math.log10(0.5), 0.005);
+check("the choice is kept for a calibration that allows it again (1 = still dbv in storage)",
+      cstore["scm-ui:/meters:units"] === "dbv" ? 1 : 0, 1, 0);
+const D = openPage(cstore);
+D.socket.onopen();
+D.deliver(metersMsg({}, ch2));
+check("a reloaded page shows full scale until a calibration comes (1 = RMS in dBFS)",
+      unitOf(D.panels()[0]) === "dBFS" ? 1 : 0, 1, 0);
+D.deliver(stateWith(calOf(K1, LFS1)));
+check("and its kept choice, dBV, once one does (dBV)",
+      D.byId("mt-units").value === "dbv" && unitOf(D.panels()[0]) === "dBV" ? shown(D.panels()[0]) : NaN,
+      20 * Math.log10(K1 * xr), 0.005);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

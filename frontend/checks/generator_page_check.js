@@ -1,4 +1,4 @@
-// Runs the generator page's script (web/plot.js and web/generator.js) in Node against a stand-in for the browser's
+// Runs the generator page's script (web/plot.js, web/units.js and web/generator.js) in Node against a stand-in for the browser's
 // document, canvas and WebSocket, feeds it the gateway's messages (state, preview frames of kinds 5 and 6, the output
 // readout), operates its controls, and checks the diagram it builds, the messages it sends and what it draws. No
 // browser and no engine are used; drawing calls are recorded, not rendered.
@@ -70,6 +70,8 @@ function makeElement(tag, props) {
         removeChild(c) { this.children.splice(this.children.indexOf(c), 1); },
         add(opt) { this.options.push(opt); if (this.options.length === 1) this.value = opt.value; },
         show() { this.open = true; },
+        after(x) { this.next = x; },  // units.js puts its warning after the Units list
+        replaceChildren(...xs) { this.children = xs; if (this.tagName === "SELECT") this.options = xs; },
         showModal() { this.open = true; this.modal = true; },
         getBoundingClientRect() { return {left: 0, top: 300, right: 500, bottom: 354, width: 500, height: 54}; },
         close() { this.open = false; fire(this, "close"); },
@@ -137,7 +139,9 @@ const sandbox = {
     console, Math, JSON, Object, Array, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Int32Array,
     DataView, ArrayBuffer, Infinity, parseFloat, parseInt, String, Number, Proxy, isFinite,
     window: {devicePixelRatio: 1, innerHeight: 1000},
-    location: {host: "127.0.0.1:8765"},
+    location: {host: "127.0.0.1:8765", pathname: "/generator"},
+    localStorage: {items: new Map(), getItem(k) { return this.items.has(k) ? this.items.get(k) : null; },
+                   setItem(k, v) { this.items.set(k, String(v)); }},
     document: {
         getElementById: id => elements[id] || (elements[id] = makeElement("div", {id})),
         createElement: tag => makeElement(tag, {id: "created-" + (created++)}),
@@ -161,7 +165,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "units.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const last = type => sent.filter(m => m.type === type).pop();
@@ -457,5 +461,188 @@ deliver(JSON.stringify(fraState));
 check("after the measurement, no warning and the line says what plays (1 = yes)",
       /Playing|Nothing plays/.test(elements["diag-state"].textContent) &&
       !/Other sources are active/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+
+// ---- physical units (interfaces.md, Section 22.6) ----------------------------------------------------------------------
+// A stand-in calibration: output 1 has K = 2 V/FS, output 2 none. A sine of peak a FS on output 1 is 2a/sqrt 2 V rms,
+// so a level in dBFS reads 20 log10(2/sqrt 2) = 3.0103 dB more in dBV and 2.2185 dB more again in dBu (plan, Eq. 76).
+console.log("physical units");
+const DBV1 = 20 * Math.log10(2 / Math.SQRT2), DBU = -20 * Math.log10(Math.sqrt(0.6));
+const calOut = (k1, k2, volumeOk = true) => ({name: "bench", note: "", f_cal_hz: 1000, files: [], inputs: [],
+    outputs: [{channel: 0, k_v_per_fs: k1, date: null}, {channel: 1, k_v_per_fs: k2, date: null}],
+    compensation: {on: false, tolerance_db: 0.1, loaded: []}, volume_ok: volumeOk,
+    volume_message: volumeOk ? "" : "Windows' output volume differs from the calibration's", message: "", reading: null});
+// Source 1 a square on output 1, source 2 pink noise on both outputs, source 3 a square on output 2, source 4 DC 0.25 FS
+// on output 1; the tone on both outputs.
+const srcU = Array.from({length: 8}, (_, k) => source(k));
+srcU[0] = source(0, {on: true, playing: true, channels: 1});
+srcU[1] = source(1, {kind: "pink", level_db: -30, on: true, playing: true, channels: 0});
+srcU[2] = source(2, {channels: 2});
+srcU[3] = source(3, {kind: "dc", value: 0.25, channels: 1});
+const unitState = (k1, k2, over) => JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), srcU,
+    {on: true, dbfs: -20})), {calibration: calOut(k1, k2)}, over || {}));
+const blockTexts = () => descendants(d).filter(e => typeof e.className === "string" &&
+                                                     e.className.startsWith("small block-text"));
+const sentOf = type => sent.filter(x => x.type === type).length;
+const choose = sys => { elements.units.value = sys; fire(elements.units, "change"); };
+deliver(unitState(2, null));
+check("with output 1's factor the Units list offers full scale, dBV and dBu (count)", elements.units.options.length, 3, 0);
+check("full scale stays the default: the list on fs and source 1 in dBFS (1 = yes)",
+      elements.units.value === "fs" && blockTexts()[1].textContent === "Square, 1 kHz, -20.0 dBFS" ? 1 : 0, 1, 0);
+let nSent = sentOf("source") + sentOf("tone");
+choose("dbv");
+check("choosing dBV sends nothing: the levels played stay (messages)", sentOf("source") + sentOf("tone") - nSent, 0, 0);
+check("the choice is kept for this page (1 = 'dbv' under scm-ui:/generator:units)",
+      run("localStorage").getItem("scm-ui:/generator:units") === "dbv" ? 1 : 0, 1, 0);
+let bt = blockTexts();
+check("source 1, -20 dBFS on output 1: '-17.0 dBV, 200 mV peak' (1 = yes)",
+      bt[1].textContent === "Square, 1 kHz, -17.0 dBV, 200 mV peak" ? 1 : 0, 1, 0);
+check("tone 1, -20 dBFS, converts with output 1: '-17.0 dBV, 141.4 mV rms' (1 = yes)",
+      bt[0].textContent.startsWith("Sine, 1 kHz, -17.0 dBV, 141.4 mV rms") ? 1 : 0, 1, 0);
+check("source 2 on both outputs warns that output 2 has no factor, in the caution colour (1 = yes)",
+      bt[2].textContent === "Pink noise, -27.0 dBV, 44.72 mV rms · output 2 has no factor" &&
+      bt[2].className.includes("status-warning") ? 1 : 0, 1, 0);
+check("source 3 on output 2, which has no factor, stays in dBFS without a note (1 = yes)",
+      bt[3].textContent === "Square, 1 kHz, -20.0 dBFS" && !bt[3].className.includes("status-warning") ? 1 : 0, 1, 0);
+check("source 4, DC 0.25 FS on output 1, reads K x 0.25 = 500 mV (1 = yes)", bt[4].textContent === "DC, 500 mV" ? 1 : 0, 1, 0);
+check("the bubble beside Units names output 2 as without a factor (1 = yes)",
+      /Output 2 has no calibration factor/.test(elements["units-about"].textContent) ? 1 : 0, 1, 0);
+
+// The source dialog of source 1 in dBV, then in dBu: the field shows the level, its limits are converted, what it sends
+// stays in dBFS.
+const btnU = descendants(d).filter(e => e.tagName === "BUTTON");
+fire(btnU[1], "click");
+check("source 1's level field in dBV: -20 dBFS + 3.0103 dB (shown to 0.01 dB)", parseFloat(elements["d-level"].value),
+      -20 + DBV1, 0.005);
+check("its label reads 'Level (dBV)' and its step is any (1 = yes)",
+      elements["d-level-lab"].textContent === "Level (dBV)" && elements["d-level"].step === "any" ? 1 : 0, 1, 0);
+check("its maximum, 0 dBFS in dBV rounded up to 0.01 dB", parseFloat(elements["d-level"].max), 3.02, 0);
+check("the square's peak beside it, 2 x 0.1 FS (V)", parseFloat(elements["d-volts"].value), 0.2, 1e-12);
+check("that field shown, labelled 'Peak (V)', maximum K = 2 V (1 = yes)",
+      !elements["d-volts"].hidden && elements["d-volts-lab"].textContent === "Peak (V)" &&
+      elements["d-volts"].max === "2" ? 1 : 0, 1, 0);
+check("the dialog's units icon shown, its bubble naming output 1 and K (1 = yes)",
+      !elements["d-units-i"].hidden && /output 1, the first this source plays on.*K = 2 V\/FS/.test(
+          elements["d-units"].textContent) && elements["d-units-warn"].hidden ? 1 : 0, 1, 0);
+nSent = sentOf("source");
+choose("dbu");
+check("dBu: the field shows -20 + 3.0103 + 2.2185 dB without sending (1 = no message)",
+      sentOf("source") === nSent ? 1 : 0, 1, 0);
+check("dBu: the level shown", parseFloat(elements["d-level"].value), -20 + DBV1 + DBU, 0.005);
+check("dBu: the maximum, 5.2288 dB rounded up", parseFloat(elements["d-level"].max), 5.23, 0);
+elements["d-level"].value = "0";
+fire(elements["d-level"], "change");
+check("0 dBu typed sends -(3.0103 + 2.2185) dBFS", last("source").level_db, -(DBV1 + DBU), 1e-9);
+check("and the peak beside it follows: 2 x 10^(-5.2288/20) V", parseFloat(elements["d-volts"].value),
+      2 * 10 ** (-(DBV1 + DBU) / 20), 5e-4);
+elements["d-volts"].value = "1";
+fire(elements["d-volts"], "change");
+check("a peak of 1 V typed sends 20 log10(1/2) dBFS", last("source").level_db, 20 * Math.log10(0.5), 1e-9);
+check("and the level field shows it in dBu", parseFloat(elements["d-level"].value), 20 * Math.log10(0.5) + DBV1 + DBU, 0.005);
+elements["d-level"].value = elements["d-level"].max;
+fire(elements["d-level"], "change");
+check("the field's maximum typed sends full scale, not the 0.0012 dB above it that its rounding holds",
+      last("source").level_db, 0, 0);
+deliver(unitState(2, null));  // the gateway's state again: source 1 at -20 dBFS
+elements["d-freq"].value = "1500";
+fire(elements["d-freq"], "change");
+check("an unchanged level, shown rounded in dBu, is sent back as the exact dBFS", last("source").level_db, -20, 0);
+// A level typed and not yet sent when a new calibration arrives keeps the level it was typed as, shown in the new K.
+elements["d-level"].value = "-10";
+fire(elements["d-level"], "input");  // typed: the field is edited
+deliver(unitState(4, null));
+check("-10 dBu typed at K = 2, shown again at K = 4: -10 + 20 log10(4/2) dB", parseFloat(elements["d-level"].value),
+      -10 + 20 * Math.log10(2), 0.005);
+fire(elements["d-level"], "change");
+check("and sent as the dBFS it was typed as, -10 - 5.2288", last("source").level_db, -10 - DBV1 - DBU, 1e-9);
+deliver(unitState(2, null));
+nSent = sentOf("source");
+choose("fs");
+check("back in full scale: '-20' with the page's limits, max 0 and step 0.5, nothing sent (1 = yes)",
+      elements["d-level"].value === "-20" && elements["d-level"].max === "0" && elements["d-level"].step === "0.5" &&
+      elements["d-volts"].hidden && elements["d-units-i"].hidden && sentOf("source") === nSent ? 1 : 0, 1, 0);
+choose("dbv");
+fire(btnU[3], "click");
+check("source 3, on output 2 without a factor: its level stays in dBFS and its bubble says why (1 = yes)",
+      elements["d-level"].value === "-20" && elements["d-level-lab"].textContent === "Peak level (dBFS)" &&
+      !elements["d-units-i"].hidden && /has no calibration factor/.test(elements["d-units"].textContent) ? 1 : 0, 1, 0);
+fire(btnU[4], "click");
+check("source 4's DC value in V: K x 0.25 FS", parseFloat(elements["d-value"].value), 0.5, 1e-12);
+check("its limits are +-K: max 2 and min -2 (1 = yes)",
+      elements["d-value"].max === "2" && elements["d-value"].min === "-2" ? 1 : 0, 1, 0);
+elements["d-value"].value = "-1";
+fire(elements["d-value"], "change");
+check("-1 V typed sends -1/K FS", last("source").value, -0.5, 1e-12);
+fire(elements["d-close"], "click");
+
+// The tone dialog: tone 1 plays on both outputs and converts with output 1.
+fire(btnU[0], "click");
+check("tone 1's level in dBV", parseFloat(elements["t-level"].value), -20 + DBV1, 0.005);
+check("its rms beside it, 2 x 0.1 / sqrt 2 V", parseFloat(elements["t-volts"].value), 0.2 / Math.SQRT2, 5e-5);
+check("and the warning under the fields, visible, that output 2 has no factor (1 = yes)",
+      !elements["t-units-warn"].hidden && elements["t-units-warn"].textContent === "Output 2 has no factor." ? 1 : 0, 1, 0);
+elements["t-volts"].value = "0.5";
+fire(elements["t-volts"], "change");
+check("0.5 V rms typed sends 20 log10(sqrt 2 x 0.5 / 2) dBFS (Eq. 77)", last("tone").dbfs,
+      20 * Math.log10(Math.SQRT2 * 0.5 / 2), 1e-9);
+nSent = sentOf("tone");
+elements["t-volts"].value = "0";
+fire(elements["t-volts"], "change");
+check("0 V typed: nothing sent, the field named (1 = yes)",
+      sentOf("tone") === nSent && /Level \(V rms\)/.test(elements["t-msg"].textContent) ? 1 : 0, 1, 0);
+fire(elements["t-close"], "click");
+
+// The preview: in full scale while output 2 has no factor; in V and dBV once both have one, each with its own.
+const yUnit = ctx => ctx.texts[ctx.texts.length - 2];  // frame() writes the y unit, then the x unit
+tctx.texts.length = 0;
+deliver(frame(5, 2, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(480).map((_, i) => 0.1 * Math.sin(i / 7.6))));
+check("output 2 without a factor: the time plot stays in FS (1 = yes)", yUnit(tctx) === "FS" ? 1 : 0, 1, 0);
+deliver(unitState(2, 1));
+check("both factors: the bubble names no output without one (1 = yes)",
+      !/no calibration factor/.test(elements["units-about"].textContent) ? 1 : 0, 1, 0);
+check("both factors: source 2 warns that output 2 plays 20 log10(2/1) = 6.02 dB lower (1 = yes)",
+      blockTexts()[2].textContent.endsWith("· output 2 plays 6.02 dB lower") ? 1 : 0, 1, 0);
+tctx.texts.length = 0; fctx.texts.length = 0;
+deliver(frame(5, 2, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(480).map((_, i) => 0.1 * Math.sin(i / 7.6))));
+deliver(frame(6, 2, 4097, 0, 0, 48000 / 8192, new Float32Array(2 * 4097).fill(-150)));
+check("the time plot in V and the spectrum in dBV (1 = yes)", yUnit(tctx) === "V" && yUnit(fctx) === "dBV" ? 1 : 0, 1, 0);
+check("Spectrum bottom's -100 dB below a top of 10 dBV reads '-90 dBV' (1 = yes)",
+      elements["pv-bottom"].options.find(o => o.value === "-100").text === "-90 dBV" ? 1 : 0, 1, 0);
+check("Vertical range in V, ranges past 1 offered (1 = '±1 V', '±20 V' shown)",
+      elements["pv-vrange"].options.find(o => o.value === "1").text === "±1 V" &&
+      !elements["pv-vrange"].options.find(o => o.value === "20").hidden ? 1 : 0, 1, 0);
+run("previewAuto = null");
+const bV = run("previewYBounds({data: new Float32Array([-0.1, 0.1]), channels: 1, points: 2})");
+check("auto range of +-0.1 FS on output 1 in V: +-0.2 V in 8 steps of 0.1", bV.ymax, 0.4, 1e-9);
+deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true, segments: 8, missed_frames: 0,
+    bin_hz: 48000 / 8192, enbw_bins: 2.0,
+    channels: [{rms_dbfs: -20.0, peak: 0.1, crest: Math.SQRT2, mean: 0.01, freq_hz: 1000, tone_hz: 1000, tone_dbfs: -20},
+               {rms_dbfs: -30.0, peak: 0.12, crest: 3.8, mean: 0, freq_hz: null, tone_hz: 2400, tone_dbfs: -61}]}));
+const tableV = elements["pv-table"].innerHTML;
+check("readout rows in dBV and V: 'RMS (dBV)', 'Peak (V)', 'DC (V)' (1 = yes)",
+      tableV.includes("RMS (dBV)") && tableV.includes("Peak (V)") && tableV.includes("DC (V)") &&
+      !tableV.includes("FS") ? 1 : 0, 1, 0);
+check("output 1's rms: -20 + 3.0103 = -16.99 dBV, and output 2's with K = 1: -30 - 3.0103 = -33.01 (1 = yes)",
+      tableV.includes("-16.99") && tableV.includes("-33.01") ? 1 : 0, 1, 0);
+check("output 1's peak 2 x 0.1 = 0.2000 V and DC 0.02000 V (1 = yes)",
+      tableV.includes("0.2000") && tableV.includes("0.02000") ? 1 : 0, 1, 0);
+elements["pv-trig"].value = "auto:0";
+fire(elements["pv-trig"], "change");
+check("the trigger level's limits on output 1 in V: max 2 (1 = yes, label 'Trigger level (V)')",
+      elements["pv-level"].max === "2" && elements["pv-level-lab"].textContent === "Trigger level (V)" ? 1 : 0, 1, 0);
+elements["pv-level"].value = "0.5";
+fire(elements["pv-level"], "change");
+check("a trigger level of 0.5 V on output 1 is sent as 0.25 FS", last("preview").level, 0.25, 1e-12);
+elements["pv-trig"].value = "auto:1";
+fire(elements["pv-trig"], "change");
+check("on output 2 (K = 1) the same 0.25 FS shows as 0.25 V and is sent unchanged (1 = yes)",
+      elements["pv-level"].value === "0.25" && last("preview").level === 0.25 ? 1 : 0, 1, 0);
+deliver(JSON.stringify(Object.assign(JSON.parse(unitState(2, 1)), {calibration: calOut(2, 1, false)})));
+check("a Windows volume unlike the calibration's: units.js's warning after the list shows (1 = yes)",
+      elements.units.next && !elements.units.next.hidden && /volume/.test(elements.units.next.textContent) ? 1 : 0, 1, 0);
+choose("fs");
+tctx.texts.length = 0;
+deliver(frame(5, 2, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(480)));
+check("back in full scale: the plot in FS and the trigger level 0.25 FS again (1 = yes)",
+      yUnit(tctx) === "FS" && elements["pv-level"].value === "0.25" ? 1 : 0, 1, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

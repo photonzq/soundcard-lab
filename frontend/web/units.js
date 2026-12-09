@@ -1,0 +1,156 @@
+"use strict";
+// Physical units on the pages (notes/framework/interfaces.md, Section 22.6; framework_plan.md, Eqs. 75, 76 and 79).
+// Every page shows full-scale units until the user picks physical ones on that page; the choice is kept per page in
+// the browser. A page offers only what the calibration in force allows: volts (with levels in dBV or dBu) where a
+// channel has its factor K in V/FS, sound pressure (dB SPL and Pa) where an input has L_FS, the level in dB SPL of a
+// full-scale sine. A channel without what the choice needs stays in full scale, and says so in its unit.
+//
+// A page loads this script after plot.js, calls CalUnits.attach(select, {kinds}) once, CalUnits.update(stateMessage)
+// with every state message, and CalUnits.onChange(redraw). The conversions:
+//   a level in dBFS, a full-scale sine reading 0 dBFS:  L = L_dBFS + offset(ch)
+//       dBV: 20 log10(K / sqrt 2)    dBu: that + 2.2185 dB    dB SPL: L_FS
+//   a value in FS (a sample, an rms, an amplitude):    v = x * factor(ch)
+//       V: K                          Pa: sqrt 2 p0 10^(L_FS / 20), p0 = 20 uPa
+//   a density in FS/sqrt(Hz) scales as a value; in dB re 1 FS^2/Hz it takes 20 log10(factor).
+// Both read the input's entry for kind "input" and the output's for kind "output" (an output has no dB SPL).
+
+const CalUnits = (() => {
+    const P0 = 20e-6;  // Pa, 0 dB SPL
+    const DBU = -20 * Math.log10(Math.sqrt(0.6));  // dBu - dBV: 0 dBu is sqrt(0.6) V = 0.7746 V, so +2.2185 dB
+    const SYSTEMS = {
+        fs: {label: "Full scale (dBFS, FS)", level: "dBFS", linear: "FS"},
+        dbv: {label: "Volts (dBV, V)", level: "dBV", linear: "V"},
+        dbu: {label: "Volts (dBu, V)", level: "dBu", linear: "V"},
+        spl: {label: "Sound pressure (dB SPL, Pa)", level: "dB SPL", linear: "Pa"},
+    };
+    let cal = null;  // the state message's `calibration`
+    let wanted = "fs";  // the page's choice, kept even while the calibration in force does not allow it
+    let kinds = ["input"];
+    let select = null, warn = null, storeKey = null, lastOffered = "";
+    const listeners = [];
+
+    function entry(kind, ch) {
+        const list = cal ? (kind === "output" ? cal.outputs : cal.inputs) : null;
+        return list ? list.find(e => e.channel === ch) || null : null;
+    }
+    const kOf = (kind, ch) => entry(kind, ch)?.k_v_per_fs ?? null;
+    const lfsOf = ch => entry("input", ch)?.fs_spl_db ?? null;
+
+    // The systems the calibration in force allows for the page's kinds of channel.
+    function offered() {
+        const out = ["fs"];
+        if (!cal) return out;
+        const anyK = kinds.some(kind => (kind === "output" ? cal.outputs : cal.inputs).some(e => e.k_v_per_fs));
+        if (anyK) out.push("dbv", "dbu");
+        if (kinds.includes("input") && cal.inputs.some(e => e.fs_spl_db != null)) out.push("spl");
+        return out;
+    }
+
+    function system() {
+        return offered().includes(wanted) ? wanted : "fs";
+    }
+
+    // FS -> V or Pa for one channel, or null when the channel cannot be converted in the system (it stays in FS).
+    function factor(ch, kind = "input", sys = system()) {
+        if (sys === "fs") return 1;
+        if (sys === "spl") {
+            if (kind === "output") return null;
+            const l = lfsOf(ch);
+            return l == null ? null : Math.SQRT2 * P0 * 10 ** (l / 20);
+        }
+        return kOf(kind, ch) || null;  // a factor of 0 (a damaged file) converts nothing, as offset() says
+    }
+
+    // The dB added to a level in dBFS (a full-scale sine at 0 dBFS), or null when the channel cannot be converted.
+    function offset(ch, kind = "input", sys = system()) {
+        if (sys === "fs") return 0;
+        if (sys === "spl") return kind === "output" ? null : lfsOf(ch);
+        const k = kOf(kind, ch);
+        if (!k) return null;
+        return 20 * Math.log10(k / Math.SQRT2) + (sys === "dbu" ? DBU : 0);
+    }
+
+    // The units a channel's values are in: the system's where it converts, full scale where it does not.
+    function levelUnit(ch, kind = "input", sys = system()) {
+        return offset(ch, kind, sys) == null ? "dBFS" : SYSTEMS[sys].level;
+    }
+
+    function linearUnit(ch, kind = "input", sys = system()) {
+        return factor(ch, kind, sys) == null ? "FS" : SYSTEMS[sys].linear;
+    }
+
+    // One unit for several channels when they share it, otherwise null (the page then names each channel's unit).
+    function common(fn, chans, kind = "input") {
+        const u = new Set(chans.map(c => fn(c, kind)));
+        return u.size === 1 ? [...u][0] : null;
+    }
+
+    // The level offset and unit of an output tone's level, for the generator's fields: dBFS (peak, a full-scale sine
+    // at 0) to dBV or dBu at the connector, and back with dbfsFromLevel; Vrms(a) = K a / sqrt 2 (Eq. 75).
+    const dbfsFromLevel = (level, ch, kind = "output", sys = system()) => {
+        const o = offset(ch, kind, sys);
+        return o == null ? null : level - o;
+    };
+
+    function render() {
+        const off = offered();
+        const sys = system();
+        if (select) {
+            const sig = off.join(",");
+            if (sig !== lastOffered) {
+                select.replaceChildren(...off.map(s => new Option(SYSTEMS[s].label, s)));
+                lastOffered = sig;
+            }
+            select.value = sys;
+            select.title = off.length > 1 ? `Calibration ${cal?.name || "(unsaved)"}` :
+                "No calibration with factors yet (the Calibration page)";
+            if (wanted !== sys) select.title += `; ${SYSTEMS[wanted].label} needs a calibration that has it`;
+        }
+        if (warn) {
+            const show = sys !== "fs" && cal && cal.volume_ok === false;
+            warn.hidden = !show;
+            warn.textContent = show ? cal.volume_message + "." : "";
+        }
+    }
+
+    // select: a <select> the page provides; opts.kinds: ["input"], ["output"] or both. A warning span goes after it.
+    function attach(sel, opts = {}) {
+        select = sel;
+        kinds = opts.kinds || ["input"];
+        storeKey = "scm-ui:" + (location.pathname.replace(/\/+$/, "") || "/") + ":units";
+        try { wanted = localStorage.getItem(storeKey) || "fs"; } catch (e) { wanted = "fs"; }
+        if (!SYSTEMS[wanted]) wanted = "fs";
+        warn = document.createElement("span");
+        warn.className = "small status-warning units-warning";
+        warn.setAttribute("role", "status");
+        warn.hidden = true;
+        sel.after(warn);
+        sel.addEventListener("change", () => {
+            wanted = sel.value;
+            try { localStorage.setItem(storeKey, wanted); } catch (e) { /* private mode: not kept */ }
+            render();
+            listeners.forEach(fn => fn());
+        });
+        render();
+    }
+
+    function update(state) {
+        const before = JSON.stringify([system(), cal && cal.name, cal && cal.inputs, cal && cal.outputs]);
+        cal = state?.calibration ?? cal;
+        render();
+        if (JSON.stringify([system(), cal && cal.name, cal && cal.inputs, cal && cal.outputs]) !== before)
+            listeners.forEach(fn => fn());
+    }
+
+    function onChange(fn) { listeners.push(fn); }
+
+    // For an export's or a label's note: the calibration's name and the system in effect.
+    function describe() {
+        const sys = system();
+        return sys === "fs" ? "full scale" : `${SYSTEMS[sys].label}, calibration ${cal?.name || "(unsaved)"}` +
+            (cal?.volume_ok === false ? `; ${cal.volume_message}` : "");
+    }
+
+    return {P0, DBU, SYSTEMS, attach, update, onChange, system, offered, factor, offset, levelUnit, linearUnit, common,
+            dbfsFromLevel, describe, calibration: () => cal};
+})();

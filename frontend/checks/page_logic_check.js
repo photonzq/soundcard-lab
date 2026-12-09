@@ -66,7 +66,8 @@ function element(id, props) {
         setAttribute() {},
         addEventListener(type, fn) { (listeners[id] = listeners[id] || []).push(fn); },
         add(opt) { this.options.push(opt); if (this.options.length === 1) this.value = opt.value; },
-        querySelectorAll: () => [], append() {}, contains: () => false}, props);
+        replaceChildren(...kids) { this.options = kids; },  // units.js fills its list so
+        querySelectorAll: () => [], append() {}, after() {}, contains: () => false}, props);
     Object.defineProperty(el, "innerHTML", {
         get() { return this._html || ""; },
         set(v) { this._html = v; this.textContent = String(v).replace(/<[^>]*>/g, ""); if (v === "") this.options = []; },
@@ -119,7 +120,7 @@ const sandbox = {
     console, Math, JSON, Object, Array, Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Int32Array,
     DataView, ArrayBuffer, Infinity, parseFloat, parseInt, String, Number, Proxy,
     window: {devicePixelRatio: 1},
-    location: {host: "127.0.0.1:8765"},
+    location: {host: "127.0.0.1:8765", pathname: "/"},
     document: {
         getElementById: id => elements[id] || element(id),
         createElement: tag => (tag === "canvas" ? mockCanvas(0, 0) : element("created-" + Math.random(), {})),
@@ -140,7 +141,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["colormaps.js", "plot.js", "app.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["colormaps.js", "plot.js", "units.js", "app.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const fire = id => (listeners[id] || []).forEach(fn => fn());
@@ -763,5 +764,193 @@ run("scopePlot.ctx").texts = [];
 sandbox.requestDraw();
 check("with the engine back, the plot no longer says it (1 = gone)",
       (run("scopePlot.ctx").texts || []).some(t => /^no data since/.test(t)) ? 0 : 1, 1, 0);
+
+// ---- physical units (interfaces.md, Section 22.6; framework_plan.md, Eqs. 75, 76 and 79) ----------------------------
+// A stand-in calibration in the state message: input channel 1 with K = 2 V/FS and L_FS = 120 dB SPL, channel 2 with
+// neither, so that channel 2 stays in full scale under every choice and says so.
+console.log("physical units");
+const K1 = 2, LFS1 = 120, P0 = 20e-6;
+const DBV1 = 20 * Math.log10(K1 / Math.SQRT2), DBU = -20 * Math.log10(Math.sqrt(0.6));  // Eq. (76)
+const PA1 = Math.SQRT2 * P0 * Math.pow(10, LFS1 / 20);  // Pa per FS: a full-scale sine is L_FS dB SPL (Eq. 79)
+const calibration = (k2, extra) => Object.assign({name: "bench", note: "", f_cal_hz: 1000, files: ["bench"],
+    instruments: "", outputs: [], compensation: {on: false, tolerance_db: 0.1, loaded: []}, volume_ok: true,
+    volume_message: "", message: "", reading: null,
+    inputs: [{channel: 0, k_v_per_fs: K1, fs_spl_db: LFS1, date: null, curve: null},
+             {channel: 1, k_v_per_fs: k2, fs_spl_db: null, date: null, curve: null}]}, extra || {});
+const calState = Object.assign(JSON.parse(JSON.stringify(baseState)), {calibration: calibration(null)});
+deliver(JSON.stringify(calState));
+const choose = sys => { elements.units.value = sys; fire("units"); };
+const texts = plot => { run(plot + ".ctx").texts = []; sandbox.requestDraw(); return run(plot + ".ctx").texts || []; };
+// The cells of a measurements row by its name (with its unit, as the page writes it), as text and as numbers.
+function rowCells(id, name) {
+    const re = new RegExp(`<tr><td>${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</td>(.*?)</tr>`);
+    const m = re.exec(elements[id].innerHTML);
+    return m ? [...m[1].matchAll(/<td class="num">(.*?)<\/td>/g)].map(x => x[1].replace(/<[^>]*>/g, "")) : [];
+}
+const cellNum = (id, name, c) => parseFloat(rowCells(id, name)[c]);
+const calReadout = () => {
+    const wave = {mean: 0.001, rms: 0.0707, ac_rms: 0.0707, max: 0.1, min: -0.1, pp: 0.2, crest: 1.414, rms_dbfs: -20,
+                  freq_hz: 1000};
+    const spec = {f1_hz: 1000, level_dbfs: -20, harmonics: [{n: 2, freq_hz: 2000, dbc: -61.3}], thd_pct: 0.086,
+                  thd_db: -61.3, thdn_pct: 0.1, thdn_db: -60, sinad_db: 60, snr_db: 75, enob: 9.4, noise_dbfs: -95,
+                  noise_density_db: -138, noise_a_dbfs: -97, snr_a_db: 77, band_hz: [20, 20000]};
+    deliver(JSON.stringify({type: "readout", triggered: true, missed_frames: 0, segments: 4, target: 0, complete: false,
+        hold: false, data_seconds: 0.4, run_state: "running", source: "engine",
+        peaks: [{channel: 0, freq_hz: 1000, level_dbfs: -20}, {channel: 1, freq_hz: 1000, level_dbfs: -20}],
+        measurements: {waveform: [wave, wave], spectrum: [spec, spec]}}));
+};
+calReadout();
+deliver(frame(1, 2, 480, 0, -0.001, 1 / 48000, scopeVals));
+check("a calibration with K and L_FS offers full scale, dBV, dBu and dB SPL (options)", elements.units.options.length, 4, 0);
+check("full scale stays the default (1 = full scale in force)", run("CalUnits.system()") === "fs" ? 1 : 0, 1, 0);
+check("in full scale the calibrated channel keeps FS and dBFS (1 = yes)",
+      run("linUnit(0)") === "FS" && run("lvlUnit(0)") === "dBFS" && run("lvlOffset(0)") === 0 ? 1 : 0, 1, 0);
+check("in full scale the table reads as before (Level (dBFS), channel 1)", cellNum("m-spec", "Level (dBFS)", 0), -20, 0);
+
+choose("dbv");
+check("dBV: channel 1's level offset, 20 log10(K / sqrt 2) (dB, Eq. 76)", run("lvlOffset(0)"), DBV1, 1e-12);
+check("dBV: channel 1's factor, K (V/FS, Eq. 75)", run("linFactor(0)"), K1, 0);
+check("dBV: channel 2 without K stays in full scale (offset dB)", run("lvlOffset(1)"), 0, 0);
+check("dBV: units of channel 1 V and dBV, of channel 2 FS and dBFS (1 = yes)",
+      run("linUnit(0)") === "V" && run("lvlUnit(0)") === "dBV" && run("linUnit(1)") === "FS" &&
+      run("lvlUnit(1)") === "dBFS" ? 1 : 0, 1, 0);
+check("dBV: the peaks name each channel's unit (1 = -16.99 dBV and -20.00 dBFS)",
+      elements.peaks.textContent.includes("-16.99 dBV") && elements.peaks.textContent.includes("-20.00 dBFS") ? 1 : 0, 1, 0);
+check("dBV: table, level of channel 1 (dBV)", cellNum("m-spec", "Level (dBV or dBFS)", 0), -20 + DBV1, 0.005);
+check("dBV: table, level of channel 2 stays (dBFS)", cellNum("m-spec", "Level (dBV or dBFS)", 1), -20, 0);
+check("dBV: table cells name their units where the channels differ (1 = dBV and dBFS)",
+      /dBV$/.test(rowCells("m-spec", "Level (dBV or dBFS)")[0]) &&
+      /dBFS$/.test(rowCells("m-spec", "Level (dBV or dBFS)")[1]) ? 1 : 0, 1, 0);
+check("dBV: table, RMS of channel 1, K x_rms (V)", cellNum("m-wave", "RMS (V or FS)", 0), K1 * 0.0707, 1e-5);
+check("dBV: table, RMS of channel 2 stays (FS)", cellNum("m-wave", "RMS (V or FS)", 1), 0.0707, 1e-5);
+check("dBV: table, RMS level of channel 1 (dBV)", cellNum("m-wave", "RMS (dBV or dBFS)", 0), -20 + DBV1, 0.005);
+check("dBV: table, peak to peak of channel 1 (V)", cellNum("m-wave", "Peak to peak (V or FS)", 0), K1 * 0.2, 1e-4);
+check("dBV: noise density of channel 1, dB re 1 FS^2/Hz + 20 log10 K (dBV/sqrt(Hz))",
+      cellNum("m-spec", "Noise density (dBV/\u221aHz or dB re FS\u00b2/Hz)", 0), -138 + 20 * Math.log10(K1), 0.05);
+check("dBV: noise density of channel 1 in V/sqrt(Hz), K 10^(L/20)",
+      cellNum("m-spec", "Noise density (V/\u221aHz or FS/\u221aHz)", 0), K1 * Math.pow(10, -138 / 20), 1e-10);
+check("dBV: ratios stay (THD of channel 1, dB)", cellNum("m-spec", "THD (dB)", 0), -61.3, 0);
+check("dBV: ratios stay (harmonic 2 of channel 1, dBc)", cellNum("m-spec", "Harmonic 2 (dBc)", 0), -61.3, 0);
+check("dBV: the summary of the Display panel names the units (1 = yes)",
+      elements["sum-display"].textContent.includes("volts (dBV, V)") ? 1 : 0, 1, 0);
+check("dBV: the measurements name the calibration (1 = yes)",
+      elements["m-source"].textContent.includes("calibration bench") ? 1 : 0, 1, 0);
+
+// The scope: ranges of 1-2-5 volts from niceCeil(K) = 2 V down, traces K x, the trigger drawn on the trace's axis.
+elements.vrange.value = "1"; fire("vrange");
+let st = texts("scopePlot");
+check("dBV: scope axis unit names each channel's unit (1 = Ch 1 V, Ch 2 FS)", st.includes("Ch 1 V, Ch 2 FS") ? 1 : 0, 1, 0);
+check("dBV: scope range +-1 FS in the list draws +-2 V (V)", run("lastScopeY.ymax"), 2, 0);
+check("dBV: the list's +-0.5 draws +-1 V (V)", run("scopeRangeOf(0.5)"), 1, 0);
+check("dBV: the list's +-0.001 draws +-0.002 V (V)", run("scopeRangeOf(0.001)"), 0.002, 1e-15);
+check("dBV: the vertical range's text says so (1 = \u00b12 V or FS)",
+      elements.vrange.options.find(o => o.value === "1").text === "\u00b12 V or FS" ? 1 : 0, 1, 0);
+check("dBV: Auto's step from +-0.7 V goes up to the list's 0.5, +-1 V",
+      run("scaleStep(VRANGE_VALUES, scopeListOf(0.7), 1)"), 0.5, 0);
+check("dBV: and down to the list's 0.2, +-0.5 V", run("scaleStep(VRANGE_VALUES, scopeListOf(0.7), -1)"), 0.2, 0);
+elements.vrange.value = "auto";
+const bCal = sandbox.scopeYBounds({channels: 2, points: 2, data: new Float32Array([-0.2, 0.4, 0.1, 0.1])});
+check("dBV: Auto holds channel 1 at K x, -0.4 to 0.8 V, in steps of 0.2 V (ymin, V)", bCal.ymin, -0.6, 1e-6);
+check("dBV: (ymax, V)", bCal.ymax, 1.0, 1e-6);
+elements.vrange.value = "1"; fire("vrange");
+elements.tmode.value = "auto"; elements.ttype.value = "edge"; elements.tchan.value = "0"; elements.tlevel.value = "0.5";
+sandbox.requestDraw();
+check("dBV: a trigger level of 0.5 FS on channel 1 is drawn at 1 V (height, px)", sandbox.scopeLevelMarks()[0].y,
+      T + (2 - 1) / 4 * PH, 1e-9);
+elements.scope.dispatch("pointerdown", {button: 0, clientX: 200, clientY: T + PH / 4 + 2, pointerId: 9});
+elements.scope.dispatch("pointermove", {clientX: 200, clientY: T + (2 - 0.5) / 4 * PH, pointerId: 9});
+elements.scope.dispatch("pointerup", {clientX: 200, clientY: T + (2 - 0.5) / 4 * PH, pointerId: 9});
+check("dBV: a drag to 0.5 V sets the trigger level to 0.25 FS (field, FS)", parseFloat(elements.tlevel.value), 0.25, 1e-9);
+check("dBV: and sends 0.25 FS to the engine (FS)", sent.filter(m => m.type === "scope").pop().level, 0.25, 1e-9);
+elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
+const scCal = elements["scope-cursor"].textContent;
+check(`dBV: scope readout names each channel's unit ("${scCal}") (1 = yes)`,
+      / V$|Ch 1 -?\d+\.\d+ V/.test(scCal) && /Ch 2 -?\d+\.\d+ FS/.test(scCal) ? 1 : 0, 1, 0);
+elements.scope.dispatch("pointerleave", {});
+
+// The spectrum: the top moves to 10 dBV (3.01 dBV rounded up), channel 2 and the cross row stay in dBFS.
+deliver(frame(2, 3, 4097, 2, 0, 48000 / 8192, new Float32Array(3 * 4097).fill(-120)));
+st = texts("specPlot");
+check("dBV: spectrum top at the full-scale level rounded up to 10 dB (dBV)", run("specMap.top"), 10, 0);
+check("dBV: spectrum bottom keeps the 160 dB below it (dBV)", run("specMap.bottom"), 10 - 160, 0);
+check("dBV: spectrum axis unit names each row's (1 = Ch 1 dBV, Ch 2 dBFS, Cross dBFS)",
+      st.includes("Ch 1 dBV, Ch 2 dBFS, Cross dBFS") ? 1 : 0, 1, 0);
+check("dBV: the bottom's text says so (1 = -150 dBV or dBFS)",
+      elements.ybottom.options.find(o => o.value === "-160").text === "-150 dBV or dBFS" ? 1 : 0, 1, 0);
+elements.spectrum.dispatch("pointermove", {clientX: 400, clientY: 100});
+const spCal = elements["spec-cursor"].textContent;
+check(`dBV: spectrum readout converts channel 1 only ("${spCal}") (1 = yes)`,
+      /Ch 1 -117\.0 dBV/.test(spCal) && /Ch 2 -120\.0 dBFS/.test(spCal) && /Cross -120\.0 dBFS/.test(spCal) ? 1 : 0, 1, 0);
+elements.spectrum.dispatch("pointerleave", {});
+
+// The spectrogram of channel 1: its colour scale moves by 10 dB and its rows by the offset as they are painted.
+st = texts("sgramPlot");
+check("dBV: spectrogram colour bar unit (1 = dBV)", st.includes("dBV") ? 1 : 0, 1, 0);
+check("dBV: the colour scale's top text (1 = 10 dBV)",
+      elements["sg-top"].options.find(o => o.value === "0").text === "10 dBV" ? 1 : 0, 1, 0);
+const cmapNow = run(`COLORMAPS[$("sg-cmap").value]`).map(c => c.map(v => Math.round(255 * v)));
+const jCal = Math.round((0 + DBV1 - (parseFloat(elements["sg-bottom"].value) + 10)) * 255 /
+                        (parseFloat(elements["sg-top"].value) - parseFloat(elements["sg-bottom"].value)));
+check(`dBV: a 0 dBFS row is painted at its dBV level (colour index ${jCal}; 1 = yes)`, same(px(1, 100), cmapNow[jCal]), 1, 0);
+
+choose("dbu");
+check("dBu: channel 1's offset, dBV + 2.2185 dB (dB, Eq. 76)", run("lvlOffset(0)"), DBV1 + DBU, 1e-12);
+check("dBu: units V and dBu (1 = yes)", run("linUnit(0)") === "V" && run("lvlUnit(0)") === "dBu" ? 1 : 0, 1, 0);
+check("dBu: table, level of channel 1 (dBu)", cellNum("m-spec", "Level (dBu or dBFS)", 0), -20 + DBV1 + DBU, 0.005);
+check("dBu: noise density of channel 1 (dBu/sqrt(Hz))",
+      cellNum("m-spec", "Noise density (dBu/\u221aHz or dB re FS\u00b2/Hz)", 0), -138 + 20 * Math.log10(K1) + DBU, 0.05);
+check("dBu: the peaks (1 = -14.77 dBu)", elements.peaks.textContent.includes("-14.77 dBu") ? 1 : 0, 1, 0);
+
+choose("spl");
+check("dB SPL: channel 1's offset, L_FS (dB, Eq. 79)", run("lvlOffset(0)"), LFS1, 0);
+check("dB SPL: channel 1's factor, sqrt 2 p0 10^(L_FS/20) (Pa/FS)", run("linFactor(0)"), PA1, 1e-12);
+check("dB SPL: units Pa and dB SPL, channel 2 FS and dBFS (1 = yes)",
+      run("linUnit(0)") === "Pa" && run("lvlUnit(0)") === "dB SPL" && run("linUnit(1)") === "FS" &&
+      run("lvlUnit(1)") === "dBFS" ? 1 : 0, 1, 0);
+check("dB SPL: table, level of channel 1 (dB SPL)", cellNum("m-spec", "Level (dB SPL or dBFS)", 0), 100, 0.005);
+check("dB SPL: table, RMS of channel 1 (Pa)", cellNum("m-wave", "RMS (Pa or FS)", 0), PA1 * 0.0707, 1e-4);
+check("dB SPL: noise density of channel 1, re 20 uPa/sqrt(Hz) (dB)",
+      cellNum("m-spec", "Noise density (dB SPL/\u221aHz or dB re FS\u00b2/Hz)", 0), -138 + LFS1 + 10 * Math.log10(2), 0.05);
+check("dB SPL: noise density of channel 1 in Pa/sqrt(Hz)",
+      cellNum("m-spec", "Noise density (Pa/\u221aHz or FS/\u221aHz)", 0), PA1 * Math.pow(10, -138 / 20), 1e-9);
+texts("scopePlot");
+check("dB SPL: the scope's list from niceCeil(28.3 Pa) = 50 Pa (+-1 in the list, Pa)", run("lastScopeY.ymax"), 50, 0);
+texts("specPlot");
+check("dB SPL: spectrum top (dB SPL)", run("specMap.top"), 120, 0);
+
+// Both channels calibrated: one unit for the axes; the cross-spectrum takes the mean of the two offsets.
+deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)), {calibration: calibration(0.5)})));
+choose("dbv");
+st = texts("scopePlot");
+check("both channels with K: the scope axis says V alone (1 = yes)",
+      st.includes("V") && !st.some(t => /Ch 1/.test(t)) ? 1 : 0, 1, 0);
+check("both channels with K: the cross-spectrum's offset, the mean of the two (dB)", run("crossOffset()"),
+      (DBV1 + 20 * Math.log10(0.5 / Math.SQRT2)) / 2, 1e-12);
+st = texts("specPlot");
+check("both channels with K: the spectrum axis says dBV alone (1 = yes)", st.includes("dBV") ? 1 : 0, 1, 0);
+check("both channels with K: table row names carry the one unit (Level (dBV), channel 2)",
+      cellNum("m-spec", "Level (dBV)", 1), -20 + 20 * Math.log10(0.5 / Math.SQRT2), 0.005);
+
+// The volume warning of units.js shows beside the list while physical units are chosen.
+deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)),
+    {calibration: calibration(0.5, {volume_ok: false, volume_message: "the input's Windows volume differs from the file's"})})));
+const warnEl = Object.values(elements).find(e => /units-warning/.test(e.className || ""));
+check("a Windows volume unlike the file's shows the warning (1 = shown, with the message)",
+      warnEl && !warnEl.hidden && warnEl.textContent.includes("differs") ? 1 : 0, 1, 0);
+
+// Back to full scale: everything reads as in index.html again.
+choose("fs");
+texts("scopePlot"); texts("specPlot");
+check("full scale again: channel 1 in dBFS (1 = yes)", run("lvlUnit(0)") === "dBFS" ? 1 : 0, 1, 0);
+check("full scale again: scope range +-1 FS (FS)", run("lastScopeY.ymax"), 1, 0);
+check("full scale again: spectrum top 0 dBFS (dBFS)", run("specMap.top"), 0, 0);
+check("full scale again: the lists' texts as in index.html (1 = \u00b11 FS, -160 dBFS, 0 dBFS)",
+      elements.vrange.options.find(o => o.value === "1").text === "\u00b11 FS" &&
+      elements.ybottom.options.find(o => o.value === "-160").text === "-160 dBFS" &&
+      elements["sg-top"].options.find(o => o.value === "0").text === "0 dBFS" ? 1 : 0, 1, 0);
+check("full scale again: no density row in V/sqrt(Hz) (1 = none)",
+      elements["m-spec"].innerHTML.includes("/\u221aHz") ? 0 : 1, 1, 0);
+check("full scale again: the density in dB re FS^2/Hz as before (channel 1)",
+      cellNum("m-spec", "Noise density (dB re FS\u00b2/Hz)", 0), -138, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

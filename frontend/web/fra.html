@@ -20,6 +20,7 @@
         <a href="/meters" target="scm-meters">Meters</a>
         <a href="/files" target="scm-files">Files</a>
         <a href="/filters" target="scm-filters">Filters</a>
+        <a href="/calibration" target="scm-calibration">Calibration</a>
     </nav>
     <div class="header-end">
         <span id="hdr-output" class="small accent-text" role="status" hidden></span>
@@ -104,6 +105,12 @@
                         <input id="fra-level-dwell" type="number" min="50" max="5000" value="500" data-fra-level required disabled hidden>
                     </div>
                 </fieldset>
+                <div class="fra-settings">
+                    <div class="form">
+                        <label for="fra-units">Units<button type="button" class="info" id="fra-units-about-i" data-info="fra-units-about" aria-label="Information">&#xE946;</button><span id="fra-units-about" class="info-pop" popover="manual">Full scale until another unit is chosen here; the choice is kept for this page. Volts: the gain is in V/V, the response input's K over the output's K, or over the reference input's K with two inputs (plan, Eq. 82). Sound pressure: an input with a full-scale SPL reads in pascals, so the gain is in Pa/V over the same K. Where a factor is missing the gain stays in FS/FS. With several stimulus outputs the first one's K is used. The impulse response scales with the gain; the phase, group delay, coherence, distortion and a gain normalized at 1 kHz do not change. Loop margins are found on the gain in V/V once both factors are known, since a loop gain is a ratio of voltages, and otherwise on the gain in FS/FS; their 0 dB is the dashed line. The level sweep's axes are at the connectors: the output in dBV or dBu (dBV under sound pressure), the input in dBV, dBu or dB SPL. Stimulus levels may be typed in dBV or dBu, the rms of the sine at the first output; the page sends them in dBFS, and a noise stimulus stays in dBFS.</span></label>
+                        <select id="fra-units"></select>
+                    </div>
+                </div>
                 <p class="small" data-fra-not-level><label><input type="checkbox" id="fra-filtered" disabled> Measure on the filtered input</label><button type="button" class="info" id="fra-filtered-about-i" data-info="fra-filtered-about" aria-label="Information">&#xE946;</button><span id="fra-filtered-about" class="info-pop" popover="manual">The response is measured on the input after the input filter (Filters page) and then divided by the filter's known response, so the result is the device's. THD+N stays as measured, since its harmonics are not kept apart. Without this the FRA reads the unfiltered input. Offered while a filter is set.</span></p>
                 <p id="fra-filtered-note" class="small accent-text" hidden>Measured on the filtered input; gain and phase divided by the filter's response.</p>
                 <p id="fra-reference-warn" class="small status-error" hidden></p>
@@ -140,7 +147,7 @@
     </aside>
     <section class="plots fra-plots" aria-label="Measurement results">
         <div class="fra-result-bar">
-            <span id="fra-result-info" class="small value">Run a measurement to display its response.</span>
+            <span><span id="fra-result-info" class="small value">Run a measurement to display its response.</span><button type="button" class="info" id="fra-units-note-i" data-info="fra-units-note" aria-label="Information" hidden>&#xE946;</button><span id="fra-units-note" class="info-pop" popover="manual"></span></span>
             <span id="fra-margins-info" class="small value" hidden></span>
             <span id="fra-legend" class="small" hidden><span class="fra-h1" title="H1 = G_xy / G_xx: unbiased by noise at the measured input">H1 estimator</span> <span class="fra-h2" title="H2 = G_yy / G_yx: unbiased by noise at the reference input">H2 estimator</span></span>
         </div>
@@ -215,6 +222,7 @@
     </section>
 </main>
 <script src="/static/plot.js"></script>
+<script src="/static/units.js"></script>
 <script src="/static/fra_math.js"></script>
 <script src="/static/fra.js"></script>
 <script src="/static/header.js"></script>

@@ -20,6 +20,7 @@
         <a href="/meters" target="scm-meters">Meters</a>
         <a href="/files" target="scm-files">Files</a>
         <a href="/filters" target="scm-filters">Filters</a>
+        <a href="/calibration" target="scm-calibration">Calibration</a>
     </nav>
     <div class="header-end">
         <span id="hdr-output" class="small accent-text" role="status" hidden></span>
@@ -43,6 +44,7 @@
                     <tbody id="li-read"></tbody>
                 </table>
             </div>
+            <div id="li-units-warn"></div>
             <p id="li-sync" class="small status-warning" hidden></p>
             <div id="li-pll-read" class="small value"></div>
         </div>
@@ -122,7 +124,7 @@
             </div>
             <p id="li-filter-info" class="small"></p>
             <div class="buttons"><button id="li-set" title="Sends these settings to the selected demodulator and switches it on">Set</button><button id="li-off" title="Switches the selected demodulator off">Off</button>
-                <button id="li-auto" title="Sets the phase offset to the mean phase over the statistics window, so that θ reads about 0 and Y about 0">Auto phase</button><button id="li-reset" title="Starts the selected demodulator's filters again from zero; its settings stay">Restart</button>
+                <button id="li-auto" title="Sets the phase offset to the mean phase over the statistics window, so that θ reads about 0 and Y about 0 in full-scale units; in volts or pascals θ then reads the phase of the input's equaliser at that frequency, 0 without one">Auto phase</button><button id="li-reset" title="Starts the selected demodulator's filters again from zero; its settings stay">Restart</button>
                 <span id="li-pending" class="small status-warning"></span></div>
             <p id="li-msg" class="small"></p>
         </div>
@@ -249,6 +251,8 @@
         <div class="panel">
             <h2>Plots</h2>
             <div class="form">
+                <label for="li-units">Units<button type="button" class="info" id="li-units-about-i" data-info="li-units-about" aria-label="Information">&#xE946;</button><span id="li-units-about" class="info-pop" popover="manual">The units of the readouts, the statistics and the plots: full scale, or volts or sound pressure where the calibration (the Calibration page) gives the input's factor; each demodulator converts by its input's factor and its equaliser at its frequency. A demodulator that cannot be converted stays in FS rms and its unit says so; ratios, the fast demodulators, the PLL and the controller stay as they are.</span></label>
+                <select id="li-units"></select>
                 <label for="li-quantity">Strip chart shows</label>
                 <select id="li-quantity" data-persist>
                     <option value="r">R</option>
@@ -280,6 +284,7 @@
     </aside>
 </main>
 <script src="/static/save.js"></script>
+<script src="/static/units.js"></script>
 <script src="/static/lockin.js"></script>
 <script src="/static/header.js"></script>
 </body>

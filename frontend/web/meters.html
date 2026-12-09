@@ -42,6 +42,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
         <a href="/meters" target="scm-meters">Meters</a>
         <a href="/files" target="scm-files">Files</a>
         <a href="/filters" target="scm-filters">Filters</a>
+        <a href="/calibration" target="scm-calibration">Calibration</a>
     </nav>
     <div class="header-end">
         <span id="hdr-output" class="small accent-text" role="status" hidden></span>
@@ -65,6 +66,8 @@ main.meters-main { flex-direction: column; overflow: hidden; }
             <option value="0.5">500 ms</option>
             <option value="1">1 s</option>
         </select>
+        <label for="mt-units">Units</label>
+        <select id="mt-units"></select>
         <button type="button" id="mt-reset">Reset Leq and holds</button>
         <button type="button" id="mt-default">Default panels</button>
         <button type="button" data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button>
@@ -106,6 +109,7 @@ main.meters-main { flex-direction: column; overflow: hidden; }
     </section>
 </main>
 <script src="/static/plot.js"></script>
+<script src="/static/units.js"></script>
 <script src="/static/meters.js"></script>
 <script src="/static/save.js"></script>
 <script src="/static/header.js"></script>

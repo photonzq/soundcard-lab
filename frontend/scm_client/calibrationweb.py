@@ -153,6 +153,77 @@ class CalibrationService:
         h = complex(self.eq_response(ch, [f_hz])[0]) * k
         return [h.real, h.imag]
 
+    def eq_sos(self, ch):
+        """The input channel's equaliser as loaded in the engine (an (n, 6) array), or None."""
+        return self.eq[ch]["sos"] if self.eq_rows(ch) else None
+
+    def compensate(self, ch, y, pre):
+        """A block of the raw input made as the compensated input reads it (Section 22.2): run through the channel's
+        equaliser from the steady state of its first frame, the first `pre` frames (a pre-roll taken from before the
+        block, in which the start fades) then dropped. Without an equaliser the block from `pre` on as it is."""
+        sos = self.eq_sos(ch)
+        y = np.asarray(y, dtype=np.float64)
+        if sos is None or y.size == 0:
+            return y[pre:]
+        from scipy import signal
+        out, _ = signal.sosfilt(sos, y, zi=signal.sosfilt_zi(sos) * y[0])
+        return out[pre:]
+
+    def gate_correct(self, result, filtered):
+        """A gated response of the swept measurement's impulse on the raw input times H_eq,response / H_eq,reference
+        (H_eq,reference = 1 against the generator), as fra_correct does for the stepped sine; one on the filtered input
+        already holds the equaliser."""
+        response, ref = int(result.get("response", -1)), int(result.get("reference", -1))
+        if filtered or response < 0 or (not self.eq_rows(response) and (ref < 0 or not self.eq_rows(ref))):
+            return result
+        f = np.asarray(result["rows"][0], dtype=float)
+        h = self.eq_response(response, f) / (self.eq_response(ref, f) if ref >= 0 else 1.0)
+        db = 20 * np.log10(np.maximum(np.abs(h), 1e-300))
+        deg = np.degrees(np.angle(h))
+
+        def shift(row, wrap):
+            out = []
+            for v, d in zip(row, deg):
+                if v is None:
+                    out.append(None)
+                else:
+                    out.append(float((v + d + 180.0) % 360.0 - 180.0) if wrap else float(v + d))
+            return out
+        rows = [result["rows"][0], (np.asarray(result["rows"][1], dtype=float) + db).tolist(),
+                shift(result["rows"][2], True)]
+        return {**result, "rows": rows, "unwrapped_phase_deg": shift(result["unwrapped_phase_deg"], False),
+                "equaliser_corrected": True}
+
+    def filter_compensation(self):
+        """The state's filter.compensation (Section 22.2): per input channel with an equaliser, whether it is loaded,
+        its biquads and its largest error."""
+        return {str(c): {"on": bool(self.eq_rows(c)), "biquads": len(d["sos"]),
+                         "max_error_db": d.get("max_error_db")} for c, d in sorted(self.eq.items())}
+
+    def lockin_cal(self, demods, cfg):
+        """Per demodulator of the lock-in snapshot, the factor [re, im] that turns its X + iY in FS rms into V rms,
+        K_in H_eq(h f_r) at its frequency `ref_hz` (Section 22.6), or None: for a demodulator the gateway has not set
+        (one on since before the gateway started, whose input it does not know), for a ratio, for an input without K,
+        and for the difference of two inputs whose factors differ by more than 1 % (their difference has no single
+        scale)."""
+        out = []
+        for d, c in zip(demods, cfg):
+            f = d.get("ref_hz")
+            if not c.get("on") or int(c.get("ratio_to", -1)) >= 0:
+                out.append(None)
+                continue
+            a = self.lockin_factor(int(c.get("a", 0)), f)
+            if c.get("input") == "difference" and a is not None:
+                b = self.lockin_factor(int(c.get("b", 1)), f)
+                ha, hb = complex(*a), complex(*b) if b is not None else None
+                if hb is None or abs(ha - hb) > 0.01 * abs(ha):
+                    a = None
+                else:
+                    h = (ha + hb) / 2
+                    a = [h.real, h.imag]
+            out.append(a)
+        return out
+
     def fra_correct(self, rows, response, ref, filtered):
         """An FRA result on the raw input times H_eq,response / H_eq,reference; its harmonic levels by
         |H_eq(k f)| / |H_eq(f)| (Section 22.2). A result on the filtered input already holds the equaliser."""
@@ -408,9 +479,11 @@ class CalibrationService:
         if x is None:
             raise ValueError("the input's frames were not available")
         y = np.asarray(x[:, ch], dtype=np.float64)
-        mc = self.gw.meas_cfg
-        m = await asyncio.to_thread(LS.measure_point, y, float(s.rate), freq, float(mc["f_lo"]),
-                                    min(float(mc["f_hi"]), s.rate / 2), int(mc["harmonics"]))
+        # Only the tone's level is wanted, so the band is the third of an octave round it: hum, a fan or a louder line
+        # elsewhere in the spectrum cannot be taken for the tone (the level sweep's band is the whole audio band).
+        band = 2 ** (1 / 6)
+        m = await asyncio.to_thread(LS.measure_point, y, float(s.rate), freq, max(freq / band, 1.0),
+                                    min(freq * band, 0.49 * s.rate), 1)
         if m is None or m["level_dbfs"] is None:
             raise ValueError(f"no tone near {freq:g} Hz on input {ch + 1}")
         lv = float(m["level_dbfs"])
@@ -478,13 +551,16 @@ class CalibrationService:
 
     async def _reload(self):
         """Load every input channel's filter and equaliser again (the gateway's input filter path)."""
-        msg = await self.gw._filter_reload_all()
+        self.gw.filt_problems = []
+        await self.gw._filter_reload_all()
+        problems = "; ".join(getattr(self.gw, "filt_problems", None) or [])  # only what went wrong, kept short
         comp = self.cal["compensation"]
         if not comp["on"]:
-            return "compensation off" + (f"; {msg}" if msg else "")
-        parts = [f"input {c + 1}: {len(self.eq[c]['sos'])} biquads, within {self.eq[c]['max_error_db']:.3f} dB"
+            return "compensation off" + (f"; {problems}" if problems else "")
+        parts = [f"input {c + 1}, {len(self.eq[c]['sos'])} biquads, ±{self.eq[c]['max_error_db']:.3f} dB"
                  for c in sorted(self.eq) if self.eq_rows(c)]
-        return ("compensation on: " + ("; ".join(parts) if parts else "no curves")) + (f"; {msg}" if msg else "")
+        return ("compensation on: " + ("; ".join(parts) if parts else "no curves")) + \
+            (f"; {problems}" if problems else "")
 
     async def _file(self, m):
         op = m.get("op")

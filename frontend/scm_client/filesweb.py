@@ -14,6 +14,7 @@ import numpy as np
 from aiohttp import web
 
 from recorder import export as X
+from scm_client import calexport as CX
 from scm_client import datafiles as DF
 from scm_client import layout as L
 from scm_client import meters as MT
@@ -291,6 +292,9 @@ class FilesService:
             except (ValueError, KeyError, TypeError, AttributeError):
                 t = None
             if t is not None:
+                cal = getattr(self.gw, "calibration", None)
+                if cal is not None:
+                    CX.annotate(cal, k, t)
                 out[k] = t
         return out
 

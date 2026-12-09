@@ -999,6 +999,8 @@ class Gateway:
         for cfg, chans in groups.values():
             msgs.append(await self._filter_apply(cfg, chans))
         self.filt_message = "; ".join(m for m in msgs if m and m != "no filter") or self.filt_message
+        # what went wrong in this reload alone, for the Calibration page's reply (a load that worked says "applied")
+        self.filt_problems = [m for m in msgs if m and not m.startswith("applied") and m != "no filter"]
         self.state_dirty = True
         return self.filt_message
 
@@ -1040,7 +1042,8 @@ class Gateway:
                 "presets": {k: v["label"] for k, v in IF.PRESETS.items()},
                 "preset_settings": {k: {s: v.get(s) for s in ("highpass", "lowpass")} for k, v in IF.PRESETS.items()},
                 "limits": {"min_corner_hz": IF.MIN_CORNER_HZ, "max_corner_fs": IF.MAX_CORNER_FS,
-                           "max_order": IF.MAX_ORDER}}
+                           "max_order": IF.MAX_ORDER},
+                "compensation": self.calibration.filter_compensation()}  # the equalisers loaded (Section 22.2)
 
     def _filter_correction(self, ch, f):
         """The applied filter's response of an input channel at f (1 for none), for the FRA's correction."""
@@ -1103,6 +1106,11 @@ class Gateway:
         if t >= self.t_lockin:
             self.t_lockin = t + 0.1
             snap = self.lockin.read_snapshot(self.results)
+            if snap is not None:  # the calibration's factor per demodulator, null without one (Section 22.6)
+                for d, cal in zip(snap["demods"], self.calibration.lockin_cal(snap["demods"],
+                                                                              self.lockin_cfg["demods"])):
+                    d["cal"] = cal
+                snap["calibration"] = self.calibration.cal.get("name", "")
             if snap is not None and self._wanted("lockin"):
                 await self._broadcast(json.dumps(snap), "lockin")
             if snap is not None:
@@ -1443,6 +1451,7 @@ class Gateway:
                 if captured is not None:
                     self.impulse_number = captured.number
                     self.impulse = ImpulseResponse(captured)
+                    self.impulse.filtered = bool(captured.flag_set & L.RESF_FILTERED)  # its gate needs no equaliser
                     self.fra_gated = None  # a gate of the earlier impulse no longer applies
                     await self._broadcast(json.dumps(self.impulse.message()), "fra")
             if self.cached.get("fra") != status:
@@ -1499,7 +1508,8 @@ class Gateway:
                                                      m.get("at_peak") is True)
                 except ValueError as e:
                     result = {"type": "fra_gate", "error": str(e)}
-            if "error" not in result:
+            if "error" not in result:  # on the raw input, the equaliser's ratio as for the stepped sine (Section 22.2)
+                result = self.calibration.gate_correct(result, getattr(impulse, "filtered", False))
                 self.fra_gated = result
             await self._broadcast(json.dumps({**result, "revision": revision}, allow_nan=False), sockets=[ws])
             return
@@ -1645,12 +1655,15 @@ class Gateway:
                     await asyncio.sleep(0.02)
                 if self.level_cancel is not None:
                     break
-                x = copy_range(stream, first, end)
+                # With the compensation on, the block is read as the compensated input would read it: through the
+                # input's equaliser, from a pre-roll taken out of the settling time (Section 22.2).
+                pre = min(settle_n, int(0.2 * fs)) if self.calibration.eq_sos(ch) is not None else 0
+                x = copy_range(stream, first - pre, end)
                 if x is None:
                     message = f"The input frames at {level:g} dBFS were not available (late or overwritten)."
                     break
-                y = np.asarray(x[:, ch], dtype=np.float64)
-                clipped = bool(np.max(np.abs(y)) >= 0.999)
+                clipped = bool(np.max(np.abs(x[pre:, ch])) >= 0.999)  # at the converter, before any equaliser
+                y = self.calibration.compensate(ch, x[:, ch], pre)
                 m = await asyncio.to_thread(LS.measure_point, y, fs, freq, cfg["f_lo"], cfg["f_hi"], cfg["harmonics"])
                 points.append(LS.point_record(level, m, clipped))
                 await status("measuring", f"Measured {len(points)} of {len(lv)} levels.")

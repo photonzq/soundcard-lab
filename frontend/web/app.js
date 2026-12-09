@@ -1,6 +1,7 @@
 // The page: draws the scope, spectrum and spectrogram that the gateway sends, and sends the settings back
 // (notes/framework/interfaces.md, Section 8). The plot area, the axis helpers and the colour variables come from
-// plot.js; the spectrogram's colour maps from colormaps.js.
+// plot.js; the spectrogram's colour maps from colormaps.js; the units, physical once a calibration allows them, from
+// units.js (Section 22.6).
 "use strict";
 
 const $ = id => document.getElementById(id);
@@ -34,6 +35,114 @@ function inputRate() {
     return state && state.input ? state.input.rate : 48000;
 }
 
+const inputChannels = () => state && state.input ? state.input.channels : 1;
+
+// ---- physical units (interfaces.md, Section 22.6) ---------------------------------------------------------------------
+//
+// units.js keeps the page's choice of units and the calibration in force; these wrappers give, per input channel, the
+// number that turns the page's full-scale values into the units chosen and the name of that unit, and keep the two
+// together: a channel the calibration cannot convert keeps the factor 1 or the offset 0 and the unit FS or dBFS, so
+// that a full-scale number never carries a physical unit. Values (the scope's samples, the waveform measurements) take
+// v = K x (framework_plan.md, Eq. 75), or the pascals of a microphone channel; levels in dBFS, where a full-scale sine
+// reads 0 dBFS (the spectrum, the spectrogram, the peaks, the spectral measurements), add the offset of Eq. (76) or
+// (79). Ratios (dBc, THD, THD+N, SINAD, SNR, the crest factor, the cross-spectrum's noise line) stay as they are.
+function chanFactor(ch) {  // V/FS or Pa/FS, or null where the channel stays in full scale
+    const k = CalUnits.factor(ch, "input");
+    return k > 0 && Number.isFinite(k) ? k : null;
+}
+const linFactor = ch => chanFactor(ch) ?? 1;
+const linUnit = ch => chanFactor(ch) === null ? "FS" : CalUnits.SYSTEMS[CalUnits.system()].linear;
+
+function chanOffset(ch) {  // dB added to a level in dBFS, or null where the channel stays in dBFS
+    const o = CalUnits.offset(ch, "input");
+    return Number.isFinite(o) ? o : null;
+}
+const lvlOffset = ch => chanOffset(ch) ?? 0;
+const lvlUnit = ch => chanOffset(ch) === null ? "dBFS" : CalUnits.SYSTEMS[CalUnits.system()].level;
+
+// The noise density of the measurements is in dB relative to 1 FS^2/Hz (an rms of 1 FS in 1 Hz), not to a full-scale
+// sine, whose rms is 1/sqrt 2 FS: in V^2/Hz it is K^2 times as large, which is the level's offset of Eq. (76) plus
+// 20 log10 sqrt 2 = 3.01 dB, and the same holds for dBu and dB SPL (Eq. 79). The result is dB relative to 1 V/sqrt(Hz)
+// (0.7746 V/sqrt(Hz) for dBu, 20 uPa/sqrt(Hz) for dB SPL), and K 10^(L/20) in V/sqrt(Hz) or Pa/sqrt(Hz).
+const DENSITY_SINE_DB = 20 * Math.log10(Math.SQRT2);
+const densConverts = ch => CalUnits.system() !== "fs" && chanOffset(ch) !== null;
+const densOffset = ch => densConverts(ch) ? chanOffset(ch) + DENSITY_SINE_DB : 0;
+const densUnit = ch => densConverts(ch) ? lvlUnit(ch) + "/√Hz" : "dB re FS²/Hz";
+
+// The unit of an axis or a table row that several channels share: their common unit, or, where the calibration
+// converts some channels and not others, each channel's own, so that the channel left in full scale says so.
+const chanRows = (n, unitOf) => Array.from({length: Math.max(1, n)}, (_, c) => [`Ch ${c + 1}`, unitOf(c)]);
+const commonUnit = rows => new Set(rows.map(r => r[1])).size === 1 ? rows[0][1] : null;
+const sharedUnit = rows => commonUnit(rows) ?? rows.map(([name, unit]) => `${name} ${unit}`).join(", ");
+const unitChoices = rows => [...new Set(rows.map(r => r[1]))].join(" or ");  // a scale list's short form
+
+// Decimals for a value of a channel whose full scale is k units: as many below full scale as the full-scale readouts
+// show (dec, for k = 1), so that with dec = 4 a channel of 2 V/FS shows 0.1 mV and one of 10 mV/FS 1 uV.
+const unitDecimals = (k, dec = 4) => Math.max(0, dec - Math.floor(Math.log10(k) + 1e-9));
+
+// The scope's vertical range in the units chosen. The side panel's list keeps its values, +-1 FS down to +-0.001 FS
+// in steps of 1, 2 and 5, which header.js keeps across reloads. In volts or pascals each place in the list stands for
+// the value as many 1-2-5 steps below the top, the nice value at or above the largest factor of the converted
+// channels (a full-scale peak, K V): the list's top still shows a full-scale trace whole, every range is a round
+// number of the unit for the axis's labels, and the list keeps its ten steps. With no channel converted the list
+// keeps its full-scale meaning. Channels the calibration cannot convert are drawn in FS on the same axis and named so.
+const scopeChannels = () => scopeFrame ? scopeFrame.channels : inputChannels();
+
+function scopeScale() {
+    const fs = listValues($("vrange"));  // ascending
+    const ks = Array.from({length: scopeChannels()}, (_, c) => chanFactor(c)).filter(k => k !== null);
+    const top = ks.length ? niceCeil(Math.max(...ks)) : 1;
+    return {fs, phys: steps125(top / 1e4, top).slice(-fs.length), top};
+}
+
+// A value of the list as the half range it draws, in the units of the scope's axis.
+function scopeRangeOf(v) {
+    const {fs, phys, top} = scopeScale();
+    const i = fs.findIndex(x => Math.abs(x - v) <= 1e-9 * x);
+    return i >= 0 && i < phys.length ? phys[i] : v * top;
+}
+
+// The reverse, for the scale control's steps from the range Auto drew: a half range in the axis's units as a place in
+// the list, between the two values around it.
+function scopeListOf(h) {
+    const {fs, phys} = scopeScale();
+    if (!(h > 0) || phys.length !== fs.length) return h > 0 ? h : null;
+    const i = phys.findIndex(x => x >= h * (1 - 1e-9));  // the first value at or above h
+    if (i < 0) return fs[fs.length - 1] * h / phys[phys.length - 1];  // above the list
+    if (phys[i] <= h * (1 + 1e-9)) return fs[i];  // on a value
+    if (i === 0) return fs[0] * h / phys[0];  // below the list
+    const u = Math.log(h / phys[i - 1]) / Math.log(phys[i] / phys[i - 1]);
+    return fs[i - 1] * Math.pow(fs[i] / fs[i - 1], u);
+}
+
+const scopeUnitRows = () => chanRows(scopeChannels(), linUnit);
+const trigChannel = () => parseInt($("tchan").value || "0", 10) || 0;
+
+// The spectrum's scale in the units chosen. The side panel's Bottom of the scale keeps its full-scale value, the range
+// below the top; the top moves from 0 dBFS to the largest full-scale level among the converted channels (a full-scale
+// sine), rounded up to a multiple of 10 dB, so that the grid keeps round labels and every converted channel's full
+// scale stays in view.
+function levelTop(offsets) {
+    const known = offsets.filter(o => o !== null);
+    return known.length ? 10 * Math.ceil(Math.max(...known) / 10 - 1e-9) + 0 : 0;  // + 0: no -0
+}
+
+// The cross-spectrum of channels a and b grows as K_a K_b, so its level takes the mean of their offsets; it stays in
+// dBFS unless both convert.
+function crossOffset() {
+    const p = state && state.spectrum && state.spectrum.pair ? state.spectrum.pair : [0, 1];
+    const a = chanOffset(p[0]), b = chanOffset(p[1]);
+    return a === null || b === null ? null : (a + b) / 2;
+}
+
+function specScale() {
+    const f = specFrame, cross = !!(f && (f.flags & FLAG_CROSS));
+    const n = f ? f.channels - (cross ? 1 : 0) : inputChannels();
+    const rows = chanRows(n, lvlUnit);
+    if (cross) rows.push(["Cross", crossOffset() === null ? "dBFS" : CalUnits.SYSTEMS[CalUnits.system()].level]);
+    return {top: levelTop(Array.from({length: n}, (_, c) => chanOffset(c))), rows};
+}
+
 let lastScopeY = {ymin: -1, ymax: 1};
 let scopeAuto = null;  // the automatic range last drawn, kept while it still fits (niceRange)
 let refreshScopeX = () => {}, refreshScopeY = () => {};  // the scale controls in the heading, set at the end of the file
@@ -44,33 +153,40 @@ function scopeYBounds(frame) {
     const mode = $("vrange").value;
     if (mode !== "auto") {
         scopeAuto = null;
-        const vr = parseFloat(mode) || 1;
+        const vr = scopeRangeOf(parseFloat(mode) || 1);  // in the axis's units (scopeScale)
         return {ymin: -vr, ymax: vr};
     }
     scopeAuto = scopeAutoRange(frame);
     return scopeAuto;
 }
 
+// Auto's range holds the traces as drawn: each channel's samples times its factor (interfaces.md, Section 22.6).
 function scopeAutoRange(frame) {
-    if (!frame || !frame.data || frame.data.length === 0) return scopeAuto || {ymin: -1, ymax: 1};
+    const none = () => { const vr = scopeRangeOf(1); return scopeAuto || {ymin: -vr, ymax: vr}; };
+    if (!frame || !frame.data || frame.data.length === 0) return none();
     let lo = Infinity, hi = -Infinity;
-    const d = frame.data;
-    for (let i = 0; i < d.length; i++) {
-        const v = d[i];
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
+    const d = frame.data, n = frame.points || d.length, nch = frame.channels || 1;
+    for (let ch = 0; ch < nch; ch++) {
+        const k = linFactor(ch), end = Math.min(d.length, (ch + 1) * n);
+        for (let i = ch * n; i < end; i++) {
+            const v = d[i] * k;
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+        }
     }
-    if (!isFinite(lo) || !isFinite(hi)) return scopeAuto || {ymin: -1, ymax: 1};
+    if (!isFinite(lo) || !isFinite(hi)) return none();
     return niceRange(lo, hi, 8, scopeAuto);  // 8 grid steps, as drawScope draws them
 }
 
 // The trigger level's decimals (the owner's decision, usability review 9): they follow the vertical range in force,
 // so that half the range holds at least a thousand steps: 3 decimals on +-1 FS, 4 on +-0.5 to +-0.1, 5 on +-0.05
 // and +-0.01, 6 on +-0.001, at most 7. A value set more finely keeps its own decimals, so that showing it never
-// rounds a setting. The range is the Vertical range chosen, or with Auto the range last drawn.
+// rounds a setting. The range is the Vertical range chosen, or with Auto the range last drawn. The trigger's fields
+// stay in full scale, as the engine takes them, so a range drawn in volts or pascals counts in the full scale of the
+// trigger channel (its factor; interfaces.md, Section 22.6).
 function levelRange() {
     const v = parseFloat($("vrange").value);
-    return v > 0 ? v : (lastScopeY.ymax - lastScopeY.ymin) / 2;
+    return (v > 0 ? scopeRangeOf(v) : (lastScopeY.ymax - lastScopeY.ymin) / 2) / linFactor(trigChannel());
 }
 
 function rangeDecimals() {
@@ -142,9 +258,10 @@ function drawScope() {
         const f = scopeFrame;
         for (let ch = 0; ch < f.channels; ch++) {
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
+            const k = linFactor(ch);  // v = K x (interfaces.md, Section 22.6)
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
-            scopePath(P, X, Y, f, d);
+            scopePath(P, X, k === 1 ? Y : v => Y(v * k), f, d);
             c.stroke();
         }
     }
@@ -154,7 +271,7 @@ function drawScope() {
     if (!scopeFrame) P.message("no data");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
-    P.frame(xUnit, "FS");
+    P.frame(xUnit, sharedUnit(scopeUnitRows()));
 }
 
 const WINDOW_ENBW = {rect: 1.0, hann: 1.5, blackmanharris: 2.004352935723232,
@@ -189,8 +306,8 @@ function drawSpectrum() {
     P.begin();
     const rate = inputRate();
     const ax = freqAxis(rate, specFrame ? specFrame.dx : rate / 8192);
-    const top = 0, bottom = parseFloat($("ybottom").value);
-    specMap = {ax, top, bottom};
+    const sc = specScale(), top = sc.top, bottom = top + parseFloat($("ybottom").value);  // specScale
+    specMap = {ax, top, bottom, rows: sc.rows};
     const X = f => ax.frac(f) * P.pw;
     const Y = db => (top - db) / (top - bottom) * P.ph;
     for (const t of ax.ticks) P.gridX(X(t.f), t.label);
@@ -200,6 +317,11 @@ function drawSpectrum() {
     if (specFrame) {
         const f = specFrame;
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;  // the cross-spectrum comes last
+        // Each row's levels in the units chosen: dBFS plus the channel's offset (interfaces.md, Section 22.6).
+        const Yof = ch => {
+            const o = ch === crossRow ? (crossOffset() ?? 0) : lvlOffset(ch);
+            return o === 0 ? Y : db => Y(db + o);
+        };
         if ($("rta-on").checked) {
             const b = parseInt($("rta-bands").value, 10) || 3;
             const enbw = spectrumEnbw();
@@ -207,7 +329,7 @@ function drawSpectrum() {
                 if (ch === crossRow) continue;
                 const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
                 const bands = octaveBands(f, d, enbw, b, ax.fmin);
-                drawOctaveBands(P, ax, X, Y, bands, cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
+                drawOctaveBands(P, ax, X, Yof(ch), bands, cssVar(TRACES[ch % TRACES.length]), ch === 0 ? 0.22 : 0.12);
             }
         } else {
             for (let ch = 0; ch < f.channels; ch++) {
@@ -216,7 +338,7 @@ function drawSpectrum() {
                 c.lineWidth = 1;
                 // Several bins in one pixel column: the column's lowest and highest value; the cross row's values
                 // that are not positive (real part) leave a gap.
-                spectrumPath(P, ax, X, Y, f, d, ch === crossRow);
+                spectrumPath(P, ax, X, Yof(ch), f, d, ch === crossRow);
                 c.stroke();
             }
         }
@@ -226,7 +348,7 @@ function drawSpectrum() {
     if (!specFrame) P.message("no data");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
-    P.frame("Hz", "dBFS");
+    P.frame("Hz", sharedUnit(sc.rows));
 }
 
 // ---- spectrogram ------------------------------------------------------------------------------------------------------
@@ -241,9 +363,19 @@ const sg = {
     bins: 0, dx: 0, rowInterval: 0, channel: 0, cap: 0,
     rows: null, flags: null, head: 0, count: 0,
     img: document.createElement("canvas"), ictx: null, line: null,
-    F: 0, key: "", lo: null, hi: null, w: null, lut: null,
+    F: 0, key: "", lo: null, hi: null, w: null, lut: null, scale: null,
 };
 sg.ictx = sg.img.getContext("2d");
+
+// The colour scale in the units chosen, as the spectrum's (specScale): the side panel's top and bottom keep their
+// full-scale values and move with the channel's full-scale level rounded up to 10 dB (shift); the kept rows stay in
+// dBFS and take the channel's offset (off) as they are painted (interfaces.md, Section 22.6).
+function sgScale() {
+    const ch = sg.cap ? sg.channel : parseInt($("sg-chan").value || "0", 10) || 0;
+    const shift = levelTop([chanOffset(ch)]);
+    return {ch, off: lvlOffset(ch), shift, unit: lvlUnit(ch),
+            top: parseFloat($("sg-top").value) + shift, bottom: parseFloat($("sg-bottom").value) + shift};
+}
 
 function sgReset(bins, dx, rowInterval, channel) {
     const want = Math.ceil(parseFloat($("sg-history").value) / rowInterval);
@@ -286,7 +418,8 @@ function sgColumns(F) {
 
 function sgPaintRow(slot) {
     const F = sg.F, d = sg.line.data, lut = sg.lut, b0 = slot * sg.bins, r = sg.rows;
-    const top = parseFloat($("sg-top").value), bottom = parseFloat($("sg-bottom").value), k = 255 / (top - bottom);
+    // the scale's ends in the rows' dBFS: a level v converts to v + off (sgScale)
+    const top = sg.scale.top - sg.scale.off, bottom = sg.scale.bottom - sg.scale.off, k = 255 / (top - bottom);
     for (let c = 0; c < F; c++) {
         let v;
         if (sg.hi[c] >= 0) {
@@ -305,10 +438,12 @@ function sgPaintRow(slot) {
 function sgPrepare() {
     const P = sgramPlot, waterfall = $("sg-orient").value === "waterfall";
     const F = Math.max(1, Math.round((waterfall ? P.pw : P.ph) * P.dpr));
+    const s = sgScale();  // new units or a new calibration repaint too
     const key = [F, sg.cap, sg.bins, sg.dx, $("xaxis").value, $("sg-cmap").value, $("sg-top").value,
-                 $("sg-bottom").value, inputRate()].join(",");
+                 $("sg-bottom").value, inputRate(), s.off, s.shift].join(",");
     if (key === sg.key) return;
     sg.key = key;
+    sg.scale = s;
     sg.F = F;
     sg.img.width = F;
     sg.img.height = sg.cap;  // also clears the image
@@ -348,13 +483,13 @@ function drawColourBar(P) {
     c.strokeStyle = cssVar("--frame");
     c.lineWidth = 1;
     c.strokeRect(x + 0.5, y0 + 0.5, w - 1, h - 1);
-    const top = parseFloat($("sg-top").value), bottom = parseFloat($("sg-bottom").value);
+    const s = sgScale(), top = s.top, bottom = s.bottom;  // in the units chosen
     const st = (top - bottom) > 100 ? 40 : 20;
     c.fillStyle = cssVar("--text2");
     c.textAlign = "left"; c.textBaseline = "middle";
     for (let db = top; db >= bottom - 1e-9; db -= st) c.fillText(fmt(db, st), x + w + 4, y0 + (top - db) / (top - bottom) * h);
     c.textBaseline = "top";
-    c.fillText("dBFS", x, y0 + h + 6);
+    c.fillText(s.unit, x, y0 + h + 6);
 }
 
 function drawSpectrogram() {
@@ -1018,7 +1153,10 @@ function optText(id) {
 }
 
 function showSummaries(m) {
-    $("sum-display").textContent = `${optText("xaxis")} frequency axis` + (m.running === false ? ", held" : "");
+    const sys = CalUnits.system();
+    $("sum-display").textContent = `${optText("xaxis")} frequency axis` +
+        (sys !== "fs" ? ", " + CalUnits.SYSTEMS[sys].label.replace(/^./, ch => ch.toLowerCase()) : "") +
+        (m.running === false ? ", held" : "");
     $("sum-scope").textContent = `${optText("span")}, ${optText("tmode")}` +
         ($("scope-state").textContent ? " · " + $("scope-state").textContent.replace(/^Scope /, "") : "");
     $("sum-spectrum").textContent = `${optText("nfft")} points, ${optText("window")}`;
@@ -1035,6 +1173,7 @@ function showSummaries(m) {
 
 function showState(m) {
     state = m;
+    CalUnits.update(m);  // the calibration in force; a change redraws (unitsChanged)
     const st = $("status");
     st.textContent = m.status;
     st.className = "status-" + m.level;
@@ -1138,17 +1277,58 @@ function showState(m) {
         (ev.arg0 ? `, ${ev.arg0}` : "") + `</div>`).join("") : "none");
     $("spec-triggered").checked = !!m.spectrum.triggered;
     updateSpecInfo();
+    unitLabels();  // the input's channels set which of them convert
     requestDraw();
+}
+
+// ---- units on the page (interfaces.md, Section 22.6) -------------------------------------------------------------
+// The side panel's scale lists keep their full-scale values (header.js keeps them across reloads); their texts say
+// what each draws in the units in force: the scope's range from scopeScale, the spectrum's bottom and the
+// spectrogram's top and bottom moved with the full-scale level (specScale, sgScale). In full scale they read as in
+// index.html.
+function unitLabels() {
+    const relabel = (id, text) => {
+        for (const o of $(id).options || []) {
+            if (o.value === "auto") continue;
+            const t = text(parseFloat(o.value));
+            if (o.text !== t) o.text = t;
+        }
+    };
+    const su = unitChoices(scopeUnitRows());
+    relabel("vrange", v => `±${Number(scopeRangeOf(v).toPrecision(3))} ${su}`);
+    const sp = specScale(), spu = unitChoices(sp.rows);
+    relabel("ybottom", v => `${v + sp.top} ${spu}`);
+    const sgs = sgScale();
+    for (const id of ["sg-top", "sg-bottom"]) relabel(id, v => `${v + sgs.shift} ${sgs.unit}`);
+}
+
+// A change of the units chosen or of the calibration redraws at once: the plots, the scale lists' texts and the
+// readouts of the last readout message.
+let lastReadout = null;
+function unitsChanged() {
+    scopeAuto = null;  // Auto's kept range was in the old units
+    unitLabels();
+    if (lastReadout && !staleSince) { showPeaks(lastReadout); showMeasurements(lastReadout); }
+    if (state) showSummaries(state);
+    requestDraw();
+}
+
+// The largest tone of each channel, its level in the units chosen.
+function showPeaks(m) {
+    const bin = state && state.spectrum.bin_hz ? state.spectrum.bin_hz : 1;
+    const dec = Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(bin))));
+    showIn($("peaks"), (m.peaks || []).map(p =>
+        `<p><span style="color: var(${TRACES[p.channel % TRACES.length]})">Channel ${p.channel + 1}</span>: largest ` +
+        `tone ${fnum(p.freq_hz, 5, dec, false)} Hz, ` +
+        `${fnum(p.level_dbfs == null ? null : p.level_dbfs + lvlOffset(p.channel), 3, 2, true)} ` +
+        `${lvlUnit(p.channel)}</p>`).join(""));
 }
 
 function showReadout(m) {
     lastReadoutAt = Date.now();
+    lastReadout = m;
     if (staleSince) checkStale();
-    const bin = state && state.spectrum.bin_hz ? state.spectrum.bin_hz : 1;
-    const dec = Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(bin))));
-    showIn($("peaks"), m.peaks.map(p =>
-        `<p><span style="color: var(${TRACES[p.channel % TRACES.length]})">Channel ${p.channel + 1}</span>: largest ` +
-        `tone ${fnum(p.freq_hz, 5, dec, false)} Hz, ${fnum(p.level_dbfs, 3, 2, true)} dBFS</p>`).join(""));
+    showPeaks(m);
     let si;
     if (m.run_state === "stopped") si = "stopped";
     else if (m.run_state === "armed") si = "single: waiting for a trigger";
@@ -1223,12 +1403,25 @@ function showMeasurements(m) {
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Channel ${c + 1}</th>`).join("") + "</tr>";
     const row = (name, list, f) => `<tr><td>${name}</td>` + Array.from({length: n}, (_, c) =>
         `<td class="num">${list[c] ? f(list[c]) : "-"}</td>`).join("") + "</tr>";
+    // Rows in the units chosen (interfaces.md, Section 22.6): the name carries the unit the columns share, or, where
+    // the calibration converts some channels and not others, the units found ("V or FS") and each cell its own.
+    const urow = (name, list, unitOf, f) => {
+        const units = Array.from({length: n}, (_, c) => unitOf(c)), same = new Set(units).size <= 1;
+        return `<tr><td>${name} (${[...new Set(units)].join(" or ")})</td>` + Array.from({length: n}, (_, c) => {
+            const t = list[c] ? f(list[c], c) : "-";
+            return `<td class="num">${t === "-" || same ? t : `${t} ${units[c]}`}</td>`;
+        }).join("") + "</tr>";
+    };
+    // values: v = K x, with the decimals that full scale has; levels: dBFS plus the channel's offset
+    const lin = (key, dec) => (x, c) =>
+        cell(x[key] == null ? null : x[key] * linFactor(c), unitDecimals(linFactor(c), dec));
+    const lvl = (key, dec) => (x, c) => cell(x[key] == null ? null : x[key] + lvlOffset(c), dec);
     const w = ms.waveform;
     showIn($("m-wave"), w.length ? head +
-        row("DC (FS)", w, x => cell(x.mean, 5)) + row("RMS (FS)", w, x => cell(x.rms, 5)) +
-        row("RMS (dBFS)", w, x => cell(x.rms_dbfs, 2)) + row("AC RMS (FS)", w, x => cell(x.ac_rms, 5)) +
-        row("Maximum (FS)", w, x => cell(x.max, 4)) + row("Minimum (FS)", w, x => cell(x.min, 4)) +
-        row("Peak to peak (FS)", w, x => cell(x.pp, 4)) + row("Crest factor", w, x => cell(x.crest, 3)) +
+        urow("DC", w, linUnit, lin("mean", 5)) + urow("RMS", w, linUnit, lin("rms", 5)) +
+        urow("RMS", w, lvlUnit, lvl("rms_dbfs", 2)) + urow("AC RMS", w, linUnit, lin("ac_rms", 5)) +
+        urow("Maximum", w, linUnit, lin("max", 4)) + urow("Minimum", w, linUnit, lin("min", 4)) +
+        urow("Peak to peak", w, linUnit, lin("pp", 4)) + row("Crest factor", w, x => cell(x.crest, 3)) +
         row("Frequency (Hz)", w, x => cell(x.freq_hz, 2)) : "");
     const sp = ms.spectrum;
     const h = k => x => { const e = x.harmonics.find(y => y.n === k); return e ? cell(e.dbc, 1) : "-"; };
@@ -1236,14 +1429,21 @@ function showMeasurements(m) {
     const nh = Math.max(1, ...sp.filter(x => x).map(x => Math.max(1, ...x.harmonics.map(y => y.n))));
     let harmonicRows = "";
     for (let k = 2; k <= nh; k++) harmonicRows += row(`Harmonic ${k} (dBc)`, sp, h(k));
+    // The noise density in dB (densOffset, densUnit) and, in physical units, also as K 10^(L/20) in V/sqrt(Hz) or
+    // Pa/sqrt(Hz), the plan's Table 55; a channel left in full scale shows FS/sqrt(Hz) there.
+    const dens = (x, c) => cell(x.noise_density_db == null ? null : x.noise_density_db + densOffset(c), 1);
+    const densLin = (x, c) => x.noise_density_db == null ? "-" :
+        sciText(linFactor(c) * Math.pow(10, x.noise_density_db / 20), 3);
     showIn($("m-spec"), sp.length ? head +
-        row("Fundamental (Hz)", sp, x => cell(x.f1_hz, 3)) + row("Level (dBFS)", sp, x => cell(x.level_dbfs, 2)) +
+        row("Fundamental (Hz)", sp, x => cell(x.f1_hz, 3)) + urow("Level", sp, lvlUnit, lvl("level_dbfs", 2)) +
         row("THD (%)", sp, x => cell(x.thd_pct, 4)) + row("THD (dB)", sp, x => cell(x.thd_db, 1)) +
         row("THD+N (%)", sp, x => cell(x.thdn_pct, 4)) + row("THD+N (dB)", sp, x => cell(x.thdn_db, 1)) +
         row("SINAD (dB)", sp, x => cell(x.sinad_db, 1)) + row("SNR (dB)", sp, x => cell(x.snr_db, 1)) +
-        row("ENOB, full scale (bits)", sp, x => cell(x.enob, 2)) + row("Noise in band (dBFS)", sp, x => cell(x.noise_dbfs, 1)) +
-        row("Noise density (dB re FS²/Hz)", sp, x => cell(x.noise_density_db, 1)) +
-        row("Noise, A-weighted (dBFS)", sp, x => cell(x.noise_a_dbfs, 1)) +
+        row("ENOB, full scale (bits)", sp, x => cell(x.enob, 2)) +
+        urow("Noise in band", sp, lvlUnit, lvl("noise_dbfs", 1)) +
+        urow("Noise density", sp, densUnit, dens) +
+        (CalUnits.system() !== "fs" ? urow("Noise density", sp, c => linUnit(c) + "/√Hz", densLin) : "") +
+        urow("Noise, A-weighted", sp, lvlUnit, lvl("noise_a_dbfs", 1)) +
         row("SNR, A-weighted (dB)", sp, x => cell(x.snr_a_db, 1)) +
         (sp.some(x => x && x.dynamic_range_db != null) ?
             row("Dynamic range, tone at -60 dBFS (dB)", sp, x => cell(x.dynamic_range_db, 1)) +
@@ -1258,7 +1458,9 @@ function showMeasurements(m) {
             row("Crosstalk (dB)", sp, x => x.crosstalk ? cell(x.crosstalk.db, 1) : "-") : "") : "");
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
     $("m-source").textContent = (m.source === "engine" ? "From the engine's trace and spectrum" :
-        "From the gateway's own trace and spectrum") + (band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz.` : ".");
+        "From the gateway's own trace and spectrum") + (band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz.` : ".") +
+        (CalUnits.system() !== "fs" ? ` Units: ${CalUnits.SYSTEMS[CalUnits.system()].label}, calibration ` +
+            `${(CalUnits.calibration() || {}).name || "(unsaved)"}.` : "");  // the volume warning sits by the list
 }
 
 function connect() {
@@ -1311,7 +1513,8 @@ refreshScopeX = scaleControl("scope-x", {values: () => SPAN_VALUES, get: () => p
 refreshScopeY = scaleControl("scope-y", {values: () => VRANGE_VALUES,
     get: () => $("vrange").value === "auto" ? "auto" : parseFloat($("vrange").value),
     set: v => setField($("vrange"), v), text: v => v === "auto" ? "Auto" : listText($("vrange"), v),
-    auto: () => scopeAuto ? Math.max(Math.abs(scopeAuto.ymin), Math.abs(scopeAuto.ymax)) : null});
+    // Auto's range is drawn in the axis's units; the steps go through the list's values (scopeListOf)
+    auto: () => scopeAuto ? scopeListOf(Math.max(Math.abs(scopeAuto.ymin), Math.abs(scopeAuto.ymax))) : null});
 $("xaxis").addEventListener("change", requestDraw);
 $("ybottom").addEventListener("change", requestDraw);
 ["nfft", "window", "overlap", "avg-count", "avg-seconds", "cross", "cross-a", "cross-b"].forEach(id =>
@@ -1453,11 +1656,22 @@ function scopeEventY(e) {
 }
 
 // A pointer height as a trigger value, kept within the visible range (and full scale), so that a drag past the
-// plot's edge cannot push the level out of sight; a value beyond the range is typed in the field.
+// plot's edge cannot push the level out of sight; a value beyond the range is typed in the field. The axis may be in
+// volts or pascals; the value is in full scale, as the fields and the engine take it: the height over the trigger
+// channel's factor (interfaces.md, Section 22.6).
 function scopeYToValue(y) {
-    const P = scopePlot, {ymin, ymax} = lastScopeY;
-    const raw = ymax - (y - P.m.t) / P.ph * (ymax - ymin);
-    return Math.max(Math.max(-1, ymin), Math.min(Math.min(1, ymax), raw));
+    const P = scopePlot, {ymin, ymax} = lastScopeY, k = linFactor(trigChannel());
+    const raw = (ymax - (y - P.m.t) / P.ph * (ymax - ymin)) / k;
+    return Math.max(Math.max(-1, ymin / k), Math.min(Math.min(1, ymax / k), raw));
+}
+
+// A trigger value's text at the plot's edge: as the field gives it in full scale, or, with physical units chosen, in
+// the trigger channel's unit, named, with the decimals the drawn range gives (as levelText's in full scale).
+function trigText(v) {
+    if (CalUnits.system() === "fs") return levelText(v);
+    const ch = trigChannel(), half = (lastScopeY.ymax - lastScopeY.ymin) / 2;
+    return `${fixedText(v * linFactor(ch), Math.min(7, Math.max(3, Math.ceil(3 - Math.log10(half) - 1e-9))))} ` +
+        linUnit(ch);
 }
 
 // The trigger's level lines: per field its value, its height in CSS pixels of the canvas, and for a level outside the
@@ -1474,12 +1688,13 @@ function scopeLevelMarks() {
     const textWidth = t => { const m = P.ctx.measureText(t); return m && m.width > 0 ? m.width : 7.2 * t.length; };
     const marks = [];
     let nextX = P.m.l + 24;
+    const k = linFactor(trigChannel());  // the level in full scale, drawn on the axis's units as its channel's trace
     for (const id of ids) {
-        const v = num(id, id === "twlow" ? -0.5 : id === "twhigh" ? 0.5 : 0);
-        const off = v > ymax ? "above" : v < ymin ? "below" : null;
-        const y = off === "above" ? P.m.t : off === "below" ? P.m.t + P.ph : P.m.t + (ymax - v) / (ymax - ymin) * P.ph;
+        const v = num(id, id === "twlow" ? -0.5 : id === "twhigh" ? 0.5 : 0), vk = v * k;
+        const off = vk > ymax ? "above" : vk < ymin ? "below" : null;
+        const y = off === "above" ? P.m.t : off === "below" ? P.m.t + P.ph : P.m.t + (ymax - vk) / (ymax - ymin) * P.ph;
         if (!off) { marks.push({id, v, y, off, x: P.m.l, w: 0}); continue; }
-        const w = 9 + textWidth(`${levelText(v)} ${off}`);
+        const w = 9 + textWidth(`${trigText(v)} ${off}`);
         let x = nextX;
         if (tx !== null && tx > x - 8 && tx < x + w + 6) x = tx + 14;  // clear of the trigger-time line
         marks.push({id, v, y, off, x, w});
@@ -1504,7 +1719,7 @@ function drawOffscreenLevels(P) {
         c.font = FONT;
         c.textAlign = "left";
         c.textBaseline = up ? "top" : "bottom";
-        c.fillText(`${levelText(mk.v)} ${mk.off}`, mk.x + 9, y0 + dir * 1);
+        c.fillText(`${trigText(mk.v)} ${mk.off}`, mk.x + 9, y0 + dir * 1);
     }
 }
 
@@ -1596,8 +1811,10 @@ scopePlot.canvas.addEventListener("pointercancel", endTriggerDrag);
 // trace's value there. The draw functions record their axis mapping (scopeMap, specMap, sgMap), so that the readout
 // reads the axes exactly as they were drawn.
 let hover = null;  // {plot: "scope" | "spectrum" | "spectrogram", x, y}, in CSS pixels of the canvas
-// Each number sits in a fixed-width box (fnum), frequencies always in hertz with one decimal, levels in dBFS with one
-// decimal, so the readout holds still while the pointer moves; fields are separated by commas.
+// Each number sits in a fixed-width box (fnum), frequencies always in hertz with one decimal, levels in dBFS (or the
+// level unit chosen, interfaces.md, Section 22.6) with one decimal, so the readout holds still while the pointer
+// moves; fields are separated by commas. Where the channels of a plot do not share a unit, the axis's value goes
+// without one and each channel's value names its own.
 const hzField = f => fnum(f, 5, 1, false) + " Hz";
 
 function crosshair(P) {
@@ -1621,19 +1838,22 @@ function scopeCursor() {
     const P = scopePlot, {x0, span, ymin, ymax, xs, xUnit} = scopeMap;
     crosshair(P);
     const t = x0 + (hover.x - P.m.l) / P.pw * span, v = ymax - (hover.y - P.m.t) / P.ph * (ymax - ymin);
-    // The time takes its decimals from the span (fixed for one span), the values four decimals of full scale.
+    // The time takes its decimals from the span (fixed for one span), the values four decimals of full scale, or as
+    // many below each channel's full scale in volts or pascals (unitDecimals).
+    const axisUnit = commonUnit(scopeUnitRows());
     const parts = [fnum(t * xs, 4, Math.max(0, 3 - Math.floor(Math.log10(span * xs))), true) + " " + xUnit,
-                   fnum(v, 1, 4, true) + " FS"];
+                   fnum(v, 1, unitDecimals(scopeScale().top), true) + (axisUnit ? " " + axisUnit : "")];
     const f = scopeFrame;
     if (f) {
         for (let ch = 0; ch < f.channels; ch++) {
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
+            const k = linFactor(ch), dec = unitDecimals(k), u = axisUnit ? "" : " " + linUnit(ch);
             if (f.flags & 1) {  // minimum-maximum pairs
                 const n = f.points / 2, i = Math.max(0, Math.min(n - 1, Math.floor((t - f.x0) / f.dx)));
-                parts.push(`Ch ${ch + 1} ${fnum(d[2 * i], 1, 4, true)} to ${fnum(d[2 * i + 1], 1, 4, true)}`);
+                parts.push(`Ch ${ch + 1} ${fnum(d[2 * i] * k, 1, dec, true)} to ${fnum(d[2 * i + 1] * k, 1, dec, true)}${u}`);
             } else {
                 const i = Math.max(0, Math.min(f.points - 1, Math.round((t - f.x0) / f.dx)));
-                parts.push(`Ch ${ch + 1} ${fnum(d[i], 1, 4, true)}`);
+                parts.push(`Ch ${ch + 1} ${fnum(d[i] * k, 1, dec, true)}${u}`);
             }
         }
     }
@@ -1643,16 +1863,21 @@ function scopeCursor() {
 function specCursor() {
     const out = $("spec-cursor");
     if (!hover || hover.plot !== "spectrum" || !specMap) { out.innerHTML = ""; return; }
-    const P = specPlot, {ax, top, bottom} = specMap;
+    const P = specPlot, {ax, top, bottom, rows} = specMap;
     crosshair(P);
     const fr = ax.at((hover.x - P.m.l) / P.pw), db = top - (hover.y - P.m.t) / P.ph * (top - bottom);
-    const parts = [hzField(fr), fnum(db, 3, 1, true) + " dBFS"];
+    const axisUnit = commonUnit(rows);
+    const parts = [hzField(fr), fnum(db, 3, 1, true) + (axisUnit ? " " + axisUnit : "")];
     const f = specFrame;
     if (f) {
         const crossRow = (f.flags & FLAG_CROSS) ? f.channels - 1 : -1;
         const i = Math.max(0, Math.min(f.points - 1, Math.round((fr - f.x0) / f.dx)));
-        for (let ch = 0; ch < f.channels; ch++)
-            parts.push(`${ch === crossRow ? "Cross" : "Ch " + (ch + 1)} ${fnum(f.data[ch * f.points + i], 3, 1, true)} dBFS`);
+        for (let ch = 0; ch < f.channels; ch++) {
+            const cross = ch === crossRow, co = cross ? crossOffset() : null;
+            const o = cross ? (co ?? 0) : lvlOffset(ch);
+            const u = cross ? (co === null ? "dBFS" : CalUnits.SYSTEMS[CalUnits.system()].level) : lvlUnit(ch);
+            parts.push(`${cross ? "Cross" : "Ch " + (ch + 1)} ${fnum(f.data[ch * f.points + i] + o, 3, 1, true)} ${u}`);
+        }
     }
     out.innerHTML = parts.join(", ");
 }
@@ -1669,7 +1894,8 @@ function sgCursor() {
     if (sg.count > 0 && k >= 0 && k < sg.count) {
         const slot = (sg.head - 1 - k + sg.cap) % sg.cap;
         const bin = Math.max(0, Math.min(sg.bins - 1, Math.round(fr / sg.dx)));
-        parts.push(fnum(sg.rows[slot * sg.bins + bin], 3, 1, true) + " dBFS");
+        const s = sgScale();  // the channel's level in the units chosen
+        parts.push(fnum(sg.rows[slot * sg.bins + bin] + s.off, 3, 1, true) + " " + s.unit);
     }
     out.innerHTML = parts.join(", ");
 }
@@ -1691,10 +1917,16 @@ for (const [name, P] of [["scope", scopePlot], ["spectrum", specPlot], ["spectro
 for (const v of PANELS) if (recalled("min:" + v) === "1") setMinimized(v, true);
 if (PANELS.includes(recalled("max"))) setMaximized(recalled("max"));
 
+// The units: full scale until the user picks physical ones here (units.js keeps the choice for this page), the input's
+// channels only, since the plots and readouts of this page are the input's (interfaces.md, Section 22.6).
+CalUnits.attach($("units"), {kinds: ["input"]});
+CalUnits.onChange(unitsChanged);
+
 averagingInputs();
 crossFields();
 rtaFields();
 triggerFields();
 kindFields();
+unitLabels();
 connect();
 requestDraw();

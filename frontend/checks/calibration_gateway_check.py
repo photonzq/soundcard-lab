@@ -138,6 +138,38 @@ async def run():
     check("FRA on the filtered input left as it is", cal.fra_correct(rows, 1, -1, True)[1][2], 0.0, 0)
     fac = cal.lockin_factor(1, 5000.0)
     check("lock-in factor at 5 kHz: |K H_eq|", abs(complex(*fac)), cal.k("input", 1) * abs(h[2]), 1e-9)
+    demods = [{"ref_hz": 5000.0}] * 5
+    cfg = [{"on": True, "input": "single", "a": 1, "ratio_to": -1},
+           {"on": True, "input": "single", "a": 1, "ratio_to": 0},
+           {"on": True, "input": "single", "a": 0, "ratio_to": -1},
+           {"on": True, "input": "difference", "a": 1, "b": 0, "ratio_to": -1},
+           {"on": False, "input": "single", "a": 1, "ratio_to": -1}]
+    lc = cal.lockin_cal(demods, cfg)
+    check("snapshot factor of a demodulator on input 2 = the lock-in factor", abs(complex(*lc[0]) - complex(*fac)),
+          0.0, 1e-12)
+    check("a ratio demodulator has no factor", float(lc[1] is None), 1.0, 0)
+    check("an input without K has no factor", float(lc[2] is None and cal.k("input", 0) is None), 1.0, 0)
+    check("a difference with an input without K has no factor", float(lc[3] is None), 1.0, 0)
+    check("a demodulator the gateway has not set has no factor", float(lc[4] is None), 1.0, 0)
+    gated = {"response": 1, "reference": -1, "rows": [f, [0.0] * 3, [0.0] * 3], "unwrapped_phase_deg": [0.0, 0.0, None]}
+    g = cal.gate_correct(gated, False)
+    check("gated response at 5 kHz raised by the equaliser's dB", g["rows"][1][2], 20 * math.log10(abs(h[2])), 1e-9)
+    check("its phase turned by the equaliser's", g["rows"][2][2], math.degrees(np.angle(h[2])), 1e-9)
+    check("an empty unwrapped phase stays empty", float(g["unwrapped_phase_deg"][2] is None), 1.0, 0)
+    check("a gated response of the filtered input left as it is", cal.gate_correct(gated, True)["rows"][1][2], 0.0, 0)
+    fs_ = 48000.0
+    n_ = np.arange(int(0.3 * fs_))
+    tone = 0.1 * np.sin(2 * math.pi * 5000.0 * n_ / fs_)
+    pre = int(0.1 * fs_)
+    y = cal.compensate(1, tone, pre)
+    check("the level sweep's block through the equaliser: its length after the pre-roll", len(y), len(tone) - pre, 0)
+    check("its 5 kHz rms is |H_eq(5 kHz)| times the raw rms", float(np.sqrt(np.mean(y ** 2))),
+          abs(h[2]) * 0.1 / math.sqrt(2), 2e-4 * abs(h[2]))
+    check("an input without an equaliser: the block from the pre-roll on as it is",
+          float(np.max(np.abs(cal.compensate(0, tone, pre) - tone[pre:]))), 0.0, 0)
+    fc = gw._filter_state()["compensation"]
+    check("the state's filter.compensation: input 2 loaded with its biquads",
+          float(fc.get("1", {}).get("on") is True and fc["1"]["biquads"] == len(cal.eq[1]["sos"])), 1.0, 0)
 
     print("4. Windows' volume against the calibration's")
     ok, _ = cal.volume_status()

@@ -6,7 +6,9 @@
 // engine's level limit, and the output device. A block's On box starts and stops it; its Settings button opens its
 // settings in a dialog. Settings are shared with every page of the gateway, and the diagram is drawn from its state
 // messages, so that pages open side by side agree. The preview arrives as binary messages of kinds 5 and 6. The plot
-// area, the axis helpers and the colour variables come from plot.js.
+// area, the axis helpers and the colour variables come from plot.js; the choice of units and their conversions from
+// units.js (Section 22.6): levels and values are shown, and may be typed, in volts at the outputs' connectors, while
+// every message to the gateway stays in dBFS and FS.
 "use strict";
 
 const $ = id => document.getElementById(id);
@@ -113,6 +115,179 @@ function db(v) {
     return fixedText(Number(v), 1);
 }
 
+// ---- physical units (interfaces.md, Section 22.6) ------------------------------------------------------------------
+// The gateway takes and gives levels in dBFS and values in FS, and every message this page sends stays so. With volts
+// chosen in Units (units.js), what the page shows of an output converts with that output's factor K_out in V/FS
+// (framework_plan.md, Eqs. 75 and 76). A level L in dBFS is a sine's peak, or for the noises an rms referred to a
+// full-scale sine; either way L + 20 log10(K/sqrt 2) is its rms in dBV at the connector, 2.2185 dB more in dBu
+// (CalUnits.offset), and 10^(dBV/20) its V rms. A value in FS, a DC value or a sample, is K times it in V
+// (CalUnits.factor). A level typed in dBV or dBu goes back as CalUnits.dbfsFromLevel computes it, level minus offset,
+// one typed in V with a = sqrt 2 V/K_out (Eq. 77). A block plays on the outputs of its mask and converts with the first
+// of them; an output without K stays in dBFS and FS, and the bubble beside Units says so.
+
+const outputsOf = mask => { const o = []; for (let j = 0; j < 32; j++) if (mask >> j & 1) o.push(j); return o; };
+
+// The kinds whose level is the peak of a wave that is not a sine: the square, triangle and sawtooth, and the sequence.
+// In volts their level field gives the dBV or dBu of a sine of that peak, and the field beside it their peak, K a,
+// which is exact whatever the shape; for the others (a tone, the sweep, each tone of a multitone, the noises) it
+// gives their rms, K a / sqrt 2.
+const PEAK_KINDS = ["wave", "mls"];
+
+// How a block's levels show: in the units of the first output it plays on (u.ch), with u.off the dB added to a level in
+// dBFS and u.k the factor for a value in FS; an output without a factor leaves them in dBFS and FS, which the bubble
+// beside Units explains. u.note is the one thing said where the levels are: a warning naming the other outputs of the
+// block whose factor differs from the first output's by more than 0.01 dB, or that have none, as the level shown does
+// not hold for them.
+function blockUnits(mask) {
+    const outs = outputsOf(mask), ch = outs.length ? outs[0] : 0, sys = CalUnits.system();
+    const off = CalUnits.offset(ch, "output", sys), k = CalUnits.factor(ch, "output", sys);
+    const u = {ch, sys, volts: sys !== "fs" && off != null && k != null, off: off ?? 0, k: k ?? 1,
+               unit: CalUnits.levelUnit(ch, "output", sys), others: [], note: ""};
+    if (!u.volts) return u;
+    for (const j of outs.slice(1)) {
+        const o = CalUnits.offset(j, "output", sys);
+        if (o == null) u.others.push(`output ${j + 1} has no factor`);
+        else if (Math.abs(o - u.off) > 0.01)
+            u.others.push(`output ${j + 1} plays ${fixedText(Math.abs(o - u.off), 2)} dB ` +
+                          (o > u.off ? "higher" : "lower"));
+    }
+    u.note = u.others.join(", ");
+    return u;
+}
+
+// A voltage with a prefix and four significant figures, for the diagram and the readouts.
+function voltText(v) {
+    const a = Math.abs(v), [s, unit] = a >= 1 || a === 0 ? [1, "V"] : a >= 1e-3 ? [1e3, "mV"] : [1e6, "µV"];
+    return `${Number((v * s).toPrecision(4))} ${unit}`;
+}
+
+// A level in dBFS in the block's units: dBFS, or dBV or dBu with the volts beside it.
+function levelText(dbfs, kind, u) {
+    if (!u.volts) return `${db(dbfs)} dBFS`;
+    const peak = PEAK_KINDS.includes(kind), v = u.k * 10 ** (dbfs / 20) / (peak ? 1 : Math.SQRT2);
+    return `${db(dbfs + u.off)} ${u.unit}, ${voltText(v)} ${peak ? "peak" : "rms"}`;
+}
+
+// The fields in physical units. A conversion c maps a value in the gateway's units (dBFS or FS) to the field's with
+// c.show and back with c.back, writes a shown value with c.text, and gives the field's limits in its own units: the
+// full-scale limits converted and rounded outwards to the resolution of c.text, so that a value the page writes, full
+// scale included, never falls outside them. c.key tells conversions apart. A value typed at such a rounded limit
+// would lie up to half a step beyond full scale; c.back puts it back on full scale.
+const dec2 = v => String(Number(v.toFixed(2)));  // dB in volts: to 0.01 dB
+const sig4 = v => String(Number(v.toPrecision(4)));  // volts: four significant figures
+function ceilSig4(v) {
+    const s = 10 ** (3 - Math.floor(Math.log10(v)));
+    return Math.ceil(v * s - 1e-6) / s;
+}
+const clampTo = (fs, within, lo, hi) => !within ? fs : Math.min(hi, Math.max(lo, fs));
+
+// A level field: dBFS, or the dBV or dBu of Eq. (76) at the connector of the block's first output. A typed level goes
+// back as CalUnits.dbfsFromLevel does, level minus offset, but with the offset the field was shown in (u.off), not the
+// one in force when it is read: a value typed before a new calibration arrived keeps the level it was typed as.
+function levelConv(u) {
+    if (!u.volts) return {key: "dBFS", show: L => L, back: v => v, text: String, min: "", max: "0", step: "0.5"};
+    const max = Math.ceil((0 + u.off) * 100 - 1e-6) / 100;
+    return {key: `${u.unit}:${u.ch}:${u.off}`, show: L => L + u.off, text: dec2, min: "", max: String(max), step: "any",
+            back: v => clampTo(v - u.off, v <= max, -Infinity, 0)};
+}
+
+// The level in volts beside it: the V rms of a sine or noise, K a / sqrt 2, or the peak K a of a wave or sequence
+// (Eq. 75); a typed value goes back as a = sqrt 2 V/K (Eq. 77), or a = V/K for a peak.
+function voltsConv(u, kind) {
+    const scale = PEAK_KINDS.includes(kind) ? u.k : u.k / Math.SQRT2;  // V at 0 dBFS
+    const max = ceilSig4(scale);
+    return {key: `V:${scale}`, show: L => scale * 10 ** (L / 20), text: sig4, min: "0", max: String(max), step: "any",
+            back: v => v > 0 ? clampTo(20 * Math.log10(v / scale), v <= max, -Infinity, 0) : NaN};
+}
+
+// A value in FS, the DC source's value or the trigger level: FS, or K times it in V.
+function valueConv(u) {
+    if (!u.volts) return {key: "FS", show: x => x, back: v => v, text: String, min: "-1", max: "1", step: "0.01"};
+    const max = ceilSig4(u.k);
+    return {key: `V:${u.k}`, show: x => x * u.k, text: sig4, min: String(-max), max: String(max), step: "any",
+            back: v => clampTo(v / u.k, Math.abs(v) <= max, -1, 1)};
+}
+
+// What each such field was last written with, so that a field whose text is still what the page wrote gives back the
+// exact value it was written from (an unchanged level is sent unchanged, not rounded through its units), and a value
+// the user typed converts back with the conversion in force when it was shown.
+const unitFields = new Map();  // id -> {text, value, conv}
+
+function setLimits(id, c) {
+    const el = $(id);
+    if (el.min !== c.min) el.min = c.min;
+    if (el.max !== c.max) el.max = c.max;
+    if (el.step !== c.step) el.step = c.step;
+}
+
+function writeField(id, value, c) {
+    const el = $(id), text = c.text(c.show(value));
+    setLimits(id, c);
+    if (el.value !== text) el.value = text;
+    unitFields.set(id, {text, value, conv: c});
+}
+
+// The field's value in the gateway's units, or d when it holds no usable number.
+function readField(id, d) {
+    const el = $(id), w = unitFields.get(id);
+    if (w && el.value === w.text) return w.value;
+    const v = parseFloat(el.value);
+    if (!isFinite(v)) return d;
+    const r = w ? w.conv.back(v) : v;
+    return isFinite(r) ? r : d;
+}
+
+// As follow() below for a field in physical units: written from the gateway's value unless the user has it in hand. A
+// value the user has typed and not yet sent keeps its quantity when the units, the calibration or the block's outputs
+// change, and is shown again in the new units at once.
+function followField(id, value, c) {
+    const el = $(id), w = unitFields.get(id);
+    if (document.activeElement === el || el.dataset.edited) {
+        if (w && w.conv.key !== c.key) {
+            const v = readField(id, NaN);
+            if (isFinite(v)) writeField(id, v, c); else setLimits(id, c);
+        }
+        return;
+    }
+    writeField(id, value, c);
+}
+
+// A level typed in volts: written into its level field as well, so that the two agree and the message, which reads
+// the level field, sends it. False, with the field named in the dialog's message line, when it is no level.
+function levelFromVolts(vId, lId, msgId) {
+    const fs = readField(vId, NaN);
+    if (!isFinite(fs)) return fieldNote(msgId, [$(vId + "-lab").textContent]);
+    writeField(lId, fs, unitFields.get(lId).conv);
+    writeField(vId, fs, unitFields.get(vId).conv);
+    return fieldNote(msgId, []);
+}
+
+// A level typed in dBFS, dBV or dBu: shown in volts as well while that field is shown.
+function voltsFromLevel(lId, vId) {
+    const fs = readField(lId, NaN), w = unitFields.get(vId);
+    if (isFinite(fs) && w && !$(vId).hidden) writeField(vId, fs, w.conv);
+}
+
+// A dialog's units: the explanation in the bubble of the icon beside its title (`${p}-units`), shown while volts are
+// chosen, and under the fields, visible, only the warning of outputs whose factors differ (`${p}-units-warn`). what is
+// "source" or "tone"; extra adds what holds for the dialog's fields.
+function unitInfo(p, u, what, extra) {
+    let t = "";
+    if (u.volts) {
+        t = `Levels at the connector of output ${u.ch + 1}, the first this ${what} plays on, with its factor ` +
+            `K = ${Number(u.k.toPrecision(5))} V/FS. ${extra} What is sent to the gateway stays in dBFS and FS.`;
+    } else if (u.sys !== "fs") {
+        t = `Output ${u.ch + 1}, the first this ${what} plays on, has no calibration factor: its levels stay in dBFS ` +
+            "and its values in FS.";
+    }
+    setText($(`${p}-units`), t);
+    $(`${p}-units-i`).hidden = !t;
+    const w = $(`${p}-units-warn`);
+    const warn = u.others.length ? u.others.map(s => s[0].toUpperCase() + s.slice(1)).join("; ") + "." : "";
+    setText(w, warn);
+    w.hidden = !warn;
+}
+
 // ---- the block diagram ---------------------------------------------------------------------------------------------
 
 const rowY = i => G.head + i * G.row;  // top of the block of row i
@@ -167,6 +342,7 @@ const sharedName = i => i === 0 ? "tone 1" : i <= SOURCES ? `source ${i}` : isXt
 const allMask = () => built > 0 ? (1 << built) - 1 : 0;
 // The outputs a block plays on: a mask of 0 means every output to the engine (Section 5).
 const maskOf = r => (r.channels ? r.channels & allMask() : allMask()) || allMask();
+const unitsOf = r => blockUnits(maskOf(r));
 
 function buildDiagram(C) {
     built = C;
@@ -257,8 +433,10 @@ const WAVES = ["Square", "Triangle", "Sawtooth"];
 const WINDOW_NAMES = {rect: "rectangular", hann: "Hann", blackmanharris: "Blackman-Harris 4", flattop: "flat top",
                       blackmanharris7: "Blackman-Harris 7"};
 
-function sourceSummary(s) {
-    const lvl = db(s.applied_db !== null && s.applied_db !== undefined ? s.applied_db : s.level_db) + " dBFS";
+// A block's line in the diagram, its levels in the units of its first output (Section 22.6) and, after a dot, the
+// outputs those levels do not hold for.
+function sourceSummary(s, u = unitsOf(s)) {
+    const lvl = levelText(s.applied_db !== null && s.applied_db !== undefined ? s.applied_db : s.level_db, s.kind, u);
     let t;
     switch (s.kind) {
     case "wave": t = `${WAVES[s.sub] || WAVES[0]}, ${hz(s.freq)}, ${lvl}` + phaseText(s.phase_deg); break;
@@ -268,10 +446,11 @@ function sourceSummary(s) {
     case "sweep": t = `Sweep, ${hz(s.freq)} to ${hz(s.freq2)} in ${s.length} s, ${lvl}`; break;
     case "multitone": t = `Multitone, ${s.tones.length} tone${s.tones.length === 1 ? "" : "s"} at ${lvl}`; break;
     case "mls": t = `Maximum-length sequence, order ${s.order}, ${lvl}`; break;
-    case "dc": t = `DC, ${s.value} FS`; break;
+    case "dc": t = `DC, ${u.volts ? voltText(s.value * u.k) : s.value + " FS"}`; break;
     default: t = s.kind;
     }
     if (s.burst_period > 0) t += `, bursts of ${s.burst_on} s every ${s.burst_period} s`;
+    if (u.note) t += ` · ${u.note}`;
     return t;
 }
 
@@ -284,9 +463,10 @@ function toneFreq(t) {
 // A phase that is not 0, at output frame 0 (Section 8.6), so that two rows' relative phase can be read off.
 const phaseText = deg => deg ? `, ${Number(deg).toFixed(Number.isInteger(Number(deg)) ? 0 : 1)}°` : "";
 
-function xtoneSummary(t) {
-    return `Sine, ${hz(t.freq_hz)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS` +
-        phaseText(t.phase_deg);
+function xtoneSummary(t, u = unitsOf(t)) {
+    return `Sine, ${hz(t.freq_hz)}, ` +
+        levelText(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs, "sine", u) +
+        phaseText(t.phase_deg) + (u.note ? ` · ${u.note}` : "");
 }
 
 function fraSummary(m) {
@@ -298,9 +478,10 @@ function fraSummary(m) {
         ` on output${outs.length === 1 ? "" : "s"} ${outs.join(", ")}`;
 }
 
-function toneSummary(t) {
-    return `Sine, ${toneFreq(t)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS` +
-        phaseText(t.phase_deg);
+function toneSummary(t, u = unitsOf(t)) {
+    return `Sine, ${toneFreq(t)}, ` +
+        levelText(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs, "sine", u) +
+        phaseText(t.phase_deg) + (u.note ? ` · ${u.note}` : "");
 }
 
 function toggleRow(i, cb) {
@@ -343,7 +524,8 @@ function showDiagram(m) {
         r.lab.classList.toggle("accent-text", on);
         let t = i === 0 ? toneSummary(rc) : i <= SOURCES ? sourceSummary(rc) : i === FRA_ROW ? fraSummary(m) :
             xtoneSummary(rc);
-        let warn = false;
+        // a block on outputs whose factors differ warns, as its levels hold for its first output only (Section 22.6)
+        let warn = i !== FRA_ROW && unitsOf(rc).note !== "";
         if (i === FRA_ROW && Object.keys(shared).length) {
             t += ` · shared with ${Object.entries(shared).map(([o, n]) => `${n.join(", ")} on output ${o}`).join("; ")}`;
             warn = true;
@@ -425,12 +607,16 @@ function follow(id, value, prop = "value") {
 }
 
 const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-level",
-                       "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed",
-                       "d-ramp", "d-bperiod", "d-bon", "d-tones", "t-freq", "t-level", "t-phase"];
+                       "d-volts", "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period",
+                       "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon", "d-tones", "t-freq", "t-level", "t-volts",
+                       "t-phase"];
 
 function sentDialog() {
     for (const id of DIALOG_FIELDS) if ($(id)) delete $(id).dataset.edited;
 }
+
+// The units of the source in the dialog, from the first output it plays on (Section 22.6).
+let dlgUnits = blockUnits(0);
 
 function loadSource(k, fresh) {
     const s = state.sources[k];
@@ -438,20 +624,56 @@ function loadSource(k, fresh) {
     const kindBefore = $("d-kind").value;
     follow("d-kind", s.kind);
     if (SUB_FIELD[s.kind]) follow(SUB_FIELD[s.kind], String(s.sub));
-    follow("d-freq", s.freq); follow("d-freq2", s.freq2); follow("d-level", s.level_db);
-    follow("d-value", s.value); follow("d-duty", +(s.duty * 100).toFixed(6)); follow("d-phase", s.phase_deg);
+    dlgUnits = unitsOf(s);
+    follow("d-freq", s.freq); follow("d-freq2", s.freq2); followField("d-level", s.level_db, levelConv(dlgUnits));
+    if (dlgUnits.volts) followField("d-volts", s.level_db, voltsConv(dlgUnits, $("d-kind").value));
+    followField("d-value", s.value, valueConv(dlgUnits));
+    follow("d-duty", +(s.duty * 100).toFixed(6)); follow("d-phase", s.phase_deg);
     follow("d-length", s.length); follow("d-fade", s.fade_ms); follow("d-repeat", s.repeat);
     follow("d-period", String(s.period)); follow("d-order", s.order); follow("d-seed", s.seed);
     follow("d-ramp", s.ramp_ms); follow("d-bperiod", s.burst_period); follow("d-bon", s.burst_on);
     follow("d-tones", s.tones.map(t => t[0]).join(" "));
     if (fresh || $("d-kind").value !== kindBefore) kindFields();
+    else sourceUnitLabels();
 }
 
 // The source's fields for its kind, and its level labelled peak or rms as the kind takes it (usability review 6.3).
 function kindFields() {
     showFields("kind", $("d-kind").value);
-    const lab = document.querySelector ? document.querySelector('label[for="d-level"]') : null;
-    if (lab) lab.textContent = sourceLevelLabel($("d-kind").value);
+    sourceUnitLabels();
+}
+
+// The level's labels in dBV or dBu and in volts (Section 22.6), kept short; what they mean for each kind is in the
+// dialog's bubble (SOURCE_UNITS).
+function levelLabel(kind, unit) {
+    if (RMS_KINDS.includes(kind)) return `RMS level (${unit})`;
+    return kind === "multitone" ? `Level of each tone (${unit})` : `Level (${unit})`;
+}
+
+function voltsLabel(kind) {
+    if (RMS_KINDS.includes(kind)) return "RMS level (V)";
+    if (kind === "multitone") return "Each tone (V rms)";
+    return PEAK_KINDS.includes(kind) ? "Peak (V)" : "Level (V rms)";
+}
+
+const SOURCE_UNITS = "A level in dBV or dBu is an rms: that of the sweep, of each tone of a multitone and of the " +
+    "noises; for the square, triangle, sawtooth and sequence, whose level is a peak, that of a sine of the same " +
+    "peak, and their field in V gives the peak itself. A DC value shows as K times it, which an output coupled " +
+    "through a capacitor does not hold.";
+
+// The source dialog's labels and the field in volts in the dialog's units; the bubble by the title names the output.
+function sourceUnitLabels() {
+    const kind = $("d-kind").value, u = dlgUnits;
+    const levelKind = ($("d-level").dataset.kind || "").split(" ").includes(kind);
+    $("d-level-lab").textContent = u.volts ? levelLabel(kind, u.unit) : sourceLevelLabel(kind);
+    $("d-volts-lab").textContent = voltsLabel(kind);
+    for (const id of ["d-volts", "d-volts-lab"]) $(id).hidden = !(u.volts && levelKind);
+    if (u.volts && levelKind) {  // a new kind can turn the field from an rms into a peak: shown again from the level
+        const c = voltsConv(u, kind), w = unitFields.get("d-volts"), fs = readField("d-level", NaN);
+        if ((!w || w.conv.key !== c.key) && isFinite(fs)) writeField("d-volts", fs, c);
+    }
+    $("d-value-lab").textContent = u.volts ? "Value (V)" : "Value (FS)";
+    unitInfo("d", u, "source", SOURCE_UNITS);
 }
 
 // The settings of the dialog's fields; the outputs are left out, as the diagram's crossings set them.
@@ -478,8 +700,8 @@ function fieldNote(id, bad) {
 
 // The source dialog's number fields, checked before anything is sent; and a note when the multitone list holds more
 // than the four tones the engine plays.
-const DIALOG_NUM = ["d-freq", "d-freq2", "d-level", "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat",
-                    "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon"];
+const DIALOG_NUM = ["d-freq", "d-freq2", "d-level", "d-volts", "d-value", "d-duty", "d-phase", "d-length", "d-fade",
+                    "d-repeat", "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon"];
 function dialogOk() {
     if (!fieldNote("d-msg", badFields(DIALOG_NUM))) return false;
     const n = $("d-tones").value.split(/[\s,;]+/).filter(x => x).length;
@@ -490,12 +712,13 @@ function dialogOk() {
     return true;
 }
 
+// The level and the DC value go to the gateway in dBFS and FS whatever the units shown (Section 22.6).
 function dialogMessage() {
     const kind = $("d-kind").value, sub = SUB_FIELD[kind];
-    const level = num("d-level", -20);
+    const level = readField("d-level", -20);
     const tones = $("d-tones").value.split(/[\s,;]+/).map(parseFloat).filter(isFinite).slice(0, 4).map(f => [f, level]);
     return {type: "source", slot: editing, kind, sub: sub ? parseInt($(sub).value, 10) : 0,
-            freq: num("d-freq", 1000), freq2: num("d-freq2", 10000), level_db: level, value: num("d-value", 0),
+            freq: num("d-freq", 1000), freq2: num("d-freq2", 10000), level_db: level, value: readField("d-value", 0),
             duty: num("d-duty", 50) / 100, phase_deg: num("d-phase", 0), length: num("d-length", 1),
             fade_ms: num("d-fade", 10), repeat: num("d-repeat", 0), period: parseInt($("d-period").value, 10),
             order: parseInt($("d-order").value, 10) || 16, seed: parseInt($("d-seed").value, 10) || 1,
@@ -516,7 +739,7 @@ function openDialog(i) {
     if (other.open) other.close();
     if (toneRow) {
         if (toneIndex !== (i === 0 ? 0 : xk(i))) {
-            for (const id of ["t-freq", "t-level", "t-phase"]) delete $(id).dataset.edited;
+            for (const id of ["t-freq", "t-level", "t-volts", "t-phase"]) delete $(id).dataset.edited;
         }
         toneIndex = i === 0 ? 0 : xk(i);
         $("t-title").textContent = rowName(i);
@@ -540,17 +763,38 @@ function openDialog(i) {
 // The dialogs' buttons and state lines follow the gateway; their fields are left as the user typed them.
 const curTone = () => toneIndex === 0 ? state.tone : xtone(toneIndex);
 
+// The units of the tone in the dialog, from the first output it plays on (Section 22.6), and the level label's title
+// in full-scale units as the page has it.
+let toneUnits = blockUnits(0);
+const T_LEVEL_TITLE = $("t-level-lab").title;
+
 function followTone() {
     const t = curTone();
+    toneUnits = unitsOf(t);
     follow("t-freq", t.requested_freq_hz != null ? t.requested_freq_hz : t.freq_hz);
-    follow("t-level", t.dbfs);
+    followField("t-level", t.dbfs, levelConv(toneUnits));
+    if (toneUnits.volts) followField("t-volts", t.dbfs, voltsConv(toneUnits, "sine"));
     if (toneIndex === 0) follow("t-lock-bin", !!t.lock_fft_bin, "checked");
     follow("t-phase", t.phase_deg || 0);
+    toneUnitLabels();
 }
 
-// The tone dialog's message: tone 1 with its lock to an FFT bin, tones 2 to 4 by their number.
+// The tone dialog's level in dBV or dBu, the sine's rms at the connector, with its V rms beside it; the level label's
+// title, which speaks of full scale, is the bubble's to say in volts.
+function toneUnitLabels() {
+    const u = toneUnits;
+    $("t-level-lab").textContent = u.volts ? `Level (${u.unit})` : "Peak level (dBFS)";
+    $("t-level-lab").title = u.volts ? "" : T_LEVEL_TITLE;
+    $("t-volts-lab").textContent = "Level (V rms)";
+    for (const id of ["t-volts", "t-volts-lab"]) $(id).hidden = !u.volts;
+    unitInfo("t", u, "tone", `The level is the sine's rms: its peak level in dBFS plus 20 log10(K/√2)` +
+        `${u.sys === "dbu" ? ", plus 2.2185 dB in dBu" : " in dBV"}.`);
+}
+
+// The tone dialog's message: tone 1 with its lock to an FFT bin, tones 2 to 4 by their number; its level in dBFS.
 function toneMessage(extra) {
-    const m = {type: "tone", freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20), phase_deg: num("t-phase", 0)};
+    const m = {type: "tone", freq_hz: num("t-freq", 1000), dbfs: readField("t-level", -20),
+               phase_deg: num("t-phase", 0)};
     if (toneIndex === 0) m.lock_fft_bin = $("t-lock-bin").checked;
     else m.index = toneIndex;
     return Object.assign(m, extra || {});
@@ -581,6 +825,77 @@ function showDialogs() {
 
 // ---- the preview ---------------------------------------------------------------------------------------------------
 
+// The preview's units (Section 22.6): the output samples, the spectrum and the readouts convert with each output's own
+// factor, but only when every output has one, so that each plot and each row of the table has one unit; otherwise the
+// preview stays in full scale and the bubble beside Units says which output has no factor. k(j) multiplies a value in
+// FS of output j, off(j) is added to its level in dBFS.
+function previewUnits() {
+    const C = state && state.output ? state.output.channels : 0, sys = CalUnits.system();
+    let volts = sys !== "fs" && C > 0;
+    for (let j = 0; j < C && volts; j++) if (CalUnits.offset(j, "output", sys) == null) volts = false;
+    return {volts, C, lin: volts ? "V" : "FS", unit: volts ? CalUnits.SYSTEMS[sys].level : "dBFS",
+            k: j => volts ? CalUnits.factor(j, "output", sys) ?? 1 : 1,
+            off: j => volts ? CalUnits.offset(j, "output", sys) ?? 0 : 0};
+}
+
+// The spectrum's top in the preview's units: 0 dBFS, or in dBV or dBu the 10 dB step at or above the highest output's
+// full-scale sine, so that a full-scale tone stays on the plot. Spectrum bottom's list keeps its values in dB below
+// that top (its dBFS values), so that a choice made in one unit spans the same range in the other.
+function spectrumTop(pu) {
+    if (!pu.volts) return 0;
+    let m = -Infinity;
+    for (let j = 0; j < pu.C; j++) m = Math.max(m, pu.off(j));
+    return 10 * Math.ceil(m / 10 - 1e-9) || 0;
+}
+
+const trigChannel = () => $("pv-trig").value === "free" ? 0 : parseInt($("pv-trig").value.split(":")[1], 10) || 0;
+
+// The trigger level's field: sent in FS, shown in FS or in V of the output it triggers on.
+function trigConv() {
+    const pu = previewUnits();
+    return valueConv({volts: pu.volts, k: pu.k(trigChannel())});
+}
+
+// When the units, the calibration or the trigger's output change, the trigger level keeps its value in FS and is shown
+// again in the new units; a field whose units did not change is left as the user typed it.
+function triggerField() {
+    const c = trigConv(), w = unitFields.get("pv-level");
+    if (w && w.conv.key === c.key) {
+        setLimits("pv-level", c);
+        return false;
+    }
+    writeField("pv-level", readField("pv-level", 0), c);
+    return true;
+}
+
+// The texts of the preview's lists and labels in its units: Vertical range in FS or V (the values 2 to 20 only in V,
+// as they exceed full scale), Spectrum bottom in dB below the spectrum's top, the trigger level's label and what the
+// largest tone is. Rewritten only when the units change; then the trigger level and the summary follow.
+let previewTexts = "";
+function previewUnitTexts() {
+    const pu = previewUnits(), top = spectrumTop(pu), sig = `${pu.lin} ${pu.unit} ${top}`;
+    // a range beyond full scale, kept from volts or restored for this page, is full scale again in FS
+    if (!pu.volts && parseFloat($("pv-vrange").value) > 1) setField($("pv-vrange"), "1");
+    if (sig === previewTexts) return;
+    previewTexts = sig;
+    previewAuto = null;  // a range kept from the other units would mean nothing in these
+    for (const o of $("pv-vrange").options) {
+        const v = parseFloat(o.value);
+        if (!(v > 0)) continue;  // Auto
+        o.text = `±${o.value} ${pu.lin}`;
+        o.hidden = !pu.volts && v > 1;
+    }
+    for (const o of $("pv-bottom").options) o.text = `${parseFloat(o.value) + top} ${pu.unit}`;
+    $("pv-level-lab").textContent = `Trigger level (${pu.lin})`;
+    $("pv-meas-about").textContent = "The largest tone is the strongest line of the spectrum above 10 Hz, " +
+        (pu.volts ? `in ${pu.unit}: the rms at the connector of a sine of that peak.` : "in dBFS of a sine's peak.");
+    previewFields();
+}
+
+// The vertical ranges offered in the units in force, for the heading's scale control.
+const vrangeValues = () => Array.from($("pv-vrange").options).filter(o => !o.hidden).map(o => parseFloat(o.value))
+    .filter(v => v > 0).sort((a, b) => a - b);
+
 function setTriggerOptions(C) {
     const sel = $("pv-trig");
     if (sel.options.length === C + 1) return;
@@ -595,17 +910,20 @@ function setTriggerOptions(C) {
 function previewFields() {
     const trig = $("pv-trig").value, span = parseFloat($("pv-span").value);
     showFields("pvtrig", trig === "free" ? "" : "auto");
-    const avg = parseInt($("pv-avg").value, 10);
+    triggerField();
+    const avg = parseInt($("pv-avg").value, 10), tc = trigConv(), level = readField("pv-level", 0);
     $("pv-sum").textContent = `Preview: ${span >= 1 ? span + " s" : span * 1000 + " ms"}, ` +
         (trig === "free" ? "free running" : `trigger on output ${parseInt(trig.split(":")[1], 10) + 1} at ` +
-         `${cell(num("pv-level", 0), 2)} FS`) + `; FFT ${$("pv-nfft").value}, ${WINDOW_NAMES[$("pv-window").value]}, ` +
+         (tc.key === "FS" ? `${cell(level, 2)} FS` : voltText(tc.show(level)))) +
+        `; FFT ${$("pv-nfft").value}, ${WINDOW_NAMES[$("pv-window").value]}, ` +
         (avg > 0 ? `exponential average of ${avg}` : "no average");
 }
 
+// The trigger level goes to the gateway in FS whatever the units shown (Section 22.6).
 function sendPreview() {
     const trig = $("pv-trig").value;
     send({type: "preview", span: parseFloat($("pv-span").value), trigger: trig === "free" ? "free" : "auto",
-          channel: trig === "free" ? 0 : parseInt(trig.split(":")[1], 10), level: num("pv-level", 0),
+          channel: trig === "free" ? 0 : parseInt(trig.split(":")[1], 10), level: readField("pv-level", 0),
           nfft: parseInt($("pv-nfft").value, 10), window: $("pv-window").value, average: parseInt($("pv-avg").value, 10),
           pixels: Math.max(100, Math.round(timePlot.pw * timePlot.dpr))});
 }
@@ -614,7 +932,8 @@ function outputRate() {
     return state && state.output ? state.output.rate : 48000;
 }
 
-// The automatic range in nice steps, kept while the trace still fits it (niceRange in plot.js).
+// The automatic range in nice steps, kept while the trace still fits it (niceRange in plot.js). Ranges are in the
+// preview's units, FS or V: a range from the list is a number of those units.
 let previewAuto = null;
 let refreshTimeX = () => {}, refreshTimeY = () => {};  // the scale controls in the heading, set at the end of the file
 
@@ -629,17 +948,29 @@ function previewYBounds(frame) {
     return previewAuto;
 }
 
+// Full scale in the preview's units: 1 FS, or in V the largest output's K rounded up to 1, 2 or 5 times a power of 10.
+function fullScale(pu) {
+    if (!pu.volts) return 1;
+    let k = 0;
+    for (let j = 0; j < pu.C; j++) k = Math.max(k, pu.k(j));
+    return k > 0 ? niceCeil(k) : 1;
+}
+
 function previewAutoRange(frame) {
-    if (!frame || !frame.data || frame.data.length === 0) return previewAuto || {ymin: -1, ymax: 1};
+    const pu = previewUnits(), fsr = fullScale(pu);
+    if (!frame || !frame.data || frame.data.length === 0) return previewAuto || {ymin: -fsr, ymax: fsr};
     let lo = Infinity, hi = -Infinity;
-    const d = frame.data;
-    for (let i = 0; i < d.length; i++) {
-        const v = d[i];
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
+    const d = frame.data, chans = frame.channels || 1, n = frame.points || d.length;
+    for (let ch = 0; ch < chans; ch++) {  // each output's samples in its own units (K > 0 keeps the order)
+        const k = pu.k(ch);
+        for (let i = ch * n; i < Math.min((ch + 1) * n, d.length); i++) {
+            const v = d[i] * k;
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+        }
     }
-    if (!isFinite(lo) || !isFinite(hi)) return previewAuto || {ymin: -1, ymax: 1};
-    if (hi - lo < 1e-6 && Math.abs(lo) < 1e-6) return {ymin: -1, ymax: 1};  // silence: full scale
+    if (!isFinite(lo) || !isFinite(hi)) return previewAuto || {ymin: -fsr, ymax: fsr};
+    if (hi - lo < 1e-6 && Math.abs(lo) < 1e-6) return {ymin: -fsr, ymax: fsr};  // silence: full scale
     return niceRange(lo, hi, 8, previewAuto);  // 8 grid steps, as drawTime draws them
 }
 
@@ -664,10 +995,12 @@ function drawTime() {
         P.gridY(Y(v), i % 2 === 0 ? fmt(v, ystep) : null);
     }
     P.clip();
-    if ($("pv-trig").value !== "free") {  // the trigger's time and level
+    const pu = previewUnits();
+    if ($("pv-trig").value !== "free") {  // the trigger's time and level, the level in the plot's units
         c.strokeStyle = cssVar("--marker");
         c.lineWidth = 1;
-        const tx = Math.round(P.m.l + X(0)) + 0.5, ty = Math.round(P.m.t + Y(num("pv-level", 0))) + 0.5;
+        const tx = Math.round(P.m.l + X(0)) + 0.5;
+        const ty = Math.round(P.m.t + Y(readField("pv-level", 0) * pu.k(trigChannel()))) + 0.5;
         c.beginPath(); c.moveTo(tx, P.m.t); c.lineTo(tx, P.m.t + P.ph); c.stroke();
         c.beginPath(); c.moveTo(P.m.l, ty); c.lineTo(P.m.l + P.pw, ty); c.stroke();
     }
@@ -676,14 +1009,15 @@ function drawTime() {
         for (let ch = 0; ch < f.channels; ch++) {
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
-            scopePath(P, X, Y, f, f.data.subarray(ch * f.points, (ch + 1) * f.points));
+            const k = pu.k(ch);  // the output's samples in V with its own factor (Eq. 75), or in FS
+            scopePath(P, X, v => Y(v * k), f, f.data.subarray(ch * f.points, (ch + 1) * f.points));
             c.stroke();
         }
     }
     P.unclip();
     if (!timeFrame) P.message(state && !state.output ? "no output stream" : "no data");
     if (staleSince && timeFrame) P.stale(staleText());
-    P.frame(xUnit, "FS");
+    P.frame(xUnit, pu.lin);
 }
 
 function drawFreq() {
@@ -692,7 +1026,7 @@ function drawFreq() {
     P.begin();
     const rate = specFrame ? 2 * specFrame.dx * (specFrame.points - 1) : outputRate();
     const ax = freqAxisOf($("pv-xaxis").value === "log", rate, specFrame ? specFrame.dx : rate / 8192);
-    const top = 0, bottom = parseFloat($("pv-bottom").value);
+    const pu = previewUnits(), top = spectrumTop(pu), bottom = top + parseFloat($("pv-bottom").value);
     const X = f => ax.frac(f) * P.pw;
     const Y = v => (top - v) / (top - bottom) * P.ph;
     for (const t of ax.ticks) P.gridX(X(t.f), t.label);
@@ -704,14 +1038,16 @@ function drawFreq() {
         for (let ch = 0; ch < f.channels; ch++) {
             c.strokeStyle = cssVar(TRACES[ch % TRACES.length]);
             c.lineWidth = 1;
-            spectrumPath(P, ax, X, Y, f, f.data.subarray(ch * f.points, (ch + 1) * f.points), false);
+            // a bin's level, a sine's peak in dBFS, plus the output's offset is that sine's rms in dBV or dBu (Eq. 76)
+            const off = pu.off(ch);
+            spectrumPath(P, ax, X, v => Y(v + off), f, f.data.subarray(ch * f.points, (ch + 1) * f.points), false);
             c.stroke();
         }
     }
     P.unclip();
     if (!specFrame) P.message(state && !state.output ? "no output stream" : "no data");
     if (staleSince && specFrame) P.stale(staleText());
-    P.frame("Hz", "dBFS");
+    P.frame("Hz", pu.unit);
 }
 
 function requestDraw() {
@@ -720,17 +1056,26 @@ function requestDraw() {
     requestAnimationFrame(() => { drawPending = false; drawTime(); drawFreq(); });
 }
 
-// The measurements of the preview, one column per output.
+// The measurements of the preview, one column per output, in the preview's units: the rms (referred to a full-scale
+// sine) and the largest tone (a sine's peak) in dBV or dBu with each output's offset, the peak and DC in V with its
+// factor (Section 22.6). The last readout is kept to be shown again when the units change.
+let lastReadout = null;
+const plus = (v, o) => v === null || v === undefined ? null : v + o;
+const times = (v, k) => v === null || v === undefined ? null : v * k;
+
 function showOutReadout(m) {
-    const ch = m.channels || [];
+    lastReadout = m;
+    const ch = m.channels || [], pu = previewUnits();
     const head = "<tr><th></th>" + ch.map((_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Out ${c + 1}</th>`).join("") + "</tr>";
-    const row = (name, f) => `<tr><td>${name}</td>` + ch.map(x => `<td class="num">${f(x)}</td>`).join("") + "</tr>";
+    const row = (name, f) => `<tr><td>${name}</td>` + ch.map((x, c) => `<td class="num">${f(x, c)}</td>`).join("") +
+        "</tr>";
     showIn($("pv-table"), ch.length ? head +
-        row("RMS (dBFS)", x => cell(x.rms_dbfs, 2)) + row("Peak (FS)", x => cell(x.peak, 4)) +
-        row("Crest factor", x => cell(x.crest, 3)) + row("DC (FS)", x => cell(x.mean, 5)) +
+        row(`RMS (${pu.unit})`, (x, c) => cell(plus(x.rms_dbfs, pu.off(c)), 2)) +
+        row(`Peak (${pu.lin})`, (x, c) => cell(times(x.peak, pu.k(c)), 4)) +
+        row("Crest factor", x => cell(x.crest, 3)) + row(`DC (${pu.lin})`, (x, c) => cell(times(x.mean, pu.k(c)), 5)) +
         row("Frequency (Hz)", x => cell(x.freq_hz, 2)) + row("Largest tone (Hz)", x => cell(x.tone_hz, 2)) +
-        row("Largest tone (dBFS)", x => cell(x.tone_dbfs, 2)) : "");
+        row(`Largest tone (${pu.unit})`, (x, c) => cell(plus(x.tone_dbfs, pu.off(c)), 2)) : "");
     showIn($("pv-meas-note"), ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output.` : "");
     $("pv-meas-about-i").hidden = !ch.length;  // what the largest tone is: in the information bubble
     let ti = $("pv-trig").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
@@ -753,17 +1098,22 @@ function parseFrame(buf) {
 
 function showState(m) {
     state = m;
+    // the calibration first, so that this message is shown in its units; a change of the units it allows redraws the
+    // page through unitsChanged, which this function then repeats for the rest of the message
+    CalUnits.update(m);
     const st = $("status");
     st.textContent = m.status;
     st.className = "status-" + m.level;
     showDiagram(m);
     setTriggerOptions(m.output ? m.output.channels : 0);
+    previewUnitTexts();  // a new output stream can have outputs without a factor
+    if (synced && triggerField()) previewFields();  // or put the trigger on an output of another factor
     if (!synced) {
         const p = m.preview;
         $("pv-span").value = String(p.span);
         $("pv-trig").value = p.trigger === "free" ? "free" : `auto:${p.channel}`;
         if ($("pv-trig").value === "") $("pv-trig").value = "free";
-        $("pv-level").value = p.level;
+        writeField("pv-level", p.level, trigConv());
         $("pv-nfft").value = String(p.nfft);
         $("pv-window").value = p.window;
         $("pv-avg").value = String(p.average);
@@ -771,7 +1121,31 @@ function showState(m) {
         synced = true;
         sendPreview();  // this page's plot width
     }
+    showUnitsInfo();
     showDialogs();
+    requestDraw();
+}
+
+// The bubble beside Units: how the page converts, and which outputs have no factor and so stay in full scale.
+const UNITS_ABOUT = $("units-about").textContent;
+function showUnitsInfo() {
+    const C = state && state.output ? state.output.channels : 0, sys = CalUnits.system(), none = [];
+    if (sys !== "fs") for (let j = 0; j < C; j++) if (CalUnits.offset(j, "output", sys) == null) none.push(j + 1);
+    const one = none.length === 1;
+    setText($("units-about"), UNITS_ABOUT + (none.length ? ` ${one ? "Output" : "Outputs"} ${none.join(", ")} ` +
+        `${one ? "has" : "have"} no calibration factor: ${one ? "its" : "their"} levels stay in dBFS, and the ` +
+        "preview in full scale." : ""));
+}
+
+// The units chosen, or the calibration in force, changed (units.js): every level, value, limit and plot is shown again
+// in the new units at once; the levels themselves, kept in dBFS and FS, do not change, and nothing is sent.
+function unitsChanged() {
+    if (state) showDiagram(state);
+    previewUnitTexts();
+    previewFields();
+    showUnitsInfo();
+    showDialogs();
+    if (lastReadout) showOutReadout(lastReadout);
     requestDraw();
 }
 
@@ -817,6 +1191,12 @@ $("d-kind").addEventListener("change", () => { kindFields(); send(dialogMessage(
  "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp"].forEach(id =>
     $(id).addEventListener("change", () => { if (dialogOk()) { send(dialogMessage()); sentDialog(); } }));
 for (const id of DIALOG_FIELDS) if ($(id)) $(id).addEventListener("input", () => { $(id).dataset.edited = "1"; });
+// The level typed in volts or in dB (Section 22.6): each field shows what the other was set to, and the level goes to
+// the gateway in dBFS.
+$("d-level").addEventListener("change", () => voltsFromLevel("d-level", "d-volts"));
+$("d-volts").addEventListener("change", () => {
+    if (levelFromVolts("d-volts", "d-level", "d-msg") && dialogOk()) { send(dialogMessage()); sentDialog(); }
+});
 $("d-start").addEventListener("click", () => {
     const s = state.sources[editing];
     if (s.on || s.playing) send({type: "source", slot: editing, on: false});
@@ -833,6 +1213,10 @@ document.addEventListener("keydown", e => {
 });
 $("src-dialog").addEventListener("close", () => { editing = null; });
 ["t-freq", "t-level", "t-lock-bin", "t-phase"].forEach(id => $(id).addEventListener("change", () => send(toneMessage())));
+$("t-level").addEventListener("change", () => voltsFromLevel("t-level", "t-volts"));
+$("t-volts").addEventListener("change", () => {
+    if (levelFromVolts("t-volts", "t-level", "t-msg")) send(toneMessage());
+});
 $("t-start").addEventListener("click", () => send(toneMessage({on: !curTone().on})));
 $("t-close").addEventListener("click", () => $("tone-dialog").close());
 ["pv-span", "pv-trig", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
@@ -844,11 +1228,12 @@ $("t-close").addEventListener("click", () => $("tone-dialog").close());
 ["pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => { specFrame = null; }));
 $("pv-vrange").addEventListener("change", requestDraw);
 // The time preview's scale controls in its heading (interfaces.md, Section 9.2): they step Preview settings' Time span
-// and Vertical range lists through their 1-2-5 values, and those lists' own handlers send the span and redraw.
-const PV_SPAN_VALUES = listValues($("pv-span")), PV_VRANGE_VALUES = listValues($("pv-vrange"));
+// and Vertical range lists through their 1-2-5 values, and those lists' own handlers send the span and redraw. The
+// vertical ranges are those the units in force offer (vrangeValues).
+const PV_SPAN_VALUES = listValues($("pv-span"));
 refreshTimeX = scaleControl("pv-x", {values: () => PV_SPAN_VALUES, get: () => parseFloat($("pv-span").value),
     set: v => setField($("pv-span"), v), text: v => listText($("pv-span"), v)});
-refreshTimeY = scaleControl("pv-y", {values: () => PV_VRANGE_VALUES,
+refreshTimeY = scaleControl("pv-y", {values: vrangeValues,
     get: () => $("pv-vrange").value === "auto" ? "auto" : parseFloat($("pv-vrange").value),
     set: v => setField($("pv-vrange"), v), text: v => v === "auto" ? "Auto" : listText($("pv-vrange"), v),
     auto: () => previewAuto ? Math.max(Math.abs(previewAuto.ymin), Math.abs(previewAuto.ymax)) : null});
@@ -862,7 +1247,13 @@ if (typeof sessionStorage !== "undefined") {
     });
 }
 
+// Units: offered from the outputs' factors only, as an output has no sound pressure (units.js, Section 22.6).
+CalUnits.attach($("units"), {kinds: ["output"]});
+CalUnits.onChange(unitsChanged);
+
 kindFields();
+toneUnitLabels();
+previewUnitTexts();
 previewFields();
 buildDiagram(0);
 connect();

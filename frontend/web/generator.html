@@ -20,6 +20,7 @@
         <a href="/meters" target="scm-meters">Meters</a>
         <a href="/files" target="scm-files">Files</a>
         <a href="/filters" target="scm-filters">Filters</a>
+        <a href="/calibration" target="scm-calibration">Calibration</a>
     </nav>
     <div class="header-end">
         <span id="hdr-output" class="small accent-text" role="status" hidden></span>
@@ -32,6 +33,7 @@
 <main class="generator">
     <section class="panel diagram-panel" id="diagram-panel">
         <h2>Block diagram</h2>
+        <p><label for="units">Units<button type="button" class="info" id="units-about-i" data-info="units-about" aria-label="Information">&#xE946;</button><span id="units-about" class="info-pop" popover="manual">Full scale (dBFS, FS) until volts are chosen here; the choice is kept for this page. In volts, a level shows as its rms in dBV or dBu at the output's connector, and in volts, with the factor K of the calibration in force; a source or tone converts with the first output it plays on. Levels can be typed in these units, and the page still sends dBFS and FS. The preview converts each output with its own factor when every output has one, and otherwise stays in full scale.</span></label> <select id="units"></select></p>
         <div id="diagram" class="diagram"></div>
         <p id="diag-state" class="small value"></p>
         <details id="out-box">
@@ -71,11 +73,15 @@
                     <select id="pv-trig">
                         <option value="free">Free running</option>
                     </select>
-                    <label for="pv-level" data-pvtrig="auto">Trigger level (FS)</label>
+                    <label id="pv-level-lab" for="pv-level" data-pvtrig="auto">Trigger level (FS)</label>
                     <input id="pv-level" data-pvtrig="auto" type="number" min="-1" max="1" step="0.01" value="0">
                     <label for="pv-vrange">Vertical range</label>
                     <select id="pv-vrange" data-persist>
                         <option value="auto" selected>Auto (min/max)</option>
+                        <option value="20">±20 V</option>
+                        <option value="10">±10 V</option>
+                        <option value="5">±5 V</option>
+                        <option value="2">±2 V</option>
                         <option value="1">±1 FS</option>
                         <option value="0.5">±0.5 FS</option>
                         <option value="0.2">±0.2 FS</option>
@@ -135,7 +141,7 @@
 </main>
 
 <dialog id="src-dialog" class="floating" aria-labelledby="d-title">
-    <h2 id="d-title">Source</h2>
+    <h2><span id="d-title">Source</span><button type="button" class="info" id="d-units-i" data-info="d-units" aria-label="Information" hidden>&#xE946;</button><span id="d-units" class="info-pop" popover="manual"></span></h2>
     <div class="form">
         <label for="d-kind">Kind</label>
         <select id="d-kind">
@@ -182,10 +188,12 @@
         <input id="d-freq2" data-kind="sweep periodic" type="number" min="0" step="any" value="10000">
         <label for="d-tones" data-kind="multitone">Tones (Hz)</label>
         <input id="d-tones" data-kind="multitone" type="text" value="1000 3000">
-        <label for="d-level" data-kind="wave white pink sweep periodic multitone mls">Peak level (dBFS)</label>
+        <label id="d-level-lab" for="d-level" data-kind="wave white pink sweep periodic multitone mls">Peak level (dBFS)</label>
         <input id="d-level" data-kind="wave white pink sweep periodic multitone mls" type="number" max="0" step="0.5"
                value="-20">
-        <label for="d-value" data-kind="dc">Value (FS)</label>
+        <label id="d-volts-lab" for="d-volts" hidden>Level (V rms)</label>
+        <input id="d-volts" type="number" min="0" step="any" hidden>
+        <label id="d-value-lab" for="d-value" data-kind="dc">Value (FS)</label>
         <input id="d-value" data-kind="dc" type="number" min="-1" max="1" step="0.01" value="0">
         <label for="d-duty" data-kind="wave">Duty or symmetry (%)</label>
         <input id="d-duty" data-kind="wave" type="number" min="1" max="99" step="any" value="50">
@@ -225,27 +233,33 @@
         </div>
         <div class="buttons"><button id="d-burst">Set the bursts</button></div>
     </details>
+    <p id="d-units-warn" class="small status-warning" hidden></p>
     <p id="d-msg" class="small"></p>
     <p id="d-state" class="small value"></p>
     <div class="buttons dialog-buttons"><button id="d-start">Start</button><button id="d-close">Close</button></div>
 </dialog>
 
 <dialog id="tone-dialog" class="floating" aria-labelledby="t-title">
-    <h2 id="t-title">Tone generator (tone 1)</h2>
+    <h2><span id="t-title">Tone generator (tone 1)</span><button type="button" class="info" id="t-units-i" data-info="t-units" aria-label="Information" hidden>&#xE946;</button><span id="t-units" class="info-pop" popover="manual"></span></h2>
     <div class="form">
         <label for="t-freq">Frequency (Hz)</label>
         <input id="t-freq" type="number" min="1" step="any" value="1000">
         <label for="t-lock-bin" id="t-lock-lab" title="Plays the centre of the main page's spectrum bin nearest to the frequency asked for, so that a rectangular window shows the tone without leakage. The bin follows the FFT length of the Spectrum panel on the main page, not the generator preview's.">Lock to a bin of the main page's spectrum</label>
         <input id="t-lock-bin" type="checkbox">
-        <label for="t-level" title="The peak amplitude in dB relative to full scale; a full-scale sine is 0 dBFS">Peak level (dBFS)</label>
+        <label id="t-level-lab" for="t-level" title="The peak amplitude in dB relative to full scale; a full-scale sine is 0 dBFS">Peak level (dBFS)</label>
         <input id="t-level" type="number" max="0" step="0.5" value="-20">
+        <label id="t-volts-lab" for="t-volts" hidden>Level (V rms)</label>
+        <input id="t-volts" type="number" min="0" step="any" hidden>
         <label for="t-phase" title="The phase at output frame 0, shared by every tone and wave: two signals of one frequency keep the difference of their phases whenever each was started">Phase (degrees)</label>
         <input id="t-phase" type="number" min="0" max="360" step="any" value="0">
     </div>
+    <p id="t-units-warn" class="small status-warning" hidden></p>
+    <p id="t-msg" class="small"></p>
     <p id="t-state" class="small value"></p>
     <div class="buttons dialog-buttons"><button id="t-start">Start</button><button id="t-close">Close</button></div>
 </dialog>
 <script src="/static/plot.js"></script>
+<script src="/static/units.js"></script>
 <script src="/static/generator.js"></script>
 <script src="/static/save.js"></script>
 <script src="/static/header.js"></script>

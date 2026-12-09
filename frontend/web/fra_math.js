@@ -87,4 +87,71 @@ function smoothFractionalOctaveLinear(freqs, values, bandsPerOctave) {
     return out;
 }
 
-if (typeof module !== "undefined") module.exports = {wrap180, groupDelay, loopMargins, smoothFractionalOctaveLinear};
+// The gain in physical units (notes/framework/framework_plan.md, Eq. 82; interfaces.md, Section 22.6). A response
+// measured in full-scale units, H_FS, becomes
+//     against the generator:    H = (K_in,response / K_out,output) H_FS        V/V
+//     with a reference input:   H = (K_in,response / K_in,reference) H_FS      V/V
+// since the input reads K_in y volts for y FS and the output plays K_out x volts for x FS. Under the sound-pressure
+// choice a response input with L_FS reads in pascals, its factor sqrt(2) p0 10^(L_FS / 20) Pa/FS, so the gain becomes
+// Pa/V, a loudspeaker's sensitivity, over the output's K or the reference input's K, both in volts. The phase does not
+// change. A response with no stimulus behind it, the waveform an external trigger caught on one input (output null),
+// converts by the response input's factor alone, to V or Pa.
+//
+// sys: the page's choice ("fs", "dbv", "dbu" or "spl"); sel: {response, reference (-1 for the generator), output (the
+// measurement's output channel, or null), outputs (the mask the stimulus played on, optional), normalized};
+// factor(ch, kind, sys): FS to V or Pa for a channel, null where the calibration lacks it (CalUnits.factor). Returns
+// ratio, the factor on |H|, and db = 20 log10(ratio); num and den, the two factors (den 1 for a waveform); unit and
+// dbUnit, the labels of a linear and a dB value; physical, whether the gain converted; missing, what the calibration
+// lacks ("output 2 has no K"); differing, the other outputs of the mask whose K differs from the output used, the
+// mask's lowest, whose rendered samples are the measurement's reference.
+function fraGainScale(sys, sel, factor) {
+    const waveform = sel.reference < 0 && (sel.output === null || sel.output === undefined);
+    // The full-scale choice keeps the page's own labels, "dB" and none on the impulse, as before calibration existed.
+    const fsLabels = {ratio: 1, db: 0, unit: "", dbUnit: "dB", physical: false, missing: [], differing: []};
+    if (!sys || sys === "fs") return fsLabels;
+    // Normalized at 1 kHz, the gain is H(f) / H(1 kHz) of one input over one output: the factors cancel.
+    if (sel.normalized) return fsLabels;
+    const volts = sys === "spl" ? "dbv" : sys;  // the denominator is in volts in every choice: an output has no dB SPL
+    const missing = [];
+    const num = factor(sel.response, "input", sys);
+    if (!num) missing.push(`input ${sel.response + 1} has no ${sys === "spl" ? "L_FS" : "K"}`);
+    let den = 1;
+    if (sel.reference >= 0) {
+        den = factor(sel.reference, "input", volts);
+        if (!den) missing.push(`input ${sel.reference + 1} has no K`);
+    } else if (!waveform) {
+        den = factor(sel.output, "output", volts);
+        if (!den) missing.push(`output ${sel.output + 1} has no K`);
+    }
+    if (missing.length) {  // one factor missing: the whole gain stays in full scale, and its unit says so
+        const unit = waveform ? "FS" : "FS/FS";
+        return {ratio: 1, db: 0, unit, dbUnit: waveform ? "dB re 1 FS" : "dB re FS/FS", physical: false, missing,
+                differing: []};
+    }
+    const differing = [];
+    if (sel.reference < 0 && !waveform && sel.outputs) {
+        for (let c = 0; c < 32; ++c)
+            if (c !== sel.output && (sel.outputs >>> c & 1) && factor(c, "output", volts) !== den) differing.push(c);
+    }
+    const unit = (sys === "spl" ? "Pa" : "V") + (waveform ? "" : "/V");
+    return {ratio: num / den, db: 20 * Math.log10(num / den), num, den, unit, dbUnit: "dB re 1 " + unit,
+            physical: true, missing: [], differing};
+}
+
+// The level sweep's levels at the connectors (interfaces.md, Sections 21.2 and 22.6; plan, Eqs. 76 and 79): the
+// generator's level, dBFS at its output (the mask's lowest), and the response input's measured level, each the level in
+// dBFS plus an offset; a channel the calibration cannot convert stays in dBFS with offset 0. Under the sound-pressure
+// choice the input reads in dB SPL and the output, which has no dB SPL, in dBV, the volts of the gain's Pa/V.
+// offset(ch, kind, sys): the offset in dB or null (CalUnits.offset).
+function levelAxisOffsets(sys, output, response, offset) {
+    const names = {fs: "dBFS", dbv: "dBV", dbu: "dBu", spl: "dB SPL"};
+    const s = names[sys] ? sys : "fs";
+    const outSys = s === "spl" ? "dbv" : s;
+    const o = output === null || output === undefined ? null : offset(output, "output", outSys);
+    const i = response === null || response === undefined ? null : offset(response, "input", s);
+    return {output: o === null ? {db: 0, unit: "dBFS"} : {db: o, unit: names[outSys]},
+            input: i === null ? {db: 0, unit: "dBFS"} : {db: i, unit: names[s]}};
+}
+
+if (typeof module !== "undefined") module.exports = {wrap180, groupDelay, loopMargins, smoothFractionalOctaveLinear,
+                                                     fraGainScale, levelAxisOffsets};

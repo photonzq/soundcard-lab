@@ -1,7 +1,10 @@
 // The lock-in page (notes/framework/interfaces.md, Sections 8 and 16): settings of the 8 demodulators and 2 PLLs,
 // their readouts from the gateway's "lockin" messages, a strip chart and an X-Y plot of the lock-in stream (binary
 // frames of kind 4). It shares the gateway, and through it the settings, with the scope and spectrum page; it asks the
-// gateway for the lock-in view only. The plot helpers follow those of app.js (same margins, colours and fonts).
+// gateway for the lock-in view only. The plot helpers follow those of app.js (same margins, colours and fonts). The
+// readouts, statistics and plots show full-scale units, or volts or sound pressure once the user picks them and the
+// calibration allows it (interfaces.md, Section 22.6): units.js keeps the choice, and the conversion is made here when
+// the values are shown (demodUnits).
 "use strict";
 
 const $ = id => document.getElementById(id);
@@ -377,8 +380,9 @@ const dbRatio = v => v > 0 ? 20 * Math.log10(v) : -Infinity;  // a ratio of two 
 const deg = rad => rad * 180 / Math.PI;
 let stripAuto = null, polarAuto = null, phasorAuto = null;  // automatic ranges last drawn, kept while they fit
 // The strip chart's y scale from its heading: "auto", or a number v, the axis then spanning -v to v for X and Y and
-// 0 to v for R (theta keeps -180 to 180 degrees).
-let stripScale = "auto";
+// 0 to v for R (theta keeps -180 to 180 degrees). The number is in the linear unit of the system chosen when it was
+// set (FS, V or Pa: stripScaleIn); another system puts the scale back to Auto (CalUnits.onChange, at the end).
+let stripScale = "auto", stripScaleIn = "FS";
 const STRIP_SCALES = steps125(1e-9, 10);
 const STRIP_SPANS = steps125(1, 10000);  // the strip chart's time span (s): the field's least value is 1 s
 let refreshStripX = () => {}, refreshStripY = () => {};  // set with the controls, at the end of the file
@@ -554,12 +558,85 @@ function fields() {
 const engineOnly = j => !!(snap && cfg && snap.demods[j].enabled && !cfg.demods[j].on);
 // A demodulator divided by another one (ratio_to): its R, X and Y are ratios, not FS rms.
 const isRatio = j => !!(cfg && cfg.demods[j].on && cfg.demods[j].ratio_to >= 0);
-const unitOf = j => isRatio(j) ? "ratio" : "FS rms";
 
-// The unit of a plot's values for the demodulators shown.
+// ---- physical units (interfaces.md, Section 22.6; framework_plan.md, Eqs. 75, 76 and 79) ---------------------------
+// The engine's X, Y and R are in FS rms. In volts they are X_V + i Y_V = (X + i Y) c, where c = K_in H_eq(h f_r) is the
+// complex factor the gateway gives per demodulator in the snapshot (`cal`, [re, im]): K_in turns full scale into volts
+// at the input's connector (Eq. 75), and H_eq is the response of the input's equaliser at the demodulator's
+// frequency, which the lock-in would otherwise miss because it reads the raw input, not the filtered one (Section
+// 22.2). So R_V = |c| R, the phase gains arg c, and R reads 20 log10(R_V) dBV, or that plus 2.2185 dB in dBu (Eq. 76).
+// Sound pressure multiplies the volts by the input's pascals per volt (paPerVolt) and reads 20 log10(p / 20 uPa)
+// dB SPL. The page converts only what it shows; the history stays in FS rms, so a change of the choice or of the
+// calibration redraws everything at once with the factor in force.
+//
+// What cannot be converted stays in FS rms and says so in its unit: a ratio demodulator (its X and Y are already a
+// ratio), an input without K (or, for sound pressure, without L_FS), the difference of two inputs whose factors
+// differ by more than 1 % (the gateway then gives no factor), and a demodulator set before this gateway started,
+// whose input is not known here, so that the gateway's factor could belong to another channel.
+//
+// demodUnits(j, m) gives, for demodulator j in snapshot m: the factor (re, im), the units' names (linear, level) and
+// the conversions of a pair X, Y (x, y), of R (r), of a phase in radians (phase), of the standard deviations of X and
+// Y (sx, sy) and of R to its level in dB (db).
+function unitsIdentity(linear, level, db) {
+    return {re: 1, im: 0, linear, level, db, x: x => x, y: (x, y) => y, r: r => r, phase: p => p,
+            sx: sx => sx, sy: (sx, sy) => sy};
+}
+
+function unitsComplex(re, im, linear, level, db) {
+    const mag = Math.hypot(re, im), arg = Math.atan2(im, re);
+    // X_V = re X - im Y has the variance re^2 sx^2 + im^2 sy^2 - 2 re im cov(X, Y). The engine reports no covariance
+    // (Section 16.3), so the page takes it as zero: exact for a real factor (no equaliser), and whenever X and Y vary
+    // independently, as noise added to the signal does; the statistics' heading says so when the factor rotates.
+    return {re, im, linear, level, db,
+            x: (x, y) => re * x - im * y, y: (x, y) => im * x + re * y, r: r => mag * r,
+            phase: p => { const q = p + arg; return Math.atan2(Math.sin(q), Math.cos(q)); },
+            sx: (sx, sy) => Math.hypot(re * sx, im * sy), sy: (sx, sy) => Math.hypot(im * sx, re * sy)};
+}
+
+function demodUnits(j, m = snap) {
+    if (isRatio(j)) return unitsIdentity("ratio", "dB", dbRatio);
+    const sys = CalUnits.system(), cal = m && m.demods[j] ? m.demods[j].cal : null;
+    if (sys === "fs" || engineOnly(j) || !Array.isArray(cal) || !(Math.hypot(cal[0], cal[1]) > 0))
+        return unitsIdentity("FS rms", "dBFS", dbOf);
+    if (sys === "spl") {
+        const pv = paPerVolt(j);
+        if (pv === null) return unitsIdentity("FS rms", "dBFS", dbOf);
+        const re = cal[0] * pv, im = cal[1] * pv, mag = Math.hypot(re, im);
+        return unitsComplex(re, im, "Pa rms", "dB SPL", r => dbRatio(mag * r / CalUnits.P0));
+    }
+    const mag = Math.hypot(cal[0], cal[1]), add = sys === "dbu" ? CalUnits.DBU : 0;
+    return unitsComplex(cal[0], cal[1], "V rms", sys === "dbu" ? "dBu" : "dBV", r => dbRatio(mag * r) + add);
+}
+
+// Pascals per volt of demodulator j's input: units.js's factor for sound pressure over its factor for volts, which is
+// 1/S, S the microphone's sensitivity in V/Pa (Eq. 79), or null when the input lacks L_FS or K. The difference of two
+// inputs needs it on both, within 1 % of each other, as the gateway asks of their K (calibrationweb.py, lockin_cal),
+// and takes the mean.
+function paPerVolt(j) {
+    const d = cfg && cfg.demods[j];
+    if (!d) return null;
+    const one = ch => {
+        const pa = CalUnits.factor(ch, "input", "spl"), v = CalUnits.factor(ch, "input", "dbv");
+        return pa !== null && v > 0 ? pa / v : null;
+    };
+    const a = one(d.a);
+    if (d.input !== "difference" || a === null) return a;
+    const b = one(d.b);
+    return b !== null && Math.abs(a - b) <= 0.01 * a ? (a + b) / 2 : null;
+}
+
+// The unit of a plot's values for the demodulators shown: one unit for all, or each unit with the numbers of its
+// demodulators, "V rms (1, 2), FS rms (3)", so that no value is read in another one's unit.
 function plotUnit(on) {
-    const ratios = on.filter(isRatio).length;
-    return ratios === 0 ? "FS rms" : ratios === on.length ? "ratio" : "FS rms or ratio";
+    const groups = new Map();
+    for (const j of on) {
+        const u = demodUnits(j).linear;
+        if (!groups.has(u)) groups.set(u, []);
+        groups.get(u).push(j + 1);
+    }
+    if (groups.size === 0) return "FS rms";
+    if (groups.size === 1) return [...groups.keys()][0];
+    return [...groups].map(([u, js]) => `${u} (${js.join(", ")})`).join(", ");
 }
 
 // A demodulator with the generator as reference whose offset is not set, or belongs to other streams.
@@ -582,21 +659,29 @@ function describe(j) {
 }
 
 // The engine's statistics of each demodulator that is on: mean and standard deviation of X and Y over its statistics
-// window, which follows the strip chart's time span (the gateway's stats_window); Clear starts them again.
+// window, which follows the strip chart's time span (the gateway's stats_window); Clear starts them again. The means
+// convert as X and Y do and the deviations as demodUnits says, each row in its own demodulator's unit (Section 22.6).
+// statsSnap keeps the snapshot shown, so that a held table can be shown again in other units.
+let statsSnap = null;
 function showStats(m) {
+    statsSnap = m;
     const tb = document.createElement("tbody");
+    let rotated = false;
     for (let j = 0; j < LI_DEMODS; j++) {
         const d = m.demods[j];
         if (!d.enabled) continue;
-        tb.appendChild(tableRow([[`${j + 1}`, ""], [sciText(d.mean_x), "num"], [sciText(d.std_x), "num"],
-                                 [sciText(d.mean_y), "num"], [sciText(d.std_y), "num"], ["", ""]], j));
+        const u = demodUnits(j, m);
+        if (Math.abs(u.im) > 1e-9 * Math.abs(u.re)) rotated = true;
+        tb.appendChild(tableRow([[`${j + 1}`, ""], [sciText(u.x(d.mean_x, d.mean_y)), "num"],
+                                 [sciText(u.sx(d.std_x, d.std_y)), "num"], [sciText(u.y(d.mean_x, d.mean_y)), "num"],
+                                 [sciText(u.sy(d.std_x, d.std_y)), "num"], [u.linear, ""]], j));
     }
     showNodes($("li-stats"), tb);
     // the table only while there is something in it: no empty heading under the chart (usability review 4.8)
     $("li-stats").parentElement.hidden = tb.children.length === 0;
     const w = cfg && cfg.stats_window ? cfg.stats_window : num("li-span", 30);
-    $("li-stats-head").textContent = `engine statistics over ${+w.toFixed(3)} s, or since Clear or Set if that is shorter; ` +
-        (isRatio(firstOn()) ? "ratio" : "FS rms");
+    $("li-stats-head").textContent = `Unit; engine statistics over ${+w.toFixed(3)} s, or since Clear or Set if that ` +
+        "is shorter" + (rotated ? "; the deviations in V or Pa take X and Y as varying independently" : "");
 }
 
 // A table row of [text, class] cells; the first cell, the demodulator's number, in its colour as the colour key of the
@@ -612,7 +697,6 @@ function tableRow(cells, j) {
     });
     return tr;
 }
-const firstOn = () => { const on = enabled(); return on.length ? on[0] : 0; };
 
 // The time span is also the engine's statistics window: a change goes to the gateway, and the gateway's value (set
 // from any page) is shown here unless the field is being edited.
@@ -625,8 +709,11 @@ function showState(m) {
     const st = $("status");
     st.textContent = m.status;
     st.className = "status-" + m.level;
+    if (m.lockin) cfg = m.lockin;
+    // the calibration in force (state field calibration), taken after the settings that say which demodulators can be
+    // converted; a change redraws at once (CalUnits.onChange, at the end)
+    CalUnits.update(m);
     if (!m.lockin) return;
-    cfg = m.lockin;
     const j = demodIndex();
     loadDemod(j, loaded !== j);  // every state: fields not being edited follow the gateway (usability review 3.3)
     loadPll(pllIndex(), pllLoaded !== pllIndex());
@@ -772,30 +859,7 @@ function showSnapshot(m) {
     if (staleSince) checkStale();
     snap = m;
     showFeedbackSnapshot(m);
-    const tb = document.createElement("tbody");  // built apart, then laid over the table (showNodes)
-    let any = false;
-    for (let j = 0; j < LI_DEMODS; j++) {
-        const d = m.demods[j];
-        if (!d.enabled) continue;
-        any = true;
-        const st = d.ref_missing ? ["no reference", "status-error"] : d.overload ? ["overload", "status-error"] :
-            d.settled ? ["settled", "status-ok"] : ["settling", "status-warning"];
-        const unit = isRatio(j) ? "ratio; dB" : "FS rms; dBFS";
-        // R, X, Y, means and deviations in scientific notation of one width; dB and degrees with 2 decimals, the
-        // reference and ENBW in hertz with 4 (interfaces.md, Section 9)
-        const cells = [[`${j + 1}`, ""], [sciText(d.r), "num"], [fixedText(isRatio(j) ? dbRatio(d.r) : dbOf(d.r), 2), "num"],
-                       [fixedText(deg(d.phase), 2), "num"], [sciText(d.x), "num"], [sciText(d.y), "num"],
-                       [fixedText(d.ref_hz, 4), "num"],
-                       [fixedText(d.enbw, 4), "num"],
-                       [unit, ""], [describe(j), engineOnly(j) || deltaProblem(j) ? "status-warning" : ""], [st[0], st[1]]];
-        tb.appendChild(tableRow(cells, j));
-    }
-    if (!any) {
-        const tr = document.createElement("tr"), td = document.createElement("td");
-        td.colSpan = 11; td.className = "small"; td.textContent = "No demodulator is on: set one in the panel on the right.";
-        tr.appendChild(td); tb.appendChild(tr);
-    }
-    showNodes($("li-read"), tb);
+    showReadouts(m);
     if (!holding) showStats(m);  // Hold freezes the statistics with the plots (usability review 6.8)
     // (1) the gateway's settings against the engine: demodulators the engine runs that the gateway does not know, and
     // ones the gateway thinks are on that the engine does not run (the engine was restarted)
@@ -825,13 +889,52 @@ function showSnapshot(m) {
         pl.appendChild(line);
     }
     showNodes($("li-pll-read"), pl);
-    const on = m.demods.find(d => d.enabled);
-    $("li-info").textContent = on ? `output rate ${g(on.rate, 6)} Sa/s` : "";
-    const onKey = enabled().join(",");  // the strip chart and the X-Y plot show only the demodulators that are on
+    // the strip chart and the X-Y plot show only the demodulators that are on, with their factors: a change of either
+    // redraws all three plots, also while they are held (a new factor comes with the snapshot, up to 0.1 s after the
+    // state message that changed the calibration). The factors are compared to 4 digits, so that a PLL reference
+    // whose frequency wanders does not redraw everything at every snapshot.
+    const calKey = d => d.enabled && Array.isArray(d.cal) ? d.cal.map(v => +Number(v).toPrecision(4)) : null;
+    const onKey = enabled().join(",") + "|" + JSON.stringify(m.demods.map(calKey));
     requestDraw(onKey === lastOnKey ? "phasor" : undefined);
     lastOnKey = onKey;
 }
 let lastOnKey = "";
+
+// The readout table: one row per demodulator that is on, in the units chosen where its factor allows (demodUnits;
+// interfaces.md, Section 22.6), its unit in the Unit column; and the output rate, with the calibration whose factors
+// are in use, in the panel's heading.
+function showReadouts(m) {
+    const tb = document.createElement("tbody");  // built apart, then laid over the table (showNodes)
+    let any = false;
+    for (let j = 0; j < LI_DEMODS; j++) {
+        const d = m.demods[j];
+        if (!d.enabled) continue;
+        any = true;
+        const st = d.ref_missing ? ["no reference", "status-error"] : d.overload ? ["overload", "status-error"] :
+            d.settled ? ["settled", "status-ok"] : ["settling", "status-warning"];
+        const u = demodUnits(j, m);
+        // R, X, Y, means and deviations in scientific notation of one width; dB and degrees with 2 decimals, the
+        // reference and ENBW in hertz with 4 (interfaces.md, Section 9)
+        const cells = [[`${j + 1}`, ""], [sciText(u.r(d.r)), "num"], [fixedText(u.db(d.r), 2), "num"],
+                       [fixedText(deg(u.phase(d.phase)), 2), "num"], [sciText(u.x(d.x, d.y)), "num"],
+                       [sciText(u.y(d.x, d.y)), "num"],
+                       [fixedText(d.ref_hz, 4), "num"],
+                       [fixedText(d.enbw, 4), "num"],
+                       [`${u.linear}; ${u.level}`, ""],
+                       [describe(j), engineOnly(j) || deltaProblem(j) ? "status-warning" : ""], [st[0], st[1]]];
+        tb.appendChild(tableRow(cells, j));
+    }
+    if (!any) {
+        const tr = document.createElement("tr"), td = document.createElement("td");
+        td.colSpan = 11; td.className = "small"; td.textContent = "No demodulator is on: set one in the panel on the right.";
+        tr.appendChild(td); tb.appendChild(tr);
+    }
+    showNodes($("li-read"), tb);
+    const on = m.demods.find(d => d.enabled);
+    $("li-info").textContent = on ? `output rate ${g(on.rate, 6)} Sa/s` +
+        (CalUnits.system() !== "fs" && m.calibration !== undefined ?
+            `; calibration ${m.calibration || "(unsaved)"}` : "") : "";
+}
 
 // ---- strip chart and X-Y plot -----------------------------------------------------------------------------------------
 
@@ -874,8 +977,12 @@ function drawStrip() {
     if (nh < 2 || !on.length) { P.message("no lock-in output yet"); P.frame("s", ""); return; }
     const lines = [];  // [demodulator, 0: X / R / theta, 1: Y]
     for (const j of on) { lines.push([j, 0]); if (show === "xy") lines.push([j, 1]); }
+    // the history is in FS rms (or a ratio); each frame is shown in the units of its demodulator's factor in force
+    // (demodUnits; interfaces.md, Section 22.6), so that theta gains arg c and R becomes |c| R
+    const units = [];
+    for (const j of on) units[j] = demodUnits(j);
     const value = (i, j, w) => {
-        const x = histV(i, 2 * j), y = histV(i, 2 * j + 1);
+        const u = units[j], x0 = histV(i, 2 * j), y0 = histV(i, 2 * j + 1), x = u.x(x0, y0), y = u.y(x0, y0);
         if (show === "xy") return w ? y : x;
         return show === "theta" ? Math.atan2(y, x) * 180 / Math.PI : Math.hypot(x, y);
     };
@@ -887,8 +994,8 @@ function drawStrip() {
         for (let i = i0; i < nh; i++)
             for (const [j, w] of lines) { const y = value(i, j, w); if (y < lo) lo = y; if (y > hi) hi = y; }
         if (!Number.isFinite(lo)) { lo = 0; hi = 0; }
-        const key = show + lines.map(([j, w]) => `${j}${w}`).join(",");
-        if (!stripAuto || stripAuto.key !== key) stripAuto = null;  // other quantities: a fresh range
+        const key = show + lines.map(([j, w]) => `${j}${w}`).join(",") + plotUnit(on);
+        if (!stripAuto || stripAuto.key !== key) stripAuto = null;  // other quantities or units: a fresh range
         const r = niceRange(lo, hi, 5, stripAuto);
         stripAuto = {ymin: r.ymin, ymax: r.ymax, key};
         lo = r.ymin; hi = r.ymax;
@@ -974,9 +1081,14 @@ function drawPolar() {
     if (nh < 2 || !on.length) { squareMessage(P, sq, "no output yet"); squareFrame(P, sq); return; }
     const persist = num("li-persist", 10), fade = $("li-fade").value, tNow = histT(nh - 1);
     const i0 = persist > 0 ? histFirstAt(tNow - persist) : 0;
+    // X and Y in the units of each demodulator's factor in force, as in the strip chart (interfaces.md, Section 22.6)
+    const units = [];
+    for (const j of on) units[j] = demodUnits(j);
+    const xAt = (i, j) => units[j].x(histV(i, 2 * j), histV(i, 2 * j + 1));
+    const yAt = (i, j) => units[j].y(histV(i, 2 * j), histV(i, 2 * j + 1));
     let r = 0;
     for (let i = i0; i < nh; i++)
-        for (const j of on) r = Math.max(r, Math.abs(histV(i, 2 * j)), Math.abs(histV(i, 2 * j + 1)));
+        for (const j of on) r = Math.max(r, Math.abs(xAt(i, j)), Math.abs(yAt(i, j)));
     const div = sq.side < 260 ? 2 : 4;  // fewer labels on a narrow plot, so that they do not touch
     polarAuto = niceRange(-(r || 1e-6), r || 1e-6, div, polarAuto);
     r = polarAuto.ymax;
@@ -1002,7 +1114,7 @@ function drawPolar() {
         // one path per band of opacity: a new band starts at the point where the age crosses into it
         let band = -1, px0 = 0, py0 = 0, have = false, tp = 0;
         for (let i = i0; i < nh; i++) {
-            const ti = histT(i), px = X(histV(i, 2 * j)), py = Y(histV(i, 2 * j + 1));
+            const ti = histT(i), px = X(xAt(i, j)), py = Y(yAt(i, j));
             const b = Math.min(FADE_STEPS - 1, Math.floor(trailAlpha(tNow - ti, persist, fade) * FADE_STEPS));
             const joined = have && ti - tp <= gap;
             tp = ti;
@@ -1018,7 +1130,7 @@ function drawPolar() {
         if (band >= 0) c.stroke();
         c.globalAlpha = 1;
         c.fillStyle = c.strokeStyle;
-        c.beginPath(); c.arc(X(histV(nh - 1, 2 * j)), Y(histV(nh - 1, 2 * j + 1)), 3, 0, 2 * Math.PI); c.fill();
+        c.beginPath(); c.arc(X(xAt(nh - 1, j)), Y(yAt(nh - 1, j)), 3, 0, 2 * Math.PI); c.fill();
     });
     c.restore();
     squareFrame(P, sq);
@@ -1043,8 +1155,11 @@ function drawPhasor() {
         if (staleSince) P.stale(staleText());
         return;
     }
+    // R and theta in the units of each demodulator's factor (interfaces.md, Section 22.6)
+    const units = [];
+    for (const j of on) units[j] = demodUnits(j);
     let rmax = 0;
-    for (const j of on) rmax = Math.max(rmax, snap.demods[j].r);
+    for (const j of on) rmax = Math.max(rmax, units[j].r(snap.demods[j].r));
     // the scale: the next grid step above the largest R, so that every arrow ends inside the outer circle
     if (!phasorAuto || rmax > phasorAuto.rs || rmax < phasorAuto.rs / 3) {
         const st = niceStep((rmax || 1e-6) * 1.05, 4);
@@ -1072,8 +1187,8 @@ function drawPhasor() {
         }
     }
     on.forEach((j, k) => {
-        const d = snap.demods[j], L = d.r / rs * rad;
-        const ex = cx + L * Math.cos(d.phase), ey = cy - L * Math.sin(d.phase);
+        const d = snap.demods[j], u = units[j], L = u.r(d.r) / rs * rad, ph = u.phase(d.phase);
+        const ex = cx + L * Math.cos(ph), ey = cy - L * Math.sin(ph);
         c.strokeStyle = c.fillStyle = demodColour(j);
         c.lineWidth = 2;
         c.beginPath(); c.moveTo(cx, cy); c.lineTo(ex, ey); c.stroke();
@@ -1290,8 +1405,10 @@ function showFeedbackSnapshot(m) {
         const line = document.createElement("div"), tag = document.createElement("span");
         tag.textContent = f.valid ? "valid" : "settling";
         tag.className = f.valid ? "status-ok" : "status-warning";
-        line.append(htmlSpan(`Fast ${j + 1}: R ${fsci(f.r)} (${fnum(dbOf(f.r), 3, 2, true)} dBFS), ` +
-                    `θ ${fnum(deg(f.phase), 3, 2, true)}°, X ${fsci(f.x)}, Y ${fsci(f.y)}, ` +
+        // in FS rms whatever the page's units: the controller works on these numbers, and its set point is in FS rms
+        // (interfaces.md, Section 22.6 converts only the bank's demodulators)
+        line.append(htmlSpan(`Fast ${j + 1}: R ${fsci(f.r)} FS rms (${fnum(dbOf(f.r), 3, 2, true)} dBFS), ` +
+                    `θ ${fnum(deg(f.phase), 3, 2, true)}°, X ${fsci(f.x)} FS rms, Y ${fsci(f.y)} FS rms, ` +
                     `ENBW ${fnum(f.enbw, 3, 4, false)} Hz; `), tag);
         fr.appendChild(line);
     });
@@ -1377,13 +1494,34 @@ $("li-clear").addEventListener("click", () => {
 refreshStripX = scaleControl("li-x", {values: () => STRIP_SPANS, get: () => num("li-span", 30),
     set: v => setField($("li-span"), v)});
 refreshStripY = scaleControl("li-y", {values: () => STRIP_SCALES, get: () => stripScale,
-    set: v => { stripScale = v; requestDraw("strip"); },
+    set: v => { stripScale = v; stripScaleIn = CalUnits.SYSTEMS[CalUnits.system()].linear; requestDraw("strip"); },
     text: v => v === "auto" ? "Auto" : ($("li-quantity").value === "r" ? "" : "±") +
         (v >= 1e-3 ? String(v) : v.toExponential(0)),
     auto: () => stripAuto ? Math.max(Math.abs(stripAuto.ymin), Math.abs(stripAuto.ymax)) : null,
     fixed: () => $("li-quantity").value === "theta", fixedText: "±180°"});
 ["li-quantity", "li-span", "li-persist", "li-fade"].forEach(id => $(id).addEventListener("change", requestDraw));
 $("li-span").addEventListener("change", sendStatsWindow);
+// The units (interfaces.md, Section 22.6): full scale until the user picks volts or sound pressure on this page;
+// units.js keeps the choice for the page and offers only what the calibration in force allows for the inputs.
+CalUnits.attach($("li-units"), {kinds: ["input"]});
+// units.js puts its warning about Windows' volume right after the select. In the Plots panel's grid of labels and
+// fields it would take a cell of its own and push the rows below it out of line, so it goes under the readout table
+// instead, beside the values it is about.
+{
+    const w = $("li-units").nextElementSibling;
+    if (w && w.classList && w.classList.contains("units-warning")) $("li-units-warn").append(w);
+}
+// A new choice or a new calibration redraws at once: the readouts, the statistics (held ones too, with the factors of
+// the snapshot they came from) and the plots, whose automatic ranges start afresh in the new units. A fixed y scale
+// of the strip chart is a number in the linear unit it was set in (FS, V or Pa); in another unit the same number
+// would mean something else, so the chart goes back to Auto, while a change between dBV and dBu, both volts, keeps it.
+CalUnits.onChange(() => {
+    if (stripScale !== "auto" && CalUnits.SYSTEMS[CalUnits.system()].linear !== stripScaleIn) stripScale = "auto";
+    stripAuto = polarAuto = phasorAuto = null;
+    if (snap && !staleSince) showReadouts(snap);
+    if (statsSnap && !staleSince) showStats(statsSnap);
+    requestDraw();
+});
 fields();
 connect();
 requestDraw();

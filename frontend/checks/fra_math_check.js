@@ -1,13 +1,18 @@
 // Checks of the frequency-response page's calculations (web/fra_math.js) on responses whose group delay and loop
 // margins are known exactly or found here by bisection on the formula: an integrator with a pure delay, the same loop
 // read as an injection ratio, a first-order low-pass, and an integrator with a weakly damped resonance whose magnitude
-// crosses 0 dB three times. Each check prints its value, the reference, the error and the tolerance. No browser.
+// crosses 0 dB three times. Then the gain and the level sweep's axes in physical units (interfaces.md, Section 22.6;
+// plan, Eqs. 76, 79 and 82), through the shared units.js run as the page runs it, against references found by another
+// route, through the volts and pascals of a played and a read sine. Each check prints its value, the reference, the
+// error and the tolerance. No browser.
 //
 //     node frontend/checks/fra_math_check.js
 "use strict";
+const fs = require("fs");
 const path = require("path");
-const {wrap180, groupDelay, loopMargins, smoothFractionalOctaveLinear} = require(path.join(__dirname, "..", "web",
-    "fra_math.js"));
+const vm = require("vm");
+const {wrap180, groupDelay, loopMargins, smoothFractionalOctaveLinear, fraGainScale, levelAxisOffsets} =
+    require(path.join(__dirname, "..", "web", "fra_math.js"));
 
 const failed = [];
 function check(name, value, reference, tolerance) {
@@ -116,6 +121,136 @@ console.log("4. The fractional-octave mean of linear values");
     check("a ramp in log f is kept inside the band (largest error)", worst, 0, 1e-9);
     const gaps = smoothFractionalOctaveLinear(f, ramp.map((v, i) => (i % 7 === 3 ? null : v)), 3);
     check("missing points stay missing", gaps.filter(v => v === null).length, ramp.filter((_, i) => i % 7 === 3).length, 0);
+}
+
+// The shared units.js, as the page loads it: its CalUnits object, fed a state message's calibration. Its conversions
+// take the unit system as an argument, so no page or stored choice is needed here.
+const CalUnits = vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "web", "units.js"), "utf8") +
+    "\n;CalUnits;", vm.createContext({}));
+CalUnits.update({calibration: {
+    name: "check", volume_ok: true, volume_message: "",
+    outputs: [{channel: 0, k_v_per_fs: 1.6}, {channel: 1, k_v_per_fs: 1.6}, {channel: 2, k_v_per_fs: 0.8},
+              {channel: 3, k_v_per_fs: 1.0}],
+    inputs: [{channel: 0, k_v_per_fs: 2.5, fs_spl_db: null}, {channel: 1, k_v_per_fs: 2.0, fs_spl_db: 120},
+             {channel: 2, k_v_per_fs: null, fs_spl_db: null}],
+}});
+const P0 = 20e-6;  // Pa, 0 dB SPL
+const dB = x => 20 * Math.log10(x);
+function same(name, value, reference) {  // a unit or a text: equal or not
+    const ok = value === reference;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value "${value}", reference "${reference}", error ` +
+        `${ok ? 0 : "differs"}, tolerance exact`);
+}
+
+console.log("5. The gain in physical units, plan Eq. (82): outputs K = 1.6, 1.6, 0.8 and 1.0 V/FS; inputs K = 2.5 and" +
+    " 2.0 V/FS, input 2 with L_FS = 120 dB SPL, input 3 with neither");
+{
+    // a sine of peak a = 0.5 FS on output 1, read at the response input with H_FS = 0.8: the volts at each connector
+    const a = 0.5, h = 0.8, kOut = 1.6, kIn = 2.5, kIn2 = 2.0;
+    const vOut = kOut * a / Math.SQRT2, vIn = kIn * h * a / Math.SQRT2;  // V rms, Eq. (75)
+    for (const sys of ["dbv", "dbu"]) {
+        const g = fraGainScale(sys, {response: 0, reference: -1, output: 0, outputs: 1}, CalUnits.factor);
+        check(`against the generator, ${sys}: |H| in V/V over |H_FS|, (V_in / V_out) / H_FS`, g.ratio, vIn / vOut / h,
+            1e-12);
+        check(`against the generator, ${sys}: the dB added, 20 log10(2.5 / 1.6) = 3.876`, g.db, dB(vIn / vOut / h),
+            1e-12);
+        same(`against the generator, ${sys}: unit`, g.dbUnit, "dB re 1 V/V");
+    }
+    {
+        // two inputs read y_ref and y_resp = h y_ref FS rms of the same tone: H_V = (K_resp y_resp) / (K_ref y_ref)
+        const yRef = 0.3, yResp = h * yRef;
+        const g = fraGainScale("dbv", {response: 1, reference: 0, output: 2, outputs: 4}, CalUnits.factor);
+        check("with a reference input: |H| in V/V over |H_FS|, (V_resp / V_ref) / H_FS = 2.0 / 2.5, the output's K" +
+            " unused", g.ratio, (kIn2 * yResp) / (kIn * yRef) / h, 1e-12);
+        same("with a reference input: unit", g.unit, "V/V");
+    }
+    {
+        const g = fraGainScale("dbu", {response: 2, reference: -1, output: 0, outputs: 1}, CalUnits.factor);
+        check("a response input without K: the gain stays in full scale, factor", g.ratio, 1, 0);
+        same("a response input without K: unit", g.dbUnit, "dB re FS/FS");
+        same("a response input without K: what is missing", g.missing.join("; "), "input 3 has no K");
+        const o = fraGainScale("dbv", {response: 0, reference: -1, output: 5, outputs: 32}, CalUnits.factor);
+        check("an output without K: factor", o.ratio, 1, 0);
+        same("an output without K: what is missing", o.missing.join("; "), "output 6 has no K");
+        const r = fraGainScale("dbv", {response: 0, reference: 2, output: 0, outputs: 1}, CalUnits.factor);
+        same("a reference input without K: unit", r.unit + "; " + r.missing.join("; "), "FS/FS; input 3 has no K");
+    }
+    {
+        // Pa/V: the same full-scale sine of peak 1 on output 1 is K_out / sqrt(2) V rms (Eq. 75); read with H_FS = 1 on
+        // input 2 it is a sine of peak 1 FS, 0 dBFS, so L_FS dB SPL (Eq. 79), p0 10^(L_FS / 20) Pa rms
+        const lfs = 120;
+        const pRms = P0 * 10 ** (lfs / 20), vRms = kOut / Math.SQRT2;
+        const g = fraGainScale("spl", {response: 1, reference: -1, output: 0, outputs: 1}, CalUnits.factor);
+        check("sound pressure against the generator: Pa/V, p_rms / V_rms = 17.678", g.ratio, pRms / vRms, 1e-9);
+        check("sound pressure against the generator: dB re 1 Pa/V, as (dB SPL - 93.98 dB) - dBV = 24.95", g.db,
+            (lfs + dB(P0)) - dB(vRms), 1e-9);
+        same("sound pressure against the generator: unit", g.dbUnit, "dB re 1 Pa/V");
+        // with a reference input reading the drive voltage, y_ref = 0.3 FS rms, K_ref y_ref V; the response input reads
+        // the same y_ref FS rms (H_FS = 1), a sine of peak sqrt(2) y_ref, so 20 log10(sqrt(2) y_ref) + L_FS dB SPL
+        const r = fraGainScale("spl", {response: 1, reference: 0, output: 0, outputs: 1}, CalUnits.factor);
+        const yRef = 0.3, pResp = P0 * 10 ** ((dB(Math.SQRT2 * yRef) + lfs) / 20);
+        check("sound pressure with a reference input: Pa/V over the reference input's K, p / (K_ref y_ref)", r.ratio,
+            pResp / (kIn * yRef), 1e-9);
+        const n = fraGainScale("spl", {response: 0, reference: -1, output: 0, outputs: 1}, CalUnits.factor);
+        same("sound pressure on an input without L_FS: unit and what is missing", n.unit + "; " + n.missing.join("; "),
+            "FS/FS; input 1 has no L_FS");
+    }
+    {
+        const n = fraGainScale("dbv", {response: 0, reference: -1, output: 0, outputs: 1, normalized: true},
+            CalUnits.factor);
+        check("a gain normalized at 1 kHz: the factors cancel", n.ratio, 1, 0);
+        same("a gain normalized at 1 kHz: unit", n.dbUnit, "dB");
+        const f = fraGainScale("fs", {response: 0, reference: -1, output: 0, outputs: 1}, CalUnits.factor);
+        same("full scale, the default: the page's own labels", f.dbUnit + "|" + f.unit + "|" + f.ratio, "dB||1");
+    }
+    {
+        const g = fraGainScale("dbv", {response: 0, reference: -1, output: 0, outputs: 0b111}, CalUnits.factor);
+        check("outputs 1 to 3 played: the gain uses output 1's K", g.ratio, kIn / kOut, 1e-12);
+        same("outputs 1 to 3 played: the outputs whose K differs (from 0)", g.differing.join(","), "2");
+    }
+    {
+        // the waveform an external trigger caught on one input, y FS: K_in y volts
+        const g = fraGainScale("dbv", {response: 0, reference: -1, output: null}, CalUnits.factor);
+        check("an external trigger's waveform on one input: V per FS, K_in", g.ratio, kIn, 1e-12);
+        same("an external trigger's waveform on one input: unit", g.unit + "; " + g.dbUnit, "V; dB re 1 V");
+    }
+}
+
+console.log("6. The level sweep's axes at the connectors, plan Eqs. (76) and (79)");
+{
+    const U0 = Math.sqrt(0.6);  // V rms, 0 dBu
+    // a sine of peak a FS is 20 log10(a) dBFS and K a / sqrt(2) V rms (Eq. 75), so the offset is dBu minus dBFS
+    const dbuOffset = k => dB(k * 0.37 / Math.SQRT2 / U0) - dB(0.37);
+    const u = levelAxisOffsets("dbu", 0, 0, CalUnits.offset);
+    check("generator axis in dBu, output 1, K = 1.6 V/FS (dB added)", u.output.db, dbuOffset(1.6), 1e-9);
+    same("generator axis in dBu: unit", u.output.unit, "dBu");
+    check("input axis in dBu, input 1, K = 2.5 V/FS (dB added)", u.input.db, dbuOffset(2.5), 1e-9);
+    check("K = 1 V/FS: a full-scale sine is -0.792 dBu (plan, Section 29.2)",
+        levelAxisOffsets("dbu", 3, null, CalUnits.offset).output.db, -0.792, 5e-4);
+    check("K = 1 V/FS in dBV: a full-scale sine is -3.010 dBV (plan, Section 29.2)",
+        levelAxisOffsets("dbv", 3, null, CalUnits.offset).output.db, -3.010, 5e-4);
+    // a stimulus field set to -20 dBu on output 1 sends this minus the offset: the peak a = sqrt(2) V / K_out
+    const sent = -20 - u.output.db;
+    check("a level field at -20 dBu sends 20 log10(sqrt(2) 0.7746 V 10^(-20/20) / 1.6) dBFS", sent,
+        dB(Math.SQRT2 * U0 * 10 ** (-20 / 20) / 1.6), 1e-9);
+    check("the same through units.js's dbfsFromLevel", CalUnits.dbfsFromLevel(-20, 0, "output", "dbu"), sent, 1e-12);
+    // one point of a sweep: generator -20 dBFS, input -16.124 dBFS, gain_db their difference
+    const gen = -20, inp = -16.124, gainDb = inp - gen;
+    const g = fraGainScale("dbu", {response: 0, reference: -1, output: 0, outputs: 1}, CalUnits.factor);
+    check("the input's dBu minus the generator's dBu equals the gain in dB re 1 V/V", (inp + u.input.db) -
+        (gen + u.output.db), gainDb + g.db, 1e-9);
+    const s = levelAxisOffsets("spl", 0, 1, CalUnits.offset);
+    same("sound pressure: the units of the axes, output and input", s.output.unit + "; " + s.input.unit, "dBV; dB SPL");
+    check("sound pressure: input 2's axis adds L_FS (dB)", s.input.db, 120, 0);
+    const p = fraGainScale("spl", {response: 1, reference: -1, output: 0, outputs: 1}, CalUnits.factor);
+    check("sound pressure: (dB SPL - dBV) - 20 log10(1 Pa / 20 uPa) equals the gain in dB re 1 Pa/V",
+        (inp + s.input.db) - (gen + s.output.db) + dB(P0), gainDb + p.db, 1e-9);
+    const m = levelAxisOffsets("dbu", 5, 2, CalUnits.offset);
+    same("channels without K stay in dBFS: units", m.output.unit + "; " + m.input.unit, "dBFS; dBFS");
+    check("channels without K stay in dBFS: offsets", Math.abs(m.output.db) + Math.abs(m.input.db), 0, 0);
+    const f = levelAxisOffsets("fs", 0, 0, CalUnits.offset);
+    same("full scale, the default: units", f.output.unit + "; " + f.input.unit, "dBFS; dBFS");
 }
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");

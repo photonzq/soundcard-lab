@@ -20,6 +20,7 @@
         <a href="/meters" target="scm-meters">Meters</a>
         <a id="to-files" href="/files" target="scm-files">Files</a>
         <a href="/filters" target="scm-filters">Filters</a>
+        <a href="/calibration" target="scm-calibration">Calibration</a>
     </nav>
     <div class="header-end">
         <span id="hdr-output" class="small accent-text" role="status" hidden></span>
@@ -110,6 +111,8 @@
                     <option value="log" selected>Logarithmic</option>
                     <option value="lin">Linear</option>
                 </select>
+                <label for="units">Units<button type="button" class="info" id="units-about-i" data-info="units-about" aria-label="Information">&#xE946;</button><span id="units-about" class="info-pop" popover="manual">Full scale until physical units are chosen here; the choice is kept for this page. Volts need a channel's factor K, sound pressure its full-scale level, both set on the Calibration page; a channel without them stays in FS or dBFS, and its unit says so. The vertical range and the spectrum's and spectrogram's scales keep their places in their lists, shown as round values in the unit chosen. Ratios (dBc, THD, THD+N, SNR, the crest factor) do not change. The trigger levels and the tone and source levels stay in full scale, as the engine takes them.</span></label>
+                <span><select id="units"></select></span>
             </div>
             <div class="buttons"><button id="run" title="Freezes the scope, the spectrum and the spectrogram on this page; the engine goes on measuring">Hold plots</button><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
             <p class="small" data-snapshot-msg></p>
@@ -559,6 +562,7 @@
 </main>
 <script src="/static/colormaps.js"></script>
 <script src="/static/plot.js"></script>
+<script src="/static/units.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/save.js"></script>
 <script src="/static/header.js"></script>

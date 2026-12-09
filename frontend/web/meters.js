@@ -2,13 +2,17 @@
 // moved by the user, the layout kept in the browser's local storage. The engine computes the meters on every sample
 // (message "meters"); the peak frequency, the frequency from crossings and the distortion figures come from the
 // gateway's measurements in the readout (Section 18). A trend plot at the bottom draws chosen readings against time.
+// The readings show in full-scale units, or in volts or sound pressure where the calibration in force allows and the
+// user picks them in the toolbar (units.js; Section 22.6): see "physical units" below.
 "use strict";
 
 const $ = id => document.getElementById(id);
 const STORE = "scm.meters.v1";
 const HISTORY = 300;  // values kept for a panel's history line
 
-// Readings: label, where the value comes from, and the units it can be shown in.
+// Readings: label, where the value comes from, and the units it can be shown in. "dBFS" and "FS" name what a reading
+// is in full-scale terms, a level referred to a full-scale sine or a value in full-scale units; the page shows them in
+// the units chosen (shownUnit below), and a panel or trace keeps "dBFS" or "FS" whatever the choice.
 const READINGS = {
     rms: {label: "RMS", src: "meters", key: "rms", units: ["dBFS", "FS"]},
     ac_rms: {label: "AC RMS", src: "meters", key: "ac_rms", units: ["dBFS", "FS"]},
@@ -130,8 +134,9 @@ function longTitle(p) {
     return `Channel ${p.ch + 1}: ${r.label.toLowerCase()}${extra}`;
 }
 
-// The value of a panel's reading from the latest messages, in its unit, or null.
-function valueOf(p) {
+// The value of a panel's reading from the latest messages, in its unit in full-scale terms (dBFS, FS, a ratio, Hz,
+// %), or null. valueOf below gives it in the units shown.
+function valueFs(p) {
     const r = READINGS[p.reading];
     let v = null;
     if (sourceState(r.src) === "stale") return null;
@@ -155,13 +160,84 @@ function valueOf(p) {
     return v;
 }
 
+// ---- physical units (interfaces.md, Section 22.6) -------------------------------------------------------------------
+// The engine's readings are in full-scale units (Section 19.1), and so are the values this page keeps: the panels'
+// history lines and the trend's values. The page converts a value only when it shows or exports it, with the
+// calibration in force and the units chosen in the toolbar, so that a new choice or a new calibration redraws
+// everything at once, the trend's past values included. Which conversion a reading takes follows from its unit in
+// full-scale terms:
+//   "dBFS", a level referred to a full-scale sine: the rms values as 20 log10(sqrt 2 x_rms), the sound levels and
+//     Leq (Section 19.1), and the peaks as 20 log10(peak), on which a full-scale sine also reads 0. They take the
+//     channel's offset: + 20 log10(K / sqrt 2) for dBV, 2.2185 dB more for dBu (plan, Eq. 76), + L_FS for dB SPL
+//     (Eq. 79). A peak level so becomes the level of the sine that has this peak, as a peak programme meter reads.
+//   "FS", a value in full-scale units: the rms and ac rms values, the mean, the peak, the maximum, the minimum, the
+//     peak to peak and the peak hold. They take the channel's factor: V = K x (Eq. 75), in Pa sqrt 2 p0 10^(L_FS / 20)
+//     per FS, so that a full-scale sine's rms value, 1/sqrt 2 FS, is the pressure of L_FS dB SPL.
+// Ratios (the crest factor, also in dB, THD, THD+N, SNR) and frequencies stay as they are. A channel that the
+// calibration cannot convert in the units chosen stays in full scale and its unit says so (units.js).
+
+// The unit a reading of channel `ch`, kept as `unit`, is shown in.
+function shownUnit(unit, ch) {
+    if (unit === "dBFS") return CalUnits.levelUnit(ch, "input");
+    if (unit === "FS") return CalUnits.linearUnit(ch, "input");
+    return unit;
+}
+
+// The conversion from full-scale terms to the units shown, for one channel's readings kept as `unit` (interfaces.md,
+// Section 22.6): a level plus the channel's offset, a value times its factor, anything else as it is. A channel the
+// calibration cannot convert has neither, and its values pass unchanged under the full-scale unit that shownUnit names.
+function converter(unit, ch) {
+    if (unit === "dBFS") {
+        const o = CalUnits.offset(ch, "input") ?? 0;
+        return v => v + o;
+    }
+    if (unit === "FS") {
+        const f = CalUnits.factor(ch, "input") ?? 1;
+        return v => v * f;
+    }
+    return v => v;
+}
+
+const toShown = (v, unit, ch) => (v === null ? null : converter(unit, ch)(v));
+
+// The value of a panel's reading in the units shown, or null.
+function valueOf(p) {
+    return toShown(valueFs(p), p.unit, p.ch);
+}
+
+// Whether a reading of channel `ch` kept as `unit` stays in full scale although physical units are chosen: the same
+// test as the unit's own in units.js (levelUnit, linearUnit).
+function staysFs(unit, ch) {
+    if (CalUnits.system() === "fs") return false;
+    if (unit === "dBFS") return CalUnits.offset(ch, "input") === null;
+    return unit === "FS" && CalUnits.factor(ch, "input") === null;
+}
+
+// Why a channel's readings stay in full scale, for a tooltip.
+function staysFsWhy(ch) {
+    const needs = CalUnits.system() === "spl" ? "sound pressure offset (L_FS)" : "factor K in V/FS";
+    return `Channel ${ch + 1} has no ${needs} in the calibration in force, so this reading stays in full scale`;
+}
+
+// The tooltip of a panel's unit: why its value does not change, why it stays in full scale, or the units and the
+// calibration it is shown in.
+function unitNote(p, held) {
+    if (held) return "The main page's average is held or complete, or its scope stopped: this value does not change";
+    if (CalUnits.system() === "fs" || (p.unit !== "dBFS" && p.unit !== "FS")) return "";
+    if (staysFs(p.unit, p.ch)) return staysFsWhy(p.ch);
+    const peak = p.unit === "dBFS" && (p.reading === "peak" || p.reading === "peak_hold");
+    return CalUnits.describe() + (peak ? "; the level of the sine that has this peak" : "");
+}
+
 function format(v, digits) {
     return v === null ? "-" : fixedText(v, digits);
 }
 
 // The panel's value in a fixed-width box (interfaces.md, Section 9): integer digits and sign by the unit's range, the
-// panel's own decimals, so that the number holds still; a value beyond the range widens the box.
-const UNIT_WIDTH = {dBFS: [3, true], dB: [3, true], FS: [1, true], ratio: [3, false], Hz: [5, false], "%": [3, false]};
+// panel's own decimals, so that the number holds still; a value beyond the range widens the box. In volts two integer
+// digits hold an interface's largest levels (+24 dBu is 12.3 V rms); in pascals three hold 140 dB SPL (283 Pa peak).
+const UNIT_WIDTH = {dBFS: [3, true], dB: [3, true], FS: [1, true], ratio: [3, false], Hz: [5, false], "%": [3, false],
+                    dBV: [3, true], dBu: [3, true], "dB SPL": [3, true], V: [2, true], Pa: [3, true]};
 function valueBox(v, unit, digits) {
     const [int, signed] = UNIT_WIDTH[unit] || [4, true];
     return fnum(v, int, digits, signed);
@@ -249,7 +325,7 @@ function fillSettings(p) {
         s.value = String(value);
     };
     fill("ch", Array.from({length: Math.max(channels, p.ch + 1)}, (_, c) => [c, `${c + 1}`]), p.ch);
-    fill("unit", r.units.map(u => [u, u]), p.unit);
+    fill("unit", r.units.map(u => [u, shownUnit(u, p.ch)]), p.unit);  // kept in full-scale terms, named as shown
     fill("weighting", Object.entries(WEIGHTINGS), p.weighting);
     fill("time", Object.entries(TIMES), p.time);
     fill("digits", [0, 1, 2, 3, 4, 5, 6].map(d => [d, `${d}`]), p.digits);
@@ -257,7 +333,7 @@ function fillSettings(p) {
     el.querySelectorAll("[data-level]").forEach(e => { e.hidden = p.reading !== "level"; });
     el.querySelector(".meter-title").textContent = title(p);
     el.querySelector(".meter-title").title = longTitle(p);
-    el.querySelector(".meter-value .unit").textContent = p.unit === "ratio" ? "" : p.unit;
+    el.querySelector(".meter-value .unit").textContent = p.unit === "ratio" ? "" : shownUnit(p.unit, p.ch);
     el.querySelector("canvas").hidden = !p.history;
 }
 
@@ -290,20 +366,22 @@ function drawHistory(p) {
 }
 
 function render(p) {
-    const v = valueOf(p);
-    showIn(p.el.querySelector(".meter-value .num"), valueBox(v, p.unit, p.digits));  // a selection stays (review 7)
+    const v = valueOf(p), shown = shownUnit(p.unit, p.ch);
+    showIn(p.el.querySelector(".meter-value .num"), valueBox(v, shown, p.digits));  // a selection stays (review 7)
     const held = v !== null && sourceState(READINGS[p.reading].src) === "held";
     const unit = p.el.querySelector(".meter-value .unit");
-    setText(unit, (p.unit === "ratio" ? "" : p.unit) + (held ? " held" : ""));
+    setText(unit, (p.unit === "ratio" ? "" : shown) + (held ? " held" : ""));
     unit.className = "unit small" + (held ? " status-warning" : "");
-    unit.title = held ? "The main page's average is held or complete, or its scope stopped: this value does not change" : "";
+    unit.title = unitNote(p, held);
     drawHistory(p);
 }
 
 function onUpdate(source) {
     panels.forEach(p => {
         if (!feeds(p.reading, source)) return;
-        const v = valueOf(p);
+        // The history line keeps full-scale values: its range follows its values, so that a factor or an offset
+        // would draw the same line, and a new choice of units leaves it as it is.
+        const v = valueFs(p);
         if (p.history) {
             p.hist.push(v);
             if (p.hist.length > HISTORY) p.hist.shift();
@@ -325,6 +403,22 @@ function showState(m) {
     const sel = $("mt-interval"), v = m.meters_interval != null ? String(m.meters_interval) : null;
     if (v && document.activeElement !== sel && sel.value !== v && [...sel.options].some(o => o.value === v))
         sel.value = v;
+    // the calibration in force: units.js offers what it allows and calls unitsChanged when the units shown change
+    CalUnits.update(m);
+}
+
+// A new choice of units or a new calibration (interfaces.md, Section 22.6): every panel, the trend's lists, axes and
+// plot again at once, from the full-scale values kept. The trend's axes forget the ranges they kept, which belong to
+// the units before, and fit the values as now shown.
+function unitsChanged() {
+    panels.forEach(p => {
+        fillSettings(p);
+        render(p);
+    });
+    fillTrendUnits();
+    trendAuto.clear();
+    renderTraceList();
+    scheduleTrend();
 }
 
 function showMeters(m) {
@@ -335,6 +429,7 @@ function showMeters(m) {
     if (m.channels.length !== channels) {
         channels = m.channels.length;
         refillChannels();
+        fillTrendUnits();  // the new trace's channel may have changed, and with it the units it is named in
     }
     const c = m.channels.find(x => x.clipped);
     $("mt-info").innerHTML = `${channels} input channel${channels === 1 ? "" : "s"}; interval ` +
@@ -380,7 +475,8 @@ function connect() {
 // Chosen readings as traces against time, at the bottom of the page: at most six, in the six colours of the page's
 // palette (interfaces.md, Section 9), on at most two vertical axes, one per unit (the first on the left, the second on
 // the right). Each trace keeps the values of the last hour, whatever span is shown, stamped with the time they arrived;
-// Save CSV writes them all.
+// Save CSV writes them all. The values are kept in full-scale terms and converted when drawn or saved (see "physical
+// units" above); the axes go by the unit shown, so that a channel in dBV and one that stays in dBFS never share one.
 
 function addTrace(spec, store = true) {
     const r = READINGS[spec.reading];
@@ -392,8 +488,8 @@ function addTrace(spec, store = true) {
     if (trend.traces.some(x => sameTrace(x, t))) return trendSay("That trace is already plotted."), false;
     if (trend.traces.length >= TREND_COLORS.length)
         return trendSay(`At most ${TREND_COLORS.length} traces; remove one first.`), false;
-    const units = [...new Set(trend.traces.map(x => x.unit))];
-    if (!units.includes(t.unit) && units.length >= 2)
+    const units = [...new Set(trend.traces.map(x => unitLabel(x.unit, x.ch)))];
+    if (!units.includes(unitLabel(t.unit, t.ch)) && units.length >= 2)
         return trendSay(`The plot has two axes, in ${units[0]} and ${units[1]}; remove the traces of one first.`), false;
     const used = new Set(trend.traces.map(x => x.color));
     t.color = TREND_COLORS.find(c => !used.has(c));
@@ -420,15 +516,27 @@ function trendSay(text) {
     $("mt-tr-info").textContent = text;
 }
 
-function unitLabel(u) {
-    return u === "ratio" ? "ratio" : u;
+// The unit of channel `ch`'s reading kept as `u`, as the trend names it on an axis, in a list and in a file.
+function unitLabel(u, ch) {
+    return u === "ratio" ? "ratio" : shownUnit(u, ch);
+}
+
+// The trend's vertical axes, by the unit shown, in the order of the traces: at most two. A third unit can arise only
+// from a new choice of units, when one channel converts and another stays in full scale; its traces are listed, marked
+// as not drawn, until the user removes a trace or chooses other units.
+function trendAxes() {
+    return [...new Set(trend.traces.map(t => unitLabel(t.unit, t.ch)))].slice(0, 2);
 }
 
 function renderTraceList() {
-    $("mt-tr-list").innerHTML = trend.traces.map(t =>
-        `<span class="trace-chip" title="${longTitle(t)}"><span class="swatch" style="background: var(${t.color})"></span>` +
-        `${title(t)} (${unitLabel(t.unit)})<button type="button" data-remove="${t.id}" title="Remove" ` +
-        `aria-label="Remove ${title(t)}" class="caption-glyph">&#xE8BB;</button></span>`).join("");
+    const axes = trendAxes();
+    $("mt-tr-list").innerHTML = trend.traces.map(t => {
+        const u = unitLabel(t.unit, t.ch), drawn = axes.includes(u);
+        const tip = longTitle(t) + (staysFs(t.unit, t.ch) ? `. ${staysFsWhy(t.ch)}` : "");
+        return `<span class="trace-chip" title="${tip}"><span class="swatch" style="background: var(${t.color})"></span>` +
+            `${title(t)} (${u}${drawn ? "" : "; not drawn, the plot has two axes"})<button type="button" ` +
+            `data-remove="${t.id}" title="Remove" aria-label="Remove ${title(t)}" class="caption-glyph">&#xE8BB;</button></span>`;
+    }).join("");
     const n = trend.traces.length;
     $("mt-tr-sum").textContent = n ? `Trend plot: ${n} trace${n === 1 ? "" : "s"}, the last ${SPANS[trend.span]}`
                                    : "Trend plot: no traces";
@@ -441,7 +549,7 @@ function trendSample(source) {
         if (!feeds(tr.reading, source)) continue;
         if (sourceState(READINGS[tr.reading].src) !== "live") continue;  // no frozen value stamped as a new sample
         tr.ts.push(now);
-        tr.vs.push(valueOf(tr));
+        tr.vs.push(valueFs(tr));  // in full-scale terms: converted when drawn or saved
         if (tr.ts[0] < now - TREND_KEEP_S - 60) {  // values older than an hour leave in batches
             const k = tr.ts.findIndex(x => x >= now - TREND_KEEP_S);
             tr.ts.splice(0, k);
@@ -488,18 +596,22 @@ function tracePath(P, X, Y, tr, i0) {
     flush();
 }
 
-const trendAuto = new Map();  // unit -> the automatic range last drawn
+const trendAuto = new Map();  // unit shown -> the automatic range last drawn; emptied when the units change
 
 function drawTrend() {
     const P = trendPlot;
     if (!P || !P.visible) return;
     const now = nowS(), span = trend.span, t0 = now - span;
-    const axes = [...new Set(trend.traces.map(t => t.unit))].map(unit => ({unit, lo: Infinity, hi: -Infinity}));
+    const axes = trendAxes().map(unit => ({unit, lo: Infinity, hi: -Infinity}));
+    // each trace's axis, or -1 for one in a third unit, and its conversion to the units shown (Section 22.6)
+    const axisOf = new Map(trend.traces.map(t => [t, axes.findIndex(a => a.unit === unitLabel(t.unit, t.ch))]));
+    const convOf = new Map(trend.traces.map(t => [t, converter(t.unit, t.ch)]));
     for (const tr of trend.traces) {
-        const a = axes.find(x => x.unit === tr.unit);
+        const a = axes[axisOf.get(tr)], conv = convOf.get(tr);
+        if (!a) continue;
         for (let i = firstAt(tr.ts, t0); i < tr.ts.length; i++) {
             const v = tr.vs[i];
-            if (v !== null) { a.lo = Math.min(a.lo, v); a.hi = Math.max(a.hi, v); }
+            if (v !== null) { const w = conv(v); a.lo = Math.min(a.lo, w); a.hi = Math.max(a.hi, w); }
         }
     }
     P.m.r = axes.length > 1 ? 64 : 16;
@@ -523,7 +635,7 @@ function drawTrend() {
         return out;
     };
     if (scales[0]) for (const v of ticks(scales[0])) P.gridY(scales[0].Y(v), fmt(v, scales[0].step));
-    P.frame(k === 60 ? "min" : "s", axes.length ? unitLabel(axes[0].unit) : "");
+    P.frame(k === 60 ? "min" : "s", axes.length ? axes[0].unit : "");
     if (scales[1]) {
         c.fillStyle = cssVar("--text2");
         c.textAlign = "left";
@@ -531,15 +643,16 @@ function drawTrend() {
         for (const v of ticks(scales[1])) c.fillText(fmt(v, scales[1].step), P.m.l + P.pw + 6, P.m.t + scales[1].Y(v));
         c.textBaseline = "top";
         c.textAlign = "right";
-        c.fillText(unitLabel(axes[1].unit), P.w - 4, P.m.t);
+        c.fillText(axes[1].unit, P.w - 4, P.m.t);
     }
     P.clip();
     for (const tr of trend.traces) {
-        const s = scales[axes.findIndex(a => a.unit === tr.unit)];
+        const s = scales[axisOf.get(tr)], conv = convOf.get(tr);
         if (!s) continue;
         c.strokeStyle = cssVar(tr.color);
         c.lineWidth = 1.5;
-        tracePath(P, X, s.Y, tr, Math.max(0, firstAt(tr.ts, t0) - 1));
+        // the column's lowest and highest kept values, converted: an offset or a positive factor keeps their order
+        tracePath(P, X, v => s.Y(conv(v)), tr, Math.max(0, firstAt(tr.ts, t0) - 1));
         c.stroke();
     }
     P.unclip();
@@ -548,16 +661,22 @@ function drawTrend() {
 }
 
 // Every trace's values, one row per value in time order: the time in UTC, the seconds from the first value, the
-// trace in words, the value and its unit.
+// trace in words, the value and its unit as shown. Under physical units each row also carries the value in full-scale
+// terms, its unit, and the units and calibration in force (interfaces.md, Section 22.6: exports carry both units and
+// the calibration's name); in full scale the file keeps its five columns.
 function trendCsv() {
     const all = [];
     for (const tr of trend.traces) for (let i = 0; i < tr.ts.length; i++) all.push([tr.ts[i], tr, tr.vs[i]]);
     all.sort((a, b) => a[0] - b[0]);
     const first = all.length ? all[0][0] : 0;
-    const rows = ["time_utc,seconds,trace,value,unit"];
+    const physical = CalUnits.system() !== "fs";
+    const cal = physical ? `,"${CalUnits.describe().replace(/"/g, '""')}"` : "";
+    const convOf = new Map(trend.traces.map(t => [t, converter(t.unit, t.ch)]));
+    const rows = ["time_utc,seconds,trace,value,unit" + (physical ? ",value_fs,unit_fs,calibration" : "")];
     for (const [t, tr, v] of all) {
         rows.push(`${new Date(t * 1000).toISOString()},${(t - first).toFixed(3)},"${longTitle(tr)}",` +
-                  `${v === null ? "" : v},${unitLabel(tr.unit)}`);
+                  `${v === null ? "" : convOf.get(tr)(v)},${unitLabel(tr.unit, tr.ch)}` +
+                  (physical ? `,${v === null ? "" : v},${tr.unit}${cal}` : ""));
     }
     return rows.join("\r\n") + "\r\n";
 }
@@ -574,10 +693,13 @@ function saveCsv() {
     trendSay(`Saved ${a.download}.`);
 }
 
+// The unit list of a new trace: its values are the units in full-scale terms, its names the units shown for the
+// channel chosen, so that it follows the channel and the units.
 function fillTrendUnits() {
     const reading = $("mt-tr-reading").value, r = READINGS[reading], s = $("mt-tr-unit"), keep = s.value;
+    const ch = parseInt($("mt-tr-ch").value || "0", 10);
     s.innerHTML = "";
-    r.units.forEach(u => s.add(new Option(unitLabel(u), u)));
+    r.units.forEach(u => s.add(new Option(unitLabel(u, ch), u)));
     if (r.units.includes(keep)) s.value = keep;
     $("mt-tr-weighting").hidden = reading !== "level";
     $("mt-tr-time").hidden = reading !== "level";
@@ -618,6 +740,7 @@ Object.entries(TIMES).forEach(([k, w]) => $("mt-tr-time").add(new Option(w, k)))
 $("mt-tr-weighting").value = "a";
 fillTrendUnits();
 $("mt-tr-reading").addEventListener("change", fillTrendUnits);
+$("mt-tr-ch").addEventListener("change", fillTrendUnits);  // a channel without a factor names its units in full scale
 $("mt-tr-add").addEventListener("click", () => addTrace({
     reading: $("mt-tr-reading").value, ch: parseInt($("mt-tr-ch").value || "0", 10), unit: $("mt-tr-unit").value,
     weighting: $("mt-tr-weighting").value, time: $("mt-tr-time").value}));
@@ -644,5 +767,9 @@ $("mt-trend-box").addEventListener("toggle", scheduleTrend);
 trendPlot = new Plot($("mt-tr-plot"), 16, scheduleTrend);
 setInterval(scheduleTrend, 1000);  // the time axis moves on while no values arrive
 setInterval(checkStale, 1000);
+// The units of the readings (interfaces.md, Section 22.6): full scale until the user picks others here; the choice
+// takes effect once a state message brings a calibration that allows it, and unitsChanged redraws the page then.
+CalUnits.attach($("mt-units"), {kinds: ["input"]});
+CalUnits.onChange(unitsChanged);
 load();
 connect();

@@ -1,0 +1,282 @@
+// Runs the Calibration page's script (web/plot.js, then web/calibration.js) in Node against a stand-in for the document,
+// the canvas, the local storage and the WebSocket (interfaces.md, Section 22.5), feeds it the gateway's state and
+// calibration_view messages, operates its controls and checks what each panel shows and what the page sends: the
+// tone, the reading, the factors, the sound pressure, the curves and their settings, the compensation, the file and
+// the Windows volume warning. No browser and no gateway are used.
+//
+//     node frontend/checks/calibration_page_check.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const WEB = path.join(__dirname, "..", "web");
+const failed = [];
+function check(name, value, reference, tolerance) {
+    const err = Math.abs(value - reference), ok = err <= tolerance;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
+}
+
+// ---- a small document: the elements the script finds by id or makes ------------------------------------------------
+class El {
+    constructor(tag, id = "") {
+        this.tagName = tag.toUpperCase();
+        this.id = id;
+        this.children = [];
+        this.parentNode = null;
+        this.listeners = {};
+        this.textContent = "";
+        this.className = "";
+        this.title = "";
+        this.hidden = false;
+        this.checked = false;
+        this.type = "";
+        this._value = "";
+        this.options = [];
+        this.selectedIndex = -1;
+        this.files = [];
+        this.offsetParent = {};
+        this.dataset = {};
+        if (this.tagName === "CANVAS") this.ctx = new Proxy({setLineDash() {}, measureText: () => ({width: 20})}, {
+            get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; }});
+    }
+    get value() {
+        if (this.tagName !== "SELECT") return this._value;
+        return this.selectedIndex >= 0 ? this.options[this.selectedIndex].value : "";
+    }
+    set value(v) {
+        if (this.tagName === "SELECT") this.selectedIndex = this.options.findIndex(o => o.value === String(v));
+        else this._value = v === null || v === undefined ? "" : String(v);
+    }
+    append(...items) {
+        for (const c of items) {
+            if (typeof c === "string") { this.textContent += c; continue; }
+            c.parentNode = this;
+            if (c.tagName === "OPTION" && this.tagName === "SELECT") {
+                this.options.push(c);
+                if (this.selectedIndex < 0) this.selectedIndex = 0;
+            } else this.children.push(c);
+        }
+    }
+    replaceChildren(...items) {
+        this.children = [];
+        this.options = [];
+        this.selectedIndex = -1;
+        this.append(...items);
+    }
+    after(c) { this.sibling = c; }
+    setAttribute(k, v) { this[k] = v; }
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+    fire(type) { (this.listeners[type] || []).forEach(fn => fn({preventDefault() {}})); }
+    *walk() { for (const c of this.children) { yield c; yield* c.walk(); } }
+    text() { return this.textContent + this.children.map(c => c.text()).join(""); }
+    getContext() { return this.ctx; }
+    getBoundingClientRect() { return {left: 0, top: 0, width: 900, height: 300}; }
+}
+
+const html = fs.readFileSync(path.join(WEB, "calibration.html"), "utf8");
+const byIdMap = new Map();
+for (const m of html.matchAll(/<(\w+)\b[^>]*\bid="([\w-]+)"/g)) byIdMap.set(m[2], new El(m[1], m[2]));
+for (const m of html.matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)) {
+    const o = new El("option");
+    o._value = m[1];
+    o.value = m[1];
+    o.textContent = m[2];
+    byIdMap.get("cal-import-part").append(o);
+}
+for (const m of html.matchAll(/<input\b[^>]*\bid="([\w-]+)"[^>]*\bvalue="([^"]*)"/g)) byIdMap.get(m[1])._value = m[2];
+const page = {sent: [], socket: null, confirms: [], answer: true, active: null};
+// An id written in the HTML, or one the script gave an element it built into a table.
+const getById = id => {
+    if (byIdMap.has(id)) return byIdMap.get(id);
+    for (const root of byIdMap.values()) for (const e of root.walk()) if (e.id === id) return e;
+    return null;
+};
+class FakeSocket {
+    constructor(url) {
+        this.url = url;
+        this.readyState = 1;
+        this.listeners = {};
+        page.socket = this;
+    }
+    addEventListener(t, fn) { (this.listeners[t] = this.listeners[t] || []).push(fn); }
+    send(m) { page.sent.push(JSON.parse(m)); }
+    emit(t, ev) { (this.listeners[t] || []).forEach(fn => fn(ev)); }
+}
+FakeSocket.OPEN = 1;
+const sandbox = {
+    console, JSON, Object, Array, Math, Number, String, parseFloat, parseInt, isFinite, Set, Map, Proxy,
+    document: {
+        getElementById: getById, createElement: tag => new El(tag), documentElement: new El("html"),
+        get activeElement() { return page.active; },
+    },
+    confirm: text => { page.confirms.push(text); return page.answer; },
+    getComputedStyle: () => ({getPropertyValue: () => "#3366cc"}),
+    window: {devicePixelRatio: 1, addEventListener() {}},
+    location: {host: "127.0.0.1:8765", protocol: "http:", pathname: "/calibration"},
+    WebSocket: FakeSocket,
+    Option: function Option(text, value) {
+        const o = new El("option");
+        o.textContent = text;
+        o._value = String(value);
+        return o;
+    },
+    setTimeout: () => 0,
+    ResizeObserver: class { observe() {} },
+    localStorage: {getItem: () => null, setItem() {}},
+};
+vm.createContext(sandbox);
+for (const f of ["plot.js", "calibration.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+
+const deliver = m => page.socket.emit("message", {data: JSON.stringify(m)});
+const last = () => page.sent[page.sent.length - 1];
+const rowsOf = id => getById(id).children;
+const buttonIn = (row, text) => [...row.walk()].find(e => e.tagName === "BUTTON" && e.textContent === text);
+const fieldIn = (row, n) => [...row.walk()].filter(e => e.tagName === "INPUT")[n];
+
+function state(cal, extra = {}) {
+    return Object.assign({type: "state", level: "ok", status: "running",
+                          input: {channels: 2, volume: {known: true, db: 16.25, mute: false}},
+                          output: {channels: 2, volume: {known: true, db: -11.56, mute: true}}, calibration: cal}, extra);
+}
+const CAL = {
+    name: "bench", note: "line in", f_cal_hz: 1000, instruments: "DMM", files: ["bench", "old"],
+    outputs: [{channel: 0, k_v_per_fs: 1.5, date: "2026-12-09"}],
+    inputs: [{channel: 0, k_v_per_fs: 2.0, fs_spl_db: 120.0, date: "2026-12-09",
+              curve: {source: "mic", file: "rew.cal", points: 10, f_lo: 20, f_hi: 20000, range_rule: "hold",
+                      boost_limit_db: 6, biquads: 9, max_error_db: 0.071, fs: 48000}}],
+    compensation: {on: true, tolerance_db: 0.1, loaded: [0]},
+    volume_ok: false, volume_message: "Windows' volume differs from the calibration's: input +16.25 dB",
+    message: "input 1: curve of 10 points read", reading: {input: 1, level_dbfs: -12.5, x_rms_fs: 0.1678, clipped: false},
+};
+
+console.log("1. Opening: the page asks for the calibration view");
+page.socket.emit("open");
+check("first message is views with calibration true", page.sent[0]?.type === "views" && page.sent[0]?.calibration === true ? 1 : 0, 1, 0);
+// The explanations sit behind information icons (interfaces.md, Section 9.3), not in paragraphs on the page.
+check("an information icon in each of the seven panels' headings",
+      [...html.matchAll(/<h2>[^<]*<button type="button" class="info" id="cal-[\w-]+-about-i"/g)].length, 7, 0);
+check("no explanatory paragraphs left (only the Export line and the live readouts)",
+      [...html.matchAll(/<p class="small">/g)].length, 1, 0);
+check("the page's scripts in order: plot.js, calibration.js, header.js",
+      html.indexOf("/static/plot.js") < html.indexOf("/static/calibration.js") &&
+      html.indexOf("/static/calibration.js") < html.indexOf("/static/header.js") ? 1 : 0, 1, 0);
+
+console.log("2. The state: rows per channel, factors, sound pressure, curves, compensation, volume warning");
+deliver(state(CAL));
+check("two output rows", rowsOf("cal-outputs").length, 2, 0);
+check("two input rows", rowsOf("cal-inputs").length, 2, 0);
+check("two curve rows", rowsOf("cal-curves").length, 2, 0);
+check("output 1's factor shown in V/FS", /1\.50000 V\/FS/.test(getById("cal-out-k-0")?.textContent || "") ? 1 : 0, 1, 0);
+check("output 2 without a factor shows a dash", getById("cal-out-k-1")?.textContent === "–" ? 1 : 0, 1, 0);
+check("input 1's full-scale sine in dB SPL", /120\.00 dB SPL/.test(getById("cal-in-spl-0")?.textContent || "") ? 1 : 0, 1, 0);
+check("the reading shown on input 2", /-12\.500 dBFS/.test(getById("cal-in-read-1")?.textContent || "") ? 1 : 0, 1, 0);
+check("input 1's curve summary is short: source, range, biquads, error",
+      getById("cal-curve-0")?.textContent === "mic, 20–20k Hz, 9 biquads, ±0.071 dB" ? 1 : 0, 1, 0);
+check("its tooltip gives the whole description",
+      /10 points from 20 Hz to 20000 Hz; its equaliser has 9 biquads, within 0\.071 dB of the target over the curve's range/
+          .test(getById("cal-curve-0")?.title || "") ? 1 : 0, 1, 0);
+check("input 2 has no curve", getById("cal-curve-1")?.textContent === "none" ? 1 : 0, 1, 0);
+check("the curve's rule shown", getById("cal-rule-0")?.value === "hold" ? 1 : 0, 1, 0);
+check("the curve's boost limit shown", Number(getById("cal-limit-0")?.value), 6, 0);
+check("compensation box ticked", getById("cal-comp-on").checked ? 1 : 0, 1, 0);
+check("compensation says loaded on input 1", /Loaded on input 1/.test(getById("cal-comp-info").textContent) ? 1 : 0, 1, 0);
+check("the volume warning shown", /differs/.test(getById("cal-volume").textContent) ? 1 : 0, 1, 0);
+check("the warning in the warning colour", /status-warning/.test(getById("cal-volume").className) ? 1 : 0, 1, 0);
+check("the volume line names the input's level", /Input: \+16\.25 dB/.test(getById("cal-volume").textContent) ? 1 : 0, 1, 0);
+check("the files listed", getById("cal-files").options.length, 2, 0);
+check("the file's name in its field", getById("cal-name").value === "bench" ? 1 : 0, 1, 0);
+check("the reply shown", /curve of 10 points/.test(getById("cal-message").textContent) ? 1 : 0, 1, 0);
+
+console.log("3. The outputs: the tone and the factor");
+const out0 = rowsOf("cal-outputs")[0];
+buttonIn(out0, "Tone on").fire("click");
+let m = last();
+check("tone on: output 1 at 1 kHz and -10 dBFS",
+      m.type === "calibration" && m.action === "tone" && m.output === 0 && m.on === true && m.freq_hz === 1000 &&
+      m.dbfs === -10 ? 1 : 0, 1, 0);
+buttonIn(out0, "Off").fire("click");
+check("tone off", last().action === "tone" && last().on === false ? 1 : 0, 1, 0);
+fieldIn(out0, 1).value = "0.5303";
+buttonIn(out0, "Set K").fire("click");
+m = last();
+check("set_output sends the DMM's reading", m.action === "set_output" ? m.v_dmm : NaN, 0.5303, 0);
+check("set_output sends the tone's peak, 10^(-10/20)", m.a_fs, 10 ** (-10 / 20), 1e-15);
+
+console.log("4. The inputs: the reading, the factor, the sound pressure");
+const in1 = rowsOf("cal-inputs")[1];
+buttonIn(in1, "Read").fire("click");
+m = last();
+check("read input 2 at the calibration frequency", m.action === "read" && m.input === 1 ? m.freq_hz : NaN, 1000, 0);
+fieldIn(in1, 0).value = "0.2";
+buttonIn(in1, "Set K").fire("click");
+check("set_input sends the DMM's reading", last().action === "set_input" ? last().v_dmm : NaN, 0.2, 0);
+const setButtons = [...in1.walk()].filter(e => e.tagName === "BUTTON" && e.textContent === "Set");
+setButtons[0].fire("click");
+check("set_spl sends the calibrator's level (94 by default)", last().action === "set_spl" ? last().l_cal_db : NaN, 94, 0);
+fieldIn(in1, 2).value = "12.5";
+setButtons[1].fire("click");
+check("set_sensitivity in V/Pa from mV/Pa", last().action === "set_sensitivity" ? last().s_v_per_pa : NaN, 0.0125, 1e-15);
+
+console.log("5. The curves: from the FRA, settings, removal");
+const c0 = rowsOf("cal-curves")[0];
+buttonIn(c0, "From FRA").fire("click");
+check("curve_from_fra for input 1", last().action === "curve_from_fra" ? last().input : NaN, 0, 0);
+getById("cal-rule-0").value = "taper";
+getById("cal-limit-0").value = "";
+buttonIn(c0, "Apply").fire("click");
+m = last();
+check("curve_settings: taper", m.action === "curve_settings" && m.range_rule === "taper" ? 1 : 0, 1, 0);
+check("curve_settings: an empty limit is none (null)", m.boost_limit_db === null ? 1 : 0, 1, 0);
+getById("cal-limit-0").value = "6";
+buttonIn(c0, "Apply").fire("click");
+check("curve_settings: a limit of 6 dB", last().boost_limit_db, 6, 0);
+buttonIn(c0, "Remove").fire("click");
+check("Remove clears the curve", last().action === "curve_settings" && last().clear === true ? 1 : 0, 1, 0);
+
+console.log("6. The compensation and the file");
+getById("cal-comp-on").checked = false;
+getById("cal-comp-on").fire("change");
+check("compensation off", last().action === "compensation" && last().on === false ? 1 : 0, 1, 0);
+getById("cal-comp-tol").value = "0.05";
+getById("cal-comp-apply").fire("click");
+check("compensation with a tolerance", last().action === "compensation" ? last().tolerance_db : NaN, 0.05, 0);
+getById("cal-name").value = " new name ";
+getById("cal-save").fire("click");
+m = last();
+check("save sends the trimmed name and the note", m.action === "file" && m.op === "save" && m.name === "new name" &&
+      m.note === "line in" ? 1 : 0, 1, 0);
+getById("cal-files").value = "old";
+page.answer = false;
+const before = page.sent.length;
+getById("cal-delete").fire("click");
+check("delete asks first and sends nothing when declined", page.sent.length - before, 0, 0);
+page.answer = true;
+getById("cal-delete").fire("click");
+check("delete sends the file's name when confirmed", last().op === "delete" && last().name === "old" ? 1 : 0, 1, 0);
+getById("cal-fcal").value = "997";
+getById("cal-fcal").fire("change");
+check("a new calibration frequency is sent as a setting", last().op === "settings" ? last().f_cal_hz : NaN, 997, 0);
+buttonIn(out0, "Tone on").fire("click");
+check("the tone then plays at the new frequency", last().freq_hz, 997, 0);
+
+console.log("7. Typed values survive the state messages; a new channel count rebuilds the rows");
+fieldIn(rowsOf("cal-outputs")[0], 1).value = "0.777";
+deliver(state(CAL));
+check("the DMM field keeps its value", Number(fieldIn(rowsOf("cal-outputs")[0], 1).value), 0.777, 0);
+deliver(state(CAL, {output: {channels: 4}}));
+check("four output rows after the output changed", rowsOf("cal-outputs").length, 4, 0);
+deliver(state(Object.assign({}, CAL, {volume_ok: true})));
+check("no warning when the volume matches", /status-warning/.test(getById("cal-volume").className) ? 1 : 0, 0, 0);
+
+console.log("8. The plot of the target and the equaliser");
+const f = Array.from({length: 50}, (_, i) => 10 * 2200 ** (i / 49));
+deliver({type: "calibration_view", fs: 48000, inputs: [{channel: 0, f, target_db: f.map(x => Math.log10(x)),
+                                                       realised_db: f.map(x => Math.log10(x) + 0.01)}]});
+check("the plot names input 1", /input 1/.test(getById("cal-plot-info").textContent) ? 1 : 0, 1, 0);
+deliver({type: "calibration_view", fs: 48000, inputs: []});
+check("no curve: the plot's note is empty", getById("cal-plot-info").textContent === "" ? 1 : 0, 1, 0);
+
+console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+process.exitCode = failed.length ? 1 : 0;
