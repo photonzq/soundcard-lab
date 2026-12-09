@@ -102,7 +102,10 @@ Changes the engine core asks of the other parts:
   letting the sweep in progress finish with its fade and not repeat (Section 5), and code 42 has no effect on a sweep.
 - Every client: the control mapping's layout version is 6; version 6 added Windows' volume settings to the stream status
   after its reserved word (Section 22.1), a stream status being 688 bytes and the state record 5776 bytes. Version 3 added `time_mismatches` (64-bit unsigned, stale
-  packets dropped by the capture's time rule) to the stream status after `clipped_samples`; version 4 added
+  packets dropped by the capture's time rule; a packet that the rule writes after finding its reference off counts
+  as none, and gives the event 24, `EV_TIME_REBASE`, with `arg0` its disagreement with the old reference in frames,
+  signed, and `arg1` the stale frames put back; framework plan, Section 4) to the stream status after
+  `clipped_samples`; version 4 added
   `results_mapping` (64 bytes, zero-terminated) to the state record after `last_error_text`; version 5 added ten
   32-bit fields to the stream status after `stream_mapping`, for Windows' processing of the input (Section 17.4),
   and `devices_mapping` (64 bytes, zero-terminated, the device list of Section 17.6) to the state record after the

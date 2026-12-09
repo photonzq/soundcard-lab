@@ -18,6 +18,8 @@ enum TestFaultKind : uint32_t {
     FAULT_STALE_BUFFER = 6,   // after the packet, `frames` stale frames with a time stamp only 0.12 ms later, and
                               // `lost` real frames never delivered; the device position counts both, the clock
                               // only the lost ones
+    FAULT_STAMP_OFFSET = 7,   // the packet's time stamp is off by `frames` frames, late, or early if `lost` is 1; the
+                              // position and the samples are right
 };
 
 struct TestFault {
@@ -46,6 +48,7 @@ struct TestSourceConfig {
     TestFault faults[16];
     uint32_t n_faults;
     uint64_t total_frames;    // stop after this many device frames; 0 runs until *stop is set
+    uint64_t qpc_base_100ns = 0;  // the time stamp of device frame 0 (the performance counter does not start at 0)
 };
 
 // The largest packet the source produces, the K of the stream it feeds.

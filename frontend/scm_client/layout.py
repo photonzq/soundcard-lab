@@ -210,7 +210,7 @@ EVENT_NAMES = {1: "session start", 2: "gap", 3: "refused", 4: "discontinuity", 5
                7: "timestamp error", 8: "device lost", 9: "stream open", 10: "stream start", 11: "stream stop",
                12: "error", 13: "mark", 14: "repeat dropped", 15: "underrun", 16: "clipped", 17: "time mismatch",
                18: "effects changed", 19: "filter change", 20: "volume changed", 21: "pass offset",
-               22: "pass missing", 23: "pass drift"}
+               22: "pass missing", 23: "pass drift", 24: "time rebase"}
 
 # Structure name in layout_dump -> (dtype, {field name in layout_dump: offset in this module})
 CHECKED = {

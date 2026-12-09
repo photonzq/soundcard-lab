@@ -61,6 +61,7 @@ int test_source_run(const TestSourceConfig* cfg, Ingest* in, std::atomic<int>* s
         uint32_t flags = 0;
         bool repeat = false;
         uint32_t stale = 0, lost = 0;
+        int64_t stamp_offset = 0;  // frames
         while (next_fault < cfg->n_faults && cfg->faults[next_fault].at_position <= position) {
             const TestFault* f = &cfg->faults[next_fault++];
             if (f->kind == FAULT_GAP) position += f->frames;
@@ -72,6 +73,8 @@ int test_source_run(const TestSourceConfig* cfg, Ingest* in, std::atomic<int>* s
                 stale = f->frames;
                 lost = f->lost;
             }
+            if (f->kind == FAULT_STAMP_OFFSET)
+                stamp_offset = f->lost == 1 ? -static_cast<int64_t>(f->frames) : static_cast<int64_t>(f->frames);
         }
         // The signal is a function of the device position without the stale frames, so it stays phase-continuous
         // across injected gaps and lost frames.
@@ -85,7 +88,10 @@ int test_source_run(const TestSourceConfig* cfg, Ingest* in, std::atomic<int>* s
                 packet[size_t{i} * ch + c] = static_cast<float>(v);
             }
         }
-        uint64_t qpc = static_cast<uint64_t>(static_cast<double>(clock) * 1e7 / cfg->sample_rate);
+        uint64_t qpc = cfg->qpc_base_100ns + static_cast<uint64_t>(static_cast<double>(clock) * 1e7 / cfg->sample_rate);
+        if (stamp_offset != 0)
+            qpc = static_cast<uint64_t>(static_cast<int64_t>(qpc) +
+                                        static_cast<int64_t>(static_cast<double>(stamp_offset) * 1e7 / cfg->sample_rate));
         uint64_t reported = position;
         if (cfg->position_jitter > 0) {
             uint32_t span = 2 * cfg->position_jitter + 1;

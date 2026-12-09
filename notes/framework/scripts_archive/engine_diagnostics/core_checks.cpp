@@ -680,6 +680,63 @@ static void check_time_rule() {
     block_free(&t.mem);
 }
 
+// One packet's time stamp off, mid-stream (late or early), or the first packet's stamp 5 s early, as the built-in
+// microphone's exclusive event-driven capture gives it: the time rule drops at most two packets, their frames become
+// a gap, every other frame sits at the index of its device time, and the stream goes on in one session. Before the
+// rule let go of a wrong reference, each of these dropped every later packet.
+static void check_time_stamps() {
+    std::printf("the time rule against wrong time stamps\n");
+    struct Case {
+        const char* name;
+        uint64_t at;
+        uint32_t frames;
+        uint32_t early;
+        double dropped_max;
+    };
+    const Case cases[] = {{"a stamp 20 ms late mid-stream", 20000, 960, 0, 1},
+                          {"a stamp 20 ms early mid-stream", 20000, 960, 1, 2},
+                          {"the first packet's stamp 5 s early", 0, 240000, 1, 1}};
+    for (const Case& k : cases) {
+        TestSourceConfig cfg;
+        std::memset(&cfg, 0, sizeof(cfg));
+        cfg.sample_rate = 48000;
+        cfg.channels = 1;
+        cfg.packet_frames = 480;
+        cfg.tones[0] = {1000.0, 0.25};
+        cfg.n_tones = 1;
+        cfg.total_frames = 48000;
+        cfg.faults[0] = {k.at, FAULT_STAMP_OFFSET, k.frames, k.early};
+        cfg.n_faults = 1;
+        cfg.qpc_base_100ns = 1000000000;  // 100 s, so that a stamp 5 s early is still a time
+        TestStream t;
+        test_stream(&t, 1 << 17, 1, 480, 1024);
+        Ingest in;
+        ingest_init(&in, &t.v.ring, &t.v.blocks, nullptr, FMT_F32, 1, 48000, 480, 48000);
+        ingest_set_policy(&in, 48, true);
+        ingest_set_time_tolerance(&in, 240);
+        test_source_run(&cfg, &in, nullptr);
+        std::printf("  %s\n", k.name);
+        const double dropped = static_cast<double>(in.counters.time_mismatches.load());
+        check("  packets dropped, at most this many", dropped <= k.dropped_max ? dropped : -dropped,
+              dropped <= k.dropped_max ? dropped : k.dropped_max, 0);
+        check("  frames written: every device frame", static_cast<double>(ring_write_count(&t.v.ring)), 48000, 0);
+        check("  zeros for the dropped packets (frames)", static_cast<double>(in.counters.gap_frames.load()),
+              480.0 * dropped, 0);
+        check("  one session", static_cast<double>(in.counters.sessions.load()), 1, 0);
+        std::vector<sample_t> buf(48000);
+        LossyCopy c = ring_copy_lossy(&t.v.ring, 0, 48000, 480, buf.data());
+        double worst = 0.0;
+        for (uint64_t n = 0; n < c.frames; ++n) {
+            if (buf[n] == 0.0f) continue;
+            double ref = 0.25 * std::sin(2.0 * kPiD * 1000.0 * static_cast<double>(c.first_index + n) / 48000.0);
+            worst = std::max(worst, std::fabs(buf[n] - ref));
+        }
+        check("  every frame at the index of its device time (largest error)", worst, 0, 1e-6);
+        ingest_free(&in);
+        block_free(&t.mem);
+    }
+}
+
 // ---- generator ---------------------------------------------------------------------------------------------------
 
 // Largest difference between rendered frames and A sin(2 pi p(n) / 2^64) for a phase function p.
@@ -1364,6 +1421,7 @@ int main() {
     check_gap_at_poll_end();
     check_jitter_and_repeats();
     check_time_rule();
+    check_time_stamps();
     check_generator();
     check_output_loopback();
     check_output_counter_reset();

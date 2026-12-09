@@ -38,6 +38,8 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
     in->last_qpc = 0;
     in->has_last = false;
     in->exact_next = false;
+    in->has_cand = false;
+    in->cand_position = in->cand_qpc = in->drop_shift = 0;
     IngestCounters* c = &in->counters;
     std::atomic<uint64_t>* all[] = {&c->packets,         &c->frames,          &c->gap_events,
                                     &c->gap_frames,      &c->refused_packets, &c->discontinuities,
@@ -66,6 +68,8 @@ void ingest_end_session(Ingest* in) {
     in->session_open = false;
     in->has_prev = false;
     in->has_last = false;
+    in->has_cand = false;
+    in->drop_shift = 0;
 }
 
 static void bump(std::atomic<uint64_t>* a, uint64_t n = 1) {
@@ -156,19 +160,47 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
         double elapsed = static_cast<double>(qpc_100ns - in->last_qpc) * 1e-7 * in->sample_rate;
         double advance = static_cast<double>(static_cast<int64_t>(device_position - in->last_position));
         double mismatch = advance - elapsed;
-        if (mismatch > static_cast<double>(in->time_tolerance) || -mismatch > static_cast<double>(in->time_tolerance)) {
-            bump(&in->counters.time_mismatches);
-            event_write(in->events, in->stream_id, EV_TIME_MISMATCH, w, qpc_100ns, in->session,
-                        static_cast<uint64_t>(static_cast<int64_t>(mismatch)), frames, nullptr);
-            BlockRecord rec = {w, device_position, qpc_100ns, 0, BLK_TIME_MISMATCH};
-            blocks_append(in->blocks, &rec);
-            // The device position counted the stale frames and the clock did not: take them out of the session
-            // offset and out of the reference of this rule. The next packet's gap is then what the device lost.
-            in->session_offset -= frames;
-            in->last_position += frames;
-            in->exact_next = true;
-            in->has_prev = false;
-            return INGEST_DROPPED_TIME;
+        const double tol = static_cast<double>(in->time_tolerance);
+        if (mismatch > tol || -mismatch > tol) {
+            // A packet that agrees with the packet dropped just before it, though not with the reference: the
+            // reference is off (its time stamp or position), not the packets after it. The dropped packet becomes
+            // the reference, the stale shifts of the dropped run are undone, and this packet is written below; the
+            // dropped frames become a gap. Without this, one wrong reference would drop every later packet.
+            bool rebase = false;
+            if (in->has_cand && qpc_100ns >= in->cand_qpc) {
+                const double e2 = static_cast<double>(qpc_100ns - in->cand_qpc) * 1e-7 * in->sample_rate;
+                const double a2 = static_cast<double>(static_cast<int64_t>(device_position - in->cand_position));
+                rebase = a2 - e2 <= tol && e2 - a2 <= tol;
+            }
+            if (rebase) {
+                event_write(in->events, in->stream_id, EV_TIME_REBASE, w, qpc_100ns, in->session,
+                            static_cast<uint64_t>(static_cast<int64_t>(mismatch)), in->drop_shift, nullptr);
+                in->session_offset += in->drop_shift;
+                in->last_position = in->cand_position;
+                in->last_qpc = in->cand_qpc;
+                in->drop_shift = 0;
+                in->has_cand = false;
+                in->exact_next = true;
+            } else {
+                bump(&in->counters.time_mismatches);
+                event_write(in->events, in->stream_id, EV_TIME_MISMATCH, w, qpc_100ns, in->session,
+                            static_cast<uint64_t>(static_cast<int64_t>(mismatch)), frames, nullptr);
+                BlockRecord rec = {w, device_position, qpc_100ns, 0, BLK_TIME_MISMATCH};
+                blocks_append(in->blocks, &rec);
+                // A position ahead of the clock: the device position counted stale frames and the clock did not,
+                // so take them out of the session offset and out of the reference of this rule; the next packet's
+                // gap is then what the device lost. A clock ahead of the position (a late stamp) shifts nothing.
+                const uint64_t shift = mismatch > 0.0 ? frames : 0;
+                in->session_offset -= shift;
+                in->last_position += shift;
+                in->drop_shift += shift;
+                in->has_cand = true;
+                in->cand_position = device_position;
+                in->cand_qpc = qpc_100ns;
+                in->exact_next = true;
+                in->has_prev = false;
+                return INGEST_DROPPED_TIME;
+            }
         }
     }
     uint32_t session_flag = 0;
@@ -255,6 +287,8 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
     in->last_qpc = qpc_100ns;
     in->has_last = true;
     in->exact_next = false;
+    in->has_cand = false;
+    in->drop_shift = 0;
     // Keep this packet for the repeat test of the next one.
     in->has_prev = data != nullptr && !(flags & BLK_SILENT) && frames <= in->largest_write && in->prev_raw;
     if (in->has_prev) {

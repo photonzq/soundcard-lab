@@ -213,14 +213,31 @@ device position since the last packet written, $p - p_\mathrm{last}$, with the f
 $f_s\,(t - t_\mathrm{last})$, where $t$ is a packet's performance-counter time in seconds. When the two differ by more
 than a tolerance $\epsilon_\mathrm{tol}$, a setting (Section 15) that must exceed the jitter of the time stamps, the
 packet cannot hold the frames it claims. The thread drops it, counts it, and leaves an event and a zero-length block
-record with the flag `TIME_MISMATCH`. The session goes on: the thread subtracts the packet's $N$ frames from $o_s$ and
-from $p_\mathrm{last}$, because the device position counted them and the clock did not. The next packet's $g$ of
+record with the flag `TIME_MISMATCH`. The session goes on: when the position ran ahead of the clock, the thread
+subtracts the packet's $N$ frames from $o_s$ and from $p_\mathrm{last}$, because the device position counted them and the
+clock did not. The next packet's $g$ of
 Eq. (4) is then the number of frames the device really lost, and they are written as zeros with a gap record even when
 $g \leq g_\mathrm{tol}$, so that the index stays on the device's clock. A packet whose time stamp the driver marks as
 doubtful is not tested. The rule comes from the loopback tests, in which the built-in microphone delivered 9728 stale
 frames 0.12 ms after the previous packet while its position had advanced by 576 frames. The difference was
 $|576 - 48\,000\ \mathrm{s^{-1}} \times 0.12\ \mathrm{ms}| = |576 - 5.8| = 570$ frames, against
 $\epsilon_\mathrm{tol} = 5\ \mathrm{ms} \times 48\,000\ \mathrm{s^{-1}} = 240$ frames in the tests (Section 18).
+
+**A reference that is off.** The rule compares each packet with the last packet written, so a wrong reference would
+fail every packet after it: a time stamp that is late, or a position that the device reports before its counting has
+settled, makes the elapsed time and the position advance of every later packet disagree by a growing amount. Two
+measures prevent this. The frames of a dropped packet are taken out of $o_s$ and $p_\mathrm{last}$ only when its position
+ran ahead of the clock, $p - p_\mathrm{last} > f_s\,(t - t_\mathrm{last})$, which is the stale buffer above; a packet
+whose clock ran ahead shifts nothing. And the thread keeps the packet it dropped last as a candidate: when the next
+packet fails against the reference but agrees with the candidate within $\epsilon_\mathrm{tol}$, the reference is the
+one that is off. The candidate then becomes the reference, the frames taken out for the dropped run are put back, the
+packet is written, and the frames of the dropped packets become a gap of zeros; the session goes on, and the event
+`EV_TIME_REBASE` (24) records the change. Consecutive stale packets never agree with each other, since their positions
+advance and their time stamps hardly do, so a run of stale buffers is still dropped. The built-in microphone of the
+computer used for Section 30 needed this in exclusive event-driven mode: its first packets advanced by 211 and 13 frames
+in 485 and 475 frames of time, and with the reference shifted after the first of them the rule dropped every later
+packet, by about 7 s and growing; with the candidate it drops two packets at the start, writes about 210 frames
+of zeros in their place, and runs on (Section 30.7).
 
 A packet whose discontinuity flag is set is recorded with the flag even when $g = 0$, because the flag may report a
 glitch that the position does not show. Every count is 64-bit: a $B$-bit count of frames wraps after
@@ -2400,7 +2417,7 @@ $T_q + T_x = 104.0 + 57.8 = 161.8$ ms and $T_\mathrm{loop} = 166.8$ or 164.8 ms;
 20 ms queue, $59.1 + 87.5 = 146.6$ ms and 151.6 or 149.6 ms. Moving the demodulator saves 2.0 ms, which is
 $2.0/134.5 = 1.5$ %, $2.0/166.8 = 1.2$ % and $2.0/151.6 = 1.3$ % of these loops (Figure 38). In shared mode a
 capture packet's fill adds up to one device period that $T_x$ does not hold, at least 4.6 ms on this computer
-(Section 30.7); in exclusive timer-driven mode it adds none.
+(Section 30.7); in exclusive mode, event- or timer-driven, it adds none.
 
 The delay limits how fast a loop can follow. A controller with an integrator in a loop with a pure delay $T_\mathrm{loop}$
 has the phase $-90^\circ - 360^\circ f\, T_\mathrm{loop}$, so for a phase margin $\varphi_m$ its crossover frequency is
@@ -4125,7 +4142,7 @@ the capture thread. The capture packet's time stamp gives the time at which its 
 WASAPI's `IAudioCaptureClient::GetBuffer` defines it, so the coarse $\Delta$ of Table 27, and with it $T_x$, does not
 contain the time that the packet takes to fill. If this holds for the engine's own stamps, the loops of Eq. (41) are
 one capture device period longer than stated there, 10 ms on the measured rows. The live runs of Section 30.7
-settle it by mode: in shared mode at least 4.6 ms of the fill lies outside $T_x$, in exclusive timer-driven mode none.
+settle it by mode: in shared mode at least 4.6 ms of the fill lies outside $T_x$, in exclusive mode none.
 
 On the best measured row of Table 27, exclusive event-driven mode with a 10 ms buffer, $T_q + T_x = 103.5 + 26.0 =
 129.5$ ms, the device period is 10 ms on both sides, and with a margin of 2 ms Eq. (83) gives
@@ -4355,21 +4372,31 @@ time stamps measured in the same run, and the rest, $D/f_s - (T_q + T_x)$.*
 | Shared | 3 | 5856 | 148.8 | 124.4 | 5.9 | 18.6 |
 | Exclusive, timer-driven, buffer 53.3 ms | 1 | 7984 | 192.9 | 154.7 | 31.9 | 6.4 |
 | Exclusive, timer-driven, buffer 53.3 ms | 2 | 8032 | 193.0 | 154.6 | 32.5 | 5.9 |
+| Exclusive, event-driven, buffer 10 ms | 1 | 6171 | 134.6 | 103.7 | 25.0 | 5.9 |
+| Exclusive, event-driven, buffer 10 ms | 2 | 5646 | 137.6 | 103.7 | 26.0 | 7.9 |
 
 The rest is what Eq. (83) adds to $T_q + T_x$: the capture latency $L_c$, the wait for the render pass $T_r$ and the
 margin $T_m$, at their largest over the measuring second. In shared mode it is 18.6 to 23.3 ms, so $L_c + T_r$ is 16.6
 to 21.3 ms; the capture thread's poll (at most 2 ms) and the wait for a render pass (at most one period, 10 ms) give at
 most 12 ms, so at least 4.6 ms of the 10 ms in which a capture packet fills lies outside $T_x$ there, as Section 30.1
-supposed. In exclusive timer-driven mode the rest is 5.9 to 6.4 ms, so $L_c + T_r$ is 3.9 to 4.4 ms, within the two
-polls of 2 ms; the packet's fill lies inside $T_x$ there, and Eq. (83) with a whole device period for $L_c$ is an upper
-bound. Which part of the fill the time stamps leave out therefore depends on the mode, and $D/f_s$, which the engine
-reports once $\Delta$ is measured, is the latency to rely on.
+supposed. In exclusive mode the rest is 5.9 to 6.4 ms timer-driven and 5.9 to 7.9 ms event-driven, so $L_c + T_r$ is
+3.9 to 5.9 ms, less than one device period; the packet's fill lies inside $T_x$ there, and Eq. (83) with a whole device
+period for $L_c$ is an upper bound. Which part of the fill the time stamps leave out therefore depends on the mode, and
+$D/f_s$, which the engine reports once $\Delta$ is measured, is the latency to rely on. On the best measured row of
+Table 27, exclusive event-driven with a 10 ms buffer, $T_q + T_x$ came out at 128.7 and 129.7 ms against the 129.5 ms of
+Table 27, and the pass-through's latency at 134.6 and 137.6 ms, 16 to 19 ms below the 153.5 ms that Eq. (83) gave in
+Table 58 with a whole period for the packet's fill and for the render pass.
 
-Exclusive event-driven mode, the best row of Table 27, could not be measured on this computer: its input dropped every
-packet as a time mismatch (the ingest's rule that a packet's position and time stamp agree within 5 ms), with the two
-apart by about 7 s and growing, and the pass-through then counted every frame as missing and reported the drift, as
-designed. The timer-driven exclusive input with a buffer of 10.7 ms lost about 20 packets a second as gaps; with
-53.3 ms it ran clean. The cable check of Section 30.6, which gives $D$ without the room, waits for the user's cabling.
+Exclusive event-driven mode first failed on this computer for a reason outside the pass-through: the input's first
+packets advanced their positions by 211 and 13 frames in 485 and 475 frames of time, the time rule of Section 4 dropped
+them, and with its reference shifted after the first of them it dropped every later packet as well, with the two apart
+by about 7 s and growing; the pass-through counted every frame as missing and reported the drift, as designed. With the
+rule's reference corrected (Section 4, a reference that is off) the input runs at 48 000 frames a second after two
+packets dropped and about 210 frames of zeros at its start, and the two rows above were measured. In this mode the
+microphone also delivers about 43 copies of a packet a second, 0.2 ms after it, which the repeat rule of Section 4
+drops without a gap. The timer-driven exclusive input with a buffer of 10.7 ms lost about 20 packets a second as gaps;
+with 53.3 ms it ran clean. The cable check of Section 30.6, which gives $D$ without the room, waits for the user's
+cabling.
 
 ## References
 
