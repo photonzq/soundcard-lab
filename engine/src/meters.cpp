@@ -11,7 +11,9 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kF1 = 20.598997, kF2 = 107.65265, kF3 = 737.86223, kF4 = 12194.217;
 constexpr double kTauFast = 0.125, kTauSlow = 1.0;
 
-// The z-plane pole of a real analog pole at s = -2 pi f by the bilinear transform, prewarped to fw when fw > 0.
+// Map the analog pole s = -a through s = c (1 - z^-1)/(1 + z^-1), giving z = (c - a)/(c + a).
+// At digital frequency fw the substitution gives s = i c tan(pi fw/fs), so choosing c = 2 pi fw/tan(pi fw/fs)
+// matches that analog frequency. The default c = 2 fs is the unwarped transform.
 double z_pole(double fs, double f, double fw) {
     const double a = 2.0 * kPi * f;
     double c = 2.0 * fs;
@@ -45,6 +47,8 @@ std::complex<double> response(const MeterBiquad* q, int n, double fs, double f) 
 
 // The A (n = 3) or C (n = 2) weighting as biquads, normalised to 1 at 1 kHz.
 int design(double fs, MeterWeighting w, MeterBiquad* q) {
+    // The analog A and C responses have four and two zeros at s=0 respectively, and both have two zeros
+    // at infinity. The bilinear transform puts them at z=1 (DC) and z=-1 (Nyquist).
     const double p1 = z_pole(fs, kF1, 0.0);
     const double p4 = z_pole(fs, kF4, kF4);
     int n = 0;
@@ -124,6 +128,7 @@ void finish_interval(MeterBank* m) {
 }  // namespace
 
 float meters_level(double ms) {
+    // A full-scale sine has peak 1 and mean-square 1/2, the 0 dBFS reference for these levels.
     return ms > 0.0 ? static_cast<float>(10.0 * std::log10(2.0 * ms)) : kMeterNoLevel;
 }
 
@@ -138,6 +143,8 @@ bool meters_init(MeterBank* m, double fs, uint32_t channels, double interval_s) 
     if (fs <= 0.0 || channels == 0 || channels > kMeterMaxChannels) return false;
     m->fs = fs;
     m->channels = channels;
+    // One exact step of tau dP/dt = x^2 - P with x^2 held for one frame. Leq separately accumulates the
+    // arithmetic mean of x^2 over all recorded frames since reset.
     m->k_fast = 1.0 - std::exp(-1.0 / (fs * kTauFast));
     m->k_slow = 1.0 - std::exp(-1.0 / (fs * kTauSlow));
     for (uint32_t c = 0; c < channels; ++c) {

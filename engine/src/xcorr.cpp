@@ -57,6 +57,8 @@ DelayEstimate estimate_delay_curve(const float* x, uint64_t nx, const float* y, 
     if (best > lo && best < hi) {  // parabola through the peak and its neighbours, on the signed correlation
         double sgn = at(best) < 0 ? -1.0 : 1.0;
         double a = sgn * at(best - 1), b = sgn * at(best), c = sgn * at(best + 1);
+        // For the quadratic through (−1, a), (0, b), (1, c), the linear coefficient is (c-a)/2
+        // and twice the quadratic coefficient is a-2b+c. Setting the derivative to zero gives frac.
         double den = a - 2.0 * b + c;
         if (den < 0.0) frac = 0.5 * (a - c) / den;
     }

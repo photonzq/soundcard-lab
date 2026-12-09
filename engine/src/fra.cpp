@@ -40,6 +40,9 @@ bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs,
         for (size_t k = 0; k < bins; ++k) xmax = std::fmax(xmax, X[2 * k] * X[2 * k] + X[2 * k + 1] * X[2 * k + 1]);
         ok = xmax > 0.0 && std::isfinite(xmax);
         if (ok) {
+            // This solves the per-bin problem min_H |X H - Y|^2 + eps |H|^2. In the noiseless case Y = H_true X,
+            // the result is H_true times |X|^2/(|X|^2 + eps). Weak reference bins shrink toward zero, and the
+            // higher penalty outside the requested band suppresses those bins without a hard frequency cut.
             for (size_t k = 0; k < bins; ++k) {
                 const double fk = static_cast<double>(k) * fs / n_fft;
                 const double eps = (fk >= f_lo && fk <= f_hi) ? 1e-8 * xmax : xmax;
@@ -68,8 +71,9 @@ bool fra_ir_to_response(const double* ir, uint32_t n_fft, int64_t centre, uint32
     double* work = static_cast<double*>(std::malloc(n_out * sizeof(double)));
     bool ok = f && buf && work;
     if (ok) {
-        // Frame centre + j for j in [-pre, post) goes to buf[(j + n_out) mod n_out]: the centre at 0, so its delay is
-        // removed.
+        // Frame centre + j for j in [-pre, post) goes to buf[j mod n_out]. In the DFT this advance multiplies
+        // the gated spectrum by exp(+i omega centre). Zero-padding samples the same gated spectrum more densely
+        // in frequency. The gate length and taper determine the resolution.
         const int64_t len = static_cast<int64_t>(pre) + post;
         for (int64_t m = 0; m < len; ++m) {
             const int64_t j = m - static_cast<int64_t>(pre);
@@ -131,6 +135,9 @@ bool fra_stepped_pair(const float* x, const float* y, uint32_t stride, uint64_t 
     const uint64_t length = frames / segments;
     if (length < 4) return false;
     const DemodRef ref = {0, 0, step, 0.0};
+    // Form the spectral products from matched windows before taking ratios. Each phasor uses the same
+    // oscillator, so its arbitrary reference phase cancels in conj(X) Y. Dividing the three sums by four
+    // would leave H1, H2 and magnitude-squared coherence unchanged.
     double xx = 0.0, yy = 0.0;
     std::complex<double> xy = {};
     for (uint64_t k = 0; k < segments; ++k) {

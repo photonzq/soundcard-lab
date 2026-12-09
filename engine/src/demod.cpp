@@ -34,9 +34,10 @@ void demod_result(const Demod* d, double* amplitude, double* phase_rad) {
         *phase_rad = 0.0;
         return;
     }
-    // x = A sin(phi + theta) = A (sin phi cos theta + cos phi sin theta); over many cycles the weighted means of
-    // sin^2 and cos^2 are 1/2 and that of sin cos is 0, so sum_s = (A/2) cos theta sum_w and sum_c = (A/2) sin theta
-    // sum_w.
+    // For x = A sin(phi + theta), x (sin(phi) + i cos(phi)) = (A/2) [exp(i theta) - exp(-i(2 phi + theta))].
+    // When the Hann window averages the second term away, 2 (sum_s + i sum_c) / sum_w gives A exp(i theta).
+    // The residual image is at twice the tone frequency modulo fs. Near DC or Nyquist it is close to baseband,
+    // so the amplitude and phase can depend on the starting phase even when the window contains many tone cycles.
     *amplitude = 2.0 * std::hypot(d->sum_s, d->sum_c) / d->sum_w;
     *phase_rad = std::atan2(d->sum_c, d->sum_s);
 }
