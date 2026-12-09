@@ -1,0 +1,68 @@
+saved framework_filter_stream problems: 0
+saved framework_filter_ingest problems: 0
+saved framework_filter_reader problems: 0
+saved framework_filter_bode
+saved framework_filter_precision
+saved framework_filter_page
+== Butterworth group delay at dc, tau = 1 / (2 pi fc sin(pi / 2n)), against the realised filter
+  n=4 fc=20000 fs=96000: analog 20.79 us, realised at 10 Hz 17.74 us
+  n=8 fc=20000 fs=96000: analog 40.79 us, realised at 10 Hz 34.79 us
+  n=8 fc=20000 fs=48000: analog 40.79 us, realised at 10 Hz 14.31 us
+== Butterworth noise bandwidth B = fc (pi / 2n) / sin(pi / 2n)
+  n=1: B / fc = 1.5708
+  n=2: B / fc = 1.1107
+  n=4: B / fc = 1.0262
+  n=8: B / fc = 1.0065
+  realised eighth-order 20 kHz low-pass at 96 kHz: B = 20024.0 Hz
+== phase lead of an n-th order Butterworth high-pass far above its corner, (fc / f) / sin(pi / 2n)
+  n=2 fc=1 f=100: approx 0.810 deg, realised 0.810 deg
+  n=4 fc=1 f=100: approx 1.497 deg, realised 1.497 deg
+  n=4 fc=20 f=1000: approx 2.994 deg, realised 2.994 deg
+== phase lag of the 20 kHz eighth-order low-pass at 1 kHz (96 kHz)
+  -12.53 deg
+== settling to -80 dB from the slowest digital pole, t = ln(1e4) / (-fs ln|p|)
+  n=4 fc=20 highpass: digital 0.1915 s, analog ln(1e4)/sigma_min 0.1915 s
+  n=2 fc=1 highpass: digital 2.073 s, analog ln(1e4)/sigma_min 2.073 s
+  n=1 fc=1 highpass: digital 1.466 s, analog ln(1e4)/sigma_min 1.466 s
+  n=8 fc=20000 lowpass: digital 0.000503 s, analog ln(1e4)/sigma_min 0.0003757 s
+== relative pole error of the second-order high-pass at 192 kHz
+  float32 fc=0.01 Hz: error 1, stable False
+  float32 fc=0.1 Hz: error 1, stable False
+  float32 fc=1 Hz: error 0.999, stable False
+  float32 fc=10 Hz: error 0.469, stable True
+  float32 fc=100 Hz: error 0.00497, stable True
+  float32 fc=1e+03 Hz: error 8.58e-06, stable True
+  float32: unstable below 2.51 Hz
+  float64 fc=0.01 Hz: error 0.000294, stable True
+  float64 fc=0.1 Hz: error 1.98e-06, stable True
+  float64 fc=1 Hz: error 1.28e-08, stable True
+  float64 fc=10 Hz: error 2.8e-10, stable True
+  float64 fc=100 Hz: error 3.73e-12, stable True
+  float64 fc=1e+03 Hz: error 8.72e-14, stable True
+  float64: stable over the whole range
+== (omega_c T)^2 at 192 kHz, against the unit roundoff of 32- and 64-bit float
+  fc=0.1 Hz: omega_c T = 3.272e-06, squared 1.071e-11
+  fc=1 Hz: omega_c T = 3.272e-05, squared 1.071e-09
+  fc=10 Hz: omega_c T = 3.272e-04, squared 1.071e-07
+  fc=100 Hz: omega_c T = 3.272e-03, squared 1.071e-05
+  unit roundoff: 32-bit 5.960e-08, 64-bit 1.110e-16
+== roundoff in 64-bit: G = sum of h^2 of 1 / A(z) for the second-order high-pass at 192 kHz, and the
+   bound sigma <= (u / sqrt 3) sqrt(9 G) with all nine operations of one update rounding (states of size 1)
+  fc=0.1: G = 1.009e+16, sigma <= 1.931e-08 (-154.3 dB)
+  fc=1: G = 1.009e+13, sigma <= 6.108e-10 (-184.3 dB)
+  fc=20: G = 1.262e+09, sigma <= 6.832e-12 (-223.3 dB)
+== the coefficient bound of the text, 1.5 u / (omega_c T)^2, at 192 kHz
+  fc=0.01: 32-bit 8.35e+05, 64-bit 0.00156
+  fc=0.1: 32-bit 8.35e+03, 64-bit 1.56e-05
+  fc=1: 32-bit 83.5, 64-bit 1.56e-07
+  fc=100: 32-bit 0.00835, 64-bit 1.56e-11
+== the page sketch's readouts for the applied example (96 kHz)
+   {'f': np.float64(999.1126931508643), 'db': -9.257543678911605e-14, 'deg': -9.525044293330666, 'tau': 4.3188696608987346e-05, 'enbw': 20003.533344268715, 'settle': 0.1915253405027389}
+== the 3 Hz high-pass at 192 kHz with 32-bit coefficients (Figure: precision, panel b)
+  peak 5.27 dB at 8.15 Hz; -3 dB at 5.10 Hz (designed: 3 Hz, no peak)
+== rounding of the filtered ring's 32-bit samples, rms relative to the sample: 2^-24 / sqrt(3)
+  3.441e-08 (-149.3 dB)
+== cost: biquad updates per second for 8 sections, 2 channels at 192 kHz
+  3.072e+06 per second
+  scipy.signal.sosfilt (64-bit, direct form II transposed), 8 sections, 2 channels, 1 s at 192 kHz: best 6.32 ms, 2.06 ns per section update
+total problems: 0

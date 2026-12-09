@@ -2191,6 +2191,79 @@ empties the traces; Save CSV writes every value as a file from the browser, one 
 with the panels in local storage, the values are not. With nothing stored, the plot shows the rms value and
 $L_\mathrm{AF}$ of channel 1.
 
+## 20. The input filter (proposed, not built)
+
+A high-pass and a low-pass filter in the engine, ahead of the measurements, with a page of its own. The reasons, the
+design and the decisions still open are in `framework_plan.md`, Section 27, and its Table 52; the formats below follow
+the proposal there and change with the user's decisions. Nothing here is built yet.
+
+### 20.1 Commands
+
+These codes extend the table of Section 5. The target is the capture stream slot, as for codes 30 to 38.
+
+| Code | Name | Target | Arguments | Results | Effect |
+|---|---|---|---|---|---|
+| 90 | `FILTER_SET` | capture stream slot | `args[0]` high-pass corner (Hz, the −3 dB point), `args[1]` low-pass corner (Hz); `iargs[0]` high-pass type + 256 × order, 0 for off (type 1 Butterworth, 2 Bessel normalised to −3 dB at the corner; order 1 to 8), `iargs[1]` the same for the low-pass, `iargs[2]` channel mask (bit $k$ for channel $k$; 0 for every channel), `iargs[3]` bit 0: preview only | `results[0]`: input index at which the filter starts ($-1$ for a preview), `results[1]`: index at which it has settled (plan, Eq. 64), `results[2]`: noise bandwidth of the cascade (Hz), `results[3]`: settling time (s) | Designs both sides by the prewarped bilinear transform in 64-bit float and publishes their sections in the filter slot (Section 20.3). Unless a preview, the capture thread takes them at its next packet, starting from the steady state of the first frame, and the filtered ring gets a break there. Refused (`result_code` 3, the reason in `reply`) for an unknown type, an order outside 1 to 8, a corner outside the limits (plan, Section 27.4), or a low-pass corner not above the high-pass corner |
+| 91 | `FILTER_OFF` | capture stream slot | `iargs[2]` channel mask (0: every channel) | `results[0]`: input index of the break | Both sides off on those channels; from the break on, the filtered ring copies their raw frames |
+
+### 20.2 The filtered stream
+
+The engine creates the filtered stream mapping when it opens an input, under a fresh name like the lock-in stream's
+(Section 16.2), with the layout of Section 2: the capture stream's `sample_rate`, `channels` and ring capacity, and
+interleaved 32-bit float samples. Filtered frame $n$ is capture frame $n$ after the filter, so the indices, the offset
+$\Delta$ between output and input and every result's `first_index` mean the same in both. The capture thread writes
+each packet's filtered frames right after ingest has written the raw ones. The block records repeat the capture
+stream's, and one more, marked `SESSION_START`, opens each change of the filter (code 90 or 91). With both sides off
+on every channel the ring holds a copy of the raw frames. Readers use the same reader as for a capture stream, and
+the recorder can record it like one. The state record gains the field `filtered_mapping`, the name, which raises the
+layout version.
+
+### 20.3 The filter slot
+
+The results mapping (Section 10) gets a seventh slot, `filter` (slot 6), of kind 7. It is the one slot whose values
+are 64-bit floats, so `buffer_bytes` is 256 plus 8 × `max_channels` × `max_points`: rounded to 32 bits, the
+coefficients would lose the precision that low corners need (plan, Section 27.4). `max_channels` is the stream's
+channel count and `max_points` 112. `first_index` is the index at which the applied filter started, `sample_rate`
+the stream's rate. The engine publishes a result after every accepted code 90 or 91, previews included. Each
+channel's row:
+
+| Columns | Content |
+|---|---|
+| 0 | Flags: bit 0 high-pass on, bit 1 low-pass on, bit 2 the preview differs from the applied filter |
+| 1 to 3 | High-pass type, order and corner (Hz) of the applied filter |
+| 4 to 6 | Low-pass type, order and corner (Hz) of the applied filter |
+| 7, 8 | Sections in use, applied and previewed (0 to 8 each) |
+| 9, 10 | Input index at which the applied filter started, and at which it has settled |
+| 11, 12 | Noise bandwidth (Hz) and settling time (s) of the applied filter |
+| 13 | Generation: the number of applied changes since the input opened |
+| 14 to 15 | 0 |
+| 16 to 63 | The applied sections, 8 rows of $b_0, b_1, b_2, 1, a_1, a_2$ (SciPy's `sos` order), unused rows 0 |
+| 64 to 111 | The previewed sections, in the same order |
+
+### 20.4 Marks in the other results
+
+A scope or spectrum result computed from the filtered ring sets bit 7 of its `flags` (Section 10), so that the
+gateway reads the frames of the waveform measurements (Section 18) from the ring the trace came from, and the page
+marks the plot "filtered". Each applied change writes an event into the event ring, as the generator's changes do
+(Section 15.1), with the channel mask and both sides' settings, so that a recording of the raw ring carries what the
+live readers saw.
+
+### 20.5 The gateway and the page
+
+**Page to gateway**: a message of type `filter` with `action` `set`, `preview` or `off`, and the fields
+`highpass` and `lowpass` (each `on`, `type` (`butterworth` or `bessel`), `order`, `corner_hz`) and `channels` (a
+list of input channels, or absent for every channel); codes 90 and 91. A page sends `preview` at most ten times a
+second while a cursor is dragged.
+
+**Gateway to page**: the state message's field `filter`, from the filter slot: per channel `applied` and `preview`
+(the settings and the sections), `start_index`, `settled_index`, `enbw_hz`, `settle_s`, `generation`, and
+`message`, the engine's reply to the last request. The page computes the response from the sections itself.
+
+**The page** is `/filters`, served from `frontend/web/filters.html` and `filters.js`, with the shared header
+(Section 8.3). The main page's Input panel gains a button "Filters…" that opens it in the window named
+`scm-filters`, and a summary of the filter in force. Whether the header's links list the page too is one of the
+plan's open decisions.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme

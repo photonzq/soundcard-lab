@@ -730,6 +730,7 @@ its cases and the step before which it is needed.
 | Starting the engine | By hand, or started by the interface as a child process | Step 8 |
 | Interface | Decided: one web page, served with the traces by a Python gateway on the engine's computer (`frontend/`, and `notes/framework/interfaces.md`, Sections 8 and 9), instead of a PySide6 window | Step 8 |
 | Names | Python package, engine executable, prefix of mapping and connection names | Step 3 |
+| The input filter | The decisions of Table 52 (Section 27.10) | Before the filter is built |
 
 ## 15. Parameters set in software
 
@@ -3013,6 +3014,403 @@ belongs to its own line of work (interface note, Section 1).
 | A zoom spectrum | An FFT of the lock-in's output stream | About 1.5 % of the output rate is flat and protected; a view of what the demodulator passes |
 | | An engine stage with halving FIR filters to Eq. (54) | Flat to 0.4 $f_\mathrm{out}$ and 100 dB down from 0.6 $f_\mathrm{out}$, with tens of taps per stage |
 
+## 27. A digital filter ahead of the measurements
+
+The frames an interface delivers carry more than the band one wants to measure: a dc offset and drifts below it, hum
+and handling noise at its low end, and the converter's noise and any ultrasonic content above it. A measurement
+analyser therefore limits the band of its input before it measures: the Audio Precision APx515 offers high-pass and
+low-pass "bandwidth limiting filters" ahead of its level and THD+N readings, with the weighting filters cascaded after
+them [D1, pp. 49–50]. The user asked for the same in this program: a digital filter in the engine, applied before the
+measurements; a page of its own, opened by one button on the main page and laid out like the filter wizards of
+commercial instruments; a low-pass and a high-pass; and a plot of the response with the magnitude on log-log axes and
+the phase. This section plans it. Nothing is built until the user has settled the decisions of Section 27.10.
+
+Three kinds of filter act on an input, and the page names them apart. The interface's analog circuits are hardware:
+the Scarlett 2i2's input, for example, is ac-coupled with an equivalent corner of about 3 Hz (Table 46). The
+converter's decimation filter is fixed digital hardware inside the chip; it sets the response near $f_s/2$ and cannot
+be changed. The filter planned here is software that the user sets, and it acts on the frames after both. The
+figures, and every number below, come from `scripts_archive/fig_input_filter.py`, whose printed output is kept in
+`research_records/input_filter_numbers_output.txt`.
+
+### 27.1 Analysers and programs offer high- and low-pass filters, set on a response plot
+
+Table 50 lists four filter designers that were read for this plan: a digital filter instrument with a full design
+wizard, a bench audio analyser, and two of the programs of Section 20.
+
+*Table 50. Filters in an instrument, an audio analyser and two programs.*
+
+| Program or instrument | Shapes | Types | Orders | How a corner is set | Response shown | Other |
+|---|---|---|---|---|---|---|
+| Moku:Pro Digital Filter Box [D2] | low-pass, high-pass, band-pass, band-stop, custom (p. 11) | Butterworth, Chebyshev I and II, elliptic, cascaded first-order, Bessel, Gaussian, Legendre (p. 13) | 2, 4, 6 or 8 for one corner; 2 or 4 for two corners (p. 13) | a cursor dragged on the plot, or the value typed (p. 11) | gain in dB against log frequency, switched to phase; a pole-zero plot (p. 11) | passband ripple 0.1–10 dB, stopband 10–100 dB; when the coefficients cannot be represented exactly, a warning and the achievable response in red beside the ideal one in green (p. 13) |
+| Audio Precision APx515 B Series [D1] | high-pass and low-pass band limits, both at once (p. 49) | dc or ac coupling; Butterworth; elliptic; AES17 low-pass at 20 and 40 kHz (p. 49) | Butterworth: high-pass 4 poles, low-pass 8; elliptic: high-pass 5 poles, low-pass 8 (p. 49) | Butterworth at its −3 dB point, elliptic at its −0.01 dB point, from 10 Hz to 90 kHz (p. 49) | not part of the specifications | noise bandwidth $\approx 1.006\,F_\mathrm{LP}$ for the Butterworth low-pass; ac coupling typically −3 dB at 4.1 Hz with 2 poles; weighting cascaded with both filters; an arbitrary 30-pole input equaliser (pp. 49–50) |
+| SIGVIEW 9.1 [M9] | low-pass, high-pass, band-pass, band-stop (p. 91) | Bessel, Butterworth, Chebyshev (p. 91) | set by the user, with the passband ripple (p. 91) | the band's edges typed in Hz (p. 91) | none in the dialog (p. 91) | a tool from the Signal tools menu, applied to a signal; an option to reset the filter after each processed block (p. 91) |
+| Soundcard Oscilloscope 1.47 [M15] | low-pass, high-pass, band-pass, band-stop (p. 7) | Butterworth (p. 7) | 10 (p. 7) | sliders for each channel, which a Sync box links (p. 7, the manual's Figure 9) | none; the effect is seen on the scope (p. 7) | its controls open in a separate window from a button; closing the window restores the original settings (p. 7) |
+
+The plan takes from each what fits a measurement program. From the analyser: corners defined at −3 dB, a high-pass
+and a low-pass that act together, orders of 4 and 8 for the audio band, and a readout of the noise bandwidth, which an
+rms noise reading needs. From the instrument's wizard: a plot of the realised response with the corners as cursors
+that are dragged or typed, the type's description next to its selector, and a warning when the realised filter
+differs from the design. From the oscilloscope program: the filter's controls in a window of their own while its
+effect shows on the scope. SIGVIEW's option to reset the filter at every block is not taken: a filter on a continuous
+input must run on across blocks, and it starts again only where the input itself breaks (Section 27.5).
+
+### 27.2 The filtered frames go into a ring of their own
+
+Three places for the filter were weighed. In the proposed design, Figure 49, the capture thread filters each packet
+right after ingest has written it to the raw ring, as it already feeds the fast demodulators there (`fast_feed` in
+`engine/src/ingest.cpp`), and writes the result to a second stream mapping, the filtered ring. That ring has the
+layout of every stream mapping (Section 5), the raw ring's sample rate, channels and capacity, and the same indices:
+filtered frame $n$ is raw frame $n$ after the filter. Its block records repeat the raw ring's breaks and add one at
+each change of the filter. A reader takes either ring, through the same reader code, and the raw frames stay
+available. The lock-in stream (Section 22) is already such a derived mapping, so nothing in the readers is new.
+
+![Figure 50](figures/framework_filter_stream.png)
+
+*Figure 49. Proposed: the capture thread filters each packet after ingest and writes a filtered ring beside the raw
+ring, with the same indices and breaks. The scope, the spectrum and the meters read the filtered ring; the recorder,
+the FRA, the lock-in and the feedback read the raw ring unless the user chooses otherwise (Section 27.6). The Filters
+page sends the settings through the gateway and plots the coefficients the engine realised. Drawing:
+`scripts_archive/fig_input_filter.py`.*
+
+The other two places are worse. Filtering inside ingest, before the ring is written (Figure 50), saves the second ring,
+but every reader then loses the raw frames: a recording carries the filter for good, and the FRA and the lock-in
+measure the filter's response along with the device's. A filter inside each reader (Figure 51) keeps the raw ring
+alone, but each copy has its own state and starts again at its own breaks, so the scope, the spectrum and the meters
+would each show the transient of a change at a different time, and the cost grows with the number of readers.
+
+![Figure 51](figures/framework_filter_ingest.png)
+
+*Figure 50. Limited: the filter inside ingest, so that the only ring holds filtered frames.*
+
+![Figure 52](figures/framework_filter_reader.png)
+
+*Figure 51. Rejected: a filter inside each reader, each with its own state and restarts.*
+
+**The capture thread, not the processing thread.** The filter could also run in the processing thread, which reads the
+raw ring every few milliseconds (Sections 22 and 23). A reader there can fall behind and miss frames, which would put
+breaks into the filtered ring that the raw ring does not have, and the FRA and the recorder would then depend on the
+live processing's schedule. In the capture thread the filter sees every frame exactly once. Its cost is small. With both
+filters at order 8 there are $n_\mathrm{sec} = 8$ second-order sections per channel, and with $C = 2$ channels at
+$f_s = 192$ kHz the thread updates $n_\mathrm{sec} C f_s = 8 \times 2 \times 192\,000 = 3.07 \times 10^6$ sections a
+second. SciPy's compiled cascade in 64-bit float, `sosfilt` [D6], took 5.1 to 8.1 ms for one second of such data in
+three runs on this computer (1.7 to 2.6 ns per section update), that is 0.5 to 0.8 % of one core; for a 10 ms packet it
+adds about 80 µs. The engine's loop will be measured in the checks (Section 27.9). The filtered ring of the default
+length of 10 s (`--ring-seconds`) holds $10 \times 192\,000 \times 2 \times 4$ bytes = 15.4 MB.
+
+### 27.3 Two families of filter, orders 1 to 8, with every corner at −3 dB
+
+**Families.** Butterworth, with the flattest passband for its order and a monotonic response [D2, p. 13], is the
+default, and the one an analyser uses for its band limits [D1, p. 49]. Bessel keeps the group delay nearly constant in
+the passband, so a waveform keeps its shape [D2, p. 13] and a step overshoots little; it suits the scope. Its slope
+beyond the corner is gentler. Chebyshev and elliptic filters are steeper for the same order but have ripple; they are
+needed only for a brick-wall low-pass like the AES17 filter, and are left for later (Section 27.10). Both families are
+designed with their corner $f_c$ at the −3 dB point, as the analyser defines its Butterworth corners [D1, p. 49]. For a
+Bessel filter this is SciPy's normalisation `mag` [D4], not the default, which places the midpoint of the phase at
+$f_c$.
+
+**Orders.** One to eight for each side. A first-order high-pass is what a coupling capacitor gives; HP's 35670A
+specifies its ac coupling as less than 3 dB down at 1 Hz (Table 46). The instrument of Table 50 offers only even orders
+[D2, p. 13], but an odd order costs only one first-order section more.
+
+**From the analog prototype to the sections.** The engine designs each filter from its family, order and corner, so
+that one command carries all of it (Section 27.8) and the filter can be designed again when the sample rate changes.
+The analog low-pass prototype with its corner at 1 rad/s has, for a Butterworth filter of order $n$, the poles
+
+$$
+p_k = \exp\!\left(j\pi\,\frac{2k + n - 1}{2n}\right), \qquad k = 1, \dots, n, \tag{55}
+$$
+
+on the left half of the unit circle; a Bessel prototype has the roots of the reverse Bessel polynomial, scaled so that
+its gain is −3 dB at 1 rad/s [D4]. The high-pass prototype is the low-pass one with $s$ replaced by $1/s$. Both are
+mapped to the sampled filter by the bilinear transform with its frequency prewarped to the corner [D3]:
+
+$$
+s = \frac{1}{K}\,\frac{1 - z^{-1}}{1 + z^{-1}}, \qquad K = \tan\frac{\pi f_c}{f_s}, \tag{56}
+$$
+
+with $s$ the prototype's normalised frequency and $z^{-1}$ the delay of one frame. The transform maps the whole
+frequency axis of the prototype onto $0$ to $f_s/2$, and the prewarping makes the prototype's 1 rad/s land exactly on
+$f_c$, so the realised filter is −3 dB at $f_c$ at any sample rate. For the second-order Butterworth high-pass, the
+prototype $s^2/(s^2 + \sqrt{2}\,s + 1)$ becomes, after Eq. (56) and multiplying out,
+
+$$
+H(z) = b_0\,\frac{(1 - z^{-1})^2}{1 + a_1 z^{-1} + a_2 z^{-2}}, \qquad
+b_0 = \frac{1}{1 + \sqrt{2}K + K^2}, \quad a_1 = \frac{2(K^2 - 1)}{1 + \sqrt{2}K + K^2}, \quad
+a_2 = \frac{1 - \sqrt{2}K + K^2}{1 + \sqrt{2}K + K^2}. \tag{57}
+$$
+
+Higher orders are cascades of such sections, one per pair of complex poles and one first-order section for an odd
+order; this is what SciPy's `butter` and `bessel` return with `output="sos"`, against which the engine's design is
+checked. Each section runs in the transposed direct form II [D6],
+
+$$
+y = b_0 x + s_1, \qquad s_1 \leftarrow b_1 x - a_1 y + s_2, \qquad s_2 \leftarrow b_2 x - a_2 y, \tag{58}
+$$
+
+with $x$ the input frame, $y$ the output and $s_1$, $s_2$ the section's two states, as the meters' weighting filters
+already run (`engine/src/meters.h`).
+
+**What the page will plot.** Figure 52 shows the audio band of the analyser's Butterworth filters, a fourth-order
+high-pass at 20 Hz and an eighth-order low-pass at 20 kHz [D1, p. 49], at 96 kHz, beside the same corners and orders
+in the Bessel family. The magnitude is in dB against log frequency, the log-log view the user asked for; the phase is
+unwrapped and referred to the passband (within ±180° at 1 kHz), so it starts at +360° below the high-pass corner,
+where four poles have each turned it by 90°, and falls through 0° in the passband. The Bessel filters are gentler
+beyond their corners. The low-pass alone delays the passband by 21.6 µs as a Bessel filter and by 34.8 µs as a
+Butterworth filter; the Butterworth delay rises to 99 µs at the corner, the Bessel delay to 71 µs only above it, at
+32 kHz. SciPy warns that a Bessel filter made by the bilinear transform keeps its phase only
+approximately, below about $f_s/4$ [D4]; at 96 kHz that is 24 kHz, above this low-pass corner.
+
+![Figure 53](figures/framework_filter_bode.png)
+
+*Figure 52. An example of the Filters page's plot: a fourth-order high-pass at 20 Hz and an eighth-order low-pass at
+20 kHz, Butterworth and Bessel, sampled at 96 kHz. (a) Gain against log frequency, with a line at −3 dB. (b) Phase,
+unwrapped and referred to the passband. (c) Group delay. The dotted lines mark the corners. Drawing and numbers:
+`scripts_archive/fig_input_filter.py`.*
+
+**The delay and the phase a reader sees.** Three numbers follow from the poles and go into the page's readouts. The
+first is the group delay in the passband. The phase of an all-pole low-pass $\prod_k 1/(s - p_k)$ at $s = j\omega$ is
+$-\sum_k \arg(j\omega - p_k)$; with $p_k = -\sigma_k + j\omega_k$ on the unit circle its slope at $\omega = 0$ is
+$-\sum_k \sigma_k$, and for the Butterworth poles of Eq. (55)
+$\sum_k \sigma_k = \sum_k \sin\frac{(2k-1)\pi}{2n} = 1/\sin\frac{\pi}{2n}$. Scaled to the corner $\omega_c = 2\pi f_c$,
+and multiplied by the slope of the bilinear transform's frequency map at dc, $(\pi f_c/f_s)/K$ from Eq. (56), the group
+delay at low frequencies is
+
+$$
+\tau_\mathrm{d} = \frac{1}{2\pi f_c \sin(\pi/2n)} \cdot \frac{\pi f_c / f_s}{\tan(\pi f_c / f_s)}. \tag{59}
+$$
+
+For the eighth-order low-pass at $f_c = 20$ kHz the first factor is $1/(2\pi \times 20\,000 \times 0.19509) = 40.79$ µs,
+the analog filter's delay; the second is $0.6545/0.7673 = 0.853$ at 96 kHz and $1.309/3.732 = 0.351$ at 48 kHz, so
+$\tau_\mathrm{d} = 34.79$ µs and 14.31 µs, the values of the realised filters. A frequency $f$ well inside the passband
+is therefore delayed by the phase $-2\pi f \tau_\mathrm{d}$: at 1 kHz,
+$-2\pi \times 1000 \times 34.79\ \mu\mathrm{s} = -0.2186$ rad $= -12.52°$ (realised: $-12.53°$). The second number is
+the phase lead of a high-pass well above its corner. Its response is the low-pass prototype's at $\omega_c/\omega$,
+conjugated, so
+
+$$
+\varphi_\mathrm{HP}(f) \approx \frac{f_c / f}{\sin(\pi/2n)}\ \mathrm{rad} \quad (f \gg f_c). \tag{60}
+$$
+
+A second-order high-pass at 1 Hz leads at 100 Hz by $0.01/0.7071 = 0.01414$ rad $= 0.81°$; a fourth-order one at
+20 Hz leads at 1 kHz by $0.02/0.3827 = 0.05226$ rad $= 2.99°$, both equal to the realised filters. Together, the
+audio band of Figure 52 turns a 1 kHz tone by $2.99° - 12.53° = -9.5°$ and delays it by 43 µs. The third number is the
+noise bandwidth $B$, the width of the rectangle with the passband gain that passes the same white-noise power. For
+the Butterworth low-pass, with $\int_0^\infty \mathrm{d}x/(1 + x^{2n}) = (\pi/2n)/\sin(\pi/2n)$,
+
+$$
+B = f_c\,\frac{\pi/2n}{\sin(\pi/2n)}, \tag{61}
+$$
+
+which is $1.5708 f_c$, $1.1107 f_c$, $1.0262 f_c$ and $1.0065 f_c$ for $n$ = 1, 2, 4 and 8. The last equals the
+analyser's specification for its 8-pole Butterworth low-pass, $\approx 1.006\,F_\mathrm{LP}$ [D1, p. 49]. The
+realised eighth-order filter at 20 kHz and 96 kHz has $B = 20\,024$ Hz, $1.0012 f_c$, slightly narrower because the
+bilinear transform steepens it near $f_s/2$; the page computes $B$ from the realised response, as the integral of
+$|H|^2$ from 0 to $f_s/2$.
+
+### 27.4 The coefficients and the states must be 64-bit
+
+The ring holds 32-bit floats (Section 6), but the filter cannot compute in 32 bits when a corner is low. At $z = 1$,
+the denominator of Eq. (57) is
+
+$$
+A(1) = 1 + a_1 + a_2 = \frac{4K^2}{1 + \sqrt{2}K + K^2} \approx \left(\frac{2\pi f_c}{f_s}\right)^2, \tag{62}
+$$
+
+a small number made of coefficients near $-2$ and $+1$. Rounding each coefficient to a float with unit roundoff $u$
+changes $a_1$ by up to $2u$ and $a_2$ by up to $u$, so $A(1)$ changes by up to $3u$, a relative error of
+$3u/(2\pi f_c/f_s)^2$. The poles' distance from $z = 1$, which sets the corner, goes as $\sqrt{A(1)}$, so its relative
+error is about half of that, $1.5u/(2\pi f_c/f_s)^2$. At $f_s = 192$ kHz and $f_c = 1$ Hz,
+$(2\pi f_c/f_s)^2 = (3.272 \times 10^{-5})^2 = 1.071 \times 10^{-9}$. With 32-bit coefficients,
+$u = 5.96 \times 10^{-8}$ and the bound is $1.5 \times 5.96 \times 10^{-8}/1.071 \times 10^{-9} = 83$: the poles can
+be anywhere, and the filter may be unstable. With 64-bit coefficients, $u = 1.11 \times 10^{-16}$ and the bound is
+$1.6 \times 10^{-7}$.
+
+Figure 53 (a) computes the error exactly, with the coefficients of Eq. (57) and their poles in 60-digit arithmetic, so
+that only the rounding is measured. With 32-bit coefficients the second-order high-pass at 192 kHz is unstable below
+2.5 Hz, wrong by 47 % at 10 Hz and by 0.5 % at 100 Hz. With 64-bit coefficients the pole is off by $1.3 \times 10^{-8}$
+at 1 Hz, $2.0 \times 10^{-6}$ at 0.1 Hz and $2.9 \times 10^{-4}$ at 0.01 Hz, each below its bound. Panel (b) shows what
+the 32-bit filter does at a 3 Hz corner: a peak of 5.3 dB at 8.2 Hz and its −3 dB point at 5.1 Hz. This is the
+coefficient quantisation that the instrument of Table 50 warns about [D2, p. 13]. Here, 64-bit coefficients remove it
+down to 0.1 Hz at every common sample rate.
+
+![Figure 54](figures/framework_filter_precision.png)
+
+*Figure 53. (a) Relative error of the realised pole of a second-order Butterworth high-pass at 192 kHz against its
+corner, with the coefficients rounded to 32-bit and to 64-bit float; crosses mark corners where the 32-bit filter is
+unstable. (b) The response of the filter at a 3 Hz corner, as designed and with 32-bit coefficients. Computed in
+60-digit arithmetic: `scripts_archive/fig_input_filter.py`.*
+
+**The states as well.** Each operation of Eq. (58) rounds, and the error stays in the states and passes through the
+recursion $1/A(z)$. Its power gain $G$ is that of a second-order autoregression: solving the Yule–Walker equations of
+$y[n] = e[n] - a_1 y[n-1] - a_2 y[n-2]$ for the variance of $y$ with $e$ of unit variance gives
+
+$$
+G = \frac{1 + a_2}{(1 - a_2)\left[(1 + a_2)^2 - a_1^2\right]}. \tag{63}
+$$
+
+With nine rounded operations per section and frame, each with an rms error of $u|s|/\sqrt{3}$ for states of size $|s|$,
+the rms error at the output is at most $\sigma = (u|s|/\sqrt{3})\sqrt{9G}$. For the high-pass at 0.1 Hz and 192 kHz,
+$G = 1.01 \times 10^{16}$ and, in 64 bits with $|s| = 1$,
+$\sigma \le 1.11 \times 10^{-16} \times \sqrt{3} \times 1.005 \times 10^{8} = 1.9 \times 10^{-8}$, that is −154 dB below
+full scale; at 1 Hz it is −184 dB. Writing the output to the 32-bit ring rounds it by
+$2^{-24}/\sqrt{3} = 3.4 \times 10^{-8}$ of each sample, −149 dB. So in 64 bits the filter adds less error than the
+ring's own format, for corners from 0.1 Hz up, and the engine computes coefficients and states in 64 bits.
+
+**Limits on the corners.** The high-pass corner has a lower limit from Figure 53 (a), and the low-pass corner an
+upper one below $f_s/2$, where the bilinear transform compresses the response and the converter's own filter acts
+too; both limits are the user's choice (Section 27.10). The engine refuses a setting outside them and says why; the
+page shows the reason under the plot.
+
+### 27.5 A change of the filter is a break
+
+The states of a running filter belong to its coefficients. When the user applies new settings, the capture thread
+takes the new sections at the next packet boundary, from a double buffer that the command's thread fills without a
+lock, and the filtered ring gets a break at that frame. Every reader of the filtered ring already starts its averages
+and phase-sensitive processing again at a break (Section 10), which the block records mark (Tables 5 and 6), so a
+change is handled like a gap. The same happens at
+every break of the raw ring: after a gap or a new session the filter starts again, since filtering the zeros that fill
+a gap would only add a transient.
+
+**Starting without a step.** A filter started from zero states turns a dc offset of the input into a step: a
+high-pass then rings out from the full offset. The filter therefore starts from the states that its steady response
+to the first frame would have, the initial condition that SciPy's `sosfilt_zi` computes [D5]: a high-pass then starts
+at zero output for a constant input, and a low-pass at the input's value. What remains is the transient of the
+signal's alternating part, which decays as the slowest pole does. With $p_\mathrm{max}$ the largest pole modulus of
+the realised filter, the time to decay by 80 dB is
+
+$$
+t_\mathrm{s} = \frac{\ln 10^4}{-f_s \ln |p_\mathrm{max}|} \approx \frac{\ln 10^4}{2\pi f_c \sin(\pi/2n)}, \tag{64}
+$$
+
+the second form for a Butterworth high-pass, whose slowest poles have the real part $-2\pi f_c \sin(\pi/2n)$. A
+fourth-order high-pass at 20 Hz settles in $9.21/(125.7 \times 0.3827) = 0.19$ s, a second-order one at 1 Hz in
+$9.21/(6.283 \times 0.7071) = 2.07$ s and a first-order one at 1 Hz in 1.47 s; the eighth-order low-pass at 20 kHz
+and 96 kHz settles in 0.50 ms. The engine publishes the index at which the new filter has settled, $t_\mathrm{s} f_s$
+frames after the break. Whether the averaging readers (the spectrum, the meters' Leq, the lock-in's statistics) wait
+for it, or start at the break and include the transient, is a decision for the user (Section 27.10). The scope shows
+the transient in any case.
+
+### 27.6 Which readers take the filtered ring
+
+The filter serves the readers that show or measure the signal itself. The readers that measure at one known
+frequency gain nothing from it, since their own filters are narrower, and would have to undo its phase. Table 51
+proposes a default for each reader; each default is open to the user's choice. A reader of the filtered ring is
+marked as one wherever its result is shown.
+
+*Table 51. The ring each reader takes, as proposed.*
+
+| Reader | Ring | Why | What the filter does to its result |
+|---|---|---|---|
+| Scope, and the gateway's waveform measurements (interfaces, Section 18) | filtered | shows the band the user chose | a frequency in the passband is delayed by $\tau_\mathrm{d}$ (Eq. 59); the gateway reads the trace's frames from the ring the trace came from |
+| Spectrum and spectrogram | filtered | the floor outside the band falls away | the spectrum is shaped by $\lvert H\rvert^2$; a level read outside the passband is the level after the filter |
+| Meters (Section 23) | filtered | a level over a known band, as from an analyser's band limits [D1, p. 49] | the noise bandwidth of Eq. (61) sets the band of an rms noise reading; the A and C weightings follow the filter, as on the analyser [D1, p. 50] |
+| Lock-in | raw; filtered on request, with $X + jY$ divided by $H(f_\mathrm{ref})$ | its low-pass filters already reject everything away from $f_\mathrm{ref}$ | on the filtered ring, $X + jY$ is multiplied by $H(f_\mathrm{ref})$: the lead of Eq. (60) and the lag $-2\pi f_\mathrm{ref}\tau_\mathrm{d}$; the correction is exact, since $H$ is known |
+| Fast demodulators and the controller (Section 24) | raw | the filter's delay would add to the loop's | none |
+| FRA | raw; filtered on request, divided by $H(f)$ | its correlation at the stimulus frequency already rejects the rest | with two inputs and the same filter on both, $H$ cancels in their ratio; with one input against the output, the result is divided by $H(f)$ |
+| Offset between output and input (Section 24.5) | raw | the correlation of the two rings would otherwise include the group delay | none |
+| Recorder | raw; filtered on request | a recording keeps what the converter gave | none; each change of the filter goes into the event ring, so the same filter can be applied to the recording later |
+
+### 27.7 The Filters page
+
+Figure 54 sketches the page. A button "Filters…" in the main page's Input panel opens it, in the window named
+`scm-filters`, the way the header's links open the other pages in their own windows (`frontend/web/index.html`). The
+Input panel's summary line then states the filter in force, for example "Filtered: high-pass 20 Hz, low-pass 20 kHz",
+and the scope's and the spectrum's headings say "filtered" while they read the filtered ring.
+
+![Figure 54](figures/framework_filter_page.png)
+
+*Figure 54. A sketch of the Filters page: the high-pass and the low-pass on the left, each with its type, order and
+corner; the channels, a preset and the buttons below them; the response on the right, the applied filter solid and the
+edited one dashed, with the corners as cursors that are dragged; the readouts at the bottom. The numbers in the
+readout line are those of the applied filter, computed in `scripts_archive/fig_input_filter.py`.*
+
+**The settings.** Each side, high-pass and low-pass, has a box to switch it on, its type with a one-line description
+behind an information icon (interfaces, Section 9.3), its order from 1 to 8 and its corner in Hz. A corner is typed or
+set by dragging its cursor on the plot, as in the instrument's wizard [D2, p. 11]. A box "The same filter on every
+channel" is ticked by default, which keeps the two inputs of a ratio matched; without it, a channel selector edits one
+channel at a time. Presets fill the settings in; three are proposed: ac coupling at 1 Hz, first order, at the corner of
+HP's analysers (Table 46); ac coupling at 4.1 Hz, second order, like the APx515's [D1, p. 49]; and the audio band of
+Figure 52.
+
+**The plot.** The magnitude in dB against log frequency, with the phase below it on the same frequency axis, both
+always visible (the instrument switches between them [D2, p. 11]); the group delay as a third plot on request; the
+phase unwrapped and referred to the passband, or wrapped to ±180° on request. The frequency axis runs from 1 Hz, or a
+tenth of the high-pass corner if that is lower, to $f_s/2$. The page computes the response itself from the sections
+the engine published, at about 600 log-spaced frequencies, so the plot is the realised filter, not its prototype. A
+hover readout gives the frequency, gain, phase and group delay under the pointer.
+
+**Preview and Apply.** Editing a setting or dragging a cursor asks the engine for a preview: it designs the filter,
+publishes its sections and leaves the running filter alone, at most ten times a second while a cursor moves. The
+preview is drawn dashed over the applied filter. Apply makes it the running filter (a break, Section 27.5), Revert
+returns the settings to the applied ones, and All off switches both sides off. The line under the plot says when the
+preview differs from the applied filter, and that Apply starts every average again.
+
+**The readouts.** For the applied filter: the gain, phase and group delay at the cursor; the noise bandwidth (Eq. 61,
+computed from the realised response); and the settling time of Eq. (64). A setting outside the limits of Section 27.4
+shows the engine's reason in their place.
+
+### 27.8 The commands, the slot and the page's messages
+
+`interfaces.md`, Section 20, lists the proposed formats; in short:
+
+- **Command 90, `FILTER_SET`.** Each side's type and order, its corner and the channels it applies to, with a flag
+  for a preview that is designed and published but not applied. The engine replies with the frame index at which
+  the new filter starts, the index at which it has settled and the noise bandwidth.
+- **Command 91, `FILTER_OFF`.** Both sides off for the channels named. The filtered ring then copies the raw frames,
+  after a break, so that its readers keep running.
+- **The filtered stream mapping.** It has the layout of Section 5, with its name in the state record; its block
+  records repeat the raw ring's and add a break at each change.
+- **Result slot 6, `filter`.** For each channel: the settings, the applied and the previewed sections as 64-bit
+  floats (32-bit values would lose exactly what Section 27.4 keeps), the start and settled indices, and a
+  generation count.
+- **A flag in the scope's and the spectrum's results**, saying that they come from the filtered ring.
+- **An event in the event ring** for each applied change, for the recorder.
+- **In the gateway:** the field `filter` in the state message, a request to set, preview or switch off, and the
+  page `/filters`.
+
+### 27.9 Checks against SciPy and through the engine
+
+Each is a plain check that prints the value, the reference, the error and the tolerance (Section 12):
+
+1. The engine's sections against SciPy's `butter` and `bessel` (`norm="mag"`) with `output="sos"`, for both families,
+   orders 1 to 8, corners across the allowed range, at 44.1, 48, 96 and 192 kHz: the responses agree within
+   $10^{-9}$ dB in the passband.
+2. The response measured through the engine: the synthetic source's noise through the filter stage; the ratio of the
+   filtered ring's cross-spectrum with the raw ring to the raw ring's spectrum, against $H$ from the published
+   sections, within the estimator's scatter.
+3. A start without a step: a constant input at half of full scale; the high-pass output's first frames stay within
+   $10^{-9}$ of zero.
+4. Breaks: a gap in the raw ring gives a break at the same index in the filtered ring; a change gives a break at the
+   index that `FILTER_SET` returned.
+5. Precision: the 0.1 Hz high-pass at 192 kHz, realised by the engine, has its pole within $10^{-5}$ of the design
+   (Figure 53 (a)).
+6. Cost: the capture thread's time per packet from the block log, with both filters at order 8, against the packet
+   period.
+7. The page, in a headless browser: the plotted response at a few frequencies against the engine's sections, and the
+   preview, Apply, Revert and All off sequence.
+
+### 27.10 Decisions the user makes before the build
+
+*Table 52. The decisions of the input filter, with the proposal of this section.*
+
+| Decision | Cases | Proposed here |
+|---|---|---|
+| Where the filter runs | A filtered ring beside the raw ring (Figure 49); inside ingest, with no raw ring (Figure 50) | The filtered ring |
+| Which readers take the filtered ring | Table 51 | Scope, spectrum, spectrogram, meters and the gateway's measurements; the lock-in, FRA, feedback, offset and recorder raw, the lock-in, FRA and recorder with a choice |
+| Families in the first build | Butterworth and Bessel; also Chebyshev I and elliptic, with a ripple setting and a gain cursor, for a brick-wall low-pass such as AES17's | Butterworth and Bessel |
+| Orders | 1 to 8; or even orders only, as the instrument of Table 50 | 1 to 8 |
+| Channels | One filter for all channels; or each channel its own | One for all by default, each its own on request |
+| When a change takes effect | On Apply, with a preview while editing; or at once while a cursor moves | On Apply |
+| The averaging readers after a change | Start at the break, transient included; or wait for the settled index of Eq. (64) | Open |
+| Lowest high-pass corner | 0.01 Hz (pole error $2.9 \times 10^{-4}$ at 192 kHz); 0.1 Hz ($2.0 \times 10^{-6}$) | Open |
+| Highest low-pass corner | $0.40 f_s$, $0.45 f_s$ or $0.49 f_s$ | Open |
+| How the page is reached | The button in the Input panel only; or also a link in the header | Open |
+| Presets | The three of Section 27.7, others, or none | The three |
+
+The order of work, once these are settled: the filter stage, the filtered ring, the two commands and the slot in
+the engine, with checks 1 and 3 to 6; the readers' choice of ring; the gateway's messages; the Filters page and the
+button and marks on the main page, with check 7.
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -3167,3 +3565,19 @@ belongs to its own line of work (interface note, Section 1).
   During 2015", 16 February 2016. https://www.digitizationguidelines.gov/audio-visual/documents/ADC-report_20160216.pdf
 - [A11] IEC 61672-1:2013, Electroacoustics — Sound level meters — Part 1: Specifications, Table 3 and Annex E (the
   standard's text was not read).
+- [D1] Audio Precision, APx515 B Series Audio Analyzer, Installation and Specifications (PDF of 1 April 2025),
+  Analog I/O Specifications, pp. 49–50: bandwidth limiting filters, weighting, input equalisation. Read from the
+  Internet Archive capture of 6 April 2026.
+  https://www.ap.com/fileadmin-ap/technical-library/APx515_B_Series_Installation_and_Specifications.pdf
+- [D2] Liquid Instruments, Moku:Pro Digital Filter Box User Manual, 2023, pp. 11 (the detailed filter interface) and
+  13 (filter types, orders, ripple and coefficient quantisation). Distributor's copy:
+  https://photonics.laser2000.co.uk/wp-content/uploads/2022/10/Digital-Filter-Box-Usermanual-MokuPro.pdf
+- [D3] R. Bristow-Johnson, Audio EQ Cookbook, ed. R. Toy, W3C Working Group Note, 8 June 2021: the bilinear
+  transform with compensation for frequency warping. https://www.w3.org/TR/2021/NOTE-audio-eq-cookbook-20210608/
+- [D4] SciPy 1.18, scipy.signal.bessel: the normalisation `mag` (gain −3 dB at the critical frequency), and the note
+  that the bilinear transform keeps the phase only approximately below about $f_s/4$.
+  https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.bessel.html
+- [D5] SciPy 1.18, scipy.signal.sosfilt_zi: initial conditions for the steady state of the step response.
+  https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfilt_zi.html
+- [D6] SciPy 1.18, scipy.signal.sosfilt: a series of second-order sections in the transposed direct form II.
+  https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfilt.html
