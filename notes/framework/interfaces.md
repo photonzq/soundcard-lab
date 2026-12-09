@@ -405,7 +405,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone` or `mls`), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
 | `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `out_scope`, `out_spectrum`, `lockin` and `meters` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
-| `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the recording starts), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`), `default_dir` |
+| `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the recording starts), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message`, `level` |
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
@@ -573,6 +573,7 @@ The HTTP routes, all answering 404 for a name that is not there:
 | `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with ten named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, the names of the FRA page's Export CSV), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for, `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links |
 | `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
 | `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
+| `GET /api/h5/NAME_STREAM.json` | A finished recording's stream as HDF5 (Section 15.5), exported beside the recording first if it has not been |
 | `GET /api/wav/NAME_STREAM.json` | A finished recording's stream as WAV (RF64 past 4 GB), exported beside the recording first if it has not been |
 | `POST /api/snapshot` | Takes a snapshot, as the `files` message's `snapshot` |
 
@@ -1524,6 +1525,62 @@ killed.
 is what `record.py --stop PID` does), a file `DIR/NAME.stop`, Ctrl+C in its console, or ending the process (the files
 then lack the final sidecar). The recorder ends a stream's recording by itself when the engine stops or when the
 stream is reopened.
+
+**Length, buffers and space.** A recording has no length limit of its own: without `--seconds` it runs until it is
+stopped, and its memory does not grow with its length, because the recorder writes what it copies. Two buffers lie in
+the path, and they decide only how long a stall may last before frames are lost:
+
+1. The engine's ring holds the newest $T_\mathrm{ring}$ of the stream (10 s by default, the engine's `--ring-seconds`).
+   The recorder copies the new frames every 30 ms (`--poll-ms`), so the ring has to bridge only the time between two
+   copies. It takes $4\,n f_s T_\mathrm{ring}$ bytes for $n$ channels at the sample rate $f_s$, for a stereo stream at
+   48 kHz $4 \times 2 \times 48\,000 \times 10 = 3.84$ MB, the same however long the recording.
+2. The recorder's queue, between the copy and the thread that writes to disk, holds at most $T_q = 60$ s
+   (`--queue-seconds`), $4 \times 2 \times 48\,000 \times 60 = 23$ MB for the same stream. It fills only while the disk
+   does not keep up; the Record panel shows how much of it is in use.
+
+A disk that stalls is bridged for about $T_q + T_\mathrm{ring} - K/f_s - 0.1$ s, with $K$ the largest write of the
+stream (the recorder keeps a tenth of a second of margin in the ring): some 70 s with the defaults. A recorder that
+stalls itself, such as a frozen process, is bridged only by the ring. Frames lost beyond that are written as zeros
+and listed in the sidecar's `missed`, so the recording's time line never shifts. A recording also ends by itself when
+the engine stops or the stream is reopened (`ended` in its sidecar).
+
+What bounds a recording is the disk. The streams chosen write
+
+$$R = \sum_s \left(4\,n_s f_s + 32 \times 100\right)\ \mathrm{B/s},$$
+
+4-byte samples of the $n_s$ channels of stream $s$ at its rate $f_s$, and a 32-byte block record per packet, taken as
+one every 10 ms. For one stereo stream at 48 kHz, $R = 4 \times 2 \times 48\,000 + 3200 = 387\,200$ B/s, 1.39 GB per
+hour; the input and the output together write twice that. The WAV export holds at most $2^{32}$ bytes of samples, so
+for longer recordings it writes RF64 instead, after
+
+$$T_\mathrm{WAV} = \frac{2^{32}\ \mathrm{B}}{4\,n f_s} = \frac{4\,294\,967\,296}{4 \times 2 \times 48\,000}\ \mathrm{s} = 11\,185\ \mathrm{s}
+\approx 3.1\ \mathrm{h}$$
+
+for a stereo stream at 48 kHz (1.55 h at 96 kHz, 47 min at 192 kHz).
+
+**Before a start.** The gateway (`frontend/scm_client/recordings.py`) estimates, for the streams chosen, $R$ from their
+rates and channels in the engine's state, reads the free space $F$ of the folder's disk, and the Record panel shows
+$R$, $F$ and $F/R$, how long the space lasts; with a length or a size limit, also the recording's size $R\,T$. A size
+limit $S$ (in GB of $10^9$ bytes) becomes the length
+
+$$T = \min\left(T_\mathrm{set},\ \frac{S}{R}\right),$$
+
+passed to the recorder as `--seconds`, so that it stops by itself and ends `complete`; for example $S = 1$ GB at
+$R = 387\,200$ B/s gives $T = 10^9 / 387\,200 = 2583$ s, 43 min. The limit counts the samples and the block records;
+the sidecar, the log and the status file add a few kilobytes. A recording with a length or a limit whose size, twice
+that when an export is chosen, exceeds $F$ is not started, and the panel says how much it would need. A recording
+without either starts, and the estimate says how long the space lasts.
+
+**Formats.** The recorder always writes the raw files: the 32-bit float samples as they came (`.f32`), the block
+records and the sidecar. Nothing is converted while recording, so a recording that is cut off is still readable with
+its exact indices. When a recording started from the page ends, the gateway exports it if that was chosen at its
+start, while the gateway runs: as WAV, 32-bit float (`WAVE_FORMAT_IEEE_FLOAT`, RF64 past $2^{32}$ bytes;
+`recorder/export.py`), or as HDF5 (`scm_client.datafiles.export_hdf5`): the dataset `samples` (frames × channels,
+float32, full scale = 1, with the attributes `sample_rate`, `first_index` and `unit`), `blocks` (the block records,
+with the fields `first_index`, `device_position`, `qpc_100ns`, `frames`, `flags`), `missed` (first index and frames of
+each span filled with zeros), and the sidecar as the root's attribute `sidecar_json`. The HDF5 file is written under
+`.h5.tmp` and renamed when complete. Without a running gateway, or for a recording started elsewhere, the Files page's
+WAV and HDF5 links export when they are used. Either export needs as much space again as the samples.
 
 **The gateway and the page** (their owner, Section 1). The Record panel on the Files page (`frontend/web/record.js`,
 Section 8.2)

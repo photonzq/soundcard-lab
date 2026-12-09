@@ -175,6 +175,17 @@ async def run(tmp):
         check("its data chunk holds the frames (bytes)", struct.unpack_from("<I", wav, wav.find(b"data") + 4)[0],
               rec.nbytes, 0)
         check("the export is left beside the recording (1 = yes)", float((tmp / "take-1_input.wav").exists()), 1.0, 0)
+        r = await client.get("/api/h5/take-1_input.json")
+        check("HDF5 of the recording, exported on the way (HTTP status)", r.status, 200, 0)
+        import h5py
+        with h5py.File(io.BytesIO(await r.read()), "r") as f:
+            check("HDF5: the samples equal the recording's (largest difference)",
+                  float(np.max(np.abs(f["samples"][()] - rec))), 0.0, 0)
+            check("HDF5: the block records (two in the 64-byte file)", len(f["blocks"]), 2, 0)
+            check("HDF5: the sidecar is kept (1 = its frame count)",
+                  float(json.loads(f.attrs["sidecar_json"])["frames"] == len(rec)), 1.0, 0)
+        lst = await (await client.get("/api/files")).json()
+        check("the listing marks the HDF5 file as there (1 = yes)", float(lst["recordings"][0]["streams"][0]["h5"]), 1.0, 0)
         # the listing says the WAV is complete, so that the page links it as a plain download (usability review 5.5)
         st = [s for r in DF.listing(tmp)["recordings"] for s in r["streams"] if s["sidecar"] == "take-1_input.json"]
         check("the listing reports the exported WAV as complete (1 = yes)", float(bool(st) and st[0]["wav"]), 1.0, 0)

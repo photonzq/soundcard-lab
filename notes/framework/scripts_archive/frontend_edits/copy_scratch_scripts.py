@@ -13,7 +13,9 @@ NAMES = ["debug_gateway.py", "debug_hold.py", "edit_91.py", "edit_app.py", "edit
          "edit_interfaces_generator.py", "edit_layout.py", "edit_pagecheck2.py", "edit_pagecheck3.py",
          "edit_processing.py", "edit_readme3.py", "edit_readme_generator.py", "edit_results_check.py", "edit_sender.py",
          "vsbuild.cmd", "render_record_panel.py", "edit_docs_record.py",
-         "render_files_page.py", "edit_docs_files.py"]
+         "render_files_page.py", "edit_docs_files.py",
+         "edit_recordings_limits.py", "edit_gateway_record_limits.py", "edit_pages_record_limits.py",
+         "edit_docs_record_limits.py", "edit_checks_record_limits.py"]
 
 
 def variants(path):

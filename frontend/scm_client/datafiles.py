@@ -29,7 +29,7 @@ except ImportError:  # HDF5 is offered only where h5py is installed
     h5py = None
 
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
-STREAM_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)_(?P<stream>input|output)\.(?P<ext>f32|blocks|json|wav)$")
+STREAM_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)_(?P<stream>input|output)\.(?P<ext>f32|blocks|json|wav|h5)$")
 SIDE_RE = re.compile(r"^(?P<name>[A-Za-z0-9._-]+)\.(?P<ext>log|status\.json|stop)$")
 HISTORY = 20  # snapshots kept in memory
 # The lock-in history kept for download: a length in seconds that the lock-in page sets (proposed by its owner; the
@@ -90,7 +90,9 @@ def listing(folder, running_names=()):
                 n_samples = samples.stat().st_size if samples.is_file() else 0
                 wst = wav.stat() if wav.is_file() else None
                 current = wst is not None and wst.st_mtime >= st.st_mtime
+                h5 = samples.with_suffix(".h5")  # written under another name and renamed when complete
                 r["streams"][m["stream"]] = {
+                    "h5": h5.is_file() and h5.stat().st_mtime >= st.st_mtime,
                     "wav": current and wst.st_size >= n_samples + 58,
                     "wav_done": min(wst.st_size / n_samples, 1.0) if current and n_samples else None,
                     "stream": m["stream"], "sidecar": p.name, "phase": side.get("phase"),
@@ -277,6 +279,46 @@ def write_snapshot(folder, snap, formats=("csv", "hdf5")):
     if "hdf5" in formats and h5py is not None:
         write_hdf5(d / "snapshot.h5", snap)
     return d
+
+
+# ---- a recording as HDF5 --------------------------------------------------------------------------------------------
+
+# The recorder's block record (32 bytes; interfaces.md, Section 2), as the sidecar's `block_record` gives it.
+BLOCK_DTYPE = np.dtype([("first_index", "<u8"), ("device_position", "<u8"), ("qpc_100ns", "<u8"), ("frames", "<u4"),
+                        ("flags", "<u4")])
+
+
+def export_hdf5(sidecar, out=None, chunk_frames=1 << 20):
+    """A recording's stream as one HDF5 file beside its samples (NAME_STREAM.h5): the samples as the dataset `samples`
+    (frames x channels, float32, full scale = 1, chunked; copied a megaframe at a time, so a long recording never sits
+    in memory) with `sample_rate` and `first_index` as its attributes, the block records as `blocks`, the spans that
+    were filled with zeros as `missed` (first index, frames), and the whole sidecar as the root's attribute
+    `sidecar_json`. Written under a temporary name and renamed when complete. Returns (path, "h5", frames)."""
+    side = json.loads(Path(sidecar).read_text(encoding="utf-8"))
+    raw = Path(sidecar).with_name(side["files"]["samples"])
+    blocks = Path(sidecar).with_name(side["files"]["blocks"])
+    ch, rate = int(side["channels"]), float(side["sample_rate"])
+    frames = raw.stat().st_size // (4 * ch)
+    out = Path(out) if out else raw.with_suffix(".h5")
+    tmp = out.with_name(out.name + ".tmp")
+    with h5py.File(tmp, "w") as f:
+        f.attrs["sidecar_json"] = json.dumps(side)
+        d = f.create_dataset("samples", shape=(frames, ch), dtype="<f4",
+                             chunks=(min(frames, 65536), ch) if frames else None)
+        d.attrs["sample_rate"] = rate
+        d.attrs["first_index"] = int(side.get("first_index", 0))
+        d.attrs["unit"] = "full scale = 1"
+        with open(raw, "rb") as src:
+            k = 0
+            while k < frames:
+                n = min(chunk_frames, frames - k)
+                d[k:k + n] = np.frombuffer(src.read(n * ch * 4), dtype="<f4").reshape(n, ch)
+                k += n
+        recs = np.fromfile(blocks, dtype=BLOCK_DTYPE) if blocks.is_file() else np.zeros(0, dtype=BLOCK_DTYPE)
+        f.create_dataset("blocks", data=recs)
+        f.create_dataset("missed", data=np.array(side.get("missed") or [], dtype=np.int64).reshape(-1, 2))
+    tmp.replace(out)
+    return out, "h5", frames
 
 
 # ---- the newest frames of a stream ----------------------------------------------------------------------------------

@@ -4,12 +4,19 @@ event, and list and export the finished recordings of a folder from their sideca
 
 The recorder outlives the gateway: it is started detached, in a process group of its own and without a console
 window, with its printed lines in NAME.log beside its files. Everything the page sees about a recording comes from the
-files the recorder writes, so a recording started from a terminal shows up in the same way."""
+files the recorder writes, so a recording started from a terminal shows up in the same way.
+
+Before a start the gateway estimates the recording's size from the rate and channels of the streams chosen (4-byte
+samples, and a 32-byte block record per packet, taken as one every 10 ms) and reads the free space of the folder's
+disk. An optional size limit becomes the recorder's length (`--seconds`), so the recorder needs no option of its own
+for it; a recording with a length or a limit that would not fit, with its export, is not started. A recording started
+here can be exported when it ends, as WAV or HDF5, while the gateway runs (interfaces.md, Section 15.5)."""
 import asyncio
 import ctypes
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -17,6 +24,7 @@ from pathlib import Path
 
 from recorder import export as X
 from recorder.record import REGISTRY, stop_event
+from scm_client import datafiles as DF
 
 FRONTEND = Path(__file__).resolve().parents[1]
 RECORD_PY = FRONTEND / "recorder" / "record.py"
@@ -25,6 +33,10 @@ STREAMS = ("input", "output", "input,output")
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")  # a recording's name: no folder separators, no spaces
 FINISHED_SHOWN = 12  # the newest finished sidecars listed
 START_WAIT_S = 4.0  # how long a start may take before the recorder must have registered or exited
+SAMPLE_BYTES = 4  # the recorder writes 32-bit float samples
+BLOCK_BYTES_PER_S = 32 * 100  # a 32-byte block record per packet, taken as one every 10 ms
+GB = 1e9  # sizes are decimal: 1 GB = 10^9 bytes
+EXPORTS = ("none", "wav", "h5")  # what is exported when a recording started here ends
 
 KERNEL32 = ctypes.WinDLL("kernel32", use_last_error=True) if os.name == "nt" else None
 DETACHED_PROCESS = 0x00000008
@@ -58,11 +70,16 @@ def _read_json(path):
 
 
 class Recordings:
-    def __init__(self, registry=REGISTRY, record_py=RECORD_PY, python=sys.executable):
+    def __init__(self, registry=REGISTRY, record_py=RECORD_PY, python=sys.executable, streams=None):
+        """streams: a callable giving {"input": {"rate", "channels"}, "output": {...}} for the engine's streams that
+        exist (the gateway's state), for the size estimate."""
         self.registry = Path(registry)
         self.record_py = Path(record_py)
         self.python = python
-        self.cfg = {"streams": "input", "seconds": None, "pre": 0.0, "dir": str(DEFAULT_DIR)}
+        self.streams = streams
+        self.cfg = {"streams": "input", "seconds": None, "pre": 0.0, "dir": str(DEFAULT_DIR), "limit_gb": None,
+                    "export": "none"}
+        self.watch = {}  # pid -> {"name", "dir", "format"}: recordings started here, to export when they end
         self.message, self.level = "", "ok"
         self.exporting = set()  # sidecar paths being exported
         self.starting = {}  # pid -> name, until the recorder has registered
@@ -115,22 +132,61 @@ class Recordings:
                 rate = int(side.get("sample_rate", 0))
                 st = side.get("stream", {})
                 wav = Path(p).with_name(side["files"]["samples"]).with_suffix(".wav")
+                h5 = wav.with_suffix(".h5")
                 out.append({"file": p.name, "name": p.stem.rsplit("_", 1)[0], "stream": st.get("direction", ""),
                             "device": st.get("device", ""), "started_utc": side.get("started_utc", ""),
                             "sample_rate": rate, "channels": side.get("channels"), "frames": side.get("frames", 0),
                             "seconds": side.get("frames", 0) / rate if rate else None,
                             "frames_missed": side.get("frames_missed", 0), "ended": side.get("ended"),
                             "error": side.get("error"), "exported": wav.name if wav.exists() else None,
+                            "exported_h5": h5.name if h5.exists() else None,
                             "exporting": str(p) in self.exporting})
                 if len(out) >= FINISHED_SHOWN:
                     break
         self._finished = out
         return out
 
+    def estimate(self):
+        """What a recording started now would take: `bytes_per_s` of the streams chosen (None while one of them is not
+        open), `streams` (per stream its rate, channels and bytes per second), `free_bytes` on the folder's disk (of
+        the nearest folder that exists), `free_seconds` (how long that lasts), and `seconds` and `bytes` of the
+        recording when its length or size limit bounds it."""
+        info = (self.streams() if self.streams else None) or {}
+        chosen = self.cfg["streams"].split(",")
+        per = {}
+        for name in chosen:
+            st = info.get(name)
+            if st:
+                per[name] = {"rate": st["rate"], "channels": st["channels"],
+                             "bytes_per_s": st["rate"] * st["channels"] * SAMPLE_BYTES + BLOCK_BYTES_PER_S}
+        bps = sum(v["bytes_per_s"] for v in per.values()) if len(per) == len(chosen) else None
+        folder = Path(self.cfg["dir"])
+        while not folder.exists() and folder.parent != folder:
+            folder = folder.parent
+        try:
+            free = shutil.disk_usage(folder).free
+        except OSError:
+            free = None
+        secs = self.planned_seconds(bps)
+        return {"bytes_per_s": bps, "streams": per, "free_bytes": free,
+                "free_seconds": free / bps if free is not None and bps else None,
+                "seconds": secs, "bytes": secs * bps if secs is not None and bps else None,
+                "limit_seconds": self.cfg["limit_gb"] * GB / bps if self.cfg["limit_gb"] and bps else None}
+
+    def planned_seconds(self, bps):
+        """The length a recording started now gets: the length set, or the size limit over the data rate, whichever is
+        shorter; None when neither bounds it (or the limit cannot be turned into a length yet)."""
+        secs = self.cfg["seconds"]
+        if self.cfg["limit_gb"] and bps:
+            lim = self.cfg["limit_gb"] * GB / bps
+            secs = min(secs, lim) if secs else lim
+        return secs
+
     def state(self):
         return {"settings": dict(self.cfg), "running": self.running(), "finished": self.finished(),
                 "starting": sorted(self.starting.values()), "message": self.message, "level": self.level,
-                "default_dir": str(DEFAULT_DIR)}
+                "default_dir": str(DEFAULT_DIR), "estimate": self.estimate(), "hdf5": DF.h5py is not None,
+                "exports": {str(pid): w["format"] for pid, w in self.watch.items()}}
 
     # ---- what the page asks -------------------------------------------------------------------------------------------
 
@@ -156,6 +212,14 @@ class Recordings:
         if isinstance(m.get("dir"), str) and m["dir"].strip():
             c["dir"] = m["dir"].strip()
             self._t_finished = 0.0
+        if "limit_gb" in m:
+            try:
+                v = float(m["limit_gb"]) if m["limit_gb"] not in (None, "") else None
+            except (TypeError, ValueError):
+                v = None
+            c["limit_gb"] = v if v is not None and v > 0 else None
+        if m.get("export") in EXPORTS and (m["export"] != "h5" or DF.h5py is not None):
+            c["export"] = m["export"]
 
     def name_taken(self, folder, name):
         """True if a recording of this name is in the folder (any of its stream files, sidecars, WAVs or its log) or is
@@ -163,7 +227,7 @@ class Recordings:
         if name in self.starting.values() or (folder / f"{name}.log").exists():
             return True
         return any((folder / f"{name}_{stream}.{ext}").exists()
-                   for stream in ("input", "output") for ext in ("f32", "blocks", "json", "wav"))
+                   for stream in ("input", "output") for ext in ("f32", "blocks", "json", "wav", "h5"))
 
     def start(self, name=""):
         """Start record.py with the settings; returns its process, or None with the reason in the message."""
@@ -182,10 +246,21 @@ class Recordings:
             self._say(f"A recording named {name} is already in {folder}; choose another name, or leave the name "
                       "empty for the date and time.", "error")
             return None
+        est = self.estimate()
+        if c["limit_gb"] and est["bytes_per_s"] is None:
+            self._say("A size limit needs the rate of every stream chosen, and one of them is not open in the engine.",
+                      "error")
+            return None
+        need = est["bytes"] * (2 if c["export"] != "none" else 1) if est["bytes"] is not None else None
+        if need is not None and est["free_bytes"] is not None and need > est["free_bytes"]:
+            with_export = " with its export" if c["export"] != "none" else ""
+            self._say(f"{name} would need about {need / GB:.2f} GB{with_export}, and the folder's disk has "
+                      f"{est['free_bytes'] / GB:.2f} GB free; set a shorter length or limit, or another folder.", "error")
+            return None
         args = [self.python, str(self.record_py), "--streams", c["streams"], "--pre", f"{c['pre']:g}",
                 "--dir", str(folder), "--name", name]
-        if c["seconds"]:
-            args += ["--seconds", f"{c['seconds']:g}"]
+        if est["seconds"]:
+            args += ["--seconds", f"{est['seconds']:.6g}"]
         flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
         try:
             log = open(folder / f"{name}.log", "w", encoding="utf-8")
@@ -196,8 +271,29 @@ class Recordings:
             self._say(f"The recorder did not start: {e}", "error")
             return None
         self.starting[proc.pid] = name
+        if c["export"] != "none":
+            self.watch[proc.pid] = {"name": name, "dir": str(folder), "format": c["export"]}
         self._say(f"Starting {name} (process {proc.pid}).")
         return proc
+
+    def _exports_due(self):
+        """The recordings started here with an export whose recorder has ended: [(pid, sidecar paths, format)]."""
+        due = []
+        for pid, w in list(self.watch.items()):
+            if pid in self.starting or (self.registry / f"{pid}.json").exists() or process_alive(pid):
+                continue
+            sides = [p for p in (Path(w["dir"]) / f"{w['name']}_{s}.json" for s in ("input", "output"))
+                     if (_read_json(p) or {}).get("phase") == "ended"]
+            del self.watch[pid]
+            due.append((pid, sides, w["format"]))
+        return due
+
+    async def export_ended(self):
+        """Export the recordings started here that have ended, in the format chosen at their start; the gateway calls
+        this about once a second."""
+        for _, sides, fmt in self._exports_due():
+            for p in sides:
+                await self.export(p.name, fmt, folder=p.parent)
 
     async def watch_start(self, proc, folder, name):
         """Wait until the recorder registers or exits, and say which."""
@@ -248,25 +344,35 @@ class Recordings:
         self._say(f"Forgot the status of recorder {pid}, which had ended without removing it.")
         return True
 
-    def sidecar(self, file):
-        """The path of a finished sidecar in the folder listed, or None for a name that is not one."""
+    def sidecar(self, file, folder=None):
+        """The path of a finished sidecar in the folder listed (or `folder`), or None for a name that is not one."""
         if not isinstance(file, str) or not file.endswith(".json") or not NAME_RE.match(file):
             return None
-        p = Path(self.cfg["dir"]) / file
+        p = Path(folder or self.cfg["dir"]) / file
         side = _read_json(p)
         return p if side and side.get("phase") == "ended" else None
 
-    async def export(self, file, fmt="auto"):
-        p = self.sidecar(file)
+    async def export(self, file, fmt="auto", folder=None):
+        """Export a finished recording's stream: `wav` (or `auto`, `rf64`) with recorder/export.py, `h5` with
+        datafiles.export_hdf5; the file is written beside the samples."""
+        p = self.sidecar(file, folder)
         if p is None:
-            self._say(f"{file} is not a finished recording in {self.cfg['dir']}.", "error")
+            self._say(f"{file} is not a finished recording in {folder or self.cfg['dir']}.", "error")
             return
-        if fmt not in ("auto", "wav", "rf64"):
+        if fmt not in ("auto", "wav", "rf64", "h5"):
             fmt = "auto"
+        if fmt == "h5" and DF.h5py is None:
+            self._say("HDF5 needs h5py, which is not installed where the gateway runs.", "error")
+            return
         self.exporting.add(str(p))
-        self._say(f"Exporting {file}.")
+        self._say(f"Exporting {file}" + (" to HDF5." if fmt == "h5" else "."))
         try:
-            out, kind, frames = await asyncio.get_running_loop().run_in_executor(None, X.export, str(p), None, fmt)
+            loop = asyncio.get_running_loop()
+            if fmt == "h5":
+                out, kind, frames = await loop.run_in_executor(None, DF.export_hdf5, str(p))
+            else:
+                out, kind, frames = await loop.run_in_executor(None, X.export, str(p), None,
+                                                                 "auto" if fmt == "wav" else fmt)
             self._say(f"Wrote {Path(out).name} ({kind.upper()}, {frames} frames).")
         except (OSError, ValueError, KeyError) as e:
             self._say(f"Export of {file} failed: {e}", "error")

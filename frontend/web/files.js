@@ -87,6 +87,17 @@ function wavLink(name, s) {
            `>Export as WAV</a>`;
 }
 
+// A recording's HDF5 file (the samples, the block records and the sidecar in one file): a plain download once it
+// exists, otherwise the gateway writes it first.
+function h5Link(s) {
+    if (!listing || !listing.hdf5) return "";
+    const href = `/api/h5/${s.sidecar}`;
+    if (s.h5) return " " + link(href, "HDF5");
+    const file = s.sidecar.replace(/\.json$/, ".h5");
+    return ` <a href="${esc(href)}" download title="${esc(`Writes ${file} into the data folder first, then downloads it; ` +
+           "a long recording takes a while")}">Export as HDF5</a>`;
+}
+
 function showExports() {
     if (listing) for (const r of listing.recordings) for (const s of r.streams) if (s.wav) exporting.delete(s.sidecar);
     if (!exporting.size) {
@@ -112,7 +123,7 @@ function showListing(d) {
                 `${s.seconds !== null ? s.seconds.toFixed(2) + " s" : "length not recorded"}, ${s.sample_rate} Hz, ` +
                 `${s.channels} channels, ${s.ended}` +
                 (s.frames_missed ? `, ${s.frames_missed} frames missed` : "") : "recording");
-            return `<div>${esc(t)}${ended ? " " + wavLink(r.name, s) : ""}</div>`;
+            return `<div>${esc(t)}${ended ? " " + wavLink(r.name, s) + h5Link(s) : ""}</div>`;
         }).join("");
         const act = link(`/api/zip/recording/${r.name}`, "Zip of the raw files") +
             (r.running ? "" : ` <button data-act="delete_recording" data-name="${esc(r.name)}">Delete</button>`);

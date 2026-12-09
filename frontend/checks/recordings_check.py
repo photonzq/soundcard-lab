@@ -159,6 +159,55 @@ async def run(tmp):
     sidecar(rec_dir, "old", "input", 480)
     check("a finished recording's name is refused too (1 = no process)", float(r.start("old") is None), 1.0, 0)
 
+    print("size estimate and limit")
+    r2 = RC.Recordings(registry=reg, streams=lambda: {"input": {"rate": 48000, "channels": 2}})
+    r2.record_py = good
+    r2.settings({"dir": str(rec_dir), "streams": "input"})
+    e = r2.estimate()
+    check("data rate of a stereo input at 48 kHz: 4-byte samples and 3200 B/s of block records (B/s)",
+          e["bytes_per_s"], 4 * 2 * 48000 + 3200, 0)
+    check("the free space of the folder's disk is read (1 = positive)", float(e["free_bytes"] > 0), 1.0, 0)
+    check("how long it lasts is free space over the rate (s)", e["free_seconds"], e["free_bytes"] / 387200, 1e-6)
+    check("until stopped and without a limit: no size (1 = None)", float(e["bytes"] is None), 1.0, 0)
+    r2.settings({"limit_gb": 1})
+    check("a 1 GB limit becomes the length 10^9 / 387200 (s)", r2.estimate()["seconds"], 1e9 / 387200, 1e-6)
+    r2.settings({"seconds": 60})
+    check("a set length shorter than the limit stays (s)", r2.estimate()["seconds"], 60.0, 0)
+    check("its size is the length times the rate (B)", r2.estimate()["bytes"], 60 * 387200, 1e-6)
+    r2.settings({"seconds": None})
+    proc = r2.start("lim-1")
+    await r2.watch_start(proc, str(rec_dir), "lim-1")
+    log = (rec_dir / "lim-1.log").read_text(encoding="utf-8")
+    check("the recorder gets the limit as its length (1 = --seconds 2582.64 in its log)", float("--seconds 2582.64" in log),
+          1.0, 0)
+    proc.wait(10)
+    r2.settings({"streams": "input,output"})
+    check("a stream that is not open: no rate (1 = None)", float(r2.estimate()["bytes_per_s"] is None), 1.0, 0)
+    check("a size limit then refuses to start (1 = no process, error)",
+          float(r2.start("lim-2") is None and r2.level == "error"), 1.0, 0)
+    r2.settings({"streams": "input", "limit_gb": 1e9})  # 10^18 bytes: more than any disk
+    check("a recording that would not fit is not started (1 = refused, the message gives the free space)",
+          float(r2.start("big-1") is None and r2.level == "error" and "GB free" in r2.message), 1.0, 0)
+
+    print("the export when a recording ends")
+    r2.settings({"limit_gb": None, "export": "h5"})
+    proc = r2.start("auto-1")
+    await r2.watch_start(proc, str(rec_dir), "auto-1")
+    check("the export chosen is kept for the recorder (1 = h5)", float(r2.state()["exports"].get(str(proc.pid)) == "h5"),
+          1.0, 0)
+    proc.wait(10)  # the stand-in has ended; its recording's files are written here as the recorder would leave them
+    sidecar(rec_dir, "auto-1", "input", 4800)
+    (rec_dir / "auto-1_input.blocks").write_bytes(bytes(32))
+    await r2.export_ended()
+    check("when the recorder has ended the gateway writes the HDF5 file (1 = auto-1_input.h5)",
+          float((rec_dir / "auto-1_input.h5").exists()), 1.0, 0)
+    check("and forgets the recorder (watched recorders)", len(r2.watch), 0, 0)
+    import h5py
+    with h5py.File(rec_dir / "auto-1_input.h5", "r") as f:
+        check("HDF5: the samples' shape, frames x channels (1 = 4800 x 2)", float(f["samples"].shape == (4800, 2)), 1.0, 0)
+        check("HDF5: one block record from the 32-byte file", len(f["blocks"]), 1, 0)
+        check("HDF5: the sample rate (Hz)", float(f["samples"].attrs["sample_rate"]), 48000.0, 0)
+
 
 def main():
     with tempfile.TemporaryDirectory(prefix="scm-recordings-") as d:

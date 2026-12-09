@@ -427,6 +427,22 @@ class FilesService:
                 await asyncio.get_running_loop().run_in_executor(None, X.export, str(side), None, "auto")
             return web.FileResponse(out, headers=attachment(out.name))
 
+        async def h5(request):
+            """A recording's stream as HDF5 (datafiles.export_hdf5), exported first if it has not been."""
+            if DF.h5py is None:
+                raise web.HTTPNotImplemented(text="h5py is not installed where the gateway runs")
+            side = DF.inside(self.folder, request.match_info["sidecar"])
+            m = DF.STREAM_RE.match(side.name) if side else None
+            if side is None or not side.is_file() or not m or m["ext"] != "json":
+                raise web.HTTPNotFound(text="no such recording in the data folder")
+            meta = json.loads(side.read_text(encoding="utf-8"))
+            if meta.get("phase") != "ended":
+                raise web.HTTPConflict(text="the recording has not ended")
+            out = side.with_name(meta["files"]["samples"]).with_suffix(".h5")
+            if not out.exists() or out.stat().st_mtime < side.stat().st_mtime:
+                await asyncio.get_running_loop().run_in_executor(None, DF.export_hdf5, str(side))
+            return web.FileResponse(out, headers=attachment(out.name))
+
         async def snapshot(request):
             """The Snapshot buttons of the pages (save.js): take one, and answer with the message."""
             await self.handle({"action": "snapshot"})
@@ -440,3 +456,4 @@ class FilesService:
         app.router.add_get(r"/api/download/{rel:.+}", download)
         app.router.add_get(r"/api/zip/{what}/{name}", zipped)
         app.router.add_get(r"/api/wav/{sidecar}", wav)
+        app.router.add_get(r"/api/h5/{sidecar}", h5)

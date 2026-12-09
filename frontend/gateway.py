@@ -205,7 +205,9 @@ class Gateway:
         self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
         self.sources = [_source_defaults() for _ in range(SOURCE_SLOTS)]
         self.source_playing = 0
-        self.recordings = Recordings()  # the recorder processes (scm_client.recordings, interfaces.md Section 15.5)
+        # the recorder processes (scm_client.recordings, interfaces.md Section 15.5), with the streams' formats for the
+        # Record panel's size estimate
+        self.recordings = Recordings(streams=self._stream_formats)
         self.files = FilesService(self)  # the Files page: snapshots, downloads (scm_client.filesweb, Section 8.2)
         # The generator page's preview of the output (scm_client.monitor): open only while a page shows it.
         self.prev_cfg = {"span": 0.005, "trigger": "auto", "channel": 0, "level": 0.0, "nfft": 8192,
@@ -377,6 +379,15 @@ class Gateway:
             if int(s["in_use"]) and int(s["direction"]) == 0:
                 return i, s
         return None, None
+
+    def _stream_formats(self):
+        """Rate and channels of the engine's first input and output stream, for the Record panel's size estimate."""
+        out = {}
+        for name, slot in (("input", self._input_slot), ("output", self._output_slot)):
+            i, s = slot()
+            if i is not None:
+                out[name] = {"rate": int(s["sample_rate"]), "channels": int(s["channels"])}
+        return out
 
     def _output_slot(self):
         for i in range(int(self.state["stream_count"]) if self.state is not None else 0):
@@ -1272,7 +1283,7 @@ class Gateway:
                               sockets=[ws])
 
     async def pump(self):
-        t_retry = t_state = t_readout = t_check = t_sources = t_out = t_fra = 0.0
+        t_retry = t_state = t_readout = t_check = t_sources = t_out = t_fra = t_rec = 0.0
         while True:
             t = time.monotonic()
             try:
@@ -1314,6 +1325,9 @@ class Gateway:
                             await self._broadcast(self._out_readout(), sockets=out_socks)
             except (EngineGone, FileNotFoundError, ValueError) as e:
                 self._disconnect(str(e))
+            if self.recordings.watch and t >= t_rec:  # recordings started here with an export: export those that ended
+                t_rec = t + 1.0
+                self._spawn(self.recordings.export_ended())
             if self.recordings.changed:  # a recording registered, failed to start or was exported
                 self.recordings.changed = False
                 self.state_dirty = True

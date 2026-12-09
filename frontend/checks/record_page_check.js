@@ -26,6 +26,7 @@ function makeElement(tag, a) {
                 set innerHTML(v) { this._html = v; if (this === root) parse(v); },
                 addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
                 fire(type, ev) { (listeners[type] || []).forEach(fn => fn(ev || {})); },
+                querySelector() { return null; },
                 querySelectorAll(sel) {
                     const m = /^\[data-([\w-]+)\]$/.exec(sel);
                     return m ? made.filter(e => e.dataset[m[1]] !== undefined) : [];
@@ -98,6 +99,35 @@ check("the fields follow the gateway's settings (1 = streams, pre, folder)",
       $("rec-streams").value === "input,output" && $("rec-pre").value === 0.5 && $("rec-dir").value === "D:\\rec" ? 1 : 0, 1, 0);
 check("the box's summary states them (1 = yes)",
       $("rec-sum").textContent === "Recording: input and output, until stopped, from 0.5 s before the start, to D:\\rec" ? 1 : 0, 1, 0);
+
+check("no size limit: the GB field and its label hidden (1 = yes)",
+      $("rec-limit-gb").hidden && labelOf("rec-limit-gb").hidden ? 1 : 0, 1, 0);
+$("rec-limit").value = "size";
+$("rec-limit").fire("change");
+check("a size limit: the GB field shown, the message carries 1 GB (1 = yes)",
+      !$("rec-limit-gb").hidden && last().limit_gb === 1 ? 1 : 0, 1, 0);
+$("rec-export").value = "h5";
+$("rec-export").fire("change");
+check("the export format goes to the gateway, and the summary names it (1 = h5, 'then HDF5')",
+      last().export === "h5" && $("rec-sum").textContent.includes("at most 1 GB, then HDF5") ? 1 : 0, 1, 0);
+deliver(stateMsg({estimate: {bytes_per_s: 387200, streams: {}, free_bytes: 1.2e11, free_seconds: 1.2e11 / 387200,
+                             seconds: 2582.64, bytes: 1e9, limit_seconds: 2582.64},
+                  settings: Object.assign({}, settingsIn, {limit_gb: 1, export: "h5"})}));
+check("the estimate line: size, length, rate, the export's share and the free space (1 = yes)",
+      $("rec-est").textContent === "About 1.00 GB for 43 min 3 s (387 kB/s); the size limit stops it after 43 min 3 s; " +
+      "the HDF5 file needs about the same again. 120.00 GB free on the folder's disk, room for about 86.1 h." ? 1 : 0, 1, 0);
+deliver(stateMsg({estimate: {bytes_per_s: 387200, streams: {}, free_bytes: 1.5e9, free_seconds: 3874,
+                             seconds: 2582.64, bytes: 1e9, limit_seconds: 2582.64},
+                  settings: Object.assign({}, settingsIn, {limit_gb: 1, export: "h5"})}));
+check("a recording that would not fit with its export: the line in the warning colour (1 = yes)",
+      $("rec-est").className.includes("status-warning") ? 1 : 0, 1, 0);
+deliver(stateMsg({estimate: {bytes_per_s: null, streams: {}, free_bytes: null, free_seconds: null, seconds: null,
+                             bytes: null, limit_seconds: null}}));
+check("no rate yet: the line says so (1 = yes)", $("rec-est").textContent.startsWith("Size: not known") ? 1 : 0, 1, 0);
+$("rec-limit").value = "none";
+$("rec-limit").fire("change");
+$("rec-export").value = "none";
+$("rec-export").fire("change");
 
 $("rec-length").value = "time";
 $("rec-length").fire("change");
