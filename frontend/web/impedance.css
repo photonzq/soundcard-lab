@@ -1,0 +1,47 @@
+/* The impedance page (impedance.html): its layout only. Colours are the shared ones of style.css; the caution colour
+   marks a skipped step, a warning and a flagged point, and grey marks what a skipped step leaves out. */
+.imp-main aside.imp-cal { width: 470px; }
+.imp-main progress { display: block; width: 100%; margin-top: 8px; }
+.imp-main .imp-save { margin-top: 6px; }
+.imp-rep-pick { white-space: nowrap; }
+
+.imp-entries { border-collapse: collapse; margin: 2px 0; }
+.imp-entries td { padding: 2px 6px 2px 0; vertical-align: middle; }
+.imp-entries input[type="number"] { width: 6.5em; }
+.imp-entries #imp-r-c, .imp-entries #imp-r-l, .imp-entries #imp-std-c, .imp-entries #imp-std-l { width: 4.5em; }
+
+.imp-schematic svg { display: block; width: 100%; max-width: 320px; height: auto; margin: 2px 0 6px; }
+.imp-schematic text { font: 12px "Segoe UI", sans-serif; fill: var(--text); }
+.imp-schematic .wire { stroke: var(--text); stroke-width: 1.2; fill: none; }
+.imp-schematic .probe { stroke: var(--text2); stroke-width: 1; stroke-dasharray: 3 2; fill: none; }
+
+.imp-steps { border-collapse: collapse; width: 100%; margin: 6px 0; }
+.imp-steps td { padding: 3px 6px 3px 0; vertical-align: top; }
+.imp-steps td.imp-step-name { white-space: nowrap; }
+.imp-steps .imp-step-status { font-size: 12px; line-height: 16px; }
+.imp-steps .imp-step-status div { margin-bottom: 1px; }
+
+.imp-eq { margin: 8px 0 4px; font-size: 17px; overflow-x: auto; }
+.imp-defs { border-collapse: collapse; margin: 0 0 6px; font-size: 12px; line-height: 16px; }
+.imp-defs caption { text-align: left; padding-bottom: 2px; }
+.imp-defs td { padding: 1px 8px 1px 0; vertical-align: top; }
+.imp-defs td.imp-sym { text-align: right; font-size: 15px; white-space: nowrap; }
+.imp-defs td.imp-val { font-family: var(--mono); white-space: nowrap; }
+.imp-defs td:nth-child(3) { min-width: 9em; }
+.imp-defs .imp-from { white-space: nowrap; }
+.imp-defs tr.imp-skipped td { color: var(--text-disabled); }
+.imp-defs tr.imp-skipped td .status-warning { color: var(--warning); }
+.imp-warnings { margin: 4px 0; padding-left: 18px; font-size: 12px; line-height: 16px; color: var(--warning); }
+.imp-warnings li { margin-bottom: 3px; }
+
+.imp-readout { border-collapse: collapse; font-size: 12px; line-height: 16px; width: auto; }
+.imp-readout td { padding: 1px 10px 1px 0; white-space: nowrap; }
+.imp-readout td.num { font-family: var(--mono); text-align: right; }
+.imp-spot { flex: none; display: flex; flex-direction: column; }
+.imp-spot table { align-self: flex-start; }
+.imp-spot canvas { flex: none; height: 130px; margin-top: 4px; }
+
+@media (max-width: 1100px) {
+    .imp-main { display: block; overflow-y: auto; }
+    .imp-main aside, .imp-main aside.imp-cal { width: auto; margin-bottom: 6px; }
+}

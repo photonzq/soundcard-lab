@@ -24,6 +24,7 @@ from aiohttp import WSMsgType, web
 from scm_client import layout as L
 from scm_client import delta as delta_est
 from scm_client import lockin as LK
+from scm_client.impedanceweb import ImpedanceService
 from scm_client import meters as MT
 from scm_client import measure
 from scm_client.accent import read_accent
@@ -42,7 +43,7 @@ HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (inte
 SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
 KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM, KIND_LOCKIN = 1, 2, 3, 4
 KIND_OUT_SCOPE, KIND_OUT_SPECTRUM = 5, 6  # the generator page's preview (kind 4 is the lock-in's)
-VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters")
+VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "impedance")
 DEFAULT_VIEWS = ("scope", "spectrum", "spectrogram")  # what a page gets until it says otherwise
 OUT_VIEWS = ("out_scope", "out_spectrum")
 FRA_INFO = struct.Struct("<QddddIIiI")  # metadata in the results header at byte 152
@@ -210,6 +211,7 @@ class Gateway:
         # Record panel's size estimate
         self.recordings = Recordings(streams=self._stream_formats)
         self.files = FilesService(self)  # the Files page: snapshots, downloads (scm_client.filesweb, Section 8.2)
+        self.impedance = ImpedanceService(self)  # the impedance page (scm_client.impedanceweb; interfaces.md, Section 13.1)
         # The generator page's preview of the output (scm_client.monitor): open only while a page shows it.
         self.prev_cfg = {"span": 0.005, "trigger": "auto", "channel": 0, "level": 0.0, "nfft": 8192,
                          "window": "blackmanharris7", "average": 0, "pixels": 1000}
@@ -611,6 +613,20 @@ class Gateway:
         c.update(nfft=self.spectrogram.nfft, window=self.spectrogram.window_kind, overlap=self.spectrogram.overlap,
                  channel=self.spectrogram.channel)
 
+    def input_info(self):
+        """The input stream's rate and device and the output's device, for the impedance page's record of the settings a
+        measurement belongs to; {} without a state."""
+        if self.state is None:
+            return {}
+        out = {}
+        i, s = self._input_slot()
+        if i is not None:
+            out.update(rate=int(s["sample_rate"]), device=_text(s["device_name"]))
+        o, s = self._output_slot()
+        if o is not None:
+            out["output_device"] = _text(s["device_name"])
+        return out
+
     def _wanted(self, view):
         return [ws for ws in self.sockets if view in self.views.get(ws, ())]
 
@@ -802,6 +818,7 @@ class Gateway:
              "record": self.recordings.state(), "files": self.files.state(),
              "delta": self._delta_state(),
              "lockin": dict(self.lockin_cfg, **self.files.lockin_history_state()), "fra_available": self.results is not None and "fra" in self.results.slots, "fra_phase": self.fra_phase, "tones": self.tones, "fra_out": self._fra_out(),
+             "impedance": self.impedance.state(),
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "counters_message": self.counters_message, "request_message": self.request_message,
              "meters_message": self.meters_message, "meters_interval": self.meters_interval,
@@ -894,6 +911,8 @@ class Gateway:
             snap = self.lockin.read_snapshot(self.results)
             if snap is not None and self._wanted("lockin"):
                 await self._broadcast(json.dumps(snap), "lockin")
+            if snap is not None:
+                await self.impedance.on_lockin(snap)  # the impedance page's spot mode (interfaces.md, Section 13.1)
         got = self.lockin.poll_stream()
         if got is not None:
             self.files.lockin_history.add(*got)  # kept for /api/trace/lockin_stream.csv (scm_client.filesweb)
@@ -1218,6 +1237,7 @@ class Gateway:
                                              "output": out, "response": response, "reference": ref,
                                              "normalized": bool(normalized), "rows": values}, allow_nan=False)
                 await self._broadcast(self.fra_result, "fra")
+                await self.impedance.on_fra_result(run_id, values, {"reference": ref, "response": response})
             if "impulse" in mapping.slots:
                 captured = mapping.read("impulse", self.impulse_number)
                 if captured is not None:
@@ -1227,6 +1247,7 @@ class Gateway:
                     await self._broadcast(json.dumps(self.impulse.message()), "fra")
             if self.cached.get("fra") != status:
                 await self._send_frame("fra", status)
+                await self.impedance.on_fra_status(json.loads(status))
         finally:
             self.fra_polling = False
 
@@ -1319,7 +1340,7 @@ class Gateway:
                     if t >= t_sources and self._output_slot()[0] is not None:
                         t_sources = t + 1.0
                         self._spawn(self._poll_sources())
-                    if (t >= t_fra and not self.fra_polling and self._wanted("fra") and
+                    if (t >= t_fra and not self.fra_polling and (self._wanted("fra") or self._wanted("impedance")) and
                             self.results is not None and "fra" in self.results.slots):
                         t_fra = t + 0.25
                         self._spawn(self._poll_fra())
@@ -1383,6 +1404,8 @@ class Gateway:
                     await self._broadcast(self.fra_result, sockets=[ws])
                 if "fra" in self.views[ws] - old and self.impulse is not None:
                     await self._broadcast(json.dumps(self.impulse.message()), sockets=[ws])
+                if "impedance" in self.views[ws] - old:
+                    await self.impedance.page_opened(ws)
                 self._check_output()
         elif kind == "preview":
             self._preview_message(m)
@@ -1425,6 +1448,8 @@ class Gateway:
             await self._counters_message(m)
         elif kind == "fra":
             await self._fra_message(m)
+        elif kind == "impedance":
+            await self.impedance.handle(m)
         elif kind == "run":
             self.running = bool(m.get("running", True))
         self.state_dirty = True
@@ -1993,6 +2018,7 @@ def make_app(gw):
     app.router.add_get("/", index)
     app.router.add_get("/generator", generator)
     gw.files.add_routes(app, WEB)  # /files, /api/files, /api/trace, /api/download, /api/zip, /api/wav
+    gw.impedance.add_routes(app, WEB)  # /impedance, its result as CSV and ZMA, its calibration sets
     app.router.add_get("/lockin", lockin_page)
     app.router.add_get("/meters", meters_page)
     app.router.add_get("/fra", fra_page)

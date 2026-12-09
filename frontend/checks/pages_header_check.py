@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import page_render_check as prc  # noqa: E402
 from aiohttp import ClientSession  # noqa: E402
 
-PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "Lock-in"), ("/fra", "FRA"), ("/meters", "Meters"),
+PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "Lock-in"), ("/fra", "FRA"), ("/impedance", "Impedance"),
+         ("/meters", "Meters"),
          ("/files", "Files")]
 
 

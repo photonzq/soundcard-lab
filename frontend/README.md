@@ -18,8 +18,8 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour) |
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, and the Meters page `meters.html` with `meters.js` |
-| Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py` |
+| Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`) |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py` |
 
 ## Running it
 
@@ -85,6 +85,27 @@ turn between measured points and requires less than 180° of true phase change b
 the measured frequency points with wrapped phase.
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.
+
+## The impedance page
+
+Open [Impedance](http://127.0.0.1:8765/impedance) from any page's header. It measures a two-terminal device behind a
+reference resistor $R$: input $U_1$ on the driven end, input $U_2$ on the node between $R$ and the device, the device to
+ground for low impedances (the series mode) or $R$ to ground for high ones (the shunt mode). The plan is
+[impedance_plan.md](../notes/framework/impedance_plan.md); the messages and routes are in `interfaces.md`, Section 13.1.
+
+- **Fixture:** the mode with its connection drawn, the inputs, input 2's type (marked unused while the step that measures
+  input 2 is used), the outputs, the drive level and $R$ (a resistance alone, with a capacitance in parallel or an
+  inductance in series).
+- **Calibration:** the load standard's value, then the thru, the open, the short and the load, each a stepped sweep
+  with the same settings as the device's, with its age, the parameter it found and a warning when it looks wrong or
+  was measured with other settings. Any step may be skipped; the correction's equation below greys the skipped terms,
+  defines every symbol with its value at the cursor, and a warning names what the result then leaves out.
+- **Sweep:** Measure device, then $|Z|$ and phase (the uncorrected result dashed), the representation chosen, the
+  complex plane and every quantity at the cursor; flagged points are open circles. Save CSV, Save ZMA and Snapshot.
+- **Spot frequency:** a tone and lock-in demodulators 7 and 8 give a live corrected reading with its mean and spread,
+  a strip chart of one quantity over 30 s to 1 h, and the readings as CSV.
+- **Calibration sets:** saved in the data folder's `impedance_sets`, loaded (optionally keeping the present thru),
+  exported and imported as JSON files.
 
 ## The page
 
@@ -419,3 +440,16 @@ consent, that the engine's results follow each reopen, that the device list mark
 the input by its endpoint identifier. Nothing is played. `--exclusive` adds the exclusive input, `--output` a shared
 output reopened by its identifier (silent), and `--sysfx` switches Windows' audio enhancements off and back, a
 setting of the system, so only with the consent of the computer's user.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\impedance_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\impedance_service_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\impedance_page_render_check.py
+```
+
+check the impedance page without the engine and without sound. The first recovers simulated devices through the
+corrections of both modes, for every combination of skipped steps, and checks the interpolation, the representations,
+the swap check, the flags and the files. The second runs the gateway's side with a stand-in for the engine's commands:
+the sweeps of each step, a swapped step refused, calibration sets saved, loaded and imported, the files and the spot
+mode. The third renders the page in a headless Edge with a fresh profile against a simulated fixture, operates its
+controls and saves screenshots (`--out DIR`).
