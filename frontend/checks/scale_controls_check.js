@@ -107,7 +107,7 @@ for (const file of ["plot.js", "lockin.js"]) {
 
 // The lists the headings step: an unbroken 1-2-5 sequence (each value 2, 2.5 or 2 times the one before)
 function options(html, id) {
-    const m = new RegExp(`<select id="${id}">([\\s\\S]*?)</select>`).exec(html);
+    const m = new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)</select>`).exec(html);  // other attributes may follow
     return [...m[1].matchAll(/<option value="([^"]*)"/g)].map(o => parseFloat(o[1])).filter(v => v > 0)
         .sort((a, b) => a - b);
 }
