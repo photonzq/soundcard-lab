@@ -73,7 +73,7 @@ const HOW = {
     thru: "input 2's probe on input 1's node",
     open: "clips open, leads in place",
     short: "clips joined by a short wire",
-    load: "known resistor at the clips",
+    load: String.raw`the standard $Z_\mathrm{std}$ at the clips`,
 };
 
 // The symbols of each display form, defined under the equation (impedance_plan.md, Section 8.1): the symbol, what it
@@ -85,8 +85,9 @@ const DEFS = {
         ["H_m", "the measured ratio of input 2 to input 1 at this frequency", null, ""],
         [String.raw`H_\mathrm{thru}`, "the same ratio with both probes on one node: the channels' gain and phase ratio",
          "thru", String.raw`taken as $1$`],
-        ["R'", "the effective reference: $R$ with its reactance and the lead to the high clip", "load",
-         String.raw`taken as $R$ as entered`],
+        ["R'", String.raw`the effective reference: the impedance the fixture really presents where $R$ sits, that is ` +
+         String.raw`$R$ with its own reactance and the lead to the high clip; solved by the load step from ` +
+         String.raw`$Z_\mathrm{std}$, never entered`, "load", String.raw`taken as $R$ as entered`],
         [String.raw`Y_\mathrm{sh}`, "the admittance from the high clip to ground beside the device: input 2 with its " +
          "cable, and the stray across the clips", "open",
          String.raw`taken as $1/R_\mathrm{in2}$, the stated resistance of input 2's type`],
@@ -98,7 +99,9 @@ const DEFS = {
         ["H_m", "the measured ratio of input 2 to input 1 at this frequency", null, ""],
         [String.raw`H_\mathrm{thru}`, "the same ratio with both probes on one node: the channels' gain and phase ratio",
          "thru", String.raw`taken as $1$`],
-        ["R'", "the effective reference: $R$ in parallel with input 2 and its cable", "load",
+        ["R'", String.raw`the effective reference: the impedance the fixture really presents where $R$ sits, that is ` +
+         String.raw`$R$ in parallel with input 2 and its cable; solved by the load step from $Z_\mathrm{std}$, never ` +
+         String.raw`entered`, "load",
          String.raw`taken as $R \parallel R_\mathrm{in2}$, with the stated resistance of input 2's type`],
         ["Z_L", "the impedance between the low clip and input 2's sense point", "short", String.raw`taken as $0$`],
         ["Y_p", "the stray admittance across the clips", "open", String.raw`taken as $0$`],
@@ -117,6 +120,40 @@ function definitions(mode, skip) {
     return `<table class="defs"><caption>where</caption>\n${rows}\n</table>`;
 }
 
+// The values the user enters (impedance_plan.md, Section 8.2), each a resistance alone, with a capacitance in
+// parallel or with an inductance in series; the numbers are example entries, not measurements. The reference R is
+// used as such only when the load is skipped; the load standard Z_std is the known part clipped on in the load step.
+const ENTRIES = {
+    series: {r: ["100", "alone", ""], std: ["100.02", "+ L", "12"]},
+    shunt: {r: ["10000", "alone", ""], std: ["9998", "∥ C", "0.6"]},
+};
+
+function entry(id, label, value, form, extra, note) {
+    const opts = ["alone", "∥ C", "+ L"].map(o => `<option${o === form ? " selected" : ""}>${o}</option>`).join("");
+    const unit = form === "∥ C" ? "pF" : form === "+ L" ? "nH" : "";
+    return `<tr><td>${withMath(label)}</td><td><input id="${id}" type="number" value="${value}" style="width: 6em"> Ω</td>` +
+           `<td><select>${opts}</select></td>` +
+           `<td>${unit ? `<input type="number" value="${extra}" style="width: 4em"> ${unit}` : ""}</td>` +
+           `<td class="note">${withMath(note)}</td></tr>`;
+}
+
+function entries(mode) {
+    const e = ENTRIES[mode];
+    return `<table class="entries">\n` +
+        entry("r", "Reference resistor $R$", ...e.r, "used as such only when the load is skipped") + "\n" +
+        entry("std", "Load standard $Z_\\mathrm{std}$", ...e.std, "the known part clipped on in the load step") +
+        "\n</table>";
+}
+
+function saving() {
+    return `<div class="save"><label>Calibration set <input type="text" value="speaker jig" style="width: 9em"></label> ` +
+        `<button type="button">Save</button> <select><option>Load a saved set...</option>` +
+        `<option>speaker jig</option><option>SMD tweezers</option></select> <button type="button">Load</button> ` +
+        `<button type="button">Export file</button></div>` +
+        `<p class="note">Saved with the interface, the inputs and their types, the sample rate, the mode, $R$ and the ` +
+        `standard's value; a loaded set that does not match the present settings is marked.</p>`;
+}
+
 function page(mode, skip) {
     const tex = mode === "series" ? seriesTex(skip) : shuntTex(skip);
     const math = katex.renderToString(tex, {output: "mathml", displayMode: true, throwOnError: true});
@@ -125,7 +162,7 @@ function page(mode, skip) {
         const status = used ? "<span>measured, stored with the settings</span>"
                             : "<span class=\"warn\">not used</span>";
         return `<tr><td><label><input type="checkbox"${used ? " checked" : ""}> ${NAMES[k]}</label></td>` +
-               `<td>${HOW[k]}</td><td><button type="button">Measure</button></td><td>${status}</td></tr>`;
+               `<td>${withMath(HOW[k])}</td><td><button type="button">Measure</button></td><td>${status}</td></tr>`;
     }).join("\n");
     const warnings = ["thru", "open", "short", "load"].filter(k => skip[k])
         .map(k => `<li class="warn">${withMath(WARN[mode][k])}</li>`).join("\n");
@@ -146,11 +183,17 @@ h2 { font-size: 15px; margin: 4px 0 8px; }
 .defs td.sym { text-align: right; font-size: 16px; }
 .defs tr.skipped td { color: #A0A0A0; }
 .defs tr.skipped td .warn { color: #9D5D00; }
+.entries td { padding: 2px 8px 2px 0; }
+.note { color: inherit; font-size: 13px; }
+.save { margin: 6px 0 2px; }
+p.note { margin: 2px 0 6px; }
 </style></head><body>
 <h2>Calibration: ${title}</h2>
+${entries(mode)}
 <table>
 ${rows}
 </table>
+${withMath(saving())}
 <div class="eq">${math}</div>
 ${definitions(mode, skip)}
 <ul>
