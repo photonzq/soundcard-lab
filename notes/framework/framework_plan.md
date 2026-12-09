@@ -3822,7 +3822,7 @@ $-0.792$ dBu.
 The factor must be measured rather than taken from a datasheet. Beguš, Policardi and Drnovšek compared two USB sound
 cards with an Agilent 3458A multimeter and found the makers' nominal levels off by $-0.36$ dB on one card and by
 $+2.2$ dB on the other, 4 % and 29 % in volts [G1, Table 1, p. 271]. With a true-rms voltmeter (DMM) and a sine at the
-calibration frequency $f_\mathrm{cal}$, an output's factor follows from the peak amplitude $a$ in full-scale units
+calibration frequency $f_\mathrm{cal}$, a setting of each calibration that is 1 kHz unless changed, an output's factor follows from the peak amplitude $a$ in full-scale units
 that the program plays and the voltage the DMM reads at the connector, and an input's from the DMM's reading across
 the input connector and the program's reading $x_\mathrm{rms}$ of the same tone at the same time:
 
@@ -3846,14 +3846,16 @@ $$
 $$
 
 $u_\mathrm{DMM}$ is the DMM's specified accuracy at $f_\mathrm{cal}$ on the range used, a percentage of the reading
-plus a percentage of the range, taken as the limit of a rectangular distribution and divided by $\sqrt{3}$; it waits
-for the DMM's model (Section 29.7). $u_x$, the lock-in's reading of a tone of some hundreds of millivolts, lies far below
+plus a percentage of the range, taken as the limit of a rectangular distribution and divided by $\sqrt{3}$. $u_x$, the lock-in's reading of a tone of some hundreds of millivolts, lies far below
 it. $u_\mathrm{drift}$ comes from how far the interface moves: the E-MU 0404 of [G1] stayed within $3 \times 10^{-4}$
 (0.0026 dB) over 24 h at 22.2 to 22.6 °C and changed by $+3 \times 10^{-4}$ per °C, 0.013 dB over 5 °C, while the
 UGM96 moved by up to $2 \times 10^{-3}$ (0.017 dB) in 12 h [G1, Figs. 5, 6 and 8, p. 271]; turning the E-MU's gain
 knob to maximum and back moved it by up to $1.7 \times 10^{-4}$ [G1, Fig. 7, p. 271]. For one state of an interface in
 a room at a steady temperature, the DMM sets the uncertainty and the factor needs repeating only after the room's
-temperature has changed by several degrees, or the state has changed.
+temperature has changed by several degrees, or the state has changed. The program leaves the uncertainty out for
+now, as the user decided: it computes no $u(K)$ and carries none into the results, since carrying it through every
+reading would complicate them; Eq. (78) stays as the guide to how good a calibration is, and the Calibration page
+records the instruments used by name.
 
 The factor is measured at $f_\mathrm{cal}$. At other frequencies the interface's response applies, either as the
 datasheet's flatness taken as a tolerance, $\pm 0.05$ dB being $\pm 0.58$ % in volts or a standard uncertainty of
@@ -4004,8 +4006,8 @@ against hand values; the CSV readers on REW's example file and on files with eac
 compensation's realised response against $1/C_n$ within a tolerance over its band at 44.1 to 192 kHz, and 0 dB at
 $f_\mathrm{cal}$; a loopback after compensation flat within that tolerance; the scale at two Windows volume settings
 in each mode (Section 29.1); and the chain of Eq. (77), an output calibrated with the DMM and read back through the
-input, consistent within $u(K)$. The interface note gets the engine's additions (the volume fields and event, the
-compensation's slot and commands) and the gateway's messages once Table 56 is settled.
+input, consistent within the DMM's stated accuracy. Table 56 is settled; the interface note gets the engine's additions
+(the volume fields and event, the equaliser's sections in the input filter's slot) and the gateway's messages next.
 
 *Table 56. The decisions of the calibration, with their cases.*
 
@@ -4020,14 +4022,14 @@ compensation's slot and commands) and the gateway's messages once Table 56 is se
 | Outside the curve's range and above a boost limit | Decided: both rules offered for each curve, taper to 0 dB or hold the band-edge value; a boost limit optional, off unless set, its value in dB | Taper leaves the band without data uncorrected; hold keeps the correction continuous but can boost noise where nothing was measured; a limit bounds the noise raised where the response has rolled off |
 | A loopback curve | Given to the input, the output taken as flat to its datasheet. Decided | Corrects every reading of that input |
 | | Kept for the output and input pair | Applied to single-channel FRA results only, as REW does |
-| The calibration frequency and level | 1 kHz (suggested), or another; the level for the DMM's best range | Sets $u_\mathrm{DMM}$ and where the curves are normalised (Eq. 80) |
+| The calibration frequency and level | Decided: a setting of each calibration, 1 kHz by default; the level chosen for the DMM's best range | Sets where the factors and offsets hold and where the curves are normalised (Eq. 80) |
 | Where the procedures live | A Calibration page, a ninth link in every header. Decided | One place for the DMM, calibrator, loopback and CSV steps |
 | | Panels on the existing pages | No new page; the steps spread over several pages |
 | Units shown by default | Physical units wherever a calibration exists | Readings change units when a calibration is loaded |
-| | Full-scale units until a page asks for physical ones | Nothing changes until asked |
-| A Windows volume setting differs from the calibration's | Warn and keep showing physical units (suggested) | The reading may be off by the difference |
+| | Full-scale units until a page asks for physical ones. Decided | Nothing changes until asked |
+| A Windows volume setting differs from the calibration's | Warn and keep showing physical units. Decided | The reading may be off by the difference |
 | | Fall back to full-scale units until the volume is set back | Never a wrong volt, but readings switch units |
-| Instruments for the uncertainty | The DMM's, the calibrator's and the microphone's models | Fix $u_\mathrm{DMM}$ of Eq. (78), the calibrator's tolerance and $S$ |
+| The uncertainty | Left out of the program for now. Decided | No $u(K)$ computed or carried into results; Eq. (78) stays as a guide; the page records the instruments by name |
 
 ## References
 
