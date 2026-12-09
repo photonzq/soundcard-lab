@@ -3459,7 +3459,7 @@ marked as one wherever its result is shown.
 | Meters (Section 23) | filtered | a level over a known band, as from an analyser's band limits [D1, p. 49] | the noise bandwidth of Eq. (63) sets the band of an rms noise reading; the A and C weightings follow the filter, as on the analyser [D1, p. 50] |
 | Lock-in and its PLL | raw, always (decided) | narrow-band, and must respond quickly (below) | none |
 | Fast demodulators and the controller (Section 24) | raw | the filter's delay would add to the loop's | none |
-| FRA | raw; filtered on request, divided by $H(f)$ | its correlation at the stimulus frequency already rejects the rest | with two inputs and the same filter on both, $H$ cancels in their ratio; with one input against the output, the result is divided by $H(f)$ |
+| FRA | raw; filtered on request, divided by the filter's response | its correlation at the stimulus frequency already rejects the rest | the gateway divides the result by $H_\mathrm{response}/H_\mathrm{reference}$ ($H_\mathrm{reference} = 1$ against the generator), so that with the same filter on two inputs it cancels; a result normalised at 1 kHz by $H(f)/H(1\ \mathrm{kHz})$; the second to fourth harmonics by $\lvert H(f)vert/\lvert H(kf)vert$, the THD row with them; an impulse's gated spectrum likewise, the impulse itself as measured (interfaces, Section 20.4) |
 | Offset between output and input (Section 24.5) | raw | the correlation of the two rings would otherwise include the group delay | none |
 | Recorder | raw; filtered on request | a recording keeps what the converter gave | none; each change of the filter goes into the event ring, so the same filter can be applied to the recording later |
 
