@@ -565,7 +565,7 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   has read (`Lockin.snapshot`), not from a newer one, so a download never takes a snapshot from the lock-in page. As the trace `lockin_stream` it holds `time_s` (the frame's index divided by
   the output rate) and $X$ and $Y$ in FS rms of each demodulator that is on in the newest snapshot (`X1`, `Y1`,
   `X3`, `Y3`, …; all eight when no snapshot can be read), with the rate and each demodulator's reference frequency,
-  $	au$, poles and ENBW in its `info` line.
+  $\tau$, poles and ENBW in its `info` line.
 - **A trace as CSV**: comment lines beginning with `#` (the trace's title, its unit, and an `info` line holding as JSON
   what it was made with), one header line, then one line per point: `time_s` or `frequency_hz` followed by a column
   per channel (`ch1`, `ch2`, … for the input, `out1`, … for the output, `cross`); a table (measurements, frequency
@@ -1808,7 +1808,7 @@ at most ten times per second of capture and once after a settings change:
 
 | Column | Demodulator row | PLL row |
 |---|---|---|
-| 0 | Flags: bit 0 enabled, bit 1 settled (the time since the last change exceeds the filter's settling to 99 %), bit 2 input overload (a sample at $\lvert x \rvert \ge 0.999$ within the hold before the latest output: $7	au$ for the first-order sections, the user's choice, when 0.09 % to 8.2 % of that sample's effect is still to come for one to four sections; the length of the synchronous mean plus the means' $K(D-1)/f_s$), bit 3 reference missing | Flags: bit 0 enabled, bit 1 locked |
+| 0 | Flags: bit 0 enabled, bit 1 settled (the time since the last change exceeds the filter's settling to 99 %), bit 2 input overload (a sample at $\lvert x \rvert \ge 0.999$ within the hold before the latest output: $7\tau$ for the first-order sections, the user's choice, when 0.09 % to 8.2 % of that sample's effect is still to come for one to four sections; the length of the synchronous mean plus the means' $K(D-1)/f_s$), bit 3 reference missing | Flags: bit 0 enabled, bit 1 locked |
 | 1, 2 | Latest $X$, $Y$ (FS rms) | Frequency (Hz, on the capture stream's clock), phase error rms (rad) |
 | 3, 4 | Latest $R$ (FS rms), $\theta$ (rad) | Reference amplitude (FS rms, averaged over $1/B_L$), loop noise bandwidth (Hz) |
 | 5, 6 | Mean of $X$, $Y$ over the statistics window | Input channel, harmonic used for lock detection (1) |
