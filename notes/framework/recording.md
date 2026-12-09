@@ -449,8 +449,20 @@ Three parts of Section 5 are still missing. The recorder starts only now or from
 index of a scope trigger or at a set time, and a stop at an index, need an option for a first or stop index that the
 gateway, which knows those indices, has not yet asked for. The generator's changes and the offset $\Delta$ are not in
 the sidecar, since the engine does not yet publish them (`interfaces.md`, Section 15). The process runs at normal
-priority. The gateway's part and the page's Record panel exist since commit b2390c5 of their owner: the gateway
-starts, lists, stops and exports recordings, and the page shows them.
+priority.
+
+**The gateway's part and the page's Record panel**, made by their owner, exist since commits b2390c5 and ffb822e.
+The panel sits on the Files page. The gateway starts, lists, stops and exports recordings, and before a start it
+estimates the data rate of the streams chosen, samples and block records together ($4 n_s f_s + 3200$ B/s for a
+stream of $n_s$ channels at the rate $f_s$, with one 32-byte record every 10 ms), the free space of the folder's disk
+and how long it lasts. A size limit $S$ becomes the recorder's `--seconds` as $T = \min(T_\mathrm{set}, S/R)$, so the
+recorder itself still knows only lengths, and a recording with a length or a limit that would not fit, counted twice
+when an export is chosen, is not started. When a recording started from the page ends, the gateway exports it as WAV
+(`recorder/export.py`) or as HDF5 (`scm_client/datafiles.py`, `export_hdf5`: the samples, the block records, the
+spans missed and the sidecar in one file) if that was chosen at the start. With this change, made at the user's
+request, the format decision of Section 5 is taken on its third case: the recorder writes the three plain files, and
+WAV, RF64 or HDF5 is made from them on request. `interfaces.md`, Section 15.5, states the gateway's side, and `frontend/recorder/recording_guide.md` explains
+it to the user.
 
 ## References
 
