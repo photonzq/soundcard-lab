@@ -1,7 +1,11 @@
-"""The feature matrix of Section 20 of framework_plan.md: 16 established programs against this program.
+"""The feature matrix of Section 20 of framework_plan.md: 16 established programs and HP's dynamic signal analysers
+against this program.
 
 Program marks: Y yes, P partly / indirectly / in a paid tier, N no or not in the documentation read.
 This program: B built and offered, E in the engine but not offered yet, T to build.
+
+The last column is not a program: it stands for HP's dynamic signal analysers 3561A, 3562A, 3563A, 35660A, 35665A
+and 35670A (Section 25), each row taking the best mark of any model.
 
 Sources of the marks, all in ../../research_records/ (each cites the program's own pages, manuals or source at page,
 section or file):
@@ -13,8 +17,11 @@ section or file):
   QA40x .............................. speclab_scope_qa40x_findings.md
   Open Sound Meter, Friture, HiFiScan,
   MATAA .............................. open_source_analysers_findings.md
-The status of this program follows the engine and front end as committed up to 83347a6, with the meters of
-Section 23 (the true-RMS voltmeter and the sound level meter, in full-scale units until the calibration exists).
+  HP's analysers ..................... ../research_records/hp_dsa_findings.md (in notes/framework/)
+  The eight rows the analysers added,
+  for the 16 programs ................ ../research_records/dsa_rows_findings.md (in notes/framework/)
+The status of this program follows the engine and front end as committed up to 0c5d719 (the meters of Section 23 in
+full-scale units until the calibration exists; demodulation through the lock-in's amplitude and phase).
 """
 
 PROGRAM_GROUPS = [
@@ -22,85 +29,95 @@ PROGRAM_GROUPS = [
     ("Commercial or freeware", ["SIGVIEW", "SpectraPLUS-SC", "Multi-Instrument", "Smaart", "RightMark"]),
     ("Hobby and analyser hardware", ["Spectrum Lab", "Soundcard Oscilloscope", "QA40x"]),
     ("Open source", ["Open Sound Meter", "Friture", "HiFiScan", "MATAA"]),
+    ("Bench analysers, discontinued", ["HP DSAs, 3561A to 35670A"]),
 ]
 PROGRAMS = [p for _, ps in PROGRAM_GROUPS for p in ps]
+N_SOFTWARE = 16  # the first 16 columns are programs; the last one is HP's analysers
 
 # (feature, marks in the order of PROGRAMS, status here)
 AREAS = [
     ("Live instruments", [
-        ("Oscilloscope with trigger",            "Y N Y Y  P Y Y N N  Y Y P  N P N P", "B"),
-        ("Measurements on the trace",            "Y N P P  Y Y Y N N  N Y P  P N N N", "B"),
-        ("Averaged FFT spectrum",                "Y Y Y Y  Y Y Y Y P  Y P Y  Y P N Y", "B"),
-        ("Fractional-octave bands",              "Y Y N Y  Y Y Y Y N  N N P  P Y N P", "B"),
-        ("Zoom FFT or chosen frequencies",       "Y N P N  P P N N N  Y N P  N N N P", "T"),
-        ("Spectrogram or waterfall",             "Y P Y Y  Y Y Y Y N  Y Y N  Y Y N Y", "B"),
-        ("Frequency counter",                    "Y N Y Y  P P Y P N  Y P P  N P N N", "B"),
-        ("True-RMS voltmeter",                   "Y Y Y P  Y P Y N N  N P Y  P P N P", "B"),
-        ("Sound level meter",                    "Y Y Y Y  P P P Y N  N N P  P N N N", "B"),
+        ("Oscilloscope with trigger",            "Y N Y Y  P Y Y N N  Y Y P  N P N P  Y", "B"),
+        ("Measurements on the trace",            "Y N P P  Y Y Y N N  N Y P  P N N N  P", "B"),
+        ("Averaged FFT spectrum",                "Y Y Y Y  Y Y Y Y P  Y P Y  Y P N Y  Y", "B"),
+        ("Fractional-octave bands",              "Y Y N Y  Y Y Y Y N  N N P  P Y N P  Y", "B"),
+        ("Zoom FFT or chosen frequencies",       "Y N P N  P P N N N  Y N P  N N N P  Y", "T"),
+        ("Spectrogram or waterfall",             "Y P Y Y  Y Y Y Y N  Y Y N  Y Y N Y  Y", "B"),
+        ("Frequency counter",                    "Y N Y Y  P P Y P N  Y P P  N P N N  P", "B"),
+        ("True-RMS voltmeter",                   "Y Y Y P  Y P Y N N  N P Y  P P N P  P", "B"),
+        ("Sound level meter",                    "Y Y Y Y  P P P Y N  N N P  P N N N  Y", "B"),
+        ("Histogram of the samples",             "P N Y N  Y N N N N  N N N  N N N P  Y", "T"),
+        ("AM, FM, PM demodulation",              "N N P N  P P P N N  Y N P  N N N P  Y", "B"),
+        ("Order tracking, tachometer",           "N N P N  P N P N N  N N N  N N N N  Y", "T"),
     ]),
     ("Generator", [
-        ("Waveforms and noise",                  "Y Y Y Y  Y Y Y P P  Y Y P  P P P Y", "B"),
-        ("Sweeps",                               "Y Y Y Y  Y Y Y Y Y  P Y Y  Y Y Y Y", "B"),
-        ("Multitone, periodic noise",            "Y Y P Y  N Y Y P Y  P P Y  N N N Y", "B"),
-        ("Maximum-length sequence",              "N Y N N  N N Y N N  N N N  Y N N Y", "B"),
-        ("Arbitrary waveform",                   "Y N Y N  P Y Y Y N  Y P Y  N N N Y", "E"),
-        ("Modulation and bursts",                "P N Y P  N Y Y N N  Y P P  P P N P", "E"),
-        ("Tone locked to an FFT bin",            "P N Y Y  N N Y P N  N N Y  N N N Y", "B"),
-        ("Dither, J-test, jitter signal",        "Y Y P Y  N P Y N P  N N Y  N N N N", "T"),
+        ("Waveforms and noise",                  "Y Y Y Y  Y Y Y P P  Y Y P  P P P Y  Y", "B"),
+        ("Sweeps",                               "Y Y Y Y  Y Y Y Y Y  P Y Y  Y Y Y Y  Y", "B"),
+        ("Multitone, periodic noise",            "Y Y P Y  N Y Y P Y  P P Y  N N N Y  Y", "B"),
+        ("Maximum-length sequence",              "N Y N N  N N Y N N  N N N  Y N N Y  N", "B"),
+        ("Arbitrary waveform",                   "Y N Y N  P Y Y Y N  Y P Y  N N N Y  Y", "E"),
+        ("Modulation and bursts",                "P N Y P  N Y Y N N  Y P P  P P N P  P", "E"),
+        ("Tone locked to an FFT bin",            "P N Y Y  N N Y P N  N N Y  N N N Y  P", "B"),
+        ("Dither, J-test, jitter signal",        "Y Y P Y  N P Y N P  N N Y  N N N N  N", "T"),
     ]),
     ("Distortion and noise", [
-        ("THD and harmonic levels",              "Y Y Y Y  Y Y Y P Y  N P Y  N N N Y", "B"),
-        ("THD+N",                                "Y Y Y Y  Y Y Y N Y  N N Y  P N N Y", "B"),
-        ("SNR, SINAD, ENOB, noise",              "N P N Y  P Y Y N P  Y N Y  N N N N", "B"),
-        ("Dynamic range at -60 dBFS",            "N N N N  N N N N Y  N N N  N N N N", "B"),
-        ("IMD: SMPTE and DIN",                   "Y Y Y Y  N P Y N P  N N Y  N N N P", "B"),
-        ("IMD: CCIF, DFD, MD",                   "P Y Y Y  N N Y N P  P N Y  N N N P", "B"),
-        ("Dynamic IM (DIM)",                     "N Y N Y  N N Y N N  N N N  N N N N", "T"),
-        ("Multitone TD+N",                       "N Y N Y  N N Y N N  N N N  N N N Y", "B"),
-        ("Distortion vs frequency, stepped",     "Y Y N Y  N Y Y N Y  N N Y  N N N N", "B"),
-        ("Harmonics from a sweep",               "N Y N Y  N N N N N  N N P  N N N Y", "E"),
-        ("Distortion vs level",                  "N Y N Y  N N Y N Y  N N Y  N N N N", "T"),
-        ("Crosstalk",                            "N N N N  N N Y N Y  N N Y  N N N N", "B"),
+        ("THD and harmonic levels",              "Y Y Y Y  Y Y Y P Y  N P Y  N N N Y  Y", "B"),
+        ("THD+N",                                "Y Y Y Y  Y Y Y N Y  N N Y  P N N Y  N", "B"),
+        ("SNR, SINAD, ENOB, noise",              "N P N Y  P Y Y N P  Y N Y  N N N N  P", "B"),
+        ("Dynamic range at -60 dBFS",            "N N N N  N N N N Y  N N N  N N N N  N", "B"),
+        ("IMD: SMPTE and DIN",                   "Y Y Y Y  N P Y N P  N N Y  N N N P  P", "B"),
+        ("IMD: CCIF, DFD, MD",                   "P Y Y Y  N N Y N P  P N Y  N N N P  N", "B"),
+        ("Dynamic IM (DIM)",                     "N Y N Y  N N Y N N  N N N  N N N N  N", "T"),
+        ("Multitone TD+N",                       "N Y N Y  N N Y N N  N N N  N N N Y  N", "B"),
+        ("Distortion vs frequency, stepped",     "Y Y N Y  N Y Y N Y  N N Y  N N N N  N", "B"),
+        ("Harmonics from a sweep",               "N Y N Y  N N N N N  N N P  N N N Y  P", "E"),
+        ("Distortion vs level",                  "N Y N Y  N N Y N Y  N N Y  N N N N  N", "T"),
+        ("Crosstalk",                            "N N N N  N N Y N Y  N N Y  N N N N  P", "B"),
     ]),
     ("Frequency and impulse response", [
-        ("Log-sweep impulse response",           "Y Y N Y  N N P Y P  N N Y  P N P Y", "B"),
-        ("Reference channel, coherence",         "P Y P Y  Y Y Y Y N  P P P  Y P N P", "B"),
-        ("Stepped-sine response",                "N Y Y Y  N Y Y N N  N N P  N N N P", "B"),
-        ("Noise or periodic-noise response",     "Y Y Y Y  Y Y Y Y N  P P P  Y P N Y", "B"),
-        ("MLS response",                         "N Y N N  N N Y N N  N N N  P N N P", "B"),
-        ("Windows, phase, group delay",          "P Y N Y  N N N P P  N N P  P N N P", "B"),
-        ("Fractional-octave smoothing",          "N Y N Y  N N Y Y N  N N Y  Y N P Y", "B"),
-        ("Decay views (waterfall, burst)",       "P Y N Y  N Y Y P N  N N P  N N N Y", "T"),
-        ("Clock-drift correction",               "N N P Y  N N N N N  Y N N  N N N N", "T"),
-        ("Loopback calibration of the card",     "Y P P Y  N P P P Y  P N N  P N N Y", "T"),
+        ("Log-sweep impulse response",           "Y Y N Y  N N P Y P  N N Y  P N P Y  N", "B"),
+        ("Reference channel, coherence",         "P Y P Y  Y Y Y Y N  P P P  Y P N P  Y", "B"),
+        ("Stepped-sine response",                "N Y Y Y  N Y Y N N  N N P  N N N P  Y", "B"),
+        ("Stepped sine, automatic resolution",   "N P N P  N N P N N  N N P  N N N P  Y", "T"),
+        ("Noise or periodic-noise response",     "Y Y Y Y  Y Y Y Y N  P P P  Y P N Y  Y", "B"),
+        ("MLS response",                         "N Y N N  N N Y N N  N N N  P N N P  N", "B"),
+        ("Windows, phase, group delay",          "P Y N Y  N N N P P  N N P  P N N P  Y", "B"),
+        ("Fractional-octave smoothing",          "N Y N Y  N N Y Y N  N N Y  Y N P Y  N", "B"),
+        ("Decay views (waterfall, burst)",       "P Y N Y  N Y Y P N  N N P  N N N Y  P", "T"),
+        ("Clock-drift correction",               "N N P Y  N N N N N  Y N N  N N N N  N", "T"),
+        ("Loopback calibration of the card",     "Y P P Y  N P P P Y  P N N  P N N Y  P", "T"),
+        ("Curve fit, pole-zero synthesis",       "P N Y Y  N N N N N  N N N  P N N N  Y", "T"),
+        ("Gain and phase margin",                "N N N N  N N N N N  N N N  N N N N  Y", "T"),
     ]),
     ("Impedance", [
-        ("Impedance, reference resistor",        "Y Y Y Y  N Y Y N N  N N Y  P N N Y", "T"),
-        ("Component values (L, C, Q, D)",        "Y P Y P  N N P N N  N N P  N N N N", "T"),
-        ("Thiele-Small parameters",              "N Y N Y  N N N N N  N N Y  N N N Y", "T"),
+        ("Impedance, reference resistor",        "Y Y Y Y  N Y Y N N  N N Y  P N N Y  P", "T"),
+        ("Component values (L, C, Q, D)",        "Y P Y P  N N P N N  N N P  N N N N  P", "T"),
+        ("Thiele-Small parameters",              "N Y N Y  N N N N N  N N Y  N N N Y  N", "T"),
     ]),
     ("Acoustics", [
-        ("Microphone and SPL calibration",       "Y Y Y Y  P Y Y Y P  N N Y  Y N P Y", "T"),
-        ("Room parameters (ISO 3382)",           "N Y N Y  N P Y Y N  N N P  N N N N", "T"),
-        ("Speech intelligibility (STI)",         "N Y N P  N N Y Y N  N N N  N N N N", "T"),
-        ("Equaliser design",                     "Y N N Y  N P N P N  N N N  P N Y N", "T"),
-        ("Directivity and polar plots",          "N Y N N  N N N N N  N N N  N N N P", "T"),
+        ("Microphone and SPL calibration",       "Y Y Y Y  P Y Y Y P  N N Y  Y N P Y  Y", "T"),
+        ("Room parameters (ISO 3382)",           "N Y N Y  N P Y Y N  N N P  N N N N  N", "T"),
+        ("Speech intelligibility (STI)",         "N Y N P  N N Y Y N  N N N  N N N N  N", "T"),
+        ("Equaliser design",                     "Y N N Y  N P N P N  N N N  P N Y N  N", "T"),
+        ("Directivity and polar plots",          "N Y N N  N N N N N  N N N  N N N P  N", "T"),
     ]),
     ("Calibration, data, automation", [
-        ("Calibration in volts",                 "Y Y Y Y  Y Y Y P N  Y P Y  P N N Y", "T"),
-        ("Recording, offline analysis",          "Y P Y Y  Y Y Y P P  Y P Y  P N N Y", "B"),
-        ("Export and import of results",         "Y Y Y Y  Y Y Y Y P  Y P Y  Y N P Y", "B"),
-        ("Automation interface",                 "N N Y P  Y Y Y Y N  Y N Y  Y N P Y", "E"),
-        ("Simulated input",                      "Y N N N  Y P Y P N  Y Y N  N N N P", "B"),
-        ("Uncertainty estimates",                "Y N N N  N N N N N  N N P  N N N N", "T"),
-        ("Pulse-height spectrum (MCA)",          "N N N N  N N N N N  N N N  N N N N", "T"),
+        ("Calibration in volts",                 "Y Y Y Y  Y Y Y P N  Y P Y  P N N Y  Y", "T"),
+        ("Recording, offline analysis",          "Y P Y Y  Y Y Y P P  Y P Y  P N N Y  Y", "B"),
+        ("Export and import of results",         "Y Y Y Y  Y Y Y Y P  Y P Y  Y N P Y  Y", "B"),
+        ("Automation interface",                 "N N Y P  Y Y Y Y N  Y N Y  Y N P Y  Y", "E"),
+        ("Simulated input",                      "Y N N N  Y P Y P N  Y Y N  N N N P  P", "B"),
+        ("Uncertainty estimates",                "Y N N N  N N N N N  N N P  N N N N  P", "T"),
+        ("Pulse-height spectrum (MCA)",          "N N N N  N N N N N  N N N  N N N N  N", "T"),
     ]),
     ("Robustness, processing, test runs", [
-        ("Reports lost input buffers",           "N N N P  N N Y N N  Y N Y  N Y N P", "B"),
-        ("Digital filters on the signal",        "Y N N N  Y P N N N  Y Y P  P N N N", "T"),
-        ("Delay finder between signals",         "P Y P Y  Y Y P Y N  N N Y  Y Y P P", "E"),
-        ("Long-term logging with alarms",        "Y P Y P  Y Y Y Y N  Y P N  P P N N", "T"),
-        ("Automated test runs and reports",      "N N P P  P P Y N Y  P N Y  N N N P", "T"),
+        ("Reports lost input buffers",           "N N N P  N N Y N N  Y N Y  N Y N P  Y", "B"),
+        ("Digital filters on the signal",        "Y N N N  Y P N N N  Y Y P  P N N N  P", "T"),
+        ("Math on traces, user functions",       "Y Y Y Y  Y Y Y P P  Y Y Y  Y P N Y  Y", "T"),
+        ("Delay finder between signals",         "P Y P Y  Y Y P Y N  N N Y  Y Y P P  Y", "E"),
+        ("Long-term logging with alarms",        "Y P Y P  Y Y Y Y N  Y P N  P P N N  P", "T"),
+        ("Limit lines, pass/fail",               "P N Y P  P Y P P N  P N Y  P N N P  Y", "T"),
+        ("Automated test runs and reports",      "N N P P  P P Y N Y  P N Y  N N N P  Y", "T"),
     ]),
 ]
 
@@ -110,18 +127,29 @@ def rows():
         for name, marks, ours in items:
             m = marks.split()
             if len(m) != len(PROGRAMS):
-                raise ValueError(f"{name}: {len(m)} marks for {len(PROGRAMS)} programs")
+                raise ValueError(f"{name}: {len(m)} marks for {len(PROGRAMS)} columns")
             yield area, name, m, ours
 
 
 if __name__ == "__main__":
     rs = list(rows())
-    print(len(rs), "features,", len(PROGRAMS), "programs")
+    print(len(rs), "features,", N_SOFTWARE, "programs and HP's analysers")
     for st in "BET":
         print(st, sum(1 for r in rs if r[3] == st))
     offered = lambda m: sum(x in "YP" for x in m)
-    print("offered by at least half of the 16 (Y or P):", sum(1 for r in rs if offered(r[2]) >= 8))
+    score = lambda m: sum({"Y": 1.0, "P": 0.5}.get(x, 0.0) for x in m)
+    sw = lambda r: r[2][:N_SOFTWARE]
+    print("offered by at least half of the 16 programs (Y or P):", sum(1 for r in rs if offered(sw(r)) >= 8))
     print("offered by at least 3 of the first four:", sum(1 for r in rs if offered(r[2][:4]) >= 3))
-    print("offered by none:", [r[1] for r in rs if offered(r[2]) == 0])
-    print("offered by one only:", [(r[1], [PROGRAMS[i] for i, x in enumerate(r[2]) if x in "YP"]) for r in rs
-                                   if offered(r[2]) == 1])
+    print("offered by none of the 16:", [r[1] for r in rs if offered(sw(r)) == 0])
+    print("offered by one program only:", [(r[1], [PROGRAMS[i] for i, x in enumerate(sw(r)) if x in "YP"])
+                                           for r in rs if offered(sw(r)) == 1])
+    hp = [r[2][N_SOFTWARE] for r in rs]
+    print("HP's analysers: Y", hp.count("Y"), "P", hp.count("P"), "N", hp.count("N"))
+    print("HP Y or P where this program has B:", sum(1 for r in rs if r[3] == "B" and r[2][N_SOFTWARE] in "YP"),
+          "of", sum(1 for r in rs if r[3] == "B"))
+    print("this program B where HP is N:", [r[1] for r in rs if r[3] == "B" and r[2][N_SOFTWARE] == "N"])
+    print("HP Y where this program is T or E:", [r[1] for r in rs if r[3] in "TE" and r[2][N_SOFTWARE] == "Y"])
+    print("missing here (T), ranked by the 16 programs, P counted as half:")
+    for r in sorted((r for r in rs if r[3] == "T"), key=lambda r: -score(sw(r)))[:10]:
+        print(f"   {score(sw(r)):5.1f}  {r[1]}  (first four {score(r[2][:4]):.1f}; HP {r[2][N_SOFTWARE]})")
