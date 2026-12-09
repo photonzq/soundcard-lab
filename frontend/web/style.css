@@ -262,6 +262,10 @@ button.info {
     vertical-align: baseline;
 }
 
+/* A bubble with equations (MathML, the browser's own rendering): wider, with the block equations spaced. */
+.info-pop.info-math { max-width: 460px; }
+.info-math math[display="block"] { margin: 6px 0; font-size: 14px; }
+
 .info-pop {
     position: fixed;
     inset: auto;
