@@ -687,8 +687,8 @@ lock-in page does, with a top margin of 22 px, so that a wide top tick label suc
 
 Checks: `frontend/checks/header_check.js` (header.js in Node with stand-ins: the marked link, the indicators,
 the clipping hold, the Stop reply cleared, a folding box kept), `page_logic_check.js` (the summaries and the
-three readouts against known frames) and `page_render_check.py` (the header, the readouts and a reload in a
-browser). The gate's dragging has been tried only by reading the code, for want of a measured impulse in the
+three readouts against known frames), `page_render_check.py` (the header, the readouts and a reload in a
+browser) and `usability_interactions_check.py` (the interactions of usability review Sections 5 to 9 in a browser, with the input only: Hold, a kept selection, the trigger level's step, the confirmation before an input reopening, Close and a view setting across a reload, the level labels, Escape, the lock-in's Hold of its statistics and the controller in degrees, the meters' Reset). The gate's dragging has been tried only by reading the code, for want of a measured impulse in the
 checks.
 
 ### 8.4 Statistics the engine accumulates, and how each is reset

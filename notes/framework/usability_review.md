@@ -349,6 +349,23 @@ The findings as they were made:
   - Section 8.3 lacks the Meters page.
   - Section 17.6 asks for a rate line on the Input panel, which does not exist.
 
+## How the fixes were tested
+
+The fixes of Sections 5 to 9 were tested in three steps, all passing, with the engine built from the same commit.
+
+1. **The offline checks.** The eight page checks that run the pages' scripts in Node with stand-in elements (`page_logic_check.js`, `generator_page_check.js`, `meters_page_check.js`, `record_page_check.js`, `header_check.js`, `scale_controls_check.js`, `info_icons_check.js`, `lockin_history_check.js`) and the seven gateway checks without the engine (`files_check.py`, `recordings_check.py`, `gateway_actions_check.py`, `gateway_send_check.py`, `fra_outputs_check.py`, `delta_check.py`, `processing_checks.py`). They cover the confirmations of the Meters page and the input reopening, the decimals of the trigger level on each range, the harmonic rows, the page-wide Escape and the folder listing's complete WAV.
+2. **The browser checks with the engine and the gateway.** `generator_render_check.py`, `page_render_check.py` (with a 1 kHz tone at -20 dBFS through the room), `lockin_page_render_check.py`, `meters_page_render_check.py` and `pages_header_check.py`, each in a headless Edge with a fresh profile and with no JavaScript error. Their screenshots were looked at: each lock-in demodulator keeps its colour in the table, the strip chart, the X-Y plot and the phasors, with Y dashed, and the meters show the caption glyphs.
+3. **The interactions in a browser.** `usability_interactions_check.py`, written for these fixes, runs with the input only (nothing played). It checks, with 22 checks:
+   - on the main page, that Hold names its state and the gateway takes it, and that a value selected in a readout stays selected, with its text, through two seconds of readouts, the readout going on in the same elements once the selection goes;
+   - that the trigger level's step is 0.001, 0.00001 and 0.000001 on ±1, ±0.01 and ±0.001 FS;
+   - that a new input mode during an average of 32 FFT frames asks first, naming them, and that a No leaves the input as it was;
+   - that a scope closed with its Close button and a linear frequency axis stay across a reload;
+   - on the generator page, the level label of each kind and Escape on the page;
+   - on the Lock-in page, that Hold freezes the statistics for two seconds and Resume lets them go on, the colour key, and the controller's labels and bounds in degrees;
+   - on the Meters page, that Reset asks first, the caption glyph font and the head-only dragging.
+
+The "held" mark was looked at in its screenshot on the three plots of the main page. Not tested in a browser: Discard on the Files page, the WAV export's progress (only the listing's flag, offline), the FRA gate kept across runs, and the WAV's per cent written during a long export.
+
 ## What was found fine
 
 The reviews also confirmed what works as intended:
