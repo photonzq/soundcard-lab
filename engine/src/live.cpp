@@ -33,6 +33,15 @@ bool live_init(Live* L, StreamViews* in, void* results, uint32_t scope_slot, uin
     return L->trace && L->trig_spec_buf && L->bins && L->cross;
 }
 
+bool live_set_raw(Live* L, StreamViews* raw) {
+    if (raw == nullptr || raw == L->in) return true;
+    if (raw->ring.channels != L->channels) return false;
+    if (!reader_init(&L->raw_reader, raw, raw->ring.capacity)) return false;
+    L->raw = raw;
+    L->raw_separate = true;
+    return true;
+}
+
 bool live_lockin_init(Live* L, uint32_t lockin_slot) {
     const ResultsHeader* h = static_cast<const ResultsHeader*>(L->res);
     if (lockin_slot >= h->slot_count || h->slots[lockin_slot].kind != RES_LOCKIN ||
@@ -58,6 +67,8 @@ void live_free(Live* L) {
     if (L->lockin_on) lockin_free(&L->lockin);
     std::free(L->lockin_out);
     reader_free(&L->reader);
+    if (L->raw_separate) reader_free(&L->raw_reader);
+    L->raw_separate = false;
     std::free(L->trace);
     std::free(L->trig_spec_buf);
     std::free(L->bins);
@@ -164,6 +175,7 @@ static void publish_scope(Live* L, const ScopeTrace* t) {
         flags |= RESF_MINMAX;
     }
     if (t->triggered) flags |= RESF_TRIGGERED;
+    if (L->filtered_active) flags |= RESF_FILTERED;
     if (L->scope.stopped) flags |= RESF_STOPPED;
     if (L->last_break != UINT64_MAX && L->last_break > t->first_index && L->last_break < t->first_index + frames)
         flags |= RESF_BREAK;
@@ -197,6 +209,7 @@ static void publish_spectrum(Live* L) {
     }
     uint32_t rows = ch, flags = welch_complete(w) ? RESF_COMPLETE : 0u;
     if (w->held) flags |= RESF_HELD;
+    if (L->filtered_active) flags |= RESF_FILTERED;
     if (w->cross_form != CROSS_OFF) {
         // The cross row: |G_ab| or max(Re G_ab, 0+), in the same scaling as the channels' rows.
         const bool density = L->scaling == SCALE_DENSITY_DB;
@@ -385,7 +398,7 @@ static void publish_meters(Live* L) {
     b->kind = RES_METERS;
     b->channels = m->channels;
     b->points = kMeterColumns;
-    b->flags = 0;
+    b->flags = L->filtered_active ? static_cast<uint32_t>(RESF_FILTERED) : 0u;
     b->end_index = m->published_end;
     const uint64_t n = m->interval_frames;
     b->first_index = m->published_end > n ? m->published_end - n : 0;
@@ -421,6 +434,13 @@ void live_meters_reset(Live* L) {
 
 uint32_t live_poll(Live* L) {
     uint32_t published = 0;
+    if (L->raw_separate) {  // the lock-in reads the raw stream (it bypasses the input filter)
+        ReadResult rr = reader_poll(&L->raw_reader);
+        for (uint32_t p = 0; p < rr.n_pieces && L->lockin_on; ++p) {
+            const DataPiece* pc = &rr.pieces[p];
+            lockin_piece(L, L->raw_reader.buf + (pc->first_index - rr.first_index) * L->channels, pc);
+        }
+    }
     ReadResult r = reader_poll(&L->reader);
     const uint64_t newest = r.first_index + r.frames;
     const uint32_t ch = L->channels;
@@ -433,7 +453,7 @@ uint32_t live_poll(Live* L) {
             if (pc->after_break) welch_break(&L->welch);
             welch_feed(&L->welch, data, pc->frames, pc->first_index);
         }
-        if (L->lockin_on) lockin_piece(L, data, pc);
+        if (L->lockin_on && !L->raw_separate) lockin_piece(L, data, pc);
         if (L->meters_on && meters_feed(&L->meters, data, pc->first_index, pc->frames, pc->after_break) > 0) {
             publish_meters(L);
             ++published;

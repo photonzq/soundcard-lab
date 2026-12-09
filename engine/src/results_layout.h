@@ -26,7 +26,7 @@ constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
-                             RES_IMPULSE = 5, RES_METERS = 6 };
+                             RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7 };
 constexpr uint32_t kFraMaxPoints = 128;
 constexpr uint32_t kFraRows = 10;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc
 constexpr uint32_t kFraResultSlot = 3;
@@ -34,6 +34,10 @@ constexpr uint32_t kImpulseSlot = 4;
 // RES_METERS (slot 5): one row of kMeterColumns float32 values per input channel (meters.h, MeterColumn), the
 // last completed update interval; first_index and end_index give its span (interfaces.md, Section 19).
 constexpr uint32_t kMetersSlot = 5;
+// RES_FILTER (slot 6): the input filter (input_filter.h, interfaces.md, Section 20.3). Like RES_LOCKIN, its values are
+// 64-bit floats, one row of kFilterColumns per input channel, the slot's max_points counting 32-bit units; bytes 160
+// to 223 of its buffer header hold the filtered stream's mapping name.
+constexpr uint32_t kFilterSlot = 6;
 constexpr uint32_t kImpulseMaxFrames = 524288;
 
 // RES_RESPONSE metadata at byte 152 of ResultBuffer, followed by the usual float32 rows.
@@ -66,6 +70,7 @@ enum ResultFlags : uint32_t {
     RESF_STOPPED = 1u << 4,     // scope: single mode has taken its trace and waits to be armed
     RESF_CROSS = 1u << 5,       // spectrum: the last row is the cross-spectrum of a channel pair; channels counts it
     RESF_HELD = 1u << 6,        // spectrum: the average is held; this result stays until it continues
+    RESF_FILTERED = 1u << 7,    // scope, spectrum, meters, FRA: computed from the filtered input (input_filter.h)
 };
 
 enum SpectrumScaling : uint32_t {

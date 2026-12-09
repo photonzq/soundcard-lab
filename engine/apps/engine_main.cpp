@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <memory>
 #include <cwchar>
 #include <thread>
 #include <vector>
@@ -106,6 +107,9 @@ static const char* command_code_name(uint32_t code) {
     case CMD_RESUME: return "RESUME";
     case CMD_METERS_SET: return "METERS_SET";
     case CMD_METERS_RESET: return "METERS_RESET";
+    case CMD_FILTER_LOAD: return "FILTER_LOAD";
+    case CMD_FILTER_APPLY: return "FILTER_APPLY";
+    case CMD_FILTER_OFF: return "FILTER_OFF";
     case CMD_SHUTDOWN: return "SHUTDOWN";
     default: return "UNKNOWN";
     }
@@ -619,6 +623,96 @@ int main(int argc, char** argv) {
     uint32_t lockin_stream_rate = 0;
     LockinKeep lockin_keep[kMaxDemods] = {};
     double meters_interval = 0.1;  // the meters' update interval, kept across a reopen of the input (Section 19)
+    // The input filter (input_filter.h; interfaces.md, Section 20): the sections the gateway staged (code 90), the
+    // filter applied to each channel, kept across a reopen of the input at the same sample rate, and what the filter
+    // slot showed last.
+    struct FilterStage {
+        int64_t load_id = -1;
+        uint32_t loaded = 0;  // bit k: section k is staged
+        double sos[kFilterMaxSections][5] = {};
+    } fstage;
+    std::unique_ptr<FilterConfig> fapplied(new FilterConfig());  // zeroed: no filter
+    std::unique_ptr<FilterConfig> fsubmit(new FilterConfig());
+    double fapplied_fs = 0.0;
+    bool frate_mismatch = false;  // the applied filter was designed for another rate: off until the gateway reloads
+    uint32_t fgeneration = 0;
+    uint32_t fchan_gen[kFilterMaxChannels] = {};
+    double fchan_settle_s[kFilterMaxChannels] = {};
+    uint64_t fsettled_seen = UINT64_MAX;
+    uint32_t fgen_seen = 0;
+    // The filter slot (interfaces.md, Section 20.3): one row of 64-bit values per channel, the filtered stream's name
+    // at byte 160 of the buffer header.
+    auto publish_filter = [&]() {
+        if (!live_ready || in.slot < 0 || host.results == nullptr) return;
+        StreamSlot& sl = host.slots[in.slot];
+        const uint32_t C = sl.views.ring.channels < kFilterMaxChannels ? sl.views.ring.channels : kFilterMaxChannels;
+        const uint64_t start = sl.has_filter ? sl.filter.start_index.load(std::memory_order_acquire) : UINT64_MAX;
+        const uint64_t settled = sl.has_filter ? sl.filter.settled_index.load(std::memory_order_acquire) : UINT64_MAX;
+        ResultBuffer* b = results_begin(host.results, kFilterSlot);
+        double* v = reinterpret_cast<double*>(results_values(b));
+        std::memset(v, 0, sizeof(double) * C * kFilterColumns);
+        for (uint32_t c = 0; c < C; ++c) {
+            double* row = v + static_cast<size_t>(c) * kFilterColumns;
+            const FilterChannelConfig& q = fapplied->ch[c];
+            const bool set = q.n_sections > 0 || q.n_taps > 0;
+            row[FC_FLAGS] = (set ? 1.0 : 0.0) + (set && settled != UINT64_MAX ? 2.0 : 0.0) + (frate_mismatch ? 4.0 : 0.0);
+            row[FC_SECTIONS] = q.n_sections;
+            row[FC_TAPS] = q.n_taps;
+            row[FC_SIGMA] = q.fir_sigma;
+            row[FC_START] = start == UINT64_MAX ? -1.0 : static_cast<double>(start);
+            row[FC_SETTLED] = settled == UINT64_MAX ? -1.0 : static_cast<double>(settled);
+            row[FC_GENERATION] = fchan_gen[c];
+            row[FC_SETTLE_S] = fchan_settle_s[c];
+            row[FC_PARALLEL] = q.n_parallel;
+            std::memcpy(row + FC_SOS, q.sos, sizeof(q.sos));
+        }
+        b->kind = RES_FILTER;
+        b->channels = C;
+        b->points = kFilterColumns;
+        b->flags = 0;
+        b->first_index = start == UINT64_MAX ? 0 : start;
+        b->end_index = settled == UINT64_MAX ? 0 : settled;
+        b->sample_rate = fs_in;
+        b->dx = 0.0;
+        char* name = reinterpret_cast<char*>(b) + 160;
+        std::memset(name, 0, 64);
+        std::snprintf(name, 64, "%s", sl.has_filter ? sl.fmap.name : "");
+        results_publish(host.results, kFilterSlot, b);
+    };
+    auto filter_any = [&]() {
+        for (uint32_t c = 0; c < kFilterMaxChannels; ++c)
+            if (fapplied->ch[c].n_sections > 0 || fapplied->ch[c].n_taps > 0) return true;
+        return false;
+    };
+    // After a reopen of the input: the filter as it was if the rate is the same, otherwise none until the gateway
+    // designs it again for the new rate (the slot's flag bit 2 says so).
+    auto filter_reattach = [&]() {
+        if (in.slot < 0) return;
+        StreamSlot& sl = host.slots[in.slot];
+        fsettled_seen = UINT64_MAX;
+        fgen_seen = 0;
+        if (filter_any() && sl.has_filter) {
+            if (std::fabs(fapplied_fs - fs_in) < 0.5) {
+                *fsubmit = *fapplied;
+                fsubmit->mask = 0;
+                uint64_t settle = 0;
+                for (uint32_t c = 0; c < sl.views.ring.channels && c < kFilterMaxChannels; ++c) {
+                    fsubmit->mask |= 1u << c;
+                    const uint64_t s = filter_settle_frames(&fapplied->ch[c]);
+                    if (s > settle) settle = s;
+                }
+                fsubmit->generation = ++fgeneration;
+                fsubmit->settle_frames = settle;
+                filter_submit(&sl.filter, fsubmit.get(), 50);
+                frate_mismatch = false;
+            } else {
+                std::memset(static_cast<void*>(fapplied.get()), 0, sizeof(FilterConfig));
+                frate_mismatch = true;
+            }
+        }
+        live.filtered_active = filter_any();
+        publish_filter();
+    };
     // Set up the results mapping and the live processor for the input's slot; a reopened input gets new ones, under a
     // new name, which the gateway follows (it sets the scope and the spectrum again).
     auto live_attach = [&]() -> bool {
@@ -631,7 +725,11 @@ int main(int argc, char** argv) {
             std::printf("results mapping: %s\n", e);
             return false;
         }
-        if (!live_init(&live, &host.slots[in.slot].views, res, 0, 1, max_trace, kMaxNfft)) {
+        StreamSlot& sl = host.slots[in.slot];
+        // With the input filter, the scope, the spectrum and the meters read the filtered stream and the lock-in the
+        // raw one (framework plan, Section 27.6).
+        if (!live_init(&live, sl.has_filter ? &sl.fviews : &sl.views, res, 0, 1, max_trace, kMaxNfft) ||
+            (sl.has_filter && !live_set_raw(&live, &sl.views))) {
             std::printf("live processing could not be set up\n");
             return false;
         }
@@ -649,6 +747,7 @@ int main(int argc, char** argv) {
         }
         if (!live_meters_init(&live, kMetersSlot, meters_interval))  // the meters (Section 19)
             std::printf("meters could not be set up\n");
+        filter_reattach();
         return true;
     };
     auto live_detach = [&]() {
@@ -1186,6 +1285,110 @@ int main(int argc, char** argv) {
                 reply(r, 0, live.meters_on ? "meters on" : "meters off");
                 break;
             }
+            case CMD_FILTER_LOAD: {  // one section into the staging area (interfaces.md, Section 20.1)
+                const int64_t k = r->iargs[0], id = r->iargs[1];
+                if (k < 0 || k >= static_cast<int64_t>(kFilterMaxSections)) {
+                    fail(r, &status, 3, "section number out of range");
+                    break;
+                }
+                if (id != fstage.load_id) {
+                    fstage.load_id = id;
+                    fstage.loaded = 0;
+                }
+                for (int i = 0; i < 5; ++i) fstage.sos[k][i] = r->args[i];
+                fstage.loaded |= 1u << k;
+                uint32_t staged = 0;
+                for (uint32_t b = fstage.loaded; b; b &= b - 1) ++staged;
+                r->results[0] = staged;
+                reply(r, 0, "section staged");
+                break;
+            }
+            case CMD_FILTER_APPLY:
+            case CMD_FILTER_OFF: {
+                if (!live_ready || in.slot < 0 || !host.slots[in.slot].has_filter) {
+                    fail(r, &status, 1, "no input filter");
+                    break;
+                }
+                StreamSlot& sl = host.slots[in.slot];
+                const uint32_t C = sl.views.ring.channels < kFilterMaxChannels ? sl.views.ring.channels
+                                                                                 : kFilterMaxChannels;
+                const uint32_t all = C >= 32 ? 0xFFFFFFFFu : (1u << C) - 1u;
+                uint32_t mask = static_cast<uint32_t>(r->iargs[2]) & all;
+                if (r->iargs[2] == 0) mask = all;
+                FilterChannelConfig chc;
+                std::memset(&chc, 0, sizeof(chc));
+                double max_pole = 0.0;
+                if (r->code == CMD_FILTER_APPLY) {
+                    const int64_t n = r->iargs[0], id = r->iargs[1];
+                    if (!(std::fabs(r->args[0] - fs_in) < 0.5)) {
+                        fail(r, &status, 3, "designed for another sample rate");
+                        break;
+                    }
+                    if (n < 0 || n > static_cast<int64_t>(kFilterMaxSections)) {
+                        fail(r, &status, 3, "section count out of range");
+                        break;
+                    }
+                    const uint32_t need = n >= 32 ? 0xFFFFFFFFu : (1u << n) - 1u;
+                    if (n > 0 && (id != fstage.load_id || (fstage.loaded & need) != need)) {
+                        fail(r, &status, 3, "not every section was staged under this load number");
+                        break;
+                    }
+                    chc.n_sections = static_cast<uint32_t>(n);
+                    if (r->iargs[3] < 0 || r->iargs[3] > n) {
+                        fail(r, &status, 3, "parallel section count out of range");
+                        break;
+                    }
+                    chc.n_parallel = static_cast<uint32_t>(r->iargs[3]);  // the last of the n are summed
+                    std::memcpy(chc.sos, fstage.sos, sizeof(double) * 5 * static_cast<size_t>(n));
+                    if (r->args[1] > 0.0) {  // the Gaussian FIR, from its width in frames
+                        chc.fir_sigma = r->args[1];
+                        chc.n_taps = filter_gaussian_taps(r->args[1], chc.taps);
+                        if (chc.n_taps == 0) {
+                            fail(r, &status, 3, "the Gaussian FIR would need more than 255 taps");
+                            break;
+                        }
+                    }
+                    if (const char* why = filter_check(&chc, &max_pole)) {
+                        fail(r, &status, 3, why);
+                        break;
+                    }
+                }
+                FilterConfig& cfg = *fsubmit;
+                cfg.mask = mask;
+                cfg.generation = fgeneration + 1;
+                cfg.settle_frames = filter_settle_frames(&chc);
+                for (uint32_t c = 0; c < C; ++c)
+                    if (mask >> c & 1u) cfg.ch[c] = chc;
+                if (!filter_submit(&sl.filter, &cfg, 200)) {
+                    fail(r, &status, 6, "the input is not running: the filter was not taken");
+                    break;
+                }
+                ++fgeneration;
+                const double settle_s = static_cast<double>(cfg.settle_frames) / fs_in;
+                for (uint32_t c = 0; c < C; ++c)
+                    if (mask >> c & 1u) {
+                        fapplied->ch[c] = chc;
+                        fchan_gen[c] = cfg.generation;
+                        fchan_settle_s[c] = settle_s;
+                    }
+                fapplied_fs = fs_in;
+                frate_mismatch = false;
+                live.filtered_active = filter_any();
+                // The capture thread starts it at its next packet: wait for that, so that the reply has the index.
+                for (int i = 0; i < 300 && sl.filter.applied_generation.load(std::memory_order_acquire) !=
+                                               cfg.generation; ++i)
+                    Sleep(1);
+                const bool started = sl.filter.applied_generation.load(std::memory_order_acquire) == cfg.generation;
+                r->results[0] = cfg.generation;
+                r->results[1] = started ? static_cast<double>(sl.filter.start_index.load(std::memory_order_acquire))
+                                        : -1.0;
+                r->results[2] = settle_s;
+                r->results[3] = max_pole;
+                publish_filter();
+                reply(r, 0, !started ? "filter queued for the next packet"
+                            : r->code == CMD_FILTER_OFF ? "filter off" : "filter applied");
+                break;
+            }
             case CMD_METERS_RESET:
                 if (!live_ready || live.meters.fs <= 0.0) {
                     fail(r, &status, 1, "no meters");
@@ -1542,14 +1745,18 @@ int main(int argc, char** argv) {
                 const uint64_t search = rcfg.queue_frames + rs.buffer_frames + in.ws.buffer_frames +
                                         static_cast<uint64_t>(0.5 * fs_out);
                 auto& capture = host.slots[in.slot];
+                // iargs[1] bit 16: measure on the filtered input (interfaces.md, Section 20.4); the result says so.
+                const bool use_filtered = ((static_cast<uint64_t>(r->iargs[1]) >> 16) & 1u) && capture.has_filter;
+                StreamViews& fra_in = use_filtered ? capture.fviews : capture.views;
                 fra.stop_generation = seen_stop;
                 const char* why;
-                if (external) why = fra_start_external(fra, cfg, capture.views);
+                if (external) why = fra_start_external(fra, cfg, fra_in);
                 else {
                     auto& output = host.slots[rslot];
-                    why = fra_start(fra, cfg, staging, *queue, capture.views, output.views,
+                    why = fra_start(fra, cfg, staging, *queue, fra_in, output.views,
                                     output.output.counters, limit, search);
                 }
+                if (!why) fra.filtered_input = use_filtered;
                 if (why) {
                     fail(r, &status, 3, why);
                     break;
@@ -1649,6 +1856,16 @@ int main(int argc, char** argv) {
                 }
             }
             live_poll(&live);
+            if (in.slot >= 0 && host.slots[in.slot].has_filter) {  // the filter's start and settled breaks
+                const InputFilter& flt = host.slots[in.slot].filter;
+                const uint64_t st = flt.settled_index.load(std::memory_order_acquire);
+                const uint32_t g = flt.applied_generation.load(std::memory_order_acquire);
+                if (st != fsettled_seen || g != fgen_seen) {
+                    fsettled_seen = st;
+                    fgen_seen = g;
+                    publish_filter();
+                }
+            }
         }
         if (queue != nullptr) gen_commands_reclaim(queue);
         if (t - t_state >= 100) {

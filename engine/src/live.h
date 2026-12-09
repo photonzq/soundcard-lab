@@ -14,6 +14,7 @@
 #include <cstdint>
 
 #include "feedback.h"
+#include "input_filter.h"
 #include "lockin.h"
 #include "meters.h"
 #include "results_layout.h"
@@ -73,6 +74,12 @@ struct Live {
     bool meters_on;
     MeterBank meters;
     uint32_t meters_slot;
+    // The input filter (input_filter.h): `in` is then the filtered stream, and the lock-in reads the raw one through
+    // its own reader, since it bypasses the filter (framework plan, Section 27.6).
+    StreamViews* raw;
+    StreamReader raw_reader;
+    bool raw_separate;
+    bool filtered_active;  // a filter is set on some channel: results of the filtered stream say so (RESF_FILTERED)
 };
 
 // The results slots must exist in the mapping: scope_slot of kind RES_SCOPE with max_points >= the largest
@@ -106,6 +113,8 @@ void live_spectrum_hold(Live* L, bool held);
 // into the lock-in stream with one block record per batch (device_position = the capture index of the first output),
 // and publishes the snapshot in slot lockin_slot (kind RES_LOCKIN) at most ten times a second of capture.
 bool live_lockin_init(Live* L, uint32_t lockin_slot);
+// The raw stream for the lock-in when `in` is the filtered stream (call after live_init, before live_lockin_init).
+bool live_set_raw(Live* L, StreamViews* raw);
 inline LockinBank* live_lockin(Live* L) { return &L->lockin; }
 void live_lockin_stream(Live* L, StreamViews* stream, const char* name, uint32_t generation);
 void live_lockin_snapshot(Live* L);  // publish the snapshot now (after a settings change)
@@ -121,8 +130,8 @@ void live_meters_reset(Live* L);
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
 
-// Results of a capture stream, including the completed FRA run.
-constexpr uint32_t kLiveSlots = 6;
+// Results of a capture stream, including the completed FRA run and the input filter.
+constexpr uint32_t kLiveSlots = 7;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
@@ -133,4 +142,5 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[kFraResultSlot] = {RES_RESPONSE, stream_slot, kFraRows, kFraMaxPoints, "fra"};
     out[kImpulseSlot] = {RES_IMPULSE, stream_slot, 1, kImpulseMaxFrames, "impulse"};
     out[kMetersSlot] = {RES_METERS, stream_slot, channels, kMeterColumns, "meters"};
+    out[kFilterSlot] = {RES_FILTER, stream_slot, channels, 2 * kFilterColumns, "filter"};
 }

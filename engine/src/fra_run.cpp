@@ -660,7 +660,7 @@ void fra_poll(FraRun& run, GenCommandQueue* queue, void* results) {
     b->kind = swept ? RES_IMPULSE : RES_RESPONSE;
     b->channels = swept ? 1u : kFraRows;
     b->points = swept ? static_cast<uint32_t>(run.impulse.size()) : run.points;
-    b->flags = RESF_COMPLETE;
+    b->flags = RESF_COMPLETE | (run.filtered_input ? static_cast<uint32_t>(RESF_FILTERED) : 0u);
     b->first_index = run.first;
     b->end_index = run.end;
     b->sample_rate = run.rate;

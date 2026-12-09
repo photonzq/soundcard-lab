@@ -57,6 +57,7 @@ struct IngestCounters {
 };
 
 struct FastLockin;
+struct InputFilter;
 
 struct Ingest {
     Ring* ring;
@@ -87,6 +88,10 @@ struct Ingest {
     IngestCounters counters;
     // The fast demodulators (feedback.h), fed in this thread after every packet written; null when not used.
     FastLockin* fast;
+    // The input filter (input_filter.h): fed with every record and frame written, in this thread; null when not used.
+    // A packet that does not fit its filtered ring (held by a lossless reader there) is refused like one that does
+    // not fit the raw ring.
+    InputFilter* filter;
 };
 
 // Set up for a stream; allocates the copy of the previous packet (the only allocation). gap_max is clamped to
