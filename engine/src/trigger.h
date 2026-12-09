@@ -65,9 +65,11 @@ void trig_init(TriggerDetector* d, const TriggerConfig* cfg);
 // Forget the previous frame: the next frames do not follow on (a gap or a new session).
 void trig_break(TriggerDetector* d);
 // Scan frames first .. first + n - 1 of one channel, x[i * stride], and store up to max_out trigger times (fractional
-// indices, ascending) in out; returns how many were stored. For TRIG_GENERATOR x may be null.
+// indices, ascending) in out; returns how many were stored. For TRIG_GENERATOR x may be null. When max_out is reached
+// the scan stops there, and *scanned (if given) says how many of the n frames it took, so that the caller can go on
+// from that frame without losing the triggers after it.
 uint32_t trig_scan(TriggerDetector* d, const float* x, uint32_t stride, uint64_t first, uint64_t n, double* out,
-                   uint32_t max_out);
+                   uint32_t max_out, uint64_t* scanned = nullptr);
 // TRIG_GENERATOR: the first trigger time at or after input index t (fractional), or a negative value without a tone.
 double trig_generator_next(const TriggerConfig* cfg, double t);
 
@@ -88,24 +90,33 @@ struct ScopeTrace {
     uint64_t number;       // traces taken since the scope was set up
 };
 
+// Triggered traces do not overlap: a trigger is accepted only if its trace starts at or after the end of the trace of
+// the trigger accepted before it, and outside the holdoff, so that every frame belongs to at most one trace and the
+// scope's persistence (persistence.h) counts each event once. Accepted triggers wait in a queue for their
+// post-trigger frames; scope_feed returns them one per call in time order, so a caller that wants every trace calls it
+// again until it returns false (notes/framework/interfaces.md, Section 24.1).
+constexpr uint32_t kScopeQueue = 1024;
+
 struct ScopeState {
     ScopeConfig cfg;
     TriggerDetector det;
-    bool stopped;           // TRIG_SINGLE after its trace
-    bool pending;           // a trigger waits for its post-trigger frames
-    double pending_time;
-    double last_taken;      // trigger time of the last trace taken (holdoff), or -1
-    uint64_t scanned;       // frames up to this index have been scanned
+    bool stopped;               // TRIG_SINGLE after accepting its trigger
+    double queue[kScopeQueue];  // accepted trigger times waiting for their post-trigger frames, oldest first
+    uint32_t q_head, q_count;
+    double last_accepted;       // trigger time of the last trigger accepted (holdoff), or -1
+    uint64_t accepted_end;      // index after the trace of the last trigger accepted
+    uint64_t dropped;           // accepted triggers lost because the queue was full
+    uint64_t scanned;           // frames up to this index have been scanned
     uint64_t last_trace_end;
     uint64_t number;
 };
 
 void scope_init(ScopeState* s, const ScopeConfig* cfg);
-// Arm again: TRIG_SINGLE takes its next trace; any pending trigger is dropped.
+// Arm again: TRIG_SINGLE takes its next trace; any queued trigger is dropped.
 void scope_arm(ScopeState* s);
 // Feed new frames of the trigger channel (x[i * stride], frames first .. first + n - 1); `follows` is false when they
 // do not follow on from the frames fed before. Then, given that the stream now holds frames up to newest - 1, decide
 // whether a trace is ready; if so fill *out and return true. Call often (each block or display update); at most one
-// trace is returned per call, the earliest ready one.
+// trace is returned per call, the earliest ready one: to take every ready trace, call again with n = 0 until false.
 bool scope_feed(ScopeState* s, const float* x, uint32_t stride, uint64_t first, uint64_t n, bool follows,
                 uint64_t newest, ScopeTrace* out);

@@ -222,12 +222,34 @@
                 </select>
                 <label for="tholdoff" title="After a trigger, crossings within this time are ignored">Holdoff (ms)</label>
                 <input id="tholdoff" type="number" min="0" max="1000" step="any" value="0">
+                <label for="persist">Persistence<button type="button" class="info" id="persist-help-i" data-info="persist-help" aria-label="Information">&#xE946;</button><span id="persist-help" class="info-pop" popover="manual">Every trace the engine takes goes into one picture, as a digital-phosphor oscilloscope draws it: the more often the traces pass through a pixel, the brighter it is, so that the steady waveform stands out and a rare glitch or a jittering edge shows as a faint haze. Traces that would overlap the one before are not taken, so that every moment is counted once. With a number of traces or seconds, a hit fades to 1/255 of a fresh one after that many traces or seconds of capture; Infinite keeps every hit. Once per trace counts each pixel the trace passes through once per trace (how often the waveform goes there); Per sample counts the time the waveform spends in each pixel, as on an analog oscilloscope, so that slow parts are brighter than fast edges. Channel colour draws each pixel in its channel's colour with an opacity that grows with the square root of its share of the channel's brightest pixel; Colour map uses the spectrogram's colour map. The newest trace is not drawn while the picture is shown. A change of a scope setting, of the vertical range or of the plot's size starts the picture again, as does Clear. The picture needs the engine.</span></label>
+                <select id="persist" data-persist>
+                    <option value="off" selected>Off</option>
+                    <option value="records:8">8 traces</option>
+                    <option value="records:32">32 traces</option>
+                    <option value="records:128">128 traces</option>
+                    <option value="seconds:0.5">0.5 s</option>
+                    <option value="seconds:2">2 s</option>
+                    <option value="seconds:10">10 s</option>
+                    <option value="infinite:0">Infinite</option>
+                </select>
+                <label for="persist-count" data-pers="on">Counts</label>
+                <select id="persist-count" data-pers="on" data-persist>
+                    <option value="record" selected>Once per trace</option>
+                    <option value="sample">Per sample (dwell)</option>
+                </select>
+                <label for="persist-colour" data-pers="on">Colouring</label>
+                <select id="persist-colour" data-pers="on" data-persist>
+                    <option value="channel" selected>Channel colour</option>
+                    <option value="map">Colour map</option>
+                </select>
             </div>
             <div class="buttons">
-                <button id="scope-run">Stop scope</button><button id="scope-single" title="Takes one triggered trace and stops">Single trace</button>
+                <button id="scope-run">Stop scope</button><button id="scope-single" title="Takes one triggered trace and stops">Single trace</button><button id="persist-clear" data-pers="on" title="Starts the persistence picture again">Clear persistence</button>
             </div>
             <p id="scope-state" class="small value" hidden></p>
             <p id="scope-msg" class="small" hidden></p>
+            <p id="persist-msg" class="small" hidden></p>
             </details>
         </div>
         <div class="panel">

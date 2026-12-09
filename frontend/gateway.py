@@ -46,7 +46,10 @@ HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (inte
 SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
 KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM, KIND_LOCKIN = 1, 2, 3, 4
 KIND_OUT_SCOPE, KIND_OUT_SPECTRUM = 5, 6  # the generator page's preview (kind 4 is the lock-in's)
-VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "impedance", "filter", "calibration")
+KIND_PERSIST = 7  # the scope's persistence picture (interfaces.md, Section 24.4)
+PERSIST_HEAD = struct.Struct("<IIIIdd")  # after HEADER: width, height, generation, flags, traces counted, page's number
+PERSIST_RATE_HZ = 10.0  # pictures per second of capture, at most
+VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "impedance", "filter", "calibration", "persist")
 DEFAULT_VIEWS = ("scope", "spectrum", "spectrogram")  # what a page gets until it says otherwise
 OUT_VIEWS = ("out_scope", "out_spectrum")
 FRA_INFO = struct.Struct("<QddddIIiI")  # metadata in the results header at byte 152
@@ -228,6 +231,13 @@ class Gateway:
         self.results = None  # the engine's results mapping, when it has one
         self.results_name = ""
         self.res_scope_n = self.res_spec_n = 0  # numbers of the results last read
+        self.res_persist_n = 0
+        # The scope's persistence as the main page set it (Section 24.4): the picture's size and each channel's level
+        # range (FS) follow the page's plot; tag numbers the settings, so that a picture of older settings is not sent.
+        self.persist_cfg = {"on": False, "count": "record", "length_by": "records", "length": 32.0, "width": 0,
+                            "height": 0, "ranges": [], "message": "", "records": 0, "skipped": 0, "dropped": 0,
+                            "seq": 0}  # seq: the page's number for these settings, sent back with each picture
+        self.persist_tag = 0
         self.devices = None  # the engine's device list mapping (Section 17.6)
         self.devices_name = ""
         self.device_view = {"inputs": [], "outputs": [], "refreshes": 0}
@@ -414,6 +424,7 @@ class Gateway:
         self.results = None
         self.results_name = ""
         self.res_scope_n = self.res_spec_n = 0
+        self.res_persist_n = 0
         self.scope_res = self.spec_res = None
         self.fra_result_number = 0
         self.fra_result = None
@@ -606,7 +617,9 @@ class Gateway:
         if self.scope_state == "stopped":
             await self._cmd(L.CMD_SCOPE_OFF)
         else:
-            await self._scope_set()
+            await self._scope_set()  # with the persistence, when it is on
+        if self.scope_state == "stopped" or not self.persist_cfg["on"]:
+            await self._persist_set()  # off as well: an engine may keep it on from an earlier gateway
         await self._spectrum_set()
         if self.results is not None and "meters" in self.results.slots:
             await self._cmd(MT.CMD_METERS_SET, args=(self.meters_interval,))  # the interval a page set (Section 19)
@@ -643,6 +656,93 @@ class Gateway:
         self._forget("scope")
         self.scope_cfg["message"] = self._said(r)
         self.state_dirty = True
+        if self.persist_cfg["on"]:
+            await self._persist_set()  # new scope settings start the picture again (Section 24.4)
+
+    async def _persist_set(self):
+        """Send the persistence settings to the engine (code 39), which clears the picture: one command per distinct
+        level range among the channels, the last one carrying the new tag, so that only a picture of the complete
+        settings goes to the pages."""
+        c = self.persist_cfg
+        if self.results is None or "persist" not in self.results.slots:
+            c["message"] = "persistence needs the engine" if c["on"] else ""
+            self.state_dirty = True
+            return
+        self.persist_tag += 1
+        tag = float(self.persist_tag)
+        on = c["on"] and c["width"] >= L.PERSIST_MIN_SIZE and c["height"] >= L.PERSIST_MIN_SIZE and c["ranges"]
+        if not on:
+            r = await self._cmd(L.CMD_PERSIST_SET, args=(0.0, PERSIST_RATE_HZ, 0.0, 0.0, tag), iargs=(0, 0, 0, 0))
+            c["message"] = self._said(r) if c["on"] else ""
+            self.state_dirty = True
+            return
+        flags = L.PERSIST_ON | (L.PERSIST_PER_SAMPLE if c["count"] == "sample" else 0) | \
+            (L.PERSIST_SECONDS if c["length_by"] == "seconds" else 0)
+        length = 0.0 if c["length_by"] == "infinite" else float(c["length"])
+        groups = {}
+        for ch, (lo, hi) in enumerate(c["ranges"][:L.PERSIST_MAX_CHANNELS]):
+            groups[(lo, hi)] = groups.get((lo, hi), 0) | (1 << ch)
+        items = list(groups.items())
+        r = None
+        for i, ((lo, hi), mask) in enumerate(items):
+            last = i == len(items) - 1
+            r = await self._cmd(L.CMD_PERSIST_SET, args=(length, PERSIST_RATE_HZ, lo, hi, tag if last else 0.0),
+                                iargs=(int(c["width"]), int(c["height"]), flags, mask))
+            if not self._ok(r):
+                break
+        c["message"] = self._said(r)
+        c["records"] = c["skipped"] = c["dropped"] = 0
+        self.state_dirty = True
+
+    async def _persist_message(self, m):
+        """The main page's persistence settings: on or off, what a pixel counts, how long a trace stays, the picture's
+        size (its plot's, in CSS pixels) and each channel's level range in full scale."""
+        c = self.persist_cfg
+        if "on" in m:
+            c["on"] = bool(m["on"])
+        if m.get("count") in ("record", "sample"):
+            c["count"] = m["count"]
+        if m.get("length_by") in ("records", "seconds", "infinite"):
+            c["length_by"] = m["length_by"]
+        if "length" in m:
+            c["length"] = min(max(_num(m["length"], c["length"]), 0.01), 1e6)
+        if "width" in m:
+            w = int(min(max(_num(m["width"], 0), L.PERSIST_MIN_SIZE), L.PERSIST_MAX_WIDTH))
+            c["width"] = w - w % 4
+        if "height" in m:
+            c["height"] = int(min(max(_num(m["height"], 0), L.PERSIST_MIN_SIZE), L.PERSIST_MAX_HEIGHT))
+        if "seq" in m:
+            c["seq"] = _num(m["seq"], 0)
+        if isinstance(m.get("ranges"), list):
+            ranges = []
+            for pair in m["ranges"][:L.PERSIST_MAX_CHANNELS]:
+                try:
+                    lo, hi = float(pair[0]), float(pair[1])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if math.isfinite(lo) and math.isfinite(hi) and lo < hi:
+                    ranges.append((lo, hi))
+            c["ranges"] = ranges
+        await self._persist_set()
+
+    async def _send_persist(self):
+        """The engine's newest persistence picture of the settings in force, to the pages that show the scope."""
+        if not self.persist_cfg["on"] or "persist" not in self.results.slots:
+            return
+        r = self.results.read("persist", self.res_persist_n)
+        if r is None:
+            return
+        self.res_persist_n = r.number
+        info = np.frombuffer(r.raw, dtype=L.PERSIST_INFO, count=1, offset=L.PERSIST_INFO_OFFSET)[0]
+        if int(round(float(info["tag"]))) != self.persist_tag:
+            return  # a picture of settings since replaced
+        c = self.persist_cfg
+        c["records"], c["skipped"], c["dropped"] = int(info["records"]), int(info["skipped"]), int(info["dropped"])
+        w, h = int(info["width"]), int(info["height"])
+        await self._send_frame("persist", HEADER.pack(KIND_PERSIST, r.channels, w * h, r.flag_set, r.x0, r.dx) +
+                               PERSIST_HEAD.pack(w, h, int(info["generation"]), int(info["flags"]),
+                                                 float(info["records"]), float(c["seq"])) +
+                               np.ascontiguousarray(r.values, dtype=np.uint8).tobytes())
 
     def _said(self, r):
         """An engine reply as the pages show it: a refusal marked "refused: " from the command's status, since the
@@ -758,6 +858,7 @@ class Gateway:
             await self._send_frame("scope", HEADER.pack(KIND_SCOPE, r.channels, r.points,
                                                         FLAG_MINMAX if r.flag_set & L.RESF_MINMAX else 0, r.x0, r.dx) +
                                    np.ascontiguousarray(r.values, dtype="<f4").tobytes())
+        await self._send_persist()
         r = self.results.read("spectrum", self.res_spec_n)
         if r is not None:
             self.res_spec_n = r.number
@@ -913,6 +1014,7 @@ class Gateway:
              "counters_message": self.counters_message, "request_message": self.request_message,
              "meters_message": self.meters_message, "meters_interval": self.meters_interval,
              "filter": self._filter_state(),
+             "persist": {k: v for k, v in self.persist_cfg.items() if k != "ranges"},
              "input_message": self.input_message, "output_message": self.output_message,
              "devices": self.device_view}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
@@ -1899,6 +2001,8 @@ class Gateway:
         kind = m.get("type")
         if kind == "scope":
             await self._scope_message(m)
+        elif kind == "persist":
+            await self._persist_message(m)
         elif kind == "spectrogram":
             for k in ("nfft", "channel"):
                 if k in m:

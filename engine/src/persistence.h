@@ -1,0 +1,80 @@
+// The scope's persistence (notes/framework/interfaces.md, Section 24): an intensity-graded picture of the scope's
+// traces, as a digital-phosphor oscilloscope draws it. Every trace the scope takes is added to a buffer of hits per
+// pixel, one buffer per channel; the picture shows each pixel's hits as a share of the channel's brightest pixel, so
+// that the stable part of a waveform burns in and a rare glitch or a jittering edge shows as a faint haze.
+//
+// What a pixel counts is a setting. Per record (the default), each trace adds one to every pixel between its lowest and
+// its highest level in each column, once per trace: the picture shows how often the trace visits each pixel, which is
+// what shows jitter and rare events. Per sample (PERSIST_PER_SAMPLE), each interval between two samples adds one,
+// shared among the pixels its straight line crosses in proportion to the time the line spends in each: the picture
+// shows where the waveform dwells, slow parts brighter than fast edges, as on an analog scope.
+//
+// Old traces fade: a hit counts exp(-lambda * age), with lambda = ln 255 / length, so that a pixel hit once has faded to
+// 1/255 of a fresh hit after `length` records, or after `length` seconds of capture with PERSIST_SECONDS; a length of
+// 0 or less is infinite persistence. Rather than decaying the whole buffer for every trace, a trace at position u (its
+// number, or its trigger time in seconds) adds exp(lambda * (u - u0)): the shares of the pixels are the same, and the
+// buffer is rescaled only when that weight passes exp(600). In seconds, the whole picture also fades while no trace
+// comes, by exp(-lambda * (now - u_last)).
+//
+// Traces that overlap the trace counted before them are skipped, so that a sample is never counted twice (the
+// scope's triggered traces do not overlap; free-running and automatic ones can).
+#pragma once
+
+#include <cstdint>
+
+constexpr uint32_t kPersistMaxWidth = 1600;  // columns at most
+constexpr uint32_t kPersistMaxHeight = 800;  // rows at most
+constexpr uint32_t kPersistMinSize = 16;     // columns and rows at least
+constexpr uint32_t kPersistMaxChannels = 8;  // the first channels of the stream at most
+
+enum PersistFlags : uint32_t {
+    PERSIST_ON = 1u << 0,
+    PERSIST_PER_SAMPLE = 1u << 1,  // count each sample interval along its line, not each trace once per pixel
+    PERSIST_SECONDS = 1u << 2,     // `length` in seconds of capture time, not in records
+};
+
+struct PersistConfig {
+    uint32_t width, height;  // pixels: the columns span the trace, the rows each channel's level range (row 0 at the top)
+    uint32_t flags;          // PersistFlags
+    double length;           // records or seconds after which one hit has faded to 1/255; 0 or less: infinite
+    float y_min[kPersistMaxChannels];  // the level range of each channel's rows, full scale = 1
+    float y_max[kPersistMaxChannels];
+};
+
+struct Persist {
+    PersistConfig cfg;
+    uint32_t channels;    // channels accumulated: the stream's, at most kPersistMaxChannels
+    uint64_t capacity;    // values the hit buffer holds, all channels
+    double* hits;         // channels * height * width weighted hits, channel by channel, row by row
+    int32_t* lo;          // per column of one trace: the lowest and highest row its line crossed
+    int32_t* hi;
+    double lambda;        // ln 255 / length, per record or per second (0: infinite)
+    bool have_u0;
+    double u0;            // a trace at position u adds exp(lambda * (u - u0))
+    double last_u;        // position of the latest trace counted
+    uint64_t records;     // traces counted since the last clear
+    uint64_t skipped;     // traces not counted because they overlapped the one before
+    uint64_t last_end;    // index after the latest trace counted
+    uint32_t generation;  // incremented by every set and every clear
+};
+
+// Take new settings (the buffers are cleared); false, with nothing changed, when they are out of range: width and
+// height within kPersistMinSize .. kPersistMax*, width a multiple of 4, y_min < y_max for every channel.
+bool persist_set(Persist* p, const PersistConfig* cfg, uint32_t stream_channels);
+void persist_clear(Persist* p);
+void persist_free(Persist* p);
+
+// Count one trace of n frames (frames[i * stride + c] for channel c), its first frame at input index first_index,
+// triggered at the fractional index trigger_time with pre_frames frames of a span of `span` before the trigger: the
+// columns span the time from (pre-trigger start) to (pre-trigger start + span). Returns false when the trace overlaps
+// the one counted before it and is skipped.
+bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t first_index, uint64_t n, double trigger_time,
+                 uint64_t pre_frames, uint64_t span, double fs);
+
+// The fade of the whole picture at capture time now_s (seconds): 1 in records, exp(-lambda * (now - u_last)) in
+// seconds.
+double persist_fade(const Persist* p, double now_s);
+
+// One channel's picture as width * height bytes, row by row from the top: 255 * sqrt(share * fade), share = the
+// pixel's hits over the channel's largest; all zero before the first trace.
+void persist_encode(const Persist* p, uint32_t channel, double fade, uint8_t* out);

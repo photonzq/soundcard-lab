@@ -69,15 +69,20 @@ class ResultsMapping:
             hdr = np.frombuffer(raw, dtype=L.RESULT_BUFFER)[0].copy()
             ch, pts = int(hdr["channels"]), int(hdr["points"])
             # A lock-in result (kind 4) and a filter result (kind 7) hold 64-bit values; max_points counts 32-bit
-            # units (Sections 16.3 and 20.3).
-            wide = int(hdr["kind"]) in (4, 7)
+            # units (Sections 16.3 and 20.3). A persistence picture (kind 8) holds bytes, four per 32-bit unit
+            # (Section 24): its values come as channels x (4 points) bytes.
+            kind = int(hdr["kind"])
+            wide = kind in (4, 7)
             n = min(ch * pts, cap // 2 if wide else cap)
-            vals = np.frombuffer(self.map.copy(off + L.RESULT_BUFFER_HEADER_BYTES, (8 if wide else 4) * n),
-                                 dtype="<f8" if wide else "<f4")
+            if kind == L.RES_PERSIST:
+                vals = np.frombuffer(self.map.copy(off + L.RESULT_BUFFER_HEADER_BYTES, 4 * n), dtype=np.uint8)
+            else:
+                vals = np.frombuffer(self.map.copy(off + L.RESULT_BUFFER_HEADER_BYTES, (8 if wide else 4) * n),
+                                     dtype="<f8" if wide else "<f4")
             atomics.fence()
             s2 = atomics.load_u64(seq)
             if s1 == s2 and s1 % 2 == 0 and s1 != 0 and n == ch * pts:
-                return Result(hdr, vals.reshape(ch, pts), raw)
+                return Result(hdr, vals.reshape(ch, -1), raw)
         return None
 
     def close(self):

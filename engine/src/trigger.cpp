@@ -67,7 +67,7 @@ static bool pulse_accepted(const TriggerConfig* c, double w) {
 }
 
 uint32_t trig_scan(TriggerDetector* d, const float* x, uint32_t stride, uint64_t first, uint64_t n, double* out,
-                   uint32_t max_out) {
+                   uint32_t max_out, uint64_t* scanned) {
     const TriggerConfig* c = &d->cfg;
     uint32_t count = 0;
     if (c->type == TRIG_GENERATOR) {
@@ -79,10 +79,15 @@ uint32_t trig_scan(TriggerDetector* d, const float* x, uint32_t stride, uint64_t
             out[count++] = tt;
             t = tt + 1e-6;
         }
+        if (scanned) {  // full: go on after the frame of the last trigger (the next one lies a period later)
+            const uint64_t past = count == max_out ? static_cast<uint64_t>(std::floor(out[count - 1])) + 1 - first : n;
+            *scanned = past < n ? past : n;
+        }
         return count;
     }
     const double L = c->level;
-    for (uint64_t i = 0; i < n && count < max_out; ++i) {
+    uint64_t i = 0;
+    for (; i < n && count < max_out; ++i) {
         const float v = x[i * stride];
         const uint64_t idx = first + i;
         if (!d->have_prev) {
@@ -147,6 +152,7 @@ uint32_t trig_scan(TriggerDetector* d, const float* x, uint32_t stride, uint64_t
         d->prev = v;
         d->prev_index = idx;
     }
+    if (scanned) *scanned = i;  // the frames taken, all n unless max_out stopped the scan
     return count;
 }
 
@@ -155,12 +161,33 @@ void scope_init(ScopeState* s, const ScopeConfig* cfg) {
     s->cfg = *cfg;
     if (s->cfg.pre_frames > s->cfg.span) s->cfg.pre_frames = s->cfg.span;
     trig_init(&s->det, &cfg->trigger);
-    s->last_taken = -1.0;
+    s->last_accepted = -1.0;
 }
 
 void scope_arm(ScopeState* s) {
     s->stopped = false;
-    s->pending = false;
+    s->q_count = 0;
+    s->accepted_end = 0;  // the next trigger may be taken at once (the holdoff still applies)
+}
+
+// A trigger time t, in time order: accepted when it lies outside the holdoff, has pre_frames frames before it and its
+// trace starts at or after the end of the previous accepted trace; then it waits in the queue.
+static void accept(ScopeState* s, double t) {
+    const ScopeConfig* c = &s->cfg;
+    if (s->stopped) return;
+    if (s->last_accepted >= 0.0 && t < s->last_accepted + static_cast<double>(c->holdoff)) return;
+    if (t + 1.0 < static_cast<double>(c->pre_frames)) return;  // not enough frames before it
+    const uint64_t start = static_cast<uint64_t>(std::floor(t)) + 1 - c->pre_frames;
+    if (start < s->accepted_end) return;  // its trace would overlap the one before it
+    if (s->q_count == kScopeQueue) {
+        ++s->dropped;
+        return;
+    }
+    s->queue[(s->q_head + s->q_count) % kScopeQueue] = t;
+    ++s->q_count;
+    s->last_accepted = t;
+    s->accepted_end = start + c->span;
+    if (c->mode == TRIG_SINGLE) s->stopped = true;
 }
 
 static void untriggered(ScopeState* s, uint64_t newest, ScopeTrace* out) {
@@ -178,32 +205,32 @@ bool scope_feed(ScopeState* s, const float* x, uint32_t stride, uint64_t first, 
     const ScopeConfig* c = &s->cfg;
     if (!follows) trig_break(&s->det);
     if (n > 0 && c->mode != TRIG_FREE) {
+        // Every trigger in the frames, in order, 64 at a time: a scan that fills its output stops there and says how
+        // far it got, and the next scan goes on from that frame, so that no trigger is lost however many there are.
         double times[64];
-        uint32_t k = trig_scan(&s->det, x, stride, first, n, times, 64);
-        for (uint32_t i = 0; i < k; ++i) {
-            const double t = times[i];
-            if (s->pending || s->stopped) break;
-            if (s->last_taken >= 0.0 && t < s->last_taken + static_cast<double>(c->holdoff)) continue;
-            if (t + 1.0 < static_cast<double>(c->pre_frames)) continue;  // not enough frames before it
-            s->pending = true;
-            s->pending_time = t;
+        uint64_t done = 0;
+        while (done < n) {
+            uint64_t took = 0;
+            const uint32_t k = trig_scan(&s->det, x ? x + done * stride : nullptr, stride, first + done, n - done,
+                                         times, 64, &took);
+            for (uint32_t i = 0; i < k; ++i) accept(s, times[i]);
+            if (took == 0) break;
+            done += took;
         }
     }
     if (first + n > s->scanned) s->scanned = first + n;
-    if (s->pending) {
-        const double t = s->pending_time;
-        const uint64_t fl = static_cast<uint64_t>(std::floor(t));
-        const uint64_t start = fl + 1 - c->pre_frames;  // fl + 1 >= pre_frames, as only such triggers are taken
+    if (s->q_count > 0) {  // the oldest accepted trigger, once its post-trigger frames have arrived
+        const double t = s->queue[s->q_head];
+        const uint64_t start = static_cast<uint64_t>(std::floor(t)) + 1 - c->pre_frames;  // fl + 1 >= pre_frames
         if (newest >= start + c->span) {
             out->first_index = start;
             out->frames = c->span;
             out->trigger_time = t;
             out->triggered = true;
             out->number = ++s->number;
-            s->pending = false;
-            s->last_taken = t;
+            s->q_head = (s->q_head + 1) % kScopeQueue;
+            --s->q_count;
             s->last_trace_end = start + c->span;
-            if (c->mode == TRIG_SINGLE) s->stopped = true;
             return true;
         }
         return false;

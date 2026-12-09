@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), the Calibration page `calibration.html` with `calibration.js`, and `units.js` (every page's choice of units, Section 22.6) |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`) |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `level_sweep_check.py`, `fra_level_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py`, `calibration_check.py`, `calibration_gateway_check.py`, `calibration_export_check.py`, `calibration_page_check.js`, `lockin_units_check.js`, `volume_live_check.py`, `calibration_end_to_end_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `level_sweep_check.py`, `fra_level_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py`, `calibration_check.py`, `calibration_gateway_check.py`, `calibration_export_check.py`, `calibration_page_check.js`, `lockin_units_check.js`, `volume_live_check.py`, `calibration_end_to_end_check.py`, `persistence_render_check.py` |
 
 ## Running it
 
@@ -146,7 +146,12 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
   fields are hidden. The trigger crossing is located between frames, so the trace does not jitter by a frame. One
   button stops and runs the scope, and Single takes the first trigger after it is pressed (in free-running mode the
   first trace) and stops. Spans longer than two frames per pixel come as minimum-maximum pairs per pixel. The settings
-  are shared by every page of one gateway.
+  are shared by every page of one gateway. **Persistence** draws, instead of the newest trace, a picture of every trace
+  the engine takes, as a digital-phosphor oscilloscope does: each pixel as bright as the traces pass through it often,
+  so that a rare glitch or a jittering edge stays visible. Its length is 8, 32 or 128 traces, 0.5, 2 or 10 s, or
+  infinite; it counts each pixel once per trace or the time the waveform spends there (per sample); it is coloured in
+  the channel's colour or with the spectrogram's colour map; Clear persistence starts it again, as does any change of
+  the scope's settings, of the vertical range or of the plot's size (`notes/framework/interfaces.md`, Section 24).
 - **Spectrum**: computed by the engine. FFT length from 1024 to 262144, window (flat top, Blackman-Harris with 7 or
   4 terms, Hann, rectangular), overlap (none, 50, 75 or 87.5 %), bottom of the dB scale. The scale is dB relative to full scale with a full-scale sine at 0 dBFS. Averaging, with the rules of
   the engine's spectrum: linear until stopped, linear over a number of FFT frames (segments) or a duration, after
@@ -530,3 +535,14 @@ The second plays a 1 kHz tone at -20 dBFS for a few seconds, reads it back on in
 stand-in DMM readings, checks the spectrum's CSV in dBV, loads an equaliser for a 6 dB shelf and compares the engine's
 filtered ring with SciPy on the raw ring, and with `--page` renders the Calibration page in a headless Edge. It makes
 a calibration in memory only and never saves one, and it does not change Windows' volume settings.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\persistence_render_check.py
+```
+
+starts the engine (shared input and output) and the gateway, plays a 1 kHz tone at -20 dBFS, sets the generator
+trigger with a span of 2 ms and drives the scope's persistence in a headless Edge with a fresh profile: 32 traces once
+per trace, per sample with the colour map, 0.5 s with the scope stopped so that the picture fades, and off. It checks
+that the pictures have the plot's size and carry the page's settings, that 500 traces are counted a second (every
+other trigger, since traces do not overlap), that the picture fades below one step two seconds after the scope
+stopped, and that no JavaScript error occurs, and saves a screenshot after each step (`--out DIR`).

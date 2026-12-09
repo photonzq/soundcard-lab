@@ -29,6 +29,11 @@ enum CommandCode : uint32_t {
     CMD_SPECTRUM_OFF = 36,
     CMD_SPECTRUM_CROSS = 37,
     CMD_SPECTRUM_HOLD = 38,
+    // The scope's persistence (Section 24): iargs[0] width, [1] height (pixels), [2] PersistFlags (bit 0 on, bit 1 per
+    // sample, bit 2 length in seconds), [3] the channels (bit c: channel c) whose level range args[2] .. args[3] (FS)
+    // becomes; args[0] the length (records or seconds; 0 or less: infinite), [1] snapshots per second, [4] a tag the
+    // pictures carry back. Every setting clears the picture.
+    CMD_PERSIST_SET = 39,
     // The generator's other sources (Section 12).
     CMD_SOURCE_SET = 40,
     CMD_SOURCE_OFF = 41,

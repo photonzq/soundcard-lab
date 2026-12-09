@@ -130,6 +130,16 @@ CMD_COUNTERS_RESET = 66
 CMD_SCOPE_SET, CMD_SCOPE_ARM, CMD_SCOPE_OFF = 30, 31, 32
 CMD_SPECTRUM_SET, CMD_SPECTRUM_CLEAR, CMD_DELTA_SET, CMD_SPECTRUM_OFF = 33, 34, 35, 36
 CMD_SPECTRUM_CROSS, CMD_SPECTRUM_HOLD = 37, 38
+# The scope's persistence (interfaces.md, Section 24): code 39, the result kind of slot "persist" (bytes, width x
+# height per channel), its flags and its metadata at byte 152 of the buffer header (PersistResultInfo, results_layout.h).
+CMD_PERSIST_SET = 39
+RES_PERSIST = 8
+PERSIST_ON, PERSIST_PER_SAMPLE, PERSIST_SECONDS = 1 << 0, 1 << 1, 1 << 2
+PERSIST_MIN_SIZE, PERSIST_MAX_WIDTH, PERSIST_MAX_HEIGHT, PERSIST_MAX_CHANNELS = 16, 1600, 800, 8
+PERSIST_INFO_OFFSET = 152
+PERSIST_INFO = _struct([
+    ("width", "<u4", 0), ("height", "<u4", 4), ("flags", "<u4", 8), ("generation", "<u4", 12), ("records", "<u8", 16),
+    ("skipped", "<u8", 24), ("length", "<f8", 32), ("fade", "<f8", 40), ("tag", "<f8", 48), ("dropped", "<u8", 56)], 64)
 CMD_SOURCE_SET, CMD_SOURCE_OFF, CMD_SOURCE_BURST, CMD_SOURCE_STATUS = 40, 41, 42, 43
 
 # The results mapping (engine/src/results_layout.h; interfaces.md, Section 10).
@@ -204,7 +214,7 @@ CHECKED = {
     "BlockRecord": BLOCK_RECORD, "EngineDirectory": ENGINE_DIRECTORY, "CommandHeader": COMMAND_HEADER,
     "ClientSlot": CLIENT_SLOT, "CommandRecord": COMMAND_RECORD, "ResultsHeader": RESULTS_HEADER,
     "ResultSlotInfo": RESULT_SLOT_INFO, "ResultBuffer": RESULT_BUFFER, "DeviceListHeader": DEVICE_LIST_HEADER,
-    "DeviceRecord": DEVICE_RECORD,
+    "DeviceRecord": DEVICE_RECORD, "PersistResultInfo": PERSIST_INFO,
 }
 EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic words read through the helper library)
     ("StateRecord", "seq"): STATE_RECORD_SEQ, ("StateRecord", "fields"): STATE_RECORD_FIELDS,

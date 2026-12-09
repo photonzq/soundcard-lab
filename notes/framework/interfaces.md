@@ -1124,7 +1124,7 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters, 7 input filter (Section 20.3), 8 the scope's persistence (Section 24.4) |
 | 4 | `stream_slot` | 32-bit unsigned | The capture stream slot the results come from |
 | 8 | `offset` | 64-bit unsigned | Offset of the slot's control block from the start of the mapping |
 | 16 | `buffer_bytes` | 64-bit unsigned | Bytes of one buffer: 256 plus 4 × `max_channels` × `max_points`, rounded up to 64 |
@@ -1277,6 +1277,7 @@ first version). Times are given in seconds and converted to frames by the engine
 | 36 | `SPECTRUM_OFF` | none | none | Stops publishing spectra |
 | 37 | `SPECTRUM_CROSS` | `iargs[0]` form (0 off, 1 magnitude, 2 real part), `iargs[1]` channel $a$, `iargs[2]` channel $b$ | none | Adds the cross-spectrum row (or removes it) and starts the average again |
 | 38 | `SPECTRUM_HOLD` | `iargs[0]` 1 to hold, 0 to continue | none | Holds or continues the average; holding publishes the current average once with flag bit 6 |
+| 39 | `PERSIST_SET` | the picture's size, flags, length, rate and level ranges | `results[0]`: the generation | Sets the scope's persistence and clears its picture (Section 24.3) |
 
 ### 11.4 What the engine executable does with them
 
@@ -2735,6 +2736,181 @@ the engine; `calibration_page_check.js`; and live: the scale at two Windows volu
 of an output calibrated with a DMM and read back through the input.
 
 As built: `calibration_check.py` (the calculations), `calibration_gateway_check.py` (the gateway's actions, the equaliser loaded with the input filter, the FRA and lock-in factors, `filter.compensation`, the volume warning, the files), `calibration_export_check.py` (the exports), `calibration_page_check.js` (the Calibration page), `lockin_units_check.js` and the units checks added to `page_logic_check.js`, `meters_page_check.js`, `generator_page_check.js` and `fra_math_check.js`; live, `volume_live_check.py` and `calibration_end_to_end_check.py` (the chain of Eq. (77) with stand-in DMM readings through the speaker and the microphone, the spectrum's CSV in dBV, the equaliser in the engine against SciPy, the page). The scale at two Windows volume settings needs a change of a system setting and a real DMM for the chain; both wait for the user.
+
+## 24. The scope's persistence
+
+One trace at a time shows the waveform as it is now and hides how it varies: a glitch that comes once in a thousand
+traces is on screen for one display frame, and the jitter of an edge shows only as a trace that moves. A
+digital-phosphor oscilloscope instead adds every trace into one picture and shows each pixel by how often the traces
+pass through it, so that the steady waveform burns in and rare events stay visible as a faint haze. This section is the
+contract of the engine's version of that picture, which counts every trace the scope takes rather than the traces the
+page happens to draw (at most one per display frame), and of its path through the gateway to the page. The design
+discussion is in `../tonebench_analysis.md`, Section 3. Built: `engine/src/persistence.h` and `persistence.cpp`, the
+trigger queue in `trigger.h` and `trigger.cpp`, the live processor's part in `live.cpp`, code 39, slot 7, the gateway's
+forwarding and the main page's controls.
+
+### 24.1 Every trace, and no frame in two traces
+
+A picture of every trace needs every trigger. The scope keeps each accepted trigger in a queue of 1024 until its
+post-trigger frames have arrived, and the trigger detector's scan, which stores at most 64 triggers per call, says how
+far it got when its output is full, so that the next scan goes on from that frame; `ScopeState.dropped` counts accepted
+triggers lost to a full queue.
+
+A trigger at the fractional input index $t$ is accepted when it lies at least the holdoff after the trigger accepted
+before it, when at least $p$ frames precede it ($p$ the pre-trigger frames), and when its trace, which starts at
+$s = \lfloor t \rfloor + 1 - p$ and spans $S$ frames, starts at or after the end of the trace accepted before it. The
+last rule means that traces do not overlap: every frame belongs to at most one trace, and the picture counts every
+moment of the signal once. For a trigger that repeats exactly every $P$ frames, as the generator trigger does, the
+scope takes every $\lceil S/P \rceil$-th trigger, so it takes
+
+$$
+R = \frac{f_s}{P\,\lceil S/P \rceil}
+$$
+
+traces per second, $f_s$ being the sample rate. For a 1 kHz tone at 48 kHz ($P = 48$) and a span of 2 ms ($S = 96$),
+$R = 48000/(48 \times 2) = 500\ \mathrm{s^{-1}}$; with 2.5 ms ($S = 120$, $\lceil 120/48 \rceil = 3$),
+$R = 48000/144 = 333\ \mathrm{s^{-1}}$. For a trigger that is not periodic in whole frames the rounding of $s$ can make
+a trace start one frame early, and then the next trigger is taken instead.
+
+`scope_feed` gives one ready trace per call. The live processor calls it until it has none, counts every trace into
+the picture, and publishes only the newest trace of each poll in the scope slot, since a page draws only the newest.
+The triggered spectrum (Section 14) takes that same newest trace, so that the spectrum and the trace on the page come
+from one event. An untriggered trace (auto mode's, or free running's) is counted when it does not overlap the trace
+counted before it.
+
+### 24.2 The picture
+
+For each of the first $\min(C, 8)$ channels of the stream ($C$ its channels) the engine keeps a buffer of $W \times H$
+weighted hits: $W$ columns over the span and $H$ rows over the channel's level range $v_\mathrm{min}$ to
+$v_\mathrm{max}$ (FS), row 0 at the top. Frame $i$ of a trace triggered at $t$ lies at column $x_i$ and row $y_i$,
+
+$$
+x_i = (i - t + p)\,\frac{W}{S}, \qquad y_i = (v_\mathrm{max} - v_i)\,\frac{H}{v_\mathrm{max} - v_\mathrm{min}},
+$$
+
+where $v_i$ is its value. The trigger therefore lies at column $pW/S$ in every trace, at the interpolated crossing and
+not at a whole frame, and samples are joined by straight lines. What a pixel counts is a setting:
+
+- **Once per trace.** In each column the trace's line runs from a lowest to a highest row; each pixel between them
+  gets the trace's weight once. A pixel's value is how many traces passed through it, which shows jitter and rare
+  events: a glitch seen in one trace of a thousand counts 1 where the steady waveform counts 1000.
+- **Per sample (dwell).** Each interval between two samples adds its weight in all, shared among the pixels its line
+  crosses in proportion to the time the line spends in each. Time runs linearly along the line, so a pixel's share is
+  the range of the line's parameter, from 0 at one sample to 1 at the next, that lies in the pixel. A pixel's value is
+  then the time the waveform spends in it, like the brightness of an analog oscilloscope: flat parts are brighter
+  than fast edges. The part of a line outside the levels is not counted.
+
+**Fading.** The hits of a trace weigh $w = e^{\lambda(u - u_0)}$, where $u$ is the trace's number (length in traces) or
+its trigger time in seconds (length in seconds), $u_0$ that of the first trace since the last clear, and
+$\lambda = \ln 255 / L$ for the length $L$. A hit $L$ traces or seconds older than another weighs
+$e^{-\lambda L} = 1/255$ of it, one step of the byte the picture is sent in; $L \le 0$ is infinite persistence
+($\lambda = 0$: every hit weighs 1). Giving new traces growing weights, instead of decaying the old ones at every trace,
+gives every share below the same value as an exponential decay would, at the cost of one addition per pixel a trace
+touches instead of one multiplication per pixel of the buffer. When $\lambda(u - u_0)$ passes 600, the buffer is
+multiplied by $e^{-\lambda(u - u_0)}$ and $u_0$ moves to $u$, so that the weights stay below
+$e^{600} \approx 4 \times 10^{260}$.
+
+**The bytes.** The picture of a channel is sent as one byte per pixel,
+
+$$
+b = \mathrm{round}\!\left(255 \sqrt{F\,\frac{h}{h_\mathrm{max}}}\right),
+$$
+
+with $h$ the pixel's weighted hits, $h_\mathrm{max}$ the channel's largest, and $F$ the fade: 1 with a length in
+traces, and with a length in seconds $F = e^{-\lambda(t_\mathrm{now} - u_\mathrm{last})}$, $t_\mathrm{now}$ being the
+capture time of the newest frame and $u_\mathrm{last}$ the latest trace's trigger time, so that the whole picture fades
+while no trace comes. The square root lifts rare pixels: a pixel hit by 1 % of the traces reads
+$255\sqrt{0.01} = 25.5$, rounded to 26, rather than 3.
+
+A trace is not counted when it overlaps the trace counted before it (an auto or free-running trace can), when its
+frames were overwritten in the ring before they could be copied, or when it contains a break; `skipped` counts these.
+
+### 24.3 Command 39
+
+| Code | Name | Arguments | Results | Effect |
+|---|---|---|---|---|
+| 39 | `PERSIST_SET` | `iargs[0]` width $W$ (16 to 1600, a multiple of 4), `iargs[1]` height $H$ (16 to 800), `iargs[2]` flags (bit 0 on, bit 1 per sample, bit 2 length in seconds), `iargs[3]` the channels (bit $c$ for channel $c$) whose level range becomes `args[2]` to `args[3]` (FS); `args[0]` the length $L$ in traces or seconds (0 or less: infinite), `args[1]` pictures per second of capture (0.5 to 100; 0 gives 10), `args[4]` a tag that the pictures carry back | `results[0]`: the generation | Takes the settings and clears the picture; without bit 0 the persistence is off and its buffers are freed. Channels not named keep their range ($\pm 1$ FS at start). Refused (`result_code` 3, the reason in `reply`) for a size or a rate out of range, a length that is not a number, or an empty range. The engine keeps the last settings and sets them again after a reopen of the input |
+
+A scope setting (code 30) with another span or trigger position clears the picture, since its columns would mean other
+times; other scope settings keep it. A client that wants different level ranges on different channels sends one
+command per range, all but the last with tag 0.
+
+### 24.4 The persistence slot
+
+The results mapping (Section 10) has an eighth slot, `persist` (slot 7, the last of the directory's eight), of kind 8.
+Its values are bytes, $W H$ per channel, channel after channel, row by row from the top; `points` counts 32-bit units,
+$W H / 4$ per channel, and `max_points` is $1600 \times 800 / 4 = 320\,000$; `max_channels` is $\min(C, 8)$. `x0` is
+the time of the first column's left edge from the trigger, $-p/f_s$ (s), `dx` the time of one column, $S/(W f_s)$,
+`trace_frames` the span $S$, `end_index` the index after the latest trace counted and `trigger_channel` the scope's.
+`flags` has bit 7 (`RESF_FILTERED`) as the scope's results have it, and bit 4 (`RESF_STOPPED`) once single mode has
+taken its trace. Bytes 152 to 215 of the buffer header hold `PersistResultInfo` (`results_layout.h`):
+
+| Offset | Field | Type | Content |
+|---|---|---|---|
+| 152 | `width` | 32-bit unsigned | $W$ |
+| 156 | `height` | 32-bit unsigned | $H$ |
+| 160 | `flags` | 32-bit unsigned | The settings' flags, as code 39's `iargs[2]` |
+| 164 | `generation` | 32-bit unsigned | Incremented by every setting and every clear |
+| 168 | `records` | 64-bit unsigned | Traces counted since the last clear |
+| 176 | `skipped` | 64-bit unsigned | Traces not counted: overlapping, overwritten or broken |
+| 184 | `length` | 64-bit float | $L$ (0: infinite) |
+| 192 | `fade` | 64-bit float | $F$ |
+| 200 | `tag` | 64-bit float | The tag of the setting in force (code 39's `args[4]`) |
+| 208 | `dropped` | 64-bit unsigned | Triggers accepted but lost because the scope's queue was full |
+
+The engine publishes a picture at its next poll after a setting or a clear, and then at most at the rate of code 39,
+counted in seconds of capture, while traces are counted, and, with a length in seconds, while the picture still fades
+(until its brightest pixel lies below half a step). The encoding costs a square root per pixel: $1600 \times 800$
+pixels of 8 channels at 10 pictures a second would be $10^8$ a second, so the gateway asks for the plot's size rather
+than the largest.
+
+### 24.5 The gateway and the page
+
+**Page to gateway.** `{"type": "persist", "on", "count": "record" | "sample", "length_by": "records" | "seconds" |
+"infinite", "length", "width", "height", "ranges": [[v_min, v_max], ...], "seq"}`. The size is the plot area's in CSS
+pixels, the width rounded down to a multiple of 4; each channel's range is the plot's vertical range divided by the
+channel's factor (Section 22.6), so that the rows match the axis whatever the units; `seq` numbers the page's settings.
+The page sends the message when any of these change, and Clear persistence sends it again.
+
+**Gateway to engine.** One code 39 per distinct level range among the channels (usually one), the last with a new tag.
+The gateway sends the settings again after every scope setting it sends, so that a new trigger, span or mode starts
+the picture again as on an oscilloscope, and to every engine it finds, off as well, since an engine keeps its last
+setting from an earlier gateway.
+
+**Gateway to page.** Binary messages of kind 7 to the pages that ask for the view `persist` (the main page asks for it
+with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points` $= W H$, `flags`, `x0`, `dx`), then
+32 bytes (width, height, generation and flags as 32-bit unsigned integers; the traces counted and the page's `seq` as
+64-bit floats), then the bytes. The gateway forwards only pictures that carry its latest tag. The state message has
+`persist`: the settings, `message` (the engine's reply) and the latest picture's `records`, `skipped` and `dropped`.
+
+**Page.** The main page draws a picture only while it carries the page's latest `seq`, scaled to the plot from `x0`
+over $W\,dx$, in place of the newest trace. In the channel's colour a pixel's opacity is
+$b/255 = \sqrt{F h / h_\mathrm{max}}$; with the colour map (the spectrogram's) the share $s = (b/255)^2$ picks the
+colour and the opacity is $\min(1, s/0.2)$, so that pixels below a fifth of the brightest fade into the background.
+The controls sit in the scope's side panel, explained behind an information icon: Persistence (Off, 8, 32 or 128
+traces, 0.5, 2 or 10 s, Infinite), Counts (once per trace, per sample), Colouring (channel colour, colour map) and the
+button Clear persistence. The scope's line in its heading counts the traces.
+
+### 24.6 Checks
+
+`dsp_checks` (`check_persistence`, and the scope modes of `check_trigger`): every trigger of a piece becomes a trace
+(999 rising edges and 999 generator triggers in one piece of 1 s, read 64 per scan); normal mode on a clean 1 kHz sine
+with a span of two periods takes a trace at every trigger whose trace does not overlap the one before, 499 in 1 s, as
+the rule applied to the detector's own times gives (before the rule, the check expected one trace per block of 480
+frames, 100); refused sizes and ranges; a hit 8 traces old over a fresh one, $1/255$ (error $1.7 \times 10^{-18}$); in
+seconds the same at 0.5 s, the fade $1/255$ 0.5 s after the latest trace and the brightest byte then 16; rescaling
+(the weights' origin moved to trace 109) keeps the shares (255 to within $2.8 \times 10^{-12}$); once per trace, a step
+hits 93 pixels once each and fills its column from row 1 to row 30; the bytes 255 and 180 for $h/h_\mathrm{max} = 1$
+and $1/2$; per sample, 639 intervals in all, a flat pixel 10 (the time of ten intervals in its column), a row the step
+crosses whole $1/28.8$ of its interval, and a line leaving the levels only its time inside them (324.01).
+`core_checks` (`check_live_persist`), through the live processor and the results mapping: 333 traces of a 1 kHz tone
+with a span of 120 frames, the metadata and geometry, the trigger's column at 255 on both channels, nothing above
+0.3 FS, a scope setting with the same span keeping the picture and another span clearing it, and off freeing the
+buffers. `frontend/checks/layout_check.py` compares `PERSIST_INFO` with the compiled `PersistResultInfo`. Live,
+`frontend/checks/persistence_render_check.py` plays a 1 kHz tone at −20 dBFS through the default output and drives the
+page in a headless Edge: with the generator trigger and a span of 2 ms the page receives pictures of the plot's size,
+498.5 traces are counted per second against the 500 of the rule, the per-sample and seconds settings are flagged, the
+picture has faded to 0 two seconds after the scope stopped, and the page raises no JavaScript error.
 
 ## References
 
