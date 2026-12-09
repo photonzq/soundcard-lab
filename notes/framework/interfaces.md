@@ -2782,25 +2782,27 @@ the FRA runs, its slot's filter cannot be changed.
 
 ### 24.3 Commands
 
-These codes extend the table of Section 5. The target is the filter slot $f$ of Section 24.1. A filter is staged
-section by section and eight taps at a time under a load number, then applied.
+These codes extend the table of Section 5, beside the input filter's codes 90 to 92 (codes 44 and 45 are the
+pass-through's, Section 23). The target is the filter slot $f$ of Section 24.1. A filter is staged section by section
+and eight taps at a time under a load number, then applied.
 
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
-| 44 | `GEN_FILTER_LOAD` | filter slot $f$ | `args[0..4]` $b_0, b_1, b_2, a_1, a_2$ ($a_0 = 1$), `iargs[0]` the section's index (0 to 47), `iargs[1]` load number | none | Stores one section in the staging area of the load; a new load number starts the staging afresh |
-| 45 | `GEN_FILTER_TAPS` | filter slot $f$ | `args[0..7]` eight taps, `iargs[0]` the index of the first, `iargs[1]` load number | none | Stores taps in the staging area; taps past the FIR's length are ignored |
-| 46 | `GEN_FILTER_APPLY` | filter slot $f$ | `args[0]` the sample rate the filter was designed for, `iargs[0]` sections $S$, `iargs[1]` load number, `iargs[2]` parallel $P$, `iargs[3]` taps $L$ (0, or odd up to 4095) | `results[0]` output index from which it acts | Sets the slot's filter from the staging area of that load and applies it to a source playing there. Refused (`result_code` 3, the reason in `reply`) when a section or tap is not staged under the load number, a section is not finite or not stable, $S > 48$, $P > 8$ or $P > S$, $L$ even or above 4095, the rate is not the output's, a streaming source plays in the slot and $L > 1023$, or the slot is the FRA's while it runs |
-| 47 | `GEN_FILTER_OFF` | filter slot $f$ | none | `results[0]` output index | Removes the slot's filter; a source playing there continues unfiltered from the next render block |
+| 93 | `GEN_FILTER_LOAD` | filter slot $f$ | `args[0..4]` $b_0, b_1, b_2, a_1, a_2$ ($a_0 = 1$), `iargs[0]` the section's index (0 to 47), `iargs[1]` load number | none | Stores one section in the staging area of the load; a new load number starts the staging afresh |
+| 94 | `GEN_FILTER_TAPS` | filter slot $f$ | `args[0..7]` eight taps, `iargs[0]` the index of the first, `iargs[1]` load number | none | Stores taps in the staging area; taps past the FIR's length are ignored |
+| 95 | `GEN_FILTER_APPLY` | filter slot $f$ | `args[0]` the sample rate the filter was designed for, `iargs[0]` sections $S$, `iargs[1]` load number, `iargs[2]` parallel $P$, `iargs[3]` taps $L$ (0, or odd up to 4095) | `results[0]` output index from which it acts | Sets the slot's filter from the staging area of that load and applies it to a source playing there. Refused (`result_code` 3, the reason in `reply`) when a section or tap is not staged under the load number, a section is not finite or not stable, $S > 48$, $P > 8$ or $P > S$, $L$ even or above 4095, the rate is not the output's, a streaming source plays in the slot and $L > 1023$, or the slot is the FRA's while it runs |
+| 96 | `GEN_FILTER_OFF` | filter slot $f$ | none | `results[0]` output index | Removes the slot's filter; a source playing there continues unfiltered from the next render block |
 
 All four answer `result_code` 1 without an output stream, 2 for a filter slot above 12, and 4 when the output queue is
 full. A source started in a slot whose filter cannot apply to it (a streaming kind with $L > 1023$) is refused by its
-own command (codes 40, 70, 73) with `result_code` 3 and that reason. Code 43 (`SOURCE_STATUS`) gains `results[2]`: bit $f$ set while slot
+own command (codes 40, 70, 73) with `result_code` 3 and that reason. The pass-through and the control outputs
+(kinds 11 and 12 of code 40, Section 23) are streaming kinds and take their slot's filter like a noise. Code 43 (`SOURCE_STATUS`) gains `results[2]`: bit $f$ set while slot
 $f$ has a filter. A new output stream or sample rate removes every filter (the gateway loads them again, designed for the
 new rate).
 
 ### 24.4 The gateway
 
-The gateway designs every filter (`frontend/scm_client/genfilter.py`) and loads it with codes 44 to 46. A filter is an
+The gateway designs every filter (`frontend/scm_client/genfilter.py`) and loads it with codes 93 to 95. A filter is an
 ordered list of blocks, each with `kind` and `bypass`:
 
 | Kind | Fields | Design |
