@@ -781,6 +781,59 @@ output 1 while output 2 is held at the level limit and a second tone starts duri
 a third failed on gaps in the input (the input stream's time rule dropped packets from the start, before any tone), and
 the same measurement with nothing else playing (`--alone`) completed.
 
+### 8.6 Phase-coherent sources (proposed)
+
+Two signals of the same or of harmonically related frequencies have a defined relative phase only if their phases are
+counted from one time origin. That relation is what a quadrature drive needs (a sine on output 1 and the same sine
+shifted by 90° on output 2), as does a fundamental with a harmonic at a chosen phase, or a balanced pair at 180°, and
+it lets a source be stopped and started again at the same phase. This section states what the generator does today
+and what would make every source that has a phase coherent, with its phase set by the user.
+
+**Today the phase is counted from each source's own start.** A tone or a wave holds its starting phase at its first
+frame: `tone_init` sets the 64-bit phase `phase0` at `index0` = the start index (`engine/src/generator.cpp`), and
+`insert_source` (`engine/src/gen_commands.cpp`) moves `index0` to the frame at which the render thread applies the
+command. The phase at output frame $n$ is therefore $\varphi + 2\pi f\,(n - n_\mathrm{start})/f_s$, and two tones of one
+frequency started at different moments differ by $2\pi f\,\Delta n_\mathrm{start}/f_s$, which depends on when the
+commands arrived. The tone commands start a tone at phase 0 (`tone_set`), keep the phase continuous on a change of
+frequency (`gen_retune`), and keep it exactly on a change of level or outputs (a cross-fade into a new tone at the old
+one's phase). The sources' dialog has a starting phase for the waves only (`phase_deg`, `SOURCE_SET` `args[7]`), with
+the same meaning. Tables played natively (multitone, periodic noise, maximum-length sequences) read sample
+$(n - n_\mathrm{start}) \bmod L$, so their period is aligned to their own start as well.
+
+**Proposed: one time origin for every phase.** A source's phase $\varphi$ is the phase it has at output frame 0 of the
+output stream's session, so that at frame $n$ its phase is $\varphi + 2\pi f n / f_s$ (64-bit: $\mathrm{phase0} =
+\varphi + n_\mathrm{start}\,\mathrm{step}$, wrapping), whenever it was started. Then:
+
+1. Sources of one frequency keep the relative phase $\varphi_1 - \varphi_2$ exactly, since they have the same 64-bit step.
+   For a harmonic $k f$ the step is rounded once and differs from $k$ times the fundamental's by at most $k/2$ in
+   $2^{64}$ per frame, a drift below $10^{-10}$ cycle per day at 48 kHz.
+2. Stopping and starting a source again returns it to the same phase relation.
+3. A change of the phase of a playing source cross-fades into the new phase (two raised-cosine ramps, as for a change
+   of level), so the shift is heard as a short blend and not as a click.
+4. Tables played natively read sample $n \bmod L$, so a multitone or a periodic noise is aligned to the frame count, and
+   a table of $L$ frames sits on the bins of an FFT of $L$ frames counted from frame 0 as well.
+
+What it applies to: tones 1 to 4, square, triangle and sawtooth waves, and natively played tables. Not to noise, DC,
+sweeps (their phase law is counted from their start by definition) or the frequency-response excitation, which has its
+own reference.
+
+**Engine.** In `tone_init` and `insert_source`: add $n_\mathrm{start}\,\mathrm{step}$ to the phase when the source is
+coherent; in the native table read: use $n$ instead of $n - n_\mathrm{start}$. The tone commands gain a phase
+(`TONE_SET` `args[2]`, rad) and the tones a starting phase other than 0. A frequency change of a coherent tone by a
+command cross-fades into the tone at the new frequency with its phase from the origin (a phase-continuous retune would
+lose the relation). A change by the lock-in's controller acting on a tone's frequency stays phase-continuous, as a
+control loop needs, and that tone is then no longer coherent until it is set again.
+
+**Gateway and pages.** Every tone and every wave and table source gets a phase field, "Phase at the common origin
+(°)", and the diagram shows each coherent row's phase; the relative phase of two rows is the difference of their
+fields. A per-output shift of one source is two sources of the same frequency on different outputs.
+
+**Open decisions (the user's).** Whether coherence is the default for every new source, or a per-source choice (the
+default proposed: on); whether a frequency change of a coherent tone should cross-fade to the new phase (proposed) or
+step the phase; whether the phase field shows the phase at the origin (proposed) or a phase relative to a chosen
+reference row; and whether the origin should be a frame the user can reset (for example "phase origin now"), which
+would let a later start be aligned with an instrument outside the engine.
+
 ## 9. Colours and fonts of the page
 
 The page uses the light theme of Windows 11 apps and the user's own Windows accent, with no colour of its own. Every
