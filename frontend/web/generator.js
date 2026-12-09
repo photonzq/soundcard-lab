@@ -131,10 +131,13 @@ function db(v) {
 const outputsOf = mask => { const o = []; for (let j = 0; j < 32; j++) if (mask >> j & 1) o.push(j); return o; };
 
 // The kinds whose level is the peak of a wave that is not a sine: the square, triangle and sawtooth, and the sequence.
-// In volts their level field gives the dBV or dBu of a sine of that peak, and the field beside it their peak, K a
-// (for a pulse, whose duty is not 50 %, half its peak to peak), with their rms (peakRms) shown beside it; for the
-// others (a tone, the sweep, each tone of a multitone, the noises) it gives their rms, K a / sqrt 2.
+// In volts their level field gives the dBV or dBu of a sine of that peak, and the field beside it their peak, K a,
+// with their rms (peakRms) shown beside it; for the others (a tone, the sweep, each tone of a multitone, the noises) it
+// gives their rms, K a / sqrt 2. A square or pulse (isPulse) shows its peak to peak, 2 K a, instead (the user's
+// decision): the engine's pulse of duty d runs from -2ad to 2a(1 - d), so K a is half its peak to peak and its true
+// peak depends on the duty.
 const PEAK_KINDS = ["wave", "mls"];
+const isPulse = (kind, shape) => kind === "wave" && Number(shape) === 0;
 
 // How a block's levels show: in the units of the first output it plays on (u.ch), with u.off the dB added to a level in
 // dBFS and u.k the factor for a value in FS; an output without a factor leaves them in dBFS and FS, which the bubble
@@ -198,13 +201,15 @@ function peakRms(kind, shape, duty) {
 }
 
 // A level in dBFS in the block's units: dBFS, or dBV or dBu with the volts beside it; for a wave or the sequence the
-// peak and the rms (peakRms), from the record's shape and duty (rec.sub, rec.duty), as "200 mV peak, 115.5 mV rms".
+// peak and the rms (peakRms), from the record's shape and duty (rec.sub, rec.duty), as "200 mV peak, 115.5 mV rms",
+// for a square or pulse the peak to peak, "400 mV p-p, 200 mV rms".
 function levelText(dbfs, kind, u, rec) {
     if (!u.volts) return `${db(dbfs)} dBFS`;
     const peak = PEAK_KINDS.includes(kind), v = u.k * 10 ** (dbfs / 20) / (peak ? 1 : Math.SQRT2);
     if (!peak) return `${db(dbfs + u.off)} ${u.unit}, ${voltText(v)} rms`;
-    const r = peakRms(kind, rec ? rec.sub : 0, rec ? rec.duty : 0.5);
-    return `${db(dbfs + u.off)} ${u.unit}, ${voltText(v)} peak` + (r === null ? "" : `, ${voltText(v * r)} rms`);
+    const sub = rec ? rec.sub : 0, r = peakRms(kind, sub, rec ? rec.duty : 0.5);
+    const head = isPulse(kind, sub) ? `${voltText(2 * v)} p-p` : `${voltText(v)} peak`;
+    return `${db(dbfs + u.off)} ${u.unit}, ${head}` + (r === null ? "" : `, ${voltText(v * r)} rms`);
 }
 
 // The fields in physical units. A conversion c maps a value in the gateway's units (dBFS or FS) to the field's with
@@ -230,10 +235,11 @@ function levelConv(u) {
             back: v => clampTo(v - u.off, v <= max, -Infinity, 0)};
 }
 
-// The level in volts beside it: the V rms of a sine or noise, K a / sqrt 2, or the peak K a of a wave or sequence
-// (Eq. 75); a typed value goes back as a = sqrt 2 V/K (Eq. 77), or a = V/K for a peak.
-function voltsConv(u, kind) {
-    const scale = PEAK_KINDS.includes(kind) ? u.k : u.k / Math.SQRT2;  // V at 0 dBFS
+// The level in volts beside it: the V rms of a sine or noise, K a / sqrt 2, the peak K a of a wave or sequence (Eq.
+// 75), or the peak to peak 2 K a of a square or pulse; a typed value goes back as a = sqrt 2 V/K (Eq. 77), a = V/K for
+// a peak, a = V/(2 K) for a peak to peak.
+function voltsConv(u, kind, shape) {
+    const scale = isPulse(kind, shape) ? 2 * u.k : PEAK_KINDS.includes(kind) ? u.k : u.k / Math.SQRT2;  // V at 0 dBFS
     const max = ceilSig4(scale);
     return {key: `V:${scale}`, show: L => scale * 10 ** (L / 20), text: sig4, min: "0", max: String(max), step: "any",
             back: v => v > 0 ? clampTo(20 * Math.log10(v / scale), v <= max, -Infinity, 0) : NaN};
@@ -666,7 +672,7 @@ function loadSource(k, fresh) {
     if (SUB_FIELD[s.kind]) follow(SUB_FIELD[s.kind], String(s.sub));
     dlgUnits = unitsOf(s);
     follow("d-freq", s.freq); follow("d-freq2", s.freq2); followField("d-level", s.level_db, levelConv(dlgUnits));
-    if (dlgUnits.volts) followField("d-volts", s.level_db, voltsConv(dlgUnits, $("d-kind").value));
+    if (dlgUnits.volts) followField("d-volts", s.level_db, voltsConv(dlgUnits, $("d-kind").value, String(s.sub)));
     followField("d-value", s.value, valueConv(dlgUnits));
     follow("d-duty", +(s.duty * 100).toFixed(6)); follow("d-phase", s.phase_deg);
     follow("d-length", s.length); follow("d-fade", s.fade_ms); follow("d-repeat", s.repeat);
@@ -690,15 +696,17 @@ function levelLabel(kind, unit) {
     return kind === "multitone" ? `Level of each tone (${unit})` : `Level (${unit})`;
 }
 
-function voltsLabel(kind) {
+function voltsLabel(kind, shape) {
     if (RMS_KINDS.includes(kind)) return "RMS level (V)";
     if (kind === "multitone") return "Each tone (V rms)";
+    if (isPulse(kind, shape)) return "Peak to peak (V)";
     return PEAK_KINDS.includes(kind) ? "Peak (V)" : "Level (V rms)";
 }
 
 const SOURCE_UNITS = "A level in dBV or dBu is an rms: that of the sweep, of each tone of a multitone and of the " +
     "noises; for the square, triangle, sawtooth and sequence, whose level is a peak, that of a sine of the same " +
-    "peak, and their field in V gives the peak itself. A DC value shows as K times it, which an output coupled " +
+    "peak, and their field in V gives the peak itself, for a square or pulse its peak to peak, since a pulse of " +
+    "duty d runs from -2ad to 2a(1 - d). A DC value shows as K times it, which an output coupled " +
     "through a capacitor does not hold.";
 
 // The source dialog's labels and the field in volts in the dialog's units; the bubble by the title names the output.
@@ -706,10 +714,10 @@ function sourceUnitLabels() {
     const kind = $("d-kind").value, u = dlgUnits;
     const levelKind = ($("d-level").dataset.kind || "").split(" ").includes(kind);
     $("d-level-lab").textContent = u.volts ? levelLabel(kind, u.unit) : sourceLevelLabel(kind);
-    $("d-volts-lab").textContent = voltsLabel(kind);
+    $("d-volts-lab").textContent = voltsLabel(kind, $("d-shape").value);
     for (const id of ["d-volts", "d-volts-lab"]) $(id).hidden = !(u.volts && levelKind);
-    if (u.volts && levelKind) {  // a new kind can turn the field from an rms into a peak: shown again from the level
-        const c = voltsConv(u, kind), w = unitFields.get("d-volts"), fs = readField("d-level", NaN);
+    if (u.volts && levelKind) {  // a new kind or shape can turn the field into a peak or a peak to peak: shown again
+        const c = voltsConv(u, kind, $("d-shape").value), w = unitFields.get("d-volts"), fs = readField("d-level", NaN);
         if ((!w || w.conv.key !== c.key) && isFinite(fs)) writeField("d-volts", fs, c);
     }
     $("d-value-lab").textContent = u.volts ? "Value (V)" : "Value (FS)";
@@ -1289,6 +1297,7 @@ $("d-volts").addEventListener("change", () => {
 // The rms below the peak follows the level, the shape and the duty as they are changed (after the handlers above,
 // which put a level typed in V into the level field).
 ["d-level", "d-volts", "d-shape", "d-duty"].forEach(id => $(id).addEventListener("change", sourceRmsText));
+$("d-shape").addEventListener("change", sourceUnitLabels);  // a square or pulse takes its volts as a peak to peak
 $("d-start").addEventListener("click", () => {
     const s = state.sources[editing];
     if (s.on || s.playing) send({type: "source", slot: editing, on: false});

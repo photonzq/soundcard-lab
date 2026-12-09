@@ -500,11 +500,11 @@ check("choosing dBV sends nothing: the levels played stay (messages)", sentOf("s
 check("the choice is kept for this page (1 = 'dbv' under scm-ui:/generator:units)",
       run("localStorage").getItem("scm-ui:/generator:units") === "dbv" ? 1 : 0, 1, 0);
 let bt = blockTexts();
-check("source 1, a square of duty 50 % at -20 dBFS on output 1: '-17.0 dBV, 200 mV peak, 200 mV rms' (1 = yes)",
-      bt[1].textContent === "Square, 1 kHz, -17.0 dBV, 200 mV peak, 200 mV rms" ? 1 : 0, 1, 0);
+check("source 1, a square of duty 50 % at -20 dBFS on output 1: '-17.0 dBV, 400 mV p-p, 200 mV rms' (1 = yes)",
+      bt[1].textContent === "Square, 1 kHz, -17.0 dBV, 400 mV p-p, 200 mV rms" ? 1 : 0, 1, 0);
 // The rms beside the peak in a block's line, read back from its text: K a times the wave's rms per unit peak.
 const peakRmsOf = t => {
-    const m = /, ([\d.]+) (µV|mV|V) peak, ([\d.]+) (µV|mV|V) rms$/.exec(t);
+    const m = /, ([\d.]+) (µV|mV|V) (?:peak|p-p), ([\d.]+) (µV|mV|V) rms$/.exec(t);
     const s = {"µV": 1e-6, mV: 1e-3, V: 1}, f = m ? [parseFloat(m[1]) * s[m[2]], parseFloat(m[3]) * s[m[4]]] : [NaN, NaN];
     return {peak: f[0], rms: f[1], text: t};
 };
@@ -515,6 +515,7 @@ check("and its text reads 'Triangle, 1 kHz, -17.0 dBV, 200 mV peak, 115.5 mV rms
       pr.text === "Triangle, 1 kHz, -17.0 dBV, 200 mV peak, 115.5 mV rms" ? 1 : 0, 1, 0);
 pr = peakRmsOf(bt[6].textContent);
 check("source 6, pulse of duty 10 %: its line's rms (V), 2 x 0.1 x 2 sqrt(0.1 x 0.9) = 0.12", pr.rms, 0.12, 5e-5);
+check("and its line gives the peak to peak, 2 K a = 0.4 V, not K a (V)", / p-p, /.test(pr.text) ? pr.peak : NaN, 0.4, 0);
 pr = peakRmsOf(bt[7].textContent);
 check("source 7, sawtooth at -80 dBFS: '200 µV peak, 115.5 µV rms', with the micro prefix (1 = yes)",
       pr.text === "Sawtooth, 1 kHz, -77.0 dBV, 200 µV peak, 115.5 µV rms" ? 1 : 0, 1, 0);
@@ -543,10 +544,10 @@ check("source 1's level field in dBV: -20 dBFS + 3.0103 dB (shown to 0.01 dB)", 
 check("its label reads 'Level (dBV)' and its step is any (1 = yes)",
       elements["d-level-lab"].textContent === "Level (dBV)" && elements["d-level"].step === "any" ? 1 : 0, 1, 0);
 check("its maximum, 0 dBFS in dBV rounded up to 0.01 dB", parseFloat(elements["d-level"].max), 3.02, 0);
-check("the square's peak beside it, 2 x 0.1 FS (V)", parseFloat(elements["d-volts"].value), 0.2, 1e-12);
-check("that field shown, labelled 'Peak (V)', maximum K = 2 V (1 = yes)",
-      !elements["d-volts"].hidden && elements["d-volts-lab"].textContent === "Peak (V)" &&
-      elements["d-volts"].max === "2" ? 1 : 0, 1, 0);
+check("the square's peak to peak beside it, 2 x 2 x 0.1 FS (V)", parseFloat(elements["d-volts"].value), 0.4, 1e-12);
+check("that field shown, labelled 'Peak to peak (V)', maximum 2 K = 4 V (1 = yes)",
+      !elements["d-volts"].hidden && elements["d-volts-lab"].textContent === "Peak to peak (V)" &&
+      elements["d-volts"].max === "4" ? 1 : 0, 1, 0);
 check("the dialog's units icon shown, its bubble naming output 1 and K (1 = yes)",
       !elements["d-units-i"].hidden && /output 1, the first this source plays on.*K = 2 V\/FS/.test(
           elements["d-units"].textContent) && elements["d-units-warn"].hidden ? 1 : 0, 1, 0);
@@ -565,6 +566,8 @@ elements["d-shape"].value = "1";
 fire(elements["d-shape"], "change");
 check("shape changed to a triangle: the rms (V), 2 x 0.1 / sqrt 3, the symmetry of 10 % not counting", vrms(),
       0.2 / Math.sqrt(3), 5e-5);
+check("and the field turns into its peak, 'Peak (V)', 0.2 V (V)", elements["d-volts-lab"].textContent === "Peak (V)" ?
+      parseFloat(elements["d-volts"].value) : NaN, 0.2, 1e-12);
 elements["d-shape"].value = "2";
 fire(elements["d-shape"], "change");
 check("a sawtooth: the rms (V), 2 x 0.1 / sqrt 3", vrms(), 0.2 / Math.sqrt(3), 5e-5);
@@ -572,7 +575,9 @@ elements["d-shape"].value = "0";
 fire(elements["d-shape"], "change");
 elements["d-duty"].value = "50";
 fire(elements["d-duty"], "change");
-check("back to a square of duty 50 %: the rms (V), the peak 0.2", vrms(), 0.2, 0);
+check("back to a square of duty 50 %: the rms (V), half the peak to peak, 0.2", vrms(), 0.2, 0);
+check("and the field gives the peak to peak again, 0.4 V (V)", elements["d-volts-lab"].textContent === "Peak to peak (V)" ?
+      parseFloat(elements["d-volts"].value) : NaN, 0.4, 1e-12);
 nSent = sentOf("source");
 choose("dbu");
 check("dBu: the field shows -20 + 3.0103 + 2.2185 dB without sending (1 = no message)",
@@ -582,17 +587,19 @@ check("dBu: the maximum, 5.2288 dB rounded up", parseFloat(elements["d-level"].m
 elements["d-level"].value = "0";
 fire(elements["d-level"], "change");
 check("0 dBu typed sends -(3.0103 + 2.2185) dBFS", last("source").level_db, -(DBV1 + DBU), 1e-9);
-check("and the peak beside it follows: 2 x 10^(-5.2288/20) V", parseFloat(elements["d-volts"].value),
-      2 * 10 ** (-(DBV1 + DBU) / 20), 5e-4);
+check("and the peak to peak beside it follows: 2 x 2 x 10^(-5.2288/20) V", parseFloat(elements["d-volts"].value),
+      4 * 10 ** (-(DBV1 + DBU) / 20), 5e-4);
 elements["d-volts"].value = "1";
 fire(elements["d-volts"], "change");
-check("a peak of 1 V typed sends 20 log10(1/2) dBFS", last("source").level_db, 20 * Math.log10(0.5), 1e-9);
-check("and the level field shows it in dBu", parseFloat(elements["d-level"].value), 20 * Math.log10(0.5) + DBV1 + DBU, 0.005);
+check("a peak to peak of 1 V typed sends 20 log10(1/(2 K)) = 20 log10(1/4) dBFS", last("source").level_db,
+      20 * Math.log10(0.25), 1e-9);
+check("and the level field shows it in dBu", parseFloat(elements["d-level"].value), 20 * Math.log10(0.25) + DBV1 + DBU, 0.005);
 elements["d-volts"].value = "0.0035";
 fire(elements["d-volts"], "change");
-check("a peak of 0.0035 V typed sends 20 log10(0.0035/2) dBFS", last("source").level_db, 20 * Math.log10(0.0035 / 2), 1e-9);
-check("the field keeps plain V, '0.0035', while the rms below reads '3.5 mV' (1 = yes)",
-      elements["d-volts"].value === "0.0035" && elements["d-vrms"].textContent === "3.5 mV" ? 1 : 0, 1, 0);
+check("a peak to peak of 0.0035 V typed sends 20 log10(0.0035/4) dBFS", last("source").level_db,
+      20 * Math.log10(0.0035 / 4), 1e-9);
+check("the field keeps plain V, '0.0035', while the rms below reads '1.75 mV', half of it for a square (1 = yes)",
+      elements["d-volts"].value === "0.0035" && elements["d-vrms"].textContent === "1.75 mV" ? 1 : 0, 1, 0);
 elements["d-level"].value = elements["d-level"].max;
 fire(elements["d-level"], "change");
 check("the field's maximum typed sends full scale, not the 0.0012 dB above it that its rounding holds",

@@ -4067,7 +4067,7 @@ take the equaliser: the gated response of the swept measurement's impulse, by th
 results, and the level sweep, whose blocks pass through the input's equaliser before they are measured. And two
 display conventions came up, in Table 57: the user decided the Meters page's peaks (a meter shows the rms, another the
 peak or the peak to peak, each in its own unit, rather than a peak in dB that needs a convention), and the Generator
-page's volts of non-sine waves show both, the peak and the rms (the user: "show its rms as well"). One point is left for the user: the engine's pulse of duty $d$ runs from $-2ad$ to $2a(1-d)$, so the level the page calls its peak, $K a$, is half its peak to peak, and its true peak is $2 K a \max(d, 1-d)$.
+page's volts of non-sine waves show both, the peak and the rms (the user: "show its rms as well"). The engine's pulse of duty $d$ runs from $-2ad$ to $2a(1-d)$, so $K a$ is half its peak to peak and its true peak depends on the duty; a square or pulse therefore shows its peak to peak, $2 K a$ (the user: "show p-p").
 
 *Table 57. Display conventions of the units on the pages, with their cases.*
 
@@ -4077,8 +4077,8 @@ page's volts of non-sine waves show both, the peak and the rms (the user: "show 
 | | As the level of a sine with that peak, so 1 V peak reads $-3.01$ dBV (as first built) | Set aside: a peak in dBV needs the convention of a sine with that peak, which confused |
 | | As $20 \log_{10} V_\mathrm{peak}$, so 1 V peak reads 0 dBV | Set aside for the same reason: a dB value that is not an rms level |
 | The volts of a square, triangle, sawtooth or sequence on the Generator page | The peak $K a$ and the rms beside it: $2 K a \sqrt{d(1-d)}$ for a square or pulse of duty $d$, $K a/\sqrt{3}$ for a triangle or a sawtooth, $K a$ for the sequence. Decided | Exact peak for any shape and a figure to compare with a true-rms DMM; the rms is the ideal waveform's, the band-limited one lower by about 1 % at 1 kHz for a square |
-| A pulse's level on the Generator page | $K a$ called its peak (as built) | Half its peak to peak; its true peak is $2 K a \max(d, 1-d)$, for example 360 mV for a 10 % pulse shown as 200 mV. Open |
-| | Its peak to peak, $2 K a$, or its true peak | Says what the pulse swings; what is played does not change |
+| A pulse's level on the Generator page | Its peak to peak, $2 K a$, in the field and the block's line. Decided | Says what the pulse swings whatever its duty; what is played does not change |
+| | $K a$ called its peak (as first built) | Set aside: half its peak to peak; the true peak, $2 K a \max(d, 1-d)$, is 360 mV for a 10 % pulse shown as 200 mV |
 
 ## References
 
