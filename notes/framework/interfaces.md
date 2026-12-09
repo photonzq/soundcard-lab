@@ -2736,7 +2736,7 @@ of an output calibrated with a DMM and read back through the input.
 
 As built: `calibration_check.py` (the calculations), `calibration_gateway_check.py` (the gateway's actions, the equaliser loaded with the input filter, the FRA and lock-in factors, `filter.compensation`, the volume warning, the files), `calibration_export_check.py` (the exports), `calibration_page_check.js` (the Calibration page), `lockin_units_check.js` and the units checks added to `page_logic_check.js`, `meters_page_check.js`, `generator_page_check.js` and `fra_math_check.js`; live, `volume_live_check.py` and `calibration_end_to_end_check.py` (the chain of Eq. (77) with stand-in DMM readings through the speaker and the microphone, the spectrum's CSV in dBV, the equaliser in the engine against SciPy, the page). The scale at two Windows volume settings needs a change of a system setting and a real DMM for the chain; both wait for the user.
 
-## 24. A filter on each generator source
+## 25. A filter on each generator source
 
 The contract of `framework_plan.md`, Section 31, with the user's decisions of its Table 62: Tonebench's generator filter
 realised in the engine. Each generator slot can carry a filter that shapes what plays in it. Periodic sources are
@@ -2745,7 +2745,7 @@ noise, which have no period, go through a streaming filter in the render thread.
 plays in its slot, measurement runs included, and nothing divides it out. The level a source is set to means its level
 before the filter.
 
-### 24.1 Filter slots
+### 25.1 Filter slots
 
 There are 13 filter slots, numbered $f$: tones 0 to 3 are $f = 0$ to 3, source numbers 0 to 7 are $f = 4$ to 11, and
 the FRA's reserved source (`kFraSourceSlot`) is $f = 12$. A slot's filter applies to every source that plays in that
@@ -2760,7 +2760,7 @@ followed by an optional FIR of at most 4095 taps (an odd number; the gateway com
 transfer function is $H(z) = H_\mathrm{ser}(z)\,H_\mathrm{par}(z)\,H_\mathrm{fir}(z)$ (plan, Eq. 86). Sections run in
 direct form II transposed with 64-bit state, as the input filter's do.
 
-### 24.2 How each source kind is filtered
+### 25.2 How each source kind is filtered
 
 | Kind | Path | What the engine does |
 |---|---|---|
@@ -2780,10 +2780,10 @@ frame in phase, with the cross-fade of a source replaced by code 40; a streaming
 side by side for the ramp, the new one from zero state, and cross-fades from the first's output to the second's. While
 the FRA runs, its slot's filter cannot be changed.
 
-### 24.3 Commands
+### 25.3 Commands
 
 These codes extend the table of Section 5, beside the input filter's codes 90 to 92 (codes 44 and 45 are the
-pass-through's, Section 23). The target is the filter slot $f$ of Section 24.1. A filter is staged section by section
+pass-through's, Section 23). The target is the filter slot $f$ of Section 25.1. A filter is staged section by section
 and eight taps at a time under a load number, then applied.
 
 | Code | Name | Target | Arguments | Results | Effect |
@@ -2800,7 +2800,7 @@ own command (codes 40, 70, 73) with `result_code` 3 and that reason. The pass-th
 $f$ has a filter. A new output stream or sample rate removes every filter (the gateway loads them again, designed for the
 new rate).
 
-### 24.4 The gateway
+### 25.4 The gateway
 
 The gateway designs every filter (`frontend/scm_client/genfilter.py`) and loads it with codes 93 to 95. A filter is an
 ordered list of blocks, each with `kind` and `bypass`:
@@ -2815,7 +2815,7 @@ ordered list of blocks, each with `kind` and `bypass`:
 | `response` | `points` ($[f, \mathrm{dB}]$ in rising frequency), `taps` (odd, 15 to 4095, default 255) | Linear-phase FIR as SciPy's `firwin2` makes it: the wanted level, linear in dB against log frequency and held beyond the first and last points, sampled at $k f_s/M$ with $M$ the smallest power of two not below $4L$, transformed back, moved by $(L-1)/2$, cut to $L$ taps and weighted by a symmetric Hann window (plan, Eq. 94) |
 
 The sections are the blocks' sections in the blocks' order, then the parallel group; the FIR is the convolution of the
-FIR blocks' taps. A design that exceeds a limit of Section 24.1 is refused with the block that exceeds it named.
+FIR blocks' taps. A design that exceeds a limit of Section 25.1 is refused with the block that exceeds it named.
 
 **Page to gateway**: a message of type `genfilter` with `slot` (`tone0` to `tone3`, `source0` to `source7`, `fra`),
 `action` (`preview`, `apply`, `off`) and `blocks`. A preview is designed and answered to that page alone as
@@ -2825,7 +2825,7 @@ into the engine; off removes it. **Gateway to page**: the state's field `generat
 `blocks`, `summary`, `sections`, `taps`, `delay_ms`, `streaming_ok` (false when $L > 1023$), and `message`. After a new
 engine, output stream or sample rate the gateway designs and loads every slot's filter again.
 
-### 24.5 The pages
+### 25.5 The pages
 
 The Generator page's tone and source dialogs carry a filter line: the filter's summary and an Edit button that opens
 the filter editor, a non-modal dialog for that slot: the block list (add a block of any kind, its fields, bypass, move
@@ -2833,7 +2833,7 @@ up or down, remove), the response of the blocks being edited (magnitude, phase a
 Apply, Off and Close. The FRA page carries the same line for its excitation (slot `fra`). The editor is one script,
 `frontend/web/genfilter.js`, shared by both pages; its explanations sit behind information icons (Section 9.3).
 
-### 24.6 Checks
+### 25.6 Checks
 
 `engine/checks` (in `dsp_checks`): $H(f)$ of sections, a parallel group and a FIR against their impulse responses; for
 every exact kind, the rendered output against the streaming filter run long enough to settle, within the float

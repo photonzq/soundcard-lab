@@ -4338,7 +4338,7 @@ which have no period, pass through a streaming filter in the render thread; and 
 filter, which nothing divides out. Section 31.1 states what Tonebench does. Sections 31.2 to 31.6 derive the exact
 filtering of each kind, the transient that it avoids, the cost of the streaming filter, the graphic equaliser and the
 FIR made from a wanted response. Section 31.7 compares four designs, and Section 31.8 lists the decisions and the
-limits. The interface contract is `interfaces.md`, Section 24; the figures and the numbers come from
+limits. The interface contract is `interfaces.md`, Section 25; the figures and the numbers come from
 `scripts_archive/fig_gen_filter.py`.
 
 ### 31.1 Tonebench's generator filter

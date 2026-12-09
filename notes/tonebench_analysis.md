@@ -364,7 +364,7 @@ aside: a microphone or loopback correction that keeps the file's own phase inste
 itself is the one part that does not seem to fit our aim, which is measurement rather than signal shaping.
 
 The generator's filter takes Tonebench's method into the engine and adds a streaming path
-(`framework/interfaces.md`, Section 24; `framework/framework_plan.md`, Section 31). Each of the 13 generator slots (four
+(`framework/interfaces.md`, Section 25; `framework/framework_plan.md`, Section 31). Each of the 13 generator slots (four
 tones, eight sources and the frequency response's excitation) carries its own filter of up to 48 sections and a
 linear-phase FIR of up to 4095 taps, which the gateway designs from blocks: high-pass and low-pass of the input filter's
 families, peaking, notch and shelving sections, a graphic equaliser of 10 octave or 31 third-octave bands, and a FIR made
