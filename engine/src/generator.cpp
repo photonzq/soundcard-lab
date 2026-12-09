@@ -212,6 +212,27 @@ int gen_add_dc(Generator* g, uint32_t channel_mask, double value, uint64_t start
     return static_cast<int>(g->n_sources++);
 }
 
+int gen_add_pass(Generator* g, uint32_t channel_mask, uint32_t input, uint32_t ring, double gain, uint64_t start_index,
+                 uint64_t stop_index, uint32_t ramp_frames) {
+    if (ring > PASS_RAW) return -1;
+    Source* s = new_source(g, SRC_PASS, channel_mask, gain, start_index, stop_index, ramp_frames);
+    if (!s) return -1;
+    s->pass_input = input;
+    s->pass_ring = ring;
+    return static_cast<int>(g->n_sources++);
+}
+
+int gen_add_control(Generator* g, uint32_t channel_mask, uint32_t quantity, uint32_t demod, double scale,
+                    double offset, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames) {
+    if (quantity > CQ_CONTROLLER) return -1;
+    Source* s = new_source(g, SRC_CONTROL, channel_mask, scale, start_index, stop_index, ramp_frames);
+    if (!s) return -1;
+    s->ctl_quantity = quantity;
+    s->ctl_demod = demod;
+    s->ctl_offset = offset;
+    return static_cast<int>(g->n_sources++);
+}
+
 uint64_t gen_sweep_frames(SweepKind kind, double f1, double f2, uint64_t frames, double fs, double* L) {
     const double T = static_cast<double>(frames) / fs;
     *L = 0.0;
@@ -701,6 +722,23 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
             case SRC_TABLE: {
                 double e = envelope(s, n);
                 if (e != 0.0) v = s->amplitude * e * table_value(g, s, n);
+                break;
+            }
+            case SRC_PASS: {
+                const PassBlock& p = g->pass;
+                const uint32_t r = s->pass_ring;
+                if (p.data[r] == nullptr || i >= p.frames || s->pass_input >= p.channels) break;
+                const double e = envelope(s, n) * p.gate[r][i];
+                if (e != 0.0) v = s->amplitude * e * p.data[r][static_cast<size_t>(i) * p.channels + s->pass_input];
+                break;
+            }
+            case SRC_CONTROL: {
+                if (!s->ctl_have) break;
+                const double e = envelope(s, n);
+                // linearly from the value at the block's start to the newest one at its last frame
+                const double w = static_cast<double>(i + 1) / frames;
+                const double x = s->ctl_from + (s->ctl_to - s->ctl_from) * w;
+                v = e * (s->amplitude * x + s->ctl_offset);
                 break;
             }
             case SRC_STEPPED_SINE: {

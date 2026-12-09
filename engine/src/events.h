@@ -34,6 +34,13 @@ enum EventCode : uint32_t {
                              // the change's generation, arg1: frames until it has settled
     EV_VOLUME_CHANGED = 20,  // capture or render: Windows' endpoint volume or mute changed (interfaces.md Section
                              // 22.1); arg0: mute, arg1: the level in millidecibels as a signed 64-bit integer
+    EV_PASS_OFFSET = 21,     // render: the pass-through chose its offset (passthrough.h); index: output index, arg0:
+                             // L and arg1: the least offset measured, both in frames as signed 64-bit integers;
+                             // text "playing", or "refused" when the latency set is below the least plus the margin
+    EV_PASS_MISSING = 22,    // render: the pass-through played missing input frames as silence; index: the first
+                             // output index of the run, arg0: frames in this block, arg1: the first input index
+    EV_PASS_DRIFT = 23,      // render: the pass-through's headroom moved by more than its margin since the offset was
+                             // chosen (two clocks); arg0: the drift in frames (signed), arg1: L
 };
 
 struct EventRecord {
@@ -134,6 +141,11 @@ inline const char* event_name(uint32_t code) {
     case EV_CLIPPED: return "clipped";
     case EV_TIME_MISMATCH: return "time mismatch";
     case EV_EFFECTS_CHANGED: return "effects changed";
+    case EV_FILTER_CHANGE: return "filter change";
+    case EV_VOLUME_CHANGED: return "volume changed";
+    case EV_PASS_OFFSET: return "pass offset";
+    case EV_PASS_MISSING: return "pass missing";
+    case EV_PASS_DRIFT: return "pass drift";
     default: return "?";
     }
 }

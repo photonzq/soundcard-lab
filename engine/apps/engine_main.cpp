@@ -31,6 +31,7 @@
 #include "fra_run.h"
 #include "gen_commands.h"
 #include "live.h"
+#include "passthrough.h"
 #include "wasapi_devices.h"
 #include "wasapi_stream.h"
 #include "wasapi_sysfx.h"
@@ -83,6 +84,8 @@ static const char* command_code_name(uint32_t code) {
     case CMD_SOURCE_OFF: return "SOURCE_OFF";
     case CMD_SOURCE_BURST: return "SOURCE_BURST";
     case CMD_SOURCE_STATUS: return "SOURCE_STATUS";
+    case CMD_PASS_SET: return "PASS_SET";
+    case CMD_PASS_STATUS: return "PASS_STATUS";
     case CMD_LOCKIN_SET: return "LOCKIN_SET";
     case CMD_LOCKIN_OFF: return "LOCKIN_OFF";
     case CMD_LOCKIN_AUTOPHASE: return "LOCKIN_AUTOPHASE";
@@ -402,6 +405,8 @@ struct Input {
 // is handed the same ones.
 static FastLockin* g_fast = nullptr;
 static Controller* g_ctl = nullptr;
+// The pass-through (passthrough.h): made once, handed to every render stream; its input is the input stream's slot.
+static PassThrough* g_pass = nullptr;
 
 static bool input_open(Input* in, EngineHost* host, const Options& o, const wchar_t* device, ShareMode share,
                        ProcessingMode processing, bool sysfx_held, char* err, size_t errlen) {
@@ -521,6 +526,8 @@ int main(int argc, char** argv) {
     ctl_init(g_ctl, 48000.0, nullptr, nullptr);
     g_fast = new FastLockin;
     fast_init(g_fast, 48000.0, g_ctl->refs);  // the rate is set again when the input opens
+    g_pass = new PassThrough;
+    pass_init(g_pass);
     bool have_gen = false;
     wchar_t cap_id[256], ren_id[256];
     if (!device_id_at(false, o.capture_device, cap_id, 256, err, sizeof(err)) ||
@@ -575,6 +582,7 @@ int main(int argc, char** argv) {
         host.slots[rslot].output.commands = queue;
         ctl_init(g_ctl, static_cast<double>(rs.rate), g_fast, queue);  // the queue is new: so is the controller
         host.slots[rslot].output.feedback = g_ctl;
+        host.slots[rslot].output.pass = g_pass;
         set_status(host_status(&host, rslot), rs);
         render_share = sh;
         all_channels = (rs.channels >= 32) ? 0xFFFFFFFFu : ((1u << rs.channels) - 1u);
@@ -793,7 +801,29 @@ int main(int argc, char** argv) {
         host_close_lockin_stream(&host);
         lockin_stream_rate = 0;
     };
+    // The pass-through's input (passthrough.h): the input slot's raw and filtered streams, handed to the render thread,
+    // and taken back (after the render thread has finished a block without it) before the input closes.
+    auto pass_detach = [&]() {
+        PassInput* old = nullptr;
+        const bool running = rslot >= 0 && render.joinable() && rend.load() < 0;
+        if (pass_swap_input(g_pass, nullptr, running, 1000, &old)) pass_input_free(old);
+        else std::printf("the render thread did not finish a block in time; the pass-through's buffers are kept\n");
+    };
+    auto pass_attach = [&]() {
+        if (in.slot < 0) return;
+        StreamSlot& sl = host.slots[in.slot];
+        PassInput* pin = pass_input_make(&sl.views, sl.has_filter ? &sl.fviews : nullptr, in.ws.channels, in.ws.rate,
+                                         in.ws.rate);  // blocks of up to one second
+        if (pin == nullptr) {
+            std::printf("the pass-through could not be set up for this input\n");
+            return;
+        }
+        PassInput* old = nullptr;
+        const bool running = rslot >= 0 && render.joinable() && rend.load() < 0;
+        if (pass_swap_input(g_pass, pin, running, 1000, &old)) pass_input_free(old);
+    };
     if (in.slot >= 0 && !live_attach()) return 1;
+    pass_attach();
 
     // ---- command and directory mappings --------------------------------------------------------------------------
     SharedMapping cmd_map, dir_map;
@@ -829,6 +859,10 @@ int main(int argc, char** argv) {
     for (int& t : tone_owner) t = -1;
     for (int& s : source_owner) s = -1;
     double delta = 0.0;  // n_in = n_out + delta (command 35)
+    // The pass-through's settings (command 44): margin 2 ms, the least latency, and a gain limit of 0 dB unless the
+    // user raises it (framework plan, Table 60).
+    PassConfig pass_cfg = {0.002, 0.0, 0.0, 0};
+    double pass_gain_limit_db = 0.0;
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
     uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0;
     VolumeSeen vol_in, vol_out;  // the last Windows volume settings read for the input and the output
@@ -857,8 +891,10 @@ int main(int argc, char** argv) {
         fra_cancel(fra, queue);
         if (fra.worker.joinable()) fra.worker.join();
         live_detach();
+        pass_detach();
         const bool ok = input_reopen(&in, &host, o, device, sh, pm, held, e, elen);
         if (in.slot >= 0) live_attach();
+        pass_attach();
         devices_mark();
         host_publish_state(&host);
         return ok;
@@ -1110,6 +1146,8 @@ int main(int argc, char** argv) {
                 delta = r->args[0];
                 if (live_ready && live.lockin_on) lockin_set_delta(live_lockin(&live), delta);
                 fast_set_delta(g_fast, delta);
+                pass_cfg.delta = delta;  // a latency set by the user depends on it: L = latency fs - delta
+                if (pass_cfg.latency_s > 0.0) pass_configure(g_pass, &pass_cfg);
                 if (live_ready && scope.set && scope.s.scope.trigger.type == TRIG_GENERATOR) {
                     fill_generator_reference(queue, scope.tone, delta, &scope.s.scope.trigger, &scope);
                     live_set_scope(&live, &scope.s);
@@ -1143,6 +1181,11 @@ int main(int argc, char** argv) {
                     q.seed = 1;
                     break;
                 case SRK_MLS: q.order = static_cast<uint32_t>(r->iargs[2]); break;
+                case SRK_PASS: q.input = static_cast<uint32_t>(r->iargs[2]); break;
+                case SRK_CONTROL:
+                    q.input = static_cast<uint32_t>(r->iargs[2]);
+                    q.offset = r->args[0];
+                    break;
                 default: break;
                 }
                 q.freq = r->args[0];
@@ -1156,7 +1199,40 @@ int main(int argc, char** argv) {
                 q.period_s = r->args[6];
                 q.phase_rad = r->args[7];
                 const char* text = "source set";
-                if (std::fabs(q.amplitude) > limit) {  // peak, rms or value: held at the level limit
+                const bool passing = q.kind == SRK_PASS || q.kind == SRK_CONTROL;  // a gain or a scale, not a level
+                if (q.kind == SRK_PASS) {
+                    if (in.slot < 0) {
+                        fail(r, &status, 3, "no input stream");
+                        break;
+                    }
+                    if (q.input >= in.ws.channels) {
+                        DETAIL("requested: pass-through of input channel %u; the input has %u", q.input + 1,
+                               in.ws.channels);
+                        fail(r, &status, 3, "input channel out of range");
+                        break;
+                    }
+                    if (in.ws.rate != rs.rate) {
+                        DETAIL("input at %u Hz, output at %u Hz", in.ws.rate, rs.rate);
+                        fail(r, &status, 3, "input and output rates differ");
+                        break;
+                    }
+                    const double glim = std::pow(10.0, pass_gain_limit_db / 20.0);
+                    if (q.amplitude > glim * (1.0 + 1e-9)) {
+                        DETAIL("requested: gain %.2f dB; the gain limit is %.2f dB (command 44)",
+                               20.0 * std::log10(q.amplitude), pass_gain_limit_db);
+                        fail(r, &status, 3, "gain above the gain limit");
+                        break;
+                    }
+                    if (q.amplitude > 0.0 && q.amplitude < 1e-3 * (1.0 - 1e-9)) {
+                        fail(r, &status, 3, "gain below -60 dB");
+                        break;
+                    }
+                }
+                if (q.kind == SRK_CONTROL && q.input >= kFastDemods) {
+                    fail(r, &status, 3, "demodulator out of range");
+                    break;
+                }
+                if (!passing && std::fabs(q.amplitude) > limit) {  // peak, rms or value: held at the level limit
                     DETAIL("clipped: source %u level %g -> %g FS (the level limit, %.2f dBFS)", r->target, q.amplitude,
                            q.amplitude < 0.0 ? -limit : limit, 20.0 * std::log10(limit));
                     q.amplitude = q.amplitude < 0.0 ? -limit : limit;
@@ -1248,6 +1324,50 @@ int main(int argc, char** argv) {
                 r->results[1] = static_cast<double>(queue->dropped.load(std::memory_order_relaxed));
                 reply(r, 0, "status");
                 break;
+            case CMD_PASS_SET: {  // the pass-through's settings (interfaces.md, Section 23.2)
+                const double margin = r->args[0], latency = r->args[1], glim = r->args[2];
+                if (!(margin > 0.0 && margin <= 0.05)) {
+                    fail(r, &status, 3, "margin not in 0 to 50 ms");
+                    break;
+                }
+                if (!(latency >= 0.0 && latency <= 0.5 * o.ring_seconds)) {
+                    DETAIL("requested: latency %g s; the input ring holds %g s", latency, o.ring_seconds);
+                    fail(r, &status, 3, "latency out of range");
+                    break;
+                }
+                if (!(glim >= -60.0 && glim <= 40.0)) {
+                    fail(r, &status, 3, "gain limit not in -60 to 40 dB");
+                    break;
+                }
+                pass_cfg.margin_s = margin;
+                pass_cfg.latency_s = latency;
+                pass_cfg.delta = delta;
+                pass_cfg.ramp_max = queue != nullptr ? queue->ramp_frames : 0;
+                pass_gain_limit_db = glim;
+                pass_configure(g_pass, &pass_cfg);
+                reply(r, 0, "pass-through set");
+                break;
+            }
+            case CMD_PASS_STATUS: {
+                PassStatus ps;
+                if (!pass_status(g_pass, &ps)) {
+                    fail(r, &status, 4, "status busy, ask again");
+                    break;
+                }
+                if (r->target == 0) {
+                    r->results[0] = ps.state;
+                    r->results[1] = static_cast<double>(ps.L);
+                    r->results[2] = static_cast<double>(ps.L) + delta;
+                    r->results[3] = static_cast<double>(ps.missing);
+                } else {
+                    r->results[0] = static_cast<double>(ps.least);
+                    r->results[1] = static_cast<double>(ps.headroom);
+                    r->results[2] = ps.headroom_min == INT64_MAX ? 0.0 : static_cast<double>(ps.headroom_min);
+                    r->results[3] = static_cast<double>(ps.drift);
+                }
+                reply(r, 0, "status");
+                break;
+            }
             case CMD_LOCKIN_SET: {
                 const uint32_t j = r->target;
                 if (!live_ready || !live.lockin_on || j >= kMaxDemods) {
@@ -2037,6 +2157,7 @@ int main(int argc, char** argv) {
     if (fra.worker.joinable()) fra.worker.join();
     if (live_ready) live_free(&live);
     live_ready = false;
+    pass_detach();
     input_close(&in, &host);
     render_close();
     if (journal[0] && sysfx_restore_all(journal, err, sizeof(err)) < 0)  // the engine stops: put every change back

@@ -34,6 +34,11 @@ enum CommandCode : uint32_t {
     CMD_SOURCE_OFF = 41,
     CMD_SOURCE_BURST = 42,
     CMD_SOURCE_STATUS = 43,  // the command path's own query: which source numbers play (Section 5)
+    // The pass-through (interfaces.md, Section 23): its sources are kinds 11 and 12 of code 40.
+    CMD_PASS_SET = 44,     // args[0] margin (s), args[1] latency (s; 0: the least plus the margin), args[2] gain
+                           // limit (dB); the offset is measured again
+    CMD_PASS_STATUS = 45,  // target 0: state, L, D = L + Delta, missing frames; target 1: least offset, headroom,
+                           // its minimum, drift (frames)
     // The lock-in (Section 16.4).
     CMD_LOCKIN_SET = 50,
     CMD_LOCKIN_OFF = 51,
