@@ -64,6 +64,36 @@ function scopeAutoRange(frame) {
     return niceRange(lo, hi, 8, scopeAuto);  // 8 grid steps, as drawScope draws them
 }
 
+// The trigger level's decimals (the owner's decision, usability review 9): they follow the vertical range in force,
+// so that half the range holds at least a thousand steps: 3 decimals on +-1 FS, 4 on +-0.5 to +-0.1, 5 on +-0.05
+// and +-0.01, 6 on +-0.001, at most 7. A value set more finely keeps its own decimals, so that showing it never
+// rounds a setting. The range is the Vertical range chosen, or with Auto the range last drawn.
+function levelRange() {
+    const v = parseFloat($("vrange").value);
+    return v > 0 ? v : (lastScopeY.ymax - lastScopeY.ymin) / 2;
+}
+
+function rangeDecimals() {
+    return Math.min(7, Math.max(3, Math.ceil(3 - Math.log10(levelRange()) - 1e-9)));
+}
+
+// the fewest decimals (up to 7) that give v back, allowing for a value that went through single precision
+function valueDecimals(v) {
+    for (let k = 0; k < 7; k++) if (Math.abs(v - Math.round(v * 10 ** k) / 10 ** k) < 5e-9 + 1e-7 * Math.abs(v)) return k;
+    return 7;
+}
+
+const levelDecimals = v => Math.max(rangeDecimals(), Number.isFinite(v) ? valueDecimals(v) : 0);
+const levelText = v => fixedText(v, levelDecimals(v));
+
+// The fields' step, so that their arrows move by one shown digit and the browser takes the value shown as valid.
+function levelSteps() {
+    for (const id of ["tlevel", "twlow", "twhigh", "thyst"]) {
+        const step = String(10 ** -levelDecimals(num(id, 0)));
+        if ($(id).step !== step) $(id).step = step;
+    }
+}
+
 function drawScope() {
     const P = scopePlot, c = P.ctx;
     refreshScopeX(); refreshScopeY();  // the heading stays in step with the side panel, the plot minimized or not
@@ -71,6 +101,7 @@ function drawScope() {
     P.begin();
     const {ymin, ymax} = scopeYBounds(scopeFrame);
     lastScopeY = {ymin, ymax};
+    levelSteps();
     const span = parseFloat($("span").value);
     const x0 = scopeFrame ? scopeFrame.x0 : -parseFloat($("tpos").value) * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
@@ -499,13 +530,13 @@ function followScopeFields(m) {
     follow("span", String(sc.span)); follow("tmode", sc.mode); follow("tslope", sc.slope);
     follow("tpos", String(sc.position)); follow("tholdoff", +(sc.holdoff * 1000).toFixed(6));
     const typeBefore = $("ttype").value;
-    follow("ttype", sc.type); follow("thyst", sc.hysteresis); follow("twwhen", sc.window_when);
+    follow("ttype", sc.type); follow("thyst", levelText(sc.hysteresis)); follow("twwhen", sc.window_when);
     follow("tpneg", sc.pulse_negative ? "1" : "0"); follow("tpcond", sc.pulse_condition);
     follow("tpmin", +(sc.width_min * 1000).toFixed(6)); follow("tpmax", +(sc.width_max * 1000).toFixed(6));
     follow("tgtone", String(sc.gen_tone)); follow("tgphase", sc.gen_phase_deg);
     if (!dragTrig) {
-        follow("tlevel", fixedText(sc.level, 3));
-        follow("twlow", fixedText(sc.low, 3)); follow("twhigh", fixedText(sc.high, 3));
+        follow("tlevel", levelText(sc.level));
+        follow("twlow", levelText(sc.low)); follow("twhigh", levelText(sc.high));
     }
     if ($("ttype").value !== typeBefore) triggerFields();
     follow("nfft", String(sp.nfft)); follow("window", sp.window); follow("overlap", String(sp.overlap));
@@ -1001,13 +1032,13 @@ function showState(m) {
     if (!synced) {
         $("span").value = String(m.scope.span);
         $("tmode").value = m.scope.mode;
-        $("tlevel").value = fixedText(m.scope.level, 3);
+        $("tlevel").value = levelText(m.scope.level);
         $("tslope").value = m.scope.slope;
         $("tpos").value = String(m.scope.position);
         $("tholdoff").value = m.scope.holdoff * 1000;
         $("ttype").value = m.scope.type;
-        $("thyst").value = m.scope.hysteresis;
-        $("twlow").value = fixedText(m.scope.low, 3); $("twhigh").value = fixedText(m.scope.high, 3); $("twwhen").value = m.scope.window_when;
+        $("thyst").value = levelText(m.scope.hysteresis);
+        $("twlow").value = levelText(m.scope.low); $("twhigh").value = levelText(m.scope.high); $("twwhen").value = m.scope.window_when;
         $("tpneg").value = m.scope.pulse_negative ? "1" : "0"; $("tpcond").value = m.scope.pulse_condition;
         $("tpmin").value = m.scope.width_min * 1000; $("tpmax").value = m.scope.width_max * 1000;
         $("tgtone").value = String(m.scope.gen_tone); $("tgphase").value = m.scope.gen_phase_deg;
@@ -1438,7 +1469,7 @@ function scopeLevelMarks() {
         const off = v > ymax ? "above" : v < ymin ? "below" : null;
         const y = off === "above" ? P.m.t : off === "below" ? P.m.t + P.ph : P.m.t + (ymax - v) / (ymax - ymin) * P.ph;
         if (!off) { marks.push({id, v, y, off, x: P.m.l, w: 0}); continue; }
-        const w = 9 + textWidth(`${fixedText(v, 3)} ${off}`);
+        const w = 9 + textWidth(`${levelText(v)} ${off}`);
         let x = nextX;
         if (tx !== null && tx > x - 8 && tx < x + w + 6) x = tx + 14;  // clear of the trigger-time line
         marks.push({id, v, y, off, x, w});
@@ -1463,15 +1494,18 @@ function drawOffscreenLevels(P) {
         c.font = FONT;
         c.textAlign = "left";
         c.textBaseline = up ? "top" : "bottom";
-        c.fillText(`${fixedText(mk.v, 3)} ${mk.off}`, mk.x + 9, y0 + dir * 1);
+        c.fillText(`${levelText(mk.v)} ${mk.off}`, mk.x + 9, y0 + dir * 1);
     }
 }
 
 function setDraggedTrigger(id, v) {
-    let val = Math.round(v * 1000) / 1000;  // three decimals of full scale, shown as such (interfaces.md, Section 9)
+    // a dragged level has the decimals of the range (interfaces.md, Section 9): the pointer is no finer than that
+    const d = rangeDecimals(), k = 10 ** d;
+    let val = Math.round(v * k) / k;
     if (id === "twlow") val = Math.min(val, num("twhigh", 0.5));
     else if (id === "twhigh") val = Math.max(val, num("twlow", -0.5));
-    $(id).value = fixedText(val, 3);
+    $(id).value = fixedText(val, d);
+    levelSteps();
 }
 
 function scopeTriggerDraggable() {

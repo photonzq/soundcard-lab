@@ -840,7 +840,7 @@ appears only when a demodulator is on.
 
 A live number also keeps a fixed number of digits, so that it does not move as it changes. The user set three
 conditions: no padding characters (spaces or zeros added to fill a width would travel with a copied value into other
-programs), ASCII wherever possible, and three decimals for the trigger level. The page meets them as follows.
+programs), ASCII wherever possible, and for the trigger level decimals that follow the vertical range (at first three; the owner chose on 2026-12-08 that small ranges get more). The page meets them as follows.
 
 - **The width comes from a box, not from characters.** `fw(text, width)` in `plot.js` (copied in `lockin.js`) puts the
   text in a `span` of class `fw`, an inline block `width` characters of the monospaced font wide, with the text
@@ -858,7 +858,7 @@ programs), ASCII wherever possible, and three decimals for the trigger level. Th
 
   | Display | Format |
   | --- | --- |
-  | Trigger level, window low and high (fields and dragging) | 3 decimals of full scale, step 0.001 |
+  | Trigger level, window low and high, hysteresis (fields, off-scale markers and dragging) | Decimals that follow the vertical range, so that half the range holds at least 1000 steps: 3 on ±1 FS, 4 on ±0.5 to ±0.1, 5 on ±0.05 and ±0.01, 6 on ±0.001, at most 7 (with Auto, the range drawn); a value set more finely keeps its own decimals; the field's step is one shown digit; a drag rounds to the range's decimals |
   | Main page, largest tone | Hz with decimals from the bin width (5 integer digits); dBFS with 2 decimals, signed |
   | Scope cursor | time with decimals from the span; values with 4 decimals of full scale, signed |
   | Spectrum and spectrogram cursors | always Hz with 1 decimal; dBFS with 1 decimal; seconds with 2 decimals |

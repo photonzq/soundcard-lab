@@ -624,11 +624,18 @@ elements["scope"].dispatch("pointerdown", {button: 0, clientX: 700, clientY: T +
 elements["scope"].dispatch("pointerup", {clientX: 700, clientY: T + 4, pointerId: 3});
 check("a press at the top edge away from the marker leaves the level (FS)", parseFloat(elements["tlevel"].value), 0.5, 0);
 elements["scope"].dispatch("pointerdown", {button: 0, clientX: offMarks[0].x + 20, clientY: T + 4, pointerId: 4});
-check("a press on the edge marker grabs the level into view (FS, 4 px below the top of +-0.1)",
-      parseFloat(elements["tlevel"].value), Math.round((0.1 - 4 / PH * 0.2) * 1000) / 1000, 1e-4);
+check("a press on the edge marker grabs the level into view (FS, 4 px below the top of +-0.1, 4 decimals)",
+      parseFloat(elements["tlevel"].value), Math.round((0.1 - 4 / PH * 0.2) * 10000) / 10000, 1e-9);
 elements["scope"].dispatch("pointermove", {clientX: 90, clientY: -40, pointerId: 4});  // dragged far above the plot
 elements["scope"].dispatch("pointerup", {clientX: 90, clientY: -40, pointerId: 4});
 check("a drag past the edge stops at the visible range (FS)", parseFloat(elements["tlevel"].value), 0.1, 1e-9);
+// The trigger level's decimals follow the vertical range (the owner's decision; interfaces.md, Section 9).
+for (const [range, dec] of [["1", 3], ["0.5", 4], ["0.1", 4], ["0.01", 5], ["0.001", 6]]) {
+    elements["vrange"].value = range;
+    check(`decimals of the trigger level on +-${range} FS`, run("rangeDecimals()"), dec, 0);
+}
+check("a level set more finely keeps its decimals (text of 0.00025 on +-1 FS)",
+      run("(() => { $(\"vrange\").value = \"1\"; return levelText(0.00025); })()") === "0.00025" ? 1 : 0, 1, 0);
 elements["vrange"].value = "1";
 fire("vrange");
 

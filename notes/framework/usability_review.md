@@ -316,12 +316,13 @@ the lock-in's strip quantity, X-Y persistence and fading. A plot closed with its
 
 ## 9. Polish
 
-All items are fixed except the trigger level's decimals, which are the owner's decision. What was done:
+All items are fixed. What was done:
 
 - **Tooltips** on every control listed below.
 - **ASCII numbers:** "-" in the option labels, "about" for the gate's resolution, "length not recorded" for a recording without a frame count; `toLocaleString` was already gone.
 - **Fixed-width boxes** for "Input packets" and "measured ... Hz".
 - **Small faults:** θ lines break at the ±180° wrap; the plot is headed "X-Y plot" with "Y up, X across"; each cross-spectrum list offers every channel but the other one's, and the gateway does not take one channel twice; the Measurements table has a row per reported harmonic, up to the Harmonics setting; the generator trigger offers tones 1 to 4; Escape anywhere on the generator page shuts the open dialog; the meters' buttons use the Segoe caption glyphs.
+- **Trigger level decimals:** by the owner's decision they follow the vertical range (3 on ±1 FS up to 6 on ±0.001 FS, `interfaces.md` Section 9); a value set more finely keeps its own.
 - **`interfaces.md`** has the `spectrum` row's `overlap`, `triggered` and `blackmanharris7`, the Meters page in Section 8.3, and the Input panel now has the rate line that Section 17.6 describes.
 
 The findings as they were made:
