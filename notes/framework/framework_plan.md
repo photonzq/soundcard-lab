@@ -731,6 +731,7 @@ its cases and the step before which it is needed.
 | Interface | Decided: one web page, served with the traces by a Python gateway on the engine's computer (`frontend/`, and `notes/framework/interfaces.md`, Sections 8 and 9), instead of a PySide6 window | Step 8 |
 | Names | Python package, engine executable, prefix of mapping and connection names | Step 3 |
 | The input filter | The decisions of Table 52 (Section 27.10) | Before the filter is built |
+| The pass-through from the input to an output | The design and settings of Table 60 (Section 30.5) | Before the pass-through is built |
 
 ## 15. Parameters set in software
 
@@ -4079,6 +4080,248 @@ page's volts of non-sine waves show both, the peak and the rms (the user: "show 
 | The volts of a square, triangle, sawtooth or sequence on the Generator page | The peak $K a$ and the rms beside it: $2 K a \sqrt{d(1-d)}$ for a square or pulse of duty $d$, $K a/\sqrt{3}$ for a triangle or a sawtooth, $K a$ for the sequence. Decided | Exact peak for any shape and a figure to compare with a true-rms DMM; the rms is the ideal waveform's, the band-limited one lower by about 1 % at 1 kHz for a square |
 | A pulse's level on the Generator page | Its peak to peak, $2 K a$, in the field and the block's line. Decided | Says what the pulse swings whatever its duty; what is played does not change |
 | | $K a$ called its peak (as first built) | Set aside: half its peak to peak; the true peak, $2 K a \max(d, 1-d)$, is 360 mV for a 10 % pulse shown as 200 mV |
+
+## 30. Playing the processed input on an output
+
+The engine cannot yet play what it records. Every source of the generator (Table 25) is a function of the output
+index and its settings, and the planned playback ring is filled by a client ahead of time, so no path takes input
+frames, processes them and writes them to an output while the program runs. Such a pass-through serves several uses:
+listening to an input through the input filter of Section 27, for example a microphone with the hum notched or a
+lock-in's band picked out; sending a filtered or demodulated signal to an oscilloscope, a recorder or another
+instrument that has only an analogue input; a software device under test of known delay and response, which checks
+the frequency response and the loop margins of Section 28 against a known answer; and an analogue feedback loop with a
+digital filter in it. These uses differ by orders of magnitude in the latency they tolerate, and the latency through
+a Windows audio interface is long, so this section first derives the latency of a pass-through from the measured
+numbers of Table 27, then compares four designs, and leaves the settings as cases for the user. The figures come from
+`scripts_archive/fig_passthrough.py`.
+
+### 30.1 The latency from input jack to output jack
+
+A sample that reaches the input jack at time $t$ is played at the output jack at $t + T_\mathrm{pass}$. It first
+waits in the capture path: the packet that holds it fills for one device period, and the capture thread then wakes and
+ingests it, the capture latency $L_c$ of Eq. (11). The render thread can use the sample only at its next pass after
+that, which comes within one render period; the frames it then writes wait in the output queue for $T_q$ before they
+play; and the converters and the drivers add the latency that the time stamps do not show. The loopback tests measured
+$T_q$ and that last part, $T_x$, together (Table 27, Section 24.1), but $T_x$ there also holds the path from the output
+jack back to the input jack, which a pass-through does not have. The latency of a pass-through is therefore
+
+$$
+T_\mathrm{pass} = T_q + T_x - T_\mathrm{path} + L_c + T_r + T_m, \tag{83}
+$$
+
+where $T_q$ is the time from the frame written to the frame playing (Table 27), $T_x$ the latency outside the time
+stamps measured in the loopback (Table 27), $T_\mathrm{path}$ the delay of that loopback's path from output to input,
+$L_c$ the capture latency of Eq. (11), one device period of the input plus the capture thread's wait of up to one poll
+interval (2 ms by default, `--poll-ms`), $T_r$ the wait for the render thread's next pass, up to one device period of
+the output, and $T_m$ a margin that absorbs the jitter of the capture thread's wake-up and of the render passes, so that
+the frame is always there when the render thread asks for it. With a cable the path is a few nanoseconds; through the
+built-in loudspeaker and microphone a few centimetres apart it is $0.05\ \mathrm{m} / 343\ \mathrm{m\,s^{-1}} =
+0.15$ ms, so $T_\mathrm{path}$ is left out below.
+
+The capture latency is not part of Eq. (41), the feedback loop of Section 24.1, which counts only the poll $T_c$ of
+the capture thread. The capture packet's time stamp gives the time at which its first frame was recorded, as
+WASAPI's `IAudioCaptureClient::GetBuffer` defines it, so the coarse $\Delta$ of Table 27, and with it $T_x$, does not
+contain the time that the packet takes to fill. If this holds for the engine's own stamps, the loops of Eq. (41) are
+one capture device period longer than stated there, 10 ms on the measured rows; the check in Section 30.6 measures
+$T_\mathrm{pass}$ end to end and settles it.
+
+On the best measured row of Table 27, exclusive event-driven mode with a 10 ms buffer, $T_q + T_x = 103.5 + 26.0 =
+129.5$ ms, the device period is 10 ms on both sides, and with a margin of 2 ms Eq. (83) gives
+
+$$
+T_\mathrm{pass} = 129.5 + (10 + 2) + 10 + 2 = 153.5\ \mathrm{ms}.
+$$
+
+In shared timer-driven mode with a 100 ms queue, $T_q + T_x = 104.0 + 57.8 = 161.8$ ms, and with the shared engine's
+period of 10 ms the same terms give $161.8 + 12 + 10 + 2 = 185.8$ ms. An interface whose $T_q + T_x$ is 10 ms, with
+device periods of 2 ms, a poll of 1 ms and a margin of 1 ms, would give $10 + 3 + 2 + 1 = 16.0$ ms; one with 5 ms,
+1 ms periods and a 0.5 ms margin $5 + 2 + 1 + 0.5 = 8.5$ ms. These two rows are conditions, not measurements, as in
+Section 24.1. Table 58 lists the terms and Figure 62 draws them: on this computer the output queue decides the
+latency, and the terms that the pass-through itself adds, $L_c + T_r + T_m$, are 24 ms of the 153.5 ms.
+
+*Table 58. The terms of Eq. (83) in milliseconds, on two measured rows of Table 27 and for two interfaces with short
+loops, whose figures are conditions.*
+
+| Output and input | $T_q + T_x$ | $L_c$: device period | $L_c$: capture thread's wait | $T_r$ | $T_m$ | $T_\mathrm{pass}$ |
+|---|---|---|---|---|---|---|
+| Exclusive, event-driven, buffer 10 ms (measured) | 129.5 | 10 | 2 | 10 | 2 | 153.5 |
+| Shared, timer-driven, queue 100 ms (measured) | 161.8 | 10 | 2 | 10 | 2 | 185.8 |
+| $T_q + T_x$ = 10 ms, device periods 2 ms (condition) | 10 | 2 | 1 | 2 | 1 | 16.0 |
+| $T_q + T_x$ = 5 ms, device periods 1 ms (condition) | 5 | 1 | 1 | 1 | 0.5 | 8.5 |
+
+![Figure 62](figures/framework_passthrough_budget.png)
+
+*Figure 62. The latency of a pass-through from input jack to output jack, Eq. (83), on two measured rows of Table 27
+(top) and for two interfaces with short loops, whose $T_q + T_x$ is a condition (bottom). Drawing:
+`scripts_archive/fig_passthrough.py`.*
+
+**The render thread reads the input at a fixed index offset.** On one interface the input and the output share a clock
+(Section 18), so a constant offset between the output frame written and the input frame read gives a constant latency.
+The output frame $n_\mathrm{out}$ carries the input frame
+
+$$
+n_\mathrm{in} = n_\mathrm{out} - L, \qquad D = L + \Delta, \qquad T_\mathrm{pass} = D / f_s, \tag{84}
+$$
+
+where $L$ is the offset in frames that the render thread uses, $\Delta$ the loopback offset of Eq. (14), and $D$ the
+latency in frames: by Eq. (14) the output frame $n_\mathrm{out}$ and the input frame $n_\mathrm{out} + \Delta$ are at
+their jacks at the same moment, so the input frame $n_\mathrm{out} - L$ is played $L + \Delta$ frames after it arrived.
+$\Delta$ also contains the difference between the two streams' starts, so $L$ alone has no physical meaning; only $D$
+has. The engine chooses $L$ itself when the pass-through starts: at every render pass it compares the last output
+index of the block it is writing with the newest input index the capture thread has published, takes the largest gap
+over the first second, and adds $T_m f_s$. The frames are then always there, and the latency is the least the
+interface allows. It reports $D$ with the loopback offset that the lock-in page measures (Section 24.5) or, without
+one, with the coarse offset from the time stamps, which leaves out $T_x$, 26 ms on the best measured row. At 48 kHz,
+$D = 0.1535 \times 48\,000 = 7368$ frames on that row, well within the input ring's default length of 10 s
+(`--ring-seconds`), so the render thread never reads a frame that the ring has already overwritten.
+
+### 30.2 What each use tolerates
+
+Table 59 sets the uses against these latencies. For a feedback loop through the pass-through, the plant's own delay
+adds to $T_\mathrm{pass}$, and Eq. (42) with $T_\mathrm{loop} = T_\mathrm{pass}$ and a phase margin of $45^\circ$
+gives the highest crossover, $f_c = 1/(8\, T_\mathrm{pass})$: $1/(8 \times 0.1535\ \mathrm{s}) = 0.81$ Hz on the best
+measured row, $1/(8 \times 0.1858\ \mathrm{s}) = 0.67$ Hz in shared mode, $1/(8 \times 0.016\ \mathrm{s}) = 7.8$ Hz
+and $1/(8 \times 0.0085\ \mathrm{s}) = 14.7$ Hz on the two short interfaces. A pure delay $T_\mathrm{pass}$ turns the
+phase by $360^\circ f T_\mathrm{pass}$, which is $55^\circ$ at 1 Hz on the best measured row and $5.5 \times 10^4$
+degrees, 153.5 turns, at 1 kHz.
+
+*Table 59. The uses of a pass-through against its latency.*
+
+| Use | Latency it tolerates | With 153.5 ms (this computer) | With 8.5 to 16 ms (condition) |
+|---|---|---|---|
+| A filtered or demodulated signal to a scope, a recorder or another instrument | Any constant latency | Serves | Serves |
+| A software device under test: a known delay $D$ and the input filter's known response, to check the FRA and the loop margins | Any constant latency, known to a frame | Serves | Serves |
+| Listening to a filtered input | Tens of milliseconds for monitoring; under about 10 ms for a performer | Monitoring only: the delay is heard as an echo | Monitoring; a performer at the lower figure |
+| An analogue feedback loop with a digital filter | $f_c \le 1/(8\, T_\mathrm{pass})$ at $45^\circ$ margin (Eq. 42) | Slow loops, $f_c$ below 0.8 Hz, such as a thermal or a slow drift control | $f_c$ of 8 to 15 Hz |
+| Active cancellation of sound or vibration | Well under a millisecond for broadband cancellation | Not served | Not served |
+
+### 30.3 Four designs
+
+The proposed design (Figure 63) adds a pass-through source to the generator. It runs in the render thread like every
+other source: at each render pass it reads the input frames $n_\mathrm{out} - L$ of Eq. (84) with the lossy reader of
+Eq. (7), which never waits, from the raw ring or from the filtered ring of Section 27, as a setting chooses, multiplies
+them by a gain, and adds them to the other sources' frames ahead of the ramps and the level limit (Section 18). The
+input filter thus does the filtering, with its families, orders and 64-bit stage, and nothing is filtered twice; the
+ramps and the level limit keep their meaning; and a tone can be added to the processed input, as a test signal or a
+disturbance. A setting maps each output channel to an input channel. The render thread does one read and one
+multiply-add per frame and channel, which is less than a tone costs. The gateway sends the settings, and the Generator
+page shows the pass-through as a row like a source's.
+
+The design with a processed ring (Figure 64) filters in the capture thread into a ring of its own, which the render
+thread copies at the same offset. It is limited: the filtered ring of Section 27 already is such a ring, so a second
+one adds memory, a second set of indices and breaks, and a copy for the same result; it would earn its place only for
+a filter that differs from the input filter, and the input filter can run a different filter per channel.
+
+The design with control outputs (Figure 65) writes values instead of samples: the lock-in's X, Y, R or $\theta$, or the
+value of the controller planned in Section 24.2, held for a render block and scaled, as an output voltage. It is
+limited, because almost every audio interface couples its outputs through a capacitor, so a value that changes slowly
+reaches the jack as its changes only, with a high-pass corner typically of a few hertz or below; it serves only an
+interface with DC-coupled outputs, or a value carried on a tone whose amplitude the controller sets (which Section 24.2
+already plans). It shares the render-thread source of the proposed design and can come later as a second source kind.
+
+The rejected design (Figure 66) processes in the gateway, which reads the input ring, filters in Python and writes the
+samples back through the playback ring, or drives the render thread from each capture packet. The gateway's polling
+and the interpreter's pauses add tens of milliseconds of varying delay, so the latency is neither short nor constant.
+Rendering at each capture packet does not shorten the path either: the output device takes its blocks at its own
+period and keeps its own queue, so the queue $T_q$ that dominates Eq. (83) stays. The one path shorter than the
+proposed design is the full-duplex callback of ASIO drivers, which receives the input buffer and fills the output
+buffer of the same period; as in Section 24.2 it waits for ASIO support, and the pass-through source would move into
+that callback unchanged.
+
+![Figure 63](figures/framework_passthrough_render.png)
+
+*Figure 63. The proposed design: a pass-through source in the render thread reads the raw or the filtered input ring
+at the fixed offset of Eq. (84), sets the gain, and adds to the generator's sources ahead of the level limit. Drawing:
+`scripts_archive/fig_passthrough.py`.*
+
+![Figure 64](figures/framework_passthrough_ring.png)
+
+*Figure 64. The limited design: a processed ring written in the capture thread, which the render thread copies.
+Drawing: `scripts_archive/fig_passthrough.py`.*
+
+![Figure 65](figures/framework_passthrough_control.png)
+
+*Figure 65. The limited design: values of the lock-in or the controller written as output samples, which need an
+output coupled down to DC. Drawing: `scripts_archive/fig_passthrough.py`.*
+
+![Figure 66](figures/framework_passthrough_gateway.png)
+
+*Figure 66. The rejected design: processing in the gateway, or a render driven by each capture packet. Drawing:
+`scripts_archive/fig_passthrough.py`.*
+
+### 30.4 One clock, missing frames and the protection of the output
+
+**The input and the output must share a clock.** The fixed offset of Eq. (84) holds only when the input and the output
+run from one clock, which on one interface the loopback tests confirmed to 0.05 ppm (Section 18). Between two
+interfaces the clocks differ by tens of ppm; at 20 ppm the offset drifts by $20 \times 10^{-6} \times 48\,000 =
+0.96$ frames per second at 48 kHz, and the render thread would in time read frames that have not arrived or have been overwritten. The proposed design
+therefore pairs a render stream only with a capture stream of the same interface; a pass-through between two
+interfaces needs a resampler that follows the drift, which is a design of its own and is left out here.
+
+**Frames that are missing are replaced by silence.** A frame can be missing because the capture marked a gap or a
+break (Section 4: a gap, a new session or missed frames), because the input filter changed, which is a break in the filtered ring (Section 27.5), or because
+the capture thread fell behind by more than the margin. The render thread then plays silence for those frames, with
+the generator's ramps at both ends so that the gap makes no click, and writes an event with the output index and the
+number of frames. Holding the last value or re-choosing $L$ are the other cases (Table 60); a new $L$ changes the
+latency, so it is announced by an event too.
+
+**A loop through the air can howl.** When the output drives a loudspeaker that the input's microphone hears, the
+pass-through closes a loop, and it oscillates at every frequency where
+
+$$
+|G\, H_\mathrm{room}(f)| \ge 1 \quad \text{and} \quad \arg\left[G\, H_\mathrm{room}(f)\right] - 360^\circ f\,
+T_\mathrm{pass} = 0 \pmod{360^\circ}, \tag{85}
+$$
+
+where $G$ is the pass-through's gain, including the input filter's response, and $H_\mathrm{room}(f)$ the response
+from the output's samples through the loudspeaker, the room and the microphone to the input's samples. With
+$T_\mathrm{pass} = 153.5$ ms the phase condition is met every $1/T_\mathrm{pass} = 6.5$ Hz, so in practice the loop
+howls wherever the magnitude reaches 1. On this computer a tone at $-20$ dBFS on the built-in loudspeaker read back at
+about $-43$ dBFS on the built-in microphone at 1 kHz (Section 29.8), a coupling of about $-23$ dB; a gain above
+about +23 dB would howl at 1 kHz, and less at the room's and the loudspeaker's resonances. The level limit then caps
+the howl at its level but does not stop it. The protections are cases in Table 60.
+
+### 30.5 Settings left to the user
+
+The pass-through's settings are set in software, so they are stated as cases with their consequences, as in
+Section 15; the user picks them when it is built. Table 60 lists them.
+
+*Table 60. The settings and decisions of the pass-through, with their cases.*
+
+| Setting or decision | Cases | Consequence |
+|---|---|---|
+| Design | A source in the render thread (Figure 63), proposed | One read and one multiply-add per frame; the input filter does the filtering; ramps, level limit and the other sources apply |
+| | A processed ring in the capture thread (Figure 64) | A second ring and copy; only for a filter other than the input filter |
+| Which ring it reads | The filtered ring | The input filter's response is in the path; a filter change is a break, heard as a short silence |
+| | The raw ring | No filtering; for a delay line or a plain monitor |
+| The offset $L$ | Chosen by the engine at start, the least the interface allows plus $T_m$ | Shortest latency; $D$ differs between runs and settings, and is reported |
+| | Set by the user as a latency in milliseconds, refused if below the least | The same delay in every run, for a software device under test |
+| The margin $T_m$ | 0.5, 1, 2 or 5 ms | A shorter margin lowers the latency by the difference but makes missing frames more likely when the capture thread wakes late |
+| Missing frames | Silence with ramps and an event | No wrong samples; a short drop-out |
+| | Hold the last frame | No drop-out, but a step and a flat stretch that a measurement may take for signal |
+| | Re-choose $L$ after the gap | The latency changes, announced by an event |
+| Protection against howling | A gain limit, for example 0 dB, unless the user raises it | Cannot howl where the coupling is below 0 dB; limits the uses that need gain |
+| | A detector that mutes when a narrow peak grows steadily over a few hundred milliseconds | Allows gain; can mute a wanted steady tone that grows, so its threshold is a setting |
+| | Off, with a warning when the input and the output are the built-in microphone and loudspeaker | The user's responsibility; the level limit still caps the howl |
+| The gain range | −60 to 0 dB | No howling through a coupling below 0 dB, but no amplification of a weak input |
+| | −60 to +40 dB | Amplifies a weak input; needs one of the protections |
+| Interfaces | Input and output on one interface only | Fixed latency (Eq. 84) |
+| | Two interfaces with a resampler that follows the drift | A design of its own, not planned here |
+| Control outputs (Figure 65) | Later, as a second source kind, for DC-coupled outputs | Values of the lock-in or the controller as a voltage |
+| | Not built | Values reach instruments through the gateway's files or streams only |
+
+### 30.6 The checks when it is built
+
+The checks follow the earlier sections' form, printing the value, the reference, the error and the tolerance. Offline,
+a software loopback feeds a known input ring to the render thread's source and compares the output ring with the input
+shifted by $L$ frames and scaled by the gain, exactly, and checks that a gap, a break and a late capture give silence
+with ramps and an event at the right output index. On the interface, the generator plays a noise burst on output 1, cabled to input 1;
+the pass-through plays input 1 on output 2, cabled to input 2. Input 1's frame $n$ is played on output 2 as frame
+$n - \Delta + D$ by Eq. (84) and recorded on input 2 as frame $n + D$ by Eq. (14), so the cross-correlation of the two
+inputs, computed as the loopback probe computes $\Delta$ (Section 18), gives $D$ and so $T_\mathrm{pass}$ directly. The
+check compares it with the $D$ the engine reports and with Eq. (83); the difference shows whether the capture packet's fill is in $T_x$ or not
+(Section 30.1). The interface note gets the source's settings, its events and the gateway's messages when the user has
+decided Table 60.
 
 ## References
 
