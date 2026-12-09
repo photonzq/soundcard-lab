@@ -526,7 +526,6 @@ let previewAuto = null;
 let refreshTimeX = () => {}, refreshTimeY = () => {};  // the scale controls in the heading, set at the end of the file
 
 function previewYBounds(frame) {
-    if ($("pv-fullscale").checked) { previewAuto = null; return {ymin: -1, ymax: 1}; }
     const mode = $("pv-vrange").value;
     if (mode !== "auto") {
         previewAuto = null;
@@ -749,22 +748,14 @@ $("t-close").addEventListener("click", () => $("tone-dialog").close());
     requestDraw();
 }));
 ["pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => { specFrame = null; }));
-$("pv-fullscale").addEventListener("change", () => {
-    $("pv-vrange").value = $("pv-fullscale").checked ? "1" : "auto";
-    requestDraw();
-});
-$("pv-vrange").addEventListener("change", () => {
-    $("pv-fullscale").checked = $("pv-vrange").value === "1";
-    requestDraw();
-});
+$("pv-vrange").addEventListener("change", requestDraw);
 // The time preview's scale controls in its heading (interfaces.md, Section 9.2): they step Preview settings' Time span
-// and Vertical range lists through their 1-2-5 values, and those lists' own handlers send the span, set the ±1 FS box
-// and redraw.
+// and Vertical range lists through their 1-2-5 values, and those lists' own handlers send the span and redraw.
 const PV_SPAN_VALUES = listValues($("pv-span")), PV_VRANGE_VALUES = listValues($("pv-vrange"));
 refreshTimeX = scaleControl("pv-x", {values: () => PV_SPAN_VALUES, get: () => parseFloat($("pv-span").value),
     set: v => setField($("pv-span"), v), text: v => listText($("pv-span"), v)});
 refreshTimeY = scaleControl("pv-y", {values: () => PV_VRANGE_VALUES,
-    get: () => $("pv-fullscale").checked ? 1 : $("pv-vrange").value === "auto" ? "auto" : parseFloat($("pv-vrange").value),
+    get: () => $("pv-vrange").value === "auto" ? "auto" : parseFloat($("pv-vrange").value),
     set: v => setField($("pv-vrange"), v), text: v => v === "auto" ? "Auto" : listText($("pv-vrange"), v),
     auto: () => previewAuto ? Math.max(Math.abs(previewAuto.ymin), Math.abs(previewAuto.ymax)) : null});
 ["pv-xaxis", "pv-bottom"].forEach(id => $(id).addEventListener("change", requestDraw));

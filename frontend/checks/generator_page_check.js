@@ -348,20 +348,20 @@ check("unlocked tone: summary keeps four significant figures (1 = yes)",
       run(`toneSummary(${JSON.stringify(Object.assign({}, locked, {lock_fft_bin: false, fft_bin: null, freq_hz: 1520}))})`)
           .includes("1.52 kHz") ? 1 : 0, 1, 0);
 
-// ---- preview auto-zoom by default with ±1 FS tickbox -----------------------------------------------------------------
-check("preview defaults to auto-zoom (pv-fullscale unticked, pv-vrange auto) (1 = yes)",
-      !elements["pv-fullscale"].checked && elements["pv-vrange"].value === "auto" ? 1 : 0, 1, 0);
+// ---- preview auto-zoom by default; ±1 FS from the vertical range (the heading's y buttons step that list) ------------
+check("preview defaults to auto-zoom (pv-vrange auto) (1 = yes)", elements["pv-vrange"].value === "auto" ? 1 : 0, 1, 0);
 const bAuto = run("previewYBounds({data: new Float32Array([-0.1, 0.1])})");
 // 1.1 x 0.2 / 8 = 0.0275 rounds up to a grid step of 0.05: 8 steps centred on 0 run from -0.2 to 0.2 (niceRange).
 check("preview auto-zoom ymin, nice step 0.05", bAuto.ymin, -0.2, 1e-6);
 check("preview auto-zoom ymax, nice step 0.05", bAuto.ymax, 0.2, 1e-6);
-elements["pv-fullscale"].checked = true;
-fire(elements["pv-fullscale"], "change");
+elements["pv-vrange"].value = "1";
+fire(elements["pv-vrange"], "change");
 const bFs = run("previewYBounds({data: new Float32Array([-0.1, 0.1])})");
-check("ticking ±1 FS sets range to [-1, 1] (1 = yes)", bFs.ymin === -1 && bFs.ymax === 1 && elements["pv-vrange"].value === "1" ? 1 : 0, 1, 0);
-elements["pv-fullscale"].checked = false;
-fire(elements["pv-fullscale"], "change");
-check("unticking ±1 FS returns pv-vrange to auto (1 = yes)", elements["pv-vrange"].value === "auto" ? 1 : 0, 1, 0);
+check("vertical range ±1 FS sets range to [-1, 1] (1 = yes)", bFs.ymin === -1 && bFs.ymax === 1 ? 1 : 0, 1, 0);
+elements["pv-vrange"].value = "auto";
+fire(elements["pv-vrange"], "change");
+const bBack = run("previewYBounds({data: new Float32Array([-0.1, 0.1])})");
+check("vertical range back to Auto zooms again, ymax", bBack.ymax, 0.2, 1e-6);
 
 // ---- Reset counters in the output box (command 66 through the gateway's counters message) ----------------------------
 fire(elements["out-counters-reset"], "click");

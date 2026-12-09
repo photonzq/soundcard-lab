@@ -927,7 +927,8 @@ the frequency response, the X-Y plot and the meters' trend keep their own axes.
    first press gives the 1-2-5 range next to what is shown.
 3. **One setting, two places.** On the main and generator pages the heading steps the lists that already hold the
    setting (Time span and Vertical range in the side panel or in Preview settings), and those lists' own handlers do
-   the rest: send the span to the gateway, set the ±1 FS box, redraw. The lists hold the full sequences: 1 ms to 1 s
+   the rest: send the span to the gateway and redraw. The generator preview has no separate ±1 FS box: ±1 FS
+   is a value of the vertical range, one press of + from ±0.5 FS. The lists hold the full sequences: 1 ms to 1 s
    for the spans, ±1 FS to ±0.001 FS for the vertical ranges. The heading follows the list, also when the gateway
    changes it, because the plot refreshes the heading each time it draws, minimized or not.
 4. **The lock-in strip chart.** The x buttons sit on either side of the Time span field and step it from 1 s to 10 000 s;
