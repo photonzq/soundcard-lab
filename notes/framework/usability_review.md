@@ -198,6 +198,24 @@ The original findings follow.
 
 ## 4. Layout faults, mostly at 1280 × 720
 
+All eight items are fixed and were looked at in renders at 1280 × 720 and 1600 × 1000; the rules are written in
+`interfaces.md` Section 9. What was done for each item:
+
+- **4.1:** a plot panel is at least about 200 px tall, and the column scrolls when the plots do not fit (the main
+  page's three plots still fit 720 px). Grid labels are thinned (16 px for y, clear by 6 px for x); on the generator
+  at 1280 × 720 the dBFS axis now reads 0, -40, -80, -120, -160.
+- **4.2:** a plot heading stays on one line, with an ellipsis for a long cursor readout. A resize sends the scope's
+  settings only when its width changes.
+- **4.3:** the header wraps whole items.
+- **4.4:** recording and snapshot names are not broken.
+- **4.5:** sentences and text columns are in the system font, and numbers stay monospaced in their boxes and number
+  cells.
+- **4.6:** the Leq seconds use a narrower box.
+- **4.7:** device lists and summaries carry the full endpoint name as a tooltip.
+- **4.8:** an empty phasor diagram draws no scale, and the statistics table hides while no demodulator is on.
+
+The main page's measurement tables also lost their en dashes for missing values (ASCII "-", from Section 9).
+
 1. **Plots shrink to slivers and their axis labels pile up (checked in the render).** On the Generator page at
    1280 × 720 the preview settings panel keeps its natural height, so the output spectrum is about 50 px tall and its
    nine dBFS labels overlap; with the settings open the plots almost vanish. The plot helpers draw every grid label

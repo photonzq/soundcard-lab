@@ -763,11 +763,22 @@ check boxes), with the accent colour given to them through the CSS `accent-color
 
 Every displayed value and all text inside the plots use a fixed-width font, on every page, so that digits keep their
 places as the values change: `"Cascadia Mono", Consolas, monospace` (Cascadia Mono is the monospaced font that
-comes with Windows 11, Consolas the older one). The list is the variable `--mono` of `style.css`; the class `value`
-gives it to an element, and readout-table cells (`table.counters td`, `td.num`), cursor readouts and the meters'
-values have it already. The canvases take the same list (`FONT` in `plot.js` and `lockin.js`). Controls, field labels,
-headings and explanations keep the system font. A new page or readout follows the same rule: a value goes in an
-element of class `value` (or a readout table), and canvas text uses `FONT`.
+comes with Windows 11, Consolas the older one). The list is the variable `--mono` of `style.css`; the fixed-width
+boxes (`.fw`) and the table cells that hold numbers (`td.num`) take it, as do the cursor readouts and the meters'
+values. The canvases take the same list (`FONT` in `plot.js` and `lockin.js`). Sentences, text columns, controls,
+field labels, headings and explanations keep the system font, also where a sentence holds a boxed number (usability
+review 4.5): the class `value` no longer sets the font. A new page or readout follows the same rule: a live number
+goes in a box (`fnum`, `fsci`) or a `td.num` cell, and canvas text uses `FONT`.
+
+The layout keeps its parts usable in a 1280 × 720 window (usability review, Section 4). A plot panel is at least about
+200 px tall with its padding, and the column of plots scrolls when they do not fit, so that a plot never shrinks to a
+sliver; three plots still fit a 720 px window. The plot helpers thin their grid labels: a y label is drawn only 16 px
+or more from the last one, an x label only where it clears the last by 6 px; the grid lines stay. A plot's heading
+stays on one line, a cursor readout that does not fit being cut with an ellipsis rather than pushing a second line, and
+the main page sends the scope's settings on a resize only when the scope's width changes. The header wraps whole items.
+The Files page never breaks a recording's or snapshot's name. The device lists and the Input and Output summaries carry
+the endpoint's full name as a tooltip. A lock-in plot with nothing to show draws no scale, and the statistics table
+appears only when a demodulator is on.
 
 A live number also keeps a fixed number of digits, so that it does not move as it changes. The user set three
 conditions: no padding characters (spaces or zeros added to fill a width would travel with a copied value into other

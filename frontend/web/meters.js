@@ -333,7 +333,7 @@ function showMeters(m) {
     }
     const c = m.channels.find(x => x.clipped);
     $("mt-info").innerHTML = `${channels} input channel${channels === 1 ? "" : "s"}; interval ` +
-        `${(m.interval_s * 1000).toFixed(0)} ms; Leq over ${fnum(m.channels.length ? m.channels[0].leq_seconds : 0, 6, 1, false)} s` +
+        `${(m.interval_s * 1000).toFixed(0)} ms; Leq over ${fnum(m.channels.length ? m.channels[0].leq_seconds : 0, 5, 1, false)} s` +
         (c ? "; a channel reached full scale" : "") + (m.channels.some(x => x.break) ? "; a break in the data" : "");
     onUpdate("meters");
 }

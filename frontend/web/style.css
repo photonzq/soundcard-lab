@@ -44,13 +44,14 @@ button, input, select {
 }
 
 /* Every displayed value and all plot text in a fixed-width font (interfaces.md, Section 9), so that digits keep their
-   places as values change; controls, field labels and headings keep the Windows font. The canvases take the same stack
-   (FONT in plot.js and lockin.js). */
+   places as values change: the fixed-width boxes (.fw), table number cells (td.num), cursor readouts and meter values.
+   Sentences, text columns, controls, field labels and headings keep the Windows font (usability review 4.5). The
+   canvases take the same stack (FONT in plot.js and lockin.js). */
 :root {
     --mono: "Cascadia Mono", Consolas, monospace;
 }
 
-.value, table.counters td, td.num, .cursor-readout, .meter-value {
+td.num, .cursor-readout, .meter-value {
     font-family: var(--mono);
 }
 
@@ -91,9 +92,13 @@ h2 {
 header {
     display: flex;
     align-items: baseline;
-    gap: 16px;
+    flex-wrap: wrap;  /* a long status and all indicators wrap as whole items, not word by word (usability review 4.3) */
+    gap: 4px 16px;
     padding: 12px 16px 8px 16px;
 }
+
+/* The Files page's names (recordings, snapshots) are never broken at their hyphens (usability review 4.4). */
+#rec-files td:first-child, #snap-files td:first-child { white-space: nowrap; }
 
 .status-ok { color: var(--ok); }
 .status-warning { color: var(--warning); }
@@ -124,6 +129,7 @@ main {
     display: flex;
     flex-direction: column;
     gap: 12px;
+    overflow-y: auto;  /* plots that do not fit at their least height scroll, rather than shrink to slivers */
 }
 
 aside {
@@ -141,18 +147,30 @@ aside {
     padding: 12px;
 }
 
+/* A plot panel is never less than about 200 px tall with its padding (usability review 4.1), so that three plots still
+   fit a 720 px window; a minimized one is only its heading. */
 .plot {
     flex: 1;
-    min-height: 0;
+    min-height: 170px;
     display: flex;
     flex-direction: column;
+}
+
+.plot.minimized {
+    min-height: 0;
 }
 
 .plot-head {
     display: flex;
     align-items: baseline;
     gap: 12px;
+    min-width: 0;
 }
+
+/* The heading stays on one line (usability review 4.2): its parts do not wrap, and a cursor readout that does not fit
+   is cut with an ellipsis instead of pushing a second line, which would shrink the plot as the pointer enters it. */
+.plot-head > * { white-space: nowrap; }
+.plot-head > .cursor-readout { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* Window controls of the plot panels: the browser's own buttons showing the caption glyphs of the Windows icon font,
    Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10) [U9]. */

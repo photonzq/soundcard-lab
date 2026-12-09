@@ -396,9 +396,13 @@ function requestDraw(which) {
     });
 }
 
+// A resize redraws; it sends the scope's settings only when the scope's width in device pixels changed, which sets
+// how the engine reduces a trace (usability review 4.2), not at every change of another panel's size.
+let sentScopePixels = 0;
 function onResize() {
     requestDraw();
-    sendScope();
+    const px = Math.max(100, Math.round(scopePlot.pw * scopePlot.dpr));
+    if (synced && px !== sentScopePixels) sendScope();
 }
 
 // ---- messages ---------------------------------------------------------------------------------------------------------
@@ -513,6 +517,7 @@ function sendScope(action) {
                width_min: num("tpmin", 1) / 1000, width_max: num("tpmax", 2) / 1000,
                gen_tone: parseInt($("tgtone").value, 10) || 0, gen_phase_deg: num("tgphase", 0),
                pixels: Math.max(100, Math.round(scopePlot.pw * scopePlot.dpr))};
+    sentScopePixels = m.pixels;
     if (action) m.action = action;
     send(m);
 }
@@ -849,6 +854,7 @@ function showProcessing(m) {
                           : (p && p.effects_known ? "shared, no effect on" : "shared")));
         sum.className = "small";
     }
+    sum.title = s.device;  // the full endpoint name (usability review 4.7)
 }
 
 // The device dropdowns (Section 17.6): filled from the engine's list, the endpoint in use selected; rebuilt only when
@@ -864,6 +870,10 @@ function fillDevices(select, list, dir) {
     }
     const used = list.find(d => d.in_use);
     if (used && document.activeElement !== select) select.value = used.id;
+    // the full endpoint name, which a narrow list cuts off and which often differs only in its brackets
+    // (usability review 4.7)
+    const shown = list.find(d => d.id === select.value);
+    select.title = shown ? shown.name : "";
     return used || null;
 }
 
@@ -888,6 +898,7 @@ function showDevices(m) {
         for (const o of $("out-mode").options) if (o.value === "exclusive") o.disabled = !!(used && !used.exclusive);
         $("out-line").textContent = `${out.rate} Hz, ${out.channels} channels, ${out.format}, ${out.share_mode} mode.`;
         $("out-summary").textContent = shortName(out.device) + " \u2014 " + out.share_mode;
+        $("out-summary").title = out.device;  // the full endpoint name (usability review 4.7)
         $("out-reply").textContent = (m.output_message || "") +
             (refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "");
     }
@@ -1117,7 +1128,7 @@ function cell(v, digits) {
 const IM_METHOD = {modulation: "Modulation (SMPTE, DIN)", difference: "Difference frequency (CCIF)",
                    power: "Power method"};
 function intermodRows(row, sp) {
-    const im = f => x => x.intermod ? f(x.intermod) : "–";
+    const im = f => x => x.intermod ? f(x.intermod) : "-";
     return row("Intermodulation", sp, im(i => IM_METHOD[i.method] || i.method)) +
         row("Tones (Hz)", sp, im(i => `${cell(i.f_low_hz, 1)} and ${cell(i.f_high_hz, 1)}`)) +
         row("IMD (%)", sp, im(i => cell(i.imd_pct, 4))) + row("IMD (dB)", sp, im(i => cell(i.imd_db, 1))) +
@@ -1132,7 +1143,7 @@ function showMeasurements(m) {
     const head = "<tr><th></th>" + Array.from({length: n}, (_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Channel ${c + 1}</th>`).join("") + "</tr>";
     const row = (name, list, f) => `<tr><td>${name}</td>` + Array.from({length: n}, (_, c) =>
-        `<td class="num">${list[c] ? f(list[c]) : "–"}</td>`).join("") + "</tr>";
+        `<td class="num">${list[c] ? f(list[c]) : "-"}</td>`).join("") + "</tr>";
     const w = ms.waveform;
     $("m-wave").innerHTML = w.length ? head +
         row("DC (FS)", w, x => cell(x.mean, 5)) + row("RMS (FS)", w, x => cell(x.rms, 5)) +
@@ -1141,7 +1152,7 @@ function showMeasurements(m) {
         row("Peak to peak (FS)", w, x => cell(x.pp, 4)) + row("Crest factor", w, x => cell(x.crest, 3)) +
         row("Frequency (Hz)", w, x => cell(x.freq_hz, 2)) : "";
     const sp = ms.spectrum;
-    const h = k => x => { const e = x.harmonics.find(y => y.n === k); return e ? cell(e.dbc, 1) : "–"; };
+    const h = k => x => { const e = x.harmonics.find(y => y.n === k); return e ? cell(e.dbc, 1) : "-"; };
     $("m-spec").innerHTML = sp.length ? head +
         row("Fundamental (Hz)", sp, x => cell(x.f1_hz, 3)) + row("Level (dBFS)", sp, x => cell(x.level_dbfs, 2)) +
         row("THD (%)", sp, x => cell(x.thd_pct, 4)) + row("THD (dB)", sp, x => cell(x.thd_db, 1)) +
@@ -1157,11 +1168,11 @@ function showMeasurements(m) {
         row("H2 (dBc)", sp, h(2)) + row("H3 (dBc)", sp, h(3)) + row("H4 (dBc)", sp, h(4)) + row("H5 (dBc)", sp, h(5)) +
         (sp.some(x => x && x.intermod) ? intermodRows(row, sp) : "") +
         (sp.some(x => x && x.multitone) ?
-            row("Multitone tones", sp, x => x.multitone ? String(x.multitone.tones) : "–") +
-            row("Multitone TD+N (%)", sp, x => x.multitone ? cell(x.multitone.tdn_pct, 4) : "–") +
-            row("Multitone TD+N (dB)", sp, x => x.multitone ? cell(x.multitone.tdn_db, 1) : "–") : "") +
+            row("Multitone tones", sp, x => x.multitone ? String(x.multitone.tones) : "-") +
+            row("Multitone TD+N (%)", sp, x => x.multitone ? cell(x.multitone.tdn_pct, 4) : "-") +
+            row("Multitone TD+N (dB)", sp, x => x.multitone ? cell(x.multitone.tdn_db, 1) : "-") : "") +
         (sp.some(x => x && x.crosstalk) ?
-            row("Crosstalk (dB)", sp, x => x.crosstalk ? cell(x.crosstalk.db, 1) : "–") : "") : "";
+            row("Crosstalk (dB)", sp, x => x.crosstalk ? cell(x.crosstalk.db, 1) : "-") : "") : "";
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
     $("m-source").textContent = (m.source === "engine" ? "From the engine's trace and spectrum" :
         "From the gateway's own trace and spectrum") + (band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz.` : ".");

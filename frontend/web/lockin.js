@@ -92,6 +92,7 @@ class Plot {
 
     begin() {
         const c = this.ctx;
+        this.lastLabelY = this.lastLabelXEnd = undefined;  // label thinning starts afresh (roomX, roomY)
         c.clearRect(0, 0, this.w, this.h);
         c.fillStyle = cssVar("--plot");
         c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
@@ -102,6 +103,7 @@ class Plot {
         const c = this.ctx, X = Math.round(this.m.l + x) + 0.5;
         c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
         c.beginPath(); c.moveTo(X, this.m.t); c.lineTo(X, this.m.t + this.ph); c.stroke();
+        if (!this.roomX(X, label)) return;
         c.fillStyle = cssVar("--text2"); c.textAlign = "center"; c.textBaseline = "top";
         c.fillText(label, X, this.m.t + this.ph + 6);
     }
@@ -110,8 +112,25 @@ class Plot {
         const c = this.ctx, Y = Math.round(this.m.t + y) + 0.5;
         c.strokeStyle = cssVar("--grid"); c.lineWidth = 1;
         c.beginPath(); c.moveTo(this.m.l, Y); c.lineTo(this.m.l + this.pw, Y); c.stroke();
+        if (!this.roomY(Y)) return;
         c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "middle";
         c.fillText(label, this.m.l - 6, Y);
+    }
+
+    // Label thinning (usability review 4.1; the same as plot.js): a label keeps 16 px from the last y label, or 6 px
+    // from the last x label; the grid line itself is always drawn.
+    roomY(Y) {
+        if (this.lastLabelY !== undefined && Math.abs(Y - this.lastLabelY) < 16) return false;
+        this.lastLabelY = Y;
+        return true;
+    }
+
+    roomX(X, label) {
+        const tm = this.ctx.measureText(label), w = tm && tm.width ? tm.width : 7 * String(label).length;
+        if (this.lastLabelXEnd !== undefined && Math.abs(X - this.lastLabelX) < (w + this.lastLabelW) / 2 + 6)
+            return false;
+        this.lastLabelX = X; this.lastLabelW = w; this.lastLabelXEnd = X + w / 2;
+        return true;
     }
 
     frame(xUnit, yUnit) {
@@ -459,6 +478,8 @@ function showStats(m) {
         }
         tb.appendChild(tr);
     }
+    // the table only while there is something in it: no empty heading under the chart (usability review 4.8)
+    tb.parentElement.hidden = tb.children.length === 0;
     const w = cfg && cfg.stats_window ? cfg.stats_window : num("li-span", 30);
     $("li-stats-head").textContent = `engine statistics over ${+w.toFixed(3)} s, or since Clear or Set if that is shorter; ` +
         (isRatio(firstOn()) ? "ratio" : "FS rms");
@@ -879,6 +900,14 @@ function drawPhasor() {
     const P = phasor, c = P.ctx, on = enabled();
     const sq = square(P);
     const cx = sq.ox + sq.side / 2, cy = sq.oy + sq.side / 2, rad = Math.max(10, sq.side / 2 - 22);  // room for the angles
+    if (!on.length) {  // nothing to show: the outer circle and the note, no scale for nothing (usability review 4.8)
+        c.lineWidth = 1;
+        c.strokeStyle = cssVar("--frame");
+        c.beginPath(); c.arc(cx, cy, rad, 0, 2 * Math.PI); c.stroke();
+        squareMessage(P, sq, "no demodulator on");
+        if (staleSince) P.stale(staleText());
+        return;
+    }
     let rmax = 0;
     for (const j of on) rmax = Math.max(rmax, snap.demods[j].r);
     // the scale: the next grid step above the largest R, so that every arrow ends inside the outer circle
@@ -907,7 +936,6 @@ function drawPhasor() {
             c.fillText(`${a > 180 ? a - 360 : a}°`, cx + (rad + 4) * ca, cy - (rad + 4) * sa);  // outside the circle
         }
     }
-    if (!on.length) { squareMessage(P, sq, "no demodulator on"); return; }
     on.forEach((j, k) => {
         const d = snap.demods[j], L = d.r / rs * rad;
         const ex = cx + L * Math.cos(d.phase), ey = cy - L * Math.sin(d.phase);

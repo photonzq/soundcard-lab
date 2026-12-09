@@ -50,6 +50,7 @@ class Plot {
 
     begin() {
         const c = this.ctx;
+        this.lastLabelY = this.lastLabelXEnd = undefined;  // label thinning starts afresh (roomX, roomY)
         c.clearRect(0, 0, this.w, this.h);
         c.fillStyle = cssVar("--plot");
         c.fillRect(this.m.l, this.m.t, this.pw, this.ph);
@@ -61,7 +62,7 @@ class Plot {
         c.strokeStyle = cssVar("--grid");
         c.lineWidth = 1;
         c.beginPath(); c.moveTo(X, this.m.t); c.lineTo(X, this.m.t + this.ph); c.stroke();
-        if (label !== null) {
+        if (label !== null && this.roomX(X, label)) {
             c.fillStyle = cssVar("--text2");
             c.textAlign = "center"; c.textBaseline = "top";
             c.fillText(label, X, this.m.t + this.ph + 6);
@@ -73,11 +74,27 @@ class Plot {
         c.strokeStyle = cssVar("--grid");
         c.lineWidth = 1;
         c.beginPath(); c.moveTo(this.m.l, Y); c.lineTo(this.m.l + this.pw, Y); c.stroke();
-        if (label !== null) {
+        if (label !== null && this.roomY(Y)) {
             c.fillStyle = cssVar("--text2");
             c.textAlign = "right"; c.textBaseline = "middle";
             c.fillText(label, this.m.l - 6, Y);
         }
+    }
+
+    // Label thinning (usability review 4.1): a grid label is drawn only when it keeps 16 px from the last y label, or
+    // 6 px from the last x label's end; the grid line itself is always drawn. begin() starts afresh.
+    roomY(Y) {
+        if (this.lastLabelY !== undefined && Math.abs(Y - this.lastLabelY) < 16) return false;
+        this.lastLabelY = Y;
+        return true;
+    }
+
+    roomX(X, label) {
+        const tm = this.ctx.measureText(label), w = tm && tm.width ? tm.width : 7 * String(label).length;
+        if (this.lastLabelXEnd !== undefined && Math.abs(X - this.lastLabelX) < (w + this.lastLabelW) / 2 + 6)
+            return false;
+        this.lastLabelX = X; this.lastLabelW = w; this.lastLabelXEnd = X + w / 2;
+        return true;
     }
 
     frame(xUnit, yUnit) {
