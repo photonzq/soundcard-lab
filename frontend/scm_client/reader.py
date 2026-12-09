@@ -19,6 +19,12 @@ class ReadResult:
 
 def blocks_pieces(recs, frm, to, initial_break):
     """Split [frm, to) into continuous pieces of data with the block records (oldest first), as block_log.h does."""
+    return blocks_pieces_owed(recs, frm, to, initial_break)[0]
+
+
+def blocks_pieces_owed(recs, frm, to, initial_break):
+    """blocks_pieces, and whether a break was found that no piece carries yet (a gap or silent record at the end of
+    the range): the reader passes it on to its next poll, as block_log.h's break_owed."""
     cursor, brk, pieces = frm, initial_break, []
     for first, frames, flags in recs:
         if not flags & L.BREAK_FLAGS:
@@ -37,7 +43,8 @@ def blocks_pieces(recs, frm, to, initial_break):
         brk = True
     if to > cursor:
         pieces.append((cursor, to - cursor, brk))
-    return pieces
+        brk = False
+    return pieces, brk
 
 
 def copy_range(s, first, end):
@@ -126,9 +133,7 @@ class StreamReader:
             self.pending_break = True
         if end > valid:
             recs, complete = self._records_since(valid)
-            res.pieces = blocks_pieces(recs, valid, end, self.pending_break or not complete)
-            if res.pieces:
-                self.pending_break = False
+            res.pieces, self.pending_break = blocks_pieces_owed(recs, valid, end, self.pending_break or not complete)
         if end > valid or res.missed:
             self.next = end
         return res

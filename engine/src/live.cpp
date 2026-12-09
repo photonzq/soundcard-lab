@@ -365,16 +365,24 @@ static void lockin_piece(Live* L, const sample_t* data, const DataPiece* pc) {
     std::vector<float> frames;
     frames.resize(static_cast<size_t>(n) * ch);
     for (uint32_t i = 0; i < n; ++i) std::memcpy(&frames[static_cast<size_t>(i) * ch], L->lockin_out[i].xy, ch * sizeof(float));
-    if (n > ring_space(&s->ring)) {
-        L->lockin_refused += n;
-        L->lockin_break_pending = true;
-        return;
+    // At most the stream's largest write K at once (ring.h; readers count on it when they decide which frames a write
+    // in progress may have overwritten): a batch longer than K, after the processing fell behind, goes in chunks,
+    // each with its own block record; only the first carries a break.
+    const uint64_t K = s->hdr->largest_write_frames;
+    for (uint32_t done = 0; done < n;) {
+        const uint32_t m = static_cast<uint32_t>(n - done < K ? n - done : K);
+        if (m > ring_space(&s->ring)) {
+            L->lockin_refused += n - done;
+            L->lockin_break_pending = true;
+            return;
+        }
+        BlockRecord rec = {ring_write_count(&s->ring), L->lockin_out[done].index, 0, m,
+                           L->lockin_break_pending ? static_cast<uint32_t>(BLK_SESSION_START) : 0u};
+        blocks_append(&s->blocks, &rec);
+        ring_write(&s->ring, frames.data() + static_cast<size_t>(done) * ch, m);
+        L->lockin_break_pending = false;
+        done += m;
     }
-    BlockRecord rec = {ring_write_count(&s->ring), L->lockin_out[0].index, 0, n,
-                       L->lockin_break_pending ? static_cast<uint32_t>(BLK_SESSION_START) : 0u};
-    blocks_append(&s->blocks, &rec);
-    ring_write(&s->ring, frames.data(), n);
-    L->lockin_break_pending = false;
 }
 
 // Publish the meters' last completed interval: one row per channel (meters.h, MeterColumn).

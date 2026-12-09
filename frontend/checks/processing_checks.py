@@ -534,6 +534,20 @@ def check_reader():
     check("pieces around a gap", len(r.pieces), 2, 0)
     check("frames in the pieces (gap excluded)", sum(p[1] for p in r.pieces), 80, 0)
     check("the piece after the gap starts after a break (1 = yes)", float(r.pieces[1][2]), 1.0, 0)
+    # A gap, and a silent packet, that end a poll: the first data of the next poll still start after a break.
+    for flag, name in ((L.BLK_GAP, "gap"), (L.BLK_SILENT, "silent packet")):
+        s.write(ramp(4000, 40))
+        s.write(np.zeros((30, 2), dtype=np.float32), flag)
+        r = rd.poll()
+        check(f"{name} at the end of a poll: one piece, before it", len(r.pieces), 1, 0)
+        s.write(ramp(4070, 40))
+        r = rd.poll()
+        check(f"{name} at the end of a poll: the next poll's first piece starts after a break (1 = yes)",
+              float(len(r.pieces) == 1 and r.pieces[0][2]), 1.0, 0)
+        s.write(ramp(4110, 40))
+        r = rd.poll()
+        check(f"{name} at the end of a poll: and the poll after that follows on (1 = after a break)",
+              float(r.pieces[0][2]), 0.0, 0)
     # blocks_pieces on its own: a discontinuity on a packet starts a new piece at its first frame.
     recs = [(0, 100, L.BLK_SESSION_START), (100, 100, 0), (200, 100, L.BLK_DISCONTINUITY), (300, 100, 0)]
     p = R.blocks_pieces(recs, 50, 350, False)

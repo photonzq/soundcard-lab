@@ -122,12 +122,15 @@ struct DataPiece {
 // session start on a packet record starts a new piece at the packet's first frame. initial_break marks the first
 // piece as starting after a break (frames were missed before `from`). Writes at most max_pieces pieces and returns
 // the index up to which [from, to) was handled: `to`, or less if the pieces ran out, in which case the caller handles
-// the rest in its next call.
+// the rest in its next call. *break_owed, if given, says whether a break was found that no piece carries yet (a gap
+// or silent record at the end of the range, or an initial break with no data): the caller passes it on as the next
+// call's initial_break, so that the first data after a gap that ends a poll still start after a break.
 inline uint64_t blocks_pieces(const BlockRecord* recs, uint64_t n, uint64_t from, uint64_t to, bool initial_break,
-                              DataPiece* pieces, uint32_t max_pieces, uint32_t* n_pieces) {
+                              DataPiece* pieces, uint32_t max_pieces, uint32_t* n_pieces, bool* break_owed = nullptr) {
     uint64_t cursor = from;
     bool brk = initial_break;
     uint32_t np = 0;
+    if (break_owed) *break_owed = brk;
     for (uint64_t j = 0; j < n; ++j) {
         const BlockRecord* r = &recs[j];
         if ((r->flags & kBreakFlags) == 0) continue;
@@ -138,6 +141,7 @@ inline uint64_t blocks_pieces(const BlockRecord* recs, uint64_t n, uint64_t from
         if (a > cursor) {                     // close the piece before the break
             if (np == max_pieces) {
                 *n_pieces = np;
+                if (break_owed) *break_owed = brk;
                 return cursor;
             }
             pieces[np++] = {cursor, a - cursor, brk};
@@ -149,11 +153,14 @@ inline uint64_t blocks_pieces(const BlockRecord* recs, uint64_t n, uint64_t from
     if (to > cursor) {
         if (np == max_pieces) {
             *n_pieces = np;
+            if (break_owed) *break_owed = brk;
             return cursor;
         }
         pieces[np++] = {cursor, to - cursor, brk};
         cursor = to;
+        brk = false;  // carried by this piece
     }
     *n_pieces = np;
+    if (break_owed) *break_owed = brk;
     return cursor;
 }

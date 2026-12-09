@@ -87,9 +87,10 @@ inline ReadResult reader_poll(StreamReader* r) {
         uint64_t n = blocks_copy_since(&r->v->blocks, c.first_index, r->recs, r->recs_cap, &complete);
         // Missed frames, or block records that were already overwritten, mean the data cannot be joined to what
         // came before.
+        bool owed = false;  // a break no piece carries yet, such as a gap that ends this poll: the next piece's
         handled = blocks_pieces(r->recs, n, c.first_index, end, r->pending_break || !complete, res.pieces,
-                                kMaxPieces, &res.n_pieces);
-        if (res.n_pieces > 0) r->pending_break = false;
+                                kMaxPieces, &res.n_pieces, &owed);
+        r->pending_break = owed;
         res.frames = handled - c.first_index;
     }
     if (c.frames > 0 || c.missed > 0) r->next_index = handled;
