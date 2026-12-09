@@ -22,7 +22,15 @@
 //                     multitone on FFT bins, a maximum-length sequence) or at any frequency as one cycle of an
 //                     arbitrary waveform: by harmonic synthesis (precise, alias-free) or, for previews, by linear
 //                     or cubic interpolation.
+//   SRC_PASS          the pass-through (framework plan, Section 30): input frames n - L of one input channel, from the
+//                     raw or the filtered input ring, times a gain. The render thread copies them for each block into
+//                     the generator's pass block (passthrough.h) before gen_render, with a gate that is 0 on missing
+//                     frames and ramps at their ends; this source only reads that block.
+//   SRC_CONTROL       a control output: a value of a fast lock-in demodulator (X, Y, R or theta) or the feedback
+//                     controller's actuator value, times a scale plus an offset, as an output level. The render
+//                     thread takes the newest value at each block and the source moves linearly to it over the block.
 //
+// The pass-through and the control outputs are not functions of the output index: they depend on the input.
 // Precision. Every source is computed in double and rounded once to the float32 output (about -150 dB of the
 // amplitude): sines come from std::sin of the 64-bit phase, tables built from spectra use the double-precision
 // inverse FFT, and the band-limiting kernel of the waves stops at about -140 dB.
@@ -51,6 +59,29 @@ enum SourceKind : uint32_t {
     SRC_DC = 6,
     SRC_SWEEP = 7,
     SRC_TABLE = 8,
+    SRC_PASS = 9,
+    SRC_CONTROL = 10,
+};
+
+enum PassRing : uint32_t { PASS_FILTERED = 0, PASS_RAW = 1 };
+
+// What a control output plays (SRC_CONTROL).
+enum ControlQuantity : uint32_t {
+    CQ_X = 0,           // a fast demodulator's X, FS rms
+    CQ_Y = 1,           // its Y, FS rms
+    CQ_R = 2,           // its magnitude, FS rms
+    CQ_PHASE = 3,       // its phase, rad
+    CQ_CONTROLLER = 4,  // the feedback controller's actuator value, in the actuator's units
+};
+
+// The pass-through's frames for the block being rendered, written by the render thread before gen_render
+// (passthrough.h). data[r] holds `frames` frames of `channels` input channels from ring r (null: that ring is not
+// read), and gate[r] a factor from 0 to 1 per frame (0 on missing frames, raised-cosine ramps at their ends).
+struct PassBlock {
+    const float* data[2];
+    const float* gate[2];
+    uint32_t channels;
+    uint32_t frames;
 };
 
 enum WaveShape : uint32_t {
@@ -133,6 +164,17 @@ struct Source {
     // Phases counted from output frame 0 rather than from the source's start (interfaces.md, Section 8.6): a
     // natively played table reads sample n mod L. Tones and waves carry it in their phase (see gen_commands.cpp).
     uint32_t coherent;
+    // SRC_PASS: the input channel and the ring (PassRing); the gain is the amplitude.
+    uint32_t pass_input;
+    uint32_t pass_ring;
+    // SRC_CONTROL: the quantity (ControlQuantity) and the fast demodulator; the scale (FS per unit) is the amplitude.
+    uint32_t ctl_quantity;
+    uint32_t ctl_demod;
+    double ctl_offset;  // FS, added after the scale
+    double ctl_from;    // the value at the start of the block being rendered
+    double ctl_to;      // the value at its end (the newest one)
+    uint32_t ctl_have;  // a value has been taken
+    uint32_t ctl_held;  // the newest value was not valid, so the last one is held
 };
 
 struct Generator {
@@ -141,6 +183,7 @@ struct Generator {
     uint32_t n_sources;
     Source src[kMaxSources];
     CosTable table;  // interpolated cosine table (nco.h)
+    PassBlock pass;  // the pass-through's frames for the block being rendered (zeros: none)
 };
 
 void gen_init(Generator* g, uint32_t channels, uint32_t sample_rate);
@@ -185,6 +228,13 @@ int gen_add_multitone(Generator* g, uint32_t channel_mask, uint32_t length, cons
 // Maximum-length sequence of order m (2 to 20), period 2^m - 1, values +-amplitude, played natively.
 int gen_add_mls(Generator* g, uint32_t channel_mask, uint32_t order, double amplitude, uint64_t start_index,
                 uint64_t stop_index, uint32_t ramp_frames);
+
+// The pass-through: input channel `input` of ring `ring` (PassRing) times `gain`, on the output channels of the mask.
+int gen_add_pass(Generator* g, uint32_t channel_mask, uint32_t input, uint32_t ring, double gain, uint64_t start_index,
+                 uint64_t stop_index, uint32_t ramp_frames);
+// A control output: scale * value + offset, the value being `quantity` (ControlQuantity) of fast demodulator `demod`.
+int gen_add_control(Generator* g, uint32_t channel_mask, uint32_t quantity, uint32_t demod, double scale,
+                    double offset, uint64_t start_index, uint64_t stop_index, uint32_t ramp_frames);
 
 // Gate a source on for `on` frames out of every `period` frames from its start, with its own ramps inside the on time.
 bool gen_set_burst(Generator* g, int source, uint64_t period, uint64_t on);
