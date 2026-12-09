@@ -109,9 +109,11 @@ done for each item:
   change resets the dropdowns. Refresh says what it found. Stop output names the gateway. The consent text for
   Windows' enhancements reads as one sentence.
 
-The engine's own refusals still name no field ("settings out of range"); naming it would need a change of the
-engine's replies. The trigger drag was also fixed for a level outside the visible range (Section 8.3 of
-`interfaces.md`).
+The engine's refusals now name the setting at fault, from problem functions that the setters themselves use, with
+checks in `dsp_checks.cpp`. The trigger drag was also fixed for a level outside the visible range, its marker keeps
+clear of the trigger-time line, and the y unit of the shared plots sits above the plot area, clear of the top tick
+label (Section 8.3 of `interfaces.md`). A trace can still run through the marker's label, which is drawn without a
+backing, as all plot text is.
 
 1. **Main page:** the engine's replies to scope and spectrum settings ("scope settings out of range", "the trigger's
    tone does not play", "cross-spectrum settings out of range") are stored in `scope.message` and `spectrum.message`

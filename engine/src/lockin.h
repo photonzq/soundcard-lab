@@ -98,6 +98,10 @@ void lockin_free(LockinBank* k);
 // Set demodulator j and start its filter again; returns false for an invalid setting. *enbw (Hz) and *settle (s, to
 // 99 %) receive the filter's noise bandwidth and settling time if not null. The bank's output rate is chosen again.
 bool lockin_set_demod(LockinBank* k, uint32_t j, const DemodConfig* c, double* enbw, double* settle);
+// Why lockin_set_demod and lockin_set_pll would refuse a setting, naming the setting at fault; null when they accept it.
+// The setters use these checks themselves.
+const char* lockin_demod_problem(const LockinBank* k, uint32_t j, const DemodConfig* c);
+const char* lockin_pll_problem(const LockinBank* k, uint32_t p, const PllConfig* c);
 void lockin_demod_off(LockinBank* k, uint32_t j);
 bool lockin_set_pll(LockinBank* k, uint32_t p, const PllConfig* c);
 void lockin_pll_off(LockinBank* k, uint32_t p);

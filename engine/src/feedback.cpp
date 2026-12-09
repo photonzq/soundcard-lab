@@ -71,11 +71,21 @@ void fast_init(FastLockin* f, double fs, const RefHistory* refs) {
     for (uint32_t j = 0; j < kFastDemods; ++j) f->pending.cfg[j].harmonic = f->cfg[j].harmonic = 1;
 }
 
+const char* fast_problem(const FastLockin* f, uint32_t j, const FastConfig* c) {
+    if (j >= kFastDemods) return "no such fast demodulator";
+    if (c->poles < 1 || c->poles > 2) return "the fast filter must have 1 or 2 poles";
+    if (!(c->tau > 0.0)) return "the time constant must be above 0";
+    if (c->harmonic < 1) return "the harmonic must be 1 or more";
+    if (c->ref > FAST_GENERATOR) return "the reference kind is out of range";
+    if (c->tone >= kMaxTones) return "no such tone (tones 1 to 4)";
+    if (!std::isfinite(c->phase_offset)) return "the phase offset is not a number";
+    if (c->ref == FAST_OSCILLATOR && !(c->freq > 0.0 && c->freq * c->harmonic < 0.5 * f->fs))
+        return "the oscillator frequency times the harmonic must lie above 0 and below half the sample rate";
+    return nullptr;
+}
+
 bool fast_set(FastLockin* f, uint32_t j, const FastConfig* c) {
-    if (j >= kFastDemods || c->poles < 1 || c->poles > 2 || !(c->tau > 0.0) || c->harmonic < 1 ||
-        c->ref > FAST_GENERATOR || c->tone >= kMaxTones || !std::isfinite(c->phase_offset) ||
-        (c->ref == FAST_OSCILLATOR && !(c->freq > 0.0 && c->freq * c->harmonic < 0.5 * f->fs)))
-        return false;
+    if (fast_problem(f, j, c)) return false;
     seq_write(&f->cfg_seq, [&] {
         f->pending.cfg[j] = *c;
         f->pending.cfg[j].on = true;
@@ -211,13 +221,24 @@ void ctl_init(Controller* c, double fs, const FastLockin* fast, GenCommandQueue*
     c->queue = queue;
 }
 
+const char* ctl_problem(const Controller* c, const CtlConfig* cfg) {
+    if (cfg->demod >= kFastDemods) return "no such fast demodulator";
+    if (cfg->quantity > CTL_PHASE) return "the quantity held is out of range";
+    if (cfg->actuator > ACT_FREQUENCY) return "the actuator is out of range";
+    if (cfg->tone >= kMaxTones) return "no such tone (tones 1 to 4)";
+    if (!std::isfinite(cfg->setpoint)) return "the setpoint is not a number";
+    if (!std::isfinite(cfg->kp) || !std::isfinite(cfg->ki)) return "a gain is not a number";
+    if (!(cfg->out_min < cfg->out_max)) return "the minimum must lie below the maximum";
+    if (!(cfg->slew >= 0.0)) return "the slew limit must be 0 or more";
+    if (cfg->actuator == ACT_AMPLITUDE && (cfg->out_min < 0.0 || cfg->out_max > 1.0))
+        return "the amplitude limits must lie within 0 to 1 FS peak";
+    if (cfg->actuator == ACT_FREQUENCY && !(cfg->out_min > 0.0 && cfg->out_max < 0.5 * c->fs))
+        return "the frequency limits must lie above 0 Hz and below half the sample rate";
+    return nullptr;
+}
+
 bool ctl_set(Controller* c, const CtlConfig* cfg) {
-    if (cfg->demod >= kFastDemods || cfg->quantity > CTL_PHASE || cfg->actuator > ACT_FREQUENCY ||
-        cfg->tone >= kMaxTones || !std::isfinite(cfg->setpoint) || !std::isfinite(cfg->kp) ||
-        !std::isfinite(cfg->ki) || !(cfg->out_min < cfg->out_max) || !(cfg->slew >= 0.0) ||
-        (cfg->actuator == ACT_AMPLITUDE && (cfg->out_min < 0.0 || cfg->out_max > 1.0)) ||
-        (cfg->actuator == ACT_FREQUENCY && !(cfg->out_min > 0.0 && cfg->out_max < 0.5 * c->fs)))
-        return false;
+    if (ctl_problem(c, cfg)) return false;
     seq_write(&c->cfg_seq, [&] {
         c->pending = *cfg;
         c->pending.on = true;

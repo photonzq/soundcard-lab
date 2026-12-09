@@ -136,6 +136,11 @@ async def run_invalid():
     await gw._tone({"type": "tone", "on": True, "freq_hz": None, "dbfs": -20.0, "channels": 0})
     check("a tone with an empty frequency is not sent to the engine (count)", float(len(sent)), 0.0, 0)
     check("and the tone's message says why (1 = yes)", float("not a number" in gw.tone["message"]), 1.0, 0)
+    gw3 = gateway.Gateway(30.0)
+    stand_in(gw3, refuse=(L.CMD_SOURCE_SET,))
+    await gw3._source({"slot": 0, "on": True, "kind": "sine", "freq": 1000.0, "level_db": -20.0})
+    check("a refused source set is marked refused, whatever the engine's wording (1 = yes)",
+          float(gw3.sources[0]["message"].startswith("refused: ")), 1.0, 0)
 
 
 def main():

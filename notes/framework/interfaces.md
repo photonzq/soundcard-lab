@@ -628,7 +628,8 @@ is where a sweep is started.
 Every page answers the user where the user acted (usability review, Section 2). An engine's or the gateway's reply is
 shown under the panel whose button or field caused it: a refusal in the error colour, a reply taken with a reservation
 (a tone held at the level limit, a trigger tone that does not play, bursts kept for a source's start) in the caution
-colour; plain confirmations such as "scope set" are not shown. Before sending, a page checks its number fields and
+colour; plain confirmations such as "scope set" are not shown. The gateway marks every refused reply it stores with
+"refused: " from the command's status, because the engine's refusals name the setting at fault and share no wording. Before sending, a page checks its number fields and
 names an empty field or one outside its min and max next to the button instead of sending nothing or a default. The
 fields that the gateway also stores (the scope's, the spectrum's, the band's, the tone's and the sources' settings on
 the main page) follow the gateway's values whenever they are not being edited, so that a value the gateway clamped or
@@ -650,9 +651,20 @@ The Lock-in page's folded Feedback summary is built from the engine's snapshot (
 started, off) and warns when the gateway's settings and the engine disagree. While a frequency-response sweep owns
 the output, the generator's diagram says so and its On boxes wait.
 
+The engine's refusals name the setting at fault, for example "the time constant must be above 0", "channel A is not
+an input channel of the stream", "the amplitude limits must lie within 0 to 1 FS peak" or "overlap out of range (0 to
+0.875 of a segment)". For the lock-in demodulators, the PLLs, the fast demodulators and the controller, the reason
+comes from a problem function that the setter itself uses (`lockin_demod_problem`, `lockin_pll_problem`,
+`fast_problem`, `ctl_problem`), so that the check and its message cannot drift apart; the scope, spectrum,
+cross-spectrum and burst refusals of `engine_main.cpp` are split by cause.
+
 On the main page, a trigger level or window edge is dragged on the scope only from within 8 px of its line. A level
 outside the visible vertical range is drawn as a triangle at that edge of the plot with its value ("0.500 above"),
-and a press within 8 px of that marker brings it to the pointer; a drag keeps the level within the visible range.
+moved to the right of the trigger-time line when its label would cross it, and a press within 8 px of that marker
+brings it to the pointer; a drag keeps the level within the visible range.
+
+The plots of `plot.js` (main page, generator, FRA, meters) draw the y unit above the plot area at the axis, as the
+lock-in page does, with a top margin of 22 px, so that a wide top tick label such as "0.010" cannot touch it.
 
 Checks: `frontend/checks/header_check.js` (header.js in Node with stand-ins: the marked link, the indicators,
 the clipping hold, the Stop reply cleared, a folding box kept), `page_logic_check.js` (the summaries and the

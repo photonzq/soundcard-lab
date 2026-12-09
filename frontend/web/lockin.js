@@ -539,9 +539,7 @@ function showReplies() {
     if (!engineOnly(j)) reply("li-msg", msgs.demod);
     reply("li-p-msg", msgs.pll);
     reply("li-f-msg", msgs.fast);
-    reply("li-c-msg", msgs.ctl, cfg.ctl.actuator === "amplitude" ?
-          "an amplitude limit is at most 1 FS peak, the minimum below the maximum" :
-          cfg.ctl.actuator === "frequency" ? "frequency limits above 0 Hz and below half the sample rate" : "");
+    reply("li-c-msg", msgs.ctl);  // the engine's refusal names the setting at fault
     $("li-stats-msg").textContent = isRefusal(msgs.stats) ? msgs.stats : "";
     const d = cfg.demods[j];
     $("li-filter-info").textContent = d.on && d.enbw > 0 ?

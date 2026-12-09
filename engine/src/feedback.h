@@ -91,6 +91,8 @@ struct FastLockin {
 void fast_init(FastLockin* f, double fs, const RefHistory* refs);
 // Command thread: set or switch off demodulator j (false if j or the settings are out of range), and the offset.
 bool fast_set(FastLockin* f, uint32_t j, const FastConfig* c);
+// Why fast_set would refuse a setting, naming the setting at fault; null when it accepts it (fast_set uses this).
+const char* fast_problem(const FastLockin* f, uint32_t j, const FastConfig* c);
 void fast_off(FastLockin* f, uint32_t j);
 void fast_set_delta(FastLockin* f, double delta);
 // Before a capture thread starts on a new stream (no capture thread runs): its rate, and every setting applied again
@@ -157,6 +159,8 @@ struct Controller {
 void ctl_init(Controller* c, double fs, const FastLockin* fast, GenCommandQueue* queue);
 // Command thread: set or switch off; false if the settings are out of range.
 bool ctl_set(Controller* c, const CtlConfig* cfg);
+// Why ctl_set would refuse a setting, naming the setting at fault; null when it accepts it (ctl_set uses this).
+const char* ctl_problem(const Controller* c, const CtlConfig* cfg);
 void ctl_off(Controller* c);
 // Render thread, at each block before rendering (output_render): records the tones' reference points and, when on,
 // acts on the tone from output index n0.

@@ -527,8 +527,13 @@ class Gateway:
         args, iargs = self._scope_args(mode)
         r = await self._cmd(L.CMD_SCOPE_SET, args=args, iargs=iargs)
         self._forget("scope")
-        self.scope_cfg["message"] = r["reply"]
+        self.scope_cfg["message"] = self._said(r)
         self.state_dirty = True
+
+    def _said(self, r):
+        """An engine reply as the pages show it: a refusal marked "refused: " from the command's status, since the
+        engine's refusals name the setting at fault and share no wording (usability review 2.1, 2.6)."""
+        return r["reply"] if self._ok(r) else f"refused: {r['reply'] or 'status ' + str(r['status'])}"
 
     def _forget(self, slot):
         """Drop the results published before a command that changed the settings, so that the page and the readout
@@ -559,10 +564,10 @@ class Gateway:
         iargs = (int(c["nfft"]), L.WINDOW_CODES[c["window"]], avg_arg,
                  self._spectrum_count(self.stream.rate))
         r = await self._cmd(L.CMD_SPECTRUM_SET, args=(c["overlap"], SPECTRUM_PUBLISH_S), iargs=iargs)
-        msg = r["reply"]
+        msg = self._said(r)
         if self._ok(r) and c["cross"] != "off":
             r2 = await self._cmd(L.CMD_SPECTRUM_CROSS, iargs=(L.CROSS_CODES[c["cross"]], c["pair"][0], c["pair"][1]))
-            msg += "; " + r2["reply"]
+            msg += "; " + (r2["reply"] if self._ok(r2) else "cross-spectrum " + self._said(r2))
         self._forget("spectrum")
         c["hold"] = False
         c["message"] = msg
@@ -1092,7 +1097,7 @@ class Gateway:
                         d["on"] = False
                     elif act == "autophase":
                         d["phase_deg"] = math.degrees(r["results"][0])
-                say("demod", f"demodulator {j + 1}: {r['reply']}")
+                say("demod", f"demodulator {j + 1}: {self._said(r)}")
         elif act in ("pll_set", "pll_off") and 0 <= j < LK.MAX_PLLS:
             p = c["plls"][j]
             if act == "pll_set":
@@ -1106,7 +1111,7 @@ class Gateway:
                 r = await self._cmd(LK.CMD_PLL_OFF, j)
                 if self._ok(r):
                     p["on"] = False
-                say("pll", f"PLL {j + 1}: {r['reply']}")
+                say("pll", f"PLL {j + 1}: {self._said(r)}")
         elif act in ("fast_set", "fast_off") and 0 <= j < LK.MAX_FAST:  # feedback (Section 16.6)
             fs = c["fast"][j]
             if act == "fast_set":
@@ -1123,7 +1128,7 @@ class Gateway:
                 r = await self._cmd(LK.CMD_FAST_OFF, j)
                 if self._ok(r):
                     fs["on"] = False
-                say("fast", f"fast demodulator {j + 1}: {r['reply']}")
+                say("fast", f"fast demodulator {j + 1}: {self._said(r)}")
         elif act in ("ctl_set", "ctl_off"):
             cc = c["ctl"]
             if act == "ctl_set":
@@ -1137,7 +1142,7 @@ class Gateway:
                 r = await self._cmd(LK.CMD_CTL_OFF, 0)
                 if self._ok(r):
                     cc["on"] = False
-                say("ctl", f"controller: {r['reply']}")
+                say("ctl", f"controller: {self._said(r)}")
 
     # ---- the loop ---------------------------------------------------------------------------------------------------
 
@@ -1548,7 +1553,7 @@ class Gateway:
             else:
                 _log("tone off")
         else:
-            t["message"] = r["reply"] or f"status {r['status']}"
+            t["message"] = self._said(r)
             _log(f"tone error: {t['message']}")
 
     async def _input(self, m):
@@ -1661,7 +1666,7 @@ class Gateway:
             if self._ok(r):
                 s["on"] = False
                 s["applied_db"] = None
-            s["message"] = r["reply"]
+            s["message"] = self._said(r)
             return
         if m.get("on") is True or (s["on"] and m.get("on") is None):
             args, iargs, text = self._source_command(s)
@@ -1677,7 +1682,7 @@ class Gateway:
                     s["applied_db"] = 20.0 * math.log10(a) if a > 0 else None
                 s["info"] = r["results"][2]
                 self.source_playing |= 1 << k
-            s["message"] = r["reply"]
+            s["message"] = self._said(r)
             if self._ok(r) and s["burst_period"] > 0:
                 # a source set makes a new source in the engine, without bursts: send them again (the generator
                 # applies the two commands in order, so the bursts take hold from the new source's start)
