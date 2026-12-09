@@ -300,29 +300,39 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
     const uint32_t mask = r->channel_mask;
     *info = 0.0;
     *why = "settings out of range";
+// a refusal names the setting at fault, in at most 31 characters (the reply field of a command record)
+#define REFUSE(text)  \
+    do {              \
+        *why = text;  \
+        return false; \
+    } while (0)
+    const bool level_ok = r->amplitude >= 0.0;
     int n = -1;
     switch (r->kind) {
     case SRK_WHITE_NOISE:
-        if (!(r->amplitude >= 0.0)) return false;
+        if (!level_ok) REFUSE("level must be 0 or more");
         n = gen_add_noise(st, mask, r->amplitude, r->seed, r->sub == 1, 0, UINT64_MAX, ramp);
         break;
     case SRK_PINK_NOISE:
-        if (!(r->amplitude >= 0.0)) return false;
+        if (!level_ok) REFUSE("level must be 0 or more");
         n = gen_add_pink(st, mask, r->amplitude, r->seed, 0, UINT64_MAX, ramp);
         break;
     case SRK_WAVE:
-        if (!(r->freq > 0.0 && r->freq < nyq) || r->sub > WAVE_SAWTOOTH || !(r->amplitude >= 0.0)) return false;
+        if (!(r->freq > 0.0 && r->freq < nyq)) REFUSE("frequency not in 0 to fs/2");
+        if (r->sub > WAVE_SAWTOOTH) REFUSE("wave shape out of range");
+        if (!level_ok) REFUSE("level must be 0 or more");
         n = gen_add_wave(st, mask, static_cast<WaveShape>(r->sub), r->freq, r->amplitude, r->duty, r->phase_rad, 0,
                          UINT64_MAX, ramp);
         break;
     case SRK_DC:
-        if (!std::isfinite(r->amplitude)) return false;
+        if (!std::isfinite(r->amplitude)) REFUSE("DC value is not a number");
         n = gen_add_dc(st, mask, r->amplitude, 0, UINT64_MAX, ramp);
         break;
     case SRK_SWEEP: {
-        if (!(r->freq > 0.0 && r->freq <= nyq && r->freq2 > 0.0 && r->freq2 <= nyq && r->length_s > 0.0) ||
-            !(r->amplitude >= 0.0) || r->sub > SWEEP_LINEAR)
-            return false;
+        if (!(r->freq > 0.0 && r->freq <= nyq && r->freq2 > 0.0 && r->freq2 <= nyq)) REFUSE("sweep Hz not in 0 to fs/2");
+        if (!(r->length_s > 0.0)) REFUSE("sweep length must be above 0");
+        if (r->sub > SWEEP_LINEAR) REFUSE("sweep kind out of range");
+        if (!level_ok) REFUSE("level must be 0 or more");
         const uint64_t frames = static_cast<uint64_t>(std::llround(r->length_s * fs));
         const uint64_t fade = r->fade_s > 0.0 ? static_cast<uint64_t>(std::llround(r->fade_s * fs)) : 0;
         const uint64_t period = r->period_s > 0.0 ? static_cast<uint64_t>(std::llround(r->period_s * fs)) : 0;
@@ -332,30 +342,35 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
         break;
     }
     case SRK_PERIODIC_NOISE:
-        if (r->period < 16 || (r->period & (r->period - 1)) != 0 || !(r->freq >= 0.0 && r->freq2 > r->freq) ||
-            !(r->freq2 <= nyq) || !(r->amplitude >= 0.0))
-            return false;
+        if (r->period < 16 || (r->period & (r->period - 1)) != 0) REFUSE("period: power of 2, 16 or more");
+        if (!(r->freq >= 0.0 && r->freq2 > r->freq)) REFUSE("band low must be below high");
+        if (!(r->freq2 <= nyq)) REFUSE("band not in 0 to fs/2");
+        if (!level_ok) REFUSE("level must be 0 or more");
         n = gen_add_periodic_noise(st, mask, r->period, r->sub == 1, r->freq, r->freq2, r->amplitude, r->seed, 0,
                                    UINT64_MAX, ramp);
         break;
     case SRK_MULTITONE:
-        if (r->period < 16 || (r->period & (r->period - 1)) != 0 || r->n_tones < 1 || r->n_tones > 4 ||
-            r->sub > PHASES_ZERO)
-            return false;
-        for (uint32_t i = 0; i < r->n_tones; ++i)
-            if (!(r->tone_freq[i] > 0.0 && r->tone_freq[i] < nyq) || !(r->tone_amp[i] >= 0.0)) return false;
+        if (r->period < 16 || (r->period & (r->period - 1)) != 0) REFUSE("period: power of 2, 16 or more");
+        if (r->n_tones < 1 || r->n_tones > 4) REFUSE("1 to 4 tones");
+        if (r->sub > PHASES_ZERO) REFUSE("phases out of range");
+        for (uint32_t i = 0; i < r->n_tones; ++i) {
+            if (!(r->tone_freq[i] > 0.0 && r->tone_freq[i] < nyq)) REFUSE("tone Hz not in 0 to fs/2");
+            if (!(r->tone_amp[i] >= 0.0)) REFUSE("tone level must be 0 or more");
+        }
         n = gen_add_multitone(st, mask, r->period, r->tone_freq, r->tone_amp, r->n_tones,
                               static_cast<MultitonePhases>(r->sub), r->seed, 0, UINT64_MAX, ramp, info);
         break;
     case SRK_MLS:
-        if (r->order < 2 || r->order > 20 || !(r->amplitude >= 0.0)) return false;
+        if (r->order < 2 || r->order > 20) REFUSE("order must be 2 to 20");
+        if (!level_ok) REFUSE("level must be 0 or more");
         n = gen_add_mls(st, mask, r->order, r->amplitude, 0, UINT64_MAX, ramp);
         break;
     default:
         *why = "unknown source kind";
         return false;
     }
-    if (n < 0) return false;
+    if (n < 0) REFUSE("no room for another source");
+#undef REFUSE
     *out = st->src[n];
     std::memset(&st->src[n], 0, sizeof(Source));  // the memory belongs to *out now
     st->n_sources = 0;

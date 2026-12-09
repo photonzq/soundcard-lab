@@ -94,7 +94,7 @@ const fraOwnsOutput = m => m.fra_phase === "aligning" || m.fra_phase === "measur
 function replyKind(text) {
     const t = text || "";
     if (!t) return null;
-    if (/refused|out of range|no engine|not a number|using the output|failed|no output|full|no such/i.test(t)) return "error";
+    if (/refused|out of range|no engine|not a number|using the output|using output|failed|no output|full|no such/i.test(t)) return "error";
     if (/level limit|bursts kept|continuously|ended|not play/i.test(t)) return "warning";
     return null;
 }

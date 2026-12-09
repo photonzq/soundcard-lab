@@ -112,24 +112,24 @@ static uint64_t phase_of_rad(double rad) {
 
 const char* lockin_demod_problem(const LockinBank* k, uint32_t j, const DemodConfig* c) {
     if (j >= kMaxDemods) return "no such demodulator";
-    if (c->a >= k->channels) return "channel A is not an input channel of the stream";
-    if (c->input == LI_DIFFERENCE && c->b >= k->channels) return "channel B is not an input channel of the stream";
+    if (c->a >= k->channels) return "channel A not in the input";
+    if (c->input == LI_DIFFERENCE && c->b >= k->channels) return "channel B not in the input";
     if (c->input == LI_DIFFERENCE && c->b == c->a) return "channels A and B are the same";
-    if (c->harmonic == 0) return "the harmonic must be 1 or more";
-    if (c->poles > 4) return "the filter must have 0 to 4 poles";
-    if (c->poles > 0 && !(c->tau > 0.0)) return "the time constant must be above 0";
-    if (c->ref > REF_PLL) return "the reference kind is out of range";
+    if (c->harmonic == 0) return "harmonic must be 1 or more";
+    if (c->poles > 4) return "filter poles must be 0 to 4";
+    if (c->poles > 0 && !(c->tau > 0.0)) return "time constant must be above 0";
+    if (c->ref > REF_PLL) return "reference kind out of range";
     if (c->ref == REF_PLL && c->pll >= kMaxPlls) return "no such PLL for the reference";
-    if (c->ref == REF_OSCILLATOR && !(c->freq > 0.0)) return "the oscillator frequency must be above 0";
-    if (c->ratio_to >= 0 && static_cast<uint32_t>(c->ratio_to) == j) return "a demodulator cannot be a ratio to itself";
-    if (c->ratio_to >= 0 && static_cast<uint32_t>(c->ratio_to) >= kMaxDemods) return "no such demodulator for the ratio";
+    if (c->ref == REF_OSCILLATOR && !(c->freq > 0.0)) return "oscillator Hz must be above 0";
+    if (c->ratio_to >= 0 && static_cast<uint32_t>(c->ratio_to) == j) return "ratio to itself not allowed";
+    if (c->ratio_to >= 0 && static_cast<uint32_t>(c->ratio_to) >= kMaxDemods) return "no such demodulator for ratio";
     return nullptr;
 }
 
 const char* lockin_pll_problem(const LockinBank* k, uint32_t p, const PllConfig* c) {
     if (p >= kMaxPlls) return "no such PLL";
-    if (c->channel >= k->channels) return "the channel is not an input channel of the stream";
-    if (!(c->bandwidth > 0.0)) return "the loop bandwidth must be above 0";
+    if (c->channel >= k->channels) return "PLL channel not in the input";
+    if (!(c->bandwidth > 0.0)) return "loop bandwidth must be above 0";
     return nullptr;
 }
 

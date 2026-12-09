@@ -73,14 +73,14 @@ void fast_init(FastLockin* f, double fs, const RefHistory* refs) {
 
 const char* fast_problem(const FastLockin* f, uint32_t j, const FastConfig* c) {
     if (j >= kFastDemods) return "no such fast demodulator";
-    if (c->poles < 1 || c->poles > 2) return "the fast filter must have 1 or 2 poles";
-    if (!(c->tau > 0.0)) return "the time constant must be above 0";
-    if (c->harmonic < 1) return "the harmonic must be 1 or more";
-    if (c->ref > FAST_GENERATOR) return "the reference kind is out of range";
+    if (c->poles < 1 || c->poles > 2) return "fast filter poles must be 1, 2";
+    if (!(c->tau > 0.0)) return "time constant must be above 0";
+    if (c->harmonic < 1) return "harmonic must be 1 or more";
+    if (c->ref > FAST_GENERATOR) return "reference kind out of range";
     if (c->tone >= kMaxTones) return "no such tone (tones 1 to 4)";
-    if (!std::isfinite(c->phase_offset)) return "the phase offset is not a number";
+    if (!std::isfinite(c->phase_offset)) return "phase offset is not a number";
     if (c->ref == FAST_OSCILLATOR && !(c->freq > 0.0 && c->freq * c->harmonic < 0.5 * f->fs))
-        return "the oscillator frequency times the harmonic must lie above 0 and below half the sample rate";
+        return "oscillator Hz not in 0 to fs/2";
     return nullptr;
 }
 
@@ -223,17 +223,17 @@ void ctl_init(Controller* c, double fs, const FastLockin* fast, GenCommandQueue*
 
 const char* ctl_problem(const Controller* c, const CtlConfig* cfg) {
     if (cfg->demod >= kFastDemods) return "no such fast demodulator";
-    if (cfg->quantity > CTL_PHASE) return "the quantity held is out of range";
-    if (cfg->actuator > ACT_FREQUENCY) return "the actuator is out of range";
+    if (cfg->quantity > CTL_PHASE) return "quantity out of range";
+    if (cfg->actuator > ACT_FREQUENCY) return "actuator out of range";
     if (cfg->tone >= kMaxTones) return "no such tone (tones 1 to 4)";
-    if (!std::isfinite(cfg->setpoint)) return "the setpoint is not a number";
+    if (!std::isfinite(cfg->setpoint)) return "setpoint is not a number";
     if (!std::isfinite(cfg->kp) || !std::isfinite(cfg->ki)) return "a gain is not a number";
-    if (!(cfg->out_min < cfg->out_max)) return "the minimum must lie below the maximum";
-    if (!(cfg->slew >= 0.0)) return "the slew limit must be 0 or more";
+    if (!(cfg->out_min < cfg->out_max)) return "minimum must be below maximum";
+    if (!(cfg->slew >= 0.0)) return "slew limit must be 0 or more";
     if (cfg->actuator == ACT_AMPLITUDE && (cfg->out_min < 0.0 || cfg->out_max > 1.0))
-        return "the amplitude limits must lie within 0 to 1 FS peak";
+        return "amplitude limits: 0 to 1 FS";
     if (cfg->actuator == ACT_FREQUENCY && !(cfg->out_min > 0.0 && cfg->out_max < 0.5 * c->fs))
-        return "the frequency limits must lie above 0 Hz and below half the sample rate";
+        return "frequency limits: 0 to fs/2";
     return nullptr;
 }
 

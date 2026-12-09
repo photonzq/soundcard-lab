@@ -36,6 +36,22 @@
 
 static std::atomic<int> g_stop{0};
 
+// A command's debug detail for the console: what was requested and what is allowed when it is refused, what was
+// adjusted (clamped to a limit, or replaced by a default) when it is accepted with a change. Appended to a buffer that
+// is printed under the command's own line.
+static void detailf(char* buf, size_t cap, const char* fmt, ...) {
+    const size_t n = std::strlen(buf);
+    if (n + 4 >= cap) return;
+    if (n > 0) {
+        std::strcat(buf, "; ");
+    }
+    const size_t m = std::strlen(buf);
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf + m, cap - m, fmt, ap);
+    va_end(ap);
+}
+
 static void log_status(const char* fmt, ...) {
     SYSTEMTIME st = {};
     GetLocalTime(&st);
@@ -728,6 +744,8 @@ int main(int argc, char** argv) {
                 command_finish(&cmd, r, number, status);
                 continue;
             }
+            char detail[768] = "";
+#define DETAIL(...) detailf(detail, sizeof(detail), __VA_ARGS__)
             switch (r->code) {
             case CMD_PING:
                 r->results[0] = static_cast<double>(host.control.hdr->heartbeat.load(std::memory_order_relaxed));
@@ -736,7 +754,7 @@ int main(int argc, char** argv) {
             case CMD_TONE_SET:
             case CMD_TONE_OFF: {
                 if (r->code == CMD_TONE_SET && fra.worker.joinable()) {
-                    fail(r, &status, 6, "the FRA measurement is using the output");
+                    fail(r, &status, 6, "the FRA sweep is using output");
                     break;
                 }
                 if (rslot < 0) {
@@ -754,10 +772,14 @@ int main(int argc, char** argv) {
                 if (r->code == CMD_TONE_SET) {
                     double f = r->args[0], a = r->args[1];
                     if (!(f > 0.0 && f < 0.5 * rs.rate) || !(a >= 0.0)) {
-                        fail(r, &status, 3, "frequency or amplitude out of range");
+                        DETAIL("requested: tone %u at %g Hz, amplitude %g FS peak; allowed: above 0 and below %g Hz, "
+                               "amplitude 0 or more", r->target, f, a, 0.5 * rs.rate);
+                        fail(r, &status, 3, "freq or amplitude out of range");
                         break;
                     }
                     if (a > limit) {
+                        DETAIL("clipped: tone %u amplitude %g -> %g FS peak (the level limit, %.2f dBFS)", r->target, a,
+                               limit, 20.0 * std::log10(limit));
                         a = limit;
                         text = "held at the level limit";
                     }
@@ -787,18 +809,28 @@ int main(int argc, char** argv) {
                 const uint32_t type = code & 0xFF, slope = (code >> 8) & 0xFF, mode = (code >> 16) & 0xFF;
                 const uint32_t sub = (code >> 24) & 0xFF, negative = (code >> 32) & 1;
                 if (span < 2 || span > max_trace) {
-                    fail(r, &status, 3, "scope span out of range for the trace buffer");
+                    DETAIL("requested: span %g s = %llu frames; allowed: 2 to %llu frames", r->args[0],
+                           static_cast<unsigned long long>(span), static_cast<unsigned long long>(max_trace));
+                    fail(r, &status, 3, "scope span out of range");
                     break;
                 }
                 if (type > TRIG_GENERATOR || slope > SLOPE_EITHER || mode > TRIG_FREE || sub > PULSE_OUTSIDE) {
-                    fail(r, &status, 3, "scope trigger type, slope, mode or condition out of range");
+                    DETAIL("requested: trigger type %u (0 to %u), slope %u (0 to %u), mode %u (0 to %u), condition %u "
+                           "(0 to %u)", type, static_cast<unsigned>(TRIG_GENERATOR), slope,
+                           static_cast<unsigned>(SLOPE_EITHER), mode, static_cast<unsigned>(TRIG_FREE), sub,
+                           static_cast<unsigned>(PULSE_OUTSIDE));
+                    fail(r, &status, 3, "trigger kind out of range");
                     break;
                 }
                 if (static_cast<uint32_t>(r->iargs[1]) >= live.channels) {
-                    fail(r, &status, 3, "trigger channel out of range: not an input channel of the stream");
+                    DETAIL("requested: trigger channel %lld (from 0); the input stream has %u channels",
+                           static_cast<long long>(r->iargs[1]), live.channels);
+                    fail(r, &status, 3, "trigger channel not in input");
                     break;
                 }
                 double pre = r->args[1];
+                if (pre < 0.0 || pre > 1.0)
+                    DETAIL("clipped: trigger position %g -> %g of the span (0 to 1)", pre, pre < 0.0 ? 0.0 : 1.0);
                 pre = pre < 0.0 ? 0.0 : (pre > 1.0 ? 1.0 : pre);
                 s.scope.span = span;
                 s.scope.pre_frames = static_cast<uint64_t>(std::llround(pre * static_cast<double>(span)));
@@ -811,6 +843,7 @@ int main(int argc, char** argv) {
                 tc->slope = static_cast<TriggerSlope>(slope);
                 tc->level = r->args[2];
                 tc->hysteresis = r->args[3] > 0.0 ? r->args[3] : 0.0;
+                if (r->args[3] < 0.0) DETAIL("clipped: hysteresis %g -> 0 FS (0 or more)", r->args[3]);
                 tc->low = r->args[6];
                 tc->high = r->args[7];
                 tc->window_when = static_cast<WindowWhen>(sub & 1);
@@ -825,10 +858,12 @@ int main(int argc, char** argv) {
                     // The trigger phase in 1/65536 of a cycle, as a 64-bit phase: phase16 * 2^48.
                     tc->ref_phase = static_cast<uint64_t>((r->iargs[3] >> 8) & 0xFFFF) << 48;
                     if (!fill_generator_reference(queue, scope.tone, delta, tc, &scope))
-                        text = "scope set; the trigger's tone does not play";
+                        text = "scope set; trigger tone silent";
                 }
                 if (!live_set_scope(&live, &s)) {
-                    fail(r, &status, 3, "scope span or point count out of range for the results mapping");
+                    DETAIL("requested: span %llu frames, %u points; the results mapping limits both",
+                           static_cast<unsigned long long>(s.scope.span), s.max_points);
+                    fail(r, &status, 3, "span or points out of range");
                     break;
                 }
                 scope.set = true;
@@ -859,18 +894,24 @@ int main(int argc, char** argv) {
                 const uint32_t average = r->iargs[2] & 0xFF, scaling = (r->iargs[2] >> 8) & 0xFF;
                 const bool triggered = (r->iargs[2] & (1u << 16)) != 0;
                 if (c.nfft < 16 || c.nfft > kMaxNfft) {
+                    DETAIL("requested: FFT length %u; allowed: 16 to %u", c.nfft, static_cast<unsigned>(kMaxNfft));
                     fail(r, &status, 3, "FFT length out of range");
                     break;
                 }
                 if (!(overlap >= 0.0 && overlap <= 0.875)) {
-                    fail(r, &status, 3, "overlap out of range (0 to 0.875 of a segment)");
+                    DETAIL("requested: overlap %g; allowed: 0 to 0.875", overlap);
+                    fail(r, &status, 3, "overlap out of range");
                     break;
                 }
                 if (window > WIN_BLACKMAN_HARRIS_7 || average > AVG_NONE || scaling > SCALE_DENSITY_DB) {
-                    fail(r, &status, 3, "window, averaging or scaling out of range");
+                    DETAIL("requested: window %u (0 to %u), averaging %u (0 to %u), scaling %u (0 to %u)", window,
+                           static_cast<unsigned>(WIN_BLACKMAN_HARRIS_7), average, static_cast<unsigned>(AVG_NONE),
+                           scaling, static_cast<unsigned>(SCALE_DENSITY_DB));
+                    fail(r, &status, 3, "window/averaging out of range");
                     break;
                 }
                 if (r->iargs[3] < 0) {
+                    DETAIL("requested: averaging count %lld; allowed: 0 or more", static_cast<long long>(r->iargs[3]));
                     fail(r, &status, 3, "averaging count out of range");
                     break;
                 }
@@ -881,7 +922,7 @@ int main(int argc, char** argv) {
                 c.average_count = static_cast<uint32_t>(r->iargs[3]);
                 if (!live_set_spectrum(&live, &c, static_cast<SpectrumScaling>(scaling), frames_of(r->args[1], fs_in),
                                        triggered)) {
-                    fail(r, &status, 3, "FFT length out of range for the results mapping");
+                    fail(r, &status, 3, "FFT length too long for results");
                     break;
                 }
                 r->results[0] = fs_in / c.nfft;
@@ -909,22 +950,24 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (r->iargs[0] < CROSS_OFF || r->iargs[0] > CROSS_REAL) {
-                    fail(r, &status, 3, "cross-spectrum form out of range");
+                    fail(r, &status, 3, "cross form out of range");
                     break;
                 }
                 if (r->iargs[0] != CROSS_OFF &&
                     (r->iargs[1] < 0 || r->iargs[2] < 0 || static_cast<uint32_t>(r->iargs[1]) >= live.channels ||
                      static_cast<uint32_t>(r->iargs[2]) >= live.channels)) {
-                    fail(r, &status, 3, "cross-spectrum channel out of range: not an input channel of the stream");
+                    DETAIL("requested: channels %lld and %lld (from 0); the input stream has %u channels",
+                           static_cast<long long>(r->iargs[1]), static_cast<long long>(r->iargs[2]), live.channels);
+                    fail(r, &status, 3, "cross channel not in input");
                     break;
                 }
                 if (r->iargs[0] != CROSS_OFF && r->iargs[1] == r->iargs[2]) {
-                    fail(r, &status, 3, "cross-spectrum pair out of range: the two channels are the same");
+                    fail(r, &status, 3, "cross pair: the same channel");
                     break;
                 }
                 if (!live_spectrum_cross(&live, static_cast<CrossForm>(r->iargs[0]), static_cast<uint32_t>(r->iargs[1]),
                                          static_cast<uint32_t>(r->iargs[2]))) {
-                    fail(r, &status, 3, "no spectrum set, or no room for a cross-spectrum row in the results mapping");
+                    fail(r, &status, 3, "no spectrum, or no room");
                     break;
                 }
                 reply(r, 0, r->iargs[0] == CROSS_OFF ? "cross-spectrum off" : "cross-spectrum set");
@@ -945,7 +988,7 @@ int main(int argc, char** argv) {
                 break;
             case CMD_SOURCE_SET: {
                 if (fra.worker.joinable()) {
-                    fail(r, &status, 6, "the FRA measurement is using the output");
+                    fail(r, &status, 6, "the FRA sweep is using output");
                     break;
                 }
                 if (rslot < 0) {
@@ -979,6 +1022,8 @@ int main(int argc, char** argv) {
                 q.freq = r->args[0];
                 q.amplitude = r->args[1];
                 q.duty = r->args[2] > 0.0 ? r->args[2] : 0.5;
+                if (q.kind == SRK_WAVE && !(r->args[2] > 0.0))
+                    DETAIL("adjusted: source %u duty %g -> 0.5 (0 or less means the default)", r->target, r->args[2]);
                 q.freq2 = r->args[3];
                 q.length_s = r->args[4];
                 q.fade_s = r->args[5];
@@ -986,6 +1031,8 @@ int main(int argc, char** argv) {
                 q.phase_rad = r->args[7];
                 const char* text = "source set";
                 if (std::fabs(q.amplitude) > limit) {  // peak, rms or value: held at the level limit
+                    DETAIL("clipped: source %u level %g -> %g FS (the level limit, %.2f dBFS)", r->target, q.amplitude,
+                           q.amplitude < 0.0 ? -limit : limit, 20.0 * std::log10(limit));
                     q.amplitude = q.amplitude < 0.0 ? -limit : limit;
                     text = "held at the level limit";
                 }
@@ -998,6 +1045,8 @@ int main(int argc, char** argv) {
                         q.tone_freq[i] = std::strtod(p, &p);
                         q.tone_amp[i] = std::strtod(p, &p);
                         if (q.tone_amp[i] > limit) {
+                            DETAIL("clipped: source %u tone %u (%g Hz) amplitude %g -> %g FS peak (the level limit)",
+                                   r->target, i + 1, q.tone_freq[i], q.tone_amp[i], limit);
                             q.tone_amp[i] = limit;
                             text = "held at the level limit";
                         }
@@ -1007,6 +1056,9 @@ int main(int argc, char** argv) {
                 double info = 0.0;
                 const char* why = "";
                 if (!gen_commands_build(&staging, &q, queue->ramp_frames, &src, &info, &why)) {
+                    DETAIL("requested: source %u kind %u (sub %u), frequency %g Hz, second %g Hz, level %g, length %g s, "
+                           "period %u, order %u, tones %u; half the sample rate is %g Hz", r->target, q.kind, q.sub,
+                           q.freq, q.freq2, q.amplitude, q.length_s, q.period, q.order, q.n_tones, 0.5 * rs.rate);
                     fail(r, &status, 3, why);
                     break;
                 }
@@ -1046,7 +1098,10 @@ int main(int argc, char** argv) {
                     c.burst_period = frames_of(r->args[0], fs_out);
                     c.burst_on = frames_of(r->args[1], fs_out);
                     if (c.burst_period > 0 && (c.burst_on == 0 || c.burst_on > c.burst_period)) {
-                        fail(r, &status, 3, "burst on time out of range: above 0 and at most the period");
+                        DETAIL("requested: source %u bursts of %g s every %g s (%llu of %llu frames)", r->target,
+                               r->args[1], r->args[0], static_cast<unsigned long long>(c.burst_on),
+                               static_cast<unsigned long long>(c.burst_period));
+                        fail(r, &status, 3, "burst on time out of range");
                         break;
                     }
                 }
@@ -1070,7 +1125,7 @@ int main(int argc, char** argv) {
             case CMD_LOCKIN_SET: {
                 const uint32_t j = r->target;
                 if (!live_ready || !live.lockin_on || j >= kMaxDemods) {
-                    fail(r, &status, 1, "no lock-in, or no such demodulator");
+                    fail(r, &status, 1, "no lock-in or no such demod");
                     break;
                 }
                 DemodConfig c;
@@ -1103,10 +1158,18 @@ int main(int argc, char** argv) {
                 if (r->args[3] > 0.0) lockin_set_rate(live_lockin(&live), r->args[3]);
                 double enbw = 0.0, settle = 0.0;
                 if (!lockin_set_demod(live_lockin(&live), j, &c, &enbw, &settle)) {
+                    DETAIL("requested: demodulator %u, input %s, channels A %u and B %u, reference %u (number %u), "
+                           "frequency %g Hz, harmonic %u, poles %u, tau %g s, periods %u, ratio to %d; the input "
+                           "stream has %u channels", j, c.input == LI_DIFFERENCE ? "difference" : "one channel", c.a,
+                           c.b, static_cast<unsigned>(c.ref), ref_number, c.freq, c.harmonic, c.poles, c.tau,
+                           c.sync_periods, c.ratio_to, live_lockin(&live)->channels);
                     fail(r, &status, 3, lockin_demod_problem(live_lockin(&live), j, &c) ? lockin_demod_problem(live_lockin(&live), j, &c)
                                                                          : "demodulator settings out of range");
                     break;
                 }
+                if (r->args[3] > 0.0 && std::fabs(lockin_rate(live_lockin(&live)) - r->args[3]) > 1e-9)
+                    DETAIL("adjusted: output rate %g -> %g Sa/s (the nearest rate that divides the sample rate and "
+                           "is fast enough for the shortest filter)", r->args[3], lockin_rate(live_lockin(&live)));
                 lockin_keep[j] = {true, c, ref_number};
                 lockin_stream_follow(&host, &live, &lockin_stream_rate);
                 live_lockin_snapshot(&live);
@@ -1185,7 +1248,7 @@ int main(int argc, char** argv) {
                     break;
                 }
                 r->results[0] = asked;
-                reply(r, 0, "counters reset at each stream's next packet");
+                reply(r, 0, "counters reset at next packet");
                 break;
             }
             case CMD_LOCKIN_STATS: {  // every demodulator's statistics window, and a new start of the statistics
@@ -1196,10 +1259,22 @@ int main(int argc, char** argv) {
                 const double window = r->args[0];
                 const bool reset = (r->iargs[0] & 1) != 0;
                 if (!(window >= 0.0) || window > 1e6) {
+                    DETAIL("requested: statistics window %g s; allowed: 0 (keep) to 1e6 s", window);
                     fail(r, &status, 2, "statistics window out of range");
                     break;
                 }
                 lockin_set_stats(live_lockin(&live), window, reset);
+                if (window > 0.0) {  // the window in outputs is held to 2 to 2^20 outputs at the bank's rate
+                    const LockinBank* kb = live_lockin(&live);
+                    for (uint32_t j = 0; j < kMaxDemods; ++j) {
+                        if (!kb->d[j].enabled) continue;
+                        const double used = kb->d[j].nw / lockin_rate(kb);
+                        if (std::fabs(used - window) > 0.5 / lockin_rate(kb))
+                            DETAIL("clipped: statistics window %g -> %g s (%u outputs at %g Sa/s; 2 to 1048576 outputs)",
+                                   window, used, kb->d[j].nw, lockin_rate(kb));
+                        break;
+                    }
+                }
                 if (window > 0.0)  // a demodulator set again after a stream reopens keeps the window
                     for (uint32_t j = 0; j < kMaxDemods; ++j) lockin_keep[j].c.stats_window = window;
                 reply(r, 0, reset ? (window > 0.0 ? "statistics window set and started again" : "statistics started again")
@@ -1229,6 +1304,9 @@ int main(int argc, char** argv) {
                     c.phase_offset = r->args[1];
                     c.tau = r->args[2];
                     if (!fast_set(g_fast, j, &c)) {
+                        DETAIL("requested: fast demodulator %u, input %u, reference %u, tone %u, frequency %g Hz, "
+                               "harmonic %u, poles %u, tau %g s, phase %g rad; half the sample rate is %g Hz", j, c.input,
+                               c.ref, c.tone, c.freq, c.harmonic, c.poles, c.tau, c.phase_offset, 0.5 * g_fast->fs);
                         fail(r, &status, 3, fast_problem(g_fast, j, &c) ? fast_problem(g_fast, j, &c) : "fast demodulator settings out of range");
                         break;
                     }
@@ -1257,10 +1335,13 @@ int main(int argc, char** argv) {
                     c.out_max = r->args[4];
                     c.slew = r->args[5];
                     if (rslot < 0) {
-                        fail(r, &status, 1, "no output stream for the controller to act on");
+                        fail(r, &status, 1, "no output stream to act on");
                         break;
                     }
                     if (!ctl_set(g_ctl, &c)) {
+                        DETAIL("requested: fast demodulator %u, quantity %u, actuator %u, tone %u, setpoint %g, kp %g, "
+                               "ki %g, limits %g to %g, slew %g", c.demod, c.quantity, c.actuator, c.tone, c.setpoint,
+                               c.kp, c.ki, c.out_min, c.out_max, c.slew);
                         fail(r, &status, 3, ctl_problem(g_ctl, &c) ? ctl_problem(g_ctl, &c) : "controller settings out of range");
                         break;
                     }
@@ -1285,7 +1366,14 @@ int main(int argc, char** argv) {
                     pc.bandwidth = r->args[1] > 0.0 ? r->args[1] : 1.0;
                     pc.lock_phase_rms = r->args[2] > 0.0 ? r->args[2] : 0.05;
                     pc.min_amplitude = r->args[3] > 0.0 ? r->args[3] : 1e-4;
+                    if (!(r->args[1] > 0.0)) DETAIL("adjusted: PLL loop bandwidth %g -> 1 Hz (the default)", r->args[1]);
+                    if (!(r->args[2] > 0.0)) DETAIL("adjusted: PLL lock limit %g -> 0.05 rad rms (the default)", r->args[2]);
+                    if (!(r->args[3] > 0.0)) DETAIL("adjusted: PLL minimum amplitude %g -> 1e-4 FS rms (the default)",
+                                                    r->args[3]);
                     if (!lockin_set_pll(live_lockin(&live), r->target, &pc)) {
+                        DETAIL("requested: PLL %u on channel %u (from 0), start %g Hz, bandwidth %g Hz; the input stream "
+                               "has %u channels", r->target, pc.channel, pc.f_start, pc.bandwidth,
+                               live_lockin(&live)->channels);
                         fail(r, &status, 3, lockin_pll_problem(live_lockin(&live), r->target, &pc) ? lockin_pll_problem(live_lockin(&live), r->target, &pc)
                                                                                        : "PLL settings out of range");
                         break;
@@ -1298,7 +1386,7 @@ int main(int argc, char** argv) {
             }
             case CMD_INPUT_REOPEN: {
                 if (fra.worker.joinable()) {
-                    fail(r, &status, 6, "cancel the FRA measurement before changing devices");
+                    fail(r, &status, 6, "cancel the FRA sweep first");
                     break;
                 }
                 if (in.slot < 0) {
@@ -1328,7 +1416,7 @@ int main(int argc, char** argv) {
             case CMD_SYSFX_DISABLE:
             case CMD_SYSFX_RESTORE: {
                 if (fra.worker.joinable()) {
-                    fail(r, &status, 6, "cancel the FRA measurement before changing input processing");
+                    fail(r, &status, 6, "cancel the FRA sweep first");
                     break;
                 }
                 if (in.slot < 0 || !journal[0]) {
@@ -1354,7 +1442,7 @@ int main(int argc, char** argv) {
                         sysfx_held = false;
                         sysfx_owner = -1;
                         reopen_input(nullptr, in.share, in.processing, false, err, sizeof(err));
-                        reply(r, 9, "no effect on this device; undone");
+                        reply(r, 9, "no effect on device; undone");
                     } else {
                         reply(r, 0, "enhancements off");
                     }
@@ -1390,7 +1478,7 @@ int main(int argc, char** argv) {
             }
             case CMD_OUTPUT_REOPEN: {
                 if (fra.worker.joinable()) {
-                    fail(r, &status, 6, "cancel the FRA measurement before changing devices");
+                    fail(r, &status, 6, "cancel the FRA sweep first");
                     break;
                 }
                 if (rslot < 0) {
@@ -1434,11 +1522,11 @@ int main(int argc, char** argv) {
                 const auto excitation = swept ? static_cast<uint32_t>(r->args[6]) : 0u;
                 const bool external = excitation == 6;
                 if (!live_ready || (!external && rslot < 0)) {
-                    fail(r, &status, 1, "FRA requires open input and output streams.");
+                    fail(r, &status, 1, "FRA needs input and output");
                     break;
                 }
                 if (fra.worker.joinable()) {
-                    fail(r, &status, 6, "An FRA measurement is already running.");
+                    fail(r, &status, 6, "an FRA sweep is running");
                     break;
                 }
                 bool output_busy = queue && (queue->head.load(std::memory_order_acquire) !=
@@ -1446,7 +1534,7 @@ int main(int argc, char** argv) {
                                    queue->slot_playing.load(std::memory_order_acquire) != 0);
                 for (int owner : tone_owner) output_busy |= owner >= 0;
                 if (output_busy) {
-                    fail(r, &status, 6, "Stop the generator tones and sources before measuring.");
+                    fail(r, &status, 6, "stop tones and sources first");
                     break;
                 }
                 const auto order = r->args[7] >= 10 && r->args[7] <= 17 ? static_cast<uint32_t>(r->args[7]) : 0u;
@@ -1517,7 +1605,16 @@ int main(int argc, char** argv) {
                 log_status("cmd %s (target %u): %s%s%s", command_code_name(r->code), r->target,
                            status == CS_DONE ? "ok" : "error",
                            r->reply[0] ? " - " : "", r->reply);
+                if (detail[0]) {
+                    log_status("  %s", detail);
+                } else if (status != CS_DONE) {  // a refusal without its own detail: the command's raw arguments
+                    log_status("  requested: args %g %g %g %g %g %g %g %g; iargs %lld %lld %lld %lld", r->args[0],
+                               r->args[1], r->args[2], r->args[3], r->args[4], r->args[5], r->args[6], r->args[7],
+                               static_cast<long long>(r->iargs[0]), static_cast<long long>(r->iargs[1]),
+                               static_cast<long long>(r->iargs[2]), static_cast<long long>(r->iargs[3]));
+                }
             }
+#undef DETAIL
             command_finish(&cmd, r, number, status);
         }
         {
