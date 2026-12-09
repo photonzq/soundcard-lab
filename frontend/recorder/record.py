@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from recorder.core import StreamRecorder  # noqa: E402
 from scm_client import layout as L  # noqa: E402
-from scm_client.engine import Engine, EngineGone, _text  # noqa: E402
+from scm_client.engine import Engine, EngineGone, StreamMapping, _text  # noqa: E402
 
 REGISTRY = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "soundcard-recorder"
 KERNEL32 = ctypes.WinDLL("kernel32", use_last_error=True) if os.name == "nt" else None
@@ -53,7 +53,8 @@ def stream_info(slot, s):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--streams", default="input", help="input, output, or both as input,output")
+    ap.add_argument("--streams", default="input",
+                    help="input, output, filtered (the input after the input filter), or several, as input,output")
     ap.add_argument("--seconds", type=float, default=None, help="length; without it, until stopped")
     ap.add_argument("--pre", type=float, default=0.0, help="seconds before now to start from (within the ring)")
     ap.add_argument("--dir", default=str(Path.home() / "soundcard-recordings"))
@@ -95,19 +96,30 @@ def main():
             time.sleep(0.01)
         wanted = [w.strip() for w in a.streams.split(",") if w.strip()]
         for want in wanted:
-            direction = {"input": 0, "output": 1}[want]
+            direction = {"input": 0, "output": 1, "filtered": 0}[want]
             slot = next((i for i in range(int(st["stream_count"])) if int(st["streams"][i]["in_use"]) and
                          int(st["streams"][i]["direction"]) == direction), None)
             if slot is None:
                 print(f"the engine has no {want} stream")
                 return 1
-            s = eng.stream(slot)
+            if want == "filtered":  # the filtered stream beside the input's (interfaces.md, Section 20.2)
+                name_f = _text(st["streams"][slot]["stream_mapping"]).replace("-str-", "-flt-", 1)
+                try:
+                    s = StreamMapping(name_f)
+                except (OSError, ValueError):
+                    print("the engine has no filtered input stream")
+                    return 1
+            else:
+                s = eng.stream(slot)
             w = s.write_count()
             slack = s.capacity - s.largest_write - s.rate // 10  # keep a tenth of a second of margin
             pre = min(int(round(a.pre * s.rate)), max(0, slack), w)
             first = w - pre
             stop = first + int(round(a.seconds * s.rate)) if a.seconds is not None else None
             info = stream_info(slot, st["streams"][slot])
+            if want == "filtered":
+                info["stream_mapping"] = s.name
+                info["filtered"] = True
             info["pre_seconds"] = pre / s.rate
             recs.append((slot, StreamRecorder(s, folder / f"{name}_{want}", first, stop, a.queue_seconds, info)))
         for _, r in recs:

@@ -95,7 +95,8 @@ BLK_SESSION_START = 1 << 5
 BLK_POSITION_CORRECTED = 1 << 6
 BLK_REPEAT_DROPPED = 1 << 7
 BLK_TIME_MISMATCH = 1 << 8
-BREAK_FLAGS = BLK_DISCONTINUITY | BLK_GAP | BLK_SESSION_START | BLK_SILENT
+BLK_FILTER_BREAK = 1 << 9  # filtered stream only: the input filter changed or settled (interfaces.md, Section 20.2)
+BREAK_FLAGS = BLK_DISCONTINUITY | BLK_GAP | BLK_SESSION_START | BLK_SILENT | BLK_FILTER_BREAK
 
 ENGINE_DIRECTORY = _struct([
     ("magic", "S8", 0), ("layout_version", "<u4", 8), ("engine_pid", "<u4", 12),
@@ -148,6 +149,14 @@ RESULT_SEQ = 0
 RES_SCOPE, RES_SPECTRUM, RES_RESPONSE = 1, 2, 3
 RESF_MINMAX, RESF_TRIGGERED, RESF_BREAK, RESF_COMPLETE = 1 << 0, 1 << 1, 1 << 2, 1 << 3
 RESF_STOPPED, RESF_CROSS, RESF_HELD = 1 << 4, 1 << 5, 1 << 6
+RESF_FILTERED = 1 << 7  # computed from the filtered input (interfaces.md, Section 20.4)
+# The input filter (interfaces.md, Section 20): codes, the result kind of slot "filter" and its columns.
+CMD_FILTER_LOAD, CMD_FILTER_APPLY, CMD_FILTER_OFF = 90, 91, 92
+RES_FILTER = 7
+FILTER_COLUMNS = 89
+FC_FLAGS, FC_SECTIONS, FC_TAPS, FC_SIGMA, FC_START, FC_SETTLED, FC_GENERATION, FC_SETTLE_S, FC_PARALLEL, FC_SOS = \
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+FRA_FILTERED_BIT = 1 << 16  # code 70/73, iargs[1]: measure on the filtered input
 WINDOW_CODES = {"rect": 0, "hann": 1, "blackmanharris": 2, "flattop": 3, "blackmanharris7": 4}
 AVERAGE_CODES = {"linear": 0, "exponential": 1, "peak": 2, "none": 3}
 CROSS_CODES = {"off": 0, "magnitude": 1, "real": 2}

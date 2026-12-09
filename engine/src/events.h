@@ -30,6 +30,8 @@ enum EventCode : uint32_t {
                              // disagreement in frames, arg1: its frames
     EV_EFFECTS_CHANGED = 18, // capture: Windows' effects on a shared-mode input changed; arg0: effect bits on,
                              // arg1: of those, the bits the stream may not switch off
+    EV_FILTER_CHANGE = 19,   // capture: the input filter changed (input_filter.h); index: where it started, arg0:
+                             // the change's generation, arg1: frames until it has settled
 };
 
 struct EventRecord {

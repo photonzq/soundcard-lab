@@ -99,6 +99,31 @@ int host_open_capture(EngineHost* h, const StreamSizing* s, char* err, size_t er
         return -1;
     }
     sl->ingest.stream_id = static_cast<uint32_t>(slot);
+    // The filtered stream (input_filter.h): the raw stream's size, generation and rate, under the name with -flt-.
+    sl->has_filter = false;
+    {
+        const uint32_t generation = h->state.streams[slot].generation;
+        char fname[96];
+        std::snprintf(fname, sizeof(fname), "%s-flt-%u-%llu-%u", kNamePrefix, h->pid,
+                      static_cast<unsigned long long>(h->start_utc_100ns), generation);
+        const uint64_t cap = sl->views.ring.capacity, blocks = sl->views.blocks.capacity;
+        const uint64_t K = sl->views.hdr->largest_write_frames;
+        StreamLayout FL = stream_layout(cap, s->channels, blocks);
+        char ferr[128];
+        std::memset(&sl->fmap, 0, sizeof(sl->fmap));
+        if (shm_create(&sl->fmap, fname, FL.total_bytes, ferr, sizeof(ferr))) {
+            if (stream_init(sl->fmap.base, sl->fmap.bytes, generation, s->sample_rate, s->channels, cap, K, blocks,
+                            &sl->fviews) &&
+                filter_init(&sl->filter, &sl->fviews, s->channels, static_cast<double>(s->sample_rate), K,
+                            &h->control.events, static_cast<uint32_t>(slot))) {
+                sl->has_filter = true;
+                sl->ingest.filter = &sl->filter;
+            } else {
+                shm_close(&sl->fmap);
+            }
+        }
+        if (!sl->has_filter) std::printf("the filtered stream could not be set up; the input is not filtered\n");
+    }
     ingest_set_policy(&sl->ingest, static_cast<uint64_t>(s->position_tolerance_seconds * s->sample_rate + 0.5),
                       s->drop_repeats);
     ingest_set_time_tolerance(&sl->ingest, static_cast<uint64_t>(s->time_tolerance_seconds * s->sample_rate + 0.5));
@@ -125,8 +150,16 @@ int host_open_render(EngineHost* h, const StreamSizing* s, Generator* gen, char*
 void host_close_stream(EngineHost* h, int slot) {
     if (slot < 0 || static_cast<uint32_t>(slot) >= kMaxStreams || !h->slots[slot].open) return;
     StreamSlot* sl = &h->slots[slot];
-    if (sl->direction == DIR_CAPTURE) ingest_free(&sl->ingest);
-    else output_free(&sl->output);
+    if (sl->direction == DIR_CAPTURE) {
+        ingest_free(&sl->ingest);
+        if (sl->has_filter) {
+            filter_free(&sl->filter);
+            shm_close(&sl->fmap);
+            sl->has_filter = false;
+        }
+    } else {
+        output_free(&sl->output);
+    }
     shm_close(&sl->map);
     sl->open = false;
     std::memset(&h->state.streams[slot], 0, sizeof(StreamStatus));

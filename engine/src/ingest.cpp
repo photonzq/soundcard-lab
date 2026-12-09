@@ -1,5 +1,7 @@
 #include "ingest.h"
 
+#include "input_filter.h"
+
 #include "feedback.h"
 
 #include <cstdlib>
@@ -9,6 +11,7 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
                  uint32_t sample_rate, uint64_t largest_write, uint64_t gap_max) {
     in->ring = ring;
     in->fast = nullptr;
+    in->filter = nullptr;
     in->blocks = blocks;
     in->events = events;
     in->stream_id = 0;
@@ -134,8 +137,8 @@ static void apply_counter_reset(Ingest* in) {
     c->reset_done.store(rq, std::memory_order_release);
 }
 
-int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device_position, uint64_t qpc_100ns,
-                  uint32_t flags) {
+static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uint64_t device_position,
+                              uint64_t qpc_100ns, uint32_t flags) {
     apply_counter_reset(in);
     uint64_t w = ring_write_count(in->ring);
     if (is_repeat(in, data, frames, qpc_100ns, flags)) {
@@ -201,7 +204,8 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
     uint64_t gap = static_cast<uint64_t>(g);
 
     // Refuse the whole packet, gap included, if the lossless reader has not made room for it.
-    if (gap + frames > ring_space(in->ring)) {
+    if (gap + frames > ring_space(in->ring) ||
+        (in->filter != nullptr && gap + frames > ring_space(&in->filter->out->ring))) {
         bump(&in->counters.refused_packets);
         if (!in->refusal_pending)
             event_write(in->events, in->stream_id, EV_REFUSED, w, qpc_100ns, in->session, device_position, frames, nullptr);
@@ -259,4 +263,15 @@ int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device
     }
     if (in->fast != nullptr) fast_feed(in->fast, in->ring, ring_write_count(in->ring));  // feedback (feedback.h)
     return INGEST_WRITTEN;
+}
+
+int ingest_packet(Ingest* in, const void* data, uint32_t frames, uint64_t device_position, uint64_t qpc_100ns,
+                  uint32_t flags) {
+    const uint64_t rec_from = in->blocks->count->load(std::memory_order_relaxed);
+    const int result = ingest_packet_core(in, data, frames, device_position, qpc_100ns, flags);
+    if (in->filter != nullptr) {  // the input filter (input_filter.h): the records and frames just written
+        const uint64_t rec_to = in->blocks->count->load(std::memory_order_relaxed);
+        if (rec_to != rec_from) filter_feed(in->filter, in->ring, in->blocks, rec_from, rec_to);
+    }
+    return result;
 }

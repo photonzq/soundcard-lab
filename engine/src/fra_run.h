@@ -37,6 +37,7 @@ struct FraRun {
     uint64_t id = 0;
     uint32_t total = 0;
     uint32_t output_mask = 0;  // the excitation's outputs: clipping is judged on these channels only
+    bool filtered_input = false;  // measured on the filtered input stream (input_filter.h): the result is flagged
     const char* message = "";
     FraResultInfo info = {};
     ImpulseResultInfo impulse_info = {};

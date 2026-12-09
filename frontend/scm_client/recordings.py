@@ -29,7 +29,7 @@ from scm_client import datafiles as DF
 FRONTEND = Path(__file__).resolve().parents[1]
 RECORD_PY = FRONTEND / "recorder" / "record.py"
 DEFAULT_DIR = Path.home() / "soundcard-recordings"
-STREAMS = ("input", "output", "input,output")
+STREAMS = ("input", "output", "input,output", "filtered", "filtered,output", "input,filtered")
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")  # a recording's name: no folder separators, no spaces
 FINISHED_SHOWN = 12  # the newest finished sidecars listed
 START_WAIT_S = 4.0  # how long a start may take before the recorder must have registered or exited

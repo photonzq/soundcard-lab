@@ -18,10 +18,12 @@ enum BlockFlags : uint32_t {
     BLK_REPEAT_DROPPED = 1u << 7,   // engine: a repeat of the previous packet was dropped (frames = 0)
     BLK_TIME_MISMATCH = 1u << 8,    // engine: a packet whose position advance the clock cannot support was
                                     // dropped (frames = 0); the frames the device lost follow as a gap
+    BLK_FILTER_BREAK = 1u << 9,     // filtered stream only: the input filter changed, or settled after a change
+                                    // (input_filter.h); readers start again here
 };
 
 // Flags after which a reader must not join data across the record's start (phase and averages start again).
-constexpr uint32_t kBreakFlags = BLK_DISCONTINUITY | BLK_GAP | BLK_SESSION_START | BLK_SILENT;
+constexpr uint32_t kBreakFlags = BLK_DISCONTINUITY | BLK_GAP | BLK_SESSION_START | BLK_SILENT | BLK_FILTER_BREAK;
 
 struct BlockRecord {
     uint64_t first_index;      // engine index of the first frame (Eq. 3)

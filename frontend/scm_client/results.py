@@ -68,8 +68,9 @@ class ResultsMapping:
             raw = bytes(self.map.copy(off, L.RESULT_BUFFER_HEADER_BYTES))
             hdr = np.frombuffer(raw, dtype=L.RESULT_BUFFER)[0].copy()
             ch, pts = int(hdr["channels"]), int(hdr["points"])
-            # A lock-in result (kind 4) holds 64-bit values; max_points counts 32-bit units (Section 16.3).
-            wide = int(hdr["kind"]) == 4
+            # A lock-in result (kind 4) and a filter result (kind 7) hold 64-bit values; max_points counts 32-bit
+            # units (Sections 16.3 and 20.3).
+            wide = int(hdr["kind"]) in (4, 7)
             n = min(ch * pts, cap // 2 if wide else cap)
             vals = np.frombuffer(self.map.copy(off + L.RESULT_BUFFER_HEADER_BYTES, (8 if wide else 4) * n),
                                  dtype="<f8" if wide else "<f4")

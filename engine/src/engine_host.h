@@ -13,6 +13,7 @@
 
 #include "generator.h"
 #include "ingest.h"
+#include "input_filter.h"
 #include "output.h"
 #include "shm_layout.h"
 #include "shm_win.h"
@@ -26,6 +27,12 @@ struct StreamSlot {
     StreamViews views;
     Ingest ingest;  // capture slot
     Output output;  // render slot
+    // Capture slot: the filtered stream (input_filter.h), a mapping of the same size beside the raw one, named
+    // <prefix>-flt-<pid>-<start>-<generation> with the raw stream's generation; written by the capture thread.
+    bool has_filter;
+    SharedMapping fmap;
+    StreamViews fviews;
+    InputFilter filter;
     // Measured sample rate: the first timed record of the current session.
     uint64_t rate_session;
     uint64_t rate_first_position;

@@ -81,5 +81,5 @@ saved framework_filter_page
   3.441e-08 (-149.3 dB)
 == cost: biquad updates per second for 8 sections, 2 channels at 192 kHz
   3.072e+06 per second
-  scipy.signal.sosfilt (64-bit, direct form II transposed), 8 sections, 2 channels, 1 s at 192 kHz: best 5.81 ms, 1.89 ns per section update
+  scipy.signal.sosfilt (64-bit, direct form II transposed), 8 sections, 2 channels, 1 s at 192 kHz: best 7.63 ms, 2.48 ns per section update
 total problems: 0

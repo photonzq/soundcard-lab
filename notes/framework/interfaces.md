@@ -2368,80 +2368,100 @@ empties the traces; Save CSV writes every value as a file from the browser, one 
 with the panels in local storage, the values are not. With nothing stored, the plot shows the rms value and
 $L_\mathrm{AF}$ of channel 1.
 
-## 20. The input filter (proposed, not built)
+## 20. The input filter
 
-A high-pass and a low-pass filter in the engine, ahead of the measurements, with a page of its own. The reasons, the
-design and the decisions still open are in `framework_plan.md`, Section 27, and its Table 52; the formats below follow
-the proposal there and change with the user's decisions. Nothing here is built yet.
+A high-pass and a low-pass that the engine applies in software to the input ahead of the measurements, set on a page of
+their own. The reasons and the design are in `framework_plan.md`, Section 27. The gateway designs every filter with
+SciPy (`frontend/scm_client/input_filter.py`) and loads it into the engine as second-order sections in 64-bit float; the
+engine checks that they are finite and stable and runs them (`engine/src/input_filter.h`). The lock-in, its PLL, the
+fast demodulators and the controller always read the unfiltered input.
 
 ### 20.1 Commands
 
-These codes extend the table of Section 5. The target is the capture stream slot, as for codes 30 to 38.
+These codes extend the table of Section 5. The target is the capture stream slot, as for codes 30 to 38. A filter is
+staged section by section under a load number, then applied.
 
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
-| 90 | `FILTER_SET` | capture stream slot | `args[0]` high-pass corner (Hz, the −3 dB point), `args[1]` low-pass corner (Hz); `iargs[0]` high-pass type + 256 × order, 0 for off (type 1 Butterworth, 2 Bessel normalised to −3 dB at the corner; order 1 to 8), `iargs[1]` the same for the low-pass, `iargs[2]` channel mask (bit $k$ for channel $k$; 0 for every channel), `iargs[3]` bit 0: preview only | `results[0]`: input index at which the filter starts ($-1$ for a preview), `results[1]`: index at which it has settled (plan, Eq. 66), `results[2]`: noise bandwidth of the cascade (Hz), `results[3]`: settling time (s) | Designs both sides by the prewarped bilinear transform in 64-bit float and publishes their sections in the filter slot (Section 20.3). Unless a preview, the capture thread takes them at its next packet, starting from the steady state of the first frame, and the filtered ring gets a break there. Refused (`result_code` 3, the reason in `reply`) for an unknown type, an order outside 1 to 8, a corner outside the limits (plan, Section 27.4), or a low-pass corner not above the high-pass corner |
-| 91 | `FILTER_OFF` | capture stream slot | `iargs[2]` channel mask (0: every channel) | `results[0]`: input index of the break | Both sides off on those channels; from the break on, the filtered ring copies their raw frames |
+| 90 | `FILTER_LOAD` | capture stream slot | `args[0]` to `args[4]`: $b_0, b_1, b_2, a_1, a_2$ of one section ($a_0 = 1$); `iargs[0]`: the section's number, 0 to 15; `iargs[1]`: the load number | `results[0]`: sections staged under this load number | Stages one section. A new load number starts the staging afresh |
+| 91 | `FILTER_APPLY` | capture stream slot | `args[0]`: the sample rate the sections were designed for (Hz); `args[1]`: the Gaussian FIR's width in samples, 0 for none; `iargs[0]`: the number of sections, 0 to 16, numbered from 0; `iargs[1]`: their load number; `iargs[2]`: channel mask (bit $k$ for channel $k$; 0 for every channel); `iargs[3]`: how many of the last sections form the parallel group | `results[0]`: the change's generation; `results[1]`: the input index at which it started ($-1$ if the input took no packet within 0.3 s; it starts at the next one); `results[2]`: its settling time (s); `results[3]`: the largest pole modulus | The staged sections become the filter of the channels named: the first ones chained, the parallel group summed after them, then the FIR, whose taps the engine makes from its width ($e^{-k^2/2\sigma^2}$ for $\lvert k\rvert \le \lceil 4\sigma \rceil$, at most 255 taps, normalised to a sum of 1). The capture thread takes them at its next packet, starting from the steady state of the first frame. Refused (`result_code` 3, the reason in `reply`) for another sample rate, a section not staged under the load number, a section not finite or not stable, a FIR of more than 255 taps; `result_code` 6 if the previous change was not taken within 0.2 s |
+| 92 | `FILTER_OFF` | capture stream slot | `iargs[2]`: channel mask (0: every channel) | as for 91 | No filter on those channels: from the change on, the filtered stream copies their frames |
+
+After a reopen of the input at the same sample rate the engine applies the filter again by itself; at another rate it
+switches it off and sets flag bit 2 in the filter slot, and the gateway designs it again for the new rate and loads
+it.
 
 ### 20.2 The filtered stream
 
-The engine creates the filtered stream mapping when it opens an input, under a fresh name like the lock-in stream's
-(Section 16.2), with the layout of Section 2: the capture stream's `sample_rate`, `channels` and ring capacity, and
-interleaved 32-bit float samples. Filtered frame $n$ is capture frame $n$ after the filter, so the indices, the offset
-$\Delta$ between output and input and every result's `first_index` mean the same in both. The capture thread writes each
-packet's filtered frames right after ingest has written the raw ones. The block records repeat the capture stream's, and
-one more, marked `SESSION_START`, opens each change of the filter (code 90 or 91). With both sides off on every channel
-the ring holds a copy of the raw frames. Readers use the same reader as for a capture stream, and the recorder can
-record it like one. The lock-in, its PLL, the fast demodulators and the controller read the capture stream, never this
-one (plan, Section 27.6). The state record gains the field `filtered_mapping`, the name, which raises the layout
-version.
+The engine creates the filtered stream mapping with each capture stream, under the capture stream's name with `-str-`
+replaced by `-flt-` (`Local\scm-flt-<pid>-<start>-<generation>`), with the layout of Section 2: the capture stream's
+`generation`, `sample_rate`, `channels` and ring capacity, and interleaved 32-bit float samples. Filtered frame $n$ is
+capture frame $n$ after the filter, so the indices, the offset $\Delta$ between output and input and every result's
+`first_index` mean the same in both. The capture thread writes each packet's filtered frames right after the raw ones.
+The block records copy the capture stream's and add the flag `BLK_FILTER_BREAK` (bit 9, a break for every reader,
+Table 6 of the plan) on the first record of each change and on the first record at or after the change's settled index,
+where the slowest pole has decayed by 80 dB. At a break of the capture stream (a gap, a new session, a discontinuity,
+silence) the filter starts again from the steady state of the next frame; the zeros of a gap are copied as zeros.
+Without a filter on a channel its frames are copied unchanged, so the filtered stream is always complete. A packet that
+does not fit the filtered ring, while a lossless reader holds it, is refused like one that does not fit the capture
+ring. Readers use the same reader as for a capture stream, and the recorder records it on request (Section 20.5).
 
 ### 20.3 The filter slot
 
-The results mapping (Section 10) gets a seventh slot, `filter` (slot 6), of kind 7. It is the one slot whose values
-are 64-bit floats, so `buffer_bytes` is 256 plus 8 × `max_channels` × `max_points`: rounded to 32 bits, the
-coefficients would lose the precision that low corners need (plan, Section 27.4). `max_channels` is the stream's
-channel count and `max_points` 112. `first_index` is the index at which the applied filter started, `sample_rate`
-the stream's rate. The engine publishes a result after every accepted code 90 or 91, previews included. Each
-channel's row:
+The results mapping (Section 10) has a seventh slot, `filter` (slot 6), of kind 7. Like the lock-in's (Section 16.3),
+its values are 64-bit floats, `points` counting them per row and `max_points` counting 32-bit units (178);
+`max_channels` is the stream's channel count. Bytes 160 to 223 of its buffer header hold the filtered stream's mapping
+name. `first_index` is the input index of the latest change, `end_index` where it settled (0 before), `sample_rate` the
+stream's rate. The engine publishes a result after every accepted code 91 or 92, after a reopen, and when the capture
+thread reports a change started or settled. Each channel's row of 89 values:
 
 | Columns | Content |
 |---|---|
-| 0 | Flags: bit 0 high-pass on, bit 1 low-pass on, bit 2 the preview differs from the applied filter |
-| 1 to 3 | High-pass type, order and corner (Hz) of the applied filter |
-| 4 to 6 | Low-pass type, order and corner (Hz) of the applied filter |
-| 7, 8 | Sections in use, applied and previewed (0 to 8 each) |
-| 9, 10 | Input index at which the applied filter started, and at which it has settled |
-| 11, 12 | Noise bandwidth (Hz) and settling time (s) of the applied filter |
-| 13 | Generation: the number of applied changes since the input opened |
-| 14 to 15 | 0 |
-| 16 to 63 | The applied sections, 8 rows of $b_0, b_1, b_2, 1, a_1, a_2$ (SciPy's `sos` order), unused rows 0 |
-| 64 to 111 | The previewed sections, in the same order |
+| 0 | Flags: bit 0 a filter is set, bit 1 the latest change has settled, bit 2 the filter was set for another sample rate and is off |
+| 1 | Sections, the parallel group included |
+| 2 | FIR taps |
+| 3 | The FIR's width in samples |
+| 4, 5 | Input index at which the latest change started, and at which it settled ($-1$ before) |
+| 6 | Generation of the change that set this channel |
+| 7 | Settling time of that change (s) |
+| 8 | How many of the last sections form the parallel group |
+| 9 to 88 | 16 rows of $b_0, b_1, b_2, a_1, a_2$, unused rows 0 |
 
-### 20.4 Marks in the other results
+### 20.4 Marks in the other results, and the FRA
 
-A scope or spectrum result computed from the filtered ring sets bit 7 of its `flags` (Section 10), so that the
-gateway reads the frames of the waveform measurements (Section 18) from the ring the trace came from, and the page
-marks the plot "filtered". Each applied change writes an event into the event ring, as the generator's changes do
-(Section 15.1), with the channel mask and both sides' settings, so that a recording of the raw ring carries what the
-live readers saw.
+A scope, spectrum or meters result computed from the filtered input while a filter is set has bit 7 of its `flags` set
+(`RESF_FILTERED`). The engine writes the event `EV_FILTER_CHANGE` (19) at each change: `index` where it started, `arg0`
+its generation, `arg1` the frames until it has settled, so that a recording carries what the readers saw. The FRA reads
+the filtered stream when bit 16 of `iargs[1]` of code 70 or 73 is set; its result then has `RESF_FILTERED` set. The
+gateway divides such a result by the filter's known response: $H_1$ and $H_2$ by
+$H_\mathrm{response}/H_\mathrm{reference}$ ($H_\mathrm{reference} = 1$ against the generator), the levels of the second
+to fourth harmonics relative to the fundamental by $\lvert H(f)\rvert/\lvert H(kf)\rvert$; THD+N stays as measured,
+since its harmonics are not kept apart.
 
-### 20.5 The gateway and the page
+### 20.5 The gateway and the pages
 
-**Page to gateway**: a message of type `filter` with `action` `set`, `preview` or `off`, and the fields
-`highpass` and `lowpass` (each `on`, `type` (`butterworth` or `bessel`), `order`, `corner_hz`) and `channels` (a
-list of input channels, or absent for every channel); codes 90 and 91. A page sends `preview` at most ten times a
-second while a cursor is dragged.
+**Page to gateway**: a message of type `filter` with `action` `preview`, `apply` or `off`, the fields `highpass` and
+`lowpass` (each `on`, `type`, `order`, `corner_hz`; types `butterworth`, `bessel`, `bessel_step` (low-pass only) and
+`gaussian` (low-pass only)), `channels` (a list of input channels, or absent for every channel) and `time` (false
+leaves out the time responses). A preview is designed by the gateway alone and answered to that page; while one is
+computed, a newer request from the same page replaces the waiting one. `apply` designs and loads the filter (codes 90
+and 91), `off` sends code 92. The FRA page's start message has `filtered` (true: measure on the filtered input).
 
-**Gateway to page**: the state message's field `filter`, from the filter slot: per channel `applied` and `preview` (the
-settings and the sections), `start_index`, `settled_index`, `enbw_hz`, `settle_s`, `generation`, and `message`, the
-engine's reply to the last request. The page computes the frequency response and the impulse and step responses from the
-sections itself.
+**Gateway to page**: the state message's field `filter`: `active`, `summary`, `channels` (per channel `summary` and
+`cfg`), `fs` (the rate of the applied design), `message` (the last reply), `engine` (per channel, from the filter slot:
+`set`, `settled`, `other_rate`, `start`, `settled_index`, `settle_s`, `sections`, `parallel`, `taps`), `mapping` (the
+filtered stream's name), `fra_filtered`, `types`, `side_types`, `presets`, `preset_settings` and `limits`. And the
+message `filter_view`, to the page that asked or, after an apply or off, to every page that shows the `filter` view:
+`fs`, `channel`, `applied` and `preview`, each with `cfg`, `summary`, (preview) `problems` and `plots`: `f`, `mag_db`,
+`phase_deg` (unwrapped, within $\pm 180°$ at the passband reference `f_ref`), `group_delay_s`, `enbw_hz`, `settle_s`,
+`gain_at_corner_db`, `impulse_t_s` and `impulse_per_s` ($h[n] f_s$), `step_t_s` and `step`, `time_frames`, and for a
+low-pass `lowpass_overshoot_pct` and `lowpass_rise_s` (of the low-pass alone). The FRA result message has `filtered`.
 
-**The page** is `/filters`, served from `frontend/web/filters.html` and `filters.js`, with the shared header
-(Section 8.3). The main page's Input panel gains a button "Filters…" that opens it in the window named
-`scm-filters`, and a summary of the filter in force. Whether the header's links list the page too is one of the
-plan's open decisions.
+**The pages**: `/filters` is `frontend/web/filters.html` and `filters.js`, with the shared header (Section 8.3), whose
+links now include it. The main page's Input panel has a button Filters… that opens it in the window named
+`scm-filters`, and a line with the filter in force; the scope, spectrum and spectrogram show "filtered" in their heads
+while a filter is set. The lock-in page states that the lock-in reads the unfiltered input. The Record panel offers
+the filtered input (`--streams filtered`, `filtered,output`, `input,filtered` of `record.py`).
 
 ## References
 

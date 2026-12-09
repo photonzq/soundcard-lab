@@ -66,7 +66,8 @@ add_library(engine_core STATIC
     src/pll.cpp
     src/lockin.cpp
     src/feedback.cpp
-    src/meters.cpp)
+    src/meters.cpp
+    src/input_filter.cpp)
 target_include_directories(engine_core PUBLIC src)
 # pocketfft (BSD-3), vendored at a fixed upstream commit; see third_party/pocketfft/README.md.
 target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)

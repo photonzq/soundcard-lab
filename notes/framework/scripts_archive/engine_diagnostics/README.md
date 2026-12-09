@@ -13,6 +13,7 @@ cmake --build --preset msvc-release --target diagnostics
 | `command_checks` | Checks the command protocol and render-time generator changes |
 | `dsp_checks` | Checks spectrum, triggering, frequency response and lock-in calculations |
 | `meters_checks` | Checks the meter bank: weighting filters, levels, time weighting, Leq, holds and breaks |
+| `filter_feed_tool` | Runs the engine's ingest with its input filter on packets from a script and an input file, and writes the filtered ring and its block records, for `input_filter_check.py` |
 | `layout_dump` | Prints the compiled shared-memory layouts for client checks |
 | `device_lister` | Lists WASAPI endpoints and probes their supported formats and buffers |
 | `sysfx_tool` | Inspects and changes audio enhancements when explicitly requested |
@@ -20,5 +21,7 @@ cmake --build --preset msvc-release --target diagnostics
 | `loopback_probe` | Measures offset and stepped response between render and capture endpoints |
 
 Executables are written beside the engine on Windows. The `linux-tsan` preset can build the portable checks.
-Run `welch_reference_check.py` on a local recording from `fft_demo --out DIR --raw` to compare its spectrum with
+Run `input_filter_check.py <path to filter_feed_tool.exe>` to compare the engine's input filter with SciPy (19
+checks: pass-through, the audio band before and after a gap, the steady-state start, the Gaussian FIR, a parallel
+group, the breaks). Run `welch_reference_check.py` on a local recording from `fft_demo --out DIR --raw` to compare its spectrum with
 SciPy's. Keep diagnostic outputs in a local folder.
