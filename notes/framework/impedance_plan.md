@@ -333,6 +333,23 @@ whatever the channels' gain ratio, the inputs' impedance, the leads, the strays 
 as they were during the calibration. For a device near the open's reading or near the short's, Eq. (5) divides small
 differences, so the flags of Section 7 mark it.
 
+**Three resistances, kept apart.** The calibration involves three impedances that are easy to confuse:
+
+- **$R$, the reference resistor:** the resistor built into the fixture, in series with the device. The user enters its
+  value, nominal or measured, as a resistance alone, with a parallel capacitance or with a series inductance (Section
+  8.2). It is used as such only when the load step is skipped.
+- **$Z_\mathrm{std}$, the load standard:** a separate part of known impedance, clipped on in place of the device during
+  the load step only. The user enters its value the same way, as $R_\mathrm{std}$ alone, with a parallel $C_p$ or with a
+  series $L_s$ (Eq. 30); its accuracy sets the scale of every result.
+- **$R'$, the effective reference:** neither of these, and never entered. It is the impedance the fixture really
+  presents where $R$ sits: $R$ with its own reactance and the lead to the high clip in the series mode, $R$ in parallel
+  with input 2 and its cable in the shunt mode. The load step solves for it from the reading of $Z_\mathrm{std}$
+  (Eqs. 8 and 11). With $R$ known well and short leads it is close to $R$ in the series mode; in the shunt mode it is
+  smaller than $R$ by input 2's loading, 17 % at $R = 10$ kΩ on the line input (Eq. 15).
+
+In Eqs. (5), (8) and (11), $R_\mathrm{std}$ and $Z_\mathrm{std}$ stand for the standard's complex impedance; the algebra does
+not need it to be real.
+
 **Step 1, the thru: both probes on one node.** With input 2's probe clipped to input 1's (the output terminal), both
 read the same voltage, and the measured ratio is the channels' gain ratio $g$, in gain and phase, with the crosstalk
 $k$ from input 1 into input 2 included:
@@ -414,9 +431,9 @@ and together they give the device's impedance exactly by Eq. (9) or (12).*
 **The check.** `scripts_archive/impedance_calibration_check.py` simulates both modes with every element of Figure 6 at
 random values (a gain and phase mismatch, crosstalk, input 2 as a resistance with a capacitance, a stray across the
 clips, a lead resistance with inductance, a reference with a parasitic capacitance), over 200 random fixtures and
-devices from 0.1 Ω to 1 MΩ and 20 Hz to 20 kHz each. The thru with Eqs. (8) and (9) in the series mode, and Eqs. (11)
-and (12) in the shunt mode, give the device back to a relative error of $5 \times 10^{-12}$ at most; Eq. (5) on the raw
-ratio, without the thru, does the same. At 1 kHz without crosstalk, each step returns its parameter of Table 2 to
+devices from 0.1 Ω to 1 MΩ and 20 Hz to 20 kHz each, the load standard a resistance alone, with a parallel capacitance
+or with a series inductance. The thru with Eqs. (8) and (9) in the series mode, and Eqs. (11) and (12) in the shunt mode,
+give the device back to a relative error below $10^{-11}$; Eq. (5) on the raw ratio, without the thru, does the same. At 1 kHz without crosstalk, each step returns its parameter of Table 2 to
 $10^{-9}$, and LIMP's open-only formula [A8, p. 29] returns the device exactly when its assumptions hold.
 
 ### 5.5 Which steps each mode needs
@@ -769,7 +786,7 @@ or $Y_p$ to the open and $Z_L$ to the short.
 | Thru | $H_\mathrm{thru} = 1$ | $H_\mathrm{thru} = 1$ | With the load used the gain ratio is absorbed into the standards (Section 5.5), and the parameters they report are marked "not physical"; without the load, the mismatch (0.1 dB typical [IF3, p. 6]) is a scale error, amplified by $(R+Z)/R$ in the series mode (Eq. 22) and by $(R+Z)/Z$ in the shunt mode (Eq. 23) |
 | Open | $Y_\mathrm{sh} = 1/R_\mathrm{in2}$, the stated resistance of input 2's type (LIMP's practice) | $Y_p = 0$ | Series: input 2's capacitance and the stray stay, about $\lvert Z\rvert\,\omega C$ (Eq. 13). Shunt: the stray stays, about $\lvert Z\rvert\,\omega C_p$ (Eq. 14) |
 | Short | $Z_L = 0$ | $Z_L = 0$ | Series: the return lead adds in full, the largest error left at a few ohms. Shunt: usually negligible |
-| Load | $R' = R$, as entered | $R' = R \parallel R_\mathrm{in2}$, with the stated resistance (LIMP's practice) | Series: $R$'s tolerance and lead scale every result. Shunt: input 2's cable capacitance $C$ stays, a phase of about $\omega R C$ (Eq. 15) |
+| Load | $R' = R$, as entered with its $C$ or $L$ | $R' = R \parallel R_\mathrm{in2}$, with $R$ as entered and the stated resistance (LIMP's practice) | Series: $R$'s tolerance and lead scale every result. Shunt: input 2's cable capacitance $C$ stays, a phase of about $\omega R C$ (Eq. 15) |
 
 The flags of Section 7 follow the same choice: with the open skipped in the series mode, the input-loading flag uses the
 stated $R_\mathrm{in2}$; a skipped short leaves no estimate of $Z_L$, so the page says that results of a few ohms carry
@@ -802,14 +819,51 @@ receives them as fixed strings: nothing is typeset while the page runs. Figure 1
 
 ![Figure 12](figures/impedance_panel_series.png)
 
-*Figure 12. The calibration panel in the series mode with the short skipped: $Z_L$ and its label greyed in the equation,
-its definition greyed with its stand-in, and the warning below. A mock with placeholder statuses and without the
+*Figure 12. The calibration panel in the series mode with the short skipped: the entries for $R$ and $Z_\mathrm{std}$
+(Section 8.2), the steps, the calibration set to save or load, $Z_L$ and its label greyed in the equation, its definition
+greyed with its stand-in, and the warning below. A mock with example entries, placeholder statuses and without the
 parameters' values, rendered from KaTeX's MathML in a headless Edge (`scripts_archive/impedance_panel_shots.py`).*
 
 ![Figure 13](figures/impedance_panel_shunt.png)
 
 *Figure 13. The calibration panel in the shunt mode with the thru skipped: $H_\mathrm{thru}$ and its definition greyed,
-and the warning that the load absorbs the gain ratio. The same mock.*
+and the warning that the load absorbs the gain ratio. The same mock, with a standard of $R_\mathrm{std}$ in parallel with
+$C_p$.*
+
+### 8.2 The values the user enters, and saving
+
+**The entries.** Two values come from the user, each as a resistance in ohms with a choice of nothing more, a
+capacitance in parallel (in picofarads) or an inductance in series (in nanohenries), as the MFIA describes its load as
+$R$ and $C$ [Z2, Table 5]:
+
+- the reference resistor $R$, used as such only when the load step is skipped (Table 3);
+- the load standard $Z_\mathrm{std}$, whose impedance at each frequency $\omega = 2\pi f$ is
+
+$$
+Z_\mathrm{std} = R_\mathrm{std} \quad\text{or}\quad Z_\mathrm{std} = \frac{R_\mathrm{std}}{1 + j\omega R_\mathrm{std} C_p}
+\quad\text{or}\quad Z_\mathrm{std} = R_\mathrm{std} + j\omega L_s . \tag{30}
+$$
+
+A resistor's parallel capacitance matters for a large standard, its series inductance for a small one; for a
+standard of 10 kΩ, for example, 0.6 pF in parallel is a phase of $\omega R_\mathrm{std} C_p = 0.75$ mrad at 20 kHz, and for one of
+100 Ω, 12 nH in series is $\omega L_s/R_\mathrm{std} = 15$ mrad at 20 kHz. The value the user enters is what the corrected
+results are scaled to, so the page asks for the standard's measured value, with its source in a comment.
+
+**Saving calibrations.** A calibration set, the thru and the three standards with the entries, is saved under a name with
+a comment, as the MFIA saves its compensation with a comment and its settings [Z2, Table 5]. A set holds:
+
+- the interface, the inputs and their types, the output, the sample rate;
+- the mode, $R$ and $Z_\mathrm{std}$ as entered;
+- each step's readings on its frequency grid, with the time it was measured, or a mark that it was skipped.
+
+The page lists the saved sets; loading one restores the entries and the readings, and marks every setting that differs
+from the present one (Section 5.7) instead of refusing it. A set can be exported as a file and imported on another
+computer, a JSON record with the readings, so that a fixture calibrated once can be used again. The thru, which belongs
+to the interface, can be kept from one set when another fixture is loaded.
+
+**Saving results.** A sweep or a spot reading is saved as the other results are: a snapshot on the Files page, CSV with
+every representation and the flags, and ZMA for loudspeaker programs (step I5). Each saved result names the calibration
+set and the skipped steps it was corrected with, so that the equation it was computed with can be shown again.
 
 ## 9. Order of work
 
@@ -821,7 +875,7 @@ and the warning that the load absorbs the gain ratio. The same mock.*
 | I2. Page and sweep | The `/impedance` page with the shared FRA module; the gateway converts the two-channel stepped sine; $\lvert Z\rvert$, phase, the representations and the flags | I1; command 70 | A 1 % resistor and a 1 % film capacitor read within their tolerance from 20 Hz to 20 kHz, in both modes |
 | I3. Calibration | The thru and the three standards stored with their settings; the corrections applied; the checks of Section 5.7 and the warnings; skipped steps with the stand-ins of Table 3, the pre-rendered equations and their warnings | I2 | The same parts read within 0.1 % of a calibrated meter's value after the correction; the warnings appear when the sample rate, the mode, the input type or $R$ changes; each of the 32 combinations of skipped steps shows its equation and warnings |
 | I4. Spot | The lock-in mode with live readouts and statistics | I1, I3; the lock-in's ratio | The spot reading agrees with the sweep at the same frequency within the sweep's spread |
-| I5. Files | ZMA and CSV export with the flags, snapshots | I2 | An exported curve opens in REW and in LIMP with the same values |
+| I5. Files | Calibration sets saved, loaded, exported and imported (Section 8.2); ZMA and CSV export with the flags; snapshots naming the set they were corrected with | I2, I3 | An exported curve opens in REW and in LIMP with the same values; a set saved, exported, imported on another computer and loaded gives the same corrected results |
 | I6. Loudspeakers | Thiele–Small parameters from the impedance, as LIMP and REW offer | I2, I3 | The parameters of a driver agree with REW's from the same curve |
 | I7. Broadband and options | The broadband mode; the balanced fixture; the current-to-voltage board; three-load compensation | I3 | Each agrees with the stepped sweep on the same parts |
 

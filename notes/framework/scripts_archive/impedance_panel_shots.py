@@ -25,7 +25,7 @@ def main(katex_js):
         subprocess.run(["node", str(HERE / "impedance_panel_mock.js"), katex_js, str(work)], check=True)
         for page, png in SHOTS:
             subprocess.run([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run", f"--user-data-dir={profile}",
-                            "--window-size=800,530", "--hide-scrollbars", f"--screenshot={FIG / png}",
+                            "--window-size=800,700", "--hide-scrollbars", f"--screenshot={FIG / png}",
                             (work / page).as_uri()], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             print(f"wrote {FIG / png}")
     finally:
