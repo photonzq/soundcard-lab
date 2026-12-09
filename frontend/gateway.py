@@ -195,11 +195,12 @@ class Gateway:
         self._trig_spec_start = None
         self.meas_cfg = {"f_lo": 20.0, "f_hi": 20000.0, "harmonics": 9}
         self.tone = {"on": False, "freq_hz": 1000.0, "requested_freq_hz": 1000.0, "lock_fft_bin": False,
-                     "fft_bin": None, "dbfs": -20.0, "channels": 0, "applied_dbfs": None, "message": ""}
+                     "fft_bin": None, "dbfs": -20.0, "channels": 0, "applied_dbfs": None, "message": "",
+                     "phase_deg": 0.0}  # the phase at output frame 0 (interfaces.md, Section 8.6)
         # Tones 2 to 4 (the engine's tone numbers 1 to 3): rows of the generator page that the lock-in can reference
         # and act on (interfaces.md, Section 8.5).
         self.tones = [{"on": False, "freq_hz": 1000.0 * (k + 2), "dbfs": -20.0, "channels": 0, "applied_dbfs": None,
-                       "message": ""} for k in range(3)]
+                       "message": "", "phase_deg": 0.0} for k in range(3)]
         self.fra_outputs = 1  # the outputs the FRA's excitation plays on (bit c: output c + 1), shared by the pages
         self.input_message = ""  # the engine's reply to the last request about the input's processing
         self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
@@ -1613,6 +1614,8 @@ class Gateway:
             t["dbfs"] = _num(m["dbfs"], math.nan)
         if "channels" in m:
             t["channels"] = int(m["channels"])
+        if "phase_deg" in m:
+            t["phase_deg"] = _num(m["phase_deg"], 0.0) % 360.0
         on = bool(m.get("on", t["on"]))
         self.state_dirty = True
         if self.engine is None:
@@ -1622,7 +1625,8 @@ class Gateway:
             t["message"] = "frequency or level is not a number"
             return
         if on:
-            r = await self._cmd(L.CMD_TONE_SET, target=k, args=(t["freq_hz"], 10.0 ** (t["dbfs"] / 20.0)),
+            r = await self._cmd(L.CMD_TONE_SET, target=k, args=(t["freq_hz"], 10.0 ** (t["dbfs"] / 20.0),
+                                                                math.radians(t["phase_deg"])),
                                 iargs=(t["channels"],))
         elif t["on"]:
             r = await self._cmd(L.CMD_TONE_OFF, target=k)
@@ -1646,6 +1650,8 @@ class Gateway:
             t["dbfs"] = _num(m["dbfs"], math.nan)
         if "channels" in m:
             t["channels"] = int(m["channels"])
+        if "phase_deg" in m:  # the phase at output frame 0 (Section 8.6); absent: kept
+            t["phase_deg"] = _num(m["phase_deg"], 0.0) % 360.0
         self._resolve_tone_freq()
         on = bool(m.get("on", t["on"]))
         if self.engine is None:
@@ -1655,7 +1661,8 @@ class Gateway:
             t["message"] = "frequency or level is not a number"
             return
         if on:
-            r = await self._cmd(L.CMD_TONE_SET, target=0, args=(t["freq_hz"], 10.0 ** (t["dbfs"] / 20.0)),
+            r = await self._cmd(L.CMD_TONE_SET, target=0, args=(t["freq_hz"], 10.0 ** (t["dbfs"] / 20.0),
+                                                                math.radians(t.get("phase_deg", 0.0))),
                                 iargs=(t["channels"],))
         elif t["on"]:
             r = await self._cmd(L.CMD_TONE_OFF, target=0)

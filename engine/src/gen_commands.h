@@ -46,6 +46,7 @@ struct GenCommand {
     uint32_t reserved;
     double freq_hz;         // tones
     double amplitude;       // tones: peak, full scale = 1
+    double phase_rad;       // tones: the phase at output frame 0 (interfaces.md, Section 8.6)
     uint64_t burst_period;  // GC_SOURCE_BURST: frames; 0 ends the bursts
     uint64_t burst_on;      // GC_SOURCE_BURST: frames on in each period
     Source source;          // GC_SOURCE_SET: a finished source from gen_commands_build; owns its memory
@@ -102,6 +103,7 @@ struct GenCommandQueue {
     int source[kMaxTones];
     double freq[kMaxTones];
     double amplitude[kMaxTones];
+    double phase[kMaxTones];  // the phase at output frame 0 each tone was set to
     uint32_t mask[kMaxTones];
     int slot_source[kMaxSourceSlots + 1];
     std::atomic<uint64_t> applied_index;  // output index of the last change applied (for diagnostics)

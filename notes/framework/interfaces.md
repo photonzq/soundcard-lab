@@ -397,7 +397,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 |---|---|
 | `scope` | `span` (s, 0.0001 to 1), `mode` (`auto`, `normal` or `free`), `level` (trigger level, full scale = 1), `channel` (trigger channel, from 0), `slope` (`rising` or `falling`), `position` (fraction of the span before the trigger, 0 to 1), `holdoff` (s, 0 to 1: after an accepted trigger, crossings within this time are ignored; triggers are accepted in time order over all the data), `pixels` (width of the plot in device pixels; above two values per pixel the scope is sent as minimum-maximum pairs), `action` (`run`; `stop`, which keeps the last trace; `single`, which arms the scope, shows the first trigger after the arming and stops; in free-running mode `single` takes the first full span after the arming) |
 | `spectrum` | `nfft` (a power of two from 256 to 262144), `window` (`rect`, `hann`, `blackmanharris`, `blackmanharris7` (7 terms) or `flattop`), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `triggered` (true: each FFT frame starts at the scope's trigger, one frame per trigger), `average` (`linear`, `exponential`, `peak` or `none`, with the rules of Section 11.2), `length_by` (`unbounded`: a linear average that runs until it is stopped; `count`: `count` segments, for the exponential average its time constant; `seconds`: `seconds` of data, converted to segments as Section 14.4 gives), `count` (1 to 10^7), `seconds`, `cross` (`off`, `real` or `magnitude`: the cross-spectrum of the pair, Section 14.1), `pair` ([a, b], two different input channels from 0; a pair of one channel twice is not taken), `action` (`restart`: drop the average; `stop`: add no more segments, keep the average; `continue`: add segments again) |
-| `tone` | `index` (absent or 0: the tone generator, tone 1; 1 to 3: tones 2 to 4, Section 8.5, without `lock_fft_bin`), `on` (true or false), `freq_hz` (the frequency asked for), `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all), `lock_fft_bin` (true: the gateway plays the bin centre nearest to `freq_hz` in the live spectrum, $f = k f_s / N_\mathrm{fft}$ with $k = \mathrm{round}(f_\mathrm{asked} N_\mathrm{fft} / f_s)$ held to $1 \le k \le N_\mathrm{fft}/2 - 1$, so that a rectangular window shows the tone without leakage; when the spectrum's `nfft` changes the gateway snaps again from the frequency asked for and, if the tone plays, sets it again) |
+| `tone` | `index` (absent or 0: the tone generator, tone 1; 1 to 3: tones 2 to 4, Section 8.5, without `lock_fft_bin`), `phase_deg` (the phase at output frame 0, Section 8.6; absent: kept), `on` (true or false), `freq_hz` (the frequency asked for), `dbfs` (peak amplitude in dB relative to full scale, a full-scale sine being 0 dBFS), `channels` (mask of output channels, bit 0 = first; 0 = all), `lock_fft_bin` (true: the gateway plays the bin centre nearest to `freq_hz` in the live spectrum, $f = k f_s / N_\mathrm{fft}$ with $k = \mathrm{round}(f_\mathrm{asked} N_\mathrm{fft} / f_s)$ held to $1 \le k \le N_\mathrm{fft}/2 - 1$, so that a rectangular window shows the tone without leakage; when the spectrum's `nfft` changes the gateway snaps again from the frequency asked for and, if the tone plays, sets it again) |
 | `fra_outputs` | `mask`: the outputs the frequency-response excitation plays on (bit $c$ = output $c+1$; 0 is ignored). Section 8.5 |
 | `scope`, further fields | `trigger` (`edge`, `window`, `pulse` or `generator`), `slope` may also be `either`, `hysteresis` (FS), `low` and `high` (the window, FS), `window_when` (`exit` or `enter`), `pulse_negative` (true or false), `pulse_condition` (`shorter`, `longer`, `inside` or `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3), `gen_phase_deg` (the trigger phase in degrees), `delta` (the offset $\Delta$ in frames, code 35; it sets the gateway's one offset, the `delta` record of the state, as set by hand). With the engine's results, `action` `single` in free-running mode takes the first trace and then stops the scope |
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
@@ -782,58 +782,55 @@ output 1 while output 2 is held at the level limit and a second tone starts duri
 a third failed on gaps in the input (the input stream's time rule dropped packets from the start, before any tone), and
 the same measurement with nothing else playing (`--alone`) completed.
 
-### 8.6 Phase-coherent sources (proposed)
+### 8.6 Phase-coherent sources
 
 Two signals of the same or of harmonically related frequencies have a defined relative phase only if their phases are
 counted from one time origin. That relation is what a quadrature drive needs (a sine on output 1 and the same sine
 shifted by 90° on output 2), as does a fundamental with a harmonic at a chosen phase, or a balanced pair at 180°, and
-it lets a source be stopped and started again at the same phase. This section states what the generator does today
-and what would make every source that has a phase coherent, with its phase set by the user.
+it lets a source be stopped and started again at the same phase. The generator counts the phase of every tone, wave
+and natively played table of the user's from output frame 0 of the output stream's session.
 
-**Today the phase is counted from each source's own start.** A tone or a wave holds its starting phase at its first
-frame: `tone_init` sets the 64-bit phase `phase0` at `index0` = the start index (`engine/src/generator.cpp`), and
-`insert_source` (`engine/src/gen_commands.cpp`) moves `index0` to the frame at which the render thread applies the
-command. The phase at output frame $n$ is therefore $\varphi + 2\pi f\,(n - n_\mathrm{start})/f_s$, and two tones of one
-frequency started at different moments differ by $2\pi f\,\Delta n_\mathrm{start}/f_s$, which depends on when the
-commands arrived. The tone commands start a tone at phase 0 (`tone_set`), keep the phase continuous on a change of
-frequency (`gen_retune`), and keep it exactly on a change of level or outputs (a cross-fade into a new tone at the old
-one's phase). The sources' dialog has a starting phase for the waves only (`phase_deg`, `SOURCE_SET` `args[7]`), with
-the same meaning. Tables played natively (multitone, periodic noise, maximum-length sequences) read sample
-$(n - n_\mathrm{start}) \bmod L$, so their period is aligned to their own start as well.
+**Before, the phase was counted from each source's own start**: a tone or a wave held its phase at its first frame,
+the frame at which the render thread applied the command, so two tones of one frequency started at different moments
+differed by $2\pi f\,\Delta n_\mathrm{start}/f_s$, which depended on when the commands arrived; tones started at phase
+0 and kept their phase continuous on a change of frequency; tables read sample $(n - n_\mathrm{start}) \bmod L$.
 
-**Proposed: one time origin for every phase.** A source's phase $\varphi$ is the phase it has at output frame 0 of the
-output stream's session, so that at frame $n$ its phase is $\varphi + 2\pi f n / f_s$ (64-bit: $\mathrm{phase0} =
-\varphi + n_\mathrm{start}\,\mathrm{step}$, wrapping), whenever it was started. Then:
+**Now.** A source's phase $\varphi$ is its phase at output frame 0: at frame $n$ its phase is $\varphi + 2\pi f n/f_s$
+whenever it was started (64-bit: $\mathrm{phase0} = \varphi + n_\mathrm{start}\,\mathrm{step}$, wrapping;
+`count_from_origin` in `engine/src/gen_commands.cpp`). Then:
 
-1. Sources of one frequency keep the relative phase $\varphi_1 - \varphi_2$ exactly, since they have the same 64-bit step.
-   For a harmonic $k f$ the step is rounded once and differs from $k$ times the fundamental's by at most $k/2$ in
+1. Sources of one frequency keep the relative phase $\varphi_1 - \varphi_2$ exactly, since they have the same 64-bit
+   step. For a harmonic $k f$ the step is rounded once and differs from $k$ times the fundamental's by at most $k/2$ in
    $2^{64}$ per frame, a drift below $10^{-10}$ cycle per day at 48 kHz.
-2. Stopping and starting a source again returns it to the same phase relation.
-3. A change of the phase of a playing source cross-fades into the new phase (two raised-cosine ramps, as for a change
-   of level), so the shift is heard as a short blend and not as a click.
-4. Tables played natively read sample $n \bmod L$, so a multitone or a periodic noise is aligned to the frame count, and
-   a table of $L$ frames sits on the bins of an FFT of $L$ frames counted from frame 0 as well.
+2. A source stopped and started again returns to the same phase relation.
+3. A change of phase or of frequency of a tone by command cross-fades (two raised-cosine ramps) into the tone at its
+   phase from the origin, so it keeps its relation to the others and is heard as a short blend, not a click. A change
+   of level or outputs keeps the tone's phase exactly, as before. The lock-in's controller, acting on a tone's frequency
+   or phase, still retunes it continuously, as a control loop needs; that tone then follows the controller until it is
+   set again.
+4. Tables played natively (multitone, periodic noise, maximum-length sequences) read sample $n \bmod L$ (the source's
+   `coherent` flag), so they are aligned to the frame count, and a table of $L$ frames sits on the bins of an FFT of
+   $L$ frames counted from frame 0.
 
-What it applies to: tones 1 to 4, square, triangle and sawtooth waves, and natively played tables. Not to noise, DC,
-sweeps (their phase law is counted from their start by definition) or the frequency-response excitation, which has its
-own reference.
+It applies to tones 1 to 4, square, triangle and sawtooth waves, and natively played tables; not to noise, DC, sweeps
+(their phase law is counted from their start) or the frequency-response excitation, which keeps its own reference.
+The origin is the output stream's frame 0, so it starts again when the output is reopened.
 
-**Engine.** In `tone_init` and `insert_source`: add $n_\mathrm{start}\,\mathrm{step}$ to the phase when the source is
-coherent; in the native table read: use $n$ instead of $n - n_\mathrm{start}$. The tone commands gain a phase
-(`TONE_SET` `args[2]`, rad) and the tones a starting phase other than 0. A frequency change of a coherent tone by a
-command cross-fades into the tone at the new frequency with its phase from the origin (a phase-continuous retune would
-lose the relation). A change by the lock-in's controller acting on a tone's frequency stays phase-continuous, as a
-control loop needs, and that tone is then no longer coherent until it is set again.
+**Interfaces.** `TONE_SET` `args[2]`: the tone's phase at output frame 0, in radians (0 from older clients). The `tone`
+message's `phase_deg` (tone 1 and tones 2 to 4; absent: kept) and the state's tones carry it in degrees; a wave
+source's `phase_deg` (`SOURCE_SET` `args[7]`) has the same meaning now. On the generator page the tone dialog has
+"Phase (degrees)", the source dialog's wave phase is "Phase (degrees)", and a row whose phase is not 0 shows it
+("Sine, 1 kHz, −20.0 dBFS, 90°"); the relative phase of two rows is the difference of their fields. A per-output shift
+of one signal is two sources of the same frequency on different outputs.
 
-**Gateway and pages.** Every tone and every wave and table source gets a phase field, "Phase at the common origin
-(°)", and the diagram shows each coherent row's phase; the relative phase of two rows is the difference of their
-fields. A per-output shift of one source is two sources of the same frequency on different outputs.
-
-**Open decisions (the user's).** Whether coherence is the default for every new source, or a per-source choice (the
-default proposed: on); whether a frequency change of a coherent tone should cross-fade to the new phase (proposed) or
-step the phase; whether the phase field shows the phase at the origin (proposed) or a phase relative to a chosen
-reference row; and whether the origin should be a frame the user can reset (for example "phase origin now"), which
-would let a later start be aligned with an instrument outside the engine.
+**Checks.** `scripts_archive/engine_diagnostics/command_checks.cpp` (two tones of one frequency started 3360 frames
+apart keep a quarter cycle exactly, also 48 million frames later; a restarted tone, a phase change to 180° and a retune
+land on their phases from the origin; two copies of one multitone table and of one square wave started apart agree
+sample by sample); `frontend/checks/fra_outputs_check.py` (the gateway sends the phase in radians, and keeps it when a
+message has none); `generator_page_check.js` (a tone's row shows its phase; the tone dialog sends it); and
+`frontend/checks/phase_coherence_check.py`, live: tones at 1 kHz on outputs 1 and 2 started 0.37 s apart at 0° and 90°,
+measured in the output ring against the frame count, came out at 0.000° and 90.000° (within $2 \times 10^{-10}$ degree),
+and kept 180° after a phase change and after a restart.
 
 ## 9. Colours and fonts of the page
 

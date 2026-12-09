@@ -635,7 +635,7 @@ static double harmonic_value(const Generator* g, const Source* s, uint64_t n) {
 static double table_value(const Generator* g, const Source* s, uint64_t n) {
     const float* t = s->table;
     const uint32_t L = s->table_len;
-    if (s->table_play == TABLE_NATIVE) return t[(n - s->start_index) % L];
+    if (s->table_play == TABLE_NATIVE) return t[(s->coherent ? n : n - s->start_index) % L];
     if (s->table_play == TABLE_HARMONIC) return harmonic_value(g, s, n);
     double x = static_cast<double>(tone_phase_at(&s->tone, n)) / kTwoTo64 * L;
     uint32_t i = static_cast<uint32_t>(x);

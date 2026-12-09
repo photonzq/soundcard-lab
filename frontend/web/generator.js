@@ -260,7 +260,7 @@ function sourceSummary(s) {
     const lvl = db(s.applied_db !== null && s.applied_db !== undefined ? s.applied_db : s.level_db) + " dBFS";
     let t;
     switch (s.kind) {
-    case "wave": t = `${WAVES[s.sub] || WAVES[0]}, ${hz(s.freq)}, ${lvl}`; break;
+    case "wave": t = `${WAVES[s.sub] || WAVES[0]}, ${hz(s.freq)}, ${lvl}` + phaseText(s.phase_deg); break;
     case "white": t = `White noise, ${lvl}`; break;
     case "pink": t = `Pink noise, ${lvl}`; break;
     case "periodic": t = `Periodic ${s.sub === 1 ? "pink" : "white"} noise, ${hz(s.freq)} to ${hz(s.freq2)}, ${lvl}`; break;
@@ -280,8 +280,12 @@ function toneFreq(t) {
     return (t.lock_fft_bin && t.fft_bin != null) ? `${Number(t.freq_hz).toFixed(3)} Hz (bin ${t.fft_bin})` : hz(t.freq_hz);
 }
 
+// A phase that is not 0, at output frame 0 (Section 8.6), so that two rows' relative phase can be read off.
+const phaseText = deg => deg ? `, ${Number(deg).toFixed(Number.isInteger(Number(deg)) ? 0 : 1)}°` : "";
+
 function xtoneSummary(t) {
-    return `Sine, ${hz(t.freq_hz)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS`;
+    return `Sine, ${hz(t.freq_hz)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS` +
+        phaseText(t.phase_deg);
 }
 
 function fraSummary(m) {
@@ -294,7 +298,8 @@ function fraSummary(m) {
 }
 
 function toneSummary(t) {
-    return `Sine, ${toneFreq(t)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS`;
+    return `Sine, ${toneFreq(t)}, ${db(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs)} dBFS` +
+        phaseText(t.phase_deg);
 }
 
 function toggleRow(i, cb) {
@@ -420,7 +425,7 @@ function follow(id, value, prop = "value") {
 
 const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-level",
                        "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed",
-                       "d-ramp", "d-bperiod", "d-bon", "d-tones", "t-freq", "t-level"];
+                       "d-ramp", "d-bperiod", "d-bon", "d-tones", "t-freq", "t-level", "t-phase"];
 
 function sentDialog() {
     for (const id of DIALOG_FIELDS) if ($(id)) delete $(id).dataset.edited;
@@ -510,7 +515,7 @@ function openDialog(i) {
     if (other.open) other.close();
     if (toneRow) {
         if (toneIndex !== (i === 0 ? 0 : xk(i))) {
-            for (const id of ["t-freq", "t-level"]) delete $(id).dataset.edited;
+            for (const id of ["t-freq", "t-level", "t-phase"]) delete $(id).dataset.edited;
         }
         toneIndex = i === 0 ? 0 : xk(i);
         $("t-title").textContent = rowName(i);
@@ -539,11 +544,12 @@ function followTone() {
     follow("t-freq", t.requested_freq_hz != null ? t.requested_freq_hz : t.freq_hz);
     follow("t-level", t.dbfs);
     if (toneIndex === 0) follow("t-lock-bin", !!t.lock_fft_bin, "checked");
+    follow("t-phase", t.phase_deg || 0);
 }
 
 // The tone dialog's message: tone 1 with its lock to an FFT bin, tones 2 to 4 by their number.
 function toneMessage(extra) {
-    const m = {type: "tone", freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20)};
+    const m = {type: "tone", freq_hz: num("t-freq", 1000), dbfs: num("t-level", -20), phase_deg: num("t-phase", 0)};
     if (toneIndex === 0) m.lock_fft_bin = $("t-lock-bin").checked;
     else m.index = toneIndex;
     return Object.assign(m, extra || {});
@@ -825,7 +831,7 @@ document.addEventListener("keydown", e => {
     for (const id of ["src-dialog", "tone-dialog"]) if ($(id).open) $(id).close();
 });
 $("src-dialog").addEventListener("close", () => { editing = null; });
-["t-freq", "t-level", "t-lock-bin"].forEach(id => $(id).addEventListener("change", () => send(toneMessage())));
+["t-freq", "t-level", "t-lock-bin", "t-phase"].forEach(id => $(id).addEventListener("change", () => send(toneMessage())));
 $("t-start").addEventListener("click", () => send(toneMessage({on: !curTone().on})));
 $("t-close").addEventListener("click", () => $("tone-dialog").close());
 ["pv-span", "pv-trig", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
