@@ -432,6 +432,14 @@ void live_meters_reset(Live* L) {
     if (L->meters.fs > 0.0) meters_reset(&L->meters);
 }
 
+static void queue_triggered_spectrum(Live* L, const ScopeTrace& trace) {
+    if (!trace.triggered || !L->spectrum_on || !L->welch_ready || !L->spectrum_triggered || L->trig_spec_pending)
+        return;
+    // Start on the first complete sample at or after the interpolated crossing, independent of the scope pretrigger.
+    L->trig_spec_start = static_cast<uint64_t>(std::ceil(trace.trigger_time));
+    L->trig_spec_pending = true;
+}
+
 uint32_t live_poll(Live* L) {
     uint32_t published = 0;
     if (L->raw_separate) {  // the lock-in reads the raw stream (it bypasses the input filter)
@@ -463,10 +471,7 @@ uint32_t live_poll(Live* L) {
             if (scope_feed(&L->scope, data + tc, ch, pc->first_index, pc->frames, !pc->after_break, newest, &t)) {
                 publish_scope(L, &t);
                 ++published;
-                if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && !L->trig_spec_pending) {
-                    L->trig_spec_start = t.first_index;
-                    L->trig_spec_pending = true;
-                }
+                queue_triggered_spectrum(L, t);
             }
         }
     }
@@ -474,10 +479,7 @@ uint32_t live_poll(Live* L) {
         if (scope_feed(&L->scope, nullptr, 1, newest, 0, true, newest, &t)) {
             publish_scope(L, &t);
             ++published;
-            if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && !L->trig_spec_pending) {
-                L->trig_spec_start = t.first_index;
-                L->trig_spec_pending = true;
-            }
+            queue_triggered_spectrum(L, t);
         }
     }
     if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && L->trig_spec_pending) {

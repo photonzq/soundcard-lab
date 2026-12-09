@@ -1016,6 +1016,34 @@ static void check_live() {
     uint64_t after = results_read(mem.p, 1, &hdr, vals.data(), vals.size());
     check("hold: published once more, flagged as held", (after == before + 1) && (hdr.flags & RESF_HELD) != 0, 1, 0);
 
+    WelchConfig triggered = wc;
+    triggered.nfft = triggered.hop = 256;
+    live_set_spectrum(&L, &triggered, SCALE_POWER_DBFS, 0, true);
+    ss.scope.mode = TRIG_NORMAL;
+    ss.scope.span = 480;
+    ss.scope.pre_frames = 120;
+    live_set_scope(&L, &ss);
+    reader_start_at(&L.reader, 0);
+    live_poll(&L);
+    ResultBuffer trace_hdr;
+    results_read(mem.p, 0, &trace_hdr, vals.data(), vals.size());
+    const uint64_t triggered_number = results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("scope edge publishes a new triggered FFT", (trace_hdr.flags & RESF_TRIGGERED) != 0 &&
+          triggered_number == after + 1, 1, 0);
+    check("triggered FFT starts at the crossing (frames)", static_cast<double>(hdr.first_index),
+          std::ceil(trace_hdr.trigger_time), 0);
+    for (auto mode : {TRIG_FREE, TRIG_AUTO}) {
+        ss.scope.mode = mode;
+        ss.scope.trigger.level = 0.9;  // Auto times out because the test tone never crosses this level.
+        live_set_scope(&L, &ss);
+        reader_start_at(&L.reader, 0);
+        live_poll(&L);
+        results_read(mem.p, 0, &trace_hdr, vals.data(), vals.size());
+        check("scope published an untriggered trace", (trace_hdr.flags & RESF_TRIGGERED) == 0, 1, 0);
+        check("untriggered scope trace does not publish a triggered FFT",
+              results_read(mem.p, 1, &hdr, vals.data(), vals.size()) == triggered_number, 1, 0);
+    }
+
     // The lock-in: two demodulators on the 1 kHz tone (channel 1 is pi/4 ahead), read from the lock-in stream and the
     // snapshot. The tone is a sine like the oscillator's reference, so channel 0 reads X = R, Y = 0.
     check("lock-in set up in live processing", live_lockin_init(&L, 2), 1, 0);
