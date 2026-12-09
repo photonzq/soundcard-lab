@@ -127,6 +127,26 @@ async def run_lockin():
     await gw2._lockin_message({"type": "lockin", "action": "pll_set", "index": 1, "settings": {"bandwidth": -3.0}})
     check("a refused PLL setting is not stored (Hz)", gw2.lockin_cfg["plls"][1]["bandwidth"], 10.0, 0)
 
+    print("lock-in: the means before each output (interfaces.md, Section 16.7)")
+    gw3 = gateway.Gateway(30.0)
+    sent = stand_in(gw3)
+    check("the means default to 2 in the state", float(gw3.lockin_cfg["means"]), 2.0, 0)
+    await gw3._lockin_message({"type": "lockin", "action": "set", "index": 0, "settings": {"freq_hz": 1000.0}})
+    await gw3._lockin_message({"type": "lockin", "action": "set", "index": 1, "settings": {"freq_hz": 2000.0}})
+    sets = [a for c, _, a in sent if c == LK.CMD_LOCKIN_SET]
+    check("a set sends the means as args[5]", sets[-1][5], 2.0, 0)
+    sent.clear()
+    await gw3._lockin_message({"type": "lockin", "action": "set", "index": 0, "means": 1, "settings": {}})
+    sets = [(t, a) for c, t, a in sent if c == LK.CMD_LOCKIN_SET]
+    check("means 1: kept in the state", float(gw3.lockin_cfg["means"]), 1.0, 0)
+    check("means 1: the set sends 1 as args[5]", sets[0][1][5], 1.0, 0)
+    check("means 1: the other demodulator that is on is set again, with args[5] = 0 (keep)",
+          float(len(sets) == 2 and sets[1][0] == 1 and sets[1][1][5] == 0.0), 1.0, 0)
+    sent.clear()
+    await gw3._lockin_message({"type": "lockin", "action": "set", "index": 0, "means": 1, "settings": {}})
+    check("the same means again: only the demodulator asked for is set (count)",
+          float(len([c for c, _, _ in sent if c == LK.CMD_LOCKIN_SET])), 1.0, 0)
+
 
 async def run_invalid():
     """A tone request with an empty field is answered, not dropped (usability review 2.8)."""

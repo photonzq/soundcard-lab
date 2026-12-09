@@ -20,6 +20,14 @@
 // rate at which its filter is 40 dB down at half the output rate: sqrt(100^(2/n) - 1) / (pi tau) for n poles, 2 / T
 // for a mean over T seconds. Outputs come at the capture indices that are multiples of D.
 //
+// Each output is not the filter's value at that frame but K means over the D frames before it (interfaces.md, Section
+// 16.7; framework_plan.md, Section 26, Eq. 55): K = 1, the mean of the filtered values of the D frames that end at the
+// output; K = 2, the mean over D frames of that mean, which weights the last 2D - 1 frames as a triangle. Zeros of
+// order K at every multiple of the output rate keep whatever the filter left there from landing on 0 Hz, and the gain
+// at 0 Hz is exactly 1. The sums are fresh for each output and held in doubles (integrate and dump): S the plain sum
+// of a block of D frames and P the sum weighted by each frame's position p = 0 .. D - 1 in it, so that K = 2 gives
+// (D S_this - P_this + P_last) / D^2. K is one setting of the bank, 2 by default.
+//
 // Threading: one thread (the engine's processing thread) calls every function. Memory is allocated by the set-up
 // functions only.
 #pragma once
@@ -63,7 +71,12 @@ struct Demodulator {
     uint64_t L, spos, sfilled;
     double sr, si;
     uint64_t reset_index;
-    double settle_frames;
+    double settle_frames;     // the whole chain's: filter and means (lockin_chain_figures)
+    double enbw;              // Hz, the whole chain's
+    double settle_s;          // s, the same as settle_frames
+    // the means before each output: this block's plain sum S and position-weighted sum P (re, im), the last block's P
+    double ms_r, ms_i, mp_r, mp_i, mq_r, mq_i;
+    uint64_t means_index;     // capture index from which the means hold only frames of the present block layout
     double ref_hz;            // h f_r
     bool overload;            // an input sample reached full scale since the last output
     bool ref_missing;
@@ -88,6 +101,7 @@ struct LockinBank {
     bool delta_known;
     double requested_rate;
     uint32_t D;               // decimation
+    uint32_t K;               // means before each output, 1 or 2
     bool have_prev;
     uint64_t next_index;
 };
@@ -108,6 +122,9 @@ void lockin_pll_off(LockinBank* k, uint32_t p);
 void lockin_set_delta(LockinBank* k, double delta);
 // The requested output rate (Hz); returns the rate used, fs / D.
 double lockin_set_rate(LockinBank* k, double rate);
+// The means before each output, K = 1 or 2 (other values are refused, returning false). A change of K starts every
+// demodulator's filter again, as a change of the rate does through the command; the same K changes nothing.
+bool lockin_set_means(LockinBank* k, uint32_t K);
 inline double lockin_rate(const LockinBank* k) { return k->fs / k->D; }
 // Start every filter again (a break in the capture stream, or a reset) at capture index `index`.
 void lockin_restart(LockinBank* k, uint64_t index);
@@ -124,3 +141,10 @@ void lockin_set_stats(LockinBank* k, double window, bool reset);
 bool lockin_settled(const LockinBank* k, uint32_t j);
 // Noise bandwidth (Hz) and settling time to 99 % (s) of a filter.
 void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, double* enbw, double* settle);
+// The same for a chain at sample rate fs: a mean over L frames (L > 1; poles 0 or 1), then `poles` first-order
+// sections of tau (0 to 4), then K means over D frames (D > 1, K = 1 or 2). The noise bandwidth is that of the filter
+// times the integral of the chain's |H|^2 over that of the filter's alone, both over 0 to fs/2 on the frame rate; the
+// settling time is the time at which the chain's step response reaches 99 %, from the filter's step response
+// (continuous) and the means' frame weights. With L <= 1 and D <= 1 they are lockin_filter_figures' own.
+void lockin_chain_figures(double fs, uint64_t L, uint32_t poles, double tau, uint32_t D, uint32_t K, double* enbw,
+                          double* settle);

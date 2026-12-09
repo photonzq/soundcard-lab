@@ -622,6 +622,7 @@ int main(int argc, char** argv) {
     ScopeKeep scope = {};
     uint32_t lockin_stream_rate = 0;
     LockinKeep lockin_keep[kMaxDemods] = {};
+    uint32_t lockin_means_keep = 2;  // the bank's means before each output (command 50's args[5]), kept across a reopen
     double meters_interval = 0.1;  // the meters' update interval, kept across a reopen of the input (Section 19)
     // The input filter (input_filter.h; interfaces.md, Section 20): the sections the gateway staged (code 90), the
     // filter applied to each channel, kept across a reopen of the input at the same sample rate, and what the filter
@@ -738,6 +739,7 @@ int main(int argc, char** argv) {
         live.ctl = g_ctl;
         if (live_lockin_init(&live, 2)) {  // the lock-in (Section 16), again after every reopen of the input
             lockin_set_rate(live_lockin(&live), 100.0);
+            lockin_set_means(live_lockin(&live), lockin_means_keep);
             lockin_stream_rate = 0;
             lockin_stream_follow(&host, &live, &lockin_stream_rate);
             for (uint32_t j = 0; j < kMaxDemods; ++j)  // the demodulators as they were set
@@ -1247,6 +1249,18 @@ int main(int argc, char** argv) {
                     c.gen_step = st;
                     lockin_set_delta(live_lockin(&live), delta);
                 }
+                // args[5]: the bank's means before each output, 1 or 2 (0 keeps them); a change starts every filter again
+                const double means = r->args[5];
+                if (means != 0.0 && means != 1.0 && means != 2.0) {
+                    DETAIL("requested: %g means before each output; 1 or 2, or 0 to keep %u", means,
+                           live_lockin(&live)->K);
+                    fail(r, &status, 3, "means must be 1 or 2");
+                    break;
+                }
+                if (means != 0.0) {
+                    lockin_set_means(live_lockin(&live), static_cast<uint32_t>(means));
+                    lockin_means_keep = static_cast<uint32_t>(means);
+                }
                 if (r->args[3] > 0.0) lockin_set_rate(live_lockin(&live), r->args[3]);
                 double enbw = 0.0, settle = 0.0;
                 if (!lockin_set_demod(live_lockin(&live), j, &c, &enbw, &settle)) {
@@ -1506,7 +1520,20 @@ int main(int argc, char** argv) {
                         fail(r, &status, 3, fast_problem(g_fast, j, &c) ? fast_problem(g_fast, j, &c) : "fast demodulator settings out of range");
                         break;
                     }
-                    lockin_filter_figures(c.poles, c.tau, 0.0, &r->results[0], &r->results[1]);
+                    // the figures of the filter as set: poles 2, the one-period mean at the reference's frequency now
+                    uint64_t L = 1;
+                    if (c.poles == 2) {
+                        double fd = 0.0;
+                        if (c.ref == FAST_OSCILLATOR) {
+                            fd = c.freq * c.harmonic;
+                        } else {
+                            uint64_t g0 = 0, p0 = 0, st = 0;
+                            if (queue != nullptr && gen_commands_tone_reference(queue, c.tone, &g0, &p0, &st))
+                                fd = static_cast<double>(st) / 18446744073709551616.0 * c.harmonic * g_fast->fs;
+                        }
+                        L = fast_mean_length(g_fast->fs, fd);
+                    }
+                    fast_figures(g_fast->fs, c.poles, c.tau, L, &r->results[0], &r->results[1]);
                     reply(r, 0, "fast demodulator set");
                 }
                 if (live_ready && live.lockin_on) live_lockin_snapshot(&live);

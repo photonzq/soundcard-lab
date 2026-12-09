@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "nco.h"
 
@@ -23,12 +24,182 @@ void lockin_filter_figures(uint32_t poles, double tau, double sync_seconds, doub
     if (settle) *settle = kSettle99[poles] * tau;
 }
 
+// ---- the figures of a chain: a mean over L frames, sections, K means over D frames (interfaces.md, Section 16.7) ----
+
+// The step response of n first-order sections of tau at t seconds after the step (the gamma distribution's CDF).
+static double sections_step(uint32_t n, double tau, double t) {
+    if (t <= 0.0) return 0.0;
+    const double x = t / tau;
+    double term = 1.0, sum = 1.0;
+    for (uint32_t q = 1; q < n; ++q) {
+        term *= x / q;
+        sum += term;
+    }
+    return 1.0 - std::exp(-x) * sum;
+}
+
+// The filter's step response at t: a mean over T seconds (T > 0) followed by n sections (n = 0 or 1), or n sections.
+static double filter_step(double T, uint32_t n, double tau, double t) {
+    if (t <= 0.0) return 0.0;
+    if (T <= 0.0) return sections_step(n, tau, t);
+    if (n == 0) return t >= T ? 1.0 : t / T;
+    // the mean, then one section: (1/T) times the integral over u from 0 to min(t, T) of 1 - exp(-(t - u)/tau)
+    const double a = t < T ? t : T;
+    return (a - tau * (std::exp(-(t - a) / tau) - std::exp(-t / tau))) / T;
+}
+
+// The chain's step response at t: the filter's, through K means over D frames (frame weights 1 for K = 1, a triangle
+// of 2D - 1 frames for K = 2).
+static double chain_step(double fs, double T, uint32_t n, double tau, uint32_t D, uint32_t K, double t) {
+    if (D <= 1 || K == 0) return filter_step(T, n, tau, t);
+    double acc = 0.0;
+    if (K == 1) {
+        for (uint32_t l = 0; l < D; ++l) acc += filter_step(T, n, tau, t - l / fs);
+        return acc / D;
+    }
+    for (uint32_t l = 0; l + 1 < 2 * D; ++l) {
+        const double w = l < D ? l + 1.0 : 2.0 * D - 1.0 - l;
+        acc += w * filter_step(T, n, tau, t - l / fs);
+    }
+    return acc / (static_cast<double>(D) * D);
+}
+
+// The integral over 0 to fs/2 of |H|^2 on the frame rate: a mean over L frames (L > 1), n sections, K means over D
+// frames (D > 1). Composite Simpson's rule between the zeros of the fastest factor, and on a geometric grid around the
+// sections' corner below them, so that a narrow filter is resolved too.
+static double band_power(double fs, uint64_t L, uint32_t n, double tau, uint32_t D, uint32_t K) {
+    const double a = n ? 1.0 - std::exp(-1.0 / (fs * tau)) : 0.0, b = 1.0 - a;
+    const bool rect = L > 1, means = D > 1 && K > 0;
+    auto power = [&](double f) {
+        const double w = 2.0 * kPi * f / fs, s = std::sin(0.5 * w);
+        double v = 1.0;
+        if (n) v *= std::pow(a * a / (1.0 - 2.0 * b * std::cos(w) + b * b), static_cast<double>(n));
+        if (rect && s != 0.0) {
+            const double r = std::sin(0.5 * w * static_cast<double>(L)) / (static_cast<double>(L) * s);
+            v *= r * r;
+        }
+        if (means && s != 0.0) {
+            const double c = std::sin(0.5 * w * D) / (D * s);
+            v *= std::pow(c * c, static_cast<double>(K));
+        }
+        return v;
+    };
+    const double half = 0.5 * fs;
+    double step = half;
+    if (means) step = std::fmin(step, fs / D);
+    if (rect) step = std::fmin(step, fs / static_cast<double>(L));
+    double total = 0.0, lo = 0.0;
+    auto simpson = [&](double x0, double x1) {
+        const int m = 16;  // panels, even
+        const double h = (x1 - x0) / m;
+        double acc = power(x0) + power(x1);
+        for (int q = 1; q < m; ++q) acc += (q % 2 ? 4.0 : 2.0) * power(x0 + q * h);
+        return acc * h / 3.0;
+    };
+    if (n) {  // around the corner, below the first zero
+        double f = 1.0 / (2.0 * kPi * tau) / 16.0;
+        while (f < step && f < half) {
+            total += simpson(lo, f);
+            lo = f;
+            f *= 2.0;
+        }
+    }
+    for (double k = std::ceil(lo / step + 1e-12); lo < half; k += 1.0) {
+        const double hi = std::fmin(k * step, half);
+        if (hi > lo) total += simpson(lo, hi);
+        lo = hi;
+    }
+    return total;
+}
+
+// The autocorrelation of K means over D frames at lags 0 .. K (D - 1), each mean with a gain of 1: the K means' frame
+// weights convolved with themselves, 2K boxes of D frames, read from the centre on.
+static std::vector<double> means_autocorrelation(uint32_t D, uint32_t K) {
+    std::vector<double> w(1, 1.0);
+    for (uint32_t q = 0; q < 2 * K; ++q) {
+        std::vector<double> next(w.size() + D - 1, 0.0);
+        double run = 0.0;  // the sum of the last D values of w
+        for (size_t i = 0; i < next.size(); ++i) {
+            if (i < w.size()) run += w[i];
+            if (i >= D && i - D < w.size()) run -= w[i - D];
+            next[i] = run;
+        }
+        w.swap(next);
+    }
+    const size_t centre = static_cast<size_t>(K) * (D - 1);
+    const double norm = std::pow(static_cast<double>(D), 2.0 * K);
+    std::vector<double> r(centre + 1);
+    for (size_t m = 0; m <= centre; ++m) r[m] = w[centre + m] / norm;
+    return r;
+}
+
+void lockin_chain_figures(double fs, uint64_t L, uint32_t poles, double tau, uint32_t D, uint32_t K, double* enbw,
+                          double* settle) {
+    const bool rect = L > 1, means = D > 1 && K > 0;
+    const double T = rect ? static_cast<double>(L) / fs : 0.0;
+    double e = 0.0, st = 0.0;  // the filter's own
+    if (rect && poles == 0) lockin_filter_figures(0, 0.0, T, &e, &st);
+    else lockin_filter_figures(poles ? poles : 1, tau, 0.0, &e, &st);
+    if (rect && poles == 0) {
+        // the mean alone, then the means: the noise bandwidth (fs/2) sum h^2, from the autocorrelations of the two
+        // parts, a triangle (L - |m|) / L^2 and the means'; the step response ends at T + K (D - 1) / fs
+        if (means) {
+            const std::vector<double> r = means_autocorrelation(D, K);
+            const double Ld = static_cast<double>(L);
+            double sum = r[0] / Ld;
+            for (size_t m = 1; m < r.size() && m < L; ++m) sum += 2.0 * (Ld - m) / (Ld * Ld) * r[m];
+            e = 0.5 * fs * sum;
+            st = T + K * (D - 1.0) / fs;
+        }
+    } else if (rect && !means && poles == 1) {
+        // a mean over L frames, then one section: the section's noise bandwidth times the sum over m of the mean's
+        // autocorrelation (L - |m|) / L^2 times the section's, normalized, b^|m| with b = 1 - alpha
+        const double b = std::exp(-1.0 / (fs * tau)), Ld = static_cast<double>(L);
+        double sum = 1.0 / Ld, bm = 1.0;
+        for (uint64_t m = 1; m < L; ++m) {
+            bm *= b;
+            sum += 2.0 * (Ld - m) / (Ld * Ld) * bm;
+        }
+        e *= sum;
+    } else if (rect || means) {
+        e *= band_power(fs, L, poles, tau, D, K) / band_power(fs, L, poles, tau, 1, 0);
+    }
+    if ((rect && poles > 0) || (means && !(rect && poles == 0))) {
+        // the time at which the chain's step response reaches 99 %, by bisection; the filter's own settling time plus
+        // the length of the mean and of the means bounds it from above
+        double lo = 0.0, hi = T + (poles ? kSettle99[poles] * tau : 0.0) + (means ? K * (D - 1.0) / fs : 0.0) + 2.0 / fs;
+        for (int it = 0; it < 80 && hi - lo > 0.01 / fs; ++it) {  // to a hundredth of a frame
+            const double mid = 0.5 * (lo + hi);
+            if (chain_step(fs, T, poles, tau, means ? D : 1, K, mid) >= 0.99) hi = mid;
+            else lo = mid;
+        }
+        st = hi;
+    }
+    if (enbw) *enbw = e;
+    if (settle) *settle = st;
+}
+
 void lockin_init(LockinBank* k, double fs, uint32_t channels) {
     std::memset(k, 0, sizeof(*k));
     k->fs = fs;
     k->channels = channels;
     k->D = 1;
+    k->K = 2;
     k->requested_rate = fs;
+}
+
+// A demodulator's noise bandwidth and settling time with the bank's means (they depend on D and K).
+static void demod_figures(const LockinBank* k, Demodulator* d) {
+    double e = 0.0, st = 0.0;
+    if (d->cfg.poles == 0) lockin_chain_figures(k->fs, d->L, 0, 0.0, k->D, k->K, &e, &st);
+    else lockin_chain_figures(k->fs, 1, d->cfg.poles, d->cfg.tau, k->D, k->K, &e, &st);
+    d->enbw = e;
+    d->settle_s = st;
+    d->settle_frames = st * k->fs;
+}
+
+static void clear_means(Demodulator* d) {
+    d->ms_r = d->ms_i = d->mp_r = d->mp_i = d->mq_r = d->mq_i = 0.0;
 }
 
 static void free_demod(Demodulator* d) {
@@ -78,7 +249,17 @@ static void choose_D(LockinBank* k) {
         if (static_cast<double>(fs) / static_cast<double>(D) + 1e-9 < need) break;
         best = static_cast<uint32_t>(D);
     }
+    const bool changed = best != k->D;
     k->D = best;
+    for (uint32_t j = 0; j < kMaxDemods; ++j) {
+        Demodulator* d = &k->d[j];
+        if (!d->enabled) continue;
+        if (changed) {  // the blocks of the means follow D: their sums start again, the filters do not
+            clear_means(d);
+            d->means_index = k->next_index;
+        }
+        demod_figures(k, d);
+    }
     // A statistics window counts outputs, so it depends on the rate.
     for (uint32_t j = 0; j < kMaxDemods; ++j) {
         Demodulator* d = &k->d[j];
@@ -99,6 +280,7 @@ static void reset_demod(Demodulator* d, uint64_t index) {
     if (d->sbuf) std::memset(d->sbuf, 0, 2 * static_cast<size_t>(d->L) * sizeof(double));
     d->spos = d->sfilled = 0;
     d->sr = d->si = 0.0;
+    clear_means(d);
     d->reset_index = index;
     d->hpos = d->hcount = 0;
     d->overload = false;
@@ -145,24 +327,19 @@ bool lockin_set_demod(LockinBank* k, uint32_t j, const DemodConfig* c, double* e
     // the result's phase.
     d->offset_phase = (c->ref == REF_PLL ? 0 : kQuarter) - phase_of_rad(c->phase_offset);
     d->ref_hz = ref_hz(k, d);
-    double sync_seconds = 0.0;
     if (c->poles == 0) {
         if (!(d->ref_hz > 0.0) || c->sync_periods == 0) return d->enabled = false;
         d->L = static_cast<uint64_t>(std::llround(c->sync_periods * k->fs / d->ref_hz));
         if (d->L < 2) d->L = 2;
         d->sbuf = static_cast<double*>(std::calloc(2 * static_cast<size_t>(d->L), sizeof(double)));
         if (!d->sbuf) return d->enabled = false;
-        sync_seconds = static_cast<double>(d->L) / k->fs;
     } else {
         d->alpha = 1.0 - std::exp(-1.0 / (k->fs * c->tau));
     }
-    double e = 0.0, st = 0.0;
-    lockin_filter_figures(c->poles, c->tau, sync_seconds, &e, &st);
-    d->settle_frames = st * k->fs;
-    if (enbw) *enbw = e;
-    if (settle) *settle = st;
-    choose_D(k);
+    choose_D(k);  // also the figures of every demodulator, this one's with the bank's means
     reset_demod(d, k->next_index);
+    if (enbw) *enbw = d->enbw;
+    if (settle) *settle = d->settle_s;
     return true;
 }
 
@@ -193,6 +370,19 @@ double lockin_set_rate(LockinBank* k, double rate) {
     k->requested_rate = rate > 0.0 ? rate : k->fs;
     choose_D(k);
     return lockin_rate(k);
+}
+
+bool lockin_set_means(LockinBank* k, uint32_t K) {
+    if (K != 1 && K != 2) return false;
+    if (K == k->K) return true;
+    k->K = K;
+    for (uint32_t j = 0; j < kMaxDemods; ++j) {
+        Demodulator* d = &k->d[j];
+        if (!d->enabled) continue;
+        reset_demod(d, k->next_index);
+        demod_figures(k, d);
+    }
+    return true;
 }
 
 void lockin_restart(LockinBank* k, uint64_t index) {
@@ -233,7 +423,9 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
     for (uint64_t i = 0; i < n; ++i) {
         const uint64_t idx = first + i;
         const float* fr = frames + i * ch;
-        const bool emit = (idx % k->D) == 0;
+        const uint64_t r = idx % k->D;
+        const bool emit = r == 0;
+        const double pos = emit ? static_cast<double>(k->D - 1) : static_cast<double>(r - 1);  // in its block of D
         for (uint32_t j = 0; j < kMaxDemods; ++j) {
             Demodulator* d = &k->d[j];
             if (!d->enabled) continue;
@@ -282,9 +474,23 @@ uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_
                 yr = pr;
                 yi = pi;
             }
+            // the means over the D frames before each output (integrate and dump)
+            d->ms_r += yr;
+            d->ms_i += yi;
+            d->mp_r += pos * yr;
+            d->mp_i += pos * yi;
             if (emit) {
-                d->X = yr;
-                d->Y = yi;
+                const double Dd = static_cast<double>(k->D);
+                if (k->K == 1) {
+                    d->X = d->ms_r / Dd;
+                    d->Y = d->ms_i / Dd;
+                } else {  // (D S_this - P_this + P_last) / D^2: the triangle over this block and the last
+                    d->X = (Dd * d->ms_r - d->mp_r + d->mq_r) / (Dd * Dd);
+                    d->Y = (Dd * d->ms_i - d->mp_i + d->mq_i) / (Dd * Dd);
+                }
+                d->mq_r = d->mp_r;
+                d->mq_i = d->mp_i;
+                d->ms_r = d->ms_i = d->mp_r = d->mp_i = 0.0;
                 d->out_index = idx;
             }
         }
@@ -389,7 +595,9 @@ void lockin_stats(const LockinBank* k, uint32_t j, double* mx, double* my, doubl
 
 bool lockin_settled(const LockinBank* k, uint32_t j) {
     const Demodulator* d = &k->d[j];
-    return d->enabled && static_cast<double>(k->next_index - d->reset_index) >= d->settle_frames;
+    // the filter and the means since the filter started; and, after a change of D, K whole blocks since the means did
+    return d->enabled && static_cast<double>(k->next_index - d->reset_index) >= d->settle_frames &&
+           k->next_index - d->means_index >= static_cast<uint64_t>(k->K + 1) * k->D;
 }
 
 double lockin_autophase(LockinBank* k, uint32_t j) {
@@ -418,6 +626,14 @@ double lockin_autophase(LockinBank* k, uint32_t j) {
         d->sr = r * c + i * s;
         d->si = i * c - r * s;
     }
+    auto rotate = [&](double* re, double* im) {
+        const double r = *re, i = *im;
+        *re = r * c + i * s;
+        *im = i * c - r * s;
+    };
+    rotate(&d->ms_r, &d->ms_i);  // the sums of the means
+    rotate(&d->mp_r, &d->mp_i);
+    rotate(&d->mq_r, &d->mq_i);
     for (uint32_t q = 0; q < d->hcount; ++q) {
         const double r = d->hist[2 * q], i = d->hist[2 * q + 1];
         d->hist[2 * q] = r * c + i * s;

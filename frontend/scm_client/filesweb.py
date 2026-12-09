@@ -20,7 +20,7 @@ from scm_client import meters as MT
 from scm_client.reader import copy_range
 
 TRACES = ("scope", "spectrum", "measurements", "out_scope", "out_spectrum", "fra", "fra_impulse", "fra_gated", "lockin",
-          "lockin_stream", "meters")
+          "lockin_stream", "meters", "impedance")
 WINDOW_NAMES = {0: "rect", 1: "hann", 2: "blackmanharris", 3: "flattop", 4: "blackmanharris7"}
 # The stepped-sine result's columns (engine/src/results_layout.h, kFraRows), named as the FRA page's Export CSV names
 # them: H1 and H2 with a reference input, the gain relative to 1 kHz when normalized, the plain gain otherwise; the
@@ -204,6 +204,11 @@ class FilesService:
                 "unit": "", "columns": ["frequency_hz", "gain_db", "phase_deg", "unwrapped_phase_deg"], "rows": rows,
                 "info": info}
 
+    def _impedance(self):
+        """The impedance page's corrected sweep, naming the calibration set and the skipped steps
+        (scm_client.impedanceweb)."""
+        return self.gw.impedance.trace()
+
     def _meters(self):
         """The newest interval of the engine's meters, read without changing what the gateway sends the Meters page
         (ResultsMapping.read keeps no reader state)."""
@@ -312,6 +317,8 @@ class FilesService:
             out.add("lockin")
         if self.lockin_history.n:
             out.add("lockin_stream")
+        if gw.impedance.result_arrays is not None:
+            out.add("impedance")
         if gw.results is not None and "meters" in gw.results.slots and gw.results.published("meters") > 0:
             out.add("meters")
         return out

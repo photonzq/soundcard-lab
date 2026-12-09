@@ -16,6 +16,7 @@
         <a href="/generator" target="scm-generator">Generator</a>
         <a href="/lockin" target="scm-lockin">Lock-in</a>
         <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/impedance" target="scm-impedance">Impedance</a>
         <a href="/meters" target="scm-meters">Meters</a>
         <a href="/files" target="scm-files">Files</a>
         <a href="/filters" target="scm-filters">Filters</a>
@@ -94,7 +95,7 @@
                 <p id="fra-filtered-note" class="small accent-text" hidden>Measured on the filtered input; gain and phase divided by the filter's response.</p>
                 <p id="fra-reference-warn" class="small status-error" hidden></p>
                 <div class="buttons">
-                    <button id="fra-start" type="button" disabled title="Starts the measurement: plays the stimulus on the output chosen">Run</button>
+                    <button id="fra-start" class="button-primary" type="button" disabled title="Starts the measurement: plays the stimulus on the output chosen">Run</button>
                     <button id="fra-cancel" type="button" disabled>Cancel</button>
                     <button id="fra-export" type="button" disabled>Save CSV</button>
                 </div>
@@ -117,7 +118,7 @@
                     <input id="fra-at-peak" class="value" type="checkbox">
                 </div>
                 <div class="buttons">
-                    <button id="fra-apply-gate" type="submit">Apply gate</button>
+                    <button id="fra-apply-gate" class="button-primary" type="submit">Apply gate</button>
                     <button id="fra-wav" type="button" title="The impulse response as a WAV file">Save WAV</button>
                 </div>
             </form>

@@ -99,14 +99,21 @@ def keysight_osl(m_o, m_s, m_l, m_x, z_std):
 
 def main():
     random.seed(20261209)
-    print("the full correction, both modes, 200 random fixtures and devices each")
+    print("the full correction, both modes, 200 random fixtures and devices each, the load a resistance alone, with a parallel C or with a series L")
     worst = {"series": 0.0, "shunt": 0.0, "keysight": 0.0}
     for trial in range(200):
         w = 2 * math.pi * rnd(20, 20000)
         f = Fixture(w)
         for mode in ("series", "shunt"):
             z_true = rnd(0.1, 1e6) * cmath.exp(1j * random.uniform(-1.5, 1.5))
+            # the load standard as the page takes it: a resistance alone, with a parallel capacitance, or with a series
+            # inductance (Eq. 30 of the plan); the corrections take its complex impedance in place of R_std
             r_std = rnd(10, 1e5)
+            kind = trial % 3
+            if kind == 1:
+                r_std = r_std / (1 + 1j * w * r_std * rnd(0.5e-12, 20e-12))
+            elif kind == 2:
+                r_std = r_std + 1j * w * rnd(5e-9, 1e-6)
             raw = {name: f.measured(mode, z) for name, z in (("o", None), ("s", 0), ("l", r_std), ("x", z_true))}
             h = {name: m / f.thru() for name, m in raw.items()}
             if mode == "series":

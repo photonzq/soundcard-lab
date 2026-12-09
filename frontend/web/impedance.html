@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Impedance</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/impedance.css">
+</head>
+<body>
+<header class="fra-header">
+    <h1>Impedance</h1>
+    <span id="status" class="status-error">connecting to the gateway</span>
+    <nav class="page-links" aria-label="Pages">
+        <a href="/" target="scm-main">Scope and spectrum</a>
+        <a href="/generator" target="scm-generator">Generator</a>
+        <a href="/lockin" target="scm-lockin">Lock-in</a>
+        <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/impedance" target="scm-impedance">Impedance</a>
+        <a href="/meters" target="scm-meters">Meters</a>
+        <a href="/files" target="scm-files">Files</a>
+        <a href="/filters" target="scm-filters">Filters</a>
+    </nav>
+    <div class="header-end">
+        <span id="hdr-output" class="small accent-text" role="status" hidden></span>
+        <span id="hdr-clip-in" class="small status-error clip-badge" role="status" hidden>Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge" role="status" hidden>Output clipping</span>
+        <button type="button" class="stop-engine">Stop output</button>
+        <span class="stop-message small" role="status"></span>
+    </div>
+</header>
+<main class="imp-main">
+    <aside>
+        <section class="panel">
+            <h2>Fixture<button type="button" class="info" id="imp-fixture-help-i" data-info="imp-fixture-help" aria-label="Information">&#xE946;</button><span id="imp-fixture-help" class="info-pop" popover="manual">A reference resistor R in series with the device, driven from the outputs chosen. Input U1 reads the driven end; input U2 reads the node between R and the device. In the series mode the device goes to ground, for impedances below R; in the shunt mode R goes to ground, for impedances above R. Each probe connects at the device's clip, and every ground meets at one point.</span></h2>
+            <p id="imp-devices" class="small">Waiting for the audio streams.</p>
+            <div class="form">
+                <label for="imp-mode">Mode</label>
+                <select id="imp-mode">
+                    <option value="series">Series (low Z)</option>
+                    <option value="shunt">Shunt (high Z)</option>
+                </select>
+            </div>
+            <div class="imp-schematic" id="imp-schematic" aria-label="The connection of the mode chosen"></div>
+            <div class="form">
+                <label for="imp-u1" id="imp-u1-label">U1 input</label>
+                <select id="imp-u1"></select>
+                <label for="imp-u2" id="imp-u2-label">U2 input</label>
+                <select id="imp-u2"></select>
+                <label for="imp-input-type" id="imp-input-type-label">Input U2's type</label>
+                <select id="imp-input-type">
+                    <option value="mic">Mic (3 kΩ stated)</option>
+                    <option value="line">Line (60 kΩ stated)</option>
+                    <option value="instrument">Instrument (1 MΩ stated)</option>
+                </select>
+                <span>Outputs</span>
+                <span id="imp-outputs" class="fra-outputs"></span>
+                <label for="imp-level">Drive peak (dBFS)</label>
+                <input id="imp-level" type="number" min="-75" max="0" step="0.5" value="-20">
+            </div>
+            <p id="imp-phantom" class="small status-warning" hidden>Phantom power (48 V) must be off on both inputs: it would drive the fixture through R and the device.</p>
+            <table class="imp-entries">
+                <tr>
+                    <td id="imp-r-label">Reference resistor R</td>
+                    <td><input id="imp-r-ohm" type="number" min="0.001" step="any" value="100"> Ω</td>
+                </tr>
+                <tr>
+                    <td></td>
+                    <td><select id="imp-r-extra" aria-label="What R has besides its resistance">
+                        <option value="none">alone</option>
+                        <option value="c">∥ C</option>
+                        <option value="l">+ L</option>
+                    </select>
+                    <input id="imp-r-c" type="number" min="0" step="any" value="0" aria-label="Capacitance in parallel with R"><span class="imp-unit" data-for="imp-r-c"> pF</span>
+                    <input id="imp-r-l" type="number" min="0" step="any" value="0" aria-label="Inductance in series with R"><span class="imp-unit" data-for="imp-r-l"> nH</span></td>
+                </tr>
+            </table>
+            <p class="small">R is used as such only when the load step is skipped.</p>
+        </section>
+        <section class="panel">
+            <h2>Sweep</h2>
+            <div class="form">
+                <label for="imp-low">Start (Hz)</label>
+                <input id="imp-low" type="number" min="1" step="any" value="20">
+                <label for="imp-high">Stop (Hz)</label>
+                <input id="imp-high" type="number" min="1" step="any" value="20000">
+                <label for="imp-points">Log-spaced points</label>
+                <input id="imp-points" type="number" min="2" max="127" value="31">
+                <label for="imp-settle">Settle (ms)</label>
+                <input id="imp-settle" type="number" min="10" max="2000" value="70">
+                <label for="imp-dwell">Minimum dwell (ms)</label>
+                <input id="imp-dwell" type="number" min="50" max="2000" value="240">
+            </div>
+            <div class="buttons">
+                <button id="imp-measure" type="button" title="Measures the device: plays a stepped sine on the outputs chosen">Measure device</button>
+                <button id="imp-cancel" type="button" disabled>Cancel</button>
+            </div>
+            <progress id="imp-progress" max="1" value="0" aria-label="Sweep progress"></progress>
+            <p id="imp-message" class="small" role="status" aria-live="polite"></p>
+            <div class="buttons imp-save">
+                <button id="imp-csv" type="button" disabled title="The corrected sweep with every representation and the flags">Save CSV</button>
+                <button id="imp-zma" type="button" disabled title="Frequency, |Z| and phase, for loudspeaker programs">Save ZMA</button>
+                <button id="imp-snapshot" type="button" disabled title="Takes a snapshot of every result on the Files page">Snapshot</button>
+            </div>
+        </section>
+        <section class="panel">
+            <h2>Spot frequency<button type="button" class="info" id="imp-spot-help-i" data-info="imp-spot-help" aria-label="Information">&#xE946;</button><span id="imp-spot-help" class="info-pop" popover="manual">A tone on the outputs chosen and two lock-in demodulators, 7 on U2 with its ratio to 8 on U1, give the ratio U2/U1 continuously; it is corrected like a sweep point, with the steps interpolated at the spot frequency. The spread is the statistics window's standard deviation of the ratio, carried to Z to first order. The lock-in page shows demodulators 7 and 8 while this runs.</span></h2>
+            <div class="form">
+                <label for="imp-spot-f">Frequency (Hz)</label>
+                <input id="imp-spot-f" type="number" min="1" step="any" value="1000">
+                <label for="imp-spot-tau">Time constant (s)</label>
+                <input id="imp-spot-tau" type="number" min="0.001" max="100" step="any" value="0.1">
+                <label for="imp-strip-q">Strip chart</label>
+                <select id="imp-strip-q" data-persist>
+                    <option value="abs">|Z|</option>
+                    <option value="phase_deg">Phase</option>
+                    <option value="rs">Rs</option>
+                    <option value="xs">Xs</option>
+                    <option value="cs">Cs</option>
+                    <option value="ls">Ls</option>
+                    <option value="cp">Cp</option>
+                    <option value="lp">Lp</option>
+                    <option value="rp">Rp</option>
+                    <option value="q">Q</option>
+                    <option value="d">D</option>
+                </select>
+            </div>
+            <div class="buttons">
+                <button id="imp-spot-start" type="button" title="Plays the tone on the outputs chosen">Start</button>
+                <button id="imp-spot-stop" type="button" disabled>Stop</button>
+            </div>
+            <p id="imp-spot-message" class="small" role="status"></p>
+        </section>
+    </aside>
+    <section class="plots imp-plots" aria-label="Results">
+        <div class="fra-result-bar">
+            <span id="imp-result-info" class="small value">Measure the device to see its impedance.</span>
+            <label class="small imp-rep-pick">Representation
+                <select id="imp-rep" data-persist>
+                    <option value="rs_xs">Rs and Xs</option>
+                    <option value="cs_d">Cs and D</option>
+                    <option value="cs_q">Cs and Q</option>
+                    <option value="ls_q">Ls and Q</option>
+                    <option value="ls_d">Ls and D</option>
+                    <option value="cp_d">Cp and D</option>
+                    <option value="cp_rp">Cp and Rp</option>
+                    <option value="lp_q">Lp and Q</option>
+                    <option value="lp_rp">Lp and Rp</option>
+                    <option value="gp_bp">Gp and Bp</option>
+                </select>
+            </label>
+        </div>
+        <div id="imp-spot-panel" class="panel imp-spot" hidden>
+            <div class="plot-head"><h2>Spot reading</h2><span id="imp-spot-info" class="small value shrink"></span>
+                <label class="small imp-rep-pick">Span
+                    <select id="imp-strip-span" data-persist>
+                        <option value="30">30 s</option>
+                        <option value="120" selected>2 min</option>
+                        <option value="600">10 min</option>
+                        <option value="3600">1 h</option>
+                    </select>
+                </label>
+                <button id="imp-spot-csv" type="button" title="Every spot reading kept (up to the last hour) with every quantity, against time">Save CSV</button>
+            </div>
+            <table id="imp-spot-table" class="imp-readout"></table>
+            <canvas id="imp-strip" aria-label="The quantity chosen against time"></canvas>
+        </div>
+        <div class="panel plot">
+            <div class="plot-head"><h2>|Z|</h2><span id="imp-abs-cursor" class="small value cursor-readout"></span></div>
+            <canvas id="imp-abs" aria-label="Magnitude of the impedance against frequency"></canvas>
+        </div>
+        <div class="panel plot">
+            <div class="plot-head"><h2>Phase</h2><span id="imp-phase-cursor" class="small value cursor-readout"></span></div>
+            <canvas id="imp-phase" aria-label="Phase of the impedance against frequency"></canvas>
+        </div>
+        <div class="panel plot">
+            <div class="plot-head"><h2 id="imp-primary-title">Rs</h2><span id="imp-primary-cursor" class="small value cursor-readout"></span></div>
+            <canvas id="imp-primary" aria-label="The representation's first value against frequency"></canvas>
+        </div>
+        <div class="panel plot">
+            <div class="plot-head"><h2 id="imp-secondary-title">Xs</h2><span id="imp-secondary-cursor" class="small value cursor-readout"></span></div>
+            <canvas id="imp-secondary" aria-label="The representation's second value against frequency"></canvas>
+        </div>
+        <div class="panel plot">
+            <div class="plot-head"><h2>Complex plane</h2><span id="imp-nyquist-cursor" class="small value cursor-readout"></span></div>
+            <canvas id="imp-nyquist" aria-label="Imaginary against real part of the impedance"></canvas>
+        </div>
+        <div class="panel">
+            <div class="plot-head"><h2>At the cursor</h2><span class="small">Points with a flag are drawn as open circles.</span></div>
+            <table id="imp-cursor-table" class="imp-readout"></table>
+        </div>
+    </section>
+    <aside class="imp-cal">
+        <section class="panel">
+            <h2>Calibration<button type="button" class="info" id="imp-cal-help-i" data-info="imp-cal-help" aria-label="Information">&#xE946;</button><span id="imp-cal-help" class="info-pop" popover="manual">Each step is a sweep with the same settings as the device's. The thru removes the channels' gain and phase ratio; the open, the short and the load solve for the fixture's parameters in the equation below. A step may be skipped: its term is then greyed in the equation, a stand-in takes its place, and a warning says what the result does not account for. A step whose parameter lies far from its expected size is kept, with the reason shown.</span></h2>
+            <table class="imp-entries">
+                <tr>
+                    <td id="imp-std-label">Load standard Z_std</td>
+                    <td><input id="imp-std-ohm" type="number" min="0.001" step="any" value="100"> Ω
+                    <select id="imp-std-extra" aria-label="What the load standard has besides its resistance">
+                        <option value="none">alone</option>
+                        <option value="c">∥ C</option>
+                        <option value="l">+ L</option>
+                    </select>
+                    <input id="imp-std-c" type="number" min="0" step="any" value="0" aria-label="Capacitance in parallel with the standard"><span class="imp-unit" data-for="imp-std-c"> pF</span>
+                    <input id="imp-std-l" type="number" min="0" step="any" value="0" aria-label="Inductance in series with the standard"><span class="imp-unit" data-for="imp-std-l"> nH</span></td>
+                </tr>
+            </table>
+            <p class="small">The standard's measured value: every corrected result is scaled to it.</p>
+            <table id="imp-steps" class="imp-steps"></table>
+            <div class="form imp-interp">
+                <label for="imp-interp">Interpolation in log f</label>
+                <select id="imp-interp">
+                    <option value="linear">Linear</option>
+                    <option value="pchip">PCHIP</option>
+                </select>
+            </div>
+            <div class="imp-eq" id="imp-equation"></div>
+            <table id="imp-defs" class="imp-defs"></table>
+            <ul id="imp-warnings" class="imp-warnings"></ul>
+        </section>
+        <section class="panel">
+            <h2>Calibration sets<button type="button" class="info" id="imp-sets-help-i" data-info="imp-sets-help" aria-label="Information">&#xE946;</button><span id="imp-sets-help" class="info-pop" popover="manual">A set holds the steps' readings with the settings each was measured with, the mode, R and the load standard as entered. It is kept in the data folder's impedance_sets folder. Loading a set restores them and marks each setting that differs from the present one; keeping the present thru loads the fixture's steps only, since the thru belongs to the interface.</span></h2>
+            <div class="form">
+                <label for="imp-set-name">Name</label>
+                <input id="imp-set-name" type="text" maxlength="60">
+                <label for="imp-set-comment">Comment</label>
+                <input id="imp-set-comment" type="text" maxlength="200">
+            </div>
+            <div class="buttons">
+                <button id="imp-set-save" type="button">Save set</button>
+                <button id="imp-set-export-current" type="button" title="The present steps as a file">Export</button>
+            </div>
+            <div class="form imp-set-pick">
+                <label for="imp-set-list">Saved sets</label>
+                <select id="imp-set-list"></select>
+                <label for="imp-keep-thru">Keep the present thru</label>
+                <input id="imp-keep-thru" type="checkbox">
+            </div>
+            <div class="buttons">
+                <button id="imp-set-load" type="button">Load</button>
+                <button id="imp-set-export" type="button">Export</button>
+                <button id="imp-set-delete" type="button">Delete</button>
+                <button id="imp-set-import" type="button" title="A set exported on this or another computer">Import…</button>
+                <input id="imp-set-file" type="file" accept=".json,application/json" hidden>
+            </div>
+            <p id="imp-set-info" class="small"></p>
+        </section>
+    </aside>
+</main>
+<script src="/static/plot.js"></script>
+<script src="/static/impedance_equations.js"></script>
+<script src="/static/impedance.js"></script>
+<script src="/static/header.js"></script>
+</body>
+</html>

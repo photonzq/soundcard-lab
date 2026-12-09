@@ -27,8 +27,10 @@ def demod_command(s):
     poles = int(s.get("poles", 4))
     i2 = int(s.get("harmonic", 1)) + 256 * poles + 65536 * int(s.get("periods", 1))
     ratio = int(s.get("ratio_to", -1))
+    # args[5]: the bank's means before each output, 1 or 2 (0 keeps them; interfaces.md, Section 16.7)
     args = (float(s.get("freq_hz", 1000.0)), float(s.get("phase_deg", 0.0)) * np.pi / 180.0,
-            float(s.get("tau", 0.1)), float(s.get("rate", 100.0)), float(s.get("window", 1.0)))
+            float(s.get("tau", 0.1)), float(s.get("rate", 100.0)), float(s.get("window", 1.0)),
+            float(s.get("means", 0)))
     return args, (i0, i1, i2, ratio)
 
 

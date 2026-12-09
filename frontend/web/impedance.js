@@ -1,0 +1,748 @@
+// The impedance page (notes/framework/impedance_plan.md, Sections 7 and 8; interfaces.md, Section 13.1): the fixture,
+// the calibration steps with the correction's equation (pre-rendered MathML from impedance_equations.js, the skipped
+// steps' terms greyed), the device's sweep with its representations and flags, the spot mode and the calibration sets.
+// The gateway does every computation (scm_client/impedance.py and impedanceweb.py); the page shows and asks.
+"use strict";
+
+const $ = name => document.getElementById("imp-" + name);
+const STEPS = ["thru", "open", "short", "load"];
+const STEP_NAMES = {thru: "Thru", open: "Open", short: "Short", load: "Load", device: "device"};
+const endpoint = document.getElementById("status");
+let socket, deviceState, imp = null, result = null, cursor = null, spot = null;
+let status = {run: 0, phase: "idle", done: 0, total: 0, role: null};
+const SUPPRESSION = 8;     // the flag bit of a representation's value made unreliable by a large Q or D
+const strip = [];          // the spot mode's readings of the last hour: [time (s), the spot message]
+const KEEP_S = 3600;       // the readings kept for the strip chart and its CSV
+const stripSpan = () => Number($("strip-span").value) || 120;  // the strip chart's span (s)
+
+// ---- numbers -------------------------------------------------------------------------------------------------------
+
+const PREFIXES = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"],
+                  [1e-15, "f"]];
+function prefixFor(a) {
+    if (!(a > 0) || !Number.isFinite(a)) return [1, ""];
+    return PREFIXES.find(([s]) => a >= s * 0.9995) || PREFIXES.at(-1);
+}
+// A value with an SI prefix and `digits` significant digits; "-" when there is none.
+function si(v, unit, digits = 5) {
+    if (v === null || v === undefined || !Number.isFinite(v)) return "-";
+    const [s, p] = prefixFor(Math.abs(v));
+    return (v / s).toPrecision(digits) + " " + p + unit;
+}
+const UNITS = {abs: "Ω", phase_deg: "°", rs: "Ω", xs: "Ω", cs: "F", ls: "H", gp: "S", bp: "S", cp: "F", lp: "H",
+               rp: "Ω", q: "", d: ""};
+const NAMES = {abs: "|Z|", phase_deg: "Phase", rs: "Rs", xs: "Xs", cs: "Cs", ls: "Ls", gp: "Gp", bp: "Bp", cp: "Cp",
+               lp: "Lp", rp: "Rp", q: "Q", d: "D"};
+function quantity(key, v) {
+    if (key === "phase_deg") return Number.isFinite(v) ? v.toFixed(3) + " °" : "-";
+    if (key === "q" || key === "d") return Number.isFinite(v) ? v.toPrecision(5) : "-";
+    return si(v, UNITS[key]);
+}
+function ago(t) {
+    if (!t) return "";
+    const s = Date.now() / 1000 - t;
+    return s < 90 ? Math.max(0, Math.round(s)) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" :
+        s < 129600 ? (s / 3600).toFixed(1) + " h ago" : new Date(t * 1000).toLocaleString();
+}
+function hz(f) { return f >= 1000 ? (f / 1000).toPrecision(4) + " kHz" : f.toPrecision(4) + " Hz"; }
+
+// ---- the fixture's controls ---------------------------------------------------------------------------------------
+
+function send(m) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type: "impedance", ...m}));
+}
+function settings(m) { send({action: "settings", ...m}); }
+const num = el => Number(el.value);
+const focused = el => document.activeElement === el;
+function setVal(el, v) { if (!focused(el) && v !== undefined && v !== null && String(el.value) !== String(v)) el.value = v; }
+
+function specOf(prefix) {
+    return {ohm: num($(prefix + "-ohm")), extra: $(prefix + "-extra").value, c_pf: num($(prefix + "-c")),
+            l_nh: num($(prefix + "-l"))};
+}
+function showSpec(prefix, s) {
+    setVal($(prefix + "-ohm"), s.ohm);
+    setVal($(prefix + "-extra"), s.extra);
+    setVal($(prefix + "-c"), s.c_pf);
+    setVal($(prefix + "-l"), s.l_nh);
+    const extra = $(prefix + "-extra").value;
+    for (const [id, on] of [[prefix + "-c", extra === "c"], [prefix + "-l", extra === "l"]]) {
+        $(id).hidden = !on;
+        document.querySelector(`.imp-unit[data-for="imp-${id}"]`).hidden = !on;
+    }
+}
+for (const prefix of ["r", "std"]) {
+    for (const part of ["ohm", "extra", "c", "l"]) {
+        $(prefix + "-" + part).addEventListener("change", () => {
+            if (part === "extra") showSpec(prefix, specOf(prefix));
+            settings({[prefix]: specOf(prefix)});
+        });
+    }
+}
+$("mode").addEventListener("change", () => { drawSchematic($("mode").value); settings({mode: $("mode").value}); });
+$("u1").addEventListener("change", () => settings({u1: num($("u1"))}));
+$("u2").addEventListener("change", () => settings({u2: num($("u2"))}));
+$("input-type").addEventListener("change", () => {
+    $("phantom").hidden = $("input-type").value !== "mic";
+    settings({input_type: $("input-type").value});
+});
+$("level").addEventListener("change", () => settings({dbfs: num($("level"))}));
+for (const [id, key] of [["low", "low_hz"], ["high", "high_hz"], ["points", "points"], ["settle", "settle_ms"],
+                         ["dwell", "dwell_ms"], ["spot-f", "spot_hz"], ["spot-tau", "spot_tau"]])
+    $(id).addEventListener("change", () => settings({[key]: num($(id))}));
+$("interp").addEventListener("change", () => settings({interp: $("interp").value}));
+
+function channelOptions(select, count) {
+    if (select.options.length === count) return;
+    const keep = select.value;
+    select.replaceChildren(...Array.from({length: count}, (_, i) => new Option(String(i + 1), String(i))));
+    if (keep !== "" && Number(keep) < count) select.value = keep;
+}
+
+function outputBoxes(count, mask) {
+    const box = $("outputs");
+    if (box.childElementCount !== count) {
+        box.replaceChildren();
+        for (let j = 0; j < count; j++) {
+            const lab = document.createElement("label");
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.value = String(j);
+            cb.addEventListener("change", () => {
+                let m = 0;
+                for (const c of box.querySelectorAll("input")) if (c.checked) m |= 1 << Number(c.value);
+                if ((m >>> 0) === 0) { cb.checked = true; return; }  // at least one output
+                settings({outputs: m >>> 0});
+            });
+            lab.append(cb, " " + (j + 1) + " ");
+            box.append(lab);
+        }
+    }
+    for (const cb of box.querySelectorAll("input")) if (!focused(cb)) cb.checked = (mask >> Number(cb.value) & 1) === 1;
+}
+
+// The connection of the mode chosen, as Figure 6 of the plan draws it without the parasitic elements: the output, the
+// first part, the node that U2 reads, the second part to ground; U1 reads the driven end.
+function drawSchematic(mode) {
+    const [first, second] = mode === "series" ? ["R", "device"] : ["device", "R"];
+    const box = (x, label) => `<rect class="wire" x="${x}" y="31" width="62" height="18"/>` +
+        `<text x="${x + 31}" y="44" text-anchor="middle">${label}</text>`;
+    $("schematic").innerHTML = `<svg viewBox="0 0 300 72" role="img" aria-label="Output, ${first}, the node U2 reads, ` +
+        `${second}, ground">` +
+        `<text x="0" y="44">Out</text><path class="wire" d="M24 40 H70 M132 40 H190 M252 40 H272 V52"/>` +
+        `<path class="wire" d="M262 52 H282 M265.5 56 H278.5 M269 60 H275"/>` +
+        `<circle cx="50" cy="40" r="2.5"/><circle cx="161" cy="40" r="2.5"/>` +
+        `<path class="probe" d="M50 40 V14 M161 40 V14"/><text x="54" y="16">U1</text><text x="165" y="16">U2</text>` +
+        box(70, first) + box(190, second) + `</svg>`;
+}
+
+// ---- the calibration panel -----------------------------------------------------------------------------------------
+
+function buildSteps() {
+    const table = $("steps");
+    for (const s of STEPS) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td class="imp-step-name"><label><input type="checkbox" id="imp-use-${s}"> ${STEP_NAMES[s]}</label></td>` +
+            `<td><div class="small">${IMPEDANCE_MATH.how[s]}</div><div class="imp-step-status" id="imp-status-${s}"></div></td>` +
+            `<td><button type="button" id="imp-measure-${s}">Measure</button></td>`;
+        table.append(tr);
+        $("use-" + s).addEventListener("change", e => settings({skip: {[s]: !e.target.checked}}));
+        $("measure-" + s).addEventListener("click", () => {
+            send({action: "measure", role: s});
+            $("message").textContent = "Starting the " + s + "…";
+        });
+    }
+}
+
+function stepStatus(s, st) {
+    const parts = [];
+    const pending = imp.pending === s;
+    if (pending) parts.push(`<div>measuring…</div>`);
+    if (st.measured) {
+        parts.push(`<div>measured ${ago(st.measured_at)}, ${st.points} points, ${hz(st.f_lo)} to ${hz(st.f_hi)}</div>`);
+        if (st.found && !st.skipped) parts.push(`<div>${st.found}</div>`);
+        if (st.check && !st.skipped) parts.push(`<div class="status-warning">${st.check}</div>`);
+        if (st.differs.length) parts.push(`<div class="status-warning">measured with other settings: ${st.differs.join("; ")}</div>`);
+        if (st.skipped) parts.push(`<div class="status-warning">skipped: the reading is kept but not used</div>`);
+    } else if (!pending) {
+        parts.push(st.skipped ? `<div class="status-warning">skipped</div>` :
+            `<div class="status-warning">not measured: its stand-in is used until it is</div>`);
+    }
+    return parts.join("");
+}
+
+function showCalibration() {
+    if (!imp) return;
+    const mode = imp.cfg.mode;
+    const used = imp.used;
+    let mask = 0;
+    STEPS.forEach((s, i) => { if (!used.includes(s)) mask |= 1 << i; });
+    const eq = $("equation");
+    if (eq.dataset.key !== mode + mask) {
+        eq.innerHTML = IMPEDANCE_MATH.equations[mode][mask];
+        eq.dataset.key = mode + mask;
+    }
+    const busy = !engineReady() || imp.pending !== null || imp.spot.on;
+    for (const s of STEPS) {
+        const st = imp.steps[s];
+        const box = $("use-" + s);
+        if (!focused(box)) box.checked = !st.skipped;
+        const html = stepStatus(s, st);
+        const el = $("status-" + s);
+        if (el.innerHTML !== html) el.innerHTML = html;
+        $("measure-" + s).disabled = busy;
+    }
+    showDefinitions(mode, used);
+    const warns = [];
+    for (const s of STEPS) {
+        if (used.includes(s)) continue;
+        const why = imp.steps[s].skipped ? "" : "Not measured yet. ";
+        warns.push(`<li>${why}${IMPEDANCE_MATH.warn[mode][s]}</li>`);
+    }
+    if (imp.device?.differs?.length)
+        warns.push(`<li>The device's sweep was measured with other settings: ${imp.device.differs.join("; ")}.</li>`);
+    const html = warns.join("");
+    if ($("warnings").innerHTML !== html) $("warnings").innerHTML = html;
+}
+
+// The value of a parameter at the cursor (Section 8.1): H_thru as gain and phase, R' as magnitude and phase, Y as a
+// resistance in parallel with a capacitance, Z_L as a resistance with an inductance.
+function paramText(key, i) {
+    if (!result || i === null || !result.f?.length) return "";
+    const p = result.params, f = result.f[i], w = 2 * Math.PI * f;
+    const re = p[key + "_re"]?.[i], im = p[key + "_im"]?.[i];
+    if (key === "z") return si(result.rep.abs[i], "Ω") + ", " + quantity("phase_deg", result.rep.phase_deg[i]);
+    if (key === "h_m") {
+        const a = Math.hypot(result.h_re[i], result.h_im[i]);
+        return a.toPrecision(5) + ", " + (Math.atan2(result.h_im[i], result.h_re[i]) * 180 / Math.PI).toFixed(3) + " °";
+    }
+    if (!Number.isFinite(re) || !Number.isFinite(im)) return "-";
+    if (key === "h_thru") return (20 * Math.log10(Math.hypot(re, im))).toFixed(4) + " dB, " +
+        (Math.atan2(im, re) * 180 / Math.PI).toFixed(3) + " °";
+    if (key === "r_eff") return si(Math.hypot(re, im), "Ω", 6) + ", " + (Math.atan2(im, re) * 180 / Math.PI).toFixed(3) + " °";
+    if (key === "y") return (re > 0 ? si(1 / re, "Ω", 4) : "∞ Ω") + " ∥ " + si(im / w, "F", 4);
+    if (key === "z_l") return si(re, "Ω", 4) + " + " + si(im / w, "H", 4);
+    return "";
+}
+
+function showDefinitions(mode, used) {
+    const rows = IMPEDANCE_MATH.defs[mode].map(d => {
+        const skipped = d.step && !used.includes(d.step);
+        const tail = d.step ? (skipped ? `<span class="status-warning">not measured: ${d.standin}</span>` :
+            `<span class="imp-from">from the ${d.step}</span>`) : "";
+        const value = cursor !== null ? paramText(d.value, cursor) : "";
+        return `<tr${skipped ? ' class="imp-skipped"' : ""}><td class="imp-sym">${d.sym}</td><td>${d.what}</td>` +
+            `<td>${tail}</td><td class="imp-val">${value}</td></tr>`;
+    });
+    const at = cursor !== null && result?.f?.length ? ` (values at ${hz(result.f[cursor])})` : " (values at the cursor)";
+    const html = `<caption class="small">where${at}</caption>` + rows.join("");
+    if ($("defs").innerHTML !== html) $("defs").innerHTML = html;
+}
+
+// ---- calibration sets ----------------------------------------------------------------------------------------------
+
+function showSets() {
+    const list = $("set-list");
+    const names = imp.sets.map(s => s.name);
+    const have = Array.from(list.options).map(o => o.value);
+    if (names.join("\n") !== have.join("\n")) {
+        const keep = list.value;
+        list.replaceChildren(...imp.sets.map(s => new Option(s.name, s.name)));
+        if (names.includes(keep)) list.value = keep;
+        else if (names.includes(imp.cfg.set_name)) list.value = imp.cfg.set_name;
+    }
+    const chosen = imp.sets.find(s => s.name === list.value);
+    $("set-info").textContent = chosen ? `${chosen.mode} mode, ${chosen.steps.join(", ") || "no step"}, saved ` +
+        `${ago(chosen.saved_at)}${chosen.comment ? ": " + chosen.comment : ""}` :
+        imp.sets.length ? "" : "No set saved yet.";
+    for (const id of ["set-load", "set-export", "set-delete"]) $(id).disabled = !chosen;
+    if (!focused($("set-name")) && !$("set-name").value) $("set-name").value = imp.cfg.set_name || "";
+}
+$("set-list").addEventListener("change", showSets);
+$("set-save").addEventListener("click", () => send({action: "set_save", name: $("set-name").value.trim(),
+                                                    comment: $("set-comment").value}));
+$("set-load").addEventListener("click", () => send({action: "set_load", name: $("set-list").value,
+                                                    keep_thru: $("keep-thru").checked}));
+$("set-delete").addEventListener("click", () => {
+    const name = $("set-list").value;
+    if (name && confirm(`Delete the calibration set ${name}? Its file in the data folder is removed.`))
+        send({action: "set_delete", name});
+});
+$("set-export").addEventListener("click", () =>
+    download("/impedance/sets/" + encodeURIComponent($("set-list").value) + ".json"));
+$("set-export-current").addEventListener("click", () => download("/impedance/set/current.json"));
+$("set-import").addEventListener("click", () => $("set-file").click());
+$("set-file").addEventListener("change", async () => {
+    const file = $("set-file").files[0];
+    $("set-file").value = "";
+    if (!file) return;
+    try {
+        const data = JSON.parse(await file.text());
+        const name = file.name.replace(/\.json$/i, "").replace(/^impedance-set-/, "").replace(/[^A-Za-z0-9._ -]/g, "_")
+            .slice(0, 60);
+        send({action: "set_import", data, name});
+    } catch (e) {
+        $("set-info").textContent = "The file could not be read as a calibration set: " + e.message;
+    }
+});
+
+function download(url) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "";
+    a.click();
+}
+
+// ---- the sweep -----------------------------------------------------------------------------------------------------
+
+function engineReady() {
+    const ins = deviceState?.input, outs = deviceState?.output;
+    return Boolean(socket?.readyState === WebSocket.OPEN && deviceState?.fra_available && ins?.state === "running" &&
+                   outs?.state === "running" && ins.rate === outs.rate && (ins.channels ?? 0) >= 2);
+}
+
+$("measure").addEventListener("click", () => {
+    send({action: "measure", role: "device"});
+    $("message").textContent = "Starting the device's sweep…";
+});
+$("cancel").addEventListener("click", () => send({action: "cancel"}));
+$("csv").addEventListener("click", () => download("/impedance/result.csv"));
+$("zma").addEventListener("click", () => download("/impedance/result.zma"));
+$("snapshot").addEventListener("click", async () => {
+    try {
+        const r = await fetch("/api/snapshot", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
+        const j = await r.json().catch(() => ({}));
+        $("message").textContent = j.message || "Snapshot taken: see the Files page.";
+    } catch {
+        $("message").textContent = "Could not reach the gateway.";
+    }
+});
+
+function showStatus(m) {
+    status = m;
+    const p = $("progress");
+    p.max = m.total || 1;
+    p.value = m.done || 0;
+    if (m.role && m.phase === "measuring")
+        $("message").innerHTML = "Measuring the " + STEP_NAMES[m.role] + ": " + fnum(m.done, 3, 0, false) + " of " +
+            fnum(m.total, 3, 0, false) + " steps.";
+    showState();
+}
+
+function showState() {
+    const ins = deviceState?.input, outs = deviceState?.output;
+    if (socket?.readyState !== WebSocket.OPEN || !deviceState) {
+        endpoint.className = "status-error";
+        endpoint.textContent = "the gateway is not reachable; retrying";
+    } else {
+        endpoint.className = "status-" + (deviceState.level || "ok");
+        endpoint.textContent = deviceState.status || "";
+    }
+    const dev = $("devices");
+    if (engineReady()) {
+        dev.textContent = outs.device + " → " + ins.device + ", " + ins.rate + " Hz";
+        dev.className = "small";
+    } else {
+        dev.className = "small status-error";
+        dev.textContent = socket?.readyState !== WebSocket.OPEN ? "The gateway is not reachable." :
+            deviceState?.engine && !deviceState.fra_available ? "This engine offers no frequency response." :
+            ins?.state !== "running" || outs?.state !== "running" ? "Open the input and the output from Scope and spectrum." :
+            ins.rate !== outs.rate ? `The rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` :
+            "Two input channels are required.";
+    }
+    channelOptions($("u1"), ins?.channels ?? 0);
+    channelOptions($("u2"), ins?.channels ?? 0);
+    if (!imp) return;
+    const c = imp.cfg;
+    setVal($("mode"), c.mode);
+    if ($("schematic").dataset.mode !== c.mode) { drawSchematic(c.mode); $("schematic").dataset.mode = c.mode; }
+    setVal($("u1"), String(c.u1));
+    setVal($("u2"), String(c.u2));
+    setVal($("input-type"), c.input_type);
+    $("phantom").hidden = c.input_type !== "mic";
+    // The stated resistance of input 2's type enters the result only as a stand-in: for the open in the series mode,
+    // for the load in the shunt mode (Table 3). With that step used, the step measures input 2 itself, and the stated
+    // value is only compared with what it found (Section 5.7).
+    const measuredBy = c.mode === "series" ? "open" : "load";
+    const typeUsed = !imp.used.includes(measuredBy);
+    $("input-type-label").textContent = "Input U2's type" + (typeUsed ? "" : " (unused)");
+    $("input-type-label").title = typeUsed ? `Its stated resistance stands in for the ${measuredBy} step, which is ` +
+        "not used." : `The ${measuredBy} step measures input 2 itself; the stated resistance is only compared with ` +
+        "what it found.";
+    outputBoxes(Math.min(outs?.channels ?? 0, 32), c.outputs);
+    setVal($("level"), c.dbfs);
+    showSpec("r", c.r);
+    showSpec("std", c.std);
+    for (const [id, key] of [["low", "low_hz"], ["high", "high_hz"], ["points", "points"], ["settle", "settle_ms"],
+                             ["dwell", "dwell_ms"], ["spot-f", "spot_hz"], ["spot-tau", "spot_tau"]])
+        setVal($(id), c[key]);
+    setVal($("interp"), c.interp);
+    const otherRun = deviceState?.fra_phase === "aligning" || deviceState?.fra_phase === "measuring";
+    const ready = engineReady();
+    $("measure").disabled = !ready || imp.pending !== null || imp.spot.on || otherRun;
+    $("cancel").disabled = !ready || !otherRun;
+    $("spot-start").disabled = !ready || imp.spot.on || imp.pending !== null || otherRun;
+    $("spot-stop").disabled = !imp.spot.on;
+    const msg = $("message");
+    if (!(status.role && status.phase === "measuring")) {
+        msg.textContent = imp.message || (otherRun && imp.pending === null ? "The FRA page's measurement holds the engine." : "");
+        msg.className = "small" + (imp.level === "error" ? " status-error" : "");
+    }
+    $("spot-message").textContent = imp.spot.message || "";
+    $("spot-panel").hidden = !imp.spot.on && !spot;
+    const has = Boolean(result?.f?.length);
+    $("csv").disabled = $("zma").disabled = $("snapshot").disabled = !has;
+    showCalibration();
+    showSets();
+}
+
+// ---- the plots -----------------------------------------------------------------------------------------------------
+
+const plots = {
+    abs: new Plot($("abs"), 18, () => redraw(), {boxedAxes: true}),
+    phase: new Plot($("phase"), 18, () => redraw(), {boxedAxes: true}),
+    primary: new Plot($("primary"), 18, () => redraw(), {boxedAxes: true}),
+    secondary: new Plot($("secondary"), 18, () => redraw(), {boxedAxes: true}),
+    nyquist: new Plot($("nyquist"), 18, () => redraw(), {boxedAxes: true}),
+};
+const stripPlot = new Plot($("strip"), 18, () => drawStrip(), {boxedAxes: true});
+
+function repKeys() { return $("rep").value.split("_"); }
+$("rep").addEventListener("change", () => redraw());
+
+// The frequency axis: logarithmic, with 1, 2 and 5 per decade.
+function freqAxis(p, f) {
+    const lo = Math.log10(f[0]), hi = Math.log10(f.at(-1) > f[0] ? f.at(-1) : f[0] * 10);
+    const x = v => p.pw * (Math.log10(v) - lo) / (hi - lo);
+    for (let d = Math.floor(lo); d <= Math.ceil(hi); d++)
+        for (const k of [1, 2, 5]) {
+            const v = k * 10 ** d;
+            if (v >= 10 ** lo * 0.999 && v <= 10 ** hi * 1.001)
+                p.gridX(x(v), k === 1 || hi - lo < 1.2 ? (v >= 1000 ? v / 1000 + "k" : String(v)) : null);
+        }
+    return x;
+}
+
+// A range at least 0.1 % of the values' size wide (1 % either side), so that a constant quantity, such as the Rs of a
+// resistor, draws as a flat line instead of its rounding noise.
+function widen(lo, hi) {
+    const mag = Math.max(Math.abs(lo), Math.abs(hi));
+    if (hi - lo > mag * 1e-3) return [lo, hi];
+    const d = mag * 0.01 || 1, mid = (lo + hi) / 2;
+    return [mid - d, mid + d];
+}
+
+// A linear axis for `values` with an SI prefix: returns the position function and the unit label.
+function linearAxis(p, values, unit, fixed) {
+    let lo = fixed ? fixed[0] : Math.min(...values), hi = fixed ? fixed[1] : Math.max(...values);
+    if (!values.length && !fixed) { lo = 0; hi = 1; }
+    [lo, hi] = widen(lo, hi);
+    const [s, pre] = unit && unit !== "°" ? prefixFor(Math.max(Math.abs(lo), Math.abs(hi))) : [1, ""];
+    const step = niceStep((hi - lo) / s, 5);
+    const a = fixed ? lo / s : Math.floor(lo / s / step) * step, b = fixed ? hi / s : Math.ceil(hi / s / step) * step;
+    const y = v => p.ph * (b - v / s) / (b - a);
+    for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + step / 100; v += step) p.gridY(p.ph * (b - v) / (b - a), fmt(v, step));
+    return [y, pre + unit];
+}
+
+// A logarithmic axis for positive values (|Z|): decades with 2 and 5 between when the span is small.
+function logAxis(p, values, unit) {
+    const pos = values.filter(v => v > 0);
+    let lo = pos.length ? Math.floor(Math.log10(Math.min(...pos)) + 1e-9) : 0;
+    let hi = pos.length ? Math.ceil(Math.log10(Math.max(...pos)) - 1e-9) : 1;
+    if (hi <= lo) hi = lo + 1;
+    const y = v => p.ph * (hi - Math.log10(v)) / (hi - lo);
+    for (let d = lo; d <= hi; d++)
+        for (const k of hi - lo <= 2 ? [1, 2, 5] : [1]) {
+            const v = k * 10 ** d;
+            if (Math.log10(v) <= hi + 1e-9) {
+                const [s, pre] = prefixFor(v);
+                p.gridY(y(v), String(Number((v / s).toPrecision(3))) + pre);
+            }
+        }
+    return [y, unit];
+}
+
+function drawTrace(p, xs, ys, flags, color, dashed, xpos, ypos) {
+    const c = p.ctx;
+    c.strokeStyle = color;
+    c.lineWidth = 1.5;
+    c.setLineDash(dashed ? [5, 4] : []);
+    c.beginPath();
+    let open = false;
+    for (let i = 0; i < xs.length; i++) {
+        const xv = xs[i], yv = ys[i];
+        if (!Number.isFinite(xv) || !Number.isFinite(yv)) { open = false; continue; }
+        const X = p.m.l + xpos(xv), Y = p.m.t + ypos(yv);
+        if (open) c.lineTo(X, Y); else c.moveTo(X, Y);
+        open = true;
+    }
+    c.stroke();
+    c.setLineDash([]);
+    if (dashed) return;
+    for (let i = 0; i < xs.length; i++) {
+        if (!Number.isFinite(xs[i]) || !Number.isFinite(ys[i])) continue;
+        const X = p.m.l + xpos(xs[i]), Y = p.m.t + ypos(ys[i]);
+        c.beginPath();
+        c.arc(X, Y, flags && flags[i] ? 3.5 : 2.6, 0, 2 * Math.PI);
+        if (flags && flags[i]) { c.strokeStyle = cssVar("--warning"); c.stroke(); c.strokeStyle = color; }
+        else { c.fillStyle = color; c.fill(); }
+    }
+}
+
+function cursorLine(p, X) {
+    const c = p.ctx;
+    c.strokeStyle = cssVar("--frame");
+    c.lineWidth = 1;
+    c.beginPath(); c.moveTo(X + 0.5, p.m.t); c.lineTo(X + 0.5, p.m.t + p.ph); c.stroke();
+}
+
+function redraw() {
+    const has = Boolean(result?.f?.length);
+    const [k1, k2] = repKeys();
+    $("primary-title").textContent = NAMES[k1];
+    $("secondary-title").textContent = NAMES[k2];
+    const series = {
+        abs: [result?.rep.abs, has ? result.raw_re.map((r, i) => Math.hypot(r, result.raw_im[i])) : null],
+        phase: [result?.rep.phase_deg, has ? result.raw_re.map((r, i) => Math.atan2(result.raw_im[i], r) * 180 / Math.PI) : null],
+        primary: [result?.rep[k1], null],
+        secondary: [result?.rep[k2], null],
+    };
+    const units = {abs: "Ω", phase: "°", primary: UNITS[k1], secondary: UNITS[k2]};
+    for (const [name, p] of Object.entries(plots)) {
+        if (!p.visible) continue;
+        p.begin();
+        if (!has) {
+            p.frame(name === "nyquist" ? "Re Z (Ω)" : "Hz", name === "nyquist" ? "Im Z (Ω)" : units[name]);
+            p.message("No measurement yet");
+            continue;
+        }
+        const f = result.f;
+        // the suppression flag marks a representation's value, not |Z| and its phase (Section 7)
+        const flags = name === "primary" || name === "secondary" ? result.flags :
+            result.flags.map(b => b & ~SUPPRESSION);
+        if (name === "nyquist") { drawNyquist(p); continue; }
+        const xpos = freqAxis(p, f);
+        const [main, raw] = series[name];
+        const values = main.concat(raw || []).filter(Number.isFinite);
+        const [ypos, unit] = name === "abs" ? logAxis(p, values, "Ω") : linearAxis(p, values, units[name]);
+        p.frame("Hz", unit);
+        p.clip();
+        if (raw) drawTrace(p, f, raw, null, cssVar(TRACES[1]), true, xpos, ypos);
+        drawTrace(p, f, main, flags, cssVar(TRACES[0]), false, xpos, ypos);
+        if (cursor !== null) cursorLine(p, Math.round(p.m.l + xpos(f[cursor])));
+        p.unclip();
+        const key = name === "abs" ? "abs" : name === "phase" ? "phase_deg" : name === "primary" ? k1 : k2;
+        $(name + "-cursor").textContent = cursor !== null ? hz(f[cursor]) + ": " + quantity(key, result.rep[key][cursor]) +
+            (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : (raw ? "dashed: uncorrected, Eq. (1) or (2)" : "");
+    }
+    showCursorTable();
+    if (imp) showDefinitions(imp.cfg.mode, imp.used);
+}
+
+function drawNyquist(p) {
+    const re = result.z_re, im = result.z_im;
+    const xs = re.filter(Number.isFinite), ys = im.filter(Number.isFinite);
+    const [xpos0, xunit] = (() => {
+        const [lo, hi] = widen(Math.min(...xs), Math.max(...xs));
+        const [s, pre] = prefixFor(Math.max(Math.abs(lo), Math.abs(hi)));
+        const step = niceStep((hi - lo) / s, 5);
+        const a = Math.floor(lo / s / step) * step, b = Math.ceil(hi / s / step) * step;
+        for (let v = a; v <= b + step / 100; v += step) p.gridX(p.pw * (v - a) / (b - a), fmt(v, step));
+        return [v => p.pw * (v / s - a) / (b - a), pre + "Ω"];
+    })();
+    const [ypos, yunit] = linearAxis(p, ys, "Ω");
+    p.frame("Re Z (" + xunit + ")", "Im Z (" + yunit + ")");
+    p.clip();
+    drawTrace(p, re, im, result.flags.map(b => b & ~SUPPRESSION), cssVar(TRACES[0]), false, xpos0, ypos);
+    if (cursor !== null && Number.isFinite(re[cursor]) && Number.isFinite(im[cursor])) {
+        const c = p.ctx;
+        c.strokeStyle = cssVar("--text");
+        c.beginPath();
+        c.arc(p.m.l + xpos0(re[cursor]), p.m.t + ypos(im[cursor]), 6, 0, 2 * Math.PI);
+        c.stroke();
+    }
+    p.unclip();
+    $("nyquist-cursor").textContent = cursor !== null ? hz(result.f[cursor]) + ": " + si(re[cursor], "Ω") + ", " +
+        si(im[cursor], "Ω") + " j" : "";
+}
+
+function showCursorTable() {
+    const t = $("cursor-table");
+    if (!result?.f?.length || cursor === null) {
+        const html = `<tr><td class="small">Move the pointer over a plot to read every quantity at a frequency.</td></tr>`;
+        if (t.innerHTML !== html) t.innerHTML = html;
+        return;
+    }
+    const i = cursor, r = result.rep;
+    const names = Object.entries(result.flag_names).filter(([bit]) => result.flags[i] & Number(bit)).map(([, n]) => n);
+    const cells = [["Frequency", hz(result.f[i])], ["|Z|", quantity("abs", r.abs[i])], ["Phase", quantity("phase_deg", r.phase_deg[i])],
+        ["Rs", quantity("rs", r.rs[i])], ["Xs", quantity("xs", r.xs[i])], ["Cs", quantity("cs", r.cs[i])],
+        ["Ls", quantity("ls", r.ls[i])], ["Rp", quantity("rp", r.rp[i])], ["Cp", quantity("cp", r.cp[i])],
+        ["Lp", quantity("lp", r.lp[i])], ["Gp", quantity("gp", r.gp[i])], ["Bp", quantity("bp", r.bp[i])],
+        ["Q", quantity("q", r.q[i])], ["D", quantity("d", r.d[i])],
+        ["γ²", Number.isFinite(result.coherence[i]) ? result.coherence[i].toFixed(4) : "-"],
+        ["Flags", names.length ? names.join(", ") : "none"]];
+    const rows = [];
+    for (let k = 0; k < cells.length; k += 4)
+        rows.push("<tr>" + cells.slice(k, k + 4).map(([n, v]) =>
+            `<td>${n}</td><td class="num${n === "Flags" && names.length ? " status-warning" : ""}">${v}</td>`).join("") + "</tr>");
+    const html = rows.join("");
+    if (t.innerHTML !== html) t.innerHTML = html;
+}
+
+function nearestFrequency(p, event) {
+    const f = result.f;
+    const lo = Math.log10(f[0]), hi = Math.log10(f.at(-1) > f[0] ? f.at(-1) : f[0] * 10);
+    const target = lo + (event.offsetX - p.m.l) / p.pw * (hi - lo);
+    let best = 0;
+    for (let i = 1; i < f.length; i++) if (Math.abs(Math.log10(f[i]) - target) < Math.abs(Math.log10(f[best]) - target)) best = i;
+    return best;
+}
+for (const [name, p] of Object.entries(plots)) {
+    p.canvas.addEventListener("pointermove", event => {
+        if (!result?.f?.length) return;
+        if (name === "nyquist") {
+            // the point nearest the pointer on the screen
+            let best = null, bd = Infinity;
+            const re = result.z_re, im = result.z_im;
+            const xs = re.filter(Number.isFinite), ys = im.filter(Number.isFinite);
+            const rx = [Math.min(...xs), Math.max(...xs)], ry = [Math.min(...ys), Math.max(...ys)];
+            for (let i = 0; i < re.length; i++) {
+                if (!Number.isFinite(re[i]) || !Number.isFinite(im[i])) continue;
+                const dx = (re[i] - rx[0]) / ((rx[1] - rx[0]) || 1) * p.pw + p.m.l - event.offsetX;
+                const dy = (ry[1] - im[i]) / ((ry[1] - ry[0]) || 1) * p.ph + p.m.t - event.offsetY;
+                const d = dx * dx + dy * dy;
+                if (d < bd) { bd = d; best = i; }
+            }
+            cursor = best;
+        } else cursor = nearestFrequency(p, event);
+        redraw();
+    });
+    p.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
+}
+
+function showResult(m) {
+    result = m.f?.length ? m : null;
+    if (result && cursor !== null && cursor >= result.f.length) cursor = null;
+    const info = $("result-info");
+    if (result) {
+        const t = new Date(result.measured_at * 1000).toLocaleTimeString();
+        info.textContent = `Run ${result.run} at ${t} · ${result.mode} mode · R ${si(result.r.ohm, "Ω", 4)} · corrected with ` +
+            (result.used.length ? result.used.join(", ") : "no step") +
+            (result.skipped.length ? ` · not used: ${result.skipped.join(", ")}` : "") +
+            (result.set_name ? ` · set ${result.set_name}` : "");
+    } else info.textContent = "Measure the device to see its impedance.";
+    redraw();
+    showState();
+}
+
+// ---- the spot mode -------------------------------------------------------------------------------------------------
+
+$("spot-start").addEventListener("click", () => {
+    strip.length = 0;
+    send({action: "spot_start", spot_hz: num($("spot-f")), spot_tau: num($("spot-tau"))});
+});
+$("spot-stop").addEventListener("click", () => send({action: "spot_stop"}));
+$("strip-q").addEventListener("change", () => drawStrip());
+$("strip-span").addEventListener("change", () => drawStrip());
+// The spot readings kept, as CSV: the time, the frequency, the state, every quantity of Eq. (27) from the latest ratio
+// and from its mean over the statistics window, the spread of |Z| and the flags.
+$("spot-csv").addEventListener("click", () => {
+    if (!strip.length) return;
+    const keys = ["abs", "phase_deg", "rs", "xs", "cs", "ls", "gp", "bp", "cp", "lp", "rp", "q", "d"];
+    const head = ["time_utc", "time_s", "frequency_hz", "settled", "overload"].concat(
+        keys.map(k => k + "_now"), keys.map(k => k + "_mean"), ["abs_spread_ohm", "window_s", "flags"]);
+    const v = x => (x === null || x === undefined || !Number.isFinite(x)) ? "" : String(x);
+    const lines = strip.map(([t, m]) => [new Date(t * 1000).toISOString(), t.toFixed(3), v(m.freq_hz), m.settled ? 1 : 0,
+        m.overload ? 1 : 0].concat(keys.map(k => v(m.now[k])), keys.map(k => v(m.mean[k])),
+        [v(m.spread_ohm), v(m.window_s), m.flags]).join(","));
+    const settings = imp ? `# impedance spot readings; mode ${imp.cfg.mode}; R ${imp.cfg.r.ohm} ohm; steps used: ` +
+        `${imp.used.join(" ") || "none"}; calibration set: ${imp.cfg.set_name || "(not saved)"}` : "# impedance spot readings";
+    const url = URL.createObjectURL(new Blob([[settings, head.join(","), ...lines, ""].join(String.fromCharCode(13, 10))], {type: "text/csv"}));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "impedance-spot-" + new Date(strip[0][0] * 1000).toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+function showSpot(m) {
+    spot = m;
+    strip.push([m.time, m]);
+    while (strip.length && strip[0][0] < m.time - KEEP_S) strip.shift();
+    const rows = [`<tr><td></td><td class="num">now</td><td class="num">mean</td><td></td></tr>`];
+    for (const k of ["abs", "phase_deg", "rs", "xs", "cs", "ls", "rp", "cp", "lp", "q", "d"]) {
+        const extra = k === "abs" && m.spread_ohm !== null ? "± " + si(m.spread_ohm, "Ω", 3) : "";
+        rows.push(`<tr><td>${NAMES[k]}</td><td class="num">${quantity(k, m.now[k])}</td>` +
+                  `<td class="num">${quantity(k, m.mean[k])}</td><td class="num">${extra}</td></tr>`);
+    }
+    const names = Object.entries(result?.flag_names || {}).filter(([bit]) => m.flags & Number(bit)).map(([, n]) => n);
+    $("spot-table").innerHTML = rows.join("");
+    const state = m.ref_missing ? "no tone" : m.overload ? "input overload" : m.settled ? "settled" : "settling";
+    $("spot-info").textContent = `${hz(m.freq_hz)}, ${state}, mean over ${m.window_s} s` +
+        (names.length ? `, flags: ${names.join(", ")}` : "");
+    $("spot-info").className = "small value" + (m.overload || m.ref_missing ? " status-error" : !m.settled ? " status-warning" : "");
+    $("spot-panel").hidden = false;
+    drawStrip();
+}
+
+function drawStrip() {
+    const p = stripPlot;
+    if (!p.visible) return;
+    const key = $("strip-q").value;
+    p.begin();
+    const span = stripSpan();
+    const pts = strip.filter(([t, m]) => Number.isFinite(m.now[key]) && t >= strip.at(-1)[0] - span)
+        .map(([t, m]) => [t, m.now]);
+    if (!pts.length) { p.frame("s", UNITS[key]); p.message("No reading yet"); return; }
+    const now = pts.at(-1)[0];
+    const x = t => p.pw * (1 - (now - t) / span);
+    const dt = niceStep(span, 6);
+    for (let s = 0; s <= span + 1e-9; s += dt) p.gridX(x(now - s), s === 0 ? "0" : "-" + s);
+    const [ypos, unit] = linearAxis(p, pts.map(([, q]) => q[key]), UNITS[key]);
+    p.frame("s", unit);
+    p.clip();
+    const c = p.ctx;
+    c.strokeStyle = cssVar(TRACES[0]);
+    c.lineWidth = 1.5;
+    c.beginPath();
+    pts.forEach(([t, q], i) => (i ? c.lineTo : c.moveTo).call(c, p.m.l + x(t), p.m.t + ypos(q[key])));
+    c.stroke();
+    p.unclip();
+}
+
+// ---- the connection ------------------------------------------------------------------------------------------------
+
+function connect() {
+    const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    socket = new WebSocket(protocol + "//" + location.host + "/ws");
+    socket.addEventListener("open", () => socket.send(JSON.stringify({
+        type: "views", impedance: true, scope: false, spectrum: false, spectrogram: false,
+    })));
+    socket.addEventListener("message", event => {
+        if (typeof event.data !== "string") return;
+        const m = JSON.parse(event.data);
+        if (m.type === "state") {
+            deviceState = m;
+            imp = m.impedance || null;
+            showState();
+        } else if (m.type === "impedance_result") showResult(m);
+        else if (m.type === "impedance_status") showStatus(m);
+        else if (m.type === "impedance_spot") showSpot(m);
+    });
+    socket.addEventListener("close", () => {
+        deviceState = null;
+        showState();
+        setTimeout(connect, 1000);
+    });
+}
+
+buildSteps();
+drawSchematic("series");
+$("schematic").dataset.mode = "series";
+for (const l of [["r-label", "r"], ["std-label", "std"], ["u1-label", "u1"], ["u2-label", "u2"]])
+    $(l[0]).innerHTML = IMPEDANCE_MATH.labels[l[1]];
+redraw();
+connect();
+setInterval(() => { if (imp) showCalibration(); }, 5000);  // the steps' ages

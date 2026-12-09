@@ -16,6 +16,7 @@
         <a href="/generator" target="scm-generator">Generator</a>
         <a href="/lockin" target="scm-lockin">Lock-in</a>
         <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/impedance" target="scm-impedance">Impedance</a>
         <a href="/meters" target="scm-meters">Meters</a>
         <a href="/files" target="scm-files">Files</a>
         <a href="/filters" target="scm-filters">Filters</a>
@@ -126,10 +127,12 @@
             <p id="li-msg" class="small"></p>
         </div>
         <div class="panel">
-            <h2>Output rate<button type="button" class="info" id="li-rate-about-i" data-info="li-rate-about" aria-label="Information">&#xE946;</button><span id="li-rate-about" class="info-pop" popover="manual">One rate serves all demodulators; the engine takes the nearest rate that divides the sample rate and is fast enough for the shortest filter. It applies at the next Set.</span></h2>
+            <h2>Output rate<button type="button" class="info" id="li-rate-about-i" data-info="li-rate-about" aria-label="Information">&#xE946;</button><span id="li-rate-about" class="info-pop" popover="manual">One rate serves all demodulators; the engine takes the nearest rate that divides the sample rate and is fast enough for the shortest filter. Each output is one or two means of the filtered values over the frames since the output before, which keep what the filter leaves at multiples of the output rate from landing on 0 Hz; two (the default) reject more and delay by one output period, one by half of it. Both apply at the next Set, and a change of the means starts every filter again.</span></h2>
             <div class="form">
                 <label for="li-rate">Rate asked for (Sa/s)</label>
                 <input id="li-rate" type="number" min="1" step="any" value="100">
+                <label for="li-means">Means before each output</label>
+                <select id="li-means"><option value="2" selected>2</option><option value="1">1</option></select>
             </div>
         </div>
         <div class="panel">
@@ -180,7 +183,7 @@
                     <label for="li-f-phase">Phase offset (°)</label>
                     <input id="li-f-phase" type="number" step="any" value="0">
                     <label for="li-f-poles">Filter</label>
-                    <select id="li-f-poles"><option value="1">1 pole</option><option value="2">2 poles</option></select>
+                    <select id="li-f-poles"><option value="1">one section</option><option value="2">one-period mean and one section</option></select>
                     <label for="li-f-tau">Time constant (s)</label>
                     <input id="li-f-tau" type="number" min="0" step="any" value="0.005">
                 </div>

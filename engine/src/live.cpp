@@ -262,9 +262,9 @@ void live_lockin_snapshot(Live* L) {
         const Demodulator* d = &k->d[j];
         double* r = v + j * kLockinColumns;
         if (!d->enabled) continue;
-        double mx, my, sx, sy, enbw, settle;
+        double mx, my, sx, sy;
         lockin_stats(k, j, &mx, &my, &sx, &sy);
-        lockin_filter_figures(d->cfg.poles, d->cfg.tau, static_cast<double>(d->L) / k->fs, &enbw, &settle);
+        const double enbw = d->enbw;  // the filter's with the bank's means (interfaces.md, Section 16.7)
         double X = d->X, Y = d->Y;
         if (d->cfg.ratio_to >= 0 && d->hcount > 0) {  // the ratio as published: the latest history entry
             const uint32_t q = (d->hpos + d->nw - 1) % d->nw;
@@ -309,8 +309,8 @@ void live_lockin_snapshot(Live* L) {
         const FastConfig& c = L->fast->pending.cfg[j];
         FastOut o;
         if (!c.on || !fast_latest(L->fast, j, &o)) continue;
-        double enbw = 0.0;
-        lockin_filter_figures(c.poles, c.tau, 0.0, &enbw, nullptr);
+        double enbw = 0.0;  // poles 2: the one-period mean as long as it is now, and one section
+        fast_figures(L->fast->fs, c.poles, c.tau, o.L, &enbw, nullptr);
         r[0] = 1.0 + (o.valid ? 2.0 : 0.0);
         r[1] = o.x;
         r[2] = o.y;

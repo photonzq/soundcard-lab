@@ -1,7 +1,7 @@
 """Check runner for the aliasing analysis of framework_plan.md, Section 26: what the lock-in's decimation does to a
-component that its filter leaves, and what a zoom spectrum needs from its filter. Checks 9 to 12: K means over the D
+component that its filter leaves, and what a zoom spectrum needs from its filter. Checks 9 to 13: K means over the D
 frames before each output (a CIC decimator, Eqs. 55 and 56) with their delay and noise bandwidth, the value that the
-feedback controller reads at each render block, and the synchronous mean rounded to whole frames.
+feedback controller reads at each render block, the synchronous mean rounded to whole frames, and K = 2 from two sums per block.
 
 The lock-in is copied from engine/src/lockin.cpp: z = sqrt(2) x exp(-i theta), n first-order sections
 w += alpha (z - w) with alpha = 1 - exp(-1/(fs tau)) on every frame, and an output at every frame whose index is a
@@ -288,5 +288,17 @@ for fd in (1003.0, 48000.0 / 47.5):  # 47.86 frames per period; and the worst ca
     print(f"       in dB: {db(resid):.2f}")
 check("the worst case 1 / (2 L cos(pi f_d / fs)) for L = 48 (dB)",
       db(1.0 / (2 * 48 * math.cos(math.pi * (48000.0 / 47.5) / fsm))), -39.6, 0.05)
+
+print("13. K = 2 from two sums per block, (D S_this - P_this + P_last) / D^2, against two means in cascade")
+rng = np.random.default_rng(1)
+w13 = rng.standard_normal(20 * D) + 1j * rng.standard_normal(20 * D)
+two = lfilter(np.ones(D) / D, [1.0], lfilter(np.ones(D) / D, [1.0], w13))
+pos = np.arange(D)
+worst = 0.0
+for m in range(2, 20):  # the output at the last frame of block m, from block m and block m - 1
+    this, last = w13[m * D:(m + 1) * D], w13[(m - 1) * D:m * D]
+    y = (D * np.sum(this) - np.sum(pos * this) + np.sum(pos * last)) / D ** 2
+    worst = max(worst, abs(y - two[(m + 1) * D - 1]))
+check("largest difference over 18 outputs (random input)", worst, 0.0, 1e-12)
 
 print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")

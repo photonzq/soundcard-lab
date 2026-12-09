@@ -1057,7 +1057,14 @@ static void check_live() {
     check("lock-in snapshot: kind and rows", hdr.kind == RES_LOCKIN && hdr.channels == kLockinRows, 1, 0);
     check("lock-in snapshot: demodulator 0 enabled and settled (flags)", row[0], 3, 0);
     check("lock-in snapshot: R of demodulator 0 (FS rms)", row[3], 0.25 / std::sqrt(2.0), 7e-6);
-    check("lock-in snapshot: noise bandwidth of 4 poles, 20 ms (Hz)", row[12], 5.0 / 64.0 / 0.02, 1e-12);
+    {  // the filter's noise bandwidth with the bank's means before each output (interfaces.md, Section 16.7)
+        const LockinBank* kb = live_lockin(&L);
+        double chain = 0.0;
+        lockin_chain_figures(kb->fs, 1, 4, 0.02, kb->D, kb->K, &chain, nullptr);
+        check("lock-in snapshot: noise bandwidth of 4 poles, 20 ms, with the means (Hz)", row[12], chain, 1e-12);
+        check("  below the poles' own 5 / (64 tau) by less than 1 % (1 = yes)",
+              row[12] < 5.0 / 64.0 / 0.02 && row[12] > 0.99 * 5.0 / 64.0 / 0.02 ? 1.0 : 0.0, 1.0, 0.0);
+    }
     check("lock-in snapshot: the stream's name", std::strcmp(reinterpret_cast<const char*>(&hdr) + 160, "test-lockin") == 0, 1, 0);
     block_free(&ls.mem);
     live_free(&L);
