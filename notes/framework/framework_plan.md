@@ -2863,12 +2863,13 @@ Whenever a stage filters a signal and then keeps only every $D$-th value, whatev
 rate folds into the band that remains. The lock-in does this today, and a zoom spectrum (the row "zoom FFT" of Table
 29) would. The question is whether folding can make the program report something that is not there, in a spectrum and
 in the lock-in alike. This section lists where the program filters before it keeps fewer values, derives what folding
-does and what it cannot do, bounds its effect on the lock-in as built, states what a zoom spectrum needs, and lists
-the choices. `scripts_archive/lockin_alias_checks.py` checks every number: it copies the lock-in's filter and
-decimation from `engine/src/lockin.cpp` and runs 24 checks, whose output is in
+does and what it cannot do, bounds its effect on the lock-in as built, states what a zoom spectrum needs, derives a
+proper decimation for the lock-in and its delay, also for the value that the feedback controller reads, and lists the
+choices. `scripts_archive/lockin_alias_checks.py` checks every number: it copies the lock-in's filter and decimation
+from `engine/src/lockin.cpp` and runs 55 checks, whose output is in
 `research_records/lockin_alias_checks_output.txt`. Figure 48 comes from `scripts_archive/fig_alias.py`.
 
-**Three stages filter before fewer values are kept.** Table 47 lists them with the kind of filter each one is.
+**Four stages filter before fewer values are kept.** Table 47 lists them with the kind of filter each one is.
 
 *Table 47. Where the signal is filtered before fewer values are kept.*
 
@@ -2876,6 +2877,7 @@ decimation from `engine/src/lockin.cpp` and runs 24 checks, whose output is in
 |---|---|---|---|
 | The interface's converter | The analog input stage, then the converter's decimation filter, fixed digital hardware in the chip | Every result at the full rate: scope, spectrum, spectrogram, meters, recorder, and the lock-in's input | In the Scarlett 2i2's CS5381 at 48 kHz: within 0.1 dB up to 0.47 $f_s$, at least 95 dB down from 0.58 $f_s$ [S4, p. 7] |
 | The lock-in's output | One to four first-order sections, or a mean over whole periods of the reference (software; the user sets the sections, $\tau$ and the periods), then one value in $D$ kept (software, fixed) | $X$, $Y$, $R$, $\theta$, the strip chart and the statistics | The rate rule: at least 40 dB down at half the output rate (interface note, Section 16.1) |
+| The feedback controller's read | The fast demodulator's one or two first-order sections (software; the user sets them), then the newest value taken each time the render thread fills a block (software, fixed by the block length) | The actuator value that the controller computes (Section 24.2) | None beyond the sections: 32.1 dB at $2 f_r$ in the example of Section 24.1 |
 | A zoom spectrum, proposed | A decimation filter fixed in the program (software) | Every bin of the zoomed span | To be designed to Eq. (54) |
 
 The scope, the spectrum, the meters and the frequency-response measurement work on every sample at the full rate, so
@@ -2958,7 +2960,7 @@ for four (check 5). The noise of the mean, and the noise bandwidth that command 
 dB, and keeping one value in $D$ leaves each output's variance as it was.
 
 The synchronous mean is the weak case. Its response $|\sin(\pi g T)/(\pi g T)|$, with $T$ the length of the mean, has
-a zero at every multiple of $1/T$; since $T$ holds whole periods of $h f_r$, the zeros include $2 h f_r$ and every
+a zero at every multiple of $1/T$; when $T$ holds whole periods of $h f_r$, the zeros include $2 h f_r$ and every
 harmonic of $h f_r$, so these never fold (check 7: $|H(2 f_r)|$ below $10^{-15}$). But the sidelobes fall only as
 $1/(\pi g T)$. The rule asks $f_\mathrm{out} \geq 2/T$, and unless $f_\mathrm{out}$ is a whole multiple of $1/T$, a
 non-harmonic line one output rate from the reference lands on 0 Hz attenuated only by about
@@ -2966,6 +2968,17 @@ $1/(\pi f_\mathrm{out} T)$. With a mean over 10 periods of 100 Hz, $T = 0.1$ s, 
 $|H(25\ \mathrm{Hz})| = |\sin(2.5\pi)|/(2.5\pi) = 0.127$, or $-17.9$ dB; with the line's second residue the check
 measures an error of 11.3 % of the line's rms amplitude (check 7). For the mean, the rule's 40 dB at half the rate
 holds only at that one frequency.
+
+The engine makes the mean a whole number of frames, $L = \mathrm{round}(m f_s/f_d)$ for $m$ periods of the
+demodulation frequency $f_d = h f_r$ (`engine/src/lockin.cpp`, line 151), so its zero falls exactly on $2 f_d$ only
+when $m f_s/f_d$ is a whole number. Otherwise $L f_d/f_s = m + \epsilon$ with $|\epsilon| \leq f_d/(2 f_s)$. The mean
+of $L$ frames has the response $|\sin(\pi g L/f_s)|/(L\,|\sin(\pi g/f_s)|)$ at an offset $g$; at $g = 2 f_d$ its
+numerator is $|\sin(2\pi(m + \epsilon))| = |\sin 2\pi\epsilon|$, so it leaves the fraction
+$|\sin 2\pi\epsilon|/(L\,|\sin(2\pi f_d/f_s)|)$ of the $2f$ term. At the largest $\epsilon$ the numerator is
+$\sin(\pi f_d/f_s)$ and the denominator $2L \sin(\pi f_d/f_s) \cos(\pi f_d/f_s)$, so the fraction is at most
+$1/(2L\cos(\pi f_d/f_s)) \approx 1/(2L)$. A mean over 0.1 s at 48 kHz, $L \approx 4800$, leaves at most
+$1/(2 \times 4800) = 1.04 \times 10^{-4}$, or $-79.6$ dB; the short means of the feedback path below are where the
+rounding matters (check 12).
 
 **A spectrum needs its whole span protected.** A zoom spectrum shows every offset $g'$ in its span, and any residue
 with $|g| > f_\mathrm{out}/2$ folds to some $g'$ and appears there as a false line or a raised floor. If the display
@@ -2993,11 +3006,94 @@ fewer taps, and half-band filters set every other coefficient to zero. Figure 48
 ![Figure 48](figures/framework_alias.png)
 
 *Figure 48. (a) The lock-in's filters at the limit of its rate rule: one and four first-order sections, a mean over
-$T = 2.5/f_\mathrm{out}$, and one section with the $D$ values before each output averaged. Dotted: the offsets that
-land on 0 Hz after decimation; the dot marks the rule, 40 dB down at half the output rate. (b) What a zoom spectrum
+$T = 2.5/f_\mathrm{out}$, and one section followed by one and by two means over the $D$ frames before each output
+($K = 1$ and 2 in Eq. 55). Dotted: the offsets that land on 0 Hz after decimation; the dot marks the rule, 40 dB down
+at half the output rate. (b) What a zoom spectrum
 needs (Eq. 54 with $B = 0.4 f_\mathrm{out}$ and $R = 100$ dB): four first-order sections made flat to
 $0.4 f_\mathrm{out}$, and a 67-tap Kaiser-window filter at $2 f_\mathrm{out}$. Drawing:
 `scripts_archive/fig_alias.py`; numbers: `scripts_archive/lockin_alias_checks.py`.*
+
+**A proper decimation costs little and removes what lands on 0 Hz.** Picking keeps, at full size, whatever the filter
+left at the offsets $k f_\mathrm{out}$, and these are exactly the offsets that land on 0 Hz (Eq. 50). A decimating
+filter puts zeros there instead. The simplest is the mean over the $D$ frames before each output: a running sum per
+demodulator, read and cleared at each output, an integrate-and-dump stage. $K$ such means in cascade form a cascaded
+integrator-comb (CIC) decimator of order $K$. Summing the geometric series of one mean and raising it to the power
+$K$ gives the response at an offset $g$:
+
+$$
+H_K(g) = \left[\frac{1}{D} \sum_{j=0}^{D-1} e^{-i 2\pi g j/f_s}\right]^K
+= e^{-i 2\pi g \tau_K} \left[\frac{\sin(\pi g/f_\mathrm{out})}{D \sin(\pi g/(D f_\mathrm{out}))}\right]^K, \tag{55}
+$$
+
+where $D/f_s = 1/f_\mathrm{out}$ was used and $\tau_K$ is the delay of Eq. (56). It has zeros of order $K$ at every
+$g = k f_\mathrm{out}$, $k = \pm 1, \pm 2, \ldots$, and a gain of exactly 1 at $g = 0$. Near a zero, at
+$g = k f_\mathrm{out} + \delta$ and for $D \gg 1$, the denominator is about $\pi (k + \delta/f_\mathrm{out})$, so
+$|H_K| \approx |\sin(\pi \delta/f_\mathrm{out})/(\pi (k + \delta/f_\mathrm{out}))|^K \approx (|\delta|/(k f_\mathrm{out}))^K$.
+A residue that picking would leave as a wobble at $\delta$ is reduced by that factor, on top of the filter's own
+$|H(g)|$. The wobbles that matter are those slower than the statistics window, $|\delta| \lesssim 1/T_w$, and each
+order of means multiplies them by at most about $1/(f_\mathrm{out} T_w)$: 40 dB per order at $f_\mathrm{out} = 100$
+Hz and $T_w = 1$ s. Check 9 shows it with one section at the rule's limit for $f_\mathrm{out} = 100$ Hz and a line at
+$f_r + 1.01 f_\mathrm{out}$, whose residue folds to 1 Hz: picking leaves $-46.1$ dB of the line, one mean $-86.2$ dB
+and two means $-126.3$ dB, each as Eq. (55) times the section's response predicts, to within $2 \times 10^{-6}$ dB.
+Figure 48 (a) draws both cascades.
+
+**The delay of the means is small against the sections' own, and changes no reading.** Each mean weighs its frames
+equally and symmetrically about its centre, so the phase of Eq. (55) is linear in $g$ and every frequency is delayed
+alike, by
+
+$$
+\tau_K = \frac{K (D - 1)}{2 f_s} \approx \frac{K}{2 f_\mathrm{out}}. \tag{56}
+$$
+
+The $n$ sections delay a slow change by $n\tau$ (Section 24.1). At the rule's limit
+$f_\mathrm{out} = (100^{2/n} - 1)^{1/2}/(\pi\tau)$, so one order of means adds the share
+$\tau_1/(n\tau) \approx \pi/(2n\,(100^{2/n} - 1)^{1/2})$ of it: 1.5 % for one section, 7.8 % for two, 11 % for three
+and 13 % for four (check 11, with $D = 48$; the factor $(D - 1)/D$ and the digital sections' delay, half a frame
+shorter per section, make the small differences from the formula). Two orders add twice that, and an output rate
+above the rule's limit adds less, since $\tau_K$ falls as $1/f_\mathrm{out}$. For the outputs that are measured ($X$,
+$Y$, $R$, $\theta$, the strip chart, the statistics and the history) a delay changes no value, only how late each
+value follows a change at the input. What the means change is the response to a change, and command 50 must report
+it: the settling time grows by at most $K(D - 1)/f_s$, the length of the cascade, after which the means span only
+settled values; and the noise bandwidth falls a little, since the means also cut the tail of the sections' response:
+by 1.0 % with one mean and 1.4 % with two for one section at the rule's limit, and by 1.8 % and 3.4 % for four
+sections (check 11). The droop of Eq. (55), $-0.40$ dB per order at $f_\mathrm{out}/6$, the corner of four sections
+at the rule's limit, affects only those changes, never a steady reading, since the means pass 0 Hz with a gain of
+exactly 1.
+
+A finite-impulse-response filter like the one a zoom spectrum needs (Eq. 54) is not needed here and would cost more
+delay. By the rate rule the lock-in's band, from 0 Hz to the sections' corner, lies well inside $f_\mathrm{out}/2$;
+what folds elsewhere in that band is a ripple that the mean over $T_w$ removes, and only what lands on or near 0 Hz
+biases a reading, which is where the means put their zeros. The 67-tap filter of check 8 alone delays by
+$(67 - 1)/2 = 33$ samples at $2 f_\mathrm{out}$, that is $16.5/f_\mathrm{out}$, before its earlier halving stages are
+counted, against $1/(2 f_\mathrm{out})$ per order of means.
+
+**The value that the feedback controller reads is picked as well.** In the feedback design of Section 24.2 the
+controller reads the fast demodulator's newest output each time the render thread fills a block of the output, every
+$N_b$ frames: $N_b = 480$ for the 10 ms buffer of Section 24.1, a read rate $f_b = f_s/N_b = 100$ Hz at 48 kHz. The
+read keeps one value in $N_b$, a decimation by picking, and the fast demodulator's one or two sections are chosen for
+a short delay, not for rejection. In the example of Section 24.1, two sections of $\tau = 0.5$ ms at $f_r = 1$ kHz
+attenuate the $2 f_r$ term by only 32.1 dB, and $2 f_r = 2\ \mathrm{kHz} = 20 f_b$ lands on 0 Hz. The controller then
+reads $Z$ with a constant error of $|H(2 f_r)| = 0.0248$ of the signal (check 10, which reproduces the digital
+response to $4 \times 10^{-14}$): up to 2.5 % in amplitude, or $\arcsin 0.0248$, 1.42°, in phase, at an angle set by
+the signal's own phase. A loop that holds $Y$ at zero or $R$ at a set value then holds a shifted point, and no loop
+gain removes the shift. When $2 f_r$ is not a multiple of $f_b$, the error becomes a wobble at the folded offset,
+which the loop follows wherever it is slower than the loop's bandwidth: about 1 Hz for the loops measured on this
+computer and about 10 Hz for the short loops of Section 24.1.
+
+Two decimations remove it, at very different costs in delay. The mean over the block before each read, Eq. (55) with
+$D = N_b$ and $K = 1$, nulls every multiple of $f_b$ (check 10: below $10^{-13}$), but by Eq. (56) it delays by
+$(480 - 1)/(2 \times 48\,000\ \mathrm{Hz}) = 4.99$ ms: 3.7 % of the 134.5 ms loop measured in exclusive event-driven
+mode, 38 % of the 13.0 ms loop of an interface whose $T_q + T_x$ is 10 ms (Section 24.1), and more than twice the
+2.0 ms that running the demodulator in the capture thread saves. A mean over one period of the demodulation
+frequency, $L = f_s/f_d$ frames, puts its zeros at every multiple of $f_d$ instead, so it removes the $2f$ term and
+every harmonic of the reference before the read, wherever the reads fall; its delay is
+$(48 - 1)/(2 \times 48\,000\ \mathrm{Hz}) = 0.49$ ms at 1 kHz. Followed by one section of 0.5 ms, it removes the $2f$
+term entirely (check 10: below $10^{-13}$) with a delay of $0.49 + 0.5 = 0.99$ ms, where two sections delay by 1.0 ms
+and leave the term 32.1 dB down. Like the synchronous mean above, the one-period mean is exact only when $f_s/f_d$ is
+a whole number: at 1003 Hz, with $L = 48$ and $\epsilon = 0.003$, it leaves $-50.5$ dB, and at worst, near 1010.5 Hz,
+where a period of 47.5 frames rounds to 48, $-39.6$ dB (check 12), still 7.5 dB below what two sections leave. After
+the one-period mean, lines that are not harmonics of the reference still fold at the read rate, with the attenuation
+of the one section that remains.
 
 **What can be chosen.** Table 49 lists the choices with their consequences; none is made here. The lock-in's code
 belongs to its own line of work (interface note, Section 1).
@@ -3007,10 +3103,13 @@ belongs to its own line of work (interface note, Section 1).
 | Choice | Cases | Consequence |
 |---|---|---|
 | How the lock-in keeps one value in $D$ | Pick the filter's value at every $D$-th frame (as built) | A line at the frequencies above leaves a constant or slowly wobbling error of up to $\lvert H(f_\mathrm{out}) \rvert$ (Table 48), and up to about $1/(\pi f_\mathrm{out} T)$ with the synchronous mean |
-| | Average the $D$ values before each output: a running sum per demodulator, an integrate-and-dump stage | Every residue at a whole multiple of $f_\mathrm{out}$ is nulled (check 1: below $10^{-12}$), those near one are reduced; the passband droops by the same sinc, $-0.40$ dB at $f_\mathrm{out}/6$, the corner of four sections at the rule's limit, and the noise bandwidth and settling time of command 50 must include it |
+| | Means over the $D$ frames before each output, $K = 1$ or 2 in cascade (Eq. 55): one running sum per demodulator and order | Every residue at a whole multiple of $f_\mathrm{out}$ is nulled (check 1: below $10^{-12}$), and one at $\delta$ from it is reduced by about $(\lvert \delta \rvert/f_\mathrm{out})^K$ more: 40 dB per order for a 1 Hz wobble at 100 Hz (check 9). The delay grows by Eq. (56), per order 1.5 % of the sections' own for one section and 13 % for four at the rule's limit; the noise bandwidth falls by 1.0 to 3.4 % and the settling time grows by at most $K(D - 1)/f_s$, which command 50 must include; a steady reading has no droop |
 | | Keep picking, with a larger margin in the rule, such as 60 or 80 dB at half the rate | Smaller errors, at the cost of higher output rates: more data in the stream and the history |
 | The output rate of the synchronous mean | Any rate at or above $2/T$ (as built) | A non-harmonic line one output rate away can pass at about $-18$ dB |
 | | A whole multiple of $1/T$ | Every multiple of $f_\mathrm{out}$ lands on a zero of the mean |
+| What the feedback controller reads | The fast demodulator's newest value at each render block (as built) | The $2f$ term lands on 0 Hz whenever $2 f_d$ is a multiple of the read rate: an error of 2.5 % of the signal, up to 1.42° in phase, with two sections of 0.5 ms at 1 kHz and blocks of 10 ms (check 10) |
+| | The mean over the block before each read | Every multiple of the read rate is nulled; 4.99 ms more delay with blocks of 10 ms at 48 kHz, 3.7 % of a 134.5 ms loop and 38 % of a 13.0 ms loop |
+| | A mean over one period of $f_d$ in the fast demodulator, with one section after it | The $2f$ term and the reference's harmonics are removed wherever the reads fall, at 0.99 ms in all, as with two sections of 0.5 ms; exact when $f_s/f_d$ is a whole number, otherwise at least 39.6 dB down (check 12); other lines still fold at the read rate |
 | A zoom spectrum | An FFT of the lock-in's output stream | About 1.5 % of the output rate is flat and protected; a view of what the demodulator passes |
 | | An engine stage with halving FIR filters to Eq. (54) | Flat to 0.4 $f_\mathrm{out}$ and 100 dB down from 0.6 $f_\mathrm{out}$, with tens of taps per stage |
 
@@ -3119,7 +3218,7 @@ that one command carries all of it (Section 27.8) and the filter can be designed
 The analog low-pass prototype with its corner at 1 rad/s has, for a Butterworth filter of order $n$, the poles
 
 $$
-p_k = \exp\!\left(j\pi\,\frac{2k + n - 1}{2n}\right), \qquad k = 1, \dots, n, \tag{55}
+p_k = \exp\!\left(j\pi\,\frac{2k + n - 1}{2n}\right), \qquad k = 1, \dots, n, \tag{57}
 $$
 
 on the left half of the unit circle; a Bessel prototype has the roots of the reverse Bessel polynomial, scaled so that
@@ -3127,18 +3226,18 @@ its gain is −3 dB at 1 rad/s [D4]. The high-pass prototype is the low-pass one
 mapped to the sampled filter by the bilinear transform with its frequency prewarped to the corner [D3]:
 
 $$
-s = \frac{1}{K}\,\frac{1 - z^{-1}}{1 + z^{-1}}, \qquad K = \tan\frac{\pi f_c}{f_s}, \tag{56}
+s = \frac{1}{K}\,\frac{1 - z^{-1}}{1 + z^{-1}}, \qquad K = \tan\frac{\pi f_c}{f_s}, \tag{58}
 $$
 
 with $s$ the prototype's normalised frequency and $z^{-1}$ the delay of one frame. The transform maps the whole
 frequency axis of the prototype onto $0$ to $f_s/2$, and the prewarping makes the prototype's 1 rad/s land exactly on
 $f_c$, so the realised filter is −3 dB at $f_c$ at any sample rate. For the second-order Butterworth high-pass, the
-prototype $s^2/(s^2 + \sqrt{2}\,s + 1)$ becomes, after Eq. (56) and multiplying out,
+prototype $s^2/(s^2 + \sqrt{2}\,s + 1)$ becomes, after Eq. (58) and multiplying out,
 
 $$
 H(z) = b_0\,\frac{(1 - z^{-1})^2}{1 + a_1 z^{-1} + a_2 z^{-2}}, \qquad
 b_0 = \frac{1}{1 + \sqrt{2}K + K^2}, \quad a_1 = \frac{2(K^2 - 1)}{1 + \sqrt{2}K + K^2}, \quad
-a_2 = \frac{1 - \sqrt{2}K + K^2}{1 + \sqrt{2}K + K^2}. \tag{57}
+a_2 = \frac{1 - \sqrt{2}K + K^2}{1 + \sqrt{2}K + K^2}. \tag{59}
 $$
 
 Higher orders are cascades of such sections, one per pair of complex poles and one first-order section for an odd
@@ -3146,7 +3245,7 @@ order; this is what SciPy's `butter` and `bessel` return with `output="sos"`, ag
 checked. Each section runs in the transposed direct form II [D6],
 
 $$
-y = b_0 x + s_1, \qquad s_1 \leftarrow b_1 x - a_1 y + s_2, \qquad s_2 \leftarrow b_2 x - a_2 y, \tag{58}
+y = b_0 x + s_1, \qquad s_1 \leftarrow b_1 x - a_1 y + s_2, \qquad s_2 \leftarrow b_2 x - a_2 y, \tag{60}
 $$
 
 with $x$ the input frame, $y$ the output and $s_1$, $s_2$ the section's two states, as the meters' weighting filters
@@ -3189,13 +3288,13 @@ point per frame, multiplied by the sample rate. (e) Step response on a logarithm
 **The delay and the phase a reader sees.** Three numbers follow from the poles and go into the page's readouts. The
 first is the group delay in the passband. The phase of an all-pole low-pass $\prod_k 1/(s - p_k)$ at $s = j\omega$ is
 $-\sum_k \arg(j\omega - p_k)$; with $p_k = -\sigma_k + j\omega_k$ on the unit circle its slope at $\omega = 0$ is
-$-\sum_k \sigma_k$, and for the Butterworth poles of Eq. (55)
+$-\sum_k \sigma_k$, and for the Butterworth poles of Eq. (57)
 $\sum_k \sigma_k = \sum_k \sin\frac{(2k-1)\pi}{2n} = 1/\sin\frac{\pi}{2n}$. Scaled to the corner $\omega_c = 2\pi f_c$,
-and multiplied by the slope of the bilinear transform's frequency map at dc, $(\pi f_c/f_s)/K$ from Eq. (56), the group
+and multiplied by the slope of the bilinear transform's frequency map at dc, $(\pi f_c/f_s)/K$ from Eq. (58), the group
 delay at low frequencies is
 
 $$
-\tau_\mathrm{d} = \frac{1}{2\pi f_c \sin(\pi/2n)} \cdot \frac{\pi f_c / f_s}{\tan(\pi f_c / f_s)}. \tag{59}
+\tau_\mathrm{d} = \frac{1}{2\pi f_c \sin(\pi/2n)} \cdot \frac{\pi f_c / f_s}{\tan(\pi f_c / f_s)}. \tag{61}
 $$
 
 For the eighth-order low-pass at $f_c = 20$ kHz the first factor is $1/(2\pi \times 20\,000 \times 0.19509) = 40.79$ µs,
@@ -3207,7 +3306,7 @@ the phase lead of a high-pass well above its corner. Its response is the low-pas
 conjugated, so
 
 $$
-\varphi_\mathrm{HP}(f) \approx \frac{f_c / f}{\sin(\pi/2n)}\ \mathrm{rad} \quad (f \gg f_c). \tag{60}
+\varphi_\mathrm{HP}(f) \approx \frac{f_c / f}{\sin(\pi/2n)}\ \mathrm{rad} \quad (f \gg f_c). \tag{62}
 $$
 
 A second-order high-pass at 1 Hz leads at 100 Hz by $0.01/0.7071 = 0.01414$ rad $= 0.81°$; a fourth-order one at
@@ -3217,7 +3316,7 @@ noise bandwidth $B$, the width of the rectangle with the passband gain that pass
 the Butterworth low-pass, with $\int_0^\infty \mathrm{d}x/(1 + x^{2n}) = (\pi/2n)/\sin(\pi/2n)$,
 
 $$
-B = f_c\,\frac{\pi/2n}{\sin(\pi/2n)}, \tag{61}
+B = f_c\,\frac{\pi/2n}{\sin(\pi/2n)}, \tag{63}
 $$
 
 which is $1.5708 f_c$, $1.1107 f_c$, $1.0262 f_c$ and $1.0065 f_c$ for $n$ = 1, 2, 4 and 8. The last equals the
@@ -3229,10 +3328,10 @@ $|H|^2$ from 0 to $f_s/2$.
 ### 27.4 The coefficients and the states must be 64-bit
 
 The ring holds 32-bit floats (Section 6), but the filter cannot compute in 32 bits when a corner is low. At $z = 1$,
-the denominator of Eq. (57) is
+the denominator of Eq. (59) is
 
 $$
-A(1) = 1 + a_1 + a_2 = \frac{4K^2}{1 + \sqrt{2}K + K^2} \approx \left(\frac{2\pi f_c}{f_s}\right)^2, \tag{62}
+A(1) = 1 + a_1 + a_2 = \frac{4K^2}{1 + \sqrt{2}K + K^2} \approx \left(\frac{2\pi f_c}{f_s}\right)^2, \tag{64}
 $$
 
 a small number made of coefficients near $-2$ and $+1$. Rounding each coefficient to a float with unit roundoff $u$
@@ -3244,7 +3343,7 @@ $u = 5.96 \times 10^{-8}$ and the bound is $1.5 \times 5.96 \times 10^{-8}/1.071
 be anywhere, and the filter may be unstable. With 64-bit coefficients, $u = 1.11 \times 10^{-16}$ and the bound is
 $1.6 \times 10^{-7}$.
 
-Figure 53 (a) computes the error exactly, with the coefficients of Eq. (57) and their poles in 60-digit arithmetic, so
+Figure 53 (a) computes the error exactly, with the coefficients of Eq. (59) and their poles in 60-digit arithmetic, so
 that only the rounding is measured. With 32-bit coefficients the second-order high-pass at 192 kHz is unstable below
 2.5 Hz, wrong by 47 % at 10 Hz and by 0.5 % at 100 Hz. With 64-bit coefficients the pole is off by $1.3 \times 10^{-8}$
 at 1 Hz, $2.0 \times 10^{-6}$ at 0.1 Hz and $2.9 \times 10^{-4}$ at 0.01 Hz, each below its bound. Panel (b) shows what
@@ -3259,12 +3358,12 @@ corner, with the coefficients rounded to 32-bit and to 64-bit float; crosses mar
 unstable. (b) The response of the filter at a 3 Hz corner, as designed and with 32-bit coefficients. Computed in
 60-digit arithmetic: `scripts_archive/fig_input_filter.py`.*
 
-**The states as well.** Each operation of Eq. (58) rounds, and the error stays in the states and passes through the
+**The states as well.** Each operation of Eq. (60) rounds, and the error stays in the states and passes through the
 recursion $1/A(z)$. Its power gain $G$ is that of a second-order autoregression: solving the Yule–Walker equations of
 $y[n] = e[n] - a_1 y[n-1] - a_2 y[n-2]$ for the variance of $y$ with $e$ of unit variance gives
 
 $$
-G = \frac{1 + a_2}{(1 - a_2)\left[(1 + a_2)^2 - a_1^2\right]}. \tag{63}
+G = \frac{1 + a_2}{(1 - a_2)\left[(1 + a_2)^2 - a_1^2\right]}. \tag{65}
 $$
 
 With nine rounded operations per section and frame, each with an rms error of $u|s|/\sqrt{3}$ for states of size $|s|$,
@@ -3298,7 +3397,7 @@ signal's alternating part, which decays as the slowest pole does. With $p_\mathr
 the realised filter, the time to decay by 80 dB is
 
 $$
-t_\mathrm{s} = \frac{\ln 10^4}{-f_s \ln |p_\mathrm{max}|} \approx \frac{\ln 10^4}{2\pi f_c \sin(\pi/2n)}, \tag{64}
+t_\mathrm{s} = \frac{\ln 10^4}{-f_s \ln |p_\mathrm{max}|} \approx \frac{\ln 10^4}{2\pi f_c \sin(\pi/2n)}, \tag{66}
 $$
 
 the second form for a Butterworth high-pass, whose slowest poles have the real part $-2\pi f_c \sin(\pi/2n)$. A
@@ -3321,9 +3420,9 @@ marked as one wherever its result is shown.
 
 | Reader | Ring | Why | What the filter does to its result |
 |---|---|---|---|
-| Scope, and the gateway's waveform measurements (interfaces, Section 18) | filtered | shows the band the user chose | a frequency in the passband is delayed by $\tau_\mathrm{d}$ (Eq. 59); the gateway reads the trace's frames from the ring the trace came from |
+| Scope, and the gateway's waveform measurements (interfaces, Section 18) | filtered | shows the band the user chose | a frequency in the passband is delayed by $\tau_\mathrm{d}$ (Eq. 61); the gateway reads the trace's frames from the ring the trace came from |
 | Spectrum and spectrogram | filtered | the floor outside the band falls away | the spectrum is shaped by $\lvert H\rvert^2$; a level read outside the passband is the level after the filter |
-| Meters (Section 23) | filtered | a level over a known band, as from an analyser's band limits [D1, p. 49] | the noise bandwidth of Eq. (61) sets the band of an rms noise reading; the A and C weightings follow the filter, as on the analyser [D1, p. 50] |
+| Meters (Section 23) | filtered | a level over a known band, as from an analyser's band limits [D1, p. 49] | the noise bandwidth of Eq. (63) sets the band of an rms noise reading; the A and C weightings follow the filter, as on the analyser [D1, p. 50] |
 | Lock-in and its PLL | raw, always (decided) | narrow-band, and must respond quickly (below) | none |
 | Fast demodulators and the controller (Section 24) | raw | the filter's delay would add to the loop's | none |
 | FRA | raw; filtered on request, divided by $H(f)$ | its correlation at the stimulus frequency already rejects the rest | with two inputs and the same filter on both, $H$ cancels in their ratio; with one input against the output, the result is divided by $H(f)$ |
@@ -3341,7 +3440,7 @@ reference by $+108°$, attenuates it by 0.17 dB and delays it by 12.0 ms (19.3 m
 reference by $+30°$ with 0.85 ms of delay, and a 1 kHz one by $+3.0°$. A PLL that follows a moving reference would see
 this phase change with the frequency, and a feedback loop through the lock-in (Section 24) would carry the delay. A
 change of the filter would also break the filtered ring, restart the lock-in and leave it to wait for the settling
-time of Eq. (64): 0.19 s for this high-pass, 2.07 s for a second-order one at 1 Hz. The lock-in, its PLL, the fast
+time of Eq. (66): 0.19 s for this high-pass, 2.07 s for a second-order one at 1 Hz. The lock-in, its PLL, the fast
 demodulators and the controller therefore read the raw ring, and the lock-in page states that its input is not
 filtered. The FRA also measures at one frequency at a time when it steps a sine; Table 51 keeps it on the raw ring
 with the filtered ring on request, and whether it should bypass the filter as the lock-in does is a decision of
@@ -3376,7 +3475,7 @@ tenth of the high-pass corner if that is lower, to $f_s/2$. The page computes th
 the engine published, at about 600 log-spaced frequencies, so the plot is the realised filter, not its prototype. A
 hover readout gives the frequency, gain, phase and group delay under the pointer. The impulse response and the step
 response are further plots on request (Figure 52 (d) and (e)). The page computes them by running the published
-sections on a single frame of value 1, in 64-bit floats, for the settling time of Eq. (64): at most 14.7 s, for a
+sections on a single frame of value 1, in 64-bit floats, for the settling time of Eq. (66): at most 14.7 s, for a
 first-order high-pass at 0.1 Hz, that is 2.8 million frames at 192 kHz. The impulse response is drawn against linear
 time over the low-pass's ringing, multiplied by the sample rate so that its scale does not depend on the rate; the
 step response against logarithmic time from one frame to the settling time, so that the low-pass's rise and the
@@ -3388,8 +3487,8 @@ preview is drawn dashed over the applied filter. Apply makes it the running filt
 returns the settings to the applied ones, and All off switches both sides off. The line under the plot says when the
 preview differs from the applied filter, and that Apply starts every average again.
 
-**The readouts.** For the applied filter: the gain, phase and group delay at the cursor; the noise bandwidth (Eq. 61,
-computed from the realised response); the settling time of Eq. (64); and the step response's overshoot and its 10 to
+**The readouts.** For the applied filter: the gain, phase and group delay at the cursor; the noise bandwidth (Eq. 63,
+computed from the realised response); the settling time of Eq. (66); and the step response's overshoot and its 10 to
 90 % rise time. A setting outside the limits of Section 27.4
 shows the engine's reason in their place.
 
@@ -3445,7 +3544,7 @@ Each is a plain check that prints the value, the reference, the error and the to
 | Orders | 1 to 8; or even orders only, as the instrument of Table 50 | 1 to 8 |
 | Channels | One filter for all channels; or each channel its own | One for all by default, each its own on request |
 | When a change takes effect | On Apply, with a preview while editing; or at once while a cursor moves | On Apply |
-| The averaging readers after a change | Start at the break, transient included; or wait for the settled index of Eq. (64) | Open |
+| The averaging readers after a change | Start at the break, transient included; or wait for the settled index of Eq. (66) | Open |
 | Lowest high-pass corner | 0.01 Hz (pole error $2.9 \times 10^{-4}$ at 192 kHz); 0.1 Hz ($2.0 \times 10^{-6}$) | Open |
 | Highest low-pass corner | $0.40 f_s$, $0.45 f_s$ or $0.49 f_s$ | Open |
 | How the page is reached | The button in the Input panel only; or also a link in the header | Open |

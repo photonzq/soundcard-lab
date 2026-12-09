@@ -1,5 +1,7 @@
 """Check runner for the aliasing analysis of framework_plan.md, Section 26: what the lock-in's decimation does to a
-component that its filter leaves, and what a zoom spectrum needs from its filter.
+component that its filter leaves, and what a zoom spectrum needs from its filter. Checks 9 to 12: K means over the D
+frames before each output (a CIC decimator, Eqs. 55 and 56) with their delay and noise bandwidth, the value that the
+feedback controller reads at each render block, and the synchronous mean rounded to whole frames.
 
 The lock-in is copied from engine/src/lockin.cpp: z = sqrt(2) x exp(-i theta), n first-order sections
 w += alpha (z - w) with alpha = 1 - exp(-1/(fs tau)) on every frame, and an output at every frame whose index is a
@@ -168,5 +170,123 @@ check("taps of the Kaiser design", ntaps, 65, 2)
 check("largest passband deviation up to 0.4 f_out (dB)", float(np.max(np.abs(mag[fgrid <= 0.4]))), 0.0, 0.001)
 check("largest response from 0.6 f_out on (dB), at most -100", min(float(np.max(mag[fgrid >= 0.6])), -100.0),
       float(np.max(mag[fgrid >= 0.6])), 0.0)
+
+print("9. A cascade of K means over the D frames before each output (a CIC decimator of order K), after one section")
+
+
+def h_cic(g, K):  # |H| of K means over D frames at offset g (Hz), at fs
+    x = math.pi * g / fs
+    return abs(math.sin(D * x) / (D * math.sin(x))) ** K
+
+
+fr9, B9 = 225.0, 1.0  # the interferer's second residue folds to 49 Hz, away from the 1 Hz under test
+tau9 = math.sqrt(100 ** 2 - 1) / (math.pi * fout)  # one section at the rule's limit for 100 Hz
+t9 = np.arange(int(18 * fs)) / fs
+x9 = B9 * np.cos(2 * math.pi * (fr9 + 1.01 * fout) * t9)  # 1 Hz above one output rate from the reference
+w9 = lockin(x9, fs, fr9, tau9, 1)
+skip = int(6 * fs)  # 19 time constants: the start-up transient below 1e-8 of the line
+for K in (0, 1, 2):
+    v = w9
+    for _ in range(K):
+        v = lfilter(np.ones(D) / D, [1.0], v)
+    yk = v[skip:][::D][:1000]  # 10 s of outputs at 100 Hz, ten whole periods of 1 Hz
+    tk = np.arange(len(yk)) / fout
+    amp = abs(np.mean(yk * np.exp(-2j * math.pi * 1.0 * tk))) / (B9 / math.sqrt(2.0))
+    ref = h_digital(1.01 * fout, fs, tau9, 1) * (h_cic(1.01 * fout, K) if K else 1.0)
+    label = "picking" if K == 0 else f"K = {K}"
+    check(f"{label}: the 1 Hz wobble from a line at f_r + 1.01 f_out, relative (dB)", db(amp), db(ref), 0.05)
+for K in (1, 2, 3):  # near k f_out, |H| is about (pi delta / f_out)^K / (pi k)^K... here the exact sinc ratio
+    x = 0.01  # delta / f_out
+    approx = (math.sin(math.pi * x) / (math.pi * (1 + x))) ** K
+    check(f"K = {K}: the CIC's own |H| at 1.01 f_out against sin(pi x)/(pi (1 + x)) to the K (dB)",
+          db(h_cic(1.01 * fout, K)), db(approx), 0.01 * K)  # the approximation ignores D's finite size
+hk = np.ones(1)
+for _ in range(2):
+    hk = np.convolve(hk, np.ones(D) / D)
+check("K = 2: group delay of the cascade (frames), K (D - 1) / 2", float(np.sum(np.arange(len(hk)) * hk)), 2 * (D - 1) / 2,
+      1e-9)
+check("K = 1: droop at f_out / 6, the corner of four sections at the rule's limit (dB)", db(h_cic(fout / 6, 1)), -0.40,
+      0.01)
+
+print("10. The feedback path: two sections of 0.5 ms at f_r = 1 kHz, read every 480 frames at 48 kHz")
+fsf, frf, tauf = 48000.0, 1000.0, 0.5e-3
+tf = np.arange(int(0.4 * fsf)) / fsf
+xf = A * np.cos(2 * math.pi * frf * tf + psi)
+nf = np.arange(len(tf))
+zf = math.sqrt(2.0) * xf * np.exp(-1j * 2 * math.pi * frf * nf / fsf)
+af = 1.0 - math.exp(-1.0 / (fsf * tauf))
+wf = zf
+for _ in range(2):
+    wf = lfilter([af], [1.0, -(1.0 - af)], wf)
+sk = int(0.1 * fsf)
+read = wf[sk:][::480]  # the newest value at each render block of 10 ms
+hdf = abs(af / (1.0 - (1.0 - af) * np.exp(-2j * math.pi * 2 * frf / fsf))) ** 2  # the two sections at 48 kHz
+check("relative error of the value the controller reads (the sections' |H| at 2 f_r)",
+      abs(np.mean(read) - true_Z) / abs(true_Z), hdf, 1e-4 * hdf)
+check("the same in dB, the 2f term of Section 24.1", db(abs(np.mean(read) - true_Z) / abs(true_Z)), -32.1, 0.05)
+blk = lfilter(np.ones(480) / 480, [1.0], wf)[sk:][::480]  # the mean over each block before it is read
+check("a mean over the block removes it (relative)", abs(np.mean(blk) - true_Z) / abs(true_Z), 0.0, 1e-9)
+L1 = int(round(fsf / frf))  # one period of the reference: 48 frames
+per = lfilter(np.ones(L1) / L1, [1.0], zf)  # a mean over one period, then one section
+per = lfilter([af], [1.0, -(1.0 - af)], per)[sk:][::480]
+check("a mean over one period of f_r, then one section, removes it (relative)",
+      abs(np.mean(per) - true_Z) / abs(true_Z), 0.0, 1e-9)
+check("delay of the one-period mean (ms), (L - 1) / (2 fs)", (L1 - 1) / (2 * fsf) * 1e3, 0.49, 0.005)
+check("delay of the block mean (ms), (480 - 1) / (2 fs)", (480 - 1) / (2 * fsf) * 1e3, 4.99, 0.005)
+check("the block mean's delay as a share of the 134.5 ms loop of Section 24.1 (%)", 4.9896 / 134.5 * 100, 3.7, 0.05)
+check("the block mean's delay as a share of a 13.0 ms loop (%)", 4.9896 / 13.0 * 100, 38.4, 0.05)
+
+print("11. The delay and the noise bandwidth that K means over D frames add, at the limit of the rate rule")
+from scipy.signal import group_delay  # noqa: E402
+
+for n in (1, 2, 3, 4):
+    tau_n = math.sqrt(100 ** (2.0 / n) - 1.0) / (math.pi * fout)  # the rule's limit for f_out = 100 Hz
+    a_n = 1.0 - math.exp(-1.0 / (fs * tau_n))
+    b_c, a_c = np.array([1.0]), np.array([1.0])
+    for _ in range(n):
+        b_c, a_c = np.convolve(b_c, [a_n]), np.convolve(a_c, [1.0, -(1.0 - a_n)])
+    gd = float(group_delay((b_c, a_c), w=[1e-6])[1][0]) / fs  # the sections' delay at 0 Hz (s)
+    check(f"n = {n}: the sections' delay at 0 Hz against n tau (s)", gd, n * tau_n, n / fs)
+    share = (D - 1) / (2 * fs) / gd
+    ref = math.pi * (D - 1) / D / (2 * n * math.sqrt(100 ** (2.0 / n) - 1.0))
+    check(f"n = {n}: delay of one mean over D frames as a share of the sections' delay", share, ref, 0.002)
+for n in (1, 4):
+    tau_n = math.sqrt(100 ** (2.0 / n) - 1.0) / (math.pi * fout)
+    a_n = 1.0 - math.exp(-1.0 / (fs * tau_n))
+    imp = np.zeros(int(40 * fs * tau_n) + 4 * D)
+    imp[0] = 1.0
+    hs = imp
+    for _ in range(n):
+        hs = lfilter([a_n], [1.0, -(1.0 - a_n)], hs)
+    fgr = np.linspace(0.0, fs / 2, 400001)
+    hs_f = np.abs(a_n / (1.0 - (1.0 - a_n) * np.exp(-2j * math.pi * fgr / fs))) ** (2 * n)
+    e0_t, e0_f = (fs / 2) * np.sum(hs ** 2), np.trapezoid(hs_f, fgr)
+    for K in (1, 2):
+        hk_t = hs
+        for _ in range(K):
+            hk_t = lfilter(np.ones(D) / D, [1.0], hk_t)
+        x = np.pi * fgr / fs
+        with np.errstate(invalid="ignore", divide="ignore"):
+            cic = np.where(fgr == 0, 1.0, np.sin(D * x) / (D * np.sin(x))) ** (2 * K)
+        rt = (fs / 2) * np.sum(hk_t ** 2) / e0_t
+        rf = np.trapezoid(hs_f * cic, fgr) / e0_f
+        check(f"n = {n}, K = {K}: noise bandwidth with the means over that of the sections (time against frequency)",
+              rt, rf, 1e-4)
+
+print("12. The synchronous mean when its length L = round(m fs / f_d) is not a whole number of periods")
+fsm = 48000.0
+for fd in (1003.0, 48000.0 / 47.5):  # 47.86 frames per period; and the worst case, 47.5 frames rounded to 48
+    L = int(math.floor(1 * fsm / fd + 0.5))  # llround in lockin.cpp: halves round away from zero, 47.5 to 48
+    eps = L * fd / fsm - 1.0
+    tm = np.arange(int(0.05 * fsm)) / fsm
+    xm = A * np.cos(2 * math.pi * fd * tm + psi)
+    zm = math.sqrt(2.0) * xm * np.exp(-1j * 2 * math.pi * fd * np.arange(len(tm)) / fsm)
+    wm = lfilter(np.ones(L) / L, [1.0], zm)[L:]
+    resid = float(np.mean(np.abs(wm - true_Z))) / (A / math.sqrt(2.0))
+    ref = abs(math.sin(2 * math.pi * eps)) / (L * abs(math.sin(2 * math.pi * fd / fsm)))
+    check(f"f_d = {fd:.3f} Hz, L = {L}, eps = {eps:.6f}: the 2f residue relative to the line", resid, ref, 1e-9)
+    print(f"       in dB: {db(resid):.2f}")
+check("the worst case 1 / (2 L cos(pi f_d / fs)) for L = 48 (dB)",
+      db(1.0 / (2 * 48 * math.cos(math.pi * (48000.0 / 47.5) / fsm))), -39.6, 0.05)
 
 print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")

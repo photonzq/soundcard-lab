@@ -72,7 +72,9 @@ def figure():
     a1.plot(f, db(rc(f, 4)), color=COLORS["warm_accent"], lw=1.5, label="four sections")
     a1.plot(f, db(mean_T(f, 2.5)), color=COLORS["cool_accent"], lw=1.5, label=r"mean over $T = 2.5/f_\mathrm{out}$")
     a1.plot(f, db(rc(f, 1) * box(f)), color=COLORS["primary"], lw=1.5, ls=(0, (5, 2)),
-            label="one section, $D$ values averaged")
+            label="one section, $K = 1$")
+    a1.plot(f, db(rc(f, 1) * box(f) ** 2), color=COLORS["purple_accent"], lw=1.5, ls=(0, (5, 2)),
+            label="one section, $K = 2$")
     for k in (1, 2, 3):
         a1.axvline(k, color=COLORS["annotation"], lw=0.8, ls=(0, (1.5, 1.5)), zorder=0)
     a1.plot([0.5], [-40], "o", ms=4, color=COLORS["neutral"], label="the rule: 40 dB down at $f_\\mathrm{out}/2$")
@@ -107,7 +109,9 @@ def figure():
                        bbox_to_anchor=(0.0, 1.0), borderaxespad=0.0, borderpad=0.0, ncol=2)
     notes.annotate("\n".join([
         "(a) Dotted: offsets that land",
-        "on 0 Hz after decimation.",
+        "on 0 Hz after decimation. $K$:",
+        "means over the $D$ frames",
+        "before each output.",
         "(b) Yellow: the half-span shown;",
         "grey: must lie below $-100$ dB.",
     ]), xy=(1.0, 1.0), xycoords=leg, xytext=(14, 0), textcoords="offset points", ha="left", va="top",

@@ -30,4 +30,41 @@
   ok   taps of the Kaiser design: value 67, reference 65, error 2, tolerance 2
   ok   largest passband deviation up to 0.4 f_out (dB): value 9.09296e-05, reference 0, error 9.09e-05, tolerance 0.001
   ok   largest response from 0.6 f_out on (dB), at most -100: value -100.169, reference -100.169, error 0, tolerance 0
+9. A cascade of K means over the D frames before each output (a CIC decimator of order K), after one section
+  ok   picking: the 1 Hz wobble from a line at f_r + 1.01 f_out, relative (dB): value -46.1004, reference -46.1004, error 1.83e-10, tolerance 0.05
+  ok   K = 1: the 1 Hz wobble from a line at f_r + 1.01 f_out, relative (dB): value -86.1819, reference -86.1819, error 1.64e-08, tolerance 0.05
+  ok   K = 2: the 1 Hz wobble from a line at f_r + 1.01 f_out, relative (dB): value -126.263, reference -126.263, error 1.44e-06, tolerance 0.05
+  ok   K = 1: the CIC's own |H| at 1.01 f_out against sin(pi x)/(pi (1 + x)) to the K (dB): value -40.0815, reference -40.0879, error 0.00633, tolerance 0.01
+  ok   K = 2: the CIC's own |H| at 1.01 f_out against sin(pi x)/(pi (1 + x)) to the K (dB): value -80.1631, reference -80.1757, error 0.0127, tolerance 0.02
+  ok   K = 3: the CIC's own |H| at 1.01 f_out against sin(pi x)/(pi (1 + x)) to the K (dB): value -120.245, reference -120.264, error 0.019, tolerance 0.03
+  ok   K = 2: group delay of the cascade (frames), K (D - 1) / 2: value 47, reference 47, error 7.11e-15, tolerance 1e-09
+  ok   K = 1: droop at f_out / 6, the corner of four sections at the rule's limit (dB): value -0.4004, reference -0.4, error 0.0004, tolerance 0.01
+10. The feedback path: two sections of 0.5 ms at f_r = 1 kHz, read every 480 frames at 48 kHz
+  ok   relative error of the value the controller reads (the sections' |H| at 2 f_r): value 0.0248461, reference 0.0248461, error 3.93e-14, tolerance 2.48e-06
+  ok   the same in dB, the 2f term of Section 24.1: value -32.0948, reference -32.1, error 0.00516, tolerance 0.05
+  ok   a mean over the block removes it (relative): value 4.77246e-14, reference 0, error 4.77e-14, tolerance 1e-09
+  ok   a mean over one period of f_r, then one section, removes it (relative): value 4.26049e-14, reference 0, error 4.26e-14, tolerance 1e-09
+  ok   delay of the one-period mean (ms), (L - 1) / (2 fs): value 0.489583, reference 0.49, error 0.000417, tolerance 0.005
+  ok   delay of the block mean (ms), (480 - 1) / (2 fs): value 4.98958, reference 4.99, error 0.000417, tolerance 0.005
+  ok   the block mean's delay as a share of the 134.5 ms loop of Section 24.1 (%): value 3.70974, reference 3.7, error 0.00974, tolerance 0.05
+  ok   the block mean's delay as a share of a 13.0 ms loop (%): value 38.3815, reference 38.4, error 0.0185, tolerance 0.05
+11. The delay and the noise bandwidth that K means over D frames add, at the limit of the rate rule
+  ok   n = 1: the sections' delay at 0 Hz against n tau (s): value 0.318189, reference 0.318294, error 0.000105, tolerance 0.000208
+  ok   n = 1: delay of one mean over D frames as a share of the sections' delay: value 0.0153866, reference 0.0153815, error 5.07e-06, tolerance 0.002
+  ok   n = 2: the sections' delay at 0 Hz against n tau (s): value 0.0631348, reference 0.0633429, error 0.000208, tolerance 0.000417
+  ok   n = 2: delay of one mean over D frames as a share of the sections' delay: value 0.0775458, reference 0.077291, error 0.000255, tolerance 0.002
+  ok   n = 3: the sections' delay at 0 Hz against n tau (s): value 0.0429713, reference 0.043283, error 0.000312, tolerance 0.000625
+  ok   n = 3: delay of one mean over D frames as a share of the sections' delay: value 0.113933, reference 0.113112, error 0.000821, tolerance 0.002
+  ok   n = 4: the sections' delay at 0 Hz against n tau (s): value 0.037782, reference 0.0381972, error 0.000415, tolerance 0.000833
+  ok   n = 4: delay of one mean over D frames as a share of the sections' delay: value 0.129581, reference 0.128173, error 0.00141, tolerance 0.002
+  ok   n = 1, K = 1: noise bandwidth with the means over that of the sections (time against frequency): value 0.989614, reference 0.989614, error 6.66e-16, tolerance 0.0001
+  ok   n = 1, K = 2: noise bandwidth with the means over that of the sections (time against frequency): value 0.985506, reference 0.985506, error 3.33e-16, tolerance 0.0001
+  ok   n = 4, K = 1: noise bandwidth with the means over that of the sections (time against frequency): value 0.982351, reference 0.982351, error 2.22e-16, tolerance 0.0001
+  ok   n = 4, K = 2: noise bandwidth with the means over that of the sections (time against frequency): value 0.966041, reference 0.966041, error 4.44e-16, tolerance 0.0001
+12. The synchronous mean when its length L = round(m fs / f_d) is not a whole number of periods
+  ok   f_d = 1003.000 Hz, L = 48, eps = 0.003000: the 2f residue relative to the line: value 0.00299946, reference 0.00299946, error 6.51e-18, tolerance 1e-09
+       in dB: -50.46
+  ok   f_d = 1010.526 Hz, L = 48, eps = 0.010526: the 2f residue relative to the line: value 0.0104395, reference 0.0104395, error 8.33e-17, tolerance 1e-09
+       in dB: -39.63
+  ok   the worst case 1 / (2 L cos(pi f_d / fs)) for L = 48 (dB): value -39.6264, reference -39.6, error 0.0264, tolerance 0.05
 all checks passed
