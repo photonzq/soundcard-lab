@@ -197,7 +197,7 @@ static void check_tones() {
     render_blocks(&q, &g, &n, 20, &x);  // 0.2 s
     check("peak after the ramp-in", peak(x, 4800, 9600), 0.5, 1e-3);
     check("zero crossings at 1 kHz in 0.1 s", crossings(x, 4800, 9600), 200, 2);
-    c.freq_hz = 1500.0;  // phase-continuous retune
+    c.freq_hz = 1500.0;  // a retune by command: cross-faded into the tone at its phase from the origin (Section 8.6)
     gen_commands_post(&q, &c);
     render_blocks(&q, &g, &n, 20, &x);
     double bound = 2 * kPiD * 1500.0 * 0.5 / fs * 1.05;
@@ -401,6 +401,119 @@ static void check_sources() {
     gen_free(&staging);
 }
 
+// Phases counted from output frame 0 (interfaces.md, Section 8.6): two tones of one frequency started at different
+// frames keep the difference of their phases; a stopped and restarted tone returns to it; a new phase or frequency by
+// command lands on the phase from the origin; two copies of one multitone table started at different frames agree.
+static void check_coherence() {
+    std::printf("phases counted from output frame 0\n");
+    const uint32_t fs = 48000;
+    const double f = 1100.0;  // 43.6 frames a period: no start frame below falls on a whole number of periods
+    Generator g, staging;
+    gen_init(&g, 2, fs);
+    gen_init(&staging, 2, fs);
+    GenCommandQueue q;
+    gen_commands_init(&q, 480);
+    uint64_t n = 0;
+    std::vector<float> buf(2 * 480);
+    const auto render = [&](uint32_t blocks) {
+        for (uint32_t b = 0; b < blocks; ++b) {
+            gen_commands_apply(&q, &g, n);
+            gen_render(&g, n, 480, buf.data());
+            n += 480;
+        }
+    };
+    const auto diff = [&](uint64_t at) {  // tone 1's phase minus tone 0's, as a fraction of a cycle
+        const uint64_t d = gen_tone_phase(&g, q.source[1], at) - gen_tone_phase(&g, q.source[0], at);
+        return static_cast<double>(d) / 18446744073709551616.0;
+    };
+    GenCommand a = {GC_TONE_SET, 0, 1, 0, f, 0.3, 0.0};
+    gen_commands_post(&q, &a);
+    render(7);  // tone 1 starts 3360 frames later, 77.0 cycles of 1100 Hz: not a whole number of 43.6-frame periods
+    GenCommand b = {GC_TONE_SET, 1, 2, 0, f, 0.3, kPiD / 2};
+    gen_commands_post(&q, &b);
+    render(10);
+    check("two tones of one frequency started 3360 frames apart: phase difference (cycles)", diff(n), 0.25, 1e-15);
+    check("the same difference much later (cycles)", diff(n + 48000000), 0.25, 1e-15);
+    const uint64_t step = gen_tone_phase(&g, q.source[0], 1) - gen_tone_phase(&g, q.source[0], 0);
+    check("tone 0's phase at frame n is n steps from phase 0 at frame 0 (difference, 64-bit units)",
+          static_cast<double>(gen_tone_phase(&g, q.source[0], n) - n * step), 0, 0);
+    GenCommand off = {GC_TONE_OFF, 1, 0, 0, 0.0, 0.0};
+    gen_commands_post(&q, &off);
+    render(5);
+    gen_commands_post(&q, &b);  // started again, 2400 frames after it stopped
+    render(5);
+    check("stopped and started again: the same difference (cycles)", diff(n), 0.25, 1e-15);
+    b.phase_rad = kPiD;  // a new phase for tone 1, cross-faded
+    gen_commands_post(&q, &b);
+    render(5);
+    check("after a phase change to 180 degrees: the difference (cycles)", diff(n), 0.5, 1e-15);
+    check("generator sources after the cross-fade: the two tones", static_cast<double>(g.n_sources), 2, 0);
+    a.freq_hz = 2200.0;  // a new frequency for tone 0 by command
+    gen_commands_post(&q, &a);
+    render(5);
+    const uint64_t step2 = gen_tone_phase(&g, q.source[0], 1) - gen_tone_phase(&g, q.source[0], 0);
+    check("tone 0 retuned by command: phase at frame n is n steps of the new frequency from 0 (difference)",
+          static_cast<double>(gen_tone_phase(&g, q.source[0], n) - n * step2), 0, 0);
+    GenCommand off0 = {GC_TONE_OFF, 0, 0, 0, 0.0, 0.0};
+    gen_commands_post(&q, &off0);
+    off.tone = 1;
+    gen_commands_post(&q, &off);
+    render(5);
+
+    // Two copies of one multitone table, on outputs 1 and 2, started 3360 frames apart.
+    SourceRequest m = {};
+    m.kind = SRK_MULTITONE;
+    m.sub = PHASES_SCHROEDER;
+    m.channel_mask = 1;
+    m.period = 4096;
+    m.n_tones = 2;
+    m.seed = 1;
+    m.tone_freq[0] = 1000.0;
+    m.tone_freq[1] = 3000.0;
+    m.tone_amp[0] = m.tone_amp[1] = 0.1;
+    check("multitone 1 posted (1 = yes)", post_source(&q, &staging, 2, m, nullptr), 1, 0);
+    render(7);
+    m.channel_mask = 2;
+    check("multitone 2 posted 3360 frames later (1 = yes)", post_source(&q, &staging, 3, m, nullptr), 1, 0);
+    render(10);  // both ramped in
+    double largest = 0;
+    for (int b = 0; b < 10; ++b) {
+        gen_commands_apply(&q, &g, n);
+        gen_render(&g, n, 480, buf.data());
+        for (uint32_t i = 0; i < 480; ++i) largest = std::fmax(largest, std::fabs(double{buf[2 * i]} - buf[2 * i + 1]));
+        n += 480;
+    }
+    check("two copies of one table started 3360 frames apart agree sample by sample (largest difference)", largest, 0,
+          1e-7);
+    // Two square waves of one frequency and phase, on outputs 1 and 2, started 2400 frames apart, the tables off.
+    GenCommand stop = {};
+    stop.kind = GC_SOURCE_OFF;
+    for (uint32_t k : {2u, 3u}) { stop.tone = k; gen_commands_post(&q, &stop); }
+    render(5);
+    SourceRequest w = {};
+    w.kind = SRK_WAVE;
+    w.sub = WAVE_SQUARE;
+    w.channel_mask = 1;
+    w.freq = 1100.0;
+    w.amplitude = 0.2;
+    w.duty = 0.5;
+    check("square 1 posted (1 = yes)", post_source(&q, &staging, 4, w, nullptr), 1, 0);
+    render(5);
+    w.channel_mask = 2;
+    check("square 2 posted 2400 frames later (1 = yes)", post_source(&q, &staging, 5, w, nullptr), 1, 0);
+    render(10);
+    largest = 0;
+    for (int b = 0; b < 10; ++b) {
+        gen_commands_apply(&q, &g, n);
+        gen_render(&g, n, 480, buf.data());
+        for (uint32_t i = 0; i < 480; ++i) largest = std::fmax(largest, std::fabs(double{buf[2 * i]} - buf[2 * i + 1]));
+        n += 480;
+    }
+    check("two square waves started 2400 frames apart agree sample by sample (largest difference)", largest, 0, 1e-7);
+    gen_free(&g);
+    gen_free(&staging);
+}
+
 int main() {
     std::printf("checks of the command path\n");
     check_layout();
@@ -409,6 +522,7 @@ int main() {
     check_clients();
     check_tones();
     check_sources();
+    check_coherence();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }

@@ -1,5 +1,6 @@
 """Check of recording_guide.md with sound: records the input and the output while white noise (rms 0.05 of full scale,
-Gaussian) plays for 2 s, then runs the guide's Python blocks, taken from the guide's text, on the files. It then
+Gaussian) plays for 2 s, then runs the guide's Python blocks, taken from the guide's text, on the files (the HDF5
+block on an HDF5 export made first with scm_client.datafiles.export_hdf5, where h5py is installed). It then
 measures the offset Delta between the streams by cross-correlating the input with the output frame by frame, as a
 loopback measurement does, and compares it with the offset Delta_t that the time stamps alone give (Eq. (5) of the
 guide): the difference is the path delay tau that the device positions leave out. Last, it looks at Delta_t over the
@@ -32,6 +33,7 @@ sys.path.insert(0, str(HERE.parent / "checks"))
 from end_to_end_check import engine_bin  # noqa: E402
 from recorder.record import REGISTRY  # noqa: E402
 from scm_client import layout as L  # noqa: E402
+from scm_client import datafiles as DF  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 
 GUIDE = HERE / "recording_guide.md"
@@ -143,19 +145,38 @@ def main():
         record(work)
 
     print("the guide's Python blocks, run on the recording")
+    h5 = None
+    if DF.h5py is not None:  # the HDF5 block reads an export, made here as the gateway would make it
+        h5, _, h5_frames = DF.export_hdf5(str(work / "guide_input.json"))
+        print(f"  HDF5 export {Path(h5).name}: {h5_frames} frames")
     ns = {}
     blocks = guide_blocks()
+    run = 0
     for k, code in enumerate(blocks):
+        if "h5py" in code and h5 is None:
+            print(f"  block {k + 1} skipped: h5py is not installed")
+            continue
         code = code.replace(f'"{EXAMPLE}_input.json"', repr(str(work / "guide_input.json")))
         code = code.replace(f'"{EXAMPLE}_output.json"', repr(str(work / "guide_output.json")))
+        if h5 is not None:
+            code = code.replace(f'"{EXAMPLE}_input.h5"', repr(str(h5)))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             exec(compile(code, f"guide block {k + 1}", "exec"), ns)
+        run += 1
         for line in out.getvalue().splitlines():
             print(f"  block {k + 1} prints: {line}")
-    verdict("guide blocks", len(blocks) == 4, f"{len(blocks)} found and run, 4 expected")
+    verdict("guide blocks", len(blocks) == 5 and run == (5 if h5 is not None else 4),
+            f"{len(blocks)} found, {run} run; 5 expected, all run where h5py is installed")
     missing = int(np.count_nonzero(~ns["ok"]))
     verdict("input frames without data", missing == 0, f"{missing}, 0 expected")
+    if h5 is not None:
+        same = np.array_equal(ns["first_second"], np.asarray(ns["x"][:len(ns["first_second"])]))
+        verdict("HDF5 samples equal the raw file's", same, "the first second compared frame by frame")
+        verdict("HDF5 first index", ns["first_index_h5"] == ns["side"]["first_index"],
+                f"{ns['first_index_h5']} against the sidecar's {ns['side']['first_index']}")
+        verdict("HDF5 block records", len(ns["blocks_h5"]) == len(ns["blocks"]),
+                f"{len(ns['blocks_h5'])} against {len(ns['blocks'])} in the .blocks file")
 
     print("the offset by correlation, the offset by the time stamps, and the path delay between them (Section 8)")
     side_in, side_out = ns["side_in"], ns["side_out"]

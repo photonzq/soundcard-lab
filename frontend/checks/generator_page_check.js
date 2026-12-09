@@ -438,6 +438,19 @@ fire(juncF[2 * 10 + 1], "change");
 mF = sent[sent.length - 1];
 check("taking tone 3 off output 2: a tone message with index 2 and channels 1 (1 = yes)",
       sent.length === nF + 1 && mF.type === "tone" && mF.index === 2 && mF.channels === 1 ? 1 : 0, 1, 0);
+// Phases at output frame 0 (Section 8.6): a tone's row shows its phase, and the tone dialog sends it.
+fraState.tones[0].phase_deg = 90;
+deliver(JSON.stringify(fraState));
+check("tone 2's row shows its phase of 90 degrees (1 = yes)", /, 90°$/.test(descendants(d).filter(e =>
+      typeof e.className === "string" && e.className.startsWith("small block-text"))[9].textContent) ? 1 : 0, 1, 0);
+const btnsF = descendants(d).filter(e => e.tagName === "BUTTON");
+fire(btnsF[9], "click");  // tone 2's Settings
+elements["t-phase"].value = "45";
+nF = sent.length;
+fire(elements["t-phase"], "change");
+mF = sent[sent.length - 1];
+check("tone 2's dialog sends its phase with its number (1 = yes)",
+      sent.length === nF + 1 && mF.type === "tone" && mF.index === 1 && mF.phase_deg === 45 ? 1 : 0, 1, 0);
 fraState.fra_phase = "complete";
 fraState.fra_out = {outputs: 1, playing: false, shared: {}};
 deliver(JSON.stringify(fraState));

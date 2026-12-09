@@ -130,6 +130,9 @@ struct Source {
     uint32_t n_coef;
     uint32_t table_len;
     TablePlay table_play;
+    // Phases counted from output frame 0 rather than from the source's start (interfaces.md, Section 8.6): a
+    // natively played table reads sample n mod L. Tones and waves carry it in their phase (see gen_commands.cpp).
+    uint32_t coherent;
 };
 
 struct Generator {

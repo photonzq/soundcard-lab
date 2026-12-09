@@ -781,6 +781,7 @@ int main(int argc, char** argv) {
                     }
                     c.freq_hz = f;
                     c.amplitude = a;
+                    c.phase_rad = std::isfinite(r->args[2]) ? r->args[2] : 0.0;  // at output frame 0 (Section 8.6)
                     c.channel_mask = r->iargs[0] ? static_cast<uint32_t>(r->iargs[0]) & all_channels : all_channels;
                     r->results[1] = a;
                 }

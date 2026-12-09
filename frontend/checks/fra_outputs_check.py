@@ -1,7 +1,7 @@
 """Checks of the gateway's side of the FRA beside the tone and the sources (notes/framework/interfaces.md, Section 8.5),
 without the engine, the browser or sound: the outputs the excitation shares with signals that play, the warning, the
 state's fra_out row, the output argument of the start command (the mask in bits 32 to 63, the lowest output in the low
-bits), and tones 2 to 4 sent by their number. The gateway object is made but its loop is not started, and its command
+bits), tones 2 to 4 sent by their number, and the tones' phases. The gateway object is made but its loop is not started, and its command
 method is replaced by one that records what it would send. Each check prints its value, the reference, the error and
 the tolerance.
 
@@ -94,6 +94,14 @@ async def run():
     check("TONE_SET with its frequency (Hz)", args[0], 3300, 0)
     check("and its channel mask", iargs[0], 2, 0)
     check("tone 3 is on in the state (1 = yes)", 1 if gw.tones[1]["on"] else 0, 1, 0)
+    print("phases at output frame 0 (Section 8.6)")
+    await gw.handle({"type": "tone", "index": 2, "phase_deg": 90})
+    check("tone 3 with a phase of 90 degrees: TONE_SET args[2] (rad)", sent[-1][2][2], 1.5707963267948966, 1e-15)
+    await gw.handle({"type": "tone", "on": True, "freq_hz": 1000, "dbfs": -20, "phase_deg": 45})
+    check("tone 1 with a phase of 45 degrees: target 0, args[2] (rad)", sent[-1][2][2] if sent[-1][1] == 0 else -1,
+          0.7853981633974483, 1e-15)
+    await gw.handle({"type": "tone", "dbfs": -18})
+    check("a tone message without a phase keeps it (rad)", sent[-1][2][2], 0.7853981633974483, 1e-15)
     await gw.handle({"type": "fra_outputs", "mask": 5})
     check("fra_outputs from a page sets the shared setting (mask)", gw.fra_outputs, 5, 0)
 

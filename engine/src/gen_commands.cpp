@@ -14,6 +14,7 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
     for (uint32_t t = 0; t < kMaxTones; ++t) {
         q->source[t] = -1;
         q->freq[t] = 0.0;
+        q->phase[t] = 0.0;
         q->amplitude[t] = 0.0;
         q->mask[t] = 0;
         ToneReference* r = &q->tone_ref[t];
@@ -124,15 +125,32 @@ static void collect(GenCommandQueue* q, Generator* g, uint64_t index) {
     }
 }
 
+// A tone or a wave whose phase is counted from output frame 0: its phase phi at its start frame `index0` becomes
+// phi + index0 * step, so that at frame n it is phi + n * step whenever it started (interfaces.md, Section 8.6).
+static void count_from_origin(ToneState* t) { t->phase0 += t->index0 * t->step; }
+
 static void tone_set(GenCommandQueue* q, Generator* g, const GenCommand* c, uint64_t index) {
     const uint32_t t = c->tone;
     const int s = q->source[t];
-    if (s < 0) {  // start with a ramp-in
-        int n = gen_add_tone(g, c->channel_mask, c->freq_hz, c->amplitude, 0.0, index, UINT64_MAX, q->ramp_frames);
+    if (s < 0) {  // start with a ramp-in, at its phase from the origin
+        int n = gen_add_tone(g, c->channel_mask, c->freq_hz, c->amplitude, c->phase_rad, index, UINT64_MAX,
+                             q->ramp_frames);
         if (n < 0) return;
+        count_from_origin(&g->src[n].tone);
+        g->src[n].coherent = 1;
+        q->source[t] = n;
+    } else if (c->freq_hz != q->freq[t] || c->phase_rad != q->phase[t]) {
+        // A new frequency or phase: cross-fade into the tone at its phase from the origin, so that it keeps its
+        // relation to the other sources (a phase-continuous retune would lose it; the lock-in's controller retunes
+        // continuously itself, through gen_retune).
+        int n = gen_add_tone(g, c->channel_mask, c->freq_hz, c->amplitude, c->phase_rad, index, UINT64_MAX,
+                             q->ramp_frames);
+        if (n < 0) return;  // no free source: keep the old tone unchanged
+        count_from_origin(&g->src[n].tone);
+        g->src[n].coherent = 1;
+        g->src[s].stop_index = index;
         q->source[t] = n;
     } else {
-        if (c->freq_hz != q->freq[t]) gen_retune(g, s, c->freq_hz, 0.0, index);  // phase-continuous
         if (c->amplitude != q->amplitude[t] || c->channel_mask != q->mask[t]) {
             // Cross-fade: the old tone ramps out from `index` while a new one, at the same frequency and phase, ramps
             // in; the two raised-cosine ramps add to one, so the amplitude moves smoothly from old to new.
@@ -146,6 +164,7 @@ static void tone_set(GenCommandQueue* q, Generator* g, const GenCommand* c, uint
         }
     }
     q->freq[t] = c->freq_hz;
+    q->phase[t] = c->phase_rad;
     q->amplitude[t] = c->amplitude;
     q->mask[t] = c->channel_mask;
 }
@@ -158,7 +177,7 @@ static void tone_off(GenCommandQueue* q, Generator* g, uint32_t t, uint64_t inde
 }
 
 // Copy a finished source into the generator, starting at `index`. Returns its number, or -1 if the generator is full.
-static int insert_source(GenCommandQueue* q, Generator* g, const Source* s, uint64_t index) {
+static int insert_source(GenCommandQueue* q, Generator* g, const Source* s, uint64_t index, bool coherent) {
     if (g->n_sources >= kMaxSources) collect(q, g, index);
     if (g->n_sources >= kMaxSources) return -1;
     Source* d = &g->src[g->n_sources];
@@ -168,13 +187,16 @@ static int insert_source(GenCommandQueue* q, Generator* g, const Source* s, uint
     if (d->kind == SRC_WAVE || d->kind == SRC_TONE || (d->kind == SRC_TABLE && d->table_play != TABLE_NATIVE)) {
         d->tone.index0 = index;  // the starting phase holds at the source's first frame
         d->tone.pending = false;
+        if (coherent) count_from_origin(&d->tone);  // ... or at output frame 0 (Section 8.6)
     }
+    d->coherent = coherent ? 1u : 0u;
     return static_cast<int>(g->n_sources++);
 }
 
 static bool source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t index) {
     const uint32_t k = c->tone;
-    const int n = (k <= kFraSourceSlot) ? insert_source(q, g, &c->source, index) : -1;
+    // The user's sources count their phases from output frame 0; the frequency response's excitation keeps its own.
+    const int n = (k <= kFraSourceSlot) ? insert_source(q, g, &c->source, index, k < kFraSourceSlot) : -1;
     if (n < 0) {  // the generator is full (or the number is wrong): the old source keeps playing
         retire_source(q, &c->source);
         q->dropped.fetch_add(1, std::memory_order_relaxed);
@@ -230,6 +252,7 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
                     latest[c->tone].channel_mask = c->channel_mask;
                     latest[c->tone].freq_hz = c->freq_hz;
                     latest[c->tone].amplitude = c->amplitude;
+                    latest[c->tone].phase_rad = c->phase_rad;
                     have[c->tone] = true;
                 }
                 break;
