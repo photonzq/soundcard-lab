@@ -145,7 +145,8 @@ cosine for a PLL), and a component that leads has a positive θ. A generator ton
 $n-\Delta$ (Output-to-input offset); an oscillator's phase is 0 at input frame 0. R (dB) is
 $20\log_{10}(\sqrt{2}R)$ dBFS, 0 dBFS for a full-scale sine. With Ratio to $q$, $Z'=Z/Z_q$: the amplitude ratio
 $R/R_q$ and the phase difference, R (dB) then $20\log_{10}(R/R_q)$, without the $\sqrt{2}$. Overload: an input sample
-reached $|x|\ge0.999$ since the demodulator was set or started again."""
+reached $|x|\ge0.999$ since the demodulator was set or started again. The lock-in reads the unfiltered input: the
+input filter of the Filters page does not act here."""
 
 FILTER = r"""LP is $n$ equal first-order sections ($n=1$ to 4), each $z\leftarrow z+\alpha(u-z)$ with
 $\alpha=1-e^{-1/(f_s\tau)}$; or the synchronous mean, $y[n]=\frac{1}{L}\sum_{j=0}^{L-1}u[n-j]$ over
