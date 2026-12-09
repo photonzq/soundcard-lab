@@ -20,8 +20,9 @@ section or file):
   HP's analysers ..................... ../research_records/hp_dsa_findings.md (in notes/framework/)
   The eight rows the analysers added,
   for the 16 programs ................ ../research_records/dsa_rows_findings.md (in notes/framework/)
-The status of this program follows the engine and front end as committed up to 0c5d719 (the meters of Section 23 in
-full-scale units until the calibration exists; demodulation through the lock-in's amplitude and phase).
+The status of this program follows the engine and front end as committed up to the loop margins and the level sweep
+of Section 28 (the meters of Section 23 in full-scale units until the calibration exists; demodulation through the
+lock-in's amplitude and phase; impedance and component values on the Impedance page; the input filter).
 """
 
 PROGRAM_GROUPS = [
@@ -71,7 +72,7 @@ AREAS = [
         ("Multitone TD+N",                       "N Y N Y  N N Y N N  N N N  N N N Y  N", "B"),
         ("Distortion vs frequency, stepped",     "Y Y N Y  N Y Y N Y  N N Y  N N N N  N", "B"),
         ("Harmonics from a sweep",               "N Y N Y  N N N N N  N N P  N N N Y  P", "E"),
-        ("Distortion vs level",                  "N Y N Y  N N Y N Y  N N Y  N N N N  N", "T"),
+        ("Distortion vs level",                  "N Y N Y  N N Y N Y  N N Y  N N N N  N", "B"),
         ("Crosstalk",                            "N N N N  N N Y N Y  N N Y  N N N N  P", "B"),
     ]),
     ("Frequency and impulse response", [
@@ -87,11 +88,11 @@ AREAS = [
         ("Clock-drift correction",               "N N P Y  N N N N N  Y N N  N N N N  N", "T"),
         ("Loopback calibration of the card",     "Y P P Y  N P P P Y  P N N  P N N Y  P", "T"),
         ("Curve fit, pole-zero synthesis",       "P N Y Y  N N N N N  N N N  P N N N  Y", "T"),
-        ("Gain and phase margin",                "N N N N  N N N N N  N N N  N N N N  Y", "T"),
+        ("Gain and phase margin",                "N N N N  N N N N N  N N N  N N N N  Y", "B"),
     ]),
     ("Impedance", [
-        ("Impedance, reference resistor",        "Y Y Y Y  N Y Y N N  N N Y  P N N Y  P", "T"),
-        ("Component values (L, C, Q, D)",        "Y P Y P  N N P N N  N N P  N N N N  P", "T"),
+        ("Impedance, reference resistor",        "Y Y Y Y  N Y Y N N  N N Y  P N N Y  P", "B"),
+        ("Component values (L, C, Q, D)",        "Y P Y P  N N P N N  N N P  N N N N  P", "B"),
         ("Thiele-Small parameters",              "N Y N Y  N N N N N  N N Y  N N N Y  N", "T"),
     ]),
     ("Acoustics", [
@@ -112,7 +113,7 @@ AREAS = [
     ]),
     ("Robustness, processing, test runs", [
         ("Reports lost input buffers",           "N N N P  N N Y N N  Y N Y  N Y N P  Y", "B"),
-        ("Digital filters on the signal",        "Y N N N  Y P N N N  Y Y P  P N N N  P", "T"),
+        ("Digital filters on the signal",        "Y N N N  Y P N N N  Y Y P  P N N N  P", "B"),
         ("Math on traces, user functions",       "Y Y Y Y  Y Y Y P P  Y Y Y  Y P N Y  Y", "T"),
         ("Delay finder between signals",         "P Y P Y  Y Y P Y N  N N Y  Y Y P P  Y", "E"),
         ("Long-term logging with alarms",        "Y P Y P  Y Y Y Y N  Y P N  P P N N  P", "T"),

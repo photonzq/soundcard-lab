@@ -114,6 +114,11 @@ def check_averaging():
     sp = run(mode="exponential", length_by="count", count=5)
     check("exponential, time constant 5: equals the engine's recursion (largest relative difference)",
           float(np.max(np.abs(sp.power()[0] / ref - 1))), 0.0, 1e-9)
+    sp = Spectrum(rate, 1)
+    sp.configure(nfft=n, window_kind="hann", mode="exponential", length_by="count", count=4)
+    end = n + 4 * hop
+    sp.feed(0, x[:end], [(0, end, True)])
+    check("exponential equivalent count after five FFT frames", sp.equivalent_segments, 64.0 / 13.0, 1e-12)
     sp = run(mode="peak")
     check("peak hold: equals the largest value of each bin (largest relative difference)",
           float(np.max(np.abs(sp.power()[0] / segs.max(axis=0) - 1))), 0.0, 1e-12)

@@ -21,6 +21,7 @@ struct Demod {
     double sum_c;  // sum of w x cos(phi)
     double sum_s;  // sum of w x sin(phi)
     double sum_w;
+    double cc, ss, cs;  // weighted Gram matrix of the cosine and sine basis
     uint64_t frames;
 };
 
@@ -31,5 +32,5 @@ void demod_reset(Demod* d);
 void demod_add(Demod* d, const float* x, uint32_t stride, uint64_t first, uint64_t n, const DemodRef* ref,
                uint64_t win_start, uint64_t win_len);
 
-// The amplitude A and phase theta for which x ~ A sin(phi + theta) over the window.
+// The amplitude A and phase theta of the weighted fit to A sin(phi + theta), both zero for an unresolved basis.
 void demod_result(const Demod* d, double* amplitude, double* phase_rad);

@@ -405,10 +405,12 @@ void ctl_render(Controller* c, Generator* g, uint64_t n0, uint32_t frames) {
         c->integ = 0.0;
         c->phase_applied = 0.0;
         c->last_index = 0;
+        c->input_held = false;
         c->started = true;
     }
     FastOut o;
     if (!fast_latest(c->fast, c->cfg.demod, &o) || !o.valid) {
+        c->input_held = true;
         st.flags |= 4;
         st.output = c->u;
         ctl_publish(c, st);
@@ -426,14 +428,23 @@ void ctl_render(Controller* c, Generator* g, uint64_t n0, uint32_t frames) {
     st.measured = m;
     st.error = e;
     st.index = o.index;
+    if (c->input_held || o.index < c->last_index) {
+        // Rebase after a hold or an input counter restart. Keep the actuator and integral at their
+        // last values until a second valid measurement supplies a dt.
+        c->input_held = false;
+        c->last_index = o.index;
+        st.flags |= 2;
+        st.output = c->u;
+        ctl_publish(c, st);
+        return;
+    }
     if (o.index == c->last_index) {  // no new fast output since the last block
         st.flags |= 2;
         st.output = c->u;
         ctl_publish(c, st);
         return;
     }
-    // Integrate in capture-clock seconds between accepted observations. This interval includes any time
-    // spent holding the output for an invalid demodulator reading.
+    // Integrate in capture-clock seconds between consecutive accepted observations.
     const double dt = c->last_index ? static_cast<double>(o.index - c->last_index) / c->fs : 0.0;
     c->last_index = o.index;
     c->integ += c->cfg.ki * e * dt;

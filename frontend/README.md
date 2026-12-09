@@ -19,7 +19,7 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, and the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20) |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`) |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `level_sweep_check.py`, `fra_level_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py` |
 
 ## Running it
 
@@ -83,6 +83,14 @@ full retained impulse with a cue at the reference origin. The Phase plot unwraps
 to ±180°. Gated phase is unwrapped on the full FFT grid before display sampling. Stepped phase uses the nearest
 turn between measured points and requires less than 180° of true phase change between steps. **Export CSV** saves
 the measured frequency points with wrapped phase.
+**Loop margins** in the Phase plot's head reads the gain and phase margins off a measured open-loop response: choose
+Unstable at −180° for a loop gain measured with the loop opened, or Unstable at 0° for the ratio across an injection
+point in a closed loop (the reference input on the side that goes into the loop, the response input on the side that
+comes back). **Group delay** adds a plot of the phase's slope. **Level sweep** in the Method list steps the test tone
+through a list of levels at one frequency and plots THD+N, THD, the 2nd and 3rd harmonics and the gain against the
+level; it stops at the first level where the input clips and sets the tone back afterwards. Details: interface note,
+Section 21.
+
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.
 
@@ -415,6 +423,29 @@ arrive at the interval set and advance with the capture, that each channel's val
 panel shows the newest value as the page formats it, that a new interval and a reset reach the engine, that the
 trend plot fills its traces, takes a panel's reading and draws it, and that no JavaScript error occurs; it saves
 screenshots. Nothing is played.
+
+```powershell
+node frontend\checks\fra_math_check.js
+```
+
+runs `fra_math.js` in Node: the loop margins and the group delay of an integrator with a delay, of a first-order
+low-pass and of an integrator with a resonance, against their formulas.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\level_sweep_check.py
+```
+
+runs the level sweep through stand-ins for the engine and the input: one block's THD and THD+N, a device with a known
+cubic distortion at ten levels, the stop at a clipped input, Cancel and Stop output, the tone set back, and the
+refusals.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\fra_level_render_check.py
+```
+
+starts the engine and the gateway, opens the FRA page in a headless Edge, gives it a response with known margins and
+reads back the margins and the group delay, then runs a level sweep from −50 to −10 dBFS on the default output and
+input. It plays sound and saves screenshots (`--out DIR`).
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\end_to_end_check.py --silent

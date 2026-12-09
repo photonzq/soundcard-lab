@@ -41,6 +41,7 @@
                         <select id="fra-method">
                             <option value="stepped">Stepped sine</option>
                             <option value="impulse">Impulse response</option>
+                            <option value="level">Level sweep</option>
                         </select>
                         <label for="fra-excitation" data-fra-impulse hidden>Excitation</label>
                         <select id="fra-excitation" data-fra-impulse hidden>
@@ -52,8 +53,8 @@
                             <option value="4">MLS</option>
                             <option value="6">External trigger</option>
                         </select>
-                        <label for="fra-mode">Inputs</label>
-                        <select id="fra-mode">
+                        <label for="fra-mode" data-fra-not-level>Inputs</label>
+                        <select id="fra-mode" data-fra-not-level>
                             <option value="single">Single channel</option>
                             <option value="pair">Two channels</option>
                         </select>
@@ -65,14 +66,14 @@
                         <select id="fra-reference" data-fra-pair hidden></select>
                         <label for="fra-normalize" data-fra-single data-fra-step>Normalize at 1 kHz</label>
                         <input id="fra-normalize" type="checkbox" data-fra-single data-fra-step checked>
-                        <label for="fra-low">Start (Hz)</label>
-                        <input id="fra-low" type="number" min="10" step="any" value="100" required>
-                        <label for="fra-high">Stop (Hz)</label>
-                        <input id="fra-high" type="number" min="10" step="any" value="10000" required>
+                        <label for="fra-low" data-fra-not-level>Start (Hz)</label>
+                        <input id="fra-low" type="number" min="10" step="any" value="100" data-fra-not-level required>
+                        <label for="fra-high" data-fra-not-level>Stop (Hz)</label>
+                        <input id="fra-high" type="number" min="10" step="any" value="10000" data-fra-not-level required>
                         <label for="fra-points" data-fra-step>Log-spaced points</label>
                         <input id="fra-points" type="number" min="2" max="127" value="20" data-fra-step required>
-                        <label for="fra-level" data-fra-generated>Stimulus peak (dBFS)</label>
-                        <input id="fra-level" type="number" min="-75" max="0" step="0.5" value="-24" data-fra-generated required>
+                        <label for="fra-level" data-fra-generated data-fra-not-level>Stimulus peak (dBFS)</label>
+                        <input id="fra-level" type="number" min="-75" max="0" step="0.5" value="-24" data-fra-generated data-fra-not-level required>
                         <label for="fra-settle" data-fra-step>Settle (ms)</label>
                         <input id="fra-settle" type="number" min="10" max="2000" value="70" data-fra-step required>
                         <label for="fra-dwell" data-fra-step>Minimum dwell (ms)</label>
@@ -89,9 +90,21 @@
                         <input id="fra-trigger" type="number" min="-0.999" max="0.999" step="any" value="0.05" data-fra-impulse data-fra-external required disabled hidden>
                         <label for="fra-tail" data-fra-impulse hidden>Decay tail (s)</label>
                         <input id="fra-tail" type="number" min="0.05" max="5" step="any" value="1" data-fra-impulse required disabled hidden>
+                        <label for="fra-level-freq" data-fra-level hidden>Frequency (Hz)</label>
+                        <input id="fra-level-freq" type="number" min="20" max="20000" step="any" value="1000" data-fra-level required disabled hidden>
+                        <label for="fra-level-start" data-fra-level hidden>Start level (dBFS)</label>
+                        <input id="fra-level-start" type="number" min="-120" max="0" step="any" value="-60" data-fra-level required disabled hidden>
+                        <label for="fra-level-stop" data-fra-level hidden>Stop level (dBFS)</label>
+                        <input id="fra-level-stop" type="number" min="-120" max="0" step="any" value="0" data-fra-level required disabled hidden>
+                        <label for="fra-level-step" data-fra-level hidden>Step (dB)</label>
+                        <input id="fra-level-step" type="number" min="0.1" max="20" step="any" value="2" data-fra-level required disabled hidden>
+                        <label for="fra-level-settle" data-fra-level hidden>Settle (ms)</label>
+                        <input id="fra-level-settle" type="number" min="10" max="5000" value="300" data-fra-level required disabled hidden>
+                        <label for="fra-level-dwell" data-fra-level hidden>Dwell (ms)</label>
+                        <input id="fra-level-dwell" type="number" min="50" max="5000" value="500" data-fra-level required disabled hidden>
                     </div>
                 </fieldset>
-                <p class="small"><label><input type="checkbox" id="fra-filtered" disabled> Measure on the filtered input</label><button type="button" class="info" id="fra-filtered-about-i" data-info="fra-filtered-about" aria-label="Information">&#xE946;</button><span id="fra-filtered-about" class="info-pop" popover="manual">The response is measured on the input after the input filter (Filters page) and then divided by the filter's known response, so the result is the device's. THD+N stays as measured, since its harmonics are not kept apart. Without this the FRA reads the unfiltered input. Offered while a filter is set.</span></p>
+                <p class="small" data-fra-not-level><label><input type="checkbox" id="fra-filtered" disabled> Measure on the filtered input</label><button type="button" class="info" id="fra-filtered-about-i" data-info="fra-filtered-about" aria-label="Information">&#xE946;</button><span id="fra-filtered-about" class="info-pop" popover="manual">The response is measured on the input after the input filter (Filters page) and then divided by the filter's known response, so the result is the device's. THD+N stays as measured, since its harmonics are not kept apart. Without this the FRA reads the unfiltered input. Offered while a filter is set.</span></p>
                 <p id="fra-filtered-note" class="small accent-text" hidden>Measured on the filtered input; gain and phase divided by the filter's response.</p>
                 <p id="fra-reference-warn" class="small status-error" hidden></p>
                 <div class="buttons">
@@ -128,6 +141,7 @@
     <section class="plots fra-plots" aria-label="Measurement results">
         <div class="fra-result-bar">
             <span id="fra-result-info" class="small value">Run a measurement to display its response.</span>
+            <span id="fra-margins-info" class="small value" hidden></span>
             <span id="fra-legend" class="small" hidden><span class="fra-h1" title="H1 = G_xy / G_xx: unbiased by noise at the measured input">H1 estimator</span> <span class="fra-h2" title="H2 = G_yy / G_yx: unbiased by noise at the reference input">H2 estimator</span></span>
         </div>
         <div id="fra-impulse-panel" class="panel plot" hidden>
@@ -137,7 +151,7 @@
             </div>
             <canvas id="fra-impulse" aria-label="Impulse response against time"></canvas>
         </div>
-        <div class="panel plot">
+        <div id="fra-magnitude-panel" class="panel plot">
             <div class="plot-head">
                 <h2>Magnitude</h2><span id="fra-magnitude-cursor" class="small value"></span>
                 <label class="fra-phase-mode small">Smoothing
@@ -153,12 +167,26 @@
             </div>
             <canvas id="fra-magnitude" aria-label="Magnitude against frequency"></canvas>
         </div>
-        <div class="panel plot">
+        <div id="fra-phase-panel" class="panel plot">
             <div class="plot-head">
                 <h2>Phase</h2><span id="fra-phase-cursor" class="small value"></span>
+                <label class="fra-phase-mode small">Loop margins
+                    <select id="fra-margins" data-persist>
+                        <option value="off" selected>Off</option>
+                        <option value="-180">Unstable at −180°</option>
+                        <option value="0">Unstable at 0°</option>
+                    </select>
+                </label><button type="button" class="info" id="fra-margins-about-i" data-info="fra-margins-about" aria-label="Information">&#xE946;</button><span id="fra-margins-about" class="info-pop" popover="manual">The margins of a loop whose open-loop response was measured. Choose −180° when the response is the loop gain itself, measured with the loop opened. Choose 0° when it is the ratio across an injection point in a closed loop, the return over the injected side, which is minus the loop gain. The phase margin is the phase at each 0 dB crossing minus the unstable phase; the gain margin is −|H| in dB where the phase reaches it. The response must not move by 180° or more between neighbouring points.</span>
+                <label class="fra-phase-mode small"><input id="fra-show-delay" type="checkbox" data-persist> Group delay</label>
                 <label class="fra-phase-mode small"><input id="fra-wrap-phase" type="checkbox" data-persist> Wrap at ±180°</label>
             </div>
             <canvas id="fra-phase" aria-label="Phase against frequency"></canvas>
+        </div>
+        <div id="fra-delay-panel" class="panel plot" hidden>
+            <div class="plot-head">
+                <h2>Group delay</h2><span id="fra-delay-cursor" class="small value"></span>
+            </div>
+            <canvas id="fra-delay" aria-label="Group delay against frequency"></canvas>
         </div>
         <div id="fra-coherence-panel" class="panel plot fra-coherence-panel" hidden>
             <div class="plot-head"><h2>Coherence</h2><span id="fra-coherence-cursor" class="small value"></span></div>
@@ -171,9 +199,23 @@
             </div>
             <canvas id="fra-distortion" aria-label="Harmonic distortion against frequency"></canvas>
         </div>
+        <div id="fra-leveldist-panel" class="panel plot" hidden>
+            <div class="plot-head">
+                <h2>Distortion against level</h2><span id="fra-leveldist-cursor" class="small value"></span>
+                <span class="small" style="margin-left: auto"><span class="trace-key-1">THD+N</span> <span class="trace-key-2">THD</span> <span class="trace-key-3">2nd</span> <span class="trace-key-4">3rd harmonic</span></span>
+            </div>
+            <canvas id="fra-leveldist" aria-label="THD+N, THD and harmonics against the generator's level"></canvas>
+        </div>
+        <div id="fra-levelgain-panel" class="panel plot" hidden>
+            <div class="plot-head">
+                <h2>Gain against level</h2><span id="fra-levelgain-cursor" class="small value"></span>
+            </div>
+            <canvas id="fra-levelgain" aria-label="The input's level minus the generator's against the generator's level"></canvas>
+        </div>
     </section>
 </main>
 <script src="/static/plot.js"></script>
+<script src="/static/fra_math.js"></script>
 <script src="/static/fra.js"></script>
 <script src="/static/header.js"></script>
 </body>

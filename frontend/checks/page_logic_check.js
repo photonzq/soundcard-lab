@@ -235,6 +235,12 @@ check("readout: averaging state shown (1 = text names 100 FFT frames)",
       elements["avg-state"].textContent.includes("100 FFT frames") ? 1 : 0, 1, 0);
 check("folded averaging box: its summary carries the progress (1 = yes)",
       elements["avg-sum"].textContent.startsWith("Averaging: linear, 100 FFT frames") ? 1 : 0, 1, 0);
+run("state").spectrum.average = "exponential";
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: false, missed_frames: 0, segments: 5, target: 4,
+    equivalent_segments: 64 / 13, complete: false, hold: false, data_seconds: 0.1, run_state: "running"}));
+check("cross-spectrum: the readout uses the published equivalent count (1 = yes)",
+      elements["cross-info"].textContent.includes("about 3.5 dB below") ? 1 : 0, 1, 0);
+run("state").spectrum.average = "linear";
 
 // Spectrogram rows: row 1 at the bottom of the colour scale and below, row 2 at the top, row 3 a ramp.
 const bins = 1025, nrows = 3, pad = (4 - nrows % 4) % 4;

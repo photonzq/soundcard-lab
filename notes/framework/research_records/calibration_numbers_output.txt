@@ -1,0 +1,32 @@
+1. Level conversions for a factor K (V/FS): a full-scale sine is K/sqrt(2) V rms
+   dBu reference sqrt(0.6) = 0.774597 V; dBV - dBu = 20 log10(0.774597) = -2.2185 dB
+   K = 1 V/FS: full-scale sine 0.7071 V rms = -3.010 dBV = -0.792 dBu
+   K = 2 V/FS: full-scale sine 1.4142 V rms = +3.010 dBV = +5.229 dBu
+2. Datasheet levels against measured ones (Begus, Policardi, Drnovsek, ERK 2014, Table 1, p. 271)
+   E-MU 0404 left: measured +11.64 dBV, data +12.00 dBV, difference -0.36 dB = -4.1 % in volts
+   E-MU 0404 right: measured +12.00 dBV, data +12.00 dBV, difference +0.00 dB = +0.0 % in volts
+   UGM96 left: measured +6.71 dBV, data +4.50 dBV, difference +2.21 dB = +29.0 % in volts
+   UGM96 right: measured +6.67 dBV, data +4.50 dBV, difference +2.17 dB = +28.4 % in volts
+3. Stability of whole interfaces, as relative changes and in dB (same paper)
+   E-MU 0404, 24 h at 22.2-22.6 C, largest deviation: 3e-04 = 0.0026 dB
+   E-MU 0404, 30 min: 5e-05 = 0.0004 dB
+   E-MU 0404 output, 24 h: 4e-05 = 0.0003 dB
+   E-MU 0404 gain knob to maximum and back, largest: 2e-04 = 0.0015 dB
+   E-MU 0404 gain knob touched, largest: 6e-05 = 0.0005 dB
+   UGM96, 12 h: 2e-03 = 0.0174 dB
+   E-MU 0404: +3e-04 per C over 1 C = +0.0003 = +0.0026 dB
+   E-MU 0404: +3e-04 per C over 5 C = +0.0015 = +0.0130 dB
+   UGM96: -3e-04 per C over 1 C = -0.0003 = -0.0026 dB
+   UGM96: -3e-04 per C over 5 C = -0.0015 = -0.0130 dB
+4. A datasheet's flatness as a tolerance in volts
+   +-0.05 dB = +0.577 % / -0.574 % in volts; as a rectangular distribution, standard uncertainty 0.0289 dB
+   +-0.1 dB = +1.158 % / -1.145 % in volts; as a rectangular distribution, standard uncertainty 0.0577 dB
+5. Acoustic reference and the SPL of a full-scale sine
+   1 Pa rms = 20 log10(1 / 20e-6) = 93.979 dB SPL; 10 Pa = 113.979 dB SPL
+   S = 10 mV/Pa, K = 1 V/FS: full-scale sine = 20 log10((1/sqrt(2)) / (10 mV/Pa x 20 uPa)) = 130.97 dB SPL; 1 Pa reads -36.99 dBFS
+   S = 10 mV/Pa, K = 0.1 V/FS: full-scale sine = 20 log10((0.1/sqrt(2)) / (10 mV/Pa x 20 uPa)) = 110.97 dB SPL; 1 Pa reads -16.99 dBFS
+6. The compensation filter: resolution and cost of a minimum-phase FIR of N taps by uniformly partitioned
+   overlap-save with blocks of B frames: about 10 log2(2B) + 8 N / B operations per frame and channel
+   fs = 48000 Hz, N = 8192, B = 512: resolution fs/N = 5.86 Hz; 228 operations per frame; two channels 22 million per second; block latency B/fs = 10.67 ms
+   fs = 48000 Hz, N = 16384, B = 1024: resolution fs/N = 2.93 Hz; 238 operations per frame; two channels 23 million per second; block latency B/fs = 21.33 ms
+   fs = 192000 Hz, N = 32768, B = 1024: resolution fs/N = 5.86 Hz; 366 operations per frame; two channels 141 million per second; block latency B/fs = 5.33 ms

@@ -51,7 +51,8 @@ inline bool blocks_view(BlockRing* b, BlockRecord* recs, std::atomic<uint64_t>* 
     return true;
 }
 
-// Writer (capture thread only): append one record and publish it.
+// The stream's single writer publishes metadata before advancing the sample ring for the same block.
+// A record can therefore be visible before all of its frames are available. Use the sample snapshot to bound reads.
 inline void blocks_append(BlockRing* b, const BlockRecord* rec) {
     uint64_t c = b->count->load(std::memory_order_relaxed);
     b->recs[c & b->mask] = *rec;
@@ -99,6 +100,7 @@ inline uint64_t blocks_copy_since(const BlockRing* b, uint64_t from, BlockRecord
     uint64_t c2 = b->count->load(std::memory_order_relaxed);
     uint64_t oldest = (c2 + 1 > b->capacity) ? c2 + 1 - b->capacity : 0;  // oldest sequence number still intact
     uint64_t keep = n;
+    // The scratch array is still newest first, so discard any overwritten records from its tail before reversing.
     while (keep > 0 && c1 - keep < oldest) {  // out[keep - 1] has sequence number c1 - keep
         --keep;
         reached = false;
@@ -132,7 +134,6 @@ inline uint64_t blocks_pieces(const BlockRecord* recs, uint64_t n, uint64_t from
     uint64_t cursor = from;
     bool brk = initial_break;
     uint32_t np = 0;
-    if (break_owed) *break_owed = brk;
     for (uint64_t j = 0; j < n; ++j) {
         const BlockRecord* r = &recs[j];
         if ((r->flags & kBreakFlags) == 0) continue;

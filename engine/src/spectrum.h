@@ -15,11 +15,9 @@
 // average_count = N > 0 it stops at N segments (welch_complete); AVG_EXPONENTIAL starts as the mean and then weights
 // each new segment by 1/N, a time constant of N segments; AVG_PEAK_HOLD keeps the largest value of each bin;
 // AVG_NONE shows the latest segment. A zero-initialised configuration gives the unbounded linear mean.
-// The reported equivalent segment count is nominal. It is the count for the linear mean and the count before the
-// exponential mean reaches N segments, then the exponential's steady-state value 2N - 1. With independent segments
-// and new-sample weight a = 1/N, the steady-state sum of squared weights is a^2 / (1 - (1-a)^2) = a / (2-a).
-// At exactly N segments the weights are still equal, giving N effective segments. The estimate also omits
-// correlations between overlapping segments.
+// The reported equivalent segment count for a mean is the reciprocal of the sum of squared weights. At N segments
+// the exponential mean still has equal weights. With new-sample weight a = 1/N, the squared-weight sum then tends
+// to a^2 / (1 - (1-a)^2) = 1 / (2N - 1). The estimate assumes independent segments, even when they overlap.
 //
 // Holding (welch_hold): while held, segments are still formed on the hop grid but not added, and the average stays as
 // it was; continuing adds again, so "until stopped" is a linear average with N = 0 that the user holds and continues.

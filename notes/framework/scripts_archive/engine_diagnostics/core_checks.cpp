@@ -1054,6 +1054,34 @@ static void check_live() {
     uint64_t after = results_read(mem.p, 1, &hdr, vals.data(), vals.size());
     check("hold: published once more, flagged as held", (after == before + 1) && (hdr.flags & RESF_HELD) != 0, 1, 0);
 
+    WelchConfig triggered = wc;
+    triggered.nfft = triggered.hop = 256;
+    live_set_spectrum(&L, &triggered, SCALE_POWER_DBFS, 0, true);
+    ss.scope.mode = TRIG_NORMAL;
+    ss.scope.span = 480;
+    ss.scope.pre_frames = 120;
+    live_set_scope(&L, &ss);
+    reader_start_at(&L.reader, 0);
+    live_poll(&L);
+    ResultBuffer trace_hdr;
+    results_read(mem.p, 0, &trace_hdr, vals.data(), vals.size());
+    const uint64_t triggered_number = results_read(mem.p, 1, &hdr, vals.data(), vals.size());
+    check("scope edge publishes a new triggered FFT", (trace_hdr.flags & RESF_TRIGGERED) != 0 &&
+          triggered_number == after + 1, 1, 0);
+    check("triggered FFT starts at the crossing (frames)", static_cast<double>(hdr.first_index),
+          std::ceil(trace_hdr.trigger_time), 0);
+    for (auto mode : {TRIG_FREE, TRIG_AUTO}) {
+        ss.scope.mode = mode;
+        ss.scope.trigger.level = 0.9;  // Auto times out because the test tone never crosses this level.
+        live_set_scope(&L, &ss);
+        reader_start_at(&L.reader, 0);
+        live_poll(&L);
+        results_read(mem.p, 0, &trace_hdr, vals.data(), vals.size());
+        check("scope published an untriggered trace", (trace_hdr.flags & RESF_TRIGGERED) == 0, 1, 0);
+        check("untriggered scope trace does not publish a triggered FFT",
+              results_read(mem.p, 1, &hdr, vals.data(), vals.size()) == triggered_number, 1, 0);
+    }
+
     // The lock-in: two demodulators on the 1 kHz tone (channel 1 is pi/4 ahead), read from the lock-in stream and the
     // snapshot. The tone is a sine like the oscillator's reference, so channel 0 reads X = R, Y = 0.
     check("lock-in set up in live processing", live_lockin_init(&L, 2), 1, 0);
@@ -1117,9 +1145,10 @@ static void check_live() {
         BlockRecord cb[16];
         bool all = false;
         const uint64_t nc = blocks_copy_since(&l2.v.blocks, 0, cb, 16, &all);
-        bool chunks_ok = nc == 4, continuous = true, one_start = true;
+        bool chunks_ok = all && nc == 4, continuous = true, one_start = true;
         uint64_t largest = 0;
         for (uint64_t j = 0; j < nc; ++j) {
+            if (cb[j].frames != (j < 3 ? 32u : 4u)) chunks_ok = false;
             largest = std::max<uint64_t>(largest, cb[j].frames);
             if (j > 0 && (cb[j].first_index != cb[j - 1].first_index + cb[j - 1].frames ||
                           cb[j].device_position != cb[j - 1].device_position + cb[j - 1].frames * live_lockin(&L)->D))
@@ -1137,6 +1166,18 @@ static void check_live() {
                 diff = std::max(diff, std::fabs(static_cast<double>(ring_frame(&l2.v.ring, i)[c]) - ring_frame(&ls.v.ring, i)[c]));
         check("lock-in batch over K: the same outputs as in one write (largest difference)", diff, 0.0, 0.0);
         block_free(&l2.mem);
+
+        TestStream held;
+        test_stream(&held, 64, 2 * kMaxDemods, 32, 256);
+        live_lockin_stream(&L, &held.v, "test-lockin-held", 3);
+        ring_hold_from(&held.v.ring, 0);
+        reader_start_at(&L.reader, 0);
+        live_poll(&L);
+        check("lock-in batch too large for a lossless hold: no partial write",
+              static_cast<double>(ring_write_count(&held.v.ring)), 0, 0);
+        check("lock-in batch too large for a lossless hold: all outputs counted as refused",
+              static_cast<double>(L.lockin_refused), 100, 0);
+        block_free(&held.mem);
     }
     block_free(&ls.mem);
     live_free(&L);

@@ -1,11 +1,11 @@
 #include "live.h"
 
-#include <vector>
-
+#include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <vector>
 
 bool live_init(Live* L, StreamViews* in, void* results, uint32_t scope_slot, uint32_t spectrum_slot,
                uint64_t max_trace_frames, uint32_t max_nfft) {
@@ -374,21 +374,18 @@ static void lockin_piece(Live* L, const sample_t* data, const DataPiece* pc) {
     if (n == 0 || !s) return;
     const uint32_t ch = 2 * kMaxDemods;
     if (s->ring.channels != ch) return;
-    // One block record for the batch: the outputs are D capture frames apart, so a batch is continuous.
-    std::vector<float> frames;
-    frames.resize(static_cast<size_t>(n) * ch);
-    for (uint32_t i = 0; i < n; ++i) std::memcpy(&frames[static_cast<size_t>(i) * ch], L->lockin_out[i].xy, ch * sizeof(float));
-    // At most the stream's largest write K at once (ring.h; readers count on it when they decide which frames a write
-    // in progress may have overwritten): a batch longer than K, after the processing fell behind, goes in chunks,
-    // each with its own block record; only the first carries a break.
+    if (n > ring_space(&s->ring)) {
+        L->lockin_refused += n;
+        L->lockin_break_pending = true;
+        return;
+    }
+    // A batch is continuous at intervals of D capture frames. Publish at most K outputs with each block record
+    // so the lossy reader's overwrite bound still holds after the processor has fallen behind.
     const uint64_t K = s->hdr->largest_write_frames;
+    std::vector<float> frames(static_cast<size_t>(n) * ch);
+    for (uint32_t i = 0; i < n; ++i) std::memcpy(&frames[static_cast<size_t>(i) * ch], L->lockin_out[i].xy, ch * sizeof(float));
     for (uint32_t done = 0; done < n;) {
-        const uint32_t m = static_cast<uint32_t>(n - done < K ? n - done : K);
-        if (m > ring_space(&s->ring)) {
-            L->lockin_refused += n - done;
-            L->lockin_break_pending = true;
-            return;
-        }
+        const uint32_t m = static_cast<uint32_t>(std::min<uint64_t>(n - done, K));
         BlockRecord rec = {ring_write_count(&s->ring), L->lockin_out[done].index, 0, m,
                            L->lockin_break_pending ? static_cast<uint32_t>(BLK_SESSION_START) : 0u};
         blocks_append(&s->blocks, &rec);
@@ -440,6 +437,14 @@ void live_meters_reset(Live* L) {
     if (L->meters.fs > 0.0) meters_reset(&L->meters);
 }
 
+static void queue_triggered_spectrum(Live* L, const ScopeTrace& trace) {
+    if (!trace.triggered || !L->spectrum_on || !L->welch_ready || !L->spectrum_triggered || L->trig_spec_pending)
+        return;
+    // Start on the first complete sample at or after the interpolated crossing, independent of the scope pretrigger.
+    L->trig_spec_start = static_cast<uint64_t>(std::ceil(trace.trigger_time));
+    L->trig_spec_pending = true;
+}
+
 uint32_t live_poll(Live* L) {
     uint32_t published = 0;
     if (L->raw_separate) {  // the lock-in reads the raw stream (it bypasses the input filter)
@@ -471,10 +476,7 @@ uint32_t live_poll(Live* L) {
             if (scope_feed(&L->scope, data + tc, ch, pc->first_index, pc->frames, !pc->after_break, newest, &t)) {
                 publish_scope(L, &t);
                 ++published;
-                if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && !L->trig_spec_pending) {
-                    L->trig_spec_start = t.first_index;
-                    L->trig_spec_pending = true;
-                }
+                queue_triggered_spectrum(L, t);
             }
         }
     }
@@ -482,10 +484,7 @@ uint32_t live_poll(Live* L) {
         if (scope_feed(&L->scope, nullptr, 1, newest, 0, true, newest, &t)) {
             publish_scope(L, &t);
             ++published;
-            if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && !L->trig_spec_pending) {
-                L->trig_spec_start = t.first_index;
-                L->trig_spec_pending = true;
-            }
+            queue_triggered_spectrum(L, t);
         }
     }
     if (L->spectrum_on && L->welch_ready && L->spectrum_triggered && L->trig_spec_pending) {

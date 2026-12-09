@@ -162,6 +162,7 @@ struct Controller {
     double integ;      // integral term
     double u;          // the actuator's present value
     uint64_t last_index;
+    bool input_held;   // the next valid observation re-establishes the integration clock
     double phase_applied;  // ACT_PHASE: the phase jumps applied so far
     const FastLockin* fast;
     GenCommandQueue* queue;  // tone number -> generator source
