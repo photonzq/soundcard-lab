@@ -102,7 +102,10 @@ Changes the engine core asks of the other parts:
   letting the sweep in progress finish with its fade and not repeat (Section 5), and code 42 has no effect on a sweep.
 - Every client: the control mapping's layout version is 6; version 6 added Windows' volume settings to the stream status
   after its reserved word (Section 22.1), a stream status being 688 bytes and the state record 5776 bytes. Version 3 added `time_mismatches` (64-bit unsigned, stale
-  packets dropped by the capture's time rule) to the stream status after `clipped_samples`; version 4 added
+  packets dropped by the capture's time rule; a packet that the rule writes after finding its reference off counts
+  as none, and gives the event 24, `EV_TIME_REBASE`, with `arg0` its disagreement with the old reference in frames,
+  signed, and `arg1` the stale frames put back; framework plan, Section 4) to the stream status after
+  `clipped_samples`; version 4 added
   `results_mapping` (64 bytes, zero-terminated) to the state record after `last_error_text`; version 5 added ten
   32-bit fields to the stream status after `stream_mapping`, for Windows' processing of the input (Section 17.4),
   and `devices_mapping` (64 bytes, zero-terminated, the device list of Section 17.6) to the state record after the
@@ -239,6 +242,8 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 40 | `SOURCE_SET` | source number 0 to 7 | as in Section 12, with the details below | `results[0]`: output index at which the change starts, `results[1]`: the amplitude applied, `results[2]`: the multitone's crest factor or the sweep's length in s | Starts the source with a ramp, or replaces the source of that number with a cross-fade |
 | 41 | `SOURCE_OFF` | source number | none | none | Ramps the source out (a sweep finishes the sweep in progress) |
 | 42 | `SOURCE_BURST` | source number | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | none | Gates the source (not a sweep, Section 1) |
+| 44 | `PASS_SET` | none | the pass-through's margin, latency and gain limit (Section 23.2) | none | Sets the pass-through and measures its offset again |
+| 45 | `PASS_STATUS` | 0 or 1 | none | the state, the offset, the latency, the missing frames; the least offset, the headroom and the drift (Section 23.2) | Reads the pass-through's status |
 | 43 | `SOURCE_STATUS` | none | none | `results[0]`: bit $k$ set while source number $k$ plays, `results[1]`: source changes dropped because the generator was full | The command path's query, so that a client sees a sweep played once end by itself |
 | 60 | `INPUT_REOPEN` | none (the engine's input) | `iargs[0]`: 0 shared and raw, 1 shared with Windows' processing, 2 exclusive; `text`: an endpoint identifier from the device list (Section 17.6), empty for the same endpoint | `results[0]`: the input's new stream slot | Closes the input and opens it again as asked; if that fails, opens it as it was (`result_code` 6). Leaving an endpoint whose enhancements the engine switched off puts them back first |
 | 61 | `SYSFX_DISABLE` | none (the engine's input) | `iargs[0]` = 1: the user agreed to this change (Section 17.3) | `results[0]`: the endpoint's value afterwards (1 disabled, 0 enabled, $-1$ not set) | Switches the device's enhancements off and reopens the input; puts them back at once if the reopened stream still lists an effect (`result_code` 9). Refused without consent (7) or when the write is refused (8) |
@@ -408,7 +413,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `scope`, further fields | `trigger` (`edge`, `window`, `pulse` or `generator`), `slope` may also be `either`, `hysteresis` (FS), `low` and `high` (the window, FS), `window_when` (`exit` or `enter`), `pulse_negative` (true or false), `pulse_condition` (`shorter`, `longer`, `inside` or `outside`), `width_min` and `width_max` (s), `gen_tone` (0 to 3), `gen_phase_deg` (the trigger phase in degrees), `delta` (the offset $\Delta$ in frames, code 35; it sets the gateway's one offset, the `delta` record of the state, as set by hand). With the engine's results, `action` `single` in free-running mode takes the first trace and then stops the scope |
 | `spectrogram` | `nfft` (a power of two from 256 to 16384), `window` (as for the spectrum), `overlap` (0, 0.5, 0.75 or 0.875 of a segment), `channel` (input channel, from 0) |
 | `measure` | `f_lo` and `f_hi` (the measurement band in Hz), `harmonics` (1 to 50) |
-| `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone` or `mls`), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
+| `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone`, `mls`, or `pass` and `control` with the fields of Section 23.5), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
 | `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `out_scope`, `out_spectrum`, `lockin`, `meters` and `impedance` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the recording starts), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
@@ -1125,7 +1130,7 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters, 7 input filter (Section 20.3), 8 the scope's persistence (Section 24.4) |
 | 4 | `stream_slot` | 32-bit unsigned | The capture stream slot the results come from |
 | 8 | `offset` | 64-bit unsigned | Offset of the slot's control block from the start of the mapping |
 | 16 | `buffer_bytes` | 64-bit unsigned | Bytes of one buffer: 256 plus 4 × `max_channels` × `max_points`, rounded up to 64 |
@@ -1278,6 +1283,7 @@ first version). Times are given in seconds and converted to frames by the engine
 | 36 | `SPECTRUM_OFF` | none | none | Stops publishing spectra |
 | 37 | `SPECTRUM_CROSS` | `iargs[0]` form (0 off, 1 magnitude, 2 real part), `iargs[1]` channel $a$, `iargs[2]` channel $b$ | none | Adds the cross-spectrum row (or removes it) and starts the average again |
 | 38 | `SPECTRUM_HOLD` | `iargs[0]` 1 to hold, 0 to continue | none | Holds or continues the average; holding publishes the current average once with flag bit 6 |
+| 39 | `PERSIST_SET` | the picture's size, flags, length, rate and level ranges | `results[0]`: the generation | Sets the scope's persistence and clears its picture (Section 24.3) |
 
 ### 11.4 What the engine executable does with them
 
@@ -1333,7 +1339,7 @@ these codes, with the source number (0 to 7, separate from the tone numbers) as 
 
 | Code | Name | Arguments | Effect |
 |---|---|---|---|
-| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$) or order, `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs, or through a table written beforehand (later) | Starts the source with a ramp, or replaces it with a cross-fade |
+| 40 | `SOURCE_SET` | `iargs[0]` kind (4 pink, 5 wave, 6 DC, 7 sweep, 8 periodic noise, 9 multitone, 10 maximum-length sequence, 11 pass-through and 12 control output with the arguments of Section 23.1) + 256 × sub-kind (wave: 0 square, 1 triangle, 2 sawtooth; sweep: 0 exponential, 1 synchronized, 2 linear; periodic noise: 0 white, 1 pink; multitone: 0 Schroeder, 1 random, 2 zero phases), `iargs[1]` channel mask, `iargs[2]` seed, period ($2^k$) or order, `iargs[3]` number of tones (multitone); `args[0]` frequency or $f_1$ or band low, `args[1]` amplitude or rms, `args[2]` duty, `args[3]` $f_2$ or band high, `args[4]` length (s), `args[5]` fade or ramp (s), `args[6]` repeat period (s, 0 once), `args[7]` phase (rad); multitone frequencies and amplitudes in `text` as up to 4 pairs, or through a table written beforehand (later) | Starts the source with a ramp, or replaces it with a cross-fade |
 | 41 | `SOURCE_OFF` | none | Ramps the source out |
 | 42 | `SOURCE_BURST` | `args[0]` period (s), `args[1]` on time (s); period 0 ends the bursts | Gates the source |
 
@@ -2737,9 +2743,315 @@ of an output calibrated with a DMM and read back through the input.
 
 As built: `calibration_check.py` (the calculations), `calibration_gateway_check.py` (the gateway's actions, the equaliser loaded with the input filter, the FRA and lock-in factors, `filter.compensation`, the volume warning, the files), `calibration_export_check.py` (the exports), `calibration_page_check.js` (the Calibration page), `lockin_units_check.js` and the units checks added to `page_logic_check.js`, `meters_page_check.js`, `generator_page_check.js` and `fra_math_check.js`; live, `volume_live_check.py` and `calibration_end_to_end_check.py` (the chain of Eq. (77) with stand-in DMM readings through the speaker and the microphone, the spectrum's CSV in dBV, the equaliser in the engine against SciPy, the page). The scale at two Windows volume settings needs a change of a system setting and a real DMM for the chain; both wait for the user.
 
+## 23. The pass-through and the control outputs
+
+The pass-through plays input frames on the outputs while the program runs, and a control output plays a value of the
+lock-in or of the feedback controller as an output level (framework plan, Section 30, with the decisions of its Table
+60). Both are sources of the generator, started, changed and stopped with codes 40 and 41 like the others, so their
+ramps, cross-fades, channel masks and the level limit are those of every source; code 44 sets the pass-through's
+settings and code 45 reads its status. The engine's parts are `engine/src/passthrough.h` and `.cpp`, the two source
+kinds in `generator.h` and `gen_commands.h`, and `control_block` in `output.cpp`.
+
+### 23.1 The sources: code 40, kinds 11 and 12
+
+| Kind | `iargs[0]` | `iargs[1]` | `iargs[2]` | `args[0]` | `args[1]` | `args[5]` |
+|---|---|---|---|---|---|---|
+| 11, pass-through | 11 + 256 × ring (0 the filtered ring, 1 the raw ring) | output channel mask | input channel (0-based) | not used | gain (linear) | ramp (s; 0 the queue's ramp; less than 0 none) |
+| 12, control output | 12 + 256 × quantity (0 X, 1 Y, 2 R, 3 the phase, 4 the controller's actuator value) | output channel mask | fast demodulator (0 or 1) | offset (FS) | scale (FS per unit) | ramp, as for kind 11 |
+
+A pass-through source is refused (`result_code` 3, the reason in `reply`) without an input stream ("no input stream"),
+for an input channel the input does not have, when the input's and the output's sample rates differ, for a gain above
+the gain limit of code 44 ("gain above the gain limit"), for a gain between 0 and $-60$ dB ("gain below -60 dB"), and
+for a ring other than 0 or 1. A gain of 0 plays nothing. The gain is not held at the level limit as a level is (Section
+5); the output is. A control output is refused for a quantity above 4, a demodulator other than 0 or 1, or a scale or
+offset that is not a number. `results[1]` of the reply is the gain or the scale.
+
+A pass-through source plays output frame $n$ as the gain times input frame $n - L$ of its channel, with one offset $L$
+for all such sources (framework plan, Eq. 84). The filtered ring is the one the Filters page and the calibration's
+equaliser write (Section 20); without a filtered stream the raw ring is read. A control output plays
+$y = \mathrm{scale} \cdot x + \mathrm{offset}$ in FS, with $x$ the newest value of the fast demodulator (X, Y and R in
+FS rms, the phase in rad, Section 16.6) or the controller's actuator value in its own units (a tone's amplitude in FS
+peak, its phase in rad or its frequency in Hz). The render thread takes the value at every block and the output moves
+from the last value to the new one in a straight line over the block; a value that is not valid (the demodulator off
+or not settled, the controller off or not started) keeps the last one, and a control output plays nothing until a
+first value comes. Almost every interface couples its outputs through a capacitor, so a value that changes slowly
+reaches the jack only as its changes; a control output needs an output coupled down to DC.
+
+### 23.2 The settings and the status: codes 44 and 45
+
+| Code | Name | Arguments | Results | Effect |
+|---|---|---|---|---|
+| 44 | `PASS_SET` | `args[0]` margin $T_m$ (s, above 0 and at most 0.05), `args[1]` latency (s; 0: the least the interface allows plus the margin; otherwise the latency $D/f_s$ from input jack to output jack, at most half the input ring), `args[2]` gain limit (dB, $-60$ to 40) | none | The settings; the engine measures the offset again (the sources play silence for one second). The gain limit holds for pass-through sources started after it. The engine starts with 2 ms, 0 and 0 dB |
+| 45 | `PASS_STATUS` | target 0 or 1 | target 0: `results[0]` the state (0 off, 1 measuring, 2 playing, 3 refused, 4 no input, 5 the rates differ), `results[1]` $L$ (frames), `results[2]` $D = L + \Delta$ (frames, with the $\Delta$ of code 35), `results[3]` missing frames played as silence since $L$ was chosen; target 1: `results[0]` the least offset measured (frames), `results[1]` the headroom (frames), `results[2]` its smallest value since $L$ was chosen, `results[3]` the drift (frames) | Reads the status the render thread published at its last block; "status busy, ask again" (`result_code` 4) if no consistent copy was had |
+
+A latency set by the user gives $L = \mathrm{round}(\mathrm{latency} \cdot f_s - \Delta)$ with the $\Delta$ of code
+35, and a new $\Delta$ sets it again; it is refused (state 3, silence) if $L$ is below the least offset plus the
+margin. Without a measured $\Delta$ (code 35 never sent, so $\Delta = 0$), $D$ leaves out the latency of the converters
+and the drivers, up to 32 ms on this computer (Section 30.7 of the plan).
+
+### 23.3 The events
+
+| Code | Name | `index` | `arg0` | `arg1` | `text` |
+|---|---|---|---|---|---|
+| 21 | `EV_PASS_OFFSET` | output index of the block at which $L$ was chosen | $L$ (frames, signed 64-bit) | the least offset (frames, signed) | `playing`, or `refused` |
+| 22 | `EV_PASS_MISSING` | the first output index of a run of missing frames | frames of the run in this block | the first input index of the run | none |
+| 23 | `EV_PASS_DRIFT` | output index | the drift (frames, signed) | $L$ | `drift` |
+
+A run of missing frames that goes on into the next block gives no second event; the status counts every frame.
+`EV_PASS_DRIFT` comes once per choice of $L$.
+
+### 23.4 What the engine does
+
+**The offset.** When a pass-through source first plays on an input, and again after code 44, a new input stream or a
+new output session, the render thread measures for one second the largest value of $n_0 + B - w_\mathrm{in}$ over its
+blocks of $B$ frames from $n_0$, with $w_\mathrm{in}$ the input's write count: the least $L$ for which the frames are
+there. It then sets $L$ to that value plus $T_m f_s$ (or to the latency set) and writes `EV_PASS_OFFSET`; the gate
+ramps in over $R$ frames. $L$ is kept while the input and the settings stay, also when every pass-through source is
+switched off and one is started again.
+
+**Missing frames.** At each block the render thread copies, with the lossy reader (Eq. 7 of the plan), the frames
+$n_0 - L$ to $n_0 - L + B - 1$ of each ring a source reads, plus up to $R$ frames beyond, where
+$R = \min(T_m f_s, \text{the generator's ramp})$. A frame is missing if it has not been written yet, was overwritten,
+lies in a gap or silent record, or is the first frame after a break (a discontinuity, a new session, or a change of the
+input filter in the filtered ring). Missing frames play as silence; the gate falls over the $R$ frames before them as
+far as the lookahead shows them, and rises over the $R$ frames after them, with the weight
+$w(d) = \tfrac{1}{2} - \tfrac{1}{2}\cos(\pi (d + \tfrac{1}{2})/R)$ for a frame $d$ frames from the nearest missing
+one. A frame that has not been written cannot be seen ahead, so a late capture thread gives a ramp after its gap and a
+step at its start.
+
+**The clocks.** The headroom $w_\mathrm{in} + L - (n_0 + B)$ is how far the input is ahead of what the block needs. Its
+smallest value in each second of output is compared with that of the first second after $L$ was chosen: on one clock
+the two agree within a frame whatever the packets' jitter, while an input and an output on different clocks move it
+steadily (about one frame a second for 20 ppm at 48 kHz). The difference is the drift of code 45; one beyond the margin
+gives `EV_PASS_DRIFT`.
+
+**Threads.** The input reaches the render thread as a pointer that the main thread exchanges: before the input is
+reopened or closed, the main thread takes it back and waits until the render thread has finished a block without it
+(at most 1 s; if it has not, the buffers are kept rather than freed). Settings come from the command thread under a
+sequence count. Nothing in the render thread allocates, waits or takes a lock.
+
+### 23.5 The gateway
+
+The page's `source` message (Section 9) takes the kinds `pass` and `control` with the fields `sub` (the ring or the
+quantity), `input` (0-based input channel), `gain_db`, `demod`, `scale` and `offset`; the gateway sends code 40 with
+the gain $10^{\mathrm{gain\_db}/20}$. The message `{"type": "passthrough", "margin_ms", "latency_ms", "gain_limit_db"}`
+sends code 44; a refusal keeps the settings before it, and the reply goes to the page as `passthrough.message`. The
+gateway sends the settings again to an engine it finds, if they differ from the engine's defaults. While a pass-through
+source plays it reads code 45 (targets 0 and 1) once a second. The state message carries `passthrough` with the
+settings, `state` (the names of code 45), `L`, `D`, `latency_now_ms` ($D/f_s$ in ms), `least`, `headroom_ms`,
+`headroom_min_ms`, `drift`, `missing`, `delta_measured` (whether $\Delta$ was measured, Section 8) and `acoustic`: true
+when the input's endpoint name contains "microphone" and the output's "speaker", a rule from the names only, for the
+warning that the pass-through can howl through the air.
+
+### 23.6 The Generator page
+
+The source dialog has the kinds "Pass-through of an input" and "Control output". For a pass-through: Input, Signal
+(filtered or raw), Gain (dB) and Ramp, and a box with Margin (0.5, 1, 2 or 5 ms), Latency (ms, 0: the least), Gain
+limit (dB), the button "Set the pass-through" and the status line (latency, $L$, headroom and its smallest value, drift,
+missing frames), and the warning "Microphone and loudspeaker: the pass-through can howl." when `acoustic` is true. For a
+control output: Value (X, Y, R, the phase or the controller's output), Fast demodulator, Scale (FS per unit), Offset
+(FS) and Ramp. The explanations sit behind information icons.
+
+### 23.7 Checks
+
+`engine_diagnostics/pass_checks.cpp`: a software loopback in memory with the render path, checking the least offset and
+$L$, silence while measuring, the output equal to the gain times the input $L$ frames earlier to the bit, the ramp-in,
+a gap and a break (silence on their frames, raised-cosine ramps either side, one event at the right index), a late
+capture (the frames not written counted as missing), a latency set and refused, rates that differ, a drifting clock (one
+event) and jitter on one clock (none), the hand-over of the input, the control values (linear over a block, held when
+not valid, X, Y, R and the phase), and the refusals of code 40. `frontend/checks/passthrough_gateway_check.py`: the
+gateway's commands and status without an engine. `passthrough_render_check.py`: the dialog in a headless Edge with a
+fresh profile. `passthrough_live_check.py`: the engine on the interface, playing input 1 on the outputs at $-20$ dB,
+checking the state, $L$, no missing frames, no drift, the output against the input frame by frame, and measuring
+$\Delta$ from a noise burst for $D = L + \Delta$.
+
+## 24. The scope's persistence
+
+One trace at a time shows the waveform as it is now and hides how it varies: a glitch that comes once in a thousand
+traces is on screen for one display frame, and the jitter of an edge shows only as a trace that moves. A
+digital-phosphor oscilloscope instead adds every trace into one picture and shows each pixel by how often the traces
+pass through it, so that the steady waveform burns in and rare events stay visible as a faint haze. This section is the
+contract of the engine's version of that picture, which counts every trace the scope takes rather than the traces the
+page happens to draw (at most one per display frame), and of its path through the gateway to the page. The design
+discussion is in `../tonebench_analysis.md`, Section 3. Built: `engine/src/persistence.h` and `persistence.cpp`, the
+trigger queue in `trigger.h` and `trigger.cpp`, the live processor's part in `live.cpp`, code 39, slot 7, the gateway's
+forwarding and the main page's controls.
+
+### 24.1 Every trace while the persistence is on, one trigger at a time while it is off
+
+A picture of every trace needs every trigger, while a scope that shows only the newest trace needs one trigger at a
+time. The scope therefore has two rules, and the persistence chooses between them (`scope_every_trace`; the user's
+decision). In both, a trigger at the fractional input index $t$ is taken only when it lies at least the holdoff after
+the trigger taken before it and at least $p$ frames precede it ($p$ the pre-trigger frames); its trace starts at
+$s = \lfloor t \rfloor + 1 - p$ and spans $S$ frames.
+
+**Persistence off: one trigger at a time.** A taken trigger waits for its post-trigger frames; the triggers that come
+while it waits are passed over, and the frames after its trace has been taken decide the next one. A trace may then
+start inside the one before it, and the page sees about one trace per poll of the processing thread (a few
+milliseconds of capture). This is the scope's rule from before the persistence was built.
+
+**Persistence on: every trace, no frame in two traces.** Every trigger whose trace starts at or after the end of the
+trace taken before it waits in a queue of 1024 until its post-trigger frames have arrived, and the trigger detector's
+scan, which stores at most 64 triggers per call, says how far it got when its output is full, so that the next scan
+goes on from that frame (the scan does this under both rules); `ScopeState.dropped` counts accepted triggers lost to a
+full queue. Traces do not overlap: every frame belongs to at most one trace, and the picture counts every moment of the
+signal once. For a trigger that repeats exactly every $P$ frames, as the generator trigger does, the scope takes every
+$\lceil S/P \rceil$-th trigger, so it takes
+
+$$
+R = \frac{f_s}{P\,\lceil S/P \rceil}
+$$
+
+traces per second, $f_s$ being the sample rate. For a 1 kHz tone at 48 kHz ($P = 48$) and a span of 2 ms ($S = 96$),
+$R = 48000/(48 \times 2) = 500\ \mathrm{s^{-1}}$; with 2.5 ms ($S = 120$, $\lceil 120/48 \rceil = 3$),
+$R = 48000/144 = 333\ \mathrm{s^{-1}}$. For a trigger that is not periodic in whole frames the rounding of $s$ can make
+a trace start one frame early, and then the next trigger is taken instead.
+
+`scope_feed` gives one ready trace per call. The live processor calls it until it has none, counts every trace into
+the picture while the persistence is on, and publishes only the newest trace of each poll in the scope slot, since a
+page draws only the newest.
+The triggered spectrum (Section 14) takes that same newest trace, so that the spectrum and the trace on the page come
+from one event. An untriggered trace (auto mode's, or free running's) is counted when it does not overlap the trace
+counted before it.
+
+### 24.2 The picture
+
+For each of the first $\min(C, 8)$ channels of the stream ($C$ its channels) the engine keeps a buffer of $W \times H$
+weighted hits: $W$ columns over the span and $H$ rows over the channel's level range $v_\mathrm{min}$ to
+$v_\mathrm{max}$ (FS), row 0 at the top. Frame $i$ of a trace triggered at $t$ lies at column $x_i$ and row $y_i$,
+
+$$
+x_i = (i - t + p)\,\frac{W}{S}, \qquad y_i = (v_\mathrm{max} - v_i)\,\frac{H}{v_\mathrm{max} - v_\mathrm{min}},
+$$
+
+where $v_i$ is its value. The trigger therefore lies at column $pW/S$ in every trace, at the interpolated crossing and
+not at a whole frame, and samples are joined by straight lines. What a pixel counts is a setting:
+
+- **Once per trace.** In each column the trace's line runs from a lowest to a highest row; each pixel between them
+  gets the trace's weight once. A pixel's value is how many traces passed through it, which shows jitter and rare
+  events: a glitch seen in one trace of a thousand counts 1 where the steady waveform counts 1000.
+- **Per sample (dwell).** Each interval between two samples adds its weight in all, shared among the pixels its line
+  crosses in proportion to the time the line spends in each. Time runs linearly along the line, so a pixel's share is
+  the range of the line's parameter, from 0 at one sample to 1 at the next, that lies in the pixel. A pixel's value is
+  then the time the waveform spends in it, like the brightness of an analog oscilloscope: flat parts are brighter
+  than fast edges. The part of a line outside the levels is not counted.
+
+**Fading.** The hits of a trace weigh $w = e^{\lambda(u - u_0)}$, where $u$ is the trace's number (length in traces) or
+its trigger time in seconds (length in seconds), $u_0$ that of the first trace since the last clear, and
+$\lambda = \ln 255 / L$ for the length $L$. A hit $L$ traces or seconds older than another weighs
+$e^{-\lambda L} = 1/255$ of it, one step of the byte the picture is sent in; $L \le 0$ is infinite persistence
+($\lambda = 0$: every hit weighs 1). Giving new traces growing weights, instead of decaying the old ones at every trace,
+gives every share below the same value as an exponential decay would, at the cost of one addition per pixel a trace
+touches instead of one multiplication per pixel of the buffer. When $\lambda(u - u_0)$ passes 600, the buffer is
+multiplied by $e^{-\lambda(u - u_0)}$ and $u_0$ moves to $u$, so that the weights stay below
+$e^{600} \approx 4 \times 10^{260}$.
+
+**The bytes.** The picture of a channel is sent as one byte per pixel,
+
+$$
+b = \mathrm{round}\!\left(255 \sqrt{F\,\frac{h}{h_\mathrm{max}}}\right),
+$$
+
+with $h$ the pixel's weighted hits, $h_\mathrm{max}$ the channel's largest, and $F$ the fade: 1 with a length in
+traces, and with a length in seconds $F = e^{-\lambda(t_\mathrm{now} - u_\mathrm{last})}$, $t_\mathrm{now}$ being the
+capture time of the newest frame and $u_\mathrm{last}$ the latest trace's trigger time, so that the whole picture fades
+while no trace comes. The square root lifts rare pixels: a pixel hit by 1 % of the traces reads
+$255\sqrt{0.01} = 25.5$, rounded to 26, rather than 3.
+
+A trace is not counted when it overlaps the trace counted before it (an auto or free-running trace can), when its
+frames were overwritten in the ring before they could be copied, or when it contains a break; `skipped` counts these.
+
+### 24.3 Command 39
+
+| Code | Name | Arguments | Results | Effect |
+|---|---|---|---|---|
+| 39 | `PERSIST_SET` | `iargs[0]` width $W$ (16 to 1600, a multiple of 4), `iargs[1]` height $H$ (16 to 800), `iargs[2]` flags (bit 0 on, bit 1 per sample, bit 2 length in seconds), `iargs[3]` the channels (bit $c$ for channel $c$) whose level range becomes `args[2]` to `args[3]` (FS); `args[0]` the length $L$ in traces or seconds (0 or less: infinite), `args[1]` pictures per second of capture (0.5 to 100; 0 gives 10), `args[4]` a tag that the pictures carry back | `results[0]`: the generation | Takes the settings and clears the picture; without bit 0 the persistence is off and its buffers are freed. Channels not named keep their range ($\pm 1$ FS at start). Refused (`result_code` 3, the reason in `reply`) for a size or a rate out of range, a length that is not a number, or an empty range. The engine keeps the last settings and sets them again after a reopen of the input |
+
+A scope setting (code 30) with another span or trigger position clears the picture, since its columns would mean other
+times; other scope settings keep it. A client that wants different level ranges on different channels sends one
+command per range, all but the last with tag 0.
+
+### 24.4 The persistence slot
+
+The results mapping (Section 10) has an eighth slot, `persist` (slot 7, the last of the directory's eight), of kind 8.
+Its values are bytes, $W H$ per channel, channel after channel, row by row from the top; `points` counts 32-bit units,
+$W H / 4$ per channel, and `max_points` is $1600 \times 800 / 4 = 320\,000$; `max_channels` is $\min(C, 8)$. `x0` is
+the time of the first column's left edge from the trigger, $-p/f_s$ (s), `dx` the time of one column, $S/(W f_s)$,
+`trace_frames` the span $S$, `end_index` the index after the latest trace counted and `trigger_channel` the scope's.
+`flags` has bit 7 (`RESF_FILTERED`) as the scope's results have it, and bit 4 (`RESF_STOPPED`) once single mode has
+taken its trace. Bytes 152 to 215 of the buffer header hold `PersistResultInfo` (`results_layout.h`):
+
+| Offset | Field | Type | Content |
+|---|---|---|---|
+| 152 | `width` | 32-bit unsigned | $W$ |
+| 156 | `height` | 32-bit unsigned | $H$ |
+| 160 | `flags` | 32-bit unsigned | The settings' flags, as code 39's `iargs[2]` |
+| 164 | `generation` | 32-bit unsigned | Incremented by every setting and every clear |
+| 168 | `records` | 64-bit unsigned | Traces counted since the last clear |
+| 176 | `skipped` | 64-bit unsigned | Traces not counted: overlapping, overwritten or broken |
+| 184 | `length` | 64-bit float | $L$ (0: infinite) |
+| 192 | `fade` | 64-bit float | $F$ |
+| 200 | `tag` | 64-bit float | The tag of the setting in force (code 39's `args[4]`) |
+| 208 | `dropped` | 64-bit unsigned | Triggers accepted but lost because the scope's queue was full |
+
+The engine publishes a picture at its next poll after a setting or a clear, and then at most at the rate of code 39,
+counted in seconds of capture, while traces are counted, and, with a length in seconds, while the picture still fades
+(until its brightest pixel lies below half a step). The encoding costs a square root per pixel: $1600 \times 800$
+pixels of 8 channels at 10 pictures a second would be $10^8$ a second, so the gateway asks for the plot's size rather
+than the largest.
+
+### 24.5 The gateway and the page
+
+**Page to gateway.** `{"type": "persist", "on", "count": "record" | "sample", "length_by": "records" | "seconds" |
+"infinite", "length", "width", "height", "ranges": [[v_min, v_max], ...], "seq"}`. The size is the plot area's in CSS
+pixels, the width rounded down to a multiple of 4; each channel's range is the plot's vertical range divided by the
+channel's factor (Section 22.6), so that the rows match the axis whatever the units; `seq` numbers the page's settings.
+The page sends the message when any of these change, and Clear persistence sends it again.
+
+**Gateway to engine.** One code 39 per distinct level range among the channels (usually one), the last with a new tag.
+The gateway sends the settings again after every scope setting it sends, so that a new trigger, span or mode starts
+the picture again as on an oscilloscope, and to every engine it finds, off as well, since an engine keeps its last
+setting from an earlier gateway.
+
+**Gateway to page.** Binary messages of kind 7 to the pages that ask for the view `persist` (the main page asks for it
+with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points` $= W H$, `flags`, `x0`, `dx`), then
+32 bytes (width, height, generation and flags as 32-bit unsigned integers; the traces counted and the page's `seq` as
+64-bit floats), then the bytes. The gateway forwards only pictures that carry its latest tag. The state message has
+`persist`: the settings, `message` (the engine's reply) and the latest picture's `records`, `skipped` and `dropped`.
+
+**Page.** The main page draws a picture only while it carries the page's latest `seq`, scaled to the plot from `x0`
+over $W\,dx$, in place of the newest trace. In the channel's colour a pixel's opacity is
+$b/255 = \sqrt{F h / h_\mathrm{max}}$; with the colour map (the spectrogram's) the share $s = (b/255)^2$ picks the
+colour and the opacity is $\min(1, s/0.2)$, so that pixels below a fifth of the brightest fade into the background.
+The controls sit in the scope's side panel, explained behind an information icon: Persistence (Off, 8, 32 or 128
+traces, 0.5, 2 or 10 s, Infinite), Counts (once per trace, per sample), Colouring (channel colour, colour map) and the
+button Clear persistence. The scope's line in its heading counts the traces.
+
+### 24.6 Checks
+
+`dsp_checks` (`check_persistence`, and the scope modes of `check_trigger`): with every trace, every trigger of a
+piece becomes a trace (999 rising edges and 999 generator triggers in one piece of 1 s, read 64 per scan), and with one
+trigger at a time such a piece gives one; normal mode on a clean 1 kHz sine fed in blocks of 480 frames with a span of
+two periods gives one trace per block, 100 in 1 s, with one trigger at a time, and with every trace a trace at every
+trigger whose trace does not overlap the one before, 499, as the rule applied to the detector's own times gives;
+refused sizes and ranges; a hit 8 traces old over a fresh one, $1/255$ (error $1.7 \times 10^{-18}$); in
+seconds the same at 0.5 s, the fade $1/255$ 0.5 s after the latest trace and the brightest byte then 16; rescaling
+(the weights' origin moved to trace 109) keeps the shares (255 to within $2.8 \times 10^{-12}$); once per trace, a step
+hits 93 pixels once each and fills its column from row 1 to row 30; the bytes 255 and 180 for $h/h_\mathrm{max} = 1$
+and $1/2$; per sample, 639 intervals in all, a flat pixel 10 (the time of ten intervals in its column), a row the step
+crosses whole $1/28.8$ of its interval, and a line leaving the levels only its time inside them (324.01).
+`core_checks` (`check_live_persist`), through the live processor and the results mapping: 333 traces of a 1 kHz tone
+with a span of 120 frames, the metadata and geometry, the trigger's column at 255 on both channels, nothing above
+0.3 FS, a scope setting with the same span keeping the picture and another span clearing it, and off freeing the
+buffers. `frontend/checks/layout_check.py` compares `PERSIST_INFO` with the compiled `PersistResultInfo`. Live,
+`frontend/checks/persistence_render_check.py` plays a 1 kHz tone at −20 dBFS through the default output and drives the
+page in a headless Edge: with the generator trigger and a span of 2 ms the page receives pictures of the plot's size,
+498.5 traces are counted per second against the 500 of the rule, the per-sample and seconds settings are flagged, the
+picture has faded to 0 two seconds after the scope stopped, and the page raises no JavaScript error.
+
 ## 25. A filter on each generator source
 
-The contract of `framework_plan.md`, Section 31, with the user's decisions of its Table 62: Tonebench's generator filter
+The contract of `framework_plan.md`, Section 31, with the user's decisions of its Table 63: Tonebench's generator filter
 realised in the engine. Each generator slot can carry a filter that shapes what plays in it. Periodic sources are
 filtered exactly when they are built or retuned, so that they start in the filter's steady state; sweeps and continuous
 noise, which have no period, go through a streaming filter in the render thread. The filter acts on everything that

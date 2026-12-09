@@ -130,6 +130,16 @@ CMD_COUNTERS_RESET = 66
 CMD_SCOPE_SET, CMD_SCOPE_ARM, CMD_SCOPE_OFF = 30, 31, 32
 CMD_SPECTRUM_SET, CMD_SPECTRUM_CLEAR, CMD_DELTA_SET, CMD_SPECTRUM_OFF = 33, 34, 35, 36
 CMD_SPECTRUM_CROSS, CMD_SPECTRUM_HOLD = 37, 38
+# The scope's persistence (interfaces.md, Section 24): code 39, the result kind of slot "persist" (bytes, width x
+# height per channel), its flags and its metadata at byte 152 of the buffer header (PersistResultInfo, results_layout.h).
+CMD_PERSIST_SET = 39
+RES_PERSIST = 8
+PERSIST_ON, PERSIST_PER_SAMPLE, PERSIST_SECONDS = 1 << 0, 1 << 1, 1 << 2
+PERSIST_MIN_SIZE, PERSIST_MAX_WIDTH, PERSIST_MAX_HEIGHT, PERSIST_MAX_CHANNELS = 16, 1600, 800, 8
+PERSIST_INFO_OFFSET = 152
+PERSIST_INFO = _struct([
+    ("width", "<u4", 0), ("height", "<u4", 4), ("flags", "<u4", 8), ("generation", "<u4", 12), ("records", "<u8", 16),
+    ("skipped", "<u8", 24), ("length", "<f8", 32), ("fade", "<f8", 40), ("tag", "<f8", 48), ("dropped", "<u8", 56)], 64)
 CMD_SOURCE_SET, CMD_SOURCE_OFF, CMD_SOURCE_BURST, CMD_SOURCE_STATUS = 40, 41, 42, 43
 
 # The results mapping (engine/src/results_layout.h; interfaces.md, Section 10).
@@ -169,7 +179,11 @@ TRIGGER_SLOPES = {"rising": 0, "falling": 1, "either": 2}
 TRIGGER_MODES = {"auto": 0, "normal": 1, "single": 2, "free": 3}
 PULSE_CONDITIONS = {"shorter": 0, "longer": 1, "inside": 2, "outside": 3}
 # Code 40: the kind of source (+ 256 x the sub-kind).
-SOURCE_KINDS = {"white": 3, "pink": 4, "wave": 5, "dc": 6, "sweep": 7, "periodic": 8, "multitone": 9, "mls": 10}
+SOURCE_KINDS = {"white": 3, "pink": 4, "wave": 5, "dc": 6, "sweep": 7, "periodic": 8, "multitone": 9, "mls": 10,
+                "pass": 11, "control": 12}
+# The pass-through (interfaces.md, Section 23): its settings and its status.
+CMD_PASS_SET, CMD_PASS_STATUS = 44, 45
+PASS_STATES = {0: "off", 1: "measuring", 2: "playing", 3: "refused", 4: "no input", 5: "rates differ"}
 CMD_INPUT_REOPEN, CMD_SYSFX_DISABLE, CMD_SYSFX_RESTORE = 60, 61, 62  # Windows' processing of the input
 CMD_DEVICES_REFRESH, CMD_OUTPUT_REOPEN = 63, 64  # the devices (Section 17.6)
 CMD_FRA_START, CMD_FRA_CANCEL, CMD_FRA_STATUS, CMD_FRA_SWEEP_START = 70, 71, 72, 73
@@ -197,7 +211,8 @@ FORMATS = {0: "unknown", 1: "int16", 2: "int24", 3: "int24-in-32", 4: "int32", 5
 EVENT_NAMES = {1: "session start", 2: "gap", 3: "refused", 4: "discontinuity", 5: "position back", 6: "long gap",
                7: "timestamp error", 8: "device lost", 9: "stream open", 10: "stream start", 11: "stream stop",
                12: "error", 13: "mark", 14: "repeat dropped", 15: "underrun", 16: "clipped", 17: "time mismatch",
-               18: "effects changed", 19: "filter change", 20: "volume changed"}
+               18: "effects changed", 19: "filter change", 20: "volume changed", 21: "pass offset",
+               22: "pass missing", 23: "pass drift", 24: "time rebase"}
 
 # Structure name in layout_dump -> (dtype, {field name in layout_dump: offset in this module})
 CHECKED = {
@@ -206,7 +221,7 @@ CHECKED = {
     "BlockRecord": BLOCK_RECORD, "EngineDirectory": ENGINE_DIRECTORY, "CommandHeader": COMMAND_HEADER,
     "ClientSlot": CLIENT_SLOT, "CommandRecord": COMMAND_RECORD, "ResultsHeader": RESULTS_HEADER,
     "ResultSlotInfo": RESULT_SLOT_INFO, "ResultBuffer": RESULT_BUFFER, "DeviceListHeader": DEVICE_LIST_HEADER,
-    "DeviceRecord": DEVICE_RECORD,
+    "DeviceRecord": DEVICE_RECORD, "PersistResultInfo": PERSIST_INFO,
 }
 EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic words read through the helper library)
     ("StateRecord", "seq"): STATE_RECORD_SEQ, ("StateRecord", "fields"): STATE_RECORD_FIELDS,

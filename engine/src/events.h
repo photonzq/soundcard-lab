@@ -41,6 +41,9 @@ enum EventCode : uint32_t {
                              // output index of the run, arg0: frames in this block, arg1: the first input index
     EV_PASS_DRIFT = 23,      // render: the pass-through's headroom moved by more than its margin since the offset was
                              // chosen (two clocks); arg0: the drift in frames (signed), arg1: L
+    EV_TIME_REBASE = 24,     // capture: the time rule found its reference off (ingest.h): a packet agreed with the
+                             // packet dropped before it, which became the reference; arg0: the packet's mismatch
+                             // against the old reference in frames (signed), arg1: stale frames given back
 };
 
 struct EventRecord {
@@ -146,6 +149,7 @@ inline const char* event_name(uint32_t code) {
     case EV_PASS_OFFSET: return "pass offset";
     case EV_PASS_MISSING: return "pass missing";
     case EV_PASS_DRIFT: return "pass drift";
+    case EV_TIME_REBASE: return "time rebase";
     default: return "?";
     }
 }

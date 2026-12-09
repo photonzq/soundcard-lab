@@ -1,0 +1,233 @@
+// The scope's persistence: see persistence.h and notes/framework/interfaces.md, Section 24.
+#include "persistence.h"
+
+#include <algorithm>
+#include <climits>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+namespace {
+
+// The weight's exponent at which the buffer is rescaled: exp(600) = 3.8e260, far inside a double's range, and the sum of
+// a whole history of such weights stays below 1e300 for any length of at least one record.
+constexpr double kRescaleExponent = 600.0;
+
+double lambda_of(const PersistConfig* c) { return c->length > 0.0 ? std::log(255.0) / c->length : 0.0; }
+
+// Add w to one pixel, if it lies in the picture.
+inline void hit(Persist* p, double* buf, int32_t row, int32_t col, double w) {
+    if (row < 0 || col < 0 || row >= static_cast<int32_t>(p->cfg.height) || col >= static_cast<int32_t>(p->cfg.width))
+        return;
+    buf[static_cast<uint64_t>(row) * p->cfg.width + static_cast<uint32_t>(col)] += w;
+}
+
+// Per record: the span of rows each column's line crosses, then one weight per pixel of every span.
+void add_per_record(Persist* p, double* buf, const double* xs, const double* ys, uint64_t n, double w) {
+    const int32_t W = static_cast<int32_t>(p->cfg.width), H = static_cast<int32_t>(p->cfg.height);
+    for (int32_t c = 0; c < W; ++c) {
+        p->lo[c] = INT32_MAX;
+        p->hi[c] = INT32_MIN;
+    }
+    auto mark = [&](int32_t c, double y1, double y2) {
+        if (c < 0 || c >= W) return;
+        const int32_t r1 = static_cast<int32_t>(std::floor(y1 < y2 ? y1 : y2));
+        const int32_t r2 = static_cast<int32_t>(std::floor(y1 < y2 ? y2 : y1));
+        if (r1 < p->lo[c]) p->lo[c] = r1;
+        if (r2 > p->hi[c]) p->hi[c] = r2;
+    };
+    if (n == 1) mark(static_cast<int32_t>(std::floor(xs[0])), ys[0], ys[0]);
+    for (uint64_t j = 1; j < n; ++j) {
+        const double xa = xs[j - 1], ya = ys[j - 1], xb = xs[j], yb = ys[j];
+        const int32_t ca = static_cast<int32_t>(std::floor(xa)), cb = static_cast<int32_t>(std::floor(xb));
+        if (cb < 0 || ca >= W) continue;
+        const int32_t c0 = ca < 0 ? 0 : ca, c1 = cb > W - 1 ? W - 1 : cb;
+        for (int32_t c = c0; c <= c1; ++c) {
+            // the line's levels where it enters and leaves column c
+            const double xl = xa > c ? xa : static_cast<double>(c), xr = xb < c + 1 ? xb : static_cast<double>(c + 1);
+            const double dx = xb - xa;
+            const double yl = dx > 0.0 ? ya + (yb - ya) * (xl - xa) / dx : ya;
+            const double yr = dx > 0.0 ? ya + (yb - ya) * (xr - xa) / dx : yb;
+            mark(c, yl, yr);
+        }
+    }
+    for (int32_t c = 0; c < W; ++c) {
+        int32_t lo = p->lo[c], hi = p->hi[c];
+        if (lo > hi || hi < 0 || lo > H - 1) continue;  // no line in this column, or all of it outside the levels
+        if (lo < 0) lo = 0;
+        if (hi > H - 1) hi = H - 1;
+        for (int32_t r = lo; r <= hi; ++r) buf[static_cast<uint64_t>(r) * W + c] += w;
+    }
+}
+
+// The parameter range [*t0, *t1] of the line x = a + d t, 0 <= t <= 1, that lies in [0, size); false if none.
+bool clip_axis(double a, double d, double size, double* t0, double* t1) {
+    if (d == 0.0) return a >= 0.0 && a < size;
+    double ta = (0.0 - a) / d, tb = (size - a) / d;
+    if (ta > tb) std::swap(ta, tb);
+    if (ta > *t0) *t0 = ta;
+    if (tb < *t1) *t1 = tb;
+    return *t0 < *t1;
+}
+
+// Per sample: the interval from sample a to sample b adds w in all, each pixel the share of the interval's time that
+// its straight line spends in the pixel. The time runs linearly along the line, so a pixel's share is the parameter
+// range t (0 at a, 1 at b) that the line spends in it: the line is walked from one pixel border to the next, after
+// being clipped to the picture, so that a line far outside the levels costs nothing.
+void add_interval(Persist* p, double* buf, double xa, double ya, double xb, double yb, double w) {
+    const double dx = xb - xa, dy = yb - ya;
+    double t0 = 0.0, t1 = 1.0;
+    if (!clip_axis(xa, dx, p->cfg.width, &t0, &t1) || !clip_axis(ya, dy, p->cfg.height, &t0, &t1)) return;
+    const int sx = dx > 0.0 ? 1 : (dx < 0.0 ? -1 : 0), sy = dy > 0.0 ? 1 : (dy < 0.0 ? -1 : 0);
+    const double px = xa + dx * t0, py = ya + dy * t0;
+    int32_t cx = static_cast<int32_t>(std::floor(px)), cy = static_cast<int32_t>(std::floor(py));
+    if (sx < 0 && px == cx) --cx;  // on a border and moving down: the pixel below it
+    if (sy < 0 && py == cy) --cy;
+    const double inf = 1e300;
+    const double step_x = sx != 0 ? 1.0 / std::fabs(dx) : inf, step_y = sy != 0 ? 1.0 / std::fabs(dy) : inf;
+    double next_x = sx > 0 ? (cx + 1 - xa) / dx : (sx < 0 ? (cx - xa) / dx : inf);
+    double next_y = sy > 0 ? (cy + 1 - ya) / dy : (sy < 0 ? (cy - ya) / dy : inf);
+    // At most one step per column and row the clipped line crosses, and a few more for rounding at the ends.
+    int64_t guard = static_cast<int64_t>(std::fabs(dx * (t1 - t0)) + std::fabs(dy * (t1 - t0))) + 4;
+    double t = t0;
+    while (guard-- > 0) {
+        const double tn = std::min(std::min(next_x, next_y), t1);
+        if (tn > t) hit(p, buf, cy, cx, w * (tn - t));
+        if (tn >= t1) break;
+        t = tn;
+        if (next_x <= next_y) {
+            cx += sx;
+            next_x += step_x;
+        } else {
+            cy += sy;
+            next_y += step_y;
+        }
+    }
+}
+
+void add_per_sample(Persist* p, double* buf, const double* xs, const double* ys, uint64_t n, double w) {
+    if (n == 1) hit(p, buf, static_cast<int32_t>(std::floor(ys[0])), static_cast<int32_t>(std::floor(xs[0])), w);
+    for (uint64_t j = 1; j < n; ++j) add_interval(p, buf, xs[j - 1], ys[j - 1], xs[j], ys[j], w);
+}
+
+}  // namespace
+
+bool persist_set(Persist* p, const PersistConfig* cfg, uint32_t stream_channels) {
+    if (cfg->width < kPersistMinSize || cfg->width > kPersistMaxWidth || cfg->width % 4 != 0 ||
+        cfg->height < kPersistMinSize || cfg->height > kPersistMaxHeight || !std::isfinite(cfg->length))
+        return false;
+    const uint32_t ch = stream_channels < kPersistMaxChannels ? stream_channels : kPersistMaxChannels;
+    if (ch == 0) return false;
+    for (uint32_t c = 0; c < ch; ++c)
+        if (!(cfg->y_min[c] < cfg->y_max[c]) || !std::isfinite(cfg->y_min[c]) || !std::isfinite(cfg->y_max[c]))
+            return false;
+    const uint64_t need = static_cast<uint64_t>(cfg->width) * cfg->height * ch;
+    if (need > p->capacity || p->hits == nullptr) {
+        double* h = static_cast<double*>(std::realloc(p->hits, sizeof(double) * need));
+        if (!h) return false;
+        p->hits = h;
+        p->capacity = need;
+    }
+    if (!p->lo) {
+        p->lo = static_cast<int32_t*>(std::malloc(sizeof(int32_t) * kPersistMaxWidth));
+        p->hi = static_cast<int32_t*>(std::malloc(sizeof(int32_t) * kPersistMaxWidth));
+        if (!p->lo || !p->hi) return false;
+    }
+    p->cfg = *cfg;
+    p->channels = ch;
+    p->lambda = lambda_of(cfg);
+    persist_clear(p);
+    return true;
+}
+
+void persist_clear(Persist* p) {
+    if (p->hits) {
+        const uint64_t px = static_cast<uint64_t>(p->cfg.width) * p->cfg.height;
+        std::memset(p->hits, 0, sizeof(double) * px * p->channels);
+    }
+    p->have_u0 = false;
+    p->u0 = p->last_u = 0.0;
+    p->records = p->skipped = 0;
+    p->last_end = 0;
+    ++p->generation;
+}
+
+void persist_free(Persist* p) {
+    std::free(p->hits);
+    std::free(p->lo);
+    std::free(p->hi);
+    std::memset(p, 0, sizeof(*p));
+}
+
+bool persist_add(Persist* p, const float* frames, uint32_t stride, uint64_t first_index, uint64_t n, double trigger_time,
+                 uint64_t pre_frames, uint64_t span, double fs) {
+    if (!p->hits || n == 0 || span == 0) return false;
+    if (first_index < p->last_end) {  // it overlaps the trace counted before it
+        ++p->skipped;
+        return false;
+    }
+    const double u = (p->cfg.flags & PERSIST_SECONDS) ? trigger_time / fs : static_cast<double>(p->records);
+    if (!p->have_u0) {
+        p->u0 = u;
+        p->have_u0 = true;
+    }
+    double e = p->lambda * (u - p->u0);
+    const uint64_t px = static_cast<uint64_t>(p->cfg.width) * p->cfg.height;
+    if (e > kRescaleExponent) {  // rescale every hit to the new origin; the shares do not change
+        const double f = std::exp(-e);
+        for (uint64_t i = 0; i < px * p->channels; ++i) p->hits[i] *= f;
+        p->u0 = u;
+        e = 0.0;
+    }
+    const double w = std::exp(e);
+    // Columns: the time from the trace's pre-trigger start, (first_index + j - trigger_time + pre_frames) frames,
+    // over the span; rows: the level from the top of the channel's range.
+    const double xscale = static_cast<double>(p->cfg.width) / static_cast<double>(span);
+    const double x0 = (static_cast<double>(first_index) - trigger_time + static_cast<double>(pre_frames)) * xscale;
+    // The coordinates of one channel at a time, in two arrays the size of the trace (allocated per call: the call
+    // is on the processing thread, once per trace, and n is at most the scope's span).
+    double* xs = static_cast<double*>(std::malloc(sizeof(double) * n * 2));
+    if (!xs) return false;
+    double* ys = xs + n;
+    for (uint64_t j = 0; j < n; ++j) xs[j] = x0 + static_cast<double>(j) * xscale;
+    for (uint32_t c = 0; c < p->channels; ++c) {
+        const double top = p->cfg.y_max[c], rows_per_level = p->cfg.height / (static_cast<double>(p->cfg.y_max[c]) -
+                                                                                 p->cfg.y_min[c]);
+        for (uint64_t j = 0; j < n; ++j) ys[j] = (top - frames[j * stride + c]) * rows_per_level;
+        double* buf = p->hits + c * px;
+        if (p->cfg.flags & PERSIST_PER_SAMPLE)
+            add_per_sample(p, buf, xs, ys, n, w);
+        else
+            add_per_record(p, buf, xs, ys, n, w);
+    }
+    std::free(xs);
+    p->last_end = first_index + n;
+    p->last_u = u;
+    ++p->records;
+    return true;
+}
+
+double persist_fade(const Persist* p, double now_s) {
+    if (!(p->cfg.flags & PERSIST_SECONDS) || p->records == 0 || now_s <= p->last_u) return 1.0;
+    return std::exp(-p->lambda * (now_s - p->last_u));
+}
+
+void persist_encode(const Persist* p, uint32_t channel, double fade, uint8_t* out) {
+    const uint64_t px = static_cast<uint64_t>(p->cfg.width) * p->cfg.height;
+    if (!p->hits || channel >= p->channels || p->records == 0) {
+        std::memset(out, 0, px);
+        return;
+    }
+    const double* buf = p->hits + channel * px;
+    double peak = 0.0;
+    for (uint64_t i = 0; i < px; ++i) peak = buf[i] > peak ? buf[i] : peak;
+    if (!(peak > 0.0)) {
+        std::memset(out, 0, px);
+        return;
+    }
+    const double scale = fade / peak;
+    for (uint64_t i = 0; i < px; ++i) {
+        const double s = buf[i] * scale;
+        out[i] = s > 0.0 ? static_cast<uint8_t>(255.0 * std::sqrt(s > 1.0 ? 1.0 : s) + 0.5) : 0;
+    }
+}

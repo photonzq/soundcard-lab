@@ -26,7 +26,7 @@ constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
-                             RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7 };
+                             RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8 };
 constexpr uint32_t kFraMaxPoints = 128;
 constexpr uint32_t kFraRows = 10;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc
 constexpr uint32_t kFraResultSlot = 3;
@@ -38,6 +38,11 @@ constexpr uint32_t kMetersSlot = 5;
 // 64-bit floats, one row of kFilterColumns per input channel, the slot's max_points counting 32-bit units; bytes 160
 // to 223 of its buffer header hold the filtered stream's mapping name.
 constexpr uint32_t kFilterSlot = 6;
+// RES_PERSIST (slot 7): the scope's persistence picture (persistence.h, interfaces.md, Section 24). Its values are
+// bytes, width * height per channel, row by row from the top; points counts 32-bit units, width * height / 4 per
+// channel. PersistResultInfo sits at byte 152 of its buffer header; x0 and dx give the time of the first column's left
+// edge from the trigger and the time of one column, and trace_frames the span of the traces.
+constexpr uint32_t kPersistSlot = 7;
 constexpr uint32_t kImpulseMaxFrames = 524288;
 
 // RES_RESPONSE metadata at byte 152 of ResultBuffer, followed by the usual float32 rows.
@@ -59,6 +64,20 @@ struct ImpulseResultInfo {
     uint32_t excitation;
 };
 static_assert(sizeof(ImpulseResultInfo) == 80);
+
+// RES_PERSIST metadata at byte 152 of ResultBuffer.
+struct PersistResultInfo {
+    uint32_t width, height;  // pixels of each channel's picture
+    uint32_t flags;          // PersistFlags (persistence.h)
+    uint32_t generation;     // incremented by every setting and every clear
+    uint64_t records;        // traces counted since the last clear
+    uint64_t skipped;        // traces not counted: they overlapped the trace before, or their frames were lost
+    double length;           // records or seconds (PERSIST_SECONDS) after which a hit has faded to 1/255; 0: infinite
+    double fade;             // seconds: how far the whole picture has faded since the latest trace (1 in records)
+    double tag;              // the number the client gave with its latest setting, to match pictures to settings
+    uint64_t dropped;        // triggers the scope accepted but lost because its queue was full
+};
+static_assert(sizeof(PersistResultInfo) == 64);
 // A RES_LOCKIN result's values are 64-bit floats: `points` counts them per row, and the slot's max_points counts
 // 32-bit units (two per value). Bytes 160 to 223 of its buffer header hold the lock-in stream's mapping name.
 

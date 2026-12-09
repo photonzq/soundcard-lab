@@ -80,6 +80,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_SPECTRUM_OFF: return "SPECTRUM_OFF";
     case CMD_SPECTRUM_CROSS: return "SPECTRUM_CROSS";
     case CMD_SPECTRUM_HOLD: return "SPECTRUM_HOLD";
+    case CMD_PERSIST_SET: return "PERSIST_SET";
     case CMD_SOURCE_SET: return "SOURCE_SET";
     case CMD_SOURCE_OFF: return "SOURCE_OFF";
     case CMD_SOURCE_BURST: return "SOURCE_BURST";
@@ -677,6 +678,13 @@ int main(int argc, char** argv) {
     LockinKeep lockin_keep[kMaxDemods] = {};
     uint32_t lockin_means_keep = 2;  // the bank's means before each output (command 50's args[5]), kept across a reopen
     double meters_interval = 0.1;  // the meters' update interval, kept across a reopen of the input (Section 19)
+    // The scope's persistence as the last PERSIST_SET left it, set again after a reopen of the input (Section 24).
+    PersistConfig persist_keep = {};
+    for (uint32_t c = 0; c < kPersistMaxChannels; ++c) {
+        persist_keep.y_min[c] = -1.0f;
+        persist_keep.y_max[c] = 1.0f;
+    }
+    double persist_rate = 10.0, persist_tag = 0.0;
     // The input filter (input_filter.h; interfaces.md, Section 20): the sections the gateway staged (code 90), the
     // filter applied to each channel, kept across a reopen of the input at the same sample rate, and what the filter
     // slot showed last.
@@ -802,6 +810,10 @@ int main(int argc, char** argv) {
         }
         if (!live_meters_init(&live, kMetersSlot, meters_interval))  // the meters (Section 19)
             std::printf("meters could not be set up\n");
+        if (!live_persist_init(&live, kPersistSlot))  // the scope's persistence (Section 24)
+            std::printf("scope persistence could not be set up\n");
+        else if ((persist_keep.flags & PERSIST_ON) && !live_set_persist(&live, &persist_keep, persist_rate, persist_tag))
+            std::printf("scope persistence could not be set again\n");
         filter_reattach();
         return true;
     };
@@ -1050,6 +1062,60 @@ int main(int argc, char** argv) {
                 scope.s = s;
                 r->results[0] = static_cast<double>(span);
                 reply(r, 0, text);
+                break;
+            }
+            case CMD_PERSIST_SET: {
+                if (!live_ready) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                PersistConfig c = persist_keep;
+                c.width = static_cast<uint32_t>(r->iargs[0]);
+                c.height = static_cast<uint32_t>(r->iargs[1]);
+                c.flags = static_cast<uint32_t>(r->iargs[2]) & (PERSIST_ON | PERSIST_PER_SAMPLE | PERSIST_SECONDS);
+                c.length = r->args[0];
+                const uint64_t mask = static_cast<uint64_t>(r->iargs[3]);
+                const double rate = r->args[1] > 0.0 ? r->args[1] : 10.0;
+                if (c.flags & PERSIST_ON) {
+                    if (c.width < kPersistMinSize || c.width > kPersistMaxWidth || c.width % 4 != 0 ||
+                        c.height < kPersistMinSize || c.height > kPersistMaxHeight) {
+                        DETAIL("requested: %u x %u pixels; allowed: width %u to %u in steps of 4, height %u to %u",
+                               c.width, c.height, kPersistMinSize, kPersistMaxWidth, kPersistMinSize,
+                               kPersistMaxHeight);
+                        fail(r, &status, 3, "persistence size out of range");
+                        break;
+                    }
+                    if (!std::isfinite(c.length)) {
+                        fail(r, &status, 3, "persistence length not a number");
+                        break;
+                    }
+                    if (!(rate >= 0.5 && rate <= 100.0)) {
+                        DETAIL("requested: %g snapshots per second; allowed: 0.5 to 100", rate);
+                        fail(r, &status, 3, "persistence rate out of range");
+                        break;
+                    }
+                    if (mask != 0 && !(r->args[2] < r->args[3] && std::isfinite(r->args[2]) &&
+                                       std::isfinite(r->args[3]))) {
+                        DETAIL("requested: levels %g to %g FS; the lower must be below the upper", r->args[2],
+                               r->args[3]);
+                        fail(r, &status, 3, "persistence level range empty");
+                        break;
+                    }
+                }
+                for (uint32_t k = 0; k < kPersistMaxChannels; ++k)
+                    if (mask & (uint64_t{1} << k)) {
+                        c.y_min[k] = static_cast<float>(r->args[2]);
+                        c.y_max[k] = static_cast<float>(r->args[3]);
+                    }
+                if (!live_set_persist(&live, &c, rate, r->args[4])) {
+                    fail(r, &status, 3, "persistence could not be set (memory or slot)");
+                    break;
+                }
+                persist_keep = c;
+                persist_rate = rate;
+                persist_tag = r->args[4];
+                r->results[0] = static_cast<double>(live.persist.generation);
+                reply(r, 0, (c.flags & PERSIST_ON) ? "persistence set" : "persistence off");
                 break;
             }
             case CMD_SCOPE_ARM:

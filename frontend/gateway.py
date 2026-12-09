@@ -47,7 +47,10 @@ HEADER = struct.Struct("<IIIIdd")  # kind, channels, points, flags, x0, dx (inte
 SGRAM = struct.Struct("<IIdd")  # spectrogram extension: rows, channel, row interval, time of the first row
 KIND_SCOPE, KIND_SPECTRUM, KIND_SPECTROGRAM, KIND_LOCKIN = 1, 2, 3, 4
 KIND_OUT_SCOPE, KIND_OUT_SPECTRUM = 5, 6  # the generator page's preview (kind 4 is the lock-in's)
-VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "impedance", "filter", "calibration")
+KIND_PERSIST = 7  # the scope's persistence picture (interfaces.md, Section 24.4)
+PERSIST_HEAD = struct.Struct("<IIIIdd")  # after HEADER: width, height, generation, flags, traces counted, page's number
+PERSIST_RATE_HZ = 10.0  # pictures per second of capture, at most
+VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "impedance", "filter", "calibration", "persist")
 DEFAULT_VIEWS = ("scope", "spectrum", "spectrogram")  # what a page gets until it says otherwise
 OUT_VIEWS = ("out_scope", "out_spectrum")
 FRA_INFO = struct.Struct("<QddddIIiI")  # metadata in the results header at byte 152
@@ -168,7 +171,17 @@ def _source_defaults():
     return {"kind": "wave", "sub": 0, "freq": 1000.0, "freq2": 10000.0, "level_db": -20.0, "value": 0.0,
             "duty": 0.5, "phase_deg": 0.0, "seed": 1, "period": 65536, "order": 16, "length": 1.0, "fade_ms": 10.0,
             "repeat": 0.0, "ramp_ms": 10.0, "tones": [[1000.0, -20.0]], "channels": 0, "on": False,
+            # the pass-through (kind "pass": sub is the ring, 0 filtered, 1 raw) and the control outputs (kind
+            # "control": sub is the quantity, 0 X, 1 Y, 2 R, 3 phase, 4 the controller's value); Section 23
+            "gain_db": 0.0, "input": 0, "demod": 0, "scale": 1.0, "offset": 0.0,
             "burst_period": 0.0, "burst_on": 0.0, "applied_db": None, "info": None, "message": ""}
+
+
+def _pass_defaults():
+    """The pass-through's settings as the engine starts with them (interfaces.md, Section 23.2), and its status."""
+    return {"margin_ms": 2.0, "latency_ms": 0.0, "gain_limit_db": 0.0, "message": "", "state": "off", "L": None,
+            "D": None, "latency_now_ms": None, "missing": 0, "least": None, "headroom_ms": None,
+            "headroom_min_ms": None, "drift": None, "delta_measured": False, "acoustic": False}
 
 
 def _thd_follows(measured, corrected):
@@ -229,6 +242,13 @@ class Gateway:
         self.results = None  # the engine's results mapping, when it has one
         self.results_name = ""
         self.res_scope_n = self.res_spec_n = 0  # numbers of the results last read
+        self.res_persist_n = 0
+        # The scope's persistence as the main page set it (Section 24.4): the picture's size and each channel's level
+        # range (FS) follow the page's plot; tag numbers the settings, so that a picture of older settings is not sent.
+        self.persist_cfg = {"on": False, "count": "record", "length_by": "records", "length": 32.0, "width": 0,
+                            "height": 0, "ranges": [], "message": "", "records": 0, "skipped": 0, "dropped": 0,
+                            "seq": 0}  # seq: the page's number for these settings, sent back with each picture
+        self.persist_tag = 0
         self.devices = None  # the engine's device list mapping (Section 17.6)
         self.devices_name = ""
         self.device_view = {"inputs": [], "outputs": [], "refreshes": 0}
@@ -264,6 +284,7 @@ class Gateway:
         self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
         self.sources = [_source_defaults() for _ in range(SOURCE_SLOTS)]
         self.source_playing = 0
+        self.passthrough = _pass_defaults()  # the pass-through's settings and status (Section 23)
         # the recorder processes (scm_client.recordings, interfaces.md Section 15.5), with the streams' formats for the
         # Record panel's size estimate
         self.recordings = Recordings(streams=self._stream_formats)
@@ -437,6 +458,7 @@ class Gateway:
         self.results = None
         self.results_name = ""
         self.res_scope_n = self.res_spec_n = 0
+        self.res_persist_n = 0
         self.scope_res = self.spec_res = None
         self.fra_result_number = 0
         self.fra_result = None
@@ -629,12 +651,17 @@ class Gateway:
         if self.scope_state == "stopped":
             await self._cmd(L.CMD_SCOPE_OFF)
         else:
-            await self._scope_set()
+            await self._scope_set()  # with the persistence, when it is on
+        if self.scope_state == "stopped" or not self.persist_cfg["on"]:
+            await self._persist_set()  # off as well: an engine may keep it on from an earlier gateway
         await self._spectrum_set()
         if self.results is not None and "meters" in self.results.slots:
             await self._cmd(MT.CMD_METERS_SET, args=(self.meters_interval,))  # the interval a page set (Section 19)
         if self.filt_applied or self.calibration.compensation_on():
             await self._filter_reapply()  # the input filter a page applied (Section 20), the equalisers (Section 22)
+        if any(self.passthrough[k] != _pass_defaults()[k] for k in ("margin_ms", "latency_ms", "gain_limit_db")):
+            # the pass-through's settings, which a page changed from the engine's defaults
+            await self._pass_send()
 
     def _scope_args(self, mode):
         c = self.scope_cfg
@@ -666,6 +693,93 @@ class Gateway:
         self._forget("scope")
         self.scope_cfg["message"] = self._said(r)
         self.state_dirty = True
+        if self.persist_cfg["on"]:
+            await self._persist_set()  # new scope settings start the picture again (Section 24.4)
+
+    async def _persist_set(self):
+        """Send the persistence settings to the engine (code 39), which clears the picture: one command per distinct
+        level range among the channels, the last one carrying the new tag, so that only a picture of the complete
+        settings goes to the pages."""
+        c = self.persist_cfg
+        if self.results is None or "persist" not in self.results.slots:
+            c["message"] = "persistence needs the engine" if c["on"] else ""
+            self.state_dirty = True
+            return
+        self.persist_tag += 1
+        tag = float(self.persist_tag)
+        on = c["on"] and c["width"] >= L.PERSIST_MIN_SIZE and c["height"] >= L.PERSIST_MIN_SIZE and c["ranges"]
+        if not on:
+            r = await self._cmd(L.CMD_PERSIST_SET, args=(0.0, PERSIST_RATE_HZ, 0.0, 0.0, tag), iargs=(0, 0, 0, 0))
+            c["message"] = self._said(r) if c["on"] else ""
+            self.state_dirty = True
+            return
+        flags = L.PERSIST_ON | (L.PERSIST_PER_SAMPLE if c["count"] == "sample" else 0) | \
+            (L.PERSIST_SECONDS if c["length_by"] == "seconds" else 0)
+        length = 0.0 if c["length_by"] == "infinite" else float(c["length"])
+        groups = {}
+        for ch, (lo, hi) in enumerate(c["ranges"][:L.PERSIST_MAX_CHANNELS]):
+            groups[(lo, hi)] = groups.get((lo, hi), 0) | (1 << ch)
+        items = list(groups.items())
+        r = None
+        for i, ((lo, hi), mask) in enumerate(items):
+            last = i == len(items) - 1
+            r = await self._cmd(L.CMD_PERSIST_SET, args=(length, PERSIST_RATE_HZ, lo, hi, tag if last else 0.0),
+                                iargs=(int(c["width"]), int(c["height"]), flags, mask))
+            if not self._ok(r):
+                break
+        c["message"] = self._said(r)
+        c["records"] = c["skipped"] = c["dropped"] = 0
+        self.state_dirty = True
+
+    async def _persist_message(self, m):
+        """The main page's persistence settings: on or off, what a pixel counts, how long a trace stays, the picture's
+        size (its plot's, in CSS pixels) and each channel's level range in full scale."""
+        c = self.persist_cfg
+        if "on" in m:
+            c["on"] = bool(m["on"])
+        if m.get("count") in ("record", "sample"):
+            c["count"] = m["count"]
+        if m.get("length_by") in ("records", "seconds", "infinite"):
+            c["length_by"] = m["length_by"]
+        if "length" in m:
+            c["length"] = min(max(_num(m["length"], c["length"]), 0.01), 1e6)
+        if "width" in m:
+            w = int(min(max(_num(m["width"], 0), L.PERSIST_MIN_SIZE), L.PERSIST_MAX_WIDTH))
+            c["width"] = w - w % 4
+        if "height" in m:
+            c["height"] = int(min(max(_num(m["height"], 0), L.PERSIST_MIN_SIZE), L.PERSIST_MAX_HEIGHT))
+        if "seq" in m:
+            c["seq"] = _num(m["seq"], 0)
+        if isinstance(m.get("ranges"), list):
+            ranges = []
+            for pair in m["ranges"][:L.PERSIST_MAX_CHANNELS]:
+                try:
+                    lo, hi = float(pair[0]), float(pair[1])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if math.isfinite(lo) and math.isfinite(hi) and lo < hi:
+                    ranges.append((lo, hi))
+            c["ranges"] = ranges
+        await self._persist_set()
+
+    async def _send_persist(self):
+        """The engine's newest persistence picture of the settings in force, to the pages that show the scope."""
+        if not self.persist_cfg["on"] or "persist" not in self.results.slots:
+            return
+        r = self.results.read("persist", self.res_persist_n)
+        if r is None:
+            return
+        self.res_persist_n = r.number
+        info = np.frombuffer(r.raw, dtype=L.PERSIST_INFO, count=1, offset=L.PERSIST_INFO_OFFSET)[0]
+        if int(round(float(info["tag"]))) != self.persist_tag:
+            return  # a picture of settings since replaced
+        c = self.persist_cfg
+        c["records"], c["skipped"], c["dropped"] = int(info["records"]), int(info["skipped"]), int(info["dropped"])
+        w, h = int(info["width"]), int(info["height"])
+        await self._send_frame("persist", HEADER.pack(KIND_PERSIST, r.channels, w * h, r.flag_set, r.x0, r.dx) +
+                               PERSIST_HEAD.pack(w, h, int(info["generation"]), int(info["flags"]),
+                                                 float(info["records"]), float(c["seq"])) +
+                               np.ascontiguousarray(r.values, dtype=np.uint8).tobytes())
 
     def _said(self, r):
         """An engine reply as the pages show it: a refusal marked "refused: " from the command's status, since the
@@ -781,6 +895,7 @@ class Gateway:
             await self._send_frame("scope", HEADER.pack(KIND_SCOPE, r.channels, r.points,
                                                         FLAG_MINMAX if r.flag_set & L.RESF_MINMAX else 0, r.x0, r.dx) +
                                    np.ascontiguousarray(r.values, dtype="<f4").tobytes())
+        await self._send_persist()
         r = self.results.read("spectrum", self.res_spec_n)
         if r is not None:
             self.res_spec_n = r.number
@@ -936,8 +1051,9 @@ class Gateway:
              "counters_message": self.counters_message, "request_message": self.request_message,
              "meters_message": self.meters_message, "meters_interval": self.meters_interval,
              "filter": self._filter_state(), "generator": self._gen_state(),
+             "persist": {k: v for k, v in self.persist_cfg.items() if k != "ranges"},
              "input_message": self.input_message, "output_message": self.output_message,
-             "devices": self.device_view}
+             "devices": self.device_view, "passthrough": self._pass_state()}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
             self.scope.run_state if self.scope is not None else "running")
         if self.engine is not None:
@@ -1932,6 +2048,72 @@ class Gateway:
                         s["message"] = "ended"
                 self.state_dirty = True
 
+    async def _poll_pass(self):
+        """The pass-through's status (code 45, targets 0 and 1) while a pass-through source plays."""
+        p = self.passthrough
+        if not any(s["on"] and s["kind"] == "pass" for s in self.sources):
+            if p["state"] != "off":
+                p.update(state="off", L=None, D=None, latency_now_ms=None, headroom_ms=None, headroom_min_ms=None,
+                         drift=None, least=None)
+                self.state_dirty = True
+            return
+        r0 = await self._cmd(L.CMD_PASS_STATUS, target=0)
+        r1 = await self._cmd(L.CMD_PASS_STATUS, target=1)
+        if not (self._ok(r0) and self._ok(r1)):
+            return
+        o, s = self._output_slot()
+        fs = float(s["sample_rate"]) if o is not None and float(s["sample_rate"]) > 0 else 48000.0
+        st = L.PASS_STATES.get(int(r0["results"][0]), "?")
+        ms = 1000.0 / fs
+        playing = st == "playing"
+        p.update(state=st, missing=int(r0["results"][3]),
+                 L=int(r0["results"][1]) if playing or st == "refused" else None,
+                 D=float(r0["results"][2]) if playing else None,
+                 latency_now_ms=float(r0["results"][2]) * ms if playing else None,
+                 least=int(r1["results"][0]) if st != "off" else None,
+                 headroom_ms=float(r1["results"][1]) * ms if playing else None,
+                 headroom_min_ms=float(r1["results"][2]) * ms if playing else None,
+                 drift=int(r1["results"][3]) if playing else None,
+                 delta_measured=self.delta.get("source", "none") != "none")
+        self.state_dirty = True
+
+    async def _pass_send(self):
+        p = self.passthrough
+        r = await self._cmd(L.CMD_PASS_SET, args=(p["margin_ms"] / 1000.0, p["latency_ms"] / 1000.0,
+                                                  p["gain_limit_db"]))
+        return r
+
+    async def _pass_message(self, m):
+        """The pass-through's settings from the page (code 44): margin, latency (0: the least) and gain limit. The
+        engine measures the offset again; the gain limit holds for the pass-through sources started after it."""
+        p = self.passthrough
+        old = {k: p[k] for k in ("margin_ms", "latency_ms", "gain_limit_db")}
+        for key in old:
+            if key in m:
+                p[key] = _num(m[key], p[key])
+        if self.engine is None:
+            p["message"] = "no engine"
+            return
+        r = await self._pass_send()
+        if not self._ok(r):
+            p.update(old)
+        p["message"] = self._said(r)
+        self.state_dirty = True
+
+    def _pass_state(self):
+        """The pass-through's settings and status, with the warning of an acoustic loop: an input that is a
+        microphone and an output that is a loudspeaker, by their names (interfaces.md, Section 23.4)."""
+        d = dict(self.passthrough)
+        acoustic = False
+        if self.state is not None:
+            i, si = self._input_slot()
+            o, so = self._output_slot()
+            if i is not None and o is not None:
+                acoustic = ("microphone" in _text(si["device_name"]).lower() and
+                            "speaker" in _text(so["device_name"]).lower())
+        d["acoustic"] = acoustic
+        return d
+
     async def _poll_fra(self):
         self.fra_polling = True
         try:
@@ -2268,6 +2450,7 @@ class Gateway:
                     if t >= t_sources and self._output_slot()[0] is not None:
                         t_sources = t + 1.0
                         self._spawn(self._poll_sources())
+                        self._spawn(self._poll_pass())
                     if (t >= t_fra and not self.fra_polling and (self._wanted("fra") or self._wanted("impedance")) and
                             self.results is not None and "fra" in self.results.slots):
                         t_fra = t + 0.25
@@ -2310,6 +2493,8 @@ class Gateway:
         kind = m.get("type")
         if kind == "scope":
             await self._scope_message(m)
+        elif kind == "persist":
+            await self._persist_message(m)
         elif kind == "spectrogram":
             for k in ("nfft", "channel"):
                 if k in m:
@@ -2373,6 +2558,8 @@ class Gateway:
             await self._devices(m)
         elif kind == "source":
             await self._source(m)
+        elif kind == "passthrough":
+            await self._pass_message(m)
         elif kind == "lockin":
             await self._lockin_message(m)
         elif kind == "delta":
@@ -2736,6 +2923,12 @@ class Gateway:
         fade = (s["fade_ms"] if kind == "sweep" else s["ramp_ms"]) / 1000.0
         if kind != "sweep" and fade <= 0.0:
             fade = -1.0  # a ramp of 0 ms means none; the engine reads 0 as its own default ramp (interfaces.md, code 40)
+        if kind == "pass":  # args[1] the gain; iargs[2] the input channel (code 40, kind 11)
+            return ((0.0, 10.0 ** (s["gain_db"] / 20.0), 0.0, 0.0, 0.0, fade, 0.0, 0.0),
+                    (code, int(s["channels"]), int(s["input"]), 0), "")
+        if kind == "control":  # args[0] the offset (FS), args[1] the scale (FS per unit); iargs[2] the demodulator
+            return ((s["offset"], s["scale"], 0.0, 0.0, 0.0, fade, 0.0, 0.0),
+                    (code, int(s["channels"]), int(s["demod"]), 0), "")
         args = (f1, amp, s["duty"], s["freq2"], s["length"], fade, s["repeat"], math.radians(s["phase_deg"]))
         text = ""
         if kind == "multitone":
@@ -2747,11 +2940,11 @@ class Gateway:
         s = self.sources[k]
         if m.get("kind") in L.SOURCE_KINDS:
             s["kind"] = m["kind"]
-        for key in ("sub", "seed", "period", "order", "channels"):
+        for key in ("sub", "seed", "period", "order", "channels", "input", "demod"):
             if key in m:
                 s[key] = int(_num(m[key], s[key]))
         for key in ("freq", "freq2", "level_db", "value", "duty", "phase_deg", "length", "fade_ms", "repeat",
-                    "ramp_ms"):
+                    "ramp_ms", "gain_db", "scale", "offset"):
             if key in m:
                 s[key] = _num(m[key], s[key])
         # The bursts change only with "Set the bursts" (a message with `burst`), and are stored only when valid.
@@ -2791,7 +2984,7 @@ class Gateway:
             if self._ok(r):
                 s["on"] = True
                 a = r["results"][1]
-                if s["kind"] == "dc":
+                if s["kind"] in ("dc", "control"):
                     s["applied_db"] = None
                 elif s["kind"] in RMS_KINDS:
                     s["applied_db"] = 20.0 * math.log10(a * math.sqrt(2.0)) if a > 0 else None

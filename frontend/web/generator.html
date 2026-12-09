@@ -155,7 +155,35 @@
             <option value="multitone">Multitone</option>
             <option value="mls">Maximum-length sequence</option>
             <option value="dc">DC</option>
+            <option value="pass">Pass-through of an input</option>
+            <option value="control">Control output</option>
         </select>
+        <label for="d-input" data-kind="pass">Input</label>
+        <select id="d-input" data-kind="pass"><option value="0" selected>Input 1</option></select>
+        <label for="d-ring" data-kind="pass">Signal<button type="button" class="info" id="d-ring-help-i" data-info="d-ring-help" aria-label="Information">&#xE946;</button><span id="d-ring-help" class="info-pop" popover="manual">Filtered: the input after the Filters page's filter and the calibration's equaliser, as the scope shows it; a change of that filter cuts one frame, heard as a short silence. Raw: the input as the interface gives it.</span></label>
+        <select id="d-ring" data-kind="pass">
+            <option value="0" selected>Filtered</option>
+            <option value="1">Raw</option>
+        </select>
+        <label for="d-gain" data-kind="pass">Gain (dB)<button type="button" class="info" id="d-gain-help-i" data-info="d-gain-help" aria-label="Information">&#xE946;</button><span id="d-gain-help" class="info-pop" popover="manual">The output is the gain times the input frame read L frames earlier, n_in = n_out - L. Above 0 dB it amplifies, which the gain limit allows only when raised (below). The level limit still holds the output at full scale or below.</span></label>
+        <input id="d-gain" data-kind="pass" type="number" min="-60" max="40" step="0.5" value="0">
+        <label for="d-cq" data-kind="control">Value<button type="button" class="info" id="d-cq-help-i" data-info="d-cq-help" aria-label="Information">&#xE946;</button><span id="d-cq-help" class="info-pop" popover="manual">The newest value of a fast lock-in demodulator (Lock-in page, Feedback): X, Y or R in FS rms, or the phase in rad; or the controller's actuator value in its own units. The output is the scale times the value plus the offset, in FS. The value is taken at every render block and the output moves to it in a straight line over the block; while the value is not valid the last one is held. Most interfaces couple their outputs through a capacitor, so a slow value reaches the jack only as its changes: use an output coupled down to DC.</span></label>
+        <select id="d-cq" data-kind="control">
+            <option value="0" selected>X (FS rms)</option>
+            <option value="1">Y (FS rms)</option>
+            <option value="2">R (FS rms)</option>
+            <option value="3">Phase (rad)</option>
+            <option value="4">Controller output</option>
+        </select>
+        <label for="d-demod" data-kind="control">Fast demodulator</label>
+        <select id="d-demod" data-kind="control">
+            <option value="0" selected>1</option>
+            <option value="1">2</option>
+        </select>
+        <label for="d-scale" data-kind="control">Scale (FS per unit)</label>
+        <input id="d-scale" data-kind="control" type="number" step="any" value="1">
+        <label for="d-offset" data-kind="control">Offset (FS)</label>
+        <input id="d-offset" data-kind="control" type="number" min="-1" max="1" step="0.01" value="0">
         <label for="d-shape" data-kind="wave">Shape</label>
         <select id="d-shape" data-kind="wave">
             <option value="0" selected>Square or pulse</option>
@@ -223,10 +251,30 @@
         <input id="d-order" data-kind="mls" type="number" min="2" max="20" step="1" value="16">
         <label for="d-seed" data-kind="white pink periodic">Seed</label>
         <input id="d-seed" data-kind="white pink periodic" type="number" min="1" step="1" value="1">
-        <label for="d-ramp" data-kind="wave white pink periodic multitone mls dc">Ramp (ms)</label>
-        <input id="d-ramp" data-kind="wave white pink periodic multitone mls dc" type="number" min="0" step="any"
+        <label for="d-ramp" data-kind="wave white pink periodic multitone mls dc pass control">Ramp (ms)</label>
+        <input id="d-ramp" data-kind="wave white pink periodic multitone mls dc pass control" type="number" min="0" step="any"
                value="10">
     </div>
+    <details id="d-pass" data-kind="pass">
+        <summary id="d-pass-sum">Pass-through: off</summary>
+        <div class="form">
+            <label for="d-pmargin">Margin<button type="button" class="info" id="d-pmargin-help-i" data-info="d-pmargin-help" aria-label="Information">&#xE946;</button><span id="d-pmargin-help" class="info-pop" popover="manual">Added to the least offset that the engine measures over the first second, so that the input frames are there when the render thread reads them. A shorter margin lowers the latency by the difference and makes missing frames likelier when the capture thread wakes late. The ramps at missing frames last the margin, at most the generator's ramp.</span></label>
+            <select id="d-pmargin">
+                <option value="0.5">0.5 ms</option>
+                <option value="1">1 ms</option>
+                <option value="2" selected>2 ms</option>
+                <option value="5">5 ms</option>
+            </select>
+            <label for="d-platency">Latency (ms, 0: least)<button type="button" class="info" id="d-platency-help-i" data-info="d-platency-help" aria-label="Information">&#xE946;</button><span id="d-platency-help" class="info-pop" popover="manual">0: the least latency the interface allows plus the margin, measured each time the pass-through starts. A value: the latency D from input jack to output jack, the same in every run, D = L + Delta frames with Delta the offset measured on the Lock-in page; refused if below the least plus the margin. Without a measured offset the latency shown leaves out the converters' and the drivers' part.</span></label>
+            <input id="d-platency" type="number" min="0" step="any" value="0">
+            <label for="d-plimit">Gain limit (dB)<button type="button" class="info" id="d-plimit-help-i" data-info="d-plimit-help" aria-label="Information">&#xE946;</button><span id="d-plimit-help" class="info-pop" popover="manual">The highest gain a pass-through source may be started with, 0 dB unless raised, so that a loop through the air from a loudspeaker to a microphone, whose coupling is below 0 dB, cannot howl. Up to 40 dB. It holds for sources started after it is set.</span></label>
+            <input id="d-plimit" type="number" min="-60" max="40" step="1" value="0">
+        </div>
+        <div class="buttons"><button id="d-pset">Set the pass-through</button></div>
+        <p class="small"><span id="d-pstate" class="value"></span><button type="button" class="info" id="d-pstate-help-i" data-info="d-pstate-help" aria-label="Information">&#xE946;</button><span id="d-pstate-help" class="info-pop" popover="manual">Measuring: one second, while the engine finds the least offset (silence). Playing: L is the offset in frames, the latency is (L + Delta) / fs. Headroom: how far the input is ahead of what the render thread needs; a headroom that drifts means the input and the output run from different clocks. Missing: input frames played as silence since the offset was chosen.</span></p>
+        <p id="d-pmsg" class="small"></p>
+    </details>
+    <p id="d-pass-warn" class="small status-warning" hidden>Microphone and loudspeaker: the pass-through can howl.</p>
     <details id="d-bursts">
         <summary id="d-bursts-sum">Bursts: off</summary>
         <div class="form">

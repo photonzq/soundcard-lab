@@ -381,8 +381,25 @@ static void check_settings() {
         check("drifting clock: one drift event", count_events(&s, EV_PASS_DRIFT, &idx, &arg0), 1, 0);
         check("drifting clock: drift reported above the margin (frames)", static_cast<double>(st.drift) > 24 ? 1 : 0, 1,
               0);
-        check("drifting clock: drift in the status = extra input frames since L was chosen", static_cast<double>(st.drift),
-              static_cast<double>(extra_after), 0);
+        // the drift compares one-second minima, so it lags the extra frames by up to a second's worth (10 frames)
+        check("drifting clock: drift in the status = extra input frames since L was chosen, within a second's",
+              static_cast<double>(st.drift), static_cast<double>(extra_after), 11);
+        sim_free(&s);
+    }
+    {  // jitter on one clock: packets of 240 and 720 frames in turn, as a timer-driven capture gives them
+        Sim s;
+        sim_init(&s, 48000, 0.0005, 0.0, 24);
+        for (int j = 0; j < 4; ++j) render(&s);
+        gen_add_pass(&s.gen, 0x1u, 0, PASS_RAW, 1.0, s.n_out, UINT64_MAX, 0);
+        for (int j = 0; j < 1000; ++j) {
+            capture(&s, j % 2 ? 720 : 240);
+            render(&s);
+        }
+        PassStatus st;
+        pass_status(&s.pass, &st);
+        check("jitter on one clock: no drift event", count_events(&s, EV_PASS_DRIFT, nullptr, nullptr), 0, 0);
+        check("jitter on one clock: drift 0 (frames)", static_cast<double>(st.drift), 0.0, 0);
+        check("jitter on one clock: no missing frames", static_cast<double>(st.missing), 0.0, 0);
         sim_free(&s);
     }
 }

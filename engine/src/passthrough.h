@@ -23,8 +23,10 @@
 // ramp-up after its gap but a step at its start.
 //
 // The clocks. The headroom, w_in + L - (n0 + frames), is the number of frames the input is ahead of what the block
-// needs. On one clock it stays within the jitter of the two threads; a drift beyond the margin from its value when L
-// was chosen gives one event (EV_PASS_DRIFT): the input and the output then run from different clocks.
+// needs. On one clock it moves only with the jitter of the two threads (a packet's worth with timer-driven
+// streams), so the drift is taken from its smallest value in each second of output, against that of the first
+// second after L was chosen; a drift beyond the margin gives one event (EV_PASS_DRIFT): the input and the output
+// then run from different clocks.
 //
 // Threads. The main thread hands the render thread an input (pass_swap_input) and takes it back before the input
 // closes, waiting until the render thread has finished a block without it. Settings come from the command thread
@@ -84,7 +86,7 @@ struct PassStatus {
     uint64_t missing;      // missing frames played as silence since L was chosen
     int64_t headroom;      // frames the input is ahead of the newest block's need
     int64_t headroom_min;  // its smallest value since L was chosen
-    int64_t drift;         // headroom now minus its value when L was chosen
+    int64_t drift;         // the smallest headroom of the last whole second minus that of the first (frames)
     uint64_t index;        // output index of the block these figures belong to
 };
 
@@ -106,7 +108,10 @@ struct PassThrough {
     bool in_missing_run;
     bool have_headroom0;
     bool drift_reported;
-    int64_t headroom0;
+    int64_t headroom0;  // the smallest headroom of the first second
+    int64_t win_min;    // the smallest headroom of the second in progress
+    uint64_t win_end;   // output index at which that second ends
+    int64_t drift;
     int64_t headroom_min;
     uint64_t missing;
     // status for other threads (sequence lock)

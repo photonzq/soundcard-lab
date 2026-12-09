@@ -85,6 +85,12 @@ struct Ingest {
     uint64_t last_qpc;
     bool has_last;
     bool exact_next;          // after a dropped stale packet: the next packet's gap is real, not jitter
+    // The packet dropped last by the time rule, while no packet has been written since: if the next packet agrees
+    // with it and not with the reference, the reference is off and the dropped packet takes its place.
+    bool has_cand;
+    uint64_t cand_position;
+    uint64_t cand_qpc;
+    uint64_t drop_shift;      // frames taken out of the session offset for stale packets since the last packet written
     IngestCounters counters;
     // The fast demodulators (feedback.h), fed in this thread after every packet written; null when not used.
     FastLockin* fast;

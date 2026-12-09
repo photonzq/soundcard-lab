@@ -5,7 +5,7 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, FLAG_CROSS = 2;
+const KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7, FLAG_CROSS = 2;
 const SGRAM_MAX_BYTES = 64 * 1024 * 1024;  // memory for the spectrogram's rows
 const SGRAM_MAX_ROWS = 4096;
 
@@ -14,6 +14,7 @@ let synced = false;  // controls set from the gateway's first state message
 let sourcesFollowed = false;  // the source fields filled from the state at least once (followSource)
 let state = null;
 let scopeFrame = null, specFrame = null;
+let persistFrame = null;  // the newest persistence picture (interfaces.md, Section 24.4)
 let drawPending = false;
 let scopeMap = null, specMap = null, sgMap = null;  // the axes as last drawn (cursor readouts)
 
@@ -294,7 +295,9 @@ function drawScope() {
             c.fill();
         }
     }
-    if (scopeFrame) {
+    const picture = persistShown();
+    if (picture) drawPersist(P, X, picture);
+    if (scopeFrame && !picture) {  // the newest trace, which the persistence picture replaces
         const f = scopeFrame;
         for (let ch = 0; ch < f.channels; ch++) {
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
@@ -312,6 +315,111 @@ function drawScope() {
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(xUnit, yp.unit || sharedUnit(scopeUnitRows()));
+    sendPersist();  // the picture follows the plot's size and range
+}
+
+// ---- the scope's persistence (interfaces.md, Section 24.4) ----------------------------------------------------------
+//
+// The engine counts every trace into a picture of the plot's size, one per channel over the level range the plot
+// shows for it (its axis range over the channel's factor), and sends it as bytes, 255 sqrt(share) (persistence.h). The
+// page sends its settings whenever they change, the plot's size and range included, numbered by persistSeq; a picture
+// is drawn only while it carries the number of the settings in force.
+let persistSeq = 0, persistKey = "";
+let persistCache = null;  // {frame, colour, map, canvases}: the picture as drawn, until another arrives
+
+function persistChoice() {
+    const [by, len] = $("persist").value.split(":");
+    return by === "off" ? null : {length_by: by, length: parseFloat(len) || 0};
+}
+
+function sendPersist(force) {
+    if (!synced || !ws || ws.readyState !== 1) return;
+    const P = scopePlot, choice = persistChoice();
+    const m = {type: "persist", on: !!choice, count: $("persist-count").value};
+    if (choice) {
+        Object.assign(m, choice);
+        m.width = Math.max(16, Math.floor(P.pw / 4) * 4);
+        m.height = Math.max(16, Math.round(P.ph));
+        const {ymin, ymax} = lastScopeY;
+        m.ranges = Array.from({length: Math.min(8, scopeChannels())}, (_, c) => {
+            const k = linFactor(c);
+            return [+(ymin / k).toPrecision(9), +(ymax / k).toPrecision(9)];
+        });
+    }
+    const key = JSON.stringify(m);
+    if (!force && key === persistKey) return;
+    persistKey = key;
+    m.seq = ++persistSeq;
+    persistFrame = null;
+    persistCache = null;
+    send(m);
+}
+
+// The picture to draw: the newest of the settings in force, while the persistence is on.
+function persistShown() {
+    const f = persistFrame;
+    return f && persistChoice() && f.seq === persistSeq ? f : null;
+}
+
+const rgbCache = new Map();
+function cssRgb(color) {  // [r, g, b] of a CSS colour
+    if (!rgbCache.has(color)) {
+        const cv = document.createElement("canvas");
+        cv.width = cv.height = 1;
+        const cx = cv.getContext("2d");
+        cx.fillStyle = color;
+        cx.fillRect(0, 0, 1, 1);
+        const d = cx.getImageData(0, 0, 1, 1).data;
+        rgbCache.set(color, [d[0], d[1], d[2]]);
+    }
+    return rgbCache.get(color);
+}
+
+// One canvas per channel. Channel colour: the channel's colour with opacity v / 255 = sqrt(share). Colour map: the
+// share s = (v / 255)^2 picks the colour of the spectrogram's map, with opacity min(1, s / 0.2), so that pixels below a
+// fifth of the brightest fade into the background.
+function persistCanvases(f) {
+    const colour = $("persist-colour").value, mapName = $("sg-cmap").value;
+    const c = persistCache;
+    if (c && c.frame === f && c.colour === colour && c.map === mapName) return c.canvases;
+    const map = COLORMAPS[mapName] || COLORMAPS.viridis, n = f.w * f.h, canvases = [];
+    for (let ch = 0; ch < f.channels; ch++) {
+        const cv = document.createElement("canvas");
+        cv.width = f.w;
+        cv.height = f.h;
+        const cx = cv.getContext("2d"), img = cx.createImageData(f.w, f.h), px = img.data;
+        const src = f.bytes.subarray(ch * n, (ch + 1) * n);
+        const rgb = cssRgb(cssVar(TRACES[ch % TRACES.length]));
+        for (let i = 0; i < n; i++) {
+            const v = src[i];
+            if (v === 0) continue;
+            const o = 4 * i;
+            if (colour === "map") {
+                const s = (v / 255) * (v / 255), e = map[Math.min(255, Math.round(s * 255))];
+                px[o] = 255 * e[0]; px[o + 1] = 255 * e[1]; px[o + 2] = 255 * e[2];
+                px[o + 3] = 255 * Math.min(1, s / 0.2);
+            } else {
+                px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = v;
+            }
+        }
+        cx.putImageData(img, 0, 0);
+        canvases.push(cv);
+    }
+    persistCache = {frame: f, colour, map: mapName, canvases};
+    return canvases;
+}
+
+// The picture spans the traces' time from f.x0 over f.w columns of f.dx seconds, and the plot's height.
+function drawPersist(P, X, f) {
+    const c = P.ctx, left = P.m.l + X(f.x0), width = X(f.x0 + f.w * f.dx) - X(f.x0);
+    c.save();
+    c.imageSmoothingEnabled = true;
+    for (const cv of persistCanvases(f)) c.drawImage(cv, left, P.m.t, width, P.ph);
+    c.restore();
+}
+
+function persistFields() {
+    showFields("pers", persistChoice() ? "on" : "");
 }
 
 const WINDOW_ENBW = {rect: 1.0, hann: 1.5, blackmanharris: 2.004352935723232,
@@ -804,7 +912,7 @@ function sendSpectrogram() {
 
 function sendViews() {
     send({type: "views", scope: $("show-scope").checked, spectrum: $("show-spectrum").checked,
-          spectrogram: $("show-spectrogram").checked});
+          spectrogram: $("show-spectrogram").checked, persist: $("show-scope").checked});
 }
 
 function outputMask() {
@@ -970,6 +1078,15 @@ function parseFrame(buf) {
     const f = {kind: dv.getUint32(0, true), channels: dv.getUint32(4, true), points: dv.getUint32(8, true),
                flags: dv.getUint32(12, true), x0: dv.getFloat64(16, true), dx: dv.getFloat64(24, true)};
     if (f.kind === KIND_SCOPE || f.kind === KIND_SPECTRUM) f.data = new Float32Array(buf, 32, f.channels * f.points);
+    if (f.kind === KIND_PERSIST) {  // then width, height, generation, flags, traces counted, the page's number
+        f.w = dv.getUint32(32, true);
+        f.h = dv.getUint32(36, true);
+        f.generation = dv.getUint32(40, true);
+        f.pflags = dv.getUint32(44, true);
+        f.records = dv.getFloat64(48, true);
+        f.seq = dv.getFloat64(56, true);
+        f.bytes = new Uint8Array(buf, 64, f.channels * f.w * f.h);
+    }
     return f;
 }
 
@@ -1262,6 +1379,7 @@ function showState(m) {
         requestDraw();  // the plots' "held" mark
     }
     showReply("scope-msg", m.scope.message);
+    showReply("persist-msg", m.persist && m.persist.on ? m.persist.message : "");
     showReply("spec-msg", m.spectrum.message);
     const nin = m.input ? m.input.channels : 0;
     setOptions($("tchan"), nin, i => "Channel " + (i + 1));
@@ -1384,6 +1502,8 @@ function showReadout(m) {
     else if (m.run_state === "armed") si = "single: waiting for a trigger";
     else si = $("tmode").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
     if (m.missed_frames) si += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
+    const pic = persistShown();
+    if (pic) si += `, persistence of ${fnum(pic.records, 7, 0, false)} traces`;
     showIn($("scope-info"), si);
     // Averaging and, with the cross-spectrum on, how far noise the two channels do not share has gone down. The counts
     // and seconds sit in fixed-width boxes (interfaces.md, Section 9).
@@ -1541,6 +1661,7 @@ function connect() {
         } else {
             const f = parseFrame(ev.data);
             if (f.kind === KIND_SCOPE) { scopeFrame = f; requestDraw("scope"); }
+            else if (f.kind === KIND_PERSIST) { persistFrame = f; requestDraw("scope"); }
             else if (f.kind === KIND_SPECTRUM) { specFrame = f; requestDraw("spectrum"); }
             else if (f.kind === KIND_SPECTROGRAM) { sgAddRows(ev.data); requestDraw("spectrogram"); }
             else requestDraw();
@@ -1557,6 +1678,14 @@ function connect() {
 // ---- controls -----------------------------------------------------------------------------------------------------------
 
 $("counters-reset").addEventListener("click", () => send({type: "counters", action: "reset", streams: "input"}));
+["persist", "persist-count"].forEach(id => $(id).addEventListener("change", () => {
+    persistFields();
+    sendPersist();
+    requestDraw("scope");
+}));
+$("persist-colour").addEventListener("change", () => requestDraw("scope"));
+$("persist-clear").addEventListener("click", () => sendPersist(true));
+persistFields();
 $("ttype").addEventListener("change", triggerFields);
 $("tdelta").addEventListener("change", () => send({type: "scope", delta: num("tdelta", 0)}));  // the edit alone
 $("tmode").addEventListener("change", triggerFields);

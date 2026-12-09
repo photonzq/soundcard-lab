@@ -213,14 +213,31 @@ device position since the last packet written, $p - p_\mathrm{last}$, with the f
 $f_s\,(t - t_\mathrm{last})$, where $t$ is a packet's performance-counter time in seconds. When the two differ by more
 than a tolerance $\epsilon_\mathrm{tol}$, a setting (Section 15) that must exceed the jitter of the time stamps, the
 packet cannot hold the frames it claims. The thread drops it, counts it, and leaves an event and a zero-length block
-record with the flag `TIME_MISMATCH`. The session goes on: the thread subtracts the packet's $N$ frames from $o_s$ and
-from $p_\mathrm{last}$, because the device position counted them and the clock did not. The next packet's $g$ of
+record with the flag `TIME_MISMATCH`. The session goes on: when the position ran ahead of the clock, the thread
+subtracts the packet's $N$ frames from $o_s$ and from $p_\mathrm{last}$, because the device position counted them and the
+clock did not. The next packet's $g$ of
 Eq. (4) is then the number of frames the device really lost, and they are written as zeros with a gap record even when
 $g \leq g_\mathrm{tol}$, so that the index stays on the device's clock. A packet whose time stamp the driver marks as
 doubtful is not tested. The rule comes from the loopback tests, in which the built-in microphone delivered 9728 stale
 frames 0.12 ms after the previous packet while its position had advanced by 576 frames. The difference was
 $|576 - 48\,000\ \mathrm{s^{-1}} \times 0.12\ \mathrm{ms}| = |576 - 5.8| = 570$ frames, against
 $\epsilon_\mathrm{tol} = 5\ \mathrm{ms} \times 48\,000\ \mathrm{s^{-1}} = 240$ frames in the tests (Section 18).
+
+**A reference that is off.** The rule compares each packet with the last packet written, so a wrong reference would
+fail every packet after it: a time stamp that is late, or a position that the device reports before its counting has
+settled, makes the elapsed time and the position advance of every later packet disagree by a growing amount. Two
+measures prevent this. The frames of a dropped packet are taken out of $o_s$ and $p_\mathrm{last}$ only when its position
+ran ahead of the clock, $p - p_\mathrm{last} > f_s\,(t - t_\mathrm{last})$, which is the stale buffer above; a packet
+whose clock ran ahead shifts nothing. And the thread keeps the packet it dropped last as a candidate: when the next
+packet fails against the reference but agrees with the candidate within $\epsilon_\mathrm{tol}$, the reference is the
+one that is off. The candidate then becomes the reference, the frames taken out for the dropped run are put back, the
+packet is written, and the frames of the dropped packets become a gap of zeros; the session goes on, and the event
+`EV_TIME_REBASE` (24) records the change. Consecutive stale packets never agree with each other, since their positions
+advance and their time stamps hardly do, so a run of stale buffers is still dropped. The built-in microphone of the
+computer used for Section 30 needed this in exclusive event-driven mode: its first packets advanced by 211 and 13 frames
+in 485 and 475 frames of time, and with the reference shifted after the first of them the rule dropped every later
+packet, by about 7 s and growing; with the candidate it drops two packets at the start, writes about 210 frames
+of zeros in their place, and runs on (Section 30.7).
 
 A packet whose discontinuity flag is set is recorded with the flag even when $g = 0$, because the flag may report a
 glitch that the position does not show. Every count is 64-bit: a $B$-bit count of frames wraps after
@@ -731,7 +748,7 @@ its cases and the step before which it is needed.
 | Interface | Decided: one web page, served with the traces by a Python gateway on the engine's computer (`frontend/`, and `notes/framework/interfaces.md`, Sections 8 and 9), instead of a PySide6 window | Step 8 |
 | Names | Python package, engine executable, prefix of mapping and connection names | Step 3 |
 | The input filter | The decisions of Table 52 (Section 27.10) | Before the filter is built |
-| The pass-through from the input to an output | The design and settings of Table 60 (Section 30.5) | Before the pass-through is built |
+| The pass-through from the input to an output | Decided in Table 60 (Section 30.5) and built (Section 30.7) | Done |
 
 ## 15. Parameters set in software
 
@@ -2398,7 +2415,9 @@ $T_q + T_x = 103.5 + 26.0 = 129.5$ ms, and Eq. (41) gives $T_\mathrm{loop} = 129
 in the processing thread and 132.5 ms with it in the capture thread. In shared timer-driven mode
 $T_q + T_x = 104.0 + 57.8 = 161.8$ ms and $T_\mathrm{loop} = 166.8$ or 164.8 ms; in exclusive timer-driven mode with a
 20 ms queue, $59.1 + 87.5 = 146.6$ ms and 151.6 or 149.6 ms. Moving the demodulator saves 2.0 ms, which is
-$2.0/134.5 = 1.5$ %, $2.0/166.8 = 1.2$ % and $2.0/151.6 = 1.3$ % of these loops (Figure 38).
+$2.0/134.5 = 1.5$ %, $2.0/166.8 = 1.2$ % and $2.0/151.6 = 1.3$ % of these loops (Figure 38). In shared mode a
+capture packet's fill adds up to one device period that $T_x$ does not hold, at least 4.6 ms on this computer
+(Section 30.7); in exclusive mode, event- or timer-driven, it adds none.
 
 The delay limits how fast a loop can follow. A controller with an integrator in a loop with a pure delay $T_\mathrm{loop}$
 has the phase $-90^\circ - 360^\circ f\, T_\mathrm{loop}$, so for a phase margin $\varphi_m$ its crossover frequency is
@@ -4122,8 +4141,8 @@ The capture latency is not part of Eq. (41), the feedback loop of Section 24.1, 
 the capture thread. The capture packet's time stamp gives the time at which its first frame was recorded, as
 WASAPI's `IAudioCaptureClient::GetBuffer` defines it, so the coarse $\Delta$ of Table 27, and with it $T_x$, does not
 contain the time that the packet takes to fill. If this holds for the engine's own stamps, the loops of Eq. (41) are
-one capture device period longer than stated there, 10 ms on the measured rows; the check in Section 30.6 measures
-$T_\mathrm{pass}$ end to end and settles it.
+one capture device period longer than stated there, 10 ms on the measured rows. The live runs of Section 30.7
+settle it by mode: in shared mode at least 4.6 ms of the fill lies outside $T_x$, in exclusive mode none.
 
 On the best measured row of Table 27, exclusive event-driven mode with a 10 ms buffer, $T_q + T_x = 103.5 + 26.0 =
 129.5$ ms, the device period is 10 ms on both sides, and with a margin of 2 ms Eq. (83) gives
@@ -4284,31 +4303,29 @@ the howl at its level but does not stop it. The protections are cases in Table 6
 ### 30.5 Settings left to the user
 
 The pass-through's settings are set in software, so they are stated as cases with their consequences, as in
-Section 15; the user picks them when it is built. Table 60 lists them.
+Section 15. Table 60 lists them, with the cases the user decided.
 
 *Table 60. The settings and decisions of the pass-through, with their cases.*
 
 | Setting or decision | Cases | Consequence |
 |---|---|---|
-| Design | A source in the render thread (Figure 63), proposed | One read and one multiply-add per frame; the input filter does the filtering; ramps, level limit and the other sources apply |
+| Design | A source in the render thread (Figure 63). Decided | One read and one multiply-add per frame; the input filter does the filtering; ramps, level limit and the other sources apply |
 | | A processed ring in the capture thread (Figure 64) | A second ring and copy; only for a filter other than the input filter |
-| Which ring it reads | The filtered ring | The input filter's response is in the path; a filter change is a break, heard as a short silence |
-| | The raw ring | No filtering; for a delay line or a plain monitor |
-| The offset $L$ | Chosen by the engine at start, the least the interface allows plus $T_m$ | Shortest latency; $D$ differs between runs and settings, and is reported |
-| | Set by the user as a latency in milliseconds, refused if below the least | The same delay in every run, for a software device under test |
-| The margin $T_m$ | 0.5, 1, 2 or 5 ms | A shorter margin lowers the latency by the difference but makes missing frames more likely when the capture thread wakes late |
-| Missing frames | Silence with ramps and an event | No wrong samples; a short drop-out |
+| Which ring it reads | Decided: a setting of each pass-through source, the filtered ring by default | The filtered ring puts the input filter's response in the path, and a filter change is a break, heard as a short silence; the raw ring is a plain delay line or monitor |
+| The offset $L$ | Decided: chosen by the engine at start, the least the interface allows plus $T_m$, unless the user sets a latency in milliseconds, refused if below the least plus $T_m$ | The shortest latency by default, reported, differing between runs and settings; the same delay in every run when set, for a software device under test |
+| The margin $T_m$ | Decided: a setting of 0.5, 1, 2 or 5 ms, 2 ms at start | A shorter margin lowers the latency by the difference but makes missing frames more likely when the capture thread wakes late |
+| Missing frames | Silence with ramps and an event. Decided | No wrong samples; a short drop-out |
 | | Hold the last frame | No drop-out, but a step and a flat stretch that a measurement may take for signal |
 | | Re-choose $L$ after the gap | The latency changes, announced by an event |
-| Protection against howling | A gain limit, for example 0 dB, unless the user raises it | Cannot howl where the coupling is below 0 dB; limits the uses that need gain |
+| Protection against howling | A gain limit, 0 dB unless the user raises it. Decided, with the warning below | Cannot howl where the coupling is below 0 dB; limits the uses that need gain |
 | | A detector that mutes when a narrow peak grows steadily over a few hundred milliseconds | Allows gain; can mute a wanted steady tone that grows, so its threshold is a setting |
-| | Off, with a warning when the input and the output are the built-in microphone and loudspeaker | The user's responsibility; the level limit still caps the howl |
+| | A warning when the input is a microphone and the output a loudspeaker. Decided, with the gain limit | The user's responsibility above the limit; the level limit still caps the howl |
 | The gain range | −60 to 0 dB | No howling through a coupling below 0 dB, but no amplification of a weak input |
-| | −60 to +40 dB | Amplifies a weak input; needs one of the protections |
+| | −60 to +40 dB. Decided | Amplifies a weak input once the gain limit is raised |
 | Interfaces | Input and output on one interface only | Fixed latency (Eq. 84) |
 | | Two interfaces with a resampler that follows the drift | A design of its own, not planned here |
-| Control outputs (Figure 65) | Later, as a second source kind, for DC-coupled outputs | Values of the lock-in or the controller as a voltage |
-| | Not built | Values reach instruments through the gateway's files or streams only |
+| Control outputs (Figure 65) | Now, as a second source kind sharing the render-thread code. Decided | Values of the lock-in or the controller as a voltage, on an output coupled down to DC |
+| | Later, or not built | Values reach instruments through the gateway's files or streams only |
 
 ### 30.6 The checks when it is built
 
@@ -4320,8 +4337,66 @@ the pass-through plays input 1 on output 2, cabled to input 2. Input 1's frame $
 $n - \Delta + D$ by Eq. (84) and recorded on input 2 as frame $n + D$ by Eq. (14), so the cross-correlation of the two
 inputs, computed as the loopback probe computes $\Delta$ (Section 18), gives $D$ and so $T_\mathrm{pass}$ directly. The
 check compares it with the $D$ the engine reports and with Eq. (83); the difference shows whether the capture packet's fill is in $T_x$ or not
-(Section 30.1). The interface note gets the source's settings, its events and the gateway's messages when the user has
-decided Table 60.
+(Section 30.1).
+
+### 30.7 The pass-through as built
+
+The pass-through was built as Table 60 decided, with the control outputs; the interface note gives its contract
+(interfaces.md, Section 23). Two choices were made while building it. The ramps at missing frames last
+$R = \min(T_m f_s, \text{the generator's ramp})$, because the render thread can see a gap ahead only as far as the
+frames beyond its block have arrived, which on average is the margin; a gap marked in the ring is then ramped on both
+sides, and only a late capture thread, whose frames cannot be seen before they come, gives a step at its start. And the
+drift that shows two clocks is taken from the smallest headroom of each second against that of the first second, not
+from single blocks: with timer-driven streams the headroom jumps by a packet from block to block (2 to 13 ms in the
+exclusive timer-driven runs below), which a comparison of single blocks took for a drift of 6 ms in the first live run.
+
+The offline checks (`engine_diagnostics/pass_checks.cpp`) passed: the output equals the gain times the input $L$ frames
+earlier to the bit, gaps and breaks are silent with raised-cosine ramps and one event at the right index, a late capture
+counts the frames not written, a drift of 208 ppm gives one event, and jitter on one clock (packets of half and one
+and a half blocks in turn) gives none.
+
+The live check (`frontend/checks/passthrough_live_check.py`) ran on this computer's built-in microphone and loudspeaker
+at 48 kHz, playing input 1 at $-20$ dB on both outputs, with the margin of 2 ms. In every run the state reached
+"playing" 1.0 s after the source started, no frame was missing, the drift stayed 0, and over 1.8 s the output ring
+equalled the gain times the input ring $L$ frames earlier with no frame different. Table 61 gives the latencies, with
+$\Delta$ from a noise burst of 0.6 s at $-20$ dBFS and $T_q$ and $T_x$ measured in the same run.
+
+*Table 61. The pass-through on the built-in microphone and loudspeaker: the offset, the latency $D/f_s$ from input jack
+to output jack (Eq. 84; through the room, so $\Delta$ includes the 0.15 ms of air), the queue and the latency beyond the
+time stamps measured in the same run, and the rest, $D/f_s - (T_q + T_x)$.*
+
+| Streams | Run | $L$ (frames) | $D/f_s$ (ms) | $T_q$ (ms) | $T_x$ (ms) | Rest (ms) |
+|---|---|---|---|---|---|---|
+| Shared, the engine's period 10 ms | 1 | 5856 | 149.9 | 124.5 | 5.8 | 19.5 |
+| Shared | 2 | 6336 | 146.9 | 124.3 | $-0.7$ | 23.3 |
+| Shared | 3 | 5856 | 148.8 | 124.4 | 5.9 | 18.6 |
+| Exclusive, timer-driven, buffer 53.3 ms | 1 | 7984 | 192.9 | 154.7 | 31.9 | 6.4 |
+| Exclusive, timer-driven, buffer 53.3 ms | 2 | 8032 | 193.0 | 154.6 | 32.5 | 5.9 |
+| Exclusive, event-driven, buffer 10 ms | 1 | 6171 | 134.6 | 103.7 | 25.0 | 5.9 |
+| Exclusive, event-driven, buffer 10 ms | 2 | 5646 | 137.6 | 103.7 | 26.0 | 7.9 |
+
+The rest is what Eq. (83) adds to $T_q + T_x$: the capture latency $L_c$, the wait for the render pass $T_r$ and the
+margin $T_m$, at their largest over the measuring second. In shared mode it is 18.6 to 23.3 ms, so $L_c + T_r$ is 16.6
+to 21.3 ms; the capture thread's poll (at most 2 ms) and the wait for a render pass (at most one period, 10 ms) give at
+most 12 ms, so at least 4.6 ms of the 10 ms in which a capture packet fills lies outside $T_x$ there, as Section 30.1
+supposed. In exclusive mode the rest is 5.9 to 6.4 ms timer-driven and 5.9 to 7.9 ms event-driven, so $L_c + T_r$ is
+3.9 to 5.9 ms, less than one device period; the packet's fill lies inside $T_x$ there, and Eq. (83) with a whole device
+period for $L_c$ is an upper bound. Which part of the fill the time stamps leave out therefore depends on the mode, and
+$D/f_s$, which the engine reports once $\Delta$ is measured, is the latency to rely on. On the best measured row of
+Table 27, exclusive event-driven with a 10 ms buffer, $T_q + T_x$ came out at 128.7 and 129.7 ms against the 129.5 ms of
+Table 27, and the pass-through's latency at 134.6 and 137.6 ms, 16 to 19 ms below the 153.5 ms that Eq. (83) gave in
+Table 58 with a whole period for the packet's fill and for the render pass.
+
+Exclusive event-driven mode first failed on this computer for a reason outside the pass-through: the input's first
+packets advanced their positions by 211 and 13 frames in 485 and 475 frames of time, the time rule of Section 4 dropped
+them, and with its reference shifted after the first of them it dropped every later packet as well, with the two apart
+by about 7 s and growing; the pass-through counted every frame as missing and reported the drift, as designed. With the
+rule's reference corrected (Section 4, a reference that is off) the input runs at 48 000 frames a second after two
+packets dropped and about 210 frames of zeros at its start, and the two rows above were measured. In this mode the
+microphone also delivers about 43 copies of a packet a second, 0.2 ms after it, which the repeat rule of Section 4
+drops without a gap. The timer-driven exclusive input with a buffer of 10.7 ms lost about 20 packets a second as gaps;
+with 53.3 ms it ran clean. The cable check of Section 30.6, which gives $D$ without the room, waits for the user's
+cabling.
 
 ## 31. A filter on each generator source
 
@@ -4465,9 +4540,9 @@ $$
 where $t[m]$ is the table and $T[k]$ its DFT. The response at the bins above $L/2$ is the complex conjugate of that
 below, so $t_H$ is real. The engine computes it in 64-bit with its FFT, which takes any length, the odd lengths of the
 maximum-length sequence included. A table played by phase (the harmonic, linear and cubic modes) has the harmonics
-$C_0 = T[0]/L$ and $C_k = 2T[k]/L$ for $1 \le k < L/2$ and is played by Eq. (88). Table 61 lists the path of each kind.
+$C_0 = T[0]/L$ and $C_k = 2T[k]/L$ for $1 \le k < L/2$ and is played by Eq. (88). Table 62 lists the path of each kind.
 
-*Table 61. How each source kind is filtered, where the work is done, and what makes the engine do it again.*
+*Table 62. How each source kind is filtered, where the work is done, and what makes the engine do it again.*
 
 | Kind | Path | Equation | Computed in | Computed again at |
 |---|---|---|---|---|
@@ -4539,7 +4614,7 @@ which it reaches within $n_\varepsilon$ frames. The FIR's delay (Section 31.6) s
 reference, so the impulse response deconvolved from it shows that delay as part of the filter's response, as an
 uncorrected run should.
 
-The FRA's runs measure the filter times the device in every method, as the user decided (Table 62). The stepped sine
+The FRA's runs measure the filter times the device in every method, as the user decided (Table 63). The stepped sine
 does so by itself: it demodulates against the tone's own, unfiltered phase. The swept and periodic methods deconvolve
 the recorded response by a reference, which without a recorded reference input used to be the output ring. With a
 filter on the FRA's slot, the ring holds the filtered excitation, so that reference divided the filter out. In a
@@ -4659,10 +4734,10 @@ continuous noise are refused. Drawing: `scripts_archive/fig_gen_filter.py`.*
 
 ### 31.8 Decisions and limits
 
-Table 62 lists the decisions with their cases. The user decided the design, the placement, the runs and the kinds. The
+Table 63 lists the decisions with their cases. The user decided the design, the placement, the runs and the kinds. The
 other rows are software settings built with the value marked "built"; they can be changed when the user wishes.
 
-*Table 62. The decisions and the limits of the filter on each generator source, with their cases.*
+*Table 63. The decisions and the limits of the filter on each generator source, with their cases.*
 
 | Decision or setting | Cases | Consequence |
 |---|---|---|

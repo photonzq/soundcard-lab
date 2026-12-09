@@ -131,6 +131,11 @@ int main() {
     F(ResultBuffer, trace_frames); F(ResultBuffer, cross_form); F(ResultBuffer, cross_a); F(ResultBuffer, cross_b);
     F(ResultBuffer, hop); F(ResultBuffer, equivalent_segments);
     end();
+    begin("PersistResultInfo", sizeof(PersistResultInfo));
+    F(PersistResultInfo, width); F(PersistResultInfo, height); F(PersistResultInfo, flags);
+    F(PersistResultInfo, generation); F(PersistResultInfo, records); F(PersistResultInfo, skipped);
+    F(PersistResultInfo, length); F(PersistResultInfo, fade); F(PersistResultInfo, tag); F(PersistResultInfo, dropped);
+    end();
     std::printf(",\n  \"constants\": {\"layout_version\": %u, \"directory_version\": %u, \"command_version\": %u, "
                 "\"max_streams\": %u, \"sample_type_float32\": %u, \"results_version\": %u, \"max_result_slots\": %u, "
                 "\"results_header_bytes\": %llu, \"result_buffer_header_bytes\": %llu}",
