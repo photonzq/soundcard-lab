@@ -604,9 +604,14 @@ Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`, `meters.h
    `aria-current="page"` and drawn as plain text.
 2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows beside it
    for 5 s.
-3. **Indicators** before it, shown only when they apply: "Output: …" while a tone, a source or a
-   frequency-response sweep plays (the state's `tone.on`, the sources' `on` or `playing`, and `fra_phase`
-   `aligning` or `measuring`); "Input clipping" and "Output clipping" in the error colour while the stream's
+3. **Indicators** before it. Right beside it, always shown, an icon of whether anything sends output, which the
+   user asked for: the speaker glyph of the Windows icon font (U+E767) in the success colour while a tone, a source
+   or a frequency-response sweep plays (the state's `tone.on` and `tones[k].on`, the sources' `on` or `playing`, and
+   `fra_phase` `aligning` or `measuring`); the mute glyph (U+E74F) in the text colour while the output stream is open
+   and nothing plays; the mute glyph in the disabled text colour without an output stream or a connection to the
+   gateway. Its tooltip, also its accessible name, says which: "Sending output: tone 1, 2 sources, FRA" (the tones by
+   their numbers on the generator page), "Output open; nothing is sending", "No output stream" or "No connection to
+   the gateway". Shown only when they apply: "Input clipping" and "Output clipping" in the error colour while the stream's
    `clipped_samples` count has risen within the last 5 s, so that a short overload is still seen, with the count
    since the stream opened in the tooltip. A falling count (a reopened stream) is not a rise.
 4. **Its own connection.** `header.js` opens a WebSocket of its own and sends `views` with `scope`, `spectrum` and
@@ -1051,7 +1056,9 @@ panels show settings, values and messages and a description is read only when wa
 4. **Code.** An icon is `<button type="button" class="info" id="<bubble id>-i" data-info="<bubble id>">`, its bubble a
    `<span class="info-pop" popover="manual">` (a span, so that it can sit inside a paragraph, a heading or a summary).
    `header.js`, which every page loads, gives the icons their behaviour. A page whose script writes a bubble's text
-   hides the icon while there is none (`<bubble id>-i`). `frontend/checks/info_icons_check.js` checks the markup of
+   hides the icon while there is none (`<bubble id>-i`). A bubble may hold equations in MathML, which the browser
+   renders itself, with no library; such a bubble is a `<div>` beside the heading, with the classes `info-pop
+   info-math` (460 px wide at most, the block equations spaced). `frontend/checks/info_icons_check.js` checks the markup of
    every page and the behaviour.
 
 ## 10. Results computed by the engine: the results mapping
@@ -1323,7 +1330,29 @@ and keeps the preceding completed result.
 
 The `fra` slot of kind 3 stores six float32 rows: frequency (Hz), gain (dB), wrapped phase (degrees), H2 gain,
 H2 phase and coherence. In two-channel mode the first gain and phase are H1. A missing value is NaN in the mapping
-and `null` in the JSON. `FraResultInfo` at buffer byte 152 holds the run ID, level, settle, actual dwell, pilot
+and `null` in the JSON.
+
+The coherence is the magnitude-squared coherence of the stepped sine with two inputs (`fra_stepped_pair` in
+`engine/src/fra.cpp`). At each test frequency $f$ the step's measuring window is cut into $M = 4$ equal segments; in
+segment $m$ each input is fitted, with Hann weights, to $A \sin(\varphi(n) + \theta)$ with $\varphi$ the exact phase
+of the test tone, giving the complex amplitudes $X_m = A_{x,m} e^{i\theta_{x,m}}$ of the reference input and $Y_m$ of
+the response input. From
+
+$$
+G_{xx} = \sum_{m=1}^{M} |X_m|^2, \qquad G_{yy} = \sum_{m=1}^{M} |Y_m|^2, \qquad G_{xy} = \sum_{m=1}^{M} X_m^* Y_m
+$$
+
+the result holds
+
+$$
+\gamma^2(f) = \frac{|G_{xy}|^2}{G_{xx}\,G_{yy}} = \frac{H_1}{H_2}, \qquad H_1 = \frac{G_{xy}}{G_{xx}}, \qquad
+H_2 = \frac{G_{yy}}{G_{xy}^*},
+$$
+
+between 0 and 1, and 1 when $Y_m = H X_m$ in every segment. With $M = 4$ the estimate is biased upwards: two unrelated
+signals give $\gamma^2 \approx 1/M = 0.25$ on average. The impedance page's $\gamma^2$ is the same quantity, with input
+U1 as the reference and U2 as the response. Both pages give this definition, with the equations, in an information
+bubble (the FRA page's Coherence panel, the impedance page's table at the cursor). `FraResultInfo` at buffer byte 152 holds the run ID, level, settle, actual dwell, pilot
 offset, channel selections and normalization flag. The gateway sends `fra_status` and `fra_result` messages only
 to sockets subscribed to the `fra` view and replays the latest result to a new subscriber.
 

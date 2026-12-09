@@ -262,6 +262,10 @@ button.info {
     vertical-align: baseline;
 }
 
+/* A bubble with equations (MathML, the browser's own rendering): wider, with the block equations spaced. */
+.info-pop.info-math { max-width: 460px; }
+.info-math math[display="block"] { margin: 6px 0; font-size: 14px; }
+
 .info-pop {
     position: fixed;
     inset: auto;
@@ -388,6 +392,16 @@ a {
 .page-links a[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: none; }
 .header-end { margin-left: auto; display: flex; align-items: baseline; gap: 12px; }
 .clip-badge { font-weight: 600; }
+/* The output indicator beside Stop output (interfaces.md, Section 8.3): a speaker glyph of the Windows icon font, in
+   the success colour while anything sends output (status-ok), the text colour while the output is open and silent,
+   and the disabled text colour without an output stream or a gateway. */
+.output-icon {
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-size: 16px;
+    line-height: 20px;
+    cursor: default;
+}
+.output-icon.output-none { color: var(--text-disabled); }
 
 /* The generator page: the block diagram beside the preview of the output. */
 main.generator > .diagram-panel {

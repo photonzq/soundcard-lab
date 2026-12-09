@@ -33,7 +33,7 @@ for (const page of fs.readdirSync(WEB).filter(f => f.endsWith(".html")).sort()) 
         const pop = new RegExp(`<(\\w+)\\b([^>]*\\bid="${a["data-info"]}"[^>]*)>([^<]*)<`).exec(html);
         const pa = pop ? attrs(pop[2]) : {};
         check(`${a.id}: its bubble ${a["data-info"]} exists, of class info-pop, popover manual (1 yes)`,
-              pop && pa.class === "info-pop" && pa.popover === "manual" ? 1 : 0, 1, 0);
+              pop && String(pa.class).split(" ").includes("info-pop") && pa.popover === "manual" ? 1 : 0, 1, 0);
         check(`${a.id}: id is the bubble's id with -i (1 yes)`, a.id === `${a["data-info"]}-i` ? 1 : 0, 1, 0);
         // a bubble that is empty in the page is written by the script, and its icon starts hidden
         if (pop && !pop[3].trim()) check(`${a.id}: empty bubble, icon hidden at first (1 yes)`, a.hidden ? 1 : 0, 1, 0);

@@ -72,6 +72,18 @@
         badge.hidden = now - c.at > HOLD_MS;
         badge.title = `${n} clipped samples since the ${dir} stream opened or its counters were reset`;
     }
+    // The output indicator beside Stop output: the speaker glyph (U+E767) in the success colour while anything sends
+    // output; the mute glyph (U+E74F) while the output is open and silent, and greyed without an output stream or a
+    // connection to the gateway. The tooltip says which.
+    function outputIcon(kind, text) {
+        const out = $("hdr-output");
+        const glyph = kind === "sending" ? "\uE767" : "\uE74F";
+        if (out.textContent !== glyph) out.textContent = glyph;
+        out.className = "output-icon" + (kind === "sending" ? " status-ok" : kind === "none" ? " output-none" : "");
+        out.title = text;
+        out.setAttribute("aria-label", text);
+        out.hidden = false;  // always shown
+    }
     let lastState = null, lastRequestMessage = "";
     function show(m) {
         lastState = m;
@@ -81,14 +93,15 @@
             say(m.request_message, false);
         }
         const now = Date.now();
-        const parts = [];
-        if (m.tone && m.tone.on) parts.push("tone");
+        const parts = [];  // what sends output: the tones by their numbers on the generator page, sources, the FRA
+        if (m.tone && m.tone.on) parts.push("tone 1");
+        (m.tones || []).forEach((t, k) => { if (t && t.on) parts.push(`tone ${k + 2}`); });
         const sources = (m.sources || []).filter(s => s.on || s.playing).length;
         if (sources) parts.push(sources === 1 ? "1 source" : `${sources} sources`);
         if (m.fra_phase === "aligning" || m.fra_phase === "measuring") parts.push("FRA");
-        const out = $("hdr-output");
-        out.hidden = parts.length === 0;
-        out.textContent = "Output: " + parts.join(", ");
+        if (parts.length) outputIcon("sending", "Sending output: " + parts.join(", "));
+        else if (m.output) outputIcon("silent", "Output open; nothing is sending");
+        else outputIcon("none", "No output stream");
         clipBadge("input", m.input, $("hdr-clip-in"), now);
         clipBadge("output", m.output, $("hdr-clip-out"), now);
     }
@@ -103,7 +116,8 @@
             if (m.type === "state") show(m);
         };
         ws.onclose = () => {
-            for (const id of ["hdr-output", "hdr-clip-in", "hdr-clip-out"]) $(id).hidden = true;
+            for (const id of ["hdr-clip-in", "hdr-clip-out"]) $(id).hidden = true;
+            outputIcon("none", "No connection to the gateway");
             lastState = null;
             setTimeout(connect, 2000);
         };

@@ -19,8 +19,10 @@ finished recordings are listed further down the same page, in its data folder.
 
 The settings are these:
 
-- **Streams**: the input, the output (the frames the engine hands to the sound card), or both. Each stream is recorded
-  with all its channels.
+- **Streams**: the input, the output (the frames the engine hands to the sound card), or both; or the filtered input
+  (the input after the input filter set on the Filters page), alone, with the output, or beside the unfiltered input.
+  Each stream is recorded with all its channels. Filtered frame $n$ is input frame $n$ after the filter, so the two
+  share their indices and time stamps, and a recording of both shows exactly what the filter did.
 - **Length**: "Until stopped", or "A set time" with the length in seconds.
 - **Size limit**: "None", or "Stop at a size" with the size in GB of $10^9$ bytes. The gateway turns the size into a
   length and the recording ends `complete` when it is reached (Section 3).
@@ -65,7 +67,7 @@ python frontend/recorder/record.py --streams input,output --seconds 10 --pre 2
 
 | Option | Meaning | Default |
 |---|---|---|
-| `--streams` | `input`, `output`, or both as `input,output` | `input` |
+| `--streams` | `input`, `output`, `filtered` (the input after the input filter), or several separated by commas, such as `input,output` or `input,filtered` | `input` |
 | `--seconds T` | Length; without it the recording runs until it is stopped | until stopped |
 | `--pre S` | Seconds before now to start from, limited as Section 3 explains | 0 |
 | `--dir DIR` | Folder of the files | `soundcard-recordings` in the home folder |
@@ -143,9 +145,9 @@ a whole.
 
 | File | Content |
 |---|---|
-| `NAME_input.f32`, `NAME_output.f32` | The frames as interleaved 32-bit floats, little-endian, full scale = 1. Frame $k$ of the file is engine index $n_0 + k$, with $n_0$ the sidecar's `first_index`. There is no header. |
-| `NAME_input.blocks`, `NAME_output.blocks` | The stream's block records whose frames overlap the recording, 32 bytes each (Table 4) |
-| `NAME_input.json`, `NAME_output.json` | The sidecar (Table 3) |
+| `NAME_input.f32`, `NAME_output.f32`, `NAME_filtered.f32` | The frames as interleaved 32-bit floats, little-endian, full scale = 1. Frame $k$ of the file is engine index $n_0 + k$, with $n_0$ the sidecar's `first_index`. There is no header. |
+| `NAME_input.blocks`, `NAME_output.blocks`, `NAME_filtered.blocks` | The stream's block records whose frames overlap the recording, 32 bytes each (Table 4) |
+| `NAME_input.json`, `NAME_output.json`, `NAME_filtered.json` | The sidecar (Table 3) |
 | `NAME.status.json` | The recorder's last status: per stream the frames written, the next index, the frames missed, the queue and how it ended |
 | `NAME.log` | What the recorder printed, when the page started it |
 | `NAME_input.wav`, `NAME_input.h5` (and the same for the output) | The exports of Section 9, when they have been made; an HDF5 export is named `.h5.tmp` until it is complete |
@@ -160,7 +162,7 @@ second when it ends (`phase` = `ended`).*
 |---|---|
 | `phase` | `recording` while the recording runs, `ended` once it has ended |
 | `started_utc` | Start in UTC, ISO 8601 |
-| `stream` | `slot`, `direction` (`input` or `output`), `device` (its name), `share_mode`, `wait_mode`, `session`, `generation`, `stream_mapping`, `pre_seconds` |
+| `stream` | `slot`, `direction` (`input` or `output`; `input` for the filtered input too), `device` (its name), `share_mode`, `wait_mode`, `session`, `generation`, `stream_mapping`, `pre_seconds`, and `filtered` (true) for the filtered input |
 | `sample_rate`, `channels`, `sample_format` | The format of the `.f32` file |
 | `first_index` | Engine index of the file's first frame |
 | `stop_index` | Engine index after the last frame for a recording of set length, otherwise null |
@@ -196,6 +198,7 @@ the engine's shared memory.*
 | 6 | 64 | `POSITION_CORRECTED` | A small error of the device position was taken as jitter |
 | 7 | 128 | `REPEAT_DROPPED` | A repeated packet was dropped; the record covers no frames |
 | 8 | 256 | `TIME_MISMATCH` | A packet whose time stamps cannot support its position was dropped; the record covers no frames |
+| 9 | 512 | `FILTER_BREAK` | Filtered input only: the input filter changed at this record, or has settled after a change (its slowest pole decayed by 80 dB); processing that must not mix the old and the new filter starts again here |
 
 ## 5. Reading a recording in Python
 
