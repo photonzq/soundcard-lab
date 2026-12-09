@@ -3886,8 +3886,8 @@ reaches.
 Each input channel has one curve $C(f)$, the product of the interface's response and, on a microphone channel, the
 microphone's. The interface's comes from a loopback measurement with the FRA, an output looped to the input as REW
 does it [M6, calsoundcard.html], from a CSV, or from the datasheet's flatness, taken as no correction. A loopback
-measures the output and the input together, so the curve is either given to the input, with the output taken as flat to
-its datasheet, or kept as a correction of the pair, applied only to single-channel FRA results (Section 29.7). A
+measures the output and the input together; as the user decided, the curve is given to the input, with the output
+taken as flat to its datasheet, so that it corrects every reading of that input. A
 microphone's comes from its correction file, which lists the microphone's own response to be removed, frequency in
 Hz, gain in dB and optionally phase in degrees, usually 0 dB at 1 kHz [M6, calfiles.html]. The compensation divides
 the signal by the curve normalised at the calibration frequency,
@@ -3898,8 +3898,8 @@ $$
 
 so that the factors of Section 29.2 and the offsets of Section 29.3, measured at $f_\mathrm{cal}$, stay valid.
 
-The proposed placement (Figure 59) puts the compensation ahead of the filtered ring of Section 27, before the input
-filter, so that the scope, the spectrum, the spectrogram and the meters read compensated frames. The FRA and the
+The placement (Figure 59) puts the compensation ahead of the filtered ring of Section 27, before the input filter,
+which follows from the IIR equaliser chosen below running in the input filter's own stage, so that the scope, the spectrum, the spectrogram and the meters read compensated frames. The FRA and the
 lock-in read the raw ring and divide their results by $C_n$ at their own frequencies, as the lock-in on the filtered
 ring divides $X + iY$ by the filter's response (Table 51). The recorder keeps the raw frames, so a curve found later
 can still be applied to a recording. The limited placement (Figure 60) corrects only the spectra and the FRA after
@@ -3936,9 +3936,11 @@ least squares may stop short of the tolerance, so the gateway shows the equalise
 before it loads the biquads. Minimum phase, in either way, corrects the phase of a minimum-phase response along with
 its magnitude. A curve whose file gives a phase can instead be used as measured, which only the FIR can do, since such
 a phase is in general not minimum phase. The user chose the IIR equaliser, so the compensation is minimum phase
-and a file's phase is not used. Beyond the curve's own range,
-and where it would boost by more than a limit, the compensation needs a rule, since boosting where the interface or
-the microphone has rolled off raises noise (Section 29.7).
+and a file's phase is not used. Beyond a curve's own range the
+user chooses, for each curve, between tapering the correction to 0 dB, which leaves the band without data
+uncorrected, and holding its band-edge value, which keeps the correction continuous but can boost noise where nothing
+was measured. A limit on the boost is optional: off unless the user sets it, it caps the gain the equaliser may add
+where the interface or the microphone has rolled off, since the noise there rises by the same amount.
 
 ![Figure 59](figures/framework_comp_stage.png)
 
@@ -4011,15 +4013,15 @@ compensation's slot and commands) and the gateway's messages once Table 56 is se
 |---|---|---|
 | How the engine realises the compensation | A minimum-phase FIR by partitioned convolution | Follows any curve within $f_s/N$, and can use a file's own phase; new engine code; the filtered ring lags by one block (Eq. 81) |
 | | An IIR equaliser filter: peaking and shelving biquads whose settings the gateway chooses by least squares, run in the input filter's 64-bit stage. Decided | No new engine code, no lag, nine operations per biquad and frame at any resolution; minimum phase; its remaining error shown, since a curve with fine ripple needs many biquads or misses the tolerance |
-| Where it acts | Ahead of the filtered ring, raw readers corrected at their frequencies (Figure 59, suggested) | Scope, meters, spectra, FRA and lock-in agree; the recorder stays raw |
-| | Spectra and FRA results only (Figure 60) | Simpler; the scope, meters and recordings uncorrected |
+| Where it acts | Ahead of the filtered ring, raw readers corrected at their frequencies (Figure 59). Follows from the IIR equaliser in the input filter's stage | Scope, meters, spectra, FRA and lock-in agree; the recorder stays raw |
+| | Spectra and FRA results only (Figure 60) | Not available with the IIR equaliser, which filters the samples |
 | Phase | Minimum phase from the magnitude. Decided, with the IIR equaliser | Corrects minimum-phase responses in phase too |
 | | The file's phase when it has one | Needs the FIR; not available with the IIR equaliser |
-| Outside the curve's range and above a boost limit | Hold the band-edge value; or taper to 0 dB; with a boost limit (a number of dB) | Each bounds the noise raised where the response has rolled off |
-| A loopback curve | Given to the input, the output taken as flat to its datasheet | Corrects every reading of that input |
+| Outside the curve's range and above a boost limit | Decided: both rules offered for each curve, taper to 0 dB or hold the band-edge value; a boost limit optional, off unless set, its value in dB | Taper leaves the band without data uncorrected; hold keeps the correction continuous but can boost noise where nothing was measured; a limit bounds the noise raised where the response has rolled off |
+| A loopback curve | Given to the input, the output taken as flat to its datasheet. Decided | Corrects every reading of that input |
 | | Kept for the output and input pair | Applied to single-channel FRA results only, as REW does |
 | The calibration frequency and level | 1 kHz (suggested), or another; the level for the DMM's best range | Sets $u_\mathrm{DMM}$ and where the curves are normalised (Eq. 80) |
-| Where the procedures live | A Calibration page, a ninth link in every header (suggested) | One place for the DMM, calibrator, loopback and CSV steps |
+| Where the procedures live | A Calibration page, a ninth link in every header. Decided | One place for the DMM, calibrator, loopback and CSV steps |
 | | Panels on the existing pages | No new page; the steps spread over several pages |
 | Units shown by default | Physical units wherever a calibration exists | Readings change units when a calibration is loaded |
 | | Full-scale units until a page asks for physical ones | Nothing changes until asked |
