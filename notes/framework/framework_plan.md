@@ -3935,7 +3935,8 @@ microphone's or an interface's roll-off, needs a handful of biquads, a curve wit
 least squares may stop short of the tolerance, so the gateway shows the equaliser's remaining error against the target
 before it loads the biquads. Minimum phase, in either way, corrects the phase of a minimum-phase response along with
 its magnitude. A curve whose file gives a phase can instead be used as measured, which only the FIR can do, since such
-a phase is in general not minimum phase (Section 29.7). Beyond the curve's own range,
+a phase is in general not minimum phase. The user chose the IIR equaliser, so the compensation is minimum phase
+and a file's phase is not used. Beyond the curve's own range,
 and where it would boost by more than a limit, the compensation needs a rule, since boosting where the interface or
 the microphone has rolled off raises noise (Section 29.7).
 
@@ -4008,12 +4009,12 @@ compensation's slot and commands) and the gateway's messages once Table 56 is se
 
 | Decision | Cases | Consequence |
 |---|---|---|
-| How the engine realises the compensation | A minimum-phase FIR by partitioned convolution (suggested) | Follows any curve within $f_s/N$, and can use a file's own phase; new engine code; the filtered ring lags by one block (Eq. 81) |
-| | An IIR equaliser filter: peaking and shelving biquads whose settings the gateway chooses by least squares, run in the input filter's 64-bit stage | No new engine code, no lag, nine operations per biquad and frame at any resolution; minimum phase; its remaining error shown, since a curve with fine ripple needs many biquads or misses the tolerance |
+| How the engine realises the compensation | A minimum-phase FIR by partitioned convolution | Follows any curve within $f_s/N$, and can use a file's own phase; new engine code; the filtered ring lags by one block (Eq. 81) |
+| | An IIR equaliser filter: peaking and shelving biquads whose settings the gateway chooses by least squares, run in the input filter's 64-bit stage. Decided | No new engine code, no lag, nine operations per biquad and frame at any resolution; minimum phase; its remaining error shown, since a curve with fine ripple needs many biquads or misses the tolerance |
 | Where it acts | Ahead of the filtered ring, raw readers corrected at their frequencies (Figure 59, suggested) | Scope, meters, spectra, FRA and lock-in agree; the recorder stays raw |
 | | Spectra and FRA results only (Figure 60) | Simpler; the scope, meters and recordings uncorrected |
-| Phase | Minimum phase from the magnitude | Corrects minimum-phase responses in phase too |
-| | The file's phase when it has one | As measured; a delay in the file must be removed first |
+| Phase | Minimum phase from the magnitude. Decided, with the IIR equaliser | Corrects minimum-phase responses in phase too |
+| | The file's phase when it has one | Needs the FIR; not available with the IIR equaliser |
 | Outside the curve's range and above a boost limit | Hold the band-edge value; or taper to 0 dB; with a boost limit (a number of dB) | Each bounds the noise raised where the response has rolled off |
 | A loopback curve | Given to the input, the output taken as flat to its datasheet | Corrects every reading of that input |
 | | Kept for the output and input pair | Applied to single-channel FRA results only, as REW does |
