@@ -2211,12 +2211,13 @@ These codes extend the table of Section 5. The target is the capture stream slot
 The engine creates the filtered stream mapping when it opens an input, under a fresh name like the lock-in stream's
 (Section 16.2), with the layout of Section 2: the capture stream's `sample_rate`, `channels` and ring capacity, and
 interleaved 32-bit float samples. Filtered frame $n$ is capture frame $n$ after the filter, so the indices, the offset
-$\Delta$ between output and input and every result's `first_index` mean the same in both. The capture thread writes
-each packet's filtered frames right after ingest has written the raw ones. The block records repeat the capture
-stream's, and one more, marked `SESSION_START`, opens each change of the filter (code 90 or 91). With both sides off
-on every channel the ring holds a copy of the raw frames. Readers use the same reader as for a capture stream, and
-the recorder can record it like one. The state record gains the field `filtered_mapping`, the name, which raises the
-layout version.
+$\Delta$ between output and input and every result's `first_index` mean the same in both. The capture thread writes each
+packet's filtered frames right after ingest has written the raw ones. The block records repeat the capture stream's, and
+one more, marked `SESSION_START`, opens each change of the filter (code 90 or 91). With both sides off on every channel
+the ring holds a copy of the raw frames. Readers use the same reader as for a capture stream, and the recorder can
+record it like one. The lock-in, its PLL, the fast demodulators and the controller read the capture stream, never this
+one (plan, Section 27.6). The state record gains the field `filtered_mapping`, the name, which raises the layout
+version.
 
 ### 20.3 The filter slot
 
@@ -2255,9 +2256,10 @@ live readers saw.
 list of input channels, or absent for every channel); codes 90 and 91. A page sends `preview` at most ten times a
 second while a cursor is dragged.
 
-**Gateway to page**: the state message's field `filter`, from the filter slot: per channel `applied` and `preview`
-(the settings and the sections), `start_index`, `settled_index`, `enbw_hz`, `settle_s`, `generation`, and
-`message`, the engine's reply to the last request. The page computes the response from the sections itself.
+**Gateway to page**: the state message's field `filter`, from the filter slot: per channel `applied` and `preview` (the
+settings and the sections), `start_index`, `settled_index`, `enbw_hz`, `settle_s`, `generation`, and `message`, the
+engine's reply to the last request. The page computes the frequency response and the impulse and step responses from the
+sections itself.
 
 **The page** is `/filters`, served from `frontend/web/filters.html` and `filters.js`, with the shared header
 (Section 8.3). The main page's Input panel gains a button "Filters…" that opens it in the window named

@@ -56,6 +56,23 @@ saved framework_filter_page
   fc=0.1: 32-bit 8.35e+03, 64-bit 1.56e-05
   fc=1: 32-bit 83.5, 64-bit 1.56e-07
   fc=100: 32-bit 0.00835, 64-bit 1.56e-11
+== step overshoot of low-passes (%): analog, and by the bilinear transform at corner/rate
+   20k@48k 20k@96k 20k@192k 5k@96k 2k@96k
+  butter n=2: analog 4.32; 18.59 7.06 5.16 4.51 4.35
+  butter n=4: analog 10.83; 18.02 14.63 12.26 11.06 10.88
+  butter n=8: analog 16.34; 20.86 19.85 17.37 16.60 16.39
+  bessel n=2: analog 0.43; 16.64 4.77 0.75 0.50 0.44
+  bessel n=4: analog 0.84; 18.57 9.37 2.27 1.15 0.88
+  bessel n=8: analog 0.34; 13.95 11.73 3.80 1.12 0.45
+== the example of the Bode figure (96 kHz): impulse peak, low-pass rise and overshoot, high-pass undershoot
+  butter: impulse peak 0.391 at 41.7 us; low-pass rise 10-90 % 31.2 us, overshoot 19.9 %; high-pass step undershoot -35.0 % at 10.5 ms; largest |h| after 1 ms 2.90e-03
+  bessel: impulse peak 0.419 at 31.2 us; low-pass rise 10-90 % 20.8 us, overshoot 11.7 %; high-pass step undershoot -29.2 % at 13.6 ms; largest |h| after 1 ms 2.38e-03
+== a fourth-order 20 Hz Butterworth high-pass at a lock-in's reference (96 kHz)
+  25 Hz: gain -0.67 dB, phase 135.9 deg, group delay 19.34 ms
+  30 Hz: gain -0.17 dB, phase 108.3 deg, group delay 12.04 ms
+  50 Hz: gain -0.00 dB, phase 61.4 deg, group delay 3.59 ms
+  100 Hz: gain -0.00 dB, phase 30.1 deg, group delay 0.85 ms
+  1000 Hz: gain 0.00 dB, phase 3.0 deg, group delay 0.01 ms
 == the page sketch's readouts for the applied example (96 kHz)
    {'f': np.float64(999.1126931508643), 'db': -9.257543678911605e-14, 'deg': -9.525044293330666, 'tau': 4.3188696608987346e-05, 'enbw': 20003.533344268715, 'settle': 0.1915253405027389}
 == the 3 Hz high-pass at 192 kHz with 32-bit coefficients (Figure: precision, panel b)
@@ -64,5 +81,5 @@ saved framework_filter_page
   3.441e-08 (-149.3 dB)
 == cost: biquad updates per second for 8 sections, 2 channels at 192 kHz
   3.072e+06 per second
-  scipy.signal.sosfilt (64-bit, direct form II transposed), 8 sections, 2 channels, 1 s at 192 kHz: best 6.32 ms, 2.06 ns per section update
+  scipy.signal.sosfilt (64-bit, direct form II transposed), 8 sections, 2 channels, 1 s at 192 kHz: best 5.81 ms, 1.89 ns per section update
 total problems: 0

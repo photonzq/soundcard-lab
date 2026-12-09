@@ -3022,8 +3022,9 @@ analyser therefore limits the band of its input before it measures: the Audio Pr
 low-pass "bandwidth limiting filters" ahead of its level and THD+N readings, with the weighting filters cascaded after
 them [D1, pp. 49–50]. The user asked for the same in this program: a digital filter in the engine, applied before the
 measurements; a page of its own, opened by one button on the main page and laid out like the filter wizards of
-commercial instruments; a low-pass and a high-pass; and a plot of the response with the magnitude on log-log axes and
-the phase. This section plans it. Nothing is built until the user has settled the decisions of Section 27.10.
+commercial instruments; a low-pass and a high-pass; a plot of the response with the magnitude on log-log axes, the
+phase and the impulse response; and the lock-in left out of the filter, since it is narrow-band and must respond
+quickly. This section plans it. Nothing is built until the user has settled the decisions of Section 27.10.
 
 Three kinds of filter act on an input, and the page names them apart. The interface's analog circuits are hardware:
 the Scarlett 2i2's input, for example, is ac-coupled with an equivalent corner of about 3 Hz (Table 46). The
@@ -3067,9 +3068,9 @@ available. The lock-in stream (Section 22) is already such a derived mapping, so
 ![Figure 50](figures/framework_filter_stream.png)
 
 *Figure 49. Proposed: the capture thread filters each packet after ingest and writes a filtered ring beside the raw
-ring, with the same indices and breaks. The scope, the spectrum and the meters read the filtered ring; the recorder,
-the FRA, the lock-in and the feedback read the raw ring unless the user chooses otherwise (Section 27.6). The Filters
-page sends the settings through the gateway and plots the coefficients the engine realised. Drawing:
+ring, with the same indices and breaks. The scope, the spectrum and the meters read the filtered ring; the lock-in and
+the feedback always read the raw ring, and the recorder and the FRA do unless the user chooses otherwise (Section 27.6).
+The Filters page sends the settings through the gateway and plots the coefficients the engine realised. Drawing:
 `scripts_archive/fig_input_filter.py`.*
 
 The other two places are worse. Filtering inside ingest, before the ring is written (Figure 50), saves the second ring,
@@ -3101,8 +3102,9 @@ length of 10 s (`--ring-seconds`) holds $10 \times 192\,000 \times 2 \times 4$ b
 
 **Families.** Butterworth, with the flattest passband for its order and a monotonic response [D2, p. 13], is the
 default, and the one an analyser uses for its band limits [D1, p. 49]. Bessel keeps the group delay nearly constant in
-the passband, so a waveform keeps its shape [D2, p. 13] and a step overshoots little; it suits the scope. Its slope
-beyond the corner is gentler. Chebyshev and elliptic filters are steeper for the same order but have ripple; they are
+the passband, so a waveform keeps its shape [D2, p. 13] and a step overshoots little, which suits the scope; in the
+sampled filter this holds only for corners well below $f_s/4$ (the time responses below). Its slope beyond the corner
+is gentler. Chebyshev and elliptic filters are steeper for the same order but have ripple; they are
 needed only for a brick-wall low-pass like the AES17 filter, and are left for later (Section 27.10). Both families are
 designed with their corner $f_c$ at the −3 dB point, as the analyser defines its Butterworth corners [D1, p. 49]. For a
 Bessel filter this is SciPy's normalisation `mag` [D4], not the default, which places the midpoint of the phase at
@@ -3157,14 +3159,31 @@ unwrapped and referred to the passband (within ±180° at 1 kHz), so it starts a
 where four poles have each turned it by 90°, and falls through 0° in the passband. The Bessel filters are gentler
 beyond their corners. The low-pass alone delays the passband by 21.6 µs as a Bessel filter and by 34.8 µs as a
 Butterworth filter; the Butterworth delay rises to 99 µs at the corner, the Bessel delay to 71 µs only above it, at
-32 kHz. SciPy warns that a Bessel filter made by the bilinear transform keeps its phase only
-approximately, below about $f_s/4$ [D4]; at 96 kHz that is 24 kHz, above this low-pass corner.
+32 kHz. Panels (d) and (e) are the time responses that the page plots as well: the impulse response,
+which the low-pass dominates, and the step response, which on a logarithmic time axis shows the low-pass's rise and
+overshoot near 40 µs and the high-pass's decay, with its undershoot near 10 ms, on one axis.
+
+**The time responses, and what the bilinear transform does to a Bessel filter.** The impulse response is the output
+for an input of a single frame of value 1; the step response, its running sum, is the output for an input that steps
+from 0 to 1. In the example the Butterworth low-pass rises from 10 to 90 % in 31.2 µs and overshoots by 19.9 %; the
+high-pass then pulls the step back to zero, undershooting by 35.0 % at 10.5 ms (Figure 52 (e)). The high-pass's part
+of the impulse response is a slow tail of at most $2.9 \times 10^{-3}$ per frame after 1 ms, against a peak of 0.391,
+so the impulse response shows the low-pass and the step response shows the high-pass. The Bessel low-pass of the
+example overshoots by 11.7 %, where the analog eighth-order Bessel filter overshoots by 0.34 %. SciPy warns that a
+Bessel filter made by the bilinear transform keeps its phase only approximately, below about $f_s/4$ [D4], and the step
+shows how far below: at 96 kHz the eighth-order Bessel low-pass overshoots by 0.45 % with its corner at 2 kHz, by
+1.1 % at 5 kHz and by 11.7 % at 20 kHz, and at 192 kHz by 3.8 % at 20 kHz. The Butterworth low-pass of the same order
+overshoots by 16.4 %, 16.6 %, 19.9 % and 17.4 % in the same cases (analog: 16.3 %). A Bessel low-pass therefore keeps
+its advantage for corners below about $f_s/20$, and near the band edge of a 48 or 96 kHz stream it loses most of it.
+The page's step plot and its overshoot readout show the realised filter, not the prototype; a design that keeps the
+group delay flat in the sampled filter itself is a decision of Section 27.10.
 
 ![Figure 53](figures/framework_filter_bode.png)
 
 *Figure 52. An example of the Filters page's plot: a fourth-order high-pass at 20 Hz and an eighth-order low-pass at
 20 kHz, Butterworth and Bessel, sampled at 96 kHz. (a) Gain against log frequency, with a line at −3 dB. (b) Phase,
-unwrapped and referred to the passband. (c) Group delay. The dotted lines mark the corners. Drawing and numbers:
+unwrapped and referred to the passband. (c) Group delay. The dotted lines mark the corners. (d) Impulse response, one
+point per frame, multiplied by the sample rate. (e) Step response on a logarithmic time axis. Drawing and numbers:
 `scripts_archive/fig_input_filter.py`.*
 
 **The delay and the phase a reader sees.** Three numbers follow from the poles and go into the page's readouts. The
@@ -3294,21 +3313,39 @@ the transient in any case.
 
 The filter serves the readers that show or measure the signal itself. The readers that measure at one known
 frequency gain nothing from it, since their own filters are narrower, and would have to undo its phase. Table 51
-proposes a default for each reader; each default is open to the user's choice. A reader of the filtered ring is
+gives the ring each reader takes. For the lock-in this is decided: it bypasses the filter. The other rows are
+proposals, open to the user's choice. A reader of the filtered ring is
 marked as one wherever its result is shown.
 
-*Table 51. The ring each reader takes, as proposed.*
+*Table 51. The ring each reader takes: decided for the lock-in, proposed for the others.*
 
 | Reader | Ring | Why | What the filter does to its result |
 |---|---|---|---|
 | Scope, and the gateway's waveform measurements (interfaces, Section 18) | filtered | shows the band the user chose | a frequency in the passband is delayed by $\tau_\mathrm{d}$ (Eq. 59); the gateway reads the trace's frames from the ring the trace came from |
 | Spectrum and spectrogram | filtered | the floor outside the band falls away | the spectrum is shaped by $\lvert H\rvert^2$; a level read outside the passband is the level after the filter |
 | Meters (Section 23) | filtered | a level over a known band, as from an analyser's band limits [D1, p. 49] | the noise bandwidth of Eq. (61) sets the band of an rms noise reading; the A and C weightings follow the filter, as on the analyser [D1, p. 50] |
-| Lock-in | raw; filtered on request, with $X + jY$ divided by $H(f_\mathrm{ref})$ | its low-pass filters already reject everything away from $f_\mathrm{ref}$ | on the filtered ring, $X + jY$ is multiplied by $H(f_\mathrm{ref})$: the lead of Eq. (60) and the lag $-2\pi f_\mathrm{ref}\tau_\mathrm{d}$; the correction is exact, since $H$ is known |
+| Lock-in and its PLL | raw, always (decided) | narrow-band, and must respond quickly (below) | none |
 | Fast demodulators and the controller (Section 24) | raw | the filter's delay would add to the loop's | none |
 | FRA | raw; filtered on request, divided by $H(f)$ | its correlation at the stimulus frequency already rejects the rest | with two inputs and the same filter on both, $H$ cancels in their ratio; with one input against the output, the result is divided by $H(f)$ |
 | Offset between output and input (Section 24.5) | raw | the correlation of the two rings would otherwise include the group delay | none |
 | Recorder | raw; filtered on request | a recording keeps what the converter gave | none; each change of the filter goes into the event ring, so the same filter can be applied to the recording later |
+
+**The lock-in bypasses the filter.** The lock-in measures at one frequency through its own low-pass filters, whose
+noise bandwidth is $5/(64\tau)$ for four poles (Eq. 27), 7.8 Hz at $\tau = 10$ ms, about 2500 times narrower than the
+20 kHz band of Figure 52. The input filter cannot lower the noise within that bandwidth, since it scales the signal
+and the noise at $f_\mathrm{ref}$ alike, and it cannot extend the dynamic reserve, which the converter's full scale
+sets before any software filter acts. Rejection of a strong signal away from $f_\mathrm{ref}$ is better added in the
+lock-in's own filter, with up to four poles, than ahead of it. What the input filter would add is phase and delay near
+its corners, and a pause at each of its changes. The fourth-order 20 Hz high-pass of Figure 52 turns a 30 Hz
+reference by $+108°$, attenuates it by 0.17 dB and delays it by 12.0 ms (19.3 ms at 25 Hz); it turns a 100 Hz
+reference by $+30°$ with 0.85 ms of delay, and a 1 kHz one by $+3.0°$. A PLL that follows a moving reference would see
+this phase change with the frequency, and a feedback loop through the lock-in (Section 24) would carry the delay. A
+change of the filter would also break the filtered ring, restart the lock-in and leave it to wait for the settling
+time of Eq. (64): 0.19 s for this high-pass, 2.07 s for a second-order one at 1 Hz. The lock-in, its PLL, the fast
+demodulators and the controller therefore read the raw ring, and the lock-in page states that its input is not
+filtered. The FRA also measures at one frequency at a time when it steps a sine; Table 51 keeps it on the raw ring
+with the filtered ring on request, and whether it should bypass the filter as the lock-in does is a decision of
+Section 27.10.
 
 ### 27.7 The Filters page
 
@@ -3337,7 +3374,13 @@ always visible (the instrument switches between them [D2, p. 11]); the group del
 phase unwrapped and referred to the passband, or wrapped to ±180° on request. The frequency axis runs from 1 Hz, or a
 tenth of the high-pass corner if that is lower, to $f_s/2$. The page computes the response itself from the sections
 the engine published, at about 600 log-spaced frequencies, so the plot is the realised filter, not its prototype. A
-hover readout gives the frequency, gain, phase and group delay under the pointer.
+hover readout gives the frequency, gain, phase and group delay under the pointer. The impulse response and the step
+response are further plots on request (Figure 52 (d) and (e)). The page computes them by running the published
+sections on a single frame of value 1, in 64-bit floats, for the settling time of Eq. (64): at most 14.7 s, for a
+first-order high-pass at 0.1 Hz, that is 2.8 million frames at 192 kHz. The impulse response is drawn against linear
+time over the low-pass's ringing, multiplied by the sample rate so that its scale does not depend on the rate; the
+step response against logarithmic time from one frame to the settling time, so that the low-pass's rise and the
+high-pass's decay appear on one axis. With only the high-pass on, both span the settling time.
 
 **Preview and Apply.** Editing a setting or dragging a cursor asks the engine for a preview: it designs the filter,
 publishes its sections and leaves the running filter alone, at most ten times a second while a cursor moves. The
@@ -3346,7 +3389,8 @@ returns the settings to the applied ones, and All off switches both sides off. T
 preview differs from the applied filter, and that Apply starts every average again.
 
 **The readouts.** For the applied filter: the gain, phase and group delay at the cursor; the noise bandwidth (Eq. 61,
-computed from the realised response); and the settling time of Eq. (64). A setting outside the limits of Section 27.4
+computed from the realised response); the settling time of Eq. (64); and the step response's overshoot and its 10 to
+90 % rise time. A setting outside the limits of Section 27.4
 shows the engine's reason in their place.
 
 ### 27.8 The commands, the slot and the page's messages
@@ -3386,8 +3430,8 @@ Each is a plain check that prints the value, the reference, the error and the to
    (Figure 53 (a)).
 6. Cost: the capture thread's time per packet from the block log, with both filters at order 8, against the packet
    period.
-7. The page, in a headless browser: the plotted response at a few frequencies against the engine's sections, and the
-   preview, Apply, Revert and All off sequence.
+7. The page, in a headless browser: the plotted response at a few frequencies, and the impulse and step responses,
+   against the engine's sections run through SciPy's `sosfilt`; and the preview, Apply, Revert and All off sequence.
 
 ### 27.10 Decisions the user makes before the build
 
@@ -3396,7 +3440,7 @@ Each is a plain check that prints the value, the reference, the error and the to
 | Decision | Cases | Proposed here |
 |---|---|---|
 | Where the filter runs | A filtered ring beside the raw ring (Figure 49); inside ingest, with no raw ring (Figure 50) | The filtered ring |
-| Which readers take the filtered ring | Table 51 | Scope, spectrum, spectrogram, meters and the gateway's measurements; the lock-in, FRA, feedback, offset and recorder raw, the lock-in, FRA and recorder with a choice |
+| Which readers take the filtered ring | Table 51, where the lock-in is decided (raw); for the FRA also raw always, like the lock-in | Scope, spectrum, spectrogram, meters and the gateway's measurements; the FRA, offset and recorder raw, the FRA and recorder with a choice |
 | Families in the first build | Butterworth and Bessel; also Chebyshev I and elliptic, with a ripple setting and a gain cursor, for a brick-wall low-pass such as AES17's | Butterworth and Bessel |
 | Orders | 1 to 8; or even orders only, as the instrument of Table 50 | 1 to 8 |
 | Channels | One filter for all channels; or each channel its own | One for all by default, each its own on request |
@@ -3406,6 +3450,8 @@ Each is a plain check that prints the value, the reference, the error and the to
 | Highest low-pass corner | $0.40 f_s$, $0.45 f_s$ or $0.49 f_s$ | Open |
 | How the page is reached | The button in the Input panel only; or also a link in the header | Open |
 | Presets | The three of Section 27.7, others, or none | The three |
+| Time responses on the page | Impulse and step; impulse only | Impulse and step |
+| A Bessel low-pass near $f_s/4$ | The bilinear design, with its realised overshoot shown; or a design that keeps the group delay flat in the sampled filter | Open |
 
 The order of work, once these are settled: the filter stage, the filtered ring, the two commands and the slot in
 the engine, with checks 1 and 3 to 6; the readers' choice of ring; the gateway's messages; the Filters page and the

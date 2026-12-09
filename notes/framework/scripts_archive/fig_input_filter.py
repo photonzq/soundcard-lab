@@ -4,7 +4,8 @@
   framework_filter_ingest: the filter inside ingest, so that the ring holds filtered frames only (limited).
   framework_filter_reader: a filter inside each reader (rejected).
   framework_filter_bode: an example of what the Filters page plots: the audio band of 20 Hz to 20 kHz with
-      Butterworth and with Bessel filters at 96 kHz, magnitude, phase and group delay against log frequency.
+      Butterworth and with Bessel filters at 96 kHz, magnitude, phase and group delay against log frequency, and the
+      impulse response and the step response against time.
   framework_filter_precision: why the coefficients must be 64-bit: the relative pole error of a second-order
       high-pass against its corner with the coefficients rounded to 32-bit and to 64-bit float, and the response
       that 32-bit coefficients give at a low corner.
@@ -160,11 +161,25 @@ def example_filters(kind):
     return [design(kind, NHP_EX, HP_EX, FS_EX, "highpass"), design(kind, NLP_EX, LP_EX, FS_EX, "lowpass")]
 
 
+def time_responses(sos_list, fs, seconds):
+    """Impulse response h[n] and step response (its running sum) of the cascade, computed by running the sections
+    on a unit impulse, as the page would."""
+    x = np.zeros(int(round(seconds * fs)))
+    x[0] = 1.0
+    h = signal.sosfilt(np.vstack(sos_list), x)
+    t = np.arange(x.size) / fs
+    return t, h, np.cumsum(h)
+
+
 def bode_figure():
     plot_style()
     w, h, panel = 2.15, 2.3, 1.35
-    fig = plt.figure(figsize=(3 * w + panel, h), constrained_layout=True)
-    a1, a2, a3, notes = fig.subplots(1, 4, width_ratios=[w, w, w, panel])
+    fig = plt.figure(figsize=(3 * w + panel, 2 * h), constrained_layout=True)
+    gs = fig.add_gridspec(2, 4, width_ratios=[w, w, w, panel])
+    a1, a2, a3 = (fig.add_subplot(gs[0, k]) for k in range(3))
+    a4 = fig.add_subplot(gs[1, 0])
+    a5 = fig.add_subplot(gs[1, 1:3])
+    notes = fig.add_subplot(gs[:, 3])
     notes.axis("off")
     f = np.logspace(0, np.log10(FS_EX / 2) - 1e-3, 1200)
     styles = {"butter": (COLORS["primary"], "-", "Butterworth"), "bessel": (COLORS["warm_accent"], (0, (4, 2)),
@@ -175,6 +190,10 @@ def bode_figure():
         a1.plot(f, 20 * np.log10(np.abs(hh)), color=col, linestyle=ls, linewidth=1.5, label=name)
         a2.plot(f, phase_deg(hh, f), color=col, linestyle=ls, linewidth=1.5)
         a3.plot(f, 1e3 * group_delay(sos, f, FS_EX), color=col, linestyle=ls, linewidth=1.5)
+        t, hi, st = time_responses(sos, FS_EX, 1.0)
+        k = t <= 0.25e-3
+        a4.plot(1e3 * t[k], FS_EX / 1e3 * hi[k], color=col, linestyle=ls, linewidth=1.2, marker="o", markersize=2.5)
+        a5.plot(t[1:], st[1:], color=col, linestyle=ls, linewidth=1.5)
     for ax in (a1, a2, a3):
         ax.set_xscale("log")
         ax.set_xlim(1, FS_EX / 2)
@@ -191,11 +210,25 @@ def bode_figure():
     a3.set_ylim(1e-3, 100)
     a3.set_ylabel("Group delay (ms)")
     a3.set_title("(c) group delay", loc="left")
+    a4.axhline(0, color=COLORS["annotation"], linewidth=0.6)
+    a4.set_xlim(0, 0.25)
+    a4.set_xlabel("Time (ms)")
+    a4.set_ylabel("Impulse response (1/ms)")
+    a4.set_title("(d) impulse response", loc="left")
+    for yv in (0.0, 1.0):
+        a5.axhline(yv, color=COLORS["annotation"], linewidth=0.6)
+    a5.set_xscale("log")
+    a5.set_xlim(1e-5, 1.0)
+    a5.set_ylim(-0.45, 1.3)
+    a5.set_xlabel("Time (s)")
+    a5.set_ylabel("Step response")
+    a5.set_title("(e) step response", loc="left")
     hnd, lab = a1.get_legend_handles_labels()
     leg = notes.legend(hnd, lab, loc="upper left", bbox_to_anchor=(0.0, 1.0), borderaxespad=0.0, borderpad=0.0)
     notes.annotate("\n".join(["High-pass 20 Hz,", "fourth order;", "low-pass 20 kHz,", "eighth order;",
-                              "sampled at 96 kHz.", "Dotted lines: the", "corners. Line at",
-                              "-3 dB in (a)."]),
+                              "sampled at 96 kHz.", "(a)-(c) Dotted lines:", "the corners; line at",
+                              "-3 dB in (a).", "(d) One point per", "sample, times the", "sample rate.",
+                              "(e) Logarithmic time:", "the low-pass sets the", "rise, the high-pass", "the decay."]),
                    xy=(0.0, 0.0), xycoords=leg, xytext=(0, -10), textcoords="offset points", ha="left", va="top",
                    linespacing=1.5)
     fig.savefig(FIG / "framework_filter_bode.png", dpi=600)
@@ -365,7 +398,7 @@ def page_figure():
     px, pw = 2.55, W - 2.6
     box(px, 0.05, pw, top - 0.05)
     text(px + 0.08, top - 0.14, "Response", weight="bold")
-    text(px + pw - 0.08, top - 0.14, "[x] Phase   [ ] Group delay   [ ] Wrap phase", ha="right")
+    text(px + pw - 0.08, top - 0.14, "[x] Phase  [ ] Group delay  [ ] Impulse  [ ] Step", ha="right")
     sos_app = example_filters("butter")
     sos_pre = [design("butter", NHP_EX, 40.0, FS_EX, "highpass"), design("butter", NLP_EX, LP_EX, FS_EX, "lowpass")]
     f = np.logspace(0, np.log10(FS_EX / 2) - 1e-3, 800)
@@ -475,6 +508,38 @@ def report(fcs, out):
         d2 = (2 * np.pi * fc / FS_P) ** 2
         print(f"  fc={fc:g}: 32-bit {1.5 * np.finfo(np.float32).eps / 2 / d2:.3g}, "
               f"64-bit {1.5 * np.finfo(np.float64).eps / 2 / d2:.3g}")
+    print("== step overshoot of low-passes (%): analog, and by the bilinear transform at corner/rate")
+    cases = ((20000.0, 48000.0), (20000.0, 96000.0), (20000.0, 192000.0), (5000.0, 96000.0), (2000.0, 96000.0))
+    print("   " + " ".join(f"{fc / 1e3:g}k@{fsx / 1e3:g}k" for fc, fsx in cases))
+    for kind in ("butter", "bessel"):
+        for n in (2, 4, 8):
+            if kind == "butter":
+                ba = signal.butter(n, 1.0, analog=True)
+            else:
+                ba = signal.bessel(n, 1.0, analog=True, norm="mag")
+            _, ya = signal.step(ba, T=np.linspace(0, 60, 60000))
+            row = [(ya.max() - 1) * 100]
+            for fc, fsx in cases:
+                y = signal.sosfilt(design(kind, n, fc, fsx, "lowpass"), np.ones(int(fsx * 0.01) + 2000))
+                row.append((y.max() - 1) * 100)
+            print(f"  {kind} n={n}: analog {row[0]:.2f}; " + " ".join(f"{v:.2f}" for v in row[1:]))
+    print("== the example of the Bode figure (96 kHz): impulse peak, low-pass rise and overshoot, high-pass undershoot")
+    for kind in ("butter", "bessel"):
+        t, hi, st = time_responses(example_filters(kind), FS_EX, 1.0)
+        lp = signal.sosfilt(design(kind, NLP_EX, LP_EX, FS_EX, "lowpass"), np.ones(2000))
+        hp = signal.sosfilt(design(kind, NHP_EX, HP_EX, FS_EX, "highpass"), np.ones(int(FS_EX)))
+        r10, r90 = np.argmax(lp >= 0.1), np.argmax(lp >= 0.9)
+        print(f"  {kind}: impulse peak {hi.max():.3f} at {t[hi.argmax()] * 1e6:.1f} us; low-pass rise 10-90 % "
+              f"{(r90 - r10) / FS_EX * 1e6:.1f} us, overshoot {(lp.max() - 1) * 100:.1f} %; high-pass step "
+              f"undershoot {hp.min() * 100:.1f} % at {hp.argmin() / FS_EX * 1e3:.1f} ms; largest |h| after 1 ms "
+              f"{np.abs(hi[int(1e-3 * FS_EX):]).max():.2e}")
+    print("== a fourth-order 20 Hz Butterworth high-pass at a lock-in's reference (96 kHz)")
+    hp4 = [design("butter", 4, 20.0, FS_EX, "highpass")]
+    for fr in (25.0, 30.0, 50.0, 100.0, 1000.0):
+        hr = response(hp4, np.array([fr]), FS_EX)[0]
+        gd = group_delay(hp4, np.array([fr]), FS_EX)[0]
+        print(f"  {fr:g} Hz: gain {20 * np.log10(abs(hr)):.2f} dB, phase {np.degrees(np.angle(hr)):.1f} deg, "
+              f"group delay {gd * 1e3:.2f} ms")
     print("== the page sketch's readouts for the applied example (96 kHz)")
     print("  ", readouts(example_filters("butter"), 1000.0, FS_EX))
     print("== the 3 Hz high-pass at 192 kHz with 32-bit coefficients (Figure: precision, panel b)")
