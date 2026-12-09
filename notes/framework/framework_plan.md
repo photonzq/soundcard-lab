@@ -1358,7 +1358,7 @@ its own track.
 ![Figure 17](figures/framework_feature_parity.png)
 
 *Figure 17. The 67 features of 16 established programs and of HP's dynamic signal analysers, by area, with the state
-of each in this program as committed up to 0c5d719: built and offered to the user, present in the engine as code
+of each in this program as committed up to the loop margins and the level sweep of Section 28: built and offered to the user, present in the engine as code
 but not yet offered, or still to build. The columns are grouped as in the text: the four programs surveyed in full,
 five commercial or freeware programs, two hobby programs and one analyser application, four open-source programs,
 and one column for HP's six analysers from the 3561A to the 35670A, each row taking the best of them (Section 25).
@@ -1367,7 +1367,7 @@ with automatic resolution, curve fitting, the gain and phase margin, math on tra
 follow the documentation cited in Table 29 [M1–M20] and, for the analysers, their manuals, data sheets and
 catalogues [H1–H11]. Data: `scripts_archive/parity_data.py`; drawing: `scripts_archive/fig_parity_distortion.py`.*
 
-**Where the program stands.** Figure 17 shows the result. Of the 67 features, 34 are built and offered to the user.
+**Where the program stands.** Figure 17 shows the result. Of the 67 features, 39 are built and offered to the user.
 The main page gives the oscilloscope with its measurements on the trace and the frequency from its crossings, the
 averaged spectrum with fractional-octave bands, and the spectrogram. The generator page offers waveforms and noise,
 sweeps, multitones and periodic noise, maximum-length sequences and a tone locked to an FFT bin. The gateway's
@@ -1376,16 +1376,16 @@ intermodulation by the modulation and difference-frequency methods, multitone di
 crosstalk between channels (interface note, Section 18). The frequency-response page measures stepped-sine
 responses with distortion against frequency, and impulse responses from sweeps, periodic noise and maximum-length
 sequences, against a second channel with its coherence; it gates the impulse response, shows the phase, smooths the
-magnitude in fractional octaves, and exports CSV and WAV files. The recorder records the input and the output from
+magnitude in fractional octaves, and exports CSV and WAV files; it also reads a loop's gain and phase margins and the group delay off a response, and sweeps the test tone's level for distortion against level (Section 28). The Impedance page measures an impedance against a reference resistor, with the series and parallel component values (`frontend/scm_client/impedance.py`), and the Filters page sets a high-pass and a low-pass ahead of the measurements (Section 27). The recorder records the input and the output from
 the page, from up to the ring's length in the past, and exports WAV or RF64 files (interface note, Section 15.5).
 The Meters page gives the true-RMS voltmeter and the sound level meter (Section 23), and the lock-in's amplitude
 and phase against time demodulate a carrier in amplitude and in phase (Section 22). The capture's gap records report
 lost input buffers, and the test source simulates an input. Another 5 exist in the engine as code but are not yet
 offered, because no command or page reaches them: tables and bursts in the generator, harmonics from a sweep, the
-delay from a cross-correlation, and the commands that scripts could use. The remaining 28 are still to build. Half
+delay from a cross-correlation, and the commands that scripts could use. The remaining 23 are still to build. Half
 of the 16 programs or more offer 38 of the features, at least in part; at least three of the four programs surveyed
 in full offer 37. Those are the core of parity. Two features appear in none of the 16, the pulse-height spectrum and
-the gain and phase margin of a loop, and one in a single program, the dynamic range measured with a $-60$ dBFS tone
+the gain and phase margin of a loop, which is now built here (Section 28), and one in a single program, the dynamic range measured with a $-60$ dBFS tone
 in RightMark. HP's analysers, in the last column, offer 31 of the 67 features fully and 17 in part; Section 25
 compares them with the program. Four of the 16 report lost input
 buffers (Multi-Instrument, Spectrum Lab, the QA40x application and Friture) and two in part (REW and MATAA); none of
@@ -1394,9 +1394,9 @@ them is documented to mark the loss at its sample index, as this program's captu
 **The next major item is calibration in physical units.** Ranked by the number of the 16 programs that offer them,
 a partial offer counted as half, the missing features lead with math on traces and user functions (13.5 of 16), a
 small piece of work in the gateway or the page, and then with calibration in volts and the microphone and SPL
-calibration, each 11.5 of 16 and offered by all four programs surveyed in full. Two more of the missing features
-depend on them: the loopback calibration of the interface (7.5) and the impedance with a reference resistor (8.5, all
-four programs surveyed in full), whose ratio of two channels needs their gains matched. Table 30 put the
+calibration, each 11.5 of 16 and offered by all four programs surveyed in full. One more of the missing features
+depends on them, the loopback calibration of the interface (7.5); the impedance with a reference resistor, whose ratio
+of two channels needs their gains matched, is built with a calibration of its own on the Impedance page. Table 30 put the
 calibration (step A1) before the meters (step A2); the meters were built first instead, at the user's request,
 in full-scale units (Section 23), and the calibration turns their readings into volts and pascals by one factor
 or offset per channel (Eq. 40), with nothing to change in the engine.
@@ -1450,9 +1450,9 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Intermodulation: CCIF, DFD and MD | Partly VA, presets for viewing only [M1, distortion]; ARTA [M2, pp. 48–50]; Daqarta, CCIF [M5, dw_0d0d]; REW [M6, spectrum.html] | Built | `intermod` in `frontend/scm_client/measure.py` (interface note, Section 18) |
 | Dynamic intermodulation (DIM) | ARTA [M2, p. 50]; REW, 5.40 beta [M6, spectrum.html] | To build | Section 21 |
 | Multitone TD+N | ARTA [M2, pp. 50–53]; REW [M6, spectrum.html] | To build | Section 21 |
-| Distortion against frequency, stepped | VA, THD sweeps [M1, distortion]; STEPS [M3, p. 6]; REW [M6, spectrum.html] | In the engine | `fra_stepped_point` |
+| Distortion against frequency, stepped | VA, THD sweeps [M1, distortion]; STEPS [M3, p. 6]; REW [M6, spectrum.html] | Built | The frequency-response page's distortion plot, with `fra_stepped_point` |
 | Harmonic responses from a sweep | ARTA [M2, §6.1.8, pp. 104–107]; REW [M6, graph_distortion.html] | In the engine | `fra_sweep_deconvolve`, harmonic positions |
-| Distortion against level | STEPS [M3, §3.4, pp. 44–45]; REW [M6, spectrum.html] | To build | Section 21 |
+| Distortion against level | STEPS [M3, §3.4, pp. 44–45]; REW [M6, spectrum.html] | Built | The frequency-response page's level sweep, `frontend/scm_client/levelsweep.py` (Section 28) |
 | Crosstalk between channels | None of the four | To build | Section 21 |
 | **Frequency and impulse response** | | | |
 | Impulse response from a logarithmic sweep | VA [M1, frequency-response]; ARTA [M2, §5, p. 83]; REW [M6, makingmeasurements.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp` |
@@ -1461,16 +1461,16 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Stepped sine with automatic resolution or level | Partly STEPS, a level search at each frequency [M3, §3.4, pp. 48–50]; partly REW, finer level steps near a distortion limit [M6, spectrum.html] | To build | `src/fra_run.cpp` |
 | Response to noise or periodic noise | VA [M1, frequency-response]; ARTA [M2, §4.1, p. 64]; Daqarta [M5, dw_0aww]; REW [M6, spectrum.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`, periodic white, pink or speech-shaped noise |
 | Response to a maximum-length sequence | ARTA [M2, §5, p. 86] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp` |
-| Windows, minimum phase, group delay | Partly VA, gating [M1, frequency-response]; ARTA [M2, §6, pp. 93–96]; REW [M6, analysis.html, minimumphase.html, graph_groupdelay.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`: gate and phase; minimum phase and group delay to add |
-| Fractional-octave smoothing | ARTA [M2, §4.1, p. 66]; REW [M6, analysis.html] | To build | |
+| Windows, minimum phase, group delay | Partly VA, gating [M1, frequency-response]; ARTA [M2, §6, pp. 93–96]; REW [M6, analysis.html, minimumphase.html, graph_groupdelay.html] | Built | The frequency-response page, `frontend/web/fra.html`, with `src/fra_run.cpp`: gate, phase and group delay (Section 28); minimum phase to add |
+| Fractional-octave smoothing | ARTA [M2, §4.1, p. 66]; REW [M6, analysis.html] | Built | The frequency-response page's smoothing, `frontend/web/fra.js` |
 | Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses |
 | Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12 |
 | Loopback calibration of the interface | VA, an ESS calibration through a cable [M1, frequency-response]; partly ARTA, which cancels it in the ratio [M2, §3.1]; partly Daqarta, gain steps and delay only [M5, dw_0uoo]; REW [M6, calfiles.html] | To build | The loopback probe |
 | Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | To build | The frequency-response page |
-| Gain and phase margin of a loop | None of the four | To build | The frequency-response page |
+| Gain and phase margin of a loop | None of the four | Built | The frequency-response page, `frontend/web/fra_math.js` (Section 28) |
 | **Impedance** | | | |
-| Impedance with a reference resistor and calibration | VA [M1, zrlc]; LIMP [M4, §2.1, p. 4; §4.7, pp. 27–28]; Daqarta [M5, dw_0o0z]; REW [M6, impedancemeasurement.html] | To build | `src/xspectrum.cpp`, stepped sine |
-| Component values (L, C, Q, D) | VA [M1, zrlc]; partly LIMP [M4, §6, p. 44]; Daqarta [M5, dw_0o0z]; partly REW, model fits [M6, impedancemeasurement.html] | To build | The impedance |
+| Impedance with a reference resistor and calibration | VA [M1, zrlc]; LIMP [M4, §2.1, p. 4; §4.7, pp. 27–28]; Daqarta [M5, dw_0o0z]; REW [M6, impedancemeasurement.html] | Built | The Impedance page, `frontend/scm_client/impedance.py`, on the stepped sine |
+| Component values (L, C, Q, D) | VA [M1, zrlc]; partly LIMP [M4, §6, p. 44]; Daqarta [M5, dw_0o0z]; partly REW, model fits [M6, impedancemeasurement.html] | Built | The Impedance page's series and parallel values, `frontend/scm_client/impedance.py` |
 | Loudspeaker Thiele–Small parameters | LIMP [M4, pp. 33–36]; REW [M6, thielesmall.html] | To build | The impedance |
 | **Acoustics** | | | |
 | Microphone correction and SPL calibration | VA [M1, calibration]; ARTA [M2, pp. 21–22]; Daqarta [M5, dw_00uu]; REW [M6, calfiles.html] | To build | Calibration in volts |
@@ -1488,7 +1488,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Pulse-height spectrum | None of the four | To build | The MCA track |
 | **Robustness, processing and test runs** | | | |
 | Reports lost input buffers | Partly REW, which takes a clock adjustment above 250 ppm as a sign of dropouts [M6, analysis.html] | Built | Gap records and events of the capture (Section 4) |
-| Digital filters on the signal | VA [M1, filters] | To build | |
+| Digital filters on the signal | VA [M1, filters] | Built | The input filter and the Filters page (Section 27) |
 | Math on traces and user functions | VA, channel combinations [M1, uncertainty]; ARTA, arithmetic on overlays [M2, §6.1.5, p. 102]; Daqarta [M5, dw_0o0d, dw_0omm]; REW, trace arithmetic [M6, arithmetic.html] | To build | The gateway or the page |
 | Delay finder between two signals | Partly VA, a normalised cross-correlation [M1, spectrum]; ARTA [M2, §4.5, p. 75]; partly Daqarta, a calibrated duplex delay [M5, dw_0udd]; REW [M6, makingmeasurements.html, graph_allspl.html] | In the engine | `src/xcorr.cpp`, the loopback probe |
 | Long-term logging with alarms | VA [M1, recorder]; partly ARTA, SPL logging [M2, §9.2, p. 170]; Daqarta [M5, dw_oojj]; partly REW, the SPL logger [M6, splmeter.html] | To build | The recorder, the results mapping |
@@ -2766,17 +2766,19 @@ alias products at least 80 dB below full scale. The 35670A was the last: Keysigh
 | 35670A | 1993, discontinued 1 December 2018 [H10; H11] | 2 or 4 channels; 102.4 kHz on one, 51.2 kHz on two, 25.6 kHz on four [H1, p. 4] | 16 bits in two 8-bit passes, 262 144 per second [H2, pp. 1-9, 8-18] | ≥ 80 dB, 90 dB typical [H2, p. 1-5] | \$16 900, and \$5 000 more for four channels, in 1993 [H10] |
 
 **The analysers lead in network analysis, the program in audio tests.** Of the 67 features of Figure 17, the
-analysers offer 31 fully and 17 in part. Of the 34 that the program offers, they offer 25 at least in part. The other
-9 are audio tests that came after them or lay outside their purpose: THD+N, the dynamic range with a $-60$ dBFS tone,
-the difference-frequency and multitone distortion figures, distortion against frequency, maximum-length sequences and
+analysers offer 31 fully and 17 in part. Of the 39 that the program offers, they offer 29 at least in part. The other
+10 are audio tests that came after them or lay outside their purpose: THD+N, the dynamic range with a $-60$ dBFS tone,
+the difference-frequency and multitone distortion figures, distortion against frequency and against level,
+maximum-length sequences and
 their responses, impulse responses from logarithmic sweeps, and fractional-octave smoothing. For those tests HP sold
-a different instrument, the 8903B audio analyser [H10]. In turn, the analysers fully offer 14 features that the
+a different instrument, the 8903B audio analyser [H10]. In turn, the analysers fully offer 13 features that the
 program does not offer yet: the zoom FFT, the histogram of the samples, order tracking with a tachometer, arbitrary
-waveforms, the stepped sine with automatic resolution and level, curve fitting with pole-zero synthesis, the gain and
-phase margin of a loop, calibration in volts and in sound pressure, the automation interface, math on traces, the delay
+waveforms, the stepped sine with automatic resolution and level, curve fitting with pole-zero synthesis,
+calibration in volts and in sound pressure, the automation interface, math on traces, the delay
 from a cross-correlation, limit lines with pass/fail, and programmed test runs. Three of them, the arbitrary
-waveforms, the automation interface and the cross-correlation, exist in the engine already. Of the 14, only the gain
-and phase margin is offered by none of the 16 programs, and math on traces by the most of them (Section 20).
+waveforms, the automation interface and the cross-correlation, exist in the engine already. Of the 13, math on traces is offered
+by the most of the 16 programs (Section 20). The gain and phase margin of a loop, which the analysers offer and none
+of the 16 programs does, is built here (Section 28).
 
 **Noise relative to full scale needs converting before it can be compared.** The analysers state their noise as a
 density on the most sensitive range or as a floor in each FFT bin; the interface states a dynamic range over 20 Hz to
@@ -3590,6 +3592,162 @@ Each is a plain check that prints the value, the reference, the error and the to
 | How the page is reached | The button in the Input panel only; or also a link in the header | Both |
 | Presets | The three of Section 27.7, others, or none | The three |
 | Time responses on the page | Impulse and step; impulse only | Impulse and step, shown from the start, time along the bottom and samples along the top |
+
+## 28. Loop margins, group delay and distortion against level
+
+A measured response is often the open-loop response of a servo loop, and what matters about it then is how far the
+loop is from oscillating: its gain and phase margins, which none of the 16 programs of Table 29 computes. The group
+delay says how late each frequency arrives, which the phase shows only through its slope. Distortion against level
+is the usual curve of an amplifier or a converter: THD+N falls while the level rises out of the noise and rises
+again where the device distorts, and its minimum marks the level at which the device is best used. The first two are
+calculations on a response that the frequency-response page already holds; the third steps the test tone through a
+list of levels and measures each level as the main page measures a spectrum. This section derives the margins and
+the delay with their errors on the page's points, describes the sweep and what its curve shows, and lists the checks
+(Table 53). The messages and the page's controls are in the interface note, Section 21. Figure 55 comes from
+`scripts_archive/fig_margins_level.py`.
+
+### 28.1 The margins are read where the magnitude crosses 0 dB and where the phase reaches the unstable phase
+
+A loop whose loop gain is $T(f)$, the factor by which a signal comes back after one turn with the loop's sign
+inversion left outside $T$, oscillates where $T = -1$: where $|T| = 1$ and $\angle T = -180^\circ$. The phase margin
+is how far the phase stays from $-180^\circ$ at the frequency $f_c$ where the magnitude is 1, and the gain margin how
+far the magnitude stays below 1 at the frequency $f_{180}$ where the phase reaches $-180^\circ$:
+
+$$
+\mathrm{PM} = 180^\circ + \angle T(f_c), \qquad |T(f_c)| = 1, \tag{67}
+$$
+
+$$
+\mathrm{GM} = -20 \log_{10} |T(f_{180})|, \qquad \angle T(f_{180}) = -180^\circ + k \cdot 360^\circ. \tag{68}
+$$
+
+A loop in use is usually measured closed, with a small source added in series with the loop at one point: the
+response is the ratio of the signal that comes back to that point, $V_r$, over the signal that leaves it into the
+loop, $V_s$. With $V_s = V_r + V_\mathrm{inj}$ and $V_r = -T V_s$,
+
+$$
+H = \frac{V_r}{V_s} = -T, \qquad \angle H = \angle T + 180^\circ, \tag{69}
+$$
+
+so the unstable phase of an injection ratio is $0^\circ$. The page's Loop margins list offers both cases: unstable at
+$-180^\circ$ when the response is the loop gain, measured with the loop opened, and at $0^\circ$ when it is an
+injection ratio. With two inputs the page measures the ratio directly, with the reference input on the side that goes
+into the loop and the response input on the side that comes back, and the stimulus output as the injected source.
+
+The page finds each crossing between two neighbouring points by linear interpolation against $\log f$: $f_c$ from the
+magnitude in dB, $f_{180}$ from the phase, each step of the phase taken modulo $360^\circ$, so that a wrapped and an
+unwrapped phase give the same crossings as long as the response moves by less than $180^\circ$ from one point to the
+next. The other quantity is interpolated at the crossing, the least margin of each kind is written above the plots,
+and every crossing is marked on them, as Figure 55 (a) marks them. The interpolation errs where the phase bends
+against $\log f$. Between two points a factor $r$ apart, linear interpolation in $u = \ln f$ errs by at most
+$(\ln r)^2/8$ times the largest $|d^2\varphi/du^2|$, and a pure delay $\tau$, with $\varphi = -360^\circ f \tau$, has
+$d^2\varphi/du^2 = -360^\circ f \tau$, so
+
+$$
+|\delta\varphi| \leq \frac{(\ln r)^2}{8} \, 360^\circ f \tau. \tag{70}
+$$
+
+With 60 points from 100 Hz to 20 kHz, $\ln r = \ln 200 / 59 = 0.0898$, and a delay of 125 µs, the phase at 1 kHz errs
+by at most $0.0898^2/8 \times 360^\circ \times 1000 \times 125 \times 10^{-6} = 0.045^\circ$. The same error shifts a
+phase crossing at $f$ by $f (\ln r)^2/8$, 2.0 Hz at 2 kHz, and the gain margin there by
+$20 \log_{10}(1 + 0.0898^2/8) = 0.0087$ dB. The page's default of 20 points from 100 Hz to 10 kHz has
+$\ln r = \ln 100 / 19 = 0.242$ and errs by up to $0.33^\circ$ at 1 kHz for the same delay, so a loop measurement wants
+more points near its crossings.
+
+The group delay is the phase's slope,
+
+$$
+\tau_g = -\frac{1}{360^\circ} \frac{d\varphi}{df}, \tag{71}
+$$
+
+taken as the difference across each point's two neighbours, each step of the phase modulo $360^\circ$ as above. It is
+exact for a phase linear in $f$, a pure delay, and for a first-order low-pass at 100 points a decade it errs by at most
+$1.8 \times 10^{-4}$ of the delay (Table 53). The magnitude's smoothing selection smooths the delay too, as a
+fractional-octave mean. The delay has its own plot below the phase, in ms or µs.
+
+### 28.2 Distortion against level: the test tone stepped, each level measured as the main page measures a spectrum
+
+The gateway runs the sweep. For each level from the start level to the stop level in the step given, it sets tone 0,
+the main page's test tone, at that peak level on the outputs chosen (code 20, which ramps the amplitude), waits the
+settling time from the capture index at which the command returned, takes the next block of the dwell's length from
+the raw input, and measures the response channel as the main page measures a spectrum (`measure.spectrum`, interface
+note, Section 18). The spectrum uses the engine's 7-term Blackman–Harris window, whose sidelobes lie below
+$-180$ dB. THD+N is the power in the band outside the fundamental's main lobe over the fundamental's, and THD the
+power of harmonics 2 to 10 over the fundamental's, in the main page's measurement band (20 Hz to 20 kHz by default).
+The gain is the input's level minus the generator's. A level where the largest line in the band is not the tone, as
+below the noise, is kept without values. The sweep stops after the first level where the input reaches 0.999 FS,
+since beyond it the input's own clipping would be measured, and it puts the tone back as it was before the sweep,
+unless Stop output ended it.
+
+The gateway runs it, not the engine's stepped sine, for two reasons. The engine's stepped sine plays every step at one
+amplitude (its step schedule holds frequencies only, `engine/src/generator.h`) and measures the harmonics but not the
+noise; a level sweep there needs an amplitude per step in the generator and THD+N in `engine/src/fra_run.cpp`. The
+gateway already has the tone and the measurement, needs no new engine code, and its THD+N is the main page's by
+construction. Its timing is coarser: the settling time must cover the loop through the interface, 132 to 167 ms as
+measured on this computer (Section 24.1), which the default of 300 ms does. With the default dwell of 500 ms at
+48 kHz the bins are 2 Hz apart; the live check took 0.83 s per level (Table 53), so the default 31 levels from
+$-60$ to 0 dBFS take about 26 s.
+
+What the curve shows follows from a device $y = g x - c x^3$ driven at a peak amplitude $A$. With
+$x^3 = A^3 (3 \sin \omega t - \sin 3 \omega t)/4$, the output's fundamental is $gA - 3cA^3/4$ and its third harmonic
+$cA^3/4$, so
+
+$$
+\mathrm{THD} = \frac{c A^2 / 4}{g - 3 c A^2 / 4}, \tag{72}
+$$
+
+which rises by 2 dB for every dB of level. White noise of variance $\sigma^2$ on the measured channel puts the power
+$P_N$ into the band, and THD+N adds it to the harmonics' power $P_H$ over the fundamental's $P_1$:
+
+$$
+\mathrm{THD{+}N} = 10 \log_{10} \frac{P_H + P_N}{P_1}, \qquad
+P_N = \sigma^2 \, \frac{f_\mathrm{hi} - f_\mathrm{lo}}{f_s / 2}. \tag{73}
+$$
+
+The noise's share falls by 1 dB for every dB of level, and the curve's minimum lies near where the two shares meet.
+Figure 55 (b) shows the curve for $g = 1$, $c = 0.05$ and $\sigma = 3 \times 10^{-6}$ FS, each level measured by
+`frontend/scm_client/levelsweep.py` itself on 0.5 s at 48 kHz. THD+N follows the noise's share up to $-40$ dBFS
+($-68.27$ dB against $-68.24$ dB from Eq. 73) and Eq. (72) from $-20$ dBFS up ($-37.73$ dB at 0 dBFS, as the
+equation gives), with its least value, $-82.2$ dB, at $-24$ dBFS.
+
+THD read from a spectrum includes the noise inside the harmonics' lobes. With $n_h$ harmonics, lobes of $2h + 1$ bins
+and $N_b$ bins in the band, its noise floor lies below that of THD+N by
+
+$$
+\Delta = 10 \log_{10} \frac{n_h (2h + 1)}{N_b} = 10 \log_{10} \frac{9 \times 15}{9991} = -18.7\ \mathrm{dB} \tag{74}
+$$
+
+for the window's $h = 7$ and 0.5 s at 48 kHz, where the band from 20 Hz to 20 kHz holds 9991 bins of 2 Hz. The
+figure's points from $-80$ to $-40$ dBFS lie $18.9 \pm 0.13$ dB below THD+N. A THD read at a level where THD+N follows
+the noise is therefore a reading of the noise, not of the device's harmonics; THD measures the device only near and
+above the level where the two curves meet.
+
+Through the computer's own loudspeaker and microphone (shared mode, raw), the live check swept from $-50$ to
+$-10$ dBFS in 11 levels. The tone lay below the room's noise at $-50$ and $-46$ dBFS, and THD+N fell from $+1.3$ dB at
+$-42$ dBFS to $-32.8$ dB at $-10$ dBFS, the noise-limited side of the curve; the test tone was off again at the end.
+
+![Figure 55](figures/framework_margins_level.png)
+
+*Figure 55. (a) Magnitude and phase of an integrator with a pure delay ($f_c = 1$ kHz, $\tau = 125$ µs) at the page
+check's 60 points from 100 Hz to 20 kHz, with the phase margin at the 0 dB crossing (Eq. 67) and the gain margin where
+the phase reaches $-180^\circ$ (Eq. 68). (b) THD+N and THD against the generator's level for $y = x - 0.05 x^3$ with
+white noise of $3 \times 10^{-6}$ FS rms at its input, each level measured by `frontend/scm_client/levelsweep.py` on
+0.5 s at 48 kHz, beside THD from Eq. (72) and the noise's share from Eq. (73). Drawing:
+`scripts_archive/fig_margins_level.py`.*
+
+*Table 53. The checks of the loop margins, the group delay and distortion against level.*
+
+| Check | What it runs | Result |
+|---|---|---|
+| `frontend/checks/fra_math_check.js` (Node) | `web/fra_math.js` on an integrator with a delay of 125 µs ($f_c = 1$ kHz, 50 points a decade from 10 Hz to 40 kHz) | Phase margin $45^\circ$ exactly; gain margin 6.0202 dB at 1999.9 Hz against 6.0206 dB at 2 kHz, within Eq. (70); the five phase crossings below 40 kHz; the same margins from the wrapped phase and from $H = -T$ unstable at $0^\circ$; the group delay exact to $3 \times 10^{-17}$ s |
+| | The same functions on a first-order low-pass and on an integrator with a resonance ($f_c = 100$ Hz, $f_n = 1$ kHz, damping 0.04) | The low-pass's delay within $1.8 \times 10^{-4}$ of $(2\pi f_p)^{-1}/(1 + (f/f_p)^2)$; three gain crossings within 0.004 Hz of the roots found by bisection and their phase margins within $0.015^\circ$, the least $-32.6^\circ$; one phase crossing at 1 kHz with a gain margin of $-1.94$ dB, an unstable loop |
+| `frontend/checks/level_sweep_check.py` | `levelsweep.py` and the gateway's sweep through stand-ins for the engine and the input | One block: the fundamental within $6 \times 10^{-6}$ dB, THD $-60.004$ dB against $-60$ dB, THD+N within 0.005 dB of Eq. (73); a device $y = 0.5x - 0.2x^3$ at 10 levels: THD within 0.0011 dB of Eq. (72), the gain within $10^{-7}$ dB; the stop at the first clipped level; Cancel and Stop output; the tone set back; the refusals |
+| `frontend/checks/fra_level_render_check.py` (Edge, engine and gateway; plays sound) | The page given the delayed integrator at 60 points from 100 Hz to 20 kHz, then a level sweep from $-50$ to $-10$ dBFS through the loudspeaker and the microphone | Phase margin $44.96^\circ$ and gain margin 6.013 dB at 1998 Hz, within Eq. (70); the group delay 125 µs; 11 levels in 9.1 s, the tone found at 9; the tone off again; no script errors |
+
+**What is not built.** The page's CSV holds one row per frequency and leaves the margins out; they are on the page
+only. The level sweep measures the raw input, not the filtered input of Section 27, at one frequency per sweep.
+Minimum phase from the magnitude, the other part of the row "Windows, minimum phase, group delay" of Table 29, is still
+to build.
 
 ## References
 

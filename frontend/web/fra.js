@@ -19,20 +19,34 @@ let impulseView = null;  // the frames shown and the gate drawn, as drawImpulse 
 let gateDrag = null;     // "start" or "end" while an edge of the gate is dragged
 let lastGate = null;     // the gate last applied, its edges in ms from the impulse's peak, for the next run
 let status = {run: 0, phase: "idle", done: 0, total: 0};
+// Distortion against level: the gateway's own sweep of the test tone (interfaces.md, Section 21), with its own runs.
+let levelStatus = {run: 0, phase: "idle", done: 0, total: 0}, levelResult = null, levelCursor = null;
 let pending = false;
-const measuring = () => ["aligning", "measuring", "analyzing"].includes(status.phase);
+const measuring = () => ["aligning", "measuring", "analyzing"].includes(status.phase) ||
+    levelStatus.phase === "measuring";
 const impulseMode = () => method.value === "impulse";
+const levelMode = () => method.value === "level";
 const externalMode = () => impulseMode() && el("excitation").value === "6";
 
 const plots = [
     {id: "magnitude", unit: "dB", rows: [1, 3]},
     {id: "phase", unit: "°", rows: [2, 4]},
+    // from the phase rows; its unit (ms or µs) is set by its values
+    {id: "delay", unit: "ms", rows: [2, 4]},
     {id: "coherence", unit: "γ²", rows: [5], limits: [0, 1]},
     // the harmonics by number, not "H2": H1 and H2 name the estimators of the response on this page
     {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "2nd ", "3rd ", "4th "]},
 ].map(config => ({
     ...config,
     plot: new Plot(el(config.id), 18, () => redraw(), {boxedAxes: true}),
+    readout: el(config.id + "-cursor"),
+}));
+const levelPlots = [
+    {id: "leveldist", unit: "dB"},
+    {id: "levelgain", unit: "dB"},
+].map(config => ({
+    ...config,
+    plot: new Plot(el(config.id), 18, () => drawLevel(), {boxedAxes: true}),
     readout: el(config.id + "-cursor"),
 }));
 const impulsePlot = new Plot(el("impulse"), 20, () => drawImpulse(), {boxedAxes: true});
@@ -98,7 +112,8 @@ function showState() {
     const outs = deviceState?.output;
     const external = externalMode();
     const available = Boolean(deviceState?.fra_available && ins?.state === "running" && (external || outs?.state === "running"));
-    const paired = mode.value === "pair";
+    const level = levelMode();
+    const paired = mode.value === "pair" && !level;
     const active = measuring();
     const swept = impulseMode();
     const periodic = !external && Number(el("excitation").value) >= 2;
@@ -107,8 +122,11 @@ function showState() {
     outputBoxes(Math.min(outs?.channels ?? 0, 32));
     showShared();
     for (const item of document.querySelectorAll("[data-fra-pair]")) item.hidden = !paired;
-    for (const item of document.querySelectorAll("[data-fra-step], [data-fra-impulse], [data-fra-generated]")) {
-        item.hidden = (item.hasAttribute("data-fra-step") && swept) ||
+    for (const item of document.querySelectorAll(
+        "[data-fra-step], [data-fra-impulse], [data-fra-generated], [data-fra-level], [data-fra-not-level]")) {
+        item.hidden = (item.hasAttribute("data-fra-step") && (swept || level)) ||
+            (item.hasAttribute("data-fra-level") && !level) ||
+            (item.hasAttribute("data-fra-not-level") && level) ||
             (item.hasAttribute("data-fra-impulse") && !swept) ||
             (item.hasAttribute("data-fra-sweep") && (periodic || external)) ||
             (item.hasAttribute("data-fra-periodic") && !periodic) ||
@@ -122,8 +140,9 @@ function showState() {
     el("settings").disabled = !available || active || pending;
     start.disabled = !available || active || pending || incompatible || insufficient;
     cancel.disabled = !available || !active || pending;
-    progress.max = status.total || 1;
-    progress.value = status.done;
+    const shown = level ? levelStatus : status;
+    progress.max = shown.total || 1;
+    progress.value = shown.done;
     // The header gives the gateway's status as on every page (warnings such as breaks in the input included); the
     // setup panel says what the FRA has, or what it lacks (usability review 2.7).
     if (socket?.readyState !== WebSocket.OPEN || !deviceState) {
@@ -154,6 +173,9 @@ function showState() {
     el("reference-warn").hidden = !insufficient;
     el("reference-help-i").hidden = insufficient;
     el("reference-help").textContent = insufficient ? "" :
+        level ? "The test tone plays each level in turn on the outputs chosen; after the settling time a block of " +
+            "the dwell's length is taken from the response input and measured as the main page measures a " +
+            "spectrum, in the main page's measurement band. The sweep stops at the first level where the input clips." :
         external ? "Trigger on the " + (paired ? "recorded reference" : "response input") +
             ". Positive levels trigger on a rising crossing, negative levels on a falling crossing." :
         paired ? "Route the stimulus to the reference input and the DUT output to the response input." :
@@ -162,9 +184,23 @@ function showState() {
                 "Gain is relative to the generator. Phase is relative to the measured alignment delay.";
 }
 
+function showLevelStatus(next) {
+    if (next.run < levelStatus.run) return;
+    levelStatus = next;
+    if (levelMode()) {
+        message.textContent = next.message || "";
+        message.className = "small" + (next.phase === "failed" ? " status-error" : "");
+    }
+    showState();
+}
+
 function showStatus(next) {
     if (next.run < status.run) return;
     status = next;
+    if (levelMode()) {  // the level sweep's messages own the line while its method is chosen
+        showState();
+        return;
+    }
     const missing = result?.run === next.run ? result.rows[1].filter(value => value === null).length : 0;
     // the step counts in fixed-width boxes (interfaces.md, Section 9); the gateway's own messages stay text
     if (next.phase === "measuring" && next.message === "Measuring stepped sine.")
@@ -183,6 +219,21 @@ function showResult(data) {
 }
 
 function displayResult() {
+    const level = levelMode();
+    for (const id of ["leveldist-panel", "levelgain-panel"]) el(id).hidden = !level;
+    for (const id of ["magnitude-panel", "phase-panel"]) el(id).hidden = level;
+    if (level) {
+        result = null;
+        for (const id of ["legend", "coherence-panel", "distortion-panel", "gate-panel", "impulse-panel", "delay-panel",
+                          "margins-info"]) el(id).hidden = true;
+        el("export").disabled = !levelResult?.points?.length;
+        const r = levelResult;
+        el("result-info").textContent = r ? "Level sweep " + r.run + " · Input " + (r.response + 1) + " · " +
+            r.freq_hz + " Hz · band " + r.band_hz[0] + " to " + r.band_hz[1] + " Hz · " + r.settle_ms.toFixed(0) +
+            " ms settle, " + r.dwell_ms.toFixed(0) + " ms dwell" : "Run a level sweep to display distortion against level.";
+        drawLevel();
+        return;
+    }
     const swept = impulseMode();
     const data = result = swept ? gatedResult : steppedResult;
     const dual = !!data && data.reference >= 0 && !swept;
@@ -191,6 +242,8 @@ function displayResult() {
     el("legend").hidden = el("coherence-panel").hidden = !dual;
     el("distortion-panel").hidden = !hasDistortion;
     el("gate-panel").hidden = el("impulse-panel").hidden = !swept || !impulseSamples;
+    el("delay-panel").hidden = !el("show-delay").checked || !data;
+    el("margins-info").hidden = el("margins").value === "off" || !data;
     el("export").disabled = !data;
     if (data) {
         const input = data.reference >= 0 ? "Input " + (data.response + 1) + " / Input " + (data.reference + 1) :
@@ -394,7 +447,70 @@ function smoothFractionalOctave(freqs, values, bandsPerOctave) {
     return out;
 }
 
+// The loop margins of the response shown (fra_math.js), or null when they are off or there is no response.
+function marginsNow() {
+    const setting = el("margins").value;
+    if (!result || setting === "off" || levelMode()) return null;
+    const rows = result.rows;
+    return loopMargins(rows[0], rows[1], rows[2], Number(setting));
+}
+
+function showMarginsInfo(margins) {
+    const info = el("margins-info");
+    info.hidden = !margins;
+    if (!margins) return;
+    const hz = f => f >= 1000 ? (f / 1000).toFixed(3) + " kHz" : f.toFixed(1) + " Hz";
+    const pm = margins.phase, gm = margins.gain;
+    let text = (pm ? "Phase margin " + pm.margin.toFixed(1) + "° at " + hz(pm.freq) : "No 0 dB crossing") + ", " +
+        (gm ? "gain margin " + gm.margin.toFixed(2) + " dB at " + hz(gm.freq) : "no crossing of the unstable phase");
+    const n = margins.gainCrossings.length, k = margins.phaseCrossings.length;
+    if (n > 1 || k > 1) text += " (the least of " + n + " gain and " + k + " phase crossings)";
+    info.textContent = text;
+}
+
+// The margins drawn on the magnitude and phase plots: dashed lines at 0 dB and at the unstable phase (every 360°
+// within the plot), dotted lines at the crossings, the phase margin written on the phase plot at each 0 dB crossing
+// and the gain margin on the magnitude plot at each crossing of the unstable phase.
+function drawMargins(p, item, margins, xpos, ypos, domain) {
+    const c = p.ctx;
+    const critical = Number(el("margins").value);
+    c.save();
+    c.strokeStyle = c.fillStyle = cssVar("--marker");
+    c.lineWidth = 1;
+    c.font = FONT;
+    c.setLineDash([6, 4]);
+    const hline = v => {
+        if (v < domain[0] || v > domain[1]) return;
+        const y = Math.round(p.m.t + ypos(v)) + 0.5;
+        c.beginPath(); c.moveTo(p.m.l, y); c.lineTo(p.m.l + p.pw, y); c.stroke();
+    };
+    if (item.id === "magnitude") hline(0);
+    else for (let v = critical + 360 * Math.ceil((domain[0] - critical) / 360); v <= domain[1]; v += 360) hline(v);
+    const placed = [];  // labels written so far, [left, right, row]: a label that would overlap one goes a row lower
+    const vline = (f, label, withLabel) => {
+        const x = Math.round(p.m.l + xpos(f)) + 0.5;
+        if (x < p.m.l || x > p.m.l + p.pw) return;
+        c.setLineDash([2, 3]);
+        c.beginPath(); c.moveTo(x, p.m.t); c.lineTo(x, p.m.t + p.ph); c.stroke();
+        if (!withLabel) return;
+        const width = c.measureText(label).width;
+        const right = x + 4 + width > p.m.l + p.pw;
+        const left = right ? x - 4 - width : x + 4;
+        let row = 0;
+        while (placed.some(([a, b, r]) => r === row && left < b + 6 && left + width > a - 6)) ++row;
+        placed.push([left, left + width, row]);
+        c.textAlign = "left";
+        c.textBaseline = "top";
+        c.fillText(label, left, p.m.t + 4 + 15 * row);
+    };
+    for (const g of margins.gainCrossings) vline(g.freq, "PM " + g.margin.toFixed(1) + "°", item.id === "phase");
+    for (const g of margins.phaseCrossings) vline(g.freq, "GM " + g.margin.toFixed(1) + " dB", item.id === "magnitude");
+    c.restore();
+}
+
 function redraw() {
+    const margins = marginsNow();
+    showMarginsInfo(margins);
     for (const item of plots) {
         const p = item.plot;
         if (!p.visible) continue;
@@ -411,13 +527,24 @@ function redraw() {
         const phase = item.id === "phase";
         const distortion = item.id === "distortion";
         const wrapped = phase && el("wrap-phase").checked;
-        const smooth = item.id === "magnitude" ? Number(el("smooth")?.value || 0) : 0;
+        const delay = item.id === "delay";
+        const smooth = item.id === "magnitude" || delay ? Number(el("smooth")?.value || 0) : 0;
         const anchor = phase && result.normalized ? frequencies.indexOf(1000) : -1;
         const rowIndices = distortion ? item.rows.filter(r => r < rows.length) : item.rows.slice(0, dual ? 2 : 1);
-        const traces = rowIndices.map(row => {
+        let traces = rowIndices.map(row => {
+            if (delay) {  // seconds, from the phase (fra_math.js); smoothed as the magnitude is
+                const tau = groupDelay(frequencies, rows[row]);
+                return smooth > 0 ? smoothFractionalOctaveLinear(frequencies, tau, smooth) : tau;
+            }
             if (phase && !wrapped) return result.unwrapped_phase_deg ?? unwrapPhase(rows[row], anchor);
             return smooth > 0 ? smoothFractionalOctave(frequencies, rows[row], smooth) : rows[row];
         });
+        if (delay) {
+            const largest = traces.flat().reduce((a, v) => (Number.isFinite(v) ? Math.max(a, Math.abs(v)) : a), 0);
+            const micro = largest < 1e-3;
+            item.unit = micro ? "µs" : "ms";
+            traces = traces.map(t => t.map(v => (Number.isFinite(v) ? v * (micro ? 1e6 : 1e3) : null)));
+        }
         const values = traces.flat().filter(Number.isFinite);
         const fMin = swept ? result.low_hz : frequencies[0], fMax = swept ? result.high_hz : frequencies.at(-1);
         const lo = Math.log10(fMin), hi = Math.log10(fMax);
@@ -487,6 +614,7 @@ function redraw() {
                 else c.stroke();
             }
         }
+        if (margins && (item.id === "magnitude" || phase)) drawMargins(p, item, margins, xpos, ypos, domain);
         if (cursor !== null && cursor < frequencies.length) {
             const x = p.m.l + xpos(frequencies[cursor]);
             c.strokeStyle = cssVar("--frame");
@@ -523,6 +651,101 @@ for (const {plot} of plots) {
     plot.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
 }
 
+// Distortion and gain against the generator's level: a linear axis in dBFS, one point per level, a ring round a point
+// where the input clipped.
+function levelSeries(item, pts) {
+    if (item.id === "levelgain") return {traces: [pts.map(q => q.gain_db)], labels: ["gain "]};
+    return {traces: [pts.map(q => q.thdn_db), pts.map(q => q.thd_db), pts.map(q => q.hd_dbc[0]),
+                     pts.map(q => q.hd_dbc[1])],
+            labels: ["THD+N ", "THD ", "2nd ", "3rd "]};
+}
+
+function drawLevel() {
+    for (const item of levelPlots) {
+        const p = item.plot;
+        if (!p.visible) continue;
+        p.begin();
+        const pts = levelResult?.points ?? [];
+        if (!pts.length) {
+            p.frame("dBFS", item.unit);
+            p.message(levelResult ? levelResult.message || "No points" : "No measurement yet");
+            continue;
+        }
+        const xs = pts.map(q => q.generator_dbfs);
+        const {traces, labels} = levelSeries(item, pts);
+        let x0 = Math.min(...xs), x1 = Math.max(...xs);
+        if (x1 - x0 < 1) { x0 -= 0.5; x1 += 0.5; }
+        const xpos = v => p.pw * (v - x0) / (x1 - x0);
+        const values = traces.flat().filter(Number.isFinite);
+        const bottom = values.length ? Math.min(...values) : -100, top = values.length ? Math.max(...values) : 0;
+        const dy = niceStep(Math.max(item.id === "levelgain" ? 1 : 10, top - bottom + 0.2), 5);
+        const domain = [Math.floor((bottom - 0.1) / dy) * dy, Math.ceil((top + 0.1) / dy) * dy];
+        const ypos = v => p.ph * (domain[1] - v) / (domain[1] - domain[0]);
+        const dx = niceStep(x1 - x0, p.pw < 360 ? 5 : 9);
+        for (let v = Math.ceil(x0 / dx) * dx; v <= x1 + dx / 100; v += dx) p.gridX(xpos(v), fmt(v, dx));
+        for (let v = domain[0]; v <= domain[1] + dy / 100; v += dy) p.gridY(ypos(v), fmt(v, dy));
+        p.clip();
+        const c = p.ctx;
+        for (const [series, trace] of traces.entries()) {
+            c.strokeStyle = c.fillStyle = cssVar(TRACES[series]);
+            c.lineWidth = 1.5;
+            c.beginPath();
+            let drawing = false;
+            for (const [n, v] of trace.entries()) {
+                if (!Number.isFinite(v)) { drawing = false; continue; }
+                const x = p.m.l + xpos(xs[n]), y = p.m.t + ypos(v);
+                if (drawing) c.lineTo(x, y); else c.moveTo(x, y);
+                drawing = true;
+            }
+            c.stroke();
+            for (const [n, v] of trace.entries()) {
+                if (!Number.isFinite(v)) continue;
+                const x = p.m.l + xpos(xs[n]), y = p.m.t + ypos(v);
+                c.beginPath();
+                c.arc(x, y, 2.7, 0, 2 * Math.PI);
+                c.fill();
+                if (pts[n].clipped) {
+                    c.save();
+                    c.strokeStyle = cssVar("--marker");
+                    c.beginPath();
+                    c.arc(x, y, 6, 0, 2 * Math.PI);
+                    c.stroke();
+                    c.restore();
+                }
+            }
+        }
+        if (levelCursor !== null && levelCursor < pts.length) {
+            const x = p.m.l + xpos(xs[levelCursor]);
+            c.strokeStyle = cssVar("--frame");
+            c.lineWidth = 1;
+            c.beginPath(); c.moveTo(x, p.m.t); c.lineTo(x, p.m.t + p.ph); c.stroke();
+            const q = pts[levelCursor];
+            const vals = traces.map((t, i) => labels[i] + fnum(Number.isFinite(t[levelCursor]) ? t[levelCursor] : null,
+                4, 2, true) + (item.id === "leveldist" && i > 1 ? " dBc" : " dB"));
+            const extra = item.id === "levelgain" ? ", input " + fnum(q.input_dbfs, 4, 2, true) + " dBFS" :
+                ", THD+N " + fnum(q.thdn_pct, 2, 4, false) + " %";
+            item.readout.innerHTML = fnum(q.generator_dbfs, 4, 1, true) + " dBFS, " + vals.join(", ") + extra +
+                (q.clipped ? ", clipped" : "");
+        } else item.readout.innerHTML = "";
+        p.unclip();
+        p.frame("dBFS", item.unit);
+    }
+}
+
+for (const {plot} of levelPlots) {
+    plot.canvas.addEventListener("pointermove", event => {
+        const pts = levelResult?.points ?? [];
+        if (!pts.length) return;
+        const xs = pts.map(q => q.generator_dbfs);
+        let x0 = Math.min(...xs), x1 = Math.max(...xs);
+        if (x1 - x0 < 1) { x0 -= 0.5; x1 += 0.5; }
+        const target = x0 + (event.offsetX - plot.m.l) / plot.pw * (x1 - x0);
+        levelCursor = xs.reduce((best, v, n) => (Math.abs(v - target) < Math.abs(xs[best] - target) ? n : best), 0);
+        drawLevel();
+    });
+    plot.canvas.addEventListener("pointerleave", () => { levelCursor = null; drawLevel(); });
+}
+
 function connect() {
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     socket = new WebSocket(protocol + "//" + location.host + "/ws");
@@ -546,6 +769,11 @@ function connect() {
             deviceState = m;
             showState();
         } else if (m.type === "fra_status") showStatus(m);
+        else if (m.type === "fra_level_status") showLevelStatus(m);
+        else if (m.type === "fra_level_result") {
+            if (m.run >= (levelResult?.run ?? 0)) levelResult = m;
+            if (levelMode()) displayResult();
+        }
         else if (m.type === "fra_result") showResult(m);
         else if (m.type === "fra_impulse") loadImpulse(m);
         else if (m.type === "fra_gate" && m.revision === gateRevision) {
@@ -560,7 +788,9 @@ function connect() {
             if (m.ok && m.action === "start" && m.run > status.run)
                 showStatus({run: m.run, phase: "aligning", done: 0, total: m.total,
                             message: m.message + (m.warning ? " " + m.warning : "")});
-            else if (m.ok && m.action === "cancel") {
+            else if (m.ok && m.action === "level_start" && m.run > levelStatus.run)
+                showLevelStatus({run: m.run, phase: "measuring", done: 0, total: m.total, message: m.message});
+            else if (m.ok && (m.action === "cancel" || m.action === "level_cancel")) {
                 message.textContent = m.message;
                 message.className = "small";
             } else if (!m.ok) {
@@ -642,6 +872,8 @@ impulsePlot.canvas.addEventListener("pointerup", endGateDrag);
 impulsePlot.canvas.addEventListener("pointercancel", endGateDrag);
 el("normalize").addEventListener("change", showState);
 el("wrap-phase").addEventListener("change", redraw);
+el("margins").addEventListener("change", redraw);
+el("show-delay").addEventListener("change", displayResult);
 el("smooth")?.addEventListener("change", redraw);
 el("excitation").addEventListener("change", showState);
 // Run is a plain button: Enter in a field must not start a measurement, which plays the stimulus. The form only
@@ -651,6 +883,24 @@ start.addEventListener("click", () => {
     if (!form.reportValidity()) return;
     if (start.disabled || socket.readyState !== WebSocket.OPEN) return;
     const get = name => Number(el(name).value);
+    if (levelMode()) {  // distortion against level: the gateway's sweep of the test tone (interfaces.md, Section 21)
+        const a = get("level-start"), b = get("level-stop"), s = get("level-step");
+        const count = Math.floor((b - a) / s + 1e-9) + 1;
+        if (!(a < b) || !(count <= 121)) {
+            message.textContent = !(a < b) ? "The stop level must be above the start level." :
+                "At most 121 levels: raise the step.";
+            message.className = "small status-error";
+            return;
+        }
+        pending = true;
+        showState();
+        socket.send(JSON.stringify({
+            type: "fra", action: "level_start", outputs: outputMask(), response: get("response"),
+            freq_hz: get("level-freq"), start_dbfs: a, stop_dbfs: b, step_db: s, settle_ms: get("level-settle"),
+            dwell_ms: get("level-dwell"),
+        }));
+        return;
+    }
     const ref = mode.value === "pair" ? get("reference") : -1;
     if (ref === get("response") || get("low") >= get("high")) {
         message.textContent = ref === get("response") ? "Choose different reference and response inputs." :
@@ -673,7 +923,7 @@ start.addEventListener("click", () => {
 cancel.addEventListener("click", () => {
     pending = true;
     showState();
-    socket.send(JSON.stringify({type: "fra", action: "cancel"}));
+    socket.send(JSON.stringify({type: "fra", action: levelStatus.phase === "measuring" ? "level_cancel" : "cancel"}));
 });
 
 function downloadFile(url, name) {
@@ -687,6 +937,20 @@ el("wav").addEventListener("click", () => {
     if (impulseSamples) downloadFile("/fra/impulse/" + impulse.run + "?wav=1", "fra-run-" + impulse.run + "-impulse.wav");
 });
 el("export").addEventListener("click", () => {
+    if (levelMode()) {
+        const r = levelResult;
+        if (!r?.points?.length) return;
+        const v = x => (x === null || x === undefined ? "" : String(x));
+        const lines = ["generator_dbfs,input_dbfs,gain_db,thdn_db,thdn_pct,thd_db,thd_pct,snr_db," +
+                       "hd2_dbc,hd3_dbc,hd4_dbc,hd5_dbc,clipped"];
+        for (const q of r.points)
+            lines.push([q.generator_dbfs, q.input_dbfs, q.gain_db, q.thdn_db, q.thdn_pct, q.thd_db, q.thd_pct, q.snr_db,
+                        ...q.hd_dbc, q.clipped ? 1 : 0].map(v).join(","));
+        const url = URL.createObjectURL(new Blob([[...lines, ""].join("\r\n")], {type: "text/csv"}));
+        downloadFile(url, "fra-level-run-" + r.run + ".csv");
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return;
+    }
     const swept = result.method === "impulse";
     const dual = result.reference >= 0 && !swept;
     const hasDist = !swept && result.rows.length >= 10 && result.rows[6].some(Number.isFinite);

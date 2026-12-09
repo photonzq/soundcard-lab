@@ -1346,7 +1346,7 @@ cue when `wav=1` is given. A `fra` message with action `gate` takes the run ID, 
 the optional peak phase origin and a request revision. The gateway transforms that window off its event loop and
 returns `fra_gate` to the requesting socket. The other subscribers can choose their own gates without another
 hardware acquisition. The gateway keeps the newest gated response for snapshots and the Files page (`fra_gated`), and
-forgets it when a new impulse arrives. The broadband cross-spectral estimator in `xspectrum.h` is available to later modes.
+forgets it when a new impulse arrives. The broadband cross-spectral estimator in `xspectrum.h` is available to later modes. The page's loop margins, group delay and level sweep are in Section 21.
 
 ### 13.1 The impedance page
 
@@ -2458,6 +2458,72 @@ links now include it. The main page's Input panel has a button Filters… that o
 `scm-filters`, and a line with the filter in force; the scope, spectrum and spectrogram show "filtered" in their heads
 while a filter is set. The lock-in page states that the lock-in reads the unfiltered input. The Record panel offers
 the filtered input (`--streams filtered`, `filtered,output`, `input,filtered` of `record.py`).
+
+## 21. Loop margins, group delay and distortion against level on the FRA page
+
+The reasons and the derivations are in `framework_plan.md`, Section 28.
+
+### 21.1 On a measured response
+
+The page computes both from the response it shows, in `frontend/web/fra_math.js` (loaded before `fra.js`), with no
+message to the gateway. The response must not move by $180^\circ$ or more between neighbouring points.
+
+- **Loop margins**, a list in the Phase plot's head, kept across reloads: Off, Unstable at −180° (the response is the
+  loop gain) or Unstable at 0° (the response is an injection ratio, minus the loop gain). From the first gain and phase
+  rows (H1 with two inputs, or the single-channel response) the page finds every crossing of 0 dB and of the unstable
+  phase (modulo $360^\circ$) between neighbouring points, by linear interpolation against $\log f$. It writes the least
+  phase margin and the least gain margin with their frequencies in the result bar, with "the least of n gain and k phase
+  crossings" when there are more, and draws dashed lines at 0 dB and at the unstable phase, dotted lines at each
+  crossing, the phase margin on the phase plot and the gain margin on the magnitude plot.
+- **Group delay**, a check box in the Phase plot's head, kept: a plot below the phase of
+  $-(1/360^\circ)\, d\varphi/df$ for each estimator shown, by central differences with each phase step modulo
+  $360^\circ$, smoothed with the magnitude's smoothing selection, in ms, or in µs when its largest value is below 1 ms.
+  The cursor reads it.
+- The CSV is unchanged.
+
+### 21.2 Distortion against level
+
+**Level sweep** in the Method list shows, in place of the frequency range and the stimulus peak: Frequency (Hz, 20 to
+20 000), Start level and Stop level (dBFS peak, −120 to 0), Step (dB, 0.1 to 20), Settle (ms, 10 to 5000) and Dwell
+(ms, 50 to 5000), with the stimulus outputs and the response input. The Inputs list and the filtered input are hidden:
+the sweep measures one raw input. The plots are THD+N, THD and the 2nd and 3rd harmonics against the generator's level,
+and the gain against it, with a ring round a level where the input clipped. Run and Cancel send
+
+| Message | Fields |
+|---|---|
+| `fra` with `action` `level_start` | `outputs` (mask, bit $c$ = output $c + 1$), `response` (input from 0), `freq_hz`, `start_dbfs`, `stop_dbfs`, `step_db`, `settle_ms`, `dwell_ms` |
+| `fra` with `action` `level_cancel` | none |
+
+The gateway answers the sender with `fra_reply` (`action` `level_start` or `level_cancel`, `ok`, `message`, and for a
+start `run` and `total`, the number of levels), and sends these to every page that shows the `fra` view, the newest of
+each also to a page that starts to show it:
+
+| Message | Fields |
+|---|---|
+| `fra_level_status` | `run`, `phase` (`measuring`, `complete`, `cancelled` or `failed`), `done`, `total`, `message` |
+| `fra_level_result` | `run`, `freq_hz`, `response`, `outputs`, `band_hz` (low and high, Hz), `settle_ms`, `dwell_ms`, `sample_rate`, `phase`, `message`, and `points`, one record per level measured: `generator_dbfs`, `input_dbfs`, `gain_db`, `thdn_db`, `thdn_pct`, `thd_db`, `thd_pct`, `snr_db`, `hd_dbc` (the 2nd to the 5th harmonic, dBc) and `clipped`; the values are null where the tone was not found |
+
+The gateway refuses a start without an engine or an input stream, while a sweep or an FRA run is going, with a
+frequency outside the main page's measurement band (`measure.f_lo` to `measure.f_hi`, at most half the sample rate),
+with a settling time or a dwell out of range, an input that does not exist, no output, or levels that
+`levelsweep.levels` refuses (a start not below the stop, a step not above 0, a stop above 0 dBFS, more than 121
+levels). Its `_level_sweep` sets tone 0 with code 20 for each level (`args`: the frequency, the peak amplitude
+$10^{L/20}$ and phase 0; `iargs[0]`: the output mask). The block's first frame is the capture's write count when the
+command returns plus the settling time in frames; once written, the block of the dwell's length is copied from the raw
+input stream (`copy_range`) and measured by `levelsweep.measure_point`: the 7-term Blackman–Harris window, then
+`measure.spectrum` with the main page's band and harmonics, and no point when the largest line lies more than two main
+lobes from the tone. The sweep stops after a level whose block reaches 0.999 FS on the response input. At the end the
+gateway sets tone 0 back as it was (code 20 with its settings, or code 21), except after Stop output, which ends the
+sweep without playing anything, or when the engine went away. While it runs, an FRA `start` is refused, and a `tone`
+message of the main page changes nothing (the tone's `message` says why). Save CSV in this mode writes
+`generator_dbfs`, `input_dbfs`, `gain_db`, `thdn_db`, `thdn_pct`, `thd_db`, `thd_pct`, `snr_db`, `hd2_dbc` to
+`hd5_dbc` and `clipped` (1 or 0), one row per level.
+
+### 21.3 Checks
+
+`node frontend/checks/fra_math_check.js` (the calculations of Section 21.1), `frontend/checks/level_sweep_check.py`
+(the sweep through stand-ins for the engine and the input) and `frontend/checks/fra_level_render_check.py` (the page
+in a headless Edge with the engine and the gateway; plays sound). Their results are in `framework_plan.md`, Table 53.
 
 ## References
 
