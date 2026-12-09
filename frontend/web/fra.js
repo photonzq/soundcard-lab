@@ -32,10 +32,10 @@ const plots = [
     {id: "distortion", unit: "dBc", rows: [6, 7, 8, 9], labels: ["THD ", "2nd ", "3rd ", "4th "]},
 ].map(config => ({
     ...config,
-    plot: new Plot(el(config.id), 18, () => redraw()),
+    plot: new Plot(el(config.id), 18, () => redraw(), {boxedAxes: true}),
     readout: el(config.id + "-cursor"),
 }));
-const impulsePlot = new Plot(el("impulse"), 20, () => drawImpulse());
+const impulsePlot = new Plot(el("impulse"), 20, () => drawImpulse(), {boxedAxes: true});
 
 function channelOptions(input, count, defaultValue) {
     if (input.options.length === count) return;
@@ -291,7 +291,6 @@ function drawImpulse() {
     for (let t = Math.ceil(from * scale / dt) * dt; t <= to * scale; t += dt)
         p.gridX(x(t / scale), fmt(t, dt));
     for (let v = low; v <= high + step / 100; v += step) p.gridY(y(v), fmt(v, step));
-    p.frame("ms", "");
     p.clip();
     const c = p.ctx;
     c.fillStyle = cssVar("--accent-dark1");
@@ -326,6 +325,7 @@ function drawImpulse() {
     }
     c.stroke();
     p.unclip();
+    p.frame("ms", "");
     el("impulse-info").textContent = "Peak " + (impulse.peak_frame * scale).toFixed(2) + " ms";
     el("zoom").textContent = fullImpulse ? "Fit gate" : "Full record";
     el("zoom").title = fullImpulse ? "Shows the gate with 10 ms either side" : "Shows the whole impulse recording";
@@ -442,7 +442,6 @@ function redraw() {
         }
         for (let value = domain[0]; value <= domain[1] + dy / 100; value += dy)
             p.gridY(ypos(value), item.unit === "γ²" ? String(Math.round(100 * value) / 100) : fmt(value, dy));
-        p.frame("Hz", item.unit);
         p.clip();
         const c = p.ctx;
         for (const [series, trace] of traces.entries()) {
@@ -505,6 +504,7 @@ function redraw() {
             item.readout.innerHTML = fnum(frequencies[cursor], 5, 1, false) + " Hz, " + val.join(", ");
         } else item.readout.innerHTML = "";
         p.unclip();
+        p.frame("Hz", item.unit);
     }
 }
 

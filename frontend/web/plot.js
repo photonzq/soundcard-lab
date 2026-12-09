@@ -26,9 +26,10 @@ const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot te
 
 class Plot {
     // onResize: called after the canvas changes size (the page redraws).
-    constructor(canvas, marginRight, onResize) {
+    constructor(canvas, marginRight, onResize, {boxedAxes = false} = {}) {
         this.canvas = canvas;
         this.ctx = canvas.getContext("2d");
+        this.boxedAxes = boxedAxes;
         this.m = {l: 60, r: marginRight, t: 18, b: 30};  // the unit of y above the plot area, clear of the tick labels
         new ResizeObserver(() => { this.resize(); if (onResize) onResize(); }).observe(canvas);
         this.resize();
@@ -59,9 +60,18 @@ class Plot {
 
     gridX(x, label) {
         const c = this.ctx, X = Math.round(this.m.l + x) + 0.5;
+        const top = this.m.t, bottom = top + this.ph;
         c.strokeStyle = cssVar("--grid");
         c.lineWidth = 1;
-        c.beginPath(); c.moveTo(X, this.m.t); c.lineTo(X, this.m.t + this.ph); c.stroke();
+        c.beginPath(); c.moveTo(X, top); c.lineTo(X, bottom); c.stroke();
+        if (this.boxedAxes && X > this.m.l + 0.5 && X < this.m.l + this.pw - 0.5) {
+            const tick = label === null ? 3 : 5;
+            c.strokeStyle = cssVar("--axis-stroke");
+            c.beginPath();
+            c.moveTo(X, top); c.lineTo(X, top + tick);
+            c.moveTo(X, bottom); c.lineTo(X, bottom - tick);
+            c.stroke();
+        }
         if (label !== null && this.roomX(X, label)) {
             c.fillStyle = cssVar("--text2");
             c.textAlign = "center"; c.textBaseline = "top";
@@ -71,9 +81,17 @@ class Plot {
 
     gridY(y, label) {
         const c = this.ctx, Y = Math.round(this.m.t + y) + 0.5;
+        const left = this.m.l, right = left + this.pw;
         c.strokeStyle = cssVar("--grid");
         c.lineWidth = 1;
-        c.beginPath(); c.moveTo(this.m.l, Y); c.lineTo(this.m.l + this.pw, Y); c.stroke();
+        c.beginPath(); c.moveTo(left, Y); c.lineTo(right, Y); c.stroke();
+        if (this.boxedAxes && Y > this.m.t + 0.5 && Y < this.m.t + this.ph - 0.5) {
+            c.strokeStyle = cssVar("--axis-stroke");
+            c.beginPath();
+            c.moveTo(left, Y); c.lineTo(left + 5, Y);
+            c.moveTo(right, Y); c.lineTo(right - 5, Y);
+            c.stroke();
+        }
         if (label !== null && this.roomY(Y)) {
             c.fillStyle = cssVar("--text2");
             c.textAlign = "right"; c.textBaseline = "middle";
@@ -99,9 +117,11 @@ class Plot {
 
     frame(xUnit, yUnit) {
         const c = this.ctx;
-        c.strokeStyle = cssVar("--frame");
+        const width = this.boxedAxes ? Math.round(this.pw) : this.pw;
+        const height = this.boxedAxes ? Math.round(this.ph) : this.ph;
+        c.strokeStyle = cssVar(this.boxedAxes ? "--axis-stroke" : "--frame");
         c.lineWidth = 1;
-        c.strokeRect(this.m.l + 0.5, this.m.t + 0.5, this.pw - 1, this.ph - 1);
+        c.strokeRect(this.m.l + 0.5, this.m.t + 0.5, width - 1, height - 1);
         c.fillStyle = cssVar("--text2");
         // the y unit above the plot area at the axis, where no tick label can reach it (the lock-in page's layout)
         c.textAlign = "left"; c.textBaseline = "bottom";

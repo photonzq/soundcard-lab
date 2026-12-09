@@ -1,4 +1,4 @@
-/* Every colour below is listed, with its source, in notes/framework/interfaces.md, Section 9. WinUI writes a colour
+/* The WinUI palette below is listed in notes/framework/interfaces.md, Section 9. WinUI writes a colour
    with transparency as #AARRGGBB; CSS writes the same four bytes as #RRGGBBAA, which is the form used here. The
    accent variables come from /theme.css, which the gateway writes from the user's Windows accent. */
 :root {
@@ -8,6 +8,7 @@
     --plot: #FFFFFF;            /* SolidBackgroundFillColorQuarternary [U1] */
     --grid: #0000000F;          /* DividerStrokeColorDefault #0F000000 [U1] */
     --frame: #00000029;         /* ControlStrokeColorSecondary #29000000 [U1] */
+    --axis-stroke: #222;
     --text: #000000E4;          /* TextFillColorPrimary #E4000000 [U1] */
     --text2: #0000009E;         /* TextFillColorSecondary #9E000000 [U1] */
     --text-disabled: #0000005C; /* TextFillColorDisabled #5C000000 [U1] */
@@ -41,6 +42,40 @@ body {
 
 button, input, select {
     font: inherit;
+}
+
+button {
+    --button-fill: #fff;
+    --button-stroke: #767676;
+    background: var(--button-fill);
+    border: 1px solid var(--button-stroke);
+    border-radius: 0;
+    color: inherit;
+    padding: 2px 6px;
+}
+
+.button-primary {
+    --button-stroke: var(--accent-dark1, #385C9E);
+    --button-fill: color-mix(in srgb, var(--button-stroke) 20%, white);
+}
+
+button:enabled:hover {
+    background: color-mix(in srgb, var(--button-fill), black 5%);
+}
+
+button:enabled:active {
+    background: color-mix(in srgb, var(--button-fill), black 12%);
+}
+
+button:focus-visible {
+    outline: 2px solid var(--accent-dark2, #385C9E);
+    outline-offset: 2px;
+}
+
+button:disabled {
+    background: #F0F0F0;
+    border-color: #C4C4C4;
+    color: var(--text-disabled);
 }
 
 /* Every displayed value and all plot text in a fixed-width font (interfaces.md, Section 9), so that digits keep their
@@ -213,9 +248,9 @@ aside {
     min-width: 28px;
 }
 
-/* Information icons (interfaces.md, Section 9.3): the browser's own button showing the Info glyph (U+E946) of the
-   same icon font, and its bubble, the browser's own popover with its default frame and colours. Only sizes and the
-   bubble's place are set (header.js places it at the icon); the bubble's text is the small text of the type ramp, in
+/* Information icons (interfaces.md, Section 9.3): a button showing the Info glyph (U+E946) of the
+   same icon font, and its bubble, the browser's popover with its default frame and colours.
+   header.js places the bubble at the icon. Its text is the small text of the type ramp, in
    the normal weight and wrapping also where it sits inside a heading or a one-line plot heading. */
 button.info {
     font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
