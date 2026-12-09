@@ -83,8 +83,8 @@ static void start_session(Ingest* in, uint64_t p, uint64_t w, uint64_t qpc) {
     event_write(in->events, in->stream_id, EV_SESSION_START, w, qpc, in->session, p, 0, nullptr);
 }
 
-// Write n device-format samples' frames into the ring at the write count, in pieces of at most K frames, publishing
-// each piece. src may be null for zeros.
+// Write n frames at the current index. src is in device format, or null for gap/silent zeros. Publish each piece of
+// at most K frames before starting the next. A piece may cross the storage boundary and use two conversion spans.
 static void write_frames(Ingest* in, const uint8_t* src, uint64_t n) {
     Ring* r = in->ring;
     const uint64_t frame_bytes = uint64_t{format_bytes(in->format)} * in->channels;
@@ -203,7 +203,8 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
     }
     uint64_t gap = static_cast<uint64_t>(g);
 
-    // Refuse the whole packet, gap included, if the lossless reader has not made room for it.
+    // With a lossless hold, the gap and packet must both fit before either is published. If refused, leave the
+    // write index in place so the next accepted device position can account for the missing frames.
     if (gap + frames > ring_space(in->ring) ||
         (in->filter != nullptr && gap + frames > ring_space(&in->filter->out->ring))) {
         bump(&in->counters.refused_packets);

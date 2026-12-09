@@ -1,11 +1,11 @@
 #include "live.h"
 
-#include <vector>
-
+#include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <vector>
 
 bool live_init(Live* L, StreamViews* in, void* results, uint32_t scope_slot, uint32_t spectrum_slot,
                uint64_t max_trace_frames, uint32_t max_nfft) {
@@ -374,20 +374,25 @@ static void lockin_piece(Live* L, const sample_t* data, const DataPiece* pc) {
     if (n == 0 || !s) return;
     const uint32_t ch = 2 * kMaxDemods;
     if (s->ring.channels != ch) return;
-    // One block record for the batch: the outputs are D capture frames apart, so a batch is continuous.
-    std::vector<float> frames;
-    frames.resize(static_cast<size_t>(n) * ch);
-    for (uint32_t i = 0; i < n; ++i) std::memcpy(&frames[static_cast<size_t>(i) * ch], L->lockin_out[i].xy, ch * sizeof(float));
     if (n > ring_space(&s->ring)) {
         L->lockin_refused += n;
         L->lockin_break_pending = true;
         return;
     }
-    BlockRecord rec = {ring_write_count(&s->ring), L->lockin_out[0].index, 0, n,
-                       L->lockin_break_pending ? static_cast<uint32_t>(BLK_SESSION_START) : 0u};
-    blocks_append(&s->blocks, &rec);
-    ring_write(&s->ring, frames.data(), n);
-    L->lockin_break_pending = false;
+    // A batch is continuous at intervals of D capture frames. Publish at most K outputs with each block record
+    // so the lossy reader's overwrite bound still holds after the processor has fallen behind.
+    const uint64_t K = s->hdr->largest_write_frames;
+    std::vector<float> frames(static_cast<size_t>(n) * ch);
+    for (uint32_t i = 0; i < n; ++i) std::memcpy(&frames[static_cast<size_t>(i) * ch], L->lockin_out[i].xy, ch * sizeof(float));
+    for (uint32_t done = 0; done < n;) {
+        const uint32_t m = static_cast<uint32_t>(std::min<uint64_t>(n - done, K));
+        BlockRecord rec = {ring_write_count(&s->ring), L->lockin_out[done].index, 0, m,
+                           L->lockin_break_pending ? static_cast<uint32_t>(BLK_SESSION_START) : 0u};
+        blocks_append(&s->blocks, &rec);
+        ring_write(&s->ring, frames.data() + static_cast<size_t>(done) * ch, m);
+        L->lockin_break_pending = false;
+        done += m;
+    }
 }
 
 // Publish the meters' last completed interval: one row per channel (meters.h, MeterColumn).

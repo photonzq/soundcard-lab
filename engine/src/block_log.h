@@ -51,7 +51,8 @@ inline bool blocks_view(BlockRing* b, BlockRecord* recs, std::atomic<uint64_t>* 
     return true;
 }
 
-// Writer (capture thread only): append one record and publish it.
+// The stream's single writer publishes metadata before advancing the sample ring for the same block.
+// A record can therefore be visible before all of its frames are available. Use the sample snapshot to bound reads.
 inline void blocks_append(BlockRing* b, const BlockRecord* rec) {
     uint64_t c = b->count->load(std::memory_order_relaxed);
     b->recs[c & b->mask] = *rec;
@@ -99,6 +100,7 @@ inline uint64_t blocks_copy_since(const BlockRing* b, uint64_t from, BlockRecord
     uint64_t c2 = b->count->load(std::memory_order_relaxed);
     uint64_t oldest = (c2 + 1 > b->capacity) ? c2 + 1 - b->capacity : 0;  // oldest sequence number still intact
     uint64_t keep = n;
+    // The scratch array is still newest first, so discard any overwritten records from its tail before reversing.
     while (keep > 0 && c1 - keep < oldest) {  // out[keep - 1] has sequence number c1 - keep
         --keep;
         reached = false;
@@ -124,9 +126,11 @@ struct DataPiece {
 // session start on a packet record starts a new piece at the packet's first frame. initial_break marks the first
 // piece as starting after a break (frames were missed before `from`). Writes at most max_pieces pieces and returns
 // the index up to which [from, to) was handled: `to`, or less if the pieces ran out, in which case the caller handles
-// the rest in its next call.
+// the rest in its next call. *break_owed, if given, says whether a break was found that no piece carries yet (a gap
+// or silent record at the end of the range, or an initial break with no data): the caller passes it on as the next
+// call's initial_break, so that the first data after a gap that ends a poll still start after a break.
 inline uint64_t blocks_pieces(const BlockRecord* recs, uint64_t n, uint64_t from, uint64_t to, bool initial_break,
-                              DataPiece* pieces, uint32_t max_pieces, uint32_t* n_pieces) {
+                              DataPiece* pieces, uint32_t max_pieces, uint32_t* n_pieces, bool* break_owed = nullptr) {
     uint64_t cursor = from;
     bool brk = initial_break;
     uint32_t np = 0;
@@ -140,6 +144,7 @@ inline uint64_t blocks_pieces(const BlockRecord* recs, uint64_t n, uint64_t from
         if (a > cursor) {                     // close the piece before the break
             if (np == max_pieces) {
                 *n_pieces = np;
+                if (break_owed) *break_owed = brk;
                 return cursor;
             }
             pieces[np++] = {cursor, a - cursor, brk};
@@ -151,11 +156,14 @@ inline uint64_t blocks_pieces(const BlockRecord* recs, uint64_t n, uint64_t from
     if (to > cursor) {
         if (np == max_pieces) {
             *n_pieces = np;
+            if (break_owed) *break_owed = brk;
             return cursor;
         }
         pieces[np++] = {cursor, to - cursor, brk};
         cursor = to;
+        brk = false;  // carried by this piece
     }
     *n_pieces = np;
+    if (break_owed) *break_owed = brk;
     return cursor;
 }

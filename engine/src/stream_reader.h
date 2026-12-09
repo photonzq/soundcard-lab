@@ -23,7 +23,7 @@ struct StreamReader {
     BlockRecord* recs;  // scratch for block records
     uint64_t recs_cap;
     uint64_t missed_total;
-    bool pending_break;  // frames were missed but no piece has been returned since
+    bool pending_break;  // a break since the last piece that has yet to be reported
 };
 
 struct ReadResult {
@@ -85,13 +85,14 @@ inline ReadResult reader_poll(StreamReader* r) {
     if (c.frames > 0) {
         bool complete = false;
         uint64_t n = blocks_copy_since(&r->v->blocks, c.first_index, r->recs, r->recs_cap, &complete);
-        // Missed frames, or block records that were already overwritten, mean the data cannot be joined to what
-        // came before.
-        handled = blocks_pieces(r->recs, n, c.first_index, end, r->pending_break || !complete, res.pieces,
-                                kMaxPieces, &res.n_pieces);
-        if (res.n_pieces > 0) r->pending_break = false;
+        // The sample copy and block-record copy have independent retention windows. If the block history is
+        // incomplete, still return the copied samples and mark the first piece as a break.
+        const bool initial_break = r->pending_break || !complete;
+        handled = blocks_pieces(r->recs, n, c.first_index, end, initial_break, res.pieces,
+                                kMaxPieces, &res.n_pieces, &r->pending_break);
         res.frames = handled - c.first_index;
     }
+    // If the piece array filled up, resume from the unhandled index even though more samples were already copied.
     if (c.frames > 0 || c.missed > 0) r->next_index = handled;
     return res;
 }

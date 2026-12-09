@@ -126,9 +126,14 @@ Readers follow these rules:
 2. Copy the state record under its sequence count: retry while the count is odd or changes during the copy.
 3. Read a ring without the writer waiting: load the write count $w_1$, copy, load it again as $w_2$, and keep only the
    frames from $\max(s, w_2 + K - C)$ on, with $K$ the largest write and $C$ the capacity from the stream header
-   (`ring_copy_lossy` in `ring.h`).
+   (`ring_copy_lossy` in `ring.h`). The rule holds because every writer publishes at most $K$ frames at once: a
+   writer with more frames writes them in several steps, as the lock-in stream does after the processing fell behind
+   (Section 16).
 4. Split the copied frames into continuous pieces with the block records (`blocks_pieces` in `block_log.h`) and start
-   any averaging or phase-sensitive processing again at each piece marked as following a break.
+   any averaging or phase-sensitive processing again at each piece marked as following a break. A break that no
+   piece of the present read carries, because a gap or a silent packet ends the frames copied, marks the first piece
+   of the next read (`blocks_pieces`' `break_owed`, kept by `reader_poll` in `stream_reader.h` and by
+   `scm_client/reader.py`).
 5. Treat the engine as gone when the heartbeat in the control header has not changed for three heartbeat intervals.
 
 ## 3. Finding the engine: the directory mapping
@@ -1719,13 +1724,12 @@ The engine publishes the demodulators' outputs as a stream mapping with the layo
 records, ring of interleaved 32-bit floats), created by `host_create_lockin_stream` under a fresh name whenever the
 bank's output rate changes, with its name and generation in the snapshot below. A frame holds $X$ and $Y$ of all 8
 demodulators in the order of their numbers, zero for those that are off, so `channels` is 16 and a change of the
-demodulators' settings needs no new mapping. The stream header's `sample_rate` is the output rate. Each batch of
-outputs gets one block record, whose `first_index` counts lock-in frames and whose `device_position` holds the
-capture stream's index of the batch's first output, so that lock-in frame $k$ of the batch lies at capture index
-$\mathrm{device\_position} + kD$; outputs come at the capture indices that are multiples of $D$. The first batch
-after a break in the capture stream carries `SESSION_START`. If a reader holds the ring and it is full, a batch is
-dropped and the next one starts a session. Readers use the same reader as for a capture stream, and the recorder
-can record it like one.
+demodulators' settings needs no new mapping. The stream header's `sample_rate` is the output rate. The writer
+splits a batch larger than the stream's maximum write $K$ into chunks of at most $K$ frames. Each chunk has a block
+record whose `first_index` counts lock-in frames and whose `device_position` is the capture index of the chunk's
+first output. Lock-in frame $k$ within a chunk corresponds to capture index $\mathrm{device\_position} + kD$.
+The first record after a capture break carries `SESSION_START`. If a lossless hold leaves too little room for the
+batch, the writer drops it and the next record starts a session. Readers and the recorder treat this like a capture stream.
 
 ### 16.3 The lock-in snapshot
 

@@ -2,13 +2,14 @@
 // mapping of shm_layout.h, so that other processes can read it).
 //
 // Framework plan (notes/framework/framework_plan.md):
-//  - Section 4: the write count is the index of the next frame, and the capture thread keeps it equal to the device's
-//    index. While the lossless reader (the recorder) holds the writer back, a packet that does not fit is refused,
-//    never waited for and never overwritten. Without a hold, the ring overwrites its oldest frames.
+//  - Section 4: the write count is the absolute index of the next frame. Only the storage address wraps. Capture
+//    translates device positions to these indices with a session offset. With a lossless hold, a write that would
+//    overwrite unread frames is refused. The shipped recorder uses the lossy path and does not take a hold.
 //  - Section 5, Eq. (7): readers that the writer does not wait for copy a range, load the write count again, and keep
 //    only the frames that cannot have been overwritten during the copy. largest_write is K, the most frames the writer
 //    publishes at once; the writer must never publish more than K frames in one step.
-//  - Counts are published with release ordering and loaded with acquire ordering. Nothing here allocates.
+//  - Each ring has one writer (capture, render, or lock-in processing). Readers acquire the published count before
+//    copying frames. Nothing here allocates.
 #pragma once
 
 #include <atomic>
@@ -22,7 +23,7 @@ static_assert(std::atomic<uint32_t>::is_always_lock_free, "32-bit flags must be 
 
 // The counts of a ring, each on its own cache line. They live in the stream mapping.
 struct RingCounts {
-    alignas(64) std::atomic<uint64_t> write_count;  // written by the capture thread only
+    alignas(64) std::atomic<uint64_t> write_count;  // written by this ring's producer
     alignas(64) std::atomic<uint64_t> read_count;   // written by the lossless reader, or set by the writer at a hold
     std::atomic<uint32_t> hold;                     // 1 while the lossless reader holds the writer back
     uint32_t reserved;
@@ -61,9 +62,12 @@ inline void ring_reset(Ring* r, uint64_t start) {
 
 // ---- writer -----------------------------------------------------------------------------------------------------
 
+// The writer's own cursor, also used for index-only snapshots. Readers that copy samples need an acquire load.
 inline uint64_t ring_write_count(const Ring* r) { return r->counts->write_count.load(std::memory_order_relaxed); }
 
 // Frames the writer may write now without overwriting frames the lossless reader still holds.
+// This is a space check. The caller also has to keep each publication within its stream's largest_write_frames
+// so the lossy reader can account for a write still in progress.
 inline uint64_t ring_space(const Ring* r) {
     if (r->counts->hold.load(std::memory_order_acquire) == 0) return r->capacity;
     uint64_t w = r->counts->write_count.load(std::memory_order_relaxed);
@@ -71,11 +75,14 @@ inline uint64_t ring_space(const Ring* r) {
     return r->capacity - (w - rd);
 }
 
-// Address of the frame with the given index, and the number of frames from it to the end of the storage.
+// Mask in frame units, then multiply by channels to address the interleaved samples.
+// ring_contiguous gives the first span before a copy has to continue at data[0].
 inline sample_t* ring_frame(const Ring* r, uint64_t index) { return r->data + (index & r->mask) * r->channels; }
 inline uint64_t ring_contiguous(const Ring* r, uint64_t index) { return r->capacity - (index & r->mask); }
 
-// Make the frames below new_write_count visible to readers.
+// Advance the published endpoint after writing the samples (both spans when a write wraps). The stream writer
+// must publish the matching block record before this store, so a reader that acquires the new endpoint can also
+// find the record, provided it is still retained in the block ring.
 inline void ring_publish(Ring* r, uint64_t new_write_count) {
     r->counts->write_count.store(new_write_count, std::memory_order_release);
 }
@@ -105,7 +112,8 @@ inline bool ring_write_zeros(Ring* r, uint64_t n) {
 }
 
 // Writer thread, between packets: let the lossless reader hold the writer back from `from_index` on. The index must
-// still be in the ring (from_index + capacity >= write count).
+// still be in the ring (from_index + capacity >= write count). The writer installs the initial read index before
+// enabling the hold. Once active, the single lossless reader advances it until it releases the hold.
 inline bool ring_hold_from(Ring* r, uint64_t from_index) {
     uint64_t w = ring_write_count(r);
     if (from_index > w || w - from_index > r->capacity) return false;
@@ -123,7 +131,8 @@ inline uint64_t ring_available(const Ring* r) {
 
 inline uint64_t ring_read_index(const Ring* r) { return r->counts->read_count.load(std::memory_order_relaxed); }
 
-// Copy up to max_frames frames out, return how many, and give their slots back to the writer.
+// With a hold active, copy up to max_frames frames and return the count. Release the slots only after both copies
+// have finished, so the writer's acquire load of read_count can safely make those slots writable again.
 inline uint64_t ring_read(Ring* r, sample_t* out, uint64_t max_frames) {
     uint64_t avail = ring_available(r);
     uint64_t n = max_frames < avail ? max_frames : avail;
@@ -146,12 +155,12 @@ inline void ring_release_hold(Ring* r) { r->counts->hold.store(0, std::memory_or
 struct LossyCopy {
     uint64_t first_index;  // index of the first valid frame, now at out[0]
     uint64_t frames;       // valid frames copied
-    uint64_t missed;       // frames from `from` that were no longer in the ring
+    uint64_t missed;       // frames skipped from `from`, including any that could have been overwritten
     uint64_t write_count;  // the write count seen before the copy
 };
 
-// Oldest frame that is certainly intact while the write count is w: the writer may already be writing up to K frames
-// beyond w, which overwrites the frames below w + K - capacity.
+// The writer may already be filling [w, w + K) before publishing its next count. Frame i shares its slot with
+// i + capacity, so the oldest eligible index is max(0, w + K - capacity). Live stream indices start at zero.
 inline uint64_t ring_oldest_intact(const Ring* r, uint64_t w, uint64_t largest_write) {
     return (w + largest_write > r->capacity) ? w + largest_write - r->capacity : 0;
 }
@@ -175,8 +184,9 @@ inline LossyCopy ring_copy_lossy(const Ring* r, uint64_t from, uint64_t max_fram
             std::memcpy(out + first * r->channels, r->data,
                         static_cast<size_t>((n - first) * r->channels) * sizeof(sample_t));
     }
-    // The copy above may race with the writer by design; the second load decides which part to keep. The fence keeps
-    // the copy's loads before the second load of the count.
+    // Recompute the oldest eligible index after the copy. Only the prefix could have been overwritten, and frames
+    // first published during the copy are outside this snapshot. The fence orders the copy before the second count
+    // load. This check can discard overwritten data but cannot make overlapping ordinary accesses race-free in C++.
     std::atomic_thread_fence(std::memory_order_acquire);
     uint64_t w2 = r->counts->write_count.load(std::memory_order_relaxed);
     uint64_t valid = s;
