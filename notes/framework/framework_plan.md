@@ -4323,6 +4323,354 @@ check compares it with the $D$ the engine reports and with Eq. (83); the differe
 (Section 30.1). The interface note gets the source's settings, its events and the gateway's messages when the user has
 decided Table 60.
 
+## 31. A filter on each generator source
+
+The generator plays each source with the spectrum of its kind: a tone is one line, a white noise is flat, a sweep
+covers its band at the rate its law sets. Several measurements need a stimulus of another shape. A noise for a
+loudspeaker's tweeter is high-passed so that the driver is not driven below its band. A phono preamplifier is measured
+through the inverse of its equalisation curve, so that its output is flat when it is right. A band of noise with a deep
+notch measures the distortion that fills the notch, the noise-power ratio. And with a cable from the output to the
+input, a stimulus of known response gives the FRA a device whose answer is known. Tonebench, an open-source audio
+analyser, puts a chain of filter blocks on its generator for such uses [GF1]. This section takes that idea into the
+engine as the user decided (Section 31.8): every generator slot carries its own filter, built from blocks; periodic sources
+are filtered exactly when they are built, so that they start in the filter's steady state; sweeps and continuous noise,
+which have no period, pass through a streaming filter in the render thread; and measurement runs play through the
+filter, which nothing divides out. Section 31.1 states what Tonebench does. Sections 31.2 to 31.6 derive the exact
+filtering of each kind, the transient that it avoids, the cost of the streaming filter, the graphic equaliser and the
+FIR made from a wanted response. Section 31.7 compares four designs, and Section 31.8 lists the decisions and the
+limits. The interface contract is `interfaces.md`, Section 24; the figures and the numbers come from
+`scripts_archive/fig_gen_filter.py`.
+
+### 31.1 Tonebench's generator filter
+
+Tonebench builds a filter as a patch of blocks and wires, and a patch can sit at six places: on each of the
+generator's two channels, on each channel of the pass-through from input to output, and on each channel of the
+analysis between the converter and the FFT [GF1, `README.md`, "Filters in the signal path"]. Its generator patch costs
+nothing per sample in the output path, because it is applied to the stimulus when the stimulus is made [GF1,
+`StimulusFilter.cs`, lines 1–40]. Each tone and DC is filtered in closed form, scaled by the magnitude of the filter's
+response and turned by its phase. Every periodic stimulus (its chirp, the switched waveforms, bursts and periodic
+noise) is filtered circularly over one period, and an arbitrary waveform's table in pieces. Continuous white and pink
+noise are not filtered at all: Tonebench refuses them while a generator patch is set. The filter's loss is not
+normalised away, so the level the user sets still means the level before the filter. Its measurement runners compose
+their own stimuli, so a generator patch never reaches a stored measurement [GF1, `README.md`]. The repository states
+no licence, so only the method is taken here, and none of its code.
+
+Two of these choices are kept: periodic stimuli are filtered exactly, so they start in steady state (Section 31.3), and
+the level set is the level before the filter. Three are changed by the user's decisions (Section 31.8): sweeps and
+continuous noise pass through a streaming filter instead of being refused; the filter belongs to each source rather
+than to an output channel; and measurement runs play through it.
+
+### 31.2 Filtering a periodic source exactly
+
+A filter here is a cascade of $S - P$ second-order sections, followed by a group of $P$ sections in parallel (the form
+the input filter uses for its step-invariant Bessel low-pass, Section 27) and a FIR of $L$ taps. Section $j$ has the
+transfer function
+
+$$
+B_j(z) = \frac{b_{0,j} + b_{1,j} z^{-1} + b_{2,j} z^{-2}}{1 + a_{1,j} z^{-1} + a_{2,j} z^{-2}},
+$$
+
+and the whole filter has, at the frequency $f$, the response
+
+$$
+H(f) = \prod_{j=0}^{S-P-1} B_j(z) \cdot \sum_{j=S-P}^{S-1} B_j(z) \cdot \sum_{m=0}^{L-1} h_m z^{-m}, \tag{86}
+$$
+
+where $z = e^{i 2\pi f/f_s}$, $f_s$ is the output's sample rate, $b_{0,j}$ to $a_{2,j}$ are the coefficients of section $j$ ($a_{0,j} = 1$),
+$h_m$ are the FIR's taps, and a sum without terms ($P = 0$ or $L = 0$) counts as 1.
+
+A stable linear filter that has been fed the complex exponential $e^{i 2\pi f n/f_s}$ since $n = -\infty$ puts out
+$H(f)\,e^{i 2\pi f n/f_s}$. Started from rest at $n = 0$, it puts out the same plus a transient that dies away with its
+poles (Section 31.3). The first part is the filter's steady state. The engine plays the steady state for every periodic
+source, so that a filtered source sounds from its first frame as it does after any length of time.
+
+For a tone of amplitude $A$ whose phase is $\varphi[n]$ (rad, from the tone's 64-bit accumulator), the steady state is
+
+$$
+y[n] = e[n]\, A\, \lvert H(f) \rvert \sin\!\big(\varphi[n] + \arg H(f)\big), \tag{87}
+$$
+
+where $e[n]$ is the source's envelope (its ramps and bursts, from 0 to 1). The envelope multiplies the filtered tone
+rather than passing through the filter, so a ramp keeps its length and shape. The tone's own phase $\varphi[n]$ is not
+changed: it stays the reference of the lock-in, the FRA, the feedback controller and the scope's generator trigger,
+which therefore measure the filter times the device. At a change of frequency, $\lvert H \rvert$ and $\arg H$ move to
+their new values over the ramp of a level change (10 ms by default, `--ramp-ms`), so that the output stays continuous.
+The controller's frequency actuator, which retunes the tone at every render block, therefore sees the filter's phase,
+smoothed over that ramp, as part of the plant it controls. The stepped sine plays each step $k$ by Eq. (87) with
+$H(f_k)$; each step ramps in and out, so the new response of each step starts from zero amplitude.
+
+A periodic source of fundamental $f$ whose phase is $\theta[n]$ and whose complex harmonic amplitudes are $C_k$,
+$x[n] = C_0 + \mathrm{Re} \sum_{k \ge 1} C_k e^{i k \theta[n]}$, has the steady state
+
+$$
+y[n] = e[n] \Big[ H(0)\, C_0 + \mathrm{Re} \sum_{k=1}^{K} w_k\, C_k\, H(kf)\, e^{i k \theta[n]} \Big], \tag{88}
+$$
+
+where $K$ is the last harmonic below $0.45 f_s$ and $w_k$ is the fade of the table's harmonic mode, 1 up to $0.40 f_s$
+and falling to 0 at $0.45 f_s$, which keeps the synthesis free of aliases. The engine already plays arbitrary
+waveforms this way, as the harmonic mode of a table; a filtered source of another kind is moved onto it.
+
+A filtered wave (square or pulse, triangle, sawtooth) is therefore played by Eq. (88) instead of by its band-limited
+edges, and it needs the harmonics of the waveform the engine plays. With $\phi$ the phase as a fraction of the period,
+the complex Fourier coefficient is $c_k = \int_0^1 x(\phi)\, e^{-i 2\pi k \phi}\, d\phi$, and since the harmonics of a
+real signal at $+k$ and $-k$ combine, $C_k = 2 c_k$ for $k \ge 1$. The engine plays a square or pulse of duty $d$
+($0 < d < 1$) and peak-to-peak amplitude $2A$ as $2A(1 - d)$ for the first fraction $d$ of the period and $-2Ad$ for
+the rest, with zero mean. The constant $-2Ad$ adds only to $c_0$, so
+
+$$
+c_k^\mathrm{square} = 2A \int_0^d e^{-i 2\pi k \phi}\, d\phi = \frac{2A\,\big(1 - e^{-i 2\pi k d}\big)}{i 2\pi k}.
+$$
+
+The triangle rises from $-A$ at $\phi = 0$ to $+A$ at $\phi = d$ and falls back to $-A$ at $\phi = 1$, so its slope is
+$2A/d$ and then $-2A/(1-d)$. It is continuous, so integration by parts gives
+$c_k = \frac{1}{i 2\pi k} \int_0^1 x'(\phi)\, e^{-i 2\pi k \phi}\, d\phi$, and the two pieces of the slope give
+
+$$
+\begin{aligned}
+c_k^\mathrm{triangle} &= \frac{1}{i 2\pi k} \cdot \frac{2A\,\big(1 - e^{-i 2\pi k d}\big)}{i 2\pi k} \Big(\frac{1}{d} + \frac{1}{1-d}\Big) \\
+&= -\frac{A\,\big(1 - e^{-i 2\pi k d}\big)}{2\pi^2 k^2 d\,(1-d)}.
+\end{aligned}
+$$
+
+The sawtooth $x(\phi) = A(2\phi - 1)$ gives $c_k^\mathrm{saw} = 2A \int_0^1 \phi\, e^{-i 2\pi k \phi}\, d\phi = iA/(\pi k)$.
+With $C_k = 2 c_k$,
+
+$$
+\begin{gathered}
+C_k^\mathrm{square} = \frac{2A\,\big(1 - e^{-i 2\pi k d}\big)}{i \pi k}, \qquad C_k^\mathrm{saw} = \frac{2iA}{\pi k}, \\
+C_k^\mathrm{triangle} = -\frac{A\,\big(1 - e^{-i 2\pi k d}\big)}{\pi^2 k^2 d\,(1-d)}.
+\end{gathered} \tag{89}
+$$
+
+At $d = 1/2$ the factor $1 - e^{-i \pi k}$ is 2 for odd $k$ and zero for even $k$. The square then has the terms
+$\big(4A/(\pi k)\big) \sin(2\pi k \phi)$ of odd $k$, the series of a square wave between $-A$ and $+A$. The triangle has
+the terms $-\big(8A/(\pi^2 k^2)\big) \cos(2\pi k \phi)$ of odd $k$, which add to $-A$ at $\phi = 0$ because the sum of
+$1/k^2$ over odd $k$ is $\pi^2/8$. The sawtooth's terms $-\big(2A/(\pi k)\big) \sin(2\pi k \phi)$ are the series of
+$A(2\phi - 1)$. A wave's start phase
+shifts each $C_k$ by $k$ times that phase, in the sense in which the engine applies it to the unfiltered wave; DC plays
+its value times $H(0)$.
+
+A table of $L$ frames played frame by frame (periodic noise, a multitone, a maximum-length sequence) is periodic with
+the period $L$. Its steady state through the filter is the circular convolution of one period with the filter's
+impulse response folded onto the period, $h_\mathrm{p}[r] = \sum_q h[r + qL]$, whose DFT is the response sampled at
+the table's bins, $H(k f_s/L)$. The DFT therefore gives it exactly:
+
+$$
+\begin{gathered}
+t_H[m] = \frac{1}{L} \sum_{k=0}^{L-1} T[k]\, H\!\Big(\frac{k f_s}{L}\Big)\, e^{i 2\pi k m/L}, \\
+T[k] = \sum_{m=0}^{L-1} t[m]\, e^{-i 2\pi k m/L},
+\end{gathered} \tag{90}
+$$
+
+where $t[m]$ is the table and $T[k]$ its DFT. The response at the bins above $L/2$ is the complex conjugate of that
+below, so $t_H$ is real. The engine computes it in 64-bit with its FFT, which takes any length, the odd lengths of the
+maximum-length sequence included. A table played by phase (the harmonic, linear and cubic modes) has the harmonics
+$C_0 = T[0]/L$ and $C_k = 2T[k]/L$ for $1 \le k < L/2$ and is played by Eq. (88). Table 61 lists the path of each kind.
+
+*Table 61. How each source kind is filtered, where the work is done, and what makes the engine do it again.*
+
+| Kind | Path | Equation | Computed in | Computed again at |
+|---|---|---|---|---|
+| Tone, the level sweep's tone, the controller's tone | Exact | (87) | The render thread: $H$ at the tone's frequency | A change of frequency or of filter, moved over the ramp |
+| Stepped sine (the FRA) | Exact | (87) per step | The command thread, when the source is built | A new run |
+| Wave (square or pulse, triangle, sawtooth) | Exact, by harmonic synthesis | (88), (89) | The command thread | A change of frequency or filter: built again and cross-faded |
+| DC | Exact | $H(0)$ | The render thread | A change of filter, over the ramp |
+| Table played frame by frame (periodic noise, multitone, maximum-length sequence) | Exact, circular | (90) | The command thread | A change of filter: built again and cross-faded |
+| Table played by phase | Exact, by harmonic synthesis | (88) | The command thread | A change of frequency or filter |
+| White and pink noise, sweep, the pass-through of Section 30 | Streaming | (86) per sample | The render thread, 64-bit state | Runs on; a change of filter cross-fades from the old filter to the new |
+
+### 31.3 The transient that exact filtering avoids
+
+A filter that starts from rest when its source starts at $n = 0$ puts out the steady state plus a sum of terms
+$R_p\,p^n$, one for each pole $p$ of $H(z)$, with residues $R_p$ set by how the source starts (for distinct poles, by
+partial fractions). The slowest term decays as $r_\mathrm{max}^n$, with $r_\mathrm{max}$ the largest modulus of the
+poles, so the transient has fallen by the factor $\varepsilon$ after
+
+$$
+n_\varepsilon = \frac{\ln \varepsilon}{\ln r_\mathrm{max}} \tag{91}
+$$
+
+frames. A Butterworth high-pass of order $N = 4$ at $f_c = 20$ Hz shows the size of it at $f_s = 48$ kHz. Its
+analogue poles lie on the circle of radius $2\pi f_c$ at the angles $\pi/2 + (2k-1)\pi/(2N)$, $k = 1, \dots, N$, as
+the low-pass prototype's do, because the transformation from low-pass to high-pass maps that circle onto itself. The
+pair nearest the imaginary axis decays at the rate
+$\sigma = 2\pi f_c \sin\!\big(\pi/(2N)\big) = 2\pi \times 20\ \mathrm{Hz} \times \sin 22.5^\circ = 48.09\ \mathrm{s^{-1}}$,
+and the bilinear transform puts that pair at the modulus $r_\mathrm{max} \approx e^{-\sigma/f_s} = 0.998999$; the
+designed filter's largest pole modulus is 0.998998640. A fall of 120 dB, $\varepsilon = 10^{-6}$, takes
+$n_\varepsilon = \ln(10^{-6}) / \ln(0.998998640) = 13\,790$ frames, or 0.287 s.
+
+Figure 67 shows it for a 50 Hz tone of half the full scale, started with the engine's 10 ms ramp. The difference
+between the streaming filter's output and the exact start of Eq. (87) falls at the slope that Eq. (91) predicts, and it
+is 120 dB below its first value after 0.29 s. A tone measured within that time, an FRA step settled for the device alone,
+or a periodic noise whose first periods are averaged would carry the transient; the exact start carries none. The slower
+the slowest pole, the longer the transient: a low-frequency high-pass, a narrow notch and a high-$Q$ peaking section are
+the slow cases.
+
+![Figure 67](figures/framework_genfilter_transient.png)
+
+*Figure 67. A 50 Hz tone of half the full scale, started with a 10 ms raised-cosine ramp through a fourth-order
+Butterworth high-pass at 20 Hz ($f_s = 48$ kHz): the streaming filter's output minus the exact start of Eq. (87), as
+the peak in each period of the tone. It falls at the rate of the slowest pole, Eq. (91), and the dotted line marks the
+frames for a fall of 120 dB. The exact start is the zero of this difference. Drawing: `scripts_archive/fig_gen_filter.py`.*
+
+### 31.4 What the streaming filter costs
+
+Sweeps and continuous noise have no period, so no table can hold them; they pass through the filter in the render
+thread, frame by frame, in 64-bit. A section in the transposed direct form II computes $y = b_0 x + s_1$, then
+$s_1 \leftarrow b_1 x - a_1 y + s_2$ and $s_2 \leftarrow b_2 x - a_2 y$: five multiply-adds per frame. A FIR of $L$ taps
+takes $L$ multiply-adds per frame. One source with $S$ sections and $L$ taps therefore costs
+
+$$
+P = (5S + L)\, f_s \tag{92}
+$$
+
+multiply-adds per second. For the largest filter, $S = 48$ and $L = 1023$, at 192 kHz,
+$P = (5 \times 48 + 1023) \times 192\,000\ \mathrm{s^{-1}} = 2.42 \times 10^{8}\ \mathrm{s^{-1}}$, and at 48 kHz
+$6.06 \times 10^{7}\ \mathrm{s^{-1}}$. A FIR of 4095 taps would raise the first to $8.32 \times 10^{8}\ \mathrm{s^{-1}}$,
+3.4 times as much, for each streaming source, and all of it falls in the render thread, whose pass must finish within
+the output's period. The streaming kinds are therefore held to 1023 taps, while the exact kinds pay for any length once,
+when they are built. A partitioned FFT convolution would make long FIRs cheap in the render thread, at the price of a
+block of delay and more code; it is not needed at 1023 taps. The sections alone cost little: eight sections at 48 kHz
+take $5 \times 8 \times 48\,000\ \mathrm{s^{-1}} = 1.92 \times 10^{6}\ \mathrm{s^{-1}}$.
+
+The streaming filter starts from zero state with its source, so a sweep or a noise carries the start transient of
+Section 31.3. A sweep starts with its fade-in, and a noise has no steady waveform to start in, only a steady spectrum,
+which it reaches within $n_\varepsilon$ frames. The FIR's delay (Section 31.6) shifts a filtered sweep against its own
+reference, so the impulse response deconvolved from it shows that delay as part of the filter's response, as an
+uncorrected run should.
+
+### 31.5 The graphic equaliser
+
+A graphic equaliser sets a gain in each of a fixed set of bands. The bands' centres are the base-10 series of
+IEC 61260-1, $f_m = 1000\ \mathrm{Hz} \times 10^{3x/(10b)}$ for an odd number $b$ of bands per octave [GF2]: $b = 1$
+gives ten octave bands, $x = -5, \dots, 4$, from 31.6 Hz to 15 849 Hz (nominally 31.5 Hz to 16 kHz), and $b = 3$ gives
+31 third-octave bands, $x = -17, \dots, 13$, from 19.95 Hz to 19 953 Hz (nominally 20 Hz to 20 kHz). Each band is a
+peaking section of the Audio EQ Cookbook, whose analogue prototype, with $s$ normalised to the centre, is
+$H(s) = (s^2 + sA/Q + 1)/(s^2 + s/(AQ) + 1)$ with $A = 10^{G/40}$ for a gain $G$ in dB; the cookbook measures its
+bandwidth between the frequencies where the gain in dB is half the peak's [D7]. At those frequencies
+$\lvert H \rvert^2 = A^2$, which with $s = i\Omega$ reduces to $(1 - \Omega^2)^2 = \Omega^2/Q^2$, so the band edges
+$\Omega_\mathrm{lo}$ and $\Omega_\mathrm{hi}$ satisfy $\Omega_\mathrm{hi} - \Omega_\mathrm{lo} = 1/Q$ and
+$\Omega_\mathrm{hi}\,\Omega_\mathrm{lo} = 1$, whatever the gain. Neighbouring bands whose centres differ by the ratio
+$r$ meet at their geometric midpoint when each band's edges lie at $1/\sqrt{r}$ and $\sqrt{r}$ of its centre, so that
+$\Omega_\mathrm{hi} - \Omega_\mathrm{lo} = \sqrt{r} - 1/\sqrt{r} = (r - 1)/\sqrt{r}$, and
+
+$$
+Q = \frac{\sqrt{r}}{r - 1}. \tag{93}
+$$
+
+For octave bands, $r = 10^{0.3} = 1.9953$ gives $Q = 1.4125/0.9953 = 1.419$; for third-octave bands,
+$r = 10^{0.1} = 1.2589$ gives $Q = 1.1220/0.2589 = 4.333$. Two neighbours then cross where each is at half its gain in dB, so two
+adjacent bands set to the same gain $G$ add to about $G$ between their centres and to more than $G$ at the centres,
+where each takes its neighbour's skirt as well. The bands are not corrected for this; the combined response is shown
+before it is applied. A band at 0 dB adds no section, a band whose centre lies at or above $0.45 f_s$ is left out and
+named in the design's problems, and the gains are held within $\pm 18$ dB. The bilinear transform narrows a band near
+the Nyquist frequency (the cookbook's relation between bandwidth and $Q$ carries the factor $\omega_0/\sin\omega_0$,
+with $\omega_0 = 2\pi f_m/f_s$ [D7]); the shown response includes it.
+
+### 31.6 A FIR from a wanted response
+
+The block `response` takes a wanted level in dB at a list of frequencies and makes a linear-phase FIR of an odd number
+$L$ of taps that follows it, as SciPy's `firwin2` does [GF3]. The wanted level is interpolated linearly in dB against
+the logarithm of the frequency, held at the first and the last point beyond them, and sampled as the linear magnitude
+$D_k$ at the frequencies $k f_s/M$, $k = 0, \dots, M/2$, with $M$ the smallest power of two not below $4L$ and
+$D_{M-k} = D_k$. The kernel is
+
+$$
+\begin{gathered}
+h_j = w_j\, g\big[j - \tfrac{L-1}{2}\big], \qquad w_j = \tfrac{1}{2} - \tfrac{1}{2} \cos\frac{2\pi j}{L - 1}, \\
+g[m] = \frac{1}{M} \sum_{k=0}^{M-1} D_k\, e^{i 2\pi k m/M},
+\end{gathered} \tag{94}
+$$
+
+for $j = 0, \dots, L-1$, with the negative indices of $g$ taken modulo $M$: the zero-phase kernel $g$ of the sampled
+response, moved by half the length and weighted by the symmetric Hann window $w_j$. The kernel is symmetric,
+$h_j = h_{L-1-j}$, so its phase is linear and its delay is
+
+$$
+\tau = \frac{L - 1}{2 f_s}. \tag{95}
+$$
+
+For 255 taps at 48 kHz, $\tau = 254 / (2 \times 48\,000\ \mathrm{Hz}) = 2.65$ ms; for 4095 taps it is 42.6 ms. The
+window blurs the wanted response over its main lobe, $4 f_s/L$ wide for the Hann window, so features narrower than about
+half of that, $2 f_s/L$, are lost: 376 Hz for 255 taps at 48 kHz, 23 Hz for 4095 taps. The FIR therefore suits broad
+shapes, such as a tilt or a broad correction, and the sections suit low corners and narrow features. For an exact source
+the delay becomes the linear phase $-2\pi f \tau$ of $H(f)$ in Eqs. (87) and (88), which every run sees as a group delay
+$\tau$; a streaming source is delayed by $\tau$.
+
+### 31.7 Four designs
+
+The chosen design (Figure 68) gives each of the generator's 13 slots (four tones, eight sources, the FRA's) a filter
+that the gateway designs and loads. The command thread keeps each slot's filter, so that a source built later in that
+slot (by the Generator page, the FRA or the level sweep) is built with it: a wave, a table and a stepped sine are made
+with $H$ by Eqs. (88) to (90), as tables and steps are made today, and handed to the render thread through the command
+queue. The render thread evaluates $\lvert H \rvert$ and $\arg H$ for a tone and DC (Eq. 87), which takes at most
+$48 + 4095$ terms of Eq. (86) at each change of frequency, and runs the streaming filter for a sweep and a noise. The phase references
+stay those of the unfiltered sources. The pass-through of Section 30, when it is built, is a source without a period and
+takes the streaming filter of its slot like a noise; a filter on its slot then filters the input on its way to the
+output, which Tonebench also offers.
+
+The design that filters every source exactly (Figure 69) is Tonebench's. It costs nothing per sample, but it cannot
+filter a sweep or a continuous noise, and a periodic noise is not a substitute for those, since its spectrum is a set
+of lines and its period limits the frequency resolution. It was set aside.
+
+The design that streams every source through the filter (Figure 70) has one code path for every kind. But every start,
+step and retune then carries the transient of Section 31.3, an FRA step must settle for the filter as well as the device,
+and every source pays the cost of Eq. (92), so long FIRs are excluded everywhere. It was set aside.
+
+The design with one filter per output channel (Figure 71) filters the sum of the sources. A test tone added to a noise
+is then shaped with it, and the transients are those of the streaming design. The user chose one filter per source.
+
+![Figure 68](figures/framework_genfilter_chosen.png)
+
+*Figure 68. The chosen design: the gateway designs each slot's filter; the command thread builds periodic sources with
+it, exactly, and the render thread applies it to tones by their response and to sweeps and noise by a streaming filter.
+The phase references stay unfiltered. Drawing: `scripts_archive/fig_gen_filter.py`.*
+
+![Figure 69](figures/framework_genfilter_exact_only.png)
+
+*Figure 69. A design set aside: every source filtered exactly when it is built, as Tonebench does; sweeps and
+continuous noise are refused. Drawing: `scripts_archive/fig_gen_filter.py`.*
+
+![Figure 70](figures/framework_genfilter_streaming.png)
+
+*Figure 70. A design set aside: every source streamed through the filter in the render thread. Drawing:
+`scripts_archive/fig_gen_filter.py`.*
+
+![Figure 71](figures/framework_genfilter_channel.png)
+
+*Figure 71. A design set aside: one filter per output channel, on the sum of the sources. Drawing:
+`scripts_archive/fig_gen_filter.py`.*
+
+### 31.8 Decisions and limits
+
+Table 62 lists the decisions with their cases. The user decided the design, the placement, the runs and the kinds. The
+other rows are software settings built with the value marked "built"; they can be changed when the user wishes.
+
+*Table 62. The decisions and the limits of the filter on each generator source, with their cases.*
+
+| Decision or setting | Cases | Consequence |
+|---|---|---|
+| Design | Exact for periodic kinds, streaming for the rest (Figure 68), decided | Every kind can be filtered; periodic kinds start in steady state; one more code path |
+| | Exact only (Figure 69) | No per-sample cost; sweeps and continuous noise refused |
+| | Streaming for every kind (Figure 70) | One code path; transients at every start and retune |
+| Placement | Each source slot, 13 slots, decided | A tone and a noise can be shaped differently; the FRA and the level sweep use their slots' filters |
+| | Each output channel (Figure 71) | One shape for everything on a channel |
+| Measurement runs | Filtered and not corrected, decided | The FRA, the lock-in and the level sweep measure the filter times the device; a cable from output to input measures the filter |
+| | Filtered and divided out by the gateway | The device's response alone, as for the input filter; runs need the filter's response at every point |
+| | Not filtered (Tonebench) | Runs ignore the filter; the filter serves only listening and free-running sources |
+| Kinds | High- and low-pass of the input filter's families; peaking, notch, shelves; graphic equaliser; FIR from a response; decided | As Sections 31.5 and 31.6 |
+| The level set | Before the filter, as Tonebench, built | The filter's gain shows in the output level; a level the user sets is not the level played |
+| | After the filter, at a reference frequency | The level set is played at that frequency; another frequency differs by the response |
+| Sections per filter | Up to 48, built | The graphic equaliser's 31 bands plus high- and low-pass and peaking sections fit |
+| FIR taps, exact kinds | Up to 4095, built | Resolution 23 Hz at 48 kHz; built once per source |
+| FIR taps, streaming kinds | Up to 1023, built | Eq. (92) stays below $2.5 \times 10^{8}$ multiply-adds per second per source at 192 kHz |
+| | Up to 4095 | 3.4 times the cost in the render thread |
+| | A partitioned FFT convolution | Long FIRs at little cost, a block of delay, more code |
+| Graphic equaliser | Bands not corrected for their overlap, built | Adjacent bands at the same gain add to more than that gain at their centres |
+| | Band gains solved so that the combined response meets the settings at the centres | The response follows the sliders; a solve at each change |
+| A change while a source plays | Continuous: response moved over the ramp, rebuilt sources cross-faded, streaming filters run side by side for the ramp, built | No click; the change takes one ramp |
+| | At the next render block | A click at a large change |
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -4498,3 +4846,12 @@ decided Table 60.
 - [G1] S. Beguš, F. Policardi, J. Drnovšek, "Časovna stabilnost občutljivosti zvočne kartice v akustičnih merilnih
   sistemih" (Time stability of sound card sensitivity in acoustic measurement systems), Zbornik ERK 2014,
   Portorož, Vol. A, pp. 269–272: Table 1 and Figs. 5 to 9.
+- [GF1] breedj, Tonebench - Audio Equipment Analyzer, GitHub repository, commit
+  `299c2cc5bec9f83b17dea873c3d4487e9863b36f` (8 December 2026, version 0.12.1), read on 9 December 2026: `README.md`,
+  "Filters in the signal path", and `src/Tonebench.App/Services/StimulusFilter.cs`, lines 1–40. The repository states
+  no licence. https://github.com/breedj/tonebench-audio-equipment-analyzer/tree/299c2cc5bec9f83b17dea873c3d4487e9863b36f
+- [GF2] IEC 61260-1:2014, Electroacoustics — Octave-band and fractional-octave-band filters — Part 1: Specifications,
+  the base-10 mid-band frequencies (the standard's text was not read).
+- [GF3] SciPy 1.18, scipy.signal.firwin2: the wanted gain on a mesh of `nfreqs` points, the inverse FFT, the first
+  `numtaps` coefficients times a symmetric window; an odd `numtaps` gives a type I linear-phase filter.
+  https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.firwin2.html

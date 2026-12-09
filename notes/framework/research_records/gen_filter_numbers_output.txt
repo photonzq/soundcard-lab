@@ -1,0 +1,20 @@
+saved framework_genfilter_chosen problems: 0
+saved framework_genfilter_exact_only problems: 0
+saved framework_genfilter_streaming problems: 0
+saved framework_genfilter_channel problems: 0
+Transient: slowest pole |z| = 0.998998640, analogue decay rate 2 pi fc sin(pi/2N) = 48.089 1/s, exp(-sigma/fs) = 0.998998639
+  frames to fall by 120 dB: n = ln(1e-6)/ln r = 13790 frames = 0.287 s
+Streaming cost: S = 48, L = 1023, fs = 192000: P = (5S + L) fs = 2.425e+08 /s
+Streaming cost: S = 48, L = 1023, fs = 48000: P = (5S + L) fs = 6.062e+07 /s
+Streaming cost: S = 48, L = 4095, fs = 192000: P = (5S + L) fs = 8.323e+08 /s
+Streaming cost: S = 8, L = 0, fs = 48000: P = (5S + L) fs = 1.92e+06 /s
+Graphic EQ octave: r = 1.995262, Q = sqrt(r)/(r - 1) = 1.4193
+Graphic EQ third octave: r = 1.258925, Q = sqrt(r)/(r - 1) = 4.3334
+  octave centres 31.62 to 15848.9 Hz (10); third-octave 19.95 to 19952.6 Hz (31)
+FIR L = 255 at 48000 Hz: delay (L-1)/(2 fs) = 2.646 ms, resolution 2 fs / L = 376.5 Hz
+FIR L = 1023 at 48000 Hz: delay (L-1)/(2 fs) = 10.646 ms, resolution 2 fs / L = 93.8 Hz
+FIR L = 4095 at 48000 Hz: delay (L-1)/(2 fs) = 42.646 ms, resolution 2 fs / L = 23.4 Hz
+FIR L = 255 at 192000 Hz: delay (L-1)/(2 fs) = 0.661 ms, resolution 2 fs / L = 1505.9 Hz
+Tone 50 Hz, |H| = 0.999672, arg H = 61.37 deg; difference at 20 ms -31.2 dB FS, at 0.49 s -220.4 dB FS
+saved framework_genfilter_transient
+total problems: 0

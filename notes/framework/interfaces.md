@@ -2736,6 +2736,113 @@ of an output calibrated with a DMM and read back through the input.
 
 As built: `calibration_check.py` (the calculations), `calibration_gateway_check.py` (the gateway's actions, the equaliser loaded with the input filter, the FRA and lock-in factors, `filter.compensation`, the volume warning, the files), `calibration_export_check.py` (the exports), `calibration_page_check.js` (the Calibration page), `lockin_units_check.js` and the units checks added to `page_logic_check.js`, `meters_page_check.js`, `generator_page_check.js` and `fra_math_check.js`; live, `volume_live_check.py` and `calibration_end_to_end_check.py` (the chain of Eq. (77) with stand-in DMM readings through the speaker and the microphone, the spectrum's CSV in dBV, the equaliser in the engine against SciPy, the page). The scale at two Windows volume settings needs a change of a system setting and a real DMM for the chain; both wait for the user.
 
+## 24. A filter on each generator source
+
+The contract of `framework_plan.md`, Section 31, with the user's decisions of its Table 62: Tonebench's generator filter
+realised in the engine. Each generator slot can carry a filter that shapes what plays in it. Periodic sources are
+filtered exactly when they are built or retuned, so that they start in the filter's steady state; sweeps and continuous
+noise, which have no period, go through a streaming filter in the render thread. The filter acts on everything that
+plays in its slot, measurement runs included, and nothing divides it out. The level a source is set to means its level
+before the filter.
+
+### 24.1 Filter slots
+
+There are 13 filter slots, numbered $f$: tones 0 to 3 are $f = 0$ to 3, source numbers 0 to 7 are $f = 4$ to 11, and
+the FRA's reserved source (`kFraSourceSlot`) is $f = 12$. A slot's filter applies to every source that plays in that
+slot while the filter is set, from the generator's pages or from a run: the level sweep plays on tone 0, the FRA's
+stepped sine and sweep on slot 12, the output-to-input offset's burst on the free source it takes, and the feedback
+controller acts on its tone. A filter is kept in its slot when the source stops and applies again when the slot plays
+next, until it is switched off.
+
+A filter is a cascade of at most 48 second-order sections, of which the last $P \le 8$ may form a parallel group (the
+cascade's output enters each, and their outputs add, as in the input filter's step-invariant Bessel form, Section 20.1),
+followed by an optional FIR of at most 4095 taps (an odd number; the gateway combines the FIR blocks into one). Its
+transfer function is $H(z) = H_\mathrm{ser}(z)\,H_\mathrm{par}(z)\,H_\mathrm{fir}(z)$ (plan, Eq. 86). Sections run in
+direct form II transposed with 64-bit state, as the input filter's do.
+
+### 24.2 How each source kind is filtered
+
+| Kind | Path | What the engine does |
+|---|---|---|
+| Tone (codes 20, 21; the controller's tone) | Exact | Plays $A\,\lvert H(f)\rvert \sin(\varphi + \arg H(f))$ (plan, Eq. 87). The tone's own phase, the reference of the lock-in, the FRA, the controller and the scope's generator trigger, stays unfiltered. $H(f)$ is evaluated again in the render thread at every change of frequency (retune, bin lock, the controller's frequency actuator), and $\lvert H\rvert$ and $\arg H$ move to their new values over the ramp of a level change. |
+| Stepped sine (the FRA) | Exact | Each step $k$ plays with $\lvert H(f_k)\rvert$ and $\arg H(f_k)$, computed when the source is built; the pilot burst is filtered as a periodic sequence of its own length. |
+| Wave (square or pulse, triangle, sawtooth) | Exact | Played by harmonic synthesis (the table's harmonic mode) instead of the band-limited edges while filtered: the wave's harmonics $C_k$ of plan Eq. 89, each times $H(kf)$ (plan, Eq. 88), up to $0.45 f_s$ with the harmonic mode's fade above $0.40 f_s$. Built on the command thread; a change of its frequency builds it again there. |
+| DC | Exact | Plays its value times $H(0)$. |
+| Table played frame by frame (periodic noise, multitone, maximum-length sequence) | Exact | The table of $L$ frames is filtered circularly: its DFT times $H(k f_s/L)$, transformed back in 64-bit (plan, Eq. 90). Built on the command thread. |
+| Table played by phase (harmonic, linear, cubic) | Exact | Its harmonics times $H(kf)$, played by harmonic synthesis. |
+| White noise, pink noise, sweep, and any later kind without a period (the pass-through of plan Section 30) | Streaming | The source's samples, its envelope included, pass through the sections and the FIR in the render thread before they are added to the output channels; the state starts at zero with the source. The FIR may have at most 1023 taps for these kinds (plan, Eq. 92); a longer one is refused for them. |
+
+Envelopes (the ramps in and out, bursts) multiply the filtered waveform of an exact source, so it starts in the
+filter's steady state, without the transient the streaming filter would give (plan, Eq. 91). A change of filter while a
+source plays starts at the next render block and keeps the output continuous: a tone's and DC's response moves to the
+new one over the ramp of a level change (`--ramp-ms`); a wave or table built again replaces the old one, frame for
+frame in phase, with the cross-fade of a source replaced by code 40; a streaming source runs the old and the new filter
+side by side for the ramp, the new one from zero state, and cross-fades from the first's output to the second's. While
+the FRA runs, its slot's filter cannot be changed.
+
+### 24.3 Commands
+
+These codes extend the table of Section 5. The target is the filter slot $f$ of Section 24.1. A filter is staged
+section by section and eight taps at a time under a load number, then applied.
+
+| Code | Name | Target | Arguments | Results | Effect |
+|---|---|---|---|---|---|
+| 44 | `GEN_FILTER_LOAD` | filter slot $f$ | `args[0..4]` $b_0, b_1, b_2, a_1, a_2$ ($a_0 = 1$), `iargs[0]` the section's index (0 to 47), `iargs[1]` load number | none | Stores one section in the staging area of the load; a new load number starts the staging afresh |
+| 45 | `GEN_FILTER_TAPS` | filter slot $f$ | `args[0..7]` eight taps, `iargs[0]` the index of the first, `iargs[1]` load number | none | Stores taps in the staging area; taps past the FIR's length are ignored |
+| 46 | `GEN_FILTER_APPLY` | filter slot $f$ | `args[0]` the sample rate the filter was designed for, `iargs[0]` sections $S$, `iargs[1]` load number, `iargs[2]` parallel $P$, `iargs[3]` taps $L$ (0, or odd up to 4095) | `results[0]` output index from which it acts | Sets the slot's filter from the staging area of that load and applies it to a source playing there. Refused (`result_code` 3, the reason in `reply`) when a section or tap is not staged under the load number, a section is not finite or not stable, $S > 48$, $P > 8$ or $P > S$, $L$ even or above 4095, the rate is not the output's, a streaming source plays in the slot and $L > 1023$, or the slot is the FRA's while it runs |
+| 47 | `GEN_FILTER_OFF` | filter slot $f$ | none | `results[0]` output index | Removes the slot's filter; a source playing there continues unfiltered from the next render block |
+
+All four answer `result_code` 1 without an output stream, 2 for a filter slot above 12, and 4 when the output queue is
+full. A source started in a slot whose filter cannot apply to it (a streaming kind with $L > 1023$) is refused by its
+own command (codes 40, 70, 73) with `result_code` 3 and that reason. Code 43 (`SOURCE_STATUS`) gains `results[2]`: bit $f$ set while slot
+$f$ has a filter. A new output stream or sample rate removes every filter (the gateway loads them again, designed for the
+new rate).
+
+### 24.4 The gateway
+
+The gateway designs every filter (`frontend/scm_client/genfilter.py`) and loads it with codes 44 to 46. A filter is an
+ordered list of blocks, each with `kind` and `bypass`:
+
+| Kind | Fields | Design |
+|---|---|---|
+| `highpass`, `lowpass` | `type`, `order`, `corner_hz` | As the input filter's (Section 20.5): Butterworth, Bessel (bilinear), Bessel (step-invariant, low-pass only, the parallel group; one per filter), Gaussian FIR (low-pass only) |
+| `peaking` | `freq_hz`, `q`, `gain_db` | Audio EQ Cookbook peaking section |
+| `notch` | `freq_hz`, `q` | Cookbook notch |
+| `lowshelf`, `highshelf` | `freq_hz`, `q`, `gain_db` | Cookbook shelves |
+| `graphic` | `bands_per_octave` (1 or 3), `gains_db` | Peaking sections at the IEC 61260-1 base-10 centres (10 octave bands from 31.5 Hz, or 31 third-octave bands from 20 Hz), each with the $Q$ of plan Eq. 93, so that neighbours cross where each is at half its gain in dB; a band at 0 dB adds no section, a band whose centre is at or above $0.45 f_s$ is left out and named in `problems`; gains within $\pm 18$ dB |
+| `response` | `points` ($[f, \mathrm{dB}]$ in rising frequency), `taps` (odd, 15 to 4095, default 255) | Linear-phase FIR as SciPy's `firwin2` makes it: the wanted level, linear in dB against log frequency and held beyond the first and last points, sampled at $k f_s/M$ with $M$ the smallest power of two not below $4L$, transformed back, moved by $(L-1)/2$, cut to $L$ taps and weighted by a symmetric Hann window (plan, Eq. 94) |
+
+The sections are the blocks' sections in the blocks' order, then the parallel group; the FIR is the convolution of the
+FIR blocks' taps. A design that exceeds a limit of Section 24.1 is refused with the block that exceeds it named.
+
+**Page to gateway**: a message of type `genfilter` with `slot` (`tone0` to `tone3`, `source0` to `source7`, `fra`),
+`action` (`preview`, `apply`, `off`) and `blocks`. A preview is designed and answered to that page alone as
+`genfilter_view`: `slot`, `fs`, the design's `summary`, `sections`, `taps`, `delay_ms` (the FIR's, plan Eq. 95),
+`problems`, and the plots `f`, `mag_db`, `phase_deg`, `gd_ms` on a log grid from 10 Hz to $0.45 f_s$. Apply loads it
+into the engine; off removes it. **Gateway to page**: the state's field `generator.filters`, per slot with a filter:
+`blocks`, `summary`, `sections`, `taps`, `delay_ms`, `streaming_ok` (false when $L > 1023$), and `message`. After a new
+engine, output stream or sample rate the gateway designs and loads every slot's filter again.
+
+### 24.5 The pages
+
+The Generator page's tone and source dialogs carry a filter line: the filter's summary and an Edit button that opens
+the filter editor, a non-modal dialog for that slot: the block list (add a block of any kind, its fields, bypass, move
+up or down, remove), the response of the blocks being edited (magnitude, phase and group delay, from previews), and
+Apply, Off and Close. The FRA page carries the same line for its excitation (slot `fra`). The editor is one script,
+`frontend/web/genfilter.js`, shared by both pages; its explanations sit behind information icons (Section 9.3).
+
+### 24.6 Checks
+
+`engine/checks` (in `dsp_checks`): $H(f)$ of sections, a parallel group and a FIR against their impulse responses; for
+every exact kind, the rendered output against the streaming filter run long enough to settle, within the float
+output's rounding, $2^{-24}$ of full scale, and within $10^{-12}$ where the check reaches the value before rounding (the tone, a stepped sine, each wave shape and duty, DC, a periodic noise, a multitone, a maximum-length sequence of
+odd length); a wave with the filter $H = 1$ against the band-limited wave below $0.40 f_s$; the continuity of a change of filter and of a filtered tone's frequency; the streaming kinds against an offline filter;
+the commands' staging, refusals and the status bits. `frontend/checks/genfilter_check.py`: the designs against SciPy
+(`freqz`, `sosfreqz`), the graphic equaliser's centres and Q, the response FIR's symmetry, delay and magnitude, the limits
+and refusals, and the gateway's messages through a stand-in for the engine. `genfilter_page_check.js`: the editor. Live:
+a filtered tone, wave, periodic noise and white noise played and read back from the output ring against the same filter
+applied offline.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme
