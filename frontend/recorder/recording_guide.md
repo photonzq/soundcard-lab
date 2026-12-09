@@ -14,8 +14,8 @@ or an HDF5 file for analysis. The design behind the recorder, and the reasons it
 The quickest way to record is the Record panel of the Files page, `http://127.0.0.1:8765/files`, which every page
 links from its header. It needs no terminal, says before the start how much space a recording will take, and lists the
 recordings with their state. The panel holds a folded box of settings, whose summary line states what a recording
-started now would be, a line with the size estimate, a Record button, a list of the recordings that run, and a folded
-list of the finished ones.
+started now would be, a line with the size estimate, a Record button, and a list of the recordings that run. The
+finished recordings are listed further down the same page, in its data folder.
 
 The settings are these:
 
@@ -43,11 +43,10 @@ would need. A recording without either starts, and the line says how long the sp
 The settings are shared by every page of the gateway, so a second page shows the same ones. While a recording runs,
 its line shows for each stream the seconds recorded, the frames missed so far and the seconds of audio waiting in the
 recorder's queue for the disk; a Stop button ends it. A line with a Forget button instead belongs to a recorder that
-was killed before it could remove its status file; Forget removes that file. The finished recordings list shows the
-newest twelve recordings in the folder, each with its length, rate, channels, how it ended and the frames missed, and
-an Export button that writes a WAV or RF64 file beside it (Section 9). Further down, the Files page's data folder lists
-every recording with, per stream, a WAV link and an HDF5 link that export first if the file does not exist yet, a zip
-of the raw files, and Delete, which asks first and removes the files from the disk.
+was killed before it could remove its status file; Forget removes that file. Once a recording has ended, it appears
+in the Files page's data folder, which lists every recording with, per stream, its length, rate, channels and the
+frames missed, a WAV link and an HDF5 link that export first if the file does not exist yet (Section 9), a zip of the
+raw files, and Delete, which asks first and removes the files from the disk.
 
 The recorder runs as a process of its own, so closing the page or stopping the gateway does not stop a recording.
 What the recorder prints goes to `NAME.log` in the recording's folder, which is the first place to look when a
@@ -492,14 +491,13 @@ export:
 
 - **When the recording ends**, if "When it ends, also save as" was set to WAV or HDF5 in the Record panel. The gateway
   writes the file once the recorder has ended, provided the gateway still runs then.
-- **From the Files page**: the Export button of a finished recording in the Record panel writes WAV (or RF64 when it
-  is too long), and the WAV and HDF5 links in the data folder's list export first if the file does not exist yet, then
-  download it.
+- **From the Files page**: the WAV and HDF5 links of a recording in the data folder's list export first if the file
+  does not exist yet, then download it. The WAV link writes RF64 when the recording is too long for WAV.
 - **From a terminal or a script**, as below.
 
 Either export needs as much free space again as the raw samples.
 
-**WAV.** The Export button, or
+**WAV.** The WAV link, or
 
 ```
 python frontend/recorder/export.py NAME_input.json
