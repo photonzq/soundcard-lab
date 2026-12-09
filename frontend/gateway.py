@@ -1008,6 +1008,66 @@ class Gateway:
         """Load every channel's filter and equaliser again (a new engine, or a new sample rate)."""
         await self._filter_reload_all()
 
+    async def _filter_message(self, m):
+        """Page message {type: "filter", action: "preview" | "apply" | "off", highpass, lowpass, channels,
+        time: bool} (interfaces.md, Section 20.5). A preview is designed here and answered to that page alone; apply
+        and off go to the engine and every page that shows the "filter" view gets the new plots."""
+        action = m.get("action")
+        chans = self._filter_channels(m.get("channels"))
+        if action in ("apply", "off"):
+            self.filt_message = await self._filter_apply(IF.normalize(m) if action == "apply" else None, chans)
+            self.state_dirty = True
+            await self._send_filter_view(m, None)
+        elif action == "preview":  # a task of its own, so that the page's next request can replace a waiting one
+            self._spawn(self._send_filter_view(m, m.get("_socket")))
+
+    async def _send_filter_view(self, m, ws):
+        """Coalesce the requests of one page: while its plots are computed, a newer request replaces the waiting one,
+        and only the newest is computed next, so that plots arrive in order and keep up with a drag."""
+        if ws in self.filt_views:
+            self.filt_views[ws] = m
+            return
+        self.filt_views[ws] = None
+        try:
+            while m is not None:
+                await self._build_filter_view(m, ws)
+                m = self.filt_views.get(ws)
+                self.filt_views[ws] = None
+        finally:
+            self.filt_views.pop(ws, None)
+
+    async def _build_filter_view(self, m, ws):
+        """{type: "filter_view", fs, channel, applied: {cfg, summary, plots}, preview: {cfg, summary, problems, plots}}:
+        the applied filter of the first channel asked for, and the settings the page is editing."""
+        fs = self._filter_fs()
+        if fs <= 0.0:
+            return
+        chans = self._filter_channels(m.get("channels"))
+        ch = chans[0] if chans else 0
+        want_time = m.get("time", True) is not False
+
+        def build():
+            out = {"type": "filter_view", "fs": fs, "channel": ch, "applied": None, "preview": None}
+            d = self.filt_design.get(ch)
+            if d is not None and abs(self.filt_fs - fs) < 0.5:
+                key = (id(d), fs, want_time)  # the applied design changes only on an apply: analyse it once
+                if self.filt_applied_plots[0] != key:
+                    self.filt_applied_plots = (key, IF.analysis(d, fs, time_responses=want_time))
+                out["applied"] = {"cfg": d["cfg"], "summary": d["summary"], "plots": self.filt_applied_plots[1]}
+            if m.get("highpass") is not None or m.get("lowpass") is not None:
+                p = IF.design(IF.normalize(m), fs)
+                out["preview"] = {"cfg": p["cfg"], "summary": p["summary"], "problems": p["problems"],
+                                  "plots": IF.analysis(p, fs, time_responses=want_time) if not p["problems"] and
+                                  (p["cfg"]["highpass"]["on"] or p["cfg"]["lowpass"]["on"]) else None}
+            return json.dumps(out, allow_nan=False)
+
+        try:
+            text = await asyncio.to_thread(build)
+        except ValueError as e:  # a design SciPy cannot make
+            text = json.dumps({"type": "filter_view", "fs": fs, "channel": ch, "applied": None,
+                               "preview": {"cfg": IF.normalize(m), "summary": "", "problems": [str(e)], "plots": None}})
+        await self._broadcast(text, sockets=[ws] if ws is not None else None, view=None if ws is not None else "filter")
+
     def _read_filter_slot(self):
         """The engine's filter slot (Section 20.3): per channel whether a filter is set, has settled or was set for
         another rate, where it started and settled; and the filtered stream's name."""

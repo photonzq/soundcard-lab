@@ -120,6 +120,15 @@ async def run():
     hp = IF.design(gw.filt_applied[1], 48000.0)
     check("with a high-pass: its one section first, then the biquads", len(loads), 1 + len(cal.eq[1]["sos"]), 0)
     check("the first section is the high-pass's (b0)", loads[0][2][0], hp["sos"][0][0], 1e-15)
+    # The Filters page's own apply (message type "filter") goes through the same per-channel loading.
+    sent.clear()
+    await gw.handle({"type": "filter", "action": "apply", "channels": [1],
+                     "highpass": {"on": True, "type": "butterworth", "order": 2, "corner_hz": 20.0},
+                     "lowpass": {"on": False}})
+    loads = [s for s in sent if s[0] == L.CMD_FILTER_LOAD]
+    check("the Filters page's apply: the high-pass's section, then the equaliser's biquads", len(loads),
+          1 + len(cal.eq[1]["sos"]), 0)
+    check("its reply says applied", float(gw.filt_message.startswith("applied")), 1.0, 0)
     sent.clear()
     gw.filt_applied.pop(1, None)
     gw.filt_design.pop(1, None)
