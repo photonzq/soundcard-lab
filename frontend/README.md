@@ -15,11 +15,11 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 |---|---|---|
 | Engine | `engine/apps/engine_main.cpp`, built as `engine.exe` | Opens one input and one output stream, writes the input into its stream mapping, runs the live oscilloscope and spectrum and publishes them in the results mapping, plays the generator's tones and sources, and takes commands from the command ring in shared memory |
 | Helper library | `engine/src/shm_access.cpp`, built as `shm_access.dll` | Atomic loads, stores, fetch-and-add and compare-and-swap for the counters in shared memory; whether a client could do without it is examined in `notes/framework/interfaces.md`, Section 7.1 |
-| Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `input_filter` (the input filter's designs with SciPy, its limits, presets and the response, impulse and step the Filters page plots), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour) |
+| Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `input_filter` (the input filter's designs with SciPy, its limits, presets and the response, impulse and step the Filters page plots), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour), `calibration` (the conversions, the CSV readers and the IIR equaliser), `calibrationweb` (the gateway's calibration: files, procedures, the equalisers, the lock-in's factors), `calexport` (physical units in the exports) |
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
-| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, and the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20) |
+| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), the Calibration page `calibration.html` with `calibration.js`, and `units.js` (every page's choice of units, Section 22.6) |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`) |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `level_sweep_check.py`, `fra_level_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `level_sweep_check.py`, `fra_level_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py`, `calibration_check.py`, `calibration_gateway_check.py`, `calibration_export_check.py`, `calibration_page_check.js`, `lockin_units_check.js`, `volume_live_check.py`, `calibration_end_to_end_check.py` |
 
 ## Running it
 
@@ -261,8 +261,29 @@ and publishes one row per channel at each update interval; the gateway forwards 
   over the last 30 s to 1 h. The browser keeps an hour of values per trace; Clear empties them and Save CSV
   downloads them.
 
-The levels are in dB relative to full scale until a calibration exists. The A and C filters follow the analytic
+The levels are in dB relative to full scale until the toolbar's Units choice asks for physical ones (the Calibration page below). The A and C filters follow the analytic
 curves within 0.7 dB up to 12.5 kHz at 48 kHz and within 0.16 dB at 96 kHz; at 48 kHz they read 3 dB low at 16 kHz.
+
+## The Calibration page
+
+`http://127.0.0.1:8765/calibration`, the ninth link in every header, makes the calibration in physical units (`notes/framework/interfaces.md`, Section 22; plan, Section 29). A calibration holds for one state of the interface, one setting of its gains, knobs and modes; the program does not read the interface's controls. Each panel's information icon explains its steps.
+
+- **Outputs**: per output a tone at the calibration frequency and a chosen level, the DMM's reading at the connector, and Set K, which gives K_out = √2 V/a in V/FS.
+- **Inputs**: per input Read (the tone's level from a block of the raw input, in the third of an octave round the calibration frequency), the DMM's reading across the input and Set K (K_in = V/x_rms); for a microphone, a calibrator's level with its reading, or the microphone's sensitivity, giving the level in dB SPL of a full-scale sine.
+- **Response curves**: per input the latest single-channel FRA result through a loopback cable, a CSV file or a microphone's correction file (REW's format); outside the curve's range the correction tapers to 0 dB or holds the edge value; an optional boost limit; a plot of the target and the equaliser's response.
+- **Compensation**: on or off, and the tolerance. The gateway designs each input's IIR equaliser (shelving and peaking biquads, normalised to 0 dB at the calibration frequency) and loads it with the input filter, so the scope, the spectra and the meters read the compensated input; it corrects the lock-in and the FRA results on the raw input.
+- **Calibration file**: name, calibration frequency (1 kHz by default), instruments and note; New, Save, Load and Delete; CSV export and import of the factors and the sound-pressure offsets. The files are in the data folder's `calibration` folder.
+- **Windows volume**: each stream's level and mute. When they differ from the calibration's, the pages that show physical units warn.
+
+Every other page keeps full-scale units until its **Units** choice asks for volts (dBV or dBu) or sound pressure (dB SPL and Pa). The browser keeps the choice per page, and a channel without the factor it needs stays in full scale and says so. `units.js` holds the choice, the conversions and the volume warning for all the pages:
+
+- **Scope and spectrum**: the scope's traces, cursors and waveform measurements in V or Pa (times the factor); the spectrum with its octave bands, the spectrogram and the measured levels in dBV, dBu or dB SPL (plus the offset); the noise density, whose 0 dB is 1 FS rms in 1 Hz rather than a full-scale sine, in dBV/√Hz (plus $20 \log_{10} K$) and V/√Hz; a cross-spectrum takes the mean of its two channels' offsets. The vertical range, the spectrum's bottom and the spectrogram's colour scale keep their places in their lists and read in the new units; the trigger's fields stay in FS, as the engine takes them, with their lines drawn in the axis's units.
+- **Generator**: the levels of the tones and sources shown and typed in dBV or dBu and in volts at the connector, each block by the first output it plays on, with a warning where its outputs' factors differ; a sine or a noise in V rms, a square, triangle, sawtooth or sequence in V peak (its level in dB that of a sine with the same peak); what the page sends stays in dBFS and FS, and a field left as it was goes back exactly; the output preview converts once every output has a factor.
+- **Lock-in**: the readouts, the statistics and the three plots: X, Y and R in V rms (dBV, dBu) or Pa (dB SPL) through each demodulator's factor $K_\mathrm{in} H_\mathrm{eq}(h f_r)$ from the snapshot's `cal`, the phase turned by its argument; a demodulator without a factor stays in FS rms, ratios stay ratios; the fast demodulators, the PLL's amplitude and the controller stay in FS and say so. The standard deviations assume no covariance of X and Y, which the snapshot does not give; that is exact without an equaliser.
+- **FRA**: the gain in V/V (plan, Eq. 82) or, for a microphone input with its full-scale SPL, in Pa/V, the impulse response scaled alike, and a missing factor leaving it in FS/FS; the loop margins found on the gain in V/V once both factors are known, since a loop gain is a ratio of voltages; the level sweep's axes at the connectors in dBV or dBu (dB SPL for a microphone) and its stimulus levels typed in them; phase, group delay, coherence and distortion unchanged.
+- **Meters**: the panels and the trend in V, dBV, dBu, or Pa and dB SPL: linear readings times the factor, levels referred to a full-scale sine plus the offset; a peak in dB stays referred to a sine, so 1 V peak reads $-3.01$ dBV; ratios, THD and frequencies stay. The trend keeps its values in FS and converts them when drawn, so a new factor redraws the past too; its axes are grouped by the unit shown.
+
+The exports (each trace's CSV and the snapshots) keep their full-scale columns and gain columns or rows in physical units where the calibration has the factor: `ch1_V` and `ch1_Pa` for the scope, `ch1_dBV`, `ch1_dBu` and `ch1_dBSPL` for the spectrum, rows such as `rms (V)` and `L_AF (dB SPL)` for the meters and the measurements, `gain_v_db` and `gain_pa_per_v_db` for the frequency response, `x_v`, `y_v`, `r_v` for the lock-in; each trace's info names the calibration and its factors (`scm_client/calexport.py`).
 
 ## Checks
 
@@ -484,3 +505,28 @@ the swap check, the flags and the files. The second runs the gateway's side with
 the sweeps of each step, a swapped step refused, calibration sets saved, loaded and imported, the files and the spot
 mode. The third renders the page in a headless Edge with a fresh profile against a simulated fixture, operates its
 controls and saves screenshots (`--out DIR`).
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_gateway_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_export_check.py
+node frontend\checks\calibration_page_check.js
+node frontend\checks\lockin_units_check.js
+```
+
+check the calibration without the engine and without sound: the conversions, the CSV readers and the equaliser
+(within the tolerance at 48 and 192 kHz, the boost limit and the range rules kept, 0 dB at the calibration frequency,
+every pole inside the unit circle); the gateway's procedures through stand-ins for the engine and the input, the
+equaliser loaded with the input filter, the FRA and lock-in corrections, the volume warning and the files; the
+physical units added to the exports; the Calibration page's panels and messages; and the lock-in page's conversions.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\volume_live_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_end_to_end_check.py --page
+```
+
+start the engine (shared input and output) and the gateway. The first reads each stream's Windows volume settings.
+The second plays a 1 kHz tone at -20 dBFS for a few seconds, reads it back on input 1, sets the factors from
+stand-in DMM readings, checks the spectrum's CSV in dBV, loads an equaliser for a 6 dB shelf and compares the engine's
+filtered ring with SciPy on the raw ring, and with `--page` renders the Calibration page in a headless Edge. It makes
+a calibration in memory only and never saves one, and it does not change Windows' volume settings.

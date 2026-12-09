@@ -1427,8 +1427,8 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Zoom FFT or analysis at chosen frequencies | VA, a zoom FFT and a Goertzel filter bank [M1, spectrum, custom-spectrum]; partly Daqarta, by decimation [M5, dw_0x0s] | To build | `src/fft.cpp`, `src/demod.cpp` |
 | Spectrogram or waterfall | VA [M1, spectrum]; partly ARTA, of an impulse response [M2, §6]; Daqarta [M5, dw_00mm]; REW [M6, spectrum.html] | Built | The gateway's spectrogram rows, the page |
 | Frequency counter | VA [M1, oscilloscope]; Daqarta, reciprocal with interpolated crossings [M5, dw_kk00, dw_kk0f]; REW, reciprocal [M7] | Built | Interpolated crossings in `frontend/scm_client/measure.py` (interface note, Section 18) |
-| True-RMS voltmeter | VA [M1, calibration]; ARTA [M2, §§9.2–9.6]; Daqarta [M5, dw_ll0m]; partly REW, as level meters [M8, slide 12] | Built, in FS | `src/meters.cpp`, the Meters page (Section 23); calibration in volts for readings in volts |
-| Sound level meter with A, C and Z weighting | VA [M1, level-meter]; ARTA [M2, §9.2, p. 170]; Daqarta [M5, dw_ll11]; REW [M6, splmeter.html] | Built, in dB re FS | `src/meters.cpp`, the Meters page (Section 23); the microphone calibration for SPL |
+| True-RMS voltmeter | VA [M1, calibration]; ARTA [M2, §§9.2–9.6]; Daqarta [M5, dw_ll0m]; partly REW, as level meters [M8, slide 12] | Built | `src/meters.cpp`, the Meters page (Section 23), in V, dBV or dBu with the calibration (Section 29) |
+| Sound level meter with A, C and Z weighting | VA [M1, level-meter]; ARTA [M2, §9.2, p. 170]; Daqarta [M5, dw_ll11]; REW [M6, splmeter.html] | Built | `src/meters.cpp`, the Meters page (Section 23), in dB SPL with the microphone's calibration (Section 29) |
 | Histogram of the samples | Daqarta [M5, dw_0vhh]; partly VA, histograms of readings [M1, uncertainty] | To build | The trace's frames in the gateway |
 | AM, FM and PM demodulation | Partly Daqarta, an envelope and a phase plotter [M5, dw_0xpp, dw_0o0p] | Built, AM and PM | The lock-in's amplitude and phase against time (Section 22); FM only as the PLL's frequency |
 | Order tracking with a tachometer | Partly Daqarta, an RPM counter and a CPM axis [M5, dw_kkrr, dw_0xcc] | To build | A tachometer channel and resampling against it |
@@ -1465,7 +1465,7 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Fractional-octave smoothing | ARTA [M2, §4.1, p. 66]; REW [M6, analysis.html] | Built | The frequency-response page's smoothing, `frontend/web/fra.js` |
 | Decay views (waterfall, spectral and burst decay) | Partly VA [M1, frequency-response]; ARTA [M2, §6]; REW [M6, graph_csd.html, graph_waterfall.html] | To build | Windowed responses |
 | Clock-drift correction between two devices | Partly Daqarta, a fixed duplex delay [M5, dw_0udd]; REW [M6, analysis.html] | To build | The recorded reference of Figure 12 |
-| Loopback calibration of the interface | VA, an ESS calibration through a cable [M1, frequency-response]; partly ARTA, which cancels it in the ratio [M2, §3.1]; partly Daqarta, gain steps and delay only [M5, dw_0uoo]; REW [M6, calfiles.html] | To build | Section 29 (planned) |
+| Loopback calibration of the interface | VA, an ESS calibration through a cable [M1, frequency-response]; partly ARTA, which cancels it in the ratio [M2, §3.1]; partly Daqarta, gain steps and delay only [M5, dw_0uoo]; REW [M6, calfiles.html] | Built | Section 29: the loopback curve given to the input and compensated by its equaliser |
 | Curve fit and pole-zero synthesis | Daqarta, a response from poles and zeros [M5, dw_0o0q]; REW, modal analysis and a pole-zero plot [M6, eqwindow.html]; partly VA, a proposal of parametric filters [M1, equalization] | To build | The frequency-response page |
 | Gain and phase margin of a loop | None of the four | Built | The frequency-response page, `frontend/web/fra_math.js` (Section 28) |
 | **Impedance** | | | |
@@ -1473,13 +1473,13 @@ Pages of [M1] are named after `https://www.sillanumsoft.org/en/`, topics of [M5]
 | Component values (L, C, Q, D) | VA [M1, zrlc]; partly LIMP [M4, §6, p. 44]; Daqarta [M5, dw_0o0z]; partly REW, model fits [M6, impedancemeasurement.html] | Built | The Impedance page's series and parallel values, `frontend/scm_client/impedance.py` |
 | Loudspeaker Thiele–Small parameters | LIMP [M4, pp. 33–36]; REW [M6, thielesmall.html] | To build | The impedance |
 | **Acoustics** | | | |
-| Microphone correction and SPL calibration | VA [M1, calibration]; ARTA [M2, pp. 21–22]; Daqarta [M5, dw_00uu]; REW [M6, calfiles.html] | To build | Section 29 (planned) |
+| Microphone correction and SPL calibration | VA [M1, calibration]; ARTA [M2, pp. 21–22]; Daqarta [M5, dw_00uu]; REW [M6, calfiles.html] | Built | Section 29: the calibrator or the sensitivity, the correction file's equaliser |
 | Room parameters (ISO 3382) | ARTA [M2, §7]; REW [M6, graph_rt60.html] | To build | Impulse responses |
 | Speech intelligibility (STI) | ARTA [M2, §8]; partly REW, Pro only [M6, sti.html] | To build | Impulse responses |
 | Equaliser design | VA [M1, equalization]; REW [M6, eqwindow.html] | To build | Frequency responses |
 | Directivity and polar plots | ARTA [M2, §9.1] | To build | Frequency responses |
 | **Calibration, data and automation** | | | |
-| Calibration in volts, per input and output | VA [M1, calibration]; ARTA [M2, §1.5, pp. 19–21]; Daqarta [M5, dw_00uu]; REW [M6, inputcal.html, calfiles.html] | To build | Section 29 (planned) |
+| Calibration in volts, per input and output | VA [M1, calibration]; ARTA [M2, §1.5, pp. 19–21]; Daqarta [M5, dw_00uu]; REW [M6, inputcal.html, calfiles.html] | Built | Section 29, the Calibration page |
 | Recording and offline analysis | VA [M1, recorder]; partly ARTA, time records [M2, §4.6]; Daqarta [M5, dw_0fdd]; REW [M6, offlinemeasurements.html] | Built | The recorder and the Record panel (interface note, Section 15.5); the analysis of a recording to add |
 | Export and import of results | VA [M1, frequency-response]; ARTA [M2, §4.6, pp. 76–79]; Daqarta [M5, dw_0ftt, dw_0foo]; REW [M6, file.html, dataimport.html] | Built | CSV and WAV export of responses; import to add |
 | Automation interface | Daqarta, macros and remote control [M5, dw_oooo, dw_oo0k]; partly REW, sweeps need Pro [M6, api.html] | In the engine | The command ring and the Python package; few commands yet |
@@ -4032,6 +4032,49 @@ input, consistent within the DMM's stated accuracy. Table 56 is settled; the int
 | A Windows volume setting differs from the calibration's | Warn and keep showing physical units. Decided | The reading may be off by the difference |
 | | Fall back to full-scale units until the volume is set back | Never a wrong volt, but readings switch units |
 | The uncertainty | Left out of the program for now. Decided | No $u(K)$ computed or carried into results; Eq. (78) stays as a guide; the page records the instruments by name |
+
+### 29.8 The calibration as built
+
+The calibration was built as Table 56 decided. The engine reads each stream's Windows volume settings once a second
+(layout version 6) and runs the equalisers in the input filter's stage; the gateway's `scm_client/calibrationweb.py`
+keeps the files, runs the procedures, designs the equalisers with `scm_client/calibration.py` and loads them with the
+input filter; the Calibration page holds the procedures, its explanations behind information icons; `units.js` gives
+every other page its choice of units; and `scm_client/calexport.py` adds physical units and the calibration to the
+exports (interfaces.md, Section 22.6).
+
+Two choices made while building it. A reading of the tone takes the third of an octave round the calibration
+frequency rather than the whole audio band, because through a speaker and a microphone the hum or a fan can be louder
+than the tone, and the whole-band rule of the level sweep then finds no tone. And the equaliser's error that the page
+shows, and that stops the adding of biquads, is counted over the curve's range only: outside it the target is a rule,
+not a measurement, so it is fitted with a lower weight and not counted.
+
+The live check (`frontend/checks/calibration_end_to_end_check.py`) ran on this computer with the built-in speaker and
+microphone. A 1 kHz tone at -20 dBFS on output 1 read back at about -43 dBFS on input 1. Stand-in DMM readings of
+0.1 V at the output and 0.05 V at the input gave $K_\mathrm{out} = \sqrt{2} \cdot 0.1/0.1 = 1.414$ V/FS and
+$K_\mathrm{in} = 0.05/x_\mathrm{rms}$, about 10 V/FS, as Eq. (77) states, and the spectrum's CSV gained dBV columns
+offset by $20 \log_{10}(K_\mathrm{in}/\sqrt{2})$, about 17 dB. A curve of a 6 dB shelf above 3 kHz gave an equaliser
+of 2 biquads within 0.023 dB over the curve's range, the engine loaded it on input 1 alone, and the engine's filtered
+ring matched SciPy's `sosfilt` on the raw ring within $4 \times 10^{-9}$ for an input peak of 0.1, once the starting
+state had decayed: the engine keeps one start index for the whole filter, and the gateway switches the other inputs'
+filters after loading input 1, so input 1's filter was already running at that index (the check skips the frames in
+which the largest pole radius, 0.9988, leaves a difference above $10^{-9}$ of it). Two checks wait for the user: the
+scale at two Windows volume settings, which changes a setting of the system, and the chain with a real DMM.
+
+Building the pages raised three points. The loop margins are found on the gain in V/V once both factors are known,
+because a loop gain is a ratio of voltages and the FS/FS ratio is off by
+$20 \log_{10}(K_\mathrm{response}/K_\mathrm{other})$ where the factors differ. Two more readers of the raw input
+take the equaliser: the gated response of the swept measurement's impulse, by the same ratio as the stepped sine's
+results, and the level sweep, whose blocks pass through the input's equaliser before they are measured. And two
+display conventions are left for the user, each built as its first case in Table 57.
+
+*Table 57. Two display conventions of the units on the pages, with their cases.*
+
+| Convention | Cases | Consequence |
+|---|---|---|
+| A peak shown in dB on the Meters page | As the level of a sine with that peak, so 1 V peak reads $-3.01$ dBV (as built) | Agrees with the rms levels for a sine, as a peak programme meter is scaled |
+| | As $20 \log_{10} V_\mathrm{peak}$, so 1 V peak reads 0 dBV | Reads the peak voltage directly, 3.01 dB above a sine's rms level |
+| The volts of a square, triangle, sawtooth or sequence on the Generator page | Their peak, $K a$ (as built) | Exact for any shape; their level in dB stays that of a sine with the same peak |
+| | Their rms, which depends on the shape: $K a$ for a square, $K a/\sqrt{3}$ for a triangle or a sawtooth | Comparable with a true-rms DMM's reading |
 
 ## References
 

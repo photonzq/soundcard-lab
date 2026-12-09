@@ -2573,7 +2573,7 @@ Eq. 80) on a log-spaced grid over the curve's range, with the range rule (taper 
 it and the optional boost limit; its biquads are a low shelf, a high shelf and peaking sections of the Audio EQ
 Cookbook's forms, whose frequencies, gains and widths `scipy.optimize.least_squares` sets so that the biquads' digital
 response meets the target. The gateway adds peaking sections one at a time while the largest error exceeds the
-tolerance (a setting, 0.1 dB by default) and sections remain, and keeps the result with its largest error.
+tolerance (a setting, 0.1 dB by default) and sections remain, and keeps the result with its largest error over the curve's range; outside it the target is a rule, fitted with a weight of 0.3 and not counted in the error.
 
 Readers of the raw ring get the equaliser's response at their own frequencies from the gateway. An FRA result on the raw
 input is multiplied by $H_\mathrm{eq,response}(f)/H_\mathrm{eq,reference}(f)$ ($H_\mathrm{eq,reference} = 1$ against the
@@ -2609,7 +2609,7 @@ download them.
 | Action | Fields | What the gateway does |
 |---|---|---|
 | `tone` | `output`, `freq_hz`, `dbfs`, `on` | Plays tone 0 on that output at the peak level (code 20) or stops it (code 21), for the DMM |
-| `read` | `input`, `freq_hz`, `seconds` | Takes a block of the raw input and measures the tone's rms in FS as the level sweep does (Section 21.2); answers `x_rms_fs` and `level_dbfs` |
+| `read` | `input`, `freq_hz`, `seconds` | Takes a block of the raw input and measures the tone's rms in FS as the level sweep does (Section 21.2), in the third of an octave round `freq_hz`, so that hum or a louder line elsewhere is not taken for the tone; answers `x_rms_fs` and `level_dbfs` |
 | `set_output` | `output`, `v_dmm`, `a_fs` | $K_\mathrm{out} = \sqrt{2}\, V_\mathrm{DMM}/a$ (plan, Eq. 77) |
 | `set_input` | `input`, `v_dmm`, `x_rms_fs` | $K_\mathrm{in} = V_\mathrm{DMM}/x_\mathrm{rms}$ |
 | `set_spl` | `input`, `l_cal_db`, `level_dbfs` | $L_\mathrm{FS} = L_\mathrm{cal} - L_\mathrm{dBFS}$ (plan, Eq. 79) |
@@ -2651,6 +2651,8 @@ multiplied by $K_\mathrm{in} H_\mathrm{eq}(h f_r)$, the factor that the lock-in 
 them with $a = \sqrt{2}\, V/K_\mathrm{out}$; and the frequency-response page's gain in V/V (plan, Eq. 82) and the level
 sweep's axes in dBu. Exports carry both units and the calibration's name.
 
+As built: `frontend/web/units.js` holds each page's choice (full scale; volts with levels in dBV or dBu; sound pressure in dB SPL and Pa) in the browser's storage under `scm-ui:<page>:units`, offers only what the calibration in force allows, converts with `factor` (FS to V or Pa) and `offset` (dBFS to dBV, dBu or dB SPL), and shows the volume warning beside the choice; a channel without what the choice needs stays in full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the gateway has not set (one on since before the gateway started, whose input it does not know), and the snapshot carries the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`, `ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`, `r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps behind information icons (Section 9.3). Two more readers of the raw input are corrected: a gated response of the swept measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results are (`equaliser_corrected` marks it), and the level sweep reads each block through the input's equaliser, from a pre-roll of up to 0.2 s taken out of the settling time, so that its level and harmonics are those of the compensated input; clipping is still judged on the raw samples. The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of voltages.
+
 ### 22.7 Checks
 
 `frontend/checks/calibration_check.py`: the conversions, the CSV readers (REW's example file, each separator and
@@ -2658,6 +2660,8 @@ comment style, the sensitivity lines), the equaliser (a smooth curve within the 
 rules kept, 0 dB at $f_\mathrm{cal}$, every pole inside the unit circle) and the gateway's actions through a stand-in for
 the engine; `calibration_page_check.js`; and live: the scale at two Windows volume settings in each mode, and the chain
 of an output calibrated with a DMM and read back through the input.
+
+As built: `calibration_check.py` (the calculations), `calibration_gateway_check.py` (the gateway's actions, the equaliser loaded with the input filter, the FRA and lock-in factors, `filter.compensation`, the volume warning, the files), `calibration_export_check.py` (the exports), `calibration_page_check.js` (the Calibration page), `lockin_units_check.js` and the units checks added to `page_logic_check.js`, `meters_page_check.js`, `generator_page_check.js` and `fra_math_check.js`; live, `volume_live_check.py` and `calibration_end_to_end_check.py` (the chain of Eq. (77) with stand-in DMM readings through the speaker and the microphone, the spectrum's CSV in dBV, the equaliser in the engine against SciPy, the page). The scale at two Windows volume settings needs a change of a system setting and a real DMM for the chain; both wait for the user.
 
 ## References
 
