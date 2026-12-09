@@ -268,7 +268,7 @@ The findings as they were made:
 All eight items are fixed. What was done for each item:
 
 - **6.1:** the controller shows every phase in degrees, for the held quantity and the actuator, and converts to the engine's radians when it sends (`interfaces.md` 16.6). The gains carry their units, for example "FS peak per FS rms per s", and so do the limits and the slew limit; the labels follow the quantity and the actuator.
-- **6.2:** the engine's tone 0 is "the tone generator" on every page and "tone 1" where a number is asked for (tones 2 to 4 are left for other programs).
+- **6.2:** the engine's tone 0 is "the tone generator" on every page and "tone 1" where a number is asked for; tones 2 to 4, played from the generator page since (`interfaces.md` 8.5), keep their numbers.
 - **6.3:** the level's label follows the kind: "Peak level (dBFS)", "Peak level of each tone (dBFS)" for the multitone, and "RMS level (dBFS, a full-scale sine is 0)" for the noises.
 - **6.4:** the FRA legend says "H1 estimator" and "H2 estimator" with their definitions as tooltips; the distortion plot names its traces THD, 2nd, 3rd and 4th harmonic, each in its trace's colour.
 - **6.5:** the box says "Lock to a spectrum bin" on the main page and "Lock to a bin of the main page's spectrum" on the generator page, with a tooltip.
