@@ -2800,6 +2800,41 @@ own command (codes 40, 70, 73) with `result_code` 3 and that reason. The pass-th
 $f$ has a filter. A new output stream or sample rate removes every filter (the gateway loads them again, designed for the
 new rate).
 
+As built (`engine/src/gen_filter.h` and `gen_filter.cpp`), the engine settles what the table leaves open. Code 93
+refuses a section index outside 0 to 47 ("section index out of range") and code 94 a negative first index ("tap index
+out of range"); taps at index 4095 and above are ignored. Codes 95 and 96 refuse, in this order, with these replies:
+"sections: 0 to 48", "parallel sections: 0 to 8", "more parallel than sections", "taps: 0 or odd, at most 4095",
+"designed for another rate", "not all staged under this load", "section not finite or stable", "an FIR tap is not
+finite", "the FRA runs in this slot" (from the run's start until the engine has collected it) and "streaming kind: over
+1023 taps"; codes 40, 70 and 73 refuse a streaming source with the last. A slot above 12 answers `result_code` 2 with
+"filter slot out of range". Each slot has its own staging area, so that two slots can be loaded at once, and it stays
+after an apply. `results[0]` of codes 95 and 96 is the output ring's write count when the command is answered, as for
+code 40. A streaming source plays in the slot, for the refusal of more than 1023 taps, when code 40 started one there,
+no code 41 (nor the end of its client) has switched it off, and the render thread has not yet taken the start or
+reports the slot playing.
+
+Code 96 is a change to $H = 1$ like any other change of Section 25.2: it starts at the next render block and is complete
+one ramp later (a tone's and DC's response moves to 1, a wave or table is built again without the filter, a streaming
+source cross-fades to its unfiltered value). Code 96 on a slot without a filter succeeds and does nothing. While an
+urgent stop settles, codes 95 and 96 set the slot's filter but build nothing again, since the stop ends what plays. A
+wave or table built again keeps its burst (code 42), whose cycle starts again at the replacement. A second change of a
+streaming source's filter during a cross-fade waits until that cross-fade has ended, and a third replaces the waiting
+one. Inside the engine a filtered wave plays as a table's harmonic mode, and a table played frame by frame carries its
+level in the filtered table, so that the output is rounded once. A tone's response moves by its magnitude and its
+phase, the phase the shorter way round, each along the ramp's raised cosine; DC plays $\lvert H \rvert \cos(\arg H)$
+along the same move, so that a change of sign passes through zero. A change of frequency by code 20 cross-fades into a
+new tone that starts at the response at its own frequency; a retune by the controller moves the response.
+
+After a streaming source's own end (its ramp-out, or a sweep's last frame) its filter's free response plays on exactly
+for $L - 1$ frames and, when the filter has sections, then fades out over the ramp, so that the end does not step. The
+source keeps its place in the generator for those frames; an urgent stop cuts them.
+
+One conflict with this section is left for the user. The FRA's swept and periodic runs without a recorded reference
+channel take the rendered output ring as their reference (Section 8.5). That ring holds the filtered excitation, so
+those runs divide the filter out and measure the device alone, and a streaming filter's response past the excitation's
+last frame is missing from that reference. The stepped sine's reference is the generator's phase, so it measures the
+filter times the device, as this section intends.
+
 ### 25.4 The gateway
 
 The gateway designs every filter (`frontend/scm_client/genfilter.py`) and loads it with codes 93 to 95. A filter is an
@@ -2825,6 +2860,21 @@ into the engine; off removes it. **Gateway to page**: the state's field `generat
 `blocks`, `summary`, `sections`, `taps`, `delay_ms`, `streaming_ok` (false when $L > 1023$), and `message`. After a new
 engine, output stream or sample rate the gateway designs and loads every slot's filter again.
 
+As built, the gateway settles what the table leaves open: a cookbook section's frequency lies from 0.1 Hz to
+$0.45 f_s$, its $Q$ from 0.1 to 100 and its gain within $\pm 30$ dB; a response has 1 to 256 points with levels
+within $\pm 60$ dB; a graphic block gives one gain per band. A view also carries `output` (false without an output
+stream, when it is designed at the rate seen last, or 48 kHz), `ok`, `parallel` and `streaming_ok`; a refused design
+has `ok` false and its reason first in `problems`, while a graphic band left out is a problem that does not refuse.
+`phase_deg` is the phase less the FIR's constant delay $(L-1)/(2 f_s)$, which `gd_ms` includes. Each entry of
+`generator.filters` also carries `parallel`, `fs`, `loaded` (the engine has it for the present output stream) and
+`in_engine` (the slot's bit of code 43, null before the first status), and `generator.filter_messages` holds the last
+reply of every slot, also of one whose filter was refused or switched off. Apply with no blocks is Off; with every
+block bypassed the gateway sends code 96 and keeps the blocks. A design, or a code 95, that is refused leaves the
+previous filter. Without an engine or an output stream an applied filter is kept and loaded when one appears. The
+loads of all slots go one after the other, each under a new load number. A load again that the engine refuses with
+`result_code` 3 waits for the next output stream or rate; one that met no output stream or a full queue (1, 4) is
+tried again at the next check, a quarter of a second later.
+
 ### 25.5 The pages
 
 The Generator page's tone and source dialogs carry a filter line: the filter's summary and an Edit button that opens
@@ -2832,6 +2882,12 @@ the filter editor, a non-modal dialog for that slot: the block list (add a block
 up or down, remove), the response of the blocks being edited (magnitude, phase and group delay, from previews), and
 Apply, Off and Close. The FRA page carries the same line for its excitation (slot `fra`). The editor is one script,
 `frontend/web/genfilter.js`, shared by both pages; its explanations sit behind information icons (Section 9.3).
+
+As built, the editor also has Revert, which takes back the applied blocks. It keeps each slot's blocks being edited
+while the page is open, and blocks not changed there follow a filter that another page applies. `genfilter.js` builds
+the dialog when it loads, before the page's own script and `header.js`, so that `header.js` gives its icons their
+behaviour and Escape shuts the editor before the page's own dialogs. For the slot `fra`, Apply and Off are disabled
+while a measurement runs. A filter line reads "none", the summary, or the summary with "(not loaded)" as a warning.
 
 ### 25.6 Checks
 
@@ -2844,6 +2900,16 @@ the commands' staging, refusals and the status bits. `frontend/checks/genfilter_
 and refusals, and the gateway's messages through a stand-in for the engine. `genfilter_page_check.js`: the editor. Live:
 a filtered tone, wave, periodic noise and white noise played and read back from the output ring against the same filter
 applied offline.
+
+As built, the engine's checks are `dsp_checks.cpp` and `command_checks.cpp` in
+`notes/framework/scripts_archive/engine_diagnostics`, with the filters that `gen_filter_coefficients.py` designs there
+(a fourth-order Butterworth high-pass at 20 Hz, a peaking section, a 255-tap FIR, a parallel group, and for DC a shelf
+and an inverting section). The steady state of every exact kind is the filter run in double-double arithmetic from
+48 000 frames before the compared window. A step across a change is held to the bound
+$A\,[\lvert m_1 - m_0\rvert\,\pi/(2R) + \max(m_0, m_1)\,(2\pi f/f_s + \lvert a_1 - a_0\rvert\,\pi/(2R))] + 2^{-24}$,
+the unfiltered tone's own step scaled by the response plus the rate of the move, with $m$ and $a$ the response's
+magnitude and phase before and after and $R$ the ramp in frames; a cross-fade of streaming filters is compared with the
+two filters run offline and cross-faded.
 
 ## References
 

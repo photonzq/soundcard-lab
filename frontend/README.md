@@ -15,11 +15,11 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 |---|---|---|
 | Engine | `engine/apps/engine_main.cpp`, built as `engine.exe` | Opens one input and one output stream, writes the input into its stream mapping, runs the live oscilloscope and spectrum and publishes them in the results mapping, plays the generator's tones and sources, and takes commands from the command ring in shared memory |
 | Helper library | `engine/src/shm_access.cpp`, built as `shm_access.dll` | Atomic loads, stores, fetch-and-add and compare-and-swap for the counters in shared memory; whether a client could do without it is examined in `notes/framework/interfaces.md`, Section 7.1 |
-| Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `input_filter` (the input filter's designs with SciPy, its limits, presets and the response, impulse and step the Filters page plots), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour), `calibration` (the conversions, the CSV readers and the IIR equaliser), `calibrationweb` (the gateway's calibration: files, procedures, the equalisers, the lock-in's factors), `calexport` (physical units in the exports) |
+| Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `input_filter` (the input filter's designs with SciPy, its limits, presets and the response, impulse and step the Filters page plots), `genfilter` (the filter on each generator source: its blocks, their design as sections and a linear-phase FIR, its limits and the response the editor plots), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour), `calibration` (the conversions, the CSV readers and the IIR equaliser), `calibrationweb` (the gateway's calibration: files, procedures, the equalisers, the lock-in's factors), `calexport` (physical units in the exports) |
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
-| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), the Calibration page `calibration.html` with `calibration.js`, and `units.js` (every page's choice of units, Section 22.6) |
+| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), `genfilter.js` (the filter editor of a generator slot, shared by the generator page and the FRA page, Section 25), the Calibration page `calibration.html` with `calibration.js`, and `units.js` (every page's choice of units, Section 22.6) |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`) |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `level_sweep_check.py`, `fra_level_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py`, `calibration_check.py`, `calibration_gateway_check.py`, `calibration_export_check.py`, `calibration_page_check.js`, `lockin_units_check.js`, `volume_live_check.py`, `calibration_end_to_end_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `level_sweep_check.py`, `fra_level_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py`, `calibration_check.py`, `calibration_gateway_check.py`, `calibration_export_check.py`, `calibration_page_check.js`, `lockin_units_check.js`, `volume_live_check.py`, `calibration_end_to_end_check.py`, `genfilter_check.py`, `genfilter_page_check.js` |
 
 ## Running it
 
@@ -89,7 +89,9 @@ point in a closed loop (the reference input on the side that goes into the loop,
 comes back). **Group delay** adds a plot of the phase's slope. **Level sweep** in the Method list steps the test tone
 through a list of levels at one frequency and plots THD+N, THD, the 2nd and 3rd harmonics and the gain against the
 level; it stops at the first level where the input clips and sets the tone back afterwards. Details: interface note,
-Section 21.
+Section 21. **Excitation filter** below the setup shows the filter of the excitation's generator slot (`fra`), and
+Edit opens the same filter editor as the generator page's dialogs; the stepped sine and the impulse method's
+excitation play through it, and the result contains it. It cannot change while a run is in progress.
 
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.
@@ -234,6 +236,26 @@ preview at the right (`notes/framework/interfaces.md`, Section 8.1).
   read from the engine's output ring only while a generator page is open; a folded box sets the span, the trigger (a
   rising edge on an output, or free running), the vertical range, the FFT length, the window, the averaging and the
   axes; a table gives per output the rms, peak, crest factor, DC, frequency and the strongest tone.
+- **Filters** (`notes/framework/interfaces.md`, Section 25): the tone and source dialogs have a line with the slot's
+  filter and an Edit button that opens the filter editor (`genfilter.js`), a dialog of its own that is not modal: the
+  blocks in order (high-pass and low-pass of the input filter's families, peaking, notch, low and high shelf, a graphic
+  equaliser of octave or third-octave bands, a linear-phase FIR from a wanted response), each with its fields, Bypass,
+  Up, Down and Remove; the magnitude, phase (less the FIR's constant delay) and group delay of the blocks being edited;
+  and Apply, Revert, Off and Close (or Escape). The gateway designs the filter at the output's rate
+  (`scm_client/genfilter.py`) and loads it into the engine (codes 93 to 95: the sections, the taps eight at a time,
+  then apply; code 96 removes it). What plays in the slot plays through it, measurement runs included, and nothing
+  divides it out; a level set is the level before the filter. After a new engine, output stream or sample rate the
+  gateway loads every slot's filter again, designed for the new rate.
+
+The editor sends `{type: "genfilter", slot, action, blocks}` with `slot` one of `tone0` to `tone3`, `source0` to
+`source7` and `fra`, and `action` `preview`, `apply` or `off`. A preview is answered to that page alone as
+`{type: "genfilter_view", slot, fs, output, ok, summary, sections, parallel, taps, delay_ms, streaming_ok, problems,
+f, mag_db, phase_deg, gd_ms}` (the plots on 600 points from 10 Hz to 0.45 fs; `output` false when there is no output
+stream and the design is made at the rate seen last, or 48 kHz); a refused design has `ok` false and its reason, naming
+the block, first in `problems`. The state's field `generator` holds `filters`, per slot with a filter its `blocks`,
+`summary`, `sections`, `parallel`, `taps`, `delay_ms`, `streaming_ok` (false above 1023 taps: noise and sweeps refuse
+it), `message`, `loaded` (the engine has it for the present output), `fs` and `in_engine` (the slot's bit of code 43),
+and `filter_messages`, the last reply per slot.
 
 Settings are shared by every page of one gateway, so a generator page beside the main page shows the same sources.
 The gateway gives every page its own queue of messages and never waits for one: a page that stops reading misses
@@ -349,9 +371,26 @@ ending by itself.
 node frontend\checks\generator_page_check.js
 ```
 
-runs `plot.js` and `generator.js` in Node against stand-ins for the document and the WebSocket, feeds them the
-gateway's messages and checks the diagram (boxes, routing, wires), the messages the controls send, the dialogs (not
-modal, placed beside the diagram, Escape), the preview's drawing and readout, and a gateway without an output stream.
+runs `plot.js`, `genfilter.js` and `generator.js` in Node against stand-ins for the document and the WebSocket,
+feeds them the gateway's messages and checks the diagram (boxes, routing, wires), the messages the controls send, the
+dialogs (not modal, placed beside the diagram, Escape), the dialogs' filter lines and their Edit buttons, the
+preview's drawing and readout, and a gateway without an output stream.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\genfilter_check.py
+node frontend\checks\genfilter_page_check.js
+```
+
+check the filter on each generator source without the engine and without sound. The first checks the designs against
+SciPy (the cookbook sections against the bilinear transform of their analog prototypes, the high-pass and low-pass
+against the input filter's, the graphic equaliser's base-10 centres and Q, the FIR from a response against `firwin2`
+with its symmetry, delay and magnitude, a whole design against `sosfreqz`, the plots), the limits and refusals, and
+the gateway's messages through a stand-in for the engine (codes 93 to 96 with their arguments, the state field
+`generator.filters`, previews to one page, refusals keeping the previous filter, the load again after a new output
+stream or rate, a gateway without an engine). The second runs `genfilter.js` in Node and checks the editor: its
+dialog and information icons, opened without being modal and shut by Close and Escape, blocks of every kind added,
+edited, bypassed, moved and removed, the preview, apply and off messages with the slot's name, a view drawn, the
+summary line, Revert, the FRA's slot held during a run, and the pages' markup.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\generator_render_check.py

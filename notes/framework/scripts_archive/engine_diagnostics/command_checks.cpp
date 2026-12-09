@@ -1,6 +1,7 @@
 // Plain check runner for the command path (notes/framework/interfaces.md, Sections 4 to 6): the command ring with
 // several clients, abandoned records, the client table, and tone changes applied by the render thread. Each check
 // prints its value, reference, error and tolerance; the program returns 1 if any check fails.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -17,11 +18,13 @@
 #include "generator.h"
 
 static int g_failures = 0;
+static int g_checks = 0;
 static const double kPiD = 3.14159265358979323846;
 
 static void check(const char* name, double value, double reference, double tolerance) {
     double error = std::fabs(value - reference);
     bool ok = error <= tolerance;
+    ++g_checks;
     if (!ok) ++g_failures;
     std::printf("  %s %s: value %.9g, reference %.9g, error %.3g, tolerance %.3g\n", ok ? "ok  " : "FAIL", name, value,
                 reference, error, tolerance);
@@ -546,6 +549,296 @@ static void check_coherence() {
     gen_free(&staging);
 }
 
+// The filter on each generator source (interfaces.md, Section 25.3): codes 93 to 96 as the command thread runs them
+// (gen_filter.h, GfBank; engine_main.cpp only adds the stream and slot checks), with the queue and the render thread's
+// side applied block by block as output_render applies it.
+static bool said(const char* why, const char* expect) { return why != nullptr && std::strcmp(why, expect) == 0; }
+
+// Render blocks as output_render does, and free what the render thread hands back, as the engine's command loop does.
+static void gf_render(GenCommandQueue* q, Generator* g, uint64_t* n, uint32_t blocks, std::vector<float>* out) {
+    for (uint32_t b = 0; b < blocks; ++b) {
+        render_blocks(q, g, n, 1, out);
+        gen_commands_reclaim(q);
+    }
+}
+
+static void check_gen_filter_commands() {
+    std::printf("generator filter: staging, refusals, status bits, rebuilt and streaming sources, a new output\n");
+    const uint32_t fs = 48000, R = 480;
+    Generator g, staging;
+    gen_init(&g, 1, fs);
+    gen_init(&staging, 1, fs);
+    GenCommandQueue* q = new GenCommandQueue;
+    gen_commands_init(q, R);
+    GfBank b;
+    gf_bank_init(&b);
+    gf_bank_reset(&b, fs, R);
+    uint64_t n = 0;
+    std::vector<float> x;
+    int code = 0;
+    const double sec[5] = {0.5, 0.2, 0.1, -0.5, 0.25};  // poles of modulus 0.5
+    // Audio EQ Cookbook peaking section, 1 kHz, Q 2, +6 dB at 48 kHz (gen_filter_coefficients.py)
+    const double pk[5] = {1.0224727682198582, -1.938116580557223, 0.9323677439107332, -1.938116580557223,
+                          0.9548405121305915};
+    double t8[8];
+    for (double& t : t8) t = 1.0 / 15.0;  // a 15-tap mean, staged eight taps at a time
+
+    // Staging under a load number, then applying it (slot 4 = source 0, where nothing plays).
+    check("section 0 staged (1 = yes)", gf_bank_load_section(&b, 4, 0, 7, pk) == nullptr, 1, 0);
+    check("section 1 staged (1 = yes)", gf_bank_load_section(&b, 4, 1, 7, sec) == nullptr, 1, 0);
+    check("taps 0 to 7 staged (1 = yes)", gf_bank_load_taps(&b, 4, 0, 7, t8) == nullptr, 1, 0);
+    check("taps 8 to 15 staged, the 16th past the FIR's length (1 = yes)", gf_bank_load_taps(&b, 4, 8, 7, t8) == nullptr,
+          1, 0);
+    check("2 sections and 15 taps applied (1 = yes)",
+          gf_bank_apply(&b, q, &staging, 4, fs, 2, 7, 0, 15, false, true, &code) == nullptr, 1, 0);
+    gf_render(q, &g, &n, 1, &x);
+    check("the render thread holds the slot's filter: sections", q->filter[4] ? q->filter[4]->sections : 0, 2, 0);
+    check("the render thread holds the slot's filter: taps", q->filter[4] ? q->filter[4]->taps : 0, 15, 0);
+    check("code 43's results[2]: bit 4", gf_bank_bits(&b), 1u << 4, 0);
+    check("the same staging applies again, to slot 4 only (1 = yes)",
+          gf_bank_apply(&b, q, &staging, 4, fs, 2, 7, 0, 15, false, true, &code) == nullptr, 1, 0);
+    // A new load number starts the staging afresh.
+    gf_bank_load_section(&b, 4, 0, 8, pk);
+    check("new load number: section 1 is no longer staged",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 2, 8, 0, 0, false, true, &code), "not all staged under this load"),
+          1, 0);
+    check("new load number: refused with result code 3", code, 3, 0);
+    gf_bank_load_taps(&b, 4, 0, 8, t8);
+    check("a tap not staged under the load",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 0, 15, false, true, &code), "not all staged under this load"),
+          1, 0);
+    check("an apply under another load number",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 9, 0, 0, false, true, &code), "not all staged under this load"),
+          1, 0);
+    // Each refusal names its reason (at most 31 characters, the reply field).
+    check("section index 48", said(gf_bank_load_section(&b, 4, 48, 8, sec), "section index out of range"), 1, 0);
+    check("section index -1", said(gf_bank_load_section(&b, 4, -1, 8, sec), "section index out of range"), 1, 0);
+    check("tap index -1", said(gf_bank_load_taps(&b, 4, -1, 8, t8), "tap index out of range"), 1, 0);
+    check("49 sections", said(gf_bank_apply(&b, q, &staging, 4, fs, 49, 8, 0, 0, false, true, &code), "sections: 0 to 48"),
+          1, 0);
+    check("9 parallel sections",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 12, 8, 9, 0, false, true, &code), "parallel sections: 0 to 8"), 1, 0);
+    check("2 parallel of 1 section",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 2, 0, false, true, &code), "more parallel than sections"), 1,
+          0);
+    check("4 taps (even)",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 0, 4, false, true, &code), "taps: 0 or odd, at most 4095"), 1,
+          0);
+    check("4097 taps",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 0, 4097, false, true, &code), "taps: 0 or odd, at most 4095"),
+          1, 0);
+    check("designed for 44.1 kHz on a 48 kHz output",
+          said(gf_bank_apply(&b, q, &staging, 4, 44100.0, 1, 8, 0, 0, false, true, &code), "designed for another rate"),
+          1, 0);
+    const double unstable[5] = {1.0, 0.0, 0.0, 0.0, 1.2}, nan_sec[5] = {1.0, std::nan(""), 0.0, 0.0, 0.0};
+    gf_bank_load_section(&b, 4, 1, 8, unstable);
+    check("a pole outside the unit circle",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 2, 8, 0, 0, false, true, &code), "section not finite or stable"), 1,
+          0);
+    gf_bank_load_section(&b, 4, 1, 8, nan_sec);
+    check("a coefficient not a number",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 2, 8, 0, 0, false, true, &code), "section not finite or stable"), 1,
+          0);
+    double inf8[8] = {0.1, 0.1, 0.1, INFINITY, 0.1, 0.1, 0.1, 0.1};
+    gf_bank_load_taps(&b, 4, 0, 8, inf8);
+    check("a tap not finite",
+          said(gf_bank_apply(&b, q, &staging, 4, fs, 1, 8, 0, 7, false, true, &code), "an FIR tap is not finite"), 1, 0);
+    check("filter slot 13", said(gf_bank_apply(&b, q, &staging, 13, fs, 0, 8, 0, 0, false, true, &code),
+                                 "filter slot out of range"), 1, 0);
+    check("filter slot 13: result code 2", code, 2, 0);
+    check("the FRA's slot while it runs",
+          said(gf_bank_apply(&b, q, &staging, 12, fs, 0, 8, 0, 0, true, true, &code), "the FRA runs in this slot"), 1, 0);
+    check("the slots' filters after the refusals: bit 4 only", gf_bank_bits(&b), 1u << 4, 0);
+
+    // A streaming source plays in slot 5 (source 1): an FIR longer than 1023 taps is refused for it.
+    std::vector<double> long_fir(1025, 1.0 / 1025.0);
+    for (uint32_t i = 0; i < 1025; i += 8) gf_bank_load_taps(&b, 5, i, 20, long_fir.data() + std::min<uint32_t>(i, 1017));
+    SourceRequest noise = {};
+    noise.kind = SRK_WHITE_NOISE;
+    noise.channel_mask = 1;
+    noise.amplitude = 0.1;
+    noise.seed = 5;
+    {
+        Source s;
+        double info;
+        const char* why;
+        gen_commands_build(&staging, &noise, R, &s, &info, &why);
+        gf_bank_prepare(&b, 5, &s);
+        GenCommand c = {};
+        c.kind = GC_SOURCE_SET;
+        c.tone = 1;
+        c.source = s;
+        gen_commands_post(q, &c);
+        gf_bank_started(&b, 5, &noise, q);
+    }
+    check("1025 taps for a playing white noise", said(gf_bank_apply(&b, q, &staging, 5, fs, 0, 20, 0, 1025, false, true,
+                                                                     &code), "streaming kind: over 1023 taps"), 1, 0);
+    gf_render(q, &g, &n, 2, &x);
+    check("... and still refused once the render thread has started it",
+          said(gf_bank_apply(&b, q, &staging, 5, fs, 0, 20, 0, 1025, false, true, &code),
+               "streaming kind: over 1023 taps"), 1, 0);
+    // Slot 6 (nothing plays) takes 1025 taps; a streaming source started there is refused (code 40), a wave is not.
+    for (uint32_t i = 0; i < 1025; i += 8) gf_bank_load_taps(&b, 6, i, 21, long_fir.data() + std::min<uint32_t>(i, 1017));
+    check("1025 taps where nothing plays (1 = yes)",
+          gf_bank_apply(&b, q, &staging, 6, fs, 0, 21, 0, 1025, false, true, &code) == nullptr, 1, 0);
+    {
+        Source s;
+        double info;
+        const char* why;
+        gen_commands_build(&staging, &noise, R, &s, &info, &why);
+        check("code 40: white noise in a slot with 1025 taps", said(gf_bank_prepare(&b, 6, &s), "streaming kind: over 1023 taps"),
+              1, 0);
+        gen_source_release(&s);
+        SourceRequest w = {};
+        w.kind = SRK_WAVE;
+        w.sub = WAVE_SQUARE;
+        w.channel_mask = 1;
+        w.freq = 1000.0;
+        w.amplitude = 0.25;
+        w.duty = 0.5;
+        gen_commands_build(&staging, &w, R, &s, &info, &why);
+        check("code 40: a wave in that slot (1 = accepted)", gf_bank_prepare(&b, 6, &s) == nullptr, 1, 0);
+        gen_source_release(&s);
+        // the FRA's sweep (codes 70, 73) in slot 12 with 1025 taps
+        for (uint32_t i = 0; i < 1025; i += 8)
+            gf_bank_load_taps(&b, 12, i, 22, long_fir.data() + std::min<uint32_t>(i, 1017));
+        gf_bank_apply(&b, q, &staging, 12, fs, 0, 22, 0, 1025, false, true, &code);
+        const int k = gen_add_sweep(&staging, 1, SWEEP_SYNCHRONIZED, 20.0, 20000.0, 48000, 0.5, 960, 0, 0);
+        check("code 73: the FRA's sweep in a slot with 1025 taps",
+              said(gf_bank_prepare(&b, 12, &staging.src[k]), "streaming kind: over 1023 taps"), 1, 0);
+        gen_source_release(&staging.src[k]);
+        staging.n_sources = 0;
+        check("the FRA's slot, its filter switched off while the FRA runs",
+              said(gf_bank_off(&b, q, &staging, 12, true, true, &code), "the FRA runs in this slot"), 1, 0);
+    }
+    // 15 taps and a section for the playing noise: it is given a stream, and cross-fades into it.
+    gf_bank_load_section(&b, 5, 0, 23, sec);
+    gf_bank_load_taps(&b, 5, 0, 23, t8);
+    gf_bank_load_taps(&b, 5, 8, 23, t8);
+    check("a section and 15 taps for the playing noise (1 = yes)",
+          gf_bank_apply(&b, q, &staging, 5, fs, 1, 23, 0, 15, false, true, &code) == nullptr, 1, 0);
+    gf_render(q, &g, &n, 1, &x);
+    const int ns = q->slot_source[1];
+    check("the playing noise took a stream (1 = yes)", ns >= 0 && g.src[ns].gf.stream != nullptr, 1, 0);
+    check("... and cross-fades into it from its unfiltered value (frames)", ns >= 0 ? g.src[ns].gf.fade_frames : 0, R, 0);
+    // Code 43's bits: slots 4, 5, 6 and 12.
+    check("code 43's results[2]: bits 4, 5, 6 and 12", gf_bank_bits(&b), (1u << 4) | (1u << 5) | (1u << 6) | (1u << 12),
+          0);
+
+    // The queue full: result code 4, and the slot's filter is not changed.
+    {
+        GenCommand none = {};
+        uint32_t posted = 0;
+        while (gen_commands_post(q, &none)) ++posted;
+        gf_bank_load_section(&b, 4, 0, 24, sec);
+        const char* why = gf_bank_apply(&b, q, &staging, 4, fs, 1, 24, 0, 0, false, true, &code);
+        check("output queue full", said(why, "output queue full"), 1, 0);
+        check("output queue full: result code 4", code, 4, 0);
+        check("output queue full: slot 4 keeps 2 sections", b.filter[4] ? b.filter[4]->sections : 0, 2, 0);
+        gf_render(q, &g, &n, 1, &x);
+        (void)posted;
+    }
+
+    // A playing wave (slot 7, source 3) built again with a new filter: a replacement in phase, cross-faded.
+    {
+        SourceRequest w = {};
+        w.kind = SRK_WAVE;
+        w.sub = WAVE_TRIANGLE;
+        w.channel_mask = 1;
+        w.freq = 1000.0;
+        w.amplitude = 0.25;
+        w.duty = 0.5;
+        Source s;
+        double info;
+        const char* why;
+        GenCommandQueue* q2 = new GenCommandQueue;  // a generator with only this wave, to measure its output
+        gen_commands_init(q2, R);
+        Generator g2;
+        gen_init(&g2, 1, fs);
+        GfBank b2;
+        gf_bank_init(&b2);
+        gf_bank_reset(&b2, fs, R);
+        gen_commands_build(&staging, &w, R, &s, &info, &why);
+        gf_bank_prepare(&b2, 7, &s);
+        GenCommand c = {};
+        c.kind = GC_SOURCE_SET;
+        c.tone = 3;
+        c.source = s;
+        gen_commands_post(q2, &c);
+        gf_bank_started(&b2, 7, &w, q2);
+        uint64_t n2 = 0;
+        std::vector<float> y;
+        gf_render(q2, &g2, &n2, 20, &y);
+        gf_bank_load_section(&b2, 7, 0, 1, pk);
+        const uint64_t head = q2->head.load();
+        check("filter applied to a playing wave (1 = yes)",
+              gf_bank_apply(&b2, q2, &staging, 7, fs, 1, 1, 0, 0, false, true, &code) == nullptr, 1, 0);
+        check("... posted with the wave built again (commands)", static_cast<double>(q2->head.load() - head), 2, 0);
+        const size_t at = y.size();
+        gf_render(q2, &g2, &n2, 1, &y);
+        int fresh = -1, old = -1;
+        for (uint32_t i = 0; i < g2.n_sources; ++i)
+            (g2.src[i].kind == SRC_TABLE ? fresh : old) = static_cast<int>(i);
+        check("the new wave plays by harmonic synthesis (1 = yes)",
+              fresh >= 0 && g2.src[fresh].table_play == TABLE_HARMONIC, 1, 0);
+        check("the new wave's phase equals the old one's (2^-64 cycles)",
+              fresh >= 0 && old >= 0 ? static_cast<double>(gen_tone_phase(&g2, fresh, n2) - gen_tone_phase(&g2, old, n2))
+                                     : 1.0, 0, 0);
+        gf_render(q2, &g2, &n2, 20, &y);
+        const double s_old = largest_step(y, at - 2400, at), s_new = largest_step(y, at + 2 * R, at + 2 * R + 2400);
+        const double p_old = peak(y, at - 2400, at), p_new = peak(y, at + 2 * R, at + 2 * R + 2400);
+        // (1 - w) a + w b steps by at most max(|da|, |db|) + (pi / (2R)) |b - a|
+        check("largest step across the replacement, against max(steps) + pi / (2R) (peak old + peak new)",
+              largest_step(y, at - 2, at + R + 2), 0, std::max(s_old, s_new) + kPiD / (2.0 * R) * (p_old + p_new));
+        check("the old wave removed after the cross-fade (sources)", g2.n_sources, 1, 0);
+        // switched off again: built again without the filter, the band-limited wave
+        check("filter off for the playing wave (1 = yes)",
+              gf_bank_off(&b2, q2, &staging, 7, false, true, &code) == nullptr, 1, 0);
+        gf_render(q2, &g2, &n2, 3, &y);
+        check("after the filter is off the wave plays with its band-limited edges (1 = yes)",
+              g2.n_sources == 1 && g2.src[0].kind == SRC_WAVE, 1, 0);
+        gen_commands_free(q2);
+        delete q2;
+        gen_free(&g2);
+        gf_bank_free(&b2);
+    }
+
+    // The noise's end: its free response plays on for 14 frames (15 taps) and fades over the ramp, then it is removed.
+    {
+        GenCommand off = {};
+        off.kind = GC_SOURCE_OFF;
+        off.tone = 1;
+        gen_commands_post(q, &off);
+        gf_bank_stopped(&b, 5);
+        const uint64_t E = n + R;  // the ramp-out ends here
+        gf_render(q, &g, &n, 2, &x);  // to E + 480: inside the tail of 14 + 480 frames
+        bool present = false;
+        for (uint32_t i = 0; i < g.n_sources; ++i) present = present || g.src[i].kind == SRC_NOISE;
+        check("the stopped noise plays on in its filter's tail (1 = yes)", present, 1, 0);
+        gf_render(q, &g, &n, 2, &x);
+        present = false;
+        for (uint32_t i = 0; i < g.n_sources; ++i) present = present || g.src[i].kind == SRC_NOISE;
+        check("removed after the tail (1 = yes)", !present, 1, 0);
+        check("silent after the tail (largest, FS)", peak(x, static_cast<size_t>(E + 14 + R), x.size()), 0, 0);
+    }
+
+    // A new output stream: every filter removed, the staging emptied.
+    gen_commands_reclaim(q);
+    gf_bank_reset(&b, 44100.0, R);
+    check("new output stream: code 43's results[2]", gf_bank_bits(&b), 0, 0);
+    check("new output stream: the old staging is gone",
+          said(gf_bank_apply(&b, q, &staging, 4, 44100.0, 1, 24, 0, 0, false, true, &code), "not all staged under this load"),
+          1, 0);
+    gen_commands_free(q);
+    uint32_t held = 0;
+    for (GenFilter* f : q->filter) held += f != nullptr;
+    check("new output stream: the render thread's filters freed with the queue", held, 0, 0);
+    delete q;
+    gen_free(&g);
+    gen_free(&staging);
+    gf_bank_free(&b);
+}
+
 int main() {
     std::printf("checks of the command path\n");
     check_layout();
@@ -556,6 +849,8 @@ int main() {
     check_sources();
     check_no_ramp();
     check_coherence();
+    check_gen_filter_commands();
+    std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }

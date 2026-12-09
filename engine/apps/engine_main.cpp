@@ -113,6 +113,10 @@ static const char* command_code_name(uint32_t code) {
     case CMD_FILTER_LOAD: return "FILTER_LOAD";
     case CMD_FILTER_APPLY: return "FILTER_APPLY";
     case CMD_FILTER_OFF: return "FILTER_OFF";
+    case CMD_GEN_FILTER_LOAD: return "GEN_FILTER_LOAD";
+    case CMD_GEN_FILTER_TAPS: return "GEN_FILTER_TAPS";
+    case CMD_GEN_FILTER_APPLY: return "GEN_FILTER_APPLY";
+    case CMD_GEN_FILTER_OFF: return "GEN_FILTER_OFF";
     case CMD_SHUTDOWN: return "SHUTDOWN";
     default: return "UNKNOWN";
     }
@@ -528,6 +532,14 @@ int main(int argc, char** argv) {
     fast_init(g_fast, 48000.0, g_ctl->refs);  // the rate is set again when the input opens
     g_pass = new PassThrough;
     pass_init(g_pass);
+    // The filter on each generator source (gen_filter.h; interfaces.md, Section 25): the command thread's copy of
+    // each slot's filter, the staging areas of codes 93 and 94, and what plays in each source slot. Emptied with every
+    // new output stream, whose rate the filters were designed for.
+    GfBank gfbank;
+    if (!gf_bank_init(&gfbank)) {
+        std::printf("generator filters: out of memory\n");
+        return 1;
+    }
     bool have_gen = false;
     wchar_t cap_id[256], ren_id[256];
     if (!device_id_at(false, o.capture_device, cap_id, 256, err, sizeof(err)) ||
@@ -559,6 +571,7 @@ int main(int argc, char** argv) {
         gen_init(&staging, rs.channels, rs.rate);
         queue = new GenCommandQueue;
         gen_commands_init(queue, static_cast<uint32_t>(o.ramp_ms * 1e-3 * rs.rate));
+        gf_bank_reset(&gfbank, static_cast<double>(rs.rate), queue->ramp_frames);  // no filter until loaded again
         have_gen = true;
         StreamSizing rsz = {};
         rsz.sample_rate = rs.rate;
@@ -614,11 +627,12 @@ int main(int argc, char** argv) {
             rslot = -1;
         }
         if (have_gen) {
-            gen_commands_free(queue);
+            gen_commands_free(queue);  // with the render thread's filters
             delete queue;
             queue = nullptr;
             gen_free(&gen);
             gen_free(&staging);
+            gf_bank_reset(&gfbank, 0.0, 0);
             have_gen = false;
         }
     };
@@ -1264,6 +1278,13 @@ int main(int argc, char** argv) {
                     fail(r, &status, 3, why);
                     break;
                 }
+                // the filter of the source's slot (interfaces.md, Section 25.3): a streaming kind with a longer FIR
+                // than the render thread runs is refused here
+                if (const char* refused = gf_bank_prepare(&gfbank, kGfSourceSlot0 + r->target, &src)) {
+                    gen_source_release(&src);
+                    fail(r, &status, 3, refused);
+                    break;
+                }
                 GenCommand c = {};
                 c.kind = GC_SOURCE_SET;
                 c.tone = r->target;
@@ -1273,6 +1294,7 @@ int main(int argc, char** argv) {
                     fail(r, &status, 4, "output queue full");
                     break;
                 }
+                gf_bank_started(&gfbank, kGfSourceSlot0 + r->target, &q, queue);
                 source_owner[r->target] = static_cast<int>(r->client);
                 r->results[0] = static_cast<double>(
                     host.slots[rslot].views.ring.counts->write_count.load(std::memory_order_acquire));
@@ -1312,6 +1334,8 @@ int main(int argc, char** argv) {
                     break;
                 }
                 if (r->code == CMD_SOURCE_OFF) source_owner[r->target] = -1;
+                if (r->code == CMD_SOURCE_OFF) gf_bank_stopped(&gfbank, kGfSourceSlot0 + r->target);
+                else gf_bank_burst(&gfbank, kGfSourceSlot0 + r->target, c.burst_period, c.burst_on);
                 reply(r, 0, r->code == CMD_SOURCE_OFF ? "source off" : "burst set");
                 break;
             }
@@ -1322,8 +1346,54 @@ int main(int argc, char** argv) {
                 }
                 r->results[0] = static_cast<double>(queue->slot_playing.load(std::memory_order_relaxed));
                 r->results[1] = static_cast<double>(queue->dropped.load(std::memory_order_relaxed));
+                r->results[2] = static_cast<double>(gf_bank_bits(&gfbank));  // bit f: filter slot f has a filter
                 reply(r, 0, "status");
                 break;
+            case CMD_GEN_FILTER_LOAD:
+            case CMD_GEN_FILTER_TAPS:
+            case CMD_GEN_FILTER_APPLY:
+            case CMD_GEN_FILTER_OFF: {  // a filter on each generator source (interfaces.md, Section 25.3)
+                if (rslot < 0) {
+                    fail(r, &status, 1, "no output stream");
+                    break;
+                }
+                if (r->target >= kGfSlots) {
+                    fail(r, &status, 2, "filter slot out of range");
+                    break;
+                }
+                const char* why = nullptr;
+                int code = 3;
+                if (r->code == CMD_GEN_FILTER_LOAD) {
+                    why = gf_bank_load_section(&gfbank, r->target, r->iargs[0], r->iargs[1], r->args);
+                } else if (r->code == CMD_GEN_FILTER_TAPS) {
+                    why = gf_bank_load_taps(&gfbank, r->target, r->iargs[0], r->iargs[1], r->args);
+                } else {
+                    // While an urgent stop settles, the filter is set but nothing is built again: the stop ends what
+                    // plays, and a replacement queued now would start it again.
+                    const bool fra_runs = fra.worker.joinable();
+                    why = r->code == CMD_GEN_FILTER_APPLY
+                              ? gf_bank_apply(&gfbank, queue, &staging, r->target, r->args[0], r->iargs[0],
+                                              r->iargs[1], r->iargs[2], r->iargs[3], fra_runs, !settling, &code)
+                              : gf_bank_off(&gfbank, queue, &staging, r->target, fra_runs, !settling, &code);
+                    r->results[0] = static_cast<double>(
+                        host.slots[rslot].views.ring.counts->write_count.load(std::memory_order_acquire));
+                }
+                if (why != nullptr) {
+                    if (r->code == CMD_GEN_FILTER_APPLY)
+                        DETAIL("requested: filter slot %u, %lld sections (%lld parallel), %lld taps, load %lld, "
+                               "designed for %g Hz; the output runs at %g Hz", r->target,
+                               static_cast<long long>(r->iargs[0]), static_cast<long long>(r->iargs[2]),
+                               static_cast<long long>(r->iargs[3]), static_cast<long long>(r->iargs[1]), r->args[0],
+                               fs_out);
+                    fail(r, &status, code, why);
+                    break;
+                }
+                reply(r, 0, r->code == CMD_GEN_FILTER_LOAD   ? "section staged"
+                            : r->code == CMD_GEN_FILTER_TAPS ? "taps staged"
+                            : r->code == CMD_GEN_FILTER_OFF  ? "filter off"
+                                                             : "filter applied");
+                break;
+            }
             case CMD_PASS_SET: {  // the pass-through's settings (interfaces.md, Section 23.2)
                 const double margin = r->args[0], latency = r->args[1], glim = r->args[2];
                 if (!(margin > 0.0 && margin <= 0.05)) {
@@ -1933,7 +2003,7 @@ int main(int argc, char** argv) {
                 else {
                     auto& output = host.slots[rslot];
                     why = fra_start(fra, cfg, staging, *queue, fra_in, output.views,
-                                    output.output.counters, limit, search);
+                                    output.output.counters, limit, search, &gfbank);
                 }
                 if (!why) fra.filtered_input = use_filtered;
                 if (why) {
@@ -2085,6 +2155,7 @@ int main(int argc, char** argv) {
                             off.kind = GC_SOURCE_OFF;
                             off.tone = k;
                             gen_commands_post(queue, &off);
+                            gf_bank_stopped(&gfbank, kGfSourceSlot0 + k);
                             source_owner[k] = -1;
                         }
                     if (sysfx_held && sysfx_owner == static_cast<int>(i)) {  // the client that asked has gone
@@ -2160,6 +2231,7 @@ int main(int argc, char** argv) {
     pass_detach();
     input_close(&in, &host);
     render_close();
+    gf_bank_free(&gfbank);
     if (journal[0] && sysfx_restore_all(journal, err, sizeof(err)) < 0)  // the engine stops: put every change back
         std::printf("could not put the enhancements back now (%s); the next start will\n", err);
     host_publish_state(&host);

@@ -235,6 +235,7 @@
         </div>
         <div class="buttons"><button id="d-burst">Set the bursts</button></div>
     </details>
+    <p>Filter: <span id="d-filter" class="value">none</span> <button type="button" id="d-filter-edit">Edit…</button></p>
     <p id="d-units-warn" class="small status-warning" hidden></p>
     <p id="d-msg" class="small"></p>
     <p id="d-state" class="small value"></p>
@@ -255,6 +256,7 @@
         <label for="t-phase" title="The phase at output frame 0, shared by every tone and wave: two signals of one frequency keep the difference of their phases whenever each was started">Phase (degrees)</label>
         <input id="t-phase" type="number" min="0" max="360" step="any" value="0">
     </div>
+    <p>Filter: <span id="t-filter" class="value">none</span> <button type="button" id="t-filter-edit">Edit…</button></p>
     <p id="t-units-warn" class="small status-warning" hidden></p>
     <p id="t-msg" class="small"></p>
     <p id="t-state" class="small value"></p>
@@ -262,6 +264,7 @@
 </dialog>
 <script src="/static/plot.js"></script>
 <script src="/static/units.js"></script>
+<script src="/static/genfilter.js"></script>
 <script src="/static/generator.js"></script>
 <script src="/static/save.js"></script>
 <script src="/static/header.js"></script>

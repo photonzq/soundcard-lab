@@ -24,4 +24,6 @@ Executables are written beside the engine on Windows. The `linux-tsan` preset ca
 Run `input_filter_check.py <path to filter_feed_tool.exe>` to compare the engine's input filter with SciPy (19
 checks: pass-through, the audio band before and after a gap, the steady-state start, the Gaussian FIR, a parallel
 group, the breaks). Run `welch_reference_check.py` on a local recording from `fft_demo --out DIR --raw` to compare its spectrum with
-SciPy's. Keep diagnostic outputs in a local folder.
+SciPy's. `gen_filter_coefficients.py` prints the filters of the generator filter's checks in `dsp_checks` (a
+Butterworth high-pass, a peaking section, a 255-tap FIR, a parallel group, a shelf and an inverting section for DC),
+designed with SciPy, as the C++ arrays pasted there. Keep diagnostic outputs in a local folder.

@@ -112,6 +112,7 @@
                     </div>
                 </div>
                 <p class="small" data-fra-not-level><label><input type="checkbox" id="fra-filtered" disabled> Measure on the filtered input</label><button type="button" class="info" id="fra-filtered-about-i" data-info="fra-filtered-about" aria-label="Information">&#xE946;</button><span id="fra-filtered-about" class="info-pop" popover="manual">The response is measured on the input after the input filter (Filters page) and then divided by the filter's known response, so the result is the device's: with Normalize at 1 kHz relative to its value at 1 kHz. The harmonics are corrected at their own frequencies and the THD follows from the corrected 2nd to 4th (the 5th as measured). For the impulse methods the gated response is divided in the same way; the impulse itself is shown as measured. Without this the FRA reads the unfiltered input. Offered while a filter is set.</span></p>
+                <p>Excitation filter: <span id="fra-gf-sum" class="value">none</span> <button type="button" id="fra-gf-edit">Edit…</button><button type="button" class="info" id="fra-gf-about-i" data-info="fra-gf-about" aria-label="Information">&#xE946;</button><span id="fra-gf-about" class="info-pop" popover="manual">The filter on the excitation's generator slot: the stepped sine and the impulse method's sweep, periodic noise or sequence play through it, and the result contains it, since nothing divides it out; with a cable from the output to the input the result is the filter. The level sweep plays on tone 1 and takes that tone's filter, set on the Generator page. The filter cannot change while a measurement runs.</span></p>
                 <p id="fra-filtered-note" class="small accent-text" hidden>Measured on the filtered input; gain and phase divided by the filter's response.</p>
                 <p id="fra-reference-warn" class="small status-error" hidden></p>
                 <div class="buttons">
@@ -224,6 +225,7 @@
 <script src="/static/plot.js"></script>
 <script src="/static/units.js"></script>
 <script src="/static/fra_math.js"></script>
+<script src="/static/genfilter.js"></script>
 <script src="/static/fra.js"></script>
 <script src="/static/header.js"></script>
 </body>

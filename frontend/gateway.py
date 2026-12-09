@@ -23,6 +23,7 @@ from aiohttp import WSMsgType, web
 
 from scm_client import layout as L
 from scm_client import delta as delta_est
+from scm_client import genfilter as GF
 from scm_client import input_filter as IF
 from scm_client import lockin as LK
 from scm_client.impedanceweb import ImpedanceService
@@ -329,6 +330,20 @@ class Gateway:
         self.filt_slot = {}
         self.filt_name = ""
         self.fra_filtered = False  # the last FRA run was asked to measure on the filtered input
+        # The filter on each generator source (framework_plan.md, Section 31; interfaces.md, Section 25): per filter
+        # slot name ("tone0", "source3", "fra") the blocks applied, their design, the output (mapping, generation,
+        # rate) it was loaded for ("key"; None: not in the engine) and the output whose load was refused ("tried"),
+        # since a new output stream or rate removes every filter in the engine; the last reply per slot; the output
+        # seen last; the slots' bits of code 43; previews waiting per page.
+        self.gf = {}
+        self.gf_messages = {}
+        self.gf_key = None
+        self.gf_rate = 0.0  # the output's rate as last seen, for previews while there is no output stream
+        self.gf_load = 0
+        self.gf_lock = None  # made in the running loop: the loads of all slots go one after the other
+        self.gf_reloading = False
+        self.gf_bits = None
+        self.gf_views = {}
         self.fra_polling = False
         self.fra_phase = "idle"  # the last FRA status read (FRA_STATES), for the pages' headers (Section 8.3)
         self.fra_result_number = 0
@@ -372,6 +387,11 @@ class Gateway:
         for s in self.sources:
             s.update(on=False, applied_db=None, message="")
         self.source_playing = 0
+        # the generator filters are kept here and loaded again into the next engine (interfaces.md, Section 25.4)
+        self.gf_key = None
+        self.gf_bits = None
+        for e in self.gf.values():
+            e.update(key=None, tried=None)
         self._set_status(why, "error")
 
     def _close_stream(self):
@@ -912,7 +932,7 @@ class Gateway:
              "events": list(self.events)[-12:], "accent_source": self.accent["source"],
              "counters_message": self.counters_message, "request_message": self.request_message,
              "meters_message": self.meters_message, "meters_interval": self.meters_interval,
-             "filter": self._filter_state(),
+             "filter": self._filter_state(), "generator": self._gf_state(),
              "input_message": self.input_message, "output_message": self.output_message,
              "devices": self.device_view}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
@@ -1159,6 +1179,217 @@ class Gateway:
         if d is None or self.filt_fs <= 0.0:
             return np.ones(np.shape(f), dtype=complex)
         return IF.response(d, f, self.filt_fs)
+
+    # ---- the filter on each generator source (interfaces.md, Section 25) -----------------------------------------
+
+    def _gf_output(self):
+        """The output stream as (mapping, generation, rate), or None without one: a change of it means the engine
+        has removed every generator filter (Section 25.3)."""
+        o, s = self._output_slot() if self.state is not None else (None, None)
+        if o is None or int(s["sample_rate"]) <= 0:
+            return None
+        return (_text(s["stream_mapping"]), int(s["generation"]), int(s["sample_rate"]))
+
+    def _gf_fs(self):
+        """(rate, live): the output's rate; without an output stream the rate seen last, or 48 kHz, so that the editor
+        still shows a response (a filter is designed again for the output's rate when it is loaded)."""
+        key = self._gf_output()
+        if key is not None:
+            return float(key[2]), True
+        return (self.gf_rate or 48000.0), False
+
+    def _gf_locked(self):
+        if self.gf_lock is None:
+            self.gf_lock = asyncio.Lock()
+        return self.gf_lock
+
+    def _check_genfilters(self):
+        """Load again every slot's filter that the engine does not have for this output: after a new engine, output
+        stream or sample rate (Section 25.4). A load the engine refused for this output is not tried again until the
+        output changes; one that met a full queue or no stream is tried again at the next check."""
+        key = self._gf_output()
+        if key is not None:
+            self.gf_rate = float(key[2])
+        if key != self.gf_key:
+            self.gf_key = key
+            self.state_dirty = True
+        if (key is not None and not self.gf_reloading and
+                any(e["key"] != key and e["tried"] != key for e in self.gf.values())):
+            self.gf_reloading = True
+            self._spawn(self._gf_reload_all())
+
+    @staticmethod
+    def _gf_transient(r):
+        """A reply that a later try may not meet: no engine or no answer, no output stream (1), a full queue (4)."""
+        return r["status"] != L.CS_DONE or r["result_code"] in (1, 4)
+
+    async def _gf_send(self, slot, d, fs):
+        """Load one design into the engine: its sections (code 93) and its taps eight at a time (code 94) under a new
+        load number, then apply it (code 95). Returns (ok, reply, transient)."""
+        f = GF.SLOTS[slot]
+        self.gf_load += 1
+        load = self.gf_load
+        for k, row in enumerate(GF.rows(d)):
+            r = await self._cmd(L.CMD_GEN_FILTER_LOAD, target=f, args=row, iargs=(k, load))
+            if not self._ok(r):
+                return False, f"a section was {self._said(r)}", self._gf_transient(r)
+        for first, chunk in GF.tap_groups(d):
+            r = await self._cmd(L.CMD_GEN_FILTER_TAPS, target=f, args=chunk, iargs=(first, load))
+            if not self._ok(r):
+                return False, f"taps were {self._said(r)}", self._gf_transient(r)
+        r = await self._cmd(L.CMD_GEN_FILTER_APPLY, target=f, args=(fs,),
+                            iargs=(d["sections"], load, d["parallel"], d["length"]))
+        if not self._ok(r):
+            return False, self._said(r), self._gf_transient(r)
+        return True, r["reply"], False
+
+    def _gf_say(self, slot, text):
+        self.gf_messages[slot] = text
+        self.state_dirty = True
+        _log(f"generator filter {slot}: {text}")
+        return text
+
+    async def _gf_apply(self, slot, blocks):
+        """Design a slot's blocks at the output's rate and load them. A design or a load that is refused leaves the
+        slot's filter as it was; without an engine or an output stream the blocks are kept and loaded when there is
+        one. A list of bypassed blocks only is kept, and the slot plays unfiltered."""
+        if blocks is None or blocks == []:  # nothing to apply: the same as Off
+            return await self._gf_off(slot)
+        async with self._gf_locked():
+            fs, live = self._gf_fs()
+            d = await asyncio.to_thread(GF.design, blocks, fs)
+            if not d["ok"]:
+                return self._gf_say(slot, "refused: " + "; ".join(d["problems"]) +
+                                    ("; the previous filter stays" if slot in self.gf else ""))
+            notes = "".join(f"; {p}" for p in d["problems"])  # bands left out: said, but no reason to refuse
+            if self.engine is None or not live:
+                self.gf[slot] = {"blocks": d["blocks"], "design": d, "key": None, "tried": None}
+                return self._gf_say(slot, "kept; loaded when the engine has an output stream" + notes)
+            key = self._gf_output()
+            if not GF.active(d):
+                r = await self._cmd(L.CMD_GEN_FILTER_OFF, target=GF.SLOTS[slot])
+                if not self._ok(r):
+                    return self._gf_say(slot, self._said(r))
+                self.gf[slot] = {"blocks": d["blocks"], "design": d, "key": key, "tried": None}
+                return self._gf_say(slot, "every block bypassed: plays unfiltered")
+            ok, reply, _ = await self._gf_send(slot, d, fs)
+            if not ok:
+                return self._gf_say(slot, reply + ("; the previous filter stays" if slot in self.gf else ""))
+            self.gf[slot] = {"blocks": d["blocks"], "design": d, "key": key, "tried": None}
+            return self._gf_say(slot, f"applied: {d['summary']}" + notes)
+
+    async def _gf_off(self, slot):
+        """Remove a slot's filter (code 96). Without an output stream the engine holds none, so it is only forgotten
+        here."""
+        async with self._gf_locked():
+            if self.engine is not None and self._gf_output() is not None:
+                r = await self._cmd(L.CMD_GEN_FILTER_OFF, target=GF.SLOTS[slot])
+                if not self._ok(r) and r["result_code"] != 1:
+                    return self._gf_say(slot, self._said(r) + ("; the filter stays" if slot in self.gf else ""))
+            self.gf.pop(slot, None)
+            return self._gf_say(slot, "off")
+
+    async def _gf_reload_all(self):
+        """Every slot's filter designed for the output's rate and loaded again (Section 25.4)."""
+        try:
+            async with self._gf_locked():
+                key = self._gf_output()
+                if key is None or self.engine is None:
+                    return
+                fs = float(key[2])
+                for slot, e in list(self.gf.items()):
+                    if e["key"] == key or e["tried"] == key:
+                        continue
+                    d = await asyncio.to_thread(GF.design, e["blocks"], fs)
+                    if not d["ok"]:
+                        e["tried"] = key
+                        self._gf_say(slot, f"not loaded at {fs:g} Hz: " + "; ".join(d["problems"]))
+                        continue
+                    if not GF.active(d):  # the engine starts every slot unfiltered: nothing to send
+                        e.update(design=d, key=key, tried=None)
+                        continue
+                    ok, reply, transient = await self._gf_send(slot, d, fs)
+                    if ok:
+                        e.update(design=d, key=key, tried=None)
+                        self._gf_say(slot, f"loaded for {fs:g} Hz: {d['summary']}" +
+                                     "".join(f"; {p}" for p in d["problems"]))
+                    else:
+                        if not transient:
+                            e["tried"] = key
+                        self._gf_say(slot, f"not loaded: {reply}")
+        finally:
+            self.gf_reloading = False
+            self.state_dirty = True
+
+    async def _genfilter_message(self, m):
+        """Page message {type: "genfilter", slot, action: "preview" | "apply" | "off", blocks} (interfaces.md,
+        Section 25.4). A preview is designed and answered to that page alone as genfilter_view; apply and off go to
+        the engine, and every page learns the result from the state's field generator.filters."""
+        slot, action = m.get("slot"), m.get("action")
+        if slot not in GF.SLOTS:
+            raise ValueError(f"no generator filter slot {slot!r}")
+        if action == "preview":  # a task of its own, so that the page's next preview can replace a waiting one
+            self._spawn(self._gf_send_view(m, m.get("_socket")))
+        elif action == "apply":
+            await self._gf_apply(slot, m.get("blocks"))
+        elif action == "off":
+            await self._gf_off(slot)
+        else:
+            raise ValueError(f"no generator filter action {action!r}")
+
+    async def _gf_send_view(self, m, ws):
+        """As _send_filter_view: while one page's preview is computed, its newer request replaces the waiting one."""
+        if ws in self.gf_views:
+            self.gf_views[ws] = m
+            return
+        self.gf_views[ws] = None
+        try:
+            while m is not None:
+                await self._gf_build_view(m, ws)
+                m = self.gf_views.get(ws)
+                self.gf_views[ws] = None
+        finally:
+            self.gf_views.pop(ws, None)
+
+    async def _gf_build_view(self, m, ws):
+        """{type: "genfilter_view", slot, fs, output (false: no output stream, designed at the rate seen last or
+        48 kHz), ok, summary, sections, parallel, taps, delay_ms, streaming_ok, problems, f, mag_db, phase_deg, gd_ms}:
+        the blocks the page is editing, designed but not loaded."""
+        fs, live = self._gf_fs()
+        slot = m["slot"]
+        empty = {"f": [], "mag_db": [], "phase_deg": [], "gd_ms": []}
+
+        def build():
+            d = GF.design(m.get("blocks"), fs)
+            out = {"type": "genfilter_view", "slot": slot, "fs": fs, "output": live, "ok": d["ok"],
+                   "summary": d["summary"], "sections": d["sections"], "parallel": d["parallel"], "taps": d["length"],
+                   "delay_ms": d["delay_ms"], "streaming_ok": d["streaming_ok"], "problems": d["problems"]}
+            out.update(GF.plots(d) if GF.active(d) else empty)
+            return json.dumps(out, allow_nan=False)
+
+        try:
+            text = await asyncio.to_thread(build)
+        except ValueError as e:  # a design SciPy or NumPy cannot make
+            text = json.dumps({"type": "genfilter_view", "slot": slot, "fs": fs, "output": live, "ok": False,
+                               "summary": "refused", "sections": 0, "parallel": 0, "taps": 0, "delay_ms": 0.0,
+                               "streaming_ok": True, "problems": [str(e)], **empty})
+        await self._broadcast(text, sockets=[ws] if ws is not None else None)
+
+    def _gf_state(self):
+        """The state's field "generator" (Section 25.4): per slot with a filter its blocks and what they make, and the
+        last reply per slot (also for a slot whose filter was refused or switched off)."""
+        filters, key = {}, self._gf_output()
+        for slot, f in GF.SLOTS.items():
+            e = self.gf.get(slot)
+            if e is None:
+                continue
+            d = e["design"]
+            filters[slot] = {"blocks": e["blocks"], "summary": d["summary"], "sections": d["sections"],
+                             "parallel": d["parallel"], "taps": d["length"], "delay_ms": d["delay_ms"],
+                             "streaming_ok": d["streaming_ok"], "message": self.gf_messages.get(slot, ""),
+                             "loaded": e["key"] is not None and e["key"] == key, "fs": d["fs"],
+                             "in_engine": None if self.gf_bits is None else bool(self.gf_bits >> f & 1)}
+        return {"filters": filters, "filter_messages": dict(self.gf_messages)}
 
     # ---- lock-in (interfaces.md, Section 16) --------------------------------------------------------------------
 
@@ -1514,6 +1745,10 @@ class Gateway:
         r = await self._cmd(L.CMD_SOURCE_STATUS)
         if self._ok(r):
             playing = int(r["results"][0])
+            bits = int(r["results"][2]) if len(r["results"]) > 2 else None  # slots with a filter (Section 25.3)
+            if bits != self.gf_bits:
+                self.gf_bits = bits
+                self.state_dirty = True
             if playing != self.source_playing:
                 self.source_playing = playing
                 for k, s in enumerate(self.sources):
@@ -1853,6 +2088,7 @@ class Gateway:
                         t_check = t + 0.25
                         self._check_stream()
                         self._check_output()
+                        self._check_genfilters()
                         self._read_events()
                     if t >= t_sources and self._output_slot()[0] is not None:
                         t_sources = t + 1.0
@@ -1970,6 +2206,8 @@ class Gateway:
             await self._meters_message(m)
         elif kind == "filter":
             await self._filter_message(m)
+        elif kind == "genfilter":
+            await self._genfilter_message(m)
         elif kind == "counters":
             await self._counters_message(m)
         elif kind == "fra":

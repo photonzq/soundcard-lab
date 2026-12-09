@@ -530,7 +530,7 @@ static const char* prepare_sweep(const FraSettings& cfg, Generator& staging, con
 
 const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, GenCommandQueue& queue,
                       StreamViews& input, StreamViews& output, const OutputCounters& counters, double limit,
-                      uint64_t search) {
+                      uint64_t search, const GfBank* filters) {
     const uint32_t fs = output.hdr->sample_rate;
     if (input.hdr->sample_rate != fs) return "FRA needs matching input and output sample rates.";
     if (!(cfg.low_hz >= 10 && cfg.high_hz > cfg.low_hz && cfg.high_hz < 0.5 * fs))
@@ -553,6 +553,14 @@ const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, G
     const char* why = swept ? prepare_sweep(cfg, staging, input, output, search, amplitude, sweep)
                              : prepare_steps(cfg, staging, input, output, search, amplitude, steps);
     if (why) return why;
+    // The filter of the FRA's slot (interfaces.md, Section 25.1), after the level is set: the level means the level
+    // before the filter. A sweep (a streaming kind) with a longer FIR than the render thread runs is refused.
+    if (const char* refused = filters != nullptr ? gf_bank_prepare(filters, kGfFraSlot, &staging.src[0]) : nullptr) {
+        gen_source_release(&staging.src[0]);
+        staging.src[0] = {};
+        staging.n_sources = 0;
+        return refused;
+    }
     GenCommand start = {};
     start.kind = GC_FRA_SET;
     start.tone = kFraSourceSlot;

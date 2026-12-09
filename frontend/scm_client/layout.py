@@ -154,6 +154,8 @@ RESF_STOPPED, RESF_CROSS, RESF_HELD = 1 << 4, 1 << 5, 1 << 6
 RESF_FILTERED = 1 << 7  # computed from the filtered input (interfaces.md, Section 20.4)
 # The input filter (interfaces.md, Section 20): codes, the result kind of slot "filter" and its columns.
 CMD_FILTER_LOAD, CMD_FILTER_APPLY, CMD_FILTER_OFF = 90, 91, 92
+# The filter on each generator source (interfaces.md, Section 25.3): target the filter slot, 0 to 12.
+CMD_GEN_FILTER_LOAD, CMD_GEN_FILTER_TAPS, CMD_GEN_FILTER_APPLY, CMD_GEN_FILTER_OFF = 93, 94, 95, 96
 RES_FILTER = 7
 FILTER_COLUMNS = 89
 FC_FLAGS, FC_SECTIONS, FC_TAPS, FC_SIGMA, FC_START, FC_SETTLED, FC_GENERATION, FC_SETTLE_S, FC_PARALLEL, FC_SOS = \

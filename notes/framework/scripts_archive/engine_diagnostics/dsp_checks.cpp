@@ -12,6 +12,7 @@
 #include "feedback.h"
 #include "fft.h"
 #include "gen_commands.h"
+#include "gen_filter.h"
 #include "generator.h"
 #include "lockin.h"
 #include "nco.h"
@@ -21,12 +22,14 @@
 #include "xspectrum.h"
 
 static int g_failures = 0;
+static int g_checks = 0;
 static const double kPiD = 3.14159265358979323846;
 static const uint32_t kFs = 48000;
 
 static void check(const char* what, double value, double reference, double tolerance) {
     double err = std::fabs(value - reference);
     bool ok = err <= tolerance;
+    ++g_checks;
     if (!ok) ++g_failures;
     std::printf("  %s %s: value %.9g, reference %.9g, error %.3g, tolerance %.3g\n", ok ? "ok  " : "FAIL", what, value,
                 reference, err, tolerance);
@@ -1866,6 +1869,716 @@ static void check_named_refusals() {
     delete f;
 }
 
+// ---- the filter on each generator source (interfaces.md, Section 25.6) ---------------------------------------------
+//
+// The filters come from gen_filter_coefficients.py (SciPy, fs = 48 kHz): a fourth-order Butterworth high-pass at 20 Hz,
+// whose slowest pole (0.998999) is the slow case of plan Section 31.3, a peaking section, a 255-tap FIR, and a parallel
+// group. The reference of every exact kind is the filter run in double-double arithmetic (about 32 significant digits)
+// on the source's own waveform from kGfHistory frames before the compared window, by when the slowest pole has decayed
+// by 0.998999^48000 = e^-48: the steady state of the given coefficients. The engine's exact output is compared with it
+// twice: its double value before rounding (to 1e-12) and its float32 output (to 2^-24 of full scale; rounding a value
+// below 1 to float errs by at most 2^-25).
+
+// b0, b1, b2, a1, a2: Butterworth high-pass 20 Hz (order 4), peaking 1 kHz Q 2 +6 dB
+static const double kGfSos[3][5] = {
+    {0.996585268514311, -1.993170537028622, 0.996585268514311, -1.9951674183225134, 0.9951742556729883},
+    {1.0, -2.0, 1.0, -1.9979914349390582, 0.9979982819673131},
+    {1.0224727682198582, -1.938116580557223, 0.9323677439107332, -1.938116580557223, 0.9548405121305915},
+};
+// a parallel group: resonance 3 kHz Q 5, first-order low-pass 8 kHz
+static const double kGfPar[2][5] = {
+    {0.03685785422024734, 0.0, -0.03685785422024734, -1.7796546307698309, 0.9262842915595053},
+    {0.36602540378443865, 0.36602540378443865, 0.0, -0.26794919243112275, 0.0},
+};
+// for DC: low shelf 200 Hz +6 dB, an inverting section
+static const double kGfDc[2][5] = {
+    {1.0064455778511419, -1.9686123523200318, 0.9631200582728409, -1.9688501073857254, 0.9693278810582894},
+    {-1.0, 0.0, 0.0, 0.0, 0.0},
+};
+// firwin2, 255 taps: 1 to 2 kHz, 0.5 at 8 kHz, 0.1 at fs / 2
+static const double kGfFir[255] = {
+    -1.7243588206675288e-07, -9.81968110992798e-07, 3.787292055252522e-07, 5.280804498029515e-07,
+    1.8730604340379506e-06, 8.62895307478106e-07, 1.080086644050535e-06, -1.0002782685811652e-07,
+    1.2069149454764382e-06, 1.0364063276923521e-06, 2.2845060639095804e-06, 5.538664026203146e-07,
+    3.202112732054701e-07, -1.6926215710387095e-06, -3.9430157416548464e-07, -9.03144874476293e-07,
+    6.078772814426203e-07, -1.7565406766623478e-06, -1.960519295844784e-06, -4.408559002662033e-06,
+    -2.0829362350524507e-06, -2.033955253812125e-06, 9.663128966191368e-07, -1.3691530678211172e-06,
+    -6.830190235526791e-07, -3.159121999043991e-06, 1.0074905075956565e-06, 1.8346435918601345e-06,
+    6.536400198443898e-06, 3.3471026167328074e-06, 3.978781384889683e-06, -2.2968620178154827e-07,
+    4.545605640939765e-06, 4.297647497045838e-06, 9.14033315718937e-06, 2.634419271540499e-06,
+    1.327983645070765e-06, -6.652532683561986e-06, -1.7963248103460363e-06, -3.4911685830392814e-06,
+    2.4007474708778575e-06, -6.87812421003476e-06, -8.233032957504073e-06, -1.7947092626440053e-05,
+    -8.99004868418418e-06, -8.24425487450946e-06, 3.517082643724579e-06, -5.2939229197521755e-06,
+    -3.1405246680698916e-06, -1.252626799057644e-05, 3.349741686566147e-06, 7.310072041259329e-06,
+    2.5181617079076556e-05, 1.3486899155748683e-05, 1.512861474521484e-05, -4.7186953710888706e-07,
+    1.692201050232516e-05, 1.6807042695994757e-05, 3.436840034449005e-05, 1.0791901673154182e-05,
+    4.897846478358348e-06, -2.4045455065082267e-05, -7.109580406656621e-06, -1.2287341288495792e-05,
+    8.476548335164932e-06, -2.4329763015416458e-05, -3.0485791016213543e-05, -6.48563508819287e-05,
+    -3.366662526957043e-05, -2.9625539512716662e-05, 1.1811247890094476e-05, -1.853241089010513e-05,
+    -1.2262072057096472e-05, -4.4912433613323896e-05, 1.0739402021555203e-05, 2.680363780408934e-05,
+    9.024791622678892e-05, 5.000419249460847e-05, 5.433947955899437e-05, -7.385300213612766e-07,
+    6.0942854117944015e-05, 6.297511040071523e-05, 0.00012652648756623255, 4.200448470450425e-05,
+    1.787939166558629e-05, -8.911397278416156e-05, -2.8187299264525016e-05, -4.5720774854432613e-05,
+    3.1817171341587407e-05, -9.333190829477521e-05, -0.00012193378592849333, -0.0002587777563998558,
+    -0.00013913650472878128, -0.0001212408862231845, 4.735831547698779e-05, -7.73933577890523e-05,
+    -5.5565971229808106e-05, -0.00019794884599426746, 4.554945900906835e-05, 0.00012592666085486828,
+    0.0004273139828812293, 0.0002477061300969628, 0.0002718517468640248, -9.417133378617219e-07,
+    0.0003256934797532509, 0.00035636510137430016, 0.0007363534221827021, 0.0002617287006033223,
+    0.00011203995701568637, -0.0005976288711832116, -0.00020665694400821778, -0.00034417275427070016,
+    0.0002562298597563341, -0.0008210253510199828, -0.0011876516913815701, -0.0027571888994496127,
+    -0.0016707137515621076, -0.001630729105990506, 0.0007252187660462556, -0.0014126577720828218,
+    -0.0012670713176137403, -0.005600627956997552, 0.0016875491528777775, 0.006948704935877511,
+    0.03838782254734467, 0.04637847549372664, 0.185579495944443, 0.4708323160807292,
+    0.1855794959444397, 0.04637847549372697, 0.03838782254734404, 0.006948704935877487,
+    0.0016875491528774357, -0.005600627956997208, -0.001267071317613829, -0.001412657772082387,
+    0.0007252187660463353, -0.0016307291059904972, -0.0016707137515622158, -0.002757188899449777,
+    -0.0011876516913816608, -0.0008210253510198814, 0.0002562298597565918, -0.0003441727542709703,
+    -0.00020665694400807922, -0.0005976288711825975, 0.00011203995701536029, 0.0002617287006029234,
+    0.0007363534221827804, 0.0003563651013743894, 0.0003256934797529933, -9.417133379855316e-07,
+    0.0002718517468639676, 0.00024770613009705806, 0.0004273139828815154, 0.00012592666085475997,
+    4.554945900915032e-05, -0.0001979488459939088, -5.556597123000744e-05, -7.739335778906398e-05,
+    4.735831547666287e-05, -0.000121240886223176, -0.0001391365047283338, -0.000258777756399959,
+    -0.00012193378592829858, -9.33319082947264e-05, 3.1817171341293866e-05, -4.572077485442725e-05,
+    -2.8187299264556302e-05, -8.911397278429268e-05, 1.787939166558109e-05, 4.2004484704480904e-05,
+    0.00012652648756626263, 6.297511040061733e-05, 6.094285411803918e-05, -7.385300215063207e-07,
+    5.4339479559297406e-05, 5.000419249482361e-05, 9.024791622651566e-05, 2.680363780403265e-05,
+    1.0739402021683587e-05, -4.4912433613229564e-05, -1.226207205699632e-05, -1.8532410890196265e-05,
+    1.1811247889891623e-05, -2.9625539512507452e-05, -3.366662526930548e-05, -6.48563508819993e-05,
+    -3.0485791016242217e-05, -2.4329763015379293e-05, 8.476548334989346e-06, -1.2287341288501975e-05,
+    -7.1095804065310345e-06, -2.4045455065349387e-05, 4.89784647832176e-06, 1.0791901673209767e-05,
+    3.436840034443732e-05, 1.6807042696013077e-05, 1.6922010502395166e-05, -4.718695370901986e-07,
+    1.5128614745142176e-05, 1.3486899155810755e-05, 2.518161707909529e-05, 7.310072041258936e-06,
+    3.3497416868796044e-06, -1.2526267990701003e-05, -3.1405246684957184e-06, -5.293922919738833e-06,
+    3.517082644042788e-06, -8.24425487466131e-06, -8.990048684182074e-06, -1.794709262664655e-05,
+    -8.233032957321031e-06, -6.878124210067981e-06, 2.40074747083726e-06, -3.491168582864714e-06,
+    -1.7963248104220798e-06, -6.6525326836265896e-06, 1.3279836450172893e-06, 2.6344192716163434e-06,
+    9.14033315714182e-06, 4.2976474971264484e-06, 4.545605640917303e-06, -2.296862018498368e-07,
+    3.978781384903666e-06, 3.3471026167997624e-06, 6.536400198492918e-06, 1.8346435918683744e-06,
+    1.007490507567173e-06, -3.1591219990442874e-06, -6.830190235577141e-07, -1.3691530678390154e-06,
+    9.663128966298441e-07, -2.0339552537718157e-06, -2.0829362350364375e-06, -4.4085590026460445e-06,
+    -1.9605192958496803e-06, -1.7565406766453256e-06, 6.078772814416235e-07, -9.031448744801164e-07,
+    -3.943015741955049e-07, -1.6926215710344949e-06, 3.2021127321572933e-07, 5.538664025644679e-07,
+    2.2845060639278682e-06, 1.0364063277189238e-06, 1.206914945463736e-06, -1.0002782685716046e-07,
+    1.0800866440278558e-06, 8.628953074591864e-07, 1.873060434053278e-06, 5.280804498208742e-07,
+    3.7872920549490725e-07, -9.819681110081513e-07, -1.7243588204984854e-07,
+};
+
+static const int64_t kGfHistory = 48000;
+static const double kGfFloatTol = 1.0 / 16777216.0;  // 2^-24
+static const double kGfDoubleTol = 1e-12;
+
+static GenFilter* gf_new(const double (*sos)[5], uint32_t S, const double (*par)[5], uint32_t P, const double* fir,
+                         uint32_t L) {
+    GenFilter* f = static_cast<GenFilter*>(std::calloc(1, sizeof(GenFilter)));
+    f->fs = kFs;
+    for (uint32_t j = 0; j < S; ++j) std::memcpy(f->sos[j], sos[j], 5 * sizeof(double));
+    for (uint32_t j = 0; j < P; ++j) std::memcpy(f->sos[S + j], par[j], 5 * sizeof(double));
+    f->sections = S + P;
+    f->parallel = P;
+    for (uint32_t m = 0; m < L; ++m) f->fir[m] = fir[m];
+    f->taps = L;
+    return f;
+}
+
+// Double-double arithmetic: a value as an unevaluated sum hi + lo (two-sum and the fused multiply-add keep the error).
+struct DD {
+    double hi, lo;
+};
+static inline DD dd_sum(double a, double b) {
+    const double s = a + b, bb = s - a;
+    return {s, (a - (s - bb)) + (b - bb)};
+}
+static inline DD dd_add(DD a, DD b) {
+    const DD s = dd_sum(a.hi, b.hi);
+    const double e = s.lo + a.lo + b.lo, h = s.hi + e;
+    return {h, e - (h - s.hi)};
+}
+static inline DD dd_mul(DD a, double b) {
+    const double p = a.hi * b, e = std::fma(a.hi, b, -p) + a.lo * b, h = p + e;
+    return {h, e - (h - p)};
+}
+
+// The reference filter: the same sections (transposed direct form II, the cascade, then the parallel group summed)
+// and FIR, in double-double.
+struct DdFilter {
+    const GenFilter* f;
+    std::vector<DD> st, hist;
+    uint32_t pos = 0;
+    explicit DdFilter(const GenFilter* g)
+        : f(g), st(2 * static_cast<size_t>(g->sections) + 2, DD{0.0, 0.0}),
+          hist(2 * static_cast<size_t>(g->taps) + 2, DD{0.0, 0.0}) {}
+    DD section(uint32_t j, DD x) {
+        const double* q = f->sos[j];
+        DD* s = &st[2 * static_cast<size_t>(j)];
+        const DD y = dd_add(dd_mul(x, q[0]), s[0]);
+        s[0] = dd_add(dd_add(dd_mul(x, q[1]), dd_mul(y, -q[3])), s[1]);
+        s[1] = dd_add(dd_mul(x, q[2]), dd_mul(y, -q[4]));
+        return y;
+    }
+    double step(double in) {
+        DD x = {in, 0.0};
+        const uint32_t nc = f->sections - f->parallel;
+        for (uint32_t j = 0; j < nc; ++j) x = section(j, x);
+        if (f->parallel > 0) {
+            DD sum = {0.0, 0.0};
+            for (uint32_t j = nc; j < f->sections; ++j) sum = dd_add(sum, section(j, x));
+            x = sum;
+        }
+        const uint32_t L = f->taps;
+        if (L > 0) {
+            pos = pos == 0 ? L - 1 : pos - 1;
+            hist[pos] = x;
+            hist[pos + L] = x;
+            DD y = {0.0, 0.0};
+            for (uint32_t m = 0; m < L; ++m) y = dd_add(y, dd_mul(hist[pos + m], f->fir[m]));
+            x = y;
+        }
+        return x.hi + x.lo;
+    }
+};
+
+// The reference's output for frames [from, to) of a waveform x(n), the filter started kGfHistory frames earlier.
+template <class X>
+static std::vector<double> gf_reference(const GenFilter* f, X x, int64_t from, int64_t to) {
+    DdFilter d(f);
+    for (int64_t n = from - kGfHistory; n < from; ++n) d.step(x(n));
+    std::vector<double> y;
+    y.reserve(static_cast<size_t>(to - from));
+    for (int64_t n = from; n < to; ++n) y.push_back(d.step(x(n)));
+    return y;
+}
+
+// A tone's or wave's 64-bit phase at any frame, also before its start (the phase runs on backwards).
+static uint64_t gf_phase(const ToneState& t, int64_t n) {
+    return t.phase0 + static_cast<uint64_t>(n - static_cast<int64_t>(t.index0)) * t.step;
+}
+
+// Re sum_k w_k c_k z^k, as the table's harmonic mode plays it (generator.cpp, harmonic_value).
+static double gf_harmonics(const double* c, uint32_t n_coef, uint64_t P, uint64_t step) {
+    const double f = static_cast<double>(step) / kTwoTo64;
+    uint32_t K = n_coef;
+    const double kmax = 0.45 / f;
+    if (kmax < K) K = static_cast<uint32_t>(kmax);
+    double zr, zi;
+    nco_cos_sin_exact(P, &zr, &zi);
+    double ar = 0.0, ai = 0.0;
+    for (uint32_t k = K; k >= 1; --k) {
+        double w = 1.0;
+        const double fk = k * f;
+        if (fk > 0.40) w = 0.5 + 0.5 * std::cos(kPiD * (fk - 0.40) / 0.05);
+        const double cr = w * c[2 * (k - 1)], ci = w * c[2 * (k - 1) + 1];
+        const double tr = ar * zr - ai * zi + cr, ti = ar * zi + ai * zr + ci;
+        ar = tr;
+        ai = ti;
+    }
+    return ar * zr - ai * zi;
+}
+
+static void gf_report(const char* kind, double out_err, double dbl_err) {
+    char what[200];
+    std::snprintf(what, sizeof(what), "%s: float32 output against the filtered steady state (largest, FS)", kind);
+    check(what, out_err, 0.0, kGfFloatTol);
+    if (dbl_err >= 0.0) {
+        std::snprintf(what, sizeof(what), "%s: the value before rounding against it (largest)", kind);
+        check(what, dbl_err, 0.0, kGfDoubleTol);
+    }
+}
+
+static int64_t gf_mod(int64_t n, int64_t L) { return ((n % L) + L) % L; }
+
+static void check_gen_filter_response() {
+    std::printf("generator filter: the response H(f) of Eq. 86 against the impulse response\n");
+    GenFilter* fl[4] = {gf_new(kGfSos, 3, nullptr, 0, nullptr, 0), gf_new(kGfSos, 2, kGfPar, 2, nullptr, 0),
+                        gf_new(nullptr, 0, nullptr, 0, kGfFir, 255), gf_new(kGfSos, 3, kGfPar, 2, kGfFir, 255)};
+    const char* names[4] = {"sections (high-pass 20 Hz, peaking 1 kHz)", "a parallel group after the high-pass",
+                            "a 255-tap FIR", "sections, a parallel group and an FIR"};
+    const double freqs[7] = {5.0, 20.0, 50.0, 1000.0, 3000.0, 15000.0, 23900.0};
+    const uint32_t N = 60000;  // the slowest pole decays by 0.998999^60000 = e^-60
+    for (int i = 0; i < 4; ++i) {
+        DdFilter d(fl[i]);
+        std::vector<double> h(N);
+        for (uint32_t n = 0; n < N; ++n) h[n] = d.step(n == 0 ? 1.0 : 0.0);
+        double worst = 0.0;
+        for (double f : freqs) {
+            const uint64_t step = nco_step(f, kFs);
+            DD sr = {0.0, 0.0}, si = {0.0, 0.0};
+            for (uint32_t n = 0; n < N; ++n) {
+                const double a = nco_radians(static_cast<uint64_t>(n) * step);
+                sr = dd_add(sr, DD{h[n] * std::cos(a), 0.0});
+                si = dd_add(si, DD{-h[n] * std::sin(a), 0.0});
+            }
+            double re, im;
+            gf_response_step(fl[i], step, &re, &im);
+            worst = std::max(worst, std::hypot(re - (sr.hi + sr.lo), im - (si.hi + si.lo)));
+        }
+        char what[200];
+        std::snprintf(what, sizeof(what), "H of %s against the DFT of its impulse response, 5 Hz to 23.9 kHz (largest)",
+                      names[i]);
+        check(what, worst, 0.0, kGfDoubleTol);
+    }
+    // At a bin of a period the two forms agree: k fs / n with n a power of two is exactly a 64-bit phase step.
+    double worst = 0.0;
+    for (uint64_t k : {1ull, 3ull, 700ull, 2047ull}) {
+        double r1, i1, r2, i2;
+        gf_response_bin(fl[3], k, 4096, &r1, &i1);
+        gf_response_step(fl[3], k << 52, &r2, &i2);
+        worst = std::max(worst, std::hypot(r1 - r2, i1 - i2));
+    }
+    check("H at the bins of a period of 4096 against H at the same phase steps (largest)", worst, 0.0, kGfDoubleTol);
+    for (GenFilter* f : fl) std::free(f);
+}
+
+static void check_gen_filter_exact() {
+    std::printf("generator filter: every exact kind against the steady state of the filter (Eqs. 87 to 90)\n");
+    GenFilter* F = gf_new(kGfSos, 3, nullptr, 0, kGfFir, 255);
+    const int64_t W0 = kGfHistory, W1 = kGfHistory + 4800;
+    // Tones, A |H| sin(phi + arg H): 50 Hz, near the high-pass, and 997 Hz, on the peaking section.
+    for (double f : {50.0, 997.0}) {
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_tone(&g, 1, f, 0.5, 0.3, 0, UINT64_MAX, 480);
+        Source& s = g.src[0];
+        gf_attach_tone(&s.gf, F, s.tone.step, 480);
+        const std::vector<float> out = render(&g, static_cast<uint32_t>(W1));
+        const ToneState t = s.tone;
+        const std::vector<double> ref =
+            gf_reference(F, [&](int64_t n) { return 0.5 * std::sin(nco_radians(gf_phase(t, n))); }, W0, W1);
+        double eo = 0.0, ed = 0.0;
+        for (int64_t n = W0; n < W1; ++n) {
+            eo = std::max(eo, std::fabs(out[n] - ref[n - W0]));
+            ed = std::max(ed, std::fabs(0.5 * gf_tone_sin(&s.gf, static_cast<uint64_t>(n), gf_phase(t, n), t.step) -
+                                        ref[n - W0]));
+        }
+        char kind[64];
+        std::snprintf(kind, sizeof(kind), "tone %g Hz", f);
+        gf_report(kind, eo, ed);
+        gen_free(&g);
+    }
+    // A stepped sine: each step with |H(f_k)|, arg H(f_k) in its measuring window, and the pilot filtered as a periodic
+    // sequence of its own length.
+    {
+        Generator g;
+        gen_init(&g, 1, kFs);
+        const double fr[3] = {100.0, 1000.0, 5000.0};
+        gen_add_stepped_sine(&g, 1, fr, 3, 0.5, 9600, 4800, 240, 480, 0);
+        Source& s = g.src[0];
+        s.seed = 0x3eda12u;
+        s.steps->pilot = 2048;
+        s.steps->prelude = 2048 + 480;
+        const char* why = gf_prepare(F, &s, 480);
+        check("stepped sine: built with the filter (1 = yes)", why == nullptr && s.gf.steps != nullptr, 1, 0);
+        const StepSchedule st = *s.steps;
+        const std::vector<float> out = render(&g, static_cast<uint32_t>(st.prelude + st.n * st.length));
+        double eo = 0.0, ed = 0.0;
+        for (uint32_t k = 0; k < st.n; ++k) {
+            double fk;
+            uint64_t step, start, w0, wn;
+            gen_step_info(&g, 0, k, &fk, &step, &start, &w0, &wn);
+            const int64_t a = static_cast<int64_t>(w0), b = a + static_cast<int64_t>(wn), s0 = static_cast<int64_t>(start);
+            const auto x = [&](int64_t n) { return 0.5 * std::sin(nco_radians(static_cast<uint64_t>(n - s0) * step)); };
+            const std::vector<double> ref = gf_reference(F, x, a, b);
+            for (int64_t n = a; n < b; ++n) {
+                eo = std::max(eo, std::fabs(out[n] - ref[n - a]));
+                ed = std::max(ed, std::fabs(0.5 * gf_step_sin(&s.gf, k, static_cast<uint64_t>(n - s0) * step) - ref[n - a]));
+            }
+        }
+        gf_report("stepped sine, three steps in their measuring windows", eo, ed);
+        const int64_t P = static_cast<int64_t>(st.pilot);
+        const auto p = [&](int64_t n) {
+            const int64_t rel = gf_mod(n, P), edge = std::min(rel, P - 1 - rel);
+            const double fade = edge < static_cast<int64_t>(st.ramp)
+                                    ? 0.5 - 0.5 * std::cos(kPiD * static_cast<double>(edge) / st.ramp) : 1.0;
+            return 0.5 * fade * gen_noise_value(&s, static_cast<uint64_t>(rel)) / std::sqrt(3.0);
+        };
+        const std::vector<double> ref = gf_reference(F, p, 0, P);
+        eo = ed = 0.0;
+        for (int64_t n = 0; n < P; ++n) {
+            eo = std::max(eo, std::fabs(out[n] - ref[n]));
+            ed = std::max(ed, std::fabs(0.5 * gf_pilot_value(&s.gf, static_cast<uint64_t>(n)) - ref[n]));
+        }
+        gf_report("stepped sine's pilot, against the filter's periodic steady state", eo, ed);
+        gen_free(&g);
+    }
+    // Waves by harmonic synthesis, C_k H(k f) (Eqs. 88, 89): the reference filters the same wave synthesised with
+    // H = 1 (which the next check compares with the band-limited wave).
+    {
+        struct Shape {
+            WaveShape shape;
+            double duty;
+            const char* name;
+        };
+        const Shape shapes[5] = {{WAVE_SQUARE, 0.5, "square"}, {WAVE_SQUARE, 0.3, "pulse, duty 0.3"},
+                                 {WAVE_TRIANGLE, 0.5, "triangle"}, {WAVE_TRIANGLE, 0.3, "triangle, symmetry 0.3"},
+                                 {WAVE_SAWTOOTH, 0.5, "sawtooth"}};
+        GenFilter* I = gf_new(nullptr, 0, nullptr, 0, nullptr, 0);
+        bool harmonic = true;
+        for (const Shape& sh : shapes) {
+            Generator g;
+            gen_init(&g, 1, kFs);
+            gen_add_wave(&g, 1, sh.shape, 437.0, 0.4, sh.duty, 0.7, 0, UINT64_MAX, 480);
+            gen_add_wave(&g, 0, sh.shape, 437.0, 0.4, sh.duty, 0.7, 0, UINT64_MAX, 480);  // H = 1, not played
+            gf_prepare(F, &g.src[0], 480);
+            gf_prepare(I, &g.src[1], 480);
+            harmonic = harmonic && g.src[0].kind == SRC_TABLE && g.src[0].table_play == TABLE_HARMONIC;
+            const std::vector<float> out = render(&g, static_cast<uint32_t>(W1));
+            const Source& a = g.src[0];
+            const Source& u = g.src[1];
+            const std::vector<double> ref = gf_reference(
+                F, [&](int64_t n) { return gf_harmonics(u.coef, u.n_coef, gf_phase(u.tone, n), u.tone.step); }, W0, W1);
+            double eo = 0.0, ed = 0.0;
+            for (int64_t n = W0; n < W1; ++n) {
+                eo = std::max(eo, std::fabs(out[n] - ref[n - W0]));
+                ed = std::max(ed, std::fabs(gf_harmonics(a.coef, a.n_coef, gf_phase(a.tone, n), a.tone.step) - ref[n - W0]));
+            }
+            char kind[96];
+            std::snprintf(kind, sizeof(kind), "wave 437 Hz, %s", sh.name);
+            gf_report(kind, eo, ed);
+            gen_free(&g);
+        }
+        check("filtered waves play as the table's harmonic mode (1 = yes)", harmonic, 1, 0);
+        // H = 1 against the band-limited edges: 500 Hz (a period of 96 frames), 100 periods, the DFT at each harmonic
+        // below 0.40 fs. The edges' kernel has a passband to about 0.40 fs and a stopband at -140 dB (generator.cpp):
+        // its ripple, 1e-7 of a harmonic by that design, times the largest harmonic (4 A / pi = 0.51 FS), and the
+        // aliases at -140 dB, which fall on the harmonics' bins at fs = 96 f, stay below 1e-7 FS.
+        for (const Shape& sh : shapes) {
+            Generator g;
+            gen_init(&g, 2, kFs);
+            gen_add_wave(&g, 1, sh.shape, 500.0, 0.4, sh.duty, 0.7, 0, UINT64_MAX, 0);
+            gen_add_wave(&g, 2, sh.shape, 500.0, 0.4, sh.duty, 0.7, 0, UINT64_MAX, 0);
+            gf_prepare(I, &g.src[0], 0);
+            const uint32_t N = 9600;
+            const std::vector<float> out = render(&g, 2 * N);
+            gen_free(&g);
+            std::vector<double> xa(N), xb(N), Xa(N + 2), Xb(N + 2), work(N);
+            for (uint32_t i = 0; i < N; ++i) {
+                xa[i] = out[2 * (N + i)];
+                xb[i] = out[2 * (N + i) + 1];
+            }
+            FftRealD* p = fft_reald_create(N);
+            fft_reald_forward(p, xa.data(), Xa.data(), work.data());
+            fft_reald_forward(p, xb.data(), Xb.data(), work.data());
+            fft_reald_destroy(p);
+            double worst = 0.0;
+            for (uint32_t h = 1; 500.0 * h < 0.40 * kFs; ++h) {
+                const uint32_t k = 100 * h;
+                worst = std::max(worst, std::hypot(Xa[2 * k] - Xb[2 * k], Xa[2 * k + 1] - Xb[2 * k + 1]) * 2.0 / N);
+            }
+            char what[160];
+            std::snprintf(what, sizeof(what),
+                          "%s, H = 1: harmonics below 0.40 fs against the band-limited wave (largest, FS)", sh.name);
+            check(what, worst, 0.0, 1e-7);
+        }
+        std::free(I);
+    }
+    // DC times H(0), through a filter without the high-pass (which would make it 0): a shelf and an inverting section,
+    // H(0) about -2.
+    {
+        GenFilter* Fdc = gf_new(kGfDc, 2, kGfPar, 2, kGfFir, 255);
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_dc(&g, 1, 0.3, 0, UINT64_MAX, 480);
+        gf_prepare(Fdc, &g.src[0], 480);
+        const std::vector<float> out = render(&g, static_cast<uint32_t>(W1));
+        const std::vector<double> ref = gf_reference(Fdc, [](int64_t) { return 0.3; }, W0, W1);
+        double eo = 0.0, ed = 0.0;
+        for (int64_t n = W0; n < W1; ++n) {
+            eo = std::max(eo, std::fabs(out[n] - ref[n - W0]));
+            ed = std::max(ed, std::fabs(0.3 * gf_dc_gain(&g.src[0].gf, static_cast<uint64_t>(n)) - ref[n - W0]));
+        }
+        gf_report("DC times H(0)", eo, ed);
+        gen_free(&g);
+        std::free(Fdc);
+    }
+    // Tables played frame by frame, filtered circularly (Eq. 90): a periodic noise, a multitone, an MLS of odd length.
+    for (int kind = 0; kind < 3; ++kind) {
+        Generator g;
+        gen_init(&g, 1, kFs);
+        const double tf[4] = {100.0, 1000.0, 5000.0, 15000.0}, ta[4] = {0.1, 0.1, 0.1, 0.1};
+        for (uint32_t mask : {1u, 0u}) {  // the filtered table, then an unfiltered copy that is not played
+            if (kind == 0) gen_add_periodic_noise(&g, mask, 4096, false, 20.0, 20000.0, 0.2, 7, 0, UINT64_MAX, 480);
+            if (kind == 1)
+                gen_add_multitone(&g, mask, 8192, tf, ta, 4, PHASES_SCHROEDER, 0, 0, UINT64_MAX, 480, nullptr);
+            if (kind == 2) gen_add_mls(&g, mask, 9, 0.25, 0, UINT64_MAX, 480);
+        }
+        const Source& u = g.src[1];
+        const int64_t L = u.table_len;
+        std::vector<double> in(static_cast<size_t>(L)), circ(static_cast<size_t>(L));
+        for (int64_t m = 0; m < L; ++m) in[m] = u.amplitude * static_cast<double>(u.table[m]);
+        gf_filter_periodic(F, in.data(), static_cast<uint32_t>(L), circ.data());
+        gf_prepare(F, &g.src[0], 480);
+        const int64_t w1 = W0 + std::max<int64_t>(4800, L);
+        const std::vector<float> out = render(&g, static_cast<uint32_t>(w1));
+        const std::vector<double> ref = gf_reference(F, [&](int64_t n) { return in[gf_mod(n, L)]; }, W0, w1);
+        double eo = 0.0, ed = 0.0;
+        for (int64_t n = W0; n < w1; ++n) {
+            eo = std::max(eo, std::fabs(out[n] - ref[n - W0]));
+            ed = std::max(ed, std::fabs(circ[gf_mod(n, L)] - ref[n - W0]));
+        }
+        const char* names[3] = {"periodic noise, 4096 frames", "multitone, 8192 frames", "MLS of order 9, 511 frames"};
+        gf_report(names[kind], eo, ed);
+        gen_free(&g);
+    }
+    std::free(F);
+}
+
+static void check_gen_filter_streaming() {
+    std::printf("generator filter: the streaming kinds against an offline filter\n");
+    GenFilter* F = gf_new(kGfSos, 3, kGfPar, 2, kGfFir, 255);  // the cascade, a parallel group and the FIR
+    // White noise from zero state at its start.
+    {
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_noise(&g, 1, 0.1, 3, false, 0, UINT64_MAX, 0);
+        const char* why = gf_prepare(F, &g.src[0], 480);
+        check("white noise: given a stream (1 = yes)", why == nullptr && g.src[0].gf.stream != nullptr, 1, 0);
+        const uint32_t N = 20000;
+        const std::vector<float> out = render(&g, N);
+        DdFilter d(F);
+        GfStream* s = gf_stream_new(F);
+        double eo = 0.0, ed = 0.0;
+        for (uint32_t n = 0; n < N; ++n) {
+            const double x = 0.1 * gen_noise_value(&g.src[0], n);
+            const double r = d.step(x);
+            eo = std::max(eo, std::fabs(out[n] - r));
+            ed = std::max(ed, std::fabs(gf_stream_run(s, x) - r));
+        }
+        std::free(s);
+        check("white noise: float32 output against the offline filter (largest, FS)", eo, 0.0, kGfFloatTol);
+        check("white noise: the streaming filter in double against it (largest)", ed, 0.0, kGfDoubleTol);
+        gen_free(&g);
+    }
+    // A sweep, and the filter's free response after its end: exact for the FIR's length, then faded over the ramp.
+    {
+        Generator g;
+        gen_init(&g, 1, kFs);
+        gen_add_sweep(&g, 1, SWEEP_EXPONENTIAL, 20.0, 20000.0, 24000, 0.5, 0, 0, 0);
+        gf_prepare(F, &g.src[0], 480);
+        const SweepState sw = g.src[0].sweep;
+        const uint64_t E = sw.frames, D = F->taps - 1, R = 480;
+        check("sweep: frames it plays on after its end (FIR length - 1 + ramp)",
+              static_cast<double>(gf_tail_frames(&g.src[0].gf)), static_cast<double>(D + R), 0);
+        const uint32_t N = static_cast<uint32_t>(E + D + R + 480);
+        const std::vector<float> out = render(&g, N);
+        DdFilter d(F);
+        double eo = 0.0, after = 0.0;
+        for (uint32_t n = 0; n < N; ++n) {
+            const double x = n < E ? 0.5 * std::sin(gen_sweep_phase(&sw, n / static_cast<double>(kFs), kFs)) : 0.0;
+            double r = d.step(x);
+            if (n >= E + D) r *= n - E - D < R ? 0.5 + 0.5 * std::cos(kPiD * static_cast<double>(n - E - D) / R) : 0.0;
+            eo = std::max(eo, std::fabs(out[n] - r));
+            if (n >= E + D + R) after = std::max(after, std::fabs(static_cast<double>(out[n])));
+        }
+        check("sweep: float32 output against the offline filter, its free response and fade included (largest, FS)",
+              eo, 0.0, kGfFloatTol);
+        check("sweep: silent after the fade (largest, FS)", after, 0.0, 0.0);
+        gen_free(&g);
+    }
+    std::free(F);
+}
+
+// Render blocks of 480 frames through the command queue, as output_render does.
+static void gf_blocks(GenCommandQueue* q, Generator* g, uint64_t* n, uint32_t blocks, std::vector<float>* out) {
+    std::vector<float> buf(480 * g->channels);
+    for (uint32_t b = 0; b < blocks; ++b) {
+        gen_commands_apply(q, g, *n);
+        gen_render(g, *n, 480, buf.data());
+        out->insert(out->end(), buf.begin(), buf.end());
+        *n += 480;
+        gen_commands_reclaim(q);
+    }
+}
+
+static double gf_largest_step(const std::vector<float>& x, size_t from, size_t to) {
+    double m = 0.0;
+    for (size_t i = from + 1; i < to; ++i) m = std::max(m, std::fabs(static_cast<double>(x[i]) - x[i - 1]));
+    return m;
+}
+
+static void check_gen_filter_changes() {
+    std::printf("generator filter: changes while a source plays\n");
+    const uint32_t R = 480;
+    GenFilter* F = gf_new(kGfSos, 3, nullptr, 0, kGfFir, 255);
+    GenFilter* F2 = gf_new(kGfSos, 2, kGfPar, 2, nullptr, 0);
+    // The bound on a step of A m(n) sin(theta(n) + a(n)) while m and a move by a raised cosine over R frames, whose
+    // slope is at most pi / (2 R) per frame: A [|m1 - m0| pi / (2R) + max(m0, m1) (2 pi f / fs + |a1 - a0| pi / (2R))],
+    // the unfiltered tone's own step A 2 pi f / fs scaled by the response, plus the move's; and 2^-24 for rounding.
+    const auto bound = [&](double A, double f, double m0, double a0, double m1, double a1) {
+        const double r = kPiD / (2.0 * R), da = std::fabs(std::remainder(a1 - a0, 2.0 * kPiD));
+        return A * (std::fabs(m1 - m0) * r + std::max(m0, m1) * (2.0 * kPiD * f / kFs + da * r)) + kGfFloatTol;
+    };
+    const auto resp = [](const GenFilter* f, double hz, double* m, double* a) {
+        double re = 1.0, im = 0.0;
+        if (f != nullptr) gf_response_step(f, nco_step(hz, kFs), &re, &im);
+        *m = std::hypot(re, im);
+        *a = std::atan2(im, re);
+    };
+    // A filtered tone; its filter switched off, then its frequency changed as the controller changes it.
+    {
+        Generator g;
+        gen_init(&g, 1, kFs);
+        GenCommandQueue* q = new GenCommandQueue;
+        gen_commands_init(q, R);
+        GenCommand c = {};
+        c.kind = GC_FILTER_SET;
+        c.tone = 0;
+        c.filter = gf_filter_copy(F);
+        gen_commands_post(q, &c);
+        GenCommand t = {GC_TONE_SET, 0, 1, 0, 1000.0, 0.5};
+        gen_commands_post(q, &t);
+        uint64_t n = 0;
+        std::vector<float> x;
+        gf_blocks(q, &g, &n, 100, &x);  // 48 000 frames
+        const int si = q->source[0];
+        check("tone started in a filtered slot plays through it (1 = yes)",
+              si >= 0 && g.src[si].gf.exact == 1 && g.src[si].gf.filter == q->filter[0], 1, 0);
+        double m0, a0, m1, a1;
+        resp(F, 1000.0, &m0, &a0);
+        resp(nullptr, 1000.0, &m1, &a1);
+        GenCommand off = {};
+        off.kind = GC_FILTER_SET;
+        off.tone = 0;
+        gen_commands_post(q, &off);
+        gf_blocks(q, &g, &n, 10, &x);
+        check("filter switched off: largest step across the move, against the bound", gf_largest_step(x, 47500, 49500),
+              0.0, bound(0.5, 1000.0, m0, a0, m1, a1));
+        const uint64_t step = nco_step(1000.0, kFs);
+        double worst = 0.0;
+        for (size_t i = 48000 + R; i < x.size(); ++i)
+            worst = std::max(worst, std::fabs(x[i] - 0.5 * std::sin(nco_radians(static_cast<uint64_t>(i) * step))));
+        check("filter switched off: after the ramp the tone is the unfiltered one (largest, FS)", worst, 0.0,
+              kGfFloatTol);
+        // filter on again, then a retune by gen_retune at a block's first index, as the controller's actuator does
+        c.filter = gf_filter_copy(F);
+        gen_commands_post(q, &c);
+        gf_blocks(q, &g, &n, 20, &x);
+        const size_t at = x.size();
+        gen_retune(&g, q->source[0], 1200.0, 0.0, n);
+        gf_blocks(q, &g, &n, 10, &x);
+        resp(F, 1200.0, &m1, &a1);
+        check("filtered tone retuned 1000 -> 1200 Hz: largest step across it, against the bound",
+              gf_largest_step(x, at - 480, at + 2 * R), 0.0, bound(0.5, 1200.0, m0, a0, m1, a1));
+        const int s2 = q->source[0];
+        worst = 0.0;
+        for (uint64_t i = n - 2400; i < n; ++i) {  // in the steady state again: A |H(1200)| sin(phi + arg H(1200))
+            const double v = 0.5 * m1 * std::sin(nco_radians(gen_tone_phase(&g, s2, i)) + a1);
+            worst = std::max(worst, std::fabs(x[i] - v));
+        }
+        check("filtered tone after the retune: the response at the new frequency (largest, FS)", worst, 0.0,
+              kGfFloatTol);
+        gen_commands_free(q);
+        delete q;
+        gen_free(&g);
+    }
+    // A streaming source: the old and the new filter side by side for the ramp, the new from zero state, cross-faded.
+    {
+        Generator g, staging;
+        gen_init(&g, 1, kFs);
+        gen_init(&staging, 1, kFs);
+        GenCommandQueue* q = new GenCommandQueue;
+        gen_commands_init(q, R);
+        SourceRequest r = {};
+        r.kind = SRK_WHITE_NOISE;
+        r.channel_mask = 1;
+        r.amplitude = 0.1;
+        r.seed = 11;
+        r.fade_s = -1.0;  // no ramp, so that the input is the noise itself
+        Source s;
+        double info;
+        const char* why;
+        gen_commands_build(&staging, &r, R, &s, &info, &why);
+        gf_prepare(F, &s, R);
+        GenCommand c = {};
+        c.kind = GC_SOURCE_SET;
+        c.tone = 0;
+        c.source = s;
+        gen_commands_post(q, &c);
+        uint64_t n = 0;
+        std::vector<float> x;
+        gf_blocks(q, &g, &n, 50, &x);
+        const uint64_t C = n;  // the change starts at this block
+        GenCommand f = {};
+        f.kind = GC_FILTER_SET;
+        f.tone = kGfSourceSlot0;
+        f.filter = gf_filter_copy(F2);
+        f.stream = gf_stream_new(F2);
+        gen_commands_post(q, &f);
+        gf_blocks(q, &g, &n, 10, &x);
+        const Source* played = &g.src[q->slot_source[0]];
+        DdFilter da(F), db(F2);
+        double worst = 0.0;
+        for (uint64_t i = 0; i < n; ++i) {
+            const double in = 0.1 * gen_noise_value(played, i);
+            const double ya = da.step(in);
+            double y = ya;
+            if (i >= C) {
+                const double yb = db.step(in), u = static_cast<double>(i - C);
+                y = i - C < R ? ya + (0.5 - 0.5 * std::cos(kPiD * u / R)) * (yb - ya) : yb;
+            }
+            worst = std::max(worst, std::fabs(x[i] - y));
+        }
+        check("white noise, filter changed: output against the two offline filters cross-faded (largest, FS)", worst,
+              0.0, kGfFloatTol);
+        check("white noise, filter changed: the old filter handed back after the cross-fade (1 = yes)",
+              played->gf.fading == nullptr && played->gf.fade_frames == 0, 1, 0);
+        gen_commands_free(q);
+        delete q;
+        gen_free(&g);
+        gen_free(&staging);
+    }
+    // DC: H(0), about -2 (phase pi), moves to 1 over the ramp when the filter is switched off; its value m cos(a)
+    // passes through 0 on the way.
+    {
+        GenFilter* Fdc = gf_new(kGfDc, 2, kGfPar, 2, kGfFir, 255);
+        Generator g, staging;
+        gen_init(&g, 1, kFs);
+        gen_init(&staging, 1, kFs);
+        GenCommandQueue* q = new GenCommandQueue;
+        gen_commands_init(q, R);
+        SourceRequest r = {};
+        r.kind = SRK_DC;
+        r.channel_mask = 1;
+        r.amplitude = 0.3;
+        Source s;
+        double info;
+        const char* why;
+        gen_commands_build(&staging, &r, R, &s, &info, &why);
+        gf_prepare(Fdc, &s, R);
+        GenCommand c = {};
+        c.kind = GC_SOURCE_SET;
+        c.tone = 1;
+        c.source = s;
+        gen_commands_post(q, &c);
+        GenCommand f = {};
+        f.kind = GC_FILTER_SET;
+        f.tone = kGfSourceSlot0 + 1;
+        f.filter = gf_filter_copy(Fdc);
+        gen_commands_post(q, &f);
+        uint64_t n = 0;
+        std::vector<float> x;
+        gf_blocks(q, &g, &n, 10, &x);
+        double re, im;
+        gf_response_step(Fdc, 0, &re, &im);
+        check("DC: the value through the filter, 0.3 H(0) (FS)", x.back(), 0.3 * re, kGfFloatTol);
+        f.filter = nullptr;
+        gen_commands_post(q, &f);
+        const size_t at = x.size();
+        gf_blocks(q, &g, &n, 10, &x);
+        // |d(m cos a)| <= |dm| + m |da|, each move at most pi / (2R) of its whole change per frame
+        const double r0 = kPiD / (2.0 * R), m0 = std::hypot(re, im), da = std::fabs(std::atan2(im, re));
+        check("DC, filter switched off: largest step, against 0.3 (|m1 - m0| + max(m) |a1 - a0|) pi / (2R)",
+              gf_largest_step(x, at - 2, at + R + 2), 0.0,
+              0.3 * (std::fabs(1.0 - m0) + std::max(1.0, m0) * da) * r0 + kGfFloatTol);
+        check("DC, filter switched off: the value after the ramp (FS)", x.back(), 0.3, kGfFloatTol);
+        gen_commands_free(q);
+        delete q;
+        gen_free(&g);
+        gen_free(&staging);
+        std::free(Fdc);
+    }
+    std::free(F);
+    std::free(F2);
+}
+
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
@@ -1885,6 +2598,11 @@ int main() {
     check_lockin_means();
     check_fast_mean();
     check_named_refusals();
+    check_gen_filter_response();
+    check_gen_filter_exact();
+    check_gen_filter_streaming();
+    check_gen_filter_changes();
+    std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;
 }

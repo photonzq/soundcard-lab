@@ -12,6 +12,10 @@
 // a source that replaces another cross-fades with it. A source that has ended is removed from the generator, and the
 // memory it owns goes back to the command thread through a second queue (gen_commands_reclaim), which frees it.
 //
+// A filter on each generator source (gen_filter.h; interfaces.md, Section 25): GC_FILTER_SET hands the render thread
+// its own copy of a slot's filter, and a new stream for a streaming source playing there; the copy it replaces, and the
+// streams and responses of removed sources, go back through the same retire queue as tables.
+//
 // For the oscilloscope's generator trigger, the render thread publishes each tone's phase reference (the 64-bit phase
 // at an output index and the step per frame) after every change, and the command thread reads it under a sequence
 // count (gen_commands_tone_reference).
@@ -37,6 +41,7 @@ enum GenCommandKind : uint32_t {
     GC_SOURCE_BURST = 5,
     GC_FRA_SET = 6,
     GC_FRA_STOP = 7,
+    GC_FILTER_SET = 8,  // a filter slot's new filter (null: none), and a stream for a streaming source playing there
 };
 
 struct GenCommand {
@@ -51,6 +56,10 @@ struct GenCommand {
     uint64_t burst_on;      // GC_SOURCE_BURST: frames on in each period
     Source source;          // GC_SOURCE_SET: a finished source from gen_commands_build; owns its memory
     uint64_t ticket;        // GC_FRA_SET: identifies the start acknowledgement
+    // GC_FILTER_SET (`tone` is the filter slot, gen_filter.h): the render thread's copy of the filter and a new stream
+    // for a streaming source playing in the slot (null: none); owned until applied.
+    GenFilter* filter;
+    GfStream* stream;
 };
 
 // The kinds of source that code 40 starts (notes/framework/interfaces.md, Section 5).
@@ -111,6 +120,8 @@ struct GenCommandQueue {
     double phase[kMaxTones];  // the phase at output frame 0 each tone was set to
     uint32_t mask[kMaxTones];
     int slot_source[kMaxSourceSlots + 1];
+    // Render thread only: each filter slot's filter (gen_filter.h), owned; a replaced one goes to the retire queue.
+    GenFilter* filter[kGfSlots];
     std::atomic<uint64_t> applied_index;  // output index of the last change applied (for diagnostics)
     std::atomic<uint32_t> slot_playing;   // bit k: source number k plays (written by the render thread)
     std::atomic<uint64_t> stop_seen;

@@ -61,6 +61,7 @@ add_library(engine_core STATIC
     src/fra.cpp
     src/fra_run.cpp
     src/gen_commands.cpp
+    src/gen_filter.cpp
     src/sysfx_journal.cpp
     src/live.cpp
     src/pll.cpp

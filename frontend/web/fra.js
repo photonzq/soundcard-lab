@@ -949,6 +949,8 @@ function connect() {
             deviceState = m;
             // the calibration in force (Section 22.4); when it or the units it allows change, the page redraws at once
             CalUnits.update(m);
+            GenFilter.update(m);  // the excitation's filter (interfaces.md, Section 25.5)
+            GenFilter.line(el("gf-sum"), "fra");
             showState();
         } else if (m.type === "fra_status") showStatus(m);
         else if (m.type === "fra_level_status") showLevelStatus(m);
@@ -957,6 +959,7 @@ function connect() {
             if (levelMode()) displayResult();
         }
         else if (m.type === "fra_result") showResult(m);
+        else if (m.type === "genfilter_view") GenFilter.view(m);
         else if (m.type === "fra_impulse") loadImpulse(m);
         else if (m.type === "fra_gate" && m.revision === gateRevision) {
             el("apply-gate").disabled = false;
@@ -1190,6 +1193,11 @@ CalUnits.onChange(() => {
     showState();
     displayResult();
 });
+
+// The excitation's filter (interfaces.md, Section 25.5): the generator filter of slot "fra", in the editor shared with
+// the Generator page (genfilter.js); its messages go to the gateway like the page's own.
+GenFilter.init({send: obj => { if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(obj)); }});
+el("gf-edit").addEventListener("click", () => GenFilter.open("fra", "FRA excitation", form));
 
 redraw();
 connect();

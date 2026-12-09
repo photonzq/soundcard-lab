@@ -75,6 +75,11 @@ enum CommandCode : uint32_t {
     CMD_FILTER_LOAD = 90,   // one second-order section of the input filter into the staging area (input_filter.h)
     CMD_FILTER_APPLY = 91,  // the staged sections (and a Gaussian FIR) become the filter of the channels named
     CMD_FILTER_OFF = 92,    // no filter on the channels named
+    // A filter on each generator source (interfaces.md, Section 25.3; gen_filter.h); the target is the filter slot.
+    CMD_GEN_FILTER_LOAD = 93,   // args[0..4] one section, iargs[0] its index, iargs[1] the load number
+    CMD_GEN_FILTER_TAPS = 94,   // args[0..7] eight taps, iargs[0] the first's index, iargs[1] the load number
+    CMD_GEN_FILTER_APPLY = 95,  // args[0] design rate; iargs[0] sections, [1] load number, [2] parallel, [3] taps
+    CMD_GEN_FILTER_OFF = 96,
     CMD_SHUTDOWN = 99,
 };
 

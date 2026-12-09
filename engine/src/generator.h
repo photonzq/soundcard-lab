@@ -44,6 +44,7 @@
 
 #include <cstdint>
 
+#include "gen_filter.h"
 #include "nco.h"
 
 constexpr uint32_t kMaxSources = 16;
@@ -164,6 +165,9 @@ struct Source {
     // Phases counted from output frame 0 rather than from the source's start (interfaces.md, Section 8.6): a
     // natively played table reads sample n mod L. Tones and waves carry it in their phase (see gen_commands.cpp).
     uint32_t coherent;
+    // The filter of the source's slot (gen_filter.h): a tone's or DC's response, a stepped sine's per step, a streaming
+    // kind's filters; the memory it owns travels with the source. All zero: unfiltered.
+    GfSource gf;
     // SRC_PASS: the input channel and the ring (PassRing); the gain is the amplitude.
     uint32_t pass_input;
     uint32_t pass_ring;
@@ -263,3 +267,7 @@ uint64_t gen_end_index(const Generator* g);
 
 // The windowed-sinc step residual used for band-limited edges, for checks: r(t) = H(t) - u(t), t in frames.
 double gen_blep_residual(double t);
+
+// The white noise of a source's seed at index n, rms 1, uniform or Gaussian as the source sets it (the stepped sine's
+// pilot plays it divided by sqrt 3); for the filter of the pilot (gen_filter.cpp) and for checks.
+double gen_noise_value(const Source* s, uint64_t n);

@@ -116,6 +116,7 @@ void gen_free(Generator* g) {
         std::free(g->src[i].steps);
         std::free(g->src[i].table);
         std::free(g->src[i].coef);
+        gf_source_free(&g->src[i].gf);
     }
     g->n_sources = 0;
 }
@@ -528,6 +529,8 @@ static double noise_value(const Source* s, uint64_t n) {
     return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * kPi * u2);  // Gaussian, rms 1
 }
 
+double gen_noise_value(const Source* s, uint64_t n) { return noise_value(s, n); }
+
 // Voss-McCartney: row k holds a random value that changes at the frames with exactly k trailing zeros, i.e. its value
 // at frame n is a function of floor((n + 2^k) / 2^(k + 1)); 16 rows and a white one, each uniform with rms 1.
 static double pink_value(const Source* s, uint64_t n) {
@@ -574,6 +577,13 @@ static uint64_t tone_step_at(const ToneState* t, uint64_t n) {
 }
 
 uint64_t gen_tone_phase(const Generator* g, int source, uint64_t n) { return tone_phase_at(&g->src[source].tone, n); }
+
+// A tone's sine at frame n, through its slot's filter when it has one (gen_filter.h, plan Eq. 87): the tone's own
+// phase is unchanged, the filter adds its phase and scales by its magnitude.
+static double tone_value(const Generator* g, Source* s, uint64_t n) {
+    const uint64_t p = tone_phase_at(&s->tone, n);
+    return s->gf.exact ? gf_tone_sin(&s->gf, n, p, tone_step_at(&s->tone, n)) : tone_sin(g, p);
+}
 
 // The corrections of all events of one kind (phase position theta, as a 64-bit phase) within the kernel around frame
 // n: `a` frames since the latest event, one event per cycle of `period` frames.
@@ -692,7 +702,7 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
             switch (s->kind) {
             case SRC_TONE: {
                 double e = envelope(s, n);
-                if (e != 0.0) v = s->amplitude * e * tone_sin(g, tone_phase_at(&s->tone, n));
+                if (e != 0.0) v = s->amplitude * e * tone_value(g, s, n);
                 break;
             }
             case SRC_NOISE: {
@@ -712,7 +722,7 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
             }
             case SRC_DC: {
                 double e = envelope(s, n);
-                v = s->amplitude * e;
+                v = s->amplitude * e * (s->gf.exact ? gf_dc_gain(&s->gf, n) : 1.0);  // H(0) of the slot's filter
                 break;
             }
             case SRC_SWEEP:
@@ -749,7 +759,9 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
                         const uint64_t edge = std::min(rel, st->pilot - 1 - rel);
                         const double fade = edge < st->ramp
                             ? 0.5 - 0.5 * std::cos(kPi * static_cast<double>(edge) / st->ramp) : 1.0;
-                        v = s->amplitude * fade * noise_value(s, rel) / std::sqrt(3.0) * envelope(s, n);
+                        v = s->gf.steps != nullptr  // filtered as a periodic sequence of its own length
+                            ? s->amplitude * gf_pilot_value(&s->gf, rel) * envelope(s, n)
+                            : s->amplitude * fade * noise_value(s, rel) / std::sqrt(3.0) * envelope(s, n);
                     }
                     break;
                 }
@@ -763,11 +775,15 @@ void gen_render(Generator* g, uint64_t first, uint32_t frames, float* out) {
                 if (st->ramp > 0 && u < st->ramp) e = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(u) / st->ramp);
                 if (st->ramp > 0 && u >= down)
                     e = 0.5 + 0.5 * std::cos(kPi * static_cast<double>(u - down) / st->ramp);
-                v = s->amplitude * e * tone_sin(g, u * st->step[k]) * envelope(s, n);
+                const double sn = s->gf.steps != nullptr  // |H(f_k)| sin(phi + arg H(f_k))
+                    ? gf_step_sin(&s->gf, static_cast<uint32_t>(k), u * st->step[k]) : tone_sin(g, u * st->step[k]);
+                v = s->amplitude * e * sn * envelope(s, n);
                 break;
             }
             default: break;
             }
+            // a kind without a period through its slot's streaming filter, its envelope included (gen_filter.h)
+            if (s->gf.stream != nullptr || s->gf.fade_frames != 0) v = gf_stream_value(&s->gf, s, n, v);
             if (v != 0.0) add_to_channels(out + static_cast<size_t>(i) * ch, ch, s->channel_mask, v);
         }
     }

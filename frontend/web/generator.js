@@ -873,7 +873,9 @@ function showDialogs() {
         $("d-state").textContent = t;
         $("d-bursts-sum").textContent = s.burst_period > 0 ? `Bursts: ${s.burst_on} s on every ${s.burst_period} s` :
             "Bursts: off";
+        GenFilter.line($("d-filter"), `source${editing}`);
     }
+    GenFilter.line($("t-filter"), `tone${toneIndex}`);
     const t = curTone();
     if (toneIndex === 0) $("t-lock-bin").checked = !!t.lock_fft_bin;
     $("t-start").textContent = t.on ? "Stop" : "Start";
@@ -1202,6 +1204,7 @@ function showState(m) {
     st.textContent = m.status;
     st.className = "status-" + m.level;
     showDiagram(m);
+    GenFilter.update(m);  // the generator filters applied (interfaces.md, Section 25.5)
     setTriggerOptions(m.output ? m.output.channels : 0);
     previewUnitTexts();  // a new output stream can have outputs without a factor
     if (synced && triggerField()) previewFields();  // or put the trigger on an output of another factor
@@ -1258,6 +1261,7 @@ function connect() {
             const m = JSON.parse(ev.data);
             if (m.type === "state") showState(m);
             else if (m.type === "out_readout") showOutReadout(m);
+            else if (m.type === "genfilter_view") GenFilter.view(m);
         } else {
             const f = parseFrame(ev.data);
             if (f.kind === KIND_OUT_SCOPE) {
@@ -1320,6 +1324,13 @@ $("t-volts").addEventListener("change", () => {
 });
 $("t-start").addEventListener("click", () => send(toneMessage({on: !curTone().on})));
 $("t-close").addEventListener("click", () => $("tone-dialog").close());
+// The filter on the tone's or the source's generator slot (Section 25.5): its editor, a dialog of its own (genfilter.js).
+GenFilter.init({send});
+$("t-filter-edit").addEventListener("click", () =>
+    GenFilter.open(`tone${toneIndex}`, rowName(toneIndex === 0 ? 0 : SOURCES + toneIndex), $("tone-dialog")));
+$("d-filter-edit").addEventListener("click", () => {
+    if (editing !== null) GenFilter.open(`source${editing}`, rowName(editing + 1), $("src-dialog"));
+});
 ["pv-span", "pv-trig", "pv-level", "pv-nfft", "pv-window", "pv-avg"].forEach(id => $(id).addEventListener("change", () => {
     previewFields();
     timeFrame = null;

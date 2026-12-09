@@ -23,6 +23,7 @@ void gen_commands_init(GenCommandQueue* q, uint32_t ramp_frames) {
         r->index0 = r->phase0 = r->step = 0;
     }
     for (int& slot : q->slot_source) slot = -1;
+    for (GenFilter*& f : q->filter) f = nullptr;
     q->applied_index.store(0, std::memory_order_relaxed);
     q->slot_playing.store(0, std::memory_order_relaxed);
     q->stop_seen.store(0, std::memory_order_relaxed);
@@ -49,29 +50,49 @@ void gen_source_release(Source* s) {
     s->steps = nullptr;
     s->table = nullptr;
     s->coef = nullptr;
+    gf_source_free(&s->gf);
 }
 
 // ---- render thread ------------------------------------------------------------------------------------------------
 
-// Hand the memory a source owns back to the command thread. False if the retire queue has no room for it.
+// Free places in the retire queue.
+static uint64_t retire_room(const GenCommandQueue* q) {
+    return kRetireQueue - (q->retire_head.load(std::memory_order_relaxed) -
+                           q->retire_tail.load(std::memory_order_acquire));
+}
+
+// Hand one block back to the command thread. False if the retire queue is full.
+static bool retire_ptr(GenCommandQueue* q, void* p) {
+    if (p == nullptr) return true;
+    if (retire_room(q) < 1) return false;
+    const uint64_t h = q->retire_head.load(std::memory_order_relaxed);
+    q->retire[h & (kRetireQueue - 1)] = p;
+    q->retire_head.store(h + 1, std::memory_order_release);
+    return true;
+}
+
+// Hand the memory a source owns back to the command thread: its tables, and its filter's response and streams
+// (gen_filter.h). False if the retire queue has no room for all of it.
 static bool retire_source(GenCommandQueue* q, Source* s) {
-    const uint32_t need = (s->steps != nullptr) + (s->table != nullptr) + (s->coef != nullptr);
+    void* own[] = {s->steps, s->table, s->coef, s->gf.steps, s->gf.stream, s->gf.fading, s->gf.next};
+    uint32_t need = 0;
+    for (void* p : own) need += p != nullptr;
     if (need == 0) return true;
-    uint64_t h = q->retire_head.load(std::memory_order_relaxed);
-    if (kRetireQueue - (h - q->retire_tail.load(std::memory_order_acquire)) < need) return false;
-    if (s->steps) q->retire[h++ & (kRetireQueue - 1)] = s->steps;
-    if (s->table) q->retire[h++ & (kRetireQueue - 1)] = s->table;
-    if (s->coef) q->retire[h++ & (kRetireQueue - 1)] = s->coef;
+    if (retire_room(q) < need) return false;
+    for (void* p : own) retire_ptr(q, p);
     s->steps = nullptr;
     s->table = nullptr;
     s->coef = nullptr;
-    q->retire_head.store(h, std::memory_order_release);
+    s->gf.steps = nullptr;
+    s->gf.stream = s->gf.fading = s->gf.next = nullptr;
     return true;
 }
 
 static bool source_ended(const Source* s, uint64_t index) {
-    if (s->stop_index != UINT64_MAX && index >= s->stop_index + s->ramp_frames) return true;
-    if (s->kind == SRC_SWEEP) return s->sweep.period == 0 && index >= s->start_index + s->sweep.frames;
+    // a streaming filter's free response plays on after the source's own end (gen_filter.h)
+    const uint64_t tail = gf_tail_frames(&s->gf);
+    if (s->stop_index != UINT64_MAX && index >= s->stop_index + s->ramp_frames + tail) return true;
+    if (s->kind == SRC_SWEEP) return s->sweep.period == 0 && index >= s->start_index + s->sweep.frames + tail;
     if (s->kind == SRC_STEPPED_SINE && s->steps != nullptr &&
         index >= s->start_index + s->steps->prelude + s->steps->n * s->steps->length) return true;
     return false;
@@ -129,6 +150,12 @@ static void collect(GenCommandQueue* q, Generator* g, uint64_t index) {
 // phi + index0 * step, so that at frame n it is phi + n * step whenever it started (interfaces.md, Section 8.6).
 static void count_from_origin(ToneState* t) { t->phase0 += t->index0 * t->step; }
 
+// A new tone plays through its slot's filter from its first frame, at the response for its step (gen_filter.h); its
+// ramp-in multiplies the filtered tone, so it starts in the filter's steady state.
+static void tone_filter(GenCommandQueue* q, Generator* g, int n, uint32_t t) {
+    gf_attach_tone(&g->src[n].gf, q->filter[t], g->src[n].tone.step, q->ramp_frames);
+}
+
 static void tone_set(GenCommandQueue* q, Generator* g, const GenCommand* c, uint64_t index) {
     const uint32_t t = c->tone;
     const int s = q->source[t];
@@ -138,6 +165,7 @@ static void tone_set(GenCommandQueue* q, Generator* g, const GenCommand* c, uint
         if (n < 0) return;
         count_from_origin(&g->src[n].tone);
         g->src[n].coherent = 1;
+        tone_filter(q, g, n, t);
         q->source[t] = n;
     } else if (c->freq_hz != q->freq[t] || c->phase_rad != q->phase[t]) {
         // A new frequency or phase: cross-fade into the tone at its phase from the origin, so that it keeps its
@@ -148,6 +176,7 @@ static void tone_set(GenCommandQueue* q, Generator* g, const GenCommand* c, uint
         if (n < 0) return;  // no free source: keep the old tone unchanged
         count_from_origin(&g->src[n].tone);
         g->src[n].coherent = 1;
+        tone_filter(q, g, n, t);
         g->src[s].stop_index = index;
         q->source[t] = n;
     } else {
@@ -159,6 +188,7 @@ static void tone_set(GenCommandQueue* q, Generator* g, const GenCommand* c, uint
             int n = gen_add_tone(g, c->channel_mask, c->freq_hz, c->amplitude, rad, index, UINT64_MAX,
                                  q->ramp_frames);
             if (n < 0) return;  // no free source: keep the old tone unchanged
+            tone_filter(q, g, n, t);
             g->src[s].stop_index = index;
             q->source[t] = n;
         }
@@ -207,10 +237,51 @@ static bool source_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t
     c->source.steps = nullptr;  // the generator's copy owns the memory now
     c->source.table = nullptr;
     c->source.coef = nullptr;
+    c->source.gf.steps = nullptr;
+    c->source.gf.stream = c->source.gf.fading = c->source.gf.next = nullptr;
     const int old = q->slot_source[k];  // read after insert_source, which may have moved sources
     if (old >= 0) end_source(&g->src[old], index);  // cross-fade: the old ramps out as the new ramps in
     q->slot_source[k] = n;
     return true;
+}
+
+// A filter slot's new filter (gen_filter.h): the slot's tone, and any tone still using the old filter, and a DC source
+// move to the new response over the ramp; a streaming source cross-fades to the new stream; the old filter goes back
+// to the command thread. Waves and tables are built again by the command thread and come as a replacement
+// (GC_SOURCE_SET) right after this command.
+static void filter_set(GenCommandQueue* q, Generator* g, GenCommand* c, uint64_t index) {
+    const uint32_t f = c->tone;
+    GenFilter* old = nullptr;
+    if (f < kGfSlots) {
+        old = q->filter[f];
+        GenFilter* nf = c->filter;
+        q->filter[f] = nf;
+        c->filter = nullptr;
+        for (uint32_t si = 0; si < g->n_sources; ++si) {
+            Source* s = &g->src[si];
+            if (s->kind != SRC_TONE) continue;
+            const bool here = f < kMaxTones && q->source[f] == static_cast<int>(si);
+            if (!here && (old == nullptr || s->gf.filter != old)) continue;
+            const ToneState* t = &s->tone;
+            const uint64_t step = (t->pending && index >= t->pending_index) ? t->pending_step : t->step;
+            gf_set_tone_filter(&s->gf, nf, step, index, q->ramp_frames);
+        }
+        const int si = f >= kMaxTones ? q->slot_source[f - kMaxTones] : -1;
+        if (si >= 0) {
+            Source* s = &g->src[si];
+            if (s->kind == SRC_DC) gf_set_dc_filter(&s->gf, nf, index, q->ramp_frames);
+            if (c->stream != nullptr && gf_streaming_kind(s->kind)) {
+                s->gf.ramp = q->ramp_frames;
+                retire_ptr(q, gf_stream_change(&s->gf, c->stream, index));  // a change that waited and was overtaken
+                c->stream = nullptr;
+            }
+        }
+    }
+    retire_ptr(q, c->filter);  // a slot out of range
+    retire_ptr(q, c->stream);  // no streaming source to take it
+    c->filter = nullptr;
+    c->stream = nullptr;
+    retire_ptr(q, old);
 }
 
 static void publish_tone(GenCommandQueue* q, Generator* g, uint32_t t, uint64_t index) {
@@ -236,6 +307,11 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
     uint64_t tail = first;
     const uint64_t head = q->head.load(std::memory_order_acquire);
     collect(q, g, index);
+    for (uint32_t si = 0; si < g->n_sources; ++si) {  // streaming filters whose cross-fade has ended (gen_filter.h)
+        GfSource* f = &g->src[si].gf;
+        if (f->fade_frames == 0 && f->fading != nullptr && retire_ptr(q, f->fading)) f->fading = nullptr;
+        gf_stream_promote(f, index);
+    }
     if (tail != head) {
         // The latest command per tone wins, so that several changes queued within one block become one change. Source
         // changes are applied in order, each with its own cross-fade.
@@ -243,6 +319,9 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
         bool have[kMaxTones] = {};
         for (; tail != head; ++tail) {
             GenCommand* c = &q->items[tail & (kGenQueue - 1)];
+            // a filter change hands back up to three blocks: without room for them it waits for a later block, and
+            // the commands after it with it, so that they keep their order
+            if (c->kind == GC_FILTER_SET && retire_room(q) < 3) break;
             switch (c->kind) {
             case GC_TONE_SET:
             case GC_TONE_OFF:
@@ -279,6 +358,7 @@ void gen_commands_apply(GenCommandQueue* q, Generator* g, uint64_t index) {
                 if (c->tone < kMaxSourceSlots && q->slot_source[c->tone] >= 0)
                     gen_set_burst(g, q->slot_source[c->tone], c->burst_period, c->burst_on);
                 break;
+            case GC_FILTER_SET: filter_set(q, g, c, index); break;
             default: break;
             }
         }
@@ -301,6 +381,7 @@ void gen_commands_stop(GenCommandQueue* q, Generator* g, uint64_t index, uint64_
     for (uint32_t i = 0; i < g->n_sources; ++i) {
         g->src[i].stop_index = index;
         g->src[i].ramp_frames = 0;
+        g->src[i].gf.cut = 1;  // no free response of a streaming filter after an urgent stop
     }
     for (int& slot : q->slot_source) slot = -1;
     for (uint32_t t = 0; t < kMaxTones; ++t) {
@@ -451,6 +532,16 @@ void gen_commands_free(GenCommandQueue* q) {
     for (; tail != head; ++tail) {
         GenCommand* c = &q->items[tail & (kGenQueue - 1)];
         if (c->kind == GC_SOURCE_SET || c->kind == GC_FRA_SET) gen_source_release(&c->source);
+        if (c->kind == GC_FILTER_SET) {
+            std::free(c->filter);
+            std::free(c->stream);
+            c->filter = nullptr;
+            c->stream = nullptr;
+        }
     }
     q->tail.store(tail, std::memory_order_relaxed);
+    for (GenFilter*& f : q->filter) {  // the slots' filters go with the queue (a new output stream removes them)
+        std::free(f);
+        f = nullptr;
+    }
 }

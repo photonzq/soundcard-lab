@@ -498,3 +498,79 @@ dialog .form {
     justify-content: flex-end;
     margin-top: 12px;
 }
+
+/* The filter editor of a generator slot (genfilter.js; interfaces.md, Section 25.5): layout only. It floats like the
+   generator's dialogs and scrolls when its blocks do not fit the window. */
+dialog.gf-dialog {
+    width: 580px;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+/* Open, a column whose block list takes the height left and scrolls; the plots and the buttons stay in view. */
+dialog.gf-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+dialog.gf-dialog > * {
+    flex: none;
+}
+
+dialog.gf-dialog > .gf-blocks {
+    flex: 1 1 auto;
+    min-height: 120px;
+    overflow-y: auto;
+}
+
+dialog.gf-dialog .form {
+    grid-template-columns: auto 220px;
+}
+
+.gf-block {
+    margin-bottom: 8px;
+}
+
+.gf-block-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.gf-block-head .block-name {
+    margin-right: auto;
+}
+
+.gf-bands {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+    gap: 2px 4px;
+    margin-bottom: 4px;
+}
+
+.gf-band {
+    display: flex;
+    flex-direction: column;
+}
+
+.gf-band input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.gf-add {
+    align-items: center;
+    margin: 4px 0 8px;
+}
+
+.gf-plot {
+    display: flex;
+    flex-direction: column;
+}
+
+.gf-plot canvas {
+    flex: none;
+    height: 110px;
+}

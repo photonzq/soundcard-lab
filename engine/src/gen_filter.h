@@ -1,0 +1,211 @@
+// A filter on each generator source (framework plan, Section 31; notes/framework/interfaces.md, Section 25).
+//
+// There are kGfSlots filter slots f: the tones 0 to 3 are f = 0 to 3, the source numbers 0 to 7 are f = 4 to 11, and
+// the FRA's reserved source is f = 12. A filter is a cascade of second-order sections, of which the last `parallel`
+// form a group whose outputs add (the cascade's output enters each), then an FIR; its response is
+//
+//     H(f) = prod_cascade B_j(z) * sum_parallel B_j(z) * sum_m h_m z^-m,   z = exp(i 2 pi f / fs)   (plan, Eq. 86)
+//
+// with an empty sum counting as 1. How each kind of source is filtered (interfaces.md, Section 25.2):
+//
+//   exact, in the render thread   a tone plays A |H(f)| sin(phi + arg H(f)) (plan, Eq. 87), H evaluated again at every
+//                                 change of its phase step; DC plays its value times H(0). At a change of frequency or
+//                                 of filter, |H| and arg H move to their new values over the ramp (a raised cosine).
+//                                 The tone's own phase, the reference of the lock-in, the FRA, the controller and the
+//                                 scope trigger, is not changed.
+//   exact, on the command thread  a stepped sine keeps |H(f_k)| and arg H(f_k) per step and its pilot burst filtered as
+//                                 a periodic sequence of its own length; a wave becomes the harmonic mode of a table
+//                                 with its harmonics C_k (plan, Eq. 89) times H(k f) (Eq. 88); a table played frame by
+//                                 frame is filtered circularly by its DFT (Eq. 90); a table played by phase has its
+//                                 harmonics multiplied by H(k f) and is played by harmonic synthesis.
+//   streaming, in the render      white and pink noise, sweeps, the pass-through and the control outputs: the source's
+//   thread                        value, its envelope included, passes through the sections and the FIR (64-bit state,
+//                                 zero at the source's start). After the source's own end the filter's free response
+//                                 plays on for the FIR's length and then fades out over the ramp, so that the end does
+//                                 not step. A change of filter runs the old and the new filter (the new one from zero
+//                                 state) side by side for the ramp and cross-fades between their outputs.
+//
+// Ownership. The command thread keeps its own copy of each slot's filter (GfBank) and builds sources with it. The render
+// thread keeps a second copy per slot (GenCommandQueue::filter), handed over through the command queue (GC_FILTER_SET)
+// and handed back through the retire queue when it is replaced; a tone holds a borrowed pointer to it. A source owns its
+// stepped-sine response, its streaming filters and its tables; they travel with the source as its tables do. Nothing
+// here allocates or frees in the render thread.
+#pragma once
+
+#include <cstdint>
+
+struct Source;
+struct Generator;
+struct GenCommandQueue;
+struct SourceRequest;
+
+constexpr uint32_t kGfSlots = 13;
+constexpr uint32_t kGfSourceSlot0 = 4;  // the filter slot of source number 0
+constexpr uint32_t kGfFraSlot = 12;     // the FRA's reserved source
+constexpr uint32_t kGfMaxSections = 48;
+constexpr uint32_t kGfMaxParallel = 8;
+constexpr uint32_t kGfMaxTaps = 4095;        // an odd number; the exact kinds take any length up to it
+constexpr uint32_t kGfMaxStreamTaps = 1023;  // the streaming kinds (plan, Eq. 92)
+
+// One filter: `sections` sections (b0, b1, b2, a1, a2; a0 = 1), the last `parallel` of them summed, then `taps` taps.
+// Immutable once built; allocated in one block with std::malloc.
+struct GenFilter {
+    uint32_t sections;
+    uint32_t parallel;
+    uint32_t taps;
+    uint32_t reserved;
+    double fs;  // the sample rate it was designed for
+    double sos[kGfMaxSections][5];
+    double fir[kGfMaxTaps];
+};
+
+// The streaming filter's coefficients and state for one source, in one std::malloc block (the arrays follow the
+// header). A stream with no section and no tap passes its input unchanged.
+struct GfStream {
+    uint32_t sections;
+    uint32_t parallel;
+    uint32_t taps;
+    uint32_t pos;   // the FIR history's position
+    double* sos;    // sections x 5
+    double* state;  // sections x 2, transposed direct form II
+    double* fir;    // taps
+    double* hist;   // 2 x taps: each value twice, so that the newest `taps` values are contiguous from pos
+};
+
+// The filter's part of a source (generator.h, Source::gf). All zero: no filter.
+struct GfSource {
+    // Tones and DC: the response played, moved over `ramp` frames (a raised cosine) from (mag0, arg0) to (mag1, arg1)
+    // starting at move_start; arg1 is unwrapped from arg0 for the move, arg_target is the response's own phase.
+    uint32_t exact;        // 1: the tone or DC plays mag sin(phi + arg), or mag cos(arg) for DC
+    uint32_t ramp;         // frames of a move, of a cross-fade of streaming filters and of the fade after the end
+    const GenFilter* filter;  // tones: the render thread's copy of the slot's filter (borrowed; null: none)
+    uint64_t step;         // tones: the phase step at which (mag1, arg_target) is the response
+    double mag0, arg0, mag1, arg1, arg_target;
+    uint64_t move_start;
+    uint32_t move_frames;  // 0: no move under way
+    uint32_t cut;          // an urgent stop: no free response after the end
+    // Stepped sine: |H(f_k)|, arg H(f_k) for each of n_steps steps, then the filtered pilot (owned).
+    double* steps;
+    uint32_t n_steps;
+    uint32_t fade_frames;  // a cross-fade of streaming filters under way (0: none)
+    // Streaming kinds (owned): the filter running now, the one it cross-fades from (null while the fade comes from
+    // the unfiltered value), and a change that waits for the cross-fade to end.
+    GfStream* stream;
+    GfStream* fading;
+    GfStream* next;
+    uint64_t fade_start;
+};
+
+// ---- the response ---------------------------------------------------------------------------------------------------
+
+// H at the frequency of a 64-bit phase step per frame (2^64 = one cycle per frame), from the exact phase of every
+// delay; a null filter is H = 1.
+void gf_response_step(const GenFilter* f, uint64_t step, double* re, double* im);
+// H at bin k of a period of n frames, k fs / n.
+void gf_response_bin(const GenFilter* f, uint64_t k, uint64_t n, double* re, double* im);
+// The largest pole modulus of the filter's sections (0 without sections).
+double gf_max_pole(const GenFilter* f);
+
+// ---- the exact paths ------------------------------------------------------------------------------------------------
+
+// The harmonics of a wave (plan, Eq. 89) as the engine plays it: shape (WaveShape), amplitude a, duty d, duty phase
+// D = d 2^64; harmonic k = 1 .. n as (re, im) pairs of C_k, so that x = Re sum_k C_k exp(i k theta).
+void gf_wave_harmonics(uint32_t shape, double a, double d, uint64_t D, uint32_t n, double* c);
+// Circular filtering of one period of n frames (plan, Eq. 90), in double: out[m] from in[m]. False if out of memory.
+bool gf_filter_periodic(const GenFilter* f, const double* in, uint32_t n, double* out);
+
+// ---- render thread --------------------------------------------------------------------------------------------------
+
+// A tone's sine through its filter at output index n, phase and step as the tone plays them (Eq. 87, with the move).
+double gf_tone_sin(GfSource* f, uint64_t n, uint64_t phase, uint64_t step);
+// DC's gain: mag cos(arg), with the move.
+double gf_dc_gain(GfSource* f, uint64_t n);
+// Step k of a stepped sine: |H(f_k)| sin(phase + arg H(f_k)); the pilot's filtered value at frame `rel` of it.
+double gf_step_sin(const GfSource* f, uint32_t k, uint64_t phase);
+double gf_pilot_value(const GfSource* f, uint64_t rel);
+// A streaming source's value x at index n through its filter (and the cross-fade, and the fade after its end).
+double gf_stream_value(GfSource* f, const Source* s, uint64_t n, double x);
+// Run a stream on one value (also for checks).
+double gf_stream_run(GfStream* s, double x);
+// Frames a streaming source plays on after its own end (0 without a streaming filter, or after an urgent stop).
+uint64_t gf_tail_frames(const GfSource* f);
+// Start a move of a tone's or DC's response to (mag, arg) at index n.
+void gf_move(GfSource* f, uint64_t n, double mag, double arg);
+// The render thread's part of a filter change on a tone (new filter `nf`, possibly null, at the tone's step) or a DC
+// source, from index n.
+void gf_set_tone_filter(GfSource* f, const GenFilter* nf, uint64_t step, uint64_t n, uint32_t ramp);
+void gf_set_dc_filter(GfSource* f, const GenFilter* nf, uint64_t n, uint32_t ramp);
+// A new tone in a slot whose filter is nf: it starts at the response at its step, without a move.
+void gf_attach_tone(GfSource* f, const GenFilter* nf, uint64_t step, uint32_t ramp);
+// A new streaming filter for a playing source: starts the cross-fade at index n, or waits as `next` while one runs.
+// Returns a stream that is no longer needed (to be handed back), or null.
+GfStream* gf_stream_change(GfSource* f, GfStream* s, uint64_t n);
+// At a block's first index: the stream a finished cross-fade leaves (to be handed back; the caller sets fading to null
+// once it has), and the start of a waiting change.
+void gf_stream_promote(GfSource* f, uint64_t n);
+// True for the kinds that take the streaming filter.
+bool gf_streaming_kind(uint32_t source_kind);
+
+// ---- command thread -------------------------------------------------------------------------------------------------
+
+// A copy of a filter, or a stream made from one (null filter: a stream that passes its input), with std::malloc.
+GenFilter* gf_filter_copy(const GenFilter* f);
+GfStream* gf_stream_new(const GenFilter* f);
+// Free what a source's filter owns (a source that is never played, or the generator's sources once the render thread
+// has stopped).
+void gf_source_free(GfSource* f);
+
+// Attach a filter to a source just built for its slot (null: none). Returns null, or the reason it cannot apply (in at
+// most 31 characters): a streaming kind with more than kGfMaxStreamTaps taps, or no memory.
+const char* gf_prepare(const GenFilter* f, Source* s, uint32_t ramp);
+
+// The staging area of one slot: what codes 93 and 94 stored under a load number.
+struct GfStage {
+    int64_t load;       // -1: nothing staged
+    uint64_t sections;  // bit j: section j is staged
+    uint64_t taps[64];  // bit i % 64 of word i / 64: tap i is staged
+    double sos[kGfMaxSections][5];
+    double fir[kGfMaxTaps];
+};
+
+// The command thread's filters: each slot's filter as it builds sources with it, the staging areas, and what plays in
+// each source slot (the last request started there, so that a wave or a table can be built again with a new filter).
+struct GfBank {
+    double fs;                    // the output's sample rate
+    uint32_t ramp;                // the queue's ramp, frames
+    GfStage* stage;               // kGfSlots, std::malloc
+    GenFilter* filter[kGfSlots];  // null: none; owned
+    SourceRequest* request;       // kGfSlots (only the source slots are used), std::malloc
+    uint32_t active[kGfSlots];    // a source was started in the slot and not switched off since
+    uint64_t posted[kGfSlots];    // the queue's head just after that start was posted
+    uint64_t burst_period[kGfSlots], burst_on[kGfSlots];
+};
+
+bool gf_bank_init(GfBank* b);
+void gf_bank_free(GfBank* b);
+// A new output stream or sample rate: every filter removed, the staging emptied.
+void gf_bank_reset(GfBank* b, double fs, uint32_t ramp);
+
+// Code 93: one section (b0, b1, b2, a1, a2) at `index` under load number `load`. Code 94: eight taps from `first`.
+// Each returns null, or the reason for result code 3.
+const char* gf_bank_load_section(GfBank* b, uint32_t f, int64_t index, int64_t load, const double* c);
+const char* gf_bank_load_taps(GfBank* b, uint32_t f, int64_t first, int64_t load, const double* t);
+// Code 95: the slot's filter from the staging area of `load`, with S sections of which P parallel and L taps, designed
+// for fs_designed; applied to a source playing in the slot (a wave or table built again on `staging` and posted as a
+// replacement, a streaming source given a new stream, a tone or DC moved by the render thread). `rebuild` false: the
+// filter is set but nothing is built again (an urgent stop is settling). Returns null, or the reason with *code 3 (or
+// 4: the output queue is full).
+const char* gf_bank_apply(GfBank* b, GenCommandQueue* q, Generator* staging, uint32_t f, double fs_designed,
+                          int64_t S, int64_t load, int64_t P, int64_t L, bool fra_runs, bool rebuild, int* code);
+// Code 96: the slot's filter removed, the same way.
+const char* gf_bank_off(GfBank* b, GenCommandQueue* q, Generator* staging, uint32_t f, bool fra_runs, bool rebuild,
+                        int* code);
+// Code 43's results[2]: bit f set while slot f has a filter.
+uint32_t gf_bank_bits(const GfBank* b);
+// A source just built for slot f (codes 40, 70, 73): attach the slot's filter (see gf_prepare).
+const char* gf_bank_prepare(const GfBank* b, uint32_t f, Source* s);
+// Bookkeeping of what plays: a source request posted for slot f (code 40), a burst set (code 42), a source switched
+// off (code 41, or its client stopped).
+void gf_bank_started(GfBank* b, uint32_t f, const SourceRequest* r, const GenCommandQueue* q);
+void gf_bank_burst(GfBank* b, uint32_t f, uint64_t period, uint64_t on);
+void gf_bank_stopped(GfBank* b, uint32_t f);

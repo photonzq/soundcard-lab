@@ -53,10 +53,11 @@ inline bool fra_active(const FraRun& run) {
 }
 
 // The command thread owns the worker's lifetime and publishes its results after joining. Stop and join before
-// closing either stream. The staging generator must be empty.
+// closing either stream. The staging generator must be empty. The excitation plays through the filter of the FRA's
+// slot in `filters` (gen_filter.h; null: none), which nothing divides out (interfaces.md, Section 25).
 const char* fra_start(FraRun& run, const FraSettings& cfg, Generator& staging, GenCommandQueue& queue,
                       StreamViews& input, StreamViews& output, const OutputCounters& counters, double limit,
-                      uint64_t search_frames);
+                      uint64_t search_frames, const GfBank* filters = nullptr);
 void fra_cancel(FraRun& run, GenCommandQueue* queue);
 const char* fra_start_external(FraRun& run, const FraSettings& cfg, StreamViews& input);
 void fra_poll(FraRun& run, GenCommandQueue* queue, void* results);
