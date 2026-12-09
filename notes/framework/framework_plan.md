@@ -4065,14 +4065,17 @@ because a loop gain is a ratio of voltages and the FS/FS ratio is off by
 $20 \log_{10}(K_\mathrm{response}/K_\mathrm{other})$ where the factors differ. Two more readers of the raw input
 take the equaliser: the gated response of the swept measurement's impulse, by the same ratio as the stepped sine's
 results, and the level sweep, whose blocks pass through the input's equaliser before they are measured. And two
-display conventions are left for the user, each built as its first case in Table 57.
+display conventions came up, in Table 57: the user decided the Meters page's peaks (a meter shows the rms, another the
+peak or the peak to peak, each in its own unit, rather than a peak in dB that needs a convention), and the Generator
+page's volts of non-sine waves are left for the user, built as the first case.
 
 *Table 57. Two display conventions of the units on the pages, with their cases.*
 
 | Convention | Cases | Consequence |
 |---|---|---|
-| A peak shown in dB on the Meters page | As the level of a sine with that peak, so 1 V peak reads $-3.01$ dBV (as built) | Agrees with the rms levels for a sine, as a peak programme meter is scaled |
-| | As $20 \log_{10} V_\mathrm{peak}$, so 1 V peak reads 0 dBV | Reads the peak voltage directly, 3.01 dB above a sine's rms level |
+| A peak on the Meters page in physical units | As its value in V or Pa; dB kept for the rms levels and in full scale. Decided | No convention to read: a peak reads as a voltage, as the peak to peak, the maximum and the minimum do |
+| | As the level of a sine with that peak, so 1 V peak reads $-3.01$ dBV (as first built) | Set aside: a peak in dBV needs the convention of a sine with that peak, which confused |
+| | As $20 \log_{10} V_\mathrm{peak}$, so 1 V peak reads 0 dBV | Set aside for the same reason: a dB value that is not an rms level |
 | The volts of a square, triangle, sawtooth or sequence on the Generator page | Their peak, $K a$ (as built) | Exact for any shape; their level in dB stays that of a sine with the same peak |
 | | Their rms, which depends on the shape: $K a$ for a square, $K a/\sqrt{3}$ for a triangle or a sawtooth | Comparable with a true-rms DMM's reading |
 

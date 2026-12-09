@@ -609,8 +609,11 @@ check("dBV: RMS level of channel 1, 20 log10(sqrt 2 x) + 20 log10(K / sqrt 2) = 
 check("dBV: its unit (1 = dBV)", unitOf(cRms) === "dBV" ? 1 : 0, 1, 0);
 check("dBV: LAF of channel 1, the engine's -7.5 dBFS plus 20 log10(K / sqrt 2) (dBV)",
       shown(cLaf), -7.5 + 20 * Math.log10(K1 / Math.SQRT2), 0.05);
-check("dBV: the peak level, 20 log10(peak) + 20 log10(K / sqrt 2), the level of the sine with that peak (dBV)",
-      shown(cPeak), 20 * Math.log10(0.5) + 20 * Math.log10(K1 / Math.SQRT2), 0.0005);
+check("dBV: a peak kept in dB is shown as its value, K times 0.5 FS, not as a level (V)",
+      unitOf(cPeak) === "V" ? shown(cPeak) : NaN, K1 * 0.5, 0.000005);
+check("dBV: the peak's unit list holds one entry, V (1 = yes)",
+      [...cPeak.querySelectorAll("select")].some(s => s.options.length === 1 && s.options[0].textContent === "V") ? 1 : 0,
+      1, 0);
 check("V: RMS of channel 1, K x_rms (Eq. 75) (V)", shown(cRmsV), K1 * xr, 0.000005);
 check("V: peak to peak, K times 0.999 FS (V)", shown(cPkpk), K1 * 0.999, 0.00005);
 check("V: the DC, K times 0.001 FS (V)", shown(cMean), K1 * 0.001, 0.000005);
