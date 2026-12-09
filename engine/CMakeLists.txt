@@ -67,6 +67,7 @@ add_library(engine_core STATIC
     src/lockin.cpp
     src/feedback.cpp
     src/meters.cpp
+    src/passthrough.cpp
     src/persistence.cpp
     src/input_filter.cpp)
 target_include_directories(engine_core PUBLIC src)

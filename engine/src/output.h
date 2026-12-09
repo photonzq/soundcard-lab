@@ -64,6 +64,10 @@ struct Output {
     // index of each block after the command queue; null when not used.
     struct Controller* feedback;
     const std::atomic<uint64_t>* stop_resumed;
+    // The pass-through (passthrough.h): fills the generator's pass block at each block, after the command queue and
+    // the controller and before gen_render; null when not used. The control outputs (SRC_CONTROL) take the newest
+    // value of the fast demodulators or the controller from `feedback` at the same point.
+    struct PassThrough* pass;
 };
 
 bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, uint32_t stream_id, uint32_t channels,

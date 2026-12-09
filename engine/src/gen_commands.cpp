@@ -390,6 +390,16 @@ bool gen_commands_build(Generator* st, const SourceRequest* r, uint32_t default_
         if (!level_ok) REFUSE("level must be 0 or more");
         n = gen_add_mls(st, mask, r->order, r->amplitude, 0, UINT64_MAX, ramp);
         break;
+    case SRK_PASS:  // the input channel and the gain limit are checked by the caller, which knows them
+        if (r->sub > PASS_RAW) REFUSE("ring must be 0 or 1");
+        if (!(std::isfinite(r->amplitude) && r->amplitude >= 0.0)) REFUSE("gain must be 0 or more");
+        n = gen_add_pass(st, mask, r->input, r->sub, r->amplitude, 0, UINT64_MAX, ramp);
+        break;
+    case SRK_CONTROL:  // the demodulator number is checked by the caller
+        if (r->sub > CQ_CONTROLLER) REFUSE("quantity out of range");
+        if (!(std::isfinite(r->amplitude) && std::isfinite(r->offset))) REFUSE("scale or offset not a number");
+        n = gen_add_control(st, mask, r->sub, r->input, r->amplitude, r->offset, 0, UINT64_MAX, ramp);
+        break;
     default:
         *why = "unknown source kind";
         return false;

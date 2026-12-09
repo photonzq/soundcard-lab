@@ -2084,12 +2084,12 @@ ingest, at a cost of a few microseconds per packet.
 
 **What is built.** The engine core's part is built and checked (`src/lockin.h`, `src/pll.h` and the live
 processor). With a generator reference through an offset of 123.25 frames, $X$ and $Y$ agree with the true component
-to $7 	imes 10^{-9}$ FS; an oscillator reference at the second harmonic gives the phase to $10^{-8}$ rad; for noise
+to $7 \times 10^{-9}$ FS; an oscillator reference at the second harmonic gives the phase to $10^{-8}$ rad; for noise
 alone the scatter of $X$ is 0.976 of Eq. (28); the synchronous mean leaves no ripple at $2f_r$ for $f_r = 10$ Hz,
 where two poles of 0.1 s leave $-44.0$ dB, as Eq. (29) says; the difference input removes a common hum to
-$2 	imes 10^{-10}$ FS; a ratio stays within $5 	imes 10^{-8}$ while both channels drift by 30 %; and a PLL locks to
+$2 \times 10^{-10}$ FS; a ratio stays within $5 \times 10^{-8}$ while both channels drift by 30 %; and a PLL locks to
 a reference 50 ppm above 1 kHz, reads its frequency within $10^{-6}$ Hz and lets a demodulator on it measure a phase
-within $2 	imes 10^{-6}$ rad. In live processing a 1 kHz tone gives 100 outputs per second in the lock-in stream with
+within $2 \times 10^{-6}$ rad. In live processing a 1 kHz tone gives 100 outputs per second in the lock-in stream with
 the expected $X$, $Y$ and phase, and the snapshot carries them. The commands of the engine executable and the front
 end's panel are still to do.
 

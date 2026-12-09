@@ -2,6 +2,7 @@
 
 #include "feedback.h"
 #include "gen_commands.h"
+#include "passthrough.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -24,6 +25,7 @@ bool output_init(Output* o, Ring* ring, BlockRing* blocks, EventRing* events, ui
     o->session = 0;
     o->commands = nullptr;
     o->stop_requested = o->stop_resumed = nullptr;
+    o->pass = nullptr;
     std::atomic<uint64_t>* all[] = {&o->counters.packets, &o->counters.frames, &o->counters.underruns,
                                     &o->counters.skipped_frames, &o->counters.clipped_samples};
     for (std::atomic<uint64_t>* a : all) a->store(0, std::memory_order_relaxed);
@@ -39,7 +41,48 @@ void output_free(Output* o) {
     o->scratch = nullptr;
 }
 
-void output_new_session(Output* o) { ++o->session; }
+void output_new_session(Output* o) {
+    ++o->session;
+    if (o->pass != nullptr) pass_render_restart(o->pass);  // the output's indices start again: measure again
+}
+
+// The control outputs (SRC_CONTROL, generator.h): each takes the newest value of its fast demodulator or of the
+// controller at this block; a value that is not valid keeps the last one. Until a first value comes, a control output
+// plays nothing.
+static void control_block(Output* o) {
+    Generator* g = o->gen;
+    const Controller* c = o->feedback;
+    for (uint32_t i = 0; i < g->n_sources; ++i) {
+        Source* s = &g->src[i];
+        if (s->kind != SRC_CONTROL) continue;
+        double x = 0.0;
+        bool ok = false;
+        if (c != nullptr && s->ctl_quantity == CQ_CONTROLLER) {
+            ok = c->cfg.on && c->started;
+            x = c->u;
+        } else if (c != nullptr && c->fast != nullptr && s->ctl_demod < kFastDemods) {
+            FastOut f;
+            if (fast_latest(c->fast, s->ctl_demod, &f) && f.valid) {
+                ok = true;
+                switch (s->ctl_quantity) {
+                case CQ_X: x = f.x; break;
+                case CQ_Y: x = f.y; break;
+                case CQ_R: x = std::hypot(f.x, f.y); break;
+                default: x = std::atan2(f.y, f.x); break;
+                }
+            }
+        }
+        s->ctl_held = ok ? 0u : 1u;
+        if (!s->ctl_have) {
+            if (!ok) continue;
+            s->ctl_from = s->ctl_to = x;
+            s->ctl_have = 1;
+            continue;
+        }
+        s->ctl_from = s->ctl_to;
+        if (ok) s->ctl_to = x;
+    }
+}
 
 static void bump(std::atomic<uint64_t>* a, uint64_t n = 1) {
     a->store(a->load(std::memory_order_relaxed) + n, std::memory_order_relaxed);  // one writer
@@ -64,6 +107,8 @@ const float* output_render(Output* o, uint32_t frames, uint64_t play_position, u
     const uint64_t n0 = ring_write_count(o->ring);
     if (o->commands != nullptr) gen_commands_apply(o->commands, o->gen, n0);
     if (o->feedback != nullptr) ctl_render(o->feedback, o->gen, n0, frames);
+    if (o->pass != nullptr) pass_block(o->pass, o->gen, n0, frames, o->events, o->stream_id, o->session, qpc_100ns);
+    control_block(o);
     const auto stopped = [&]() {
         if (!o->stop_requested || !o->commands) return false;
         const uint64_t generation = o->stop_requested->load(std::memory_order_acquire);

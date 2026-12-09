@@ -63,6 +63,9 @@ enum SourceRequestKind : uint32_t {
     SRK_PERIODIC_NOISE = 8,
     SRK_MULTITONE = 9,
     SRK_MLS = 10,
+    SRK_PASS = 11,     // the pass-through (passthrough.h): sub = PassRing, input = the input channel, amplitude = gain
+    SRK_CONTROL = 12,  // a control output: sub = ControlQuantity, input = the fast demodulator, amplitude = the scale
+                       // (FS per unit), offset (FS)
 };
 
 struct SourceRequest {
@@ -82,6 +85,8 @@ struct SourceRequest {
     double fade_s;          // sweep: fades at its ends; the other kinds: the ramp (0: the queue's ramp; < 0: none)
     double period_s;        // sweep: repeat period (0: once)
     double phase_rad;       // wave: starting phase
+    uint32_t input;         // pass-through: input channel; control output: fast demodulator
+    double offset;          // control output: FS added after the scale
     double tone_freq[4];    // multitone
     double tone_amp[4];     // multitone: peak amplitudes
 };

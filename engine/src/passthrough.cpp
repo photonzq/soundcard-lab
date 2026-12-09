@@ -1,0 +1,343 @@
+#include "passthrough.h"
+
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <thread>
+
+static const double kPiP = 3.14159265358979323846;
+static const uint64_t kFar = UINT64_MAX / 4;  // "no missing frame within the window"
+
+// ---- the input --------------------------------------------------------------------------------------------------------
+
+PassInput* pass_input_make(StreamViews* raw, StreamViews* filtered, uint32_t channels, uint32_t sample_rate,
+                           uint64_t cap_frames) {
+    if (raw == nullptr || channels == 0 || cap_frames == 0) return nullptr;
+    PassInput* in = static_cast<PassInput*>(std::calloc(1, sizeof(PassInput)));
+    if (in == nullptr) return nullptr;
+    in->rings[PASS_FILTERED] = filtered;
+    in->rings[PASS_RAW] = raw;
+    in->channels = channels;
+    in->sample_rate = sample_rate;
+    in->largest_write = raw->hdr->largest_write_frames;
+    in->cap = cap_frames;
+    in->recs_cap = raw->blocks.capacity;
+    bool ok = true;
+    for (int r = 0; r < 2; ++r) {
+        in->data[r] = static_cast<float*>(std::calloc(static_cast<size_t>(cap_frames) * channels, sizeof(float)));
+        in->gate[r] = static_cast<float*>(std::calloc(static_cast<size_t>(cap_frames), sizeof(float)));
+        in->status[r] = static_cast<uint8_t*>(std::calloc(static_cast<size_t>(cap_frames), 1));
+        ok = ok && in->data[r] && in->gate[r] && in->status[r];
+    }
+    in->recs = static_cast<BlockRecord*>(std::calloc(static_cast<size_t>(in->recs_cap), sizeof(BlockRecord)));
+    if (!ok || in->recs == nullptr) {
+        pass_input_free(in);
+        return nullptr;
+    }
+    return in;
+}
+
+void pass_input_free(PassInput* in) {
+    if (in == nullptr) return;
+    for (int r = 0; r < 2; ++r) {
+        std::free(in->data[r]);
+        std::free(in->gate[r]);
+        std::free(in->status[r]);
+    }
+    std::free(in->recs);
+    std::free(in);
+}
+
+// ---- set-up and hand-over -------------------------------------------------------------------------------------------
+
+void pass_init(PassThrough* p) {
+    p->input.store(nullptr, std::memory_order_relaxed);
+    p->epoch.store(0, std::memory_order_relaxed);
+    p->pending = PassConfig{0.002, 0.0, 0.0, 240};
+    p->cfg_seq.store(0, std::memory_order_relaxed);
+    p->cfg_seen = 0;
+    p->cfg = p->pending;
+    p->seen_input = nullptr;
+    p->state = PASS_OFF;
+    p->L = p->least = 0;
+    p->measure_end = 0;
+    p->since_bad[0] = p->since_bad[1] = 0;
+    p->in_missing_run = false;
+    p->have_headroom0 = p->drift_reported = false;
+    p->headroom0 = p->headroom_min = 0;
+    p->missing = 0;
+    p->st_seq.store(0, std::memory_order_relaxed);
+    std::memset(&p->st, 0, sizeof(p->st));
+}
+
+void pass_configure(PassThrough* p, const PassConfig* c) {
+    const uint64_t s = p->cfg_seq.load(std::memory_order_relaxed);
+    p->cfg_seq.store(s + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    p->pending = *c;
+    p->cfg_seq.store(s + 2, std::memory_order_release);
+}
+
+bool pass_swap_input(PassThrough* p, PassInput* in, bool render_running, uint32_t wait_ms, PassInput** old) {
+    const uint64_t e0 = p->epoch.load(std::memory_order_acquire);
+    *old = p->input.exchange(in, std::memory_order_acq_rel);
+    if (!render_running || *old == nullptr) return true;
+    // A block that began before the exchange may still use the old input: wait until a block has ended since one
+    // began after it, i.e. until the epoch has moved by two.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+    while (p->epoch.load(std::memory_order_acquire) < e0 + 2) {
+        if (std::chrono::steady_clock::now() > deadline) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+}
+
+void pass_render_restart(PassThrough* p) {
+    p->seen_input = nullptr;  // the next block starts again as for a new input
+}
+
+bool pass_status(const PassThrough* p, PassStatus* out) {
+    for (int tries = 0; tries < 1000; ++tries) {
+        const uint64_t s1 = p->st_seq.load(std::memory_order_acquire);
+        if (s1 & 1) continue;
+        PassStatus copy = p->st;
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (p->st_seq.load(std::memory_order_relaxed) != s1) continue;
+        *out = copy;
+        return true;
+    }
+    return false;
+}
+
+double pass_ramp_weight(uint64_t d, uint32_t R) {
+    if (R == 0 || d >= R) return 1.0;
+    return 0.5 - 0.5 * std::cos(kPiP * (static_cast<double>(d) + 0.5) / R);
+}
+
+// ---- render thread ----------------------------------------------------------------------------------------------------
+
+static void take_config(PassThrough* p, bool* changed) {
+    const uint64_t s1 = p->cfg_seq.load(std::memory_order_acquire);
+    if (s1 == p->cfg_seen || (s1 & 1)) return;
+    PassConfig c = p->pending;
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if (p->cfg_seq.load(std::memory_order_relaxed) != s1) return;  // being written: take it at the next block
+    p->cfg = c;
+    p->cfg_seen = s1;
+    *changed = true;
+}
+
+static void publish(PassThrough* p, uint64_t n0, int64_t headroom) {
+    const uint64_t s = p->st_seq.load(std::memory_order_relaxed);
+    p->st_seq.store(s + 1, std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    p->st.state = p->state;
+    p->st.L = p->L;
+    p->st.least = p->least;
+    p->st.missing = p->missing;
+    p->st.headroom = headroom;
+    p->st.headroom_min = p->headroom_min;
+    p->st.drift = p->have_headroom0 ? headroom - p->headroom0 : 0;
+    p->st.index = n0;
+    p->st_seq.store(s + 2, std::memory_order_release);
+}
+
+static void end_block(PassThrough* p, uint64_t n0, int64_t headroom) {
+    publish(p, n0, headroom);
+    p->epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+
+// Read `want` frames of ring view v from index `from` (which may be negative) into in->data[r], and classify each.
+static void read_ring(PassInput* in, int r, const StreamViews* v, int64_t from, uint64_t want, uint32_t frames) {
+    const uint32_t C = in->channels;
+    float* data = in->data[r];
+    uint8_t* st = in->status[r];
+    std::memset(st, 0, static_cast<size_t>(want));
+    // input index x sits at buffer position x - from; indices below 0 do not exist (missing)
+    const int64_t end = from + static_cast<int64_t>(want);
+    if (end <= 0) return;
+    const int64_t s = from < 0 ? 0 : from;
+    const uint64_t off = static_cast<uint64_t>(s - from);
+    LossyCopy c = ring_copy_lossy(&v->ring, static_cast<uint64_t>(s), static_cast<uint64_t>(end - s), in->largest_write,
+                                  data + off * C);
+    // ring_copy_lossy puts the first valid frame at its out[0]: move it to its own place (frames before it were
+    // overwritten and stay missing)
+    const uint64_t at = static_cast<uint64_t>(static_cast<int64_t>(c.first_index) - from);
+    if (c.frames > 0 && at != off)
+        std::memmove(data + at * C, data + off * C, static_cast<size_t>(c.frames) * C * sizeof(float));
+    for (uint64_t k = at; k < at + c.frames && k < want; ++k) st[k] = 1;
+    // frames not written yet: missing within the block, not known yet within the lookahead
+    for (uint64_t k = 0; k < want; ++k)
+        if (from + static_cast<int64_t>(k) >= static_cast<int64_t>(c.write_count)) st[k] = k < frames ? 0 : 2;
+    // gaps, silent records and breaks from the block records
+    bool complete = false;
+    const uint64_t n = blocks_copy_since(&v->blocks, s, in->recs, in->recs_cap, &complete);
+    for (uint64_t j = 0; j < n; ++j) {
+        const BlockRecord* b = &in->recs[j];
+        if ((b->flags & kBreakFlags) == 0) continue;
+        const int64_t a = static_cast<int64_t>(b->first_index) - from;
+        if (b->flags & (BLK_GAP | BLK_SILENT)) {
+            const int64_t e = a + static_cast<int64_t>(b->frames);
+            for (int64_t k = a < 0 ? 0 : a; k < e && k < static_cast<int64_t>(want); ++k) st[k] = 0;
+        } else if (a >= 0 && a < static_cast<int64_t>(want)) {
+            st[a] = 0;  // a break: its first frame is cut, so that the data on either side ramp
+        }
+    }
+}
+
+// The gate of ring r from its status: 0 on missing frames, ramps of R frames before (as far as seen) and after them.
+static void make_gate(PassThrough* p, PassInput* in, int r, uint64_t want, uint32_t frames, uint32_t R) {
+    const uint8_t* st = in->status[r];
+    float* gate = in->gate[r];
+    // good frames after k before the next missing one within the window (kFar if none)
+    uint64_t ahead = kFar;
+    for (uint64_t k = want; k-- > 0;) {
+        if (st[k] == 0) {
+            ahead = 0;  // for k - 1: no good frame between it and this missing one
+            continue;
+        }
+        if (k < frames) gate[k] = static_cast<float>(pass_ramp_weight(ahead, R));
+        ahead = ahead >= kFar ? kFar : ahead + 1;
+    }
+    uint64_t b = p->since_bad[r];
+    for (uint32_t k = 0; k < frames; ++k) {
+        if (st[k] == 0) {
+            gate[k] = 0.0f;
+            b = 0;
+            continue;
+        }
+        gate[k] = static_cast<float>(gate[k] * pass_ramp_weight(b, R));
+        b = b >= kFar ? kFar : b + 1;
+    }
+    p->since_bad[r] = b;
+}
+
+void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, EventRing* events, uint32_t stream_id,
+                uint32_t session, uint64_t qpc_100ns) {
+    g->pass = PassBlock{{nullptr, nullptr}, {nullptr, nullptr}, 0, 0};
+    bool changed = false;
+    take_config(p, &changed);
+    PassInput* in = p->input.load(std::memory_order_acquire);
+    if (in != p->seen_input) {
+        p->seen_input = in;
+        changed = true;
+    }
+    if (changed) {  // a new input or new settings: measure again
+        p->state = PASS_OFF;
+        p->L = p->least = 0;
+        p->since_bad[0] = p->since_bad[1] = 0;
+        p->in_missing_run = false;
+        p->have_headroom0 = p->drift_reported = false;
+        p->missing = 0;
+    }
+    bool uses[2] = {false, false};
+    for (uint32_t i = 0; i < g->n_sources; ++i)
+        if (g->src[i].kind == SRC_PASS && g->src[i].pass_ring <= PASS_RAW) uses[g->src[i].pass_ring] = true;
+    if (!uses[0] && !uses[1]) {  // nothing to play: keep the offset for the next source
+        if (p->state != PASS_PLAYING) p->state = PASS_OFF;
+        end_block(p, n0, 0);
+        return;
+    }
+    if (in == nullptr) {
+        p->state = PASS_NO_INPUT;
+        end_block(p, n0, 0);
+        return;
+    }
+    if (in->sample_rate != g->sample_rate) {
+        p->state = PASS_RATE_DIFFERS;
+        end_block(p, n0, 0);
+        return;
+    }
+    const double fs = g->sample_rate;
+    const uint64_t w = in->rings[PASS_RAW]->ring.counts->write_count.load(std::memory_order_acquire);
+    const int64_t need = static_cast<int64_t>(n0 + frames) - static_cast<int64_t>(w);  // L must be at least this
+    const int64_t m = static_cast<int64_t>(std::llround(p->cfg.margin_s * fs));
+    if (p->state != PASS_MEASURING && p->state != PASS_PLAYING && p->state != PASS_REFUSED) {
+        p->state = PASS_MEASURING;
+        p->least = need;
+        p->measure_end = n0 + static_cast<uint64_t>(std::llround(kPassMeasureSeconds * fs));
+    }
+    if (p->state == PASS_MEASURING) {
+        if (need > p->least) p->least = need;
+        if (n0 + frames >= p->measure_end) {
+            if (p->cfg.latency_s > 0.0) {
+                const int64_t Lf = static_cast<int64_t>(std::llround(p->cfg.latency_s * fs - p->cfg.delta));
+                if (Lf < p->least + m) {
+                    p->state = PASS_REFUSED;
+                    p->L = Lf;
+                } else {
+                    p->state = PASS_PLAYING;
+                    p->L = Lf;
+                }
+            } else {
+                p->state = PASS_PLAYING;
+                p->L = p->least + m;
+            }
+            event_write(events, stream_id, EV_PASS_OFFSET, n0, qpc_100ns, session, static_cast<uint64_t>(p->L),
+                        static_cast<uint64_t>(p->least), p->state == PASS_REFUSED ? "refused" : "playing");
+            p->since_bad[0] = p->since_bad[1] = 0;  // ramp in
+            p->headroom_min = INT64_MAX;
+        }
+    }
+    if (p->state != PASS_PLAYING) {
+        end_block(p, n0, 0);
+        return;
+    }
+    const int64_t headroom = static_cast<int64_t>(w) + p->L - static_cast<int64_t>(n0 + frames);
+    if (!p->have_headroom0) {
+        p->have_headroom0 = true;
+        p->headroom0 = headroom;
+    }
+    if (headroom < p->headroom_min) p->headroom_min = headroom;
+    const int64_t drift = headroom - p->headroom0;
+    if (!p->drift_reported && (drift > (m > 0 ? m : 1) || drift < -(m > 0 ? m : 1))) {
+        p->drift_reported = true;
+        event_write(events, stream_id, EV_PASS_DRIFT, n0, qpc_100ns, session, static_cast<uint64_t>(drift),
+                    static_cast<uint64_t>(p->L), "drift");
+    }
+    // the ramps at missing frames, and the lookahead that shows missing frames before they are played
+    uint32_t R = static_cast<uint32_t>(m > 0 ? m : 1);
+    if (p->cfg.ramp_max > 0 && R > p->cfg.ramp_max) R = p->cfg.ramp_max;
+    uint64_t want = static_cast<uint64_t>(frames) + R;
+    if (want > in->cap) want = in->cap;
+    const uint32_t f = frames < want ? frames : static_cast<uint32_t>(want);
+    const int64_t from = static_cast<int64_t>(n0) - p->L;
+    for (int r = 0; r < 2; ++r) {
+        if (!uses[r]) continue;
+        const StreamViews* v = in->rings[r] != nullptr ? in->rings[r] : in->rings[PASS_RAW];
+        read_ring(in, r, v, from, want, f);
+        for (uint64_t k = f; k < frames && k < want; ++k) in->status[r][k] = 0;
+        make_gate(p, in, r, want, f, R);
+        g->pass.data[r] = in->data[r];
+        g->pass.gate[r] = in->gate[r];
+    }
+    g->pass.channels = in->channels;
+    g->pass.frames = f;  // frames beyond the buffer (a block longer than it) play silence
+    // missing frames: counted once per frame, an event at the start of each run
+    uint64_t run_start = 0, run_len = 0;
+    auto flush = [&]() {
+        if (run_len == 0) return;
+        if (!p->in_missing_run || run_start > 0)
+            event_write(events, stream_id, EV_PASS_MISSING, n0 + run_start, qpc_100ns, session, run_len,
+                        static_cast<uint64_t>(from) + run_start, nullptr);
+        p->missing += run_len;
+        run_len = 0;
+    };
+    bool last_bad = false;
+    for (uint32_t k = 0; k < frames; ++k) {
+        bool bad = k >= f;
+        for (int r = 0; r < 2 && !bad; ++r) bad = uses[r] && in->status[r][k] == 0;
+        if (bad) {
+            if (run_len == 0) run_start = k;
+            ++run_len;
+        } else if (run_len > 0) {
+            flush();
+            p->in_missing_run = false;
+        }
+        last_bad = bad;
+    }
+    flush();
+    p->in_missing_run = last_bad;
+    end_block(p, n0, headroom);
+}
