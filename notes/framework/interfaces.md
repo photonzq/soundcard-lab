@@ -709,6 +709,58 @@ which follow the loop and start again when it is set (code 54); and the fast dem
 keep no statistics (the controller's integral starts again with each `ctl_set`). The gateway's own count of frames it
 missed is not the engine's and is not covered here.
 
+### 8.5 The FRA and the lock-in beside the generator's sources (proposed)
+
+A measurement should not need the whole output: a frequency response measured on output 1 can leave output 2 free for
+a tone or a noise source, and a lock-in's reference can play on one output while a source plays on another. This
+section states what the engine allows today, what would have to change for the generator page to show the
+frequency-response excitation and the lock-in's oscillators as rows beside the tone and the sources, wired to the
+outputs like them, and the decisions that remain open.
+
+**What the engine already does.** Every signal the engine plays is one source of the same generator
+(`engine/src/generator.cpp`): each source has a channel mask, and the render thread adds each source into the channels
+of its mask (`add_to_channels`) before the level limit. The FRA's excitation is such a source, in a slot of its own,
+`kFraSourceSlot` (number 8, after the user's sources 0 to 7; `engine/src/gen_commands.h`), with the mask of the
+FRA's output channel; nothing in the generator mutes the other sources while it plays. The lock-in plays nothing of
+its own: a demodulator's reference is a generator tone (`REF_GENERATOR`), an internal oscillator (`REF_OSCILLATOR`,
+not played) or a PLL that follows an input (`REF_PLL`), and its controllers act on a generator tone.
+
+**What stops them playing together** is a rule of the engine executable, not of the generator
+(`engine/apps/engine_main.cpp`):
+
+1. `FRA_START` and `FRA_SWEEP_START` are refused while any tone or source plays ("stop tones and sources first").
+2. `TONE_SET` and `SOURCE_SET` are refused while a sweep runs ("the FRA sweep is using output").
+3. A running FRA fails when the output stream's count of samples held at the level limit changes at all
+   (`fra_run.cpp`: `counters.clipped_samples` against the value at its start), and that count is the stream's, not
+   the channel's: a source clipping on another output would fail the measurement.
+
+**What would change.**
+
+1. *Engine.* Rules 1 and 2 give way to a warning: the command is done, and its reply (and a result flag) says when
+   another signal plays on the FRA's own output channel, which the response then contains. The FRA judges clipping by
+   its own channel: either a count of held samples per output channel in the output's counters (a layout change of
+   the stream status), or a look at its channel's samples in the output ring, which the FRA already reads, for values
+   at the limit (no layout change). Underruns stay a failure of the run, since they break every channel.
+2. *Gateway.* The state carries the FRA's excitation as a row: its output channel, whether it plays, its level. The
+   output channel becomes one shared setting, set from the FRA page's Output list or from the diagram, so both agree.
+   The lock-in's oscillator rows map to generator tones 2 to 4 (tone 1 is the gateway's tone): wiring an oscillator to
+   an output starts that tone at the oscillator's frequency and switches the demodulators that used the oscillator to
+   the tone (`REF_GENERATOR`), whose phase the lock-in already reads from the generator.
+3. *Generator page.* Below the tone and the eight sources, a row "FRA excitation" (On follows the measurement; its
+   settings stay on the FRA page) and rows "Lock-in oscillator 1" and up, with the same crossing boxes. A crossing
+   that puts a second signal on the FRA's channel is allowed and marked with a warning on the row and the bus; the
+   preview and the sum block already show the channel's total.
+
+**Limits that stay.** A signal on another output can still reach the response input through the room (speakers to a
+microphone) or through crosstalk, which no rule in the engine can see; the FRA's coherence (two-channel runs) shows
+it, a single-channel run does not. The level limit applies to each channel's sum, so signals sharing the FRA's
+channel leave the excitation less room before clipping. A PLL-following output (a tone that tracks a PLL's frequency)
+would be new in the render thread and is not part of this proposal.
+
+**Open decisions (the user's).** Whether the FRA row may drive several outputs at once (its excitation on a mask
+rather than one channel); which lock-in outputs the diagram offers (the oscillators as tones, as above, or also the
+controllers' tones); whether the warning on a shared channel should also hold the measurement until confirmed.
+
 ## 9. Colours and fonts of the page
 
 The page uses the light theme of Windows 11 apps and the user's own Windows accent, with no colour of its own. Every
