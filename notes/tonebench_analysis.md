@@ -195,9 +195,10 @@ Our engine evaluates the trigger over all the data, in time order, and the page 
 gateway forwards at the display rate as a minimum-maximum pair per pixel column when the record holds more than two
 samples per pixel (`framework/interfaces.md`, the `scope` message). Building the display in the page would therefore
 give the arrangement of Figure 2, with the same limit. The engine is the better place, and the suggestion is now built
-there (`framework/interfaces.md`, Section 24): the scope keeps every accepted trigger in a queue until its
-post-trigger frames have arrived, takes records that do not overlap (each must start at or after the end of the one
-before, the rule assumed in Eq. 4's example), adds each record to a hit buffer per channel, and publishes a snapshot of
+there (`framework/interfaces.md`, Section 24): while the persistence is on, the scope keeps every accepted trigger
+in a queue until its post-trigger frames have arrived, takes records that do not overlap (each must start at or after
+the end of the one before, the rule assumed in Eq. 4's example; with the persistence off it takes one trigger at a
+time, as before), adds each record to a hit buffer per channel, and publishes a snapshot of
 the buffer at the display rate, which the gateway forwards as an image and the page paints in the channel's colour or
 with the spectrogram's colour maps (Figure 3). The page then only paints, and the counting no longer depends on how
 fast the page updates: with the generator trigger on a 1 kHz tone and records of 2 ms, the engine counted 498.5

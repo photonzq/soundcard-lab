@@ -563,9 +563,11 @@ static void check_trigger() {
     check("generator trigger: triggers in 480 frames of a 1 kHz tone", k, 10, 0);
     check("generator trigger: at n_out + Delta (largest error, frames)", worst, 0.0, 1e-6);
 
-    // Scope modes on the clean sine, fed in blocks of 480 frames: normal mode takes a trace at every trigger whose trace
-    // does not overlap the one before (holdoff 0; a span of two periods takes every other trigger); auto mode without
-    // a trigger in sight (level above the signal) gives untriggered traces.
+    // Scope modes on the clean sine, fed in blocks of 480 frames. Normal mode with one trigger at a time (the
+    // persistence off) takes the first trigger of a block and passes over the others that come while it waits, one
+    // trace per block; with every trace (the persistence on) it takes every trigger whose trace does not overlap the one
+    // before (holdoff 0; a span of two periods takes every other trigger). Auto mode without a trigger in sight (level
+    // above the signal) gives untriggered traces.
     ScopeConfig sc;
     std::memset(&sc, 0, sizeof(sc));
     sc.trigger.type = TRIG_EDGE;
@@ -576,7 +578,7 @@ static void check_trigger() {
     sc.pre_frames = 24;
     sc.holdoff = 0;
     sc.auto_timeout = 4800;
-    int counts[3] = {0, 0, 0};
+    int counts[4] = {0, 0, 0, 0};  // normal one at a time, single, auto, normal every trace
     double worst_x0 = 0.0;
     // The reference for normal mode: the rule of interfaces.md, Section 24.1, applied to the detector's own trigger
     // times. A trigger is accepted when its trace starts at or after the end of the trace accepted before it; it
@@ -596,11 +598,12 @@ static void check_trigger() {
             if (start + sc.span <= n) ++by_rule;
         }
     }
-    for (int mode = 0; mode < 3; ++mode) {
+    for (int mode = 0; mode < 4; ++mode) {
         ScopeState s;
-        sc.mode = mode == 0 ? TRIG_NORMAL : (mode == 1 ? TRIG_SINGLE : TRIG_AUTO);
+        sc.mode = mode == 1 ? TRIG_SINGLE : (mode == 2 ? TRIG_AUTO : TRIG_NORMAL);
         sc.trigger.level = mode == 2 ? 0.9 : 0.0;  // auto: the level is never reached
         scope_init(&s, &sc);
+        scope_every_trace(&s, mode == 3);
         for (uint32_t b = 0; b < n; b += 480) {
             ScopeTrace tr;
             uint64_t end = b + 480;
@@ -616,9 +619,11 @@ static void check_trigger() {
             }
         }
     }
-    std::printf("  (traces in 1 s: normal %d, single %d, auto without triggers %d)\n", counts[0], counts[1], counts[2]);
-    check("scope, normal mode: a trace at every trigger whose trace does not overlap the one before", counts[0], by_rule,
-          0);
+    std::printf("  (traces in 1 s: normal %d one trigger at a time and %d every trace, single %d, auto without triggers "
+                "%d)\n", counts[0], counts[3], counts[1], counts[2]);
+    check("scope, normal mode, one trigger at a time: one trace per block of 480 frames, here 100", counts[0], 100, 0);
+    check("scope, normal mode, every trace: a trace at every trigger whose trace does not overlap the one before",
+          counts[3], by_rule, 0);
     check("scope, single mode: one trace", counts[1], 1, 0);
     check("scope, auto mode without triggers: one trace per auto time-out of 4800 frames", counts[2], 10, 0);
     check("scope: trigger lies pre_frames after the trace's start (largest excess, frames)", worst_x0, 0.0, 1e-9);
@@ -647,9 +652,10 @@ static uint32_t traces_in_one_piece(ScopeState* s, const float* x, uint32_t n, d
 
 static void check_persistence() {
     std::printf("scope persistence: every trace, and the picture of them\n");
-    // Every trigger in a piece becomes a trace, however many there are: 1 s of a 1 kHz sine fed as one piece has its
-    // rising zero crossings at 48 m frames, m = 1 .. 999; with a span of 24 frames (half a period) no two traces
-    // overlap, so all 999 are taken, although the detector reports 64 triggers per scan.
+    // With every trace (the persistence on), every trigger in a piece becomes a trace, however many there are: 1 s of a
+    // 1 kHz sine fed as one piece has its rising zero crossings at 48 m frames, m = 1 .. 999; with a span of 24 frames
+    // (half a period) no two traces overlap, so all 999 are taken, although the detector reports 64 triggers per scan.
+    // With one trigger at a time the first is taken and the others in the piece are passed over.
     const uint32_t n = kFs;
     std::vector<float> sine(n);
     for (uint32_t i = 0; i < n; ++i) sine[i] = static_cast<float>(0.5 * std::sin(2.0 * kPiD * 1000.0 * i / kFs));
@@ -665,6 +671,10 @@ static void check_persistence() {
     ScopeState s;
     scope_init(&s, &sc);
     double worst = 0.0;
+    check("one trigger at a time: one trace from one piece of 1 s", traces_in_one_piece(&s, sine.data(), n, &worst), 1,
+          0);
+    scope_init(&s, &sc);
+    scope_every_trace(&s, true);
     check("one piece of 1 s with 999 rising edges: every edge gives a trace", traces_in_one_piece(&s, sine.data(), n, &worst),
           999, 0);
     check("each trace's trigger at its crossing (largest distance from 48 m, frames)", worst, 0.0, 1e-3);
@@ -676,6 +686,7 @@ static void check_persistence() {
     sc.trigger.ref_step = nco_step(1000.0, kFs);
     sc.trigger.ref_delta = 0.25;
     scope_init(&s, &sc);
+    scope_every_trace(&s, true);
     check("generator trigger, one piece of 1 s: every trigger gives a trace",
           traces_in_one_piece(&s, nullptr, n, &worst), 999, 0);
     check("generator trigger: at 48 m + 0.25 (largest distance from 48 m, frames)", worst, 0.25, 1e-6);

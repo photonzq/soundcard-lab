@@ -90,17 +90,21 @@ struct ScopeTrace {
     uint64_t number;       // traces taken since the scope was set up
 };
 
-// Triggered traces do not overlap: a trigger is accepted only if its trace starts at or after the end of the trace of
-// the trigger accepted before it, and outside the holdoff, so that every frame belongs to at most one trace and the
-// scope's persistence (persistence.h) counts each event once. Accepted triggers wait in a queue for their
-// post-trigger frames; scope_feed returns them one per call in time order, so a caller that wants every trace calls it
-// again until it returns false (notes/framework/interfaces.md, Section 24.1).
+// Which triggers become traces depends on every_trace (notes/framework/interfaces.md, Section 24.1). With every_trace
+// (the persistence on), a trigger is accepted when it lies outside the holdoff and its trace starts at or after the end
+// of the trace of the trigger accepted before it: traces do not overlap, every frame belongs to at most one trace, and
+// the persistence (persistence.h) counts each event once; accepted triggers wait in a queue for their post-trigger
+// frames, and scope_feed returns them one per call in time order, so a caller that wants every trace calls it again
+// until it returns false. Without it (the default, for a scope that shows the newest trace), one trigger waits at a
+// time: the triggers that come while it waits are passed over, and the frames after its trace has been taken decide
+// the next one, so a trace may start inside the one before it.
 constexpr uint32_t kScopeQueue = 1024;
 
 struct ScopeState {
     ScopeConfig cfg;
     TriggerDetector det;
     bool stopped;               // TRIG_SINGLE after accepting its trigger
+    bool every_trace;           // queue every non-overlapping trigger (the persistence) rather than one at a time
     double queue[kScopeQueue];  // accepted trigger times waiting for their post-trigger frames, oldest first
     uint32_t q_head, q_count;
     double last_accepted;       // trigger time of the last trigger accepted (holdoff), or -1
@@ -114,6 +118,8 @@ struct ScopeState {
 void scope_init(ScopeState* s, const ScopeConfig* cfg);
 // Arm again: TRIG_SINGLE takes its next trace; any queued trigger is dropped.
 void scope_arm(ScopeState* s);
+// Every non-overlapping trigger (true, for the persistence) or one trigger at a time (false, as scope_init sets it).
+void scope_every_trace(ScopeState* s, bool every);
 // Feed new frames of the trigger channel (x[i * stride], frames first .. first + n - 1); `follows` is false when they
 // do not follow on from the frames fed before. Then, given that the stream now holds frames up to newest - 1, decide
 // whether a trace is ready; if so fill *out and return true. Call often (each block or display update); at most one

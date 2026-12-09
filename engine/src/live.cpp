@@ -89,6 +89,7 @@ bool live_set_scope(Live* L, const LiveScopeSettings* s) {
     const bool same_axis = L->scope_on && L->scope.cfg.span == s->scope.span && L->scope.cfg.pre_frames == pre;
     L->scope_set = *s;
     scope_init(&L->scope, &s->scope);
+    scope_every_trace(&L->scope, L->persist_on);  // every trace for the persistence, else one trigger at a time
     L->scope_on = true;
     if (L->persist_on && !same_axis) {
         persist_clear(&L->persist);
@@ -116,12 +117,14 @@ bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double 
         persist_free(&L->persist);  // the buffers (up to 80 MB) go when the persistence is off
         L->persist.generation = generation + 1;
         L->persist_on = false;
+        scope_every_trace(&L->scope, false);  // one trigger at a time again: traces may overlap
         L->persist_tag = tag;
         return true;
     }
     if (!(rate_hz >= 0.5 && rate_hz <= 100.0)) return false;
     if (!persist_set(&L->persist, cfg, L->channels)) return false;
     L->persist_on = true;
+    scope_every_trace(&L->scope, true);  // every trigger whose trace does not overlap the one before
     L->persist_every = static_cast<uint64_t>(L->fs / rate_hz);
     if (L->persist_every == 0) L->persist_every = 1;
     L->persist_due = true;

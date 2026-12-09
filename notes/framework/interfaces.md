@@ -2873,19 +2873,26 @@ discussion is in `../tonebench_analysis.md`, Section 3. Built: `engine/src/persi
 trigger queue in `trigger.h` and `trigger.cpp`, the live processor's part in `live.cpp`, code 39, slot 7, the gateway's
 forwarding and the main page's controls.
 
-### 24.1 Every trace, and no frame in two traces
+### 24.1 Every trace while the persistence is on, one trigger at a time while it is off
 
-A picture of every trace needs every trigger. The scope keeps each accepted trigger in a queue of 1024 until its
-post-trigger frames have arrived, and the trigger detector's scan, which stores at most 64 triggers per call, says how
-far it got when its output is full, so that the next scan goes on from that frame; `ScopeState.dropped` counts accepted
-triggers lost to a full queue.
+A picture of every trace needs every trigger, while a scope that shows only the newest trace needs one trigger at a
+time. The scope therefore has two rules, and the persistence chooses between them (`scope_every_trace`; the user's
+decision). In both, a trigger at the fractional input index $t$ is taken only when it lies at least the holdoff after
+the trigger taken before it and at least $p$ frames precede it ($p$ the pre-trigger frames); its trace starts at
+$s = \lfloor t \rfloor + 1 - p$ and spans $S$ frames.
 
-A trigger at the fractional input index $t$ is accepted when it lies at least the holdoff after the trigger accepted
-before it, when at least $p$ frames precede it ($p$ the pre-trigger frames), and when its trace, which starts at
-$s = \lfloor t \rfloor + 1 - p$ and spans $S$ frames, starts at or after the end of the trace accepted before it. The
-last rule means that traces do not overlap: every frame belongs to at most one trace, and the picture counts every
-moment of the signal once. For a trigger that repeats exactly every $P$ frames, as the generator trigger does, the
-scope takes every $\lceil S/P \rceil$-th trigger, so it takes
+**Persistence off: one trigger at a time.** A taken trigger waits for its post-trigger frames; the triggers that come
+while it waits are passed over, and the frames after its trace has been taken decide the next one. A trace may then
+start inside the one before it, and the page sees about one trace per poll of the processing thread (a few
+milliseconds of capture). This is the scope's rule from before the persistence was built.
+
+**Persistence on: every trace, no frame in two traces.** Every trigger whose trace starts at or after the end of the
+trace taken before it waits in a queue of 1024 until its post-trigger frames have arrived, and the trigger detector's
+scan, which stores at most 64 triggers per call, says how far it got when its output is full, so that the next scan
+goes on from that frame (the scan does this under both rules); `ScopeState.dropped` counts accepted triggers lost to a
+full queue. Traces do not overlap: every frame belongs to at most one trace, and the picture counts every moment of the
+signal once. For a trigger that repeats exactly every $P$ frames, as the generator trigger does, the scope takes every
+$\lceil S/P \rceil$-th trigger, so it takes
 
 $$
 R = \frac{f_s}{P\,\lceil S/P \rceil}
@@ -2897,7 +2904,8 @@ $R = 48000/144 = 333\ \mathrm{s^{-1}}$. For a trigger that is not periodic in wh
 a trace start one frame early, and then the next trigger is taken instead.
 
 `scope_feed` gives one ready trace per call. The live processor calls it until it has none, counts every trace into
-the picture, and publishes only the newest trace of each poll in the scope slot, since a page draws only the newest.
+the picture while the persistence is on, and publishes only the newest trace of each poll in the scope slot, since a
+page draws only the newest.
 The triggered spectrum (Section 14) takes that same newest trace, so that the spectrum and the trace on the page come
 from one event. An untriggered trace (auto mode's, or free running's) is counted when it does not overlap the trace
 counted before it.
@@ -3017,11 +3025,12 @@ button Clear persistence. The scope's line in its heading counts the traces.
 
 ### 24.6 Checks
 
-`dsp_checks` (`check_persistence`, and the scope modes of `check_trigger`): every trigger of a piece becomes a trace
-(999 rising edges and 999 generator triggers in one piece of 1 s, read 64 per scan); normal mode on a clean 1 kHz sine
-with a span of two periods takes a trace at every trigger whose trace does not overlap the one before, 499 in 1 s, as
-the rule applied to the detector's own times gives (before the rule, the check expected one trace per block of 480
-frames, 100); refused sizes and ranges; a hit 8 traces old over a fresh one, $1/255$ (error $1.7 \times 10^{-18}$); in
+`dsp_checks` (`check_persistence`, and the scope modes of `check_trigger`): with every trace, every trigger of a
+piece becomes a trace (999 rising edges and 999 generator triggers in one piece of 1 s, read 64 per scan), and with one
+trigger at a time such a piece gives one; normal mode on a clean 1 kHz sine fed in blocks of 480 frames with a span of
+two periods gives one trace per block, 100 in 1 s, with one trigger at a time, and with every trace a trace at every
+trigger whose trace does not overlap the one before, 499, as the rule applied to the detector's own times gives;
+refused sizes and ranges; a hit 8 traces old over a fresh one, $1/255$ (error $1.7 \times 10^{-18}$); in
 seconds the same at 0.5 s, the fade $1/255$ 0.5 s after the latest trace and the brightest byte then 16; rescaling
 (the weights' origin moved to trace 109) keeps the shares (255 to within $2.8 \times 10^{-12}$); once per trace, a step
 hits 93 pixels once each and fills its column from row 1 to row 30; the bytes 255 and 180 for $h/h_\mathrm{max} = 1$

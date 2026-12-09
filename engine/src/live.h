@@ -147,7 +147,9 @@ void live_meters_reset(Live* L);
 // (PERSIST_ON in cfg->flags; without it the persistence is off and its buffers freed), clears the picture and
 // publishes it at the next poll; afterwards every trace the scope takes is counted, and the picture is published at
 // most rate_hz times a second of capture while it changes. tag is any number the client chooses; the picture carries
-// it back. Taking scope settings with another span or trigger position clears the picture.
+// it back. Taking scope settings with another span or trigger position clears the picture. While the persistence is
+// on, the scope takes every trigger whose trace does not overlap the one before; while it is off, one trigger at a time
+// (trigger.h, scope_every_trace).
 bool live_persist_init(Live* L, uint32_t persist_slot);
 bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double tag);
 

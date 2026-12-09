@@ -170,15 +170,19 @@ void scope_arm(ScopeState* s) {
     s->accepted_end = 0;  // the next trigger may be taken at once (the holdoff still applies)
 }
 
-// A trigger time t, in time order: accepted when it lies outside the holdoff, has pre_frames frames before it and its
-// trace starts at or after the end of the previous accepted trace; then it waits in the queue.
+void scope_every_trace(ScopeState* s, bool every) { s->every_trace = every; }
+
+// A trigger time t, in time order: accepted when it lies outside the holdoff and has pre_frames frames before it, and
+// then, with every_trace, when its trace starts at or after the end of the previous accepted trace, or without it, when
+// no trigger waits; then it waits in the queue.
 static void accept(ScopeState* s, double t) {
     const ScopeConfig* c = &s->cfg;
     if (s->stopped) return;
+    if (!s->every_trace && s->q_count > 0) return;  // one trigger waits at a time
     if (s->last_accepted >= 0.0 && t < s->last_accepted + static_cast<double>(c->holdoff)) return;
     if (t + 1.0 < static_cast<double>(c->pre_frames)) return;  // not enough frames before it
     const uint64_t start = static_cast<uint64_t>(std::floor(t)) + 1 - c->pre_frames;
-    if (start < s->accepted_end) return;  // its trace would overlap the one before it
+    if (s->every_trace && start < s->accepted_end) return;  // its trace would overlap the one before it
     if (s->q_count == kScopeQueue) {
         ++s->dropped;
         return;
