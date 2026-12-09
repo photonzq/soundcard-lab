@@ -2432,7 +2432,8 @@ Four places were considered, besides the bank as built (Figure 29), which stays 
 
 The chosen design (Figure 39) runs one or two fast demodulators in the capture thread, on each packet right after it
 has been ingested, reading the float frames that `ingest_packet` has just written to the input ring, so that no format
-is converted twice. A fast demodulator is the bank's demodulator with one or two poles, no statistics and no ratio;
+is converted twice. A fast demodulator is the bank's demodulator with one pole, or a mean over one period of its
+frequency and one pole (Section 26), no statistics and no ratio;
 its newest output is published with its input index through one atomic record, and every output also goes to a
 results ring with one writer and one reader, from which the processing thread fills the lock-in stream and the
 snapshot. The controller runs in the render thread when it fills the output: it reads the newest fast output, computes
@@ -2863,9 +2864,10 @@ Whenever a stage filters a signal and then keeps only every $D$-th value, whatev
 rate folds into the band that remains. The lock-in does this today, and a zoom spectrum (the row "zoom FFT" of Table
 29) would. The question is whether folding can make the program report something that is not there, in a spectrum and
 in the lock-in alike. This section lists where the program filters before it keeps fewer values, derives what folding
-does and what it cannot do, bounds its effect on the lock-in as built, states what a zoom spectrum needs, derives a
-proper decimation for the lock-in and its delay, also for the value that the feedback controller reads, and lists the
-choices. `scripts_archive/lockin_alias_checks.py` checks every number: it copies the lock-in's filter and decimation
+does and what it cannot do, bounds what keeping the filter's value at every $D$-th frame (picking) would cost the
+lock-in, states what a zoom spectrum needs, derives the decimation that the lock-in uses instead, $K$ means over the
+$D$ frames before each output, with its delay, does the same for the value that the feedback controller reads, and
+lists the choices. `scripts_archive/lockin_alias_checks.py` checks every number: it copies the lock-in's filter and decimation
 from `engine/src/lockin.cpp` and runs 56 checks, whose output is in
 `research_records/lockin_alias_checks_output.txt`. Figure 48 comes from `scripts_archive/fig_alias.py`.
 
@@ -2876,8 +2878,8 @@ from `engine/src/lockin.cpp` and runs 56 checks, whose output is in
 | Stage | Kind of filter | What it protects | Its protection |
 |---|---|---|---|
 | The interface's converter | The analog input stage, then the converter's decimation filter, fixed digital hardware in the chip | Every result at the full rate: scope, spectrum, spectrogram, meters, recorder, and the lock-in's input | In the Scarlett 2i2's CS5381 at 48 kHz: within 0.1 dB up to 0.47 $f_s$, at least 95 dB down from 0.58 $f_s$ [S4, p. 7] |
-| The lock-in's output | One to four first-order sections, or a mean over whole periods of the reference (software; the user sets the sections, $\tau$ and the periods), then one value in $D$ kept (software, fixed) | $X$, $Y$, $R$, $\theta$, the strip chart and the statistics | The rate rule: at least 40 dB down at half the output rate (interface note, Section 16.1) |
-| The feedback controller's read | The fast demodulator's one or two first-order sections (software; the user sets them), then the newest value taken each time the render thread fills a block (software, fixed by the block length) | The actuator value that the controller computes (Section 24.2) | None beyond the sections: 32.1 dB at $2 f_r$ in the example of Section 24.1 |
+| The lock-in's output | One to four first-order sections, or a mean over whole periods of the reference (software; the user sets the sections, $\tau$ and the periods), then $K = 1$ or 2 means over the $D$ frames before each output (software; the user sets $K$, 2 by default) | $X$, $Y$, $R$, $\theta$, the strip chart and the statistics | The rate rule, at least 40 dB down at half the output rate (interface note, Section 16.1), and the means' zeros of order $K$ at every multiple of the output rate (Eq. 55) |
+| The feedback controller's read | The fast demodulator's one first-order section, or a mean over one period of $f_d$ and one section (software; the user sets them), then the newest value taken each time the render thread fills a block (software, fixed by the block length) | The actuator value that the controller computes (Section 24.2) | With the one-period mean, its zeros at $2 f_d$ and at every harmonic of $f_d$; with one section, none beyond it |
 | A zoom spectrum, proposed | A decimation filter fixed in the program (software) | Every bin of the zoomed span | To be designed to Eq. (54) |
 
 The scope, the spectrum, the meters and the frequency-response measurement work on every sample at the full rate, so
@@ -2908,7 +2910,9 @@ $$
 at $g_1 = f - h f_r$ and $g_2 = -(f + h f_r)$. For the component being measured, $f = h f_r$, the first is the
 measurement at $g_1 = 0$ and the second is the $2f_r$ term of Eq. (29), at $g_2 = -2 h f_r$.
 
-**For the lock-in, only lines that land on or near 0 Hz matter.** The lock-in reports the mean of its outputs over the
+**For the lock-in, only lines that land on or near 0 Hz matter.** Up to the zoom spectrum, this section takes picking,
+the simplest decimation, which keeps the filter's value at every $D$-th frame; the means that the lock-in takes
+instead are derived after it. The lock-in reports the mean of its outputs over the
 statistics window $T_w$. A residue at $g' \neq 0$ is a ripple in the outputs, which the mean over whole periods of it
 removes and a mean over $T_w$ reduces to at most about $1/(\pi |g'| T_w)$. A residue at $g' = 0$ is a constant: it
 adds $(a/\sqrt{2})\,H(g)$ to $Z$, and no averaging removes it. One within about $1/T_w$ of 0 Hz is a slow wobble that
@@ -2967,7 +2971,8 @@ non-harmonic line one output rate from the reference lands on 0 Hz attenuated on
 $1/(\pi f_\mathrm{out} T)$. With a mean over 10 periods of 100 Hz, $T = 0.1$ s, and $f_\mathrm{out} = 25$ Hz,
 $|H(25\ \mathrm{Hz})| = |\sin(2.5\pi)|/(2.5\pi) = 0.127$, or $-17.9$ dB; with the line's second residue the check
 measures an error of 11.3 % of the line's rms amplitude (check 7). For the mean, the rule's 40 dB at half the rate
-holds only at that one frequency.
+holds only at that one frequency. The means over the $D$ frames before each output put a zero at exactly that
+offset (Eq. 55).
 
 The engine makes the mean a whole number of frames, $L = \mathrm{round}(m f_s/f_d)$ for $m$ periods of the
 demodulation frequency $f_d = h f_r$ (`engine/src/lockin.cpp`, line 151), so its zero falls exactly on $2 f_d$ only
@@ -3070,8 +3075,8 @@ counted, against $1/(2 f_\mathrm{out})$ per order of means.
 **The value that the feedback controller reads is picked as well.** In the feedback design of Section 24.2 the
 controller reads the fast demodulator's newest output each time the render thread fills a block of the output, every
 $N_b$ frames: $N_b = 480$ for the 10 ms buffer of Section 24.1, a read rate $f_b = f_s/N_b = 100$ Hz at 48 kHz. The
-read keeps one value in $N_b$, a decimation by picking, and the fast demodulator's one or two sections are chosen for
-a short delay, not for rejection. In the example of Section 24.1, two sections of $\tau = 0.5$ ms at $f_r = 1$ kHz
+read keeps one value in $N_b$, a decimation by picking, and the fast demodulator's filter is chosen for a short
+delay, not for rejection. In the example of Section 24.1, two sections of $\tau = 0.5$ ms at $f_r = 1$ kHz
 attenuate the $2 f_r$ term by only 32.1 dB, and $2 f_r = 2\ \mathrm{kHz} = 20 f_b$ lands on 0 Hz. The controller then
 reads $Z$ with a constant error of $|H(2 f_r)| = 0.0248$ of the signal (check 10, which reproduces the digital
 response to $4 \times 10^{-14}$): up to 2.5 % in amplitude, or $\arcsin 0.0248$, 1.42°, in phase, at an angle set by
@@ -3093,26 +3098,27 @@ and leave the term 32.1 dB down. Like the synchronous mean above, the one-period
 a whole number: at 1003 Hz, with $L = 48$ and $\epsilon = 0.003$, it leaves $-50.5$ dB, and at worst, near 1010.5 Hz,
 where a period of 47.5 frames rounds to 48, $-39.6$ dB (check 12), still 7.5 dB below what two sections leave. After
 the one-period mean, lines that are not harmonics of the reference still fold at the read rate, with the attenuation
-of the one section that remains.
+of the one section that remains. The fast demodulators' second setting (poles 2) is this mean followed by one
+section (interface note, Section 16.7).
 
 **What can be chosen.** Table 49 lists the choices with their consequences. The user decided two of them: the lock-in's
 outputs take $K$ means over the $D$ frames before each output, with $K = 1$ or 2 as a setting of the bank and 2 by
 default, and the fast demodulator's two sections become a mean over one period of $f_d$ followed by one section. The
-interface note specifies both (Section 16.7). They are not built yet; the lock-in's code belongs to its own line of
-work (interface note, Section 1). The other choices are open.
+interface note specifies both and the engine's checks of them (Section 16.7); both are built, and the lock-in's code
+belongs to its own line of work (interface note, Section 1). The other choices are open.
 
-*Table 49. Choices about folding; the two decided cases are marked.*
+*Table 49. Choices about folding; the two decided and built cases are marked.*
 
 | Choice | Cases | Consequence |
 |---|---|---|
-| How the lock-in keeps one value in $D$ | Pick the filter's value at every $D$-th frame (as built) | A line at the frequencies above leaves a constant or slowly wobbling error of up to $\lvert H(f_\mathrm{out}) \rvert$ (Table 48), and up to about $1/(\pi f_\mathrm{out} T)$ with the synchronous mean |
-| | Means over the $D$ frames before each output, $K = 1$ or 2 in cascade (Eq. 55): one running sum per demodulator and order. Decided, with $K$ a setting of the bank and 2 by default | Every residue at a whole multiple of $f_\mathrm{out}$ is nulled (check 1: below $10^{-12}$), and one at $\delta$ from it is reduced by about $(\lvert \delta \rvert/f_\mathrm{out})^K$ more: 40 dB per order for a 1 Hz wobble at 100 Hz (check 9). The delay grows by Eq. (56), per order 1.5 % of the sections' own for one section and 13 % for four at the rule's limit; the noise bandwidth falls by 1.0 to 3.4 % and the settling time grows by at most $K(D - 1)/f_s$, which command 50 must include; a steady reading has no droop |
+| How the lock-in keeps one value in $D$ | Pick the filter's value at every $D$-th frame | A line at the frequencies above leaves a constant or slowly wobbling error of up to $\lvert H(f_\mathrm{out}) \rvert$ (Table 48), and up to about $1/(\pi f_\mathrm{out} T)$ with the synchronous mean |
+| | Means over the $D$ frames before each output, $K = 1$ or 2 in cascade (Eq. 55): one running sum per demodulator and order. Decided and built, with $K$ a setting of the bank and 2 by default | Every residue at a whole multiple of $f_\mathrm{out}$ is nulled (check 1: below $10^{-12}$), and one at $\delta$ from it is reduced by about $(\lvert \delta \rvert/f_\mathrm{out})^K$ more: 40 dB per order for a 1 Hz wobble at 100 Hz (check 9). The delay grows by Eq. (56), per order 1.5 % of the sections' own for one section and 13 % for four at the rule's limit; the noise bandwidth falls by 1.0 to 3.4 % and the settling time grows by at most $K(D - 1)/f_s$, which command 50 must include; a steady reading has no droop |
 | | Keep picking, with a larger margin in the rule, such as 60 or 80 dB at half the rate | Smaller errors, at the cost of higher output rates: more data in the stream and the history |
-| The output rate of the synchronous mean | Any rate at or above $2/T$ (as built) | A non-harmonic line one output rate away can pass at about $-18$ dB |
+| The output rate of the synchronous mean | Any rate at or above $2/T$ (as built) | With picking, a non-harmonic line one output rate away can pass at about $-18$ dB; the means before each output null it |
 | | A whole multiple of $1/T$ | Every multiple of $f_\mathrm{out}$ lands on a zero of the mean |
-| What the feedback controller reads | The fast demodulator's newest value at each render block (as built) | The $2f$ term lands on 0 Hz whenever $2 f_d$ is a multiple of the read rate: an error of 2.5 % of the signal, up to 1.42° in phase, with two sections of 0.5 ms at 1 kHz and blocks of 10 ms (check 10) |
+| What the feedback controller reads | The fast demodulator's newest value at each render block, after sections only | The $2f$ term lands on 0 Hz whenever $2 f_d$ is a multiple of the read rate: an error of 2.5 % of the signal, up to 1.42° in phase, with two sections of 0.5 ms at 1 kHz and blocks of 10 ms (check 10); the one-section setting leaves more |
 | | The mean over the block before each read | Every multiple of the read rate is nulled; 4.99 ms more delay with blocks of 10 ms at 48 kHz, 3.7 % of a 134.5 ms loop and 38 % of a 13.0 ms loop |
-| | A mean over one period of $f_d$ in the fast demodulator, with one section after it. Decided, in place of the second section | The $2f$ term and the reference's harmonics are removed wherever the reads fall, at 0.99 ms in all, as with two sections of 0.5 ms; exact when $f_s/f_d$ is a whole number, otherwise at least 39.6 dB down (check 12); other lines still fold at the read rate |
+| | A mean over one period of $f_d$ in the fast demodulator, with one section after it. Decided and built, in place of the second section (poles 2) | The $2f$ term and the reference's harmonics are removed wherever the reads fall, at 0.99 ms in all, as with two sections of 0.5 ms; exact when $f_s/f_d$ is a whole number, otherwise at least 39.6 dB down (check 12); other lines still fold at the read rate |
 | A zoom spectrum | An FFT of the lock-in's output stream | About 1.5 % of the output rate is flat and protected; a view of what the demodulator passes |
 | | An engine stage with halving FIR filters to Eq. (54) | Flat to 0.4 $f_\mathrm{out}$ and 100 dB down from 0.6 $f_\mathrm{out}$, with tens of taps per stage |
 
