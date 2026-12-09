@@ -3773,8 +3773,8 @@ frequency and every reader in the engine, the meters, the spectra, the FRA and t
 correction; a correction in the gateway would reach only what the gateway shows (Figure 61).
 
 The engine also watches Windows' volume settings, which scale the samples without the interface's knowledge. It reads
-each open endpoint's volume (in dB) and mute through Windows' endpoint-volume interface, registers for its change
-notifications, and reports both in the stream's state and as an event. The calibration file records the settings it
+each open endpoint's volume (in dB) and mute through Windows' endpoint-volume interface once a second, as it lists
+Windows' effects (Section 17), and reports both in the stream's state and as an event. The calibration file records the settings it
 was made at, and the gateway marks readings in physical units with a warning when they differ. Whether Windows
 applies the endpoint volume to an exclusive-mode stream, or to a raw shared-mode capture, is not assumed: a check
 measures the scale at two volume settings in each mode when this is built.
@@ -3832,9 +3832,9 @@ $$
 
 The input's source may be a calibrated output looped back to the input, as REW calibrates an interface through a
 loopback [M6, calsoundcard.html], or any sine source. Reading the DMM and the input together removes the source's own
-drift from the ratio, as in the comparison of [G1, p. 270]. The program reads $x_\mathrm{rms}$ with the lock-in at
-$f_\mathrm{cal}$, whose narrow band keeps hum and noise out of the reading, and reports $R$, which is already an rms
-value. The DMM reads the voltage at the point where it is connected, so it is connected where the input, or the device
+drift from the ratio, as in the comparison of [G1, p. 270]. The gateway reads $x_\mathrm{rms}$ from a block of the raw
+input with the 7-term Blackman–Harris window, as the level sweep measures its levels (Section 28.2); the
+window's narrow main lobe keeps hum and noise out of the reading. The DMM reads the voltage at the point where it is connected, so it is connected where the input, or the device
 the output will drive, sees the signal; an output's factor measured with the DMM alone holds for a load as light as the
 DMM's.
 
@@ -3887,7 +3887,7 @@ reaches.
 
 Each input channel has one curve $C(f)$, the product of the interface's response and, on a microphone channel, the
 microphone's. The interface's comes from a loopback measurement with the FRA, an output looped to the input as REW
-does it [M6, calsoundcard.html], from a CSV, or from the datasheet's flatness, taken as no correction. A loopback
+does it [M6, calsoundcard.html], the latest single-channel FRA result being taken as the curve, from a CSV, or from the datasheet's flatness, taken as no correction. A loopback
 measures the output and the input together; as the user decided, the curve is given to the input, with the output
 taken as flat to its datasheet, so that it corrects every reading of that input. A
 microphone's comes from its correction file, which lists the microphone's own response to be removed, frequency in
@@ -3935,7 +3935,9 @@ Peaking and shelving biquads have their zeros inside the unit circle as well as 
 minimum phase, as the FIR is. What it cannot promise is accuracy for every curve: a smooth curve, such as a
 microphone's or an interface's roll-off, needs a handful of biquads, a curve with fine ripple needs many, and the
 least squares may stop short of the tolerance, so the gateway shows the equaliser's remaining error against the target
-before it loads the biquads. Minimum phase, in either way, corrects the phase of a minimum-phase response along with
+before it loads the biquads. The biquads have the forms of the Audio EQ Cookbook [D7]; the gateway adds
+peaking sections one at a time while the largest error exceeds a tolerance, a setting of 0.1 dB by default, and
+sections remain of the 16 the engine holds (interface note, Section 22.2). Minimum phase, in either way, corrects the phase of a minimum-phase response along with
 its magnitude. A curve whose file gives a phase can instead be used as measured, which only the FIR can do, since such
 a phase is in general not minimum phase. The user chose the IIR equaliser, so the compensation is minimum phase
 and a file's phase is not used. Beyond a curve's own range the
@@ -4201,6 +4203,8 @@ input, consistent within the DMM's stated accuracy. Table 56 is settled; the int
   https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfilt_zi.html
 - [D6] SciPy 1.18, scipy.signal.sosfilt: a series of second-order sections in the transposed direct form II.
   https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.sosfilt.html
+- [D7] R. Bristow-Johnson, Audio EQ Cookbook, W3C Working Group Note, 8 June 2021: the peaking and shelving
+  biquads. https://www.w3.org/TR/audio-eq-cookbook/
 - [G1] S. Beguš, F. Policardi, J. Drnovšek, "Časovna stabilnost občutljivosti zvočne kartice v akustičnih merilnih
   sistemih" (Time stability of sound card sensitivity in acoustic measurement systems), Zbornik ERK 2014,
   Portorož, Vol. A, pp. 269–272: Table 1 and Figs. 5 to 9.
