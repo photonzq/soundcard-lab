@@ -1356,11 +1356,11 @@ function showFeedbackState() {
     feedbackSummary();
     const loop = delta && delta.loop_ms != null;  // the values in view, where the crossover comes from in the bubble
     $("li-fb-loop").textContent = loop ?
-        `Last offset measurement: loop about ${delta.loop_ms.toFixed(1)} ms, a crossover of about ` +
-        `${g(delta.crossover_hz, 2)} Hz at a 45° margin.` :
-        "Measure the offset to see the loop through the interface and the crossover it allows.";
-    $("li-fb-loop-about").textContent = loop ? "The crossover is the highest frequency a loop with this delay can " +
-        "follow at a 45° phase margin (Eq. 42 of the plan)." : "";
+        `Loop about ${delta.loop_ms.toFixed(1)} ms, crossover about ${g(delta.crossover_hz, 2)} Hz.` :
+        "Loop: measure the offset first.";
+    $("li-fb-loop-about").textContent = loop ? "From the last measurement of the output-to-input offset: the loop " +
+        "through the interface, and the crossover, the highest frequency a loop with this delay can follow at a 45° " +
+        "phase margin (Eq. 42 of the plan)." : "";
     $("li-fb-loop-about-i").hidden = !loop;
 }
 
