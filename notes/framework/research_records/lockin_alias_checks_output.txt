@@ -1,0 +1,33 @@
+1. The 2f term lands on 0 Hz: f_r = 50 Hz, output rate 100 Hz, one pole, tau = 1 s
+  ok   bias of the decimated mean, relative to |Z| (the filter's |H| at 2 f_r): value 0.00159268, reference 0.00159268, error 5.84e-14, tolerance 1.59e-06
+  ok   the same in dB: value -55.9574, reference -55.9636, error 0.0062, tolerance 0.01
+  ok   without decimation the mean over whole periods of 2 f_r has no bias (relative): value 7.17733e-13, reference 0, error 7.18e-13, tolerance 1e-06
+  ok   averaging the D frames before each output removes the bias (relative): value 7.18072e-13, reference 0, error 7.18e-13, tolerance 1e-09
+2. Near a multiple of the output rate the term becomes a slow wobble: f_r = 50.3 Hz
+  ok   beat frequency after decimation (Hz): value 0.6, reference 0.6, error 5.66e-15, tolerance 1e-09
+  ok   its amplitude relative to |Z| (the filter's |H| at 2 f_r): value 0.0015832, reference 0.0015832, error 1.83e-16, tolerance 3.17e-05
+3. An interferer one output rate away, four poles at the 40 dB rule
+  ok   |H| at half the output rate under the rule (dB): value -40, reference -40, error 0, tolerance 1e-06
+  ok   bias from the interferer, relative to its own rms amplitude (both terms): value 0.000731612, reference 0.000731612, error 1.42e-15, tolerance 7.32e-07
+  ok   the same in dB (analog response at one output rate): value -62.7144, reference -62.7281, error 0.0137, tolerance 0.2
+4. The bound at one output rate, for 1 to 4 poles at the rule's limit (analog response)
+  ok   1 pole(s): |H(f_out)| (dB): value -46.0203, reference -46, error 0.0203, tolerance 0.05
+  ok   2 pole(s): |H(f_out)| (dB): value -51.9758, reference -52, error 0.0242, tolerance 0.05
+  ok   3 pole(s): |H(f_out)| (dB): value -57.6002, reference -57.6, error 0.000158, tolerance 0.05
+  ok   4 pole(s): |H(f_out)| (dB): value -62.7281, reference -62.7, error 0.0281, tolerance 0.05
+5. Noise folding: excess noise density at 0 Hz, 2 sum |H(k f_out)|^2, at the rule's limit
+  ok   1 pole(s): 10 log10(2 sum) (dB): value -40.8485, reference -40.9, error 0.0515, tolerance 0.1
+  ok   4 pole(s): 10 log10(2 sum) (dB): value -59.6986, reference -59.7, error 0.00142, tolerance 0.1
+6. Four poles as the filter of a zoom spectrum
+  ok   flat within 0.1 dB up to (times the corner): value 0.0759807, reference 0.076, error 1.93e-05, tolerance 0.0005
+  ok   80 dB down at (times the corner): value 9.94987, reference 9.95, error 0.000126, tolerance 0.005
+  ok   alias-free flat span, both sides, as a share of the output rate: value 0.0151569, reference 0.0152, error 4.31e-05, tolerance 0.0003
+7. The synchronous mean: a line one output rate from the reference, output rate between the mean's zeros
+  ok   bias from the line, relative to its rms amplitude (both terms): value 0.113345, reference 0.113345, error 1.89e-15, tolerance 0.000113
+  ok   the main term alone in dB: the mean's sidelobe at 2.5 / T: value -17.9014, reference -17.9, error 0.00141, tolerance 0.05
+  ok   the 2f term of the signal is nulled by the mean (|H| at 2 f_r): value 1.75948e-16, reference 0, error 1.76e-16, tolerance 1e-12
+8. A finite-impulse-response filter for the last halving stage of a zoom (rate 2 f_out)
+  ok   taps of the Kaiser design: value 67, reference 65, error 2, tolerance 2
+  ok   largest passband deviation up to 0.4 f_out (dB): value 9.09296e-05, reference 0, error 9.09e-05, tolerance 0.001
+  ok   largest response from 0.6 f_out on (dB), at most -100: value -100.169, reference -100.169, error 0, tolerance 0
+all checks passed
