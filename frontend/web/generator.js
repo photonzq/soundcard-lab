@@ -493,6 +493,10 @@ function sourceSummary(s, u = unitsOf(s)) {
     case "multitone": t = `Multitone, ${s.tones.length} tone${s.tones.length === 1 ? "" : "s"} at ${lvl}`; break;
     case "mls": t = `Maximum-length sequence, order ${s.order}, ${lvl}`; break;
     case "dc": t = `DC, ${u.volts ? voltText(s.value * u.k) : s.value + " FS"}`; break;
+    case "pass": t = `Pass-through of input ${Number(s.input) + 1} (${s.sub === 1 ? "raw" : "filtered"}), ` +
+        `${Number(s.gain_db).toFixed(1)} dB`; break;
+    case "control": t = (s.sub === 4 ? "Controller output" : `${CQ_NAMES[s.sub] || "X"} of fast demodulator ` +
+        `${Number(s.demod) + 1}`) + ` × ${s.scale} + ${s.offset} FS`; break;
     default: t = s.kind;
     }
     if (s.burst_period > 0) t += `, bursts of ${s.burst_on} s every ${s.burst_period} s`;
@@ -641,7 +645,9 @@ function showDiagram(m) {
 
 // ---- the dialogs ---------------------------------------------------------------------------------------------------
 
-const SUB_FIELD = {wave: "d-shape", sweep: "d-sweep", white: "d-dist", periodic: "d-colour", multitone: "d-phases"};
+const SUB_FIELD = {wave: "d-shape", sweep: "d-sweep", white: "d-dist", periodic: "d-colour", multitone: "d-phases",
+                   pass: "d-ring", control: "d-cq"};
+const CQ_NAMES = ["X", "Y", "R", "Phase", "Controller output"];
 
 // The open dialogs follow the gateway at every state message (usability review 3.4): a field keeps the user's value
 // while it has focus, and after typing until its change is sent ("edited"), so that an edit here never sends back
@@ -655,7 +661,8 @@ function follow(id, value, prop = "value") {
 const DIALOG_FIELDS = ["d-kind", "d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-level",
                        "d-volts", "d-value", "d-duty", "d-phase", "d-length", "d-fade", "d-repeat", "d-period",
                        "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon", "d-tones", "t-freq", "t-level", "t-volts",
-                       "t-phase"];
+                       "t-phase", "d-input", "d-ring", "d-gain", "d-cq", "d-demod", "d-scale", "d-offset",
+                       "d-pmargin", "d-platency", "d-plimit"];
 
 function sentDialog() {
     for (const id of DIALOG_FIELDS) if ($(id)) delete $(id).dataset.edited;
@@ -679,6 +686,9 @@ function loadSource(k, fresh) {
     follow("d-period", String(s.period)); follow("d-order", s.order); follow("d-seed", s.seed);
     follow("d-ramp", s.ramp_ms); follow("d-bperiod", s.burst_period); follow("d-bon", s.burst_on);
     follow("d-tones", s.tones.map(t => t[0]).join(" "));
+    inputOptions();
+    follow("d-input", String(s.input)); follow("d-gain", s.gain_db); follow("d-demod", String(s.demod));
+    follow("d-scale", s.scale); follow("d-offset", s.offset);
     if (fresh || $("d-kind").value !== kindBefore) kindFields();
     else sourceUnitLabels();
 }
@@ -760,7 +770,8 @@ function fieldNote(id, bad) {
 // The source dialog's number fields, checked before anything is sent; and a note when the multitone list holds more
 // than the four tones the engine plays.
 const DIALOG_NUM = ["d-freq", "d-freq2", "d-level", "d-volts", "d-value", "d-duty", "d-phase", "d-length", "d-fade",
-                    "d-repeat", "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon"];
+                    "d-repeat", "d-order", "d-seed", "d-ramp", "d-bperiod", "d-bon", "d-gain", "d-scale",
+                    "d-offset"];
 function dialogOk() {
     if (!fieldNote("d-msg", badFields(DIALOG_NUM))) return false;
     const n = $("d-tones").value.split(/[\s,;]+/).filter(x => x).length;
@@ -781,7 +792,43 @@ function dialogMessage() {
             duty: num("d-duty", 50) / 100, phase_deg: num("d-phase", 0), length: num("d-length", 1),
             fade_ms: num("d-fade", 10), repeat: num("d-repeat", 0), period: parseInt($("d-period").value, 10),
             order: parseInt($("d-order").value, 10) || 16, seed: parseInt($("d-seed").value, 10) || 1,
-            ramp_ms: num("d-ramp", 10), tones, burst_period: num("d-bperiod", 0), burst_on: num("d-bon", 0)};
+            ramp_ms: num("d-ramp", 10), tones, burst_period: num("d-bperiod", 0), burst_on: num("d-bon", 0),
+            input: parseInt($("d-input").value, 10) || 0, gain_db: num("d-gain", 0),
+            demod: parseInt($("d-demod").value, 10) || 0, scale: num("d-scale", 1), offset: num("d-offset", 0)};
+}
+
+// The pass-through's inputs: one option per channel of the input stream.
+function inputOptions() {
+    const n = Math.max(1, state && state.input ? state.input.channels : 1), sel = $("d-input");
+    if (sel.options.length === n) return;
+    const keep = sel.value;
+    sel.innerHTML = "";
+    for (let c = 0; c < n; c++) sel.add(new Option(`Input ${c + 1}`, String(c)));
+    if (Number(keep) < n) sel.value = keep;
+}
+
+// The pass-through's settings and status (interfaces.md, Section 23.5), and the warning of an acoustic loop.
+function passBox() {
+    const p = state.passthrough;
+    if (!p) return;
+    follow("d-pmargin", String(p.margin_ms)); follow("d-platency", p.latency_ms); follow("d-plimit", p.gain_limit_db);
+    const ms = v => `${Number(v).toFixed(1)} ms`;
+    let sum = `Pass-through: ${p.state}`;
+    if (p.state === "playing" && p.latency_now_ms !== null) sum += `, ${ms(p.latency_now_ms)}`;
+    $("d-pass-sum").textContent = sum;
+    let t = "";
+    if (p.state === "playing") {
+        t = `Latency ${ms(p.latency_now_ms)}${p.delta_measured ? "" : " (offset not measured)"}, L ${p.L} frames, ` +
+            `headroom ${ms(p.headroom_ms)} (least ${ms(p.headroom_min_ms)}), drift ${p.drift} frames, ` +
+            `missing ${p.missing} frames`;
+    } else if (p.state === "refused") {
+        t = `Refused: the latency set is below the least the interface allows plus the margin (least offset ` +
+            `${p.least} frames)`;
+    }
+    $("d-pstate").textContent = t;
+    $("d-pstate").className = "value" + (p.state === "refused" || p.state === "rates differ" ? " status-error" : "");
+    $("d-pmsg").textContent = p.message || "";
+    $("d-pass-warn").hidden = !(p.acoustic && $("d-kind").value === "pass");
 }
 
 // The dialogs are not modal: the diagram and the preview stay in use while one is open, so that a change can be watched
@@ -869,6 +916,7 @@ function showDialogs() {
         let t = on ? `Playing: ${sourceSummary(s)}` : "Off";
         if (s.kind === "multitone" && s.info) t += `, crest factor ${s.info.toFixed(2)}`;
         if (s.kind === "sweep" && s.info) t += `, ${s.info.toFixed(3)} s`;
+        passBox();
         if (s.message) t += ` (${s.message})`;
         $("d-state").textContent = t;
         $("d-bursts-sum").textContent = s.burst_period > 0 ? `Bursts: ${s.burst_on} s on every ${s.burst_period} s` :
@@ -1305,6 +1353,12 @@ $("d-start").addEventListener("click", () => {
 });
 $("d-burst").addEventListener("click", () => { if (dialogOk()) send(Object.assign(dialogMessage(), {burst: true})); });
 $("d-close").addEventListener("click", () => $("src-dialog").close());
+$("d-pset").addEventListener("click", () => {
+    if (!fieldNote("d-pmsg", badFields(["d-platency", "d-plimit"]))) return;
+    send({type: "passthrough", margin_ms: parseFloat($("d-pmargin").value), latency_ms: num("d-platency", 0),
+          gain_limit_db: num("d-plimit", 0)});
+    for (const id of ["d-pmargin", "d-platency", "d-plimit"]) delete $(id).dataset.edited;
+});
 // A dialog that is not modal has no Escape of its own: Escape anywhere on the page shuts the open one, also when the
 // focus has gone back to the diagram or the preview (usability review 9). An Escape that closes a dropdown list or
 // that a field used first does not.

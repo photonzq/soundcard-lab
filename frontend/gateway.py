@@ -170,7 +170,17 @@ def _source_defaults():
     return {"kind": "wave", "sub": 0, "freq": 1000.0, "freq2": 10000.0, "level_db": -20.0, "value": 0.0,
             "duty": 0.5, "phase_deg": 0.0, "seed": 1, "period": 65536, "order": 16, "length": 1.0, "fade_ms": 10.0,
             "repeat": 0.0, "ramp_ms": 10.0, "tones": [[1000.0, -20.0]], "channels": 0, "on": False,
+            # the pass-through (kind "pass": sub is the ring, 0 filtered, 1 raw) and the control outputs (kind
+            # "control": sub is the quantity, 0 X, 1 Y, 2 R, 3 phase, 4 the controller's value); Section 23
+            "gain_db": 0.0, "input": 0, "demod": 0, "scale": 1.0, "offset": 0.0,
             "burst_period": 0.0, "burst_on": 0.0, "applied_db": None, "info": None, "message": ""}
+
+
+def _pass_defaults():
+    """The pass-through's settings as the engine starts with them (interfaces.md, Section 23.2), and its status."""
+    return {"margin_ms": 2.0, "latency_ms": 0.0, "gain_limit_db": 0.0, "message": "", "state": "off", "L": None,
+            "D": None, "latency_now_ms": None, "missing": 0, "least": None, "headroom_ms": None,
+            "headroom_min_ms": None, "drift": None, "delta_measured": False, "acoustic": False}
 
 
 def _thd_follows(measured, corrected):
@@ -273,6 +283,7 @@ class Gateway:
         self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
         self.sources = [_source_defaults() for _ in range(SOURCE_SLOTS)]
         self.source_playing = 0
+        self.passthrough = _pass_defaults()  # the pass-through's settings and status (Section 23)
         # the recorder processes (scm_client.recordings, interfaces.md Section 15.5), with the streams' formats for the
         # Record panel's size estimate
         self.recordings = Recordings(streams=self._stream_formats)
@@ -625,6 +636,9 @@ class Gateway:
             await self._cmd(MT.CMD_METERS_SET, args=(self.meters_interval,))  # the interval a page set (Section 19)
         if self.filt_applied or self.calibration.compensation_on():
             await self._filter_reapply()  # the input filter a page applied (Section 20), the equalisers (Section 22)
+        if any(self.passthrough[k] != _pass_defaults()[k] for k in ("margin_ms", "latency_ms", "gain_limit_db")):
+            # the pass-through's settings, which a page changed from the engine's defaults
+            await self._pass_send()
 
     def _scope_args(self, mode):
         c = self.scope_cfg
@@ -1016,7 +1030,7 @@ class Gateway:
              "filter": self._filter_state(),
              "persist": {k: v for k, v in self.persist_cfg.items() if k != "ranges"},
              "input_message": self.input_message, "output_message": self.output_message,
-             "devices": self.device_view}
+             "devices": self.device_view, "passthrough": self._pass_state()}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
             self.scope.run_state if self.scope is not None else "running")
         if self.engine is not None:
@@ -1624,6 +1638,72 @@ class Gateway:
                         s["message"] = "ended"
                 self.state_dirty = True
 
+    async def _poll_pass(self):
+        """The pass-through's status (code 45, targets 0 and 1) while a pass-through source plays."""
+        p = self.passthrough
+        if not any(s["on"] and s["kind"] == "pass" for s in self.sources):
+            if p["state"] != "off":
+                p.update(state="off", L=None, D=None, latency_now_ms=None, headroom_ms=None, headroom_min_ms=None,
+                         drift=None, least=None)
+                self.state_dirty = True
+            return
+        r0 = await self._cmd(L.CMD_PASS_STATUS, target=0)
+        r1 = await self._cmd(L.CMD_PASS_STATUS, target=1)
+        if not (self._ok(r0) and self._ok(r1)):
+            return
+        o, s = self._output_slot()
+        fs = float(s["sample_rate"]) if o is not None and float(s["sample_rate"]) > 0 else 48000.0
+        st = L.PASS_STATES.get(int(r0["results"][0]), "?")
+        ms = 1000.0 / fs
+        playing = st == "playing"
+        p.update(state=st, missing=int(r0["results"][3]),
+                 L=int(r0["results"][1]) if playing or st == "refused" else None,
+                 D=float(r0["results"][2]) if playing else None,
+                 latency_now_ms=float(r0["results"][2]) * ms if playing else None,
+                 least=int(r1["results"][0]) if st != "off" else None,
+                 headroom_ms=float(r1["results"][1]) * ms if playing else None,
+                 headroom_min_ms=float(r1["results"][2]) * ms if playing else None,
+                 drift=int(r1["results"][3]) if playing else None,
+                 delta_measured=self.delta.get("source", "none") != "none")
+        self.state_dirty = True
+
+    async def _pass_send(self):
+        p = self.passthrough
+        r = await self._cmd(L.CMD_PASS_SET, args=(p["margin_ms"] / 1000.0, p["latency_ms"] / 1000.0,
+                                                  p["gain_limit_db"]))
+        return r
+
+    async def _pass_message(self, m):
+        """The pass-through's settings from the page (code 44): margin, latency (0: the least) and gain limit. The
+        engine measures the offset again; the gain limit holds for the pass-through sources started after it."""
+        p = self.passthrough
+        old = {k: p[k] for k in ("margin_ms", "latency_ms", "gain_limit_db")}
+        for key in old:
+            if key in m:
+                p[key] = _num(m[key], p[key])
+        if self.engine is None:
+            p["message"] = "no engine"
+            return
+        r = await self._pass_send()
+        if not self._ok(r):
+            p.update(old)
+        p["message"] = self._said(r)
+        self.state_dirty = True
+
+    def _pass_state(self):
+        """The pass-through's settings and status, with the warning of an acoustic loop: an input that is a
+        microphone and an output that is a loudspeaker, by their names (interfaces.md, Section 23.4)."""
+        d = dict(self.passthrough)
+        acoustic = False
+        if self.state is not None:
+            i, si = self._input_slot()
+            o, so = self._output_slot()
+            if i is not None and o is not None:
+                acoustic = ("microphone" in _text(si["device_name"]).lower() and
+                            "speaker" in _text(so["device_name"]).lower())
+        d["acoustic"] = acoustic
+        return d
+
     async def _poll_fra(self):
         self.fra_polling = True
         try:
@@ -1959,6 +2039,7 @@ class Gateway:
                     if t >= t_sources and self._output_slot()[0] is not None:
                         t_sources = t + 1.0
                         self._spawn(self._poll_sources())
+                        self._spawn(self._poll_pass())
                     if (t >= t_fra and not self.fra_polling and (self._wanted("fra") or self._wanted("impedance")) and
                             self.results is not None and "fra" in self.results.slots):
                         t_fra = t + 0.25
@@ -2066,6 +2147,8 @@ class Gateway:
             await self._devices(m)
         elif kind == "source":
             await self._source(m)
+        elif kind == "passthrough":
+            await self._pass_message(m)
         elif kind == "lockin":
             await self._lockin_message(m)
         elif kind == "delta":
@@ -2425,6 +2508,12 @@ class Gateway:
         fade = (s["fade_ms"] if kind == "sweep" else s["ramp_ms"]) / 1000.0
         if kind != "sweep" and fade <= 0.0:
             fade = -1.0  # a ramp of 0 ms means none; the engine reads 0 as its own default ramp (interfaces.md, code 40)
+        if kind == "pass":  # args[1] the gain; iargs[2] the input channel (code 40, kind 11)
+            return ((0.0, 10.0 ** (s["gain_db"] / 20.0), 0.0, 0.0, 0.0, fade, 0.0, 0.0),
+                    (code, int(s["channels"]), int(s["input"]), 0), "")
+        if kind == "control":  # args[0] the offset (FS), args[1] the scale (FS per unit); iargs[2] the demodulator
+            return ((s["offset"], s["scale"], 0.0, 0.0, 0.0, fade, 0.0, 0.0),
+                    (code, int(s["channels"]), int(s["demod"]), 0), "")
         args = (f1, amp, s["duty"], s["freq2"], s["length"], fade, s["repeat"], math.radians(s["phase_deg"]))
         text = ""
         if kind == "multitone":
@@ -2436,11 +2525,11 @@ class Gateway:
         s = self.sources[k]
         if m.get("kind") in L.SOURCE_KINDS:
             s["kind"] = m["kind"]
-        for key in ("sub", "seed", "period", "order", "channels"):
+        for key in ("sub", "seed", "period", "order", "channels", "input", "demod"):
             if key in m:
                 s[key] = int(_num(m[key], s[key]))
         for key in ("freq", "freq2", "level_db", "value", "duty", "phase_deg", "length", "fade_ms", "repeat",
-                    "ramp_ms"):
+                    "ramp_ms", "gain_db", "scale", "offset"):
             if key in m:
                 s[key] = _num(m[key], s[key])
         # The bursts change only with "Set the bursts" (a message with `burst`), and are stored only when valid.
@@ -2480,7 +2569,7 @@ class Gateway:
             if self._ok(r):
                 s["on"] = True
                 a = r["results"][1]
-                if s["kind"] == "dc":
+                if s["kind"] in ("dc", "control"):
                     s["applied_db"] = None
                 elif s["kind"] in RMS_KINDS:
                     s["applied_db"] = 20.0 * math.log10(a * math.sqrt(2.0)) if a > 0 else None

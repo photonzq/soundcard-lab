@@ -66,6 +66,9 @@ void pass_init(PassThrough* p) {
     p->in_missing_run = false;
     p->have_headroom0 = p->drift_reported = false;
     p->headroom0 = p->headroom_min = 0;
+    p->win_min = INT64_MAX;
+    p->win_end = 0;
+    p->drift = 0;
     p->missing = 0;
     p->st_seq.store(0, std::memory_order_relaxed);
     std::memset(&p->st, 0, sizeof(p->st));
@@ -138,7 +141,7 @@ static void publish(PassThrough* p, uint64_t n0, int64_t headroom) {
     p->st.missing = p->missing;
     p->st.headroom = headroom;
     p->st.headroom_min = p->headroom_min;
-    p->st.drift = p->have_headroom0 ? headroom - p->headroom0 : 0;
+    p->st.drift = p->drift;
     p->st.index = n0;
     p->st_seq.store(s + 2, std::memory_order_release);
 }
@@ -229,6 +232,7 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         p->since_bad[0] = p->since_bad[1] = 0;
         p->in_missing_run = false;
         p->have_headroom0 = p->drift_reported = false;
+        p->drift = 0;
         p->missing = 0;
     }
     bool uses[2] = {false, false};
@@ -278,6 +282,8 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
                         static_cast<uint64_t>(p->least), p->state == PASS_REFUSED ? "refused" : "playing");
             p->since_bad[0] = p->since_bad[1] = 0;  // ramp in
             p->headroom_min = INT64_MAX;
+            p->win_min = INT64_MAX;
+            p->win_end = n0 + static_cast<uint64_t>(std::llround(fs));
         }
     }
     if (p->state != PASS_PLAYING) {
@@ -285,16 +291,23 @@ void pass_block(PassThrough* p, Generator* g, uint64_t n0, uint32_t frames, Even
         return;
     }
     const int64_t headroom = static_cast<int64_t>(w) + p->L - static_cast<int64_t>(n0 + frames);
-    if (!p->have_headroom0) {
-        p->have_headroom0 = true;
-        p->headroom0 = headroom;
-    }
     if (headroom < p->headroom_min) p->headroom_min = headroom;
-    const int64_t drift = headroom - p->headroom0;
-    if (!p->drift_reported && (drift > (m > 0 ? m : 1) || drift < -(m > 0 ? m : 1))) {
-        p->drift_reported = true;
-        event_write(events, stream_id, EV_PASS_DRIFT, n0, qpc_100ns, session, static_cast<uint64_t>(drift),
-                    static_cast<uint64_t>(p->L), "drift");
+    if (headroom < p->win_min) p->win_min = headroom;
+    if (n0 + frames >= p->win_end) {  // a second of output has ended: its smallest headroom
+        if (!p->have_headroom0) {
+            p->have_headroom0 = true;
+            p->headroom0 = p->win_min;
+        } else {
+            p->drift = p->win_min - p->headroom0;
+            const int64_t lim = m > 0 ? m : 1;
+            if (!p->drift_reported && (p->drift > lim || p->drift < -lim)) {
+                p->drift_reported = true;
+                event_write(events, stream_id, EV_PASS_DRIFT, n0, qpc_100ns, session,
+                            static_cast<uint64_t>(p->drift), static_cast<uint64_t>(p->L), "drift");
+            }
+        }
+        p->win_min = INT64_MAX;
+        p->win_end = n0 + frames + static_cast<uint64_t>(std::llround(fs));
     }
     // the ramps at missing frames, and the lookahead that shows missing frames before they are played
     uint32_t R = static_cast<uint32_t>(m > 0 ? m : 1);

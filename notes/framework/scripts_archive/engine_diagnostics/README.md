@@ -13,6 +13,7 @@ cmake --build --preset msvc-release --target diagnostics
 | `command_checks` | Checks the command protocol and render-time generator changes |
 | `dsp_checks` | Checks spectrum, triggering, frequency response and lock-in calculations |
 | `meters_checks` | Checks the meter bank: weighting filters, levels, time weighting, Leq, holds and breaks |
+| `pass_checks` | Checks the pass-through and the control outputs: a software loopback in memory (the offset, the exact copy, gaps, breaks, a late capture, a latency set or refused, a drifting clock), the hand-over of the input, the control values |
 | `filter_feed_tool` | Runs the engine's ingest with its input filter on packets from a script and an input file, and writes the filtered ring and its block records, for `input_filter_check.py` |
 | `layout_dump` | Prints the compiled shared-memory layouts for client checks |
 | `device_lister` | Lists WASAPI endpoints and probes their supported formats and buffers |

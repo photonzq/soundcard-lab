@@ -177,7 +177,11 @@ TRIGGER_SLOPES = {"rising": 0, "falling": 1, "either": 2}
 TRIGGER_MODES = {"auto": 0, "normal": 1, "single": 2, "free": 3}
 PULSE_CONDITIONS = {"shorter": 0, "longer": 1, "inside": 2, "outside": 3}
 # Code 40: the kind of source (+ 256 x the sub-kind).
-SOURCE_KINDS = {"white": 3, "pink": 4, "wave": 5, "dc": 6, "sweep": 7, "periodic": 8, "multitone": 9, "mls": 10}
+SOURCE_KINDS = {"white": 3, "pink": 4, "wave": 5, "dc": 6, "sweep": 7, "periodic": 8, "multitone": 9, "mls": 10,
+                "pass": 11, "control": 12}
+# The pass-through (interfaces.md, Section 23): its settings and its status.
+CMD_PASS_SET, CMD_PASS_STATUS = 44, 45
+PASS_STATES = {0: "off", 1: "measuring", 2: "playing", 3: "refused", 4: "no input", 5: "rates differ"}
 CMD_INPUT_REOPEN, CMD_SYSFX_DISABLE, CMD_SYSFX_RESTORE = 60, 61, 62  # Windows' processing of the input
 CMD_DEVICES_REFRESH, CMD_OUTPUT_REOPEN = 63, 64  # the devices (Section 17.6)
 CMD_FRA_START, CMD_FRA_CANCEL, CMD_FRA_STATUS, CMD_FRA_SWEEP_START = 70, 71, 72, 73
@@ -205,7 +209,8 @@ FORMATS = {0: "unknown", 1: "int16", 2: "int24", 3: "int24-in-32", 4: "int32", 5
 EVENT_NAMES = {1: "session start", 2: "gap", 3: "refused", 4: "discontinuity", 5: "position back", 6: "long gap",
                7: "timestamp error", 8: "device lost", 9: "stream open", 10: "stream start", 11: "stream stop",
                12: "error", 13: "mark", 14: "repeat dropped", 15: "underrun", 16: "clipped", 17: "time mismatch",
-               18: "effects changed", 19: "filter change", 20: "volume changed"}
+               18: "effects changed", 19: "filter change", 20: "volume changed", 21: "pass offset",
+               22: "pass missing", 23: "pass drift"}
 
 # Structure name in layout_dump -> (dtype, {field name in layout_dump: offset in this module})
 CHECKED = {
