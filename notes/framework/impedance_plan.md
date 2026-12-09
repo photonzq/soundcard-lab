@@ -717,8 +717,9 @@ The engine runs one frequency-response measurement at a time, so each page shows
 - **Fixture:** the mode (series or shunt), $R$ (nominal, or a measured value), which input is $U_1$ and which $U_2$, input
   2's type, the output or outputs, the drive level. The page draws the chosen mode's connection, as Figure 6 does, so
   that the user wires what the program assumes, as the MFIA draws its circuit [Z2, Fig. 2].
-- **Calibration:** the thru and the three standards as a sequence, each with a button, its status, its age, the parameter
-  it found (Table 2) and the reason when it was refused (Section 5.7).
+- **Calibration:** the thru and the three standards as a sequence, each with a box that uses it, a button, its status,
+  its age, the parameter it found (Table 2) and the reason when it was refused (Section 5.7); below them the correction's
+  equation with the skipped steps' terms greyed out, and a warning for each (Section 8.1).
 - **Sweep** and **spot:** the frequency range and points, the dwell, the representation, Start and Stop; the spot
   frequency and the lock-in's time constant.
 
@@ -726,7 +727,8 @@ The plots and the readout of Section 7 fill the main area. Descriptions sit behi
 pages (`interfaces.md`, Section 9.3).
 
 **Gateway.** A module `scm_client/impedance.py` of plain functions that the checks can call without the engine: Eqs. (1)
-to (4), the thru (Eq. 6), the corrections of both modes (Eqs. 7 to 12) and the general one (Eq. 5), the interpolation of
+to (4), the thru (Eq. 6), the corrections of both modes (Eqs. 7 to 12), the general one (Eq. 5) and the display forms (Eqs. 28
+and 29) with the stand-ins of Table 3, the interpolation of
 the standards, the representations (Eq. 27), the flags, the swap check, and the ZMA and CSV writers. The gateway keeps
 the thru and the standards in the data folder with their settings and age, and sends an `impedance` message per result
 and an `impedance` row in the state.
@@ -736,15 +738,69 @@ coherence or the spread reaches a target, as the MFIA's sweeper settles and aver
 an integer number of periods and a rectangular window on the generated frequency, which removes the window's leakage;
 an impedance result kind, if the page should receive $Z$ without the gateway's conversion.
 
+### 8.1 Skipping calibration steps: the equation with greyed terms
+
+Any step may be skipped, as the owner decided. The page then states what the result does not account for, in two ways:
+the correction's equation, with every parameter as its own term under the step that measures it and the skipped steps'
+terms greyed out, and a warning for each skipped step that names the term, what stands in for it and the error it
+leaves (Table 3). This makes the cost of a skipped step visible where the result is read, instead of in a manual.
+
+**The equations shown.** Eqs. (9) and (12) are compact but hide the parameters. Solving Eqs. (7) and (10) for $Z$ with
+$H = H_m/H_\mathrm{thru}$ from Eq. (6) gives forms in which each parameter appears once. For the series mode,
+
+$$
+Z = \left[\,\frac{1}{R'}\left(\frac{H_\mathrm{thru}}{H_m} - 1\right) - Y_\mathrm{sh}\right]^{-1} - Z_L , \tag{28}
+$$
+
+and for the shunt mode,
+
+$$
+Z = \left[\Big(R'\Big(\frac{H_\mathrm{thru}}{H_m} - 1\Big) - Z_L\Big)^{-1} - Y_p\right]^{-1} . \tag{29}
+$$
+
+With the parameters from Eqs. (8) and (11) they give the same impedance as Eqs. (9) and (12); a numerical check with
+random parameters and devices agreed to $3 \times 10^{-14}$. $H_\mathrm{thru}$ belongs to the thru, $R'$ to the load, $Y_\mathrm{sh}$
+or $Y_p$ to the open and $Z_L$ to the short.
+
+*Table 3. What stands in for a skipped step's term, and what the warning says.*
+
+| Step skipped | Series mode: stand-in | Shunt mode: stand-in | The warning |
+|---|---|---|---|
+| Thru | $H_\mathrm{thru} = 1$ | $H_\mathrm{thru} = 1$ | With the load used the gain ratio is absorbed into the standards (Section 5.5), and the parameters they report are marked "not physical"; without the load, the mismatch (0.1 dB typical [IF3, p. 6]) is a scale error, amplified by $(R+Z)/R$ in the series mode (Eq. 22) and by $(R+Z)/Z$ in the shunt mode (Eq. 23) |
+| Open | $Y_\mathrm{sh} = 1/R_\mathrm{in2}$, the stated resistance of input 2's type (LIMP's practice) | $Y_p = 0$ | Series: input 2's capacitance and the stray stay, about $\lvert Z\rvert\,\omega C$ (Eq. 13). Shunt: the stray stays, about $\lvert Z\rvert\,\omega C_p$ (Eq. 14) |
+| Short | $Z_L = 0$ | $Z_L = 0$ | Series: the return lead adds in full, the largest error left at a few ohms. Shunt: usually negligible |
+| Load | $R' = R$, as entered | $R' = R \parallel R_\mathrm{in2}$, with the stated resistance (LIMP's practice) | Series: $R$'s tolerance and lead scale every result. Shunt: input 2's cable capacitance $C$ stays, a phase of about $\omega R C$ (Eq. 15) |
+
+The flags of Section 7 follow the same choice: with the open skipped in the series mode, the input-loading flag uses the
+stated $R_\mathrm{in2}$; a skipped short leaves no estimate of $Z_L$, so the page says that results of a few ohms carry
+the leads in full.
+
+**How the equation is drawn.** KaTeX renders each form as MathML (its `mathml` output), which Edge draws without any
+KaTeX script, style sheet or font on the page; a skipped term is wrapped in `\textcolor`, which becomes a `mathcolor`
+attribute. Each mode has $2^4 = 16$ combinations of skipped steps, so a build script renders all 32 once and the page
+receives them as fixed strings: nothing is typeset while the page runs. Figure 12 and Figure 13 show the mock that
+`scripts_archive/impedance_panel_mock.js` writes this way, in a headless Edge.
+
+![Figure 12](figures/impedance_panel_series.png)
+
+*Figure 12. The calibration panel in the series mode with the short skipped: $Z_L$ and its label greyed in the equation,
+and the warning below it. A mock with placeholder statuses, rendered from KaTeX's MathML in a headless Edge
+(`scripts_archive/impedance_panel_shots.py`).*
+
+![Figure 13](figures/impedance_panel_shunt.png)
+
+*Figure 13. The calibration panel in the shunt mode with the thru skipped: $H_\mathrm{thru}$ greyed, and the warning that
+the load absorbs the gain ratio. The same mock.*
+
 ## 9. Order of work
 
-*Table 3. The steps, each with the condition that ends it.*
+*Table 4. The steps, each with the condition that ends it.*
 
 | Step | Content | Builds on | Done when |
 |---|---|---|---|
 | I1. Formulas | `impedance.py`: Eqs. (1) to (12) and (27), the interpolation, the flags and the swap check; offline checks, starting from `impedance_calibration_check.py` | nothing | Synthetic ratios from known networks with every element of Figure 6 give the networks back to $10^{-9}$ in both modes, and the swap check catches swapped inputs |
 | I2. Page and sweep | The `/impedance` page with the shared FRA module; the gateway converts the two-channel stepped sine; $\lvert Z\rvert$, phase, the representations and the flags | I1; command 70 | A 1 % resistor and a 1 % film capacitor read within their tolerance from 20 Hz to 20 kHz, in both modes |
-| I3. Calibration | The thru and the three standards stored with their settings; the corrections applied; the checks of Section 5.7 and the warnings | I2 | The same parts read within 0.1 % of a calibrated meter's value after the correction, and the warnings appear when the sample rate, the mode, the input type or $R$ changes |
+| I3. Calibration | The thru and the three standards stored with their settings; the corrections applied; the checks of Section 5.7 and the warnings; skipped steps with the stand-ins of Table 3, the pre-rendered equations and their warnings | I2 | The same parts read within 0.1 % of a calibrated meter's value after the correction; the warnings appear when the sample rate, the mode, the input type or $R$ changes; each of the 32 combinations of skipped steps shows its equation and warnings |
 | I4. Spot | The lock-in mode with live readouts and statistics | I1, I3; the lock-in's ratio | The spot reading agrees with the sweep at the same frequency within the sweep's spread |
 | I5. Files | ZMA and CSV export with the flags, snapshots | I2 | An exported curve opens in REW and in LIMP with the same values |
 | I6. Loudspeakers | Thiele–Small parameters from the impedance, as LIMP and REW offer | I2, I3 | The parameters of a driver agree with REW's from the same curve |
@@ -756,23 +812,23 @@ calibration must be repeated, and replaces the case of Figure 10 by a measured v
 
 ## 10. Decisions
 
-Decided by the owner: the first version offers the series and the shunt mode of the series pair (Section 4.1), and the
-impedance analyser gets a page of its own that reuses the FRA page's code (Section 8). Still open:
+Decided by the owner: the first version offers the series and the shunt mode of the series pair (Section 4.1); the
+impedance analyser gets a page of its own that reuses the FRA page's code (Section 8); and any calibration step may be
+skipped, with the correction's equation shown and the skipped terms greyed out, rendered statically from KaTeX, and a
+warning for each (Section 8.1). Still open:
 
 1. **The options.** Whether the balanced fixture of Section 4.2 and the current-to-voltage board of Section 4.3 come
    later or not at all.
 2. **Reference resistors.** Which decades to support and suggest, and whether the page asks for a measured value of
    $R$ or takes a nominal one (the load standard corrects a nominal $R$, but only if the load itself is known).
-3. **Which steps are required.** Whether the page requires the full sequence, or lets the user skip steps with the
-   errors of Section 5.5 stated (for example the open in the series mode at a few ohms, the short in the shunt mode).
-4. **Flag limits.** Each flag of Section 7 needs a limit, a software setting with these consequences:
+3. **Flag limits.** Each flag of Section 7 needs a limit, a software setting with these consequences:
    - **Ratio window:** a narrow window of $|Z|/R$ (0.18 to 5.7, as Red Pitaya's) flags points whose error Figure 10 shows
      still small; a wide one (0.01 to 100, as LIMP's) lets points dominated by drift pass unflagged.
    - **Coherence:** a strict limit (0.99) flags points near the noise of a loudspeaker in a noisy room; a loose one
      (0.9) passes them.
    - **Suppression, correction size, distance to the standards and input 2's loading:** the same trade, between flagging
      usable points and passing doubtful ones.
-5. **Thiele–Small parameters** in the first version or later.
+4. **Thiele–Small parameters** in the first version or later.
 
 ## References
 
