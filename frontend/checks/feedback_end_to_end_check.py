@@ -168,7 +168,7 @@ async def run(args):
         await page.send(type="tone", on=True, freq_hz=args.freq, dbfs=args.dbfs, channels=0)
         await page.until(lambda: page.state["tone"]["on"], 5, "tone on")
 
-        print(f"fast demodulator 1 on input 1, {ref} reference at {args.freq} Hz, 2 poles, tau 20 ms")
+        print(f"fast demodulator 1 on input 1, {ref} reference at {args.freq} Hz, a one-period mean and one section of 20 ms (poles 2)")
         msg = await page.lockin_after(action="fast_set", index=0, settings={
             "input": 0, "ref": ref, "tone": 0, "freq_hz": args.freq, "harmonic": 1, "phase_deg": 0.0, "poles": 2,
             "tau": 0.02})

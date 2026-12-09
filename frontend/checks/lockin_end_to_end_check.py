@@ -108,7 +108,13 @@ async def run(args):
         check("snapshot: output rate (Sa/s)", d["rate"], 100.0, 1e-9)
         tau, n = 0.05, 4  # ENBW of n poles: Gamma(n - 1/2) / (4 sqrt(pi) Gamma(n) tau)
         enbw = math.gamma(n - 0.5) / (4 * math.sqrt(math.pi) * math.gamma(n) * tau)
-        check("snapshot: ENBW (Hz)", d["enbw"], enbw, 1e-9 * enbw)
+        # with the bank's two means before each output (Section 16.7) the noise bandwidth is a little below the
+        # filter's own; the snapshot and the reply to the set give the same figure
+        check("snapshot: ENBW (Hz), as the reply to the set", d["enbw"], page.state["lockin"]["demods"][0]["enbw"],
+              1e-9 * enbw)
+        check("snapshot: ENBW with the means below the filter's own by less than 1 % (%)",
+              min(max(100.0 * (1.0 - d["enbw"] / enbw), 0.0), 1.0), 100.0 * (1.0 - d["enbw"] / enbw), 0.0)
+        check("state: the means before each output (2 by default)", float(page.state["lockin"]["means"]), 2.0, 0)
         page.frames.clear()
         await asyncio.sleep(2.0)
         fr = list(page.frames)

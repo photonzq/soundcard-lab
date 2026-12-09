@@ -235,6 +235,9 @@ class Gateway:
                            "plls": [{"on": False, "channel": 0, "f_start": 1000.0, "bandwidth": 10.0,
                                    "lock_limit": 0.05, "min_amplitude": 1e-4} for _ in range(LK.MAX_PLLS)],
                            "rate": 100.0, "message": "",
+                           # the bank's means before each output, 1 or 2, used at the next set (Section 16.7), and
+                           # the value the engine has, so that a change sets the other demodulators again
+                           "means": 2, "means_applied": 2,
                            # the last reply per panel, so that each panel shows only its own (usability review 2.2)
                            "messages": {"demod": "", "pll": "", "fast": "", "ctl": "", "stats": ""},
                            # one statistics window for all demodulators (s): the page's strip-chart span
@@ -1080,6 +1083,8 @@ class Gateway:
             return f"refused: {r['reply']}" + ("; the settings in force stay" if was_on else "")
         if "rate" in m:
             c["rate"] = max(1.0, _num(m.get("rate"), c["rate"]))
+        if "means" in m:
+            c["means"] = 1 if int(_num(m.get("means"), c["means"])) == 1 else 2
         if "history_s" in m:  # the length of the lock-in history kept for download (scm_client.filesweb)
             self.files.set_lockin_history(_num(m["history_s"], self.files.lockin_history.seconds))
         if act == "stats":  # the statistics window of all demodulators, and a new start of the statistics
@@ -1098,13 +1103,24 @@ class Gateway:
             if act == "set":
                 nd = merged(d)
                 nd["window"] = c["stats_window"]  # one window for all: the statistics setting, not the demodulator's
-                args, iargs = LK.demod_command(dict(nd, rate=c["rate"]))
+                args, iargs = LK.demod_command(dict(nd, rate=c["rate"], means=c["means"]))
                 r = await self._cmd(LK.CMD_LOCKIN_SET, j, args, iargs)
                 if self._ok(r):
                     res = r["results"]
                     d.update(nd, on=True, enbw=float(res[0]), settle_s=float(res[1]))
                     say("demod", f"demodulator {j + 1}: ENBW {res[0]:.4f} Hz, settles in {res[1]:.2f} s, "
                                  f"output rate {res[2]:.1f} Sa/s")
+                    if c["means"] != c["means_applied"]:
+                        # a change of the means started every filter again and changed every demodulator's noise
+                        # bandwidth and settling time: the others that are on are set again, as they were, for theirs
+                        c["means_applied"] = c["means"]
+                        for i, o in enumerate(c["demods"]):
+                            if i == j or not o["on"]:
+                                continue
+                            a2, i2 = LK.demod_command(dict(o, rate=c["rate"], means=0))
+                            r2 = await self._cmd(LK.CMD_LOCKIN_SET, i, a2, i2)
+                            if self._ok(r2):
+                                o.update(enbw=float(r2["results"][0]), settle_s=float(r2["results"][1]))
                 else:
                     say("demod", f"demodulator {j + 1}: {refused(r, d['on'])}")
             else:

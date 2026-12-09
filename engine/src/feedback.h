@@ -1,7 +1,10 @@
 // Feedback from the lock-in (notes/framework/framework_plan.md, Sections 24.1 and 24.2; interfaces.md, Section 16.6):
 //
 //   - fast demodulators that run in the capture thread on every packet, right after the ingest has written it to the
-//     input ring, with one or two poles and no statistics, publishing their newest X and Y through a sequence lock;
+//     input ring, with no statistics, publishing their newest X and Y through a sequence lock. Their filter is one
+//     first-order section, or a mean over one period of the demodulation frequency f_d (L = round(fs / f_d) frames)
+//     followed by one section (interfaces.md, Section 16.7): the mean's zeros at every harmonic of f_d keep the 2f term
+//     from the controller's read wherever the reads fall. L follows a reference tone that is retuned;
 //   - a history of each generator tone's reference points, written by the render thread, so that a fast demodulator
 //     referenced to a tone finds the tone's phase at n_in - Delta even when the tone was retuned since;
 //   - a proportional-integral controller that runs in the render thread when it fills the output, reads the newest fast
@@ -19,6 +22,9 @@
 #include "ring.h"
 
 constexpr uint32_t kFastDemods = 2;
+// The lowest demodulation frequency whose period the one-period mean holds: its history has fs / kFastMeanMinHz frames
+// per demodulator, allocated before the capture thread starts. Below it the mean spans that history, 1 s.
+constexpr double kFastMeanMinHz = 1.0;
 constexpr uint32_t kRefHistory = 64;  // reference points kept per tone; a retune per render block at most
 
 // ---- the history of a tone's reference ---------------------------------------------------------------------------
@@ -50,14 +56,15 @@ struct FastConfig {
     double freq;          // FAST_OSCILLATOR: Hz
     uint32_t harmonic;    // 1 or more
     double phase_offset;  // rad, subtracted from the measured phase
-    uint32_t poles;       // 1 or 2
+    uint32_t poles;       // 1: one section; 2: a mean over one period of f_d, then one section
     double tau;           // s
 };
 
 struct FastOut {
     uint64_t index;  // input index of the newest frame
     double x, y;     // FS rms
-    bool valid;      // on, settled past one time constant, reference present
+    bool valid;      // on, settled (the mean's length and the section's settling time), reference present
+    uint64_t L;      // poles 2: the frames of the one-period mean now; 0 for one section
 };
 
 struct FastPending {  // the settings handed over in one piece
@@ -78,7 +85,14 @@ struct FastLockin {
     uint64_t osc_step[kFastDemods];
     uint64_t offset_phase[kFastDemods];
     double alpha[kFastDemods];
-    double sr[kFastDemods][2], si[kFastDemods][2];  // filter states, one per pole
+    double sr[kFastDemods][2], si[kFastDemods][2];  // filter states (the one section's in [0])
+    // the one-period mean: a history of the mixed values (re, im), mcap frames per demodulator, and its running sum
+    double* mbuf;
+    uint64_t mcap;
+    uint64_t mL[kFastDemods], mpos[kFastDemods], mfill[kFastDemods], mtick[kFastDemods];
+    uint64_t mstep[kFastDemods];  // the phase step of f_d per frame from which mL was taken
+    double msum_r[kFastDemods], msum_i[kFastDemods];
+    double sec_settle[kFastDemods];  // frames for the section to settle to 99 %
     uint64_t frames_since_set[kFastDemods];
     bool ref_missing[kFastDemods];
     uint64_t next;  // next input index to process; UINT64_MAX: start at the next packet
@@ -89,6 +103,11 @@ struct FastLockin {
 };
 
 void fast_init(FastLockin* f, double fs, const RefHistory* refs);
+// The one-period mean's length for a demodulation frequency fd (Hz): round(fs / fd), from 1 to fs / kFastMeanMinHz.
+uint64_t fast_mean_length(double fs, double fd);
+// Noise bandwidth (Hz) and settling time to 99 % (s) of a fast demodulator's filter: poles 1, one section of tau;
+// poles 2, a mean over L frames and one section of tau (lockin_chain_figures).
+void fast_figures(double fs, uint32_t poles, double tau, uint64_t L, double* enbw, double* settle);
 // Command thread: set or switch off demodulator j (false if j or the settings are out of range), and the offset.
 bool fast_set(FastLockin* f, uint32_t j, const FastConfig* c);
 // Why fast_set would refuse a setting, naming the setting at fault; null when it accepts it (fast_set uses this).

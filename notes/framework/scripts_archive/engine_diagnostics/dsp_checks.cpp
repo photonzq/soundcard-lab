@@ -1342,6 +1342,355 @@ static void check_feedback() {
     }
 }
 
+// ---- interfaces.md, Section 16.7: the means before each output, and the fast demodulators' one-period mean ---------
+// The numbers come from framework_plan.md, Section 26 (Eqs. 55 and 56, checks 9 to 13 of lockin_alias_checks.py).
+
+// |H| of n first-order sections on the frame rate, at frequency f.
+static double sections_gain(double f, double fs, double tau, uint32_t n) {
+    const double a = 1.0 - std::exp(-1.0 / (fs * tau)), b = 1.0 - a, w = 2.0 * kPiD * f / fs;
+    return std::pow(a / std::sqrt(1.0 - 2.0 * b * std::cos(w) + b * b), static_cast<double>(n));
+}
+
+// |H| of K means over D frames at frequency f (Eq. 55).
+static double means_gain(double f, double fs, uint32_t D, uint32_t K) {
+    const double x = kPiD * f / fs;
+    return std::pow(std::fabs(std::sin(D * x) / (D * std::sin(x))), static_cast<double>(K));
+}
+
+// The impulse response of n digital first-order sections of tau, `len` frames long.
+static std::vector<double> sections_impulse(double fs, double tau, uint32_t n, size_t len) {
+    const double a = 1.0 - std::exp(-1.0 / (fs * tau));
+    std::vector<double> h(len, 0.0);
+    h[0] = 1.0;
+    for (uint32_t q = 0; q < n; ++q) {
+        double y = 0.0;
+        for (size_t i = 0; i < len; ++i) h[i] = y += a * (h[i] - y);
+    }
+    return h;
+}
+
+// A running mean over D frames of x, with zeros before the start.
+static std::vector<double> running_mean(const std::vector<double>& x, uint32_t D) {
+    std::vector<double> y(x.size());
+    double s = 0.0;
+    for (size_t i = 0; i < x.size(); ++i) {
+        s += x[i];
+        if (i >= D) s -= x[i - D];
+        y[i] = s / D;
+    }
+    return y;
+}
+
+static double sum_squares(const std::vector<double>& h) {
+    double s = 0.0;
+    for (double v : h) s += v * v;
+    return s;
+}
+
+static void check_lockin_means() {
+    std::printf("lock-in: means before each output (interfaces.md, Section 16.7)\n");
+    const double fs = kFs, fout = 100.0, B = 0.5;
+    const double tau1 = std::sqrt(100.0 * 100.0 - 1.0) / (kPiD * fout);  // one section at the rate rule's limit
+    // a bank at 100 outputs per second, one demodulator on an oscillator at fr with n sections of tau, K means
+    const auto make = [&](LockinBank* k, double fr, uint32_t n, double tau, uint32_t K) {
+        lockin_init(k, fs, 1);
+        lockin_set_means(k, K);
+        lockin_set_rate(k, fout);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = fr;
+        c.poles = n;
+        c.tau = tau;
+        lockin_set_demod(k, 0, &c, nullptr, nullptr);
+    };
+    {
+        LockinBank k;
+        make(&k, 1000.0, 1, tau1, 2);
+        check("defaults: K = 2 means, D = 480 frames at 100 outputs per second", k.K * 1000.0 + k.D, 2480.0, 0.0);
+        lockin_free(&k);
+    }
+    // 1. A line at f_r + f_out: both its residues (f_out and -(2 f_r + f_out)) are multiples of the output rate and land
+    //    on 0 Hz; picking would leave |H(f_out)| of it, -46.0 dB at the rule's limit (Table 48); the means leave none.
+    std::printf("  (picking would leave %.1f dB of the line: |H(f_out)| of one section at the rule's limit)\n",
+                20.0 * std::log10(sections_gain(fout, fs, tau1, 1)));
+    for (uint32_t K = 1; K <= 2; ++K) {
+        const uint32_t n = 10 * kFs;
+        std::vector<float> x(n);
+        for (uint32_t i = 0; i < n; ++i) x[i] = static_cast<float>(B * std::cos(2.0 * kPiD * 1100.0 * i / fs));
+        LockinBank k;
+        make(&k, 1000.0, 1, tau1, K);
+        std::vector<LockinOutput> o = run_bank(&k, x, 1);
+        double mx = 0.0, my = 0.0;
+        size_t m = 0;
+        for (size_t i = o.size() - 400; i < o.size(); ++i, ++m) mx += o[i].xy[0], my += o[i].xy[1];
+        check(K == 1 ? "a line at f_r + f_out, K = 1: constant error left, relative to the line"
+                     : "a line at f_r + f_out, K = 2: constant error left, relative to the line",
+              std::hypot(mx / m, my / m) / (B / std::sqrt(2.0)), 0.0, 1e-6);
+        lockin_free(&k);
+    }
+    // 2. A line at f_r + 1.01 f_out, whose residue folds to 1 Hz (check 9): one mean leaves -86.2 dB, two -126.3 dB.
+    for (uint32_t K = 1; K <= 2; ++K) {
+        const double fr = 225.0;  // the second residue folds to 49 Hz, away from 1 Hz
+        const uint32_t n = 18 * kFs;
+        std::vector<float> x(n);
+        for (uint32_t i = 0; i < n; ++i) x[i] = static_cast<float>(B * std::cos(2.0 * kPiD * (fr + 1.01 * fout) * i / fs));
+        LockinBank k;
+        make(&k, fr, 1, tau1, K);
+        std::vector<LockinOutput> o = run_bank(&k, x, 1);
+        double cr = 0.0, ci = 0.0;  // the 1 Hz component over 10 s of outputs after 6 s (19 time constants)
+        size_t m = 0;
+        for (const LockinOutput& q : o) {
+            if (q.index < 6u * kFs || m >= 1000) continue;
+            const double t = static_cast<double>(q.index) / fs, c = std::cos(2.0 * kPiD * t), s = std::sin(2.0 * kPiD * t);
+            cr += q.xy[0] * c + q.xy[1] * s;  // Z exp(-i 2 pi t)
+            ci += q.xy[1] * c - q.xy[0] * s;
+            ++m;
+        }
+        const double amp = std::hypot(cr / m, ci / m) / (B / std::sqrt(2.0));
+        const double ref = sections_gain(1.01 * fout, fs, tau1, 1) * means_gain(1.01 * fout, fs, k.D, K);
+        check(K == 1 ? "the 1 Hz wobble from a line at f_r + 1.01 f_out, K = 1 (dB), against Eq. (55) times the section"
+                     : "the 1 Hz wobble from a line at f_r + 1.01 f_out, K = 2 (dB), against Eq. (55) times the section",
+              20.0 * std::log10(amp), 20.0 * std::log10(ref), 0.05);
+        check(K == 1 ? "  and against the plan's -86.2 dB (check 9)" : "  and against the plan's -126.3 dB (check 9)",
+              20.0 * std::log10(amp), K == 1 ? -86.2 : -126.3, 0.1);
+        lockin_free(&k);
+    }
+    // 3. K = 2 from two sums per block equals two means in cascade over the filtered values (check 13): a bank at the
+    //    full rate gives the filtered value of every frame, the bank at 100 outputs per second its means.
+    {
+        const uint32_t D = 480, n = 20 * D;
+        std::vector<float> x(n);
+        uint64_t seed = 12345;
+        for (uint32_t i = 0; i < n; ++i) {
+            seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+            x[i] = static_cast<float>(0.2 * (static_cast<double>(seed >> 11) / 9007199254740992.0 - 0.5));
+        }
+        LockinBank full, dec;
+        lockin_init(&full, fs, 1);
+        lockin_set_rate(&full, fs);
+        DemodConfig c = demod_defaults();
+        c.ref = REF_OSCILLATOR;
+        c.freq = 1000.0;
+        c.poles = 1;
+        c.tau = tau1;
+        lockin_set_demod(&full, 0, &c, nullptr, nullptr);
+        make(&dec, 1000.0, 1, tau1, 2);
+        std::vector<double> yr(n), yi(n);
+        LockinOutput tmp[2];
+        for (uint32_t i = 0; i < n; ++i) {
+            lockin_feed(&full, x.data() + i, i, 1, tmp, 2);
+            yr[i] = full.d[0].X;
+            yi[i] = full.d[0].Y;
+        }
+        const std::vector<double> rr = running_mean(running_mean(yr, D), D), ri = running_mean(running_mean(yi, D), D);
+        double worst = 0.0, scale = 0.0;
+        lockin_feed(&dec, x.data(), 0, 1, tmp, 2);  // frame 0 is an output
+        for (uint32_t b = 0; b + 1 < n / D; ++b) {
+            const uint64_t first = 1 + static_cast<uint64_t>(b) * D;  // the D frames up to the next output
+            lockin_feed(&dec, x.data() + first, first, D, tmp, 2);
+            const uint64_t at = first + D - 1;
+            if (b < 2) continue;
+            worst = std::max(worst, std::hypot(dec.d[0].X - rr[at], dec.d[0].Y - ri[at]));
+            scale = std::max(scale, std::hypot(rr[at], ri[at]));
+        }
+        std::printf("  (largest output %.3g)\n", scale);
+        check("K = 2 from two sums per block against two means in cascade: largest difference", worst, 0.0, 1e-15);
+        lockin_free(&full);
+        lockin_free(&dec);
+    }
+    // 4. The noise bandwidth with the means (check 11): command 50's figure over the sections' own, against the same
+    //    ratio from the impulse response, (fs/2) sum h^2; the plan finds 1.0 and 1.4 % less for one section, 1.8 and
+    //    3.4 % for four, at the rule's limit.
+    for (uint32_t n : {1u, 4u}) {
+        const double tau = std::sqrt(std::pow(100.0, 2.0 / n) - 1.0) / (kPiD * fout);
+        const uint32_t D = 480;
+        const std::vector<double> hs = sections_impulse(fs, tau, n, static_cast<size_t>(40.0 * fs * tau) + 4 * D);
+        const double e0 = sum_squares(hs);
+        double base = 0.0;
+        lockin_filter_figures(n, tau, 0.0, &base, nullptr);
+        for (uint32_t K = 1; K <= 2; ++K) {
+            std::vector<double> hk = hs;
+            for (uint32_t q = 0; q < K; ++q) hk = running_mean(hk, D);
+            double e = 0.0;
+            lockin_chain_figures(fs, 1, n, tau, D, K, &e, nullptr);
+            const double fall = 100.0 * (1.0 - e / base), ref = 100.0 * (1.0 - sum_squares(hk) / e0);
+            char name[160];
+            std::snprintf(name, sizeof name, "noise bandwidth, %u section(s), K = %u: fall with the means (%%), against "
+                          "the impulse response", n, K);
+            check(name, fall, ref, 0.01);
+            const double plan = n == 1 ? (K == 1 ? 1.0 : 1.4) : (K == 1 ? 1.8 : 3.4);
+            check("  and against the plan's rounded figure (%)", fall, plan, 0.06);
+        }
+    }
+    // 5. The settling time with the means lies between the sections' own and that plus K (D - 1) / fs, and the bank's
+    //    first output at 99 % of a tone switched on at its start comes within one output period after it.
+    {
+        const double A = 0.4;
+        double e = 0.0, st = 0.0, st0 = 0.0;
+        lockin_filter_figures(1, tau1, 0.0, nullptr, &st0);
+        lockin_chain_figures(fs, 1, 1, tau1, 480, 2, &e, &st);
+        check("settling with K = 2: above the section's own (s, 1 = yes)", st >= st0 ? 1.0 : 0.0, 1.0, 0.0);
+        check("settling with K = 2: at most the section's own plus 2 (D - 1) / fs (1 = yes)",
+              st <= st0 + 2.0 * 479.0 / fs + 1e-12 ? 1.0 : 0.0, 1.0, 0.0);
+        const uint32_t n = 4 * kFs;
+        std::vector<float> x(n);
+        for (uint32_t i = 0; i < n; ++i) x[i] = static_cast<float>(A * std::sin(2.0 * kPiD * 1000.0 * i / fs));
+        LockinBank k;
+        make(&k, 1000.0, 1, tau1, 2);
+        check("the bank reports that settling time (s)", k.d[0].settle_s, st, 1e-12);
+        std::vector<LockinOutput> o = run_bank(&k, x, 1);
+        double first = -1.0;
+        for (const LockinOutput& q : o)
+            if (first < 0.0 && std::hypot(q.xy[0], q.xy[1]) >= 0.99 * A / std::sqrt(2.0)) first = static_cast<double>(q.index);
+        std::printf("  (settling: section %.4f s, with the means %.4f s; first output at 99 %% at frame %.0f)\n", st0, st, first);
+        check("the first output at 99 % comes within one output period after the settling time (frames)",
+              first - st * fs, 240.0, 240.0 + 1.0);
+        // 6. A change of K starts the filters again; the same K changes nothing.
+        check("settled before the change (1 = yes)", lockin_settled(&k, 0) ? 1.0 : 0.0, 1.0, 0.0);
+        lockin_set_means(&k, 2);
+        check("the same K: still settled (1 = yes)", lockin_settled(&k, 0) ? 1.0 : 0.0, 1.0, 0.0);
+        lockin_set_means(&k, 1);
+        check("K changed to 1: not settled, the filter started again (1 = yes)", lockin_settled(&k, 0) ? 0.0 : 1.0, 1.0, 0.0);
+        check("K = 3 is refused (1 = refused)", lockin_set_means(&k, 3) ? 0.0 : 1.0, 1.0, 0.0);
+        lockin_free(&k);
+    }
+}
+
+static bool says(const char* why, const char* part);  // below, with the refusals
+
+static void check_fast_mean() {
+    std::printf("fast demodulators: a mean over one period, then one section (interfaces.md, Section 16.7)\n");
+    const double fs = kFs, A = 0.5, psi = 0.7, tau = 0.5e-3;
+    // 1. At 1 kHz, read every 480 frames (a render block of 10 ms): the 2f term lands on 0 Hz at that read rate, and
+    //    two sections of 0.5 ms would leave 2.5 % of the signal (check 10); the mean and one section leave none.
+    {
+        FastLockin* f = new FastLockin;
+        fast_init(f, fs, nullptr);
+        FastConfig c = {true, 0, FAST_OSCILLATOR, 0, 1000.0, 1, 0.0, 2, tau};
+        fast_set(f, 0, &c);
+        TestRing ring(1 << 16, 1);
+        fast_feed(f, &ring.r, 0);
+        std::vector<float> pkt(480);
+        double sr = 0.0, si = 0.0;
+        uint32_t m = 0;
+        FastOut o = {};
+        for (uint64_t n0 = 0; n0 < kFs / 2; n0 += 480) {
+            for (uint32_t i = 0; i < 480; ++i)
+                pkt[i] = static_cast<float>(A * std::cos(2.0 * kPiD * 1000.0 * static_cast<double>(n0 + i) / fs + psi));
+            ring.write(pkt.data(), 480);
+            fast_feed(f, &ring.r, ring_write_count(&ring.r));
+            fast_latest(f, 0, &o);
+            if (n0 >= kFs / 10) sr += o.x, si += o.y, ++m;
+        }
+        // a cosine A cos(phi + psi) is a sine A sin(phi + psi + pi/2): X = A cos(psi + pi/2) / sqrt 2, and so on
+        const double zr = A * std::cos(psi + kPiD / 2.0) / std::sqrt(2.0), zi = A * std::sin(psi + kPiD / 2.0) / std::sqrt(2.0);
+        std::printf("  (two sections of 0.5 ms would leave %.4f of the signal)\n", std::pow(sections_gain(2000.0, fs, tau, 1), 2));
+        check("1 kHz read every 480 frames: the mean of the reads against Z, relative error",
+              std::hypot(sr / m - zr, si / m - zi) / (A / std::sqrt(2.0)), 0.0, 1e-6);
+        check("the mean's length L at 1 kHz (frames)", static_cast<double>(o.L), 48.0, 0.0);
+        delete f;
+    }
+    // 2. At 1003 Hz, L = 48 frames and 48 x 1003 / 48000 = 1.003 periods: the mean leaves 3.0e-3 of the 2f term (check
+    //    12), which the section then attenuates by its |H(2 f_d)|.
+    {
+        const double fd = 1003.0;
+        FastLockin* f = new FastLockin;
+        fast_init(f, fs, nullptr);
+        FastConfig c = {true, 0, FAST_OSCILLATOR, 0, fd, 1, 0.0, 2, tau};
+        fast_set(f, 0, &c);
+        TestRing ring(1 << 16, 1);
+        fast_feed(f, &ring.r, 0);
+        double cr = 0.0, ci = 0.0;
+        const uint32_t skip = 4800, N = 24000;  // 0.5 s holds 1003 periods of 2006 Hz
+        for (uint32_t n = 0; n < skip + N; ++n) {
+            const float v = static_cast<float>(A * std::cos(2.0 * kPiD * fd * n / fs + psi));
+            ring.write(&v, 1);
+            fast_feed(f, &ring.r, ring_write_count(&ring.r));
+            if (n < skip) continue;
+            FastOut o;
+            fast_latest(f, 0, &o);
+            const double ph = 2.0 * kPiD * 2.0 * fd * n / fs;  // the 2f term turns at -2 f_d: Z exp(+i 2 (2 pi f_d) t)
+            cr += o.x * std::cos(ph) - o.y * std::sin(ph);
+            ci += o.x * std::sin(ph) + o.y * std::cos(ph);
+        }
+        const double left = std::hypot(cr / N, ci / N) / (A / std::sqrt(2.0)) / sections_gain(2.0 * fd, fs, tau, 1);
+        const double L = 48.0, eps = L * fd / fs - 1.0;
+        const double ref = std::fabs(std::sin(2.0 * kPiD * eps)) / (L * std::fabs(std::sin(2.0 * kPiD * fd / fs)));
+        check("1003 Hz: the 2f term the mean leaves, relative, against |sin 2 pi eps| / (L |sin(2 pi f_d / fs)|)", left, ref,
+              1e-3 * ref);
+        check("  and against the plan's 3.0e-3 (check 12)", left, 3.0e-3, 0.05e-3);
+        delete f;
+    }
+    // 3. The mean follows a reference tone that is retuned: 1000 Hz, then 800 Hz from output index 28800 (60 packets).
+    {
+        static RefHistory refs[kMaxTones];
+        for (auto& h : refs) h.count.store(0);
+        const uint64_t step1 = nco_step(1000.0, fs), step2 = nco_step(800.0, fs), at = 28800;
+        refs[0].p[0] = {0, 0, step1};
+        refs[0].p[1] = {at, step1 * at, step2};
+        refs[0].count.store(2);
+        FastLockin* f = new FastLockin;
+        fast_init(f, fs, refs);
+        fast_set_delta(f, 0.0);
+        FastConfig c = {true, 0, FAST_GENERATOR, 0, 0.0, 1, 0.0, 2, tau};
+        fast_set(f, 0, &c);
+        TestRing ring(1 << 17, 1);
+        fast_feed(f, &ring.r, 0);
+        std::vector<float> pkt(480);
+        FastOut before = {}, o = {};
+        for (uint64_t m0 = 0; m0 < 2 * at; m0 += 480) {
+            for (uint32_t i = 0; i < 480; ++i) {
+                uint64_t P = 0;
+                ref_phase_at(&refs[0], m0 + i, &P);
+                pkt[i] = static_cast<float>(A * std::sin(nco_radians(P)));
+            }
+            ring.write(pkt.data(), 480);
+            fast_feed(f, &ring.r, ring_write_count(&ring.r));
+            if (m0 + 480 == at) fast_latest(f, 0, &before);
+        }
+        fast_latest(f, 0, &o);
+        check("retuned reference: L before, at 1000 Hz (frames)", static_cast<double>(before.L), 48.0, 0.0);
+        check("retuned reference: L after, at 800 Hz (frames)", static_cast<double>(o.L), 60.0, 0.0);
+        check("retuned reference: X after (FS rms)", o.x, A / std::sqrt(2.0), 2e-6);
+        check("retuned reference: Y after (FS rms)", o.y, 0.0, 2e-6);
+        check("retuned reference: valid (1 = yes)", o.valid ? 1.0 : 0.0, 1.0, 0.0);
+        delete f;
+    }
+    // 4. The figures of command 56 for the mean and one section, against the digital filter: the noise bandwidth's
+    //    ratio to the section's own from the impulse response, and the settling time from the step response.
+    {
+        const uint64_t L = 48;
+        double e = 0.0, st = 0.0, e0 = 0.0;
+        fast_figures(fs, 2, tau, L, &e, &st);
+        lockin_filter_figures(1, tau, 0.0, &e0, nullptr);
+        const std::vector<double> hs = sections_impulse(fs, tau, 1, static_cast<size_t>(60.0 * fs * tau) + 2 * L);
+        const std::vector<double> hc = running_mean(hs, static_cast<uint32_t>(L));
+        check("mean and one section: noise bandwidth over the section's (ratio), against the impulse response", e / e0,
+              sum_squares(hc) / sum_squares(hs), 1e-4);
+        std::vector<double> stp(hc.size());
+        double acc = 0.0;
+        for (size_t i = 0; i < hc.size(); ++i) stp[i] = acc += hc[i];
+        size_t n99 = 0;
+        while (n99 < stp.size() && stp[n99] < 0.99) ++n99;
+        std::printf("  (mean of 48 frames and one section of 0.5 ms: ENBW %.2f Hz against %.2f Hz, settles in %.3f ms)\n", e,
+                    e0, 1e3 * st);
+        check("mean and one section: settling time (frames), against the digital step response", st * fs,
+              static_cast<double>(n99 + 1), 1.5);
+        double e1 = 0.0;
+        fast_figures(fs, 1, tau, 0, &e1, nullptr);
+        check("one section: the figures as before (Hz)", e1, e0, 0.0);
+    }
+    // 5. An oscillator below 1 Hz has no room for its period in the mean's history and is refused.
+    {
+        FastLockin* f = new FastLockin;
+        fast_init(f, fs, nullptr);
+        FastConfig c = {true, 0, FAST_OSCILLATOR, 0, 0.5, 1, 0.0, 2, tau};
+        check("one-period mean below 1 Hz: refused with its reason (1 = yes)", says(fast_problem(f, 0, &c), "1 Hz") ? 1.0 : 0.0,
+              1.0, 0.0);
+        delete f;
+    }
+}
+
 // Refusals that name the setting (usability review, Section 2): each problem function gives the reason its setter
 // refuses, and null exactly when the setter accepts.
 static bool says(const char* why, const char* part) { return why != nullptr && std::strstr(why, part) != nullptr; }
@@ -1415,6 +1764,8 @@ int main() {
     check_lockin();
     check_lockin_stats();
     check_feedback();
+    check_lockin_means();
+    check_fast_mean();
     check_named_refusals();
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

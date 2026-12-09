@@ -449,7 +449,8 @@ function settings() {
 function sendDemod(action, extra) {
     if (action === "set" && !fieldNote("li-msg", badFields(["li-a", "li-b", "li-refn", "li-freq", "li-harm", "li-phase",
                                                              "li-tau", "li-periods"]))) return;
-    send(Object.assign({type: "lockin", action: action, index: demodIndex(), rate: num("li-rate", 100)}, extra || {}));
+    send(Object.assign({type: "lockin", action: action, index: demodIndex(), rate: num("li-rate", 100),
+                        means: parseInt($("li-means").value, 10)}, extra || {}));
 }
 
 // ---- settings shown -------------------------------------------------------------------------------------------------
@@ -632,6 +633,7 @@ function showState(m) {
     markOn();
     for (const form of Object.keys(FORMS)) showPending(form);
     if (!$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
+    if (!$("li-means").dataset.touched && cfg.means) $("li-means").value = String(cfg.means);
     if (cfg.stats_window && document.activeElement !== $("li-span") && num("li-span", 30) !== cfg.stats_window) {
         $("li-span").value = cfg.stats_window;
         requestDraw();
@@ -1148,6 +1150,7 @@ $("li-pll").addEventListener("change", () => loadPll(pllIndex(), true));
 $("li-pset").addEventListener("click", () => clearEdits("pll"));
 ["li-input", "li-ref", "li-poles"].forEach(id => $(id).addEventListener("change", fields));
 $("li-rate").addEventListener("change", () => { $("li-rate").dataset.touched = "1"; });
+$("li-means").addEventListener("change", () => { $("li-means").dataset.touched = "1"; });
 $("li-set").addEventListener("click", () => {
     if (!fieldNote("li-msg", badFields(["li-a", "li-b", "li-refn", "li-freq", "li-harm", "li-phase", "li-tau",
                                         "li-periods"]))) return;

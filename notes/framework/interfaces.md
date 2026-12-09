@@ -408,7 +408,7 @@ uses tone 0 of the generator; other clients can use tones 1 to 3.
 | `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the recording starts), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
 | `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message`, `level` |
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
-| `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`; Section 16.7, not built); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
+| `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
 `lockin.stats_window`, the page's strip-chart span) and `reset` (true: the statistics start again), code 65; for `pll_set`: `channel`, `f_start` (Hz, 0: find it), `bandwidth` (loop bandwidth $B_L$, Hz), `lock_limit` (rad rms), `min_amplitude` (FS). Fields left out keep the gateway's stored value; the gateway encodes the command as Section 16.4 gives. Feedback (Section 16.6): `fast_set` or `fast_off` for fast demodulator `index` (0 or 1) with `settings` `input`, `ref` (`generator` or `oscillator`), `tone`, `freq_hz`, `harmonic`, `phase_deg`, `poles` (1 or 2), `tau`; `ctl_set` or `ctl_off` for the controller with `settings` `demod`, `quantity` (`x`, `y`, `r` or `phase`), `actuator` (`amplitude`, `phase` or `frequency`), `tone`, `setpoint` (FS rms, or degrees for the phase), `kp`, `ki`, `out_min`, `out_max`, `slew`; the state's `lockin` record keeps them under `fast` and `ctl` |
 | `delta` | `action`: `measure` (the gateway plays a white-noise burst from a free source number on `outputs`, a channel mask with 0 for all, at `level_db` dBFS rms for `seconds`, and finds $\Delta$ by correlating the output ring's frames with the input ring's on channel `input`, from 0, in a window of 0.25 s round the coarse value from the two rings' time stamps, widened to 1 s when the peak lies at its edge or is not clear; the fraction of a frame comes from the slope of the cross-spectrum's phase once the integer lag is removed; the result is accepted when the peak is at least 2 times the largest correlation more than 2 ms away from it (lowered from 3 by the user's decision for a noisy room; correct measurements through the room had ratios from 2.07 to 3.62, the one wrong one 1.01) (through the room the same sound arrives again 0.5 to 1 ms after the main peak, which counts as part of it), and then goes to the engine by code 35), or `set` (`frames`, by hand). `level_db` ($-60$ to $-6$), `seconds` (0.1 to 2), `outputs` and `input` are kept for the next measurement. One offset serves the lock-in and the scope's generator trigger (framework_plan.md, Section 24.5) |
@@ -1658,7 +1658,7 @@ The engine runs a bank of up to 8 demodulators on one capture stream. Each takes
 | Harmonic | $h = 1, 2, 3, \ldots$: the demodulator uses $h$ times the reference phase |
 | Phase offset | $\varphi_0$, subtracted from the result's phase; auto-phase sets it so that $Y = 0$ |
 | Low-pass filter | 1 to 4 cascaded first-order sections of time constant $\tau$, or a mean over whole periods of the reference (the synchronous filter) |
-| Means before each output | $K = 1$ or 2 means over the $D$ frames before each output, one setting for the bank, 2 by default (Section 16.7; decided, not built: the bank keeps every $D$-th value until then) |
+| Means before each output | $K = 1$ or 2 means over the $D$ frames before each output, one setting for the bank, 2 by default (Section 16.7) |
 | Output rate | One rate for the whole bank: $f_s/D$ with $D$ a divisor of $f_s$, so that the rate is a whole number, chosen as the lowest such rate at or above the rate asked for and, for every demodulator, at or above the rate at which its filter is 40 dB down at half the rate |
 | Ratio | None, or another demodulator whose result divides this one's (amplitude ratio and phase difference) |
 
@@ -1709,7 +1709,7 @@ the header fields that only scopes and spectra use stay zero.
 
 | Code | Name | Target | Arguments | Results | Effect |
 |---|---|---|---|---|---|
-| 50 | `LOCKIN_SET` | demodulator 0 to 7 | `iargs[0]` = input mode (0 one channel, 1 difference) + 256 × channel $a$ + 65536 × channel $b$; `iargs[1]` = reference (0 generator tone, 1 fixed oscillator, 2 PLL) + 256 × tone or PLL number; `iargs[2]` = harmonic + 256 × poles (0 synchronous mean) + 65536 × periods of the synchronous mean; `iargs[3]` ratio demodulator (−1 none); `args[0]` oscillator frequency (Hz), `args[1]` phase offset (rad), `args[2]` $\tau$ (s), `args[3]` the bank's output rate asked for (Hz), `args[4]` statistics window (s), `args[5]` the bank's number of means $K$ before each output (1 or 2; 0 keeps it; Section 16.7, not built) | `results[0]` equivalent noise bandwidth (Hz), `results[1]` settling to 99 % (s), `results[2]` the bank's output rate (Hz), `results[3]` decimation factor $D$ | Sets the demodulator (`lockin_set_demod`, with the tone's `ToneState` for a generator reference) and starts its filter again; if the bank's rate changed, the engine creates a new lock-in stream (`host_create_lockin_stream`, `live_lockin_stream`) |
+| 50 | `LOCKIN_SET` | demodulator 0 to 7 | `iargs[0]` = input mode (0 one channel, 1 difference) + 256 × channel $a$ + 65536 × channel $b$; `iargs[1]` = reference (0 generator tone, 1 fixed oscillator, 2 PLL) + 256 × tone or PLL number; `iargs[2]` = harmonic + 256 × poles (0 synchronous mean) + 65536 × periods of the synchronous mean; `iargs[3]` ratio demodulator (−1 none); `args[0]` oscillator frequency (Hz), `args[1]` phase offset (rad), `args[2]` $\tau$ (s), `args[3]` the bank's output rate asked for (Hz), `args[4]` statistics window (s), `args[5]` the bank's number of means $K$ before each output (1 or 2; 0 keeps it; any other value is refused, "means must be 1 or 2"; Section 16.7) | `results[0]` equivalent noise bandwidth (Hz), `results[1]` settling to 99 % (s), `results[2]` the bank's output rate (Hz), `results[3]` decimation factor $D$ | Sets the demodulator (`lockin_set_demod`, with the tone's `ToneState` for a generator reference) and starts its filter again; a change of $K$ (`lockin_set_means`) starts every demodulator's filter again first; if the bank's rate changed, the engine creates a new lock-in stream (`host_create_lockin_stream`, `live_lockin_stream`) |
 | 51 | `LOCKIN_OFF` | demodulator | none | none | Removes it from the bank |
 | 52 | `LOCKIN_AUTOPHASE` | demodulator | none | `results[0]` the new phase offset (rad) | Sets the phase offset to the mean phase over the statistics window |
 | 53 | `LOCKIN_RESET` | demodulator, or −1 for all | none | none | Starts the filters again |
@@ -1751,7 +1751,7 @@ its own copy of those of `app.js`, so that the two pages change independently.
 
 The feedback path of framework_plan.md, Section 24.2, as built (`engine/src/feedback.h`, `.cpp`). Up to two fast
 demodulators run in the capture thread: the ingest calls `fast_feed` after every packet it has written, and the fast
-demodulators read the new float frames from the input ring. Each has one or two poles, no statistics and no ratio, and
+demodulators read the new float frames from the input ring. Each has one first-order section, or a mean over one period of its demodulation frequency followed by one section (Section 16.7), no statistics and no ratio, and
 publishes its newest $X$ and $Y$ with the input index of the newest frame through a sequence lock. Its reference is a
 fixed oscillator or a generator tone; for a tone it uses the tone's phase at the output index $n_\mathrm{in} - \Delta$,
 between the two frames around it, from a history of the tone's reference points (`RefHistory`) that the render thread
@@ -1772,7 +1772,7 @@ were set with, so they do not follow a tone that the controller retunes; a fast 
 
 | Code | Name | Target | Arguments | Results |
 |---|---|---|---|---|
-| 56 | `FAST_SET` | fast demodulator 0 or 1 | `iargs[0]` = input channel + 256 × reference (0 oscillator, 1 generator tone) + 65536 × tone number; `iargs[1]` = harmonic + 256 × poles (1 or 2; 2 is to become a mean over one period and one section, Section 16.7, not built); `args[0]` oscillator frequency (Hz), `args[1]` phase offset (rad), `args[2]` $\tau$ (s) | `results[0]` equivalent noise bandwidth (Hz), `results[1]` settling to 99 % (s) |
+| 56 | `FAST_SET` | fast demodulator 0 or 1 | `iargs[0]` = input channel + 256 × reference (0 oscillator, 1 generator tone) + 65536 × tone number; `iargs[1]` = harmonic + 256 × poles (1: one section; 2: a mean over one period of the demodulation frequency and one section, Section 16.7); `args[0]` oscillator frequency (Hz), `args[1]` phase offset (rad), `args[2]` $\tau$ (s) | `results[0]` equivalent noise bandwidth (Hz), `results[1]` settling to 99 % (s), of the filter as set: for poles 2, with the mean as long as the reference's frequency makes it at the command |
 | 57 | `FAST_OFF` | fast demodulator 0 or 1 | none | none |
 | 58 | `CTL_SET` | 0 | `iargs[0]` = fast demodulator + 256 × quantity (0 $X$, 1 $Y$, 2 $R$, 3 $\theta$) + 65536 × actuator (0 amplitude, 1 phase, 2 frequency); `iargs[1]` tone number; `args[0]` setpoint (FS rms, or rad), `args[1]` $k_p$, `args[2]` $k_i$ (per s), `args[3]` and `args[4]` the actuator's minimum and maximum (FS peak, rad or Hz), `args[5]` the largest change per second (0: none). Refused without an output stream, and for the amplitude with a minimum below 0 or a maximum above 1 FS peak. While the actuator's present value lies outside the limits the controller does not act (snapshot flag 32, with that value as its output), because clamping would step the output at once; new limits that hold it start the controller | none |
 | 59 | `CTL_OFF` | 0 | none; the actuator keeps its last value | none |
@@ -1792,14 +1792,14 @@ The Lock-in page shows every phase in degrees, for $\theta$ as the held quantity
 Checks: `check_feedback` in `dsp_checks.cpp` (a fixed oscillator, a generator reference retuned on the way with a
 fractional offset, and the controller holding $R$ in a simulated loop with a delay of 50 ms).
 
-### 16.7 Means before each output, and a one-period mean in the fast demodulators (decided, not built)
+### 16.7 Means before each output, and a one-period mean in the fast demodulators
 
-framework_plan.md, Section 26, shows two places where a value is kept and the ones between are dropped without a
-filter that protects the kept one. The bank keeps each demodulator's filtered value at every $D$-th frame, so whatever
-the filter left at an offset $k f_\mathrm{out}$ from the reference lands on 0 Hz and stays in $X$ and $Y$ as a
-constant error; and the controller reads the newest fast output once per render block, which does the same at the
-block rate. The user decided the two changes below; the lock-in's line of work builds them, with checks against the
-plan's numbers.
+framework_plan.md, Section 26, shows two places where a value is kept and the ones between are dropped, and why that
+needs a filter that protects the kept value. Were the bank to keep each demodulator's filtered value at every $D$-th
+frame, whatever the filter left at an offset $k f_\mathrm{out}$ from the reference would land on 0 Hz and stay in $X$
+and $Y$ as a constant error; and the controller reads the newest fast output once per render block, which does the
+same at the block rate. The user decided the two changes below; they are built as described, with the details at the
+end of this section, and checked against the plan's numbers.
 
 **The bank: $K$ means over the $D$ frames before each output.** After each demodulator's low-pass filter (the sections
 or the synchronous mean), each output is the mean of the filtered values over the $D$ frames that end at it ($K = 1$),
@@ -1843,6 +1843,76 @@ constant error with $K = 1$ and $K = 2$ (picking leaves $\lvert H(f_\mathrm{out}
 to 1 Hz at $f_\mathrm{out} = 100$ Hz is $-86.2$ and $-126.3$ dB down with one section at the rule's limit (the plan's
 check 9); the noise bandwidths of check 11; a fast demodulator at 1 kHz read every 480 frames leaves no $2f$ error;
 and at 1003 Hz, $L = 48$, the mean leaves $3.0 \times 10^{-3}$ of the $2f$ term (check 12).
+
+**How the bank's means are built** (`engine/src/lockin.h`, `.cpp`). Each demodulator holds, for the block of $D$
+frames that ends at the next output, the plain sum $S$ and the position-weighted sum $P$ of its filtered values, and
+$P$ of the block before, all in doubles; an output divides by $D$ ($K = 1$) or forms
+$(D\,S_\mathrm{this} - P_\mathrm{this} + P_\mathrm{last})/D^2$ ($K = 2$), and the sums start again. A frame's position
+in its block is $(n - 1) \bmod D$, so that the block ends at an output index, a multiple of $D$. A restart of the filter
+clears the sums, so that the frames before it count as the filter's zero output, which is what the settling time
+assumes. A change of $D$ (another demodulator set, or another rate) clears the sums without starting the filters again,
+and the settled flag then waits $(K + 1) D$ frames as well as the chain's settling time. $K$ is kept across a reopen
+of the input, like the demodulators' settings. Auto-phase rotates the sums with the filter's state.
+
+The figures (`lockin_chain_figures`, also for the fast demodulators):
+
+- **Noise bandwidth of sections and means.** The filter's own figure, $\Gamma(n - 1/2)/(4\sqrt{\pi}\,\Gamma(n)\,\tau)$,
+  times the ratio of $\int_0^{f_s/2} |H(f)|^2 |H_K(f)|^2\,df$ to $\int_0^{f_s/2} |H(f)|^2\,df$, both for the digital
+  sections on the frame rate, by Simpson's rule (16 panels) between consecutive zeros of Eq. (55) and on a geometric
+  grid from a sixteenth of the sections' corner up to the first zero. With $D = 1$ it is the filter's figure exactly.
+- **Noise bandwidth of the synchronous mean and means.** Exactly, as $(f_s/2) \sum h^2$ from the two autocorrelations:
+  the mean's triangle $(L - |m|)/L^2$ and the means' (the frame weights of $2K$ boxes of $D$ frames), summed over the
+  lags.
+- **Settling time.** The time at which the chain's step response reaches 99 %, by bisection to a hundredth of a frame:
+  the filter's continuous step response (the gamma distribution's CDF for $n$ sections; a ramp over $T$ for the
+  synchronous mean; their convolution for the fast mean and one section), weighted by the means' frame weights. The
+  synchronous mean with means reports the end of its step response, $T + K(D - 1)/f_s$, as the mean alone reported $T$.
+
+**How the fast demodulators' mean is built** (`engine/src/feedback.h`, `.cpp`). Each fast demodulator keeps a history of
+its mixed values of $f_s/1$ Hz frames (`kFastMeanMinHz`; 48 000 frames, 768 kB for both at 48 kHz), allocated with the
+fast demodulators and again when the input reopens at another rate, never by the capture thread. At every frame the
+demodulator takes the reference's phase step there: the oscillator's, or for a tone the difference of the two
+reference points it reads for the phase anyway, so that a retune by the controller or by a command reaches $L$ at the
+frame where it reaches the phase. When the step changes, $L = \mathrm{round}(f_s/f_d)$, from 1 to the history's
+length, is taken again, and if it changed the running sum is formed again over the newest $L$ values; the sum is also
+formed again every $L$ frames, so that rounding cannot accumulate. An oscillator below 1 Hz is refused for this filter
+("one-period mean needs >= 1 Hz"); a tone below it is averaged over the whole history, 1 s. A fast output counts as
+valid once $L$ frames and the section's settling time have passed since the setting (an upper bound of the chain's
+settling time). The fast output carries the $L$ in force (`FastOut.L`), from which the snapshot's row gives its noise
+bandwidth; command 56 reports the figures with $L$ from the oscillator's frequency or the tone's at the command.
+
+**The gateway and the page.** The gateway keeps `means` and, beside it, the value last sent (`means_applied`); a
+`set` sends `means` as `args[5]`, and when it changed, the gateway sets the other demodulators that are on again, with
+`args[5] = 0`, so that their noise bandwidth and settling time in `state.lockin.demods` are those in force (their
+filters start again in any case). A change of the rate alone changes the figures a little too, through $D$; the
+`set` reply of each demodulator gives them as of that command, and snapshot column 12, which the page's table shows,
+follows every change. The Lock-in page offers "Means before each output" (2 or 1) beside the output rate, explained in
+the panel title's information bubble, and names the fast demodulators' filters "one section" and "one-period mean and
+one section".
+
+**Checks** (each prints its value, the reference, the error and the tolerance):
+
+- `scripts_archive/engine_diagnostics/dsp_checks.cpp`, `check_lockin_means` and `check_fast_mean`, at 48 kHz with
+  $D = 480$: a line at $f_r + f_\mathrm{out}$ leaves $2.5 \times 10^{-12}$ of itself with $K = 1$ and with $K = 2$
+  (picking would leave $-46.0$ dB); the 1 Hz wobble from a line at $f_r + 1.01 f_\mathrm{out}$ is $-86.19$ dB with
+  $K = 1$ and $-126.28$ dB with $K = 2$, as Eq. (55) times the section predicts to $7 \times 10^{-5}$ dB; $K = 2$ from
+  the two sums equals two means in cascade over the filtered values to $1.5 \times 10^{-18}$; the noise bandwidth
+  falls by 1.04 and 1.45 % for one section and 1.77 and 3.40 % for four, as the impulse responses give to
+  $10^{-6}$ %; the settling time lies between the filter's own and that plus $K(D - 1)/f_s$, and the first output at
+  99 % of a tone switched on comes 201 frames after it, within the output period; a change of $K$ restarts the
+  filters and $K = 3$ is refused. A fast demodulator at 1 kHz read every 480 frames leaves $3.6 \times 10^{-9}$ of the
+  signal (two sections of 0.5 ms would leave 0.0248); at 1003 Hz the mean leaves $2.9995 \times 10^{-3}$ of the $2f$
+  term, as $|\sin 2\pi\epsilon|/(L\,|\sin(2\pi f_d/f_s)|)$ gives to $10^{-12}$; $L$ follows a tone retuned from 1000 to
+  800 Hz, 48 to 60 frames, with $X$ right to $1.5 \times 10^{-9}$; the noise bandwidth of the mean of 48 frames and one
+  section of 0.5 ms, 283.94 Hz against the section's 500 Hz, matches the impulse response, and its settling time
+  matches the digital step response within half a frame.
+- `core_checks.cpp`: the snapshot's column 12 is the chain's noise bandwidth.
+- `frontend/checks/gateway_actions_check.py`: `means` sent as `args[5]`, kept in the state, and a change sets the other
+  demodulator that is on again with `args[5] = 0`.
+- Live, with the engine, the gateway and a tone through the room: `lockin_end_to_end_check.py` (the snapshot's noise
+  bandwidth equals the reply's, 0.13 % below the filter's own with two means at 100 outputs per second; `means` 2 in
+  the state) and `feedback_end_to_end_check.py` (the controller holds $R$ through the room with the fast demodulator's
+  mean and one section of 20 ms, through a step of 6 dB up and back).
 
 ## 17. Windows' processing on a shared-mode input
 
