@@ -72,7 +72,7 @@ class Plot {
     constructor(canvas, marginRight) {
         this.canvas = canvas;
         this.ctx = canvas.getContext("2d");
-        this.m = {l: 60, r: marginRight, t: 24, b: 30};  // the unit of y above the plot area
+        this.m = {l: 60, r: marginRight, t: 20, b: 30};  // the unit of y above the plot area
         new ResizeObserver(() => { this.resize(); requestDraw(); }).observe(canvas);
         this.resize();
     }
@@ -241,6 +241,68 @@ function niceRange(lo, hi, div, prev) {
     return {ymin: lo, ymax: hi};
 }
 
+// Scale controls in a plot's heading (interfaces.md, Section 9.2), as in plot.js: "-" and "+" around the value in force,
+// stepping through 1, 2 and 5 times the powers of ten, and for a y axis an Auto button. steps125 lists the 1-2-5 values
+// from lo to hi, ascending, each rounded to one significant digit.
+function steps125(lo, hi) {
+    const out = [];
+    for (let e = Math.floor(Math.log10(lo)) - 1; e <= Math.ceil(Math.log10(hi)); e++)
+        for (const m of [1, 2, 5]) {
+            const v = Number((m * Math.pow(10, e)).toPrecision(1));
+            if (v >= lo * (1 - 1e-9) && v <= hi * (1 + 1e-9)) out.push(v);
+        }
+    return out;
+}
+
+// One step: the first value of the ascending list above `cur` (dir > 0) or the last below it (dir < 0), or null past
+// the end. `cur` need not be in the list: a typed span, or the range Auto drew, steps to the next 1-2-5 value.
+function scaleStep(values, cur, dir) {
+    if (!(cur > 0)) return null;
+    if (dir > 0) {
+        for (const v of values) if (v > cur * (1 + 1e-9)) return v;
+        return null;
+    }
+    for (let i = values.length - 1; i >= 0; i--) if (values[i] < cur * (1 - 1e-9)) return values[i];
+    return null;
+}
+
+// A scale control's behaviour (plot.js has the full description): buttons `${id}-dn` and `${id}-up`, the value's box
+// `${id}-val` where no input field shows the value, and `${id}-auto` for a y axis. o: values(), get() (a number or
+// "auto"), set(v), text(v), auto() (the value Auto draws now, or null), fixed() and fixedText for an axis whose scale
+// is fixed for now. It returns refresh(), which the page calls whenever it draws the plot.
+function scaleControl(id, o) {
+    const dn = document.getElementById(id + "-dn"), up = document.getElementById(id + "-up");
+    const val = document.getElementById(id + "-val"), auto = document.getElementById(id + "-auto");
+    let shown = null;
+    const base = () => {
+        const cur = o.get();
+        return cur === "auto" ? (o.auto ? o.auto() : null) : cur;
+    };
+    const setDisabled = (el, on) => { if (el && el.disabled !== on) el.disabled = on; };
+    const refresh = () => {
+        const cur = o.get(), fixed = o.fixed ? o.fixed() : false, b = base(), list = o.values();
+        const text = fixed ? o.fixedText : o.text ? o.text(cur) : "";
+        if (val && text !== shown) { val.textContent = text; shown = text; }
+        setDisabled(dn, fixed || scaleStep(list, b, -1) === null);
+        setDisabled(up, fixed || scaleStep(list, b, 1) === null);
+        setDisabled(auto, fixed || cur === "auto");
+    };
+    const step = dir => {
+        const next = scaleStep(o.values(), base(), dir);
+        if (next !== null) { o.set(next); refresh(); }
+    };
+    dn.addEventListener("click", () => step(-1));
+    up.addEventListener("click", () => step(1));
+    if (auto) auto.addEventListener("click", () => { o.set("auto"); refresh(); });
+    return refresh;
+}
+
+// Puts a value in a field of the page as a person would: the field's own change handlers do the rest.
+function setField(el, v) {
+    el.value = String(v);
+    if (typeof Event === "function" && el.dispatchEvent) el.dispatchEvent(new Event("change"));
+}
+
 // HTML (numbers in fixed-width boxes) as a node to append to a line built from text and status tags.
 function htmlSpan(html) {
     const sp = document.createElement("span");
@@ -262,6 +324,12 @@ const dbOf = v => v > 0 ? 20 * Math.log10(Math.SQRT2 * v) : -Infinity;
 const dbRatio = v => v > 0 ? 20 * Math.log10(v) : -Infinity;  // a ratio of two demodulators in dB, without the sqrt(2)
 const deg = rad => rad * 180 / Math.PI;
 let stripAuto = null, polarAuto = null, phasorAuto = null;  // automatic ranges last drawn, kept while they fit
+// The strip chart's y scale from its heading: "auto", or a number v, the axis then spanning -v to v for X and Y and
+// 0 to v for R (theta keeps -180 to 180 degrees).
+let stripScale = "auto";
+const STRIP_SCALES = steps125(1e-9, 10);
+const STRIP_SPANS = steps125(1, 10000);  // the strip chart's time span (s): the field's least value is 1 s
+let refreshStripX = () => {}, refreshStripY = () => {};  // set with the controls, at the end of the file
 const strip = new Plot($("li-strip"), 14);
 const polar = new Plot($("li-polar"), 14);
 const phasor = new Plot($("li-phasor"), 8);
@@ -744,6 +812,7 @@ function enabled() {
 
 function drawStrip() {
     const P = strip, show = $("li-quantity").value, nh = chart.n, on = enabled();
+    refreshStripX(); refreshStripY();
     P.begin();
     if (nh < 2 || !on.length) { P.message("no lock-in output yet"); P.frame("s", ""); return; }
     const lines = [];  // [demodulator, 0: X / R / theta, 1: Y]
@@ -755,7 +824,9 @@ function drawStrip() {
     };
     const t1 = histT(nh - 1), t0 = t1 - num("li-span", 30), i0 = histFirstAt(t0);
     let lo = Infinity, hi = -Infinity;
-    if (show === "theta") { lo = -180; hi = 180; } else {
+    if (show === "theta") { lo = -180; hi = 180; } else if (stripScale !== "auto") {
+        lo = show === "r" ? 0 : -stripScale; hi = stripScale;  // the scale from the heading; a trace beyond it is cut
+    } else {
         for (let i = i0; i < nh; i++)
             for (const [j, w] of lines) { const y = value(i, j, w); if (y < lo) lo = y; if (y > hi) hi = y; }
         if (!Number.isFinite(lo)) { lo = 0; hi = 0; }
@@ -768,7 +839,7 @@ function drawStrip() {
     const X = s => (s - t0) / (t1 - t0) * P.pw, Y = y => (hi - y) / (hi - lo) * P.ph;
     const sx = niceStep(t1 - t0, 6);
     for (let s = Math.ceil((t0 - t1) / sx) * sx; s <= 0; s += sx) P.gridX(X(t1 + s), fmt(s, sx));
-    const sy = show === "theta" ? 45 : (hi - lo) / 5;
+    const sy = show === "theta" ? 45 : stripScale !== "auto" ? niceStep(hi - lo, 5) : (hi - lo) / 5;
     for (let y = Math.ceil(lo / sy - 1e-9) * sy; y <= hi + sy * 1e-9; y += sy) P.gridY(Y(y), fmt(y, sy));
     P.clip();
     const c = P.ctx;
@@ -1203,6 +1274,16 @@ $("li-clear").addEventListener("click", () => {
     send({type: "lockin", action: "stats", reset: true});  // and the engine's statistics
     requestDraw();
 });
+// The strip chart's scale controls in its heading: "-" and "+" beside the time span field, which step it through 1-2-5
+// values (and so the window of the engine's statistics, as typing does), and the y scale with Auto.
+refreshStripX = scaleControl("li-x", {values: () => STRIP_SPANS, get: () => num("li-span", 30),
+    set: v => setField($("li-span"), v)});
+refreshStripY = scaleControl("li-y", {values: () => STRIP_SCALES, get: () => stripScale,
+    set: v => { stripScale = v; requestDraw("strip"); },
+    text: v => v === "auto" ? "Auto" : ($("li-quantity").value === "r" ? "" : "±") +
+        (v >= 1e-3 ? String(v) : v.toExponential(0)),
+    auto: () => stripAuto ? Math.max(Math.abs(stripAuto.ymin), Math.abs(stripAuto.ymax)) : null,
+    fixed: () => $("li-quantity").value === "theta", fixedText: "±180°"});
 ["li-quantity", "li-span", "li-persist", "li-fade"].forEach(id => $(id).addEventListener("change", requestDraw));
 $("li-span").addEventListener("change", sendStatsWindow);
 fields();

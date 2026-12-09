@@ -43,11 +43,13 @@
             <p id="li-sync" class="small status-warning" hidden></p>
             <div id="li-pll-read" class="small value"></div>
         </div>
-        <div style="flex: 1; min-height: 0; display: flex; gap: 12px">
+        <div style="flex: 1; min-height: 0; display: flex; gap: 6px">
             <div class="panel plot" style="flex: 3; min-width: 0">
-                <div class="plot-head"><h2>Strip chart</h2><span id="li-chart-info" class="small value"></span><a class="small" href="/api/trace/lockin_stream.csv" download title="The gateway's recent history of X and Y of the demodulators that are on, with the settings">Save CSV</a>
-                    <span class="small"><label for="li-span" title="The strip chart's time span, and the window of the engine's statistics below it">Time span (s)</label>
-                        <input id="li-span" type="number" min="1" step="any" value="30" style="width: 6em"></span>
+                <div class="plot-head"><h2>Strip chart</h2><span id="li-chart-info" class="small value shrink"></span><a class="small" href="/api/trace/lockin_stream.csv" download title="The gateway's recent history of X and Y of the demodulators that are on, with the settings">Save CSV</a>
+                    <span class="scale small"><label for="li-span" title="The strip chart's time span, and the window of the engine's statistics below it">Time span (s)</label>
+                        <button id="li-x-dn" title="Shorter time span: the next of 1, 2, 5 times a power of ten" aria-label="Shorter time span">&minus;</button><input id="li-span" type="number" min="1" step="any" value="30" style="width: 5em"><button id="li-x-up" title="Longer time span: the next of 1, 2, 5 times a power of ten" aria-label="Longer time span">+</button></span>
+                    <span class="scale small" title="The y axis: -v to v for X and Y, 0 to v for R, in the unit above the plot; theta is always -180 to 180 degrees"><span>y</span>
+                        <button id="li-y-dn" title="Smaller y range: the next of 1, 2, 5 times a power of ten" aria-label="Smaller y range">&minus;</button><span id="li-y-val" class="fw" style="width: 7ch">Auto</span><button id="li-y-up" title="Larger y range: the next of 1, 2, 5 times a power of ten" aria-label="Larger y range">+</button><button id="li-y-auto" title="The y range follows the data">Auto</button></span>
                     <button id="li-clear" title="Empties the history of the strip chart and the X-Y plot and starts the engine's statistics again; the gateway's history for Save CSV is kept">Clear</button>
                     <span id="li-stats-msg" class="small status-error"></span></div>
                 <canvas id="li-strip"></canvas>
@@ -59,7 +61,7 @@
                     </table>
                 </div>
             </div>
-            <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px">
+            <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px">
                 <div class="panel" style="flex: none; display: flex; flex-direction: column">
                     <div class="plot-head"><h2>X against Y</h2></div>
                     <canvas id="li-polar" style="flex: none; aspect-ratio: 1; max-height: 55vh"></canvas>

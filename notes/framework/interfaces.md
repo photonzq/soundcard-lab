@@ -771,7 +771,7 @@ review 4.5): the class `value` no longer sets the font. A new page or readout fo
 goes in a box (`fnum`, `fsci`) or a `td.num` cell, and canvas text uses `FONT`.
 
 The layout keeps its parts usable in a 1280 × 720 window (usability review, Section 4). A plot panel is at least about
-200 px tall with its padding, and the column of plots scrolls when they do not fit, so that a plot never shrinks to a
+180 px tall with its padding, and the column of plots scrolls when they do not fit, so that a plot never shrinks to a
 sliver; three plots still fit a 720 px window. The plot helpers thin their grid labels: a y label is drawn only 16 px
 or more from the last one, an x label only where it clears the last by 6 px; the grid lines stay. A plot's heading
 stays on one line, a cursor readout that does not fit being cut with an ellipsis rather than pushing a second line, and
@@ -857,6 +857,39 @@ setting is shown only while it is used or applicable. Every part of the page fol
 3. **One button per state change.** Where two buttons undo each other, one button changes its label instead, such as
    Stop and Continue of an average.
 4. **Remembered.** Whether a box is open is kept for the page's session, and opening a box never changes a setting.
+
+### 9.2 Scale controls in the plot headings, and the spacing
+
+The user asked for controls that set a plot's x and y scale in the free space of its heading, beside the window
+buttons, stepping 1, 2, 5, and for a tighter layout. The controls are on the plots with a time axis only: the main
+page's scope, the generator page's output in time, and the lock-in page's strip chart. The spectra, the spectrogram,
+the frequency response, the X-Y plot and the meters' trend keep their own axes.
+
+1. **Form.** Each axis has its letter, a "−" button, the value in force in a fixed-width box and a "+" button; a y axis
+   also has Auto. The buttons are the browser's own; only their size is set, as for the window buttons. "−" makes the
+   value smaller (a shorter time span, a smaller vertical range, so the trace grows), "+" larger. A button that cannot
+   step further is greyed, and Auto is greyed while Auto is in force.
+2. **Values.** A step goes to the next value of 1, 2 and 5 times a power of ten above or below the value in force. A
+   value outside that sequence, such as a span typed into the lock-in page's field, steps to the nearest sequence value
+   in that direction. With Auto in force, a step starts from the range Auto draws now (half its height), so that the
+   first press gives the 1-2-5 range next to what is shown.
+3. **One setting, two places.** On the main and generator pages the heading steps the lists that already hold the
+   setting (Time span and Vertical range in the side panel or in Preview settings), and those lists' own handlers do
+   the rest: send the span to the gateway, set the ±1 FS box, redraw. The lists hold the full sequences: 1 ms to 1 s
+   for the spans, ±1 FS to ±0.001 FS for the vertical ranges. The heading follows the list, also when the gateway
+   changes it, because the plot refreshes the heading each time it draws, minimized or not.
+4. **The lock-in strip chart.** The x buttons sit on either side of the Time span field and step it from 1 s to 10 000 s;
+   a step changes the window of the engine's statistics as typing does (Section 8.4). The y scale is the page's own
+   setting: Auto, or a value v for which the axis spans −v to v for X and Y and 0 to v for R, in the unit above the
+   plot (FS rms or ratio), from 10⁻⁹ to 10; a trace beyond it is cut at the frame. θ keeps −180° to 180° and greys the
+   y control. The y scale is not stored; a reloaded page starts at Auto.
+5. **Code.** `steps125`, `scaleStep` and `scaleControl` are in `plot.js`, with a copy in `lockin.js`, which does not load
+   it. A control's parts are elements with the ids `<name>-dn`, `<name>-val`, `<name>-up` and `<name>-auto`.
+   `frontend/checks/scale_controls_check.js` checks the stepping in both copies.
+6. **Spacing.** 6 px between panels and inside a panel, 6 px between the parts of a plot heading, 8 px at the window's
+   edges, 4 px between the rows of a settings form and below a panel title. The plot area's top margin, which holds the
+   y unit, is 18 px on the main and generator pages and 20 px on the lock-in page; the left (60 px) and bottom (30 px)
+   margins hold the tick labels and the x unit and stay.
 
 ## 10. Results computed by the engine: the results mapping
 
