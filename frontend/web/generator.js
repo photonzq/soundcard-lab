@@ -124,13 +124,16 @@ function db(v) {
 // (CalUnits.factor). A level typed in dBV or dBu goes back as CalUnits.dbfsFromLevel computes it, level minus offset,
 // one typed in V with a = sqrt 2 V/K_out (Eq. 77). A block plays on the outputs of its mask and converts with the first
 // of them; an output without K stays in dBFS and FS, and the bubble beside Units says so.
+// What the page writes in V, as text or on the time plot, takes an SI prefix that puts the number in [1, 1000)
+// (units.js, CalUnits.prefix): 3.5 mV, not 0.0035 V. The fields where a level or a value is typed in V stay in plain
+// V, so that what is typed means what it says, and levels in dB and values in FS take no prefix.
 
 const outputsOf = mask => { const o = []; for (let j = 0; j < 32; j++) if (mask >> j & 1) o.push(j); return o; };
 
 // The kinds whose level is the peak of a wave that is not a sine: the square, triangle and sawtooth, and the sequence.
-// In volts their level field gives the dBV or dBu of a sine of that peak, and the field beside it their peak, K a,
-// which is exact whatever the shape; for the others (a tone, the sweep, each tone of a multitone, the noises) it
-// gives their rms, K a / sqrt 2.
+// In volts their level field gives the dBV or dBu of a sine of that peak, and the field beside it their peak, K a
+// (for a pulse, whose duty is not 50 %, half its peak to peak), with their rms (peakRms) shown beside it; for the
+// others (a tone, the sweep, each tone of a multitone, the noises) it gives their rms, K a / sqrt 2.
 const PEAK_KINDS = ["wave", "mls"];
 
 // How a block's levels show: in the units of the first output it plays on (u.ch), with u.off the dB added to a level in
@@ -155,17 +158,53 @@ function blockUnits(mask) {
     return u;
 }
 
-// A voltage with a prefix and four significant figures, for the diagram and the readouts.
+// A voltage with its SI prefix (units.js) and four significant figures, for the diagram, the status lines and the
+// preview's summary: 3.5 mV, 141.4 mV, 2 V.
 function voltText(v) {
-    const a = Math.abs(v), [s, unit] = a >= 1 || a === 0 ? [1, "V"] : a >= 1e-3 ? [1e3, "mV"] : [1e6, "µV"];
-    return `${Number((v * s).toPrecision(4))} ${unit}`;
+    const p = CalUnits.withPrefix(v, "V");
+    return `${Number(p.value.toPrecision(4))} ${p.unit}`;
 }
 
-// A level in dBFS in the block's units: dBFS, or dBV or dBu with the volts beside it.
-function levelText(dbfs, kind, u) {
+// The rms of a wave whose level is a peak, as a fraction of that peak a = 10^(L/20) FS, for the waveform the engine
+// defines (engine/src/generator.cpp, generator.h); null for a kind whose level is no such peak, or for settings the
+// engine refuses (gen_add_wave takes a duty strictly between 0 and 1 and shapes 0 to 2). It is the rms of the ideal
+// wave:
+//   square or pulse of duty d (wave_value, WAVE_SQUARE): 2a (1 - d) for the fraction d of the cycle and -2a d for the
+//     rest, so zero mean and a peak to peak of 2a. Its mean square is 4a^2 [d (1 - d)^2 + (1 - d) d^2]
+//     = 4a^2 d (1 - d), so rms = 2a sqrt(d (1 - d)): a at a duty of 50 %, 0.6 a at 10 % or 90 %.
+//   triangle of symmetry d (WAVE_TRIANGLE): a straight line from -a to a over the fraction d of the cycle and back over
+//     the rest. A straight line between -a and a has the mean square a^2 / 3 whatever its duration, so rms = a / sqrt 3
+//     for every symmetry d.
+//   sawtooth (WAVE_SAWTOOTH): a (2 phi - 1) over the cycle's phase phi, the same straight line, rms = a / sqrt 3.
+//   maximum-length sequence (gen_add_mls): every sample is +a or -a, so rms = a (its small mean, a / (2^m - 1), is
+//     part of it).
+// The engine band-limits the square, triangle and sawtooth with the kernel h of generator.cpp (flat to 0.40 fs, -6 dB
+// at 0.45 fs, -140 dB from 0.50 fs): what it plays is the ideal wave filtered by h, and the rms loses the harmonics h
+// takes out. Harmonic k of amplitude c_k comes out as c_k H(k f / fs), H the kernel's transfer function, and the
+// mean square is the sum of c_k^2 H^2 / 2, against the ideal one above. With c_k = (4a / (pi k)) |sin(pi k d)| for the
+// square, 2a |sin(pi k d)| / (pi^2 k^2 d (1 - d)) for the triangle and 2a / (pi k) for the sawtooth, at fs = 48 kHz
+// the played rms is lower than the ideal by
+//   square, duty 50 %: 0.95 % at 1 kHz, 10.0 % at 10 kHz;   duty 10 %: 2.8 % and 36 %;
+//   sawtooth: 1.4 % at 1 kHz, 12.9 % at 10 kHz;
+//   triangle, symmetry 50 %: below 0.01 % at 1 kHz, 0.73 % at 10 kHz;   symmetry 5 %: 0.02 % and 8.9 %.
+// While many harmonics pass (N = 0.45 fs / f of them), the square loses about the fraction 1 / (pi^2 N d (1 - d)) of
+// its power and the sawtooth 6 / (pi^2 N), half that in rms. The sequence is played sample by sample, not filtered,
+// so its rms is a exactly. The bubble beside the dialog's rms says this in short.
+function peakRms(kind, shape, duty) {
+    if (kind === "mls") return 1;
+    const sh = Number(shape);
+    if (kind !== "wave" || !(duty > 0 && duty < 1) || ![0, 1, 2].includes(sh)) return null;
+    return sh === 0 ? 2 * Math.sqrt(duty * (1 - duty)) : 1 / Math.sqrt(3);
+}
+
+// A level in dBFS in the block's units: dBFS, or dBV or dBu with the volts beside it; for a wave or the sequence the
+// peak and the rms (peakRms), from the record's shape and duty (rec.sub, rec.duty), as "200 mV peak, 115.5 mV rms".
+function levelText(dbfs, kind, u, rec) {
     if (!u.volts) return `${db(dbfs)} dBFS`;
     const peak = PEAK_KINDS.includes(kind), v = u.k * 10 ** (dbfs / 20) / (peak ? 1 : Math.SQRT2);
-    return `${db(dbfs + u.off)} ${u.unit}, ${voltText(v)} ${peak ? "peak" : "rms"}`;
+    if (!peak) return `${db(dbfs + u.off)} ${u.unit}, ${voltText(v)} rms`;
+    const r = peakRms(kind, rec ? rec.sub : 0, rec ? rec.duty : 0.5);
+    return `${db(dbfs + u.off)} ${u.unit}, ${voltText(v)} peak` + (r === null ? "" : `, ${voltText(v * r)} rms`);
 }
 
 // The fields in physical units. A conversion c maps a value in the gateway's units (dBFS or FS) to the field's with
@@ -436,7 +475,8 @@ const WINDOW_NAMES = {rect: "rectangular", hann: "Hann", blackmanharris: "Blackm
 // A block's line in the diagram, its levels in the units of its first output (Section 22.6) and, after a dot, the
 // outputs those levels do not hold for.
 function sourceSummary(s, u = unitsOf(s)) {
-    const lvl = levelText(s.applied_db !== null && s.applied_db !== undefined ? s.applied_db : s.level_db, s.kind, u);
+    const dbfs = s.applied_db !== null && s.applied_db !== undefined ? s.applied_db : s.level_db;
+    const lvl = levelText(dbfs, s.kind, u, s);
     let t;
     switch (s.kind) {
     case "wave": t = `${WAVES[s.sub] || WAVES[0]}, ${hz(s.freq)}, ${lvl}` + phaseText(s.phase_deg); break;
@@ -674,6 +714,17 @@ function sourceUnitLabels() {
     }
     $("d-value-lab").textContent = u.volts ? "Value (V)" : "Value (FS)";
     unitInfo("d", u, "source", SOURCE_UNITS);
+    sourceRmsText();
+}
+
+// The rms below the peak in V, for a wave or the sequence while volts are chosen (peakRms): from the dialog's own
+// level, shape and duty, so that it follows what is typed there before the gateway's state comes back.
+function sourceRmsText() {
+    const u = dlgUnits, kind = $("d-kind").value;
+    const r = u.volts && !$("d-volts").hidden ? peakRms(kind, $("d-shape").value, num("d-duty", NaN) / 100) : null;
+    const fs = readField("d-level", NaN), show = r !== null && isFinite(fs);
+    for (const id of ["d-vrms", "d-vrms-lab"]) $(id).hidden = !show;
+    setText($("d-vrms"), show ? voltText(u.k * 10 ** (fs / 20) * r) : "");
 }
 
 // The settings of the dialog's fields; the outputs are left out, as the diagram's crossings set them.
@@ -869,8 +920,9 @@ function triggerField() {
 }
 
 // The texts of the preview's lists and labels in its units: Vertical range in FS or V (the values 2 to 20 only in V,
-// as they exceed full scale), Spectrum bottom in dB below the spectrum's top, the trigger level's label and what the
-// largest tone is. Rewritten only when the units change; then the trigger level and the summary follow.
+// as they exceed full scale; a range below 1 V with its prefix, ±5 mV), Spectrum bottom in dB below the spectrum's
+// top, the trigger level's label (its field takes plain V) and what the largest tone is. Rewritten only when the units
+// change; then the trigger level and the summary follow.
 let previewTexts = "";
 function previewUnitTexts() {
     const pu = previewUnits(), top = spectrumTop(pu), sig = `${pu.lin} ${pu.unit} ${top}`;
@@ -882,7 +934,8 @@ function previewUnitTexts() {
     for (const o of $("pv-vrange").options) {
         const v = parseFloat(o.value);
         if (!(v > 0)) continue;  // Auto
-        o.text = `±${o.value} ${pu.lin}`;
+        const p = CalUnits.withPrefix(v, pu.lin);  // FS keeps scale 1
+        o.text = `±${Number(p.value.toPrecision(4))} ${p.unit}`;
         o.hidden = !pu.volts && v > 1;
     }
     for (const o of $("pv-bottom").options) o.text = `${parseFloat(o.value) + top} ${pu.unit}`;
@@ -989,13 +1042,13 @@ function drawTime() {
         const t = x0 + i * span / 10;
         P.gridX(X(t), i % 2 === 0 ? fmt(t * xs, span * xs / 10) : null);
     }
-    const ystep = (ymax - ymin) / 8;
-    for (let i = 0; i <= 8; i++) {
-        const v = ymin + i * ystep;
-        P.gridY(Y(v), i % 2 === 0 ? fmt(v, ystep) : null);
-    }
+    const ystep = (ymax - ymin) / 8, pu = previewUnits();
+    // in V the tick values and the unit take the prefix of the range (units.js), whose own hysteresis (niceRange) keeps
+    // it from changing at every frame; the range and the traces stay in V
+    const pre = CalUnits.prefix(Math.max(Math.abs(ymin), Math.abs(ymax)), pu.lin);
+    const tick = yTickText(ymin, ystep, pre.scale);
+    for (let i = 0; i <= 8; i++) P.gridY(Y(ymin + i * ystep), i % 2 === 0 ? tick(i) : null);
     P.clip();
-    const pu = previewUnits();
     if ($("pv-trig").value !== "free") {  // the trigger's time and level, the level in the plot's units
         c.strokeStyle = cssVar("--marker");
         c.lineWidth = 1;
@@ -1017,7 +1070,17 @@ function drawTime() {
     P.unclip();
     if (!timeFrame) P.message(state && !state.output ? "no output stream" : "no data");
     if (staleSince && timeFrame) P.stale(staleText());
-    P.frame(xUnit, pu.lin);
+    P.frame(xUnit, pre.unit);
+}
+
+// The time plot's labels, on every second of its 8 grid lines from ymin in steps of ystep, divided by the prefix's
+// scale: with the decimals of the step (fmt), and one more when a label needs it, as the ranges of 5 times a power of
+// ten put labels at 2.5 times one (±5 mV: -2.5 mV, not -3).
+function yTickText(ymin, ystep, scale) {
+    const s = ystep / scale, at = i => (ymin + i * ystep) / scale;
+    let step = s;
+    for (let i = 0; i <= 8; i += 2) if (Math.abs(parseFloat(fmt(at(i), s)) - at(i)) > s * 1e-6) step = s / 10;
+    return i => fmt(at(i), step);
 }
 
 function drawFreq() {
@@ -1063,17 +1126,43 @@ let lastReadout = null;
 const plus = (v, o) => v === null || v === undefined ? null : v + o;
 const times = (v, k) => v === null || v === undefined ? null : v * k;
 
+// The Peak and DC rows' SI prefix in V (units.js): one for both rows and every output, that of the largest peak, so
+// that a column reads in one unit and the DC, which is never larger than the peak, reads against the signal (a DC of
+// float rounding, 1e-8 V, shows as 0.00 mV beside a peak of 200 mV, not as a jumping 10 nV). The scale shown last is
+// kept while the peak stays near it (CalUnits.prefix), and also while no peak comes, so that the rows hold their
+// unit. Decimals: four significant figures of the largest peak, one more for the DC, as the full-scale rows have.
+let readoutScale = null;
+
+function readoutPrefix(ch, pu) {
+    if (!pu.volts) {
+        readoutScale = null;
+        return {scale: 1, unit: pu.lin, dec: 4};
+    }
+    let mag = 0;
+    ch.forEach((x, c) => {
+        const v = times(x.peak, pu.k(c));
+        if (v !== null && isFinite(v)) mag = Math.max(mag, Math.abs(v));
+    });
+    const last = readoutScale || undefined, pre = CalUnits.prefix(mag > 0 ? mag : last, "V", last);
+    readoutScale = pre.scale;
+    const top = Number((mag / pre.scale).toPrecision(4));  // in [0.9, 1000) of the prefix, 0 without a peak
+    const dec = top > 0 ? Math.min(4, Math.max(0, 3 - Math.floor(Math.log10(top)))) : 3;
+    return {scale: pre.scale, unit: pre.unit, dec};
+}
+
 function showOutReadout(m) {
     lastReadout = m;
-    const ch = m.channels || [], pu = previewUnits();
+    const ch = m.channels || [], pu = previewUnits(), pre = readoutPrefix(ch, pu);
+    const lin = (v, c) => times(v, pu.k(c) / pre.scale);  // a value in FS in the rows' unit, V with its prefix or FS
     const head = "<tr><th></th>" + ch.map((_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Out ${c + 1}</th>`).join("") + "</tr>";
     const row = (name, f) => `<tr><td>${name}</td>` + ch.map((x, c) => `<td class="num">${f(x, c)}</td>`).join("") +
         "</tr>";
     showIn($("pv-table"), ch.length ? head +
         row(`RMS (${pu.unit})`, (x, c) => cell(plus(x.rms_dbfs, pu.off(c)), 2)) +
-        row(`Peak (${pu.lin})`, (x, c) => cell(times(x.peak, pu.k(c)), 4)) +
-        row("Crest factor", x => cell(x.crest, 3)) + row(`DC (${pu.lin})`, (x, c) => cell(times(x.mean, pu.k(c)), 5)) +
+        row(`Peak (${pre.unit})`, (x, c) => cell(lin(x.peak, c), pre.dec)) +
+        row("Crest factor", x => cell(x.crest, 3)) +
+        row(`DC (${pre.unit})`, (x, c) => cell(lin(x.mean, c), pre.dec + 1)) +
         row("Frequency (Hz)", x => cell(x.freq_hz, 2)) + row("Largest tone (Hz)", x => cell(x.tone_hz, 2)) +
         row(`Largest tone (${pu.unit})`, (x, c) => cell(plus(x.tone_dbfs, pu.off(c)), 2)) : "");
     showIn($("pv-meas-note"), ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output.` : "");
@@ -1197,6 +1286,9 @@ $("d-level").addEventListener("change", () => voltsFromLevel("d-level", "d-volts
 $("d-volts").addEventListener("change", () => {
     if (levelFromVolts("d-volts", "d-level", "d-msg") && dialogOk()) { send(dialogMessage()); sentDialog(); }
 });
+// The rms below the peak follows the level, the shape and the duty as they are changed (after the handlers above,
+// which put a level typed in V into the level field).
+["d-level", "d-volts", "d-shape", "d-duty"].forEach(id => $(id).addEventListener("change", sourceRmsText));
 $("d-start").addEventListener("click", () => {
     const s = state.sources[editing];
     if (s.on || s.playing) send({type: "source", slot: editing, on: false});

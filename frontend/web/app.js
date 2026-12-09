@@ -80,6 +80,34 @@ const unitChoices = rows => [...new Set(rows.map(r => r[1]))].join(" or ");  // 
 // show (dec, for k = 1), so that with dec = 4 a channel of 2 V/FS shows 0.1 mV and one of 10 mV/FS 1 uV.
 const unitDecimals = (k, dec = 4) => Math.max(0, dec - Math.floor(Math.log10(k) + 1e-9));
 
+// SI prefixes on values in volts or pascals (units.js, CalUnits.prefix): 2 mV, not 0.002 V. A value shown with a
+// prefix of scale s keeps the resolution its decimals gave in the plain unit, so it takes log10(s) decimals fewer
+// (three fewer in mV, six in µV), and none below zero. FS, the dB units and ratios take no prefix (scale 1), so that
+// full scale reads exactly as before.
+const prefixDecimals = (dec, scale) => Math.max(0, dec + Math.round(Math.log10(scale)));
+
+// The SI prefixes of a measurements row: for each unit among its channels, that of the largest magnitude among the
+// channels in that unit, so that the channels of one row read in one prefix ("RMS (mV)"). The scale shown last for
+// the row is kept from 0.9 of it up to the next prefix (CalUnits.prefix), and while no channel has a value, so that
+// a value falling just below a decade does not switch the row between mV and µV at every readout. key names the row;
+// values are in the units of `units` (V, Pa, FS, ...), null where a channel has none.
+const rowScales = new Map();
+function rowPrefixes(key, units, values) {
+    const byUnit = {};
+    for (const u of new Set(units)) {
+        const mags = values.filter((v, c) => units[c] === u && Number.isFinite(v)).map(v => Math.abs(v));
+        const m = mags.length ? Math.max(...mags) : 0, k = key + "|" + u, last = rowScales.get(k);
+        byUnit[u] = m > 0 ? CalUnits.prefix(m, u, last) : CalUnits.prefix(last || 0, u);
+        rowScales.set(k, byUnit[u].scale);
+    }
+    return units.map(u => byUnit[u]);
+}
+
+// Four significant figures for a value with a prefix (the noise density in V/√Hz), as the full-scale density's
+// scientific notation gives them (sciText with three decimals); at most six decimals for a channel far below the
+// row's largest.
+const sigDecimals = v => Math.min(6, Math.max(0, 3 - Math.floor(Math.log10(Math.abs(v)) + 1e-9)));
+
 // The scope's vertical range in the units chosen. The side panel's list keeps its values, +-1 FS down to +-0.001 FS
 // in steps of 1, 2 and 5, which header.js keeps across reloads. In volts or pascals each place in the list stands for
 // the value as many 1-2-5 steps below the top, the nice value at or above the largest factor of the converted
@@ -117,6 +145,17 @@ function scopeListOf(h) {
 
 const scopeUnitRows = () => chanRows(scopeChannels(), linUnit);
 const trigChannel = () => parseInt($("tchan").value || "0", 10) || 0;
+
+// The SI prefix of the scope's vertical axis, {scale, unit}: that of the largest magnitude of the range drawn (ymin to
+// ymax), so that +-2 mV reads 2 mV and not 0.002 V, and the axis's labels, the cursor's readout and the vertical
+// range's text all read in it. Only an axis whose channels share one unit takes a prefix. Where the calibration
+// converts some channels and not others, one number on the axis is volts or pascals for one channel and full scale
+// for another; a prefix would scale the full-scale reading as well, so such an axis keeps its numbers in the plain
+// unit (unit null), and the readouts that name each channel's unit give each its own prefix.
+function scopeAxisPrefix(ymin, ymax) {
+    const u = commonUnit(scopeUnitRows());
+    return u ? CalUnits.prefix(Math.max(Math.abs(ymin), Math.abs(ymax)), u) : {scale: 1, unit: null};
+}
 
 // The spectrum's scale in the units chosen. The side panel's Bottom of the scale keeps its full-scale value, the range
 // below the top; the top moves from 0 dBFS to the largest full-scale level among the converted channels (a full-scale
@@ -221,7 +260,8 @@ function drawScope() {
     const span = parseFloat($("span").value);
     const x0 = scopeFrame ? scopeFrame.x0 : -parseFloat($("tpos").value) * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
-    scopeMap = {x0, span, ymin, ymax, xs, xUnit};
+    const yp = scopeAxisPrefix(ymin, ymax);  // the axis's labels in mV for a range of +-2 mV
+    scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp};
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
     for (let i = 0; i <= 10; i++) {
@@ -231,7 +271,7 @@ function drawScope() {
     const ystep = (ymax - ymin) / 8;
     for (let i = 0; i <= 8; i++) {
         const v = ymin + i * ystep;
-        P.gridY(Y(v), i % 2 === 0 ? fmt(v, ystep) : null);
+        P.gridY(Y(v), i % 2 === 0 ? fmt(v / yp.scale, ystep / yp.scale) : null);
     }
     P.clip();
     if ($("tmode").value !== "free") {  // trigger time, and the trigger's level or window
@@ -271,7 +311,7 @@ function drawScope() {
     if (!scopeFrame) P.message("no data");
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
-    P.frame(xUnit, sharedUnit(scopeUnitRows()));
+    P.frame(xUnit, yp.unit || sharedUnit(scopeUnitRows()));
 }
 
 const WINDOW_ENBW = {rect: 1.0, hann: 1.5, blackmanharris: 2.004352935723232,
@@ -1291,7 +1331,8 @@ function showState(m) {
 // The side panel's scale lists keep their full-scale values (header.js keeps them across reloads); their texts say
 // what each draws in the units in force: the scope's range from scopeScale, the spectrum's bottom and the
 // spectrogram's top and bottom moved with the full-scale level (specScale, sgScale). In full scale they read as in
-// index.html.
+// index.html. Each vertical range reads with the prefix its axis takes (scopeAxisPrefix), +-2 mV and +-500 mV; a list
+// whose channels do not share a unit reads in the plain units, "+-0.002 V or FS", as that axis does.
 function unitLabels() {
     const relabel = (id, text) => {
         for (const o of $(id).options || []) {
@@ -1301,7 +1342,10 @@ function unitLabels() {
         }
     };
     const su = unitChoices(scopeUnitRows());
-    relabel("vrange", v => `±${Number(scopeRangeOf(v).toPrecision(3))} ${su}`);
+    relabel("vrange", v => {
+        const r = scopeRangeOf(v), p = scopeAxisPrefix(-r, r);
+        return `±${Number((r / p.scale).toPrecision(3))} ${p.unit || su}`;
+    });
     const sp = specScale(), spu = unitChoices(sp.rows);
     relabel("ybottom", v => `${v + sp.top} ${spu}`);
     const sgs = sgScale();
@@ -1410,24 +1454,33 @@ function showMeasurements(m) {
     const row = (name, list, f) => `<tr><td>${name}</td>` + Array.from({length: n}, (_, c) =>
         `<td class="num">${list[c] ? f(list[c]) : "-"}</td>`).join("") + "</tr>";
     // Rows in the units chosen (interfaces.md, Section 22.6): the name carries the unit the columns share, or, where
-    // the calibration converts some channels and not others, the units found ("V or FS") and each cell its own.
-    const urow = (name, list, unitOf, f) => {
-        const units = Array.from({length: n}, (_, c) => unitOf(c)), same = new Set(units).size <= 1;
+    // the calibration converts some channels and not others, the units found ("V or FS") and each cell its own. A row
+    // of values in volts or pascals (valueOf gives each channel's value in its unit) takes one SI prefix for its
+    // channels (rowPrefixes), and f gets the scale to divide by; any other row has scale 1.
+    const urow = (name, list, unitOf, f, valueOf) => {
+        const base = Array.from({length: n}, (_, c) => unitOf(c));
+        const pre = valueOf ? rowPrefixes(name, base, base.map((_, c) => list[c] ? valueOf(list[c], c) : null)) :
+            base.map(unit => ({scale: 1, unit}));
+        const units = pre.map(p => p.unit), same = new Set(units).size <= 1;
         return `<tr><td>${name} (${[...new Set(units)].join(" or ")})</td>` + Array.from({length: n}, (_, c) => {
-            const t = list[c] ? f(list[c], c) : "-";
+            const t = list[c] ? f(list[c], c, pre[c].scale) : "-";
             return `<td class="num">${t === "-" || same ? t : `${t} ${units[c]}`}</td>`;
         }).join("") + "</tr>";
     };
-    // values: v = K x, with the decimals that full scale has; levels: dBFS plus the channel's offset
-    const lin = (key, dec) => (x, c) =>
-        cell(x[key] == null ? null : x[key] * linFactor(c), unitDecimals(linFactor(c), dec));
+    // values: v = K x, with the decimals that full scale has, fewer by the row's prefix (prefixDecimals); levels:
+    // dBFS plus the channel's offset
+    const linValue = key => (x, c) => x[key] == null ? null : x[key] * linFactor(c);
+    const vrow = (name, list, key, dec) => urow(name, list, linUnit, (x, c, s) => {
+        const v = linValue(key)(x, c);
+        return cell(v === null ? null : v / s, prefixDecimals(unitDecimals(linFactor(c), dec), s));
+    }, linValue(key));
     const lvl = (key, dec) => (x, c) => cell(x[key] == null ? null : x[key] + lvlOffset(c), dec);
     const w = ms.waveform;
     showIn($("m-wave"), w.length ? head +
-        urow("DC", w, linUnit, lin("mean", 5)) + urow("RMS", w, linUnit, lin("rms", 5)) +
-        urow("RMS", w, lvlUnit, lvl("rms_dbfs", 2)) + urow("AC RMS", w, linUnit, lin("ac_rms", 5)) +
-        urow("Maximum", w, linUnit, lin("max", 4)) + urow("Minimum", w, linUnit, lin("min", 4)) +
-        urow("Peak to peak", w, linUnit, lin("pp", 4)) + row("Crest factor", w, x => cell(x.crest, 3)) +
+        vrow("DC", w, "mean", 5) + vrow("RMS", w, "rms", 5) +
+        urow("RMS", w, lvlUnit, lvl("rms_dbfs", 2)) + vrow("AC RMS", w, "ac_rms", 5) +
+        vrow("Maximum", w, "max", 4) + vrow("Minimum", w, "min", 4) +
+        vrow("Peak to peak", w, "pp", 4) + row("Crest factor", w, x => cell(x.crest, 3)) +
         row("Frequency (Hz)", w, x => cell(x.freq_hz, 2)) : "");
     const sp = ms.spectrum;
     const h = k => x => { const e = x.harmonics.find(y => y.n === k); return e ? cell(e.dbc, 1) : "-"; };
@@ -1436,10 +1489,17 @@ function showMeasurements(m) {
     let harmonicRows = "";
     for (let k = 2; k <= nh; k++) harmonicRows += row(`Harmonic ${k} (dBc)`, sp, h(k));
     // The noise density in dB (densOffset, densUnit) and, in physical units, also as K 10^(L/20) in V/sqrt(Hz) or
-    // Pa/sqrt(Hz), the plan's Table 55; a channel left in full scale shows FS/sqrt(Hz) there.
+    // Pa/sqrt(Hz), the plan's Table 55, with the row's prefix (nV/√Hz) and four significant figures; a channel left
+    // in full scale shows FS/sqrt(Hz) there, in scientific notation as before.
     const dens = (x, c) => cell(x.noise_density_db == null ? null : x.noise_density_db + densOffset(c), 1);
-    const densLin = (x, c) => x.noise_density_db == null ? "-" :
-        sciText(linFactor(c) * Math.pow(10, x.noise_density_db / 20), 3);
+    const densValue = (x, c) => x.noise_density_db == null ? null :
+        linFactor(c) * Math.pow(10, x.noise_density_db / 20);
+    const densLin = (x, c, s) => {
+        const v = densValue(x, c);
+        if (v === null) return "-";
+        if (chanFactor(c) === null) return sciText(v, 3);
+        return fixedText(v / s, sigDecimals(v / s));
+    };
     showIn($("m-spec"), sp.length ? head +
         row("Fundamental (Hz)", sp, x => cell(x.f1_hz, 3)) + urow("Level", sp, lvlUnit, lvl("level_dbfs", 2)) +
         row("THD (%)", sp, x => cell(x.thd_pct, 4)) + row("THD (dB)", sp, x => cell(x.thd_db, 1)) +
@@ -1448,7 +1508,7 @@ function showMeasurements(m) {
         row("ENOB, full scale (bits)", sp, x => cell(x.enob, 2)) +
         urow("Noise in band", sp, lvlUnit, lvl("noise_dbfs", 1)) +
         urow("Noise density", sp, densUnit, dens) +
-        (CalUnits.system() !== "fs" ? urow("Noise density", sp, c => linUnit(c) + "/√Hz", densLin) : "") +
+        (CalUnits.system() !== "fs" ? urow("Noise density", sp, c => linUnit(c) + "/√Hz", densLin, densValue) : "") +
         urow("Noise, A-weighted", sp, lvlUnit, lvl("noise_a_dbfs", 1)) +
         row("SNR, A-weighted (dB)", sp, x => cell(x.snr_a_db, 1)) +
         (sp.some(x => x && x.dynamic_range_db != null) ?
@@ -1672,12 +1732,15 @@ function scopeYToValue(y) {
 }
 
 // A trigger value's text at the plot's edge: as the field gives it in full scale, or, with physical units chosen, in
-// the trigger channel's unit, named, with the decimals the drawn range gives (as levelText's in full scale).
+// the trigger channel's unit, named, with the decimals the drawn range gives (as levelText's in full scale). In volts
+// or pascals the value takes the prefix of its own magnitude ("5.000 mV above"), the decimals fewer by it
+// (prefixDecimals); it names its unit, so it need not share the axis's prefix.
 function trigText(v) {
     if (CalUnits.system() === "fs") return levelText(v);
     const ch = trigChannel(), half = (lastScopeY.ymax - lastScopeY.ymin) / 2;
-    return `${fixedText(v * linFactor(ch), Math.min(7, Math.max(3, Math.ceil(3 - Math.log10(half) - 1e-9))))} ` +
-        linUnit(ch);
+    const dec = Math.min(7, Math.max(3, Math.ceil(3 - Math.log10(half) - 1e-9)));
+    const p = CalUnits.withPrefix(v * linFactor(ch), linUnit(ch));
+    return `${fixedText(p.value, prefixDecimals(dec, p.scale))} ${p.unit}`;
 }
 
 // The trigger's level lines: per field its value, its height in CSS pixels of the canvas, and for a level outside the
@@ -1841,25 +1904,32 @@ function crosshair(P) {
 function scopeCursor() {
     const out = $("scope-cursor");
     if (!hover || hover.plot !== "scope" || !scopeMap) { out.innerHTML = ""; return; }
-    const P = scopePlot, {x0, span, ymin, ymax, xs, xUnit} = scopeMap;
+    const P = scopePlot, {x0, span, ymin, ymax, xs, xUnit, yp} = scopeMap;
     crosshair(P);
     const t = x0 + (hover.x - P.m.l) / P.pw * span, v = ymax - (hover.y - P.m.t) / P.ph * (ymax - ymin);
     // The time takes its decimals from the span (fixed for one span), the values four decimals of full scale, or as
-    // many below each channel's full scale in volts or pascals (unitDecimals).
-    const axisUnit = commonUnit(scopeUnitRows());
+    // many below each channel's full scale in volts or pascals (unitDecimals), fewer by the prefix (prefixDecimals).
+    // The values read in the axis's prefix as drawn (scopeAxisPrefix), so that the readout holds still while the
+    // pointer moves; on an axis whose channels do not share a unit, each channel's value takes the prefix of the
+    // axis's range in its own unit and names it. The boxes hold the integer digits of the range in that prefix.
+    const axisUnit = commonUnit(scopeUnitRows()), mag = Math.max(Math.abs(ymin), Math.abs(ymax));
+    const ints = s => Math.max(1, Math.floor(Math.log10(mag / s) + 1e-9) + 1);
     const parts = [fnum(t * xs, 4, Math.max(0, 3 - Math.floor(Math.log10(span * xs))), true) + " " + xUnit,
-                   fnum(v, 1, unitDecimals(scopeScale().top), true) + (axisUnit ? " " + axisUnit : "")];
+                   fnum(v / yp.scale, ints(yp.scale), prefixDecimals(unitDecimals(scopeScale().top), yp.scale), true) +
+                   (axisUnit ? " " + yp.unit : "")];
     const f = scopeFrame;
     if (f) {
         for (let ch = 0; ch < f.channels; ch++) {
             const d = f.data.subarray(ch * f.points, (ch + 1) * f.points);
-            const k = linFactor(ch), dec = unitDecimals(k), u = axisUnit ? "" : " " + linUnit(ch);
+            const p = axisUnit ? yp : CalUnits.prefix(mag, linUnit(ch)), k = linFactor(ch) / p.scale;
+            const dec = prefixDecimals(unitDecimals(linFactor(ch)), p.scale), w = ints(p.scale);
+            const u = axisUnit ? "" : " " + p.unit;
             if (f.flags & 1) {  // minimum-maximum pairs
                 const n = f.points / 2, i = Math.max(0, Math.min(n - 1, Math.floor((t - f.x0) / f.dx)));
-                parts.push(`Ch ${ch + 1} ${fnum(d[2 * i] * k, 1, dec, true)} to ${fnum(d[2 * i + 1] * k, 1, dec, true)}${u}`);
+                parts.push(`Ch ${ch + 1} ${fnum(d[2 * i] * k, w, dec, true)} to ${fnum(d[2 * i + 1] * k, w, dec, true)}${u}`);
             } else {
                 const i = Math.max(0, Math.min(f.points - 1, Math.round((t - f.x0) / f.dx)));
-                parts.push(`Ch ${ch + 1} ${fnum(d[i] * k, 1, dec, true)}${u}`);
+                parts.push(`Ch ${ch + 1} ${fnum(d[i] * k, w, dec, true)}${u}`);
             }
         }
     }

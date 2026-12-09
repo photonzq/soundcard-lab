@@ -200,6 +200,16 @@ function fmt(v, step) {
     return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d);
 }
 
+// The grid lines of an axis from lo to hi, `step` apart, each with its label: [[value, label], ...]. The values stay
+// in the axis's base unit, where the plot places them; the labels are written in units of `scale`, the axis's SI
+// prefix (axisScale), so that an axis in volts reads 2 with mV in its unit rather than 0.002 with V.
+function ticks(lo, hi, step, scale = 1) {
+    const out = [];
+    for (let y = Math.ceil(lo / step - 1e-9) * step; y <= hi + step * 1e-9; y += step)
+        out.push([y, fmt(y / scale, step / scale)]);
+    return out;
+}
+
 // Fixed-width numbers (interfaces.md, Section 9): a live value goes in a box `width` characters of the monospaced font
 // wide, right-aligned, so that it holds still as the value changes. The box adds no characters, so a copied value is
 // just the number; numbers use ASCII only (the hyphen-minus, "-" for a missing value, "inf").
@@ -233,6 +243,20 @@ function sciText(v, dec = 4) {
 function fsci(v, dec = 4) {
     return fw(sciText(v, dec), dec + 7);
 }
+
+// A value in a unit written with an SI prefix (units.js, CalUnits.prefix), where a row's values lie between about 1
+// and 1000: a plain decimal, which is what the prefix is for, with the five significant digits that sciText gives.
+// The decimals come from `ref`, the row's largest magnitude in the prefixed unit, so that the values of a row end at
+// the same digit and X and Y read to R's precision; without a ref (no value yet) four, and never more than seven.
+function prefixedText(v, ref) {
+    const dec = ref > 0 && Number.isFinite(ref) ? Math.min(7, Math.max(0, 4 - Math.floor(Math.log10(ref)))) : 4;
+    return fixedText(v, dec);
+}
+
+// A standard deviation in its row's prefixed unit: five significant digits of its own, since a deviation is often far
+// smaller than the mean beside it; a plain decimal while it is at least a thousandth of the unit, sciText below,
+// where a decimal would need more than seven places.
+const devText = v => v >= 1e-3 || v === 0 ? prefixedText(v, v) : sciText(v);
 
 // Automatic axis ranges in nice steps, with hysteresis, as in plot.js: niceCeil rounds up to 1, 2 or 5 times a power
 // of ten; niceRange gives `div` grid steps of one such size, centred on the data, holding lo to hi with some room, and
@@ -574,6 +598,13 @@ const isRatio = j => !!(cfg && cfg.demods[j].on && cfg.demods[j].ratio_to >= 0);
 // differ by more than 1 % (the gateway then gives no factor), and a demodulator set before this gateway started,
 // whose input is not known here, so that the gateway's factor could belong to another channel.
 //
+// Values in V or Pa are written with an SI prefix (units.js, CalUnits.prefix), 12.346 mV rms rather than 1.2346e-02:
+// a row of the readout or statistics table takes the prefix that puts its largest value between 1 and 1000 and keeps
+// it while the value stays near it (rowPrefix), and a plot's axis takes the prefix of its range (axisScale). FS rms,
+// ratios, dB and degrees take none and keep their formats. The prefix is only how a value is written: the history,
+// the gateway's Save CSV files and the numbers sent to the engine (the controller's set point and limits) stay as
+// they were.
+//
 // demodUnits(j, m) gives, for demodulator j in snapshot m: the factor (re, im), the units' names (linear, level) and
 // the conversions of a pair X, Y (x, y), of R (r), of a phase in radians (phase), of the standard deviations of X and
 // Y (sx, sy) and of R to its level in dB (db).
@@ -626,17 +657,80 @@ function paPerVolt(j) {
 }
 
 // The unit of a plot's values for the demodulators shown: one unit for all, or each unit with the numbers of its
-// demodulators, "V rms (1, 2), FS rms (3)", so that no value is read in another one's unit.
-function plotUnit(on) {
+// demodulators, "V rms (1, 2), FS rms (3)", so that no value is read in another one's unit. `scale` is the axis's SI
+// prefix (axisScale), written before each unit that takes one: "mV rms".
+function plotUnit(on, scale = 1) {
     const groups = new Map();
     for (const j of on) {
         const u = demodUnits(j).linear;
         if (!groups.has(u)) groups.set(u, []);
         groups.get(u).push(j + 1);
     }
+    const name = u => takesPrefix(u) ? CalUnits.prefix(scale, u, scale).unit : u;
     if (groups.size === 0) return "FS rms";
-    if (groups.size === 1) return [...groups.keys()][0];
-    return [...groups].map(([u, js]) => `${u} (${js.join(", ")})`).join(", ");
+    if (groups.size === 1) return name([...groups.keys()][0]);
+    return [...groups].map(([u, js]) => `${name(u)} (${js.join(", ")})`).join(", ");
+}
+
+// Whether a unit is written with SI prefixes: V rms and Pa rms are, FS rms and ratios are not (units.js decides, so
+// that every page draws the line in the same place).
+const takesPrefix = unit => CalUnits.prefix(1e-3, unit).scale !== 1;
+
+// The SI prefix of a plot's axis (units.js, CalUnits.prefix): the scale that puts `mag`, the largest magnitude of the
+// range drawn, between 1 and 1000 of the unit. The demodulators `on` share the axis and so its prefix, which plotUnit
+// writes before each of their units. An axis that also holds a unit without prefixes (FS rms, a ratio) takes none, so
+// that its numbers read alike for every trace on it and an FS number never stands under a prefixed volt. The prefix
+// needs no hysteresis of its own: it follows the range, which holds still while it fits the data (niceRange, the
+// phasor diagram's scale) or is the scale the user set.
+function axisScale(on, mag) {
+    const units = [...new Set(on.map(j => demodUnits(j).linear))];
+    return units.length && units.every(takesPrefix) ? CalUnits.prefix(mag, units[0]).scale : 1;
+}
+
+// The SI prefix shown last in each demodulator's row of the readout table and of the statistics table, with its unit:
+// {unit, scale} per demodulator (rowPrefix).
+const readKept = [], statsKept = [];
+
+// The SI prefix of demodulator j's row in a table: {scale, unit}, chosen from `mag`, the row's largest magnitude in the
+// base unit `unit` ("V rms" or "Pa rms"). `kept` holds the prefix the row showed last in this unit, which stays while
+// the magnitude lies from 0.9 of it up to the next prefix (units.js), so that a value near 1 mV does not switch between
+// mV and µV at every snapshot; a missing value or a zero keeps it as well, so that the unit holds while a reading is
+// absent. A row without a prefix of its own in this unit starts from `seed`, a scale in the same unit, or chooses
+// afresh.
+function rowPrefix(kept, j, unit, mag, seed) {
+    const k = kept[j], last = k && k.unit === unit ? k.scale : seed;
+    const pre = CalUnits.prefix(mag > 0 ? mag : last, unit, last);
+    kept[j] = {unit, scale: pre.scale};
+    return pre;
+}
+
+// R, X and Y of demodulator j as the readout table writes them, from its entry d of a snapshot and its units u
+// (demodUnits), with the text of its Unit cell. In V or Pa the three share one prefix, chosen from R since X and Y
+// never exceed it, and R's decimals; FS rms and ratios stay in sciText, their unit as it is.
+function readoutValues(j, d, u) {
+    const r = u.r(d.r), x = u.x(d.x, d.y), y = u.y(d.x, d.y);
+    if (!takesPrefix(u.linear)) return {r: sciText(r), x: sciText(x), y: sciText(y), unit: `${u.linear}; ${u.level}`};
+    const pre = rowPrefix(readKept, j, u.linear, Math.abs(r)), ref = Math.abs(r) / pre.scale;
+    return {r: prefixedText(r / pre.scale, ref), x: prefixedText(x / pre.scale, ref),
+            y: prefixedText(y / pre.scale, ref), unit: `${pre.unit}; ${u.level}`};
+}
+
+// The means and standard deviations of X and Y of demodulator j as the statistics table writes them, from its entry d
+// of a snapshot and its units u, with the text of its Unit cell. In V or Pa the four share the row's own prefix,
+// chosen from the larger of the means' magnitude and the deviations; it starts from the prefix of the demodulator's
+// readout row, so that the two tables agree while their values are alike, and a held table, whose values may lie
+// far from the live ones, still takes one that fits. The means have the row's decimals, as X and Y have R's; each
+// deviation has its own (devText).
+function statsValues(j, d, u) {
+    const mx = u.x(d.mean_x, d.mean_y), my = u.y(d.mean_x, d.mean_y);
+    const sx = u.sx(d.std_x, d.std_y), sy = u.sy(d.std_x, d.std_y);
+    if (!takesPrefix(u.linear))
+        return {mx: sciText(mx), sx: sciText(sx), my: sciText(my), sy: sciText(sy), unit: u.linear};
+    const read = readKept[j], mag = Math.max(Math.hypot(mx, my), sx, sy);
+    const pre = rowPrefix(statsKept, j, u.linear, mag, read && read.unit === u.linear ? read.scale : undefined);
+    const ref = mag / pre.scale;
+    return {mx: prefixedText(mx / pre.scale, ref), sx: devText(sx / pre.scale), my: prefixedText(my / pre.scale, ref),
+            sy: devText(sy / pre.scale), unit: pre.unit};
 }
 
 // A demodulator with the generator as reference whose offset is not set, or belongs to other streams.
@@ -660,7 +754,8 @@ function describe(j) {
 
 // The engine's statistics of each demodulator that is on: mean and standard deviation of X and Y over its statistics
 // window, which follows the strip chart's time span (the gateway's stats_window); Clear starts them again. The means
-// convert as X and Y do and the deviations as demodUnits says, each row in its own demodulator's unit (Section 22.6).
+// convert as X and Y do and the deviations as demodUnits says, each row in its own demodulator's unit (Section 22.6)
+// and, in V or Pa, with its own SI prefix (statsValues).
 // statsSnap keeps the snapshot shown, so that a held table can be shown again in other units.
 let statsSnap = null;
 function showStats(m) {
@@ -670,11 +765,10 @@ function showStats(m) {
     for (let j = 0; j < LI_DEMODS; j++) {
         const d = m.demods[j];
         if (!d.enabled) continue;
-        const u = demodUnits(j, m);
+        const u = demodUnits(j, m), v = statsValues(j, d, u);  // V and Pa with the row's SI prefix
         if (Math.abs(u.im) > 1e-9 * Math.abs(u.re)) rotated = true;
-        tb.appendChild(tableRow([[`${j + 1}`, ""], [sciText(u.x(d.mean_x, d.mean_y)), "num"],
-                                 [sciText(u.sx(d.std_x, d.std_y)), "num"], [sciText(u.y(d.mean_x, d.mean_y)), "num"],
-                                 [sciText(u.sy(d.std_x, d.std_y)), "num"], [u.linear, ""]], j));
+        tb.appendChild(tableRow([[`${j + 1}`, ""], [v.mx, "num"], [v.sx, "num"], [v.my, "num"], [v.sy, "num"],
+                                 [v.unit, ""]], j));
     }
     showNodes($("li-stats"), tb);
     // the table only while there is something in it: no empty heading under the chart (usability review 4.8)
@@ -902,8 +996,8 @@ function showSnapshot(m) {
 let lastOnKey = "";
 
 // The readout table: one row per demodulator that is on, in the units chosen where its factor allows (demodUnits;
-// interfaces.md, Section 22.6), its unit in the Unit column; and the output rate, with the calibration whose factors
-// are in use, in the panel's heading.
+// interfaces.md, Section 22.6), its unit with the row's SI prefix in the Unit column; and the output rate, with the
+// calibration whose factors are in use, in the panel's heading.
 function showReadouts(m) {
     const tb = document.createElement("tbody");  // built apart, then laid over the table (showNodes)
     let any = false;
@@ -913,15 +1007,15 @@ function showReadouts(m) {
         any = true;
         const st = d.ref_missing ? ["no reference", "status-error"] : d.overload ? ["overload", "status-error"] :
             d.settled ? ["settled", "status-ok"] : ["settling", "status-warning"];
-        const u = demodUnits(j, m);
-        // R, X, Y, means and deviations in scientific notation of one width; dB and degrees with 2 decimals, the
-        // reference and ENBW in hertz with 4 (interfaces.md, Section 9)
-        const cells = [[`${j + 1}`, ""], [sciText(u.r(d.r)), "num"], [fixedText(u.db(d.r), 2), "num"],
-                       [fixedText(deg(u.phase(d.phase)), 2), "num"], [sciText(u.x(d.x, d.y)), "num"],
-                       [sciText(u.y(d.x, d.y)), "num"],
+        const u = demodUnits(j, m), v = readoutValues(j, d, u);
+        // R, X and Y in scientific notation of one width, or in V and Pa with the row's SI prefix and five
+        // significant digits (readoutValues); dB and degrees with 2 decimals, the reference and ENBW in hertz with 4
+        // (interfaces.md, Section 9)
+        const cells = [[`${j + 1}`, ""], [v.r, "num"], [fixedText(u.db(d.r), 2), "num"],
+                       [fixedText(deg(u.phase(d.phase)), 2), "num"], [v.x, "num"], [v.y, "num"],
                        [fixedText(d.ref_hz, 4), "num"],
                        [fixedText(d.enbw, 4), "num"],
-                       [`${u.linear}; ${u.level}`, ""],
+                       [v.unit, ""],
                        [describe(j), engineOnly(j) || deltaProblem(j) ? "status-warning" : ""], [st[0], st[1]]];
         tb.appendChild(tableRow(cells, j));
     }
@@ -1005,7 +1099,9 @@ function drawStrip() {
     const sx = niceStep(t1 - t0, 6);
     for (let s = Math.ceil((t0 - t1) / sx) * sx; s <= 0; s += sx) P.gridX(X(t1 + s), fmt(s, sx));
     const sy = show === "theta" ? 45 : stripScale !== "auto" ? niceStep(hi - lo, 5) : (hi - lo) / 5;
-    for (let y = Math.ceil(lo / sy - 1e-9) * sy; y <= hi + sy * 1e-9; y += sy) P.gridY(Y(y), fmt(y, sy));
+    // in V or Pa the axis's numbers and its unit take the SI prefix of its range (axisScale); θ stays in degrees
+    const ps = show === "theta" ? 1 : axisScale(on, Math.max(Math.abs(lo), Math.abs(hi)));
+    for (const [y, label] of ticks(lo, hi, sy, ps)) P.gridY(Y(y), label);
     P.clip();
     const c = P.ctx;
     // Each demodulator in its own colour, whatever else is on (usability review 6.7); with X and Y shown, Y is dashed.
@@ -1033,7 +1129,7 @@ function drawStrip() {
         c.fillStyle = cssVar(colourOf(j));
         c.fillText(`${name[w]} ${j + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k);
     });
-    P.frame("s (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on));
+    P.frame("s (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on, ps));
     if (holding) P.held();
     if (staleSince) P.stale(staleText());
     $("li-chart-info").innerHTML = holding ? "held" : `${fnum(nh, 7, 0, false)} points`;
@@ -1094,19 +1190,20 @@ function drawPolar() {
     polarAuto = niceRange(-(r || 1e-6), r || 1e-6, div, polarAuto);
     r = polarAuto.ymax;
     const X = x => sq.ox + (x + r) / (2 * r) * sq.side, Y = y => sq.oy + (r - y) / (2 * r) * sq.side;
-    const s = 2 * r / div;
+    // both axes in the SI prefix of the range when it is in V or Pa (axisScale), as the scales are equal
+    const s = 2 * r / div, ps = axisScale(on, r);
     c.lineWidth = 1;
-    for (let q = Math.ceil(-r / s - 1e-9) * s; q <= r + s * 1e-9; q += s) {
+    for (const [q, lab] of ticks(-r, r, s, ps)) {
         const px = Math.round(X(q)) + 0.5, py = Math.round(Y(q)) + 0.5;
         c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
         c.beginPath(); c.moveTo(px, sq.oy); c.lineTo(px, sq.oy + sq.side); c.stroke();
         c.beginPath(); c.moveTo(sq.ox, py); c.lineTo(sq.ox + sq.side, py); c.stroke();
         c.fillStyle = cssVar("--text2");
         // the bottom labels centred on their grid lines, but kept inside the canvas: the range ends on a grid line
-        const lab = fmt(q, s), half = c.measureText(lab).width / 2 + 2;
+        const half = c.measureText(lab).width / 2 + 2;
         c.textAlign = "center"; c.textBaseline = "top";
         c.fillText(lab, Math.max(half, Math.min(P.w - half, px)), sq.oy + sq.side + 6);
-        c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(fmt(q, s), sq.ox - 6, py);
+        c.textAlign = "right"; c.textBaseline = "middle"; c.fillText(lab, sq.ox - 6, py);
     }
     c.save(); c.beginPath(); c.rect(sq.ox, sq.oy, sq.side, sq.side); c.clip();
     on.forEach(j => {
@@ -1136,7 +1233,7 @@ function drawPolar() {
     c.restore();
     squareFrame(P, sq);
     c.fillStyle = cssVar("--text2"); c.textBaseline = "top";
-    c.textAlign = "left"; c.fillText(`Y (${plotUnit(on)})`, sq.ox, Math.max(2, sq.oy - 18));
+    c.textAlign = "left"; c.fillText(`Y (${plotUnit(on, ps)})`, sq.ox, Math.max(2, sq.oy - 18));
     c.textAlign = "right"; c.fillText("X", sq.ox + sq.side, sq.oy + sq.side + 18);
     if (holding) P.held();
     if (staleSince) P.stale(staleText());
@@ -1166,14 +1263,15 @@ function drawPhasor() {
         const st = niceStep((rmax || 1e-6) * 1.05, 4);
         phasorAuto = {step: st, rs: Math.ceil((rmax || 1e-6) * 1.05 / st) * st};
     }
-    const {step, rs} = phasorAuto;
+    const {step, rs} = phasorAuto, ps = axisScale(on, rs);  // the SI prefix of the outer circle's R in V or Pa
     c.lineWidth = 1;
     for (let q = step; q <= rs * (1 + 1e-9); q += step) {
         c.strokeStyle = cssVar(q >= rs * (1 - 1e-9) ? "--frame" : "--grid");
         c.beginPath(); c.arc(cx, cy, q / rs * rad, 0, 2 * Math.PI); c.stroke();
         if (q >= rs * (1 - 1e-9)) {  // only the outer circle is labelled: it gives the full scale; inner ones are grid
             c.fillStyle = cssVar("--text2"); c.textAlign = "left"; c.textBaseline = "bottom";
-            c.fillText(fmt(q, step), cx + rad * Math.cos(Math.PI / 3) + 3, cy - rad * Math.sin(Math.PI / 3));  // at 60 deg
+            c.fillText(fmt(q / ps, step / ps), cx + rad * Math.cos(Math.PI / 3) + 3,
+                       cy - rad * Math.sin(Math.PI / 3));  // at 60 deg
         }
     }
     for (let a = 0; a < 360; a += 30) {
@@ -1205,7 +1303,7 @@ function drawPhasor() {
     });
     c.lineWidth = 1;
     c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "top";
-    c.fillText(`R (${plotUnit(on)})`, sq.ox + sq.side, sq.oy + 4);
+    c.fillText(`R (${plotUnit(on, ps)})`, sq.ox + sq.side, sq.oy + 4);
     if (staleSince) P.stale(staleText());
 }
 

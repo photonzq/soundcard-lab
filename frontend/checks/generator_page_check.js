@@ -478,6 +478,12 @@ srcU[0] = source(0, {on: true, playing: true, channels: 1});
 srcU[1] = source(1, {kind: "pink", level_db: -30, on: true, playing: true, channels: 0});
 srcU[2] = source(2, {channels: 2});
 srcU[3] = source(3, {kind: "dc", value: 0.25, channels: 1});
+// Sources 5 to 8, off, on output 1: a triangle of symmetry 30 %, a pulse of duty 10 %, a sawtooth at -80 dBFS and a
+// maximum-length sequence, for the rms beside their peak.
+srcU[4] = source(4, {sub: 1, duty: 0.3, channels: 1});
+srcU[5] = source(5, {sub: 0, duty: 0.1, channels: 1});
+srcU[6] = source(6, {sub: 2, level_db: -80, channels: 1});
+srcU[7] = source(7, {kind: "mls", channels: 1});
 const unitState = (k1, k2, over) => JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), srcU,
     {on: true, dbfs: -20})), {calibration: calOut(k1, k2)}, over || {}));
 const blockTexts = () => descendants(d).filter(e => typeof e.className === "string" &&
@@ -494,8 +500,29 @@ check("choosing dBV sends nothing: the levels played stay (messages)", sentOf("s
 check("the choice is kept for this page (1 = 'dbv' under scm-ui:/generator:units)",
       run("localStorage").getItem("scm-ui:/generator:units") === "dbv" ? 1 : 0, 1, 0);
 let bt = blockTexts();
-check("source 1, -20 dBFS on output 1: '-17.0 dBV, 200 mV peak' (1 = yes)",
-      bt[1].textContent === "Square, 1 kHz, -17.0 dBV, 200 mV peak" ? 1 : 0, 1, 0);
+check("source 1, a square of duty 50 % at -20 dBFS on output 1: '-17.0 dBV, 200 mV peak, 200 mV rms' (1 = yes)",
+      bt[1].textContent === "Square, 1 kHz, -17.0 dBV, 200 mV peak, 200 mV rms" ? 1 : 0, 1, 0);
+// The rms beside the peak in a block's line, read back from its text: K a times the wave's rms per unit peak.
+const peakRmsOf = t => {
+    const m = /, ([\d.]+) (µV|mV|V) peak, ([\d.]+) (µV|mV|V) rms$/.exec(t);
+    const s = {"µV": 1e-6, mV: 1e-3, V: 1}, f = m ? [parseFloat(m[1]) * s[m[2]], parseFloat(m[3]) * s[m[4]]] : [NaN, NaN];
+    return {peak: f[0], rms: f[1], text: t};
+};
+let pr = peakRmsOf(bt[5].textContent);
+check("source 5, triangle of symmetry 30 %: its line's rms (V), 2 x 0.1 / sqrt 3 to four figures", pr.rms,
+      0.2 / Math.sqrt(3), 5e-5);
+check("and its text reads 'Triangle, 1 kHz, -17.0 dBV, 200 mV peak, 115.5 mV rms' (1 = yes)",
+      pr.text === "Triangle, 1 kHz, -17.0 dBV, 200 mV peak, 115.5 mV rms" ? 1 : 0, 1, 0);
+pr = peakRmsOf(bt[6].textContent);
+check("source 6, pulse of duty 10 %: its line's rms (V), 2 x 0.1 x 2 sqrt(0.1 x 0.9) = 0.12", pr.rms, 0.12, 5e-5);
+pr = peakRmsOf(bt[7].textContent);
+check("source 7, sawtooth at -80 dBFS: '200 µV peak, 115.5 µV rms', with the micro prefix (1 = yes)",
+      pr.text === "Sawtooth, 1 kHz, -77.0 dBV, 200 µV peak, 115.5 µV rms" ? 1 : 0, 1, 0);
+check("its rms (V), 2 x 1e-4 / sqrt 3", pr.rms, 2e-4 / Math.sqrt(3), 5e-8);
+pr = peakRmsOf(bt[8].textContent);
+check("source 8, maximum-length sequence: rms equal to its peak, 200 mV (V)", pr.rms, 0.2, 0);
+check("and its text reads 'Maximum-length sequence, order 16, -17.0 dBV, 200 mV peak, 200 mV rms' (1 = yes)",
+      pr.text === "Maximum-length sequence, order 16, -17.0 dBV, 200 mV peak, 200 mV rms" ? 1 : 0, 1, 0);
 check("tone 1, -20 dBFS, converts with output 1: '-17.0 dBV, 141.4 mV rms' (1 = yes)",
       bt[0].textContent.startsWith("Sine, 1 kHz, -17.0 dBV, 141.4 mV rms") ? 1 : 0, 1, 0);
 check("source 2 on both outputs warns that output 2 has no factor, in the caution colour (1 = yes)",
@@ -523,6 +550,29 @@ check("that field shown, labelled 'Peak (V)', maximum K = 2 V (1 = yes)",
 check("the dialog's units icon shown, its bubble naming output 1 and K (1 = yes)",
       !elements["d-units-i"].hidden && /output 1, the first this source plays on.*K = 2 V\/FS/.test(
           elements["d-units"].textContent) && elements["d-units-warn"].hidden ? 1 : 0, 1, 0);
+// The rms below the peak in the dialog follows its own shape, duty and level fields.
+const vrms = () => {
+    const m = /^([\d.]+) (µV|mV|V)$/.exec(elements["d-vrms"].textContent);
+    return m ? parseFloat(m[1]) * {"µV": 1e-6, mV: 1e-3, V: 1}[m[2]] : NaN;
+};
+check("the square's rms below its peak, shown with its label, '200 mV' (1 = yes)",
+      !elements["d-vrms"].hidden && !elements["d-vrms-lab"].hidden && elements["d-vrms"].textContent === "200 mV" ? 1 : 0,
+      1, 0);
+elements["d-duty"].value = "10";
+fire(elements["d-duty"], "change");
+check("duty typed as 10 %: the rms (V), 2 x 0.1 x 2 sqrt(0.1 x 0.9)", vrms(), 0.12, 5e-5);
+elements["d-shape"].value = "1";
+fire(elements["d-shape"], "change");
+check("shape changed to a triangle: the rms (V), 2 x 0.1 / sqrt 3, the symmetry of 10 % not counting", vrms(),
+      0.2 / Math.sqrt(3), 5e-5);
+elements["d-shape"].value = "2";
+fire(elements["d-shape"], "change");
+check("a sawtooth: the rms (V), 2 x 0.1 / sqrt 3", vrms(), 0.2 / Math.sqrt(3), 5e-5);
+elements["d-shape"].value = "0";
+fire(elements["d-shape"], "change");
+elements["d-duty"].value = "50";
+fire(elements["d-duty"], "change");
+check("back to a square of duty 50 %: the rms (V), the peak 0.2", vrms(), 0.2, 0);
 nSent = sentOf("source");
 choose("dbu");
 check("dBu: the field shows -20 + 3.0103 + 2.2185 dB without sending (1 = no message)",
@@ -538,6 +588,11 @@ elements["d-volts"].value = "1";
 fire(elements["d-volts"], "change");
 check("a peak of 1 V typed sends 20 log10(1/2) dBFS", last("source").level_db, 20 * Math.log10(0.5), 1e-9);
 check("and the level field shows it in dBu", parseFloat(elements["d-level"].value), 20 * Math.log10(0.5) + DBV1 + DBU, 0.005);
+elements["d-volts"].value = "0.0035";
+fire(elements["d-volts"], "change");
+check("a peak of 0.0035 V typed sends 20 log10(0.0035/2) dBFS", last("source").level_db, 20 * Math.log10(0.0035 / 2), 1e-9);
+check("the field keeps plain V, '0.0035', while the rms below reads '3.5 mV' (1 = yes)",
+      elements["d-volts"].value === "0.0035" && elements["d-vrms"].textContent === "3.5 mV" ? 1 : 0, 1, 0);
 elements["d-level"].value = elements["d-level"].max;
 fire(elements["d-level"], "change");
 check("the field's maximum typed sends full scale, not the 0.0012 dB above it that its rounding holds",
@@ -560,6 +615,8 @@ choose("fs");
 check("back in full scale: '-20' with the page's limits, max 0 and step 0.5, nothing sent (1 = yes)",
       elements["d-level"].value === "-20" && elements["d-level"].max === "0" && elements["d-level"].step === "0.5" &&
       elements["d-volts"].hidden && elements["d-units-i"].hidden && sentOf("source") === nSent ? 1 : 0, 1, 0);
+check("in full scale no rms row: the square's level stays a peak in dBFS (1 = rms and its label hidden)",
+      elements["d-vrms"].hidden && elements["d-vrms-lab"].hidden ? 1 : 0, 1, 0);
 choose("dbv");
 fire(btnU[3], "click");
 check("source 3, on output 2 without a factor: its level stays in dBFS and its bubble says why (1 = yes)",
@@ -567,6 +624,7 @@ check("source 3, on output 2 without a factor: its level stays in dBFS and its b
       !elements["d-units-i"].hidden && /has no calibration factor/.test(elements["d-units"].textContent) ? 1 : 0, 1, 0);
 fire(btnU[4], "click");
 check("source 4's DC value in V: K x 0.25 FS", parseFloat(elements["d-value"].value), 0.5, 1e-12);
+check("a DC source has no rms row (1 = hidden)", elements["d-vrms"].hidden ? 1 : 0, 1, 0);
 check("its limits are +-K: max 2 and min -2 (1 = yes)",
       elements["d-value"].max === "2" && elements["d-value"].min === "-2" ? 1 : 0, 1, 0);
 elements["d-value"].value = "-1";
@@ -604,7 +662,11 @@ check("both factors: source 2 warns that output 2 plays 20 log10(2/1) = 6.02 dB 
 tctx.texts.length = 0; fctx.texts.length = 0;
 deliver(frame(5, 2, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(480).map((_, i) => 0.1 * Math.sin(i / 7.6))));
 deliver(frame(6, 2, 4097, 0, 0, 48000 / 8192, new Float32Array(2 * 4097).fill(-150)));
-check("the time plot in V and the spectrum in dBV (1 = yes)", yUnit(tctx) === "V" && yUnit(fctx) === "dBV" ? 1 : 0, 1, 0);
+const autoTop = run("previewAuto").ymax;  // the automatic range drawn: ±0.1 FS on output 1 times K = 2, below 1 V
+check("the time plot in mV, the prefix of its range below 1 V, and the spectrum in dBV (1 = yes)",
+      autoTop < 1 && yUnit(tctx) === "mV" && yUnit(fctx) === "dBV" ? 1 : 0, 1, 0);
+check("its top tick label is the range's top in mV, without decimals (1 = yes)",
+      tctx.texts.includes(String(Math.round(autoTop * 1000))) ? 1 : 0, 1, 0);
 check("Spectrum bottom's -100 dB below a top of 10 dBV reads '-90 dBV' (1 = yes)",
       elements["pv-bottom"].options.find(o => o.value === "-100").text === "-90 dBV" ? 1 : 0, 1, 0);
 check("Vertical range in V, ranges past 1 offered (1 = '±1 V', '±20 V' shown)",
@@ -618,13 +680,43 @@ deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true, segm
     channels: [{rms_dbfs: -20.0, peak: 0.1, crest: Math.SQRT2, mean: 0.01, freq_hz: 1000, tone_hz: 1000, tone_dbfs: -20},
                {rms_dbfs: -30.0, peak: 0.12, crest: 3.8, mean: 0, freq_hz: null, tone_hz: 2400, tone_dbfs: -61}]}));
 const tableV = elements["pv-table"].innerHTML;
-check("readout rows in dBV and V: 'RMS (dBV)', 'Peak (V)', 'DC (V)' (1 = yes)",
-      tableV.includes("RMS (dBV)") && tableV.includes("Peak (V)") && tableV.includes("DC (V)") &&
+check("readout rows in dBV and in mV, the prefix of the largest peak: 'RMS (dBV)', 'Peak (mV)', 'DC (mV)' (1 = yes)",
+      tableV.includes("RMS (dBV)") && tableV.includes("Peak (mV)") && tableV.includes("DC (mV)") &&
       !tableV.includes("FS") ? 1 : 0, 1, 0);
 check("output 1's rms: -20 + 3.0103 = -16.99 dBV, and output 2's with K = 1: -30 - 3.0103 = -33.01 (1 = yes)",
       tableV.includes("-16.99") && tableV.includes("-33.01") ? 1 : 0, 1, 0);
-check("output 1's peak 2 x 0.1 = 0.2000 V and DC 0.02000 V (1 = yes)",
-      tableV.includes("0.2000") && tableV.includes("0.02000") ? 1 : 0, 1, 0);
+// The cells of a row of the table, in the order of the outputs.
+const rowCells = (html, name) => {
+    const r = new RegExp(`<tr><td>${name.replace(/[()]/g, "\\$&")}</td>(.*?)</tr>`).exec(html);
+    return r ? [...r[1].matchAll(/<td class="num">([^<]*)<\/td>/g)].map(x => x[1]) : [];
+};
+let cells = rowCells(tableV, "Peak (mV)");
+check("output 1's peak 2 x 0.1 V in mV, to four figures, '200.0'", parseFloat(cells[0]), 200, 0);
+check("output 2's peak 1 x 0.12 V in the same row's mV, '120.0' (1 = yes)", cells[1] === "120.0" ? 1 : 0, 1, 0);
+cells = rowCells(tableV, "DC (mV)");
+check("output 1's DC 2 x 0.01 V in the peak's mV, one decimal more, '20.00' (1 = yes)",
+      cells[0] === "20.00" && cells[1] === "0.00" ? 1 : 0, 1, 0);
+// A small output: peaks of 3.5 mV and 1 mV, a DC of 1 µV; then the peak falls to 0.92 mV (the mV kept, as it is above
+// 0.9 mV), then to 0.8 mV (the prefix moves to µV).
+const readout = (p1, p2, mean) => deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true,
+    segments: 8, missed_frames: 0, bin_hz: 48000 / 8192, enbw_bins: 2.0,
+    channels: [{rms_dbfs: -50.0, peak: p1, crest: Math.SQRT2, mean, freq_hz: 1000, tone_hz: 1000, tone_dbfs: -50},
+               {rms_dbfs: -60.0, peak: p2, crest: Math.SQRT2, mean: 0, freq_hz: 1000, tone_hz: 1000, tone_dbfs: -60}]}));
+readout(0.00175, 0.001, 0.0000005);
+let tab = elements["pv-table"].innerHTML;
+cells = rowCells(tab, "Peak (mV)");
+check("peaks of 2 x 0.00175 V and 1 x 0.001 V read '3.500' and '1.000' in mV (1 = yes)",
+      cells[0] === "3.500" && cells[1] === "1.000" ? 1 : 0, 1, 0);
+check("a DC of 1 µV reads '0.0010' mV, against the 3.5 mV peak (1 = yes)",
+      rowCells(tab, "DC (mV)")[0] === "0.0010" ? 1 : 0, 1, 0);
+readout(0.00046, 0.0004, 0);
+cells = rowCells(elements["pv-table"].innerHTML, "Peak (mV)");
+check("a peak falling to 0.92 mV keeps mV, '0.9200' (1 = yes)", cells[0] === "0.9200" ? 1 : 0, 1, 0);
+readout(0.0004, 0.0004, 0);
+tab = elements["pv-table"].innerHTML;
+cells = rowCells(tab, "Peak (µV)");
+check("a peak falling to 0.8 mV moves to µV, '800.0' and '400.0' (1 = yes)",
+      cells[0] === "800.0" && cells[1] === "400.0" && !tab.includes("Peak (mV)") ? 1 : 0, 1, 0);
 elements["pv-trig"].value = "auto:0";
 fire(elements["pv-trig"], "change");
 check("the trigger level's limits on output 1 in V: max 2 (1 = yes, label 'Trigger level (V)')",
@@ -644,5 +736,81 @@ tctx.texts.length = 0;
 deliver(frame(5, 2, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(480)));
 check("back in full scale: the plot in FS and the trigger level 0.25 FS again (1 = yes)",
       yUnit(tctx) === "FS" && elements["pv-level"].value === "0.25" ? 1 : 0, 1, 0);
+
+// ---- SI prefixes on the preview: in V, and none in full scale -----------------------------------------------------
+console.log("SI prefixes");
+const vr = value => { elements["pv-vrange"].value = value; fire(elements["pv-vrange"], "change"); };
+const optText = value => elements["pv-vrange"].options.find(o => o.value === value).text;
+tctx.texts.length = 0;
+vr("0.005");
+check("full scale: the range ±0.005 FS keeps its FS, the plot's unit FS (1 = yes)",
+      optText("0.005") === "±0.005 FS" && yUnit(tctx) === "FS" ? 1 : 0, 1, 0);
+check("its labels in FS with the decimals the 2.5 steps need: -0.0025 and 0.0050 (1 = yes)",
+      tctx.texts.includes("-0.0025") && tctx.texts.includes("0.0050") ? 1 : 0, 1, 0);
+readout(0.0035, 0.001, 0);
+tab = elements["pv-table"].innerHTML;
+check("full scale: the readout's peak '0.0035' under 'Peak (FS)' and 'DC (FS)', no prefix (1 = yes)",
+      rowCells(tab, "Peak (FS)")[0] === "0.0035" && tab.includes("DC (FS)") && !/mFS|\(mV\)|\(V\)/.test(tab) ? 1 : 0, 1, 0);
+// Volts with K = 0.05 V/FS on both outputs: full scale is 50 mV.
+choose("dbv");
+deliver(unitState(0.05, 0.05));
+vr("auto");
+tctx.texts.length = 0;
+deliver(frame(5, 2, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(480)));
+const fsr = run("fullScale(previewUnits())");
+check("silence in V: the range is full scale, the largest K rounded up (V)", run("previewAuto").ymax, fsr, 0);
+check("and the plot reads it in mV: unit 'mV', labels -50, -25, 0, 25 and 50 (1 = yes)",
+      fsr === 0.05 && yUnit(tctx) === "mV" && ["-50", "-25", "0", "25", "50"].every(t => tctx.texts.includes(t)) ? 1 : 0,
+      1, 0);
+check("Vertical range's texts with prefixes: '±5 mV', '±500 mV', '±1 V', '±20 V' (1 = yes)",
+      optText("0.005") === "±5 mV" && optText("0.5") === "±500 mV" && optText("1") === "±1 V" &&
+      optText("20") === "±20 V" ? 1 : 0, 1, 0);
+tctx.texts.length = 0;
+vr("0.005");
+check("the range ±5 mV: unit 'mV', labels -5.0, -2.5, 0.0, 2.5 and 5.0 (1 = yes)",
+      yUnit(tctx) === "mV" && ["-5.0", "-2.5", "0.0", "2.5", "5.0"].every(t => tctx.texts.includes(t)) ? 1 : 0, 1, 0);
+check("the heading's y value reads '±5 mV' (1 = yes)", elements["pv-y-val"].textContent === "±5 mV" ? 1 : 0, 1, 0);
+elements["pv-trig"].value = "auto:0";
+fire(elements["pv-trig"], "change");
+elements["pv-level"].value = "0.0035";
+fire(elements["pv-level"], "change");
+check("a trigger level of 0.0035 V typed on output 1 (K = 0.05) is sent as 0.07 FS", last("preview").level, 0.07, 1e-12);
+check("its field keeps plain V, '0.0035', and the preview's summary says 'at 3.5 mV' (1 = yes)",
+      elements["pv-level"].value === "0.0035" && /trigger on output 1 at 3\.5 mV;/.test(elements["pv-sum"].textContent) ?
+          1 : 0, 1, 0);
+
+// ---- the rms of the waves against the waveforms of engine/src/generator.cpp -------------------------------------------
+// The page's peakRms (rms per unit peak a) against the rms of the ideal waveform as wave_value defines it, without its
+// band-limiting corrections, from a million points of one cycle: the square or pulse of duty d at 2(1 - d) for the
+// fraction d and -2d for the rest, the triangle from -1 to 1 over the fraction d and back, the sawtooth 2 phi - 1; and
+// of a maximum-length sequence of order 10 from the Galois register of gen_add_mls (taps 10 and 7).
+console.log("rms of the waves");
+function idealRms(shape, d) {
+    const N = 1000000;
+    let ss = 0;
+    for (let i = 0; i < N; i++) {
+        const phi = (i + 0.5) / N;
+        const v = shape === 0 ? (phi < d ? 2 * (1 - d) : -2 * d) :
+            shape === 1 ? (phi < d ? -1 + 2 * phi / d : 1 - 2 * (phi - d) / (1 - d)) : 2 * phi - 1;
+        ss += v * v;
+    }
+    return Math.sqrt(ss / N);
+}
+for (const [name, shape, d] of [["square, duty 50 %: 1", 0, 0.5], ["pulse, duty 10 %: 2 sqrt(0.09) = 0.6", 0, 0.1],
+                                ["pulse, duty 25 %: 2 sqrt(0.1875)", 0, 0.25],
+                                ["triangle, symmetry 50 %: 1/sqrt 3", 1, 0.5], ["triangle, symmetry 20 %: 1/sqrt 3", 1, 0.2],
+                                ["sawtooth: 1/sqrt 3", 2, 0.5]])
+    check(`rms per unit peak of the ${name}`, run(`peakRms("wave", ${shape}, ${d})`), idealRms(shape, d), 1e-6);
+let reg = 1, ss = 0;
+const mlsLen = 1023;
+for (let i = 0; i < mlsLen; i++) {
+    const bit = reg & 1, v = bit ? 1 : -1;
+    ss += v * v;
+    reg >>= 1;
+    if (bit) reg ^= (1 << 9) | (1 << 6);
+}
+check("rms per unit peak of a maximum-length sequence: 1", run(`peakRms("mls", 0, 0.5)`), Math.sqrt(ss / mlsLen), 0);
+check("no rms for a duty the engine refuses (100 %) or for a noise (1 = both null)",
+      run(`peakRms("wave", 0, 1)`) === null && run(`peakRms("pink", 0, 0.5)`) === null ? 1 : 0, 1, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

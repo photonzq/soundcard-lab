@@ -103,7 +103,8 @@ function send(obj) {
 }
 
 function save() {
-    const keep = panels.map(({id, el, hist, ...p}) => p);  // eslint-disable-line no-unused-vars
+    // the layout only: not the element, the history line or the SI prefix shown last (render), which belong to the view
+    const keep = panels.map(({id, el, hist, lastPrefix, ...p}) => p);  // eslint-disable-line no-unused-vars
     localStorage.setItem(STORE, JSON.stringify({interval: $("mt-interval").value, panels: keep,
                                                 trend: {span: trend.span, traces: trend.traces.map(traceSpec)}}));
 }
@@ -176,6 +177,11 @@ function valueFs(p) {
 //     per FS, so that a full-scale sine's rms value, 1/sqrt 2 FS, is the pressure of L_FS dB SPL.
 // Ratios (the crest factor, also in dB, THD, THD+N, SNR) and frequencies stay as they are. A channel that the
 // calibration cannot convert in the units chosen stays in full scale and its unit says so (units.js).
+// A value in V or Pa is shown with an SI prefix that puts it in [1, 1000), 2.000 mV rather than 0.002 V (units.js,
+// CalUnits.prefix): a panel keeps the prefix it showed last while the value stays near it (panelPrefix), and the
+// trend's axis takes the prefix of its range. The prefix is only how a value is written: the values kept stay in
+// full-scale terms, conversions give base units, and the trend's CSV keeps V and Pa, so that a file is read alike
+// whatever the prefix on screen. Levels in dB, full-scale units, ratios, Hz and % take no prefix.
 
 // The peaks offered in dB (Peak, Peak hold), and whether one kept in dB is shown as a value in V or Pa: physical
 // units are chosen and the channel has the factor they need.
@@ -254,13 +260,27 @@ function format(v, digits) {
 }
 
 // The panel's value in a fixed-width box (interfaces.md, Section 9): integer digits and sign by the unit's range, the
-// panel's own decimals, so that the number holds still; a value beyond the range widens the box. In volts two integer
-// digits hold an interface's largest levels (+24 dBu is 12.3 V rms); in pascals three hold 140 dB SPL (283 Pa peak).
+// panel's own decimals, so that the number holds still; a value beyond the range widens the box. A value in volts or
+// pascals is written with its SI prefix (panelPrefix), its number in [1, 1000), so three integer digits hold it
+// whatever the prefix and the box keeps its width when the prefix changes; `unit` is the unit without the prefix.
 const UNIT_WIDTH = {dBFS: [3, true], dB: [3, true], FS: [1, true], ratio: [3, false], Hz: [5, false], "%": [3, false],
-                    dBV: [3, true], dBu: [3, true], "dB SPL": [3, true], V: [2, true], Pa: [3, true]};
+                    dBV: [3, true], dBu: [3, true], "dB SPL": [3, true], V: [3, true], Pa: [3, true]};
 function valueBox(v, unit, digits) {
     const [int, signed] = UNIT_WIDTH[unit] || [4, true];
     return fnum(v, int, digits, signed);
+}
+
+// The SI prefix a panel's value is written with (units.js, CalUnits.prefix): {scale, unit}, the unit prefixed for V
+// and Pa and as it is for every other unit. The panel keeps the prefix it showed last while the value's magnitude stays
+// within 0.9 to 1100 of it, so that a value near 1 mV does not switch between mV and µV at every update. A missing
+// value or a zero keeps the last prefix as well, so that the unit holds while the data stop; another unit shown (other
+// units chosen, a channel that stays in full scale) or new settings choose afresh.
+function panelPrefix(p, v, shown) {
+    const last = p.lastPrefix && p.lastPrefix.unit === shown ? p.lastPrefix.scale : undefined;
+    const mag = v === null ? 0 : Math.abs(v);
+    const pre = CalUnits.prefix(mag > 0 ? mag : last, shown, last);  // the last scale itself keeps the last prefix
+    p.lastPrefix = {unit: shown, scale: pre.scale};
+    return pre;
 }
 
 function addPanel(p, store = true) {
@@ -311,6 +331,7 @@ function addPanel(p, store = true) {
         const f = c.dataset.f;
         panel[f] = c.type === "checkbox" ? c.checked : (f === "ch" || f === "digits" ? parseInt(c.value, 10) : c.value);
         panel.hist = [];
+        panel.lastPrefix = null;  // the prefix is chosen afresh for the new settings' value
         fillSettings(panel);
         render(panel);
         save();
@@ -386,11 +407,12 @@ function drawHistory(p) {
 }
 
 function render(p) {
-    const v = valueOf(p), shown = shownUnit(p.unit, p.ch, p.reading);
-    showIn(p.el.querySelector(".meter-value .num"), valueBox(v, shown, p.digits));  // a selection stays (review 7)
+    const v = valueOf(p), shown = shownUnit(p.unit, p.ch, p.reading), pre = panelPrefix(p, v, shown);
+    showIn(p.el.querySelector(".meter-value .num"),  // a selection stays (review 7)
+           valueBox(v === null ? null : v / pre.scale, shown, p.digits));
     const held = v !== null && sourceState(READINGS[p.reading].src) === "held";
     const unit = p.el.querySelector(".meter-value .unit");
-    setText(unit, (p.unit === "ratio" ? "" : shown) + (held ? " held" : ""));
+    setText(unit, (p.unit === "ratio" ? "" : pre.unit) + (held ? " held" : ""));
     unit.className = "unit small" + (held ? " status-warning" : "");
     unit.title = unitNote(p, held);
     drawHistory(p);
@@ -641,29 +663,34 @@ function drawTrend() {
     const k = span >= 300 ? 60 : 1, xs = niceStep(span / k, 6);
     const X = t => (t - t0) / span * P.pw;
     for (let u = -Math.floor(span / k / xs + 1e-9) * xs; u <= 1e-9; u += xs) P.gridX(X(now + u * k), fmt(u, xs));
-    // each unit's axis in 5 nice steps, kept while its traces still fit (niceRange in plot.js)
+    // each unit's axis in 5 nice steps, kept while its traces still fit (niceRange in plot.js). An axis in V or Pa
+    // takes the SI prefix of its range (units.js, CalUnits.prefix): its tick values and its unit are written in that
+    // prefix, while its range and the traces stay in the units shown, so that the traces keep their shape. The range's
+    // own hysteresis keeps the prefix from changing at every frame.
     const scales = axes.map(a => {
         if (!(a.hi >= a.lo)) return null;  // no value in the span yet
         const r = niceRange(a.lo, a.hi, 5, trendAuto.get(a.unit));
         trendAuto.set(a.unit, r);
         const lo = r.ymin, hi = r.ymax, step = (hi - lo) / 5;
-        return {lo, hi, step, Y: v => P.ph - (v - lo) / (hi - lo) * P.ph};
+        const pre = CalUnits.prefix(Math.max(Math.abs(lo), Math.abs(hi)), a.unit);
+        return {lo, hi, step, scale: pre.scale, unit: pre.unit, Y: v => P.ph - (v - lo) / (hi - lo) * P.ph};
     });
     const ticks = s => {
         const out = [];
         for (let k = Math.ceil(s.lo / s.step - 1e-6); k * s.step <= s.hi + s.step * 1e-6; k++) out.push(k * s.step);
         return out;
     };
-    if (scales[0]) for (const v of ticks(scales[0])) P.gridY(scales[0].Y(v), fmt(v, scales[0].step));
-    P.frame(k === 60 ? "min" : "s", axes.length ? axes[0].unit : "");
+    const tickText = (s, v) => fmt(v / s.scale, s.step / s.scale);  // decimals by the step, both in the prefix
+    if (scales[0]) for (const v of ticks(scales[0])) P.gridY(scales[0].Y(v), tickText(scales[0], v));
+    P.frame(k === 60 ? "min" : "s", scales[0] ? scales[0].unit : axes.length ? axes[0].unit : "");
     if (scales[1]) {
         c.fillStyle = cssVar("--text2");
         c.textAlign = "left";
         c.textBaseline = "middle";
-        for (const v of ticks(scales[1])) c.fillText(fmt(v, scales[1].step), P.m.l + P.pw + 6, P.m.t + scales[1].Y(v));
+        for (const v of ticks(scales[1])) c.fillText(tickText(scales[1], v), P.m.l + P.pw + 6, P.m.t + scales[1].Y(v));
         c.textBaseline = "top";
         c.textAlign = "right";
-        c.fillText(axes[1].unit, P.w - 4, P.m.t);
+        c.fillText(scales[1].unit, P.w - 4, P.m.t);
     }
     P.clip();
     for (const tr of trend.traces) {
@@ -681,9 +708,10 @@ function drawTrend() {
 }
 
 // Every trace's values, one row per value in time order: the time in UTC, the seconds from the first value, the
-// trace in words, the value and its unit as shown. Under physical units each row also carries the value in full-scale
-// terms, its unit, and the units and calibration in force (interfaces.md, Section 22.6: exports carry both units and
-// the calibration's name); in full scale the file keeps its five columns.
+// trace in words, the value and its unit as shown, in V or Pa without an SI prefix whatever the panels and the axis
+// write, so that every row of a file is in one unit and a program reads it alike. Under physical units each row also
+// carries the value in full-scale terms, its unit, and the units and calibration in force (interfaces.md, Section
+// 22.6: exports carry both units and the calibration's name); in full scale the file keeps its five columns.
 function trendCsv() {
     const all = [];
     for (const tr of trend.traces) for (let i = 0; i < tr.ts.length; i++) all.push([tr.ts[i], tr, tr.vs[i]]);

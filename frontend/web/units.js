@@ -144,6 +144,30 @@ const CalUnits = (() => {
 
     function onChange(fn) { listeners.push(fn); }
 
+    // SI prefixes for values in volts or pascals and their densities ("V", "V rms", "V/√Hz", "Pa", "Pa rms"): the
+    // scale and the prefixed unit that put a magnitude in [1, 1000), as the Impedance page writes ohms. A unit without
+    // prefixes (dB units, FS, ratios, Hz, °) keeps scale 1. Several values shown together (an axis, the channels of a
+    // table row) take the prefix of the largest magnitude among them. A live readout passes the scale it showed last:
+    // that scale is kept while the magnitude stays from 0.9 of it up to the next prefix, so that a value falling just
+    // below a decade does not switch between mV and µV at every update; a value reaching the next prefix takes it at
+    // once, so a number never shows four integer digits (a fixed-width box keeps its width).
+    const PREFIXES = [[1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"]];
+    const PREFIXABLE = /^(V|Pa)(\/| |$)/;
+    function prefix(mag, unit, lastScale) {
+        if (!PREFIXABLE.test(unit) || !(mag > 0) || !Number.isFinite(mag)) return {scale: 1, unit};
+        if (lastScale && PREFIXES.some(([s]) => s === lastScale) && mag >= 0.9 * lastScale &&
+            mag < 0.9995e3 * lastScale)
+            return {scale: lastScale, unit: PREFIXES.find(([s]) => s === lastScale)[1] + unit};
+        const [s, p] = PREFIXES.find(([s]) => mag >= s * 0.9995) || PREFIXES[PREFIXES.length - 1];
+        return {scale: s, unit: p + unit};
+    }
+
+    // One value with its prefixed unit: {value, unit, scale}; null passes as null.
+    function withPrefix(v, unit, lastScale) {
+        const p = prefix(v === null || v === undefined ? NaN : Math.abs(v), unit, lastScale);
+        return {value: v === null || v === undefined ? null : v / p.scale, unit: p.unit, scale: p.scale};
+    }
+
     // For an export's or a label's note: the calibration's name and the system in effect.
     function describe() {
         const sys = system();
@@ -151,6 +175,7 @@ const CalUnits = (() => {
             (cal?.volume_ok === false ? `; ${cal.volume_message}` : "");
     }
 
-    return {P0, DBU, SYSTEMS, attach, update, onChange, system, offered, factor, offset, levelUnit, linearUnit, common,
+    return {P0, DBU, SYSTEMS, PREFIXES, prefix, withPrefix, attach, update, onChange, system, offered, factor, offset,
+            levelUnit, linearUnit, common,
             dbfsFromLevel, describe, calibration: () => cal};
 })();

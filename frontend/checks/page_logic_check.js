@@ -821,14 +821,17 @@ check("dBV: table, level of channel 2 stays (dBFS)", cellNum("m-spec", "Level (d
 check("dBV: table cells name their units where the channels differ (1 = dBV and dBFS)",
       /dBV$/.test(rowCells("m-spec", "Level (dBV or dBFS)")[0]) &&
       /dBFS$/.test(rowCells("m-spec", "Level (dBV or dBFS)")[1]) ? 1 : 0, 1, 0);
-check("dBV: table, RMS of channel 1, K x_rms (V)", cellNum("m-wave", "RMS (V or FS)", 0), K1 * 0.0707, 1e-5);
-check("dBV: table, RMS of channel 2 stays (FS)", cellNum("m-wave", "RMS (V or FS)", 1), 0.0707, 1e-5);
+// Values in volts take the row's SI prefix (0.1414 V reads 141.40 mV), with the resolution of full scale's decimals.
+check("dBV: table, RMS of channel 1, K x_rms with the row's prefix (mV)", cellNum("m-wave", "RMS (mV or FS)", 0),
+      K1 * 0.0707 * 1e3, 0.005);
+check("dBV: table, RMS of channel 2 stays (FS)", cellNum("m-wave", "RMS (mV or FS)", 1), 0.0707, 1e-5);
 check("dBV: table, RMS level of channel 1 (dBV)", cellNum("m-wave", "RMS (dBV or dBFS)", 0), -20 + DBV1, 0.005);
-check("dBV: table, peak to peak of channel 1 (V)", cellNum("m-wave", "Peak to peak (V or FS)", 0), K1 * 0.2, 1e-4);
+check("dBV: table, peak to peak of channel 1 (mV)", cellNum("m-wave", "Peak to peak (mV or FS)", 0), K1 * 0.2 * 1e3,
+      0.05);
 check("dBV: noise density of channel 1, dB re 1 FS^2/Hz + 20 log10 K (dBV/sqrt(Hz))",
       cellNum("m-spec", "Noise density (dBV/\u221aHz or dB re FS\u00b2/Hz)", 0), -138 + 20 * Math.log10(K1), 0.05);
-check("dBV: noise density of channel 1 in V/sqrt(Hz), K 10^(L/20)",
-      cellNum("m-spec", "Noise density (V/\u221aHz or FS/\u221aHz)", 0), K1 * Math.pow(10, -138 / 20), 1e-10);
+check("dBV: noise density of channel 1 in nV/sqrt(Hz), K 10^(L/20)",
+      cellNum("m-spec", "Noise density (nV/\u221aHz or FS/\u221aHz)", 0), K1 * Math.pow(10, -138 / 20) * 1e9, 0.05);
 check("dBV: ratios stay (THD of channel 1, dB)", cellNum("m-spec", "THD (dB)", 0), -61.3, 0);
 check("dBV: ratios stay (harmonic 2 of channel 1, dBc)", cellNum("m-spec", "Harmonic 2 (dBc)", 0), -61.3, 0);
 check("dBV: the summary of the Display panel names the units (1 = yes)",
@@ -911,8 +914,9 @@ check("dB SPL: table, level of channel 1 (dB SPL)", cellNum("m-spec", "Level (dB
 check("dB SPL: table, RMS of channel 1 (Pa)", cellNum("m-wave", "RMS (Pa or FS)", 0), PA1 * 0.0707, 1e-4);
 check("dB SPL: noise density of channel 1, re 20 uPa/sqrt(Hz) (dB)",
       cellNum("m-spec", "Noise density (dB SPL/\u221aHz or dB re FS\u00b2/Hz)", 0), -138 + LFS1 + 10 * Math.log10(2), 0.05);
-check("dB SPL: noise density of channel 1 in Pa/sqrt(Hz)",
-      cellNum("m-spec", "Noise density (Pa/\u221aHz or FS/\u221aHz)", 0), PA1 * Math.pow(10, -138 / 20), 1e-9);
+check("dB SPL: noise density of channel 1 in uPa/sqrt(Hz)",
+      cellNum("m-spec", "Noise density (\u00b5Pa/\u221aHz or FS/\u221aHz)", 0), PA1 * Math.pow(10, -138 / 20) * 1e6,
+      0.0005);
 texts("scopePlot");
 check("dB SPL: the scope's list from niceCeil(28.3 Pa) = 50 Pa (+-1 in the list, Pa)", run("lastScopeY.ymax"), 50, 0);
 texts("specPlot");
@@ -930,6 +934,108 @@ st = texts("specPlot");
 check("both channels with K: the spectrum axis says dBV alone (1 = yes)", st.includes("dBV") ? 1 : 0, 1, 0);
 check("both channels with K: table row names carry the one unit (Level (dBV), channel 2)",
       cellNum("m-spec", "Level (dBV)", 1), -20 + 20 * Math.log10(0.5 / Math.SQRT2), 0.005);
+
+// ---- SI prefixes on volts and pascals (units.js, CalUnits.prefix) ---------------------------------------------------
+// Volts chosen, channel 1 at K = 2 V/FS and channel 2 at 0.5 V/FS (the state above): a measurements row takes one
+// prefix for both channels, kept just below a decade by its last one; the density reads in nV/sqrt(Hz) or
+// uV/sqrt(Hz); the scope's axis, its vertical range list, its readout and the trigger's edge marker read in the prefix
+// of their range or value.
+console.log("SI prefixes");
+const prefixReadout = (rms, densityDb) => {
+    const wave = r => ({mean: r / 10, rms: r, ac_rms: r, max: 1.5 * r, min: -1.5 * r, pp: 3 * r, crest: 1.5,
+                        rms_dbfs: 20 * Math.log10(r * Math.SQRT2), freq_hz: 1000});
+    const spec = {f1_hz: 1000, level_dbfs: -20, harmonics: [], thd_pct: 0.086, thd_db: -61.3, thdn_pct: 0.1,
+                  thdn_db: -60, sinad_db: 60, snr_db: 75, enob: 9.4, noise_dbfs: -95, noise_density_db: densityDb,
+                  noise_a_dbfs: -97, snr_a_db: 77, band_hz: [20, 20000]};
+    deliver(JSON.stringify({type: "readout", triggered: true, missed_frames: 0, segments: 4, target: 0, complete: false,
+        hold: false, data_seconds: 0.4, run_state: "running", source: "engine", peaks: [],
+        measurements: {waveform: rms.map(wave), spectrum: [spec, spec]}}));
+};
+// The labels the scope's vertical axis draws, from the bottom: its gridY calls recorded during one redraw.
+function scopeYLabels() {
+    const P = run("scopePlot"), got = [];
+    P.gridY = function (y, label) {
+        if (label !== null) got.push(label);
+        return Object.getPrototypeOf(this).gridY.call(this, y, label);
+    };
+    sandbox.requestDraw();
+    delete P.gridY;
+    return got;
+}
+const MU = "µ", RTHZ = "/√Hz";
+prefixReadout([0.0006, 0.0016], -138);  // RMS 1.2 mV and 0.8 mV
+check("one prefix per row: RMS (mV), channel 1 (2 V/FS x 0.0006 FS, mV)", cellNum("m-wave", "RMS (mV)", 0), 1.2, 0.005);
+check("and channel 2 in the same prefix (0.5 V/FS x 0.0016 FS, mV)", cellNum("m-wave", "RMS (mV)", 1), 0.8, 0.0005);
+check("the row's cells are bare numbers under its one unit, with full scale's resolution (1 = 1.20 and 0.800)",
+      rowCells("m-wave", "RMS (mV)").join("|") === "1.20|0.800" ? 1 : 0, 1, 0);
+check(`noise density in nV/sqrt(Hz), channel 1 (K 10^(-138/20), nV${RTHZ})`,
+      cellNum("m-spec", `Noise density (nV${RTHZ})`, 0), K1 * Math.pow(10, -138 / 20) * 1e9, 0.05);
+check(`and channel 2 in the same prefix (nV${RTHZ})`,
+      cellNum("m-spec", `Noise density (nV${RTHZ})`, 1), 0.5 * Math.pow(10, -138 / 20) * 1e9, 0.005);
+prefixReadout([0.000475, 0.0016], -110);  // RMS 0.95 mV and 0.8 mV; density 6.3 and 1.6 uV/sqrt(Hz)
+check(`a row new to 0.95 mV would read uV (1 = ${MU}V, the reference for the next check)`,
+      run(`CalUnits.prefix(0.00095, "V").unit`) === MU + "V" ? 1 : 0, 1, 0);
+check("hysteresis: the row keeps mV just below 1 mV (RMS (mV), channel 1, mV)", cellNum("m-wave", "RMS (mV)", 0),
+      0.95, 0.005);
+check(`noise density in ${MU}V/sqrt(Hz), channel 1 (K 10^(-110/20), ${MU}V${RTHZ})`,
+      cellNum("m-spec", `Noise density (${MU}V${RTHZ})`, 0), K1 * Math.pow(10, -110 / 20) * 1e6, 0.0005);
+prefixReadout([0.0002, 0.0004], -110);  // RMS 0.4 mV and 0.2 mV, below 0.9 of the kept mV
+check(`below 0.9 mV the row moves to ${MU}V (RMS (${MU}V), channel 1, ${MU}V)`, cellNum("m-wave", `RMS (${MU}V)`, 0),
+      400, 0.5);
+prefixReadout([0.0005, 0.0004], -110);  // RMS 1.0 mV: the next prefix at once, not 1000 uV
+check("a value reaching 1000 takes the next prefix at once (RMS (mV), channel 1, mV)", cellNum("m-wave", "RMS (mV)", 0),
+      1.0, 0.005);
+
+elements.vrange.value = "0.001"; fire("vrange");  // +-2 mV: the list's last place, 1-2-5 steps below niceCeil(K) = 2 V
+let ylab = scopeYLabels();
+st = texts("scopePlot");
+check(`scope at +-2 mV: the axis's labels in mV (1 = -2.0 -1.0 0.0 1.0 2.0; "${ylab.join(" ")}")`,
+      ylab.join(" ") === "-2.0 -1.0 0.0 1.0 2.0" ? 1 : 0, 1, 0);
+check("and the unit above the axis reads mV (1 = yes)", st.includes("mV") && !st.includes("V") ? 1 : 0, 1, 0);
+check("the range drawn stays in volts for the trigger and its drag (V)", run("lastScopeY.ymax"), 0.002, 1e-15);
+check("the vertical range's texts take their own prefixes (1 = ±2 V, ±1 V, ±500 mV, ±2 mV)",
+      ["±2 V", "±1 V", "±500 mV", "±2 mV"].join("|") === ["1", "0.5", "0.2", "0.001"].map(v =>
+          elements.vrange.options.find(o => o.value === v).text).join("|") ? 1 : 0, 1, 0);
+check("the list keeps its stored values, +-1 down to +-0.001 (1 = yes)",
+      elements.vrange.options.map(o => o.value).join(",") ===
+      "auto,1,0.5,0.2,0.1,0.05,0.02,0.01,0.005,0.002,0.001" ? 1 : 0, 1, 0);
+check("the scope's heading shows the range as the list does (1 = ±2 mV)",
+      elements["scope-y-val"].textContent === "±2 mV" ? 1 : 0, 1, 0);
+elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
+const scMv = elements["scope-cursor"].textContent.split(", ");
+check(`scope readout: the pointer's height in the axis's mV ("${scMv[1]}", mV)`, parseFloat(scMv[1]),
+      (0.002 - (100 - T) / PH * 0.004) * 1e3, 0.05 + 1e-9);
+// Each channel keeps its full scale's resolution: 0.1 mV at 2 V/FS (one decimal), 0.01 mV at 0.5 V/FS (two).
+check(`and the channels' values in mV with it, no unit of their own ("${scMv.slice(2).join(", ")}") (1 = yes)`,
+      / mV$/.test(scMv[1]) && scMv.length === 4 && /^Ch 1 -?\d+\.\d$/.test(scMv[2]) &&
+      /^Ch 2 -?\d+\.\d\d$/.test(scMv[3]) ? 1 : 0, 1, 0);
+elements.scope.dispatch("pointerleave", {});
+elements.tmode.value = "auto"; elements.ttype.value = "edge"; elements.tchan.value = "0";
+elements.tlevel.value = "0.0025";
+st = texts("scopePlot");
+check("a trigger level above +-2 mV is marked at the edge in mV (1 = 5.000 mV above: 0.0025 FS x 2 V/FS)",
+      st.includes("5.000 mV above") ? 1 : 0, 1, 0);
+
+// A channel left in full scale beside a converted one: one number on the axis serves both, so the axis and the list
+// keep the plain units (a prefix would scale the full-scale reading too); the table's cells and the readout's
+// channels name their own units and take their own prefixes.
+deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)), {calibration: calibration(null)})));
+prefixReadout([0.0006, 0.0016], -138);
+ylab = scopeYLabels();
+st = texts("scopePlot");
+check(`channel 2 in FS: the axis keeps plain numbers (1 = -0.0020 to 0.0020, Ch 1 V, Ch 2 FS; "${ylab.join(" ")}")`,
+      ylab.join(" ") === "-0.0020 -0.0010 0.0000 0.0010 0.0020" && st.includes("Ch 1 V, Ch 2 FS") ? 1 : 0, 1, 0);
+check("channel 2 in FS: the range's text in the plain units (1 = ±0.002 V or FS)",
+      elements.vrange.options.find(o => o.value === "0.001").text === "±0.002 V or FS" ? 1 : 0, 1, 0);
+check("channel 2 in FS: the row takes mV for channel 1, each cell naming its unit (1 = 1.20 mV and 0.00160 FS)",
+      rowCells("m-wave", "RMS (mV or FS)").join("|") === "1.20 mV|0.00160 FS" ? 1 : 0, 1, 0);
+elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
+const scMix = elements["scope-cursor"].textContent;
+check(`channel 2 in FS: the readout gives channel 1 in mV and channel 2 in FS ("${scMix}") (1 = yes)`,
+      /Ch 1 -?\d+\.\d+ mV/.test(scMix) && /Ch 2 -?\d+\.\d+ FS/.test(scMix) ? 1 : 0, 1, 0);
+elements.scope.dispatch("pointerleave", {});
+elements.vrange.value = "1"; fire("vrange");
+calReadout();  // the readout the checks below read
 
 // The volume warning of units.js shows beside the list while physical units are chosen.
 deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)),
@@ -952,5 +1058,20 @@ check("full scale again: no density row in V/sqrt(Hz) (1 = none)",
       elements["m-spec"].innerHTML.includes("/\u221aHz") ? 0 : 1, 1, 0);
 check("full scale again: the density in dB re FS^2/Hz as before (channel 1)",
       cellNum("m-spec", "Noise density (dB re FS\u00b2/Hz)", 0), -138, 0);
+// Full scale takes no prefix: a small value stays in FS with its decimals, and the axis and the list read as before.
+prefixReadout([0.0006, 0.0016], -138);
+elements.vrange.value = "0.001"; fire("vrange");
+ylab = scopeYLabels();
+st = texts("scopePlot");
+check("full scale: a small RMS stays in FS without a prefix (1 = RMS (FS), 0.00060 and 0.00160)",
+      rowCells("m-wave", "RMS (FS)").join("|") === "0.00060|0.00160" ? 1 : 0, 1, 0);
+check("full scale: no prefixed unit in the tables (1 = none)",
+      /[kmnp\u00b5](V|Pa|FS)\b/.test(elements["m-wave"].innerHTML + elements["m-spec"].innerHTML) ? 0 : 1, 1, 0);
+check(`full scale: the axis at +-0.001 FS as before (1 = -0.0010 to 0.0010 FS; "${ylab.join(" ")}")`,
+      ylab.join(" ") === "-0.0010 -0.0005 0.0000 0.0005 0.0010" && st.includes("FS") ? 1 : 0, 1, 0);
+check("full scale: the range's text and the heading as in index.html (1 = \u00b10.001 FS)",
+      elements.vrange.options.find(o => o.value === "0.001").text === "\u00b10.001 FS" &&
+      elements["scope-y-val"].textContent === "\u00b10.001 FS" ? 1 : 0, 1, 0);
+elements.vrange.value = "1"; fire("vrange");
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

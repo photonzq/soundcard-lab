@@ -2,8 +2,11 @@
 // 76 and 79): the conversion of each demodulator's X, Y, R and phase by the factor c = K_in H_eq(h f_r) that the
 // gateway gives per demodulator (`cal`, [re, im]), its levels in dBV, dBu and dB SPL, the statistics' means and
 // standard deviations, and what stays in full scale: a demodulator without a factor, one set before the gateway
-// started, a ratio, and every demodulator while full scale is chosen. units.js is run whole with stand-ins for the
-// browser; the page's conversion (demodUnits and the functions it uses) is cut from web/lockin.js. No browser,
+// started, a ratio, and every demodulator while full scale is chosen. It also checks the SI prefixes of values in V
+// and Pa: a readout row whose R, X and Y share one prefix and its Unit cell, the prefix kept near 1 mV, a statistics
+// row, a plot axis's prefix with its tick labels, an axis shared with full scale, and full scale without prefixes.
+// units.js is run whole with stand-ins for the browser; the page's conversion and formatting (demodUnits,
+// readoutValues, statsValues, axisScale, ticks and the functions they use) are cut from web/lockin.js. No browser,
 // gateway or engine is used.
 //
 //     node frontend/checks/lockin_units_check.js
@@ -53,11 +56,16 @@ vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(WEB, "units.js"), "utf8") + "\nthis.CalUnits = CalUnits;", sandbox);
 const src = fs.readFileSync(path.join(WEB, "lockin.js"), "utf8");
 vm.runInContext(["let snap = null, cfg = null;",
-                 ...["dbOf", "dbRatio", "deg", "engineOnly", "isRatio"].map(n => cutLine(src, n)),
-                 ...["unitsIdentity", "unitsComplex", "demodUnits", "paPerVolt", "plotUnit"].map(n => cut(src, n)),
+                 ...["dbOf", "dbRatio", "deg", "engineOnly", "isRatio", "takesPrefix", "readKept", "devText"]
+                     .map(n => cutLine(src, n)),
+                 ...["unitsIdentity", "unitsComplex", "demodUnits", "paPerVolt", "plotUnit", "axisScale", "rowPrefix",
+                     "readoutValues", "statsValues", "fixedText", "sciText", "prefixedText", "fmt", "ticks"]
+                     .map(n => cut(src, n)),
                  "this.demodUnits = demodUnits; this.plotUnit = plotUnit; this.deg = deg;",
+                 "this.readoutValues = readoutValues; this.statsValues = statsValues; this.axisScale = axisScale;",
+                 "this.ticks = ticks;",
                  "this.put = (s, c) => { snap = s; cfg = c; };"].join("\n"), sandbox);
-const {CalUnits, demodUnits, plotUnit, put} = sandbox;
+const {CalUnits, demodUnits, plotUnit, put, readoutValues, statsValues, axisScale, ticks} = sandbox;
 
 // The page's select, stood in for: units.js fills its options and reads its value on "change".
 const select = {value: "", title: "", options: [], listeners: [],
@@ -71,9 +79,10 @@ CalUnits.attach(select, {kinds: ["input"]});
 // The equaliser's response at the demodulator's frequency is 0.9 at 20 degrees, so c = 2.25 V/FS at 20 degrees.
 const K = 2.5, HEQ = 0.9, ARG = 20 * Math.PI / 180, LFS = 120;
 const cal = [K * HEQ * Math.cos(ARG), K * HEQ * Math.sin(ARG)];
-CalUnits.update({calibration: {name: "bench", volume_ok: true, volume_message: "", outputs: [], inputs: [
+const BENCH = {name: "bench", volume_ok: true, volume_message: "", outputs: [], inputs: [
     {channel: 0, k_v_per_fs: K, fs_spl_db: LFS}, {channel: 1, k_v_per_fs: K, fs_spl_db: LFS},
-    {channel: 2, k_v_per_fs: 1.1, fs_spl_db: null}]}});
+    {channel: 2, k_v_per_fs: 1.1, fs_spl_db: null}]};
+CalUnits.update({calibration: BENCH});
 // X = 0.03, Y = -0.04 FS rms: R = 0.05 FS rms at theta = atan2(-0.04, 0.03) = -53.13 degrees
 const X = 0.03, Y = -0.04, R = 0.05, TH = Math.atan2(Y, X);
 const demod = (on, c, extra = {}) => Object.assign({enabled: on, x: X, y: Y, r: R, phase: TH, cal: c,
@@ -196,6 +205,97 @@ CalUnits.update({calibration: {name: "", volume_ok: true, volume_message: "", ou
 checkText("dB SPL wanted, nothing offered: full scale in force", CalUnits.system(), "fs");
 u = demodUnits(0);
 checkText("demodulator 1 with a factor in the snapshot: unit", `${u.linear}; ${u.level}`, "FS rms; dBFS");
+
+// ---- SI prefixes on values in V and Pa ------------------------------------------------------------------------------
+// Demodulator 1 on input 1 with a real factor K = 2.5 V/FS (no equaliser), R_V = 12.3456 mV at X_V = 0.6 R_V,
+// Y_V = -0.8 R_V; deviations 2 uV for X and 0.2 uV for Y. Demodulator 2 on input 3 without a factor in the snapshot
+// (FS rms), demodulator 3 a ratio to demodulator 1.
+console.log("SI prefixes, readout row (dBV chosen)");
+CalUnits.update({calibration: BENCH});
+choose("dbv");
+const RV2 = 12.3456e-3;
+const vrow = rv => demod(true, [K, 0], {r: rv / K, x: 0.6 * rv / K, y: -0.8 * rv / K, mean_x: 0.6 * rv / K,
+                                       mean_y: -0.8 * rv / K, std_x: 2e-6 / K, std_y: 2e-7 / K});
+put({demods: [vrow(RV2), demod(true, null), demod(true, null), demod(false, null), demod(false, null),
+              demod(false, null), demod(false, null), demod(false, null)]},
+    {demods: [setting(true), setting(true, {a: 2}), setting(true, {ratio_to: 0}), setting(false), setting(false),
+              setting(false), setting(false), setting(false)]});
+let rv = readoutValues(0, vrow(RV2), demodUnits(0));
+checkText("R 12.3456 mV: Unit cell", rv.unit, "mV rms; dBV");
+checkText("R 12.3456 mV: R text, five significant digits", rv.r, "12.346");
+checkText("X shares R's prefix and decimals: X text", rv.x, "7.407");
+checkText("Y shares R's prefix and decimals: Y text", rv.y, "-9.876");
+check("R read back in mV rms", parseFloat(rv.r), 1e3 * RV2, 5e-4);
+check("X read back in mV rms, 0.6 R_V", parseFloat(rv.x), 1e3 * 0.6 * RV2, 5e-4);
+check("Y read back in mV rms, -0.8 R_V", parseFloat(rv.y), -1e3 * 0.8 * RV2, 5e-4);
+rv = readoutValues(1, demod(true, null), demodUnits(1));
+checkText("demodulator 2 without a factor: Unit cell, no prefix", rv.unit, "FS rms; dBFS");
+checkText("demodulator 2 without a factor: R in sciText", rv.r, "5.0000e-02");
+rv = readoutValues(2, demod(true, null), demodUnits(2));
+checkText("demodulator 3, a ratio: Unit cell, no prefix", rv.unit, "ratio; dB");
+
+console.log("SI prefixes, statistics row (dBV chosen)");
+let sv = statsValues(0, vrow(RV2), demodUnits(0));
+checkText("statistics row: Unit cell, the readout row's prefix", sv.unit, "mV rms");
+checkText("X mean with the row's decimals", sv.mx, "7.407");
+checkText("Y mean with the row's decimals", sv.my, "-9.876");
+checkText("X std 2 uV, its own five digits", sv.sx, "0.0020000");
+checkText("Y std 0.2 uV, below a thousandth of the unit: sciText", sv.sy, "2.0000e-04");
+check("X std read back in V rms", parseFloat(sv.sx) * 1e-3, 2e-6, 1e-15);
+
+// The prefix a row showed last stays from 0.9 of it up to the next prefix, which takes over at 999.5 of it (units.js).
+console.log("SI prefixes, hysteresis near 1 mV (readout row of demodulator 1, from mV)");
+for (const [rvolt, unit, text, what] of [
+    [1.05e-3, "mV rms; dBV", "1.0500", "1.05 mV"],
+    [0.95e-3, "mV rms; dBV", "0.95000", "0.95 mV: mV kept (at least 0.9 of it)"],
+    [0.85e-3, "µV rms; dBV", "850.00", "0.85 mV: below 0.9 mV, µV"],
+    [0.95e-3, "µV rms; dBV", "950.00", "0.95 mV again: µV kept"],
+    [0.9996e-3, "mV rms; dBV", "0.99960", "0.9996 mV: 999.6 µV reaches the next prefix, mV"],
+    [0, "mV rms; dBV", "0.0000", "R = 0 (no signal): mV kept"],
+    [1.05, "V rms; dBV", "1.0500", "1.05 V: no four integer digits in mV, V at once"]]) {
+    rv = readoutValues(0, vrow(rvolt), demodUnits(0));
+    checkText(`${what}: Unit cell`, rv.unit, unit);
+    checkText(`${what}: R text`, rv.r, text);
+}
+
+console.log("SI prefixes, sound pressure (dB SPL chosen)");
+choose("spl");
+// Pa per V of input 1: sqrt 2 x 20 uPa x 10^(120 / 20) / 2.5 V/FS = 11.3137 Pa/V, so R = 0.139675 Pa rms
+const RPA = Math.SQRT2 * 20e-6 * 10 ** (LFS / 20) / K * RV2;
+rv = readoutValues(0, vrow(RV2), demodUnits(0));
+checkText("R 0.139675 Pa rms: Unit cell (another unit chooses afresh)", rv.unit, "mPa rms; dB SPL");
+check("R read back in mPa rms", parseFloat(rv.r), 1e3 * RPA, 5e-3);
+
+console.log("SI prefixes, plot axes (dBV chosen)");
+choose("dbv");
+check("axis of demodulator 1 reaching 2 mV: scale 1e-3", axisScale([0], 2e-3), 1e-3, 0);
+checkText("axis reaching 2 mV: unit", plotUnit([0], axisScale([0], 2e-3)), "mV rms");
+checkText("axis -2 to 2 mV, step 1 mV: tick labels", ticks(-2e-3, 2e-3, 1e-3, 1e-3).map(t => t[1]).join(","),
+          "-2,-1,0,1,2");
+check("axis -2 to 2 mV: the first grid line stays at -0.002 V", ticks(-2e-3, 2e-3, 1e-3, 1e-3)[0][0], -2e-3, 1e-18);
+check("axis of demodulator 1 reaching 0.5 mV: scale 1e-6", axisScale([0], 5e-4), 1e-6, 0);
+checkText("axis reaching 0.5 mV: unit", plotUnit([0], 1e-6), "µV rms");
+checkText("axis -0.5 to 0.5 mV, step 0.2 mV: tick labels", ticks(-5e-4, 5e-4, 2e-4, 1e-6).map(t => t[1]).join(","),
+          "-400,-200,0,200,400");
+check("axis shared by V rms, FS rms and a ratio: no prefix (scale 1)", axisScale([0, 1, 2], 2e-3), 1, 0);
+checkText("axis shared with FS rms and a ratio: unit", plotUnit([0, 1, 2], axisScale([0, 1, 2], 2e-3)),
+          "V rms (1), FS rms (2), ratio (3)");
+checkText("axis shared with FS rms: tick labels in base units", ticks(-2e-3, 2e-3, 1e-3, 1).map(t => t[1]).join(","),
+          "-0.002,-0.001,0.000,0.001,0.002");
+
+console.log("full scale: no prefixes");
+choose("fs");
+rv = readoutValues(0, vrow(RV2), demodUnits(0));
+checkText("full scale: Unit cell", rv.unit, "FS rms; dBFS");
+checkText("full scale: R in sciText, 12.3456 mV / 2.5 = 4.93824e-3 FS rms", rv.r, "4.9382e-03");
+checkText("full scale: X in sciText", rv.x, "2.9629e-03");
+sv = statsValues(0, vrow(RV2), demodUnits(0));
+checkText("full scale: statistics Unit cell", sv.unit, "FS rms");
+checkText("full scale: X std in sciText, 2 uV / 2.5", sv.sx, "8.0000e-07");
+check("full scale: axis reaching 0.002 FS, scale 1", axisScale([0], 2e-3), 1, 0);
+checkText("full scale: axis unit", plotUnit([0], axisScale([0], 2e-3)), "FS rms");
+checkText("full scale: tick labels", ticks(-2e-3, 2e-3, 1e-3, axisScale([0], 2e-3)).map(t => t[1]).join(","),
+          "-0.002,-0.001,0.000,0.001,0.002");
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

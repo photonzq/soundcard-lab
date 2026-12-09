@@ -3459,7 +3459,7 @@ marked as one wherever its result is shown.
 | Meters (Section 23) | filtered | a level over a known band, as from an analyser's band limits [D1, p. 49] | the noise bandwidth of Eq. (63) sets the band of an rms noise reading; the A and C weightings follow the filter, as on the analyser [D1, p. 50] |
 | Lock-in and its PLL | raw, always (decided) | narrow-band, and must respond quickly (below) | none |
 | Fast demodulators and the controller (Section 24) | raw | the filter's delay would add to the loop's | none |
-| FRA | raw; filtered on request, divided by the filter's response | its correlation at the stimulus frequency already rejects the rest | the gateway divides the result by $H_\mathrm{response}/H_\mathrm{reference}$ ($H_\mathrm{reference} = 1$ against the generator), so that with the same filter on two inputs it cancels; a result normalised at 1 kHz by $H(f)/H(1\ \mathrm{kHz})$; the second to fourth harmonics by $\lvert H(f)vert/\lvert H(kf)vert$, the THD row with them; an impulse's gated spectrum likewise, the impulse itself as measured (interfaces, Section 20.4) |
+| FRA | raw; filtered on request, divided by the filter's response | its correlation at the stimulus frequency already rejects the rest | the gateway divides the result by $H_\mathrm{response}/H_\mathrm{reference}$ ($H_\mathrm{reference} = 1$ against the generator), so that with the same filter on two inputs it cancels; a result normalised at 1 kHz by $H(f)/H(1\ \mathrm{kHz})$; the second to fourth harmonics by $\lvert H(f)\rvert/\lvert H(kf)\rvert$, the THD row with them; an impulse's gated spectrum likewise, the impulse itself as measured (interfaces, Section 20.4) |
 | Offset between output and input (Section 24.5) | raw | the correlation of the two rings would otherwise include the group delay | none |
 | Recorder | raw; filtered on request | a recording keeps what the converter gave | none; each change of the filter goes into the event ring, so the same filter can be applied to the recording later |
 
@@ -4067,17 +4067,18 @@ take the equaliser: the gated response of the swept measurement's impulse, by th
 results, and the level sweep, whose blocks pass through the input's equaliser before they are measured. And two
 display conventions came up, in Table 57: the user decided the Meters page's peaks (a meter shows the rms, another the
 peak or the peak to peak, each in its own unit, rather than a peak in dB that needs a convention), and the Generator
-page's volts of non-sine waves are left for the user, built as the first case.
+page's volts of non-sine waves show both, the peak and the rms (the user: "show its rms as well"). One point is left for the user: the engine's pulse of duty $d$ runs from $-2ad$ to $2a(1-d)$, so the level the page calls its peak, $K a$, is half its peak to peak, and its true peak is $2 K a \max(d, 1-d)$.
 
-*Table 57. Two display conventions of the units on the pages, with their cases.*
+*Table 57. Display conventions of the units on the pages, with their cases.*
 
 | Convention | Cases | Consequence |
 |---|---|---|
 | A peak on the Meters page in physical units | As its value in V or Pa; dB kept for the rms levels and in full scale. Decided | No convention to read: a peak reads as a voltage, as the peak to peak, the maximum and the minimum do |
 | | As the level of a sine with that peak, so 1 V peak reads $-3.01$ dBV (as first built) | Set aside: a peak in dBV needs the convention of a sine with that peak, which confused |
 | | As $20 \log_{10} V_\mathrm{peak}$, so 1 V peak reads 0 dBV | Set aside for the same reason: a dB value that is not an rms level |
-| The volts of a square, triangle, sawtooth or sequence on the Generator page | Their peak, $K a$ (as built) | Exact for any shape; their level in dB stays that of a sine with the same peak |
-| | Their rms, which depends on the shape: $K a$ for a square, $K a/\sqrt{3}$ for a triangle or a sawtooth | Comparable with a true-rms DMM's reading |
+| The volts of a square, triangle, sawtooth or sequence on the Generator page | The peak $K a$ and the rms beside it: $2 K a \sqrt{d(1-d)}$ for a square or pulse of duty $d$, $K a/\sqrt{3}$ for a triangle or a sawtooth, $K a$ for the sequence. Decided | Exact peak for any shape and a figure to compare with a true-rms DMM; the rms is the ideal waveform's, the band-limited one lower by about 1 % at 1 kHz for a square |
+| A pulse's level on the Generator page | $K a$ called its peak (as built) | Half its peak to peak; its true peak is $2 K a \max(d, 1-d)$, for example 360 mV for a 10 % pulse shown as 200 mV. Open |
+| | Its peak to peak, $2 K a$, or its true peak | Says what the pulse swings; what is played does not change |
 
 ## References
 

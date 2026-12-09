@@ -2,8 +2,8 @@
 // document, the canvas, the local storage and the WebSocket, feeds it the gateway's messages (meters, readout, state),
 // operates its controls, panels and trend plot, and checks what each panel shows, which traces the trend plot keeps
 // and draws, what the page sends and which layout it keeps, and the readings in physical units with a stand-in
-// calibration (interfaces.md, Section 22.6). The page's clock is the check's, so that times are exact. No browser and
-// no gateway are used.
+// calibration (interfaces.md, Section 22.6), values in V and Pa with their SI prefixes. The page's clock is the
+// check's, so that times are exact. No browser and no gateway are used.
 //
 //     node frontend/checks/meters_page_check.js
 "use strict";
@@ -614,11 +614,14 @@ check("dBV: a peak kept in dB is shown as its value, K times 0.5 FS, not as a le
 check("dBV: the peak's unit list holds one entry, V (1 = yes)",
       [...cPeak.querySelectorAll("select")].some(s => s.options.length === 1 && s.options[0].textContent === "V") ? 1 : 0,
       1, 0);
-check("V: RMS of channel 1, K x_rms (Eq. 75) (V)", shown(cRmsV), K1 * xr, 0.000005);
-check("V: peak to peak, K times 0.999 FS (V)", shown(cPkpk), K1 * 0.999, 0.00005);
-check("V: the DC, K times 0.001 FS (V)", shown(cMean), K1 * 0.001, 0.000005);
-check("V: the units read V, V and V (1 = yes)",
-      [cRmsV, cPkpk, cMean].every(p => unitOf(p) === "V") ? 1 : 0, 1, 0);
+// values in V take the SI prefix that puts them in [1, 1000): K x_rms = 0.884 V reads 883.88 mV, the DC 2.5 mV
+check("V: RMS of channel 1, K x_rms (Eq. 75), written in mV (mV)",
+      unitOf(cRmsV) === "mV" ? shown(cRmsV) : NaN, K1 * xr * 1e3, 0.000005);
+check("V: peak to peak, K times 0.999 FS (V)", unitOf(cPkpk) === "V" ? shown(cPkpk) : NaN, K1 * 0.999, 0.00005);
+check("V: the DC, K times 0.001 FS, written in mV (mV)", unitOf(cMean) === "mV" ? shown(cMean) : NaN,
+      K1 * 0.001 * 1e3, 0.000005);
+check("V: the units read mV, V and mV (1 = yes)",
+      unitOf(cRmsV) === "mV" && unitOf(cPkpk) === "V" && unitOf(cMean) === "mV" ? 1 : 0, 1, 0);
 check("the crest factor stays a ratio, no unit (ratio)", unitOf(cCrest) === "" ? shown(cCrest) : NaN, Math.SQRT2, 0.00005);
 check("the peak frequency stays in Hz (Hz)", unitOf(cPf) === "Hz" ? shown(cPf) : NaN, 1000.00, 0.005);
 check("channel 2 has no K: its RMS level stays in dBFS and says so (dBFS)",
@@ -694,10 +697,10 @@ check("and the plot draws the dBV and dBFS axes only (1 = yes)",
 choose("dbu");
 check("dBu: RMS level of channel 1, the dBV value plus 2.2185 dB (Eq. 76) (dBu)", shown(cRms),
       20 * Math.log10(K1 * xr) + DBU, 0.005);
-check("dBu: the units read dBu for the levels and V for the values (1 = yes)",
-      unitOf(cRms) === "dBu" && unitOf(cLaf) === "dBu" && unitOf(cRmsV) === "V" ? 1 : 0, 1, 0);
+check("dBu: the units read dBu for the levels and V, here mV, for the values (1 = yes)",
+      unitOf(cRms) === "dBu" && unitOf(cLaf) === "dBu" && unitOf(cRmsV) === "mV" ? 1 : 0, 1, 0);
 check("dBu: LAF of channel 1 (dBu)", shown(cLaf), -7.5 + 20 * Math.log10(K1 / Math.SQRT2) + DBU, 0.05);
-check("dBu: the RMS value is still K x_rms (V)", shown(cRmsV), K1 * xr, 0.000005);
+check("dBu: the RMS value is still K x_rms (mV)", shown(cRmsV), K1 * xr * 1e3, 0.000005);
 
 choose("spl");
 check("SPL: RMS level of channel 1, 20 log10(sqrt 2 x) + L_FS (Eq. 79) (dB SPL)", shown(cRms),
@@ -732,5 +735,118 @@ D.deliver(stateWith(calOf(K1, LFS1)));
 check("and its kept choice, dBV, once one does (dBV)",
       D.byId("mt-units").value === "dbv" && unitOf(D.panels()[0]) === "dBV" ? shown(D.panels()[0]) : NaN,
       20 * Math.log10(K1 * xr), 0.005);
+
+// ---- SI prefixes on values in V and Pa (units.js, CalUnits.prefix) --------------------------------------------------
+// A value in V or Pa is written with the prefix that puts it in [1, 1000); a panel keeps the prefix it showed last
+// while the value stays within 0.9 to 1100 of it; the trend's axis takes the prefix of its range; the trend's CSV keeps
+// V and Pa. A fresh page with its own storage and the stand-in calibration, channel 1 at small rms values x (K x in V, so
+// 0.0008 FS is 2 mV), channel 2 at 0.0004 FS with no factor.
+console.log("SI prefixes");
+const estore = {};
+const E = openPage(estore);
+E.socket.onopen();
+const eUnits = E.byId("mt-units");
+const chooseE = sys => { eUnits.value = sys; eUnits.fire("change"); };
+const small = x => {  // a meters message with channel 1 at rms x and peak sqrt 2 x, a sine
+    clock += 0.1;
+    E.deliver(metersMsg({rms: x, peak: Math.SQRT2 * x}, {rms: 0.0004, levels: channel().levels}));
+};
+const addE = (ch, reading, unit, digits) => {
+    E.byId("mt-add-ch").value = String(ch);
+    E.byId("mt-add-reading").value = reading;
+    E.byId("mt-add").fire("click");
+    const p = E.panels()[E.panels().length - 1];
+    if (unit) setting(p, "unit", unit);
+    if (digits !== undefined) setting(p, "digits", String(digits));
+    return p;
+};
+// the width of a panel's fixed-width box, in characters of the monospaced font
+const boxWidth = p => {
+    const m = /width:(\d+)ch/.exec(p.querySelector(".meter-value .num").innerHTML);
+    return m ? parseInt(m[1], 10) : NaN;
+};
+small(0.0008);
+// added in full scale, where a peak still offers dBFS (under physical units it offers its value alone)
+const eRmsV = addE(0, "rms", "FS", 4), ePeak = addE(0, "peak", "dBFS", 4), e2RmsV = addE(1, "rms", "FS", 4);
+E.deliver(stateWith(calOf(K1, LFS1)));
+chooseE("dbv");
+check("dBV: an RMS value of 2 mV, K x with x = 0.0008 FS, reads 2.0000 mV (mV)",
+      unitOf(eRmsV) === "mV" ? shown(eRmsV) : NaN, K1 * 0.0008 * 1e3, 0.00005);
+check("its box holds a sign, three integer digits and four decimals, a number in [1, 1000) (characters)",
+      boxWidth(eRmsV), 1 + 3 + 1 + 4, 0);
+check("a peak kept in dB reads as its value with a prefix, K sqrt 2 x (mV)",
+      unitOf(ePeak) === "mV" ? shown(ePeak) : NaN, K1 * Math.SQRT2 * 0.0008 * 1e3, 0.00005);
+check("channel 2 stays in full scale and takes no prefix: 0.0004 FS, not 400 µFS (FS)",
+      unitOf(e2RmsV) === "FS" ? shown(e2RmsV) : NaN, 0.0004, 0.00005);
+small(0.00038);  // K x = 0.95 mV
+check("just below 1 mV the panel keeps mV, 0.9500 mV rather than 950 µV (mV)",
+      unitOf(eRmsV) === "mV" ? shown(eRmsV) : NaN, K1 * 0.00038 * 1e3, 0.00005);
+const eFresh = addE(0, "rms", "FS", 4);
+check("a new panel with the same value has no prefix to keep and writes 950.0000 µV (µV)",
+      unitOf(eFresh) === "µV" ? shown(eFresh) : NaN, K1 * 0.00038 * 1e6, 0.00005);
+eFresh.querySelector(".meter-close").fire("click");
+small(0.0002);  // K x = 0.5 mV, below 0.9 mV
+check("a clear change, to 0.5 mV, switches to µV: 500.0000 µV (µV)",
+      unitOf(eRmsV) === "µV" ? shown(eRmsV) : NaN, K1 * 0.0002 * 1e6, 0.00005);
+check("and the box keeps its width when the prefix changes (characters)", boxWidth(eRmsV), 1 + 3 + 1 + 4, 0);
+small(0.0008);  // K x = 2 mV, beyond 1100 µV
+check("back at 2 mV the panel switches to mV again (mV)", unitOf(eRmsV) === "mV" ? shown(eRmsV) : NaN, 2, 0.00005);
+check("the prefix shown last is not stored with the layout (1 = yes)",
+      JSON.parse(estore["scm.meters.v1"]).panels.every(p => !("lastPrefix" in p)) ? 1 : 0, 1, 0);
+
+chooseE("spl");
+check("SPL: the same 0.0008 FS, x sqrt 2 p0 10^(L_FS / 20) = 22.6 mPa, reads in mPa (mPa)",
+      unitOf(eRmsV) === "mPa" ? shown(eRmsV) : NaN, 0.0008 * Math.SQRT2 * P0 * 10 ** (LFS1 / 20) * 1e3, 0.00005);
+check("in mPa the box has the same width (characters)", boxWidth(eRmsV), 1 + 3 + 1 + 4, 0);
+
+// the trend: an RMS value trace of channel 1 in V beside the default RMS and LAF levels in dBV, at 2 mV and 2.25 mV
+chooseE("dbv");
+E.byId("mt-tr-ch").value = "0";
+E.byId("mt-tr-ch").fire("change");
+E.byId("mt-tr-reading").value = "rms";
+E.byId("mt-tr-reading").fire("change");
+E.byId("mt-tr-unit").value = "FS";
+E.byId("mt-tr-add").fire("click");
+check("the RMS value joins the trend as a second axis, in V (traces)",
+      E.ev("trend.traces.length === 3 && unitLabel(trend.traces[2].unit, 0, 'rms') === 'V' ? 3 : 0"), 3, 0);
+small(0.0008);
+small(0.0009);
+const ePlot = E.byId("mt-tr-plot"), eTexts = () => ePlot.ctx.texts;
+const MV_TICKS = ["1.9", "2.0", "2.1", "2.2", "2.3", "2.4"];  // niceRange(2.0, 2.25 mV, 5): 1.9 to 2.4 mV in 0.1 mV
+eTexts().length = 0;
+E.flush();
+const eRange = E.ev("trendAuto.get('V')");
+check("the V axis keeps its range in V, so that the traces keep their shape: lower end 1.9 mV (V)",
+      eRange ? eRange.ymin : NaN, 0.0019, 1e-12);
+check("the right axis is labelled mV, not V (1 = yes)",
+      eTexts().includes("mV") && !eTexts().includes("V") ? 1 : 0, 1, 0);
+check("and its ticks read 1.9 to 2.4, in mV, not 0.0019 to 0.0024 (1 = yes)",
+      MV_TICKS.every(t => eTexts().includes(t)) && !eTexts().includes("0.0019") ? 1 : 0, 1, 0);
+const dbIds = E.ev("trend.traces.filter(t => t.unit === 'dBFS').map(t => t.id)");
+dbIds.forEach(id => E.byId("mt-tr-list").fire("click", {target: {dataset: {remove: String(id)}}}));
+eTexts().length = 0;
+E.flush();
+check("alone on the plot, the V axis is the left one, labelled mV with the same ticks (1 = yes)",
+      E.ev("trend.traces.length") === 1 && eTexts().includes("mV") && !eTexts().includes("V") &&
+      MV_TICKS.every(t => eTexts().includes(t)) ? 1 : 0, 1, 0);
+// a CSV row: time, seconds, the trace in words (quoted, it may hold commas), value, unit, and so on
+const csvRow = r => /^[^,]*,[^,]*,"(?:[^"]|"")*",([^,]*),([^,]*)/.exec(r);
+const eCsv = E.ev("trendCsv()").split("\r\n").slice(1, -1).map(csvRow);
+const eLast = eCsv[eCsv.length - 1];
+check("CSV: the RMS value trace's last row is 0.00225 in V, not 2.25 in mV (V)",
+      eLast && eLast[2] === "V" ? parseFloat(eLast[1]) : NaN, K1 * 0.0009, 1e-12);
+check("CSV: every row is in V, none in a prefixed unit (1 = yes)",
+      eCsv.length > 0 && eCsv.every(m => m && m[2] === "V") ? 1 : 0, 1, 0);
+
+chooseE("fs");
+check("full scale: the RMS value reads 0.0009 FS, no prefix (FS)",
+      unitOf(eRmsV) === "FS" ? shown(eRmsV) : NaN, 0.0009, 0.00005);
+eTexts().length = 0;
+E.flush();
+const fsCsv = E.ev("trendCsv()").split("\r\n");
+check("full scale: the axis reads FS and the CSV FS, with no prefix (1 = yes)",
+      eTexts().includes("FS") && !eTexts().some(t => /^[kmµnp]FS$/.test(t)) &&
+      fsCsv[0] === "time_utc,seconds,trace,value,unit" &&
+      fsCsv.slice(1, -1).map(csvRow).every(m => m && m[2] === "FS") ? 1 : 0, 1, 0);
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);
