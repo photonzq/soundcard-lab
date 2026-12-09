@@ -334,17 +334,18 @@ the bilinear transform, Bessel by step invariance (low-pass only, a parallel gro
 Gaussian FIR (low-pass only, up to 255 taps), orders 1 to 8, corners from 0.1 Hz to 0.45 of the sample rate, designed in
 the gateway with SciPy and run in 64-bit sections in the engine. It reports when a new filter has settled and marks a
 break in the filtered ring there and at the start. The calibration's equaliser, peaking and shelving biquads fitted to
-a response curve, runs in the same stage (`framework/interfaces.md`, Section 22.2). There is no filter on the generator, no pass-through, no notch
-or peaking block, no linear-phase FIR from a drawn or measured response, no delay block and no graph. Figure 5 shows
-our filter places with the additions that Section 5 suggests drawn dotted.
+a response curve, runs in the same stage (`framework/interfaces.md`, Section 22.2). The generator has a filter on each
+of its sources, taken from Tonebench's generator patch and described below. There is no pass-through, no notch or
+peaking block on the input, no linear-phase FIR from a drawn or measured response on the input, no delay block and no
+graph. Figure 5 shows our filter places with the additions that Section 5 suggests drawn dotted.
 
 ![Figure 5](figures/filters_ours.png)
 
-*Figure 5. Our filter places as built: the generator feeds the output directly, and the input filter stage (high-pass,
+*Figure 5. Our filter places as built: each generator source passes through its own filter on the way to the output,
+exactly for periodic sources and by a streaming filter for sweeps and noise, and the input filter stage (high-pass,
 low-pass and the calibration's equaliser) sits between the raw ring and the scope, spectra and meters, while the lock-in,
-the frequency response and the recorder read the raw ring. Dotted: a stimulus filter applied in closed form and to
-periodic tables, and notch, peaking and linear-phase FIR blocks in the input stage. Script
-`scripts_archive/fig_tonebench_designs.py`.*
+the frequency response and the recorder read the raw ring. Dotted: notch, peaking and linear-phase FIR blocks in the
+input stage. Script `scripts_archive/fig_tonebench_designs.py`.*
 
 Notch and peaking blocks would fit our stage without new engine code: they are sections like the ones it already runs,
 up to 16 per channel with the equaliser's. A notch at the mains frequency and its harmonics is the obvious use on a
@@ -359,16 +360,25 @@ where $P$ is the number of multiply-adds per second of a direct-form FIR of $L$ 
 $f_s$. For $L = 255$, $f_s = 192$ kHz and $C = 2$, $P = 255 \times 192\,000 \times 2 = 9.8 \times 10^{7}$ per second,
 which the capture thread carries; for $L = 4095$ it is $1.6 \times 10^{9}$, which needs the overlap-save convolution
 that Tonebench uses, new engine code. A measured impulse response as a filter would serve the case our calibration set
-aside: a microphone or loopback correction that keeps the file's own phase instead of a minimum-phase fit. A stimulus
-filter would need no engine code either, done Tonebench's way in the gateway: tones and multitones corrected in closed
-form before they are sent, and periodic tables (multitone, periodic noise, maximum-length sequences, loaded waveforms)
-filtered circularly with SciPy and loaded as tables, with sweeps and continuous noise refused. The graph itself is the
-one part that does not seem to fit our aim, which is measurement rather than signal shaping.
+aside: a microphone or loopback correction that keeps the file's own phase instead of a minimum-phase fit. The graph
+itself is the one part that does not seem to fit our aim, which is measurement rather than signal shaping.
+
+The generator's filter takes Tonebench's method into the engine and adds a streaming path
+(`framework/interfaces.md`, Section 24; `framework/framework_plan.md`, Section 31). Each of the 13 generator slots (four
+tones, eight sources and the frequency response's excitation) carries its own filter of up to 48 sections and a
+linear-phase FIR of up to 4095 taps, which the gateway designs from blocks: high-pass and low-pass of the input filter's
+families, peaking, notch and shelving sections, a graphic equaliser of 10 octave or 31 third-octave bands, and a FIR made
+from a wanted response. Periodic sources are filtered exactly when they are built, as Tonebench filters its stimuli: a
+tone by the magnitude and phase of the response at its frequency, a wave by its harmonics times the response, and a
+table of periodic noise, a multitone or a maximum-length sequence circularly. They therefore start in the filter's steady
+state. Sweeps and continuous noise, which Tonebench refuses, pass through a streaming filter in the render thread, with
+at most 1023 taps. Unlike Tonebench's runs, which compose their own stimuli, our measurement runs play through the
+filter, and nothing divides it out; the level set is the level before the filter, as in Tonebench.
 
 ## 5. The choices this analysis raises
 
-Table 4 gathers the choices, each with its cases and what follows from them; none is decided, and none needs to be
-taken before another.
+Table 4 gathers the choices, each with its cases and what follows from them. The user decided the filter on the
+stimulus, which is built as Section 4.3 describes; the others are open, and none needs to be taken before another.
 
 *Table 4. Choices raised by Tonebench, with their cases.*
 
@@ -386,8 +396,9 @@ taken before another.
 | A linear-phase FIR from a drawn response or a CSV | Up to 255 taps, the engine's FIR path | Gateway design and page; delay of Eq. 9 |
 | | Up to 4095 taps | Overlap-save in the capture thread (Eq. 10), new engine code |
 | A measured impulse response as a filter | Add a convolution block | Keeps a correction's own phase; FIR cost as above |
-| A filter on the stimulus | Closed form for tones, circular filtering of periodic tables, in the gateway | No engine change; sweeps and continuous noise refused |
-| | A streaming filter in the render thread | Serves every source; per-sample work in the output path |
+| A filter on the stimulus | Exact for periodic sources and a streaming filter for sweeps and noise, one filter per source, in the engine (decided, built) | Every source can be filtered; periodic sources start in steady state; runs play through it uncorrected |
+| | Closed form for tones, circular filtering of periodic tables, in the gateway (Tonebench's way) | No engine change; sweeps and continuous noise refused |
+| | A streaming filter in the render thread for every source | Serves every source with one path; a transient at each start and retune |
 | A patch graph with junctions | Build it | Signal shaping beyond what measurement needs; a large page and engine change |
 | | Leave it out | Filters stay a fixed chain per channel |
 

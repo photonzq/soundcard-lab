@@ -96,8 +96,7 @@ def filters_ours():
     d = Diagram(cols=4, rows=3, verdict="Ours as built, with the additions this note suggests drawn dotted",
                 verdict_kind="open", **GRID)
     d.block("gen", 0, 0, "Generator", ["in the engine"], role="acq")
-    d.block("sf", 1, 0, "Stimulus filter", ["tones in closed", "form, periodic", "tables circularly"],
-            role="suggest")
+    d.block("sf", 1, 0, "Filter per source", ["periodic: exact;", "sweep, noise:", "streaming"], role="acq")
     d.block("dac", 2, 0, "Output", ["converter"], role="hw")
     d.block("dut", 3, 0, "Device under", ["test"], role="hw")
     d.block("raw", 2, 1, "Raw ring", ["lock-in, FRA,", "recorder read", "it raw"], role="acq")
@@ -105,15 +104,10 @@ def filters_ours():
     d.block("flt", 1, 2, "Input filter stage", ["high-, low-pass,", "equaliser"], role="acq")
     d.block("add", 2, 2, "Notch, peaking,", ["linear-phase FIR"], role="suggest")
     d.block("adc", 3, 2, "Input", ["converter"], role="hw")
-    d.link("gen", "sf", kind="optional")
-    d.link("sf", "dac", kind="optional")
+    d.link("gen", "sf")
+    d.link("sf", "dac")
     d.link("dac", "dut")
     d.link("dut", "adc", sa="b", sb="t")
-    # as built, the generator feeds the output directly: under the top row, through the gap
-    g = d.blocks["gen"].side("b", 0.5)
-    t = d.blocks["dac"].side("b", 0.3)
-    y = g[1] - 0.20
-    d.link(g, "dac", sb="b", fb=0.3, via=[(g[0], y), (t[0], y)])
     a = d.blocks["adc"].side("t", 0.2)
     d.link(a, "raw", sb="r", via=[(a[0], d.blocks["raw"].side("r")[1])])
     f = d.blocks["flt"].side("t", 0.5)
