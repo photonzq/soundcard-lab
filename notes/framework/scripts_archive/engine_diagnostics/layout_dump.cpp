@@ -58,7 +58,9 @@ int main() {
     F(StreamStatus, stream_mapping); F(StreamStatus, raw_supported); F(StreamStatus, raw_active);
     F(StreamStatus, effects_known); F(StreamStatus, effects_on); F(StreamStatus, effects_fixed);
     F(StreamStatus, effects_switched_off); F(StreamStatus, sysfx_value); F(StreamStatus, sysfx_changed);
-    F(StreamStatus, processing_mode);
+    F(StreamStatus, processing_mode); F(StreamStatus, volume_known); F(StreamStatus, volume_mute);
+    F(StreamStatus, volume_hardware); F(StreamStatus, volume_changes); F(StreamStatus, volume_db);
+    F(StreamStatus, volume_scalar);
     end();
     begin("DeviceListHeader", sizeof(DeviceListHeader));
     F(DeviceListHeader, magic); F(DeviceListHeader, layout_version); F(DeviceListHeader, capacity);

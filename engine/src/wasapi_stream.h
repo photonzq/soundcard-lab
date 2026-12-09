@@ -84,9 +84,24 @@ struct WasapiStream {
     uint32_t effects_on;     // EffectBit: effects still on
     uint32_t effects_fixed;  // EffectBit: effects on that the stream may not switch off
     uint32_t effects_switched_off;  // EffectBit: effects this stream switched off
+    void* endpoint_volume;   // IAudioEndpointVolume*, activated by the first wasapi_volume_read, released by close
+};
+
+// Windows' volume settings of a stream's endpoint (interfaces.md Section 22.1).
+struct VolumeReading {
+    bool known;     // the endpoint's volume could be read
+    bool mute;
+    bool hardware;  // ENDPOINT_HARDWARE_SUPPORT_VOLUME
+    double db;      // master volume level, dB
+    double scalar;  // the same on the 0 to 1 slider scale
 };
 
 int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errlen);
+
+// Read the endpoint's master volume, mute and hardware support. Call it from the thread that opened the stream (COM),
+// for example once a second; the first call activates IAudioEndpointVolume from the stream's device. Returns
+// v->known.
+bool wasapi_volume_read(WasapiStream* s, VolumeReading* v);
 
 // Shared mode: list the stream's effects again (another program or the user can switch them while the stream runs)
 // and return true if effects_on or effects_fixed changed. Switches nothing. Call it from the thread that owns the

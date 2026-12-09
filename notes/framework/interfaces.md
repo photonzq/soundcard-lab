@@ -2551,7 +2551,9 @@ A stream status is then 688 bytes and the state record 5776 bytes. For every ope
 engine activates the endpoint's `IAudioEndpointVolume` from the stream's device and reads the level, the scalar, the
 mute and the hardware support once a second on its main thread, as it lists Windows' effects (Section 17.4). When the
 level or the mute changed it writes the event 20, `EV_VOLUME_CHANGED`, with the stream's slot, `index` the stream's
-write count, `arg0` the mute and `arg1` the level in millidecibels as a signed 64-bit integer. The gateway adds each
+write count, `arg0` the mute and `arg1` the level in millidecibels as a signed 64-bit integer. The level is not only an attenuation: on this computer the built-in
+microphone's endpoint read +16.25 dB at a slider position of 0.875, with a hardware volume control, so a capture endpoint's
+slider can add gain (`frontend/checks/volume_live_check.py`). The gateway adds each
 stream's `volume` to the state's `input` and `output` records: `known`, `mute`, `db`, `scalar`, `hardware`,
 `changes`.
 

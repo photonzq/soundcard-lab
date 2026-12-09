@@ -16,7 +16,7 @@ MAGIC_STREAM = b"SCMSTR01"
 MAGIC_DIRECTORY = b"SCMDIR01"
 MAGIC_COMMAND = b"SCMCMD01"
 MAGIC_RESULTS = b"SCMRES01"
-LAYOUT_VERSION = 5  # control and stream mappings (kLayoutVersion)
+LAYOUT_VERSION = 6  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 2
 RESULTS_VERSION = 2  # the results mapping (kResultsLayoutVersion)
@@ -43,12 +43,14 @@ STREAM_STATUS = _struct([
     ("device_name", "S128", 424), ("stream_mapping", "S64", 552), ("raw_supported", "<u4", 616),
     ("raw_active", "<u4", 620), ("effects_known", "<u4", 624), ("effects_on", "<u4", 628), ("effects_fixed", "<u4", 632),
     ("effects_switched_off", "<u4", 636), ("sysfx_value", "<i4", 640), ("sysfx_changed", "<u4", 644),
-    ("processing_mode", "<u4", 648)], 656)
+    ("processing_mode", "<u4", 648), ("volume_known", "<u4", 656), ("volume_mute", "<u4", 660),
+    ("volume_hardware", "<u4", 664), ("volume_changes", "<u4", 668), ("volume_db", "<f8", 672),
+    ("volume_scalar", "<f8", 680)], 688)  # version 6: Windows' volume settings (interfaces.md Section 22.1)
 
 STATE_FIELDS = _struct([
     ("stream_count", "<u4", 0), ("last_error", "<i4", 4), ("last_error_text", "S128", 8),
     ("results_mapping", "S64", 136), ("streams", (STREAM_STATUS, (MAX_STREAMS,)), 200),
-    ("devices_mapping", "S64", 5448)], 5512)
+    ("devices_mapping", "S64", 5704)], 5768)
 STATE_RECORD_SEQ = 0
 STATE_RECORD_FIELDS = 8
 
@@ -193,7 +195,7 @@ FORMATS = {0: "unknown", 1: "int16", 2: "int24", 3: "int24-in-32", 4: "int32", 5
 EVENT_NAMES = {1: "session start", 2: "gap", 3: "refused", 4: "discontinuity", 5: "position back", 6: "long gap",
                7: "timestamp error", 8: "device lost", 9: "stream open", 10: "stream start", 11: "stream stop",
                12: "error", 13: "mark", 14: "repeat dropped", 15: "underrun", 16: "clipped", 17: "time mismatch",
-               18: "effects changed"}
+               18: "effects changed", 19: "filter change", 20: "volume changed"}
 
 # Structure name in layout_dump -> (dtype, {field name in layout_dump: offset in this module})
 CHECKED = {
@@ -216,7 +218,7 @@ EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic wor
     ("CommandRecord", "seq"): RECORD_SEQ, ("CommandRecord", "status"): RECORD_STATUS,
     ("ResultSlotControl", "published"): SLOT_PUBLISHED, ("DeviceListHeader", "seq"): DEVICE_LIST_SEQ,
 }
-SIZES = {"StateRecord": 5520, "RingCounts": 128, "ResultSlotControl": 64}
+SIZES = {"StateRecord": 5776, "RingCounts": 128, "ResultSlotControl": 64}
 CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VERSION,
              "command_version": COMMAND_VERSION, "max_streams": MAX_STREAMS, "sample_type_float32": SAMPLE_TYPE_FLOAT32,
              "results_version": RESULTS_VERSION, "max_result_slots": MAX_RESULT_SLOTS,

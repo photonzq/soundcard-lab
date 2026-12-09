@@ -18,7 +18,7 @@
 #include "ring.h"
 #include "seqlock.h"
 
-constexpr uint32_t kLayoutVersion = 5;
+constexpr uint32_t kLayoutVersion = 6;
 constexpr char kMagicControl[8] = {'S', 'C', 'M', 'C', 'T', 'L', '0', '1'};
 constexpr char kMagicStream[8] = {'S', 'C', 'M', 'S', 'T', 'R', '0', '1'};
 constexpr uint64_t kPage = 4096;
@@ -95,7 +95,17 @@ struct StreamStatus {
     uint32_t sysfx_changed;         // 1 while the engine holds the endpoint's enhancements off (to be restored)
     uint32_t processing_mode;       // what the engine asked for: 0 raw, 1 Windows' default
     uint32_t reserved_v5;
+    // Windows' volume settings of the endpoint, read once a second (interfaces.md Section 22.1). Added in version 6.
+    uint32_t volume_known;     // 1 when the endpoint's volume could be read
+    uint32_t volume_mute;      // 1 while the endpoint is muted
+    uint32_t volume_hardware;  // 1 when the endpoint states a hardware volume control
+    uint32_t volume_changes;   // changes seen since the stream opened
+    double volume_db;          // master volume level, dB
+    double volume_scalar;      // the same on Windows' 0 to 1 slider scale
 };
+static_assert(sizeof(StreamStatus) == 688, "the stream status of layout version 6 is 688 bytes");
+static_assert(offsetof(StreamStatus, volume_known) == 656, "version 6 fields start after the reserved word");
+static_assert(offsetof(StreamStatus, volume_db) == 672, "volume_db at 672");
 
 // The fields of the state record. One writer (the main thread, at each heartbeat).
 struct StateFields {

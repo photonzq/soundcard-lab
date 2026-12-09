@@ -1238,7 +1238,7 @@ static void check_layout() {
     std::printf("shared structures\n");
     check("block record (bytes)", sizeof(BlockRecord), 32, 0);
     check("event record (bytes)", sizeof(EventRecord), 64, 0);
-    check("state record (bytes)", sizeof(StateRecord), 5520, 0);
+    check("state record (bytes)", sizeof(StateRecord), 5776, 0);
     check("ring counts start on 64-byte lines", offsetof(StreamHeader, ring) % 64, 0, 0);
     check("block count on its own 64-byte line", offsetof(StreamHeader, block_count) % 64, 0, 0);
 }

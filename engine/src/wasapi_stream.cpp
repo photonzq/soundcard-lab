@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <audioclient.h>
 #include <avrt.h>
+#include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <mmreg.h>
 #include <propsys.h>
@@ -99,10 +100,12 @@ void wasapi_close(WasapiStream* s) {
     IAudioClock* clk = clock_of(s);
     IAudioClient* cl = client_of(s);
     IMMDevice* dev = dev_of(s);
+    IAudioEndpointVolume* vol = static_cast<IAudioEndpointVolume*>(s->endpoint_volume);
     release(&cap);
     release(&rc);
     release(&clk);
     release(&cl);
+    release(&vol);
     release(&dev);
     if (s->event) CloseHandle(static_cast<HANDLE>(s->event));
     if (s->timer) CloseHandle(static_cast<HANDLE>(s->timer));
@@ -139,6 +142,31 @@ bool wasapi_effects_refresh(WasapiStream* s) {
     const bool known = s->effects_known;
     survey_effects(s, false);
     return s->effects_on != on || s->effects_fixed != fixed || s->effects_known != known;
+}
+
+bool wasapi_volume_read(WasapiStream* s, VolumeReading* v) {
+    *v = VolumeReading{};
+    IMMDevice* dev = dev_of(s);
+    if (dev == nullptr) return false;
+    IAudioEndpointVolume* vol = static_cast<IAudioEndpointVolume*>(s->endpoint_volume);
+    if (vol == nullptr) {
+        if (FAILED(dev->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&vol))))
+            return false;
+        s->endpoint_volume = vol;
+    }
+    float db = 0.0f, scalar = 0.0f;
+    BOOL mute = FALSE;
+    DWORD hw = 0;
+    if (FAILED(vol->GetMasterVolumeLevel(&db)) || FAILED(vol->GetMasterVolumeLevelScalar(&scalar)) ||
+        FAILED(vol->GetMute(&mute)))
+        return false;
+    if (FAILED(vol->QueryHardwareSupport(&hw))) hw = 0;
+    v->known = true;
+    v->mute = mute != FALSE;
+    v->hardware = (hw & ENDPOINT_HARDWARE_SUPPORT_VOLUME) != 0;
+    v->db = db;
+    v->scalar = scalar;
+    return true;
 }
 
 int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errlen) {

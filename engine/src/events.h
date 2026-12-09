@@ -32,6 +32,8 @@ enum EventCode : uint32_t {
                              // arg1: of those, the bits the stream may not switch off
     EV_FILTER_CHANGE = 19,   // capture: the input filter changed (input_filter.h); index: where it started, arg0:
                              // the change's generation, arg1: frames until it has settled
+    EV_VOLUME_CHANGED = 20,  // capture or render: Windows' endpoint volume or mute changed (interfaces.md Section
+                             // 22.1); arg0: mute, arg1: the level in millidecibels as a signed 64-bit integer
 };
 
 struct EventRecord {

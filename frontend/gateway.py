@@ -146,6 +146,11 @@ def _stream_info(slot, s):
             "sysfx": {-1: "not set", 0: "on", 1: "off"}.get(int(s["sysfx_value"]), "?"),
             "sysfx_changed": bool(s["sysfx_changed"]),
             "mode": "exclusive" if int(s["share_mode"]) == 0 else ("raw" if int(s["processing_mode"]) == 0 else "default")},
+        # Windows' volume settings of the endpoint (interfaces.md Section 22.1).
+        "volume": {"known": bool(s["volume_known"]), "mute": bool(s["volume_mute"]),
+                   "db": float(s["volume_db"]) if s["volume_known"] else None,
+                   "scalar": float(s["volume_scalar"]) if s["volume_known"] else None,
+                   "hardware": bool(s["volume_hardware"]), "changes": int(s["volume_changes"])},
     }
 
 

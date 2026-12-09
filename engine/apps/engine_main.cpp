@@ -287,6 +287,37 @@ static void set_processing(StreamStatus* st, const WasapiStream& ws, ProcessingM
     st->processing_mode = mode;
 }
 
+// Windows' volume settings of a stream's endpoint (interfaces.md Section 22.1): read into the stream status once a
+// second, with the event EV_VOLUME_CHANGED when the level or the mute changed since the last reading.
+struct VolumeSeen {
+    bool valid = false;
+    bool mute = false;
+    double db = 0.0;
+};
+
+static void poll_volume(StreamStatus* st, WasapiStream* ws, VolumeSeen* seen, EventRing* events, uint32_t slot,
+                        uint64_t index) {
+    VolumeReading v;
+    if (!wasapi_volume_read(ws, &v)) {
+        st->volume_known = 0;
+        seen->valid = false;
+        return;
+    }
+    st->volume_known = 1;
+    st->volume_mute = v.mute ? 1u : 0u;
+    st->volume_hardware = v.hardware ? 1u : 0u;
+    st->volume_db = v.db;
+    st->volume_scalar = v.scalar;
+    if (seen->valid && (v.mute != seen->mute || std::fabs(v.db - seen->db) > 1e-3)) {
+        st->volume_changes += 1;
+        event_write(events, slot, EV_VOLUME_CHANGED, index, 0, 0, v.mute ? 1u : 0u,
+                    static_cast<uint64_t>(static_cast<int64_t>(std::llround(v.db * 1000.0))), nullptr);
+    }
+    seen->valid = true;
+    seen->mute = v.mute;
+    seen->db = v.db;
+}
+
 static uint64_t now_ms() {
     return static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
@@ -799,7 +830,8 @@ int main(int argc, char** argv) {
     for (int& s : source_owner) s = -1;
     double delta = 0.0;  // n_in = n_out + delta (command 35)
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
-    uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0;
+    uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0;
+    VolumeSeen vol_in, vol_out;  // the last Windows volume settings read for the input and the output
     bool shutdown = false;
     FraRun fra;
     fra.urgent_stop = &urgent->stop_requested;
@@ -1978,6 +2010,19 @@ int main(int argc, char** argv) {
                             ring_write_count(&host.slots[in.slot].views.ring), 0, 0, in.ws.effects_on,
                             in.ws.effects_fixed, nullptr);
             }
+        }
+        if (t - t_volume >= 1000) {
+            t_volume = t;  // the user or another program can move Windows' volume while the engine runs
+            if (in.slot >= 0)
+                poll_volume(host_status(&host, in.slot), &in.ws, &vol_in, &host.control.events,
+                            static_cast<uint32_t>(in.slot), ring_write_count(&host.slots[in.slot].views.ring));
+            else
+                vol_in.valid = false;
+            if (rslot >= 0)
+                poll_volume(host_status(&host, rslot), &rs, &vol_out, &host.control.events,
+                            static_cast<uint32_t>(rslot), ring_write_count(&host.slots[rslot].views.ring));
+            else
+                vol_out.valid = false;
         }
         if ((in.slot >= 0 && in.end.load() >= 0) || (rslot >= 0 && rend.load() >= 0)) {
             std::printf("a stream ended (input %d, output %d)\n", in.end.load(), rend.load());
