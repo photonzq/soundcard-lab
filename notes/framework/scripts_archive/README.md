@@ -86,6 +86,7 @@ to edit as their argument.
 | `edit_pages_record_limits.py` | `frontend/web/record.js` (size limit, export format, estimate line) and `files.js` (the HDF5 link). Argument: the repository root. | Historical |
 | `edit_docs_record_limits.py` | `../interfaces.md` (Sections 8, 8.2 and 15.5: length, buffers, space, estimate, limit, formats) and `frontend/README.md`. Argument: the repository root. | Historical |
 | `edit_checks_record_limits.py` | `recordings_check.py`, `files_check.py` and `record_page_check.js`: the checks of the estimate, the limit, the HDF5 export and the export when a recording ends. Argument: the repository root. | Historical |
+| `edit_docs_ring_correction.py` | `../interfaces.md` Section 15.5: the ring rounded up to a power of two, and the stall the queue and the ring bridge, $T_q + (C-K)/f_s$. Argument: the repository root. | Historical |
 | `vsbuild.cmd` | Runs a command inside the Visual Studio x64 developer environment, from the `engine` folder (used for the engine's builds). | Current |
 | `edit_interfaces_meters.py` | `../interfaces.md`: the meters (Section 19, the `meters` rows of Section 8, the result kind of Section 10, the ownership paragraph of Section 1). | Historical |
 | `edit_plan_meters.py` | `../framework_plan.md`: Section 23, the meters, and the parity status of Section 20 (counts, Figure 17's caption, two rows of Table 29, the next major item). | Historical |
