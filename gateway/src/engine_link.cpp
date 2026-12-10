@@ -1,4 +1,5 @@
 #include "engine_link.h"
+#include "json.h"
 
 #include <chrono>
 #include <cstdio>
@@ -27,7 +28,8 @@ double mono_seconds() {
 std::string field_text(const char* p, size_t n) {
     size_t k = 0;
     while (k < n && p[k] != 0) ++k;
-    return std::string(p, k);
+    // a name the engine cut in the middle of a character reads as U+FFFD, as Python's errors="replace"
+    return utf8_valid(std::string(p, k));
 }
 
 static void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }

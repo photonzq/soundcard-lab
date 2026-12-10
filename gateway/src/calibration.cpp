@@ -467,15 +467,31 @@ std::string serialize_cal_file(const CalFile& f) {
 
     yyjson_mut_doc_set_root(d, o);
     size_t len = 0;
-    char* text = yyjson_mut_write(d, YYJSON_WRITE_PRETTY_TWO_SPACES | YYJSON_WRITE_ALLOW_INF_AND_NAN, &len);
-    std::string out = text ? std::string(text, len) : "{}";
+    char* text = yyjson_mut_write(d, YYJSON_WRITE_PRETTY_TWO_SPACES | YYJSON_WRITE_ALLOW_INF_AND_NAN |
+                                         YYJSON_WRITE_ESCAPE_UNICODE, &len);
+    std::string two = text ? std::string(text, len) : "{}";
     std::free(text);
+    // Python's json.dumps(indent=1) indents by one space a level where yyjson indents by two: halve each line's
+    // leading spaces (strings hold no raw newlines, so lines are the document's own)
+    std::string out;
+    size_t at = 0;
+    while (at < two.size()) {
+        size_t eol = two.find('\n', at);
+        if (eol == std::string::npos) eol = two.size();
+        size_t lead = 0;
+        while (at + lead < eol && two[at + lead] == ' ') ++lead;
+        out.append(lead / 2, ' ');
+        out.append(two, at + lead, eol - at - lead);
+        if (eol < two.size()) out += '\n';
+        at = eol + 1;
+    }
     yyjson_mut_doc_free(d);
     return out;
 }
 
 bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err) {
-    yyjson_doc* doc = yyjson_read(text.data(), text.size(), 0);
+    // NaN and Infinity as Python's json.dumps writes them (an equaliser's max_error_db can be infinite)
+    yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
     if (!doc) {
         if (err) *err = "invalid JSON";
         return false;
@@ -660,13 +676,20 @@ std::vector<std::string> list_cal_files() {
     if (!fs::exists(dir, ec)) return out;
     std::vector<fs::path> paths;
     for (const auto& ent : fs::directory_iterator(dir, ec)) {
-        if (ent.is_regular_file(ec) && ent.path().extension() == ".json") paths.push_back(ent.path());
+        std::string ext = ent.path().extension().string();
+        for (char& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (ent.is_regular_file(ec) && ext == ".json") paths.push_back(ent.path());
     }
-    std::sort(paths.begin(), paths.end());
+    std::sort(paths.begin(), paths.end(), [](const fs::path& x, const fs::path& y) {
+        std::string a = x.string(), b = y.string();
+        for (char& ch : a) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        for (char& ch : b) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return a < b;
+    });
     for (const auto& p : paths) {
         std::string txt;
         if (!read_file_text(p, &txt)) continue;
-        yyjson_doc* doc = yyjson_read(txt.data(), txt.size(), 0);
+        yyjson_doc* doc = yyjson_read(txt.data(), txt.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
         if (!doc) continue;
         yyjson_val* root = yyjson_doc_get_root(doc);
         yyjson_val* fmt = yyjson_is_obj(root) ? yyjson_obj_get(root, "format") : nullptr;
@@ -685,9 +708,10 @@ void load_current_file() {
         g_eq.clear();
         return;
     }
-    while (!name.empty() && (name.back() == '\r' || name.back() == '\n' || name.back() == ' ')) name.pop_back();
+    auto blank = [](char ch) { return ch == '\r' || ch == '\n' || ch == ' ' || ch == '\t' || ch == '\f' || ch == '\v'; };
+    while (!name.empty() && blank(name.back())) name.pop_back();
     size_t a = 0;
-    while (a < name.size() && name[a] == ' ') ++a;
+    while (a < name.size() && blank(name[a])) ++a;
     name = name.substr(a);
     fs::path p;
     std::string txt, err;
@@ -791,7 +815,15 @@ bool design_channel(int ch, bool reload, std::string* err) {
     eq.fs = fs_now;
     g_eq[ch] = eq;
 
-    if (CalInputEntry* e2 = find_input(ch); e2 && e2->has_curve) {
+    // The fit ran with the lock released: if the curve was replaced meanwhile (a new curve, a file loaded or a new
+    // file), its result does not belong in the new curve; Python writes it into the old curve's detached dict.
+    auto same_points = [&pts](const std::vector<CalCurvePoint>& now) {
+        if (now.size() != pts.size()) return false;
+        for (size_t i = 0; i < now.size(); ++i)
+            if (now[i].freq_hz != pts[i].freq_hz || now[i].gain_db != pts[i].gain_db) return false;
+        return true;
+    };
+    if (CalInputEntry* e2 = find_input(ch); e2 && e2->has_curve && same_points(e2->curve.points)) {
         e2->curve.has_sos = true;
         e2->curve.sos = des.sos;
         e2->curve.max_error_db = des.max_error_db;
@@ -1000,10 +1032,7 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
     const std::string op = mstr(m, "op", "");
     if (op == "new") {
         double fcal = 1000.0;
-        if (parse_json_num(mget(m, "f_cal_hz"), &fcal) && fcal > 0.0) {
-        } else {
-            fcal = 1000.0;
-        }
+        if (!parse_json_num(mget(m, "f_cal_hz"), &fcal) || fcal == 0.0) fcal = 1000.0;
         g_cal = make_new_file("", fcal);
         g_eq.clear();
         reload_all_filters();
@@ -1011,8 +1040,8 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
         return true;
     }
     if (op == "save") {
-        if (mhas(m, "note")) g_cal.note = mstr(m, "note", "").substr(0, 2000);
-        if (mhas(m, "instruments")) g_cal.instruments = mstr(m, "instruments", "").substr(0, 2000);
+        if (mhas(m, "note")) g_cal.note = utf8_prefix(mstr(m, "note", ""), 2000);
+        if (mhas(m, "instruments")) g_cal.instruments = utf8_prefix(mstr(m, "instruments", ""), 2000);
         double fcal = 0.0;
         if (parse_json_num(mget(m, "f_cal_hz"), &fcal) && fcal != 0.0) g_cal.f_cal_hz = fcal;
         std::string name = mstr(m, "name", "");
@@ -1041,15 +1070,17 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
         write_file_text(cal_folder() / "current.txt", name);
         restore_eq_from_cal();
         const double fs_now = current_fs();
+        // the channels to design again, copied first: design_channel releases the lock while it fits, and a page's
+        // message may change the list meanwhile (Python's loop keeps iterating its own list)
+        std::vector<int> stale;
         for (const auto& e : g_cal.inputs) {
             if (e.has_curve) {
                 const double cfs = std::isfinite(e.curve.fs) ? e.curve.fs : 0.0;
-                if (std::fabs(cfs - fs_now) > 0.5) {
-                    std::string derr;
-                    design_channel(e.channel, false, &derr);
-                }
+                if (std::fabs(cfs - fs_now) > 0.5) stale.push_back(e.channel);
             }
         }
+        for (int ch : stale)  // a design that fails stops the load before the reload, as Python's raise does
+            if (!design_channel(ch, false, err)) return false;
         reload_all_filters();
         *say_out = "loaded " + name;
         return true;
@@ -1074,8 +1105,8 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
     if (op == "settings") {
         double fcal = 0.0;
         if (parse_json_num(mget(m, "f_cal_hz"), &fcal) && fcal != 0.0) g_cal.f_cal_hz = fcal;
-        if (mhas(m, "note")) g_cal.note = mstr(m, "note", "").substr(0, 2000);
-        if (mhas(m, "instruments")) g_cal.instruments = mstr(m, "instruments", "").substr(0, 2000);
+        if (mhas(m, "note")) g_cal.note = utf8_prefix(mstr(m, "note", ""), 2000);
+        if (mhas(m, "instruments")) g_cal.instruments = utf8_prefix(mstr(m, "instruments", ""), 2000);
         *say_out = "settings kept (save to write the file)";
         return true;
     }
@@ -1086,8 +1117,8 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
 bool do_action(const std::string& action, const Msg* m, std::string* say_out, std::string* err) {
     if (action == "tone") {
         int out_ch = 0;
-        if (!parse_json_int(mget(m, "output"), &out_ch)) {
-            *err = "output";
+        if (!parse_json_int(mget(m, "output"), &out_ch) || out_ch < 0 || out_ch > 31) {  // 1 << out_ch below
+            *err = out_ch < 0 ? "negative shift count" : "output";
             return false;
         }
         yyjson_val* onv = mget(m, "on");
@@ -1260,7 +1291,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         e.has_curve = true;
         e.curve = CalCurveData{};
         e.curve.source = (src == "csv" || src == "mic") ? src : "csv";
-        e.curve.file = mstr(m, "file", "").substr(0, 120);
+        e.curve.file = utf8_prefix(mstr(m, "file", ""), 120);
         e.curve.points = got.points;
         e.curve.range_rule = old_rule;
         e.curve.boost_limit_db = old_blim;
@@ -1423,7 +1454,7 @@ int r_cal_sub(mg_connection* c, void*) {
     const std::string file_pref = "/calibration/file/";
     if (uri.size() > file_pref.size() + 5 && uri.compare(0, file_pref.size(), file_pref) == 0 &&
         uri.compare(uri.size() - 5, 5, ".json") == 0) {
-        const std::string name = url_decode(uri.substr(file_pref.size(), uri.size() - file_pref.size() - 5));
+        const std::string name = uri.substr(file_pref.size(), uri.size() - file_pref.size() - 5);  // decoded already
         fs::path p;
         std::string err, body;
         gw_lock();
@@ -1434,7 +1465,7 @@ int r_cal_sub(mg_connection* c, void*) {
             return 404;
         }
         const std::string disp = "Content-Disposition: attachment; filename=\"" + p.filename().string() + "\"\r\n";
-        http_send(c, 200, "application/json; charset=utf-8", body, disp.c_str());
+        http_send(c, 200, "application/json", body, disp.c_str());
         return 200;
     }
 
@@ -1442,7 +1473,7 @@ int r_cal_sub(mg_connection* c, void*) {
     const std::string csv_pref = "/calibration/";
     if (uri.size() > csv_pref.size() + 4 && uri.compare(0, csv_pref.size(), csv_pref) == 0 &&
         uri.compare(uri.size() - 4, 4, ".csv") == 0) {
-        const std::string part = url_decode(uri.substr(csv_pref.size(), uri.size() - csv_pref.size() - 4));
+        const std::string part = uri.substr(csv_pref.size(), uri.size() - csv_pref.size() - 4);  // decoded already
         if (part.find('/') != std::string::npos) {
             http_not_found(c);
             return 404;

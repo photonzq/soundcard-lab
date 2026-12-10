@@ -1,5 +1,6 @@
 // Calibration calculations (calibration_calc.h): a port of frontend/scm_client/calibration.py.
 #include "calibration_calc.h"
+#include "json.h"
 
 #include <algorithm>
 #include <cctype>
@@ -230,9 +231,7 @@ std::string csv_escape(const std::string& s) {
 
 std::string fmt_num_csv(double v) {
     if (!std::isfinite(v)) return "";
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "%.17g", v);
-    return buf;
+    return py_repr(v);  // Python's csv module writes str(float)
 }
 
 // ---- Bounded Levenberg-Marquardt solver for design_equaliser --------------------------------------------------------

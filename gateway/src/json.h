@@ -48,6 +48,17 @@ yyjson_mut_val* jcopy_imm(yyjson_mut_doc* d, yyjson_val* v);
 // Text of a value (compact JSON); NaN and infinities are written as null.
 std::string json_text(yyjson_mut_doc* d, yyjson_mut_val* v);
 
+// ---- text --------------------------------------------------------------------------------------------------------------
+
+// The text with every invalid UTF-8 sequence replaced by U+FFFD, as Python's decode(errors="replace") does: a
+// string yyjson cannot write would make the whole message null (yyjson refuses invalid UTF-8).
+std::string utf8_valid(const std::string& s);
+// The first n characters (code points) of valid UTF-8 text, as Python's s[:n] counts them.
+std::string utf8_prefix(const std::string& s, size_t n);
+// A float as Python's repr and str write it: the shortest text that reads back to the same value, fixed for
+// exponents -4 to 15 with ".0" for whole numbers, else d.ddde+XX; nan, inf and -inf.
+std::string py_repr(double v);
+
 // ---- page messages (read-only documents) ------------------------------------------------------------------------------
 
 struct Msg {
