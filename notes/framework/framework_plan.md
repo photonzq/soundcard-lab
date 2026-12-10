@@ -6002,9 +6002,9 @@ intended.
    a shelf of 6 dB above 3 kHz its two starting shelves leave errors of 0.83 to 2.25 dB where scipy's leave 0.02 to
    0.33 dB, and the full fit then uses up to 9 biquads where scipy's uses 2 to 5. A faithful port of scipy's
    trust-region reflective method (`least_squares(method="trf")`) is in progress, checked against scipy's fits.
-2. The calibration review's remaining items: unknown keys of a calibration file are dropped on saving, a loopback
-   curve gains fields of `null`, two message texts differ, and a sample rate of 0 is written as 0 where Python
-   writes `null`.
+2. Two message texts of the calibration page differ from Python's. The file's other differences found in review
+   (unknown keys dropped on saving, `null` sensitivity fields on a loopback curve, a missing rate written as 0) are
+   fixed and checked in `calibration_check`.
 3. HDF5 export. The recorder exports HDF5 only when CMake finds the HDF5 C library; it was not installed on the
    development computer, so the build has none. Raw, WAV and RF64 exports work without it.
 4. The Files page serves the data folder's recordings and snapshots, but not other files placed there (no page links

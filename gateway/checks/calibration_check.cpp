@@ -549,6 +549,74 @@ int main() {
         handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"bench state 1"})");
     }
 
+    // 5e. A file's keys as Python keeps them: unknown keys survive a load and a save, a loopback curve has no
+    // sensitivity keys, and an equaliser without a rate stays null (Python's None) in the state message
+    {
+        const std::string marker = "FORMAT-PLACEHOLDER";
+        std::string file_text = std::string(R"({"format":"FORMAT-PLACEHOLDER","name":"keys check","note":"",)") +
+                                R"("created":"2026-01-01 00:00:00","f_cal_hz":1000.0,"devices":{},"volume":{},)"
+                                R"("instruments":"","x_top":1,"compensation":{"on":false,"tolerance_db":0.1,"x_comp":"c"},)"
+                                R"("outputs":[{"channel":0,"k_v_per_fs":1.5,"v_dmm":null,"a_fs":null,"date":null,"x_out":[1,2]}],)"
+                                R"("inputs":[{"channel":0,"k_v_per_fs":null,"v_dmm":null,"x_rms_fs":null,"fs_spl_db":null,)"
+                                R"("l_cal_db":null,"s_v_per_pa":null,"date":null,"x_in":{"a":true},)"
+                                R"("curve":{"source":"loopback","file":"FRA run 3","points":[[100.0,0.0],[1000.0,0.0],)"
+                                R"([10000.0,1.0]],"range_rule":"taper","boost_limit_db":null,)"
+                                R"("sos":[[1.0,0.0,0.0,1.0,0.0,0.0]],"max_error_db":0.01,"x_curve":"k"}}]})";
+        auto read_text = [](const fs::path& p) {
+            std::ifstream in(p, std::ios::binary);
+            std::stringstream ss;
+            ss << in.rdbuf();
+            return ss.str();
+        };
+        // the format string the gateway expects, taken from a file it writes itself
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"format probe"})");
+        const std::string probe = read_text(tmp_dir / "calibration" / "format probe.json");
+        yyjson_doc* pd = yyjson_read(probe.data(), probe.size(), 0);
+        const char* fmt = pd ? yyjson_get_str(yyjson_obj_get(yyjson_doc_get_root(pd), "format")) : nullptr;
+        file_text.replace(file_text.find(marker), marker.size(), fmt ? fmt : "");
+        if (pd) yyjson_doc_free(pd);
+        {
+            std::ofstream out(tmp_dir / "calibration" / "keys check.json", std::ios::binary);
+            out << file_text;
+        }
+        env.stream_present = false;  // no input: the file's equaliser is not designed again on loading
+        handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"keys check"})");
+        yyjson_mut_doc* sd = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* sm = yyjson_mut_obj(sd);
+        calibration_state(sd, sm);
+        const std::string st_txt = json_text(sd, sm);
+        yyjson_mut_doc_free(sd);
+        check_bool("keys: state's restored equaliser has fs null",
+                   st_txt.find("\"biquads\":1,\"max_error_db\":0.01,\"fs\":null") != std::string::npos, true);
+        handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"keys check"})");
+        env.stream_present = true;
+        const std::string back = read_text(tmp_dir / "calibration" / "keys check.json");
+        yyjson_doc* bd = yyjson_read(back.data(), back.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+        yyjson_val* br = bd ? yyjson_doc_get_root(bd) : nullptr;
+        yyjson_val* bo = br ? yyjson_arr_get(yyjson_obj_get(br, "outputs"), 0) : nullptr;
+        yyjson_val* bi = br ? yyjson_arr_get(yyjson_obj_get(br, "inputs"), 0) : nullptr;
+        yyjson_val* bc = bi ? yyjson_obj_get(bi, "curve") : nullptr;
+        check_bool("keys: file read back", br != nullptr && bo != nullptr && bc != nullptr, true);
+        if (br && bo && bi && bc) {
+            check_num("keys: top-level x_top kept", yyjson_get_num(yyjson_obj_get(br, "x_top")), 1.0, 0.0);
+            const char* xc = yyjson_get_str(yyjson_obj_get(yyjson_obj_get(br, "compensation"), "x_comp"));
+            check_str("keys: compensation x_comp kept", xc ? xc : "", "c");
+            check_num("keys: output x_out kept", static_cast<double>(yyjson_arr_size(yyjson_obj_get(bo, "x_out"))),
+                      2.0, 0.0);
+            check_bool("keys: input x_in kept", yyjson_is_true(yyjson_obj_get(yyjson_obj_get(bi, "x_in"), "a")), true);
+            const char* xk = yyjson_get_str(yyjson_obj_get(bc, "x_curve"));
+            check_str("keys: curve x_curve kept", xk ? xk : "", "k");
+            check_bool("keys: loopback curve has no sensitivity_dbfs", yyjson_obj_get(bc, "sensitivity_dbfs") == nullptr,
+                       true);
+            check_bool("keys: loopback curve has no sens_factor_db", yyjson_obj_get(bc, "sens_factor_db") == nullptr, true);
+            check_bool("keys: curve fs stays null", yyjson_is_null(yyjson_obj_get(bc, "fs")), true);
+        }
+        if (bd) yyjson_doc_free(bd);
+        handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"keys check"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"format probe"})");
+    }
+
     calibration_set_test_env(nullptr);
     calibration_set_folder_for_check("");
     G->stream = nullptr;

@@ -41,6 +41,7 @@ struct CalOutputEntry {
     double a_fs = kNaN;
     bool has_date = false;
     std::string date;
+    std::string extra;  // keys of the file this gateway does not know, as a JSON object ("" for none)
 };
 
 struct CalCurveData {
@@ -51,10 +52,12 @@ struct CalCurveData {
     double boost_limit_db = kNaN;
     double sensitivity_dbfs = kNaN;
     double sens_factor_db = kNaN;
+    bool has_sens = true;  // the curve has the two sensitivity keys (Python's loopback curve has neither)
     bool has_sos = false;
     std::vector<Biquad> sos;
     double max_error_db = kNaN;
     double fs = kNaN;
+    std::string extra;
 };
 
 struct CalInputEntry {
@@ -69,13 +72,17 @@ struct CalInputEntry {
     std::string date;
     bool has_curve = false;
     CalCurveData curve;
+    std::string extra;
 };
 
 struct CalEqEntry {
     std::vector<Biquad> sos;
     double max_error_db = kNaN;
-    double fs = 0.0;
+    double fs = 0.0;  // NaN when the file's curve had no rate (Python's None)
 };
+
+// Python's `d.get("fs") or 0.0`
+double fs_or0(double v) { return std::isfinite(v) ? v : 0.0; }
 
 struct CalVolRec {
     bool present = false;
@@ -114,7 +121,66 @@ struct CalFile {
     CalDevRec dev_in, dev_out;
     std::vector<CalOutputEntry> outputs;
     std::vector<CalInputEntry> inputs;
+    std::string extra;       // unknown top-level keys
+    std::string comp_extra;  // unknown keys of the compensation record
 };
+
+// The members of a file's object whose keys are not in `known`, written as a JSON object; "" when there are none.
+std::string unknown_keys(yyjson_val* obj, const char* const* known) {
+    if (!obj || !yyjson_is_obj(obj)) return "";
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    size_t n = 0;
+    yyjson_obj_iter it = yyjson_obj_iter_with(obj);
+    yyjson_val* k;
+    while ((k = yyjson_obj_iter_next(&it))) {
+        const char* key = yyjson_get_str(k);
+        bool is_known = false;
+        for (const char* const* q = known; *q; ++q) {
+            if (std::strcmp(*q, key) == 0) {
+                is_known = true;
+                break;
+            }
+        }
+        if (is_known) continue;
+        yyjson_mut_obj_add(o, yyjson_mut_strcpy(d, key), yyjson_val_mut_copy(d, yyjson_obj_iter_get_val(k)));
+        ++n;
+    }
+    std::string out;
+    if (n > 0) {
+        yyjson_mut_doc_set_root(d, o);
+        size_t len = 0;
+        char* text = yyjson_mut_write(d, YYJSON_WRITE_ALLOW_INF_AND_NAN, &len);
+        if (text) out.assign(text, len);
+        std::free(text);
+    }
+    yyjson_mut_doc_free(d);
+    return out;
+}
+
+// Appends the members kept by unknown_keys to an object being written, after its known keys.
+void append_extra(yyjson_mut_doc* d, yyjson_mut_val* o, const std::string& extra) {
+    if (extra.empty()) return;
+    yyjson_doc* x = yyjson_read(extra.data(), extra.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    if (!x) return;
+    yyjson_obj_iter it = yyjson_obj_iter_with(yyjson_doc_get_root(x));
+    yyjson_val* k;
+    while ((k = yyjson_obj_iter_next(&it))) {
+        const char* key = yyjson_get_str(k);
+        if (yyjson_mut_obj_get(o, key)) continue;
+        yyjson_mut_obj_add(o, yyjson_mut_strcpy(d, key), yyjson_val_mut_copy(d, yyjson_obj_iter_get_val(k)));
+    }
+    yyjson_doc_free(x);
+}
+
+const char* const kTopKeys[] = {"format", "name", "note", "created", "f_cal_hz", "devices", "volume",
+                                "instruments", "compensation", "outputs", "inputs", nullptr};
+const char* const kCompKeys[] = {"on", "tolerance_db", nullptr};
+const char* const kOutKeys[] = {"channel", "k_v_per_fs", "v_dmm", "a_fs", "date", nullptr};
+const char* const kInKeys[] = {"channel", "k_v_per_fs", "v_dmm", "x_rms_fs", "fs_spl_db", "l_cal_db",
+                               "s_v_per_pa", "date", "curve", nullptr};
+const char* const kCurveKeys[] = {"source", "file", "points", "range_rule", "boost_limit_db", "sensitivity_dbfs",
+                                  "sens_factor_db", "sos", "max_error_db", "fs", nullptr};
 
 CalFile g_cal;
 std::string g_message;
@@ -402,6 +468,7 @@ std::string serialize_cal_file(const CalFile& f) {
     yyjson_mut_val* comp = yyjson_mut_obj(d);
     jset_bool(d, comp, "on", f.comp_on);
     jset_num(d, comp, "tolerance_db", f.comp_tol_db);
+    append_extra(d, comp, f.comp_extra);
     jset_val(d, o, "compensation", comp);
 
     yyjson_mut_val* outs = yyjson_mut_arr(d);
@@ -413,6 +480,7 @@ std::string serialize_cal_file(const CalFile& f) {
         jset_num_or_null(d, eo, "a_fs", e.a_fs);
         if (e.has_date) jset_str(d, eo, "date", e.date);
         else jset_null(d, eo, "date");
+        append_extra(d, eo, e.extra);
         yyjson_mut_arr_append(outs, eo);
     }
     jset_val(d, o, "outputs", outs);
@@ -446,8 +514,10 @@ std::string serialize_cal_file(const CalFile& f) {
             jset_val(d, co, "points", jpts);
             jset_str(d, co, "range_rule", e.curve.range_rule);
             jset_num_or_null(d, co, "boost_limit_db", e.curve.boost_limit_db);
-            jset_num_or_null(d, co, "sensitivity_dbfs", e.curve.sensitivity_dbfs);
-            jset_num_or_null(d, co, "sens_factor_db", e.curve.sens_factor_db);
+            if (e.curve.has_sens) {
+                jset_num_or_null(d, co, "sensitivity_dbfs", e.curve.sensitivity_dbfs);
+                jset_num_or_null(d, co, "sens_factor_db", e.curve.sens_factor_db);
+            }
             if (e.curve.has_sos) {
                 yyjson_mut_val* jsos = yyjson_mut_arr(d);
                 for (const Biquad& bq : e.curve.sos) {
@@ -459,11 +529,14 @@ std::string serialize_cal_file(const CalFile& f) {
                 jset_num_or_null(d, co, "max_error_db", e.curve.max_error_db);
                 jset_num_or_null(d, co, "fs", e.curve.fs);
             }
+            append_extra(d, co, e.curve.extra);
             jset_val(d, ei, "curve", co);
         }
+        append_extra(d, ei, e.extra);
         yyjson_mut_arr_append(ins, ei);
     }
     jset_val(d, o, "inputs", ins);
+    append_extra(d, o, f.extra);
 
     yyjson_mut_doc_set_root(d, o);
     size_t len = 0;
@@ -532,12 +605,14 @@ bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err
     const double fcal = opt_num(root, "f_cal_hz");
     f.f_cal_hz = std::isfinite(fcal) ? fcal : 1000.0;
     f.instruments = opt_str(root, "instruments");
+    f.extra = unknown_keys(root, kTopKeys);
 
     if (yyjson_val* comp = yyjson_obj_get(root, "compensation"); comp && yyjson_is_obj(comp)) {
         yyjson_val* onv = yyjson_obj_get(comp, "on");
         f.comp_on = onv && yyjson_is_true(onv);
         const double tol = opt_num(comp, "tolerance_db");
         f.comp_tol_db = std::isfinite(tol) ? tol : 0.1;
+        f.comp_extra = unknown_keys(comp, kCompKeys);
     }
     if (yyjson_val* vol = yyjson_obj_get(root, "volume"); vol && yyjson_is_obj(vol)) {
         auto rvol = [&](const char* k, CalVolRec* vr) {
@@ -577,6 +652,7 @@ bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err
             e.has_date = true;
             e.date = yyjson_get_str(dv);
         }
+        e.extra = unknown_keys(eo, kOutKeys);
         f.outputs.push_back(std::move(e));
     }
 
@@ -604,6 +680,8 @@ bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err
             e.curve.boost_limit_db = opt_num(co, "boost_limit_db");
             e.curve.sensitivity_dbfs = opt_num(co, "sensitivity_dbfs");
             e.curve.sens_factor_db = opt_num(co, "sens_factor_db");
+            e.curve.has_sens = yyjson_obj_get(co, "sensitivity_dbfs") || yyjson_obj_get(co, "sens_factor_db");
+            e.curve.extra = unknown_keys(co, kCurveKeys);
             if (yyjson_val* jpts = yyjson_obj_get(co, "points"); jpts && yyjson_is_arr(jpts)) {
                 for (size_t j = 0; j < yyjson_arr_size(jpts); ++j) {
                     yyjson_val* jp = yyjson_arr_get(jpts, j);
@@ -630,6 +708,7 @@ bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err
                 e.curve.fs = opt_num(co, "fs");
             }
         }
+        e.extra = unknown_keys(ei, kInKeys);
         f.inputs.push_back(std::move(e));
     }
 
@@ -663,7 +742,7 @@ void restore_eq_from_cal() {
             CalEqEntry eq;
             eq.sos = e.curve.sos;
             eq.max_error_db = e.curve.max_error_db;
-            eq.fs = std::isfinite(e.curve.fs) ? e.curve.fs : 0.0;
+            eq.fs = e.curve.fs;  // NaN stays unset, as Python's None
             g_eq[e.channel] = std::move(eq);
         }
     }
@@ -744,7 +823,7 @@ std::vector<int> stale_eq_channels() {
     for (const auto& e : g_cal.inputs) {
         if (!e.has_curve) continue;
         auto it = g_eq.find(e.channel);
-        const double eq_fs = (it != g_eq.end()) ? it->second.fs : 0.0;
+        const double eq_fs = (it != g_eq.end()) ? fs_or0(it->second.fs) : 0.0;
         if (std::fabs(eq_fs - fs_now) > 0.5) out.push_back(e.channel);
     }
     return out;
@@ -858,7 +937,7 @@ std::string build_view_json() {
             jset_val(d, item, "target_db", jt);
 
             auto it = g_eq.find(e.channel);
-            if (it != g_eq.end() && std::fabs(it->second.fs - fs_now) <= 0.5 && !it->second.sos.empty()) {
+            if (it != g_eq.end() && std::fabs(fs_or0(it->second.fs) - fs_now) <= 0.5 && !it->second.sos.empty()) {
                 std::vector<std::complex<double>> h(f.size());
                 cal_response(it->second.sos, f.data(), f.size(), fs_now, h.data());
                 yyjson_mut_val* jr = yyjson_mut_arr(d);
@@ -1016,6 +1095,7 @@ bool do_curve_from_fra(int ch, std::string* say_out, std::string* err) {
     e.has_curve = true;
     e.curve = CalCurveData{};
     e.curve.source = "loopback";
+    e.curve.has_sens = false;
     e.curve.file = "FRA run " + std::to_string(d.run);
     e.curve.points = d.pts;
     e.curve.range_rule = old_rule;
@@ -1528,7 +1608,7 @@ void cal_eq_rows(int ch, std::vector<FilterRow>* out) {
     if (!g_cal.comp_on) return;
     auto it = g_eq.find(ch);
     const double fs_now = current_fs();
-    if (it == g_eq.end() || std::fabs(it->second.fs - fs_now) > 0.5) return;
+    if (it == g_eq.end() || std::fabs(fs_or0(it->second.fs) - fs_now) > 0.5) return;
     out->reserve(it->second.sos.size());
     for (const Biquad& s : it->second.sos) {
         out->push_back(FilterRow{{s.c[0], s.c[1], s.c[2], s.c[4], s.c[5]}});
