@@ -61,6 +61,13 @@ server's sends to pages (`send_all`, `send_view`, `send_page`) never block.
 - Write the replacements of scipy that Section 36.2 lists (filter design, `brentq`, bounded least squares, polynomial
   roots) as plain functions with a header of their own, so that other parts can use them.
 
+## Files page
+
+The compiled gateway serves `/files` and the current scope, spectrum, output scope and output spectrum CSV
+downloads at `/api/trace/{key}.csv`. Time traces export the original samples, including when the plot uses
+min/max pairs. Each download copies values and settings under the gateway lock, then formats and sends the CSV
+after releasing it. The other result downloads, snapshots and data-folder services are still to be ported.
+
 ## Checks
 
 - `checks/<part>_check.cpp` builds into a program that links all of the gateway but `main.cpp` (CMake globs the
