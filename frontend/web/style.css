@@ -7,6 +7,7 @@
     --panel-stroke: #0000000F;  /* CardStrokeColorDefault #0F000000 [U1] */
     --plot: #FFFFFF;            /* SolidBackgroundFillColorQuarternary [U1] */
     --grid: #0000000F;          /* DividerStrokeColorDefault #0F000000 [U1] */
+    --zero: #00000024;          /* the scope's lines at t = 0 and y = 0: a grey a little darker than the grid */
     --frame: #00000029;         /* ControlStrokeColorSecondary #29000000 [U1] */
     --axis-stroke: #222;
     --text: #000000E4;          /* TextFillColorPrimary #E4000000 [U1] */

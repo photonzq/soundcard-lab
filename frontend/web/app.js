@@ -275,17 +275,28 @@ function drawScope() {
         P.gridY(Y(v), i % 2 === 0 ? fmt(v / yp.scale, ystep / yp.scale) : null);
     }
     P.clip();
+    // The zero lines, a grey a little darker than the grid, so that they guide the eye without drawing it: y = 0
+    // whenever the vertical range holds it, and t = 0, the trigger time, when the scope triggers.
+    c.strokeStyle = cssVar("--zero");
+    c.lineWidth = 1;
+    const zy = ymin < 0 && ymax > 0 ? Math.round(P.m.t + Y(0)) + 0.5 : null;
+    if (zy !== null) {
+        c.beginPath(); c.moveTo(P.m.l, zy); c.lineTo(P.m.l + P.pw, zy); c.stroke();
+    }
     if ($("tmode").value !== "free") {  // trigger time, and the trigger's level or window
-        c.strokeStyle = cssVar("--marker");
-        c.fillStyle = cssVar("--marker");
-        c.lineWidth = 1;
         const tx = Math.round(P.m.l + X(0)) + 0.5;
         c.beginPath(); c.moveTo(tx, P.m.t); c.lineTo(tx, P.m.t + P.ph); c.stroke();
+        // The trigger's level lines in the same grey (the default level 0 lies on y = 0), in the marker colour only
+        // while dragged; their drag handles keep the marker colour, so that the level shows as something to grab.
+        c.fillStyle = cssVar("--marker");
         for (const mk of scopeLevelMarks()) {
             if (mk.off) continue;  // drawn at the plot's edge below, outside the clip
             const id = mk.id, ty = Math.round(mk.y) + 0.5;
+            c.strokeStyle = cssVar(dragTrig === id ? "--marker" : "--zero");
             c.lineWidth = dragTrig === id ? 2 : 1;
-            c.beginPath(); c.moveTo(P.m.l, ty); c.lineTo(P.m.l + P.pw, ty); c.stroke();
+            if (dragTrig === id || ty !== zy) {  // on the zero line's row it would only darken that line
+                c.beginPath(); c.moveTo(P.m.l, ty); c.lineTo(P.m.l + P.pw, ty); c.stroke();
+            }
             // Small drag handle on the left edge of the trigger level line.
             c.beginPath();
             c.moveTo(P.m.l, ty - 4);
