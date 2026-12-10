@@ -526,8 +526,8 @@ moving rows between a tone slot and a source slot are described in Section 25.5.
   every box ticked). A block keeps at least one output: unticking the last one is refused with a note, and its On box
   switches it off.
 - **Sum and output.** Above the first row the buses pass through a narrow strip that spans only the buses: a
-  circled Σ for the sum, a limiter's symbol (a box with the clipped transfer characteristic, as IEC 60617 draws a
-  limiter) and the output stream's `clipped_samples`, with "Sum and level limit" in its tooltip; it widens to the
+  Σ for the sum, the limiter's clipped transfer characteristic as a bare curve (flat, rising, flat; IEC 60617 draws
+  it in a box) and the output stream's `clipped_samples`, with "Sum and level limit" in its tooltip; it widens to the
   left if the count needs room. Above it are the outputs' symbols; the output device's name and
   format stand at the diagram's top left. The wires of every block that plays, and of the buses it reaches from
   its row up to the output, are drawn in the accent colour.

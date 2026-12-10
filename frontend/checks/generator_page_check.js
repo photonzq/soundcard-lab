@@ -1016,7 +1016,7 @@ const sumBlock = dg().find(e => e.className === "block sum-block");
 check("the slim sum block between the outputs' symbols and the first row (1 = yes)",
       sumBlock && parseFloat(sumBlock.style.top) + parseFloat(sumBlock.style.height) <
       parseFloat(rowBlocks()[0].style.top) && parseFloat(sumBlock.style.top) > 0 ? 1 : 0, 1, 0);
-check("the sum strip: a circled sigma, the limiter's symbol, the clipped samples (1 = sigma, svg, '0')",
+check("the sum strip: a sigma, the limiter's curve, the clipped samples (1 = sigma, svg, '0')",
       sumBlock.children[0].textContent === "\u03A3" && sumBlock.children[1].tagName === "SVG" &&
       sumBlock.children[2].textContent === "0" && sumBlock.attrs["aria-label"] === "Sum and level limit" ? 1 : 0,
       1, 0);

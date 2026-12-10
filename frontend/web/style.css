@@ -495,22 +495,14 @@ main.generator > .diagram-panel {
     padding: 0 6px;
     white-space: nowrap;
 }
-.sum-sign {  /* a circled sigma, the summing junction */
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    width: 17px;
-    height: 17px;
-    border: 1px solid currentColor;
-    border-radius: 50%;
-    font-size: 11px;
+.sum-sign {  /* the sum's sigma */
+    font-size: 15px;
     line-height: 1;
     flex: none;
 }
-/* a box with the clipped transfer characteristic, the limiter: in the strip's line, not placed like the wires' layer */
+/* the limiter's clipped transfer characteristic: in the strip's line, not placed like the wires' layer */
 .diagram .lim-sign { position: static; flex: none; }
-.lim-sign rect, .lim-sign polyline { fill: none; stroke: currentColor; stroke-width: 1; }
+.lim-sign polyline { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
 .sum-clipped { white-space: nowrap; }
 /* The output device's name and format in the strip at the top left of the diagram. */
 .out-device {

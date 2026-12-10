@@ -531,8 +531,8 @@ function buildDiagram(C, list) {
     d.append(ROW_ADD);
     ROW_ADD.style.left = X0 + "px";
     ROW_ADD.style.top = geo.addY + "px";
-    // the sum strip across the buses: a circled sigma for the sum, the limiter's symbol (a box with the clipped
-    // transfer characteristic) and the clipped samples; its right edge stays put and it widens to the left
+    // the sum strip across the buses: a sigma for the sum, the limiter's clipped transfer characteristic and the
+    // clipped samples; its right edge stays put and it widens to the left
     const sum = el("div", "block sum-block", d);
     sum.style.top = geo.ySum + "px";
     sum.style.height = G.sumH + "px";
@@ -542,10 +542,9 @@ function buildDiagram(C, list) {
     const sigma = el("span", "sum-sign", sum);
     sigma.textContent = "\u03A3";
     sigma.title = "Sum of the rows routed to each output";
-    const lim = svgEl("svg", {class: "lim-sign", width: 20, height: 14, viewBox: "0 0 20 14"}, sum);
+    const lim = svgEl("svg", {class: "lim-sign", width: 16, height: 12, viewBox: "0 0 16 12"}, sum);
     svgEl("title", {}, lim).textContent = "Level limit on each output";
-    svgEl("rect", {x: 0.5, y: 0.5, width: 19, height: 13}, lim);
-    svgEl("polyline", {points: "3,10.5 7,10.5 13,3.5 17,3.5"}, lim);
+    svgEl("polyline", {points: "1,10 5,10 11,2 15,2"}, lim);  // flat, linear, flat: the clipped characteristic
     sumBox = sum;
     sumLines = [el("span", "small sum-clipped", sum)];
     // the output device's name and format, left of the sum strip with room for it to widen by G.sumGrow
