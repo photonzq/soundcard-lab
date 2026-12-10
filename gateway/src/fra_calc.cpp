@@ -99,6 +99,7 @@ FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double en
     res.ok = false;
     res.at_peak = at_peak;
     res.filter_corrected = false;
+    res.equaliser_corrected = false;
 
     const double scale = static_cast<double>(imp.sample_rate) / 1000.0;
     if (!(std::isfinite(start_ms) && std::isfinite(end_ms) && std::isfinite(taper_ms))) {
@@ -268,6 +269,7 @@ yyjson_mut_val* fra_gate_json(yyjson_mut_doc* d, const FraImpulse& imp, const Fr
     jset_bool(d, o, "at_peak", g.at_peak);
     jset_num(d, o, "gate_resolution_hz", g.gate_resolution_hz);
     if (g.filter_corrected) jset_bool(d, o, "filter_corrected", true);
+    if (g.equaliser_corrected) jset_bool(d, o, "equaliser_corrected", true);
 
     yyjson_mut_val* rows = yyjson_mut_arr(d);
     auto push_row = [&](const std::vector<double>& v) {

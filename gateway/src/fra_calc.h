@@ -33,6 +33,7 @@ struct FraGateResult {
     double start_ms, end_ms, taper_ms, gate_resolution_hz;
     bool at_peak;
     bool filter_corrected;
+    bool equaliser_corrected;
     std::vector<double> freq_hz;
     std::vector<double> mag_db;
     std::vector<double> phase_deg;            // NaN where Python emits None
