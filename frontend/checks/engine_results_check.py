@@ -30,6 +30,7 @@ FAILED = []
 # room noise close to the tone (a floor of -71 dBFS there against -87 dBFS at 1.5 kHz, and low-frequency lines near
 # -48 dBFS, on the computer these checks were written on), which fails the time-domain checks for reasons of the room.
 TONE_HZ = 1500.0
+GAIN = 1.0  # every level played, times 10^(gain_db/20) (--gain-db; the room may need more)
 
 
 def check(name, value, reference, tolerance):
@@ -173,7 +174,7 @@ def run(rig, silent):
     if silent:
         return
     print("tone, edge trigger and generator trigger")
-    rig.cmd(L.CMD_TONE_SET, target=0, args=(TONE_HZ, 0.1), iargs=(0,))
+    rig.cmd(L.CMD_TONE_SET, target=0, args=(TONE_HZ, 0.1 * GAIN), iargs=(0,))
     time.sleep(0.5)
     rig.cmd(L.CMD_SCOPE_SET, args=(0.005, 0.1, 0.0, 0.0, 0.0, 0.25, 0.0, 0.0), iargs=(code, 0, 1000, 0))
     rig.fresh("scope")
@@ -222,7 +223,7 @@ def run(rig, silent):
         return rig.cmd(L.CMD_SOURCE_SET, target=k, args=tuple(a), iargs=(L.SOURCE_KINDS[kind] + 256 * sub, 0, i2, i3),
                        text=text)
 
-    source(0, "wave", 0, args=(500.0, 0.1, 0.5))
+    source(0, "wave", 0, args=(500.0, 0.1 * GAIN, 0.5))
     time.sleep(0.3)
     p = rig.power(rig.spectrum())
     check_at_least("square 500 Hz: rise at 500 Hz (dB)", level_at(p, df, 500) - level_at(pb, df, 500), 20.0)
@@ -230,7 +231,7 @@ def run(rig, silent):
                    level_at(p, df, 1500) - level_at(pb, df, 1500), 10.0)
     st = rig.cmd(L.CMD_SOURCE_STATUS)
     check("source status: source 0 plays (bit 0)", float(int(st["results"][0]) & 1), 1.0, 0)
-    r = source(0, "multitone", 0, 65536, 2, text="700 0.1 2100 0.1")
+    r = source(0, "multitone", 0, 65536, 2, text=f"700 {0.1 * GAIN:.6g} 2100 {0.1 * GAIN:.6g}")
     check_at_least("multitone: crest factor reported", r["results"][2], 1.0)
     time.sleep(0.3)
     p = rig.power(rig.spectrum())
@@ -240,26 +241,26 @@ def run(rig, silent):
     rise = level_at(p, df, 500) - level_at(pb, df, 500)
     check("multitone replaced the square: what is left at 500 Hz rises less than 10 dB (1 = yes)", float(rise < 10.0),
           1.0, 0)
-    source(0, "pink", args=(0.0, 0.07), i2=3)
+    source(0, "pink", args=(0.0, 0.07 * GAIN), i2=3)
     time.sleep(0.3)
     p = rig.power(rig.spectrum())
     check_at_least("pink noise: rise of the power from 2 to 4 kHz (dB)",
                    band_power_db(p, df, 2000, 4000, enbw) - band_power_db(pb, df, 2000, 4000, enbw), 10.0)
     rig.cmd(L.CMD_SOURCE_OFF, target=0)
-    source(1, "sweep", 0, args=(200.0, 0.1, 0.0, 5000.0, 0.5, 0.01, 0.0))
+    source(1, "sweep", 0, args=(200.0, 0.1 * GAIN, 0.0, 5000.0, 0.5, 0.01, 0.0))
     time.sleep(0.2)
     playing = int(rig.cmd(L.CMD_SOURCE_STATUS)["results"][0])
     check("sweep once: source 1 plays (bit 1)", float(playing >> 1 & 1), 1.0, 0)
     time.sleep(0.8)
     playing = int(rig.cmd(L.CMD_SOURCE_STATUS)["results"][0])
     check("sweep once: source 1 has ended by itself", float(playing >> 1 & 1), 0.0, 0)
-    source(2, "mls", i2=14, args=(0.0, 0.05))
+    source(2, "mls", i2=14, args=(0.0, 0.05 * GAIN))
     time.sleep(0.3)
     p = rig.power(rig.spectrum())
     check_at_least("maximum-length sequence: rise of the power from 2 to 4 kHz (dB)",
                    band_power_db(p, df, 2000, 4000, enbw) - band_power_db(pb, df, 2000, 4000, enbw), 10.0)
     rig.cmd(L.CMD_SOURCE_OFF, target=2)
-    r = source(3, "wave", 9, args=(500.0, 0.1, 0.5))
+    r = source(3, "wave", 9, args=(500.0, 0.1 * GAIN, 0.5))
     check("unknown wave shape refused (0 = refused)", float(r["result_code"] == 0), 0.0, 0)
     time.sleep(0.3)
     playing = int(rig.cmd(L.CMD_SOURCE_STATUS)["results"][0])
@@ -267,7 +268,10 @@ def run(rig, silent):
 
 
 def main():
+    global GAIN
     silent = "--silent" in sys.argv[1:]
+    if "--gain-db" in sys.argv[1:]:  # e.g. --gain-db 12: every level 12 dB louder (at most 0.45 FS per tone)
+        GAIN = min(10 ** (float(sys.argv[sys.argv.index("--gain-db") + 1]) / 20), 4.5)
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-results-"))
     print(f"engine {bindir / 'engine.exe'}; logs in {logdir}")

@@ -126,7 +126,7 @@ async def run(args, out):
 
         # ---- 2. the chain of Eq. (77) ----
         a = 10 ** (-20 / 20)
-        ok, msg = await page.cal(action="tone", output=0, on=True, freq_hz=1000.0, dbfs=-20.0)
+        ok, msg = await page.cal(action="tone", output=0, on=True, freq_hz=1000.0, dbfs=args.dbfs)
         check("2. the tone plays on output 1 at -20 dBFS", ok, msg)
         await asyncio.sleep(1.5)
         ok, msg = await page.cal(action="read", input=0, freq_hz=1000.0, seconds=1.0)
@@ -233,8 +233,9 @@ async def run(args, out):
             # Section 22.2), so their magnitudes differ there by at most 2 tol_db, and a band's power ratio, a mean of
             # |H|^2 weighted by the input's spectrum, keeps that bound; 0.01 dB is allowed for the measurement.
             tol_db = 0.1
-            fw, sxx = signal.welch(xr[skip:, 0], fs, nperseg=16384)
-            _, syy = signal.welch(yf[skip:, 0], fs, nperseg=16384)
+            seg = min(16384, n - skip)  # the frames after the skip may be fewer than one segment
+            fw, sxx = signal.welch(xr[skip:, 0], fs, nperseg=seg)
+            _, syy = signal.welch(yf[skip:, 0], fs, nperseg=seg)
             hw2 = np.abs(C.response(sos, fw, fs)) ** 2
             worst_band, at_band, bands = 0.0, 0.0, 0
             for k in range(-20, 15):
@@ -303,6 +304,7 @@ def main():
     ap.add_argument("--cdp-port", type=int, default=9232)
     ap.add_argument("--page", action="store_true")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--dbfs", type=float, default=-20.0, help="the reading tone's level (dBFS peak), step 2")
     args = ap.parse_args()
     bindir = prc.engine_bin()
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="scm-calibration-"))

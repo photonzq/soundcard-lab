@@ -29,6 +29,8 @@ def main():
     ap.add_argument("--only", nargs="*", default=None, help="check file names to run (default: all)")
     ap.add_argument("--log", default="", help="also write the summary to this file")
     ap.add_argument("--timeout", type=float, default=420.0)
+    ap.add_argument("--dbfs", type=float, default=None,
+                    help="the tone level for every check that takes --dbfs (the feedback check at most -22)")
     a = ap.parse_args()
     env = dict(os.environ)
     if a.gateway_bin:
@@ -43,7 +45,11 @@ def main():
             continue
         t0 = time.monotonic()
         try:
-            r = subprocess.run([sys.executable, str(ROOT / "frontend" / "checks" / name)], cwd=ROOT, env=env,
+            cmd = [sys.executable, str(ROOT / "frontend" / "checks" / name)]
+            if a.dbfs is not None and '"--dbfs"' in (ROOT / "frontend" / "checks" / name).read_text(encoding="utf-8"):
+                # the feedback check steps its setpoint up 6 dB under its controller's -14 dBFS limit
+                cmd += ["--dbfs", str(min(a.dbfs, -22.0) if name.startswith("feedback") else a.dbfs)]
+            r = subprocess.run(cmd, cwd=ROOT, env=env,
                                capture_output=True, text=True, timeout=a.timeout)
             out = (r.stdout + r.stderr).strip().splitlines()
             last = out[-1] if out else "(no output)"

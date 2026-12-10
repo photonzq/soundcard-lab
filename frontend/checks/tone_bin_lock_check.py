@@ -29,6 +29,7 @@ from gateway_cmd import gateway_command  # noqa: E402
 
 HEADER = struct.Struct("<IIIIdd")
 PORT = 8773  # set from --port in main()
+DBFS = -30.0  # the tone's level (dBFS peak), --dbfs
 FAILED = []
 
 
@@ -105,7 +106,7 @@ async def run():
         await p.send(type="spectrum", nfft=8192, window="rect", average="none", action="restart")
         await asyncio.sleep(0.5)
         # lock off: the tone at the requested frequency, 0.41 bin from a bin centre
-        await p.send(type="tone", on=True, freq_hz=req, dbfs=-30.0, channels=0, lock_fft_bin=False)
+        await p.send(type="tone", on=True, freq_hz=req, dbfs=DBFS, channels=0, lock_fft_bin=False)
         await p.until(lambda: p.state["tone"]["on"], 5, "tone on")
         await asyncio.sleep(1.0)
         k_off = req * 8192 / fs
@@ -113,7 +114,7 @@ async def run():
         print(f"lock off: {p.state['tone']['freq_hz']} Hz ({k_off:.2f} bins); peak in bin {j}, neighbours "
               f"{leak_off:.1f} dB below it")
         # lock on at nfft 8192
-        await p.send(type="tone", on=True, freq_hz=req, dbfs=-30.0, channels=0, lock_fft_bin=True)
+        await p.send(type="tone", on=True, freq_hz=req, dbfs=DBFS, channels=0, lock_fft_bin=True)
         await p.until(lambda: p.state["tone"].get("lock_fft_bin") and p.state["tone"].get("fft_bin") is not None, 5,
                       "lock")
         k1 = int(round(req * 8192 / fs))
@@ -149,10 +150,12 @@ async def run():
 
 
 def main():
-    global PORT
+    global PORT, DBFS
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8773)
-    PORT = ap.parse_args().port
+    ap.add_argument("--dbfs", type=float, default=-30.0, help="the tone's level (dBFS peak)")
+    a = ap.parse_args()
+    PORT, DBFS = a.port, a.dbfs
     ENGINE = engine_bin()
     try:  # only one engine can run on a computer: never start a second one or stop another program's
         probe = Engine("binlock-probe")
