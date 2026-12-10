@@ -14,7 +14,10 @@ What is checked:
      names the calibration.
   4. The compensation in the engine: a curve (a 6 dB shelf above 3 kHz) given to input 1, the equaliser designed and
      loaded, the engine's filter slot set on input 1 alone, and the filtered ring against SciPy on the raw ring with
-     the same equaliser designed here, within the rounding of 32-bit floats.
+     the same equaliser designed here, within the rounding of 32-bit floats (information only against the compiled
+     gateway, which designs its own equaliser: framework_plan.md, Section 36.7). Against either gateway, the engine's
+     equaliser measured from the rings in the third-octave bands inside the curve's range lies within twice the
+     equaliser's tolerance of the one designed here, since each is within the tolerance of the same target.
   5. Off: the compensation off clears the slot.
   6. With --page: the Calibration page loads without script errors, shows a row per channel and the factors, and
      draws the target; a screenshot is kept.
@@ -213,10 +216,43 @@ async def run(args, out):
             peak = float(np.max(np.abs(xr[:, 0])))
             tol = 1e-6 + 2e-7 * peak * max(1.0, float(np.max(np.abs(C.response(sos, np.geomspace(10, 0.45 * fs, 200),
                                                                                fs)))))
-            check("4. the filtered ring against SciPy with the equaliser", err <= tol,
-                  f"{n - skip} frames from index {first + skip} ({skip} frames skipped for the starting state, largest "
-                  f"pole radius {r_max:.4f}; difference before them {float(np.max(dev[:skip])):.3g}), largest error "
-                  f"{err:.3g} (input peak {peak:.3g}), tolerance {tol:.3g}")
+            detail = (f"{n - skip} frames from index {first + skip} ({skip} frames skipped for the starting state, "
+                      f"largest pole radius {r_max:.4f}; difference before them {float(np.max(dev[:skip])):.3g}), "
+                      f"largest error {err:.3g} (input peak {peak:.3g}), tolerance {tol:.3g}")
+            if not os.environ.get("SCM_GATEWAY_BIN"):
+                check("4. the filtered ring against SciPy with the equaliser", err <= tol, detail)
+            else:
+                # The compiled gateway designs its own equaliser (a port of scipy's solver whose path parts from
+                # Python's at the rounding level): the designs differ, mainly below the curve's range, where the curve
+                # has no points and their error is not counted. The bands below judge it instead.
+                print(f"INFO  4. the filtered ring against SciPy with the equaliser designed here (the compiled "
+                      f"gateway designs its own): {detail}")
+            # The engine's equaliser measured from the rings: in each third-octave band wholly inside the curve's
+            # range, the filtered ring's power over the raw ring's, against the same band of the design made here.
+            # Each design is within tol_db of one target at every point of its grid inside the range (interfaces.md,
+            # Section 22.2), so their magnitudes differ there by at most 2 tol_db, and a band's power ratio, a mean of
+            # |H|^2 weighted by the input's spectrum, keeps that bound; 0.01 dB is allowed for the measurement.
+            tol_db = 0.1
+            fw, sxx = signal.welch(xr[skip:, 0], fs, nperseg=16384)
+            _, syy = signal.welch(yf[skip:, 0], fs, nperseg=16384)
+            hw2 = np.abs(C.response(sos, fw, fs)) ** 2
+            worst_band, at_band, bands = 0.0, 0.0, 0
+            for k in range(-20, 15):
+                fc = 1000.0 * 2.0 ** (k / 3.0)
+                lo_b, hi_b = fc * 2.0 ** (-1.0 / 6.0), fc * 2.0 ** (1.0 / 6.0)
+                b = (fw >= lo_b) & (fw < hi_b)
+                if lo_b < pts[0][0] or hi_b > pts[-1][0] or not b.any() or float(np.sum(sxx[b])) <= 0.0:
+                    continue
+                d_band = abs(10.0 * math.log10(float(np.sum(syy[b])) / float(np.sum(sxx[b]))) -
+                             10.0 * math.log10(float(np.sum(hw2[b] * sxx[b])) / float(np.sum(sxx[b]))))
+                bands += 1
+                if d_band > worst_band:
+                    worst_band, at_band = d_band, fc
+            band_tol = 2.0 * tol_db + 0.01
+            check("4. the engine's equaliser, measured from the rings in third-octave bands inside the curve's range, "
+                  "against the one designed here", bands > 0 and worst_band <= band_tol,
+                  f"{bands} bands, largest difference {worst_band:.4f} dB (band at {at_band:.0f} Hz), tolerance "
+                  f"{band_tol:.2f} dB = twice the equaliser's tolerance + 0.01 dB for the measurement")
             h5k = abs(C.response(sos, [5000.0], fs)[0])
             check("4. the equaliser cuts the shelf: |H_eq(5 kHz)| near -6 dB + its value at 1 kHz",
                   abs(20 * math.log10(h5k) - (-(6.0 / (1 + (3000 / 5000) ** 4)) + 6.0 / (1 + 3 ** 4))) < 0.15,
