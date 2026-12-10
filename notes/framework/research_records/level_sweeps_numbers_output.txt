@@ -1,0 +1,20 @@
+Eq. (101): A_1dB = sqrt(4 g / 3 c (1 - 10^-0.05)) = 0.6021 FS = -4.41 dBFS; received 0.2683 FS = -11.43 dBFS
+Eq. (103): a_IP3 = sqrt(4 g / 3 c) = 1.8257 FS per tone = 5.23 dBFS; A_1dB / a_IP3 = -9.64 dB
+Eq. (102) at a = 0.01 FS per tone: IMD3 / HD3 = 9.543 dB (3x is 9.542 dB)
+Eq. (104): g = 1.0: P_N = 7.4925e-12 FS^2, DR = 10 log10(g^2 / 2 P_N) = 108.24 dB
+Eq. (104): g = 0.5: P_N = 7.4925e-12 FS^2, DR = 10 log10(g^2 / 2 P_N) = 102.22 dB
+Eq. (105): K_out = 1.0 V/FS into 8.0 ohm: 0 dBFS gives 62.50 mW
+Eq. (105): K_out = 1.0 V/FS into 4.0 ohm: 0 dBFS gives 125.00 mW
+Eq. (105): K_out = 2.0 V/FS into 8.0 ohm: 0 dBFS gives 250.00 mW
+Eq. (106), N = 31, dwell 0.5 s: settle 300 ms as now 26.0 s; gateway with Delta 22.3 s; schedule 16.6 s
+Eq. (106), N = 31, dwell 0.1 s: settle 300 ms as now 13.6 s; gateway with Delta 9.9 s; schedule 4.2 s
+   -60.0 dBFS: received -66.0202231714802, THD+N -42.329577159618374, HD3 -70.71799143396424, IMD d3 -65.40147517167932
+   -40.0 dBFS: received -46.020825583370346, THD+N -62.11248790182591, HD3 -91.6172955544831, IMD d3 -85.37190611209367
+   -20.0 dBFS: received -26.046694565269533, THD+N -59.95448132382131, HD3 -59.97934087058166, IMD d3 -62.48908476992901
+     0.0 dBFS: received -9.118637448687716, THD+N -16.901963125212948, HD3 -16.90196315113353, IMD d3 -20.284822391423933
+saved framework_levels_curves
+saved framework_levels_gateway problems: 0
+saved framework_levels_schedule problems: 0
+saved framework_levels_lockin problems: 0
+saved framework_levels_page problems: 0
+total problems: 0
