@@ -30,7 +30,7 @@ const inputOf = i => inputSlots.indexOf(i);  // the input a row plays, or -1 for
 // Geometry of the diagram in CSS pixels: a bus per input channel at the left, down to its input's row; rows of blocks,
 // each with its filter box to its right; a bus per output channel to their right running down through the sum block
 // to the output device; and the Add button's row between the last row and the excitation's.
-const G = {head: 26, row: 62, bw: 250, bh: 54, fgap: 20, fw: 230, gap: 44, bus: 52, addH: 40, sumGap: 22, sumH: 62,
+const G = {head: 26, row: 62, bw: 230, bh: 54, fgap: 20, fw: 200, gap: 40, bus: 52, addH: 40, sumGap: 22, sumH: 62,
            outGap: 24, outH: 64, right: 12, inBus: 40, inGap: 16};
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -375,7 +375,7 @@ function geometry(C, list) {
     }
     const sumX = FX + G.fw + G.gap - 16;
     const lastBus = C > 0 ? busX(C - 1) : sumX;
-    const sumW = Math.max(lastBus + 16 - sumX, 220);
+    const sumW = Math.max(lastBus + 16 - sumX, 180);
     const ySum = y.get(FRA_ROW) + G.bh + G.sumGap;
     const yOut = ySum + G.sumH + G.outGap;
     const W = sumX + sumW + G.right;
@@ -757,7 +757,7 @@ function showDiagram(m) {
         const o = m.output, clipped = o.counters.clipped_samples;
         sumLines[0].innerHTML = `Clipped samples: ${fnum(clipped, 9, 0, false)}`;
         sumLines[0].className = "small block-text" + (clipped > 0 ? " status-warning" : "");
-        sumLines[1].textContent = "Limit: set when the engine starts";
+        sumLines[1].textContent = "Limit: set at engine start";  // fits the narrower sum block
         outLines[0].textContent = o.device;
         outLines[0].title = o.device;
         outLines[1].textContent = `${o.rate} Hz, ${o.channels} channels, ${o.format}, ${o.share_mode}, ` +

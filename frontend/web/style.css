@@ -415,13 +415,14 @@ a {
     font-size: 16px;
     line-height: 20px;
     cursor: default;
+    align-self: center;  /* level with Stop output: the icon font draws its glyph above the text's baseline */
 }
 .output-icon.output-none { color: var(--text-disabled); }
 
 /* The generator page: the block diagram beside the preview of the output. */
 main.generator > .diagram-panel {
     flex: none;
-    max-width: 50%;
+    max-width: 60%;  /* the whole diagram at 1280 px, without scrolling */
     overflow: auto;
 }
 
@@ -607,6 +608,10 @@ dialog.gf-dialog .form {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+#cal-files { min-width: 10em; }  /* the Calibration page's saved files: not a sliver while the list is empty */
+
+#cal-files { min-width: 10em; }  /* the Calibration page's saved files: not a sliver while the list is empty */
 
 .filter-box .none {
     color: var(--text-disabled);

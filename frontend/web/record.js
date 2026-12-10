@@ -154,7 +154,7 @@
         if (!e) { out.textContent = ""; return; }
         let t;
         if (!e.bytes_per_s) {
-            t = "Size: not known until every stream chosen is open in the engine.";
+            t = "Size: not known until every stream chosen is open in the engine";  // the sentence ends below
         } else {
             const rate = `${bytes(e.bytes_per_s)}/s`;
             t = e.seconds ? `About ${bytes(e.bytes)} for ${dur(e.seconds)} (${rate})` :

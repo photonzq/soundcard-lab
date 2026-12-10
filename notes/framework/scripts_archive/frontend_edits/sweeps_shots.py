@@ -35,7 +35,8 @@ def serve(repo, port):
 
     def stream(direction, device):
         return {"slot": 0 if direction == "input" else 1, "direction": direction, "device": device, "state": "running",
-                "share_mode": "exclusive", "rate": 48000, "channels": 2, "format": "int24",
+                "share_mode": "exclusive", "rate": 48000, "channels": 2, "format": "int24", "buffer_frames": 480,
+                "measured_rate_hz": 48000.0,
                 "counters": {"clipped_samples": 0}, "processing": {"mode": "exclusive", "raw_active": True},
                 "volume": {"known": False}}
     base = gw._state_message
