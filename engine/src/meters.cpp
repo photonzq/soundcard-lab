@@ -93,6 +93,60 @@ void start_interval(MeterBank* m) {
     }
 }
 
+// The harmonic readings of the interval that starts at input index n: read only if the tone plays, its latest change
+// and ramp lie before n, no break has come with this interval's first frames, and the interval holds two periods.
+void harmonics_begin(MeterBank* m, uint64_t n) {
+    m->h_active = false;
+    m->h_used = 0;
+    if (!m->h_playing || m->interval_break || static_cast<int64_t>(n - m->h_quiet) < 0) return;
+    uint32_t K = 0;
+    uint64_t frames = 0, periods = 0;
+    if (harmonics_plan(m->h_ref.step, m->interval_frames, kHarmonicsMax, m->h_window, &K, &frames, &periods)) return;
+    m->h_harmonics = K;
+    m->h_frames = frames;
+    m->h_periods = periods;
+    harmonics_fit_start(&m->h_fit, K);
+    std::memset(m->h_sums, 0, sizeof(m->h_sums[0]) * m->channels);
+    m->h_active = true;
+}
+
+// One frame (all channels) into the current interval's fit, at its position h_used in the window.
+void harmonics_frame(MeterBank* m, const sample_t* frame, uint64_t n) {
+    const double w = harmonics_weight(m->h_window, m->h_used, m->h_frames);
+    double b[kHarmonicsBasis];
+    harmonics_basis(&m->h_ref, m->h_harmonics, n, b);
+    harmonics_fit_frame(&m->h_fit, b, w);
+    const uint32_t nb = m->h_fit.basis;
+    for (uint32_t c = 0; c < m->channels; ++c) harmonics_project(nb, b, w * static_cast<double>(frame[c]), m->h_sums[c]);
+    ++m->h_used;
+    ++m->h_fed;
+}
+
+float db_of(double ratio) {
+    return ratio > 0.0 ? static_cast<float>(20.0 * std::log10(ratio)) : kMeterNoLevel;
+}
+
+// Columns 26 to 35 of every channel's row (the rest of the row is written by finish_interval).
+void harmonics_columns(MeterBank* m) {
+    const bool reading = m->h_on && m->h_active && m->h_used == m->h_frames && harmonics_fit_factor(&m->h_fit);
+    const double f = static_cast<double>(m->h_ref.step) / 18446744073709551616.0 * m->fs;
+    for (uint32_t c = 0; c < m->channels; ++c) {
+        float* r = &m->row[c * kMeterColumns];
+        r[MC_H_FLAGS] = static_cast<float>((reading ? 1 : 0) + (m->h_on ? 2 : 0));
+        if (!reading) continue;
+        HarmonicsResult hr;
+        harmonics_fit_result(&m->h_fit, m->h_sums[c], &hr);
+        const double a1 = hr.amplitude[0];
+        r[MC_H_FREQ] = static_cast<float>(f);
+        r[MC_H_LEVEL] = db_of(a1);  // a sine of peak a reads 20 log10 a, as the other levels
+        r[MC_H_PHASE] = static_cast<float>(hr.phase[0] * 180.0 / kPi);
+        r[MC_H_THD] = db_of(hr.thd);
+        for (uint32_t k = 2; k <= 5; ++k)
+            r[MC_H2 + k - 2] = k <= hr.harmonics && a1 > 0.0 ? db_of(hr.amplitude[k - 1] / a1) : kMeterNoLevel;
+        r[MC_H_PERIODS] = static_cast<float>(m->h_periods);
+    }
+}
+
 void finish_interval(MeterBank* m) {
     const double n = static_cast<double>(m->interval_n);
     const double secs = static_cast<double>(m->leq_frames) / m->fs;
@@ -125,6 +179,8 @@ void finish_interval(MeterBank* m) {
         r[MC_LEQ_SECONDS] = static_cast<float>(secs);
         r[MC_INTERVAL_S] = static_cast<float>(n / m->fs);
     }
+    harmonics_columns(m);
+    m->h_active = false;
     ++m->completed;
 }
 
@@ -183,9 +239,25 @@ void meters_reset(MeterBank* m) {
 
 uint32_t meters_feed(MeterBank* m, const sample_t* x, uint64_t first_index, uint64_t frames, bool after_break) {
     uint32_t done = 0;
-    if (after_break) m->interval_break = true;
+    if (after_break) {
+        m->interval_break = true;
+        m->h_active = false;  // a break gives the interval no harmonic reading
+    }
     const uint32_t ch = m->channels;
     for (uint64_t i = 0; i < frames; ++i) {
+        if (m->h_on) {  // the harmonic readings: nothing at all while they are off
+            const uint64_t n = first_index + i;
+            if (m->h_pending && static_cast<int64_t>(n - m->h_switch) >= 0) {
+                // The tone's change reaches the input here: the new reference holds from this frame on, and the
+                // interval that holds the change gives no reading.
+                m->h_ref = m->h_next;
+                m->h_playing = m->h_next_playing;
+                m->h_pending = false;
+                m->h_active = false;
+            }
+            if (m->interval_n == 0) harmonics_begin(m, n);
+            if (m->h_active && m->h_used < m->h_frames) harmonics_frame(m, x + i * ch, n);
+        }
         for (uint32_t c = 0; c < ch; ++c) {
             MeterChannel* k = &m->ch[c];
             const double v = static_cast<double>(x[i * ch + c]);
@@ -221,4 +293,68 @@ uint32_t meters_feed(MeterBank* m, const sample_t* x, uint64_t first_index, uint
     }
     m->next_index = first_index + frames;
     return done;
+}
+
+void meters_harmonics_set(MeterBank* m, bool on, HarmonicsWindow window) {
+    if (window != HARM_HANN) window = HARM_PERIODS;
+    if (on && !m->h_on) {  // no reference until one is given
+        m->h_playing = false;
+        m->h_pending = false;
+        m->h_quiet = 0;
+        m->h_active = false;
+    }
+    if (!on) {
+        m->h_playing = false;
+        m->h_pending = false;
+        m->h_active = false;
+    }
+    if (on && window != m->h_window) m->h_active = false;  // the interval under way was read with the other window
+    m->h_on = on;
+    m->h_window = window;
+}
+
+void meters_harmonics_reference(MeterBank* m, bool playing, const DemodRef* ref, uint64_t change_index,
+                                uint64_t quiet_frames) {
+    if (!m->h_on) return;
+    const DemodRef r = ref ? *ref : DemodRef{0, 0, 0, 0.0};
+    const uint64_t quiet = change_index + quiet_frames;
+    if (static_cast<int64_t>(quiet - m->h_quiet) > 0) m->h_quiet = quiet;
+    if (static_cast<int64_t>(change_index - m->next_index) <= 0) {
+        // The change has reached the frames fed already (or this is the first reference): it holds from now on, and
+        // the interval under way, read with the reference before, gives no reading.
+        m->h_ref = r;
+        m->h_playing = playing;
+        m->h_pending = false;
+        m->h_active = false;
+        return;
+    }
+    // A change still ahead of the input: the frames before it keep their reference. A second change before the first
+    // has arrived keeps the first's index; the frames between the two lie within the quiet span and give no reading.
+    if (!m->h_pending) m->h_switch = change_index;
+    m->h_pending = true;
+    m->h_next = r;
+    m->h_next_playing = playing;
+}
+
+const char* meters_harmonics_problem(int64_t on, int64_t tone, int64_t window, bool have_meters, bool meters_on,
+                                     int32_t* code) {
+    *code = 0;
+    if (!have_meters) {
+        *code = 1;
+        return "no meters";
+    }
+    if (on == 0) return nullptr;
+    if (tone < 0 || tone > 3) {  // the generator's tones 0 to 3 (gen_commands.h, kMaxTones)
+        *code = 3;
+        return "tone out of range (0 to 3)";
+    }
+    if (window != HARM_PERIODS && window != HARM_HANN) {
+        *code = 3;
+        return "window: 0 periods, 1 Hann";
+    }
+    if (!meters_on) {
+        *code = 1;
+        return "meters are off (code 80)";
+    }
+    return nullptr;
 }

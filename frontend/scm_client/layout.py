@@ -19,8 +19,8 @@ MAGIC_RESULTS = b"SCMRES01"
 LAYOUT_VERSION = 6  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 2
-RESULTS_VERSION = 2  # the results mapping (kResultsLayoutVersion)
-MAX_RESULT_SLOTS = 8
+RESULTS_VERSION = 3  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns
+MAX_RESULT_SLOTS = 9
 RESULTS_HEADER_BYTES = 4096
 RESULT_BUFFER_HEADER_BYTES = 256
 MAX_STREAMS = 8
@@ -148,7 +148,7 @@ RESULT_SLOT_INFO = _struct([
     ("max_channels", "<u4", 24), ("max_points", "<u4", 28), ("name", "S24", 32)], 64)
 RESULTS_HEADER = _struct([
     ("magic", "S8", 0), ("layout_version", "<u4", 8), ("slot_count", "<u4", 12), ("total_bytes", "<u8", 16),
-    ("engine_pid", "<u4", 24), ("slots", (RESULT_SLOT_INFO, (MAX_RESULT_SLOTS,)), 64)], 576)
+    ("engine_pid", "<u4", 24), ("slots", (RESULT_SLOT_INFO, (MAX_RESULT_SLOTS,)), 64)], 64 + 64 * MAX_RESULT_SLOTS)
 SLOT_PUBLISHED = 0  # in the slot's 64-byte control block
 RESULT_BUFFER = _struct([
     ("seq", "<u8", 0), ("number", "<u8", 8), ("kind", "<u4", 16), ("channels", "<u4", 20), ("points", "<u4", 24),
@@ -166,6 +166,18 @@ RESF_FILTERED = 1 << 7  # computed from the filtered input (interfaces.md, Secti
 CMD_FILTER_LOAD, CMD_FILTER_APPLY, CMD_FILTER_OFF = 90, 91, 92
 # The filter on each generator source (interfaces.md, Section 25.3): target the filter slot, 0 to 12.
 CMD_GEN_FILTER_LOAD, CMD_GEN_FILTER_TAPS, CMD_GEN_FILTER_APPLY, CMD_GEN_FILTER_OFF = 93, 94, 95, 96
+# The engine's harmonic demodulator (interfaces.md, Sections 26.2 and 26.6): code 97 and slot "harmonics" (slot 8,
+# kind 9, 64-bit values, HarmonicsResultInfo at byte 152 of the buffer header); code 82 and the meters' row of 48.
+CMD_HARMONICS_MEASURE = 97
+CMD_METERS_HARMONICS = 82
+RES_HARMONICS = 9
+HARMONICS_SLOT, HARMONICS_COLUMNS = 8, 25
+METER_COLUMNS = 48
+HARMONICS_INFO_OFFSET = 152
+HARMONICS_INFO = _struct([
+    ("request", "<u8", 0), ("first_index", "<u8", 8), ("frames", "<u8", 16), ("window", "<u4", 24), ("input", "<u4", 28),
+    ("reference", "<i4", 32), ("mask", "<u4", 36), ("harmonics", "<u4", 40), ("frequency", "<f8", 48),
+    ("delta", "<f8", 56)], 64)
 RES_FILTER = 7
 FILTER_COLUMNS = 89
 FC_FLAGS, FC_SECTIONS, FC_TAPS, FC_SIGMA, FC_START, FC_SETTLED, FC_GENERATION, FC_SETTLE_S, FC_PARALLEL, FC_SOS = \
@@ -221,7 +233,7 @@ CHECKED = {
     "BlockRecord": BLOCK_RECORD, "EngineDirectory": ENGINE_DIRECTORY, "CommandHeader": COMMAND_HEADER,
     "ClientSlot": CLIENT_SLOT, "CommandRecord": COMMAND_RECORD, "ResultsHeader": RESULTS_HEADER,
     "ResultSlotInfo": RESULT_SLOT_INFO, "ResultBuffer": RESULT_BUFFER, "DeviceListHeader": DEVICE_LIST_HEADER,
-    "DeviceRecord": DEVICE_RECORD, "PersistResultInfo": PERSIST_INFO,
+    "DeviceRecord": DEVICE_RECORD, "PersistResultInfo": PERSIST_INFO, "HarmonicsResultInfo": HARMONICS_INFO,
 }
 EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic words read through the helper library)
     ("StateRecord", "seq"): STATE_RECORD_SEQ, ("StateRecord", "fields"): STATE_RECORD_FIELDS,
@@ -239,4 +251,5 @@ SIZES = {"StateRecord": 5776, "RingCounts": 128, "ResultSlotControl": 64}
 CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VERSION,
              "command_version": COMMAND_VERSION, "max_streams": MAX_STREAMS, "sample_type_float32": SAMPLE_TYPE_FLOAT32,
              "results_version": RESULTS_VERSION, "max_result_slots": MAX_RESULT_SLOTS,
-             "results_header_bytes": RESULTS_HEADER_BYTES, "result_buffer_header_bytes": RESULT_BUFFER_HEADER_BYTES}
+             "results_header_bytes": RESULTS_HEADER_BYTES, "result_buffer_header_bytes": RESULT_BUFFER_HEADER_BYTES,
+             "meter_columns": METER_COLUMNS, "harmonics_slot": HARMONICS_SLOT, "harmonics_columns": HARMONICS_COLUMNS}

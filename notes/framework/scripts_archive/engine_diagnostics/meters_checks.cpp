@@ -1,17 +1,21 @@
-// Checks of the meter bank (engine/src/meters.h; notes/framework/interfaces.md, Section 19) on signals whose answers
-// are known. Each check prints its value, the reference, the error and the tolerance.
+// Checks of the meter bank (engine/src/meters.h; notes/framework/interfaces.md, Sections 19 and 26.6) on signals whose
+// answers are known. Each check prints its value, the reference, the error and the tolerance.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
 
 #include "meters.h"
+#include "nco.h"
 
 static int g_failures = 0;
+static int g_checks = 0;
 
 static void check(const char* what, double value, double reference, double tolerance) {
     const double err = std::fabs(value - reference);
     const bool ok = err <= tolerance;
+    ++g_checks;
     if (!ok) ++g_failures;
     std::printf("  %s %s: value %.6g, reference %.6g, error %.3g, tolerance %.3g\n", ok ? "ok  " : "FAIL", what, value,
                 reference, err, tolerance);
@@ -220,6 +224,165 @@ static void check_break_flag() {
     check("flags of the interval with the break: valid and break", m.row[MC_FLAGS], 3.0, 0.0);
 }
 
+// ---- harmonic readings (interfaces.md, Section 26.6) ----------------------------------------------------------------
+
+static double ref_radians(const DemodRef& r, uint64_t n) { return nco_radians(r.phase0 + (n - r.index0) * r.step); }
+
+// Two channels on input indices first .. first + n - 1, against the reference's phase phi: input 0 is
+// 0.5 sin(phi) + 0.005 sin(2 phi + 0.7) + 0.002 sin(3 phi - 1.1) + 0.001 sin(5 phi + 0.2) + 0.003 (no 4th harmonic),
+// input 1 is 0.1 sin(phi + 0.4). A second reference, if given, takes over from index `change` on.
+static std::vector<float> harmonic_signal(const DemodRef& ref, uint64_t first, uint64_t n, const DemodRef* after = nullptr,
+                                          uint64_t change = 0) {
+    std::vector<float> x(2 * n);
+    for (uint64_t i = 0; i < n; ++i) {
+        const uint64_t idx = first + i;
+        const double p = after && idx >= change ? ref_radians(*after, idx) : ref_radians(ref, idx);
+        x[2 * i] = static_cast<float>(0.5 * std::sin(p) + 0.005 * std::sin(2 * p + 0.7) + 0.002 * std::sin(3 * p - 1.1) +
+                                      0.001 * std::sin(5 * p + 0.2) + 0.003);
+        x[2 * i + 1] = static_cast<float>(0.1 * std::sin(p + 0.4));
+    }
+    return x;
+}
+
+// Feed two-channel frames from index first in blocks of 480 (an interval of 4800 frames completes at most once per
+// block) and keep the rows of every interval completed; after_break marks the first block.
+static std::vector<std::vector<float>> feed_rows(MeterBank* m, const std::vector<float>& x, uint64_t first,
+                                                 bool after_break = false) {
+    std::vector<std::vector<float>> rows;
+    const uint64_t n = x.size() / 2;
+    for (uint64_t i = 0; i < n; i += 480) {
+        const uint64_t len = std::min<uint64_t>(480, n - i);
+        if (meters_feed(m, x.data() + 2 * i, first + i, len, after_break && i == 0) > 0)
+            rows.emplace_back(m->row, m->row + 2 * kMeterColumns);
+    }
+    return rows;
+}
+
+static double degrees(double rad) { return rad * 180.0 / kPi; }
+
+static void check_harmonic_readings() {
+    std::printf("harmonic readings: known harmonics and phases on two inputs, both windows, intervals of 0.1 s\n");
+    const double fs = 48000.0;
+    const double thd = std::sqrt(0.005 * 0.005 + 0.002 * 0.002 + 0.001 * 0.001) / 0.5;
+    for (double f : {1000.0, 997.0}) {
+        for (HarmonicsWindow w : {HARM_PERIODS, HARM_HANN}) {
+            char label[96], name[200];
+            std::snprintf(label, sizeof label, "%.0f Hz, %s", f, w == HARM_HANN ? "Hann" : "whole periods");
+            MeterBank m;
+            meters_init(&m, fs, 2, 0.1);
+            meters_harmonics_set(&m, true, w);
+            const DemodRef ref = {123, 0x0123456789ABCDEFull, nco_step(f, fs), 0.0};
+            meters_harmonics_reference(&m, true, &ref, 0, 0);
+            const auto rows = feed_rows(&m, harmonic_signal(ref, 0, 48000), 0);
+            int readings = 0;
+            for (const auto& r : rows) readings += r[MC_H_FLAGS] == 3.0f;
+            std::snprintf(name, sizeof name, "%s: intervals with a reading, of 10", label);
+            check(name, readings, 10, 0);
+            const float* r0 = rows.back().data();
+            const float* r1 = r0 + kMeterColumns;
+            std::snprintf(name, sizeof name, "%s: flags (a reading, on)", label);
+            check(name, r0[MC_H_FLAGS], 3, 0);
+            std::snprintf(name, sizeof name, "%s: f (Hz)", label);
+            check(name, r0[MC_H_FREQ], f, 1e-3);
+            std::snprintf(name, sizeof name, "%s: input 0, fundamental, 20 log10 0.5 (dB)", label);
+            check(name, r0[MC_H_LEVEL], 20.0 * std::log10(0.5), 1e-4);
+            std::snprintf(name, sizeof name, "%s: input 0, phase (degrees)", label);
+            check(name, r0[MC_H_PHASE], 0.0, 1e-4);
+            std::snprintf(name, sizeof name, "%s: input 0, THD of harmonics 2, 3 and 5 (dB)", label);
+            check(name, r0[MC_H_THD], 20.0 * std::log10(thd), 1e-3);
+            std::snprintf(name, sizeof name, "%s: input 0, 2nd harmonic, 20 log10(0.005 / 0.5) (dBc)", label);
+            check(name, r0[MC_H2], -40.0, 1e-3);
+            std::snprintf(name, sizeof name, "%s: input 0, 3rd harmonic (dBc)", label);
+            check(name, r0[MC_H2 + 1], 20.0 * std::log10(0.002 / 0.5), 1e-3);
+            std::snprintf(name, sizeof name, "%s: input 0, 4th harmonic (absent) below -120 dBc (1 = yes)", label);
+            check(name, r0[MC_H2 + 2] < -120.0f, 1, 0);
+            std::snprintf(name, sizeof name, "%s: input 0, 5th harmonic (dBc)", label);
+            check(name, r0[MC_H2 + 3], 20.0 * std::log10(0.001 / 0.5), 1e-3);
+            // 4800 frames hold 100 periods of 1 kHz and 99.7 of 997 Hz.
+            std::snprintf(name, sizeof name, "%s: periods used", label);
+            check(name, r0[MC_H_PERIODS], w == HARM_HANN ? 0 : (f == 1000.0 ? 100 : 99), 0);
+            std::snprintf(name, sizeof name, "%s: input 1, fundamental, 20 log10 0.1 (dB)", label);
+            check(name, r1[MC_H_LEVEL], -20.0, 1e-4);
+            std::snprintf(name, sizeof name, "%s: input 1, phase, 0.4 rad (degrees)", label);
+            check(name, r1[MC_H_PHASE], degrees(0.4), 1e-4);
+        }
+    }
+
+    std::printf("harmonic readings: no reading across a change of the tone, a break, or while the tone is off\n");
+    {
+        // 1 kHz until input index 16900, then 1.5 kHz, phase-continuous; the change is announced while the meters have
+        // read 14400 frames, ahead of its frames, with a ramp of 480 frames.
+        MeterBank m;
+        meters_init(&m, fs, 2, 0.1);
+        meters_harmonics_set(&m, true, HARM_PERIODS);
+        const DemodRef ref1 = {0, 0, nco_step(1000.0, fs), 0.0};
+        const uint64_t change = 16900;
+        const DemodRef ref2 = {change, ref1.phase0 + change * ref1.step, nco_step(1500.0, fs), 0.0};
+        meters_harmonics_reference(&m, true, &ref1, 0, 0);
+        const std::vector<float> x = harmonic_signal(ref1, 0, 48000, &ref2, change);
+        auto rows = feed_rows(&m, std::vector<float>(x.begin(), x.begin() + 2 * 14400), 0);
+        meters_harmonics_reference(&m, true, &ref2, change, 480);
+        const auto more = feed_rows(&m, std::vector<float>(x.begin() + 2 * 14400, x.end()), 14400);
+        rows.insert(rows.end(), more.begin(), more.end());
+        check("interval 0.2 to 0.3 s, before the change: a reading (flags)", rows[2][MC_H_FLAGS], 3, 0);
+        check("interval 0.2 to 0.3 s: f (Hz)", rows[2][MC_H_FREQ], 1000.0, 1e-3);
+        check("interval 0.3 to 0.4 s, which holds the change at 0.352 s: no reading (flags: on only)",
+              rows[3][MC_H_FLAGS], 2, 0);
+        check("interval 0.3 to 0.4 s: frequency column empty", rows[3][MC_H_FREQ], 0, 0);
+        check("interval 0.4 to 0.5 s, after the change and its ramp: a reading (flags)", rows[4][MC_H_FLAGS], 3, 0);
+        check("interval 0.4 to 0.5 s: f (Hz)", rows[4][MC_H_FREQ], 1500.0, 1e-3);
+        check("interval 0.4 to 0.5 s: input 0, fundamental (dB)", rows[4][MC_H_LEVEL], 20.0 * std::log10(0.5), 1e-4);
+    }
+    {
+        // A change announced after its frames were read (late): the interval under way gives no reading; and a break.
+        MeterBank m;
+        meters_init(&m, fs, 2, 0.1);
+        meters_harmonics_set(&m, true, HARM_HANN);
+        const DemodRef ref = {0, 0, nco_step(1000.0, fs), 0.0};
+        meters_harmonics_reference(&m, true, &ref, 0, 0);
+        const std::vector<float> x = harmonic_signal(ref, 0, 48000);
+        auto rows = feed_rows(&m, std::vector<float>(x.begin(), x.begin() + 2 * 12000), 0);
+        meters_harmonics_reference(&m, true, &ref, 10000, 0);  // a change at 10000, announced at 12000
+        auto more = feed_rows(&m, std::vector<float>(x.begin() + 2 * 12000, x.begin() + 2 * 24000), 12000);
+        rows.insert(rows.end(), more.begin(), more.end());
+        more = feed_rows(&m, std::vector<float>(x.begin() + 2 * 24000, x.end()), 24000, true);  // after a break
+        rows.insert(rows.end(), more.begin(), more.end());
+        check("a change announced late: the interval under way (0.2 to 0.3 s) gives no reading (flags)",
+              rows[2][MC_H_FLAGS], 2, 0);
+        check("the interval after it gives a reading (flags)", rows[3][MC_H_FLAGS], 3, 0);
+        check("a break at 0.5 s: the interval that holds it gives no reading (flags)", rows[5][MC_H_FLAGS], 2, 0);
+        check("the interval after the break gives a reading (flags)", rows[6][MC_H_FLAGS], 3, 0);
+        // The tone stops: no reading, and no frame is read for it any more.
+        const uint64_t fed = m.h_fed;
+        meters_harmonics_reference(&m, false, nullptr, 0, 0);
+        more = feed_rows(&m, harmonic_signal(ref, 48000, 9600), 48000);
+        check("the tone stopped: no reading (flags: on only)", more.back()[MC_H_FLAGS], 2, 0);
+        check("the tone stopped: frames read for the harmonics since", static_cast<double>(m.h_fed - fed), 0, 0);
+        // Switched off: the columns are empty and nothing is read.
+        meters_harmonics_reference(&m, true, &ref, 0, 0);
+        meters_harmonics_set(&m, false, HARM_HANN);
+        more = feed_rows(&m, harmonic_signal(ref, 57600, 9600), 57600);
+        check("switched off: flags 0 (bit 1 clear)", more.back()[MC_H_FLAGS], 0, 0);
+        check("switched off: frames read for the harmonics since", static_cast<double>(m.h_fed - fed), 0, 0);
+    }
+    {
+        // Never switched on: columns 26 to 47 stay zero and nothing is read.
+        MeterBank m;
+        meters_init(&m, fs, 2, 0.1);
+        const DemodRef ref = {0, 0, nco_step(1000.0, fs), 0.0};
+        meters_harmonics_reference(&m, true, &ref, 0, 0);  // ignored while off
+        const auto rows = feed_rows(&m, harmonic_signal(ref, 0, 48000), 0);
+        double sum = 0.0;
+        for (const auto& r : rows)
+            for (uint32_t c = 0; c < 2; ++c)
+                for (uint32_t k = MC_H_FLAGS; k < kMeterColumns; ++k) sum += std::fabs(r[c * kMeterColumns + k]);
+        check("never on: columns 26 to 47 of every interval, sum of magnitudes", sum, 0, 0);
+        check("never on: frames read for the harmonics", static_cast<double>(m.h_fed), 0, 0);
+        check("the other columns still filled: rms of input 0 (FS)", rows.back()[MC_RMS],
+              std::sqrt(0.125 + (0.005 * 0.005 + 0.002 * 0.002 + 0.001 * 0.001) / 2.0 + 0.003 * 0.003), 1e-4);
+    }
+}
+
 int main() {
     check_weighting_filters();
     check_low_rates();
@@ -229,6 +392,8 @@ int main() {
     check_leq_and_holds();
     check_noise_weighting();
     check_break_flag();
+    check_harmonic_readings();
+    std::printf("%d checks, %d failed\n", g_checks, g_failures);
     if (g_failures == 0)
         std::printf("all checks passed\n");
     else

@@ -141,6 +141,11 @@ void live_lockin_snapshot(Live* L);  // publish the snapshot now (after a settin
 bool live_meters_init(Live* L, uint32_t meters_slot, double interval_s);
 void live_meters_set(Live* L, double interval_s);
 void live_meters_reset(Live* L);
+// The meters' harmonic readings (interfaces.md, Section 26.6; meters.h): on or off with a window, and the reference
+// tone's phase on the input's index each time it changes (meters_harmonics_reference).
+void live_meters_harmonics(Live* L, bool on, HarmonicsWindow window);
+void live_meters_harmonics_reference(Live* L, bool playing, const DemodRef* ref, uint64_t change_index,
+                                     uint64_t quiet_frames);
 
 // The scope's persistence (interfaces.md, Section 24): live_persist_init checks the slot (kind RES_PERSIST, room for
 // the largest picture of min(channels, kPersistMaxChannels) channels); live_set_persist then takes the settings
@@ -156,8 +161,9 @@ bool live_set_persist(Live* L, const PersistConfig* cfg, double rate_hz, double 
 // Read, process and publish; returns the number of results published.
 uint32_t live_poll(Live* L);
 
-// Results of a capture stream, including the completed FRA run, the input filter and the scope's persistence.
-constexpr uint32_t kLiveSlots = 8;
+// Results of a capture stream, including the completed FRA run, the input filter, the scope's persistence and the
+// harmonics of command 97 (slot 8, written by the command's handler, harmonics_command.h).
+constexpr uint32_t kLiveSlots = 9;
 constexpr uint32_t kLockinRows = kMaxDemods + kMaxPlls + kFastDemods + 1;  // and the fast ones, the controller
 constexpr uint32_t kLockinColumns = 16;
 inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t max_scope_points, uint32_t max_nfft,
@@ -171,4 +177,5 @@ inline void live_slot_requests(uint32_t stream_slot, uint32_t channels, uint32_t
     out[kFilterSlot] = {RES_FILTER, stream_slot, channels, 2 * kFilterColumns, "filter"};
     out[kPersistSlot] = {RES_PERSIST, stream_slot, channels < kPersistMaxChannels ? channels : kPersistMaxChannels,
                          kPersistMaxWidth * kPersistMaxHeight / 4, "persist"};
+    out[kHarmonicsSlot] = {RES_HARMONICS, stream_slot, channels, 2 * kHarmonicsColumns, "harmonics"};
 }

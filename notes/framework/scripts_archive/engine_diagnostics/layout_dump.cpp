@@ -9,6 +9,7 @@
 #include "device_list.h"
 #include "engine_dir.h"
 #include "events.h"
+#include "meters.h"
 #include "results_layout.h"
 #include "ring.h"
 #include "shm_layout.h"
@@ -136,12 +137,20 @@ int main() {
     F(PersistResultInfo, generation); F(PersistResultInfo, records); F(PersistResultInfo, skipped);
     F(PersistResultInfo, length); F(PersistResultInfo, fade); F(PersistResultInfo, tag); F(PersistResultInfo, dropped);
     end();
+    begin("HarmonicsResultInfo", sizeof(HarmonicsResultInfo));
+    F(HarmonicsResultInfo, request); F(HarmonicsResultInfo, first_index); F(HarmonicsResultInfo, frames);
+    F(HarmonicsResultInfo, window); F(HarmonicsResultInfo, input); F(HarmonicsResultInfo, reference);
+    F(HarmonicsResultInfo, mask); F(HarmonicsResultInfo, harmonics); F(HarmonicsResultInfo, frequency);
+    F(HarmonicsResultInfo, delta);
+    end();
     std::printf(",\n  \"constants\": {\"layout_version\": %u, \"directory_version\": %u, \"command_version\": %u, "
                 "\"max_streams\": %u, \"sample_type_float32\": %u, \"results_version\": %u, \"max_result_slots\": %u, "
-                "\"results_header_bytes\": %llu, \"result_buffer_header_bytes\": %llu}",
+                "\"results_header_bytes\": %llu, \"result_buffer_header_bytes\": %llu, \"meter_columns\": %u, "
+                "\"harmonics_slot\": %u, \"harmonics_columns\": %u}",
                 kLayoutVersion, kDirectoryLayoutVersion, kCommandLayoutVersion, kMaxStreams, kSampleTypeFloat32,
                 kResultsLayoutVersion, kMaxResultSlots, static_cast<unsigned long long>(kResultsHeaderBytes),
-                static_cast<unsigned long long>(kResultBufferHeaderBytes));
+                static_cast<unsigned long long>(kResultBufferHeaderBytes), kMeterColumns, kHarmonicsSlot,
+                kHarmonicsColumns);
     std::printf("\n}\n");
     return 0;
 }

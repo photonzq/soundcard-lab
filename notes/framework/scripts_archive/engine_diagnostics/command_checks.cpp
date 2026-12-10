@@ -1,6 +1,7 @@
 // Plain check runner for the command path (notes/framework/interfaces.md, Sections 4 to 6): the command ring with
-// several clients, abandoned records, the client table, and tone changes applied by the render thread. Each check
-// prints its value, reference, error and tolerance; the program returns 1 if any check fails.
+// several clients, abandoned records, the client table, tone changes applied by the render thread, and the harmonic
+// commands 97 and 82 (Section 26). Each check prints its value, reference, error and tolerance; the program returns 1
+// if any check fails.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -16,6 +17,12 @@
 #include "engine_dir.h"
 #include "gen_commands.h"
 #include "generator.h"
+#include "harmonics_command.h"
+#include "live.h"
+#include "meters.h"
+#include "nco.h"
+#include "results_layout.h"
+#include "shm_layout.h"
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -855,6 +862,245 @@ static void check_gen_filter_commands() {
     gf_bank_free(&b);
 }
 
+// ---- code 97, the harmonics of a range of input frames, and code 82 (interfaces.md, Sections 26.2 and 26.6) ----------
+
+static void check_harmonics_command() {
+    std::printf("code 97: the harmonics of a range of input frames, its slot and its refusals\n");
+    const uint32_t fs = 48000, C = 2;
+    const uint64_t capacity = uint64_t{1} << 16, largest = 480, records = 1024;
+    const StreamLayout L = stream_layout(capacity, C, records);
+    Block raw_mem = block_alloc(L.total_bytes), flt_mem = block_alloc(L.total_bytes);
+    StreamViews raw, flt;
+    check("capture stream laid out (1 = yes)",
+          stream_init(raw_mem.p, raw_mem.bytes, 1, fs, C, capacity, largest, records, &raw), 1, 0);
+    check("filtered stream laid out (1 = yes)",
+          stream_init(flt_mem.p, flt_mem.bytes, 1, fs, C, capacity, largest, records, &flt), 1, 0);
+    ResultSlotRequest req[kLiveSlots];
+    live_slot_requests(0, C, 1024, 1024, req);
+    Block res = block_alloc(results_layout_bytes(req, kLiveSlots));
+    check("results mapping of nine slots laid out (1 = yes)", results_init(res.p, res.bytes, req, kLiveSlots, 1), 1, 0);
+    const ResultsHeader* rh = static_cast<const ResultsHeader*>(res.p);
+    check("slots in the mapping", rh->slot_count, 9, 0);
+    check("slot 8: kind 9, harmonics", rh->slots[kHarmonicsSlot].kind, RES_HARMONICS, 0);
+    check("slot 8: max_channels, the stream's", rh->slots[kHarmonicsSlot].max_channels, C, 0);
+    check("slot 8: max_points, 25 64-bit values in 32-bit units", rh->slots[kHarmonicsSlot].max_points, 50, 0);
+    check("slot 8 starts where slot 7 ends, so that no other slot moved (offset)",
+          static_cast<double>(rh->slots[kHarmonicsSlot].offset),
+          static_cast<double>(rh->slots[kPersistSlot].offset + 64 + 2 * rh->slots[kPersistSlot].buffer_bytes), 0);
+
+    // Tone 0 at 1 kHz, 0.5 FS, rendered as the render thread renders it and recorded with Delta = 0: input 0 is the
+    // tone, input 1 is y = 0.25 x + 0.02 x^2, whose fundamental is 0.125 in phase with the tone and whose second
+    // harmonic is -0.0025 cos(2 phi) = 0.0025 sin(2 phi - pi / 2). 2 s are written; the ring keeps the last 1.37 s.
+    Generator g;
+    gen_init(&g, 1, fs);
+    GenCommandQueue* q = new GenCommandQueue;
+    gen_commands_init(q, 480);
+    GenCommand tone = {GC_TONE_SET, 0, 1, 0, 1000.0, 0.5};
+    gen_commands_post(q, &tone);
+    uint64_t n_out = 0;
+    std::vector<float> out;
+    render_blocks(q, &g, &n_out, 200, &out);
+    std::vector<float> frames(out.size() * C);
+    for (size_t i = 0; i < out.size(); ++i) {
+        const double x = out[i];
+        frames[C * i] = out[i];
+        frames[C * i + 1] = static_cast<float>(0.25 * x + 0.02 * x * x);
+    }
+    for (size_t i = 0; i < out.size(); i += 480) {
+        ring_write(&raw.ring, frames.data() + i * C, 480);
+        ring_write(&flt.ring, frames.data() + i * C, 480);
+    }
+    const uint64_t written = ring_write_count(&raw.ring);
+    HarmonicsSources s = {&raw, &flt, false, res.p, q, static_cast<double>(fs), 0.0};
+    uint64_t requests = 0;
+    const char* why = "";
+    CommandRecord r;  // one record, filled afresh for each request (its atomics make it not copyable)
+    auto request = [&](double f, double K, int64_t first, int64_t n, int64_t packed, int64_t ref,
+                       int32_t* code) -> CommandRecord& {
+        r.code = CMD_HARMONICS_MEASURE;
+        for (double& a : r.args) a = 0.0;
+        for (double& a : r.results) a = 0.0;
+        r.args[0] = f;
+        r.args[1] = K;
+        r.iargs[0] = first;
+        r.iargs[1] = n;
+        r.iargs[2] = packed;
+        r.iargs[3] = ref;
+        *code = harmonics_command(&s, &r, &requests, &why);
+        return r;
+    };
+    ResultBuffer hdr;
+    std::vector<float> raw_vals(2 * C * kHarmonicsColumns);
+    const double* v = reinterpret_cast<const double*>(raw_vals.data());
+    HarmonicsResultInfo info;
+    auto read_slot = [&]() {
+        const uint64_t num = results_read(res.p, kHarmonicsSlot, &hdr, raw_vals.data(), raw_vals.size());
+        std::memcpy(&info, reinterpret_cast<const uint8_t*>(&hdr) + 152, sizeof(info));
+        return num;
+    };
+    const int64_t first = 48000, n = 24000;
+    int32_t code = -1;
+
+    // Both inputs, whole periods, against tone 0.
+    request(1000.0, 0, first, n, 3, 0, &code);
+    check("inputs 0 and 1, whole periods, tone 0: accepted (result code)", code, 0, 0);
+    check("results[0], the request's number", r.results[0], 1, 0);
+    check("results[1], frames used (500 periods)", r.results[1], 24000, 0);
+    check("results[2], a_1 of input 0, the lowest in the mask (FS)", r.results[2], 0.5, 1e-6);
+    check("results[3], THD of input 0 (the generator's tone)", r.results[3], 0.0, 1e-6);
+    check("slot: result number", static_cast<double>(read_slot()), 1, 0);
+    check("slot: kind", hdr.kind, RES_HARMONICS, 0);
+    check("slot: channels, one row per input", hdr.channels, C, 0);
+    check("slot: points, 25 values per row", hdr.points, kHarmonicsColumns, 0);
+    check("slot: first_index", static_cast<double>(hdr.first_index), static_cast<double>(first), 0);
+    check("slot: end_index, after the frames used", static_cast<double>(hdr.end_index), first + 24000.0, 0);
+    check("slot: flags, none (raw input, no break)", hdr.flags, 0, 0);
+    check("slot: sample_rate (Hz)", hdr.sample_rate, fs, 0);
+    check("info: the request's number", static_cast<double>(info.request), 1, 0);
+    check("info: first input index", static_cast<double>(info.first_index), static_cast<double>(first), 0);
+    check("info: frame count of the request", static_cast<double>(info.frames), static_cast<double>(n), 0);
+    check("info: window (0 whole periods)", info.window, 0, 0);
+    check("info: input (0 raw)", info.input, 0, 0);
+    check("info: reference tone", info.reference, 0, 0);
+    check("info: mask", info.mask, 3, 0);
+    check("info: K (0 asked for: 10)", info.harmonics, 10, 0);
+    check("info: f (Hz)", info.frequency, 1000.0, 0);
+    check("row 0: column 0, a result of this request", v[HC_VALID], 1, 0);
+    check("row 0: f demodulated, the tone's own (Hz)", v[HC_FREQ], 1000.0, 1e-9);
+    check("row 0: frames used", v[HC_FRAMES], 24000, 0);
+    check("row 0: periods used", v[HC_PERIODS], 500, 0);
+    check("row 0: a_1 (FS)", v[HC_HARMONIC], 0.5, 1e-6);
+    check("row 0: theta_1 against the tone's phase (rad)", v[HC_HARMONIC + 1], 0.0, 1e-6);
+    const double* v1 = v + kHarmonicsColumns;
+    check("row 1: a_1, 0.25 x 0.5 (FS)", v1[HC_HARMONIC], 0.125, 1e-6);
+    check("row 1: theta_1 (rad)", v1[HC_HARMONIC + 1], 0.0, 1e-5);
+    check("row 1: a_2, 0.02 x 0.5^2 / 2 (FS)", v1[HC_HARMONIC + 2], 0.0025, 1e-7);
+    check("row 1: theta_2, -pi/2 against twice the tone's phase (rad)", v1[HC_HARMONIC + 3], -kPiD / 2.0, 1e-4);
+    check("row 1: THD, 0.0025 / 0.125", v1[HC_THD], 0.02, 1e-5);
+
+    // Input 1 alone, Hann, no reference: theta_1 is then the phase at the range's first frame.
+    request(1000.0, 0, first, n, 2 + 65536, -1, &code);
+    check("input 1, Hann, no reference: accepted (result code)", code, 0, 0);
+    check("results[0], the second request", r.results[0], 2, 0);
+    check("results[1], frames used (Hann: the range)", r.results[1], 24000, 0);
+    check("results[2], a_1 of input 1, the lowest in the mask (FS)", r.results[2], 0.125, 1e-6);
+    read_slot();
+    double row0 = 0.0;
+    for (uint32_t k = 0; k < kHarmonicsColumns; ++k) row0 += std::fabs(v[k]);
+    check("row 0, outside the mask: all zero (sum of magnitudes)", row0, 0, 0);
+    check("row 1: column 0", v1[HC_VALID], 1, 0);
+    check("row 1: periods used (Hann: 0)", v1[HC_PERIODS], 0, 0);
+    uint64_t g0 = 0, p0 = 0, st = 0;
+    gen_commands_tone_reference(q, 0, &g0, &p0, &st);
+    const double phase_first = nco_radians(p0 + (static_cast<uint64_t>(first) - g0) * st);
+    check("row 1: theta_1 without a reference, the tone's phase at the range's first frame (rad)",
+          std::remainder(v1[HC_HARMONIC + 1] - phase_first, 2.0 * kPiD), 0.0, 1e-5);
+    check("info: window (1 Hann), reference (-1 none), mask (2)", info.window * 100 + (info.reference + 1) * 10 + info.mask,
+          100 + 0 + 2, 0);
+
+    // The filtered input while a filter is set; K = 3.
+    s.filter_set = true;
+    request(1000.0, 3, first, n, 1 + 1048576, -1, &code);
+    s.filter_set = false;
+    check("input 0 of the filtered stream, K = 3: accepted (result code)", code, 0, 0);
+    read_slot();
+    check("slot: flags, RESF_FILTERED (bit 7)", hdr.flags, RESF_FILTERED, 0);
+    check("info: input (1 filtered), K (3)", info.input * 10 + info.harmonics, 13, 0);
+    check("row 0: a_4, above K (0)", v[HC_HARMONIC + 6], 0, 0);
+    check("row 0: a_3 read (FS, the tone's own, below 1e-6)", v[HC_HARMONIC + 4] < 1e-6, 1, 0);
+
+    // A gap in the range is a break; a range after it is not.
+    const BlockRecord gap = {static_cast<uint64_t>(first + 1000), 0, 0, 480, BLK_GAP};
+    blocks_append(&raw.blocks, &gap);
+    request(1000.0, 0, first, n, 1, 0, &code);
+    read_slot();
+    check("a gap in the range: flags, RESF_BREAK (bit 2)", hdr.flags, RESF_BREAK, 0);
+    request(1000.0, 0, first + 2000, n, 1, 0, &code);
+    read_slot();
+    check("a range after the gap: flags, none", hdr.flags, 0, 0);
+
+    // Refusals: result code 3 and the reason, and nothing published.
+    const uint64_t before = results_control(res.p, kHarmonicsSlot)->published.load();
+    struct Refusal {
+        const char* what;
+        double f, K;
+        int64_t first, n, packed, ref;
+        const char* reason;
+    };
+    const Refusal refusals[] = {
+        {"f 0", 0.0, 0, first, n, 1, -1, "f not in (0, 0.49 fs)"},
+        {"f 0.49 fs", 0.49 * fs, 0, first, n, 1, -1, "f not in (0, 0.49 fs)"},
+        {"95 frames at 1 kHz, 1.98 periods", 1000.0, 0, first, 95, 1, -1, "fewer than two periods"},
+        {"no frames", 1000.0, 0, first, 0, 1, -1, "fewer than two periods"},
+        {"an empty mask", 1000.0, 0, first, n, 65536, -1, "empty channel mask"},
+        {"input 2 of a stream of two", 1000.0, 0, first, n, 4, -1, "channel not in the input"},
+        {"window 2", 1000.0, 0, first, n, 1 + 2 * 65536, -1, "unknown window"},
+        {"input selector 2", 1000.0, 0, first, n, 1 + 2 * 1048576, -1, "unknown input"},
+        {"K 11", 1000.0, 11, first, n, 1, -1, "harmonics: 1 to 10, 0 for 10"},
+        {"K 2.5", 1000.0, 2.5, first, n, 1, -1, "harmonics: 1 to 10, 0 for 10"},
+        {"reference tone 4", 1000.0, 0, first, n, 1, 4, "reference tone: 0 to 3 or -1"},
+        {"reference tone 1, which does not play", 1000.0, 0, first, n, 1, 1, "reference tone does not play"},
+        {"f 1000.1 Hz against tone 0 at 1000 Hz", 1000.1, 0, first, n, 1, 0, "f is not the tone's frequency"},
+        {"a range not yet written", 1000.0, 0, static_cast<int64_t>(written) - 100, n, 1, -1, "frames not in the ring"},
+        {"a range overwritten", 1000.0, 0, 0, n, 1, -1, "frames not in the ring"},
+        {"a range longer than the ring", 1000.0, 0, 0, static_cast<int64_t>(capacity), 1, -1, "frames not in the ring"},
+        {"a negative first index", 1000.0, 0, -1, n, 1, -1, "frames not in the ring"},
+    };
+    for (const Refusal& x : refusals) {
+        request(x.f, x.K, x.first, x.n, x.packed, x.ref, &code);
+        char name[200];
+        std::snprintf(name, sizeof name, "refused, %s: result code 3, \"%s\" (1 = yes)", x.what, x.reason);
+        check(name, code == 3 && said(why, x.reason), 1, 0);
+    }
+    s.filtered = nullptr;
+    request(1000.0, 0, first, n, 1 + 1048576, -1, &code);
+    check("refused, the filtered input without a filter stream: \"no filtered input stream\" (1 = yes)",
+          code == 3 && said(why, "no filtered input stream"), 1, 0);
+    s.filtered = &flt;
+    s.fs_out = 44100.0;
+    request(1000.0, 0, first, n, 1, 0, &code);
+    check("refused, tone 0 played at 44.1 kHz: \"output and input rates differ\" (1 = yes)",
+          code == 3 && said(why, "output and input rates differ"), 1, 0);
+    s.fs_out = fs;
+    s.raw = nullptr;
+    request(1000.0, 0, first, n, 1, -1, &code);
+    check("refused, no capture stream: result code 1 (1 = yes)", code == 1 && said(why, "no input stream"), 1, 0);
+    s.raw = &raw;
+    // The tone retuned after the range: its reference no longer holds there.
+    tone.freq_hz = 1500.0;
+    gen_commands_post(q, &tone);
+    render_blocks(q, &g, &n_out, 1, &out);
+    request(1500.0, 0, first, n, 1, 0, &code);
+    check("refused, tone 0 retuned after the range: \"tone changed in or after range\" (1 = yes)",
+          code == 3 && said(why, "tone changed in or after range"), 1, 0);
+    check("refusals publish nothing (results published since)",
+          static_cast<double>(results_control(res.p, kHarmonicsSlot)->published.load() - before), 0, 0);
+    check("refusals take no request number", static_cast<double>(requests), 5, 0);
+
+    gen_free(&g);
+    gen_commands_free(q);
+    delete q;
+    block_free(&raw_mem);
+    block_free(&flt_mem);
+    block_free(&res);
+
+    std::printf("code 82: the meters' harmonic readings, its refusals\n");
+    int32_t c82 = -1;
+    check("no meters: refused with result code 1, \"no meters\" (1 = yes)",
+          said(meters_harmonics_problem(1, 0, 0, false, false, &c82), "no meters") && c82 == 1, 1, 0);
+    check("tone 4: refused with result code 3 (1 = yes)",
+          said(meters_harmonics_problem(1, 4, 0, true, true, &c82), "tone out of range (0 to 3)") && c82 == 3, 1, 0);
+    check("tone -1: refused with result code 3 (1 = yes)",
+          said(meters_harmonics_problem(1, -1, 0, true, true, &c82), "tone out of range (0 to 3)") && c82 == 3, 1, 0);
+    check("window 2: refused with result code 3 (1 = yes)",
+          said(meters_harmonics_problem(1, 0, 2, true, true, &c82), "window: 0 periods, 1 Hann") && c82 == 3, 1, 0);
+    check("on while the meters are off (code 80): refused with result code 1 (1 = yes)",
+          said(meters_harmonics_problem(1, 0, 0, true, false, &c82), "meters are off (code 80)") && c82 == 1, 1, 0);
+    check("on, tone 3, Hann: accepted (1 = yes)", meters_harmonics_problem(1, 3, 1, true, true, &c82) == nullptr, 1, 0);
+    check("off while the meters are off: accepted (1 = yes)",
+          meters_harmonics_problem(0, 9, 9, true, false, &c82) == nullptr, 1, 0);
+}
+
 int main() {
     std::printf("checks of the command path\n");
     check_layout();
@@ -866,6 +1112,7 @@ int main() {
     check_no_ramp();
     check_coherence();
     check_gen_filter_commands();
+    check_harmonics_command();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

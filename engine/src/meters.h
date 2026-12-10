@@ -13,15 +13,22 @@
 // A filter lies within 0.7 dB of the analytic curve up to 12.5 kHz, 3.0 dB low at 16 kHz and 11.8 dB low at 20 kHz;
 // at 96 kHz within 0.2 dB up to 12.5 kHz and 1.4 dB low at 20 kHz (meters_checks in the engine diagnostics).
 //
+// Harmonic readings (interfaces.md, Section 26.6), only while switched on: each channel of each update interval is read
+// at k f, k = 1 to 10 below 0.49 fs, against a generator tone's phase, by the engine's harmonic demodulator
+// (harmonics.h) frame by frame, with whole periods from the interval's first frame or a Hann window over the interval.
+// While they are off, or while the tone does not play, nothing is computed for them.
+//
 // One thread feeds and reads a bank (the engine's processing thread in live.cpp); nothing is allocated after init.
 #pragma once
 
 #include <cstdint>
 
+#include "demod.h"
+#include "harmonics.h"
 #include "sample.h"
 
 constexpr uint32_t kMeterMaxChannels = 16;
-constexpr uint32_t kMeterColumns = 32;
+constexpr uint32_t kMeterColumns = 48;  // 32 before layout version 3 added the harmonic readings
 
 enum MeterWeighting : uint32_t { MW_Z = 0, MW_A = 1, MW_C = 2 };
 
@@ -53,6 +60,14 @@ enum MeterColumn : uint32_t {
     MC_MIN_HOLD = 23,
     MC_LEQ_SECONDS = 24,  // time integrated since the reset
     MC_INTERVAL_S = 25,   // length of the interval just published
+    // the harmonic readings of the interval (Section 26.6); 27 to 35 are 0 when bit 0 of column 26 is clear
+    MC_H_FLAGS = 26,      // 1: a reading of this interval; 2: the harmonic readings are on
+    MC_H_FREQ = 27,       // the tone's frequency f (Hz)
+    MC_H_LEVEL = 28,      // the fundamental, read coherently (dB re a full-scale sine)
+    MC_H_PHASE = 29,      // the fundamental's phase against the tone (degrees, -180 to 180)
+    MC_H_THD = 30,        // THD from harmonics 2 to 10 below 0.49 fs (dB)
+    MC_H2 = 31,           // harmonics 2 to 5 at 31 to 34 (dBc); kMeterNoLevel for one not read (at or above 0.49 fs)
+    MC_H_PERIODS = 35,    // periods used (0 for Hann)
 };
 constexpr float kMeterNoLevel = -999.0f;  // a level of no signal at all
 
@@ -87,6 +102,24 @@ struct MeterBank {
     uint64_t completed;        // intervals completed since init
     MeterChannel ch[kMeterMaxChannels];
     float row[kMeterMaxChannels * kMeterColumns];  // the last completed interval
+    // the harmonic readings (meters_harmonics_set, meters_harmonics_reference)
+    bool h_on;
+    HarmonicsWindow h_window;
+    bool h_playing;            // the reference tone plays, and h_ref holds its phase on the input's index
+    DemodRef h_ref;
+    bool h_pending;            // a change of the tone takes over at input index h_switch
+    bool h_next_playing;
+    DemodRef h_next;
+    uint64_t h_switch;
+    uint64_t h_quiet;          // an interval that starts before this index holds a change or its ramp: no reading
+    bool h_active;             // the current interval is being read
+    uint32_t h_harmonics;      // K of the current interval
+    uint64_t h_frames;         // frames the window of the current interval reads, from its first frame
+    uint64_t h_periods;        // whole periods in them (0 for Hann)
+    uint64_t h_used;           // frames read so far in the current interval
+    uint64_t h_fed;            // frames read since init, all intervals together (a check that off costs nothing)
+    HarmonicsFit h_fit;
+    double h_sums[kMeterMaxChannels][kHarmonicsBasis];
 };
 
 // fs in Hz; channels at most kMeterMaxChannels; interval_s the update interval (at least 1 ms).
@@ -99,6 +132,26 @@ void meters_reset(MeterBank* m);
 // after_break marks a piece that follows a break in the data. Returns the number of intervals completed; the last
 // completed interval's values are in m->row.
 uint32_t meters_feed(MeterBank* m, const sample_t* x, uint64_t first_index, uint64_t frames, bool after_break);
+
+// The harmonic readings on or off, with their window. Switching them on starts without a reference tone (no reading
+// until meters_harmonics_reference gives one); switching them off forgets it; a new window takes effect at the next
+// interval. An interval gives no reading (column 26 bit 0 clear) while the tone does not play, when it holds a change
+// of the tone (a new frequency, level, start or stop, and the ramp after it) or a break in the data, or when it holds
+// fewer than two periods of the tone.
+void meters_harmonics_set(MeterBank* m, bool on, HarmonicsWindow window);
+// The reference tone's phase on the input's index (harmonics_tone_reference), given whenever the tone changes, the
+// offset Delta changes, or the readings are switched on: playing false while the tone does not play (ref may then be
+// null). change_index is the input index of the change and quiet_frames the ramp after it during which the tone is
+// still changing. A change at or before the frames already fed holds at once; a later one takes over at its index, the
+// frames before it keeping the reference they had. Ignored while the readings are off.
+void meters_harmonics_reference(MeterBank* m, bool playing, const DemodRef* ref, uint64_t change_index,
+                                uint64_t quiet_frames);
+// Command 82's checks (interfaces.md, Section 26.6): null if the request (iargs[0] on, iargs[1] the tone, iargs[2] the
+// window) is accepted, else the reason (at most 31 characters) with *code 1 (no meters, or the meters are off when
+// switching on) or 3 (a tone outside 0 to 3 or an unknown window when switching on). Switching off is always accepted
+// while the meters exist.
+const char* meters_harmonics_problem(int64_t on, int64_t tone, int64_t window, bool have_meters, bool meters_on,
+                                     int32_t* code);
 
 // The magnitude of the digital weighting filter w at frequency f (Hz) for the sample rate fs, 1 at 1 kHz; for checks.
 double meters_weighting_gain(double fs, MeterWeighting w, double f);

@@ -20,13 +20,14 @@
 #include <cstring>
 
 constexpr char kMagicResults[8] = {'S', 'C', 'M', 'R', 'E', 'S', '0', '1'};
-constexpr uint32_t kResultsLayoutVersion = 2;
-constexpr uint32_t kMaxResultSlots = 8;
+// Version 3 added slot 8 (harmonics) after the others, so that no other slot moved, and widened the meters' rows.
+constexpr uint32_t kResultsLayoutVersion = 3;
+constexpr uint32_t kMaxResultSlots = 9;
 constexpr uint64_t kResultsHeaderBytes = 4096;
 constexpr uint64_t kResultBufferHeaderBytes = 256;
 
 enum ResultKind : uint32_t { RES_NONE = 0, RES_SCOPE = 1, RES_SPECTRUM = 2, RES_RESPONSE = 3, RES_LOCKIN = 4,
-                             RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8 };
+                             RES_IMPULSE = 5, RES_METERS = 6, RES_FILTER = 7, RES_PERSIST = 8, RES_HARMONICS = 9 };
 constexpr uint32_t kFraMaxPoints = 128;
 constexpr uint32_t kFraRows = 10;  // f, H1 dB, H1 deg, H2 dB, H2 deg, coh, THD dBc, H2 dBc, H3 dBc, H4 dBc
 constexpr uint32_t kFraResultSlot = 3;
@@ -43,6 +44,20 @@ constexpr uint32_t kFilterSlot = 6;
 // channel. PersistResultInfo sits at byte 152 of its buffer header; x0 and dx give the time of the first column's left
 // edge from the trigger and the time of one column, and trace_frames the span of the traces.
 constexpr uint32_t kPersistSlot = 7;
+// RES_HARMONICS (slot 8): the harmonics of a range of input frames that command 97 asked for (harmonics.h,
+// harmonics_command.h; interfaces.md, Section 26.2). Like RES_LOCKIN, its values are 64-bit floats, one row of
+// kHarmonicsColumns per input channel of the stream, the slot's max_points counting 32-bit units.
+// HarmonicsResultInfo sits at byte 152 of its buffer header; first_index and end_index give the range used.
+constexpr uint32_t kHarmonicsSlot = 8;
+constexpr uint32_t kHarmonicsColumns = 25;
+enum HarmonicsColumn : uint32_t {
+    HC_VALID = 0,      // 1 if the row holds a result of this request, else 0 (and the whole row 0)
+    HC_FREQ = 1,       // f (Hz), the frequency demodulated
+    HC_FRAMES = 2,     // frames used
+    HC_PERIODS = 3,    // periods used (0 for Hann)
+    HC_THD = 4,        // THD (ratio)
+    HC_HARMONIC = 5,   // a_k (FS peak) at 5 + 2 (k - 1) and theta_k (rad) at 6 + 2 (k - 1), k = 1 to 10
+};
 constexpr uint32_t kImpulseMaxFrames = 524288;
 
 // RES_RESPONSE metadata at byte 152 of ResultBuffer, followed by the usual float32 rows.
@@ -78,6 +93,22 @@ struct PersistResultInfo {
     uint64_t dropped;        // triggers the scope accepted but lost because its queue was full
 };
 static_assert(sizeof(PersistResultInfo) == 64);
+
+// RES_HARMONICS metadata at byte 152 of ResultBuffer: what the request asked for.
+struct HarmonicsResultInfo {
+    uint64_t request;      // the request's number (results[0] of command 97), counted from 1 since the engine started
+    uint64_t first_index;  // the first input index of the request (iargs[0])
+    uint64_t frames;       // the frame count of the request (iargs[1])
+    uint32_t window;       // HarmonicsWindow: 0 whole periods, 1 Hann
+    uint32_t input;        // 0 the raw input, 1 the filtered input
+    int32_t reference;     // the reference tone, 0 to 3, or -1 for none
+    uint32_t mask;         // the channels of the request (bit c: input c)
+    uint32_t harmonics;    // K of the request, 1 to 10 (harmonics above 0.49 fs are not read, whatever K is)
+    uint32_t reserved;
+    double frequency;      // f of the request (Hz)
+    double delta;          // the offset Delta (frames) the tone's phase was taken with; 0 without a reference
+};
+static_assert(sizeof(HarmonicsResultInfo) == 64);
 // A RES_LOCKIN result's values are 64-bit floats: `points` counts them per row, and the slot's max_points counts
 // 32-bit units (two per value). Bytes 160 to 223 of its buffer header hold the lock-in stream's mapping name.
 
@@ -253,7 +284,9 @@ inline uint64_t results_read(void* base, uint32_t slot, ResultBuffer* hdr, float
         ResultBuffer* b = results_buffer(base, slot, static_cast<uint32_t>((p - 1) % 2));
         const uint64_t s1 = b->seq.load(std::memory_order_acquire);
         std::memcpy(reinterpret_cast<uint8_t*>(hdr) + 8, reinterpret_cast<uint8_t*>(b) + 8, kResultBufferHeaderBytes - 8);
-        uint64_t nv = static_cast<uint64_t>(hdr->channels) * hdr->points * (hdr->kind == RES_LOCKIN ? 2u : 1u);
+        // 32-bit units: the lock-in's, the input filter's and the harmonics' values are 64-bit floats, two units each
+        const bool wide = hdr->kind == RES_LOCKIN || hdr->kind == RES_FILTER || hdr->kind == RES_HARMONICS;
+        uint64_t nv = static_cast<uint64_t>(hdr->channels) * hdr->points * (wide ? 2u : 1u);
         if (nv > max_values) nv = max_values;
         std::memcpy(values, results_values(b), static_cast<size_t>(nv) * sizeof(float));
         std::atomic_thread_fence(std::memory_order_acquire);

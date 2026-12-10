@@ -55,6 +55,8 @@ add_library(engine_core STATIC
     src/generator.cpp
     src/output.cpp
     src/demod.cpp
+    src/harmonics.cpp
+    src/harmonics_command.cpp
     src/xcorr.cpp
     src/xspectrum.cpp
     src/trigger.cpp

@@ -484,6 +484,15 @@ void live_meters_reset(Live* L) {
     if (L->meters.fs > 0.0) meters_reset(&L->meters);
 }
 
+void live_meters_harmonics(Live* L, bool on, HarmonicsWindow window) {
+    if (L->meters.fs > 0.0) meters_harmonics_set(&L->meters, on, window);
+}
+
+void live_meters_harmonics_reference(Live* L, bool playing, const DemodRef* ref, uint64_t change_index,
+                                     uint64_t quiet_frames) {
+    if (L->meters.fs > 0.0) meters_harmonics_reference(&L->meters, playing, ref, change_index, quiet_frames);
+}
+
 // Count one trace into the persistence picture: its frames from the ring (each channel's, up to the picture's), or
 // nothing when they overlap the trace counted before (no copy is made then), were overwritten or contain a break.
 static void persist_trace(Live* L, const ScopeTrace& t) {

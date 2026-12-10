@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "fra.h"
+#include "harmonics.h"
 #include "xcorr.h"
 
 namespace {
@@ -166,9 +167,17 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             return;
         }
         const float* y = captured.data() + info.response_channel;
-        const uint32_t max_h = s.freq[k] > 0.0 ? static_cast<uint32_t>(std::floor((0.49 * run.rate) / s.freq[k])) : 1u;
-        const uint32_t n_harm = std::clamp(max_h, 1u, 5u);
+        // Harmonics 2 to 10, those below 0.49 fs (the shared demodulator, harmonics.h, decides which): THD counts all
+        // of them, and rows 7 to 9 keep harmonics 2 to 4, missing where a harmonic was not read.
+        const uint32_t n_harm = kHarmonicsMax;
         const auto to_dbc = [](double r) { return 20.0 * std::log10(std::max(r, 1e-10)); };
+        const auto keep_harmonics = [&](const SteppedPoint& p) {
+            if (p.harmonics < 2) return;
+            thd_dbc[k] = to_dbc(p.thd);
+            h2_dbc[k] = to_dbc(p.harmonic[0]);
+            if (p.harmonics >= 3) h3_dbc[k] = to_dbc(p.harmonic[1]);
+            if (p.harmonics >= 4) h4_dbc[k] = to_dbc(p.harmonic[2]);
+        };
         if (info.reference_channel >= 0) {
             SteppedPair point;
             valid[k] = fra_stepped_pair(captured.data() + alignment_channel, y, in_ch, s.dwell, s.step[k], &point);
@@ -177,13 +186,9 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
                 h2[k] = point.h2;
                 coherence[k] = point.coherence;
                 SteppedPoint dist;
-                if (n_harm >= 2 && fra_stepped_point(nullptr, 0, y, in_ch, 0, s.dwell, 0, 0, s.step[k], amplitude,
-                                                     0, s.dwell, n_harm, &dist) && dist.y_amplitude > 1e-6) {
-                    thd_dbc[k] = to_dbc(dist.thd);
-                    h2_dbc[k] = to_dbc(dist.harmonic[0]);
-                    if (n_harm >= 3) h3_dbc[k] = to_dbc(dist.harmonic[1]);
-                    if (n_harm >= 4) h4_dbc[k] = to_dbc(dist.harmonic[2]);
-                }
+                if (fra_stepped_point(nullptr, 0, y, in_ch, 0, s.dwell, 0, 0, s.step[k], amplitude, 0, s.dwell, n_harm,
+                                      &dist) && dist.y_amplitude > 1e-6)
+                    keep_harmonics(dist);
             }
         } else {
             SteppedPoint point;
@@ -193,12 +198,7 @@ void run_steps(FraRun& run, const StepPlan& plan, const GenCommandQueue& queue,
             if (valid[k]) {
                 h1[k] = std::complex<double>(point.h_re, point.h_im) *
                         std::polar(1.0, 2.0 * kPi * s.freq[k] * residual / run.rate);
-                if (n_harm >= 2) {
-                    thd_dbc[k] = to_dbc(point.thd);
-                    h2_dbc[k] = to_dbc(point.harmonic[0]);
-                    if (n_harm >= 3) h3_dbc[k] = to_dbc(point.harmonic[1]);
-                    if (n_harm >= 4) h4_dbc[k] = to_dbc(point.harmonic[2]);
-                }
+                keep_harmonics(point);
             }
         }
         run.end = window + s.dwell;

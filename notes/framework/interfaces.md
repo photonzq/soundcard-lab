@@ -1120,17 +1120,17 @@ The diagnostic `layout_dump.cpp` should print them for clients in other language
 | Offset | Field | Type | Content |
 |---|---|---|---|
 | 0 | `magic` | 8 bytes | `SCMRES01`, written last, so a reader that sees it sees a complete header |
-| 8 | `layout_version` | 32-bit unsigned | 2 (version 2 added the fields from offset 128 of the result buffer) |
+| 8 | `layout_version` | 32-bit unsigned | 3 (version 2 added the fields from offset 128 of the result buffer; version 3 added slot 8, `harmonics`, after the others, and widened the meters' rows from 32 to 48 values, Sections 26.2 and 26.6) |
 | 12 | `slot_count` | 32-bit unsigned | Result slots in use |
 | 16 | `total_bytes` | 64-bit unsigned | Size of the mapping |
 | 24 | `engine_pid` | 32-bit unsigned | Process ID of the engine |
-| 64 | `slots` | 8 × 64 bytes | The slot directory below |
+| 64 | `slots` | 9 × 64 bytes | The slot directory below |
 
 **Slot directory entry**, 64 bytes:
 
 | Offset | Field | Type | Content |
 |---|---|---|---|
-| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters, 7 input filter (Section 20.3), 8 the scope's persistence (Section 24.4) |
+| 0 | `kind` | 32-bit unsigned | 1 scope, 2 spectrum, 3 frequency response, 4 lock-in snapshot, 5 impulse response, 6 meters, 7 input filter (Section 20.3), 8 the scope's persistence (Section 24.4), 9 harmonics (Section 26.2) |
 | 4 | `stream_slot` | 32-bit unsigned | The capture stream slot the results come from |
 | 8 | `offset` | 64-bit unsigned | Offset of the slot's control block from the start of the mapping |
 | 16 | `buffer_bytes` | 64-bit unsigned | Bytes of one buffer: 256 plus 4 × `max_channels` × `max_points`, rounded up to 64 |
@@ -2366,7 +2366,8 @@ the interval that holds it; the filters and the averages run on across it.
 ### 19.2 The meters slot
 
 The results mapping (Section 10) has a sixth slot, `meters` (slot 5), of kind 6, with `max_channels` equal to the
-stream's channels and `max_points` 32. A result holds one row of 32 float32 values per channel: `points` is 32,
+stream's channels and `max_points` 48 (32 before layout version 3). A result holds one row of 48 float32 values per
+channel: `points` is 48,
 `first_index` and `end_index` are the capture indices of the interval, `sample_rate` is the stream's rate and `dx` the
 interval asked for, in seconds. The engine publishes one result at the end of each interval while the meters are on.
 
@@ -2380,7 +2381,8 @@ interval asked for, in seconds. The engine publishes one result at the end of ea
 | 21 to 23 | Peak hold, maximum hold, minimum hold since the reset (FS) |
 | 24 | Time integrated since the reset (s) |
 | 25 | Length of this interval (s) |
-| 26 to 31 | Zero, room for later columns; from layout version 3, the harmonic readings of Section 26.6 in columns 26 to 35 of 48 |
+| 26 to 35 | The harmonic readings of Section 26.6 (from layout version 3; zero while they are off) |
+| 36 to 47 | Zero, room for later columns |
 
 The symbols follow IEC 61672-1: $L$, then the frequency weighting (A, C or Z), then the time weighting (F for Fast,
 S for Slow), with "eq" for the equivalent level and "max" for the largest. `frontend/scm_client/meters.py` decodes a
@@ -3343,10 +3345,12 @@ One engine function (`engine/src/harmonics.h`, `harmonics.cpp`), taken out of th
 ($K \le 10$, and only harmonics below $0.49 f_s$), and returns for each $k$ the peak amplitude $a_k$ (FS) and the phase
 $\theta_k$ (rad), and THD $= \sqrt{\sum_{k \ge 2} a_k^2} / a_1$. Two windows:
 
-- **Whole periods** (the default): a plain mean over the largest whole number $m$ of periods of $f$ that the range
-  holds, $\mathrm{round}(m f_s / f)$ frames from the range's start. Its noise bandwidth is 1 bin of the frames used
-  (plan, Eq. 113). Where $f_s/f$ is not a whole number the frame count rounds, and the leakage of the fundamental onto
-  a harmonic stays below the error $1/(2 \cdot \mathrm{frames})$ of that rounding; the check states it.
+- **Whole periods** (the default): over the largest whole number $m$ of periods of $f$ that the range holds,
+  $\mathrm{round}(m f_s / f)$ frames from the range's start, one least-squares fit of a constant and of the cosine and
+  sine of $k\varphi$ for $k = 1$ to $K$. Where $f_s/f$ is a whole number this equals a plain mean per harmonic
+  exactly; where it is not, the fit removes the fundamental's and the constant's leakage onto the harmonics, which in
+  a plain mean would reach about $a_1/\mathrm{frames}$ (the two images at $(k \mp 1) f$ together). Its noise bandwidth
+  is 1 bin of the frames used (plan, Eq. 113).
 - **Hann**: a Hann window over the whole range, noise bandwidth 1.5 bins, as the stepped sine has used.
 
 The phase reference is either a generator tone, whose 64-bit phase holds at output index $n_\mathrm{in} - \Delta$
@@ -3380,6 +3384,55 @@ mask holds zeros and has column 0 zero. Each row:
 `HarmonicsResultInfo` sits at byte 152 of the buffer header: the request's number (64-bit), the first input index,
 the frame count of the request, the window, the input (raw or filtered) and the reference tone ($-1$ for none).
 `first_index` and `end_index` give the range used.
+
+**As built (engine).** The demodulator of Section 26.1 is `harmonics_measure` in `engine/src/harmonics.h`, which reads
+every channel of a mask in one pass; `harmonics_plan` decides $K$ and the window's frames, and the meters (Section 26.6)
+add the same sums frame by frame (`HarmonicsFit`). It fits a constant and $\cos k\varphi$, $\sin k\varphi$ for
+$k = 1$ to $K$ together, by weighted least squares in double, with weights 1 over the whole periods or Hann over the
+range ($w_i = 0.5 - 0.5\cos(2\pi i/n)$, as `demod_add`'s), and gives $a_k = \sqrt{C_k^2 + S_k^2}$ and
+$\theta_k = \operatorname{atan2}(C_k, S_k)$, so that the range holds $a_k \sin(k\varphi + \theta_k)$. Where $f_s/f$ is a
+whole number the basis is orthogonal over the frames used and the fit is exactly the plain mean of
+$2x\,e^{-ik\varphi}$ (the check finds them $1.8 \times 10^{-17}$ FS apart at 1 kHz). Where it is not, a plain mean
+leaks the fundamental onto harmonic $k$ through two images, at $(k-1)f$ and $(k+1)f$, each up to about
+$a_1/(2\,\mathrm{frames})$, so the plain mean's leakage reaches about $a_1/\mathrm{frames}$, twice the figure above: at
+1007.07 Hz, where 503 periods span 23974.5003 frames and the count rounds by half a frame, a plain mean read the absent
+fourth harmonic at $1.76 \times 10^{-5}$ FS against $a_1/(2\,\mathrm{frames}) = 1.04 \times 10^{-5}$ FS. The joint fit
+removes the leakage of the fundamental and of a DC offset altogether ($7.3 \times 10^{-12}$ FS there) at the same noise
+bandwidth: the check measured floors of $-97.77$ dBc with whole periods and $-96.06$ dBc with Hann against $-97.78$ and
+$-96.02$ dBc expected (plan, Eq. 113). A range holds $m$ periods when $n f/f_s$ lies within $10^{-9}$ of $m$ (the
+64-bit step's rounding). THD is 0 when $K = 1$ or $a_1 = 0$.
+
+With a reference tone the engine demodulates at the tone's own 64-bit step, with its phase taken as the lock-in takes it,
+$P(n) = P_0 + s\,(n - \lfloor\Delta\rfloor - n_0) - \mathrm{round}(s\,\{\Delta\})$ for the tone's published phase $P_0$ at
+output index $n_0$, step $s$ and $\Delta$ as code 35 last set it (0 before), and column 1 holds that frequency,
+$s f_s/2^{64}$; without one, the step is $\mathrm{round}(2^{64} f/f_s)$ and the phase 0 at the range's first frame.
+`iargs[2]` holds the mask in bits 0 to 15 (inputs 0 to 15), the window in bits 16 to 19 and the input from bit 20 on.
+The request's number counts accepted requests from 1 since the engine started; a refusal takes none and publishes
+nothing. The engine checks, in this order, with `result_code` 1: "no input stream" (no capture stream or no results
+mapping), "no harmonics slot"; then with `result_code` 3: "unknown input" (`iargs[2]` negative), "empty channel mask",
+"channel not in the input", "unknown window", "unknown input" (the input field above 1), "no filtered input stream",
+"harmonics: 1 to 10, 0 for 10" (`args[1]` not a whole number from 0 to 10), "reference tone: 0 to 3 or -1",
+"f not in (0, 0.49 fs)", "fewer than two periods" (also `iargs[1]` below 1), "frames not in the ring" for a negative
+first index; for a reference tone "reference tone does not play" (also without an output), "output and input rates
+differ", "f is not the tone's frequency" (more than $10^{-6} f$ apart) and "tone changed in or after range" (the tone's
+latest change, at input index $n_0 + \lfloor\Delta\rfloor$, lies after the range's first frame, so its reference does
+not hold over the range); then "frames not in the ring" (longer than the ring less one packet, not yet written, or
+overwritten before or during the copy) and "out of memory". A result's `flags` has bit 2 when the block records show a
+gap, a silent packet, a discontinuity, a new session or a filter change after the first frame within the frames used
+(or the records of the range were overwritten), and bit 7 for the filtered input while a filter is set on some channel;
+`sample_rate` is the stream's, `x0` and `dx` are 0. `HarmonicsResultInfo` is 64 bytes: `request` (64-bit, offset 0),
+`first_index` (64-bit, 8), `frames` (64-bit, 16), `window` (32-bit, 24), `input` (32-bit, 28), `reference` (signed
+32-bit, 32), and three more than the list above: `mask` (32-bit, 36), `harmonics`, the request's $K$ (32-bit, 40), and
+after 4 reserved bytes `frequency`, the request's $f$ (64-bit float, 48), and `delta`, the $\Delta$ the tone's phase was
+taken with, 0 without a reference (64-bit float, 56). `layout_dump` prints it, with the constants `meter_columns`,
+`harmonics_slot` and `harmonics_columns`, and `layout.py` mirrors it (`HARMONICS_INFO`). The C++ reader `results_read`
+counts kind 9's values as 64-bit, as the lock-in's; so must every reader. The command runs on the engine's main loop,
+which copies the range from the ring (all $n$ frames of every channel) and fits it there; an accepted request is not
+logged, a refusal is, with its arguments. The stepped sine's response ($H_1$, $H_2$, the coherence) is computed as
+before; `fra_stepped_point` takes its harmonics from `harmonics_measure` with the Hann window over the measuring window
+and the point's reference, and `SteppedPoint.harmonics` holds $K$; rows 6 to 9 stay missing where harmonic 2, 3 or 4
+is not read. The engine's checks (Section 26.5): `dsp_checks`, the harmonic demodulator, its noise floor and the
+stepped sine's rows; `command_checks`, code 97 and code 82; `meters_checks`, the harmonic readings.
 
 ### 26.3 The sweeper in the gateway
 
@@ -3489,6 +3542,26 @@ change as the ninth results slot (layout version 3). The new columns:
 | 31 to 34 | Harmonics 2 to 5 (dBc) |
 | 35 | Periods used (0 for Hann) |
 | 36 to 47 | Zero, room for later columns |
+
+**As built (engine).** `meters_harmonics_set`, `meters_harmonics_reference` and `meters_harmonics_problem` in
+`engine/src/meters.h`; the meters add the sums of Section 26.2's fit frame by frame in `meters_feed`. Code 82 takes any
+nonzero `iargs[0]` as on and refuses with `result_code` 1 "no meters" (no live meters), 3 "tone out of range (0 to 3)",
+3 "window: 0 periods, 1 Hann" and 1 "meters are off (code 80)"; the last three only when switching on, so that
+switching off is accepted whenever the meters exist. The reply is "harmonics on" or "harmonics off". The engine keeps
+the setting, like the interval, across a reopen of the input. Before each poll the engine's main loop compares the
+reference tone's published phase (its index, phase and step) and $\Delta$ with those it gave the meters; on any change
+(a new frequency or level, any tone setting, a start, or a new $\Delta$) it gives them the new reference with the
+change's input index $n_0 + \lfloor\Delta\rfloor$ and the generator's ramp (`--ramp-ms`) as the span after it during
+which the tone still changes, and on a stop it tells them at once. The frames before a change keep the old reference;
+an interval that holds a change, or starts before the change plus the ramp, gives no reading, and a change the meters
+learn of only after reading its frames voids the interval under way. An interval also gives no reading when a break in
+the data falls into it or when it holds fewer than two periods. A tone played at another sample rate than the input's
+counts as not playing. Without a reading, columns 27 to 35 are 0; with one, a level or harmonic of zero amplitude, THD
+of zero, and a harmonic not read (at or above $0.49 f_s$) read $-999$, as a level of no signal does in Section 19.2;
+the phase lies in $(-180, 180]$ degrees. The readings come from the meters' input, the filtered stream when the input
+filter's stream exists (Section 20), not the raw one the lock-in reads. While they are on and the interval is being
+read, each frame costs one cosine and one sine, 231 multiply-adds for the sums all channels share and 21 per channel;
+while they are off, or the tone does not play, nothing (`meters_checks` counts the frames read).
 
 **The gateway and the page.** The Meters page gets a Harmonics setting: on or off (off by default), the reference
 tone (tone 1 by default) and the window (whole periods by default), kept with the meters' other settings. The gateway

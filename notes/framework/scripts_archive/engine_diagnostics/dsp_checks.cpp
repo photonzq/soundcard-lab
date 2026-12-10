@@ -1,8 +1,10 @@
 // Checks of the engine's signal generation and processing: the generator's sources, the spectrum's averaging and
-// cross-spectra, the scope trigger and its persistence picture, and the frequency-response methods. Each check prints its value, the reference,
-// the error and the tolerance, as in core_checks.cpp. No audio device is needed.
+// cross-spectra, the scope trigger and its persistence picture, the frequency-response methods and the harmonic
+// demodulator. Each check prints its value, the reference, the error and the tolerance, as in core_checks.cpp. No audio
+// device is needed.
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +16,7 @@
 #include "gen_commands.h"
 #include "gen_filter.h"
 #include "generator.h"
+#include "harmonics.h"
 #include "lockin.h"
 #include "nco.h"
 #include "fra.h"
@@ -942,6 +945,205 @@ static void check_fra() {
           std::abs(std::complex<double>(single.h_re, single.h_im) - quadrature), 0, 1e-5);
     check("stepped sine at Nyquist: paired quadratures unresolved",
           fra_stepped_pair(ys.data(), ys.data(), 1, near_frames, uint64_t{1} << 63, &pair), 0, 0);
+}
+
+// ---- the engine's harmonic demodulator (harmonics.h; interfaces.md, Section 26) ------------------------------------
+
+static uint64_t g_noise_state = 0x9E3779B97F4A7C15ull;
+static double noise_uniform() {  // xorshift64*, (0, 1)
+    g_noise_state ^= g_noise_state >> 12;
+    g_noise_state ^= g_noise_state << 25;
+    g_noise_state ^= g_noise_state >> 27;
+    return (static_cast<double>((g_noise_state * 2685821657736338717ull) >> 11) + 0.5) * (1.0 / 9007199254740992.0);
+}
+static double noise_gaussian() {  // Box-Muller
+    return std::sqrt(-2.0 * std::log(noise_uniform())) * std::cos(2.0 * kPiD * noise_uniform());
+}
+static double ref_radians(const DemodRef& r, uint64_t n) {
+    return nco_radians(r.phase0 + (n - r.index0) * r.step) + r.extra_rad;
+}
+static double wrap_pi(double x) { return std::remainder(x, 2.0 * kPiD); }
+
+static void check_harmonics() {
+    std::printf("the harmonic demodulator on a block with known harmonics, both windows, with and without a whole number "
+                "of frames per period\n");
+    // Harmonics 1 to 10 of known amplitudes and phases (4, 6 and 8 absent) and a constant, on 0.5 s at 48 kHz, read
+    // against a reference whose phase origin lies 1234 frames before the range.
+    const uint64_t n = 24000, first = 1000000;
+    const double a[10] = {0.5, 1e-3, 3e-4, 0.0, 1e-4, 0.0, 5e-5, 0.0, 2e-5, 1e-5};
+    double th[10];
+    for (int k = 0; k < 10; ++k) th[k] = wrap_pi(0.7 * (k + 1) - 1.0);
+    const double dc = 2e-3;
+    double ss = 0.0;
+    for (int k = 1; k < 10; ++k) ss += a[k] * a[k];
+    const double thd_true = std::sqrt(ss) / a[0];
+    // 1000 Hz: 48 frames per period, 500 periods in the range. 1007.07 Hz: 47.66 frames per period, 503 whole periods
+    // span 23974.5003 frames, so the window's frame count rounds by half a frame, the most it can.
+    for (double f : {1000.0, 1007.07}) {
+        const DemodRef ref = {first - 1234, 0x0123456789ABCDEFull, nco_step(f, kFs), 0.0};
+        std::vector<float> x(n);
+        double peak = 0.0;
+        for (uint64_t i = 0; i < n; ++i) {
+            const double phi = ref_radians(ref, first + i);
+            double v = dc;
+            for (int k = 0; k < 10; ++k) v += a[k] * std::sin((k + 1) * phi + th[k]);
+            x[i] = static_cast<float>(v);
+            peak = std::fmax(peak, std::fabs(v));
+        }
+        // The input is float32: each sample is rounded by at most 2^-24 of the peak, and a fitted coefficient (a weighted
+        // mean of 2 x b with |b| <= 1, nearly orthogonal basis) moves by at most about twice that per quadrature.
+        const double tol = 4.0 * peak / 16777216.0;
+        for (HarmonicsWindow w : {HARM_PERIODS, HARM_HANN}) {
+            char label[160], name[256];
+            std::snprintf(label, sizeof label, "%.2f Hz (%.4f frames per period), %s", f, kFs / f,
+                          w == HARM_HANN ? "Hann" : "whole periods");
+            HarmonicsResult r;
+            const char* why = harmonics_measure(x.data(), 1, 1u, first, n, &ref, 0, w, &r);
+            std::snprintf(name, sizeof name, "%s: read (1 = yes)", label);
+            check(name, why == nullptr, 1, 0);
+            if (why) continue;
+            // Whole periods: 500 periods of 48 frames; 503 periods of 47.66 frames, 23974.5003 rounded to 23975.
+            const uint64_t periods = w == HARM_HANN ? 0 : (f == 1000.0 ? 500 : 503);
+            const uint64_t frames = w == HARM_HANN ? n : (f == 1000.0 ? 24000 : 23975);
+            std::snprintf(name, sizeof name, "%s: frames used", label);
+            check(name, static_cast<double>(r.frames), static_cast<double>(frames), 0);
+            std::snprintf(name, sizeof name, "%s: periods used", label);
+            check(name, static_cast<double>(r.periods), static_cast<double>(periods), 0);
+            std::snprintf(name, sizeof name, "%s: harmonics read (all 10 lie below 0.49 fs)", label);
+            check(name, r.harmonics, 10, 0);
+            double worst_a = 0.0, worst_p = 0.0;
+            for (int k = 0; k < 10; ++k) {
+                worst_a = std::fmax(worst_a, std::fabs(r.amplitude[k] - a[k]));
+                if (a[k] > 0.0) worst_p = std::fmax(worst_p, a[k] * std::fabs(wrap_pi(r.phase[k] - th[k])));
+            }
+            std::snprintf(name, sizeof name, "%s: largest |a_k error| over k = 1 to 10 (FS; tolerance 4 x 2^-24 x peak)",
+                          label);
+            check(name, worst_a, 0.0, tol);
+            std::snprintf(name, sizeof name, "%s: largest a_k |theta_k error| over the harmonics present (FS)", label);
+            check(name, worst_p, 0.0, tol);
+            std::snprintf(name, sizeof name, "%s: THD (ratio; tolerance 4 x the amplitudes' over a_1)", label);
+            check(name, r.thd, thd_true, 4.0 * tol / a[0]);
+            std::snprintf(name, sizeof name, "%s: the constant (FS)", label);
+            check(name, r.dc, dc, tol);
+            if (w != HARM_PERIODS) continue;
+            // The plain mean of 2 x exp(-i k phi) over the same frames: what the fit reduces to when fs / f is whole.
+            std::complex<double> s2(0.0, 0.0), s4(0.0, 0.0);
+            for (uint64_t i = 0; i < r.frames; ++i) {
+                const double phi = ref_radians(ref, first + i);
+                s2 += static_cast<double>(x[i]) * std::polar(1.0, -2.0 * phi);
+                s4 += static_cast<double>(x[i]) * std::polar(1.0, -4.0 * phi);
+            }
+            const double plain2 = 2.0 * std::abs(s2) / static_cast<double>(r.frames);
+            const double plain4 = 2.0 * std::abs(s4) / static_cast<double>(r.frames);
+            if (f == 1000.0) {
+                check("1000.00 Hz, whole periods: the fit equals the plain mean (2nd harmonic, FS)", r.amplitude[1],
+                      plain2, 1e-12);
+            } else {
+                // The frame count rounds by up to half a frame: the leakage of the fundamental onto a harmonic stays
+                // below a_1 / (2 frames), the contract's bound; the fit removes it altogether.
+                check("1007.07 Hz, whole periods: the absent 4th harmonic, against a_1 / (2 frames) (FS)",
+                      r.amplitude[3], 0.0, a[0] / (2.0 * static_cast<double>(r.frames)));
+                std::printf("  (a plain mean over the same %llu frames reads the absent 4th harmonic at %.3g FS and the "
+                            "2nd at an error of %.3g FS; a_1 / (2 frames) = %.3g FS)\n",
+                            static_cast<unsigned long long>(r.frames), plain4, std::fabs(plain2 - a[1]),
+                            a[0] / (2.0 * static_cast<double>(r.frames)));
+            }
+        }
+    }
+
+    // Refusals of the plan.
+    const DemodRef r1k = {0, 0, nco_step(1000.0, kFs), 0.0};
+    std::vector<float> z(96, 0.0f);
+    HarmonicsResult rr;
+    check("95 frames at 1 kHz (1.98 periods): refused",
+          harmonics_measure(z.data(), 1, 1u, 0, 95, &r1k, 0, HARM_PERIODS, &rr) != nullptr, 1, 0);
+    check("96 frames at 1 kHz (2 periods): read",
+          harmonics_measure(z.data(), 1, 1u, 0, 96, &r1k, 0, HARM_PERIODS, &rr) == nullptr, 1, 0);
+    const DemodRef high = {0, 0, nco_step(0.49 * kFs, kFs), 0.0};
+    std::vector<float> zz(4800, 0.0f);
+    check("f at 0.49 fs: refused", harmonics_measure(zz.data(), 1, 1u, 0, 4800, &high, 0, HARM_HANN, &rr) != nullptr, 1,
+          0);
+    const DemodRef k3 = {0, 0, nco_step(7000.0, kFs), 0.0};
+    harmonics_measure(zz.data(), 1, 1u, 0, 4800, &k3, 0, HARM_HANN, &rr);
+    check("7 kHz: harmonics below 0.49 fs (3 x 7 kHz < 23.52 kHz < 4 x 7 kHz)", rr.harmonics, 3, 0);
+    check("7 kHz, K = 2 asked for: harmonics read",
+          harmonics_measure(zz.data(), 1, 1u, 0, 4800, &k3, 2, HARM_HANN, &rr) == nullptr ? rr.harmonics : 0, 2, 0);
+
+    std::printf("its noise floor on white noise against plan Eq. (113): 200 blocks of 0.5 s at 48 kHz, a tone of 0.1 FS "
+                "and noise of 1e-4 FS rms, harmonics 2 to 10 (absent)\n");
+    // Without a harmonic, each reading a_k^2 is the noise in the reading's bandwidth B: E[a_k^2] = 4 sigma^2 B / N for N
+    // frames used (a sine of peak a has power a^2 / 2 in one bin of fs / N, white noise of variance sigma^2 has
+    // 2 sigma^2 / N there). B is 1 bin for whole periods and 1.5 for Hann (plan, Eq. 113). Each a_k^2 is the sum of two
+    // squared Gaussian quadratures, so its standard deviation equals its mean, and the mean of M = 200 x 9 readings
+    // lies within 4 / sqrt(M) of the expectation unless a 4-sigma event occurs.
+    const uint32_t blocks = 200;
+    const double sigma = 1e-4, tone = 0.1;
+    struct Case {
+        double f;
+        HarmonicsWindow w;
+        double bins;
+    };
+    const Case cases[] = {{1000.0, HARM_PERIODS, 1.0}, {1000.0, HARM_HANN, 1.5}, {1007.07, HARM_PERIODS, 1.0}};
+    for (const Case& c : cases) {
+        const DemodRef ref = {0, 0, nco_step(c.f, kFs), 0.0};
+        std::vector<float> x(n);
+        double sum = 0.0;
+        uint64_t used = 0;
+        uint32_t count = 0;
+        for (uint32_t b = 0; b < blocks; ++b) {
+            for (uint64_t i = 0; i < n; ++i)
+                x[i] = static_cast<float>(tone * std::sin(ref_radians(ref, i)) + sigma * noise_gaussian());
+            HarmonicsResult r;
+            if (harmonics_measure(x.data(), 1, 1u, 0, n, &ref, 0, c.w, &r)) continue;
+            used = r.frames;
+            for (int k = 1; k < 10; ++k, ++count) sum += r.amplitude[k] * r.amplitude[k];
+        }
+        const double mean = sum / count, expect = 4.0 * sigma * sigma * c.bins / static_cast<double>(used);
+        char name[256];
+        std::snprintf(name, sizeof name,
+                      "%.2f Hz, %s: mean a_k^2 over 4 sigma^2 B / N, B = %.1f bin (%u readings, spread allowed "
+                      "4 / sqrt(%u))", c.f, c.w == HARM_HANN ? "Hann" : "whole periods", c.bins, count, count);
+        check(name, mean / expect, 1.0, 4.0 / std::sqrt(static_cast<double>(count)));
+        std::printf("  (floor %.2f dBc measured, %.2f dBc expected)\n", 10.0 * std::log10(mean / (tone * tone)),
+                    10.0 * std::log10(expect / (tone * tone)));
+    }
+
+    std::printf("the stepped sine's distortion rows against the shared demodulator\n");
+    // A square-like wave: odd harmonics 1/k to the 9th and a 2nd of 0.01, 0.2 s at 1 kHz, as fra_run reads a step.
+    const uint64_t m = 9600, sstep = nco_step(1000.0, kFs);
+    std::vector<float> y(m);
+    for (uint64_t i = 0; i < m; ++i) {
+        const double phi = nco_radians(i * sstep);
+        double v = 0.01 * std::sin(2.0 * phi);
+        for (int k = 1; k <= 9; k += 2) v += 0.4 / k * std::sin(k * phi);
+        y[i] = static_cast<float>(v);
+    }
+    SteppedPoint sp;
+    fra_stepped_point(nullptr, 0, y.data(), 1, 0, m, 0, 0, sstep, 0.5, 0, m, kHarmonicsMax, &sp);
+    const DemodRef sref = {0, 0, sstep, 0.0};
+    HarmonicsResult hr;
+    harmonics_measure(y.data(), 1, 1u, 0, m, &sref, 0, HARM_HANN, &hr);
+    check("stepped sine at 1 kHz: harmonics read", sp.harmonics, 10, 0);
+    check("row 6, THD (dBc), against the shared function's", 20.0 * std::log10(sp.thd), 20.0 * std::log10(hr.thd),
+          1e-12);
+    for (uint32_t k = 2; k <= 4; ++k) {
+        char name[128];
+        std::snprintf(name, sizeof name, "row %u, harmonic %u (dBc), against the shared function's", 5 + k, k);
+        check(name, 20.0 * std::log10(sp.harmonic[k - 2]), 20.0 * std::log10(hr.amplitude[k - 1] / hr.amplitude[0]),
+              1e-12);
+    }
+    double s9 = 0.01 * 0.01, s5 = 0.01 * 0.01;
+    for (int k = 3; k <= 9; k += 2) {
+        s9 += (0.4 / k) * (0.4 / k);
+        if (k <= 5) s5 += (0.4 / k) * (0.4 / k);
+    }
+    check("stepped sine: THD counts harmonics 2 to 10 (the 7th and 9th included)", sp.thd, std::sqrt(s9) / 0.4, 1e-5);
+    std::printf("  (THD %.3f dB to the 10th harmonic, %.3f dB if it stopped at the 5th as before)\n",
+                20.0 * std::log10(std::sqrt(s9) / 0.4), 20.0 * std::log10(std::sqrt(s5) / 0.4));
+    fra_stepped_point(nullptr, 0, y.data(), 1, 0, m, 0, 0, nco_step(10000.0, kFs), 0.5, 0, m, kHarmonicsMax, &sp);
+    check("stepped sine at 10 kHz: harmonics read (2 x 10 kHz < 0.49 fs < 3 x 10 kHz)", sp.harmonics, 2, 0);
+    fra_stepped_point(nullptr, 0, y.data(), 1, 0, m, 0, 0, nco_step(12000.0, kFs), 0.5, 0, m, kHarmonicsMax, &sp);
+    check("stepped sine at 12 kHz: no harmonic below 0.49 fs, THD 0", sp.harmonics + sp.thd, 1, 0);
 }
 
 // ---- precision of the generator, and the high-dynamic-range window -------------------------------------------------
@@ -2972,6 +3174,7 @@ int main() {
     check_trigger();
     check_persistence();
     check_fra();
+    check_harmonics();
     check_precision();
     check_spectrum_requests();
     check_lockin();

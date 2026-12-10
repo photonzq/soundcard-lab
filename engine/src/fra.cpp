@@ -7,6 +7,7 @@
 
 #include "demod.h"
 #include "fft.h"
+#include "harmonics.h"
 #include "nco.h"
 
 static const double kPi = 3.14159265358979323846;
@@ -98,7 +99,7 @@ bool fra_stepped_point(const float* x, uint32_t x_stride, const float* y, uint32
                        uint64_t n, uint64_t ref_index0, uint64_t ref_phase0, uint64_t ref_step, double ref_amplitude,
                        uint64_t win_start, uint64_t win_len, uint32_t n_harm, SteppedPoint* out) {
     std::memset(out, 0, sizeof(*out));
-    if (n_harm > 9) n_harm = 9;
+    if (n_harm > kHarmonicsMax) n_harm = kHarmonicsMax;
     Demod d;
     DemodRef ref = {ref_index0, ref_phase0, ref_step, 0.0};
     double ay, py, ax = ref_amplitude, px = 0.0;
@@ -115,17 +116,22 @@ bool fra_stepped_point(const float* x, uint32_t x_stride, const float* y, uint32
     out->h_re = g * std::cos(dp);
     out->h_im = g * std::sin(dp);
     out->y_amplitude = ay;
-    double ss = 0.0;
-    for (uint32_t k = 2; k <= n_harm; ++k) {
-        DemodRef rk = {ref_index0, ref_phase0 * k, ref_step * k, 0.0};  // the k-th harmonic of the reference phase
-        double ak, pk;
-        demod_reset(&d);
-        demod_add(&d, y, y_stride, first, n, &rk, win_start, win_len);
-        demod_result(&d, &ak, &pk);
-        out->harmonic[k - 2] = ak / ay;
-        ss += (ak / ay) * (ak / ay);
+    out->harmonics = 1;
+    // The harmonics come from the engine's one harmonic demodulator (harmonics.h), with this point's reference and the
+    // Hann window over the measuring window, so that the stepped sine, the sweeper and the meters count them alike. The
+    // response above keeps its own fit at the fundamental. A frequency whose second harmonic is not below 0.49 fs, or a
+    // window of fewer than two periods, has no harmonics.
+    const uint64_t a = first > win_start ? first : win_start;
+    const uint64_t e = first + n < win_start + win_len ? first + n : win_start + win_len;
+    if (n_harm >= 2 && e > a) {
+        HarmonicsResult hr;
+        if (!harmonics_measure(y + (a - first) * y_stride, y_stride, 1u, a, e - a, &ref, n_harm, HARM_HANN, &hr) &&
+            hr.amplitude[0] > 0.0) {
+            out->harmonics = hr.harmonics;
+            for (uint32_t k = 2; k <= hr.harmonics; ++k) out->harmonic[k - 2] = hr.amplitude[k - 1] / hr.amplitude[0];
+            out->thd = hr.thd;
+        }
     }
-    out->thd = std::sqrt(ss);
     return true;
 }
 

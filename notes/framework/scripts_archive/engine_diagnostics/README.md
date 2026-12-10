@@ -10,9 +10,9 @@ cmake --build --preset msvc-release --target diagnostics
 | Target | Purpose |
 |---|---|
 | `core_checks` | Checks ring buffers, ingest, generator and engine utilities with synthetic signals |
-| `command_checks` | Checks the command protocol and render-time generator changes |
-| `dsp_checks` | Checks spectrum, triggering, frequency response and lock-in calculations |
-| `meters_checks` | Checks the meter bank: weighting filters, levels, time weighting, Leq, holds and breaks |
+| `command_checks` | Checks the command protocol and render-time generator changes, and the harmonic commands 97 (its slot and refusals) and 82 (its refusals) |
+| `dsp_checks` | Checks spectrum, triggering, frequency response, lock-in calculations and the harmonic demodulator (known harmonics, its noise floor, the stepped sine's rows) |
+| `meters_checks` | Checks the meter bank: weighting filters, levels, time weighting, Leq, holds and breaks, and the harmonic readings |
 | `pass_checks` | Checks the pass-through and the control outputs: a software loopback in memory (the offset, the exact copy, gaps, breaks, a late capture, a latency set or refused, a drifting clock), the hand-over of the input, the control values |
 | `capture_records_probe.py` | Starts the engine in a mode (default exclusive, event-driven, 10 ms) and prints the input's first block records with the position advance and the elapsed time from record to record: how the time rule saw them. Python; nothing is played |
 | `filter_feed_tool` | Runs the engine's ingest with its input filter on packets from a script and an input file, and writes the filtered ring and its block records, for `input_filter_check.py` |

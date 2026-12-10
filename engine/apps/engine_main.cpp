@@ -30,6 +30,8 @@
 #include "engine_host.h"
 #include "fra_run.h"
 #include "gen_commands.h"
+#include "harmonics.h"
+#include "harmonics_command.h"
 #include "live.h"
 #include "passthrough.h"
 #include "wasapi_devices.h"
@@ -111,6 +113,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_RESUME: return "RESUME";
     case CMD_METERS_SET: return "METERS_SET";
     case CMD_METERS_RESET: return "METERS_RESET";
+    case CMD_METERS_HARMONICS: return "METERS_HARMONICS";
     case CMD_FILTER_LOAD: return "FILTER_LOAD";
     case CMD_FILTER_APPLY: return "FILTER_APPLY";
     case CMD_FILTER_OFF: return "FILTER_OFF";
@@ -118,6 +121,7 @@ static const char* command_code_name(uint32_t code) {
     case CMD_GEN_FILTER_TAPS: return "GEN_FILTER_TAPS";
     case CMD_GEN_FILTER_APPLY: return "GEN_FILTER_APPLY";
     case CMD_GEN_FILTER_OFF: return "GEN_FILTER_OFF";
+    case CMD_HARMONICS_MEASURE: return "HARMONICS_MEASURE";
     case CMD_SHUTDOWN: return "SHUTDOWN";
     default: return "UNKNOWN";
     }
@@ -678,6 +682,17 @@ int main(int argc, char** argv) {
     LockinKeep lockin_keep[kMaxDemods] = {};
     uint32_t lockin_means_keep = 2;  // the bank's means before each output (command 50's args[5]), kept across a reopen
     double meters_interval = 0.1;  // the meters' update interval, kept across a reopen of the input (Section 19)
+    // The meters' harmonic readings as code 82 left them (Section 26.6), set again after a reopen of the input, and the
+    // reference tone's phase last handed to them, which the main loop compares with the tone's published one.
+    struct MetersHarmonicsKeep {
+        bool on = false;
+        uint32_t tone = 0;
+        HarmonicsWindow window = HARM_PERIODS;
+        bool sent = false;  // a reference has been handed to the meters since they were switched on or set up
+        bool playing = false;
+        uint64_t index0 = 0, phase0 = 0, step = 0;
+        double delta = 0.0;
+    } mh;
     // The scope's persistence as the last PERSIST_SET left it, set again after a reopen of the input (Section 24).
     PersistConfig persist_keep = {};
     for (uint32_t c = 0; c < kPersistMaxChannels; ++c) {
@@ -810,6 +825,9 @@ int main(int argc, char** argv) {
         }
         if (!live_meters_init(&live, kMetersSlot, meters_interval))  // the meters (Section 19)
             std::printf("meters could not be set up\n");
+        else if (mh.on)  // their harmonic readings as they were; the main loop hands them the tone's phase again
+            live_meters_harmonics(&live, true, mh.window);
+        mh.sent = false;
         if (!live_persist_init(&live, kPersistSlot))  // the scope's persistence (Section 24)
             std::printf("scope persistence could not be set up\n");
         else if ((persist_keep.flags & PERSIST_ON) && !live_set_persist(&live, &persist_keep, persist_rate, persist_tag))
@@ -885,6 +903,31 @@ int main(int argc, char** argv) {
     for (int& t : tone_owner) t = -1;
     for (int& s : source_owner) s = -1;
     double delta = 0.0;  // n_in = n_out + delta (command 35)
+    uint64_t harmonics_requests = 0;  // code 97's requests accepted so far: each result carries its number
+    // The meters' harmonic readings follow their reference tone (Section 26.6): whenever the tone's published phase
+    // reference changes (a new frequency or level, a start or a stop), or Delta changes, the meters get the new one,
+    // and the interval that holds the change, with the tone's ramp after it, gives no reading. A tone played at
+    // another rate than the input's counts as not playing, since its step would not be its frequency on the input.
+    auto meters_harmonics_follow = [&]() {
+        if (!live_ready || !mh.on || live.meters.fs <= 0.0) return;
+        uint64_t g0 = 0, p0 = 0, st = 0;
+        const bool playing = queue != nullptr && std::fabs(fs_out - fs_in) < 0.5 &&
+                             gen_commands_tone_reference(queue, mh.tone, &g0, &p0, &st) && st != 0;
+        if (mh.sent && playing == mh.playing && delta == mh.delta &&
+            (!playing || (g0 == mh.index0 && p0 == mh.phase0 && st == mh.step)))
+            return;
+        uint64_t change = 0;
+        const DemodRef ref = harmonics_tone_reference(g0, p0, st, delta, &change);
+        // A stop holds at once (change index 0); a change of the tone, or of Delta, from the input frame of the tone's
+        // latest change on, which the meters apply at once if they have read past it already.
+        live_meters_harmonics_reference(&live, playing, &ref, playing ? change : 0, queue ? queue->ramp_frames : 0);
+        mh.sent = true;
+        mh.playing = playing;
+        mh.index0 = g0;
+        mh.phase0 = p0;
+        mh.step = st;
+        mh.delta = delta;
+    };
     // The pass-through's settings (command 44): margin 2 ms, the least latency, and a gain limit of 0 dB unless the
     // user raises it (framework plan, Table 60).
     PassConfig pass_cfg = {0.002, 0.0, 0.0, 0};
@@ -1699,6 +1742,29 @@ int main(int argc, char** argv) {
                 live_meters_reset(&live);
                 reply(r, 0, "meters reset");
                 break;
+            case CMD_METERS_HARMONICS: {  // the meters' harmonic readings on or off (interfaces.md, Section 26.6)
+                int32_t code = 0;
+                const bool have = live_ready && live.meters.fs > 0.0;
+                if (const char* why = meters_harmonics_problem(r->iargs[0], r->iargs[1], r->iargs[2], have,
+                                                               have && live.meters_on, &code)) {
+                    fail(r, &status, code, why);
+                    break;
+                }
+                const bool on = r->iargs[0] != 0;
+                if (on) {
+                    const uint32_t tone = static_cast<uint32_t>(r->iargs[1]);
+                    const auto window = static_cast<HarmonicsWindow>(r->iargs[2]);
+                    if (!mh.on || tone != mh.tone) mh.sent = false;  // a reference for the tone asked for
+                    mh.tone = tone;
+                    mh.window = window;
+                }
+                mh.on = on;
+                live_meters_harmonics(&live, on, mh.window);
+                meters_harmonics_follow();
+                r->results[0] = on ? 1.0 : 0.0;
+                reply(r, 0, on ? "harmonics on" : "harmonics off");
+                break;
+            }
             case CMD_LOCKIN_OFF:
             case CMD_LOCKIN_AUTOPHASE:
             case CMD_LOCKIN_RESET: {
@@ -2110,6 +2176,28 @@ int main(int argc, char** argv) {
                 reply(r, 0, message);
                 break;
             }
+            case CMD_HARMONICS_MEASURE: {  // the harmonics of a range of input frames (interfaces.md, Section 26.2)
+                if (!live_ready || in.slot < 0 || host.results == nullptr) {
+                    fail(r, &status, 1, "no input stream");
+                    break;
+                }
+                StreamSlot& sl = host.slots[in.slot];
+                const HarmonicsSources hs = {&sl.views, sl.has_filter ? &sl.fviews : nullptr, filter_any(),
+                                             host.results, queue, rslot >= 0 ? fs_out : 0.0, delta};
+                const char* why = "";
+                const int32_t code = harmonics_command(&hs, r, &harmonics_requests, &why);
+                if (code != 0) {
+                    DETAIL("requested: f %g Hz, K %g, first index %lld, %lld frames, mask/window/input %lld, tone %lld; "
+                           "the input stream has %u channels at %g Hz, Delta %g", r->args[0], r->args[1],
+                           static_cast<long long>(r->iargs[0]), static_cast<long long>(r->iargs[1]),
+                           static_cast<long long>(r->iargs[2]), static_cast<long long>(r->iargs[3]),
+                           sl.views.ring.channels, fs_in, delta);
+                    fail(r, &status, code, why);
+                    break;
+                }
+                reply(r, 0, "harmonics published");
+                break;
+            }
             case CMD_SHUTDOWN:
                 reply(r, 0, "shutting down");
                 shutdown = true;
@@ -2119,7 +2207,9 @@ int main(int argc, char** argv) {
                 status = CS_UNKNOWN;
                 break;
             }
-            const bool quiet = (r->code == CMD_PING || r->code == CMD_SOURCE_STATUS || r->code == CMD_FRA_STATUS) &&
+            // A sweep asks for the harmonics of every step: like the polls, an accepted request is not logged.
+            const bool quiet = (r->code == CMD_PING || r->code == CMD_SOURCE_STATUS || r->code == CMD_FRA_STATUS ||
+                                r->code == CMD_HARMONICS_MEASURE) &&
                                status == CS_DONE;
             if (!quiet) {
                 log_status("cmd %s (target %u): %s%s%s", command_code_name(r->code), r->target,
@@ -2170,6 +2260,7 @@ int main(int argc, char** argv) {
                     }
                 }
             }
+            meters_harmonics_follow();  // before the poll, so that the meters know of a change before its frames
             live_poll(&live);
             if (in.slot >= 0 && host.slots[in.slot].has_filter) {  // the filter's start and settled breaks
                 const InputFilter& flt = host.slots[in.slot].filter;

@@ -36,13 +36,16 @@ bool fra_ir_to_response(const double* ir, uint32_t n_fft, int64_t centre, uint32
 
 // Stepped sine at one frequency: the complex ratio H = Y / X of the response y and the stimulus x over the frames
 // [win_start, win_start + win_len) of the block that starts at index `first`, both demodulated against the reference
-// phase (index0, phase0, step) with a Hann window, and the levels of harmonics 2 .. n_harm of y relative to its
-// fundamental. x may be null: the stimulus is then taken as amplitude ref_amplitude with the reference's phase.
+// phase (index0, phase0, step) with a Hann window, and the levels of harmonics 2 .. n_harm (at most 10, and only those
+// below 0.49 fs) of y relative to its fundamental, read by the engine's harmonic demodulator (harmonics.h) over the
+// same frames with the same reference and window. x may be null: the stimulus is then taken as amplitude
+// ref_amplitude with the reference's phase.
 struct SteppedPoint {
     double h_re, h_im;     // Y / X
     double y_amplitude;    // fundamental of the response, FS
-    double harmonic[8];    // harmonic[k - 2]: amplitude of harmonic k over the fundamental, for k = 2 .. n_harm
-    double thd;            // sqrt(sum of the harmonics' squares) over the fundamental
+    uint32_t harmonics;    // the harmonics read, K (1: none beyond the fundamental)
+    double harmonic[9];    // harmonic[k - 2]: amplitude of harmonic k over the fundamental, for k = 2 .. K; 0 above
+    double thd;            // sqrt(sum of the harmonics' squares) over the fundamental (harmonics.h)
 };
 bool fra_stepped_point(const float* x, uint32_t x_stride, const float* y, uint32_t y_stride, uint64_t first,
                        uint64_t n, uint64_t ref_index0, uint64_t ref_phase0, uint64_t ref_step, double ref_amplitude,

@@ -77,7 +77,8 @@ enum CommandCode : uint32_t {
     CMD_RESUME = 74,
     CMD_METERS_SET = 80,    // args[0]: update interval in seconds (> 0, on), or <= 0 (off); Section 19
     CMD_METERS_RESET = 81,  // start Leq, the largest levels and the holds again
-    CMD_FILTER_LOAD = 90,   // one second-order section of the input filter into the staging area (input_filter.h)
+    CMD_METERS_HARMONICS = 82,  // iargs[0] 1 on, 0 off; [1] the reference tone 0 to 3; [2] 0 whole periods, 1 Hann
+    CMD_FILTER_LOAD = 90,  // one second-order section of the input filter into the staging area (input_filter.h)
     CMD_FILTER_APPLY = 91,  // the staged sections (and a Gaussian FIR) become the filter of the channels named
     CMD_FILTER_OFF = 92,    // no filter on the channels named
     // A filter on each generator source (interfaces.md, Section 25.3; gen_filter.h); the target is the filter slot.
@@ -85,6 +86,9 @@ enum CommandCode : uint32_t {
     CMD_GEN_FILTER_TAPS = 94,   // args[0..7] eight taps, iargs[0] the first's index, iargs[1] the load number
     CMD_GEN_FILTER_APPLY = 95,  // args[0] design rate; iargs[0] sections, [1] load number, [2] parallel, [3] taps
     CMD_GEN_FILTER_OFF = 96,
+    // The harmonics of a range of input frames (interfaces.md, Section 26.2; harmonics_command.h): args[0] f, args[1] K
+    // (0: 10); iargs[0] first index, [1] frames, [2] mask + 65536 window + 1048576 input, [3] reference tone or -1.
+    CMD_HARMONICS_MEASURE = 97,
     CMD_SHUTDOWN = 99,
 };
 
