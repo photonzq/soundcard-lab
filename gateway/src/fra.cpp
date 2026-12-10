@@ -351,9 +351,9 @@ void fra_results_closed() {
     g_impulse = FraImpulse{};
     g_gated_json.clear();
     g_status_json.clear();
-    // Python keeps the last phase read (gateway.py, _close_results leaves fra_phase), so a run that was "measuring"
-    // when the engine went away keeps the FRA row playing and the sweeper and impedance blocked until a new engine
-    // is polled; here the phase goes back to idle with the results, and the pages hear of it.
+    // No FRA runs without the engine: the phase goes back to idle with the results, so that the pages' headers stop
+    // showing a run and the sweeper and impedance are free again, and the pages hear of it (gateway.py,
+    // _close_results).
     if (g_phase != "idle") G->state_dirty = true;
     g_phase = "idle";
 }
