@@ -2,7 +2,10 @@
 the section on one distortion measurement for both sweeps).
 
   framework_dist_gateway: one measurement in the gateway, used by one runner that steps level, frequency or both; the
-      engine's frequency-response run keeps the response only (proposed).
+      engine's frequency-response run keeps the response only (limited).
+  framework_dist_method: split by method: the harmonics by one demodulator in the engine, shared by the stepped sine
+      and the sweeps through a command and one more results slot; THD+N, the noise and IMD by the gateway's spectrum
+      (proposed).
   framework_dist_engine: one measurement in the engine, shared by the stepped sine and an engine-run schedule of levels
       (limited).
   framework_dist_split: as now, the stepped sine's harmonics in the engine and the level sweep's in the gateway, two
@@ -37,8 +40,8 @@ GRID = dict(cell_w=1.08, cell_h=0.86, gap_x=0.30, gap_y=0.46, legend_rows=2, leg
 
 
 def gateway():
-    d = Diagram(cols=5, rows=2, verdict="Proposed: one distortion measurement in the gateway for both sweeps; the "
-                                         "response run keeps the response", verdict_kind="good", **GRID)
+    d = Diagram(cols=5, rows=2, verdict="Limited: one measurement in the gateway, the demodulation written twice "
+                                         "and the phase not known", verdict_kind="limited", **GRID)
     d.block("sweep", 0, 0, "Sweep page", ["steps level,", "frequency or", "both"], role="new")
     d.block("run", 1, 0, "Gateway runner", ["one runner,", "a set settling", "time"], role="new")
     d.block("gen", 2, 0, "Generator", ["tone or", "two tones"], role="native")
@@ -93,7 +96,28 @@ def split():
     return d
 
 
-DIAGRAMS = {"framework_dist_gateway": gateway, "framework_dist_engine": engine, "framework_dist_split": split}
+def by_method():
+    d = Diagram(cols=5, rows=2, verdict="Proposed: harmonics by the engine's demodulator, noise and IMD by the "
+                                         "gateway's spectrum", verdict_kind="good", **GRID)
+    d.block("sweep", 0, 0, "Sweep runner", ["steps level or", "frequency; asks", "for each block"], role="ui")
+    d.block("gen", 1, 0, "Generator", ["the tone's", "exact phase"], role="native")
+    d.block("dut", 2, 0, "Device", ["under test"], role="hw")
+    d.block("ring", 3, 0, "Input ring", ["raw or", "filtered"], role="native")
+    d.block("hd", 4, 0, "Harmonic", ["demodulator:", "fundamental and", "harmonics"], role="new")
+    d.link("sweep", "gen", kind="control")
+    d.link("gen", "dut")
+    d.link("dut", "ring")
+    d.link("ring", "hd")
+    d.block("spec", 3, 1, "Spectrum", ["in the gateway:", "THD+N, noise,", "IMD"], role="ui")
+    d.link("ring", "spec", sa="b", sb="t")
+    d.block("res", 4, 1, "New result", ["one more slot", "in the results", "directory"], role="new")
+    d.link("hd", "res", sa="b", sb="t")
+    d.block("fra", 0, 1, "Response run", ["the stepped sine", "calls the same", "function"], role="native")
+    return d
+
+
+DIAGRAMS = {"framework_dist_gateway": gateway, "framework_dist_engine": engine, "framework_dist_split": split,
+            "framework_dist_method": by_method}
 
 
 def numbers():

@@ -5534,7 +5534,7 @@ page measure a spectrum (`frontend/scm_client/measure.py`), with harmonics 2 to 
 user decided that the frequency-response page keeps the sweeps of frequency and that every level sweep moves to a page
 of its own (Section 33.6). This section asks whether distortion should leave the engine's response run as well and be
 measured once, by code shared by a sweep of level and a sweep of distortion against frequency. Section 35.1 compares
-the two measurements, Section 35.2 three places for a shared one, and Section 35.3 lists what moves and the decisions.
+the two measurements, Section 35.2 four places for a shared one, and Section 35.3 lists what moves and the decisions.
 The figures and numbers come from `scripts_archive/fig_shared_distortion.py`.
 
 ### 35.1 The two measurements differ in the harmonics, the noise and the floor
@@ -5586,27 +5586,47 @@ With $N = 30$, the stepped sine's defaults of 70 ms and 240 ms and $\Delta/f_s =
 engine schedule of Section 33.4, if built later, would step both sweeps in the engine while the measurement stays
 shared in the gateway.
 
-### 35.2 Three places for a shared measurement
+### 35.2 Four places for a shared measurement
 
-The proposed design (Figure 83) puts the measurement in the gateway. One function in `measure.py` measures a block
+The first design (Figure 83) puts the whole measurement in the gateway. One function in `measure.py` measures a block
 whose frequency is known: the fundamental and harmonics 2 to 10 by coherent demodulation, as `fra_stepped_point` does,
 and THD from them; THD+N, the noise and the SNR from the spectrum; intermodulation from `measure.intermod` for two
-tones. One runner on the sweep page steps the level, the frequency, or both. The engine's stepped sine keeps the
-response ($H_1$, $H_2$ and the coherence) and drops its harmonics. The frequency-response page loses its distortion
-plot, and distortion against frequency becomes a sweep of frequency on the sweep page. The main page can use the same
-function when its tone is the generator's, whose frequency is known, and keep the lobe method otherwise.
+tones. One runner on the sweep page steps the level, the frequency, or both, and the engine's stepped sine keeps the
+response ($H_1$, $H_2$ and the coherence) without its harmonics. The 10 dB of Eq. (113) needs no engine for this: a
+coherent reading of a magnitude needs the exact frequency, which the gateway sets, not the phase. But the coherent
+demodulation would then be written twice, in C++ for the response and in Python for the harmonics, and the gateway
+knows the tone's phase only through the measured offset $\Delta$, so the harmonics' phases would carry its error. It is
+limited.
 
-The design with the measurement in the engine (Figure 84) shares one C++ function between the stepped sine and an
-engine-run schedule of levels and frequencies. It is the fastest, but the level sweep was decided in the gateway and
-the main page measures in the gateway, so the definitions would live twice unless `measure.py` moved into the engine
-as well. It is limited.
+The design with the whole measurement in the engine (Figure 84) shares one C++ function between the stepped sine and
+an engine-run schedule of levels and frequencies. It is the fastest, but the level sweep was decided in the gateway
+and the main page measures in the gateway, so THD+N and intermodulation would live twice unless `measure.py` moved into
+the engine as well. It is limited.
 
 Keeping both, as now (Figure 85), is rejected: the curves of distortion against frequency and against level would
 disagree by the harmonics they count and by the noise they include.
 
+The proposed design (Figure 86) splits the work by method rather than by sweep: the engine reads the harmonics, the
+gateway reads the noise. The engine already holds a harmonic demodulator twice, in the loop of `fra_stepped_point`
+and in the lock-in, whose demodulators each take a generator tone's 64-bit phase at the output index $n - \Delta$ and
+demodulate at a harmonic $h$ (`engine/src/lockin.h`). One function, taken out of `fra_stepped_point`, demodulates a
+range of input frames of the raw or the filtered input at $k f$ against a generator tone's phase, for $k = 1$ to 10,
+with a Hann window or with a mean over a whole number of periods ($B_\mathrm{coh} = 1$ bin, the 11.8 dB of Eq. 113).
+The stepped sine calls it as it does now. A new command lets the sweep runner in the gateway ask for it on each
+level's or frequency's block, and the main page on its tone while it plays; the engine publishes the fundamental, the
+harmonics' levels and phases and THD in one more slot of the results mapping. THD+N, the noise, the SNR and
+intermodulation stay in the gateway's spectrum measurement, so each quantity is still computed in one place. The
+mapping's directory takes this without moving anything: it lies in a header of 4096 bytes, 64 bytes of header and 64
+bytes for each slot, so it has room for $(4096 - 64)/64 = 63$ slots, of which 8 are declared
+(`kMaxResultSlots`, `engine/src/results_layout.h`, and `MAX_RESULT_SLOTS`, `frontend/scm_client/layout.py`). A ninth
+slot placed after the eighth leaves the others' offsets as they are, and needs only the two constants raised, a new
+layout version and the layout check. The lock-in bank itself could read harmonics 1 to 8 without new code, with its
+demodulators referenced to the tone, but it would take the bank from the lock-in page, read the raw input only, and
+stop at the eighth harmonic.
+
 ![Figure 83](figures/framework_dist_gateway.png)
 
-*Figure 83. The proposed design: one distortion measurement in the gateway, coherent harmonics with THD+N and
+*Figure 83. A limited design: one distortion measurement in the gateway, coherent harmonics with THD+N and
 intermodulation from the spectrum, used by one runner that steps the level, the frequency or both; the stepped sine
 of the frequency-response run keeps the response only. Drawing: `scripts_archive/fig_shared_distortion.py`.*
 
@@ -5621,6 +5641,12 @@ engine-run schedule; the main page keeps its own definitions in the gateway. Dra
 *Figure 85. The rejected design: the stepped sine's harmonics in the engine and the level sweep's in the gateway, two
 definitions that disagree. Drawing: `scripts_archive/fig_shared_distortion.py`.*
 
+![Figure 86](figures/framework_dist_method.png)
+
+*Figure 86. The proposed design: the harmonics by one demodulator in the engine, against the tone's exact phase,
+shared by the stepped sine and, through a command and one more results slot, by the sweeps; THD+N, the noise and
+intermodulation by the gateway's spectrum. Drawing: `scripts_archive/fig_shared_distortion.py`.*
+
 ### 35.3 What moves, and the decisions
 
 Table 69 lists each part of the distortion measurement, where it is today and where the proposed design puts it.
@@ -5629,9 +5655,9 @@ Table 69 lists each part of the distortion measurement, where it is today and wh
 
 | Part | Today | Proposed |
 |---|---|---|
-| Harmonics of the stepped sine | `fra_stepped_point`'s loop over harmonics 2 to 5 (`engine/src/fra.cpp`); rows 6 to 9 of the response result (THD and harmonics 2 to 4) | Removed from the response run; the demodulation of the response (`engine/src/demod.h`) is unchanged |
+| Harmonics of the stepped sine | `fra_stepped_point`'s loop over harmonics 2 to 5 (`engine/src/fra.cpp`); rows 6 to 9 of the response result (THD and harmonics 2 to 4) | The loop becomes the engine's shared harmonic demodulator, harmonics 2 to 10; the response run reports the response only |
 | Distortion against frequency | A plot on the frequency-response page; CSV columns `thd_dbc` and `hd2_dbc` to `hd4_dbc` | A sweep of frequency on the sweep page |
-| Harmonics of a known tone | None in the gateway | Coherent demodulation at $k f$ in `measure.py`, checked against `fra_stepped_point` |
+| Harmonics of a known tone | None for the sweeps; lobes of the spectrum in the gateway | The shared demodulator, asked for by a new command on a range of input frames, published in a ninth results slot |
 | THD+N, noise, SNR | `measure.spectrum` | Unchanged, shared by both sweeps |
 | Intermodulation | `measure.intermod` | Unchanged, shared by both sweeps |
 | Correction for the input filter | The gateway corrects the response result's harmonics by $\lvert H(f) \rvert / \lvert H(kf) \rvert$ (interface note, Section 20.4) | Applied by the sweep page to its harmonics on the filtered input |
@@ -5643,8 +5669,10 @@ Table 70 lists the decisions with their cases; none is decided yet.
 
 | Decision | Cases | Consequence |
 |---|---|---|
-| Where the measurement lives | In the gateway (Figure 83), proposed | One definition for both sweeps and the main page; distortion against frequency slower (Eq. 114) |
-| | In the engine (Figure 84) | Fastest; the definitions live twice unless the main page's move too |
+| Where the measurement lives | Split by method: harmonics by the engine's demodulator, THD+N and intermodulation by the gateway's spectrum (Figure 86), proposed | Each quantity in one place; one demodulator for the stepped sine and the sweeps; the tone's exact phase; a new command and a ninth results slot; distortion against frequency slower than in the stepped sine (Eq. 114) |
+| | All in the gateway (Figure 83) | No engine change; the demodulation written twice; the harmonics' phases through $\Delta$ |
+| | All in the engine (Figure 84) | Fastest; THD+N and intermodulation live twice unless the main page's move too |
+| | The lock-in bank at harmonics 1 to 8 | No new code; takes the lock-in page's bank, reads the raw input only, stops at the eighth harmonic |
 | | Both, as now (Figure 85) | Two curves that disagree |
 | The response result's harmonic rows | Removed, with a new layout version | A clean result; every reader of the layout changes once |
 | | Kept and left empty | No layout change; four unused rows |
