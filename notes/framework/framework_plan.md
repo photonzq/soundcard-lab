@@ -6248,7 +6248,13 @@ starting, and the checks that remain.
 **Checks after the retirement.** The 15 check programs, the 13 page checks in Node and the Python checks without an
 engine pass on the branch, except `generator_render_check.py`, which already failed on `main` before it: it looks for
 the Generator diagram's routing boxes, which the diagram's newer layout no longer draws as it expects. The live checks
-were run on `main` after the merge, with the presets built from it.
+ran on `main` after the merge, against the presets built from it, with the tones at $-16$ dBFS: the 18 of
+`live_suite.py` and `passthrough_live_check`, `pages_header_check` and `meters_page_render_check` pass, but for the
+render checks' refused WebSocket connections of Section 36.8. `sweeper_live_check` first stopped because it found the
+engine only through `SCM_ENGINE_BIN`; it now searches the engine's preset builds as the other checks do, and passes.
+`usability_interactions_check` fails on the Generator page (its script's `openDialog(1)` throws), as
+`generator_render_check` does, on the diagram's newer layout; the pages did not change in the retirement. `start.ps1`
+started both programs, served the pages of its checkout, and stopped the engine when the gateway ended.
 
 ## References
 

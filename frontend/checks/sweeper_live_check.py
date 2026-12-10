@@ -53,10 +53,15 @@ def check(name, value, reference, tolerance):
 
 
 def engine_bin():
+    """The folder of engine.exe: SCM_ENGINE_BIN, else the engine's preset builds, as the other live checks find it."""
     env = os.environ.get("SCM_ENGINE_BIN")
     if env:
         return Path(env)
-    raise FileNotFoundError("set SCM_ENGINE_BIN to the folder of engine.exe")
+    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
+    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
+        if (root / name / "engine.exe").is_file():
+            return root / name
+    raise FileNotFoundError("engine.exe not found: build the engine with its presets or set SCM_ENGINE_BIN")
 
 
 def engines_running():
