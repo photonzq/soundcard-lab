@@ -1,23 +1,1873 @@
-// Stub of the part "calibration" (modules.h): its fields of the default state, nothing else, until it is ported.
+// The calibration service (calibration.h, modules.h): a port of CalibrationService in
+// frontend/scm_client/calibrationweb.py (notes/framework/interfaces.md, Section 22).
+#include "calibration.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "civetweb.h"
 #include "defaults.h"
+#include "fra.h"
+#include "generator.h"
 #include "gw.h"
 #include "modules.h"
+#include "server.h"
+#include "sweep_calc.h"
+#include "sweeper.h"
 
-void calibration_init() {}
+namespace fs = std::filesystem;
 
-bool calibration_handle(const char* kind, const Msg* m) {
-    (void)kind; (void)m;
+namespace {
+
+constexpr double kPi = 3.1415926535897932384626433832795;
+const double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+struct CalOutputEntry {
+    int channel = 0;
+    double k_v_per_fs = kNaN;
+    double v_dmm = kNaN;
+    double a_fs = kNaN;
+    bool has_date = false;
+    std::string date;
+};
+
+struct CalCurveData {
+    std::string source = "csv";
+    std::string file;
+    std::vector<CalCurvePoint> points;
+    std::string range_rule = "taper";
+    double boost_limit_db = kNaN;
+    double sensitivity_dbfs = kNaN;
+    double sens_factor_db = kNaN;
+    bool has_sos = false;
+    std::vector<Biquad> sos;
+    double max_error_db = kNaN;
+    double fs = kNaN;
+};
+
+struct CalInputEntry {
+    int channel = 0;
+    double k_v_per_fs = kNaN;
+    double v_dmm = kNaN;
+    double x_rms_fs = kNaN;
+    double fs_spl_db = kNaN;
+    double l_cal_db = kNaN;
+    double s_v_per_pa = kNaN;
+    bool has_date = false;
+    std::string date;
+    bool has_curve = false;
+    CalCurveData curve;
+};
+
+struct CalEqEntry {
+    std::vector<Biquad> sos;
+    double max_error_db = kNaN;
+    double fs = 0.0;
+};
+
+struct CalVolRec {
+    bool present = false;
+    double db = 0.0;
+    bool mute = false;
+};
+
+struct CalDevRec {
+    bool present = false;
+    std::string id;
+    std::string name;
+    int64_t rate = 0;
+};
+
+struct CalReading {
+    bool valid = false;
+    int input = 0;
+    double freq_hz = 0.0;
+    double level_dbfs = 0.0;
+    double x_rms_fs = 0.0;
+    double f1_hz = 0.0;
+    double thdn_db = kNaN;
+    bool clipped = false;
+    std::string at;
+};
+
+struct CalFile {
+    std::string name;
+    std::string note;
+    std::string created;
+    double f_cal_hz = 1000.0;
+    std::string instruments;
+    bool comp_on = false;
+    double comp_tol_db = 0.1;
+    CalVolRec vol_in, vol_out;
+    CalDevRec dev_in, dev_out;
+    std::vector<CalOutputEntry> outputs;
+    std::vector<CalInputEntry> inputs;
+};
+
+CalFile g_cal;
+std::string g_message;
+CalReading g_reading;
+std::map<int, CalEqEntry> g_eq;
+bool g_routes_registered = false;
+
+std::string g_check_folder;
+void (*g_send_hook)(int target, int page, const std::string& text) = nullptr;
+const CalTestEnv* g_test_env = nullptr;
+
+// ---- helpers --------------------------------------------------------------------------------------------------------
+
+std::string now_datetime() {
+    std::time_t t = std::time(nullptr);
+    std::tm tm_val = {};
+#ifdef _WIN32
+    localtime_s(&tm_val, &t);
+#else
+    localtime_r(&t, &tm_val);
+#endif
+    char buf[32];
+    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm_val);
+    return buf;
+}
+
+double wrap_deg(double d) {
+    double r = std::fmod(d + 180.0, 360.0);
+    if (r < 0.0) r += 360.0;
+    return r - 180.0;
+}
+
+double round_places(double v, int decimals) {
+    if (!std::isfinite(v)) return v;
+    const double s = std::pow(10.0, decimals);
+    return std::round(v * s) / s;
+}
+
+std::string fmt_g(double v, int prec = 6) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.*g", prec, v);
+    return buf;
+}
+
+std::string fmt_f(double v, int prec) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.*f", prec, v);
+    return buf;
+}
+
+void emit_view(const std::string& text) {
+    if (g_send_hook) g_send_hook(1, 0, text);
+    if (view_wanted(V_CALIBRATION)) send_view(V_CALIBRATION, text, false);
+}
+
+void emit_page(int page, const std::string& text) {
+    if (g_send_hook) g_send_hook(2, page, text);
+    if (page > 0) send_page(page, text, false);
+}
+
+double current_fs() {
+    if (g_test_env) return g_test_env->stream_present ? g_test_env->stream_rate : 0.0;
+    return G->stream ? static_cast<double>(G->stream->rate) : 0.0;
+}
+
+uint32_t current_channels() {
+    if (g_test_env) return g_test_env->stream_present ? g_test_env->stream_channels : 0u;
+    return G->stream ? G->stream->channels : 0u;
+}
+
+fs::path cal_folder() {
+    if (!g_check_folder.empty()) return fs::path(g_check_folder);
+    return fs::path(record_folder()) / "calibration";
+}
+
+bool valid_cal_name(const std::string& name) {
+    if (name.empty() || name.size() > 60) return false;
+    if (name.front() == ' ' || name.front() == '.' || name.back() == ' ' || name.back() == '.') return false;
+    for (char c : name) {
+        const unsigned char uc = static_cast<unsigned char>(c);
+        if (!(std::isalnum(uc) || c == ' ' || c == '.' || c == '_' || c == '-')) return false;
+    }
+    return true;
+}
+
+bool cal_file_path(const std::string& name, fs::path* out, std::string* err) {
+    if (!valid_cal_name(name)) {
+        if (err) *err = "a name of letters, digits, spaces, dots, dashes and underscores, up to 60 characters";
+        return false;
+    }
+    *out = cal_folder() / (name + ".json");
+    return true;
+}
+
+CalFile make_new_file(const std::string& name = "", double f_cal_hz = 1000.0) {
+    CalFile f;
+    f.name = name;
+    f.created = now_datetime();
+    f.f_cal_hz = f_cal_hz;
+    f.comp_on = false;
+    f.comp_tol_db = 0.1;
+    return f;
+}
+
+CalOutputEntry* find_output(int ch) {
+    for (auto& e : g_cal.outputs)
+        if (e.channel == ch) return &e;
+    return nullptr;
+}
+
+CalInputEntry* find_input(int ch) {
+    for (auto& e : g_cal.inputs)
+        if (e.channel == ch) return &e;
+    return nullptr;
+}
+
+CalOutputEntry& ensure_output(int ch) {
+    if (CalOutputEntry* p = find_output(ch)) return *p;
+    CalOutputEntry e;
+    e.channel = ch;
+    g_cal.outputs.push_back(e);
+    std::sort(g_cal.outputs.begin(), g_cal.outputs.end(),
+              [](const CalOutputEntry& a, const CalOutputEntry& b) { return a.channel < b.channel; });
+    return *find_output(ch);
+}
+
+CalInputEntry& ensure_input(int ch) {
+    if (CalInputEntry* p = find_input(ch)) return *p;
+    CalInputEntry e;
+    e.channel = ch;
+    g_cal.inputs.push_back(e);
+    std::sort(g_cal.inputs.begin(), g_cal.inputs.end(),
+              [](const CalInputEntry& a, const CalInputEntry& b) { return a.channel < b.channel; });
+    return *find_input(ch);
+}
+
+// Parse JSON float (strict, matching Python float()).
+bool parse_json_num(yyjson_val* v, double* out) {
+    if (!v || yyjson_is_null(v)) return false;
+    if (yyjson_is_num(v)) {
+        const double x = yyjson_get_num(v);
+        if (!std::isfinite(x)) return false;
+        *out = x;
+        return true;
+    }
+    if (yyjson_is_str(v)) {
+        const char* s = yyjson_get_str(v);
+        char* end = nullptr;
+        const double x = std::strtod(s, &end);
+        if (end == s || !std::isfinite(x)) return false;
+        while (*end == ' ' || *end == '\t') ++end;
+        if (*end != '\0') return false;
+        *out = x;
+        return true;
+    }
     return false;
 }
 
-void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    jset_val(d, m, "calibration", default_copy(d, "calibration"));
+bool parse_json_int(yyjson_val* v, int* out) {
+    if (!v || yyjson_is_null(v)) return false;
+    if (yyjson_is_sint(v)) {
+        *out = static_cast<int>(yyjson_get_sint(v));
+        return true;
+    }
+    if (yyjson_is_uint(v)) {
+        *out = static_cast<int>(yyjson_get_uint(v));
+        return true;
+    }
+    if (yyjson_is_real(v)) {
+        const double x = yyjson_get_real(v);
+        if (!std::isfinite(x)) return false;
+        *out = static_cast<int>(x);
+        return true;
+    }
+    if (yyjson_is_str(v)) {
+        const char* s = yyjson_get_str(v);
+        char* end = nullptr;
+        const long long x = std::strtoll(s, &end, 10);
+        if (end == s || *end != '\0') return false;
+        *out = static_cast<int>(x);
+        return true;
+    }
+    return false;
 }
 
-void calibration_views_added(int page, unsigned added) {
-    (void)page; (void)added;
+// ---- volume & device snapshots --------------------------------------------------------------------------------------
+
+void read_live_slots(CalVolRec* vin, CalVolRec* vout, CalDevRec* din, CalDevRec* dout) {
+    *vin = {};
+    *vout = {};
+    *din = {};
+    *dout = {};
+    if (g_test_env && g_test_env->use_slots) {
+        if (g_test_env->input_slot.present) {
+            if (g_test_env->input_slot.volume_known) {
+                vin->present = true;
+                vin->db = round_places(g_test_env->input_slot.volume_db, 3);
+                vin->mute = g_test_env->input_slot.volume_mute;
+            }
+            din->present = true;
+            din->id = g_test_env->input_slot.device_id;
+            din->name = g_test_env->input_slot.device_name;
+            din->rate = g_test_env->input_slot.sample_rate;
+        }
+        if (g_test_env->output_slot.present) {
+            if (g_test_env->output_slot.volume_known) {
+                vout->present = true;
+                vout->db = round_places(g_test_env->output_slot.volume_db, 3);
+                vout->mute = g_test_env->output_slot.volume_mute;
+            }
+            dout->present = true;
+            dout->id = g_test_env->output_slot.device_id;
+            dout->name = g_test_env->output_slot.device_name;
+            dout->rate = g_test_env->output_slot.sample_rate;
+        }
+        return;
+    }
+    if (!G->have_state) return;
+    auto fill = [](int slot_idx, CalVolRec* v, CalDevRec* d) {
+        if (slot_idx < 0) return;
+        const StreamStatus* ss = gw_slot(slot_idx);
+        if (!ss) return;
+        if (ss->volume_known) {
+            v->present = true;
+            v->db = round_places(static_cast<double>(ss->volume_db), 3);
+            v->mute = ss->volume_mute != 0;
+        }
+        d->present = true;
+        d->id = field_text(ss->device_id, sizeof(ss->device_id));
+        d->name = field_text(ss->device_name, sizeof(ss->device_name));
+        d->rate = static_cast<int64_t>(ss->sample_rate);
+    };
+    fill(gw_input_slot(), vin, din);
+    fill(gw_output_slot(), vout, dout);
+}
+
+std::string stamp_measurement() {
+    read_live_slots(&g_cal.vol_in, &g_cal.vol_out, &g_cal.dev_in, &g_cal.dev_out);
+    return now_datetime();
+}
+
+// ---- JSON serialization of CalFile ----------------------------------------------------------------------------------
+
+yyjson_mut_val* vol_rec_json(yyjson_mut_doc* d, const CalVolRec& vin, const CalVolRec& vout) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    auto add = [&](const char* k, const CalVolRec& v) {
+        if (!v.present) return;
+        yyjson_mut_val* vo = yyjson_mut_obj(d);
+        jset_num(d, vo, "db", v.db);
+        jset_bool(d, vo, "mute", v.mute);
+        jset_val(d, o, k, vo);
+    };
+    add("input", vin);
+    add("output", vout);
+    return o;
+}
+
+yyjson_mut_val* dev_rec_json(yyjson_mut_doc* d, const CalDevRec& din, const CalDevRec& dout) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    auto add = [&](const char* k, const CalDevRec& dv) {
+        if (!dv.present) return;
+        yyjson_mut_val* dev = yyjson_mut_obj(d);
+        jset_str(d, dev, "id", dv.id);
+        jset_str(d, dev, "name", dv.name);
+        jset_int(d, dev, "rate", dv.rate);
+        jset_val(d, o, k, dev);
+    };
+    add("input", din);
+    add("output", dout);
+    return o;
+}
+
+std::string serialize_cal_file(const CalFile& f) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "format", kCalFormat);
+    jset_str(d, o, "name", f.name);
+    jset_str(d, o, "note", f.note);
+    jset_str(d, o, "created", f.created);
+    jset_num(d, o, "f_cal_hz", f.f_cal_hz);
+    jset_val(d, o, "devices", dev_rec_json(d, f.dev_in, f.dev_out));
+    jset_val(d, o, "volume", vol_rec_json(d, f.vol_in, f.vol_out));
+    jset_str(d, o, "instruments", f.instruments);
+
+    yyjson_mut_val* comp = yyjson_mut_obj(d);
+    jset_bool(d, comp, "on", f.comp_on);
+    jset_num(d, comp, "tolerance_db", f.comp_tol_db);
+    jset_val(d, o, "compensation", comp);
+
+    yyjson_mut_val* outs = yyjson_mut_arr(d);
+    for (const auto& e : f.outputs) {
+        yyjson_mut_val* eo = yyjson_mut_obj(d);
+        jset_int(d, eo, "channel", e.channel);
+        jset_num_or_null(d, eo, "k_v_per_fs", e.k_v_per_fs);
+        jset_num_or_null(d, eo, "v_dmm", e.v_dmm);
+        jset_num_or_null(d, eo, "a_fs", e.a_fs);
+        if (e.has_date) jset_str(d, eo, "date", e.date);
+        else jset_null(d, eo, "date");
+        yyjson_mut_arr_append(outs, eo);
+    }
+    jset_val(d, o, "outputs", outs);
+
+    yyjson_mut_val* ins = yyjson_mut_arr(d);
+    for (const auto& e : f.inputs) {
+        yyjson_mut_val* ei = yyjson_mut_obj(d);
+        jset_int(d, ei, "channel", e.channel);
+        jset_num_or_null(d, ei, "k_v_per_fs", e.k_v_per_fs);
+        jset_num_or_null(d, ei, "v_dmm", e.v_dmm);
+        jset_num_or_null(d, ei, "x_rms_fs", e.x_rms_fs);
+        jset_num_or_null(d, ei, "fs_spl_db", e.fs_spl_db);
+        jset_num_or_null(d, ei, "l_cal_db", e.l_cal_db);
+        jset_num_or_null(d, ei, "s_v_per_pa", e.s_v_per_pa);
+        if (e.has_date) jset_str(d, ei, "date", e.date);
+        else jset_null(d, ei, "date");
+        if (!e.has_curve) {
+            jset_null(d, ei, "curve");
+        } else {
+            yyjson_mut_val* co = yyjson_mut_obj(d);
+            jset_str(d, co, "source", e.curve.source);
+            jset_str(d, co, "file", e.curve.file);
+            yyjson_mut_val* jpts = yyjson_mut_arr(d);
+            for (const auto& pt : e.curve.points) {
+                yyjson_mut_val* jp = yyjson_mut_arr(d);
+                yyjson_mut_arr_append(jp, yyjson_mut_real(d, pt.freq_hz));
+                yyjson_mut_arr_append(jp, yyjson_mut_real(d, pt.gain_db));
+                if (pt.has_phase) yyjson_mut_arr_append(jp, yyjson_mut_real(d, pt.phase_deg));
+                yyjson_mut_arr_append(jpts, jp);
+            }
+            jset_val(d, co, "points", jpts);
+            jset_str(d, co, "range_rule", e.curve.range_rule);
+            jset_num_or_null(d, co, "boost_limit_db", e.curve.boost_limit_db);
+            jset_num_or_null(d, co, "sensitivity_dbfs", e.curve.sensitivity_dbfs);
+            jset_num_or_null(d, co, "sens_factor_db", e.curve.sens_factor_db);
+            if (e.curve.has_sos) {
+                yyjson_mut_val* jsos = yyjson_mut_arr(d);
+                for (const Biquad& bq : e.curve.sos) {
+                    yyjson_mut_val* jr = yyjson_mut_arr(d);
+                    for (int i = 0; i < 6; ++i) yyjson_mut_arr_append(jr, yyjson_mut_real(d, bq.c[i]));
+                    yyjson_mut_arr_append(jsos, jr);
+                }
+                jset_val(d, co, "sos", jsos);
+                jset_num_or_null(d, co, "max_error_db", e.curve.max_error_db);
+                jset_num_or_null(d, co, "fs", e.curve.fs);
+            }
+            jset_val(d, ei, "curve", co);
+        }
+        yyjson_mut_arr_append(ins, ei);
+    }
+    jset_val(d, o, "inputs", ins);
+
+    yyjson_mut_doc_set_root(d, o);
+    size_t len = 0;
+    char* text = yyjson_mut_write(d, YYJSON_WRITE_PRETTY_TWO_SPACES | YYJSON_WRITE_ALLOW_INF_AND_NAN, &len);
+    std::string out = text ? std::string(text, len) : "{}";
+    std::free(text);
+    yyjson_mut_doc_free(d);
+    return out;
+}
+
+bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err) {
+    yyjson_doc* doc = yyjson_read(text.data(), text.size(), 0);
+    if (!doc) {
+        if (err) *err = "invalid JSON";
+        return false;
+    }
+    yyjson_val* root = yyjson_doc_get_root(doc);
+    yyjson_val* fmt = yyjson_is_obj(root) ? yyjson_obj_get(root, "format") : nullptr;
+    if (!fmt || !yyjson_is_str(fmt) || std::strcmp(yyjson_get_str(fmt), kCalFormat) != 0) {
+        yyjson_doc_free(doc);
+        if (err) *err = "not a calibration file of this program";
+        return false;
+    }
+    yyjson_val* jouts = yyjson_obj_get(root, "outputs");
+    yyjson_val* jins = yyjson_obj_get(root, "inputs");
+    if (!jouts || !yyjson_is_arr(jouts)) {
+        yyjson_doc_free(doc);
+        if (err) *err = "outputs must be a list";
+        return false;
+    }
+    if (!jins || !yyjson_is_arr(jins)) {
+        yyjson_doc_free(doc);
+        if (err) *err = "inputs must be a list";
+        return false;
+    }
+
+    auto opt_str = [](yyjson_val* o, const char* k, const char* def = "") -> std::string {
+        yyjson_val* v = o ? yyjson_obj_get(o, k) : nullptr;
+        return (v && yyjson_is_str(v)) ? yyjson_get_str(v) : def;
+    };
+    auto opt_num = [](yyjson_val* o, const char* k) -> double {
+        yyjson_val* v = o ? yyjson_obj_get(o, k) : nullptr;
+        return (v && yyjson_is_num(v)) ? yyjson_get_num(v) : kNaN;
+    };
+
+    CalFile f = make_new_file();
+    f.name = opt_str(root, "name");
+    f.note = opt_str(root, "note");
+    f.created = opt_str(root, "created", f.created.c_str());
+    const double fcal = opt_num(root, "f_cal_hz");
+    f.f_cal_hz = std::isfinite(fcal) ? fcal : 1000.0;
+    f.instruments = opt_str(root, "instruments");
+
+    if (yyjson_val* comp = yyjson_obj_get(root, "compensation"); comp && yyjson_is_obj(comp)) {
+        yyjson_val* onv = yyjson_obj_get(comp, "on");
+        f.comp_on = onv && yyjson_is_true(onv);
+        const double tol = opt_num(comp, "tolerance_db");
+        f.comp_tol_db = std::isfinite(tol) ? tol : 0.1;
+    }
+    if (yyjson_val* vol = yyjson_obj_get(root, "volume"); vol && yyjson_is_obj(vol)) {
+        auto rvol = [&](const char* k, CalVolRec* vr) {
+            yyjson_val* vo = yyjson_obj_get(vol, k);
+            if (!vo || !yyjson_is_obj(vo)) return;
+            vr->present = true;
+            vr->db = opt_num(vo, "db");
+            vr->mute = yyjson_is_true(yyjson_obj_get(vo, "mute"));
+        };
+        rvol("input", &f.vol_in);
+        rvol("output", &f.vol_out);
+    }
+    if (yyjson_val* devs = yyjson_obj_get(root, "devices"); devs && yyjson_is_obj(devs)) {
+        auto rdev = [&](const char* k, CalDevRec* dr) {
+            yyjson_val* dv = yyjson_obj_get(devs, k);
+            if (!dv || !yyjson_is_obj(dv)) return;
+            dr->present = true;
+            dr->id = opt_str(dv, "id");
+            dr->name = opt_str(dv, "name");
+            yyjson_val* rv = yyjson_obj_get(dv, "rate");
+            dr->rate = (rv && yyjson_is_num(rv)) ? yyjson_get_int(rv) : 0;
+        };
+        rdev("input", &f.dev_in);
+        rdev("output", &f.dev_out);
+    }
+
+    for (size_t i = 0; i < yyjson_arr_size(jouts); ++i) {
+        yyjson_val* eo = yyjson_arr_get(jouts, i);
+        if (!eo || !yyjson_is_obj(eo)) continue;
+        CalOutputEntry e;
+        e.channel = static_cast<int>(yyjson_get_int(yyjson_obj_get(eo, "channel")));
+        e.k_v_per_fs = opt_num(eo, "k_v_per_fs");
+        e.v_dmm = opt_num(eo, "v_dmm");
+        e.a_fs = opt_num(eo, "a_fs");
+        yyjson_val* dv = yyjson_obj_get(eo, "date");
+        if (dv && yyjson_is_str(dv)) {
+            e.has_date = true;
+            e.date = yyjson_get_str(dv);
+        }
+        f.outputs.push_back(std::move(e));
+    }
+
+    for (size_t i = 0; i < yyjson_arr_size(jins); ++i) {
+        yyjson_val* ei = yyjson_arr_get(jins, i);
+        if (!ei || !yyjson_is_obj(ei)) continue;
+        CalInputEntry e;
+        e.channel = static_cast<int>(yyjson_get_int(yyjson_obj_get(ei, "channel")));
+        e.k_v_per_fs = opt_num(ei, "k_v_per_fs");
+        e.v_dmm = opt_num(ei, "v_dmm");
+        e.x_rms_fs = opt_num(ei, "x_rms_fs");
+        e.fs_spl_db = opt_num(ei, "fs_spl_db");
+        e.l_cal_db = opt_num(ei, "l_cal_db");
+        e.s_v_per_pa = opt_num(ei, "s_v_per_pa");
+        yyjson_val* dv = yyjson_obj_get(ei, "date");
+        if (dv && yyjson_is_str(dv)) {
+            e.has_date = true;
+            e.date = yyjson_get_str(dv);
+        }
+        if (yyjson_val* co = yyjson_obj_get(ei, "curve"); co && yyjson_is_obj(co)) {
+            e.has_curve = true;
+            e.curve.source = opt_str(co, "source", "csv");
+            e.curve.file = opt_str(co, "file");
+            e.curve.range_rule = opt_str(co, "range_rule", "taper");
+            e.curve.boost_limit_db = opt_num(co, "boost_limit_db");
+            e.curve.sensitivity_dbfs = opt_num(co, "sensitivity_dbfs");
+            e.curve.sens_factor_db = opt_num(co, "sens_factor_db");
+            if (yyjson_val* jpts = yyjson_obj_get(co, "points"); jpts && yyjson_is_arr(jpts)) {
+                for (size_t j = 0; j < yyjson_arr_size(jpts); ++j) {
+                    yyjson_val* jp = yyjson_arr_get(jpts, j);
+                    if (!jp || !yyjson_is_arr(jp) || yyjson_arr_size(jp) < 2) continue;
+                    CalCurvePoint pt = {
+                        yyjson_get_num(yyjson_arr_get(jp, 0)),
+                        yyjson_get_num(yyjson_arr_get(jp, 1)),
+                        yyjson_arr_size(jp) >= 3 ? yyjson_get_num(yyjson_arr_get(jp, 2)) : 0.0,
+                        yyjson_arr_size(jp) >= 3,
+                    };
+                    e.curve.points.push_back(pt);
+                }
+            }
+            if (yyjson_val* jsos = yyjson_obj_get(co, "sos"); jsos && yyjson_is_arr(jsos) && yyjson_arr_size(jsos) > 0) {
+                e.curve.has_sos = true;
+                for (size_t j = 0; j < yyjson_arr_size(jsos); ++j) {
+                    yyjson_val* jr = yyjson_arr_get(jsos, j);
+                    if (!jr || !yyjson_is_arr(jr) || yyjson_arr_size(jr) < 6) continue;
+                    Biquad bq = {};
+                    for (int k = 0; k < 6; ++k) bq.c[k] = yyjson_get_num(yyjson_arr_get(jr, k));
+                    e.curve.sos.push_back(bq);
+                }
+                e.curve.max_error_db = opt_num(co, "max_error_db");
+                e.curve.fs = opt_num(co, "fs");
+            }
+        }
+        f.inputs.push_back(std::move(e));
+    }
+
+    yyjson_doc_free(doc);
+    *out = std::move(f);
+    return true;
+}
+
+bool read_file_text(const fs::path& p, std::string* out) {
+    std::ifstream ifs(p, std::ios::binary);
+    if (!ifs) return false;
+    std::ostringstream ss;
+    ss << ifs.rdbuf();
+    *out = ss.str();
+    return true;
+}
+
+bool write_file_text(const fs::path& p, const std::string& text) {
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    std::ofstream ofs(p, std::ios::binary | std::ios::trunc);
+    if (!ofs) return false;
+    ofs.write(text.data(), static_cast<std::streamsize>(text.size()));
+    return ofs.good();
+}
+
+void restore_eq_from_cal() {
+    g_eq.clear();
+    for (const auto& e : g_cal.inputs) {
+        if (e.has_curve && e.curve.has_sos && !e.curve.sos.empty()) {
+            CalEqEntry eq;
+            eq.sos = e.curve.sos;
+            eq.max_error_db = e.curve.max_error_db;
+            eq.fs = std::isfinite(e.curve.fs) ? e.curve.fs : 0.0;
+            g_eq[e.channel] = std::move(eq);
+        }
+    }
+}
+
+std::vector<std::string> list_cal_files() {
+    std::vector<std::string> out;
+    std::error_code ec;
+    const fs::path dir = cal_folder();
+    if (!fs::exists(dir, ec)) return out;
+    std::vector<fs::path> paths;
+    for (const auto& ent : fs::directory_iterator(dir, ec)) {
+        if (ent.is_regular_file(ec) && ent.path().extension() == ".json") paths.push_back(ent.path());
+    }
+    std::sort(paths.begin(), paths.end());
+    for (const auto& p : paths) {
+        std::string txt;
+        if (!read_file_text(p, &txt)) continue;
+        yyjson_doc* doc = yyjson_read(txt.data(), txt.size(), 0);
+        if (!doc) continue;
+        yyjson_val* root = yyjson_doc_get_root(doc);
+        yyjson_val* fmt = yyjson_is_obj(root) ? yyjson_obj_get(root, "format") : nullptr;
+        if (fmt && yyjson_is_str(fmt) && std::strcmp(yyjson_get_str(fmt), kCalFormat) == 0) {
+            out.push_back(p.stem().string());
+        }
+        yyjson_doc_free(doc);
+    }
+    return out;
+}
+
+void load_current_file() {
+    std::string name;
+    if (!read_file_text(cal_folder() / "current.txt", &name)) {
+        g_cal = make_new_file();
+        g_eq.clear();
+        return;
+    }
+    while (!name.empty() && (name.back() == '\r' || name.back() == '\n' || name.back() == ' ')) name.pop_back();
+    size_t a = 0;
+    while (a < name.size() && name[a] == ' ') ++a;
+    name = name.substr(a);
+    fs::path p;
+    std::string txt, err;
+    CalFile loaded;
+    if (cal_file_path(name, &p, &err) && read_file_text(p, &txt) && parse_cal_file_json(txt, &loaded, &err)) {
+        g_cal = std::move(loaded);
+        restore_eq_from_cal();
+    } else {
+        g_cal = make_new_file();
+        g_eq.clear();
+    }
+}
+
+bool save_cal_file(const std::string& name, std::string* err) {
+    fs::path p;
+    if (!cal_file_path(name, &p, err)) return false;
+    g_cal.name = name;
+    if (!write_file_text(p, serialize_cal_file(g_cal)) || !write_file_text(cal_folder() / "current.txt", name)) {
+        if (err) *err = "could not write calibration file";
+        return false;
+    }
+    return true;
+}
+
+// ---- equaliser design & reload --------------------------------------------------------------------------------------
+
+std::vector<int> stale_eq_channels() {
+    const double fs_now = current_fs();
+    std::vector<int> out;
+    for (const auto& e : g_cal.inputs) {
+        if (!e.has_curve) continue;
+        auto it = g_eq.find(e.channel);
+        const double eq_fs = (it != g_eq.end()) ? it->second.fs : 0.0;
+        if (std::fabs(eq_fs - fs_now) > 0.5) out.push_back(e.channel);
+    }
+    return out;
+}
+
+std::string reload_all_filters() {
+    filter_clear_problems();
+    filter_reload_all();
+    const auto& probs = filter_problems();
+    std::string pstr;
+    for (size_t i = 0; i < probs.size(); ++i) {
+        if (i) pstr += "; ";
+        pstr += probs[i];
+    }
+    if (!g_cal.comp_on) {
+        return std::string("compensation off") + (pstr.empty() ? "" : ("; " + pstr));
+    }
+    std::string parts;
+    for (const auto& kv : g_eq) {
+        std::vector<FilterRow> rows;
+        cal_eq_rows(kv.first, &rows);
+        if (rows.empty()) continue;
+        if (!parts.empty()) parts += "; ";
+        parts += "input " + std::to_string(kv.first + 1) + ", " + std::to_string(kv.second.sos.size()) +
+                 " biquads, \xC2\xB1" + fmt_f(kv.second.max_error_db, 3) + " dB";
+    }
+    if (parts.empty()) parts = "no curves";
+    return "compensation on: " + parts + (pstr.empty() ? "" : ("; " + pstr));
+}
+
+bool design_channel(int ch, bool reload, std::string* err) {
+    CalInputEntry* e = find_input(ch);
+    const double fs_now = current_fs();
+    if (!e || !e->has_curve || fs_now <= 0.0) return true;
+
+    int used = 0;
+    FilterCfg fcfg = {};
+    if (filter_applied_cfg(ch, &fcfg)) {
+        const FilterDesign fd = filter_design(fcfg, fs_now);
+        used = static_cast<int>(fd.sos.size() + fd.par.size());
+    }
+    const int left = kCalMaxSections - used;
+    if (left < 2) {
+        g_eq.erase(ch);
+        if (err) *err = "input " + std::to_string(ch + 1) + ": the input filter leaves no room for the equaliser";
+        return false;
+    }
+
+    const std::vector<CalCurvePoint> pts = e->curve.points;
+    const double f_cal = g_cal.f_cal_hz;
+    const std::string rule = e->curve.range_rule;
+    const double blim = e->curve.boost_limit_db;
+    const double tol = g_cal.comp_tol_db;
+
+    CalEqualiserDesign des;
+    std::string derr;
+    gw_unlock();
+    const bool ok = cal_design_equaliser(pts, fs_now, f_cal, rule, blim, tol, left, 160, &des, &derr);
+    gw_lock();
+    if (!ok) {
+        if (err) *err = derr;
+        return false;
+    }
+
+    CalEqEntry eq;
+    eq.sos = des.sos;
+    eq.max_error_db = des.max_error_db;
+    eq.fs = fs_now;
+    g_eq[ch] = eq;
+
+    if (CalInputEntry* e2 = find_input(ch); e2 && e2->has_curve) {
+        e2->curve.has_sos = true;
+        e2->curve.sos = des.sos;
+        e2->curve.max_error_db = des.max_error_db;
+        e2->curve.fs = fs_now;
+    }
+    if (reload) reload_all_filters();
+    return true;
+}
+
+// ---- view message ---------------------------------------------------------------------------------------------------
+
+std::string build_view_json() {
+    const double fs_now = current_fs();
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "calibration_view");
+    jset_num(d, o, "fs", fs_now);
+    yyjson_mut_val* ins = yyjson_mut_arr(d);
+    if (fs_now > 0.0) {
+        const std::vector<double> f = np_geomspace(10.0, 0.45 * fs_now, 200);
+        for (const auto& e : g_cal.inputs) {
+            if (!e.has_curve || e.curve.points.empty()) continue;
+            const std::vector<double> t = cal_target_db(e.curve.points, f, g_cal.f_cal_hz, e.curve.range_rule,
+                                                        e.curve.boost_limit_db);
+            yyjson_mut_val* item = yyjson_mut_obj(d);
+            jset_int(d, item, "channel", e.channel);
+            yyjson_mut_val* jf = yyjson_mut_arr(d);
+            for (double v : f) yyjson_mut_arr_append(jf, yyjson_mut_real(d, round_places(v, 3)));
+            jset_val(d, item, "f", jf);
+            yyjson_mut_val* jt = yyjson_mut_arr(d);
+            for (double v : t) yyjson_mut_arr_append(jt, yyjson_mut_real(d, round_places(v, 4)));
+            jset_val(d, item, "target_db", jt);
+
+            auto it = g_eq.find(e.channel);
+            if (it != g_eq.end() && std::fabs(it->second.fs - fs_now) <= 0.5 && !it->second.sos.empty()) {
+                std::vector<std::complex<double>> h(f.size());
+                cal_response(it->second.sos, f.data(), f.size(), fs_now, h.data());
+                yyjson_mut_val* jr = yyjson_mut_arr(d);
+                for (const auto& z : h) {
+                    const double db = 20.0 * std::log10(std::max(std::abs(z), 1e-300));
+                    yyjson_mut_arr_append(jr, yyjson_mut_real(d, round_places(db, 4)));
+                }
+                jset_val(d, item, "realised_db", jr);
+            } else {
+                jset_null(d, item, "realised_db");
+            }
+            yyjson_mut_val* jcf = yyjson_mut_arr(d);
+            yyjson_mut_val* jcd = yyjson_mut_arr(d);
+            for (const auto& pt : e.curve.points) {
+                yyjson_mut_arr_append(jcf, yyjson_mut_real(d, pt.freq_hz));
+                yyjson_mut_arr_append(jcd, yyjson_mut_real(d, pt.gain_db));
+            }
+            jset_val(d, item, "curve_f", jcf);
+            jset_val(d, item, "curve_db", jcd);
+            yyjson_mut_arr_append(ins, item);
+        }
+    }
+    jset_val(d, o, "inputs", ins);
+    std::string out = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    return out;
+}
+
+// ---- actions --------------------------------------------------------------------------------------------------------
+
+bool do_read(int ch, double freq, double seconds, std::string* say_out, std::string* err) {
+    const double fs_now = current_fs();
+    const uint32_t nch = current_channels();
+    if (!(fs_now > 0.0) || nch == 0) {
+        *err = "no input stream";
+        return false;
+    }
+    if (ch < 0 || static_cast<uint32_t>(ch) >= nch) {
+        *err = "no such input";
+        return false;
+    }
+    const double dur = std::min(std::max(seconds, 0.2), 5.0);
+    const uint64_t n = static_cast<uint64_t>(std::llrint(dur * fs_now));
+    uint64_t end = 0;
+    std::vector<float> x;
+    bool ok_copy = false;
+    if (g_test_env) {
+        end = g_test_env->write_count ? g_test_env->write_count() : 0;
+        if (end >= n && g_test_env->copy_range) ok_copy = g_test_env->copy_range(end - n, end, &x);
+    } else if (G->stream) {
+        end = G->stream->v.ring.counts->write_count.load(std::memory_order_acquire);
+        if (end >= n) ok_copy = stream_copy_range(G->stream, end - n, end, &x);
+    }
+    if (!ok_copy || x.size() < static_cast<size_t>(n * nch)) {
+        *err = "the input's frames were not available";
+        return false;
+    }
+
+    std::vector<double> y(static_cast<size_t>(n));
+    bool clipped = false;
+    for (size_t i = 0; i < static_cast<size_t>(n); ++i) {
+        const float v = x[i * nch + static_cast<size_t>(ch)];
+        if (std::fabs(v) >= 0.999f) clipped = true;
+        y[i] = static_cast<double>(v);
+    }
+
+    const double band = std::pow(2.0, 1.0 / 6.0);
+    const double f_lo = std::max(freq / band, 1.0);
+    const double f_hi = std::min(freq * band, 0.49 * fs_now);
+    MeasSpectrum ms = {};
+    gw_unlock();
+    const bool ok_m = sweep_measure_point(y.data(), y.size(), fs_now, freq, f_lo, f_hi, 1, &ms);
+    gw_lock();
+    if (!ok_m || !std::isfinite(ms.level_dbfs)) {
+        *err = "no tone near " + fmt_g(freq) + " Hz on input " + std::to_string(ch + 1);
+        return false;
+    }
+
+    g_reading.valid = true;
+    g_reading.input = ch;
+    g_reading.freq_hz = freq;
+    g_reading.level_dbfs = ms.level_dbfs;
+    g_reading.x_rms_fs = std::pow(10.0, ms.level_dbfs / 20.0) / std::sqrt(2.0);
+    g_reading.f1_hz = ms.f1_hz;
+    g_reading.thdn_db = ms.thdn_db;
+    g_reading.clipped = clipped;
+    g_reading.at = clock_text();
+
+    *say_out = "input " + std::to_string(ch + 1) + ": " + fmt_f(ms.level_dbfs, 3) + " dBFS at " + fmt_f(ms.f1_hz, 2) +
+               " Hz, rms " + fmt_g(g_reading.x_rms_fs, 6) + " FS" + (clipped ? "; the input clipped" : "");
+    return true;
+}
+
+bool do_curve_from_fra(int ch, std::string* say_out, std::string* err) {
+    struct Cand {
+        int64_t run = -1;
+        int response = 0;
+        int reference = -1;
+        std::vector<CalCurvePoint> pts;
+    };
+    std::vector<Cand> cands;
+    const std::string* raws[2] = {&fra_result_json(), &fra_gated_json()};
+    for (const std::string* raw : raws) {
+        if (raw->empty()) continue;
+        yyjson_doc* doc = yyjson_read(raw->data(), raw->size(), 0);
+        if (!doc) continue;
+        yyjson_val* root = yyjson_doc_get_root(doc);
+        yyjson_val* rows = yyjson_is_obj(root) ? yyjson_obj_get(root, "rows") : nullptr;
+        if (rows && yyjson_is_arr(rows) && yyjson_arr_size(rows) >= 3) {
+            Cand c;
+            yyjson_val* rv = yyjson_obj_get(root, "run");
+            c.run = (rv && yyjson_is_num(rv)) ? yyjson_get_int(rv) : 0;
+            yyjson_val* rpv = yyjson_obj_get(root, "response");
+            c.response = (rpv && yyjson_is_num(rpv)) ? static_cast<int>(yyjson_get_int(rpv)) : 0;
+            yyjson_val* rfv = yyjson_obj_get(root, "reference");
+            c.reference = (rfv && yyjson_is_num(rfv)) ? static_cast<int>(yyjson_get_int(rfv)) : -1;
+            yyjson_val* r0 = yyjson_arr_get(rows, 0);
+            yyjson_val* r1 = yyjson_arr_get(rows, 1);
+            yyjson_val* r2 = yyjson_arr_get(rows, 2);
+            const size_t n = std::min({yyjson_arr_size(r0), yyjson_arr_size(r1), yyjson_arr_size(r2)});
+            for (size_t i = 0; i < n; ++i) {
+                yyjson_val* vf = yyjson_arr_get(r0, i);
+                yyjson_val* vg = yyjson_arr_get(r1, i);
+                yyjson_val* vp = yyjson_arr_get(r2, i);
+                if (!vf || !vg || !yyjson_is_num(vf) || !yyjson_is_num(vg)) continue;
+                const double f = yyjson_get_num(vf);
+                const double g = yyjson_get_num(vg);
+                if (!(f > 0.0) || !std::isfinite(g)) continue;
+                const bool has_p = vp && yyjson_is_num(vp);
+                c.pts.push_back({f, g, has_p ? yyjson_get_num(vp) : 0.0, has_p});
+            }
+            cands.push_back(std::move(c));
+        }
+        yyjson_doc_free(doc);
+    }
+    if (cands.empty()) {
+        *err = "no FRA result yet";
+        return false;
+    }
+    size_t best = 0;
+    for (size_t i = 1; i < cands.size(); ++i)
+        if (cands[i].run > cands[best].run) best = i;
+    const Cand& d = cands[best];
+    if (d.reference >= 0) {
+        *err = "the latest FRA result is a two-channel one; measure the loopback with a single channel";
+        return false;
+    }
+    if (d.pts.size() < 2) {
+        *err = "the FRA result has too few points";
+        return false;
+    }
+    CalInputEntry& e = ensure_input(ch);
+    const std::string old_rule = e.has_curve ? e.curve.range_rule : "taper";
+    const double old_blim = e.has_curve ? e.curve.boost_limit_db : kNaN;
+    e.has_curve = true;
+    e.curve = CalCurveData{};
+    e.curve.source = "loopback";
+    e.curve.file = "FRA run " + std::to_string(d.run);
+    e.curve.points = d.pts;
+    e.curve.range_rule = old_rule;
+    e.curve.boost_limit_db = old_blim;
+    if (!design_channel(ch, true, err)) return false;
+    const std::string note =
+        d.response == ch ? "" : (" (measured on input " + std::to_string(d.response + 1) + ")");
+    *say_out = "input " + std::to_string(ch + 1) + ": loopback curve from FRA run " + std::to_string(d.run) + note +
+               ", " + std::to_string(d.pts.size()) + " points";
+    return true;
+}
+
+bool do_file(const Msg* m, std::string* say_out, std::string* err) {
+    const std::string op = mstr(m, "op", "");
+    if (op == "new") {
+        double fcal = 1000.0;
+        if (parse_json_num(mget(m, "f_cal_hz"), &fcal) && fcal > 0.0) {
+        } else {
+            fcal = 1000.0;
+        }
+        g_cal = make_new_file("", fcal);
+        g_eq.clear();
+        reload_all_filters();
+        *say_out = "a new calibration";
+        return true;
+    }
+    if (op == "save") {
+        if (mhas(m, "note")) g_cal.note = mstr(m, "note", "").substr(0, 2000);
+        if (mhas(m, "instruments")) g_cal.instruments = mstr(m, "instruments", "").substr(0, 2000);
+        double fcal = 0.0;
+        if (parse_json_num(mget(m, "f_cal_hz"), &fcal) && fcal != 0.0) g_cal.f_cal_hz = fcal;
+        std::string name = mstr(m, "name", "");
+        if (name.empty()) name = g_cal.name;
+        if (!save_cal_file(name, err)) return false;
+        *say_out = "saved " + name;
+        return true;
+    }
+    if (op == "load") {
+        yyjson_val* nv = mget(m, "name");
+        if (!nv || !yyjson_is_str(nv)) {
+            *err = "name";
+            return false;
+        }
+        const std::string name = yyjson_get_str(nv);
+        fs::path p;
+        if (!cal_file_path(name, &p, err)) return false;
+        std::string txt;
+        if (!read_file_text(p, &txt)) {
+            *err = "file not found: " + name;
+            return false;
+        }
+        CalFile loaded;
+        if (!parse_cal_file_json(txt, &loaded, err)) return false;
+        g_cal = std::move(loaded);
+        write_file_text(cal_folder() / "current.txt", name);
+        restore_eq_from_cal();
+        const double fs_now = current_fs();
+        for (const auto& e : g_cal.inputs) {
+            if (e.has_curve) {
+                const double cfs = std::isfinite(e.curve.fs) ? e.curve.fs : 0.0;
+                if (std::fabs(cfs - fs_now) > 0.5) {
+                    std::string derr;
+                    design_channel(e.channel, false, &derr);
+                }
+            }
+        }
+        reload_all_filters();
+        *say_out = "loaded " + name;
+        return true;
+    }
+    if (op == "delete") {
+        yyjson_val* nv = mget(m, "name");
+        if (!nv || !yyjson_is_str(nv)) {
+            *err = "name";
+            return false;
+        }
+        const std::string name = yyjson_get_str(nv);
+        fs::path p;
+        if (!cal_file_path(name, &p, err)) return false;
+        std::error_code ec;
+        if (!fs::remove(p, ec)) {
+            *err = "could not delete " + name;
+            return false;
+        }
+        *say_out = "deleted " + name;
+        return true;
+    }
+    if (op == "settings") {
+        double fcal = 0.0;
+        if (parse_json_num(mget(m, "f_cal_hz"), &fcal) && fcal != 0.0) g_cal.f_cal_hz = fcal;
+        if (mhas(m, "note")) g_cal.note = mstr(m, "note", "").substr(0, 2000);
+        if (mhas(m, "instruments")) g_cal.instruments = mstr(m, "instruments", "").substr(0, 2000);
+        *say_out = "settings kept (save to write the file)";
+        return true;
+    }
+    *err = "op must be new, save, load, delete or settings";
+    return false;
+}
+
+bool do_action(const std::string& action, const Msg* m, std::string* say_out, std::string* err) {
+    if (action == "tone") {
+        int out_ch = 0;
+        if (!parse_json_int(mget(m, "output"), &out_ch)) {
+            *err = "output";
+            return false;
+        }
+        yyjson_val* onv = mget(m, "on");
+        const bool on = !(onv && yyjson_is_false(onv));
+        if (sweep_uses_tone0()) {
+            *say_out = "the sweep on the Sweeps page is using the tone";
+            return true;
+        }
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_bool(d, o, "on", on);
+        jset_int(d, o, "channels", static_cast<int64_t>(1ull << out_ch));
+        if (on) {
+            double fhz = g_cal.f_cal_hz;
+            double tmp = 0.0;
+            if (parse_json_num(mget(m, "freq_hz"), &tmp) && tmp != 0.0) fhz = tmp;
+            double dbfs = 0.0;
+            if (!parse_json_num(mget(m, "dbfs"), &dbfs)) {
+                yyjson_mut_doc_free(d);
+                *err = "dbfs";
+                return false;
+            }
+            jset_num(d, o, "freq_hz", fhz);
+            jset_num(d, o, "dbfs", dbfs);
+        }
+        const std::string tjson = json_text(d, o);
+        yyjson_mut_doc_free(d);
+        Msg tm = {};
+        if (msg_parse(tjson.data(), tjson.size(), &tm)) {
+            tm.page = m->page;
+            gen_tone_message(&tm);
+            msg_free(&tm);
+        }
+        const GenTone* t0 = gen_tone_data(0);
+        *say_out = (t0 && !t0->message.empty()) ? t0->message : (on ? "tone on" : "tone off");
+        return true;
+    }
+
+    if (action == "read") {
+        int ch = 0;
+        if (!parse_json_int(mget(m, "input"), &ch)) {
+            *err = "input";
+            return false;
+        }
+        double freq = g_cal.f_cal_hz, secs = 1.0, tmp = 0.0;
+        if (parse_json_num(mget(m, "freq_hz"), &tmp) && tmp != 0.0) freq = tmp;
+        if (parse_json_num(mget(m, "seconds"), &tmp) && tmp != 0.0) secs = tmp;
+        return do_read(ch, freq, secs, say_out, err);
+    }
+
+    if (action == "set_output") {
+        int out_ch = 0;
+        double v = 0.0, a = 0.0;
+        if (!parse_json_int(mget(m, "output"), &out_ch) || !parse_json_num(mget(m, "v_dmm"), &v) ||
+            !parse_json_num(mget(m, "a_fs"), &a)) {
+            *err = "output, v_dmm and a_fs required";
+            return false;
+        }
+        if (!(v > 0.0 && a > 0.0 && a <= 1.0)) {
+            *err = "the DMM's reading must be above 0 and the tone's peak in 0 to 1 FS";
+            return false;
+        }
+        CalOutputEntry& e = ensure_output(out_ch);
+        e.k_v_per_fs = cal_k_output(v, a);
+        e.v_dmm = v;
+        e.a_fs = a;
+        e.has_date = true;
+        e.date = stamp_measurement();
+        *say_out = "output " + std::to_string(e.channel + 1) + ": K = " + fmt_g(e.k_v_per_fs, 6) + " V/FS";
+        return true;
+    }
+
+    if (action == "set_input") {
+        int ch = 0;
+        double v = 0.0;
+        if (!parse_json_int(mget(m, "input"), &ch) || !parse_json_num(mget(m, "v_dmm"), &v)) {
+            *err = "input and v_dmm required";
+            return false;
+        }
+        double x = 0.0;
+        if (!parse_json_num(mget(m, "x_rms_fs"), &x) || x == 0.0) {
+            x = g_reading.valid ? g_reading.x_rms_fs : 0.0;
+        }
+        if (!(v > 0.0 && x > 0.0)) {
+            *err = "needs the DMM's reading and a reading of the tone on the input";
+            return false;
+        }
+        CalInputEntry& e = ensure_input(ch);
+        e.k_v_per_fs = cal_k_input(v, x);
+        e.v_dmm = v;
+        e.x_rms_fs = x;
+        e.has_date = true;
+        e.date = stamp_measurement();
+        *say_out = "input " + std::to_string(e.channel + 1) + ": K = " + fmt_g(e.k_v_per_fs, 6) + " V/FS";
+        return true;
+    }
+
+    if (action == "set_spl") {
+        int ch = 0;
+        double l_cal = 0.0;
+        if (!parse_json_int(mget(m, "input"), &ch) || !parse_json_num(mget(m, "l_cal_db"), &l_cal)) {
+            *err = "input and l_cal_db required";
+            return false;
+        }
+        double lv = kNaN;
+        if (!parse_json_num(mget(m, "level_dbfs"), &lv)) {
+            if (g_reading.valid) lv = g_reading.level_dbfs;
+        }
+        if (!std::isfinite(lv)) {
+            *err = "needs a reading of the calibrator on the input";
+            return false;
+        }
+        CalInputEntry& e = ensure_input(ch);
+        e.fs_spl_db = cal_fs_spl_from_calibrator(l_cal, lv);
+        e.l_cal_db = l_cal;
+        e.has_date = true;
+        e.date = stamp_measurement();
+        *say_out = "input " + std::to_string(e.channel + 1) + ": a full-scale sine is " + fmt_f(e.fs_spl_db, 2) +
+                   " dB SPL";
+        return true;
+    }
+
+    if (action == "set_sensitivity") {
+        int ch = 0;
+        double s = 0.0;
+        if (!parse_json_int(mget(m, "input"), &ch) || !parse_json_num(mget(m, "s_v_per_pa"), &s)) {
+            *err = "input and s_v_per_pa required";
+            return false;
+        }
+        double k = 0.0;
+        if (!(s > 0.0 && cal_k("input", ch, &k) && k > 0.0)) {
+            *err = "needs the sensitivity and the input's factor K";
+            return false;
+        }
+        CalInputEntry& e = ensure_input(ch);
+        e.fs_spl_db = cal_fs_spl_from_sensitivity(k, s);
+        e.s_v_per_pa = s;
+        e.has_date = true;
+        e.date = stamp_measurement();
+        *say_out = "input " + std::to_string(ch + 1) + ": a full-scale sine is " + fmt_f(e.fs_spl_db, 2) + " dB SPL";
+        return true;
+    }
+
+    if (action == "curve_from_fra") {
+        int ch = 0;
+        if (!parse_json_int(mget(m, "input"), &ch)) {
+            *err = "input";
+            return false;
+        }
+        return do_curve_from_fra(ch, say_out, err);
+    }
+
+    if (action == "curve_csv") {
+        int ch = 0;
+        if (!parse_json_int(mget(m, "input"), &ch)) {
+            *err = "input";
+            return false;
+        }
+        yyjson_val* tv = mget(m, "text");
+        if (!tv || !yyjson_is_str(tv)) {
+            *err = "text";
+            return false;
+        }
+        CalCurveRead got;
+        if (!cal_read_curve(yyjson_get_str(tv), &got, err)) return false;
+        CalInputEntry& e = ensure_input(ch);
+        const std::string old_rule = e.has_curve ? e.curve.range_rule : "taper";
+        const double old_blim = e.has_curve ? e.curve.boost_limit_db : kNaN;
+        const std::string src = mstr(m, "source", "csv");
+        e.has_curve = true;
+        e.curve = CalCurveData{};
+        e.curve.source = (src == "csv" || src == "mic") ? src : "csv";
+        e.curve.file = mstr(m, "file", "").substr(0, 120);
+        e.curve.points = got.points;
+        e.curve.range_rule = old_rule;
+        e.curve.boost_limit_db = old_blim;
+        e.curve.sensitivity_dbfs = got.has_sensitivity_dbfs ? got.sensitivity_dbfs : kNaN;
+        e.curve.sens_factor_db = got.has_sens_factor_db ? got.sens_factor_db : kNaN;
+
+        std::string extra;
+        if (got.has_sensitivity_dbfs) {
+            e.fs_spl_db = 93.98 - got.sensitivity_dbfs;
+            extra = "; its sensitivity line gives a full-scale sine of " + fmt_f(e.fs_spl_db, 2) +
+                    " dB SPL, valid at the gain it was found at";
+        } else if (got.has_sens_factor_db) {
+            extra = "; its Sens Factor is kept but not used (it holds for its own USB microphone's input volume)";
+        }
+        if (!design_channel(ch, true, err)) return false;
+        *say_out = "input " + std::to_string(ch + 1) + ": curve of " + std::to_string(got.points.size()) +
+                   " points read" + extra;
+        return true;
+    }
+
+    if (action == "curve_settings") {
+        int ch = 0;
+        if (!parse_json_int(mget(m, "input"), &ch)) {
+            *err = "input";
+            return false;
+        }
+        CalInputEntry& e = ensure_input(ch);
+        if (mbool(m, "clear", false)) {
+            e.has_curve = false;
+            e.curve = CalCurveData{};
+            g_eq.erase(ch);
+            reload_all_filters();
+            *say_out = "input " + std::to_string(ch + 1) + ": curve removed";
+            return true;
+        }
+        if (!e.has_curve) {
+            *err = "the input has no curve";
+            return false;
+        }
+        const std::string rr = mstr(m, "range_rule", "");
+        if (rr == "taper" || rr == "hold") e.curve.range_rule = rr;
+        if (mhas(m, "boost_limit_db")) {
+            double b = kNaN;
+            if (parse_json_num(mget(m, "boost_limit_db"), &b) && b > 0.0) e.curve.boost_limit_db = b;
+            else e.curve.boost_limit_db = kNaN;
+        }
+        if (!design_channel(ch, true, err)) return false;
+        *say_out = "input " + std::to_string(ch + 1) + ": curve settings applied";
+        return true;
+    }
+
+    if (action == "compensation") {
+        if (mhas(m, "tolerance_db")) {
+            double tol = kNaN;
+            if (!parse_json_num(mget(m, "tolerance_db"), &tol) || !(tol >= 0.005 && tol <= 3.0)) {
+                *err = "the tolerance must be 0.005 to 3 dB";
+                return false;
+            }
+            g_cal.comp_tol_db = tol;
+        }
+        if (mhas(m, "on")) {
+            yyjson_val* onv = mget(m, "on");
+            g_cal.comp_on = onv && yyjson_is_true(onv);
+        }
+        if (g_cal.comp_on) {
+            std::vector<int> chs;
+            for (const auto& e : g_cal.inputs)
+                if (e.has_curve) chs.push_back(e.channel);
+            for (int ch : chs) {
+                if (!design_channel(ch, false, err)) return false;
+            }
+        }
+        *say_out = reload_all_filters();
+        return true;
+    }
+
+    if (action == "import_csv") {
+        const std::string part = mstr(m, "part", "");
+        yyjson_val* tv = mget(m, "text");
+        if (!tv || !yyjson_is_str(tv)) {
+            *err = "text";
+            return false;
+        }
+        const std::string text = yyjson_get_str(tv);
+        if (part == "factors") {
+            std::vector<CalFactorRow> rows;
+            if (!cal_read_factors(text, &rows, err)) return false;
+            for (const auto& r : rows) {
+                if (r.kind == "output") {
+                    CalOutputEntry& e = ensure_output(r.channel);
+                    e.k_v_per_fs = r.k_v_per_fs;
+                    e.has_date = true;
+                    e.date = r.date.empty() ? stamp_measurement() : r.date;
+                } else {
+                    CalInputEntry& e = ensure_input(r.channel);
+                    e.k_v_per_fs = r.k_v_per_fs;
+                    e.has_date = true;
+                    e.date = r.date.empty() ? stamp_measurement() : r.date;
+                }
+            }
+            *say_out = "factors imported";
+            return true;
+        }
+        if (part == "spl") {
+            std::vector<CalSplRow> rows;
+            if (!cal_read_spl(text, &rows, err)) return false;
+            for (const auto& r : rows) {
+                CalInputEntry& e = ensure_input(r.channel);
+                e.fs_spl_db = r.fs_spl_db;
+                e.l_cal_db = r.l_cal_db;
+                e.has_date = true;
+                e.date = r.date.empty() ? stamp_measurement() : r.date;
+            }
+            *say_out = "sound-pressure offsets imported";
+            return true;
+        }
+        *err = "part must be factors or spl";
+        return false;
+    }
+
+    if (action == "file") {
+        return do_file(m, say_out, err);
+    }
+
+    *err = "unknown action '" + action + "'";
+    return false;
+}
+
+// ---- HTTP routes ----------------------------------------------------------------------------------------------------
+
+std::string url_decode(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size()) {
+            char hex[3] = {s[i + 1], s[i + 2], 0};
+            char* end = nullptr;
+            const long v = std::strtol(hex, &end, 16);
+            if (end == hex + 2) {
+                out.push_back(static_cast<char>(v));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(s[i]);
+    }
+    return out;
+}
+
+int r_cal_page(mg_connection* c, void*) {
+    http_send_file(c, web_dir() + "/calibration.html", "Cache-Control: no-store\r\n");
+    return 200;
+}
+
+int r_cal_sub(mg_connection* c, void*) {
+    const mg_request_info* ri = mg_get_request_info(c);
+    const std::string uri = ri && ri->local_uri ? ri->local_uri : "";
+
+    // /calibration/file/{name}.json
+    const std::string file_pref = "/calibration/file/";
+    if (uri.size() > file_pref.size() + 5 && uri.compare(0, file_pref.size(), file_pref) == 0 &&
+        uri.compare(uri.size() - 5, 5, ".json") == 0) {
+        const std::string name = url_decode(uri.substr(file_pref.size(), uri.size() - file_pref.size() - 5));
+        fs::path p;
+        std::string err, body;
+        gw_lock();
+        const bool ok_path = cal_file_path(name, &p, &err);
+        gw_unlock();
+        if (!ok_path || !read_file_text(p, &body)) {
+            http_not_found(c);
+            return 404;
+        }
+        const std::string disp = "Content-Disposition: attachment; filename=\"" + p.filename().string() + "\"\r\n";
+        http_send(c, 200, "application/json; charset=utf-8", body, disp.c_str());
+        return 200;
+    }
+
+    // /calibration/{part}.csv
+    const std::string csv_pref = "/calibration/";
+    if (uri.size() > csv_pref.size() + 4 && uri.compare(0, csv_pref.size(), csv_pref) == 0 &&
+        uri.compare(uri.size() - 4, 4, ".csv") == 0) {
+        const std::string part = url_decode(uri.substr(csv_pref.size(), uri.size() - csv_pref.size() - 4));
+        if (part.find('/') != std::string::npos) {
+            http_not_found(c);
+            return 404;
+        }
+        std::string body;
+        gw_lock();
+        const bool ok = cal_csv_part(part, &body);
+        gw_unlock();
+        if (!ok) {
+            http_send(c, 404, "text/plain; charset=utf-8", "no such part");
+            return 404;
+        }
+        const std::string disp = "Content-Disposition: attachment; filename=\"calibration-" + part + ".csv\"\r\n";
+        http_send(c, 200, "text/csv; charset=utf-8", body, disp.c_str());
+        return 200;
+    }
+
+    http_not_found(c);
+    return 404;
+}
+
+}  // namespace
+
+// ---- cross-part API (calibration.h) ---------------------------------------------------------------------------------
+
+bool cal_k(const char* kind, int ch, double* out) {
+    if (kind && std::strcmp(kind, "output") == 0) {
+        const CalOutputEntry* e = find_output(ch);
+        if (!e || !std::isfinite(e->k_v_per_fs)) return false;
+        *out = e->k_v_per_fs;
+        return true;
+    }
+    const CalInputEntry* e = find_input(ch);
+    if (!e || !std::isfinite(e->k_v_per_fs)) return false;
+    *out = e->k_v_per_fs;
+    return true;
+}
+
+bool cal_k_output(int ch, double* out) { return cal_k("output", ch, out); }
+
+bool cal_fs_spl(int ch, double* out) {
+    const CalInputEntry* e = find_input(ch);
+    if (!e || !std::isfinite(e->fs_spl_db)) return false;
+    *out = e->fs_spl_db;
+    return true;
+}
+
+bool cal_compensation_on() { return g_cal.comp_on; }
+
+void cal_eq_rows(int ch, std::vector<FilterRow>* out) {
+    out->clear();
+    if (!g_cal.comp_on) return;
+    auto it = g_eq.find(ch);
+    const double fs_now = current_fs();
+    if (it == g_eq.end() || std::fabs(it->second.fs - fs_now) > 0.5) return;
+    out->reserve(it->second.sos.size());
+    for (const Biquad& s : it->second.sos) {
+        out->push_back(FilterRow{{s.c[0], s.c[1], s.c[2], s.c[4], s.c[5]}});
+    }
+}
+
+void cal_refresh_for_rate() {
+    if (!g_cal.comp_on || current_fs() <= 0.0) return;
+    for (int ch : stale_eq_channels()) {
+        std::string err;
+        if (!design_channel(ch, false, &err)) g_message = err;
+    }
+}
+
+void cal_compensation_state(yyjson_mut_doc* d, yyjson_mut_val* obj) {
+    for (const auto& kv : g_eq) {
+        std::vector<FilterRow> rows;
+        cal_eq_rows(kv.first, &rows);
+        yyjson_mut_val* co = yyjson_mut_obj(d);
+        jset_bool(d, co, "on", !rows.empty());
+        jset_int(d, co, "biquads", static_cast<int64_t>(kv.second.sos.size()));
+        jset_num_or_null(d, co, "max_error_db", kv.second.max_error_db);
+        const std::string key = std::to_string(kv.first);
+        yyjson_mut_val* k = yyjson_mut_strcpy(d, key.c_str());
+        yyjson_mut_obj_put(obj, k, co);
+    }
+}
+
+std::complex<double> cal_eq_response_c(int ch, double f_hz) {
+    std::vector<FilterRow> rows;
+    cal_eq_rows(ch, &rows);
+    if (rows.empty()) return {1.0, 0.0};
+    auto it = g_eq.find(ch);
+    if (it == g_eq.end()) return {1.0, 0.0};
+    std::complex<double> h(1.0, 0.0);
+    cal_response(it->second.sos, &f_hz, 1, current_fs(), &h);
+    return h;
+}
+
+bool cal_eq_response(int ch, double f_hz, double* re, double* im) {
+    const std::complex<double> h = cal_eq_response_c(ch, f_hz);
+    *re = h.real();
+    *im = h.imag();
+    return true;
+}
+
+bool cal_has_eq(int ch) {
+    std::vector<FilterRow> rows;
+    cal_eq_rows(ch, &rows);
+    return !rows.empty();
+}
+
+void cal_compensate(int ch, const std::vector<double>& y, size_t pre, std::vector<double>* out) {
+    out->clear();
+    if (y.empty() || pre >= y.size()) return;
+    if (!cal_has_eq(ch)) {
+        out->assign(y.begin() + static_cast<std::ptrdiff_t>(pre), y.end());
+        return;
+    }
+    const auto& sos = g_eq[ch].sos;
+    std::vector<double> zi;
+    sosfilt_zi(sos, &zi);
+    for (double& z : zi) z *= y[0];
+    std::vector<double> filtered(y.size());
+    sosfilt(sos, y.data(), y.size(), filtered.data(), zi.data());
+    out->assign(filtered.begin() + static_cast<std::ptrdiff_t>(pre), filtered.end());
+}
+
+bool cal_lockin_factor(int ch, double f_hz, double* re, double* im) {
+    double k = 0.0;
+    if (!cal_k("input", ch, &k) || !(f_hz > 0.0)) return false;
+    const std::complex<double> h = cal_eq_response_c(ch, f_hz) * k;
+    *re = h.real();
+    *im = h.imag();
+    return true;
+}
+
+std::string cal_name() { return g_cal.name; }
+
+bool cal_fra_correct(std::vector<std::vector<double>>* rows, int response, int ref, bool filtered) {
+    if (filtered || !g_cal.comp_on || !rows || rows->size() < 5) return false;
+    if (!cal_has_eq(response) && (ref < 0 || !cal_has_eq(ref))) return false;
+
+    auto& out = *rows;
+    const size_t n = out[0].size();
+    if (n == 0) return false;
+
+    std::vector<bool> ok(n);
+    std::vector<double> fv(n);
+    for (size_t i = 0; i < n; ++i) {
+        ok[i] = std::isfinite(out[0][i]) && out[0][i] > 0.0;
+        fv[i] = ok[i] ? out[0][i] : 1.0;
+    }
+
+    const double fs_now = current_fs();
+    std::vector<std::complex<double>> hr(n, {1.0, 0.0}), hq(n, {1.0, 0.0});
+    if (cal_has_eq(response)) cal_response(g_eq[response].sos, fv.data(), n, fs_now, hr.data());
+    if (ref >= 0 && cal_has_eq(ref)) cal_response(g_eq[ref].sos, fv.data(), n, fs_now, hq.data());
+
+    std::vector<double> db(n), deg(n);
+    for (size_t i = 0; i < n; ++i) {
+        const std::complex<double> h = hr[i] / hq[i];
+        db[i] = 20.0 * std::log10(std::max(std::abs(h), 1e-300));
+        deg[i] = std::arg(h) * (180.0 / kPi);
+        if (!ok[i]) continue;
+        const int pairs[2][2] = {{1, 2}, {3, 4}};
+        for (const auto& pr : pairs) {
+            if (static_cast<size_t>(pr[1]) >= out.size()) continue;
+            if (std::isfinite(out[pr[0]][i])) out[pr[0]][i] += db[i];
+            if (std::isfinite(out[pr[1]][i])) out[pr[1]][i] = wrap_deg(out[pr[1]][i] + deg[i]);
+        }
+    }
+
+    if (out.size() > 9 && fs_now > 0.0) {
+        std::vector<double> fk(n);
+        std::vector<std::complex<double>> hk(n, {1.0, 0.0});
+        const int hrows[3][2] = {{2, 7}, {3, 8}, {4, 9}};
+        for (const auto& pair : hrows) {
+            const int k = pair[0];
+            const int r = pair[1];
+            for (size_t i = 0; i < n; ++i) fk[i] = std::min(static_cast<double>(k) * fv[i], 0.4999 * fs_now);
+            if (cal_has_eq(response)) cal_response(g_eq[response].sos, fk.data(), n, fs_now, hk.data());
+            else std::fill(hk.begin(), hk.end(), std::complex<double>(1.0, 0.0));
+            for (size_t i = 0; i < n; ++i) {
+                if (!ok[i] || !(static_cast<double>(k) * fv[i] < 0.5 * fs_now) || !std::isfinite(out[r][i])) continue;
+                const double corr = 20.0 * std::log10(std::max(std::abs(hk[i]), 1e-300)) - db[i];
+                out[r][i] += corr;
+            }
+        }
+    }
+    return true;
+}
+
+void cal_gate_correct(FraGateResult* gr, const FraImpulse& imp) {
+    if (!gr || !gr->ok || imp.filtered) return;
+    const int response = static_cast<int>(imp.response);
+    const int ref = imp.reference;
+    if (response < 0 || (!cal_has_eq(response) && (ref < 0 || !cal_has_eq(ref)))) return;
+    const size_t n = gr->freq_hz.size();
+    if (n == 0) return;
+
+    const double fs_now = current_fs();
+    std::vector<std::complex<double>> hr(n, {1.0, 0.0}), hq(n, {1.0, 0.0});
+    if (cal_has_eq(response)) cal_response(g_eq[response].sos, gr->freq_hz.data(), n, fs_now, hr.data());
+    if (ref >= 0 && cal_has_eq(ref)) cal_response(g_eq[ref].sos, gr->freq_hz.data(), n, fs_now, hq.data());
+
+    for (size_t i = 0; i < n; ++i) {
+        const std::complex<double> h = hr[i] / hq[i];
+        const double db = 20.0 * std::log10(std::max(std::abs(h), 1e-300));
+        const double deg = std::arg(h) * (180.0 / kPi);
+        if (std::isfinite(gr->mag_db[i])) gr->mag_db[i] += db;
+        if (std::isfinite(gr->phase_deg[i])) gr->phase_deg[i] = wrap_deg(gr->phase_deg[i] + deg);
+        if (std::isfinite(gr->unwrapped_phase_deg[i])) gr->unwrapped_phase_deg[i] += deg;
+    }
+    gr->equaliser_corrected = true;
+}
+
+bool cal_volume_status(std::string* message) {
+    CalVolRec now_in, now_out;
+    CalDevRec din, dout;
+    read_live_slots(&now_in, &now_out, &din, &dout);
+    std::vector<std::string> diffs;
+    auto cmp = [&](const char* kind, const CalVolRec& then_v, const CalVolRec& now_v) {
+        if (!then_v.present || !now_v.present) return;
+        if (std::fabs(then_v.db - now_v.db) > 0.01 || then_v.mute != now_v.mute) {
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "%s %+.2f dB%s (calibrated at %+.2f dB%s)", kind, now_v.db,
+                          now_v.mute ? " muted" : "", then_v.db, then_v.mute ? " muted" : "");
+            diffs.push_back(buf);
+        }
+    };
+    cmp("input", g_cal.vol_in, now_in);
+    cmp("output", g_cal.vol_out, now_out);
+    if (diffs.empty()) {
+        if (message) message->clear();
+        return true;
+    }
+    if (message) {
+        *message = "Windows' volume differs from the calibration's: ";
+        for (size_t i = 0; i < diffs.size(); ++i) *message += (i ? "; " : "") + diffs[i];
+    }
+    return false;
+}
+
+bool cal_csv_part(const std::string& part, std::string* out) {
+    if (part == "outputs") {
+        std::vector<CalFactorRow> rows;
+        for (const auto& e : g_cal.outputs) {
+            rows.push_back({"output", e.channel, e.k_v_per_fs, g_cal.f_cal_hz, "", e.has_date ? e.date : "", ""});
+        }
+        *out = cal_write_factors(rows);
+        return true;
+    }
+    if (part == "inputs") {
+        std::vector<CalFactorRow> rows;
+        for (const auto& e : g_cal.inputs) {
+            if (!std::isfinite(e.k_v_per_fs) || e.k_v_per_fs == 0.0) continue;
+            rows.push_back({"input", e.channel, e.k_v_per_fs, g_cal.f_cal_hz, "", e.has_date ? e.date : "", ""});
+        }
+        *out = cal_write_factors(rows);
+        return true;
+    }
+    if (part == "spl") {
+        std::vector<CalSplRow> rows;
+        for (const auto& e : g_cal.inputs) {
+            if (!std::isfinite(e.fs_spl_db)) continue;
+            rows.push_back({e.channel, e.fs_spl_db, e.l_cal_db, g_cal.f_cal_hz, "", e.has_date ? e.date : "", ""});
+        }
+        *out = cal_write_spl(rows);
+        return true;
+    }
+    if (part.size() > 6 && part.compare(0, 6, "curve-") == 0) {
+        const std::string num_s = part.substr(6);
+        bool all_dig = !num_s.empty();
+        for (char c : num_s)
+            if (!std::isdigit(static_cast<unsigned char>(c))) all_dig = false;
+        if (all_dig) {
+            const int ch = std::atoi(num_s.c_str());
+            const CalInputEntry* e = find_input(ch);
+            if (e && e->has_curve) {
+                *out = cal_write_curve(e->curve.points,
+                                       "input " + std::to_string(ch + 1) + " curve, " + e->curve.source);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// ---- checks hooks ---------------------------------------------------------------------------------------------------
+
+void calibration_set_folder_for_check(const std::string& folder) { g_check_folder = folder; }
+void calibration_set_send_hook(void (*hook)(int target, int page, const std::string& text)) { g_send_hook = hook; }
+void calibration_set_test_env(const CalTestEnv* env) { g_test_env = env; }
+
+// ---- modules.h ------------------------------------------------------------------------------------------------------
+
+void calibration_init() {
+    g_cal = make_new_file();
+    g_message.clear();
+    g_reading = CalReading{};
+    g_eq.clear();
+    load_current_file();
+    if (!g_routes_registered) {
+        g_routes_registered = true;
+        server_route("/calibration$", r_cal_page);
+        server_route("/calibration/", r_cal_sub);
+    }
 }
 
 bool calibration_needs_reload() {
-    return false;
+    return g_cal.comp_on && current_fs() > 0.0 && !stale_eq_channels().empty();
+}
+
+void calibration_views_added(int page, unsigned added) {
+    if (!(added & (1u << V_CALIBRATION))) return;
+    emit_page(page, build_view_json());
+}
+
+void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
+    std::string vmsg;
+    const bool vok = cal_volume_status(&vmsg);
+
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "name", g_cal.name);
+    jset_str(d, o, "note", g_cal.note);
+    jset_num(d, o, "f_cal_hz", g_cal.f_cal_hz);
+    jset_str(d, o, "instruments", g_cal.instruments);
+
+    yyjson_mut_val* jfiles = yyjson_mut_arr(d);
+    for (const std::string& fn : list_cal_files()) yyjson_mut_arr_append(jfiles, yyjson_mut_strcpy(d, fn.c_str()));
+    jset_val(d, o, "files", jfiles);
+
+    yyjson_mut_val* jouts = yyjson_mut_arr(d);
+    for (const auto& e : g_cal.outputs) {
+        yyjson_mut_val* eo = yyjson_mut_obj(d);
+        jset_int(d, eo, "channel", e.channel);
+        jset_num_or_null(d, eo, "k_v_per_fs", e.k_v_per_fs);
+        if (e.has_date) jset_str(d, eo, "date", e.date);
+        else jset_null(d, eo, "date");
+        yyjson_mut_arr_append(jouts, eo);
+    }
+    jset_val(d, o, "outputs", jouts);
+
+    yyjson_mut_val* jins = yyjson_mut_arr(d);
+    for (const auto& e : g_cal.inputs) {
+        yyjson_mut_val* ei = yyjson_mut_obj(d);
+        jset_int(d, ei, "channel", e.channel);
+        jset_num_or_null(d, ei, "k_v_per_fs", e.k_v_per_fs);
+        jset_num_or_null(d, ei, "fs_spl_db", e.fs_spl_db);
+        if (e.has_date) jset_str(d, ei, "date", e.date);
+        else jset_null(d, ei, "date");
+        if (!e.has_curve) {
+            jset_null(d, ei, "curve");
+        } else {
+            yyjson_mut_val* co = yyjson_mut_obj(d);
+            jset_str(d, co, "source", e.curve.source);
+            jset_str(d, co, "file", e.curve.file);
+            jset_int(d, co, "points", static_cast<int64_t>(e.curve.points.size()));
+            if (!e.curve.points.empty()) {
+                jset_num(d, co, "f_lo", e.curve.points.front().freq_hz);
+                jset_num(d, co, "f_hi", e.curve.points.back().freq_hz);
+            } else {
+                jset_null(d, co, "f_lo");
+                jset_null(d, co, "f_hi");
+            }
+            jset_str(d, co, "range_rule", e.curve.range_rule);
+            jset_num_or_null(d, co, "boost_limit_db", e.curve.boost_limit_db);
+            auto it = g_eq.find(e.channel);
+            if (it != g_eq.end()) {
+                jset_int(d, co, "biquads", static_cast<int64_t>(it->second.sos.size()));
+                jset_num_or_null(d, co, "max_error_db", it->second.max_error_db);
+                jset_num_or_null(d, co, "fs", it->second.fs);
+            } else {
+                jset_null(d, co, "biquads");
+                jset_null(d, co, "max_error_db");
+                jset_null(d, co, "fs");
+            }
+            jset_val(d, ei, "curve", co);
+        }
+        yyjson_mut_arr_append(jins, ei);
+    }
+    jset_val(d, o, "inputs", jins);
+
+    yyjson_mut_val* comp = yyjson_mut_obj(d);
+    jset_bool(d, comp, "on", g_cal.comp_on);
+    jset_num(d, comp, "tolerance_db", g_cal.comp_tol_db);
+    yyjson_mut_val* jloaded = yyjson_mut_arr(d);
+    for (const auto& kv : g_eq) {
+        if (cal_has_eq(kv.first)) yyjson_mut_arr_append(jloaded, yyjson_mut_int(d, kv.first));
+    }
+    jset_val(d, comp, "loaded", jloaded);
+    jset_val(d, o, "compensation", comp);
+
+    jset_bool(d, o, "volume_ok", vok);
+    jset_str(d, o, "volume_message", vmsg);
+    jset_val(d, o, "volume", vol_rec_json(d, g_cal.vol_in, g_cal.vol_out));
+    jset_val(d, o, "devices", dev_rec_json(d, g_cal.dev_in, g_cal.dev_out));
+    jset_str(d, o, "message", g_message);
+
+    if (!g_reading.valid) {
+        jset_null(d, o, "reading");
+    } else {
+        yyjson_mut_val* ro = yyjson_mut_obj(d);
+        jset_int(d, ro, "input", g_reading.input);
+        jset_num(d, ro, "freq_hz", g_reading.freq_hz);
+        jset_num(d, ro, "level_dbfs", g_reading.level_dbfs);
+        jset_num(d, ro, "x_rms_fs", g_reading.x_rms_fs);
+        jset_num(d, ro, "f1_hz", g_reading.f1_hz);
+        jset_num_or_null(d, ro, "thdn_db", g_reading.thdn_db);
+        jset_bool(d, ro, "clipped", g_reading.clipped);
+        jset_str(d, ro, "at", g_reading.at);
+        jset_val(d, o, "reading", ro);
+    }
+
+    jset_val(d, m, "calibration", o);
+}
+
+bool calibration_handle(const char* kind, const Msg* m) {
+    if (std::strcmp(kind, "calibration") != 0) return false;
+    const std::string action = mstr(m, "action", "");
+    std::string say_out, err;
+    if (!do_action(action, m, &say_out, &err)) {
+        say_out = "refused: " + err;
+    }
+    g_message = say_out;
+    G->state_dirty = true;
+    if (action == "curve_from_fra" || action == "curve_csv" || action == "curve_settings" ||
+        action == "compensation" || action == "file") {
+        emit_view(build_view_json());
+    }
+    return true;
 }

@@ -1,0 +1,561 @@
+// Checks for the C++ calibration port (calibration_calc + calibration + wiring into input_filter, lockin, fra,
+// sweeper) against Python reference data (gateway/checks/data/calibration_calc.json) and the invariants of
+// frontend/checks/calibration_check.py and frontend/checks/calibration_gateway_check.py.
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "calibration.h"
+#include "calibration_calc.h"
+#include "fra.h"
+#include "generator.h"
+#include "gw.h"
+#include "input_filter.h"
+#include "json.h"
+#include "lockin.h"
+#include "modules.h"
+#include "server.h"
+#include "sweeper.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr double kPi = 3.1415926535897932384626433832795;
+const double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+int g_count = 0;
+int g_failed = 0;
+
+void report(bool ok, const std::string& name, const std::string& val, const std::string& ref, double err, double tol) {
+    ++g_count;
+    if (!ok) ++g_failed;
+    std::printf("%-4s %s: value %s, reference %s, error %.3g, tolerance %.3g\n", ok ? "ok" : "FAIL", name.c_str(),
+                val.c_str(), ref.c_str(), err, tol);
+}
+
+void check_bool(const std::string& name, bool v, bool r) {
+    report(v == r, name, v ? "true" : "false", r ? "true" : "false", v == r ? 0.0 : 1.0, 0.0);
+}
+
+void check_str(const std::string& name, const std::string& v, const std::string& r) {
+    report(v == r, name, "\"" + v + "\"", "\"" + r + "\"", v == r ? 0.0 : 1.0, 0.0);
+}
+
+void check_num(const std::string& name, double v, double r, double tol) {
+    const bool both_nan = std::isnan(v) && std::isnan(r);
+    const double err = both_nan ? 0.0 : std::fabs(v - r);
+    const bool ok = both_nan || (std::isfinite(err) && err <= tol);
+    char vb[64], rb[64];
+    std::snprintf(vb, sizeof(vb), "%.10g", v);
+    std::snprintf(rb, sizeof(rb), "%.10g", r);
+    report(ok, name, vb, rb, err, tol);
+}
+
+void check_vec(const std::string& name, const std::vector<double>& v, const std::vector<double>& r, double tol) {
+    if (v.size() != r.size()) {
+        report(false, name + " (length)", std::to_string(v.size()), std::to_string(r.size()),
+               std::fabs(static_cast<double>(v.size()) - static_cast<double>(r.size())), 0.0);
+        return;
+    }
+    double max_err = 0.0;
+    bool ok = true;
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (std::isnan(v[i]) && std::isnan(r[i])) continue;
+        const double e = std::fabs(v[i] - r[i]);
+        if (!std::isfinite(e) || e > tol) ok = false;
+        if (std::isfinite(e) && e > max_err) max_err = e;
+    }
+    char eb[64];
+    std::snprintf(eb, sizeof(eb), "%.3e", max_err);
+    report(ok, name, eb, "0", max_err, tol);
+}
+
+std::vector<double> arr_num(yyjson_val* a) {
+    std::vector<double> out;
+    if (!a || !yyjson_is_arr(a)) return out;
+    for (size_t i = 0; i < yyjson_arr_size(a); ++i) {
+        yyjson_val* v = yyjson_arr_get(a, i);
+        out.push_back(yyjson_is_num(v) ? yyjson_get_num(v) : kNaN);
+    }
+    return out;
+}
+
+double db_abs(std::complex<double> h) { return 20.0 * std::log10(std::max(std::abs(h), 1e-300)); }
+
+// ---- Mock gateway environment for service checks --------------------------------------------------------------------
+
+struct RecCmd {
+    uint32_t code, target;
+    std::vector<double> args;
+    std::vector<int64_t> iargs;
+    std::string text;
+};
+
+std::vector<RecCmd> g_cmds;
+std::vector<std::string> g_sent;
+double g_sine_amp = 0.25;
+
+void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& args, const std::vector<int64_t>& iargs,
+              const char* text, CmdResult* out) {
+    g_cmds.push_back({code, target, args, iargs, text ? text : ""});
+    *out = {};
+    out->status = CS_DONE;
+    out->result_code = 0;
+    if (args.size() > 1) out->results[1] = args[1];
+}
+
+void send_hook(int, int, const std::string& text) { g_sent.push_back(text); }
+
+uint64_t fake_wc() { return 1000000; }
+
+bool fake_copy(uint64_t first, uint64_t end, std::vector<float>* out) {
+    const uint64_t n = end - first;
+    out->assign(static_cast<size_t>(n * 2), 0.0f);
+    for (uint64_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(first + i) / 48000.0;
+        (*out)[static_cast<size_t>(2 * i + 1)] = static_cast<float>(g_sine_amp * std::sin(2.0 * kPi * 1000.0 * t));
+    }
+    return true;
+}
+
+void handle_cal(const std::string& json) {
+    Msg m = {};
+    if (!msg_parse(json.data(), json.size(), &m)) return;
+    calibration_handle("calibration", &m);
+    msg_free(&m);
+}
+
+}  // namespace
+
+int main() {
+    const std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/calibration_calc.json";
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) {
+        std::fprintf(stderr, "Cannot open %s\n", path.c_str());
+        return 1;
+    }
+    std::ostringstream ss;
+    ss << ifs.rdbuf();
+    const std::string text = ss.str();
+    yyjson_doc* doc = yyjson_read(text.data(), text.size(), 0);
+    if (!doc) {
+        std::fprintf(stderr, "Invalid JSON in %s\n", path.c_str());
+        return 1;
+    }
+    yyjson_val* root = yyjson_doc_get_root(doc);
+
+    // ---- 1. Conversions ---------------------------------------------------------------------------------------------
+    {
+        yyjson_val* c = yyjson_obj_get(root, "conversions");
+        check_num("dbv_offset(1.0)", cal_dbv_offset(1.0), yyjson_get_num(yyjson_obj_get(c, "dbv_1")), 1e-12);
+        check_num("dbu_offset(1.0)", cal_dbu_offset(1.0), yyjson_get_num(yyjson_obj_get(c, "dbu_1")), 1e-12);
+        check_num("dbv_offset(2.5)", cal_dbv_offset(2.5), yyjson_get_num(yyjson_obj_get(c, "dbv_2p5")), 1e-12);
+        check_num("k_output(0.5, 0.5)", cal_k_output(0.5, 0.5), yyjson_get_num(yyjson_obj_get(c, "k_output")), 1e-12);
+        check_num("k_input(0.5, 0.25)", cal_k_input(0.5, 0.25), yyjson_get_num(yyjson_obj_get(c, "k_input")), 1e-12);
+        check_num("fs_spl_from_calibrator", cal_fs_spl_from_calibrator(94.0, -36.99),
+                  yyjson_get_num(yyjson_obj_get(c, "fs_spl_cal")), 1e-12);
+        check_num("fs_spl_from_sensitivity", cal_fs_spl_from_sensitivity(1.0, 0.01),
+                  yyjson_get_num(yyjson_obj_get(c, "fs_spl_sens")), 1e-12);
+    }
+
+    // ---- 2. Audio EQ Cookbook biquads -------------------------------------------------------------------------------
+    {
+        yyjson_val* arr = yyjson_obj_get(root, "biquads");
+        for (size_t i = 0; i < yyjson_arr_size(arr); ++i) {
+            yyjson_val* b = yyjson_arr_get(arr, i);
+            const std::string kind_s = yyjson_get_str(yyjson_obj_get(b, "kind"));
+            const int kind = kind_s == "low_shelf" ? CAL_BQ_LOW_SHELF :
+                             kind_s == "high_shelf" ? CAL_BQ_HIGH_SHELF : CAL_BQ_PEAK;
+            const double f0 = yyjson_get_num(yyjson_obj_get(b, "f0"));
+            const double g = yyjson_get_num(yyjson_obj_get(b, "gain_db"));
+            const double q = yyjson_get_num(yyjson_obj_get(b, "q"));
+            const double fs = yyjson_get_num(yyjson_obj_get(b, "fs"));
+            const Biquad s = cal_biquad(kind, f0, g, q, fs);
+            std::vector<double> sc(s.c, s.c + 6);
+            check_vec("biquad " + kind_s + " coeffs", sc, arr_num(yyjson_obj_get(b, "sos")), 1e-14);
+            auto fe = arr_num(yyjson_obj_get(b, "f_eval"));
+            std::vector<std::complex<double>> h(fe.size());
+            cal_response({s}, fe.data(), fe.size(), fs, h.data());
+            std::vector<double> hre(fe.size()), him(fe.size());
+            for (size_t j = 0; j < fe.size(); ++j) {
+                hre[j] = h[j].real();
+                him[j] = h[j].imag();
+            }
+            check_vec("biquad " + kind_s + " Re(H)", hre, arr_num(yyjson_obj_get(b, "h_re")), 1e-13);
+            check_vec("biquad " + kind_s + " Im(H)", him, arr_num(yyjson_obj_get(b, "h_im")), 1e-13);
+            check_num("biquad " + kind_s + " max_pole", cal_max_pole_radius({s}),
+                      yyjson_get_num(yyjson_obj_get(b, "max_pole")), 1e-12);
+        }
+    }
+
+    // ---- 3. Curves & CSV --------------------------------------------------------------------------------------------
+    std::vector<CalCurvePoint> rew_pts;
+    {
+        yyjson_val* arr = yyjson_obj_get(root, "curves");
+        for (size_t i = 0; i < yyjson_arr_size(arr); ++i) {
+            yyjson_val* c = yyjson_arr_get(arr, i);
+            const std::string nm = yyjson_get_str(yyjson_obj_get(c, "name"));
+            CalCurveRead got;
+            std::string err;
+            const bool ok = cal_read_curve(yyjson_get_str(yyjson_obj_get(c, "text")), &got, &err);
+            check_bool("read_curve " + nm + " ok", ok, true);
+            yyjson_val* r = yyjson_obj_get(c, "result");
+            yyjson_val* rpts = yyjson_obj_get(r, "points");
+            check_num("read_curve " + nm + " count", static_cast<double>(got.points.size()),
+                      static_cast<double>(yyjson_arr_size(rpts)), 0.0);
+            if (!got.points.empty() && yyjson_arr_size(rpts) > 0) {
+                check_num("read_curve " + nm + " pt0 gain", got.points[0].gain_db,
+                          yyjson_get_num(yyjson_arr_get(yyjson_arr_get(rpts, 0), 1)), 1e-12);
+            }
+            yyjson_val* rs = yyjson_obj_get(r, "sensitivity_dbfs");
+            check_bool("read_curve " + nm + " has_sens", got.has_sensitivity_dbfs, yyjson_is_num(rs));
+            if (yyjson_is_num(rs)) check_num("read_curve " + nm + " sens", got.sensitivity_dbfs, yyjson_get_num(rs), 1e-12);
+            yyjson_val* rf = yyjson_obj_get(r, "sens_factor_db");
+            check_bool("read_curve " + nm + " has_factor", got.has_sens_factor_db, yyjson_is_num(rf));
+            if (yyjson_is_num(rf)) check_num("read_curve " + nm + " factor", got.sens_factor_db, yyjson_get_num(rf), 1e-12);
+            if (nm == "rew") rew_pts = got.points;
+        }
+        yyjson_val* bads = yyjson_obj_get(root, "bad_curves");
+        for (size_t i = 0; i < yyjson_arr_size(bads); ++i) {
+            yyjson_val* c = yyjson_arr_get(bads, i);
+            CalCurveRead got;
+            std::string err;
+            const bool ok = cal_read_curve(yyjson_get_str(yyjson_obj_get(c, "text")), &got, &err);
+            check_bool("bad_curve " + std::string(yyjson_get_str(yyjson_obj_get(c, "name"))), ok, false);
+            check_str("bad_curve err", err, yyjson_get_str(yyjson_obj_get(c, "error")));
+        }
+        check_str("write_curve 2col", cal_write_curve({{20.0, -1.5, 0.0, false}, {1000.0, 0.0, 0.0, false}}, "input 1 curve, csv"),
+                  yyjson_get_str(yyjson_obj_get(root, "write_curve_2col")));
+        check_str("write_curve 3col", cal_write_curve({{20.0, -1.5, 3.0, true}, {1000.0, 0.0, 0.0, true}}, "input 1 curve, loopback"),
+                  yyjson_get_str(yyjson_obj_get(root, "write_curve_3col")));
+    }
+
+    {
+        yyjson_val* fc = yyjson_obj_get(root, "factors_csv");
+        std::vector<CalFactorRow> rows;
+        std::string err;
+        check_bool("read_factors ok", cal_read_factors(yyjson_get_str(yyjson_obj_get(fc, "text")), &rows, &err), true);
+        check_num("read_factors count", static_cast<double>(rows.size()), 2.0, 0.0);
+        check_num("read_factors row0 K", rows[0].k_v_per_fs, std::sqrt(2.0) * 9.752, 1e-12);
+        check_str("read_factors row1 note with comma", rows[1].note, "with, comma");
+        const std::string w = cal_write_factors({{"output", 1, 2.5, 1000.0, "", "", ""}});
+        std::vector<CalFactorRow> back;
+        check_bool("factors round-trip", cal_read_factors(w, &back, &err) && back.size() == 1 && back[0].k_v_per_fs == 2.5, true);
+
+        yyjson_val* sc = yyjson_obj_get(root, "spl_csv");
+        std::vector<CalSplRow> srows;
+        check_bool("read_spl ok", cal_read_spl(yyjson_get_str(yyjson_obj_get(sc, "text")), &srows, &err), true);
+        check_num("read_spl fs_spl_db", srows[0].fs_spl_db, 130.99, 1e-12);
+        std::vector<CalSplRow> sback;
+        check_bool("spl round-trip", cal_read_spl(cal_write_spl(srows), &sback, &err) && sback.size() == 1 &&
+                                     std::fabs(sback[0].fs_spl_db - 130.99) < 1e-12, true);
+    }
+
+    // ---- 4. Equaliser target & equaliser design (matching calibration_check.py) -------------------------------------
+    std::vector<CalCurvePoint> smooth_pts;
+    {
+        yyjson_val* jt = yyjson_obj_get(root, "target");
+        yyjson_val* jp = yyjson_obj_get(jt, "points");
+        for (size_t i = 0; i < yyjson_arr_size(jp); ++i) {
+            yyjson_val* p = yyjson_arr_get(jp, i);
+            smooth_pts.push_back({yyjson_get_num(yyjson_arr_get(p, 0)), yyjson_get_num(yyjson_arr_get(p, 1)), 0.0, false});
+        }
+        auto fv = arr_num(yyjson_obj_get(jt, "f"));
+        check_vec("target_db taper", cal_target_db(smooth_pts, fv, 1000.0, "taper", kNaN),
+                  arr_num(yyjson_obj_get(jt, "taper")), 1e-12);
+        check_vec("target_db hold", cal_target_db(smooth_pts, fv, 1000.0, "hold", kNaN),
+                  arr_num(yyjson_obj_get(jt, "hold")), 1e-12);
+        check_vec("target_db hold cap 1 dB", cal_target_db(smooth_pts, fv, 1000.0, "hold", 1.0),
+                  arr_num(yyjson_obj_get(jt, "hold_cap1")), 1e-12);
+    }
+
+    {
+        struct Case { double fs; const char* rule; double blim; };
+        const Case cases[] = {
+            {48000.0, "taper", kNaN},
+            {192000.0, "taper", kNaN},
+            {48000.0, "hold", kNaN},
+            {48000.0, "hold", 1.0},
+        };
+        for (const auto& c : cases) {
+            CalEqualiserDesign d;
+            std::string err;
+            const std::string tag = "eq smooth " + std::to_string(static_cast<int>(c.fs)) + " " + c.rule +
+                                    (std::isfinite(c.blim) ? " cap1" : "");
+            check_bool(tag + " ok",
+                       cal_design_equaliser(smooth_pts, c.fs, 1000.0, c.rule, c.blim, 0.1, 16, 160, &d, &err), true);
+            check_num(tag + " max_error_db", d.max_error_db, 0.0, 0.1);
+            std::complex<double> h1k;
+            double f1k = 1000.0;
+            cal_response(d.sos, &f1k, 1, c.fs, &h1k);
+            check_num(tag + " 0 dB at f_cal", db_abs(h1k), 0.0, 1e-9);
+            const double r = cal_max_pole_radius(d.sos);
+            check_bool(tag + " stable (r < 1)", r < 1.0, true);
+            check_bool(tag + " <= 16 sections", d.sos.size() <= 16 && d.sos.size() >= 2, true);
+            if (std::isfinite(c.blim)) {
+                double over = 0.0;
+                for (double v : d.realised_db) over = std::max(over, v - c.blim);
+                check_num(tag + " boost cap overshoot", over, 0.0, 0.1);
+            }
+        }
+        // Steep REW curve with and without 6 dB boost limit
+        for (double blim : {kNaN, 6.0}) {
+            CalEqualiserDesign d;
+            std::string err;
+            const std::string tag = std::string("eq REW ") + (std::isfinite(blim) ? "cap6" : "uncapped");
+            check_bool(tag + " ok",
+                       cal_design_equaliser(rew_pts, 48000.0, 1000.0, "taper", blim, 0.1, 16, 160, &d, &err), true);
+            std::complex<double> h1k;
+            double f1k = 1000.0;
+            cal_response(d.sos, &f1k, 1, 48000.0, &h1k);
+            check_num(tag + " 0 dB at f_cal", db_abs(h1k), 0.0, 1e-9);
+            check_bool(tag + " stable", cal_max_pole_radius(d.sos) < 1.0, true);
+            if (std::isfinite(blim)) {
+                double over = 0.0;
+                for (double v : d.realised_db) over = std::max(over, v - blim);
+                check_num(tag + " boost cap overshoot", over, 0.0, 0.15);
+            }
+        }
+    }
+
+    // ---- 5. Service & cross-part checks (matching calibration_gateway_check.py) -------------------------------------
+    const fs::path tmp_dir = fs::temp_directory_path() / "scm-cal-cpp-check";
+    std::error_code ec;
+    fs::remove_all(tmp_dir, ec);
+    calibration_set_folder_for_check((tmp_dir / "calibration").string());
+
+    gw_init(30.0);
+    gw_lock();
+    gw_set_command_hook(cmd_hook);
+    calibration_set_send_hook(send_hook);
+
+    auto fake_engine = std::make_shared<EngineLink>();
+    StreamMap fake_stream = {};
+    fake_stream.rate = 48000;
+    fake_stream.channels = 2;
+    fake_stream.name = "scm-flt-0";
+    G->engine = fake_engine;
+    G->stream = &fake_stream;
+
+    CalTestEnv env = {};
+    env.stream_present = true;
+    env.stream_rate = 48000.0;
+    env.stream_channels = 2;
+    env.write_count = fake_wc;
+    env.copy_range = fake_copy;
+    env.use_slots = true;
+    env.input_slot = {true, true, 0.0, false, "id", "card", 48000};
+    env.output_slot = {true, true, -6.0, false, "id", "card", 48000};
+    calibration_set_test_env(&env);
+
+    // 5a. Tone, read, factors, SPL
+    g_cmds.clear();
+    handle_cal(R"({"type":"calibration","action":"tone","output":1,"dbfs":-12.0})");
+    check_bool("tone command sent", !g_cmds.empty() && g_cmds.back().code == CMD_TONE_SET, true);
+    if (!g_cmds.empty()) {
+        check_num("tone mask == 2", static_cast<double>(g_cmds.back().iargs[0]), 2.0, 0.0);
+        check_num("tone amp == 10^(-12/20)", g_cmds.back().args[1], std::pow(10.0, -12.0 / 20.0), 1e-12);
+    }
+
+    handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0})");
+    handle_cal(R"({"type":"calibration","action":"set_output","output":1,"v_dmm":0.5,"a_fs":0.251188643150958})");
+    double kout = 0.0;
+    check_bool("K_out stored", cal_k("output", 1, &kout), true);
+    check_num("K_out value", kout, std::sqrt(2.0) * 0.5 / std::pow(10.0, -12.0 / 20.0), 1e-9);
+
+    handle_cal(R"({"type":"calibration","action":"set_input","input":1,"v_dmm":1.0})");
+    double kin = 0.0;
+    check_bool("K_in stored", cal_k("input", 1, &kin), true);
+    check_num("K_in value", kin, 1.0 / (0.25 / std::sqrt(2.0)), 1e-3);
+
+    handle_cal(R"({"type":"calibration","action":"set_spl","input":1,"l_cal_db":94.0})");
+    double lfs = 0.0;
+    check_bool("L_FS from calibrator stored", cal_fs_spl(1, &lfs), true);
+    check_num("L_FS from calibrator", lfs, 94.0 - 20.0 * std::log10(0.25), 0.01);
+
+    handle_cal(R"({"type":"calibration","action":"set_sensitivity","input":1,"s_v_per_pa":0.02})");
+    check_bool("L_FS from sensitivity stored", cal_fs_spl(1, &lfs), true);
+    check_num("L_FS from sensitivity", lfs, cal_fs_spl_from_sensitivity(kin, 0.02), 1e-12);
+
+    // 5b. Curve CSV & equaliser & corrections
+    g_sent.clear();
+    {
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_str(d, o, "type", "calibration");
+        jset_str(d, o, "action", "curve_csv");
+        jset_int(d, o, "input", 1);
+        jset_str(d, o, "source", "mic");
+        jset_str(d, o, "file", "rew.cal");
+        jset_str(d, o, "text", yyjson_get_str(yyjson_obj_get(yyjson_arr_get(yyjson_obj_get(root, "curves"), 0), "text")));
+        const std::string msg = json_text(d, o);
+        yyjson_mut_doc_free(d);
+        handle_cal(msg);
+    }
+    check_bool("calibration_view sent after curve_csv",
+               !g_sent.empty() && g_sent.back().find("\"type\":\"calibration_view\"") != std::string::npos, true);
+
+    g_cmds.clear();
+    handle_cal(R"({"type":"calibration","action":"compensation","on":true})");
+    check_bool("compensation on", cal_compensation_on(), true);
+    check_bool("channel 1 has eq", cal_has_eq(1), true);
+    std::vector<FilterRow> eqr;
+    cal_eq_rows(1, &eqr);
+    check_bool("eq_rows count in [2, 16]", eqr.size() >= 2 && eqr.size() <= 16, true);
+    {
+        size_t n_loads = 0;
+        int64_t apply_ch1_count = -1;
+        for (const auto& c : g_cmds) {
+            if (c.code == CMD_FILTER_LOAD) ++n_loads;
+            if (c.code == CMD_FILTER_APPLY && c.iargs.size() >= 3 && c.iargs[2] == 2) apply_ch1_count = c.iargs[0];
+        }
+        check_num("compensation on: one CMD_FILTER_LOAD per biquad", static_cast<double>(n_loads),
+                  static_cast<double>(eqr.size()), 0.0);
+        check_num("compensation on: CMD_FILTER_APPLY under input 2 mask (2)", static_cast<double>(apply_ch1_count),
+                  static_cast<double>(eqr.size()), 0.0);
+    }
+
+    // FRA correction
+    {
+        std::vector<std::vector<double>> rows(10, std::vector<double>(3, 0.0));
+        rows[0] = {100.0, 1000.0, 5000.0};
+        for (int r : {3, 4, 5}) rows[r] = {kNaN, kNaN, kNaN};
+        rows[6] = {-60.0, -60.0, -60.0};
+        rows[7] = {-70.0, -70.0, -70.0};
+        rows[8] = {-80.0, -80.0, -80.0};
+        rows[9] = {-90.0, -90.0, -90.0};
+        auto rows_raw = rows;
+        const bool chg = cal_fra_correct(&rows_raw, 1, -1, false);
+        const std::complex<double> h5k = cal_eq_response_c(1, 5000.0);
+        check_bool("fra_correct raw changed", chg, true);
+        check_num("fra_correct 5 kHz gain", rows_raw[1][2], db_abs(h5k), 1e-9);
+        auto rows_flt = rows;
+        check_bool("fra_correct filtered untouched", cal_fra_correct(&rows_flt, 1, -1, true), false);
+        check_num("fra_correct filtered gain", rows_flt[1][2], 0.0, 0.0);
+    }
+
+    // Lock-in factor
+    {
+        double lre = 0.0, lim = 0.0;
+        check_bool("lockin_factor ch1 5kHz", cal_lockin_factor(1, 5000.0, &lre, &lim), true);
+        const std::complex<double> h5k = cal_eq_response_c(1, 5000.0);
+        check_num("lockin_factor |K H_eq|", std::abs(std::complex<double>(lre, lim)), kin * std::abs(h5k), 1e-9);
+        check_bool("lockin_factor ch0 (no K) -> false", cal_lockin_factor(0, 5000.0, &lre, &lim), false);
+    }
+
+    // Gate correction
+    {
+        FraImpulse imp = {};
+        imp.response = 1;
+        imp.reference = -1;
+        imp.filtered = false;
+        FraGateResult gr = {};
+        gr.ok = true;
+        gr.freq_hz = {100.0, 1000.0, 5000.0};
+        gr.mag_db = {0.0, 0.0, 0.0};
+        gr.phase_deg = {0.0, 0.0, 0.0};
+        gr.unwrapped_phase_deg = {0.0, 0.0, kNaN};
+        cal_gate_correct(&gr, imp);
+        const std::complex<double> h5k = cal_eq_response_c(1, 5000.0);
+        check_bool("gate_correct sets equaliser_corrected", gr.equaliser_corrected, true);
+        check_num("gate_correct 5 kHz mag", gr.mag_db[2], db_abs(h5k), 1e-9);
+        check_num("gate_correct 5 kHz phase", gr.phase_deg[2], std::arg(h5k) * (180.0 / kPi), 1e-9);
+        check_bool("gate_correct NaN unwrapped preserved", std::isnan(gr.unwrapped_phase_deg[2]), true);
+    }
+
+    // Sweep compensate
+    {
+        const size_t n = static_cast<size_t>(0.3 * 48000.0);
+        const size_t pre = static_cast<size_t>(0.1 * 48000.0);
+        std::vector<double> tone(n);
+        for (size_t i = 0; i < n; ++i) tone[i] = 0.1 * std::sin(2.0 * kPi * 5000.0 * static_cast<double>(i) / 48000.0);
+        std::vector<double> y;
+        cal_compensate(1, tone, pre, &y);
+        check_num("compensate length", static_cast<double>(y.size()), static_cast<double>(n - pre), 0.0);
+        double s2 = 0.0;
+        for (double v : y) s2 += v * v;
+        const double rms = std::sqrt(s2 / static_cast<double>(y.size()));
+        const double h5k_abs = std::abs(cal_eq_response_c(1, 5000.0));
+        check_num("compensate 5 kHz rms", rms, h5k_abs * 0.1 / std::sqrt(2.0), 2e-4 * h5k_abs);
+
+        std::vector<double> y0;
+        cal_compensate(0, tone, pre, &y0);
+        double max_d = 0.0;
+        for (size_t i = 0; i < y0.size(); ++i) max_d = std::max(max_d, std::fabs(y0[i] - tone[pre + i]));
+        check_num("compensate channel without eq unchanged", max_d, 0.0, 0.0);
+    }
+
+    // 5c. Volume status warning
+    {
+        std::string vmsg;
+        check_bool("volume ok when unchanged", cal_volume_status(&vmsg), true);
+        env.output_slot.volume_db = -10.0;
+        check_bool("volume warning when output moved 4 dB", cal_volume_status(&vmsg), false);
+        check_bool("volume warning text", vmsg.find("Windows' volume differs") != std::string::npos, true);
+        env.output_slot.volume_db = -6.0;
+    }
+
+    // 5d. File save / new / load / CSV export & import
+    {
+        handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"bench state 1","note":"check"})");
+        std::string csv_in;
+        check_bool("csv_part inputs", cal_csv_part("inputs", &csv_in), true);
+        std::string csv_c1;
+        check_bool("csv_part curve-1", cal_csv_part("curve-1", &csv_c1), true);
+
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        double tmpk = 0.0;
+        check_bool("after new: no K_in", cal_k("input", 1, &tmpk), false);
+        check_bool("after new: csv_part curve-1 -> false", cal_csv_part("curve-1", &csv_c1), false);
+
+        handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"bench state 1"})");
+        check_bool("after load: K_in restored", cal_k("input", 1, &tmpk), true);
+        check_num("after load: K_in matches", tmpk, kin, 1e-12);
+        std::vector<FilterRow> eqr2;
+        cal_eq_rows(1, &eqr2);
+        check_num("after load: eq biquads count matches", static_cast<double>(eqr2.size()),
+                  static_cast<double>(eqr.size()), 0.0);
+
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_str(d, o, "type", "calibration");
+        jset_str(d, o, "action", "import_csv");
+        jset_str(d, o, "part", "factors");
+        jset_str(d, o, "text", csv_in);
+        const std::string imp_msg = json_text(d, o);
+        yyjson_mut_doc_free(d);
+        handle_cal(imp_msg);
+        check_bool("import_csv inputs restored K_in", cal_k("input", 1, &tmpk), true);
+        check_num("import_csv inputs K_in value", tmpk, kin, 1e-9);
+
+        // State lists saved file
+        yyjson_mut_doc* sd = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* sm = yyjson_mut_obj(sd);
+        calibration_state(sd, sm);
+        const std::string st_txt = json_text(sd, sm);
+        yyjson_mut_doc_free(sd);
+        check_bool("state lists bench state 1", st_txt.find("\"bench state 1\"") != std::string::npos, true);
+
+        handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"bench state 1"})");
+    }
+
+    calibration_set_test_env(nullptr);
+    calibration_set_folder_for_check("");
+    G->stream = nullptr;
+    G->engine.reset();
+    gw_unlock();
+    fs::remove_all(tmp_dir, ec);
+    yyjson_doc_free(doc);
+    std::printf("%d checks, %d failed\n", g_count, g_failed);
+    return g_failed ? 1 : 0;
+}

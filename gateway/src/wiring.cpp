@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "calibration.h"
 #include "fra.h"
 #include "generator.h"
 #include "gw.h"
@@ -129,4 +130,18 @@ void gw_wire_parts() {
         sweep_save_source, sweep_restore_source, sweep_set_source_message,
     };
     sweep_set_generator_hooks(kSweepGenHooks);
+
+    static const FilterEqualiserHooks kFilterEqHooks = {
+        cal_compensation_on, cal_eq_rows, cal_refresh_for_rate, cal_compensation_state,
+    };
+    filter_set_equaliser_hooks(&kFilterEqHooks);
+    lockin_set_calibration_hooks(cal_lockin_factor, cal_name);
+    static const FraCalibrationHooks kFraCalHooks = {
+        cal_fra_correct, cal_eq_response_c, cal_gate_correct,
+    };
+    fra_set_calibration_hooks(&kFraCalHooks);
+    static const SweepCalibrationHooks kSweepCalHooks = {
+        cal_k_output, cal_eq_response, cal_has_eq, cal_compensate,
+    };
+    sweep_set_calibration_hooks(kSweepCalHooks);
 }
