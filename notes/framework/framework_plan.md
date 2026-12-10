@@ -5525,6 +5525,134 @@ roll-off, each with the roots it gives printed beside the device's. Then a loopb
 poles and zeros are known from the section and Eq. (99) and should come back within the bilinear transform's warping
 at 1 kHz, about $(\pi f_0/f_s)^2 = 0.4$ %. Then a real device, a filter or an amplifier, against its own model.
 
+## 35. One distortion measurement for the sweeps of level and of frequency
+
+Distortion is read today by two pieces of code that do not agree. The engine's stepped sine (`engine/src/fra.cpp`,
+`fra_stepped_point`) demodulates the response at the fundamental and at harmonics 2 to 5, and the frequency-response
+page draws THD and the second to fourth harmonics against frequency from it. The gateway's level sweep and the main
+page measure a spectrum (`frontend/scm_client/measure.py`), with harmonics 2 to 10, THD+N and intermodulation. The
+user decided that the frequency-response page keeps the sweeps of frequency and that every level sweep moves to a page
+of its own (Section 33.6). This section asks whether distortion should leave the engine's response run as well and be
+measured once, by code shared by a sweep of level and a sweep of distortion against frequency. Section 35.1 compares
+the two measurements, Section 35.2 three places for a shared one, and Section 35.3 lists what moves and the decisions.
+The figures and numbers come from `scripts_archive/fig_shared_distortion.py`.
+
+### 35.1 The two measurements differ in the harmonics, the noise and the floor
+
+**The harmonics counted.** The stepped sine takes harmonics 2 to 5, fewer where the fifth lies above $0.49 f_s$
+(`engine/src/fra_run.cpp`), and its THD is their root-sum-square. The spectrum takes harmonics 2 to 10 in the
+measurement band. For a gently curved device, such as the cubic one of Section 33.2, both give the same THD, since all
+its distortion lies in the third harmonic. For a square wave, whose odd harmonics fall as $1/k$, harmonics 7 and 9
+hold 17.8 % of the THD's power, so THD to the fifth harmonic reads $-8.21$ dB against $-7.36$ dB to the tenth, 0.85 dB
+low. A device that clips reads low in the same way on the frequency-response page.
+
+**The noise.** The stepped sine measures no noise, so it gives no THD+N. Only the spectrum gives THD+N and the SNR.
+
+**The floor of one harmonic.** The spectrum reads a harmonic as the power in its main lobe, $2h + 1$ bins with the
+7-term Blackman–Harris window's $h = 7$ (Section 28.2). The stepped sine reads it coherently: it demodulates at the
+harmonic's exact frequency, with a Hann window whose noise bandwidth is $B_\mathrm{coh} = 1.5$ bins. Without a
+harmonic, each reading is the noise in its bandwidth, so the coherent reading's floor lies lower by
+
+$$
+\Delta_\mathrm{floor} = 10 \log_{10} \frac{2h + 1}{B_\mathrm{coh}} = 10 \log_{10} \frac{15}{1.5} = 10.0\ \mathrm{dB}, \tag{113}
+$$
+
+or 11.8 dB with a rectangular window over a whole number of periods ($B_\mathrm{coh} = 1$ bin). A check on 200
+blocks of 0.5 s at 48 kHz, each a 1 kHz tone of 0.1 FS peak with white noise of $10^{-4}$ FS rms and no distortion,
+read the absent third harmonic at $-86.08$ dBc as a lobe sum ($-86.02$ dBc expected from 15 bins of noise) and at
+$-96.56$ dBc coherently ($-96.02$ dBc expected from 1.5 bins), 10.5 dB apart
+(`scripts_archive/harmonic_floor_check.py`). The difference lies in the method, not in where the code runs. The main
+page sums lobes because it finds the tone's frequency in the spectrum and does not know it exactly; the stepped sine
+knows the frequency and the phase it plays. The level sweep also knows its tone's frequency, so today it reads
+harmonics and THD 10 dB above the floor it could reach. THD+N does not change, since it sums the noise of the whole
+band either way. For a harmonic near the noise the coherent method is the better reader; for THD+N the spectrum is the
+only one. Both sweeps set the frequency themselves, so a shared measurement can keep the best of each: the harmonics
+by coherent demodulation at $k f$, and THD+N, the noise and intermodulation from the spectrum.
+
+**The time.** Moving distortion against frequency out of the engine's stepped sine into a gateway runner costs time,
+because the gateway pays a command and a settling time at each frequency. For $N$ frequencies, with the stepped sine's
+settle $T_\mathrm{set}$ and dwell $T_\mathrm{dw}$, the offset $\Delta/f_s$, the command's round trip $T_c$ and the
+gateway's settle $T_s$ and dwell $T_d$,
+
+$$
+T_\mathrm{engine} = \Delta/f_s + N\,(T_\mathrm{set} + T_\mathrm{dw}), \qquad
+T_\mathrm{gateway} = N\,(T_c + T_s + T_d). \tag{114}
+$$
+
+With $N = 30$, the stepped sine's defaults of 70 ms and 240 ms and $\Delta/f_s = 0.15$ s, $T_\mathrm{engine} =
+9.45$ s. The gateway takes 25.2 s with the level sweep's defaults of 300 ms and 500 ms, 17.4 s with a dwell of
+240 ms, and 14.4 s with a settle of 200 ms as well, which still covers the measured offset of 132 to 167 ms (Section
+24.1). The response itself stays in the engine and stays fast; only distortion against frequency becomes slower. The
+engine schedule of Section 33.4, if built later, would step both sweeps in the engine while the measurement stays
+shared in the gateway.
+
+### 35.2 Three places for a shared measurement
+
+The proposed design (Figure 83) puts the measurement in the gateway. One function in `measure.py` measures a block
+whose frequency is known: the fundamental and harmonics 2 to 10 by coherent demodulation, as `fra_stepped_point` does,
+and THD from them; THD+N, the noise and the SNR from the spectrum; intermodulation from `measure.intermod` for two
+tones. One runner on the sweep page steps the level, the frequency, or both. The engine's stepped sine keeps the
+response ($H_1$, $H_2$ and the coherence) and drops its harmonics. The frequency-response page loses its distortion
+plot, and distortion against frequency becomes a sweep of frequency on the sweep page. The main page can use the same
+function when its tone is the generator's, whose frequency is known, and keep the lobe method otherwise.
+
+The design with the measurement in the engine (Figure 84) shares one C++ function between the stepped sine and an
+engine-run schedule of levels and frequencies. It is the fastest, but the level sweep was decided in the gateway and
+the main page measures in the gateway, so the definitions would live twice unless `measure.py` moved into the engine
+as well. It is limited.
+
+Keeping both, as now (Figure 85), is rejected: the curves of distortion against frequency and against level would
+disagree by the harmonics they count and by the noise they include.
+
+![Figure 83](figures/framework_dist_gateway.png)
+
+*Figure 83. The proposed design: one distortion measurement in the gateway, coherent harmonics with THD+N and
+intermodulation from the spectrum, used by one runner that steps the level, the frequency or both; the stepped sine
+of the frequency-response run keeps the response only. Drawing: `scripts_archive/fig_shared_distortion.py`.*
+
+![Figure 84](figures/framework_dist_engine.png)
+
+*Figure 84. A limited design: one distortion measurement in the engine, shared by the stepped sine and an
+engine-run schedule; the main page keeps its own definitions in the gateway. Drawing:
+`scripts_archive/fig_shared_distortion.py`.*
+
+![Figure 85](figures/framework_dist_split.png)
+
+*Figure 85. The rejected design: the stepped sine's harmonics in the engine and the level sweep's in the gateway, two
+definitions that disagree. Drawing: `scripts_archive/fig_shared_distortion.py`.*
+
+### 35.3 What moves, and the decisions
+
+Table 69 lists each part of the distortion measurement, where it is today and where the proposed design puts it.
+
+*Table 69. The parts of the distortion measurement, today and in the proposed design.*
+
+| Part | Today | Proposed |
+|---|---|---|
+| Harmonics of the stepped sine | `fra_stepped_point`'s loop over harmonics 2 to 5 (`engine/src/fra.cpp`); rows 6 to 9 of the response result (THD and harmonics 2 to 4) | Removed from the response run; the demodulation of the response (`engine/src/demod.h`) is unchanged |
+| Distortion against frequency | A plot on the frequency-response page; CSV columns `thd_dbc` and `hd2_dbc` to `hd4_dbc` | A sweep of frequency on the sweep page |
+| Harmonics of a known tone | None in the gateway | Coherent demodulation at $k f$ in `measure.py`, checked against `fra_stepped_point` |
+| THD+N, noise, SNR | `measure.spectrum` | Unchanged, shared by both sweeps |
+| Intermodulation | `measure.intermod` | Unchanged, shared by both sweeps |
+| Correction for the input filter | The gateway corrects the response result's harmonics by $\lvert H(f) \rvert / \lvert H(kf) \rvert$ (interface note, Section 20.4) | Applied by the sweep page to its harmonics on the filtered input |
+| The response result's layout | 10 rows (`kFraRows`, `engine/src/results_layout.h`) | 6 rows and a new layout version, or rows 6 to 9 left empty |
+
+Table 70 lists the decisions with their cases; none is decided yet.
+
+*Table 70. The decisions on a shared distortion measurement, with their cases.*
+
+| Decision | Cases | Consequence |
+|---|---|---|
+| Where the measurement lives | In the gateway (Figure 83), proposed | One definition for both sweeps and the main page; distortion against frequency slower (Eq. 114) |
+| | In the engine (Figure 84) | Fastest; the definitions live twice unless the main page's move too |
+| | Both, as now (Figure 85) | Two curves that disagree |
+| The response result's harmonic rows | Removed, with a new layout version | A clean result; every reader of the layout changes once |
+| | Kept and left empty | No layout change; four unused rows |
+| How harmonics are read | Coherently where the frequency is known, as lobes otherwise | The lower floor of Eq. (113) in both sweeps; the main page's free-running reading unchanged |
+| | As lobes everywhere | One method; a floor 10 dB higher per harmonic |
+| The sweep page's steps | Level, frequency, or both as a grid, in one runner | One runner for every distortion sweep; a grid's time is the product of the two counts |
+| | Level and frequency as separate modes | Simpler pages; no grid |
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit

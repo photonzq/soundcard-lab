@@ -1,0 +1,5 @@
+Eq. (113): lobe sum of 2h + 1 = 15 bins against the coherent Hann estimate (1.5 bins): 10.00 dB; against a rectangular window over whole periods (1.0 bin): 11.76 dB
+Square wave, harmonics 1/k: THD to the 5th -8.207 dB, to the 10th -7.355 dB, difference -0.85 dB; harmonics 7 and 9 hold 17.8 % of the THD power
+Eq. (114): N = 30: engine stepped sine (settle 70 ms, dwell 240 ms) 9.45 s; gateway, settle 300 ms, dwell 500 ms: 25.2 s
+Eq. (114): N = 30: engine stepped sine (settle 70 ms, dwell 240 ms) 9.45 s; gateway, settle 300 ms, dwell 240 ms: 17.4 s
+Eq. (114): N = 30: engine stepped sine (settle 70 ms, dwell 240 ms) 9.45 s; gateway, settle 200 ms, dwell 240 ms: 14.4 s

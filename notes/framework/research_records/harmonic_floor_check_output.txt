@@ -1,0 +1,4 @@
+third harmonic, no distortion, 200 blocks of 0.5 s, noise 0.0001 FS rms, tone 0.1 FS peak:
+  lobe sum (gateway)     mean  -86.08 dBc   expected from 15 bins of noise   -86.02 dBc
+  coherent Hann (engine) mean  -96.56 dBc   expected from 1.5 bins of noise  -96.02 dBc
+  difference 10.48 dB (Eq. 113: 10.00 dB)
