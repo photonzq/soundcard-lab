@@ -80,6 +80,26 @@ after releasing it. The other result downloads, snapshots and data-folder servic
   the resulting state fields or the commands sent with what the Python code sends.
 - Do not start the engine. The live checks against the engine are run separately.
 
+## Recorder
+
+The build produces `recorder.exe` beside `gateway.exe`. Keep them together when launching the gateway. The Files page
+starts the recorder as its own process. The same executable starts, stops and exports recordings from a terminal.
+
+```text
+recorder --streams input,output --seconds 10 --pre 2
+recorder --stop PID
+recorder --export NAME_input.json --format auto
+```
+
+The recorder writes the same float32 files, block records, status files and sidecars as the Python recorder. The
+gateway discovers both kinds of recorder through the same status folder and named stop events. The Files page serves
+raw downloads, ZIP64 archives, WAV or RF64, and HDF5 when enabled.
+
+The build searches for the native HDF5 C library. Set `HDF5_ROOT` when the library is installed outside CMake's
+search path, or set `GATEWAY_HDF5=OFF` to omit it. With a shared HDF5 build, make its runtime libraries available to
+the gateway. WAV, RF64 and raw recording have no HDF5 dependency. `recorder_check` uses a synthetic shared-memory
+engine that produces only zeros and refuses to take over a directory mapping held by another engine.
+
 ## Style
 
 - The engine's style (`notes/framework/framework_plan.md`, Section 11): plain structures and free functions, no

@@ -1,0 +1,369 @@
+// The recorder of one stream (recorder_core.h), a port of frontend/recorder/core.py.
+#include "recorder_core.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+#include "record_files.h"
+
+static const char* kSampleFormat = "float32 little-endian, interleaved, full scale = 1";
+static const char* kBlockRecord = "32 bytes: first_index u64, device_position u64, qpc_100ns u64, frames u32, flags u32";
+
+bool rec_init(StreamRecorder* r, StreamViews* v, const std::string& base, int64_t first_index, bool has_stop,
+              int64_t stop_index, double queue_seconds, yyjson_mut_val* info, uint64_t max_poll_frames) {
+    r->v = v;
+    r->rate = v->hdr->sample_rate;
+    r->channels = v->hdr->channels;
+    r->base = py_path(base);
+    r->base_name = path_name(r->base);
+    r->first_index = first_index;
+    r->has_stop = has_stop;
+    r->stop_index = stop_index;
+    r->doc = yyjson_mut_doc_new(nullptr);
+    r->info = info ? yyjson_mut_val_mut_copy(r->doc, info) : yyjson_mut_obj(r->doc);
+    r->frame_bytes = static_cast<uint64_t>(r->channels) * 4;
+    const double queue_frames = queue_seconds * r->rate;
+    if (!r->rate || !r->frame_bytes || !std::isfinite(queue_frames) || queue_frames < 0 ||
+        queue_frames >= static_cast<double>(INT64_MAX / r->frame_bytes)) return false;
+    r->queue_limit = static_cast<int64_t>(queue_frames) * static_cast<int64_t>(r->frame_bytes);
+    r->max_frames = max_poll_frames ? max_poll_frames : r->rate;
+    bool ok = reader_init(&r->reader, v, r->max_frames);
+    reader_start_at(&r->reader, static_cast<uint64_t>(first_index));
+    r->next_index = first_index;
+    r->missed.clear();
+    r->events.clear();
+    r->block_seq = 0;
+    r->blocks_lost = 0;
+    r->q.clear();
+    r->queued_bytes = 0;
+    r->written_frames = 0;
+    r->ended.clear();
+    r->error.clear();
+    r->has_error = false;
+    r->started_utc.clear();
+    r->gate = nullptr;
+    return ok;
+}
+
+void rec_free(StreamRecorder* r) {
+    if (r->writer.joinable()) {
+        rec_finish(r, "stopped");
+        rec_wait(r);
+    }
+    reader_free(&r->reader);
+    if (r->doc) yyjson_mut_doc_free(r->doc);
+    r->doc = nullptr;
+    r->info = nullptr;
+}
+
+std::string rec_path(const StreamRecorder* r, const char* ext) { return r->base + ext; }
+
+uint64_t rec_frames_missed(StreamRecorder* r) {
+    uint64_t n = 0;
+    for (size_t i = 1; i < r->missed.size(); i += 2) n += static_cast<uint64_t>(r->missed[i]);
+    return n;
+}
+
+// ---- the sidecar and the status ---------------------------------------------------------------------------------------
+
+static void event_obj(yyjson_mut_doc* d, yyjson_mut_val* arr, const EventData& e) {
+    yyjson_mut_val* o = yyjson_mut_arr_add_obj(d, arr);
+    yyjson_mut_obj_add_uint(d, o, "number", e.number);
+    yyjson_mut_obj_add_uint(d, o, "code", e.code);
+    yyjson_mut_obj_add_str(d, o, "name", e.code >= 1 && e.code <= 24 ? event_name(e.code) : "?");
+    yyjson_mut_obj_add_uint(d, o, "stream", e.stream);
+    yyjson_mut_obj_add_uint(d, o, "index", e.index);
+    yyjson_mut_obj_add_uint(d, o, "session", e.session);
+    yyjson_mut_obj_add_uint(d, o, "arg0", e.arg0);
+    yyjson_mut_obj_add_uint(d, o, "arg1", e.arg1);
+}
+
+static bool write_sidecar(StreamRecorder* r, const char* phase, std::string* err) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* s = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, s, "phase", phase);
+    yyjson_mut_obj_add_strcpy(d, s, "started_utc", r->started_utc.c_str());
+    yyjson_mut_obj_add_val(d, s, "stream", yyjson_mut_val_mut_copy(d, r->info));
+    yyjson_mut_obj_add_uint(d, s, "sample_rate", r->rate);
+    yyjson_mut_obj_add_uint(d, s, "channels", r->channels);
+    yyjson_mut_obj_add_str(d, s, "sample_format", kSampleFormat);
+    yyjson_mut_obj_add_sint(d, s, "first_index", r->first_index);
+    if (r->has_stop) yyjson_mut_obj_add_sint(d, s, "stop_index", r->stop_index);
+    else yyjson_mut_obj_add_null(d, s, "stop_index");
+    yyjson_mut_val* files = yyjson_mut_obj_add_obj(d, s, "files");
+    yyjson_mut_obj_add_strcpy(d, files, "samples", path_name(rec_path(r, ".f32")).c_str());
+    yyjson_mut_obj_add_strcpy(d, files, "blocks", path_name(rec_path(r, ".blocks")).c_str());
+    yyjson_mut_obj_add_str(d, s, "block_record", kBlockRecord);
+    if (std::strcmp(phase, "ended") == 0) {
+        std::lock_guard<std::mutex> lock(r->mu);
+        if (r->ended.empty()) yyjson_mut_obj_add_null(d, s, "ended");
+        else yyjson_mut_obj_add_strcpy(d, s, "ended", r->ended.c_str());
+        yyjson_mut_obj_add_uint(d, s, "frames", r->written_frames);
+        yyjson_mut_obj_add_sint(d, s, "last_index", r->first_index + static_cast<int64_t>(r->written_frames));
+        yyjson_mut_obj_add_uint(d, s, "frames_missed", rec_frames_missed(r));
+        yyjson_mut_val* m = yyjson_mut_obj_add_arr(d, s, "missed");
+        for (size_t i = 0; i + 1 < r->missed.size(); i += 2) {
+            yyjson_mut_val* pair = yyjson_mut_arr_add_arr(d, m);
+            yyjson_mut_arr_add_sint(d, pair, r->missed[i]);
+            yyjson_mut_arr_add_sint(d, pair, r->missed[i + 1]);
+        }
+        yyjson_mut_obj_add_uint(d, s, "block_records_lost", r->blocks_lost);
+        yyjson_mut_val* ev = yyjson_mut_obj_add_arr(d, s, "events");
+        for (const EventData& e : r->events) event_obj(d, ev, e);
+        if (r->has_error) yyjson_mut_obj_add_strcpy(d, s, "error", r->error.c_str());
+        else yyjson_mut_obj_add_null(d, s, "error");
+    }
+    std::string text = py_json(s, 1);
+    yyjson_mut_doc_free(d);
+    // Written to a temporary file and renamed, so that a reader never sees half a sidecar.
+    std::string tmp = rec_path(r, ".json.tmp");
+    if (!write_text(tmp, text, err)) return false;
+    return replace_file(tmp, rec_path(r, ".json"), err);
+}
+
+yyjson_mut_val* rec_status(StreamRecorder* r, yyjson_mut_doc* d) {
+    std::lock_guard<std::mutex> lock(r->mu);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_strcpy(d, o, "file", r->base_name.c_str());
+    yyjson_mut_obj_add_uint(d, o, "frames", r->written_frames);
+    yyjson_mut_obj_add_sint(d, o, "next_index", r->next_index);
+    yyjson_mut_obj_add_uint(d, o, "frames_missed", rec_frames_missed(r));
+    yyjson_mut_obj_add_real(d, o, "queue_seconds",
+                            static_cast<double>(r->queued_bytes) / static_cast<double>(r->frame_bytes) / r->rate);
+    if (r->ended.empty()) yyjson_mut_obj_add_null(d, o, "ended");
+    else yyjson_mut_obj_add_strcpy(d, o, "ended", r->ended.c_str());
+    if (r->has_error) yyjson_mut_obj_add_strcpy(d, o, "error", r->error.c_str());
+    else yyjson_mut_obj_add_null(d, o, "error");
+    return o;
+}
+
+// ---- the writer thread ------------------------------------------------------------------------------------------------
+
+static std::string write_error_text(int e) {
+    // Python's text of the exception: its type and its message ("OSError: [Errno 28] No space left on device").
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "OSError: [Errno %d] %s", e, std::strerror(e));
+    return buf;
+}
+
+static void write_loop(StreamRecorder* r) {
+    if (r->gate != nullptr)  // checks: a disk that stalls before the files are opened
+        while (!r->gate->load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::string err;
+    std::FILE* fs = r->samples;
+    std::FILE* fb = r->blocks;
+    bool failed = false;
+    while (!failed) {
+        RecItem it;
+        {
+            std::unique_lock<std::mutex> lock(r->mu);
+            r->cv.wait(lock, [r] { return !r->q.empty(); });
+            it = std::move(r->q.front());
+            r->q.pop_front();
+        }
+        if (it.kind == REC_END) break;
+        std::FILE* f = it.kind == REC_FRAMES ? fs : fb;
+        if (!it.data.empty() && std::fwrite(it.data.data(), 1, it.data.size(), f) != it.data.size()) {
+            err = write_error_text(errno);
+            failed = true;
+        }
+        std::lock_guard<std::mutex> lock(r->mu);
+        if (!failed && it.kind == REC_FRAMES) r->written_frames += it.data.size() / r->frame_bytes;
+        r->queued_bytes -= static_cast<int64_t>(it.data.size());
+    }
+    if (fs != nullptr && std::fclose(fs) != 0 && !failed) {
+        err = write_error_text(errno);
+        failed = true;
+    }
+    if (fb != nullptr && std::fclose(fb) != 0 && !failed) {
+        err = write_error_text(errno);
+        failed = true;
+    }
+    if (failed) {  // a failing disk: the copy step sees it through the status
+        std::lock_guard<std::mutex> lock(r->mu);
+        r->error = err;
+        r->has_error = true;
+        r->ended = "write error";
+    }
+    std::string serr;
+    if (!write_sidecar(r, "ended", &serr) && !failed) {
+        std::lock_guard<std::mutex> lock(r->mu);
+        r->error = "OSError: " + serr;
+        r->has_error = true;
+        r->ended = "write error";
+    }
+}
+
+// ---- the copy step ----------------------------------------------------------------------------------------------------
+
+// The sequence number of the newest block record that starts at or before the first index, as far back as the block
+// ring still holds.
+static uint64_t first_block_seq(StreamRecorder* r) {
+    const BlockRing* b = &r->v->blocks;
+    uint64_t c = b->count->load(std::memory_order_acquire);
+    uint64_t oldest = c + 1 > b->capacity ? c + 1 - b->capacity : 0;
+    uint64_t seq = c;
+    while (seq > oldest) {
+        BlockRecord rec = b->recs[(seq - 1) & b->mask];
+        --seq;
+        if (static_cast<int64_t>(rec.first_index) <= r->first_index) break;
+    }
+    return seq;
+}
+
+static void put(StreamRecorder* r, int kind, std::string&& data) {
+    std::lock_guard<std::mutex> lock(r->mu);
+    r->queued_bytes += static_cast<int64_t>(data.size());
+    r->q.push_back(RecItem{kind, std::move(data)});
+    r->cv.notify_all();
+}
+
+static void copy_blocks(StreamRecorder* r) {
+    const BlockRing* b = &r->v->blocks;
+    uint64_t c = b->count->load(std::memory_order_acquire);
+    uint64_t oldest = c + 1 > b->capacity ? c + 1 - b->capacity : 0;
+    uint64_t lost = 0;
+    if (r->block_seq < oldest) {
+        lost += oldest - r->block_seq;
+        r->block_seq = oldest;
+    }
+    if (c <= r->block_seq) return;
+    std::vector<BlockRecord> recs(static_cast<size_t>(c - r->block_seq));
+    for (uint64_t s = r->block_seq; s < c; ++s) recs[static_cast<size_t>(s - r->block_seq)] = b->recs[s & b->mask];
+    std::atomic_thread_fence(std::memory_order_acquire);
+    uint64_t c2 = b->count->load(std::memory_order_relaxed);
+    uint64_t oldest2 = c2 + 1 > b->capacity ? c2 + 1 - b->capacity : 0;
+    size_t start = 0;
+    if (r->block_seq < oldest2) {  // overwritten during the copy: drop those
+        const uint64_t drop = std::min(oldest2, c) - r->block_seq;
+        lost += drop;
+        start = drop < recs.size() ? static_cast<size_t>(drop) : recs.size();
+    }
+    r->block_seq = c;
+    if (lost) {
+        std::lock_guard<std::mutex> lock(r->mu);
+        r->blocks_lost += lost;
+    }
+    // Keep the records whose frames overlap the span, and the records of no frames (a dropped repeat or stale packet)
+    // inside it.
+    std::string out;
+    for (size_t i = start; i < recs.size(); ++i) {
+        int64_t fi = static_cast<int64_t>(recs[i].first_index), fr = recs[i].frames;
+        bool keep = fr > 0 ? fi + fr > r->first_index : fi >= r->first_index;
+        if (r->has_stop) keep = keep && fi < r->stop_index;
+        if (keep) out.append(reinterpret_cast<const char*>(&recs[i]), sizeof(BlockRecord));
+    }
+    if (!out.empty()) put(r, REC_BLOCKS, std::move(out));
+}
+
+static std::FILE* create_new(const std::string& path) {
+#ifdef _WIN32
+    return _wfopen(fs_path(path).c_str(), L"wbx");
+#else
+    return std::fopen(path.c_str(), "wbx");
+#endif
+}
+
+bool rec_start(StreamRecorder* r, std::string* err) {
+    if (!make_dirs(path_parent(r->base), err)) return false;
+    const auto samples = rec_path(r, ".f32");
+    const auto blocks = rec_path(r, ".blocks");
+    if (path_exists(rec_path(r, ".json")) || path_exists(rec_path(r, ".wav")) || path_exists(rec_path(r, ".h5"))) {
+        *err = r->base_name + " already exists";
+        return false;
+    }
+    // Claim the sample path exclusively before publishing the sidecar so two recorder processes cannot overwrite it.
+    r->samples = create_new(samples);
+    if (!r->samples) {
+        *err = samples + ": " + write_error_text(errno);
+        return false;
+    }
+    r->blocks = create_new(blocks);
+    if (!r->blocks) {
+        *err = blocks + ": " + write_error_text(errno);
+        std::fclose(r->samples);
+        path_unlink(samples);
+        return false;
+    }
+    r->started_utc = utc_time_text("%Y-%m-%dT%H:%M:%SZ");
+    r->block_seq = first_block_seq(r);
+    if (!write_sidecar(r, "recording", err)) {
+        std::fclose(r->samples);
+        std::fclose(r->blocks);
+        path_unlink(samples);
+        path_unlink(blocks);
+        path_unlink(rec_path(r, ".json.tmp"));
+        return false;
+    }
+    r->writer = std::thread(write_loop, r);
+    return true;
+}
+
+bool rec_ended(StreamRecorder* r) {
+    std::lock_guard<std::mutex> lock(r->mu);
+    return !r->ended.empty();
+}
+
+bool rec_poll(StreamRecorder* r) {
+    while (!r->has_stop || r->next_index < r->stop_index) {
+        {
+            std::lock_guard<std::mutex> lock(r->mu);
+            if (!r->ended.empty()) return false;
+            if (r->queued_bytes > r->queue_limit) return true;  // the ring holds frames while the writer catches up
+        }
+        uint64_t nmax = r->max_frames;
+        if (r->has_stop) nmax = std::min(nmax, static_cast<uint64_t>(r->stop_index - r->next_index));
+        // The file needs every raw frame, including frames marked as gaps by the engine. Block metadata is copied
+        // separately. When the ring overtakes us, catch up a buffer at a time with zeros, keeping the queue bounded.
+        const LossyCopy copy = ring_copy_lossy(&r->v->ring, static_cast<uint64_t>(r->next_index), nmax,
+                                               r->v->hdr->largest_write_frames, r->reader.buf);
+        const bool missed = copy.missed > 0;
+        const uint64_t n = missed ? std::min(nmax, copy.missed) : copy.frames;
+        if (n == 0) break;
+        const auto bytes = static_cast<size_t>(n * r->frame_bytes);
+        std::string data = missed ? std::string(bytes, '\0')
+                                  : std::string(reinterpret_cast<const char*>(r->reader.buf), bytes);
+        {
+            std::lock_guard<std::mutex> lock(r->mu);
+            if (missed) {
+                auto& ranges = r->missed;
+                if (ranges.size() >= 2 && ranges[ranges.size() - 2] + ranges.back() == r->next_index)
+                    ranges.back() += static_cast<int64_t>(n);
+                else {
+                    ranges.push_back(r->next_index);
+                    ranges.push_back(static_cast<int64_t>(n));
+                }
+            }
+            r->next_index += static_cast<int64_t>(n);
+        }
+        put(r, REC_FRAMES, std::move(data));
+        if (!missed && n < nmax) break;
+    }
+    copy_blocks(r);
+    if (r->has_stop && r->next_index >= r->stop_index) {
+        rec_finish(r, "complete");
+        return false;
+    }
+    return true;
+}
+
+void rec_add_events(StreamRecorder* r, const std::vector<EventData>& events) {
+    std::lock_guard<std::mutex> lock(r->mu);
+    r->events.insert(r->events.end(), events.begin(), events.end());
+}
+
+void rec_finish(StreamRecorder* r, const char* how) {
+    std::lock_guard<std::mutex> lock(r->mu);
+    if (!r->ended.empty()) return;
+    r->ended = how;
+    r->q.push_back(RecItem{REC_END, std::string()});
+    r->cv.notify_all();
+}
+
+void rec_wait(StreamRecorder* r) {
+    if (r->writer.joinable()) r->writer.join();
+}
