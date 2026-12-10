@@ -1487,18 +1487,20 @@ class Gateway:
 
     async def _gf_build_view(self, m, ws):
         """{type: "genfilter_view", slot, fs, output (false: no output stream, designed at the rate seen last or
-        48 kHz), ok, summary, sections, parallel, taps, delay_ms, streaming_ok, problems, f, mag_db, phase_deg, gd_ms}:
-        the blocks the page is editing, designed but not loaded."""
+        48 kHz), ok, summary, sections, parallel, taps, delay_ms, streaming_ok, problems, f, mag_db, phase_deg, gd_ms,
+        roots (genfilter.roots: the poles and zeros for the editor's map, framework_plan.md Section 32.6)}: the blocks
+        the page is editing, designed but not loaded."""
         fs, live = self._gf_fs()
         slot = m["slot"]
-        empty = {"f": [], "mag_db": [], "phase_deg": [], "gd_ms": []}
+        empty = {"f": [], "mag_db": [], "phase_deg": [], "gd_ms": [],
+                 "roots": {"poles": [], "zeros": [], "fir_zeros": 0, "parallel_zeros": False, "blocks": []}}
 
         def build():
             d = GF.design(m.get("blocks"), fs)
             out = {"type": "genfilter_view", "slot": slot, "fs": fs, "output": live, "ok": d["ok"],
                    "summary": d["summary"], "sections": d["sections"], "parallel": d["parallel"], "taps": d["length"],
                    "delay_ms": d["delay_ms"], "streaming_ok": d["streaming_ok"], "problems": d["problems"]}
-            out.update(GF.plots(d) if GF.active(d) else empty)
+            out.update(dict(GF.plots(d), roots=GF.roots(d)) if GF.active(d) else empty)
             return json.dumps(out, allow_nan=False)
 
         try:

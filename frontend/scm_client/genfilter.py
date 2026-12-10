@@ -269,17 +269,19 @@ def _block(b, i, fs, problems):
 
 def design(blocks, fs):
     """{"ok", "problems", "summary", "blocks" (as stored), "fs", "sos" (serial rows), "par" (parallel rows), "taps",
-    "sections", "parallel", "length", "delay_ms", "streaming_ok"}. A refused design has ok False and the reason first
-    among the problems; the other problems (graphic bands left out) do not stop it."""
+    "sections", "parallel", "length", "delay_ms", "streaming_ok", "sos_block" (the block of each serial row),
+    "par_block" (the parallel group's block, -1 for none)}. A refused design has ok False and the reason first among
+    the problems; the other problems (graphic bands left out) do not stop it."""
     out = {"ok": False, "problems": [], "summary": "", "blocks": [], "fs": float(fs), "sos": np.zeros((0, 6)),
            "par": np.zeros((0, 6)), "taps": np.zeros(0), "sections": 0, "parallel": 0, "length": 0, "delay_ms": 0.0,
-           "streaming_ok": True}
+           "streaming_ok": True, "sos_block": [], "par_block": -1}
     try:
         blocks = normalize(blocks)
         out["blocks"] = blocks
         if not fs > 0:
             raise Refused("no sample rate")
         serial, par, fir, parts, notes = [], np.zeros((0, 6)), None, [], []
+        owners, par_block = [], -1  # the block of each serial section, and of the parallel group
         for i, b in enumerate(blocks):
             if b["bypass"]:
                 continue
@@ -292,8 +294,10 @@ def design(blocks, fs):
                 if len(p) > MAX_PARALLEL:
                     raise Refused(f"{name}: more than {MAX_PARALLEL} parallel sections")
                 par = np.asarray(p, float)
+                par_block = i
             if len(sos):
                 serial.append(np.asarray(sos, float))
+                owners.extend([i] * len(sos))
             if sum(len(s) for s in serial) + len(par) > MAX_SECTIONS:
                 raise Refused(f"{name}: the filter would need more than {MAX_SECTIONS} sections")
             if taps is not None:
@@ -309,7 +313,7 @@ def design(blocks, fs):
         n = 0 if fir is None else len(fir)
         out.update(ok=True, sos=sos, par=par, taps=np.zeros(0) if fir is None else fir, sections=len(sos) + len(par),
                    parallel=len(par), length=n, delay_ms=1000.0 * (n - 1) / (2.0 * fs) if n else 0.0,
-                   streaming_ok=n <= MAX_STREAMING_TAPS)
+                   streaming_ok=n <= MAX_STREAMING_TAPS, sos_block=owners, par_block=par_block)
         out["problems"] = notes
         if parts:
             out["summary"] = "; ".join(parts)
@@ -330,6 +334,80 @@ def rows(d):
     """The sections as the engine takes them (code 93): b0, b1, b2, a1, a2, the serial ones first, the parallel group
     last (code 95 says how many of the last are parallel)."""
     return [tuple(float(v) for v in (s[0], s[1], s[2], s[4], s[5])) for s in list(d["sos"]) + list(d["par"])]
+
+
+def _section_roots(row):
+    """The zeros and poles in the z-plane of one section (b0 b1 b2 1 a1 a2): the roots of b0 z^2 + b1 z + b2 and of
+    z^2 + a1 z + a2, both one degree lower for a first-order section (b2 = a2 = 0), so that no root at z = 0 appears
+    that would cancel. A numerator of lower degree (b0 = 0, the step-invariant terms) has its other zeros at infinity."""
+    b = [float(row[0]), float(row[1]), float(row[2])]
+    a = [1.0, float(row[4]), float(row[5])]
+    if b[2] == 0.0 and a[2] == 0.0:
+        b, a = b[:2], a[:2]
+    nz = np.trim_zeros(np.asarray(b), "f")
+    return (np.roots(nz) if len(nz) > 1 else np.zeros(0, complex)), np.roots(a)
+
+
+def _natural(r, fs):
+    """For the z-plane root r, s = sigma + j omega = fs ln r (framework_plan.md, Eq. 99): the natural frequency
+    f_n = |s| / 2 pi (Hz); Q = |s| / (-2 sigma) for a complex root left of the frequency axis, None otherwise; and
+    whether s is real (a plain decay, z real and positive), for which f_n = |sigma| / 2 pi is its corner."""
+    s = fs * np.log(complex(r))
+    fn = abs(s) / (2.0 * np.pi)
+    real = abs(s.imag) <= 1e-9 * max(abs(s), 1e-12)
+    q = abs(s) / (-2.0 * s.real) if not real and s.real < -1e-12 * max(abs(s), 1.0) else None
+    return float(fn), (None if q is None else float(q)), bool(real)
+
+
+def _group(items, fs):
+    """The roots with Im >= 0 (each conjugate pair once) as {"f": f_n (Hz), "q": Q or None, "real": s real, "n":
+    count}, equal ones counted together."""
+    out = []
+    for r in items:
+        if r.imag < -1e-12 * max(abs(r), 1e-300):
+            continue
+        fn, q, real = _natural(r, fs)
+        for e in out:
+            if abs(e["f"] - fn) <= 1e-9 * max(fn, 1e-9) + 1e-12 and e["real"] == real and \
+                    (e["q"] is None) == (q is None) and (q is None or abs(e["q"] - q) <= 1e-9 * q):
+                e["n"] += 1
+                break
+        else:
+            out.append({"f": fn, "q": q, "real": real, "n": 1})
+    return out
+
+
+def roots(d):
+    """The poles and zeros of a design for the editor's map (framework_plan.md, Section 32.6): {"poles", "zeros"} as
+    [re, im, block] of z, each serial section's from its own numerator and denominator, the parallel group's poles
+    from its sections' denominators (the zeros of their sum are not computed, Section 27.3, so "parallel_zeros" is
+    true when they are left out); the FIR's L - 1 zeros are counted ("fir_zeros") but not listed; and "blocks", per
+    block that has roots, {block, kind, poles, zeros}, each a list of {f, q, real, n} (_group) for the roots with
+    Im >= 0 (framework_plan.md, Eq. 99)."""
+    fs = d["fs"]
+    poles, zeros, per = [], [], {}
+
+    def take(blk, zr, pr):
+        e = per.setdefault(blk, {"z": [], "p": []})
+        for r in zr:
+            zeros.append([float(r.real), float(r.imag), int(blk)])
+            e["z"].append(r)
+        for r in pr:
+            poles.append([float(r.real), float(r.imag), int(blk)])
+            e["p"].append(r)
+
+    for row, blk in zip(d["sos"], d.get("sos_block", [])):
+        zr, pr = _section_roots(row)
+        take(blk, zr, pr)
+    for row in d["par"]:
+        take(d.get("par_block", -1), [], _section_roots(row)[1])
+    blocks = []
+    for blk in sorted(per):
+        kind = d["blocks"][blk]["kind"] if 0 <= blk < len(d["blocks"]) else ""
+        blocks.append({"block": int(blk), "kind": kind, "poles": _group(per[blk]["p"], fs),
+                       "zeros": _group(per[blk]["z"], fs)})
+    return {"poles": poles, "zeros": zeros, "fir_zeros": max(0, int(d["length"]) - 1),
+            "parallel_zeros": bool(len(d["par"])), "blocks": blocks}
 
 
 def tap_groups(d):

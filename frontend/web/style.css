@@ -575,6 +575,21 @@ dialog.gf-dialog .form {
     height: 110px;
 }
 
+/* The map of poles and zeros (polezero.js): a taller canvas, so that its disk is not small, and the blocks' roots
+   listed under it. */
+.gf-plot.gf-pz canvas {
+    height: 240px;
+}
+
+.gf-plot.gf-pz .plot-head select {
+    margin-left: auto;
+}
+
+.gf-pz-list {
+    white-space: pre-line;
+    margin: 2px 0 6px;
+}
+
 /* The Generator page's rows (interfaces.md, Section 25.5): a row's Settings and remove buttons side by side; its filter
    box, a button over the row's wire, with its two lines of text at the left and "No filter" dimmed; the Add button's
    row below the others. Layout only, but for the dimmed text in the theme's disabled colour. */

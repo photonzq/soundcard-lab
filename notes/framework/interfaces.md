@@ -3187,7 +3187,15 @@ FIR blocks' taps. A design that exceeds a limit of Section 25.1 is refused with 
 **Page to gateway**: a message of type `genfilter` with `slot` (`tone0` to `tone3`, `source0` to `source7`, `fra`),
 `action` (`preview`, `apply`, `off`) and `blocks`. A preview is designed and answered to that page alone as
 `genfilter_view`: `slot`, `fs`, the design's `summary`, `sections`, `taps`, `delay_ms` (the FIR's, plan Eq. 95),
-`problems`, and the plots `f`, `mag_db`, `phase_deg`, `gd_ms` on a log grid from 10 Hz to $0.45 f_s$. Apply loads it
+`problems`, the plots `f`, `mag_db`, `phase_deg`, `gd_ms` on a log grid from 10 Hz to $0.45 f_s$, and `roots`, the
+poles and zeros for the editor's map (plan, Section 32.6): `poles` and `zeros` as $[\mathrm{Re}\,z, \mathrm{Im}\,z,
+\mathrm{block}]$, each serial section's from its own numerator and denominator and the parallel group's poles from its
+sections' denominators; `parallel_zeros`, true when the parallel group's zeros are left out (they are not computed,
+plan Section 27.3); `fir_zeros`, the FIR's $L - 1$ zeros, counted and not listed; and `blocks`, per block with roots
+its `block`, `kind`, `poles` and `zeros` as lists of `{f, q, real, n}` for the roots with $\mathrm{Im}\,z \ge 0$: the
+natural frequency $f = \lvert s \rvert/2\pi$ of $s = f_s \ln z$ (plan, Eq. 99), $Q = \lvert s \rvert/(-2\,\mathrm{Re}\,s)$
+for a complex root left of the frequency axis (otherwise null), whether $s$ is real, and how many equal roots there
+are. Apply loads it
 into the engine; off removes it. **Gateway to page**: the state's field `generator.filters`, per slot with a filter:
 `blocks`, `summary`, `sections`, `taps`, `delay_ms`, `streaming_ok` (false when $L > 1023$), and `message`. After a new
 engine, output stream or sample rate the gateway designs and loads every slot's filter again.
@@ -3238,9 +3246,14 @@ row plays. The box reads "No filter", dimmed, or a short summary of the active b
 the engine does not have the filter, says so when every block is bypassed, and warns of a filter the engine reports
 that the gateway does not know. A click on the box opens the filter editor for that slot beside it, a non-modal
 dialog: the block list (add a block of any kind, its fields, bypass, move up or down, remove), the response of the
-blocks being edited (magnitude, phase and group delay, from previews), and Apply, Off and Close. The editor is one
-script, `frontend/web/genfilter.js`, which only the Generator page loads; its explanations sit behind information
-icons (Section 9.3). The dialogs and the FRA page have no filter line: the excitation's filter is set from its box.
+blocks being edited (magnitude, phase and group delay, from previews), the map of their poles and zeros with each
+block's roots listed under it, and Apply, Off and Close. The editor is `frontend/web/genfilter.js`, with the block
+list of `filterblocks.js` and the map of `polezero.js`, which the Generator page loads before it; its explanations
+sit behind information icons (Section 9.3). The map draws `roots` in one of five planes, chosen in its head: the
+s-plane in hertz with a logarithmic radius from 0.1 Hz at the centre to $f_s/2$ at the edge (the first), the s-plane
+with a linear radius of 100 Hz, 1 kHz or 10 kHz (roots beyond it counted), or the z-plane with the unit circle; poles
+are crosses, zeros circles, and roots on one place are drawn once with their count. Under it, one line per block,
+for example "1. High-pass: poles 20 Hz Q 0.541, 20 Hz Q 1.31; zeros 0 Hz ×4", and what the map leaves out. The dialogs and the FRA page have no filter line: the excitation's filter is set from its box.
 
 **The inputs' rows.** The rows of `generator.inputs` come first, named Input 1 and Input 2, one for each channel the
 input stream has and any other that plays, so that nothing plays unseen. Each input has a bus at the diagram's left,

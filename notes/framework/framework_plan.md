@@ -4926,6 +4926,11 @@ design rather than from two sides. Two ways for the Filters page follow:
 
 In both the FRA's correction follows Section 32.4, and the calibration's equaliser is loaded after the user's blocks.
 
+As built, the block list is shared: `frontend/web/filterblocks.js` holds the kinds, their defaults and short texts,
+and a list that any editor makes in a container of its own, given the blocks being edited and what to do after a
+change. The generator's editor (`genfilter.js`) uses it; the Filters page does not yet, since its form (Figures 72 and
+73) is a decision of Table 65.
+
 ![Figure 72](figures/framework_infilt_blocks.png)
 
 *Figure 72. Suggested: the Filters page becomes one block list, taken out of the generator's editor, and the gateway
@@ -4982,6 +4987,18 @@ already refused (the design is not stable), so the map serves to read the filter
 close a notch's poles sit to its zeros, and how slowly a pole near the frequency axis settles. A map of a measured
 response, as Tonebench draws it, needs the fit and belongs to the FRA page; it is not part of this section.
 
+As built in the generator's editor: `genfilter.roots` in the gateway gives the poles and zeros of each preview, and
+`frontend/web/polezero.js` draws them under the response plots, in the s-plane with a logarithmic radius from 0.1 Hz to
+$f_s/2$ (first), with a linear radius of 100 Hz, 1 kHz or 10 kHz, or in the z-plane, and lists each block's roots as
+natural frequency and $Q$ under the map (`interfaces.md`, Sections 25.4 and 25.5). For the fourth-order Butterworth
+high-pass at 20 Hz at 48 kHz the gateway's check finds the pole pairs at 20 Hz with $Q$ = 1.3066 and 0.5412, against
+$1/(2\sin(\pi/8)) = 1.3066$ and $1/(2\sin(3\pi/8)) = 0.5412$ of the analog prototype, and for the step-invariant
+Bessel of order 4 the analog Bessel's $Q$ of 0.5219 and 0.8055 to within $4 \times 10^{-10}$, since its poles are
+$e^{pT}$ of the analog poles $p$ and Eq. (99) gives $p$ back exactly. An eighth-order Butterworth low-pass at 20 kHz
+shows what Eq. (99) means near $f_s/2$: its prototype's pairs have $Q$ from 0.51 to 2.56, while the digital filter's
+poles map to 20.1 to 23.5 kHz with $Q$ from 2.87 to 13.4, the modes its impulse response actually rings with after
+the bilinear transform has compressed the band above the corner into the last 4 kHz.
+
 ![Figure 74](figures/framework_infilt_polezero.png)
 
 *Figure 74. The poles and zeros of one input filter at 48 kHz (a fourth-order Butterworth high-pass at 20 Hz, an
@@ -4993,9 +5010,9 @@ zeros on the frequency axis at ±50 Hz with its poles 0.83 Hz to their left. Dra
 
 ### 32.7 The decisions
 
-Table 65 lists the decisions with their cases and consequences. None is made: the user decides which kinds the input takes, the limits, the FRA's correction, the page's form and the map's view.
+Table 65 lists the decisions with their cases and consequences. Those of the input filter are open: the user decides which kinds the input takes, the limits, the FRA's correction and the page's form. The map of poles and zeros was built in the generator's editor with the cases marked "built", which the user can change.
 
-*Table 65. The decisions of more kinds of filter on the input, with their cases; none is made.*
+*Table 65. The decisions of more kinds of filter on the input, with their cases; the map's cases as built.*
 
 | Decision | Cases | Consequence |
 |---|---|---|
@@ -5017,10 +5034,10 @@ Table 65 lists the decisions with their cases and consequences. None is made: th
 | | Capped at a time | The readers start before a slow block has settled |
 | The map of poles and zeros | The s-plane in hertz with a radius setting, as Tonebench | Audio-band roots apart from each other; the low-pass's near $f_s/2$ beyond the radius |
 | | The z-plane | Every root in view; the audio band's crowded at $z = 1$ |
-| | Both, switchable | |
-| The FIR's zeros on the map | Left out | The sections' roots readable |
+| | Both, switchable, built: the s-plane with a log radius first, linear radii of 100 Hz, 1 kHz and 10 kHz, the z-plane | Each view at hand; the log radius shows 0.1 Hz to $f_s/2$ at once, at the roots' true angles |
+| The FIR's zeros on the map | Left out, built (counted under the map) | The sections' roots readable |
 | | Drawn apart or on request | Up to 1022 zeros for 1023 taps |
-| The parallel group's zeros | Its poles only | No computation of the sum's zeros |
+| The parallel group's zeros | Its poles only, built (said under the map) | No computation of the sum's zeros |
 | | The sum's zeros in extended precision | The complete map of the step-invariant Bessel |
 
 ## References

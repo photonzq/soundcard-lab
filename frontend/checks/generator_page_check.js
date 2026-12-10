@@ -1,4 +1,5 @@
-// Runs the generator page's script (web/plot.js, web/units.js, web/genfilter.js and web/generator.js) in Node against
+// Runs the generator page's script (web/plot.js, web/units.js, web/filterblocks.js, web/polezero.js, web/genfilter.js
+// and web/generator.js) in Node against
 // a stand-in for the browser's document, canvas and WebSocket, feeds it the gateway's messages (state, preview frames
 // of kinds 5 and 6, the output readout), operates its controls, and checks the diagram it builds, the messages it sends
 // and what it draws, and the dialogs' filter lines (the editor itself: genfilter_page_check.js). No browser and no
@@ -175,7 +176,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "units.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "units.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const last = type => sent.filter(m => m.type === type).pop();

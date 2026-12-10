@@ -1,9 +1,11 @@
-// Runs the generator filter's editor (web/genfilter.js, with web/plot.js) in Node against a stand-in for the browser's
+// Runs the generator filter's editor (web/genfilter.js, with web/plot.js and the shared web/filterblocks.js and
+// web/polezero.js) in Node against a stand-in for the browser's
 // document, canvas and dialog (notes/framework/interfaces.md, Section 25.5), and checks: the dialog it builds and its
 // information icons (Section 9.3); that it opens without being modal and shuts with Close and with Escape; that blocks
 // of every kind are added, edited, bypassed, moved and removed; the genfilter messages it sends (preview, apply, off)
 // with the slot's name; what it shows of a genfilter_view (the design line, the problems, the plots drawn); the
-// text of the rows' filter boxes and the applied filter from the state's generator.filters; Revert; and the FRA slot
+// text of the rows' filter boxes and the applied filter from the state's generator.filters; the map of poles and
+// zeros in each plane and the blocks' roots listed under it (framework_plan.md, Section 32.6); Revert; and the FRA slot
 // held while a measurement runs. It also checks the pages' markup: genfilter.js loaded on the Generator page before its
 // own script and header.js, no filter lines in its dialogs nor on the FRA page, which no longer loads the editor. No
 // browser, gateway or engine is used.
@@ -89,7 +91,7 @@ const sandbox = {
     Date: {now: () => clock},
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "genfilter.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "filterblocks.js", "polezero.js", "genfilter.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 run("GenFilter").init({send: m => sent.push(JSON.parse(JSON.stringify(m)))});
 const GF = run("GenFilter");
@@ -107,7 +109,7 @@ const keydown = key => {
 console.log("the editor's dialog");
 yes("the dialog is put in the page's body when the script loads, closed", body.children.includes(dlg) && !dlg.open);
 const icons = all(dlg).filter(e => e.tagName === "BUTTON" && e.className === "info");
-check("information icons: about the filter, the kinds, the phase", icons.length, 3, 0);
+check("information icons: about the filter, the kinds, the phase, the map", icons.length, 4, 0);
 for (const b of icons) {
     const pop = byId(b.dataset.info);
     yes(`${b.id}: its bubble ${b.dataset.info} is a span of class info-pop, popover manual, with text, and the icon's id ` +
@@ -275,6 +277,54 @@ GF.view(viewMsg({output: false}));
 yes("without an output stream the design line says so", byId("gf-design").textContent.endsWith(
     "designed at 48 kHz: no output stream"));
 
+// ---- the map of poles and zeros ------------------------------------------------------------------------------------------
+console.log("the map of poles and zeros");
+// The roots of a fourth-order Butterworth high-pass at 20 Hz, a notch at 50 Hz with Q 30 and a low-pass pole pair at
+// 20 kHz, as the gateway gives them: z = exp(2 pi (sigma + j omega) / fs) from s / 2 pi in hertz.
+const zOf = (sx, sy) => [Math.exp(2 * Math.PI * sx / 48000) * Math.cos(2 * Math.PI * sy / 48000),
+                         Math.exp(2 * Math.PI * sx / 48000) * Math.sin(2 * Math.PI * sy / 48000)];
+const both = (sx, sy, blk) => [[...zOf(sx, sy), blk], [...zOf(sx, -sy), blk]];
+const roots = {
+    poles: [...both(-7.654, 18.478, 0), ...both(-18.478, 7.654, 0), ...both(-0.833, 49.993, 1),
+            ...both(-7000, 19000, 2)],
+    zeros: [[1, 0, 0], [1, 0, 0], [1, 0, 0], [1, 0, 0], ...both(0, 50, 1)],
+    fir_zeros: 254, parallel_zeros: false,
+    blocks: [{block: 0, kind: "highpass", poles: [{f: 20, q: 0.5412, real: false, n: 1}, {f: 20, q: 1.3066, real: false,
+              n: 1}], zeros: [{f: 0, q: null, real: true, n: 4}]},
+             {block: 1, kind: "notch", poles: [{f: 50, q: 30.0, real: false, n: 1}],
+              zeros: [{f: 50, q: null, real: false, n: 1}]},
+             {block: 2, kind: "lowpass", poles: [{f: 20248, q: 0.723, real: false, n: 1}], zeros: []}]};
+GF.view(viewMsg({roots}));
+let pz = GF.debug().pzDrawn;
+yes("log radius, the default: 8 poles drawn, the high-pass's 4 zeros at the centre as one, the notch's 2: 3 zeros, " +
+    "none beyond", GF.debug().pzMode === "log" && pz.poles === 8 && pz.zeros === 3 && pz.beyond === 0);
+yes("the map's canvas drawn on (arcs for the rings and the zeros)", (byId("gf-pz").ctx.calls.arc || 0) >= 3 + 5);
+const pzText = byId("gf-pz-list").textContent;
+yes("the blocks' roots listed: '1. High-pass: poles 20 Hz Q 0.541, 20 Hz Q 1.31; zeros 0 Hz ×4'",
+    pzText.split("\n")[0] === "1. High-pass: poles 20 Hz Q 0.541, 20 Hz Q 1.31; zeros 0 Hz ×4");
+yes("  and '2. Notch: poles 50 Hz Q 30; zeros 50 Hz'", pzText.split("\n")[1] === "2. Notch: poles 50 Hz Q 30; zeros 50 Hz");
+yes("  and the FIR's zeros said to be left out", pzText.includes("The FIR's 254 zeros are left out of the map."));
+const modeSel = byId("gf-pz-mode");
+check("the planes offered", modeSel.options.length, 5, 0);
+modeSel.value = "100";
+modeSel.fire("change");
+pz = GF.debug().pzDrawn;
+yes("s-plane to 100 Hz: the low-pass pair at 20 kHz beyond the radius (2), the rest drawn",
+    GF.debug().pzMode === "100" && pz.beyond === 2 && pz.poles === 6);
+modeSel.value = "z";
+modeSel.fire("change");
+pz = GF.debug().pzDrawn;
+yes("z-plane: none beyond, and roots near z = 1 fall on few places (fewer than 8 pole markers)",
+    pz.beyond === 0 && pz.poles < 8);
+modeSel.value = "log";
+modeSel.fire("change");
+GF.view(viewMsg({ok: false, summary: "refused", sections: 0, taps: 0, f: [], mag_db: [], phase_deg: [], gd_ms: [],
+                 roots: {poles: [], zeros: [], fir_zeros: 0, parallel_zeros: false, blocks: []},
+                 problems: ["block 2 (peaking): Q must lie between 0.1 and 100"]}));
+yes("a refused design: no roots drawn and none listed", GF.debug().pzDrawn.poles === 0 &&
+    byId("gf-pz-list").textContent === "");
+GF.view(viewMsg({roots}));
+
 // ---- apply, off, the state ------------------------------------------------------------------------------------------------
 console.log("apply, off and the state");
 byId("gf-apply").fire("click");
@@ -378,8 +428,8 @@ console.log("the pages");
 const gen = fs.readFileSync(path.join(WEB, "generator.html"), "utf8");
 const fra = fs.readFileSync(path.join(WEB, "fra.html"), "utf8");
 const order = (html, names) => names.map(n => html.indexOf(`/static/${n}`)).every((p, i, a) => p >= 0 && (i === 0 || p > a[i - 1]));
-yes("generator.html loads plot.js, genfilter.js, generator.js, header.js in that order",
-    order(gen, ["plot.js", "genfilter.js", "generator.js", "header.js"]));
+yes("generator.html loads plot.js, filterblocks.js, polezero.js, genfilter.js, generator.js, header.js in that order",
+    order(gen, ["plot.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js", "header.js"]));
 yes("the Generator page's dialogs have no filter lines", !/id="(t|d)-filter/.test(gen));
 yes("the FRA page has no filter line and does not load the editor", !/fra-gf-|genfilter/.test(fra));
 const genJs = fs.readFileSync(path.join(WEB, "generator.js"), "utf8");
