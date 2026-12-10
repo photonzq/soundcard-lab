@@ -1,0 +1,54 @@
+// The impedance page's functions that other parts call (impedance.cpp, a port of frontend/scm_client/impedanceweb.py;
+// interfaces.md, Section 13.1). The core calls the functions of modules.h; these are for the FRA, the lock-in and the
+// Files page, and for the checks.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "json.h"
+
+// ---- called by other parts ---------------------------------------------------------------------------------------------
+
+// A stepped-sine result read from the FRA slot (gateway.py, _poll_fra: self.impedance.on_fra_result): the FRA part
+// calls it after it has broadcast the fra_result, with the run, the rows exactly as it sends them in fra_result
+// (rows[0] the frequencies, rows[1] and rows[2] H1's gain in dB and phase in degrees, rows[5] the coherence; NaN where
+// the page gets null) and the result's reference and response inputs. Stored when this page started the run.
+void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>& rows, int64_t reference,
+                             int64_t response);
+// The FRA's status as the FRA part polls it (gateway.py, _poll_fra: self.impedance.on_fra_status), called whenever the
+// fra_status message changes, with that message's text ({"type": "fra_status", "run", "phase", "done", "total",
+// "message"}); forwarded to the impedance page with the role.
+void impedance_on_fra_status(const std::string& status_json);
+// A lock-in snapshot (gateway.py, _send_lockin: self.impedance.on_lockin), called by the lock-in part with each
+// snapshot it reads (at most ten times a second), whether or not a page shows the lock-in; null when none was read.
+// Fields used: demods[6].enabled, ref_hz, x, y, mean_x, mean_y, std_x, std_y, settled, overload, ref_missing.
+void impedance_on_lockin(yyjson_mut_val* snap);
+
+// For the Files page (filesweb.py): whether there is a corrected sweep (gw.impedance.result_arrays is not None), and
+// the sweep as a Files-page trace (a table, ImpedanceService.trace), made in d; null without a sweep.
+bool impedance_has_result();
+yyjson_mut_val* impedance_trace(yyjson_mut_doc* d);
+
+// What the page needs of the FRA's side of the gateway that has no function of its own yet: the FRA's phase as last
+// polled (gateway.py, self.fra_phase) and the warning of other sources on the driven outputs (gateway.py,
+// _fra_warning(mask)). The part that keeps them registers them at its start; without them the phase is "idle" and the
+// warning empty.
+struct ImpedanceHooks {
+    const char* (*fra_phase)();
+    std::string (*fra_warning)(uint32_t mask);
+};
+void impedance_set_hooks(const ImpedanceHooks& hooks);
+
+// ---- for the checks ----------------------------------------------------------------------------------------------------
+
+void impedance_set_clock(double (*now)());          // the wall clock (time.time), null for the real one
+void impedance_set_folder(const std::string& dir);  // the data folder in place of record_folder(), "" for it
+void impedance_set_spot_on(bool on);                // the spot mode on or off without the tone and the lock-in
+std::string impedance_result_text();                // the impedance_result message as sent last
+bool impedance_csv(std::string* text);              // /impedance/result.csv's body; false without a sweep
+bool impedance_zma(std::string* text);              // /impedance/result.zma's body
+std::string impedance_current_set_text();           // /impedance/set/current.json's body
+std::string impedance_spot_text();                  // the last impedance_spot message, "" if none
+std::string impedance_status_text();                // the last impedance_status message, "" if none

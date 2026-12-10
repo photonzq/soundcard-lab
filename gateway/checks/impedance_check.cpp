@@ -1,0 +1,772 @@
+// Checks of the impedance page (src/impedance_calc.cpp, src/impedance.cpp) against the Python code it ports
+// (frontend/scm_client/impedance.py and impedanceweb.py), with the reference values that gateway/tools/
+// impedance_reference.py writes into checks/data:
+//
+//   1. Every formula of impedance.py on the same inputs: element impedances, raw impedance, coordinate, the parameters
+//      of both modes in every branch, the corrected impedance, Eq. (5), the interpolation, the whole correction for
+//      every combination of skipped steps with its flags and step checks, the representations, the swap check, the
+//      texts, the ZMA and CSV writers and the stepped sine's rows.
+//   2. The service: the same page messages, FRA results and statuses and lock-in snapshots given to impedance_handle
+//      and the functions of impedance.h, with a stand-in for the engine's commands (gw_set_command_hook); after each,
+//      the impedance field of the state message, the latest impedance_result, impedance_status and impedance_spot
+//      messages and the commands sent, and at some points the CSV, the ZMA, the Files-page trace and the current set.
+//
+// Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; at the end the number
+// that failed. The program exits 1 if any failed. It does not start the engine.
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "defaults.h"
+#include "gw.h"
+#include "impedance.h"
+#include "impedance_calc.h"
+#include "modules.h"
+
+#ifndef GATEWAY_SOURCE_DIR
+#define GATEWAY_SOURCE_DIR "."
+#endif
+
+static const double kNaN = std::numeric_limits<double>::quiet_NaN();
+static int g_failed = 0, g_count = 0;
+
+static void report(bool ok, const std::string& name, const std::string& value, const std::string& reference,
+                   double err, double tol) {
+    ++g_count;
+    if (!ok) ++g_failed;
+    std::printf("%s %s: value %s, reference %s, error %.2e, tolerance %.0e\n", ok ? "ok  " : "FAIL", name.c_str(),
+                value.c_str(), reference.c_str(), err, tol);
+}
+
+static std::string num(double v) {
+    char b[48];
+    std::snprintf(b, sizeof(b), "%.9g", v);
+    return b;
+}
+
+static std::string clip(const std::string& s, size_t n = 70) {
+    std::string t;
+    for (char ch : s) t += ch == '\r' ? ' ' : ch == '\n' ? '|' : ch;
+    return t.size() > n ? t.substr(0, n) + "..." : t;
+}
+
+// ---- reading the reference ----------------------------------------------------------------------------------------------
+
+static yyjson_val* get(yyjson_val* o, const char* k) { return o && yyjson_is_obj(o) ? yyjson_obj_get(o, k) : nullptr; }
+
+static double vnumber(yyjson_val* v) { return v && yyjson_is_num(v) ? yyjson_get_num(v) : kNaN; }
+
+static RVec rvec(yyjson_val* a) {
+    RVec out;
+    if (!a || !yyjson_is_arr(a)) return out;
+    yyjson_arr_iter it = yyjson_arr_iter_with(a);
+    yyjson_val* e;
+    while ((e = yyjson_arr_iter_next(&it)) != nullptr) out.push_back(vnumber(e));
+    return out;
+}
+
+static CVec cvec(yyjson_val* o) {
+    RVec re = rvec(get(o, "re")), im = rvec(get(o, "im"));
+    CVec out(re.size());
+    for (size_t i = 0; i < re.size(); ++i) out[i] = Cx{re[i], i < im.size() ? im[i] : kNaN};
+    return out;
+}
+
+static std::string vstring(yyjson_val* v) { return v && yyjson_is_str(v) ? std::string(yyjson_get_str(v)) : ""; }
+
+static ImpElement element(yyjson_val* o) {
+    ImpElement e;
+    e.ohm = vnumber(get(o, "ohm"));
+    e.extra = vstring(get(o, "extra"));
+    yyjson_val* c = get(o, "c_pf");
+    yyjson_val* l = get(o, "l_nh");
+    e.c_pf = c ? vnumber(c) : 0.0;
+    e.l_nh = l ? vnumber(l) : 0.0;
+    return e;
+}
+
+// ---- comparisons --------------------------------------------------------------------------------------------------------
+
+static int nonfinite_class(double v) { return std::isnan(v) ? 1 : v > 0 && std::isinf(v) ? 2 : std::isinf(v) ? 3 : 0; }
+
+// The worst error of one part against its reference, relative to the reference with a floor of atol; a part that is
+// not finite must be the same kind of not finite (NaN, +inf, -inf).
+static double part_error(double v, double r, double atol) {
+    int cv = nonfinite_class(v), cr = nonfinite_class(r);
+    if (cv || cr) return cv == cr ? 0.0 : INFINITY;
+    return std::fabs(v - r) / (std::fabs(r) + atol);
+}
+
+static void check_rvec(const std::string& name, const RVec& v, const RVec& r, double tol) {
+    if (v.size() != r.size()) {
+        report(false, name, "length " + std::to_string(v.size()), "length " + std::to_string(r.size()), INFINITY, tol);
+        return;
+    }
+    double scale = 0.0;
+    for (double x : r)
+        if (std::isfinite(x)) scale = std::max(scale, std::fabs(x));
+    double atol = scale > 0 ? 1e-12 * scale : 1e-300;
+    double worst = 0.0;
+    size_t wi = 0;
+    for (size_t i = 0; i < r.size(); ++i) {
+        double e = part_error(v[i], r[i], atol);
+        if (!(e <= worst)) {
+            worst = e;
+            wi = i;
+        }
+    }
+    bool ok = worst <= tol;
+    report(ok, name, r.empty() ? "[]" : num(v[wi]), r.empty() ? "[]" : num(r[wi]), worst, tol);
+}
+
+static void check_cvec(const std::string& name, const CVec& v, const CVec& r, double tol) {
+    if (v.size() != r.size()) {
+        report(false, name, "length " + std::to_string(v.size()), "length " + std::to_string(r.size()), INFINITY, tol);
+        return;
+    }
+    double scale = 0.0;
+    for (const Cx& x : r)
+        if (cfinite(x)) scale = std::max(scale, cabs(x));
+    double atol = scale > 0 ? 1e-12 * scale : 1e-300;
+    double worst = 0.0;
+    size_t wi = 0;
+    for (size_t i = 0; i < r.size(); ++i) {
+        double e;
+        if (cfinite(v[i]) && cfinite(r[i])) e = cabs(v[i] - r[i]) / (cabs(r[i]) + atol);
+        else e = std::max(part_error(v[i].re, r[i].re, atol), part_error(v[i].im, r[i].im, atol));
+        if (!(e <= worst)) {
+            worst = e;
+            wi = i;
+        }
+    }
+    bool ok = worst <= tol;
+    std::string vs = r.empty() ? "[]" : num(v[wi].re) + (v[wi].im < 0 ? "" : "+") + num(v[wi].im) + "j";
+    std::string rs = r.empty() ? "[]" : num(r[wi].re) + (r[wi].im < 0 ? "" : "+") + num(r[wi].im) + "j";
+    report(ok, name, vs, rs, worst, tol);
+}
+
+static void check_text(const std::string& name, const std::string& v, const std::string& r) {
+    bool ok = v == r;
+    size_t at = 0;
+    while (at < v.size() && at < r.size() && v[at] == r[at]) ++at;
+    std::string vs = ok ? clip(v) : "..." + clip(v.substr(at > 20 ? at - 20 : 0));
+    std::string rs = ok ? clip(r) : "..." + clip(r.substr(at > 20 ? at - 20 : 0));
+    report(ok, name, "\"" + vs + "\"", "\"" + rs + "\"", ok ? 0.0 : 1.0, 0);
+}
+
+static void check_int(const std::string& name, int64_t v, int64_t r) {
+    report(v == r, name, std::to_string(v), std::to_string(r), v == r ? 0.0 : 1.0, 0);
+}
+
+// A deep comparison of JSON values (the expected from Python, the value from the gateway): numbers with a relative
+// tolerance (in arrays of numbers relative to the array's largest), null equal to null, strings exactly, except that
+// the text of a missing file is compared up to its path (the two programs use different folders).
+struct JsonDiff {
+    double worst;
+    std::string where, value, reference;
+    bool structural;
+};
+
+static bool is_number_array(yyjson_val* a) {
+    if (!yyjson_is_arr(a)) return false;
+    yyjson_arr_iter it = yyjson_arr_iter_with(a);
+    yyjson_val* e;
+    while ((e = yyjson_arr_iter_next(&it)) != nullptr)
+        if (!yyjson_is_num(e) && !yyjson_is_null(e)) return false;
+    return true;
+}
+
+static std::string vtext(yyjson_val* v) {
+    if (!v) return "(missing)";
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    std::string s = json_text(d, yyjson_val_mut_copy(d, v));
+    yyjson_mut_doc_free(d);
+    return clip(s, 60);
+}
+
+static std::string path_free(const std::string& s) {
+    if (s.find("No such file") == std::string::npos && s.find("cannot find the file") == std::string::npos) return s;
+    size_t q = s.find('\'');
+    return q == std::string::npos ? s : s.substr(0, q);
+}
+
+static void json_diff(yyjson_val* v, yyjson_val* r, const std::string& where, double atol, JsonDiff* out) {
+    if (out->structural) return;
+    auto mismatch = [&]() {
+        out->structural = true;
+        out->where = where;
+        out->value = vtext(v);
+        out->reference = vtext(r);
+    };
+    if (!v || !r) {
+        if (v || r) mismatch();
+        return;
+    }
+    // Python writes NaN where the gateway writes null (json.dumps against yyjson's writer)
+    bool vnull = yyjson_is_null(v) || (yyjson_is_num(v) && !std::isfinite(yyjson_get_num(v)));
+    bool rnull = yyjson_is_null(r) || (yyjson_is_num(r) && !std::isfinite(yyjson_get_num(r)));
+    if (vnull || rnull) {
+        if (!(vnull && rnull)) mismatch();
+        return;
+    }
+    if (yyjson_is_num(r) && yyjson_is_num(v)) {
+        double a = yyjson_get_num(v), b = yyjson_get_num(r);
+        double e = std::fabs(a - b) / (std::fabs(b) + atol);
+        if (e > out->worst) {
+            out->worst = e;
+            out->where = where;
+            out->value = num(a);
+            out->reference = num(b);
+        }
+        return;
+    }
+    if (yyjson_get_type(v) != yyjson_get_type(r)) return mismatch();
+    if (yyjson_is_str(r)) {
+        if (path_free(yyjson_get_str(v)) != path_free(yyjson_get_str(r))) mismatch();
+        return;
+    }
+    if (yyjson_is_bool(r)) {
+        if (yyjson_get_bool(v) != yyjson_get_bool(r)) mismatch();
+        return;
+    }
+    if (yyjson_is_arr(r)) {
+        if (yyjson_arr_size(v) != yyjson_arr_size(r)) return mismatch();
+        double a2 = atol;
+        if (is_number_array(r)) {
+            double scale = 0.0;
+            for (size_t i = 0; i < yyjson_arr_size(r); ++i) scale = std::max(scale, std::fabs(vnumber(yyjson_arr_get(r, i))));
+            a2 = scale > 0 ? 1e-12 * scale : 1e-300;
+        }
+        for (size_t i = 0; i < yyjson_arr_size(r); ++i)
+            json_diff(yyjson_arr_get(v, i), yyjson_arr_get(r, i), where + "[" + std::to_string(i) + "]", a2, out);
+        return;
+    }
+    if (yyjson_is_obj(r)) {
+        if (yyjson_obj_size(v) != yyjson_obj_size(r)) return mismatch();
+        yyjson_obj_iter it = yyjson_obj_iter_with(r);
+        yyjson_val* k;
+        while ((k = yyjson_obj_iter_next(&it)) != nullptr) {
+            const char* key = yyjson_get_str(k);
+            json_diff(yyjson_obj_get(v, key), yyjson_obj_iter_get_val(k), where + "." + key, 1e-300, out);
+        }
+    }
+}
+
+static void check_json(const std::string& name, yyjson_val* v, yyjson_val* r, double tol) {
+    JsonDiff d{0.0, "", "", "", false};
+    json_diff(v, r, "", 1e-300, &d);
+    bool ok = !d.structural && d.worst <= tol;
+    std::string where = d.where.empty() ? "" : " at " + d.where;
+    report(ok, name + where, d.value.empty() ? "equal" : d.value, d.reference.empty() ? "equal" : d.reference,
+           d.structural ? INFINITY : d.worst, tol);
+}
+
+// A JSON text from the gateway against a reference value.
+static void check_json_text(const std::string& name, const std::string& text, yyjson_val* r, double tol) {
+    yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    if (!doc) {
+        report(false, name, "not JSON: " + clip(text), vtext(r), INFINITY, tol);
+        return;
+    }
+    check_json(name, yyjson_doc_get_root(doc), r, tol);
+    yyjson_doc_free(doc);
+}
+
+// Texts of numbers (CSV): equal, or every cell that differs a number within the tolerance.
+static void check_csv(const std::string& name, const std::string& v, const std::string& r, double tol) {
+    if (v == r) {
+        report(true, name, "equal text (" + std::to_string(v.size()) + " bytes)", "", 0.0, tol);
+        return;
+    }
+    auto split = [](const std::string& s, char sep) {
+        std::vector<std::string> out;
+        size_t a = 0;
+        for (;;) {
+            size_t b = s.find(sep, a);
+            out.push_back(s.substr(a, b == std::string::npos ? std::string::npos : b - a));
+            if (b == std::string::npos) break;
+            a = b + 1;
+        }
+        return out;
+    };
+    std::vector<std::string> lv = split(v, '\n'), lr = split(r, '\n');
+    double worst = 0.0;
+    std::string wv, wr;
+    bool same_shape = lv.size() == lr.size();
+    for (size_t i = 0; same_shape && i < lv.size(); ++i) {
+        if (lv[i] == lr[i]) continue;
+        std::vector<std::string> cv = split(lv[i], ','), cr = split(lr[i], ',');
+        if (cv.size() != cr.size()) {
+            same_shape = false;
+            wv = lv[i];
+            wr = lr[i];
+            break;
+        }
+        for (size_t k = 0; k < cv.size(); ++k) {
+            if (cv[k] == cr[k]) continue;
+            char *ea = nullptr, *eb = nullptr;
+            double a = std::strtod(cv[k].c_str(), &ea), b = std::strtod(cr[k].c_str(), &eb);
+            if (cv[k].empty() || cr[k].empty() || (*ea != 0 && *ea != '\r') || (*eb != 0 && *eb != '\r')) {
+                same_shape = false;
+                wv = cv[k];
+                wr = cr[k];
+                break;
+            }
+            double e = std::fabs(a - b) / (std::fabs(b) + 1e-300);
+            if (e > worst) {
+                worst = e;
+                wv = cv[k];
+                wr = cr[k];
+            }
+        }
+    }
+    bool ok = same_shape && worst <= tol;
+    report(ok, name + " (numbers in the last digits)", clip(wv), clip(wr), same_shape ? worst : INFINITY, tol);
+}
+
+// A JSON text as Python wrote it (indentation, separators, key order, line ends): equal outside the numbers, and each
+// number within the tolerance (a last digit may differ where a value differs in its last bit).
+static void check_layout(const std::string& name, const std::string& v, const std::string& r, double tol) {
+    size_t i = 0, j = 0;
+    double worst = 0.0;
+    std::string wv, wr;
+    bool same = true;
+    auto starts_number = [](const std::string& s, size_t k) {
+        return k < s.size() && (std::isdigit(static_cast<unsigned char>(s[k])) ||
+                                (s[k] == '-' && k + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[k + 1]))));
+    };
+    while (same && i < v.size() && j < r.size()) {
+        if (starts_number(v, i) && starts_number(r, j)) {
+            char *ev = nullptr, *er = nullptr;
+            double a = std::strtod(v.c_str() + i, &ev), b = std::strtod(r.c_str() + j, &er);
+            size_t ni = static_cast<size_t>(ev - v.c_str()), nj = static_cast<size_t>(er - r.c_str());
+            bool int_a = v.substr(i, ni - i).find_first_of(".eE") == std::string::npos;
+            bool int_b = r.substr(j, nj - j).find_first_of(".eE") == std::string::npos;
+            double e = int_a != int_b ? INFINITY : std::fabs(a - b) / (std::fabs(b) + 1e-300);
+            if (!(e <= worst)) {
+                worst = e;
+                wv = v.substr(i, ni - i);
+                wr = r.substr(j, nj - j);
+            }
+            i = ni;
+            j = nj;
+        } else if (v[i] == r[j]) {
+            ++i;
+            ++j;
+        } else {
+            same = false;
+            wv = clip(v.substr(i > 10 ? i - 10 : 0, 40));
+            wr = clip(r.substr(j > 10 ? j - 10 : 0, 40));
+        }
+    }
+    same = same && i == v.size() && j == r.size();
+    bool ok = same && worst <= tol;
+    report(ok, name + " (text outside the numbers equal)", wv.empty() ? "equal" : wv, wr.empty() ? "equal" : wr,
+           same ? worst : INFINITY, tol);
+}
+
+// ---- 1. the formulas ----------------------------------------------------------------------------------------------------
+
+static void formulas(yyjson_val* root) {
+    const double tol = 1e-9;
+    yyjson_val* e;
+    size_t i, n;
+    std::printf("--- 1. The formulas of impedance.py\n");
+    yyjson_arr_foreach(get(root, "element_z"), i, n, e) {
+        ImpElement s = element(get(e, "spec"));
+        check_cvec("element_z " + s.extra + " " + num(s.ohm), imp_element_z(s, rvec(get(e, "f"))), cvec(get(e, "z")), tol);
+    }
+    yyjson_arr_foreach(get(root, "raw_z"), i, n, e) {
+        std::string mode = vstring(get(e, "mode"));
+        check_cvec("raw_z " + mode, imp_raw_z(cvec(get(e, "h")), cvec(get(e, "r")), mode == "series"), cvec(get(e, "z")),
+                   tol);
+    }
+    yyjson_arr_foreach(get(root, "coordinate"), i, n, e)
+        check_cvec("coordinate", imp_coordinate(cvec(get(e, "h_m")), cvec(get(e, "h_thru"))), cvec(get(e, "out")), tol);
+    yyjson_arr_foreach(get(root, "parallel"), i, n, e)
+        check_cvec("parallel", imp_parallel(cvec(get(e, "a")), cvec(get(e, "b"))), cvec(get(e, "out")), tol);
+    for (int series = 1; series >= 0; --series) {
+        const char* key = series ? "series_parameters" : "shunt_parameters";
+        yyjson_arr_foreach(get(root, key), i, n, e) {
+            yyjson_val* w = get(e, "w");
+            CVec co, cs, cl;
+            bool ho = !yyjson_is_null(get(w, "open")), hs = !yyjson_is_null(get(w, "short")),
+                 hl = !yyjson_is_null(get(w, "load"));
+            if (ho) co = cvec(get(w, "open"));
+            if (hs) cs = cvec(get(w, "short"));
+            if (hl) cl = cvec(get(w, "load"));
+            double y_in2 = vnumber(get(e, "y_in2"));
+            ImpParams p = series ? imp_series_parameters(ho ? &co : nullptr, hs ? &cs : nullptr, hl ? &cl : nullptr,
+                                                         cvec(get(e, "z_std")), cvec(get(e, "z_r")), cx(y_in2))
+                                 : imp_shunt_parameters(ho ? &co : nullptr, hs ? &cs : nullptr, hl ? &cl : nullptr,
+                                                        cvec(get(e, "z_std")), cvec(get(e, "z_r")), cx(y_in2));
+            std::string nm = std::string(key) + " (open " + (ho ? "measured" : "skipped") + ", short " +
+                             (hs ? "measured" : "skipped") + ", load " + (hl ? "measured" : "skipped") +
+                             ", R_in2 " + num(1 / y_in2) + ")";
+            yyjson_val* o = get(e, "out");
+            check_cvec(nm + " R'", p.r_eff, cvec(get(o, "r_eff")), tol);
+            check_cvec(nm + " Y", p.y, cvec(get(o, "y")), tol);
+            check_cvec(nm + " Z_L", p.z_l, cvec(get(o, "z_l")), tol);
+        }
+    }
+    yyjson_arr_foreach(get(root, "corrected"), i, n, e) {
+        std::string mode = vstring(get(e, "mode"));
+        yyjson_val* pj = get(e, "p");
+        ImpParams p{cvec(get(pj, "r_eff")), cvec(get(pj, "y")), cvec(get(pj, "z_l"))};
+        check_cvec("corrected " + mode + " #" + std::to_string(i),
+                   imp_corrected(mode == "series", cvec(get(e, "h_m")), cvec(get(e, "h_thru")), p), cvec(get(e, "z")),
+                   tol);
+    }
+    yyjson_arr_foreach(get(root, "osl"), i, n, e)
+        check_cvec("osl (Eq. 5) #" + std::to_string(i),
+                   imp_osl(cvec(get(e, "m_o")), cvec(get(e, "m_s")), cvec(get(e, "m_l")), cvec(get(e, "m_x")),
+                           cvec(get(e, "z_std"))),
+                   cvec(get(e, "z")), tol);
+    yyjson_arr_foreach(get(root, "interpolate"), i, n, e) {
+        std::string nm = "interpolate " + vstring(get(e, "method")) + ", " + vstring(get(e, "name"));
+        CVec out;
+        std::vector<char> outside;
+        imp_interpolate(rvec(get(e, "f_cal")), cvec(get(e, "values")), rvec(get(e, "f")),
+                        vstring(get(e, "method")) == "pchip", &out, &outside);
+        check_cvec(nm, out, cvec(get(e, "out")), tol);
+        yyjson_val* ro = get(e, "outside");
+        int64_t bad = 0;
+        for (size_t k = 0; k < yyjson_arr_size(ro); ++k)
+            if (k >= outside.size() || (outside[k] != 0) != yyjson_get_bool(yyjson_arr_get(ro, k))) ++bad;
+        check_int(nm + ", outside: points that differ", bad, 0);
+    }
+    yyjson_arr_foreach(get(root, "correct"), i, n, e) {
+        std::string mode = vstring(get(e, "mode"));
+        bool series = mode == "series";
+        yyjson_val* sj = get(e, "steps");
+        ImpStep st[IMP_STEPS];
+        const ImpStep* steps[IMP_STEPS];
+        std::string skipped;
+        for (int s = 0; s < IMP_STEPS; ++s) {
+            yyjson_val* v = get(sj, kImpSteps[s]);
+            steps[s] = nullptr;
+            if (v && !yyjson_is_null(v)) {
+                st[s].f = rvec(get(v, "f"));
+                st[s].h = cvec(get(v, "h"));
+                steps[s] = &st[s];
+            } else {
+                skipped += std::string(skipped.empty() ? "" : "+") + kImpSteps[s];
+            }
+        }
+        std::string nm = "correct #" + std::to_string(i) + " " + mode + ", " + vstring(get(e, "method")) + ", " +
+                         vstring(get(e, "load")) + ", skipped " + (skipped.empty() ? "none" : skipped);
+        RVec f = rvec(get(e, "f"));
+        ImpElement r_spec = element(get(e, "r_spec"));
+        std::string input_type = vstring(get(e, "input_type"));
+        ImpResult res = imp_correct(series, f, cvec(get(e, "h_m")), steps, r_spec, element(get(e, "std_spec")),
+                                    input_type, vstring(get(e, "method")) == "pchip");
+        yyjson_val* o = get(e, "out");
+        check_cvec(nm + ": Z", res.z, cvec(get(o, "z")), tol);
+        check_cvec(nm + ": Z_raw", res.z_raw, cvec(get(o, "z_raw")), tol);
+        check_cvec(nm + ": H_thru", res.h_thru, cvec(get(o, "h_thru")), tol);
+        check_cvec(nm + ": x", res.x, cvec(get(o, "x")), tol);
+        check_cvec(nm + ": R'", res.p.r_eff, cvec(get(o, "r_eff")), tol);
+        check_cvec(nm + ": Y", res.p.y, cvec(get(o, "y")), tol);
+        check_cvec(nm + ": Z_L", res.p.z_l, cvec(get(o, "z_l")), tol);
+        yyjson_val* co = get(o, "coords");
+        for (int s = IMP_OPEN; s < IMP_STEPS; ++s) {
+            yyjson_val* cj = get(co, kImpSteps[s]);
+            bool have = cj && !yyjson_is_null(cj);
+            if (have != res.have_coord[s]) check_int(nm + ": coordinate of the " + kImpSteps[s] + " present", res.have_coord[s], have);
+            else if (have) check_cvec(nm + ": coordinate of the " + kImpSteps[s], res.coord[s], cvec(cj), tol);
+        }
+        yyjson_val* ro = get(o, "outside");
+        int64_t bad = 0;
+        for (size_t k = 0; k < yyjson_arr_size(ro); ++k)
+            if (k >= res.outside.size() || (res.outside[k] != 0) != yyjson_get_bool(yyjson_arr_get(ro, k))) ++bad;
+        check_int(nm + ": outside, points that differ", bad, 0);
+        // the flags with the coherence, the sample rate and the limits of the case
+        ImpLimits lim = kImpLimits;
+        yyjson_val* lj = get(e, "limits");
+        if (lj && yyjson_is_obj(lj) && get(lj, "compensation")) lim.compensation = vnumber(get(lj, "compensation"));
+        yyjson_val* cohj = get(e, "coherence");
+        RVec coh = rvec(cohj);
+        double rate = vnumber(get(e, "sample_rate"));
+        std::vector<int64_t> bits = imp_flags(series, f, res, r_spec.ohm, cohj && !yyjson_is_null(cohj) ? &coh : nullptr,
+                                              std::isfinite(rate) ? rate : 0.0, lim);
+        yyjson_val* fj = get(e, "flags");
+        int64_t badf = 0, first_v = 0, first_r = 0;
+        for (size_t k = 0; k < yyjson_arr_size(fj); ++k) {
+            int64_t rb = yyjson_get_sint(yyjson_arr_get(fj, k));
+            if (k >= bits.size() || bits[k] != rb) {
+                if (!badf) {
+                    first_v = k < bits.size() ? bits[k] : -1;
+                    first_r = rb;
+                }
+                ++badf;
+            }
+        }
+        report(badf == 0, nm + ": flags (points that differ " + std::to_string(badf) + ")", std::to_string(first_v),
+               std::to_string(first_r), static_cast<double>(badf), 0);
+        // the checks of Section 5.7
+        bool measured[IMP_STEPS] = {false, false, false, false};
+        yyjson_val* mj = get(e, "measured");
+        for (size_t k = 0; k < yyjson_arr_size(mj); ++k) {
+            int s = -1;
+            for (int q = 0; q < IMP_STEPS; ++q)
+                if (vstring(yyjson_arr_get(mj, k)) == kImpSteps[q]) s = q;
+            if (s >= 0) measured[s] = true;
+        }
+        std::string checks[IMP_STEPS];
+        imp_step_checks(series, res, r_spec, input_type, measured, checks);
+        yyjson_val* cj = get(e, "step_checks");
+        for (int s = 0; s < IMP_STEPS; ++s) {
+            std::string ref = vstring(get(cj, kImpSteps[s]));
+            if (!ref.empty() || !checks[s].empty()) check_text(nm + ": step check of the " + kImpSteps[s], checks[s], ref);
+        }
+    }
+    yyjson_arr_foreach(get(root, "representations"), i, n, e) {
+        ImpRep rep = imp_representations(rvec(get(e, "f")), cvec(get(e, "z")));
+        yyjson_val* o = get(e, "out");
+        for (int k = 0; k < IMP_REP_COUNT; ++k)
+            check_rvec("representations " + vstring(get(e, "load")) + ": " + kImpRepNames[k], rep.v[k],
+                       rvec(get(o, kImpRepNames[k])), tol);
+    }
+    yyjson_arr_foreach(get(root, "swap_check"), i, n, e) {
+        std::string mode = vstring(get(e, "mode"));
+        check_text("swap_check " + mode + " #" + std::to_string(i),
+                   imp_swap_check(mode == "series", cvec(get(e, "h_open")), cvec(get(e, "h_short"))),
+                   vstring(get(e, "out")));
+    }
+    yyjson_arr_foreach(get(root, "ohm"), i, n, e) {
+        double v = vnumber(get(e, "v"));
+        check_text("resistance text of " + num(v), imp_ohm_text(v), vstring(get(e, "out")));
+    }
+    yyjson_arr_foreach(get(root, "flag_text"), i, n, e) {
+        int64_t b = yyjson_get_sint(get(e, "bits"));
+        check_text("flag names of " + std::to_string(b), imp_flag_text(b), vstring(get(e, "out")));
+    }
+    yyjson_arr_foreach(get(root, "zma"), i, n, e)
+        check_text("ZMA text #" + std::to_string(i), imp_zma_text(rvec(get(e, "f")), cvec(get(e, "z"))),
+                   vstring(get(e, "out")));
+    yyjson_arr_foreach(get(root, "csv"), i, n, e) {
+        yyjson_val* cohj = get(e, "coherence");
+        RVec coh = rvec(cohj);
+        std::vector<int64_t> bits;
+        yyjson_val* fj = get(e, "flags");
+        for (size_t k = 0; k < yyjson_arr_size(fj); ++k) bits.push_back(yyjson_get_sint(yyjson_arr_get(fj, k)));
+        std::vector<std::string> header;
+        yyjson_val* hj = get(e, "header");
+        for (size_t k = 0; k < yyjson_arr_size(hj); ++k) header.push_back(vstring(yyjson_arr_get(hj, k)));
+        check_csv("CSV text #" + std::to_string(i),
+                  imp_csv_text(rvec(get(e, "f")), cvec(get(e, "z")), cvec(get(e, "h_m")),
+                               cohj && !yyjson_is_null(cohj) ? &coh : nullptr, bits, header),
+                  vstring(get(e, "out")), 1e-8);
+    }
+    yyjson_arr_foreach(get(root, "from_fra_rows"), i, n, e) {
+        std::vector<RVec> rows;
+        yyjson_val* rj = get(e, "rows");
+        for (size_t k = 0; k < yyjson_arr_size(rj); ++k) rows.push_back(rvec(yyjson_arr_get(rj, k)));
+        RVec f, coh;
+        CVec h;
+        imp_from_fra_rows(rows, &f, &h, &coh);
+        std::string nm = "from_fra_rows (" + std::to_string(rows.size()) + " rows)";
+        check_rvec(nm + ": f", f, rvec(get(e, "f")), tol);
+        check_cvec(nm + ": H", h, cvec(get(e, "h")), tol);
+        check_rvec(nm + ": coherence", coh, rvec(get(e, "coherence")), tol);
+    }
+}
+
+// ---- 2. the service ----------------------------------------------------------------------------------------------------
+
+struct SentCommand {
+    uint32_t code, target;
+    std::vector<double> args;
+    std::vector<int64_t> iargs;
+};
+static std::vector<SentCommand> g_sent;
+static int g_run_no = 0;
+static double g_t0 = 0.0;
+
+// The stand-in for the engine: records each command and answers it as done, with the next run number and 21 steps,
+// as the Python check's stand-in does.
+static void command_hook(uint32_t code, uint32_t target, const std::vector<double>& args,
+                         const std::vector<int64_t>& iargs, const char* text, CmdResult* out) {
+    (void)text;
+    g_sent.push_back(SentCommand{code, target, args, iargs});
+    ++g_run_no;
+    out->status = CS_DONE;
+    out->result_code = 0;
+    out->results[0] = g_run_no;
+    out->results[1] = 21.0;
+    out->results[2] = out->results[3] = 0.0;
+    std::snprintf(out->reply, sizeof(out->reply), "ok");
+}
+
+static double fixed_clock() { return g_t0; }
+
+static void service(yyjson_val* root) {
+    const double tol = 1e-9;
+    std::printf("--- 2. The service (impedanceweb.py) on the same messages\n");
+    g_t0 = vnumber(get(root, "t0"));
+    std::filesystem::path tmp = std::filesystem::temp_directory_path() / "impedance-check-gateway";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp, ec);
+    std::u8string tu = tmp.u8string();
+    impedance_set_folder(std::string(tu.begin(), tu.end()));
+    impedance_set_clock(fixed_clock);
+    gw_set_command_hook(command_hook);
+    // the lock-in's settings as the lock-in part keeps them (gateway.py, self.lockin_cfg: the statistics window of
+    // 30 s, every demodulator off), as the Python check's stand-in has them
+    store_default("lockin", "lockin");
+    std::string last_result;
+    yyjson_val* last_result_ref = nullptr;
+    yyjson_val* e;
+    size_t i, n;
+    yyjson_arr_foreach(get(root, "events"), i, n, e) {
+        std::string kind = vstring(get(e, "kind"));
+        std::string nm = "event " + std::to_string(i) + " (" + kind;
+        size_t first_cmd = g_sent.size();
+        if (kind == "msg") {
+            yyjson_val* mj = get(e, "msg");
+            nm += " " + vstring(get(mj, "action"));
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            std::string text = json_text(d, yyjson_val_mut_copy(d, mj));
+            yyjson_mut_doc_free(d);
+            Msg m;
+            if (msg_parse(text.data(), text.size(), &m)) {
+                m.page = static_cast<int>(vnumber(get(e, "page")));
+                gw_handle("impedance", &m);
+                msg_free(&m);
+            }
+        } else if (kind == "fra_result") {
+            std::vector<RVec> rows;
+            yyjson_val* rj = get(e, "rows");
+            for (size_t k = 0; k < yyjson_arr_size(rj); ++k) rows.push_back(rvec(yyjson_arr_get(rj, k)));
+            impedance_on_fra_result(static_cast<int64_t>(vnumber(get(e, "run"))), rows,
+                                    static_cast<int64_t>(vnumber(get(e, "reference"))),
+                                    static_cast<int64_t>(vnumber(get(e, "response"))));
+        } else if (kind == "fra_status") {
+            impedance_on_fra_status(vstring(get(e, "status_in")));
+        } else if (kind == "lockin") {
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            impedance_on_lockin(yyjson_val_mut_copy(d, get(e, "snap")));
+            yyjson_mut_doc_free(d);
+        } else if (kind == "spot_on") {
+            impedance_set_spot_on(yyjson_get_bool(get(e, "on")));
+        }
+        nm += ")";
+        // the state message's impedance field
+        std::string state = gw_state_message();
+        yyjson_doc* sd = yyjson_read(state.data(), state.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+        check_json(nm + ": state.impedance", sd ? get(yyjson_doc_get_root(sd), "impedance") : nullptr,
+                   get(e, "state"), tol);
+        if (sd) yyjson_doc_free(sd);
+        // the latest impedance_result ("same": unchanged since the event before)
+        std::string result = impedance_result_text();
+        if (result.empty()) result = "{\"type\":\"impedance_result\",\"f\":[]}";
+        yyjson_val* rr = get(e, "result");
+        if (yyjson_is_str(rr)) rr = last_result_ref;
+        else last_result_ref = rr;
+        check_json_text(nm + ": impedance_result", result, rr, tol);
+        last_result = result;
+        // the latest status and spot messages
+        std::string spot = impedance_spot_text(), status = impedance_status_text();
+        yyjson_val* sp = get(e, "spot");
+        if (spot.empty() || yyjson_is_null(sp)) check_int(nm + ": impedance_spot present", !spot.empty(), !yyjson_is_null(sp));
+        else check_json_text(nm + ": impedance_spot", spot, sp, tol);
+        yyjson_val* stj = get(e, "status");
+        if (status.empty() || yyjson_is_null(stj))
+            check_int(nm + ": impedance_status present", !status.empty(), !yyjson_is_null(stj));
+        else check_json_text(nm + ": impedance_status", status, stj, tol);
+        // the commands sent
+        yyjson_val* cj = get(e, "commands");
+        bool same = yyjson_arr_size(cj) == g_sent.size() - first_cmd;
+        std::string vtxt, rtxt;
+        for (size_t k = 0; k < yyjson_arr_size(cj); ++k) {
+            yyjson_val* c = yyjson_arr_get(cj, k);
+            rtxt += vtext(c) + " ";
+            if (!same) continue;
+            const SentCommand& s = g_sent[first_cmd + k];
+            RVec ra = rvec(get(c, "args"));
+            yyjson_val* ri = get(c, "iargs");
+            same = s.code == vnumber(get(c, "code")) && s.target == vnumber(get(c, "target")) &&
+                   s.args.size() == ra.size() && s.iargs.size() == yyjson_arr_size(ri);
+            for (size_t q = 0; same && q < ra.size(); ++q) same = s.args[q] == ra[q];
+            for (size_t q = 0; same && q < s.iargs.size(); ++q) same = s.iargs[q] == yyjson_get_sint(yyjson_arr_get(ri, q));
+        }
+        for (size_t k = first_cmd; k < g_sent.size(); ++k) {
+            vtxt += "{code " + std::to_string(g_sent[k].code) + ", iargs";
+            for (int64_t q : g_sent[k].iargs) vtxt += " " + std::to_string(q);
+            vtxt += "} ";
+        }
+        if (!yyjson_arr_size(cj) && first_cmd == g_sent.size()) {
+            vtxt = rtxt = "none";
+        }
+        report(same, nm + ": engine commands", clip(vtxt, 120), clip(rtxt, 120), same ? 0.0 : 1.0, 0);
+        // the files, at some events
+        yyjson_val* csv = get(e, "csv");
+        if (csv) {
+            std::string text;
+            bool have = impedance_csv(&text);
+            if (yyjson_is_null(csv)) check_int(nm + ": CSV present", have, 0);
+            else check_csv(nm + ": /impedance/result.csv", text, vstring(csv), 1e-8);
+            have = impedance_zma(&text);
+            yyjson_val* zma = get(e, "zma");
+            if (yyjson_is_null(zma)) check_int(nm + ": ZMA present", have, 0);
+            else check_csv(nm + ": /impedance/result.zma", text, vstring(zma), 1e-8);
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* tr = impedance_trace(d);
+            std::string trace = tr ? json_text(d, tr) : "null";
+            yyjson_mut_doc_free(d);
+            check_json_text(nm + ": Files-page trace", trace, get(e, "trace"), tol);
+            std::string current = impedance_current_set_text();
+            check_json_text(nm + ": /impedance/set/current.json", current, get(e, "current_set"), tol);
+            check_layout(nm + ": /impedance/set/current.json as text", current, vstring(get(e, "current_set_text")), tol);
+            yyjson_val* sf = get(e, "set_file");
+            if (sf && !yyjson_is_null(get(sf, "text"))) {
+                std::string fname = vstring(get(sf, "name")) + ".json";
+                std::ifstream in(tmp / "impedance_sets" / std::filesystem::path(std::u8string(fname.begin(), fname.end())),
+                                 std::ios::binary);
+                std::ostringstream ss;
+                ss << in.rdbuf();
+                check_layout(nm + ": the saved set's file " + fname, ss.str(), vstring(get(sf, "text")), tol);
+            }
+        }
+    }
+    gw_set_command_hook(nullptr);
+    std::filesystem::remove_all(tmp, ec);
+}
+
+static bool load(const char* name, std::string* text, yyjson_doc** doc) {
+    std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/" + name;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        std::printf("FAIL cannot read %s (run gateway/tools/impedance_reference.py)\n", name);
+        return false;
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    *text = ss.str();
+    *doc = yyjson_read(text->data(), text->size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    if (*doc == nullptr) std::printf("FAIL %s is not JSON\n", name);
+    return *doc != nullptr;
+}
+
+int main() {
+    std::string t1, t2;
+    yyjson_doc *d1 = nullptr, *d2 = nullptr;
+    if (!load("impedance_formulas.json", &t1, &d1) || !load("impedance_service.json", &t2, &d2)) return 1;
+    formulas(yyjson_doc_get_root(d1));
+    gw_init(30.0);
+    gw_lock();
+    service(yyjson_doc_get_root(d2));
+    gw_unlock();
+    yyjson_doc_free(d1);
+    yyjson_doc_free(d2);
+    std::printf("\n%d of %d checks failed\n", g_failed, g_count);
+    return g_failed ? 1 : 0;
+}
