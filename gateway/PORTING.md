@@ -63,10 +63,15 @@ server's sends to pages (`send_all`, `send_view`, `send_page`) never block.
 
 ## Files page
 
-The compiled gateway serves `/files` and the current scope, spectrum, output scope and output spectrum CSV
-downloads at `/api/trace/{key}.csv`. Time traces export the original samples, including when the plot uses
-min/max pairs. Each download copies values and settings under the gateway lock, then formats and sends the CSV
-after releasing it. The other result downloads, snapshots and data-folder services are still to be ported.
+The compiled gateway serves `/files` and every trace of the Python gateway's Files page at `/api/trace/{key}.csv`
+(scope, spectrum, measurements, the output preview's scope and spectrum, the FRA result, impulse and gated response,
+the lock-in snapshot and stream, the meters, the impedance), with physical units added when a calibration is loaded
+(`calexport.cpp`). Time traces export the original samples, including when the plot uses min/max pairs. Each download
+copies values and settings under the gateway lock, then formats and sends the CSV after releasing it. Snapshots
+(`files.cpp`, `files_data.cpp`) keep the same history and write the same folders, `settings.json` and CSV files under
+the data folder; `POST /api/snapshot` serves the pages' Snapshot buttons. The data folder's recordings and snapshots are
+listed at `/api/files` and downloaded singly or as zips; other files in the data folder are not served (no page links
+them).
 
 ## Checks
 
