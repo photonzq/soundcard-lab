@@ -5023,6 +5023,286 @@ Table 65 lists the decisions with their cases and consequences. None is made: th
 | The parallel group's zeros | Its poles only | No computation of the sum's zeros |
 | | The sum's zeros in extended precision | The complete map of the step-invariant Bessel |
 
+## 33. Level sweeps of more quantities
+
+A device behaves differently at different levels. At low levels its noise decides what is read, at high levels its
+nonlinearity does, and between them lies the range in which it is used. The level sweep of Section 28.2 steps the test
+tone and reads THD+N, THD, the second and third harmonics and the gain at one frequency. Other programs sweep more
+against level: Tonebench sweeps THD against the output voltage, the power into a load or the input voltage, and
+intermodulation against level [GF1, `README.md`], and ARTA's STEPS sweeps distortion against level [M3, §3.4,
+pp. 44–45]. A sweep can also draw the received level itself, whose bend shows compression and clipping, and give
+figures read off its curves: the level at a given THD+N, the compression point, the largest level before clipping, the
+dynamic range. This section states what the
+present sweep lacks (Section 33.1), works out what the wider sweeps measure from one model of a device (Section 33.2),
+the axes they can be drawn against (Section 33.3), four designs and the time each takes (Section 33.4), the readings
+and the rules that end a sweep (Section 33.5), and the decisions left to the user (Section 33.6). The figures and the
+numbers come from `scripts_archive/fig_level_sweeps.py`.
+
+### 33.1 What the present sweep measures, and what it lacks
+
+The sweep of Section 28.2 (interface note, Section 21.2) plays tone 0 at one frequency, from a start level to a stop
+level in a fixed step, at most 121 levels. For each level it waits a fixed settling time from the moment the command
+returns, takes one block of the dwell's length from one raw input, and measures it as the main page measures a
+spectrum. Each level's record holds the received level, the gain, THD+N, THD, the second to fifth harmonics and the
+SNR. The page plots THD+N, THD, the second and third harmonics and the gain against the generator's level, and the
+sweep stops at the first level at which the input clips. With calibration (Section 29) the levels can be read in dBu.
+
+Measured against the sweeps described above, it lacks eight things:
+
+1. the received level drawn as its own curve, with the compression that bends it;
+2. a stimulus of two tones, and with it intermodulation against level;
+3. an axis other than the generator's level: the received level, the input voltage on a second input, or the power
+   into a load;
+4. more than one frequency in a run;
+5. the filtered input of Section 27;
+6. readings taken off the curves;
+7. rules other than clipping that end a sweep;
+8. the phase of the fundamental against level.
+
+Table 66 lists the quantities a wider sweep can give at each level and which of them the program measures today.
+
+*Table 66. Quantities a level sweep can give at each level, and which of them are measured today.*
+
+| Quantity | Definition | Stimulus | Today |
+|---|---|---|---|
+| Received level | The fundamental's level on the response input (dBFS, V or dBu) | Tone | In the record, not plotted |
+| Gain | Received level minus the generator's level | Tone | Plotted |
+| Gain deviation | Gain minus the small-signal gain; $-1$ dB at the compression point (Eq. 101) | Tone | None |
+| Phase of the fundamental | Its phase against the tone's own, counted from output frame 0, less $2\pi f \Delta / f_s$ | Tone | None |
+| THD+N, THD, harmonics | As Section 28.2: the band less the fundamental's lobe; harmonics 2 to 10 | Tone | THD+N, THD, the 2nd and 3rd plotted; to the 5th in the record |
+| SNR | The fundamental over the noise in the band | Tone | In the record |
+| Modulation distortion | SMPTE, DIN or AES17: the sidebands of the upper tone over it (Section 21) | Two tones, 4:1 | None |
+| Difference-frequency distortion | CCIF $d_2$ and $d_3$ over the two tones (Section 21) | Two tones, 1:1 | None |
+| Crosstalk | Another output's line on a second input | Tone on one output | None |
+
+### 33.2 One model gives every curve
+
+The device $y = g x - c x^3 + n$ of Section 28.2, with small-signal gain $g$, cubic coefficient $c$ and white noise
+$n$ at its output, shows what each curve is for. Driven by one tone of peak amplitude $A$, its output's fundamental
+follows from $x^3 = A^3 (3 \sin \omega t - \sin 3 \omega t)/4$:
+
+$$
+B_1 = g A - \tfrac{3}{4} c A^3. \tag{100}
+$$
+
+The gain $B_1/A$ falls from $g$ as the level rises. It has fallen by 1 dB, the compression point, when
+$B_1/(gA) = 10^{-1/20}$, that is at
+
+$$
+A_\mathrm{1dB} = \sqrt{\frac{4g}{3c}\,\big(1 - 10^{-1/20}\big)}. \tag{101}
+$$
+
+For $g = 0.5$ and $c = 0.2$, $A_\mathrm{1dB} = \sqrt{3.333 \times 0.10875} = 0.602$ FS, or $-4.41$ dBFS, where the
+device puts out 0.268 FS, $-11.43$ dBFS. Figure 75 (a) shows the received level against the generator's level for this
+device: a line of slope 1 that bends below its extension near the compression point.
+
+Driven by two tones, each of peak amplitude $a$, at the phases $\alpha = \omega_1 t$ and $\beta = \omega_2 t$, the
+cube $(\sin\alpha + \sin\beta)^3$ holds the term
+$3 \sin^2\!\alpha \sin\beta = \tfrac{3}{2}\sin\beta - \tfrac{3}{4}\sin(2\alpha + \beta) + \tfrac{3}{4}\sin(2\alpha - \beta)$
+and its mirror with $\alpha$ and $\beta$ exchanged. Each tone therefore comes out at $g a - \tfrac{9}{4} c a^3$, and each
+third-order product, at $2f_1 - f_2$ and $2f_2 - f_1$, at $\tfrac{3}{4} c a^3$. The difference-frequency distortion
+$d_3$ of the CCIF method, the sum of the two products' amplitudes over the sum of the two tones' (Section 21), is then
+
+$$
+d_3 = \frac{\tfrac{3}{4} c a^2}{g - \tfrac{9}{4} c a^2}. \tag{102}
+$$
+
+At small levels $d_3 = 3 c a^2 / (4g)$ and the third harmonic of one tone of the same amplitude is $c a^2/(4g)$
+(Eq. 72), so $d_3$ lies $20 \log_{10} 3 = 9.54$ dB above it; the script's numbers give 9.543 dB at $a = 0.01$ FS. Drawn
+against the peak of the two tones together, $A = 2a$, the difference becomes $9.54 - 12.04 = -2.50$ dB, as Figure 75
+(b) shows from $-30$ dBFS up. Extended at its slope of 2 dB per dB, the small-signal $d_3$ reaches 1 at the
+intercept
+
+$$
+a_\mathrm{IP3} = \sqrt{\frac{4g}{3c}}, \qquad
+\frac{A_\mathrm{1dB}}{a_\mathrm{IP3}} = \sqrt{1 - 10^{-1/20}} = 0.330. \tag{103}
+$$
+
+The ratio is $20 \log_{10} 0.330 = -9.64$ dB. For the example, $a_\mathrm{IP3} = 1.826$ FS per tone, $+5.23$ dBFS. It lies beyond full scale, so it is only an
+extrapolation, but it and the compression point are 9.64 dB apart for any cubic device, the rule radio engineers use
+to check one against the other.
+
+The noise sets the other end. Below the level where the harmonics and the noise contribute equally, THD+N follows the
+noise's share of Eq. (73) and falls by 1 dB per dB; above it, the harmonics rise by 2 dB per dB. In Figure 75 (b) the
+least THD+N is $-72.0$ dB at $-28$ dBFS. The dynamic range measured with a $-60$ dBFS tone (Section 21) is
+
+$$
+\mathrm{DR} = 60\ \mathrm{dB} - \mathrm{THD{+}N}(-60\ \mathrm{dBFS}) = 10 \log_{10} \frac{g^2}{2 P_N}, \tag{104}
+$$
+
+where the second form holds when the harmonics at $-60$ dBFS lie far below the noise, with $P_N$ the noise power in
+the band of Eq. (73). For $\sigma = 3 \times 10^{-6}$ FS rms in 20 Hz to 20 kHz at 48 kHz,
+$P_N = 9 \times 10^{-12} \times 19\,980 / 24\,000 = 7.49 \times 10^{-12}$ FS², and
+$\mathrm{DR} = 10 \log_{10} \big(0.25 / (2 \times 7.49 \times 10^{-12})\big) = 102.2$ dB for $g = 0.5$ (108.2 dB for
+$g = 1$). The sweep's own reading at $-60$ dBFS gives 102.3 dB. A sweep that includes $-60$ dBFS thus gives the
+dynamic range as one of its readings.
+
+![Figure 75](figures/framework_levels_curves.png)
+
+*Figure 75. One modelled device, $y = 0.5\,x - 0.2\,x^3$ with white noise of $3 \times 10^{-6}$ FS rms at its output,
+swept from $-60$ to 0 dBFS in 2 dB steps, each level measured on 0.5 s at 48 kHz by the program's own functions
+(`levelsweep.measure_point`, `measure.intermod`). (a) The received level of a 1 kHz tone against the generator's
+level, with the small-signal gain extended and the compression point of Eq. (101). (b) THD+N and the third harmonic of
+the 1 kHz tone, and the CCIF $d_3$ of two equal tones at 13 and 14 kHz drawn against their combined peak (Eq. 102).
+Drawing: `scripts_archive/fig_level_sweeps.py`.*
+
+### 33.3 What the level is drawn against
+
+A sweep sets the generator's level and measures the response, so the generator's level is the natural axis. It reads
+in dBFS, or in volts or dBu at the output with the output's calibration $K_\mathrm{out}$ (Section 29). Three other
+axes are common, and each needs a measured quantity:
+
+- **The received level** (the device's output voltage), from the response input itself. An amplifier is rated against
+  it ("THD+N at 1 W", "at 2 V out").
+- **The device's input voltage**, measured on a second input wired to the device's input. This axis holds even when
+  the device loads the output, so that the generator's setting is not what reaches the device.
+- **The power into a load** $R$, from the received level $L$ (dBFS peak) and the input's calibration $K_\mathrm{in}$
+  (V per FS peak, an attenuator included):
+
+$$
+P = \frac{\big(K_\mathrm{in}\,10^{L/20}\big)^2}{2R}. \tag{105}
+$$
+
+For $K_\mathrm{in} = 1$ V/FS into 8 Ω, 0 dBFS is 62.5 mW; with an attenuator that makes $K_\mathrm{in} = 2$ V/FS,
+250 mW. These are conditions of the example, not measured values. A measured axis is drawn only where it rises with
+the generator's level, so a level at which the device has folded back is kept in the record but marked.
+
+### 33.4 Four designs, and the time a sweep takes
+
+The proposed design (Figure 76) widens the present sweep in the gateway. The gateway still steps the level and
+measures each block with `measure.spectrum`, and with `measure.intermod` for two tones. It plays the two tones as a
+multitone source locked to the FFT's bins, so that the products fall on bins and the digital floor stays low (Section
+21). It finds each level's block from the output index at which the change begins plus the measured offset $\Delta$
+between output and input (Eq. 14), instead of a fixed settling time. It can read the raw or the filtered input,
+and a second input for the device's input voltage. No engine code changes.
+
+The design with a schedule (Figure 77) puts the levels into the engine. The stepped sine gets an amplitude for each
+step (its schedule holds frequencies only, `engine/src/generator.h`), the gateway sends the schedule once and measures
+each block as it arrives, and a stop rule ends the schedule early. The input ring holds 10 s by default
+(`--ring-seconds`), so a longer sweep must be measured while it runs. It pays the offset once per sweep instead of once
+per level, at the price of engine code and a stepped source of two tones.
+
+The time of a sweep of $N$ levels follows, for each design, from the command's round trip $T_c$, the offset
+$\Delta / f_s$, the level's ramp $T_r$, the device's own settling $T_\mathrm{dev}$ and the dwell $T_d$, with the
+present sweep's fixed settling time $T_s$:
+
+$$
+\begin{aligned}
+T_\mathrm{now} &= N\,(T_c + T_s + T_d), \qquad
+T_\mathrm{gateway} = N\,(T_c + \Delta/f_s + T_r + T_\mathrm{dev} + T_d), \\
+T_\mathrm{schedule} &= \Delta/f_s + N\,(T_r + T_\mathrm{dev} + T_d).
+\end{aligned} \tag{106}
+$$
+
+With $N = 31$, $T_c = 0.04$ s (the live check's 0.84 s per level, less its 0.3 s settle and 0.5 s dwell, Table 53),
+$T_s = 0.3$ s, $\Delta/f_s = 0.15$ s (within the measured 132 to 167 ms, Section 24.1), $T_r = 10$ ms and, as a
+condition, $T_\mathrm{dev} = 20$ ms: with a dwell of 0.5 s the three take 26.0 s, 22.3 s and 16.6 s; with a dwell of
+0.1 s, whose bins are 10 Hz apart, 13.6 s, 9.9 s and 4.2 s. The offset is the gateway design's main cost once the
+dwell is short.
+
+The design with the lock-in (Figure 78) reads each level with demodulators at $f$, $2f$ and $3f$. It is fast and gives
+the fundamental's phase, which the spectrum gives only through the offset, but it measures no noise, so it gives no
+THD+N, and no intermodulation unless demodulators sit on the products. It is limited to the harmonics and the phase.
+
+The rejected design (Figure 79) steps the generator from the page and reads the meters. The page's timing and the
+meters' averaging blur one level into the next.
+
+![Figure 76](figures/framework_levels_gateway.png)
+
+*Figure 76. The proposed design: the gateway steps the level, finds each level's block by the output index of the
+change and the offset $\Delta$, and measures it from the raw or the filtered input. Drawing:
+`scripts_archive/fig_level_sweeps.py`.*
+
+![Figure 77](figures/framework_levels_schedule.png)
+
+*Figure 77. An open design: the engine plays a schedule of levels, the gateway measures each block as it arrives, and
+a stop rule cuts the schedule. Drawing: `scripts_archive/fig_level_sweeps.py`.*
+
+![Figure 78](figures/framework_levels_lockin.png)
+
+*Figure 78. A limited design: the lock-in's demodulators read the fundamental, its phase and the harmonics at each
+level, but no noise. Drawing: `scripts_archive/fig_level_sweeps.py`.*
+
+![Figure 79](figures/framework_levels_page.png)
+
+*Figure 79. The rejected design: the page steps the generator and reads the meters. Drawing:
+`scripts_archive/fig_level_sweeps.py`.*
+
+### 33.5 Readings off a sweep, and the rules that end one
+
+A sweep's curves give these readings:
+
+- **The level at a given THD+N**, for example 1 % or $-40$ dB, interpolated linearly in dB between the two levels that
+  bracket it. Above the THD+N minimum the curve rises by 2 dB per dB (Eq. 72), so with 1 dB steps the interpolation
+  errs little.
+- **The compression point**: the level at which the gain has fallen 1 dB below its small-signal value, taken from the
+  levels at which the tone stands clear of the noise (Eq. 101).
+- **The largest level before the input clips**, as the present sweep stops there.
+- **The least THD+N** and the level at which it occurs.
+- **The dynamic range** of Eq. (104), when the sweep includes $-60$ dBFS.
+- **The intercept point** of Eq. (103), from lines of slope 1 and 3 fitted to the received tone and product levels,
+  for a twin-tone sweep.
+
+A sweep ends at the first of these:
+
+- the input clips, as now;
+- THD+N passes a limit;
+- the gain has fallen by more than a limit;
+- a level would exceed an output voltage or power limit set to protect the device, checked before the sweep starts;
+- the user cancels.
+
+A sweep can also halve its step near a reading it is looking for, so that the compression point or the level at 1 %
+is found to a fraction of a dB without a fine step over the whole range.
+
+### 33.6 Decisions left to the user
+
+The design, the place on the pages and the scope of a first build are the user's to decide; Table 67 lists each with
+its cases. The settings among them are software, so their values are left as cases with their consequences.
+
+*Table 67. The decisions of the wider level sweep, with their cases.*
+
+| Decision or setting | Cases | Consequence |
+|---|---|---|
+| Design | The gateway steps the level, blocks found by $\Delta$ (Figure 76), proposed | No engine change; one offset per level (Eq. 106) |
+| | The engine plays a schedule (Figure 77) | One offset per sweep; a level per step in the stepped sine and a two-tone step |
+| | The lock-in reads each level (Figure 78) | Fast, with the phase; no THD+N or IMD |
+| Where it lives | The frequency-response page's Level sweep, widened | One page for sweeps of frequency and of level |
+| | A page of its own | Room for the axes, the readings and several curves |
+| Stimuli | A tone, as now | THD+N, harmonics, gain, phase |
+| | Two tones: SMPTE, DIN, AES17 modulation distortion, CCIF | Intermodulation against level |
+| | A multitone | Total distortion and noise against level |
+| Quantities drawn | A chosen set of the rows of Table 66, each in its own plot or overlaid | What the page shows at once |
+| The axis | The generator's level (dBFS, V, dBu) | No measured axis needed |
+| | The received level, the device's input voltage on a second input, or the power into a load (Eq. 105) | Ratings as amplifiers are rated; needs the input's calibration or a second input |
+| Frequencies | One per run, as now | A single curve per quantity |
+| | Several per run | A family of curves; the run time times the number of frequencies |
+| Input | Raw, as now | THD+N over the measurement band |
+| | Raw or filtered (Section 27) | THD+N in the filter's band, for example with the hum removed |
+| How a level settles | A fixed time, as now | Simple; pays the offset inside the settle |
+| | The offset $\Delta$ plus a device settle (Eq. 106) | Shorter sweeps; needs $\Delta$ measured (Section 18) |
+| | Repeated until two blocks agree | Follows a slow device; the time per level varies |
+| Rules that end a sweep | Clipping only, as now | As now |
+| | Also a THD+N limit, a compression limit, an output voltage or power limit | Protects the device and stops where the curve is read |
+| Readings | Any of Section 33.5 | Shown beside the plots and kept in the CSV |
+| Direction | Upwards only | As now |
+| | Up and then down | Shows heating and other memory in the device as a gap between the two curves |
+| Results | The CSV, as now | Compared outside the program |
+| | Kept, with earlier runs drawn over the newest | The comparison the Tonebench analysis ranks first among the gaps |
+
+### 33.7 The checks when it is built
+
+The checks follow the earlier sections' form, printing the value, the reference, the error and the tolerance. Offline,
+the stand-ins of `level_sweep_check.py` play the modelled device:
+
+- the received level against Eq. (100) and the compression point against Eq. (101);
+- $d_3$ against Eq. (102) and its slope of 2 dB per dB;
+- the dynamic range against Eq. (104);
+- each axis against Eq. (105);
+- each stop rule at the level it should act.
+
+Live, a cable from output to input gives the converters' own curves. A resistive divider into a diode pair, which
+compresses, gives a measured compression point to set against one read from a slow stepped sine.
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
