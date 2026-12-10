@@ -74,6 +74,11 @@ CmdResult gw_cmd(uint32_t code, uint32_t target = 0, std::initializer_list<doubl
                  std::initializer_list<int64_t> iargs = {}, const char* text = "", double timeout_s = 2.0);
 CmdResult gw_cmd_v(uint32_t code, uint32_t target, const std::vector<double>& args, const std::vector<int64_t>& iargs,
                    const char* text, double timeout_s);
+// For checks: a stand-in for the engine's commands. While it is set, gw_cmd calls it instead of the engine (the lock
+// released as for the engine), also when no engine is connected, and returns what it put in *out.
+typedef void (*CommandHook)(uint32_t code, uint32_t target, const std::vector<double>& args,
+                            const std::vector<int64_t>& iargs, const char* text, CmdResult* out);
+void gw_set_command_hook(CommandHook hook);
 // An engine reply as the pages show it: a refusal marked "refused: " (gateway.py, _said).
 std::string gw_said(const CmdResult& r);
 

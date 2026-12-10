@@ -80,10 +80,21 @@ void gw_sleep(double seconds) {
     gw_lock();
 }
 
+static CommandHook g_command_hook = nullptr;
+
+void gw_set_command_hook(CommandHook hook) { g_command_hook = hook; }
+
 CmdResult gw_cmd_v(uint32_t code, uint32_t target, const std::vector<double>& args, const std::vector<int64_t>& iargs,
                    const char* text, double timeout_s) {
     CmdResult r;
     std::memset(&r, 0, sizeof(r));
+    if (g_command_hook != nullptr) {
+        CommandHook hook = g_command_hook;
+        gw_unlock();
+        hook(code, target, args, iargs, text ? text : "", &r);
+        gw_lock();
+        return r;
+    }
     std::shared_ptr<EngineLink> e = G->engine;
     if (!e) {
         r.status = -1;
