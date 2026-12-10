@@ -1,0 +1,181 @@
+// The filter on each generator source: its design from the page's blocks and its response (a port of
+// frontend/scm_client/genfilter.py; framework_plan.md, Section 31; interfaces.md, Section 25), with the parts of the
+// input filter's design it uses (scm_client/input_filter.py: design_side, the Gaussian FIR, the step-invariant Bessel)
+// and the replacements of SciPy they need (framework_plan.md, Table 72): the Butterworth and Bessel prototypes, the
+// low-pass to high-pass and bilinear transforms, the pairing into second-order sections as scipy.signal.zpk2sos does
+// it, Brent's method as scipy.optimize.brentq, the secant method of scipy.optimize.newton, and the roots of the
+// sections' quadratics in the order numpy.roots gives them.
+//
+// A filter is an ordered list of blocks, each with `kind`, `bypass` and the kind's fields. The gateway designs it here
+// at the output's sample rate and loads it into the engine as second-order sections in 64-bit float (rows b0 b1 b2
+// 1 a1 a2, code 93), the last P of them a parallel group, and one linear-phase FIR (code 94); code 95 applies it. Kinds:
+//
+//   highpass, lowpass   The input filter's designs (input_filter.design_side): Butterworth, Bessel by the bilinear
+//                       transform, the step-invariant Bessel (low-pass only; its terms form the parallel group, so one
+//                       per filter) and the Gaussian FIR (low-pass only).
+//   peaking, notch,     The second-order sections of R. Bristow-Johnson's Audio EQ Cookbook in their Q form,
+//   lowshelf, highshelf alpha = sin(w0) / (2 Q), w0 = 2 pi f0 / fs, A = 10^(gain/40): the analog prototypes mapped by
+//                       the bilinear transform prewarped to f0.
+//   graphic             Peaking sections at the base-10 centres of IEC 61260-1, f_m = 1000 Hz x 10^(3x / (10 b)), for
+//                       b = 1 (x = -5..4, 31.6 Hz to 15.8 kHz) or b = 3 (x = -17..13, 20 Hz to 20 kHz), each with
+//                       Q = sqrt(r) / (r - 1), r = 10^(3 / (10 b)) (plan, Eq. 93), so that neighbours cross where each
+//                       is at half its gain in dB. A band at 0 dB adds no section; a band whose centre lies at or above
+//                       0.45 fs is left out and named among the problems.
+//   response            A linear-phase FIR made as SciPy's firwin2 makes it with window "hann" and nfreqs = M/2 + 1, M
+//                       the smallest power of two not below 4L: the wanted level, linear in dB against log frequency and
+//                       held beyond the first and last points, sampled at k fs / M, shifted by (L - 1)/2, transformed
+//                       back, cut to L taps and weighted by the symmetric Hann window (plan, Eqs. 94 and 95).
+//
+// The sections are the blocks' sections in their order, then the parallel group; the FIR is the convolution of the
+// FIR blocks' taps (the Gaussian low-pass and the responses), symmetric, so its delay is (L - 1) / (2 fs). The limits
+// are those of interfaces.md, Section 25.1: at most 48 sections, at most 8 of them parallel, at most 4095 taps (odd); a
+// design that exceeds one is refused with the block named. Noise, sweeps and the other kinds without a period take the
+// filter in a streaming FIR of at most 1023 taps (streaming_ok).
+#pragma once
+
+#include <array>
+#include <complex>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "yyjson.h"
+
+typedef std::array<double, 6> GfRow;  // b0 b1 b2 1 a1 a2
+typedef std::complex<double> GfComplex;
+
+// The filter slots (interfaces.md, Section 25.1): tones 0 to 3, source numbers 0 to 7, the FRA's excitation.
+constexpr int kGfdSlotCount = 13;
+extern const char* const kGfdSlotNames[kGfdSlotCount];  // "tone0" .. "tone3", "source0" .. "source7", "fra"
+int gfd_slot_index(const std::string& slot);              // the engine's filter slot, -1 for no slot
+
+constexpr int kGfdMaxSections = 48;
+constexpr int kGfdMaxParallel = 8;
+constexpr int kGfdMaxTaps = 4095;
+constexpr int kGfdMaxStreamingTaps = 1023;
+constexpr int kGfdTapsPerCommand = 8;
+
+// One block as stored (genfilter.normalize): its kind, bypass and the kind's fields, numbers as numbers.
+struct GfBlock {
+    std::string kind;
+    bool bypass;
+    std::string type;  // highpass, lowpass
+    int64_t order;
+    double corner_hz;
+    double freq_hz, q, gain_db;  // the cookbook kinds; a notch has no gain (has_gain false)
+    bool has_gain;
+    int64_t bands_per_octave;  // graphic
+    std::vector<double> gains_db;
+    std::vector<std::array<double, 2>> points;  // response: [f, dB]
+    int64_t taps;
+};
+
+// A design (genfilter.design): ok, the problems (a refusal's reason first), the summary, the blocks as stored, the
+// serial rows and their blocks, the parallel rows and their block (-1 for none), the FIR's taps and what they make.
+struct GfDesign {
+    bool ok;
+    std::vector<std::string> problems;
+    std::string summary;
+    std::vector<GfBlock> blocks;
+    double fs;
+    std::vector<GfRow> sos, par;
+    std::vector<double> taps;
+    int sections, parallel, length;
+    double delay_ms;
+    bool streaming_ok;
+    std::vector<int> sos_block;
+    int par_block;
+};
+
+// The blocks of a page's message (any JSON value) as stored; false with the reason (naming the block) if they are not
+// a list, a kind is unknown or a field is no number.
+bool gfd_normalize(yyjson_val* blocks, std::vector<GfBlock>* out, std::string* why);
+// The design of a page's blocks (normalized first), or of blocks as stored.
+void gfd_design_json(yyjson_val* blocks, double fs, GfDesign* out);
+void gfd_design(const std::vector<GfBlock>& blocks, double fs, GfDesign* out);
+// The blocks as stored, as JSON (the state's generator.filters[slot].blocks).
+yyjson_mut_val* gfd_blocks_json(yyjson_mut_doc* d, const std::vector<GfBlock>& blocks);
+bool gfd_blocks_equal(const std::vector<GfBlock>& a, const std::vector<GfBlock>& b);
+
+// Whether a design filters at all: it has a section or a tap.
+bool gfd_active(const GfDesign& d);
+// The sections as the engine takes them (code 93): b0, b1, b2, a1, a2, the serial ones first, the parallel group last.
+std::vector<std::array<double, 5>> gfd_rows(const GfDesign& d);
+// The FIR's taps in groups of eight for code 94: the index of the first and eight values, zeros past the end.
+struct GfTapGroup {
+    int first;
+    std::array<double, 8> taps;
+};
+std::vector<GfTapGroup> gfd_tap_groups(const GfDesign& d);
+
+// The complex response H(f) of a design at the frequencies f in Hz.
+std::vector<GfComplex> gfd_response(const GfDesign& d, const std::vector<double>& f);
+
+// The plots of a view (genfilter.plots): f, mag_db, phase_deg, gd_ms on a log grid from 10 Hz to 0.45 fs, each value
+// rounded to six significant digits, NaN for a value that is not finite (null in JSON).
+struct GfPlots {
+    std::vector<double> f, mag_db, phase_deg, gd_ms;
+};
+void gfd_plots(const GfDesign& d, GfPlots* out, int points = 600);
+
+// The poles and zeros for the editor's map (genfilter.roots; framework_plan.md, Section 32.6).
+struct GfRootGroup {
+    double f;
+    double q;  // NaN for none
+    bool real;
+    int n;
+};
+struct GfBlockRoots {
+    int block;
+    std::string kind;
+    std::vector<GfRootGroup> poles, zeros;
+};
+struct GfRoots {
+    std::vector<std::array<double, 3>> poles, zeros;  // re, im, block
+    int fir_zeros;
+    bool parallel_zeros;
+    std::vector<GfBlockRoots> blocks;
+};
+void gfd_roots(const GfDesign& d, GfRoots* out);
+yyjson_mut_val* gfd_roots_json(yyjson_mut_doc* d, const GfRoots& r);
+yyjson_mut_val* gfd_plots_into(yyjson_mut_doc* d, yyjson_mut_val* obj, const GfPlots& p);
+
+// ---- the building blocks, also for checks and other parts ---------------------------------------------------------------
+
+// One section of the Audio EQ Cookbook (Q form) for kind peaking, notch, lowshelf or highshelf, normalised to a0 = 1.
+GfRow gfd_cookbook(const char* kind, double f0, double q, double gain_db, double fs);
+// The base-10 centres of IEC 61260-1 for b bands per octave (1 or 3), and Q of plan Eq. 93.
+std::vector<double> gfd_graphic_centres(int b, double* ratio);
+double gfd_graphic_q(int b);
+// The FIR of a `response` block (plan, Eq. 94).
+std::vector<double> gfd_response_fir(const std::vector<std::array<double, 2>>& points, int taps, double fs);
+
+// The input filter's side designs (input_filter.design_side): chained sections, the Gaussian width (0 for none) and the
+// step-invariant Bessel's parallel sections; false with the problem if the side cannot be made. side is "highpass" or
+// "lowpass", type one of butterworth, bessel, bessel_step, gaussian.
+bool gfd_design_side(const char* side, const std::string& type, int64_t order, double corner_hz, double fs,
+                     std::vector<GfRow>* sos, double* sigma, std::vector<GfRow>* par, std::string* why);
+std::vector<double> gfd_gaussian_taps(double sigma);  // input_filter.gaussian_taps
+double gfd_gaussian_sigma(double fc, double fs);     // input_filter.gaussian_sigma; NaN for none
+double gfd_max_pole(const std::vector<GfRow>& rows);  // input_filter._max_pole
+
+// SciPy's analog prototypes and designs, in zeros, poles and gain.
+void gfd_buttap(int n, std::vector<GfComplex>* p);
+void gfd_besselap_mag(int n, std::vector<GfComplex>* p, double* k);
+// scipy.signal.butter / bessel(norm="mag") of a digital low-pass or high-pass at fc (Hz), output="sos".
+std::vector<GfRow> gfd_iir_sos(bool bessel, bool highpass, int order, double fc, double fs);
+// scipy.signal.zpk2sos with pairing "nearest" (digital).
+std::vector<GfRow> gfd_zpk2sos(const std::vector<GfComplex>& z, const std::vector<GfComplex>& p, double k);
+// The step-invariant Bessel low-pass of analog corner fa as parallel rows (input_filter.step_invariant_bessel).
+std::vector<GfRow> gfd_step_invariant_bessel(int order, double fa, double fs);
+
+// scipy.optimize.brentq (xtol, rtol 4 eps, 100 iterations); false where f(a) and f(b) have the same sign.
+typedef double (*GfdFunc)(double x, void* data);
+bool gfd_brentq(GfdFunc f, void* data, double a, double b, double xtol, double* root);
+// The roots of c0 x^2 + c1 x + c2 (or c0 x + c1 for n = 2 coefficients) in numpy.roots' order (leading and trailing
+// zeros stripped as numpy.roots strips them, the zeros at 0 last).
+std::vector<GfComplex> gfd_poly_roots(const double* c, int n);
+
+// Python's float formats: f"{v:.{p}g}" and the genfilter's frequency and gain texts.
+std::string gfd_fmt_g(double v, int precision = 6);
+std::string gfd_hz(double f);  // genfilter._hz
