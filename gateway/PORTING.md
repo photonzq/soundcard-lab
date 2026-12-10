@@ -100,10 +100,35 @@ The recorder writes the same float32 files, block records, status files and side
 gateway discovers both kinds of recorder through the same status folder and named stop events. The Files page serves
 raw downloads, ZIP64 archives, WAV or RF64, and HDF5 when enabled.
 
-The build searches for the native HDF5 C library. Set `HDF5_ROOT` when the library is installed outside CMake's
-search path, or set `GATEWAY_HDF5=OFF` to omit it. With a shared HDF5 build, make its runtime libraries available to
-the gateway. WAV, RF64 and raw recording have no HDF5 dependency. `recorder_check` uses a synthetic shared-memory
-engine that produces only zeros and refuses to take over a directory mapping held by another engine.
+The default build enables HDF5 exports when CMake finds the native HDF5 C library. With a shared HDF5 library, make
+its runtime DLLs available to the gateway. `GATEWAY_HDF5=OFF` disables HDF5 exports. Raw, WAV and RF64 remain available.
+
+Set `GATEWAY_HDF5_STATIC=ON` to link the static C library for recording and snapshot exports. Point `HDF5_ROOT` at the
+install prefix of a static HDF5 build, or set `HDF5_DIR` to the directory containing its `hdf5-config.cmake`. Configure
+the upstream HDF5 source with `BUILD_STATIC_LIBS=ON` and `BUILD_SHARED_LIBS=OFF`, then build and install it. Static
+mode stops at configure time if the selected package lacks the static C target. SZIP is not used
+(`HDF5_ENABLE_SZIP_SUPPORT=OFF`).
+
+HDF5 needs zlib. A recording's HDF5 file is uncompressed, but a snapshot's HDF5 file uses the deflate filter at
+level 4, as the Python gateway's `compression="gzip", compression_opts=4` does (`files_data.cpp`). An HDF5 built with
+`HDF5_ENABLE_Z_LIB_SUPPORT=OFF` therefore cannot write the snapshots as the Python gateway does, and the configure step
+warns about it. HDF5 links an external zlib through the target `ZLIB::ZLIB`, and its installed package does not look
+zlib up for the program that links the static library, so the gateway's build finds zlib itself. With
+`GATEWAY_ZLIB_STATIC=ON` it accepts only a static zlib (CMake's `ZLIB_USE_STATIC_LIBS`: `zlibstatic.lib`, `libz.a`),
+so that the program needs no zlib DLL either. To build both statically:
+
+1. Build zlib from its source as a static library and install it, or use an installed static zlib.
+2. Configure HDF5 with `BUILD_STATIC_LIBS=ON`, `BUILD_SHARED_LIBS=OFF`, `HDF5_ENABLE_Z_LIB_SUPPORT=ON`,
+   `HDF5_USE_ZLIB_STATIC=ON` and `ZLIB_ROOT` at that zlib, then build and install it. HDF5 can instead build its own
+   zlib (`HDF5_ALLOW_EXTERNAL_SUPPORT=TGZ` or `GIT`), which its package then supplies; the gateway takes that as it is.
+3. Configure the gateway with `GATEWAY_HDF5_STATIC=ON`, `GATEWAY_ZLIB_STATIC=ON`, `HDF5_ROOT` at the HDF5 install
+   and `ZLIB_ROOT` at the same zlib.
+
+`GATEWAY_ZLIB_STATIC` applies with `GATEWAY_HDF5_STATIC=ON` only; a shared HDF5 library brings its own zlib. The static
+build has not been tried yet.
+
+`recorder_check` uses a synthetic shared-memory engine that produces only zeros and refuses to take over a
+directory mapping held by another engine.
 
 ## Style
 
