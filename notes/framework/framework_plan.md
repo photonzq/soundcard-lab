@@ -5619,8 +5619,10 @@ intermodulation stay in the gateway's spectrum measurement, so each quantity is 
 mapping's directory takes this without moving anything: it lies in a header of 4096 bytes, 64 bytes of header and 64
 bytes for each slot, so it has room for $(4096 - 64)/64 = 63$ slots, of which 8 are declared
 (`kMaxResultSlots`, `engine/src/results_layout.h`, and `MAX_RESULT_SLOTS`, `frontend/scm_client/layout.py`). A ninth
-slot placed after the eighth leaves the others' offsets as they are, and needs only the two constants raised, a new
-layout version and the layout check. The lock-in bank itself could read harmonics 1 to 8 without new code, with its
+slot placed after the eighth leaves the others' offsets as they are. It needs the constants that count the slots
+raised (`kMaxResultSlots`, `kLiveSlots` in `engine/src/live.h`, `MAX_RESULT_SLOTS`, and what `layout_dump` prints),
+the header table of the interface note's Section 10 changed from 8 to 9 entries of 64 bytes, a new result kind (9, the
+next free one), a new layout version and the layout check. The lock-in bank itself could read harmonics 1 to 8 without new code, with its
 demodulators referenced to the tone, but it would take the bank from the lock-in page, read the raw input only, and
 stop at the eighth harmonic.
 
