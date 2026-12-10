@@ -568,10 +568,13 @@ async def rows_checks():
     async def rowmsg(**m):
         await gw.handle({"type": "generator_rows", "_socket": page, **m})
         return replies()[-1]
-    check_true("one row at first: the tone generator and the FRA excitation", rows() == ["tone0", "fra"], str(rows()))
+    IN = gw._input_slots()
+    check_true("the inputs' slots: source6 for input 1, source7 for input 2", IN == ["source6", "source7"], str(IN))
+    check_true("one row at first besides the inputs' rows: the tone generator and the FRA excitation",
+               rows() == IN + ["tone0", "fra"], str(rows()))
     r = await rowmsg(action="add")
     check_true("add: the first free tone slot, tone1, shown after the tone generator",
-               r["ok"] and r["slot"] == "tone1" and rows() == ["tone0", "tone1", "fra"], str(rows()))
+               r["ok"] and r["slot"] == "tone1" and rows() == IN + ["tone0", "tone1", "fra"], str(rows()))
     check_true("  the reply to the asking page alone", all(s == [page] for s, m in eng.pages))
     await rowmsg(action="add")
     await rowmsg(action="add")
@@ -579,12 +582,12 @@ async def rows_checks():
     check_true("the tones used: add takes source0", r["slot"] == "source0" and rows()[-2] == "source0", str(rows()))
     check("  no command to the engine for adding rows", len(eng.sent), 0, 0)
     gw.sources[5]["on"] = True
-    await gw._gf_apply("source6", [{"kind": "notch", "freq_hz": 50.0, "q": 5.0}])
-    check_true("a slot that plays (source5) or has a filter (source6) is shown without being added",
-               rows() == ["tone0", "tone1", "tone2", "tone3", "source0", "source5", "source6", "fra"] and
+    await gw._gf_apply("source4", [{"kind": "notch", "freq_hz": 50.0, "q": 5.0}])
+    check_true("a slot that plays (source5) or has a filter (source4) is shown without being added",
+               rows() == IN + ["tone0", "tone1", "tone2", "tone3", "source0", "source4", "source5", "fra"] and
                gw._gen_state()["added"] == ["tone1", "tone2", "tone3", "source0"], str(rows()))
     gw.sources[5]["on"] = False
-    await gw._gf_off("source6")
+    await gw._gf_off("source4")
     check_true("state: rows, added and engine_slots", all(k in gw._gen_state() for k in ("rows", "added", "engine_slots")))
 
     print("   remove")
@@ -624,7 +627,7 @@ async def rows_checks():
     check("  its outputs carried over (mask)", [i for c, tg, _, i in eng.sent if c == L.CMD_TONE_SET][-1][0], 2, 0)
     check_true("  the filter's blocks moved, source0's gone", gw.gf["tone2"]["blocks"] == blocks and "source0" not in gw.gf)
     check_true("  the row in source0's place (added tone1, tone3, source0 before), source0 hidden now",
-               rows() == ["tone0", "tone1", "tone3", "tone2", "fra"], str(rows()))
+               rows() == IN + ["tone0", "tone1", "tone3", "tone2", "fra"], str(rows()))
     eng.sent.clear()
     r = await rowmsg(action="convert", slot="tone2", kind="white")
     codes = [(c, tg) for c, tg, _, _ in eng.sent]
@@ -654,7 +657,11 @@ async def rows_checks():
     check_true("the tone generator has no choice of kind", not r["ok"], r["message"])
     for _ in range(7):
         await rowmsg(action="add")
-    check("every tone and source slot has a row (rows)", len(rows()), 13, 0)
+    check("every tone and source slot has a row: 2 inputs, tone 1, tones 2 to 4, sources 1 to 6, FRA (rows)",
+          len(rows()), 13, 0)
+    check_true("  the source slots added are source0 to source5 only",
+               sorted(s for s in gw.gen_added if s.startswith("source")) == [f"source{k}" for k in range(6)],
+               str(gw.gen_added))
     r = await rowmsg(action="add")
     check_true("then add is refused with the reason", not r["ok"] and r["slot"] is None, r["message"])
     try:
@@ -662,6 +669,39 @@ async def rows_checks():
         check_true("an unknown action is not understood (raises for the page's request line)", False)
     except ValueError as e:
         check_true("an unknown action is not understood (raises for the page's request line)", True, str(e))
+
+    print("   the inputs' rows")
+    g2 = gateway.Gateway(30.0)
+    e2 = StandIn(g2)
+
+    async def rowmsg2(**m):
+        await g2.handle({"type": "generator_rows", "_socket": page, **m})
+        return [m for s, m in e2.pages if m.get("type") == "generator_rows_reply"][-1]
+    s6, s7 = g2.sources[6], g2.sources[7]
+    check_true("input 1's slot starts as the pass-through of input 1, filtered, 0 dB, on output 1",
+               (s6["kind"], s6["input"], s6["sub"], s6["gain_db"], s6["channels"]) == ("pass", 0, 0, 0.0, 1), str(s6))
+    check_true("input 2's slot starts as the pass-through of input 2 on output 2",
+               (s7["kind"], s7["input"], s7["channels"]) == ("pass", 1, 2), str(s7))
+    check_true("the state names the inputs' slots", g2._gen_state()["inputs"] == ["source6", "source7"])
+    for slot in ("source6", "source7"):
+        r = await rowmsg2(action="remove", slot=slot)
+        check_true(f"remove {slot}: refused, the row stays", not r["ok"] and slot in g2._gen_state()["rows"], r["message"])
+        r = await rowmsg2(action="convert", slot=slot, kind="sine")
+        check_true(f"convert {slot} to Sine: refused, nothing moved", not r["ok"] and r["slot"] == slot, r["message"])
+    added = []
+    for _ in range(12):
+        r = await rowmsg2(action="add")
+        if r["ok"]:
+            added.append(r["slot"])
+    check_true("Add takes tones 2 to 4 and sources 1 to 6, never an input's slot",
+               added == ["tone1", "tone2", "tone3"] + [f"source{k}" for k in range(6)], str(added))
+    e2.sent.clear()
+    await g2.handle({"type": "source", "slot": 6, "kind": "white", "input": 1, "gain_db": -6.0, "on": True})
+    check_true("a source message to input 1's slot keeps its kind and input, takes its gain",
+               (s6["kind"], s6["input"], s6["gain_db"]) == ("pass", 0, -6.0), str(s6))
+    sset = [i for c, tg, a, i in e2.sent if c == L.CMD_SOURCE_SET and tg == 6]
+    check("  sent as kind 11 (pass-through, the filtered ring)", sset[-1][0] if sset else -1, L.SOURCE_KINDS["pass"], 0)
+    check("  of input channel 0", sset[-1][2] if sset else -1, 0, 0)
 
 
 def main():

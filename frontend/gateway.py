@@ -62,6 +62,10 @@ SCOPE_POINTS = 8192  # the engine's scope slot holds this many values per channe
 AUTO_TIMEOUT_S = 0.25
 SPECTRUM_PUBLISH_S = 1.0 / 30.0  # the shortest time between two spectra the engine publishes
 SOURCE_SLOTS = 8
+# The inputs' rows of the Generator page (interfaces.md, Section 25.5): the last source slots are kept for the
+# pass-through of inputs 1 and 2, one each, and neither Add nor the offset measurement takes them.
+INPUT_ROWS = 2
+INPUT_SLOT0 = SOURCE_SLOTS - INPUT_ROWS  # source 6 (0-based) plays input 1, source 7 input 2
 # The offset's measurement (framework_plan.md, Table 44: the cases chosen for the first version)
 DELTA_WINDOWS_S = (0.25, 1.0)  # search round the coarse offset, widened when the peak lies at the edge
 DELTA_GUARD_S = 0.002  # lags within this of the peak belong to it: through the room the same sound arrives again
@@ -283,6 +287,8 @@ class Gateway:
         self.input_message = ""  # the engine's reply to the last request about the input's processing
         self.sysfx_by_us = False  # this gateway asked the engine to switch the enhancements off
         self.sources = [_source_defaults() for _ in range(SOURCE_SLOTS)]
+        for c in range(INPUT_ROWS):  # an input's row starts as its input, filtered, at 0 dB, on the output of its number
+            self.sources[INPUT_SLOT0 + c].update(kind="pass", sub=0, input=c, gain_db=0.0, channels=1 << c)
         self.source_playing = 0
         self.passthrough = _pass_defaults()  # the pass-through's settings and status (Section 23)
         # the recorder processes (scm_client.recordings, interfaces.md Section 15.5), with the streams' formats for the
@@ -1536,10 +1542,17 @@ class Gateway:
         does not know, such as one loaded before the gateway started."""
         return slot in self.gf or (self.gf_bits is not None and bool(self.gf_bits >> GF.SLOTS[slot] & 1))
 
+    @staticmethod
+    def _input_slots():
+        """The slots of the inputs' rows, input 1 first (INPUT_SLOT0)."""
+        return [f"source{INPUT_SLOT0 + c}" for c in range(INPUT_ROWS)]
+
     def _gen_rows(self):
-        """The rows shown, as slot names: the tone generator, the rows added in their order, every other slot that
-        plays or has a filter (so that nothing plays unseen), and the FRA excitation last."""
-        shown = ["tone0"] + [s for s in self.gen_added if s not in ("tone0", "fra")]
+        """The rows shown, as slot names: the inputs' rows (the page draws those its input stream has, and any that
+        plays), the tone generator, the rows added in their order, every other slot that plays or has a filter (so
+        that nothing plays unseen), and the FRA excitation last."""
+        inputs = self._input_slots()
+        shown = inputs + ["tone0"] + [s for s in self.gen_added if s not in ("tone0", "fra") and s not in inputs]
         for slot in GF.SLOTS:
             if slot not in shown and slot != "fra" and (self._slot_plays(slot) or self._slot_filtered(slot)):
                 shown.append(slot)
@@ -1549,6 +1562,7 @@ class Gateway:
         """The state's field "generator": the filters (Section 25.4) and the rows (Section 25.5)."""
         out = self._gf_state()
         out["rows"] = self._gen_rows()
+        out["inputs"] = self._input_slots()
         out["added"] = list(self.gen_added)
         out["engine_slots"] = (None if self.gf_bits is None else
                                [s for s, f in GF.SLOTS.items() if self.gf_bits >> f & 1])
@@ -1603,6 +1617,8 @@ class Gateway:
     async def _gen_remove(self, slot):
         if slot not in GF.SLOTS or slot in ("tone0", "fra"):
             return {"ok": False, "slot": slot, "message": "the tone generator and the FRA excitation stay"}
+        if slot in self._input_slots():
+            return {"ok": False, "slot": slot, "message": "an input's row stays; its On box switches it off"}
         stopped = await self._gen_stop(slot)
         if self._slot_filtered(slot):
             await self._gf_off(slot)
@@ -1618,7 +1634,7 @@ class Gateway:
         settings that apply carried over (frequency, level, phase, outputs), the filter moved (applied to the new slot,
         switched off in the old), the new slot started if the old one played, and the row put in the old one's
         place. The old slot keeps its other settings for its next use."""
-        if slot not in GF.SLOTS or slot in ("tone0", "fra"):
+        if slot not in GF.SLOTS or slot in ("tone0", "fra") or slot in self._input_slots():
             return {"ok": False, "from": slot, "slot": slot, "message": "this row has no choice of kind"}
         if kind != "sine" and kind not in L.SOURCE_KINDS:
             raise ValueError(f"no kind {kind!r}")
@@ -1843,7 +1859,7 @@ class Gateway:
                 return
             mask = c["outputs"] & ((1 << out_s.channels) - 1)
             out_ch = (mask & -mask).bit_length() - 1 if mask else 0
-            free = [k for k in range(SOURCE_SLOTS - 1, -1, -1)
+            free = [k for k in range(INPUT_SLOT0 - 1, -1, -1)  # not the inputs' slots
                     if not self.sources[k]["on"] and not (self.source_playing >> k) & 1]
             if not free:
                 self.delta["message"] = "every source number is in use; stop one to measure the offset"
@@ -2943,6 +2959,8 @@ class Gateway:
         for key in ("sub", "seed", "period", "order", "channels", "input", "demod"):
             if key in m:
                 s[key] = int(_num(m[key], s[key]))
+        if k >= INPUT_SLOT0:  # an input's row is always the pass-through of its own input
+            s["kind"], s["input"] = "pass", k - INPUT_SLOT0
         for key in ("freq", "freq2", "level_db", "value", "duty", "phase_deg", "length", "fade_ms", "repeat",
                     "ramp_ms", "gain_db", "scale", "offset"):
             if key in m:

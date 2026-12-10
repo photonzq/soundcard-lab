@@ -1,8 +1,9 @@
 // The generator page (notes/framework/interfaces.md, Section 8): a block diagram of the engine's generator beside a
 // preview of what the engine gives the output device, in time and in frequency.
 //
-// The diagram has the rows the gateway lists (Section 25.5) in a column: the tone generator, the rows the user added
-// and every slot that plays or has a filter, and the FRA excitation. Each row's filter box sits between its block and
+// The diagram has the rows the gateway lists (Section 25.5) in a column: the inputs' rows, each fed from its input's
+// bus at the left, the tone generator, the rows the user added and every slot that plays or has a filter, and the FRA
+// excitation. Each row's filter box sits between its block and
 // one bus per output channel to their right, with a check box at each crossing (ticked: the block plays on that
 // output), then the sum of each channel held within the engine's level limit, and the output device. A block's On box
 // starts and stops it; its Settings button opens its settings in a dialog; a filter box opens the filter editor
@@ -21,11 +22,16 @@ const SOURCES = 8;
 // excitation, wired to the outputs like the others (Section 8.5). Which of them are shown, and in which order, is the
 // gateway's (state.generator.rows, Section 25.5), so that pages side by side agree.
 const XTONES = 3, FRA_ROW = SOURCES + XTONES + 1;
-// Geometry of the diagram in CSS pixels: rows of blocks at the left, each with its filter box to its right, a bus per
-// output channel to their right running down through the sum block to the output device, and the Add button's row
-// between the last row and the excitation's.
+// The inputs' rows (Section 25.5): the source slots the gateway keeps for the pass-through of inputs 1 and 2
+// (state.generator.inputs), drawn first, each fed from its input's bus at the diagram's left. A gateway that names no
+// such slots shows no input buses, and its source slots stay ordinary rows.
+let inputSlots = [];  // the slot numbers i of the inputs' rows, input c at index c
+const inputOf = i => inputSlots.indexOf(i);  // the input a row plays, or -1 for every other row
+// Geometry of the diagram in CSS pixels: a bus per input channel at the left, down to its input's row; rows of blocks,
+// each with its filter box to its right; a bus per output channel to their right running down through the sum block
+// to the output device; and the Add button's row between the last row and the excitation's.
 const G = {head: 26, row: 62, bw: 250, bh: 54, fgap: 20, fw: 230, gap: 44, bus: 52, addH: 40, sumGap: 22, sumH: 62,
-           outGap: 24, outH: 64, right: 12};
+           outGap: 24, outH: 64, right: 12, inBus: 40, inGap: 16};
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 let ws = null, state = null, synced = false;
@@ -347,14 +353,20 @@ function unitInfo(p, u, what, extra) {
 
 // ---- the block diagram ---------------------------------------------------------------------------------------------
 
-const FX = G.bw + G.fgap;  // the filter boxes' left edge
+let X0 = 0;  // the blocks' left edge: right of the input buses, 0 without them
+let FX = G.bw + G.fgap;  // the filter boxes' left edge
 const rowY = i => geo.y.get(i);  // top of the block of slot i
 const midY = i => rowY(i) + G.bh / 2;
 const busX = j => FX + G.fw + G.gap + j * G.bus + 12;
+const inBusX = c => 12 + c * G.inBus;  // the bus of input c
 
-// The rows' places from the list shown: one below the other, the Add button's row above the excitation's.
+// The rows' places from the list shown: one below the other, the Add button's row above the excitation's; the blocks
+// move right by the input buses' width when inputs' rows are shown.
 function geometry(C, list) {
     const y = new Map();
+    const nIn = list.filter(i => inputOf(i) >= 0).length;
+    X0 = nIn ? inBusX(Math.max(...list.map(inputOf))) + G.inGap + 12 : 0;
+    FX = X0 + G.bw + G.fgap;
     let top = G.head;
     for (const i of list) {
         if (i === FRA_ROW) top += G.addH;
@@ -397,8 +409,8 @@ const xtone = k => (state && state.tones && state.tones[k - 1]) ||
 // The excitation as a row: its outputs are the measurement's (state.fra_out), and it plays while the measurement runs.
 const fraRecord = () => ({channels: state && state.fra_out ? state.fra_out.outputs : 1,
                           on: !!(state && state.fra_out && state.fra_out.playing)});
-const rowName = i => i === 0 ? "Tone generator" : i <= SOURCES ? `Source ${i}` : i === FRA_ROW ? "FRA excitation" :
-    `Tone ${xk(i) + 1}`;
+const rowName = i => inputOf(i) >= 0 ? `Input ${inputOf(i) + 1}` : i === 0 ? "Tone generator" :
+    i <= SOURCES ? `Source ${i}` : i === FRA_ROW ? "FRA excitation" : `Tone ${xk(i) + 1}`;
 const record = i => i === 0 ? state.tone : i <= SOURCES ? state.sources[i - 1] : i === FRA_ROW ? fraRecord() :
     xtone(xk(i));
 const plays = i => i === 0 ? !!state.tone.on : i <= SOURCES ? !!(state.sources[i - 1].on || state.sources[i - 1].playing) :
@@ -415,13 +427,17 @@ function rowOf(slot) {
     return m[1] === "source" ? (k < SOURCES ? k + 1 : null) : k === 0 ? 0 : k <= XTONES ? SOURCES + k : null;
 }
 
-// The rows to show, from the gateway; a gateway without them in its state shows the tone generator, whatever plays and
-// the excitation.
+// The rows to show, from the gateway: first the inputs' rows of the channels the input stream has (and any input's
+// row that plays, so that nothing plays unseen), then the tone generator, the others in the gateway's order and the
+// excitation. A gateway without rows in its state shows the tone generator, whatever plays and the excitation.
 function shownRows(m) {
     const g = m && m.generator;
+    inputSlots = g && Array.isArray(g.inputs) ? g.inputs.map(rowOf) : [];
     if (g && Array.isArray(g.rows)) {
         const list = g.rows.map(rowOf).filter(i => i !== null);
-        return [0, ...list.filter(i => i !== 0 && i !== FRA_ROW), FRA_ROW];
+        const nIn = m.input ? m.input.channels : 0;
+        const ins = inputSlots.filter((i, c) => i !== null && list.includes(i) && (c < nIn || plays(i)));
+        return [...ins, 0, ...list.filter(i => i !== 0 && i !== FRA_ROW && inputOf(i) < 0), FRA_ROW];
     }
     const out = [0];
     for (let i = 1; i < FRA_ROW; i++) if (plays(i)) out.push(i);
@@ -445,7 +461,7 @@ function buildDiagram(C, list) {
     rows = [];
     for (const i of list) {
         const b = el("div", "block", d);
-        place(b, 0, rowY(i), G.bw, G.bh);
+        place(b, X0, rowY(i), G.bw, G.bh);
         const head = el("div", "block-head", b);
         const lab = el("label", "block-name", head);
         const on = el("input", null, lab);
@@ -458,7 +474,7 @@ function buildDiagram(C, list) {
         const edit = el("button", null, btns);
         edit.textContent = i === FRA_ROW ? "FRA page…" : "Settings…";
         edit.setAttribute("aria-label", rowName(i) + " settings");
-        if (i !== 0 && i !== FRA_ROW) {  // the tone generator and the excitation stay
+        if (i !== 0 && i !== FRA_ROW && inputOf(i) < 0) {  // the tone generator, the excitation and the inputs stay
             const rm = el("button", "row-remove", btns);
             rm.textContent = "×";
             rm.setAttribute("aria-label", `Remove ${rowName(i)}`);
@@ -493,10 +509,18 @@ function buildDiagram(C, list) {
         s.style.left = busX(j) + "px";
         s.style.top = "2px";
     }
+    for (const i of list) {  // each input's bus, labelled at the top like the outputs'
+        const c = inputOf(i);
+        if (c < 0) continue;
+        const s = el("span", "small bus-label", d);
+        s.textContent = `In ${c + 1}`;
+        s.style.left = inBusX(c) + "px";
+        s.style.top = "2px";
+    }
     // the Add button and the icon that gives the reason when it is disabled, kept in the page's markup so that
     // header.js gives the icon its behaviour, placed in the row above the excitation's
     d.append(ROW_ADD);
-    ROW_ADD.style.left = "0px";
+    ROW_ADD.style.left = X0 + "px";
     ROW_ADD.style.top = geo.addY + "px";
     const sum = el("div", "block", d);
     place(sum, geo.sumX, geo.ySum, geo.sumW, G.sumH);
@@ -518,13 +542,19 @@ function drawWires() {
     const C = built, live = [];
     const busTop = Array(C).fill(null);  // the topmost playing row on each bus
     for (const i of shown) {  // each row's wire runs through its filter box to the last bus
-        const y = midY(i) + 0.5;
-        line(G.bw, y, C > 0 ? geo.lastBus : FX, y, false);
+        const y = midY(i) + 0.5, c = inputOf(i);
+        if (c >= 0) {  // an input's bus runs down from its label and turns into its row's block
+            const x = inBusX(c) + 0.5;
+            line(x, G.head - 6, x, y, false);
+            line(x, y, X0, y, false);
+            if (plays(i)) live.push([inBusX(c), G.head - 6, inBusX(c), midY(i)], [inBusX(c), midY(i), X0, midY(i)]);
+        }
+        line(X0 + G.bw, y, C > 0 ? geo.lastBus : FX, y, false);
         if (!plays(i) || C === 0) continue;
         const mask = maskOf(record(i));
         let last = -1;
         for (let j = 0; j < C; j++) if (mask >> j & 1) { last = j; if (busTop[j] === null) busTop[j] = i; }
-        if (last >= 0) live.push([G.bw, midY(i), busX(last), midY(i)]);
+        if (last >= 0) live.push([X0 + G.bw, midY(i), busX(last), midY(i)]);
     }
     for (let j = 0; j < C; j++) {
         const x = busX(j) + 0.5;
@@ -740,8 +770,10 @@ function showDiagram(m) {
         outLines[1].textContent = "";
     }
     drawWires();
-    // Add: a free tone or source slot is left, or the reason it is not behind the icon beside the button
-    const full = shown.filter(i => i !== 0 && i !== FRA_ROW).length >= SOURCES + XTONES;
+    // Add: a free tone or source slot is left, or the reason it is not behind the icon beside the button; the inputs'
+    // slots are never free, whether or not their rows are shown
+    const full = shown.filter(i => i !== 0 && i !== FRA_ROW && inputOf(i) < 0).length >=
+        SOURCES + XTONES - inputSlots.length;
     $("row-add").disabled = full;
     $("row-add-full-i").hidden = !full;
     const playing = shown.filter(plays).map(rowName);
@@ -830,8 +862,15 @@ function loadSource(k, fresh) {
 }
 
 // The source's fields for its kind, and its level labelled peak or rms as the kind takes it (usability review 6.3).
+// An input's row is the pass-through of its input and nothing else: its Kind and Input fields are hidden. Other rows do
+// not offer the pass-through, which the inputs' rows give, unless a slot already plays one (one set before the
+// inputs' rows, or by another program), so that its dialog still shows what it is.
 function kindFields() {
-    showFields("kind", $("d-kind").value);
+    const kind = $("d-kind").value, inRow = editing !== null && inputOf(editing + 1) >= 0;
+    showFields("kind", kind);
+    for (const id of ["d-kind", "d-kind-lab"]) $(id).hidden = inRow;
+    if (inRow) for (const id of ["d-input", "d-input-lab"]) $(id).hidden = true;
+    for (const o of $("d-kind").options) if (o.value === "pass") o.hidden = !inRow && kind !== "pass";
     sourceUnitLabels();
 }
 
@@ -1487,7 +1526,8 @@ $("row-add").addEventListener("click", addRow);
 // A changed setting goes to the gateway at once: a source that plays changes (with a cross-fade); one that does not
 // keeps it for its next start, and the diagram shows it.
 ["d-shape", "d-sweep", "d-dist", "d-colour", "d-phases", "d-freq", "d-freq2", "d-tones", "d-level", "d-value", "d-duty",
- "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp"].forEach(id =>
+ "d-phase", "d-length", "d-fade", "d-repeat", "d-period", "d-order", "d-seed", "d-ramp", "d-ring", "d-input", "d-gain",
+ "d-cq", "d-demod", "d-scale", "d-offset"].forEach(id =>
     $(id).addEventListener("change", () => { if (dialogOk()) { send(dialogMessage()); sentDialog(); } }));
 for (const id of DIALOG_FIELDS) if ($(id)) $(id).addEventListener("input", () => { $(id).dataset.edited = "1"; });
 // The level typed in volts or in dB (Section 22.6): each field shows what the other was set to, and the level goes to

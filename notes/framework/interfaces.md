@@ -2845,8 +2845,10 @@ warning that the pass-through can howl through the air.
 
 ### 23.6 The Generator page
 
-The source dialog has the kinds "Pass-through of an input" and "Control output". For a pass-through: Input, Signal
-(filtered or raw), Gain (dB) and Ramp, and a box with Margin (0.5, 1, 2 or 5 ms), Latency (ms, 0: the least), Gain
+The pass-through plays from the inputs' rows of the block diagram (Section 25.5); the source dialog of the other rows
+has the kind "Control output", and "Pass-through of an input" only for a slot that already plays one. The dialog's
+fields of both kinds go to the gateway as they change, as the other kinds' do. For a pass-through: Input (hidden
+on an input's row), Signal (filtered or raw), Gain (dB) and Ramp, and a box with Margin (0.5, 1, 2 or 5 ms), Latency (ms, 0: the least), Gain
 limit (dB), the button "Set the pass-through" and the status line (latency, $L$, headroom and its smallest value, drift,
 missing frames), and the warning "Microphone and loudspeaker: the pass-through can howl." when `acoustic` is true. For a
 control output: Value (X, Y, R, the phase or the controller's output), Fast demodulator, Scale (FS per unit), Offset
@@ -3205,7 +3207,7 @@ loads of all slots go one after the other, each under a new load number. A load 
 `result_code` 3 waits for the next output stream or rate; one that met no output stream or a full queue (1, 4) is
 tried again at the next check, a quarter of a second later.
 
-**Rows** (Section 25.5). The gateway keeps the rows the user added, as it keeps its other generator settings. **Page to
+**Rows** (Section 25.5). The gateway keeps the rows the user added, as it keeps its other generator settings. Two source slots are the inputs' rows: `source6` plays input 1 and `source7` input 2, each the pass-through of Section 23 (kind 11) from the start, from the filtered ring, at 0 dB, on the output of its number. A `source` message to them takes every setting but the kind and the input, which stay; Add never takes them, Remove and Convert are refused, and the offset measurement of Section 8 takes its free slot below them. **Page to
 gateway**: `{type: "generator_rows", action, slot, kind}` with `action` `add` (no `slot`), `remove` (the row's
 `slot`) or `convert` (the row's `slot` and the `kind` chosen: `sine` or a source kind of code 40). Add takes the
 first tone slot `tone1` to `tone3` that no row shows, as a sine, and otherwise the first such source slot with its
@@ -3220,8 +3222,8 @@ one played; and puts the new slot in the old one's place among the rows added. W
 refused, and the row's message (the tone's or the source's `message`) says why. **Gateway to page**: the answer
 `{type: "generator_rows_reply", action, ok, slot, from, message}` to the asking page alone, `slot` being the row's
 slot after the action (the new one after a convert, the added one after an add), which the page then opens; and the
-state's field `generator` gains `rows`, the slots shown in their order (`tone0`, the rows added, every other slot
-that plays or has a filter, `fra`), `added`, the rows added, and `engine_slots`, the slots whose bit of code 43 is set
+state's field `generator` gains `rows`, the slots shown in their order (the inputs' slots, `tone0`, the rows added,
+every other slot that plays or has a filter, `fra`), `inputs`, the inputs' slots with input 1 first, `added`, the rows added, and `engine_slots`, the slots whose bit of code 43 is set
 (null before the first status). A slot whose bit is set without a filter the gateway knows, such as one loaded before
 the gateway started, counts as having a filter.
 
@@ -3240,8 +3242,18 @@ blocks being edited (magnitude, phase and group delay, from previews), and Apply
 script, `frontend/web/genfilter.js`, which only the Generator page loads; its explanations sit behind information
 icons (Section 9.3). The dialogs and the FRA page have no filter line: the excitation's filter is set from its box.
 
+**The inputs' rows.** The rows of `generator.inputs` come first, named Input 1 and Input 2, one for each channel the
+input stream has and any other that plays, so that nothing plays unseen. Each input has a bus at the diagram's left,
+labelled In 1 or In 2 at the top like the outputs' buses, which runs down to its row and turns into the row's block;
+the blocks, filter boxes and output buses move right by the buses' width. The bus is drawn in the accent colour
+while the row plays. An input's row has an On box, Settings, a filter box and its crossings with the outputs like
+every row, and no remove button. Its settings open the source dialog without Kind and Input: Signal (filtered or
+raw), Gain, Ramp and the pass-through's box (Section 23.6). The Kind list of the other source rows does not offer
+the pass-through, unless the slot already plays one. An information icon by the diagram's heading says what the
+inputs' rows do.
+
 An Add button below the last row asks the gateway for a row: a free tone slot (Tone 2 to 4) as a sine if one is free,
-otherwise a free source slot (Source 1 to 8) with its kept settings, and the new row's settings open at once. Add is
+otherwise a free source slot (Source 1 to 6) with its kept settings, and the new row's settings open at once. Add is
 disabled, with the reason behind an information icon, when every tone and source slot has a row. Each row but the
 tone generator and the excitation has a remove button (×) in its head, which stops its signal, switches its filter off
 and hides it; the slot keeps its settings for its next use. One list of signals serves every added row: the tone
@@ -3267,7 +3279,11 @@ output's rounding, $2^{-24}$ of full scale, and within $10^{-12}$ where the chec
 odd length); a wave with the filter $H = 1$ against the band-limited wave below $0.40 f_s$; the continuity of a change of filter and of a filtered tone's frequency; the streaming kinds against an offline filter;
 the commands' staging, refusals and the status bits. `frontend/checks/genfilter_check.py`: the designs against SciPy
 (`freqz`, `sosfreqz`), the graphic equaliser's centres and Q, the response FIR's symmetry, delay and magnitude, the limits
-and refusals, and the gateway's messages through a stand-in for the engine. `genfilter_page_check.js`: the editor. Live:
+and refusals, and the gateway's messages through a stand-in for the engine. `genfilter_page_check.js`: the editor. The inputs' rows: `genfilter_check.py` (their defaults, the state's `inputs`, Add,
+Remove and Convert, a `source` message that cannot change their kind or input), `generator_page_check.js`
+(their order, the input buses and the blocks moved right of them, the wires, the dialog without Kind and Input,
+the gain sent at once, a row shown for a channel the input stream has or for playing, Add) and
+`generator_render_check.py` (the same in a headless Edge with a fresh profile). Live:
 a filtered tone, wave, periodic noise and white noise played and read back from the output ring against the same filter
 applied offline.
 

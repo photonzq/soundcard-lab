@@ -106,17 +106,21 @@ def state_message():
     sources = [source() for _ in range(8)]
     sources[2] = source(on=True, playing=True, channels=2, applied_db=-20.0, message="playing")
     sources[4] = source(kind="pink", level_db=-30.0, on=True, playing=True, applied_db=-30.0)
-    sources[6] = source(kind="sweep", freq=20.0, freq2=20000.0, length=2.0, level_db=-12.0)
+    sources[5] = source(kind="sweep", freq=20.0, freq2=20000.0, length=2.0, level_db=-12.0)
+    # the inputs' rows (Section 25.5): input 1 plays on output 1, input 2 is off
+    sources[6] = source(kind="pass", input=0, gain_db=0.0, channels=1, on=True, playing=True)
+    sources[7] = source(kind="pass", input=1, gain_db=0.0, channels=2)
+    inputs = ["source6", "source7"]
     return json.dumps({
         "type": "state", "status": "running", "level": "ok", "running": True, "engine": {"pid": 1, "heartbeat_ms": 100},
         "input": stream("input"), "output": stream("output"),
         "tone": {"on": False, "freq_hz": 1000.0, "dbfs": -20.0, "channels": 0, "applied_dbfs": None, "message": ""},
         "scope": {}, "spectrum": {}, "spectrogram": {}, "measure": {}, "engine_live": True, "events": [],
         "accent_source": "UISettings", "sources": sources,
-        # every row shown (interfaces.md, Section 25.5), in the order of the rows' numbers the checks below use
-        "generator": {"rows": ["tone0"] + [f"source{k}" for k in range(8)] + ["tone1", "tone2", "tone3", "fra"],
-                      "added": [f"source{k}" for k in range(8)] + ["tone1", "tone2", "tone3"], "filters": {},
-                      "filter_messages": {}, "engine_slots": []},
+        # every row shown (interfaces.md, Section 25.5): the inputs' rows first, as the gateway lists them
+        "generator": {"rows": inputs + ["tone0"] + [f"source{k}" for k in range(6)] + ["tone1", "tone2", "tone3", "fra"],
+                      "inputs": inputs, "added": [f"source{k}" for k in range(6)] + ["tone1", "tone2", "tone3"],
+                      "filters": {}, "filter_messages": {}, "engine_slots": []},
         "preview": {"span": 0.005, "trigger": "auto", "channel": 1, "level": 0.0, "nfft": 8192,
                     "window": "blackmanharris7", "average": 8, "pixels": 1000, "open": True, "rate": RATE,
                     "bin_hz": RATE / 8192}})
@@ -209,7 +213,16 @@ async def run(args, out, received):
               all(not any(m.get(v) for v in ("scope", "spectrum", "spectrogram")) for m in header_views))
         g = await cdp.js(GEOMETRY)
         boxes, lines, blocks = g["boxes"], g["lines"], g["blocks"]
-        check("26 routing boxes (13 rows: tone 1, 8 sources, tones 2 to 4, the FRA excitation; 2 outputs)", len(boxes) == 26, f"{len(boxes)}")
+        check("26 routing boxes (13 rows: inputs 1 and 2, tone 1, sources 1 to 6, tones 2 to 4, the FRA excitation; "
+              "2 outputs)", len(boxes) == 26, f"{len(boxes)}")
+        names = await cdp.js("[...document.querySelectorAll('#diagram .block-name')].map(e => e.textContent.trim())")
+        check("the inputs' rows first, then the tone generator", names[:3] == ["Input 1", "Input 2", "Tone generator"],
+              str(names[:3]))
+        ins = await cdp.js("[...document.querySelectorAll('#diagram .bus-label')].filter(e => /^In /.test("
+                           "e.textContent)).map(e => e.getBoundingClientRect().right)")
+        left = min(b[0] for b in blocks if abs(b[3] - 54) < 1)  # the rows' blocks, 54 px high (not the sum or output)
+        check("two input bus labels, both left of the rows' blocks", len(ins) == 2 and max(ins) - await cdp.js(
+            "document.getElementById('diagram').getBoundingClientRect().left") < left, f"{ins}, blocks at {left:.0f}")
         # Every box is centred on a horizontal wire and on a vertical bus, to within a pixel.
         hy = sorted({round(l[1], 1) for l in lines if l[1] == l[3]})
         vx = sorted({round(l[0], 1) for l in lines if l[0] == l[2]})
@@ -219,8 +232,17 @@ async def run(args, out, received):
         check("no block's text overflows its box", not any(b[4] for b in blocks),
               ", ".join(str(i) for i, b in enumerate(blocks) if b[4]))
         live = await cdp.js("document.querySelectorAll('#diagram line.live').length")
-        check("wires of what plays drawn in the accent colour (6 segments)", live == 6, f"{live}")
+        # sources 3 and 5 and input 1: three row wires, two segments on each output bus, and input 1's bus and turn
+        check("wires of what plays drawn in the accent colour (9 segments)", live == 9, f"{live}")
         await cdp.shot(out / "generator_1_page.png")
+        await cdp.js("document.querySelector('#diagram button[aria-label=\"Input 1 settings\"]').click()")
+        await asyncio.sleep(0.5)
+        hid = await cdp.js("['d-kind', 'd-input', 'd-gain', 'd-ring'].map(id => document.getElementById(id)"
+                           ".getClientRects().length === 0)")
+        check("Input 1's settings: Kind and Input hidden, Gain and Signal shown", hid == [True, True, False, False],
+              str(hid))
+        await cdp.shot(out / "generator_1b_input_dialog.png")
+        await cdp.js("document.getElementById('d-close').click()")
         await cdp.js("document.querySelector('#diagram button[aria-label=\"Source 3 settings\"]').click()")
         await asyncio.sleep(0.5)
         check("Settings of source 3 opens its dialog", await cdp.js("document.getElementById('src-dialog').open"))

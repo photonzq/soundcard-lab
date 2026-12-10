@@ -4398,6 +4398,12 @@ drops without a gap. The timer-driven exclusive input with a buffer of 10.7 ms l
 with 53.3 ms it ran clean. The cable check of Section 30.6, which gives $D$ without the room, waits for the user's
 cabling.
 
+On the Generator page the pass-through has its own rows, as the user asked: Input 1 and Input 2, fed from input buses
+drawn at the diagram's left as the outputs' buses are drawn at its right, each with its gain, its filter box from
+Section 31, which acts on the input after the input filter, and its crossings with the outputs, and summed with the
+other rows ahead of the level limit. They are the last two source slots, which the gateway keeps for them, so six
+source slots remain for the other rows (interfaces.md, Sections 25.4 and 25.5).
+
 ## 31. A filter on each generator source
 
 The generator plays each source with the spectrum of its kind: a tone is one line, a white noise is flat, a sweep
