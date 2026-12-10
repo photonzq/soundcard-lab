@@ -1,0 +1,121 @@
+// The parts of the gateway, each a port of a part of frontend/gateway.py or of a service of frontend/scm_client, and
+// the functions the core calls in the order the Python gateway's main loop and handlers call them. Each part keeps its
+// own state in its file (or in the store, json.h) and adds its fields to the state message itself. Every function runs
+// with the lock held (gw.h); a part that waits for the engine does it through gw_cmd.
+#pragma once
+
+#include <string>
+
+#include "json.h"
+
+// ---- the main page: scope, persistence, spectrum, spectrogram, measurements (main_page.cpp) ----------------------------
+void main_init();
+void main_stream_attached();  // a new input stream: the spectrogram's rate and channels, the tone's FFT bin
+void main_stream_closed();
+void main_results_closed();
+void main_engine_setup();  // a results mapping just found: the offset, the scope, the persistence, the spectrum
+void main_read();          // the frames since the last pass: the spectrogram
+void main_send_traces();   // the engine's newest trace, spectrum and persistence picture, and spectrogram rows
+std::string main_readout();
+bool main_handle(const char* kind, const Msg* m);
+void main_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void main_page_opened(int page);
+void main_views_added(int page, unsigned added);
+double main_spectrum_nfft();
+void main_set_delta_value(double frames);  // the scope's copy of the offset (Section 8)
+
+// ---- the generator: tones, sources, rows, pass-through, input and output streams (generator.cpp) ---------------------
+void gen_init();
+bool gen_handle(const char* kind, const Msg* m);
+void gen_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void gen_poll();          // once a second while there is an output stream: which sources play, the pass-through
+void gen_check();         // every quarter second: the generator filters' output (genfilter)
+void gen_engine_lost();   // nothing plays any more
+void gen_engine_setup();  // the pass-through's settings, if a page changed them
+void gen_stop_output();   // the Stop button (POST /stop): everything is off
+void gen_shutdown();      // the gateway stops: tones and sources off
+void gen_resolve_tone_freq();
+bool gen_slot_plays(const char* slot);
+bool gen_tone_on();
+int gen_fra_outputs();
+
+// ---- the output preview of the Generator page (preview.cpp) -------------------------------------------------------------
+void preview_init();
+bool preview_handle(const char* kind, const Msg* m);
+void preview_check();  // open or close the output monitor as pages show the preview
+void preview_tick(double t);
+void preview_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void preview_engine_lost();
+
+// ---- the lock-in, the offset and feedback (lockin.cpp) -------------------------------------------------------------------
+void lockin_init();
+bool lockin_handle(const char* kind, const Msg* m);  // lockin, delta
+void lockin_tick(double t);                            // the snapshot and the lock-in stream, also without a page
+void lockin_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void lockin_results_closed();
+void lockin_stream_attached();
+
+// ---- the frequency response (fra.cpp) -------------------------------------------------------------------------------------
+void fra_init();
+bool fra_handle(const char* kind, const Msg* m);
+void fra_tick(double t);  // the status while a page shows the FRA or the impedance
+void fra_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void fra_results_closed();
+void fra_views_added(int page, unsigned added);
+void fra_stop_output();
+bool fra_route_init();  // /fra/impulse/{run}
+
+// ---- the meters and their harmonics (meters.cpp) --------------------------------------------------------------------------
+void meters_init();
+bool meters_handle(const char* kind, const Msg* m);
+void meters_check();
+void meters_tick(double t);
+void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void meters_engine_setup();
+void meters_shutdown();
+
+// ---- the input filter (input_filter.cpp) ----------------------------------------------------------------------------------
+void filter_init();
+bool filter_handle(const char* kind, const Msg* m);
+void filter_tick(double t);  // the engine's filter slot
+void filter_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void filter_stream_attached(double rate);
+void filter_engine_setup();
+bool filter_has_name();  // the engine has a filtered stream
+
+// ---- the generator filters and the rows (genfilter.cpp) -------------------------------------------------------------------
+void genfilter_init();
+bool genfilter_handle(const char* kind, const Msg* m);  // genfilter, generator_rows
+void genfilter_check();
+void genfilter_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void genfilter_engine_lost();
+
+// ---- the sweeper (sweeper.cpp) --------------------------------------------------------------------------------------------
+void sweep_init();
+bool sweep_handle(const char* kind, const Msg* m);
+void sweep_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void sweep_stop(const char* why);
+void sweep_views_added(int page, unsigned added);
+
+// ---- the impedance page (impedance.cpp) -----------------------------------------------------------------------------------
+void impedance_init();
+bool impedance_handle(const char* kind, const Msg* m);
+void impedance_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void impedance_views_added(int page, unsigned added);
+
+// ---- the calibration (calibration.cpp) ------------------------------------------------------------------------------------
+void calibration_init();
+bool calibration_handle(const char* kind, const Msg* m);
+void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void calibration_views_added(int page, unsigned added);
+bool calibration_needs_reload();
+
+// ---- the Files page and the recorder (files.cpp, record.cpp) --------------------------------------------------------------
+void files_init();
+bool files_handle(const char* kind, const Msg* m);
+void files_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void files_lockin_history_state(yyjson_mut_doc* d, yyjson_mut_val* lockin);
+void record_init();
+bool record_handle(const char* kind, const Msg* m);
+void record_tick(double t);
+void record_state(yyjson_mut_doc* d, yyjson_mut_val* m);

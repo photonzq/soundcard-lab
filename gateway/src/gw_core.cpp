@@ -1,0 +1,806 @@
+// The gateway's core: a port of frontend/gateway.py's engine connection (_connect, _disconnect, _check_stream,
+// _read_devices, _read_events), main loop (pump), page dispatch (handle), state message (_state_message), routes
+// (make_app) and main. The parts it calls are declared in modules.h.
+#include <chrono>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <thread>
+
+#include "civetweb.h"
+#include "gw.h"
+#include "modules.h"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+#ifndef GATEWAY_DEFAULT_WEB
+#define GATEWAY_DEFAULT_WEB "web"
+#endif
+
+static Gateway g_gateway;
+Gateway* G = &g_gateway;
+
+static std::string g_cached[V_COUNT];
+static bool g_have_cached[V_COUNT];
+
+// ---- small helpers ----------------------------------------------------------------------------------------------------
+
+std::string clock_text() {
+    std::time_t t = std::time(nullptr);
+    std::tm tmv;
+#ifdef _WIN32
+    localtime_s(&tmv, &t);
+#else
+    localtime_r(&t, &tmv);
+#endif
+    char buf[16];
+    std::strftime(buf, sizeof(buf), "%H:%M:%S", &tmv);
+    return buf;
+}
+
+void gw_log(const char* fmt, ...) {
+    char msg[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    std::printf("[%s] [gateway] %s\n", clock_text().c_str(), msg);
+    std::fflush(stdout);
+}
+
+void gw_set_status(const std::string& text, const std::string& level) {
+    if (text == G->status && level == G->level) return;
+    G->status = text;
+    G->level = level;
+    G->state_dirty = true;
+    gw_log("status (%s): %s", level.c_str(), text.c_str());
+}
+
+void gw_lock() { G->mu.lock(); }
+void gw_unlock() { G->mu.unlock(); }
+
+void gw_spawn(std::function<void()> fn) {
+    std::thread([fn]() {
+        gw_lock();
+        fn();
+        gw_unlock();
+    }).detach();
+}
+
+void gw_sleep(double seconds) {
+    gw_unlock();
+    if (seconds > 0) std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+    gw_lock();
+}
+
+CmdResult gw_cmd_v(uint32_t code, uint32_t target, const std::vector<double>& args, const std::vector<int64_t>& iargs,
+                   const char* text, double timeout_s) {
+    CmdResult r;
+    std::memset(&r, 0, sizeof(r));
+    std::shared_ptr<EngineLink> e = G->engine;
+    if (!e) {
+        r.status = -1;
+        r.result_code = -1;
+        std::snprintf(r.reply, sizeof(r.reply), "no engine");
+        return r;
+    }
+    gw_unlock();
+    engine_command(e.get(), code, target, args.data(), static_cast<int>(args.size()), iargs.data(),
+                   static_cast<int>(iargs.size()), text, timeout_s, &r);
+    gw_lock();
+    if (r.status == -1 && r.reply[0] != 0 && std::strncmp(r.reply, "command failed", 14) != 0) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "command failed: %s", r.reply);
+        std::snprintf(r.reply, sizeof(r.reply), "%s", buf);
+    }
+    return r;
+}
+
+CmdResult gw_cmd(uint32_t code, uint32_t target, std::initializer_list<double> args, std::initializer_list<int64_t> iargs,
+                 const char* text, double timeout_s) {
+    return gw_cmd_v(code, target, std::vector<double>(args), std::vector<int64_t>(iargs), text, timeout_s);
+}
+
+std::string gw_said(const CmdResult& r) {
+    if (cmd_ok(&r)) return r.reply;
+    if (r.reply[0] != 0) return std::string("refused: ") + r.reply;
+    return "refused: status " + std::to_string(r.status);
+}
+
+int gw_input_slot() {
+    if (!G->have_state) return -1;
+    for (uint32_t i = 0; i < G->state.stream_count && i < kMaxStreams; ++i) {
+        const StreamStatus& s = G->state.streams[i];
+        if (s.in_use && s.direction == DIR_CAPTURE) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+int gw_output_slot() {
+    if (!G->have_state) return -1;
+    for (uint32_t i = 0; i < G->state.stream_count && i < kMaxStreams; ++i) {
+        const StreamStatus& s = G->state.streams[i];
+        if (s.in_use && s.direction == DIR_RENDER) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+const StreamStatus* gw_slot(int i) { return i >= 0 ? &G->state.streams[i] : nullptr; }
+
+std::string bin_header(uint32_t kind, uint32_t channels, uint32_t points, uint32_t flags, double x0, double dx) {
+    std::string s;
+    bin_append_u32(&s, kind);
+    bin_append_u32(&s, channels);
+    bin_append_u32(&s, points);
+    bin_append_u32(&s, flags);
+    bin_append_f64(&s, x0);
+    bin_append_f64(&s, dx);
+    return s;
+}
+
+void bin_append_u32(std::string* s, uint32_t v) { s->append(reinterpret_cast<const char*>(&v), 4); }
+void bin_append_f64(std::string* s, double v) { s->append(reinterpret_cast<const char*>(&v), 8); }
+void bin_append_f32s(std::string* s, const float* v, size_t n) { s->append(reinterpret_cast<const char*>(v), 4 * n); }
+
+void gw_send_frame(int view, const std::string& data) {
+    g_cached[view] = data;
+    g_have_cached[view] = true;
+    if (view_wanted(view)) send_view(view, data, true);
+}
+
+const std::string* gw_cached(int view) { return g_have_cached[view] ? &g_cached[view] : nullptr; }
+
+void gw_forget_cached(int view) {
+    g_cached[view].clear();
+    g_have_cached[view] = false;
+}
+
+// ---- the accent colour ------------------------------------------------------------------------------------------------
+
+// The user's Windows accent colour and its dark shades, read with UISettings.GetColorValue through Windows PowerShell
+// (scm_client/accent.py); #0F6CBD, Fluent 2 brandWeb 80, if that fails or elsewhere.
+static void read_accent() {
+    G->accent = G->accent_dark1 = G->accent_dark2 = "#0F6CBD";
+    G->accent_source = "fallback";
+#ifdef _WIN32
+    const char* cmd =
+        "powershell.exe -NoProfile -NonInteractive -Command \"[void][Windows.UI.ViewManagement.UISettings,"
+        "Windows.UI.ViewManagement,ContentType=WindowsRuntime];$u=New-Object Windows.UI.ViewManagement.UISettings;"
+        "foreach($t in 'Accent','AccentDark1','AccentDark2'){$c=$u.GetColorValue([Windows.UI.ViewManagement."
+        "UIColorType]::$t);'{0}=#{1:X2}{2:X2}{3:X2}' -f $t,$c.R,$c.G,$c.B}\"";
+    FILE* p = _popen(cmd, "r");
+    if (p == nullptr) return;
+    char line[128];
+    int got = 0;
+    std::string a, d1, d2;
+    while (std::fgets(line, sizeof(line), p) != nullptr) {
+        std::string s(line);
+        while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
+        size_t eq = s.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = s.substr(0, eq), v = s.substr(eq + 1);
+        if (v.size() != 7 || v[0] != '#') continue;
+        if (k == "Accent") a = v, ++got;
+        if (k == "AccentDark1") d1 = v, ++got;
+        if (k == "AccentDark2") d2 = v, ++got;
+    }
+    _pclose(p);
+    if (got == 3) {
+        G->accent = a;
+        G->accent_dark1 = d1;
+        G->accent_dark2 = d2;
+        G->accent_source = "UISettings";
+    }
+#endif
+}
+
+// ---- the engine connection --------------------------------------------------------------------------------------------
+
+static void close_stream() {
+    if (G->stream != nullptr) {
+        if (G->reader_on) reader_free(&G->reader);
+        G->reader_on = false;
+        stream_close(G->stream);
+        main_stream_closed();
+    }
+    G->stream = nullptr;
+    G->stream_key.clear();
+    G->stream_key_gen = 0;
+}
+
+static void close_results() {
+    lockin_results_closed();
+    if (G->results != nullptr) results_close(G->results);
+    G->results = nullptr;
+    G->results_name.clear();
+    main_results_closed();
+    fra_results_closed();
+    sweep_stop("engine");
+}
+
+static void close_devices() {
+    if (G->devices != nullptr) devices_close(G->devices);
+    G->devices = nullptr;
+    G->devices_name.clear();
+}
+
+static void connect_engine() {
+    char err[160];
+    EngineLink* e = engine_connect("gateway", err, sizeof(err));
+    if (e == nullptr) {
+        gw_set_status(std::string("no engine running (") + err + ")", "error");
+        return;
+    }
+    G->engine = std::shared_ptr<EngineLink>(e, engine_close);
+    uint64_t n = engine_event_count(e);
+    G->event_next = n > 30 ? n - 30 : 0;
+    gw_set_status("engine found", "ok");
+}
+
+static void disconnect_engine(const std::string& why) {
+    close_stream();
+    close_results();
+    close_devices();
+    preview_engine_lost();
+    G->engine.reset();
+    G->have_state = false;
+    gen_engine_lost();
+    genfilter_engine_lost();
+    gw_set_status(why, "error");
+}
+
+static void read_devices() {
+    std::string name = G->have_state ? field_text(G->state.devices_mapping, sizeof(G->state.devices_mapping)) : "";
+    if (name != G->devices_name) {
+        close_devices();
+        if (!name.empty()) {
+            G->devices = devices_open(name.c_str());
+            if (G->devices != nullptr) G->devices_name = name;  // else tried again at the next check
+        }
+    }
+}
+
+static void engine_setup() {
+    main_engine_setup();
+    meters_engine_setup();
+    filter_engine_setup();
+    gen_engine_setup();
+}
+
+static void check_stream() {
+    StateFields st;
+    if (!engine_state(G->engine.get(), &st)) return;
+    G->state = st;
+    G->have_state = true;
+    read_devices();
+    int slot = gw_input_slot();
+    if (slot < 0) {
+        close_stream();
+        close_results();
+        gw_set_status("the engine has no input stream", "warning");
+        return;
+    }
+    const StreamStatus& s = G->state.streams[slot];
+    std::string key = field_text(s.stream_mapping, sizeof(s.stream_mapping));
+    if (key != G->stream_key || s.generation != G->stream_key_gen) {
+        close_stream();
+        // The filtered stream (interfaces.md, Section 20.2), when the engine has one: the spectrogram and the
+        // waveform measurements then read what the scope and the spectrum show.
+        std::string flt = key;
+        size_t at = flt.find("-str-");
+        if (at != std::string::npos) flt.replace(at, 5, "-flt-");
+        G->stream = at != std::string::npos ? stream_open(flt.c_str()) : nullptr;
+        if (G->stream == nullptr) G->stream = stream_open(key.c_str());
+        if (G->stream == nullptr) return;  // being opened: tried again at the next check
+        G->stream_key = key;
+        G->stream_key_gen = s.generation;
+        G->reader_on = reader_init(&G->reader, &G->stream->v, G->stream->rate);
+        main_stream_attached();
+        lockin_stream_attached();
+        G->state_dirty = true;
+        gw_log("input stream attached: %s (%u Hz, %u ch)%s",
+               field_text(s.device_name, sizeof(s.device_name)).c_str(), G->stream->rate, G->stream->channels,
+               G->stream->name.find("-flt-") != std::string::npos ? ", filtered stream" : "");
+        filter_stream_attached(static_cast<double>(G->stream->rate));
+    }
+    std::string rname = field_text(G->state.results_mapping, sizeof(G->state.results_mapping));
+    if (rname != G->results_name) {
+        close_results();
+        if (!rname.empty()) {
+            G->results = results_open(rname.c_str());
+            if (G->results != nullptr) {
+                G->results_name = rname;
+                gw_spawn(engine_setup);
+                gw_log("results mapping attached: %s", rname.c_str());
+            }
+        }
+        G->state_dirty = true;
+    }
+    static const char* const kStates[] = {"closed", "open", "running", "device lost", "error"};
+    const char* state = s.stream_state < 5 ? kStates[s.stream_state] : "?";
+    // The first packet of every session carries the driver's discontinuity flag in shared mode, so only
+    // discontinuities beyond one per session count as breaks.
+    int64_t per_session = s.session > 1 ? static_cast<int64_t>(s.session) : 1;
+    int64_t extra_disc = static_cast<int64_t>(s.discontinuities) - per_session;
+    if (extra_disc < 0) extra_disc = 0;
+    uint64_t warn = s.gap_events + static_cast<uint64_t>(extra_disc) + s.repeated_packets + s.time_mismatches +
+                    s.refused_packets;
+    if (std::strcmp(state, "running") != 0)
+        gw_set_status(std::string("input stream ") + state, "warning");
+    else if (warn)
+        gw_set_status("running, with breaks in the input (see the counters)", "warning");
+    else
+        gw_set_status("running", "ok");
+}
+
+static void read_events() {
+    std::vector<EventData> evs;
+    G->event_next = engine_events(G->engine.get(), G->event_next, &evs, nullptr);
+    if (evs.empty()) return;
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    for (const EventData& e : evs) {
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_int(d, o, "number", static_cast<int64_t>(e.number));
+        jset_int(d, o, "code", e.code);
+        const char* name = e.code >= 1 && e.code <= 24 ? event_name(e.code) : "?";
+        jset_str(d, o, "name", name);
+        jset_int(d, o, "stream", e.stream);
+        jset_int(d, o, "index", static_cast<int64_t>(e.index));
+        jset_int(d, o, "session", e.session);
+        jset_int(d, o, "arg0", static_cast<int64_t>(e.arg0));
+        jset_int(d, o, "arg1", static_cast<int64_t>(e.arg1));
+        G->events.push_back(json_text(d, o));
+        while (G->events.size() > 30) G->events.pop_front();
+    }
+    yyjson_mut_doc_free(d);
+    G->state_dirty = true;
+}
+
+// ---- the state message ------------------------------------------------------------------------------------------------
+
+static const char* const kEffectNames[] = {
+    "echo cancellation", "noise suppression", "gain control", "beamforming", "constant tone removal", "equalizer",
+    "loudness equalizer", "bass boost", "virtual surround", "virtual headphones", "speaker fill", "room correction",
+    "bass management", "environmental effects", "speaker protection", "speaker compensation",
+    "dynamic range compression", "far-field beamforming", "deep noise suppression"};
+
+static yyjson_mut_val* effect_names(yyjson_mut_doc* d, uint32_t bits) {
+    yyjson_mut_val* a = yyjson_mut_arr(d);
+    for (int k = 0; k < 19; ++k)
+        if (bits & (1u << k)) yyjson_mut_arr_append(a, yyjson_mut_str(d, kEffectNames[k]));
+    if (bits & (1u << 31)) yyjson_mut_arr_append(a, yyjson_mut_str(d, "another effect"));
+    return a;
+}
+
+static yyjson_mut_val* stream_info(yyjson_mut_doc* d, int slot, const StreamStatus& s) {
+    static const char* const kStates[] = {"closed", "open", "running", "device lost", "error"};
+    static const char* const kFormats[] = {"unknown", "int16", "int24", "int24-in-32", "int32", "float32"};
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_int(d, o, "slot", slot);
+    jset_str(d, o, "direction", s.direction == DIR_CAPTURE ? "input" : "output");
+    jset_str(d, o, "device", field_text(s.device_name, sizeof(s.device_name)));
+    jset_str(d, o, "device_id", field_text(s.device_id, sizeof(s.device_id)));
+    jset_str(d, o, "state", s.stream_state < 5 ? kStates[s.stream_state] : "?");
+    jset_str(d, o, "share_mode", s.share_mode == 0 ? "exclusive" : "shared");
+    jset_str(d, o, "wait_mode", s.wait_mode == 0 ? "event" : "timer");
+    jset_int(d, o, "rate", s.sample_rate);
+    jset_int(d, o, "channels", s.channels);
+    jset_str(d, o, "format", s.device_format < 6 ? kFormats[s.device_format] : "?");
+    jset_int(d, o, "buffer_frames", s.buffer_frames);
+    jset_num(d, o, "measured_rate_hz", s.measured_rate_hz);
+    jset_int(d, o, "session", s.session);
+    yyjson_mut_val* c = yyjson_mut_obj(d);
+    jset_int(d, c, "packets", static_cast<int64_t>(s.packets));
+    jset_int(d, c, "gap_events", static_cast<int64_t>(s.gap_events));
+    jset_int(d, c, "gap_frames", static_cast<int64_t>(s.gap_frames));
+    jset_int(d, c, "refused_packets", static_cast<int64_t>(s.refused_packets));
+    jset_int(d, c, "discontinuities", static_cast<int64_t>(s.discontinuities));
+    jset_int(d, c, "timestamp_errors", static_cast<int64_t>(s.timestamp_errors));
+    jset_int(d, c, "silent_packets", static_cast<int64_t>(s.silent_packets));
+    jset_int(d, c, "repeated_packets", static_cast<int64_t>(s.repeated_packets));
+    jset_int(d, c, "position_corrections", static_cast<int64_t>(s.position_corrections));
+    jset_int(d, c, "clipped_samples", static_cast<int64_t>(s.clipped_samples));
+    jset_int(d, c, "time_mismatches", static_cast<int64_t>(s.time_mismatches));
+    jset_val(d, o, "counters", c);
+    yyjson_mut_val* p = yyjson_mut_obj(d);
+    jset_bool(d, p, "raw_supported", s.raw_supported != 0);
+    jset_bool(d, p, "raw_active", s.raw_active != 0);
+    jset_bool(d, p, "effects_known", s.effects_known != 0);
+    jset_val(d, p, "effects_on", effect_names(d, s.effects_on));
+    jset_val(d, p, "effects_fixed", effect_names(d, s.effects_fixed));
+    jset_val(d, p, "switched_off", effect_names(d, s.effects_switched_off));
+    jset_str(d, p, "sysfx", s.sysfx_value == -1 ? "not set" : s.sysfx_value == 0 ? "on" : s.sysfx_value == 1 ? "off" : "?");
+    jset_bool(d, p, "sysfx_changed", s.sysfx_changed != 0);
+    jset_str(d, p, "mode", s.share_mode == 0 ? "exclusive" : (s.processing_mode == 0 ? "raw" : "default"));
+    jset_val(d, o, "processing", p);
+    yyjson_mut_val* v = yyjson_mut_obj(d);
+    jset_bool(d, v, "known", s.volume_known != 0);
+    jset_bool(d, v, "mute", s.volume_mute != 0);
+    if (s.volume_known) {
+        jset_num(d, v, "db", s.volume_db);
+        jset_num(d, v, "scalar", s.volume_scalar);
+    } else {
+        jset_null(d, v, "db");
+        jset_null(d, v, "scalar");
+    }
+    jset_bool(d, v, "hardware", s.volume_hardware != 0);
+    jset_int(d, v, "changes", s.volume_changes);
+    jset_val(d, o, "volume", v);
+    return o;
+}
+
+static void device_view(yyjson_mut_doc* d, yyjson_mut_val* m) {
+    static const char* const kFormats[] = {"unknown", "int16", "int24", "int24-in-32", "int32", "float32"};
+    yyjson_mut_val* v = yyjson_mut_obj(d);
+    yyjson_mut_val* ins = yyjson_mut_arr(d);
+    yyjson_mut_val* outs = yyjson_mut_arr(d);
+    uint64_t refreshes = 0;
+    std::vector<DeviceRecord> recs;
+    if (G->devices != nullptr && devices_read(G->devices, &refreshes, &recs)) {
+        for (const DeviceRecord& r : recs) {
+            yyjson_mut_val* o = yyjson_mut_obj(d);
+            jset_str(d, o, "direction", r.direction == 0 ? "input" : "output");
+            jset_str(d, o, "id", field_text(r.id, sizeof(r.id)));
+            jset_str(d, o, "name", field_text(r.name, sizeof(r.name)));
+            jset_bool(d, o, "default", r.is_default != 0);
+            jset_int(d, o, "rate", r.mix_rate);
+            jset_int(d, o, "channels", r.mix_channels);
+            jset_str(d, o, "format", r.mix_format < 6 ? kFormats[r.mix_format] : "?");
+            jset_bool(d, o, "exclusive", r.exclusive_formats > 0);
+            jset_bool(d, o, "in_use", r.in_use != 0);
+            yyjson_mut_arr_append(r.direction == 0 ? ins : outs, o);
+        }
+    }
+    jset_val(d, v, "inputs", ins);
+    jset_val(d, v, "outputs", outs);
+    jset_int(d, v, "refreshes", static_cast<int64_t>(refreshes));
+    jset_val(d, m, "devices", v);
+}
+
+static std::string state_message() {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* m = yyjson_mut_obj(d);
+    jset_str(d, m, "type", "state");
+    jset_str(d, m, "status", G->status);
+    jset_str(d, m, "level", G->level);
+    jset_bool(d, m, "running", G->running);
+    jset_null(d, m, "engine");
+    jset_null(d, m, "input");
+    jset_null(d, m, "output");
+    jset_bool(d, m, "engine_live", G->results != nullptr);
+    jset_str(d, m, "accent_source", G->accent_source);
+    jset_str(d, m, "counters_message", G->counters_message);
+    jset_str(d, m, "request_message", G->request_message);
+    jset_str(d, m, "input_message", G->input_message);
+    jset_str(d, m, "output_message", G->output_message);
+    yyjson_mut_val* evs = yyjson_mut_arr(d);
+    size_t first = G->events.size() > 12 ? G->events.size() - 12 : 0;
+    for (size_t i = first; i < G->events.size(); ++i) {
+        yyjson_doc* ed = yyjson_read(G->events[i].data(), G->events[i].size(), 0);
+        if (ed != nullptr) {
+            yyjson_mut_arr_append(evs, yyjson_val_mut_copy(d, yyjson_doc_get_root(ed)));
+            yyjson_doc_free(ed);
+        }
+    }
+    jset_val(d, m, "events", evs);
+    if (G->engine) {
+        yyjson_mut_val* e = yyjson_mut_obj(d);
+        jset_int(d, e, "pid", G->engine->pid);
+        jset_int(d, e, "heartbeat_ms", static_cast<int64_t>(G->engine->heartbeat_ms));
+        jset_val(d, m, "engine", e);
+    }
+    if (G->have_state) {
+        int i = gw_input_slot();
+        if (i >= 0) jset_val(d, m, "input", stream_info(d, i, G->state.streams[i]));
+        int o = gw_output_slot();
+        if (o >= 0) jset_val(d, m, "output", stream_info(d, o, G->state.streams[o]));
+        if (G->state.last_error) jset_str(d, m, "last_error", field_text(G->state.last_error_text, sizeof(G->state.last_error_text)));
+    }
+    device_view(d, m);
+    main_state(d, m);
+    gen_state(d, m);
+    preview_state(d, m);
+    lockin_state(d, m);
+    fra_state(d, m);
+    meters_state(d, m);
+    filter_state(d, m);
+    genfilter_state(d, m);
+    sweep_state(d, m);
+    impedance_state(d, m);
+    calibration_state(d, m);
+    files_state(d, m);
+    record_state(d, m);
+    std::string text = json_text(d, m);
+    yyjson_mut_doc_free(d);
+    return text;
+}
+
+// ---- the main loop ----------------------------------------------------------------------------------------------------
+
+static void pump() {
+    double t_retry = 0, t_state = 0, t_readout = 0, t_check = 0, t_sources = 0;
+    while (true) {
+        const double t = mono_seconds();
+        gw_lock();
+        if (G->quit) {
+            gw_unlock();
+            return;
+        }
+        if (!G->engine) {
+            if (t >= t_retry) {
+                t_retry = t + 1.0;
+                connect_engine();
+            }
+        }
+        if (G->engine) {
+            if (!engine_alive(G->engine.get())) {
+                disconnect_engine("the engine stopped (its heartbeat stopped)");
+            } else {
+                if (t >= t_check) {
+                    t_check = t + 0.25;
+                    check_stream();
+                    preview_check();
+                    genfilter_check();
+                    read_events();
+                    meters_check();
+                }
+                if (G->engine && t >= t_sources && gw_output_slot() >= 0) {
+                    t_sources = t + 1.0;
+                    gen_poll();
+                }
+                if (G->engine) fra_tick(t);
+                if (G->engine && G->reader_on) {
+                    main_read();
+                    if (G->running && page_count() > 0) main_send_traces();
+                    if (G->results != nullptr) {  // also without a page: the lock-in history keeps filling
+                        lockin_tick(t);
+                        meters_tick(t);
+                        filter_tick(t);
+                    }
+                    if (page_count() > 0 && t >= t_readout) {
+                        t_readout = t + 0.2;
+                        send_all(main_readout(), false);
+                    }
+                }
+                if (G->engine) preview_tick(t);
+            }
+        }
+        record_tick(t);
+        if (page_count() > 0 && (G->state_dirty || t >= t_state)) {
+            t_state = t + 1.0;
+            G->state_dirty = false;
+            send_all(state_message(), false);
+        }
+        if (t - G->t_compact > 60.0) {
+            G->t_compact = t;
+            json_store_compact(&G->store);
+        }
+        gw_unlock();
+        double left = G->period - (mono_seconds() - t);
+        if (left > 0) std::this_thread::sleep_for(std::chrono::duration<double>(left));
+    }
+}
+
+// ---- page messages ----------------------------------------------------------------------------------------------------
+
+static void handle(const char* kind, const Msg* m) {
+    if (std::strcmp(kind, "views") == 0) {
+        if (!page_open(m->page)) return;
+        unsigned old = page_views(m->page), now = 0;
+        for (int v = 0; v < V_COUNT; ++v) {
+            bool dflt = (kDefaultViews >> v & 1u) != 0;
+            if (mbool(m, kViewNames[v], dflt)) now |= 1u << v;
+        }
+        set_page_views(m->page, now);
+        unsigned added = now & ~old;
+        for (int v = 0; v < V_COUNT; ++v)  // the latest trace of a view just asked for, at once
+            if ((added >> v & 1u) && v != V_SPECTROGRAM && gw_cached(v) != nullptr)
+                send_page(m->page, *gw_cached(v), true);
+        main_views_added(m->page, added);
+        fra_views_added(m->page, added);
+        sweep_views_added(m->page, added);
+        calibration_views_added(m->page, added);
+        impedance_views_added(m->page, added);
+        preview_check();
+    } else if (std::strcmp(kind, "run") == 0) {
+        G->running = mbool(m, "running", true);
+    } else if (main_handle(kind, m) || preview_handle(kind, m) || gen_handle(kind, m) || lockin_handle(kind, m) ||
+               meters_handle(kind, m) || filter_handle(kind, m) || genfilter_handle(kind, m) || fra_handle(kind, m) ||
+               sweep_handle(kind, m) || impedance_handle(kind, m) || calibration_handle(kind, m) ||
+               files_handle(kind, m) || record_handle(kind, m)) {
+    }
+    G->state_dirty = true;
+}
+
+void gw_page_opened(int page) {
+    gw_lock();
+    gw_log("page connected (%d open)", page_count());
+    G->state_dirty = true;
+    main_page_opened(page);
+    gw_unlock();
+}
+
+void gw_page_message(int page, const char* text, size_t len) {
+    Msg m;
+    if (!msg_parse(text, len, &m)) return;
+    m.page = page;
+    std::string kind = mstr(&m, "type", "");
+    gw_lock();
+    handle(kind.c_str(), &m);
+    gw_unlock();
+    msg_free(&m);
+}
+
+void gw_page_closed(int page) {
+    (void)page;
+    gw_lock();
+    gw_log("page disconnected (%d open)", page_count());
+    gw_unlock();
+}
+
+// ---- routes -----------------------------------------------------------------------------------------------------------
+
+static int page_file(mg_connection* conn, const char* file) {
+    http_send_file(conn, web_dir() + "/" + file, "Cache-Control: no-store\r\n");
+    return 200;
+}
+
+static int r_index(mg_connection* c, void*) { return page_file(c, "index.html"); }
+static int r_generator(mg_connection* c, void*) { return page_file(c, "generator.html"); }
+static int r_meters(mg_connection* c, void*) { return page_file(c, "meters.html"); }
+static int r_filters(mg_connection* c, void*) { return page_file(c, "filters.html"); }
+static int r_lockin(mg_connection* c, void*) { return page_file(c, "lockin.html"); }
+static int r_sweeps(mg_connection* c, void*) { return page_file(c, "sweeps.html"); }
+static int r_fra(mg_connection* c, void*) { return page_file(c, "fra.html"); }
+
+static int r_favicon(mg_connection* c, void*) {
+    http_send(c, 204, "text/plain", "");
+    return 204;
+}
+
+static int r_theme(mg_connection* c, void*) {
+    gw_lock();
+    std::string css = "/* The user's Windows accent, read with UISettings.GetColorValue when the gateway started\n"
+                      "   (interfaces.md, Section 9, [U2]); fallback #0F6CBD, Fluent 2 brandWeb 80 [U3].\n"
+                      "   Source of these values: " + G->accent_source + ". */\n:root {\n    --accent: " + G->accent +
+                      ";\n    --accent-dark1: " + G->accent_dark1 +
+                      ";  /* AccentFillColorDefault in the light theme [U1] */\n    --accent-dark2: " +
+                      G->accent_dark2 + ";  /* AccentTextFillColorPrimary in the light theme [U1] */\n}\n";
+    gw_unlock();
+    http_send(c, 200, "text/css", css, "Cache-Control: no-store\r\n");
+    return 200;
+}
+
+static int r_stop(mg_connection* c, void*) {
+    const mg_request_info* ri = mg_get_request_info(c);
+    if (std::strcmp(ri->request_method, "POST") != 0) {
+        http_not_found(c);
+        return 404;
+    }
+    const char* ct = mg_get_header(c, "Content-Type");
+    if (ct == nullptr || std::strncmp(ct, "application/json", 16) != 0) {
+        http_send(c, 415, "text/plain", "415: Unsupported Media Type");
+        return 415;
+    }
+    http_body(c);
+    gw_lock();
+    std::shared_ptr<EngineLink> e = G->engine;
+    if (!e) {
+        gw_unlock();
+        http_send(c, 503, "application/json", "{\"message\": \"Engine disconnected.\"}");
+        return 503;
+    }
+    uint64_t generation = engine_stop_now(e.get());
+    gen_stop_output();
+    sweep_stop("stop");  // a sweep ends without playing its stimulus again
+    fra_stop_output();
+    G->state_dirty = true;
+    gw_log("stop output sent (generation %llu)", static_cast<unsigned long long>(generation));
+    gw_unlock();
+    char body[128];
+    std::snprintf(body, sizeof(body), "{\"generation\": %llu, \"message\": \"Output stopped.\"}",
+                  static_cast<unsigned long long>(generation));
+    http_send(c, 200, "application/json", body);
+    return 200;
+}
+
+// ---- main ---------------------------------------------------------------------------------------------------------------
+
+static void shutdown_gateway() {
+    gw_lock();
+    if (G->engine) {
+        gen_shutdown();
+        meters_shutdown();
+    }
+    disconnect_engine("gateway stopped");
+    gw_unlock();
+}
+
+#ifdef _WIN32
+static BOOL WINAPI on_console(DWORD) {
+    gw_lock();
+    G->quit = true;
+    gw_unlock();
+    return TRUE;
+}
+#endif
+
+int main(int argc, char** argv) {
+    std::string host = "127.0.0.1", web = GATEWAY_DEFAULT_WEB;
+    int port = 8765;
+    double fps = 30.0;
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--host" && i + 1 < argc) host = argv[++i];
+        else if (a == "--port" && i + 1 < argc) port = std::atoi(argv[++i]);
+        else if (a == "--fps" && i + 1 < argc) fps = std::atof(argv[++i]);
+        else if (a == "--web" && i + 1 < argc) web = argv[++i];
+        else {
+            std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
+                        "Section 8).\n\nusage: gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]\n");
+            return a == "--help" || a == "-h" ? 0 : 2;
+        }
+    }
+    G->period = 1.0 / (fps > 0 ? fps : 30.0);
+    G->quit = false;
+    G->have_state = false;
+    G->status = "looking for the engine";
+    G->level = "error";
+    G->state_dirty = true;
+    G->running = true;
+    G->event_next = 0;
+    G->stream = nullptr;
+    G->stream_key_gen = 0;
+    G->reader_on = false;
+    G->results = nullptr;
+    G->devices = nullptr;
+    G->t_compact = mono_seconds();
+    json_store_init(&G->store);
+    read_accent();
+    main_init();
+    gen_init();
+    preview_init();
+    lockin_init();
+    fra_init();
+    meters_init();
+    filter_init();
+    genfilter_init();
+    sweep_init();
+    impedance_init();
+    calibration_init();
+    files_init();
+    record_init();
+
+    server_route("/$", r_index);
+    server_route("/generator$", r_generator);
+    server_route("/meters$", r_meters);
+    server_route("/filters$", r_filters);
+    server_route("/lockin$", r_lockin);
+    server_route("/sweeps$", r_sweeps);
+    server_route("/fra$", r_fra);
+    server_route("/theme.css$", r_theme);
+    server_route("/favicon.ico$", r_favicon);
+    server_route("/stop$", r_stop);
+    fra_route_init();
+
+    char err[160];
+    if (!server_start(host.c_str(), port, web.c_str(), err, sizeof(err))) {
+        gw_log("%s", err);
+        return 1;
+    }
+#ifdef _WIN32
+    SetConsoleCtrlHandler(on_console, TRUE);
+#endif
+    gw_log("accent %s (%s); open http://%s:%d/", G->accent_dark1.c_str(), G->accent_source.c_str(), host.c_str(), port);
+    pump();
+    shutdown_gateway();
+    server_stop();
+    return 0;
+}
