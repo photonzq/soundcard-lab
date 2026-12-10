@@ -83,6 +83,7 @@ void filter_tick(double t);  // the engine's filter slot
 void filter_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void filter_stream_attached(double rate);
 void filter_engine_setup();
+void filter_results_closed();  // a new mapping counts its results from 0
 bool filter_has_name();  // the engine has a filtered stream
 
 // ---- the generator filters and the rows (genfilter.cpp) -------------------------------------------------------------------
