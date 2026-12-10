@@ -4771,6 +4771,258 @@ other rows are software settings built with the value marked "built"; they can b
 | A change while a source plays | Continuous: response moved over the ramp, rebuilt sources cross-faded, streaming filters run side by side for the ramp, built | No click; the change takes one ramp |
 | | At the next render block | A click at a large change |
 
+## 32. More kinds of filter on the input
+
+The input filter of Section 27 offers a high-pass and a low-pass ahead of the scope, the spectrum, the spectrogram and
+the meters. The generator's filter of Section 31 offers eight kinds of block: the same high-pass and low-pass, peaking,
+notch, low and high shelves, a graphic equaliser, and a FIR made from a wanted response. On the input these kinds
+would take the mains hum or a strong fundamental out of what the spectrum and the meters see (a notch), undo a known
+response of a sensor or a preamplifier before the scope draws it (peaking and shelving sections, or a response FIR),
+and shape what the pass-through of Section 30 plays when it takes the filtered input. The user asked how the input
+filter works, whether it can take the generator's kinds, whether the generator's editor can serve it, and for a map
+of the filter's poles and zeros like Tonebench's. Section 32.1 states how the input filter works, Section 32.2 what the
+generator's filter has that it lacks, Section 32.3 what the engine would need, Section 32.4 what a filter that cuts and
+boosts changes for the readers, Section 32.5 how the generator's editor could serve the Filters page, and Section 32.6
+the map of poles and zeros; Section 32.7 lists the decisions, which are the user's. Nothing of it is built. The figures
+and the numbers come from `scripts_archive/fig_input_filter_kinds.py`.
+
+### 32.1 The input filter runs a cascade of sections in the capture thread
+
+The gateway designs the input filter with SciPy from the Filters page's settings (`frontend/scm_client/input_filter.py`):
+a high-pass and a low-pass, each in one of four families (Butterworth, Bessel by the bilinear transform, the
+step-invariant Bessel for the low-pass, a Gaussian FIR for the low-pass), with an order from 1 to 8 and a corner. It
+loads the design into the engine as second-order sections in 64-bit floating point, one per code 90, and applies them
+to the channels named with code 91 (`interfaces.md`, Section 20). The engine (`engine/src/input_filter.h`) runs at most
+16 sections per channel in the transposed direct form II: a cascade, then a parallel group whose outputs are summed
+(the step-invariant Bessel, Section 27.3), then the Gaussian FIR, whose taps the engine makes itself from the width
+that code 91 gives, at most 255, and checks that they sum to 1. It runs in the capture thread as each packet arrives
+and writes the filtered frames into a ring beside the raw ring, with the same indices (Section 27.2). A change starts at
+the next packet from the steady state of the first frame, with a break in the filtered ring, and a second break comes
+once the slowest pole has decayed by 80 dB, so that the averaging readers start again settled (Section 27.5).
+
+The scope, the spectrum, the spectrogram and the meters read the filtered ring. The lock-in, its PLL, the feedback and
+the offset measurement always read the raw ring, and the FRA and the recorder read the filtered ring on request. The
+gateway divides an FRA result on the filtered input by the filter's known response, so that it gives the device's
+response (`interfaces.md`, Section 20.4). The calibration's equaliser (Section 29; `interfaces.md`, Section 22.2) is
+loaded after the high-pass and the low-pass as part of the same filter, within the same 16 sections.
+
+### 32.2 The generator's filter already designs the other kinds
+
+Table 64 sets the two filters side by side. The largest part of the extension exists: `genfilter.design(blocks, fs)`
+turns a list of blocks into chained sections, a parallel group and one symmetric FIR, and designs its high-pass and
+low-pass blocks with the input filter's own `input_filter.design_side`. Only its limits (48 sections, 8 of them
+parallel, 4095 taps) are the generator's.
+
+*Table 64. The input filter and the generator's filter as built.*
+
+| | Input filter (Section 27) | Generator's filter (Section 31) |
+|---|---|---|
+| Kinds | High-pass and low-pass | High-pass and low-pass (the input filter's designs), peaking, notch, low shelf, high shelf, graphic equaliser, FIR from a response |
+| Sections | 16, shared with the calibration's equaliser | 48 |
+| Parallel group | The step-invariant Bessel's | At most 8 sections |
+| FIR | The Gaussian only, its taps made in the engine from its width, at most 255, summing to 1 | Any taps, loaded eight at a time by code 94, odd, at most 4095 (1023 for the kinds without a period) |
+| Where it runs | The capture thread, frame by frame | The command thread (exactly, for periodic kinds) and the render thread (frame by frame, for the others) |
+| Design | `input_filter.py`: two sides | `genfilter.py`: a list of blocks |
+| Page | The Filters page: two sides, three presets, a corner dragged on the magnitude plot; magnitude, phase, group delay, impulse and step responses; noise bandwidth, settling time, overshoot and rise time | A non-modal editor dialog (`genfilter.js`): the block list; magnitude, phase and group delay |
+| Measurements | Divided out of FRA results on the filtered input | Not divided out (Table 63) |
+
+### 32.3 The engine would need more sections, loaded taps and a cost rule
+
+Three changes in `engine/src/input_filter.h`, `input_filter.cpp` and `engine_main.cpp` would let the input take the
+generator's kinds:
+
+- **More sections.** 48 per channel, as the generator's filter has, so that a third-octave graphic equaliser
+  (31 sections), an eighth-order high-pass and low-pass (8 sections) and the calibration's equaliser fit together. The
+  filter slot's row (`interfaces.md`, Section 20.3) then has $9 + 5 \times 48 = 249$ columns instead of 89, which the
+  layout check follows.
+- **Loaded taps.** A code like 94 that stages taps under a load number, so that a response FIR reaches the engine (the
+  gateway could then make the Gaussian's taps as well). The check that the taps sum to 1, which only a low-pass meets,
+  gives way to the check that they are finite.
+- **A cost rule.** The capture thread must finish each packet within the packet's own time. A section in the
+  transposed direct form II costs five multiply-adds per frame and a tap one (Eq. 92), so with $C$ channels, $S$
+  sections and $L$ taps at the sample rate $f_s$ the capture thread computes
+
+$$
+P = C\,(5S + L)\,f_s \tag{96}
+$$
+
+multiply-adds per second. As built, the largest filter ($S = 16$, $L = 255$) costs
+$2 \times (80 + 255) \times 48\,000\ \mathrm{s^{-1}} = 3.2 \times 10^{7}\ \mathrm{s^{-1}}$ on two channels at 48 kHz and
+$8 \times 335 \times 192\,000\ \mathrm{s^{-1}} = 5.1 \times 10^{8}\ \mathrm{s^{-1}}$ on eight channels at 192 kHz. With
+$S = 48$ and $L = 255$ the second becomes $8 \times 495 \times 192\,000\ \mathrm{s^{-1}} = 7.6 \times 10^{8}\ \mathrm{s^{-1}}$;
+with $L = 1023$ it becomes $8 \times 1263 \times 192\,000\ \mathrm{s^{-1}} = 1.9 \times 10^{9}\ \mathrm{s^{-1}}$, nearly four
+times the cost as built, while two channels at 48 kHz stay at
+$2 \times 1263 \times 48\,000\ \mathrm{s^{-1}} = 1.2 \times 10^{8}\ \mathrm{s^{-1}}$. A limit on $P$ rather than on $L$ alone
+would give a two-channel input at 48 kHz the long FIR and hold an eight-channel input at 192 kHz to the short one. A
+partitioned FFT convolution would make long FIRs cheap at any rate, at the price of a packet of delay and more code,
+as Section 31.4 says of the render thread.
+
+The length matters because a response FIR resolves about $2 f_s / L$ (Section 31.6): 376 Hz with 255 taps at 48 kHz
+and 94 Hz with 1023. A drawn response therefore shapes the input only above a few hundred hertz unless the FIR is long;
+below that, the cookbook sections do the shaping with a handful of sections.
+
+### 32.4 A filter that cuts and boosts changes what the readers get
+
+**The FRA's division.** On the filtered input the gateway divides the measured response $H_\mathrm{meas}$ by the
+filter's response $H$ to give the device's (Section 32.1). A measurement noise $\sigma_\mathrm{meas}$ on $H_\mathrm{meas}$
+then becomes
+
+$$
+\hat H_\mathrm{dev}(f) = \frac{H_\mathrm{meas}(f)}{H(f)}, \qquad
+\sigma_\mathrm{dev}(f) = \frac{\sigma_\mathrm{meas}(f)}{\lvert H(f) \rvert}, \tag{97}
+$$
+
+so the noise grows wherever $\lvert H \rvert$ is small. A high-pass and a low-pass have $\lvert H \rvert$ near 1 in their
+passband, and the division matters only near and beyond their corners. A notch has $\lvert H \rvert = 0$ at its centre:
+the cookbook notch at 50 Hz with $Q = 30$ at 48 kHz has $\lvert H \rvert$ = −5.8 dB at 50.5 Hz (noise times 1.95) and
+−2.3 dB at 51 Hz (times 1.31), and at 50 Hz itself the computed $\lvert H \rvert$ is $7.8 \times 10^{-11}$ (−202 dB), a
+zero in all but rounding, where the division gives nothing usable. The correction then needs a floor: points where
+$\lvert H \rvert$ lies below a threshold, for example −20 dB, where the noise grows tenfold, would be marked rather than
+divided; or a filter with blocks beyond a high-pass and a low-pass would not be divided out at all, as on the generator.
+
+**Settling.** The second break comes when the slowest pole has decayed by 80 dB (Section 27.5). A cookbook section's
+poles have the damping of the analog section $s^2 + (\omega_0/Q_p)\,s + \omega_0^2$, whose free response falls as
+$e^{-t/\tau}$ with $\tau = 2Q_p/\omega_0 = Q_p/(\pi f_0)$, $f_0$ being its frequency. For a notch $Q_p = Q$; for a
+peaking section $Q_p = Q A$ with $A = 10^{G/40}$ and $G$ its gain in dB, so a boost settles more slowly than a cut.
+Falling by 80 dB means $e^{-t/\tau} = 10^{-4}$, so
+
+$$
+T_{80} = 4 \ln 10\; \tau = \frac{4 \ln 10\; Q_p}{\pi f_0} \approx 2.93\,\frac{Q_p}{f_0}. \tag{98}
+$$
+
+For a notch at 50 Hz with $Q = 30$, $T_{80} = 2.93 \times 30 / (50\ \mathrm{Hz}) = 1.76$ s, the 84 435 frames at 48 kHz
+that the engine's rule gives from the pole itself; with $Q = 100$ it is 5.86 s, and at 1 kHz with $Q = 30$ 0.088 s. A
+peaking section at 100 Hz with $Q = 4$ and +6 dB has $A = 1.41$ and $T_{80} = 2.93 \times 4 \times 1.41 / (100\ \mathrm{Hz})
+= 0.166$ s, as the engine's rule gives. After every Apply the averaging readers wait that long, so a sharp notch at a
+low frequency holds them for seconds.
+
+**Delay and level.** A linear-phase FIR delays every reader of the filtered ring by $(L - 1)/(2 f_s)$: 2.6 ms with
+255 taps at 48 kHz and 10.6 ms with 1023. The scope and the spectrum do not mind, the FRA's division contains it, and
+the pass-through of Section 30 adds it to its delay. The filtered ring holds 32-bit floating-point samples, so a boost
+that lifts a signal above full scale is kept, not clipped, and the meters then read above 0 dBFS.
+
+### 32.5 The generator's editor could serve the Filters page
+
+`frontend/web/genfilter.js` holds the blocks being edited for each slot, draws the block list (add a block of any kind,
+set its fields, bypass it, move it up or down, remove it), asks the gateway for a preview at most ten times a second and
+draws the magnitude, the phase and the group delay. It is bound to the Generator page: its state comes from
+`state.generator.filters`, its messages are `genfilter` and `genfilter_view`, and it lives in a dialog. The Filters page
+has its own form of two sides, the presets, the corner dragged on the magnitude plot, the impulse and step responses and
+the readouts.
+
+Sharing would split `genfilter.js` into a block list, which takes a target (its kinds, defaults and limits, where its
+applied blocks come from and how it asks for a preview), and the Generator page's dialog around it. In the gateway, one
+design function would take the limits as a parameter (the input's sections, taps and the $P$ of Eq. 96; the generator's
+of Table 63), and the input's analysis (impulse and step responses, noise bandwidth, settling) would be made from any
+design rather than from two sides. Two ways for the Filters page follow:
+
+- **One block list (Figure 72).** The high-pass and the low-pass become blocks like the others; the presets become
+  lists of blocks; the plots, the time responses and the readouts stay; dragging moves the frequency of the block
+  selected. The input's and the output's filters then have one model and one editor, and the Filters page's checks are
+  rewritten.
+- **The sides kept, more blocks below (Figure 73).** The two sides, the presets and their checks stay as built, and a
+  block list below them adds the other kinds; the gateway designs the sides, then the blocks. It is the smaller step,
+  with two ways of editing on one page.
+
+In both the FRA's correction follows Section 32.4, and the calibration's equaliser is loaded after the user's blocks.
+
+![Figure 72](figures/framework_infilt_blocks.png)
+
+*Figure 72. Suggested: the Filters page becomes one block list, taken out of the generator's editor, and the gateway
+designs it with the generator's design function and the input's limits; the engine takes up to 48 sections and loaded
+taps, and the FRA divides by the response only where it is not too small. Drawing:
+`scripts_archive/fig_input_filter_kinds.py`.*
+
+![Figure 73](figures/framework_infilt_sides.png)
+
+*Figure 73. The alternative: the high-pass and low-pass sides stay as built, and the generator's block list below them
+adds the other kinds; the engine and the FRA change as in Figure 72. Drawing:
+`scripts_archive/fig_input_filter_kinds.py`.*
+
+### 32.6 A map of the poles and zeros, which a designed filter gives exactly
+
+The user asked for a map of the poles and zeros in the filter design tool, like Tonebench's. Tonebench's map belongs to
+its frequency-response and stepped-sine screens, not to its filter editor: it fits a rational model
+$H(s) = N(s)/D(s)$ to the measured response, by Levy's linear least squares with Sanathanan–Koerner reweighting and the
+frequency normalised by the band's geometric mean, and draws the model's poles (×) and zeros (○) in the s-plane with
+both axes in hertz, $\sigma/2\pi$ across and $\omega/2\pi$ up, on one scale, with the right half-plane tinted as
+unstable and a setting for the radius shown, beside a surface of $\lvert H(s) \rvert$ [GF4]. A designed filter needs no
+fit: the gateway knows every section, and its poles and zeros are the roots of each section's denominator and
+numerator, exactly. The one exception is the step-invariant Bessel's parallel group: its poles are its sections' poles,
+but the zeros of their sum are what the design avoids computing (Section 27.3), so the map would show its poles alone,
+or compute the zeros of the sum in extended precision.
+
+A digital filter's roots lie in the z-plane, where the unit circle marks both stability and the frequency axis. A mode
+that decays at the rate $-\sigma$ and rings at the angular frequency $\omega$ has its root at
+
+$$
+z = e^{s/f_s}, \qquad s = \sigma + j\omega = f_s \ln z. \tag{99}
+$$
+
+The roots that shape the audio band therefore crowd at $z = 1$. The fourth-order Butterworth high-pass at 20 Hz at
+48 kHz has its poles $1.0 \times 10^{-3}$ and $2.4 \times 10^{-3}$ inside the unit circle at angles of a few
+milliradians, less than a marker's width on a plot of the whole circle (Figure 74, left). Mapped back by
+$s = f_s \ln z$ and divided by $2\pi$, the same poles lie at $-7.7 \pm 18.5j$ Hz and $-18.5 \pm 7.7j$ Hz, on the circle
+of radius 20 Hz, the high-pass's four zeros at the origin, and the notch's zeros on the frequency axis at ±50 Hz with its
+poles 0.83 Hz to their left, $\sigma/2\pi = -f_0/(2Q)$ (Figure 74, right). The map in hertz shows the digital filter's
+own modes: a pole at $s$ rings at $\omega/2\pi$ and decays as $e^{\sigma t}$, so its settling is read off it,
+$T_{80} = 4 \ln 10 / \lvert \sigma \rvert$, Eq. (98) for $\sigma = -\pi f_0/Q_p$. It is not the place of the analog
+prototype: for a design made by the bilinear transform the prototype's pole $s_a$ maps to
+$z = (1 + s_a/2f_s)/(1 - s_a/2f_s)$, not to $e^{s_a/f_s}$, and the two agree only well below $f_s/2$; near $f_s/2$ the
+map shows the digital filter as it is. A low-pass's zeros at $z = -1$ map to the frequency $f_s/2$ with $\sigma = 0$,
+and a FIR's zeros at $z = 0$ to $\sigma \to -\infty$, off the map. A symmetric FIR's zeros come in pairs $z$ and
+$1/z^*$, half of them outside the unit circle, so they appear in the right half-plane without any instability: only
+poles decide stability, and only the sections have poles. A FIR of $L$ taps has $L - 1$ zeros, 1022 for 1023 taps, too
+many to read among the sections' roots.
+
+Both editors would show the map, since they share the editor (Section 32.5): the gateway adds to each preview the poles
+and zeros of the blocks being edited, each with its block, and the page draws them in the s-plane in hertz with a radius
+setting and equal axes, or in the z-plane, the FIR's zeros left out or drawn apart. A pole outside the unit circle is
+already refused (the design is not stable), so the map serves to read the filter: where each block's roots lie, how
+close a notch's poles sit to its zeros, and how slowly a pole near the frequency axis settles. A map of a measured
+response, as Tonebench draws it, needs the fit and belongs to the FRA page; it is not part of this section.
+
+![Figure 74](figures/framework_infilt_polezero.png)
+
+*Figure 74. The poles and zeros of one input filter at 48 kHz (a fourth-order Butterworth high-pass at 20 Hz, an
+eighth-order Butterworth low-pass at 20 kHz and a notch at 50 Hz with $Q = 30$). Left, the z-plane: the high-pass's and
+the notch's roots lie on top of each other at $z = 1$, the low-pass's zeros at $z = -1$. Right, the same roots mapped by
+$s = f_s \ln z$ (Eq. 99) within 70 Hz: the high-pass's poles on a circle of 20 Hz, its zeros at the origin, the notch's
+zeros on the frequency axis at ±50 Hz with its poles 0.83 Hz to their left. Drawing:
+`scripts_archive/fig_input_filter_kinds.py`.*
+
+### 32.7 The decisions
+
+Table 65 lists the decisions with their cases and consequences. None is made: the user decides which kinds the input takes, the limits, the FRA's correction, the page's form and the map's view.
+
+*Table 65. The decisions of more kinds of filter on the input, with their cases; none is made.*
+
+| Decision | Cases | Consequence |
+|---|---|---|
+| Kinds on the input | All eight of the generator's | The response FIR needs loaded taps and the cost rule of Eq. (96) |
+| | The cookbook sections only (peaking, notch, shelves) | Only more sections are needed in the engine |
+| | The cookbook sections and the graphic equaliser | As the previous, with up to 31 sections more |
+| Sections per channel | 48, as the generator's | A third-octave graphic equaliser, an eighth-order high- and low-pass and the calibration's equaliser fit |
+| | 32 | A third-octave graphic equaliser alone does not fit beside the sides |
+| FIR taps on the input | 255, as the Gaussian now | Resolution 376 Hz at 48 kHz; the cost as built |
+| | 1023 | Resolution 94 Hz at 48 kHz; up to $1.9 \times 10^{9}$ multiply-adds per second on eight channels at 192 kHz |
+| | A limit on $P$ of Eq. (96) | Long FIRs where the rate and the channels allow them |
+| | A partitioned FFT convolution | Long FIRs at any rate; a packet of delay and more code |
+| The FRA's correction on the filtered input | Divided out where $\lvert H \rvert$ lies above a floor, the rest marked | Noise grows as $1/\lvert H \rvert$ (Eq. 97) only up to the floor |
+| | Divided out everywhere | A notch's centre cannot be divided |
+| | Not divided out once the filter has other kinds than a high- and low-pass | As on the generator: the result is the filter times the device |
+| The Filters page | One block list (Figure 72) | One model for the input's and the output's filters; the page's checks rewritten |
+| | The sides kept, more blocks below (Figure 73) | The smaller step; two ways of editing on one page |
+| The second break after a change | At the 80 dB settling, as now | A sharp notch at a low frequency holds the averaging readers for seconds (Eq. 98) |
+| | Capped at a time | The readers start before a slow block has settled |
+| The map of poles and zeros | The s-plane in hertz with a radius setting, as Tonebench | Audio-band roots apart from each other; the low-pass's near $f_s/2$ beyond the radius |
+| | The z-plane | Every root in view; the audio band's crowded at $z = 1$ |
+| | Both, switchable | |
+| The FIR's zeros on the map | Left out | The sections' roots readable |
+| | Drawn apart or on request | Up to 1022 zeros for 1023 taps |
+| The parallel group's zeros | Its poles only | No computation of the sum's zeros |
+| | The sum's zeros in extended precision | The complete map of the step-invariant Bessel |
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -4955,3 +5207,9 @@ other rows are software settings built with the value marked "built"; they can b
 - [GF3] SciPy 1.18, scipy.signal.firwin2: the wanted gain on a mesh of `nfreqs` points, the inverse FFT, the first
   `numtaps` coefficients times a symmetric window; an odd `numtaps` gives a type I linear-phase filter.
   https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.firwin2.html
+- [GF4] breedj, Tonebench - Audio Equipment Analyzer, GitHub repository, commit
+  `299c2cc5bec9f83b17dea873c3d4487e9863b36f`, read on 9 December 2026: `web/src/manual/pages/views/PoleZeroViewPage.vue`,
+  lines 59–160 (the pole–zero map of the frequency-response and stepped-sine screens: axes in hertz on one scale, the
+  radius setting, the half-planes), and `web/src/response/rationalFit.ts`, lines 4–24 (the fit: Levy's linear least
+  squares with Sanathanan–Koerner reweighting, the frequency normalised by the band's geometric mean, a
+  continuous-time model). The repository states no licence.

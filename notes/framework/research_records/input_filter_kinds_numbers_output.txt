@@ -1,0 +1,25 @@
+ok
+Pole-zero example at 48 kHz:
+  pole |z| = 0.997584210, 1 - |z| = 2.416e-03, angle 1.002e-03 rad, s/2pi = -18.478 +7.654j Hz
+  pole |z| = 0.998998640, 1 - |z| = 1.001e-03, angle 2.419e-03 rad, s/2pi = -7.654 +18.478j Hz
+  pole |z| = 0.999890924, 1 - |z| = 1.091e-04, angle 6.544e-03 rad, s/2pi = -0.833 +49.993j Hz
+  pole |z| = 0.584746320, 1 - |z| = 4.153e-01, angle 3.029e+00 rad, s/2pi = -4099.148 +23143.140j Hz
+  pole |z| = 0.642412604, 1 - |z| = 3.576e-01, angle 2.831e+00 rad, s/2pi = -3380.638 +21628.788j Hz
+  pole |z| = 0.751803433, 1 - |z| = 2.482e-01, angle 2.694e+00 rad, s/2pi = -2179.382 +20580.894j Hz
+  pole |z| = 0.906779179, 1 - |z| = 9.322e-02, angle 2.626e+00 rad, s/2pi = -747.567 +20063.867j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +0j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +0j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +0j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +0j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +24000j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +24000j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +24000j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +24000j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +24000j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +24000j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +24000j Hz
+  zero |z| = 1.000000000, s/2pi = 1.7e-12 +24000j Hz
+  zero |z| = 1.000000000, s/2pi = 5.18e-17 +50j Hz
+saved framework_infilt_polezero
+total problems: 0
+
