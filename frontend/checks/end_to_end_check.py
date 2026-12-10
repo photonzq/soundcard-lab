@@ -191,7 +191,12 @@ async def run(args):
         await page.send(type="spectrum", average="linear", length_by="unbounded", action="restart")
         await readout_where(lambda r: r["segments"] >= 2, "a running average")
         await page.send(type="spectrum", action="stop")
-        r = await readout_where(lambda r: r.get("hold"), "a stopped average")
+        try:
+            r = await readout_where(lambda r: r.get("hold"), "a stopped average")
+            check("stop: the readout says the average is held (1 = yes)", 1.0, 1.0, 0)
+        except TimeoutError:  # a failed check, and the rest of the run goes on
+            check("stop: the readout says the average is held within 10 s (1 = yes)", 0.0, 1.0, 0)
+            r = page.readout
         seg_stop = r["segments"]
         await asyncio.sleep(0.5)
         r = await readout_where(lambda r: True, "a readout")
