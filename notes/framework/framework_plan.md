@@ -5657,30 +5657,35 @@ Table 69 lists each part of the distortion measurement, where it is today and wh
 
 | Part | Today | Proposed |
 |---|---|---|
-| Harmonics of the stepped sine | `fra_stepped_point`'s loop over harmonics 2 to 5 (`engine/src/fra.cpp`); rows 6 to 9 of the response result (THD and harmonics 2 to 4) | The loop becomes the engine's shared harmonic demodulator, harmonics 2 to 10; the response run reports the response only |
-| Distortion against frequency | A plot on the frequency-response page; CSV columns `thd_dbc` and `hd2_dbc` to `hd4_dbc` | A sweep of frequency on the sweep page |
+| Harmonics of the stepped sine | `fra_stepped_point`'s loop over harmonics 2 to 5 (`engine/src/fra.cpp`); rows 6 to 9 of the response result (THD and harmonics 2 to 4) | The loop becomes the engine's shared harmonic demodulator, harmonics 2 to 10; the response run keeps rows 6 to 9, now from it |
+| Distortion against frequency | A plot on the frequency-response page; CSV columns `thd_dbc` and `hd2_dbc` to `hd4_dbc` | Kept on the frequency-response page, from the shared demodulator; also a sweep of frequency, with THD+N, on the sweep page |
 | Harmonics of a known tone | None for the sweeps; lobes of the spectrum in the gateway | The shared demodulator, asked for by a new command on a range of input frames, published in a ninth results slot |
 | THD+N, noise, SNR | `measure.spectrum` | Unchanged, shared by both sweeps |
 | Intermodulation | `measure.intermod` | Unchanged, shared by both sweeps |
 | Correction for the input filter | The gateway corrects the response result's harmonics by $\lvert H(f) \rvert / \lvert H(kf) \rvert$ (interface note, Section 20.4) | Applied by the sweep page to its harmonics on the filtered input |
-| The response result's layout | 10 rows (`kFraRows`, `engine/src/results_layout.h`) | 6 rows and a new layout version, or rows 6 to 9 left empty |
+| The response result's layout | 10 rows (`kFraRows`, `engine/src/results_layout.h`) | Unchanged |
 
-Table 70 lists the decisions with their cases; none is decided yet.
+Table 70 lists the decisions with their cases. The user decided the split by method; that the response result keeps its harmonic rows, which the shared demodulator fills almost for free; a sweeper that steps the level, the frequency or both as a grid, which can in principle also work as a stepped-sine response measurement; a window that the user selects, whole periods by default; and the main page's harmonics from the demodulator later, not in the first build.
 
 *Table 70. The decisions on a shared distortion measurement, with their cases.*
 
 | Decision | Cases | Consequence |
 |---|---|---|
-| Where the measurement lives | Split by method: harmonics by the engine's demodulator, THD+N and intermodulation by the gateway's spectrum (Figure 86), proposed | Each quantity in one place; one demodulator for the stepped sine and the sweeps; the tone's exact phase; a new command and a ninth results slot; distortion against frequency slower than in the stepped sine (Eq. 114) |
+| Where the measurement lives | Split by method: harmonics by the engine's demodulator, THD+N and intermodulation by the gateway's spectrum (Figure 86), decided | Each quantity in one place; one demodulator for the stepped sine and the sweeps; the tone's exact phase; a new command and a ninth results slot; distortion against frequency slower than in the stepped sine (Eq. 114) |
 | | All in the gateway (Figure 83) | No engine change; the demodulation written twice; the harmonics' phases through $\Delta$ |
 | | All in the engine (Figure 84) | Fastest; THD+N and intermodulation live twice unless the main page's move too |
 | | The lock-in bank at harmonics 1 to 8 | No new code; takes the lock-in page's bank, reads the raw input only, stops at the eighth harmonic |
 | | Both, as now (Figure 85) | Two curves that disagree |
-| The response result's harmonic rows | Removed, with a new layout version | A clean result; every reader of the layout changes once |
+| The response result's harmonic rows | Kept and filled by the shared demodulator, decided | No change to the response result; the stepped sine's distortion comes almost for free |
+| | Removed, with a new layout version | A smaller result; every reader of the layout changes once |
 | | Kept and left empty | No layout change; four unused rows |
-| How harmonics are read | Coherently where the frequency is known, as lobes otherwise | The lower floor of Eq. (113) in both sweeps; the main page's free-running reading unchanged |
+| How harmonics are read | Coherently where the frequency is known, as lobes otherwise, decided | The lower floor of Eq. (113) in both sweeps; the main page's free-running reading unchanged |
+| The demodulator's window | Selectable, a mean over whole periods by default, decided | 1 bin of noise (Eq. 113); Hann (1.5 bins) for any block length |
+| | Hann only | As the stepped sine has used |
+| The main page's harmonics | From the demodulator while the generator's tone plays, later (decided) | The 10 dB lower floor on the main page too |
+| | Lobes, as now | Unchanged |
 | | As lobes everywhere | One method; a floor 10 dB higher per harmonic |
-| The sweep page's steps | Level, frequency, or both as a grid, in one runner | One runner for every distortion sweep; a grid's time is the product of the two counts |
+| The sweep page's steps | Level, frequency, or both as a grid, in one runner, decided | One runner for every distortion sweep, which can in principle also measure as the stepped sine does; a grid's time is the product of the two counts |
 | | Level and frequency as separate modes | Simpler pages; no grid |
 
 ## 36. A compiled gateway for small machines without Python
