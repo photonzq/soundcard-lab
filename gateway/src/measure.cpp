@@ -1,0 +1,631 @@
+// Basic measurements of a waveform and of a spectrum (interfaces.md, Section 15): a port of
+// frontend/scm_client/measure.py (see measure.h). numpy's argmax takes the first of equal values, as the loops here do.
+#include "measure.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+
+#include "fft.h"
+#include "processing.h"
+
+static const double kNaN = std::numeric_limits<double>::quiet_NaN();
+static const double kPi = 3.14159265358979323846;
+
+static double db10(double x) { return x > 0 ? 10.0 * std::log10(x) : kNaN; }
+// Python's truth value of a power that may be None (NaN): neither None nor zero.
+static bool truthy(double x) { return !std::isnan(x) && x != 0.0; }
+
+int meas_lobe_by_code(int code, int def) {
+    static const int kLobe[5] = {1, 2, 4, 5, 7};
+    return code >= 0 && code < 5 ? kLobe[code] : def;
+}
+
+// A-weighting: the analytic expression of IEC 61672-1, Annex E, normalised to 0 dB at 1 kHz.
+static double a_ratio(double f) {
+    const double f1 = 20.598997, f2 = 107.65265, f3 = 737.86223, f4 = 12194.217;
+    const double s = f * f;
+    return (f4 * f4 * s * s) / ((s + f1 * f1) * std::sqrt((s + f2 * f2) * (s + f3 * f3)) * (s + f4 * f4));
+}
+
+double a_weighting_power(double f) {
+    static const double a1k = a_ratio(1000.0);
+    const double r = a_ratio(f) / a1k;
+    return r * r;
+}
+
+static int64_t argmax(const double* v, int64_t n) {
+    int64_t k = 0;
+    for (int64_t i = 1; i < n; ++i)
+        if (v[i] > v[k]) k = i;
+    return k;
+}
+
+static double sum_range(const double* p, int64_t a, int64_t b) {
+    double s = 0.0;
+    for (int64_t i = a; i < b; ++i) s += p[i];
+    return s;
+}
+
+// Power of the line at bin k: the sum over its main lobe of 2 h + 1 bins, inside the band, over the window's equivalent
+// noise bandwidth; NaN (None) if the lobe leaves the band.
+static double lobe_power(const double* p, int64_t k, int h, int64_t k_lo, int64_t k_hi, double enbw_bins) {
+    const int64_t a = k - h, b = k + h + 1;
+    if (a < k_lo || b > k_hi + 1) return kNaN;
+    return sum_range(p, a, b) / enbw_bins;
+}
+
+static void band_limits(uint32_t n_bins, double fs, double nfft, double f_lo, double f_hi, double* df, int64_t* k_lo,
+                        int64_t* k_hi) {
+    *df = fs / nfft;
+    *k_lo = std::max<int64_t>(1, static_cast<int64_t>(std::ceil(f_lo / *df)));
+    *k_hi = std::min<int64_t>(static_cast<int64_t>(n_bins) - 1, static_cast<int64_t>(std::floor(std::min(f_hi, fs / 2) / *df)));
+}
+
+static void zero_slice(std::vector<double>* v, int64_t a, int64_t b) {  // v[a:b] = 0 with Python's clipping, a >= 0
+    const int64_t n = static_cast<int64_t>(v->size());
+    for (int64_t i = std::max<int64_t>(0, a); i < std::min(b, n); ++i) (*v)[i] = 0.0;
+}
+
+// Intermodulation of the two largest tones in the band (measure.py, intermod). With f_a < f_b the two tones and P_a,
+// P_b their powers, the method follows the frequency ratio f_b / f_a, as in ARTA's automatic choice:
+//
+// - above 7, modulation distortion (SMPTE 60 Hz and 7 kHz, DIN 250 Hz and 8 kHz, AES17 41 Hz and 7993 Hz, all 4:1):
+//   the sidebands f_b +- f_a (second order) and f_b +- 2 f_a (third order); IMD = sqrt(sum of the four sideband powers
+//   / P_b), and d2, d3 the same over the two sidebands of each order (root-sum-square, as REW, Multi-Instrument and
+//   the R&S analysers report; adding the two sideband amplitudes instead reads 3 dB higher for equal sidebands);
+// - below 2, difference-frequency distortion (CCIF twin tone, 19 and 20 kHz, 1:1): d2 = A(f_b - f_a) / (A_a + A_b),
+//   d3 = (A(2 f_a - f_b) + A(2 f_b - f_a)) / (A_a + A_b) with A = sqrt(2 P) the amplitudes, and IMD the
+//   root-sum-square of the three products over sqrt(P_a + P_b);
+// - in between, the power method: IMD = sqrt(sum of the products of orders 2 and 3, f_b +- f_a, 2 f_a +- f_b and
+//   2 f_b +- f_a, over P_a + P_b).
+//
+// A product whose lobe leaves the band or overlaps a tone's lobe is left out and listed with dbc None.
+MeasIntermod meas_intermod(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
+                           double f_lo, double f_hi, double within_db) {
+    MeasIntermod out{};
+    out.valid = false;
+    double df;
+    int64_t k_lo, k_hi;
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    const int h = lobe;
+    if (k_hi - k_lo < 4 * h + 4) return out;
+    const int64_t nb = k_hi - k_lo + 1;
+    const int64_t i1 = argmax(p + k_lo, nb);
+    const int64_t k1 = k_lo + i1;
+    std::vector<double> masked(p + k_lo, p + k_hi + 1);
+    zero_slice(&masked, std::max<int64_t>(0, i1 - 2 * h), i1 + 2 * h + 1);
+    for (int n = 2; n < 6; ++n) {  // harmonics of the largest tone are not a second tone
+        const int64_t kn = static_cast<int64_t>(round_half_even(static_cast<double>(n * k1)));
+        const int64_t a = kn - h - k_lo, b = kn + h + 1 - k_lo;
+        if (a >= 0 && a < nb) zero_slice(&masked, a, std::max<int64_t>(0, b));
+    }
+    const int64_t k2 = k_lo + argmax(masked.data(), nb);
+    const double p1 = lobe_power(p, k1, h, k_lo, k_hi, enbw_bins);
+    const double p2 = lobe_power(p, k2, h, k_lo, k_hi, enbw_bins);
+    if (!truthy(p1) || !truthy(p2) || 10.0 * std::log10(p2 / p1) < -within_db) return out;
+
+    auto centre = [&](int64_t k) {
+        double s = 0.0, m = 0.0;
+        for (int64_t i = k - h; i < k + h + 1; ++i) {
+            s += p[i];
+            m += static_cast<double>(i) * p[i];
+        }
+        return m / s * df;
+    };
+    int64_t ka = k1, kb = k2;
+    double pa = p1, pb = p2, fa = centre(k1), fb = centre(k2);
+    if (fb < fa) {  // sorted by frequency
+        std::swap(ka, kb);
+        std::swap(pa, pb);
+        std::swap(fa, fb);
+    }
+    const double ratio = fb / fa;
+    auto product = [&](double f) {
+        const int64_t k = static_cast<int64_t>(round_half_even(f / df));
+        if (std::llabs(k - ka) <= 2 * h || std::llabs(k - kb) <= 2 * h) return kNaN;
+        return lobe_power(p, k, h, k_lo, k_hi, enbw_bins);
+    };
+    out.valid = true;
+    out.f_low_hz = fa;
+    out.f_high_hz = fb;
+    out.level_low_dbfs = db10(2 * pa);
+    out.level_high_dbfs = db10(2 * pb);
+    auto add = [&](double f, int order, double pw, double ref) {
+        out.products.push_back({f, order, truthy(pw) ? db10(pw / ref) : kNaN});
+    };
+    auto or0 = [](double x) { return truthy(x) ? x : 0.0; };
+    if (ratio > 7) {
+        out.method = IMD_MODULATION;
+        const double s2[2] = {product(fb - fa), product(fb + fa)};
+        const double s3[2] = {product(fb - 2 * fa), product(fb + 2 * fa)};
+        add(fb - fa, 2, s2[0], pb);
+        add(fb + fa, 2, s2[1], pb);
+        add(fb - 2 * fa, 3, s3[0], pb);
+        add(fb + 2 * fa, 3, s3[1], pb);
+        const double d2 = or0(s2[0]) + or0(s2[1]);
+        const double d3 = or0(s3[0]) + or0(s3[1]);
+        out.d2_pct = 100.0 * std::sqrt(d2 / pb);
+        out.d3_pct = 100.0 * std::sqrt(d3 / pb);
+        out.imd_pct = 100.0 * std::sqrt((d2 + d3) / pb);
+        out.imd_db = db10((d2 + d3) / pb);
+    } else if (ratio < 2) {
+        out.method = IMD_DIFFERENCE;
+        const double amp = std::sqrt(2 * pa) + std::sqrt(2 * pb);
+        const double q2 = product(fb - fa);
+        const double q3[2] = {product(2 * fa - fb), product(2 * fb - fa)};
+        add(fb - fa, 2, q2, pa + pb);
+        add(2 * fa - fb, 3, q3[0], pa + pb);
+        add(2 * fb - fa, 3, q3[1], pa + pb);
+        out.d2_pct = truthy(q2) ? 100.0 * std::sqrt(2 * q2) / amp : 0.0;
+        double s = 0.0;
+        for (double x : q3)
+            if (truthy(x)) s += std::sqrt(2 * x);
+        out.d3_pct = 100.0 * s / amp;
+        const double tot = or0(q2) + or0(q3[0]) + or0(q3[1]);
+        out.imd_pct = 100.0 * std::sqrt(tot / (pa + pb));
+        out.imd_db = db10(tot / (pa + pb));
+    } else {
+        out.method = IMD_POWER;
+        const double fs6[6] = {fb - fa, fb + fa, std::fabs(2 * fa - fb), 2 * fa + fb, 2 * fb - fa, 2 * fb + fa};
+        const int ord[6] = {2, 2, 3, 3, 3, 3};
+        double tot = 0.0;
+        for (int i = 0; i < 6; ++i) {
+            const double pw = product(fs6[i]);
+            add(fs6[i], ord[i], pw, pa + pb);
+            tot += or0(pw);
+        }
+        out.d2_pct = out.d3_pct = kNaN;
+        out.imd_pct = 100.0 * std::sqrt(tot / (pa + pb));
+        out.imd_db = db10(tot / (pa + pb));
+    }
+    return out;
+}
+
+// Total distortion + noise (TD+N) of a multitone signal in the band f_lo .. f_hi (measure.py, multitone_tdn). Finds
+// all tones within `within_db` of the strongest tone (and at least 20 dB above the band's median bin power so broadband
+// noise is not mistaken for tones), sums their main-lobe powers P_tones, and reports
+// TD+N = sqrt((P_band - P_tones) / P_tones) in % and dB.
+MeasMultitone meas_multitone_tdn(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
+                                 double f_lo, double f_hi, double within_db, int min_tones, int max_tones) {
+    MeasMultitone out{};
+    out.valid = false;
+    double df;
+    int64_t k_lo, k_hi;
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    const int h = lobe;
+    if (k_hi - k_lo < 6 * h + 6) return out;
+    const int64_t nb = k_hi - k_lo + 1;
+    std::vector<double> sorted(p + k_lo, p + k_hi + 1);
+    std::sort(sorted.begin(), sorted.end());
+    const double med = nb % 2 ? sorted[nb / 2] : 0.5 * (sorted[nb / 2 - 1] + sorted[nb / 2]);
+    std::vector<double> masked(p + k_lo, p + k_hi + 1);
+    std::vector<double> tones;
+    double p_max = kNaN;
+    for (int t = 0; t < max_tones; ++t) {
+        const int64_t i = argmax(masked.data(), nb);
+        const double peak_val = masked[i];
+        if (peak_val <= 0 || (med > 0 && peak_val < 100.0 * med)) break;
+        const double pk = lobe_power(p, k_lo + i, h, k_lo, k_hi, enbw_bins);
+        zero_slice(&masked, std::max<int64_t>(0, i - 2 * h), i + 2 * h + 1);
+        if (!truthy(pk)) continue;
+        if (std::isnan(p_max))
+            p_max = pk;
+        else if (10.0 * std::log10(pk / p_max) < -within_db)
+            break;
+        tones.push_back(pk);
+    }
+    if (static_cast<int>(tones.size()) < min_tones) return out;
+    double p_tones = 0.0;
+    for (double x : tones) p_tones += x;
+    const double p_band = sum_range(p, k_lo, k_hi + 1) / enbw_bins;
+    const double p_tdn = std::max(0.0, p_band - p_tones);
+    out.valid = true;
+    out.tones = static_cast<int>(tones.size());
+    out.total_dbfs = db10(2.0 * p_tones);
+    out.tdn_pct = p_tdn > 0 ? 100.0 * std::sqrt(p_tdn / p_tones) : 0.0;
+    out.tdn_db = p_tdn > 0 ? db10(p_tdn / p_tones) : kNaN;
+    return out;
+}
+
+std::vector<MeasCrosstalk> meas_crosstalk(const double* p, uint32_t channels, uint32_t n_bins, double fs, double nfft,
+                                          double enbw_bins, int lobe, double f_lo, double f_hi,
+                                          double min_separation_db) {
+    std::vector<MeasCrosstalk> out(channels);
+    for (MeasCrosstalk& x : out) x.valid = false;
+    if (channels < 2) return out;
+    double df;
+    int64_t k_lo, k_hi;
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    const int h = lobe;
+    if (k_hi - k_lo < 2 * h + 2) return out;
+    int best_ch = -1;
+    int64_t best_k = -1;
+    double best_p = 0.0;
+    for (uint32_t c = 0; c < channels; ++c) {
+        const double* row = p + static_cast<size_t>(c) * n_bins;
+        const int64_t k = k_lo + argmax(row + k_lo, k_hi - k_lo + 1);
+        const double pk = lobe_power(row, k, h, k_lo, k_hi, enbw_bins);
+        if (truthy(pk) && pk > best_p) {
+            best_ch = static_cast<int>(c);
+            best_k = k;
+            best_p = pk;
+        }
+    }
+    if (best_ch < 0 || best_p <= 0) return out;
+    const double* src = p + static_cast<size_t>(best_ch) * n_bins;
+    double s = 0.0, m = 0.0;
+    for (int64_t i = best_k - h; i < best_k + h + 1; ++i) {
+        s += src[i];
+        m += static_cast<double>(i) * src[i];
+    }
+    const double f_src = m / s * df;
+    for (uint32_t c = 0; c < channels; ++c) {
+        if (static_cast<int>(c) == best_ch) continue;
+        const double p_leak = lobe_power(p + static_cast<size_t>(c) * n_bins, best_k, h, k_lo, k_hi, enbw_bins);
+        if (std::isnan(p_leak)) continue;
+        const double ratio_db = p_leak > 0 ? db10(p_leak / best_p) : kNaN;
+        if (!std::isnan(ratio_db) && ratio_db <= -min_separation_db) out[c] = {true, best_ch, f_src, ratio_db};
+    }
+    return out;
+}
+
+// Frequency of the largest line of y, from a Hann-windowed FFT zero-padded four times, with a parabola through the
+// logarithms of the three highest bins; lines below two periods per record are ignored. NaN if y is too short or holds
+// no line.
+double meas_peak_frequency(const double* y, uint64_t n, double fs) {
+    if (n < 16) return kNaN;
+    uint64_t pow2 = 1;
+    while (pow2 < n) pow2 <<= 1;
+    const uint64_t nfft = 4 * pow2;
+    double mean = 0.0;
+    for (uint64_t i = 0; i < n; ++i) mean += y[i];
+    mean /= static_cast<double>(n);
+    std::vector<double> x(nfft, 0.0), X(nfft + 2), work(nfft);
+    for (uint64_t i = 0; i < n; ++i)  // numpy.hanning: the symmetric Hann window
+        x[i] = (y[i] - mean) * (0.5 - 0.5 * std::cos(2.0 * kPi * static_cast<double>(i) / static_cast<double>(n - 1)));
+    FftRealD* plan = fft_plan_d(static_cast<uint32_t>(nfft));
+    if (plan == nullptr) return kNaN;
+    fft_reald_forward(plan, x.data(), X.data(), work.data());
+    const int64_t B = static_cast<int64_t>(nfft / 2 + 1);
+    std::vector<double> spec(B);
+    for (int64_t k = 0; k < B; ++k) spec[k] = std::hypot(X[2 * k], X[2 * k + 1]);
+    const int64_t k_min = static_cast<int64_t>(std::ceil(2.0 * static_cast<double>(nfft) / static_cast<double>(n)));
+    if (k_min + 2 >= B) return kNaN;
+    const int64_t k = k_min + argmax(spec.data() + k_min, B - 1 - k_min);
+    if (spec[k] <= 0) return kNaN;
+    const double a = std::log(std::max(spec[k - 1], 1e-300)), b = std::log(std::max(spec[k], 1e-300)),
+                 c = std::log(std::max(spec[k + 1], 1e-300));
+    const double den = a - 2 * b + c;
+    const double off = den != 0 ? 0.5 * (a - c) / den : 0.0;
+    return (static_cast<double>(k) + off) * fs / static_cast<double>(nfft);
+}
+
+// Frequency from the rising crossings of the mean with a hysteresis of a tenth of the half peak-to-peak value, each
+// crossing located between frames by linear interpolation: (crossings - 1) periods over the time from the first
+// crossing to the last. NaN with fewer than two crossings.
+static double crossings(const double* y, int64_t n, double fs) {
+    if (n < 3) return kNaN;
+    double m = 0.0, mx = y[0], mn = y[0];
+    for (int64_t i = 0; i < n; ++i) {
+        m += y[i];
+        mx = std::max(mx, y[i]);
+        mn = std::min(mn, y[i]);
+    }
+    m /= static_cast<double>(n);
+    const double h = 0.1 * 0.5 * (mx - mn);
+    if (h <= 0) return kNaN;
+    // A rising crossing between frames i - 1 and i counts if the signal was below m - h at some frame since the
+    // previous crossing (counted or not), or since the start for the first one: the hysteresis.
+    int64_t last_lo = -1;  // the latest frame below m - h
+    int64_t prev = 0;      // the previous candidate crossing (0 before the first)
+    int64_t count = 0;
+    double t_first = 0.0, t_last = 0.0;
+    for (int64_t i = 1; i < n; ++i) {
+        if (y[i - 1] < m - h) last_lo = i - 1;
+        if (!(y[i - 1] < m && y[i] >= m)) continue;
+        const bool keep = last_lo >= prev;
+        prev = i;
+        if (!keep) continue;
+        const double a = y[i - 1], d = y[i] - a;
+        const double t = static_cast<double>(i - 1) + (d != 0 ? (m - a) / d : 1.0);
+        if (count == 0) t_first = t;
+        t_last = t;
+        ++count;
+    }
+    // numpy's version needs two candidates before the hysteresis and two crossings after; with one candidate there
+    // is at most one crossing, so counting the kept ones gives the same answer.
+    if (count < 2) return kNaN;
+    return static_cast<double>(count - 1) * fs / (t_last - t_first);
+}
+
+// Frequency of a line of the trace from its rising crossings (crossings, whose hysteresis rule is kept as it is),
+// after the components slower than that line are removed. The line is f_hint when given (the gateway passes the
+// averaged spectrum's fundamental), otherwise the trace's own largest line (meas_peak_frequency); a moving average over
+// one period of it, round(fs / f0) frames, is subtracted. The moving average passes everything well below f0 and
+// nothing at f0 and its harmonics, so a slow disturbance no longer moves the crossings: a 1 kHz tone at -43 dBFS
+// beside room noise below 60 Hz gained or lost a cycle per 60 ms trace without it. Falls back to f0 when fewer than two
+// crossings remain, and returns NaN when the trace holds fewer than two periods of any line.
+double meas_crossing_frequency(const double* y, uint64_t n, double fs, double f_hint) {
+    double f0;
+    if (!std::isnan(f_hint) && f_hint > 0 && static_cast<double>(n) * f_hint / fs >= 2)
+        f0 = f_hint;
+    else
+        f0 = meas_peak_frequency(y, n, fs);
+    if (std::isnan(f0) || f0 <= 0) return crossings(y, static_cast<int64_t>(n), fs);
+    const int64_t L = static_cast<int64_t>(round_half_even(fs / f0));
+    const int64_t N = static_cast<int64_t>(n);
+    double f;
+    if (L >= 2 && L < N / 2) {
+        // z = y[L/2 + i] - mean(y[i .. i + L - 1]), centred, so that the subtraction adds no delay. The window's sum
+        // runs along and is summed afresh every 4096 frames, so that its rounding does not build up.
+        const int64_t nm = N - L + 1;
+        std::vector<double> z(nm);
+        double s = 0.0;
+        for (int64_t i = 0; i < nm; ++i) {
+            if (i % 4096 == 0) {
+                s = 0.0;
+                for (int64_t j = 0; j < L; ++j) s += y[i + j];
+            } else {
+                s += y[i + L - 1] - y[i - 1];
+            }
+            z[i] = y[L / 2 + i] - s / static_cast<double>(L);
+        }
+        f = crossings(z.data(), nm, fs);
+    } else {
+        f = crossings(y, N, fs);
+    }
+    return std::isnan(f) ? f0 : f;
+}
+
+std::vector<MeasWaveform> meas_waveform(const float* x, uint64_t frames, uint32_t channels, double fs,
+                                        const double* hints, uint32_t n_hints) {
+    std::vector<MeasWaveform> out(channels);
+    std::vector<double> y(frames);
+    for (uint32_t c = 0; c < channels; ++c) {
+        const double hint = hints != nullptr && c < n_hints ? hints[c] : kNaN;
+        double sum = 0.0, sq = 0.0;
+        double mx = -std::numeric_limits<double>::infinity(), mn = std::numeric_limits<double>::infinity();
+        for (uint64_t i = 0; i < frames; ++i) {
+            y[i] = static_cast<double>(x[i * channels + c]);
+            sum += y[i];
+            sq += y[i] * y[i];
+            mx = std::max(mx, y[i]);
+            mn = std::min(mn, y[i]);
+        }
+        MeasWaveform& w = out[c];
+        w.mean = sum / static_cast<double>(frames);
+        w.rms = std::sqrt(sq / static_cast<double>(frames));
+        w.ac_rms = std::sqrt(std::max(w.rms * w.rms - w.mean * w.mean, 0.0));
+        w.max = mx;
+        w.min = mn;
+        w.pp = mx - mn;
+        const double peak = std::max(std::fabs(mx), std::fabs(mn));
+        w.crest = w.rms > 0 ? peak / w.rms : kNaN;
+        w.rms_dbfs = w.rms > 0 ? 20.0 * std::log10(w.rms * std::sqrt(2.0)) : kNaN;
+        w.freq_hz = meas_crossing_frequency(y.data(), frames, fs, hint);
+    }
+    return out;
+}
+
+// Measurements of one channel's power spectrum p (bins 0 .. nfft/2) in the band f_lo .. f_hi (limited to fs/2):
+//
+// - the fundamental: the largest line in the band, its frequency (power-weighted centre of its main lobe) and its
+//   level in dBFS;
+// - harmonics 2 .. harmonics + 1 that lie in the band, each as the power in a main lobe around n f1, in dB relative to
+//   the fundamental (dBc);
+// - THD = sqrt(sum of harmonic powers / P1), in % and dB;
+// - THD+N = sqrt((band power - P1) / P1), in % and dB, and SINAD = -THD+N in dB;
+// - SNR = P1 / noise power, the noise being the mean power of the band's bins outside the fundamental's and the
+//   harmonics' lobes and a guard of one more lobe half width on each side, times the band's bins (the window's leakage
+//   just outside a strong line is not noise; the flat-top window's far sidelobes can still lie above a low noise
+//   floor, so the 7-term Blackman-Harris window suits noise, SNR and THD+N next to a strong tone);
+// - ENOB = (SINAD_FS - 1.76) / 6.02, with SINAD_FS the ratio of a full-scale sine's power (0.5) to the band power
+//   outside the fundamental: the effective resolution referred to full scale (equal to the usual ENOB for a full-scale
+//   tone);
+// - the noise as an rms level in the band (dBFS) and as a mean one-sided density (dB relative to FS^2/Hz);
+// - the same noise A-weighted (every bin's power times the A-weighting's power gain), and the SNR against it with the
+//   fundamental weighted too;
+// - the dynamic range of AES17, measured with a tone at -60 dBFS: 10 log10(0.5 / (band power - P1)), which is THD+N
+//   in dB plus 60 dB referred to full scale, unweighted and A-weighted; None unless the fundamental lies within 1 dB of
+//   -60 dBFS;
+// - the intermodulation of the two largest tones (meas_intermod), None with a single tone.
+//
+// Invalid if the band holds too few bins.
+MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
+                           double f_lo, double f_hi, int harmonics) {
+    MeasSpectrum out{};
+    out.valid = false;
+    out.has_crosstalk = false;
+    double df;
+    int64_t k_lo, k_hi;
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    const int h = lobe;
+    const int64_t np = static_cast<int64_t>(n_bins);
+    if (k_hi - k_lo < 2 * h + 2) return out;
+    const int64_t nb = k_hi - k_lo + 1;
+    const int64_t k1 = k_lo + argmax(p + k_lo, nb);
+    std::vector<char> used(n_bins, 0), guarded(n_bins, 0);  // guarded: lobes and guards, left out of the noise
+    auto mark = [&](std::vector<char>* v, int64_t a, int64_t b) {
+        for (int64_t i = std::max<int64_t>(0, a); i < std::min(b, np); ++i) (*v)[i] = 1;
+    };
+    mark(&guarded, k1 - 2 * h, k1 + 2 * h + 1);
+    int64_t a = std::max<int64_t>(0, k1 - h), b = std::min<int64_t>(np, k1 + h + 1);
+    double s1 = 0.0, m1 = 0.0;
+    for (int64_t i = a; i < b; ++i) {
+        s1 += p[i];
+        m1 += static_cast<double>(i) * p[i];
+    }
+    if (s1 <= 0) return out;
+    const double p1 = s1 / enbw_bins;
+    const double f1 = m1 / s1 * df;
+    mark(&used, a, b);
+    double p_h = 0.0;
+    for (int n = 2; n < harmonics + 2; ++n) {
+        const double fn = n * f1;
+        if (fn > std::min(f_hi, fs / 2)) break;
+        const int64_t k = static_cast<int64_t>(round_half_even(fn / df));
+        a = std::max<int64_t>(k_lo, k - h);
+        b = std::min<int64_t>(k_hi + 1, k + h + 1);
+        if (a >= b) continue;  // outside the band
+        bool overlap = false;  // its lobe overlaps one already counted
+        for (int64_t i = a; i < b; ++i) overlap = overlap || used[i];
+        if (overlap) continue;
+        const double pn = sum_range(p, a, b) / enbw_bins;
+        mark(&used, a, b);
+        mark(&guarded, k - 2 * h, k + 2 * h + 1);
+        p_h += pn;
+        out.harmonics.push_back({n, fn, db10(pn / p1)});
+    }
+    const double p_band = sum_range(p, k_lo, k_hi + 1) / enbw_bins;
+    double free_sum = 0.0;
+    int64_t n_free = 0;
+    for (int64_t i = k_lo; i <= k_hi; ++i)
+        if (!guarded[i]) {
+            free_sum += p[i];
+            ++n_free;
+        }
+    const double p_noise = n_free ? free_sum / enbw_bins * (static_cast<double>(nb) / static_cast<double>(n_free)) : 0.0;
+    const double p_rest = p_band - p1;  // harmonics and noise outside the fundamental's lobe
+    const double bw = static_cast<double>(nb) * df;
+    const double sinad_fs = p_rest > 0 ? db10(0.5 / p_rest) : kNaN;
+    // A-weighted: every bin's power times the weighting's power gain at its frequency.
+    double band_a = 0.0, lobe_a = 0.0, free_a = 0.0, wa_band = 0.0, w_free = 0.0;
+    for (int64_t i = k_lo; i <= k_hi; ++i) {
+        const double wa = a_weighting_power(static_cast<double>(i) * df);
+        band_a += p[i] * wa;
+        wa_band += wa;
+        if (!guarded[i]) {
+            free_a += p[i] * wa;
+            w_free += wa;
+        }
+    }
+    for (int64_t i = std::max<int64_t>(0, k1 - h); i < std::min<int64_t>(np, k1 + h + 1); ++i)
+        lobe_a += p[i] * a_weighting_power(static_cast<double>(i) * df);
+    const double p_rest_a = (band_a - lobe_a) / enbw_bins;
+    // The lobes and guards left out of the noise lie where the weighting is high (1 to 10 kHz for a 1 kHz tone), so
+    // the weighted noise is scaled up by the weighting's share of the band, not by the count of bins: exact for a white
+    // floor, where scaling by the count read 0.12 dB low.
+    const double p_noise_a = w_free > 0 ? free_a / enbw_bins * (wa_band / w_free) : 0.0;
+    const double level = db10(2.0 * p1);
+    const bool near_60 = !std::isnan(level) && level >= -61.0 && level <= -59.0;  // AES17: a tone at -60 dBFS
+    out.valid = true;
+    out.f1_hz = f1;
+    out.level_dbfs = level;
+    out.thd_pct = 100.0 * std::sqrt(p_h / p1);
+    out.thd_db = db10(p_h / p1);
+    out.thdn_pct = p_rest > 0 ? 100.0 * std::sqrt(p_rest / p1) : kNaN;
+    out.thdn_db = p_rest > 0 ? db10(p_rest / p1) : kNaN;
+    out.sinad_db = p_rest > 0 ? db10(p1 / p_rest) : kNaN;
+    out.snr_db = p_noise > 0 ? db10(p1 / p_noise) : kNaN;
+    out.enob = !std::isnan(sinad_fs) ? (sinad_fs - 1.76) / 6.02 : kNaN;
+    out.noise_dbfs = p_noise > 0 ? db10(2.0 * p_noise) : kNaN;
+    out.noise_density_db = p_noise > 0 ? db10(p_noise / bw) : kNaN;
+    out.noise_a_dbfs = p_noise_a > 0 ? db10(2.0 * p_noise_a) : kNaN;
+    out.snr_a_db = p_noise_a > 0 ? db10(p1 * a_weighting_power(f1) / p_noise_a) : kNaN;
+    out.dynamic_range_db = near_60 ? sinad_fs : kNaN;
+    out.dynamic_range_a_db = near_60 && p_rest_a > 0 ? db10(0.5 / p_rest_a) : kNaN;
+    out.intermod = meas_intermod(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
+    out.multitone = meas_multitone_tdn(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
+    out.band_lo_hz = static_cast<double>(k_lo) * df;
+    out.band_hi_hz = static_cast<double>(k_hi) * df;
+    return out;
+}
+
+// ---- JSON ---------------------------------------------------------------------------------------------------------------
+
+yyjson_mut_val* meas_intermod_json(yyjson_mut_doc* d, const MeasIntermod* m) {
+    if (!m->valid) return yyjson_mut_null(d);
+    static const char* const kMethods[3] = {"modulation", "difference", "power"};
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_num_or_null(d, o, "f_low_hz", m->f_low_hz);
+    jset_num_or_null(d, o, "f_high_hz", m->f_high_hz);
+    jset_num_or_null(d, o, "level_low_dbfs", m->level_low_dbfs);
+    jset_num_or_null(d, o, "level_high_dbfs", m->level_high_dbfs);
+    yyjson_mut_val* a = yyjson_mut_arr(d);
+    for (const MeasProduct& pr : m->products) {
+        yyjson_mut_val* q = yyjson_mut_obj(d);
+        jset_num(d, q, "freq_hz", pr.freq_hz);
+        jset_int(d, q, "order", pr.order);
+        jset_num_or_null(d, q, "dbc", pr.dbc);
+        yyjson_mut_arr_append(a, q);
+    }
+    jset_val(d, o, "products", a);
+    jset_str(d, o, "method", kMethods[m->method]);
+    jset_num_or_null(d, o, "d2_pct", m->d2_pct);
+    jset_num_or_null(d, o, "d3_pct", m->d3_pct);
+    jset_num_or_null(d, o, "imd_pct", m->imd_pct);
+    jset_num_or_null(d, o, "imd_db", m->imd_db);
+    return o;
+}
+
+yyjson_mut_val* meas_multitone_json(yyjson_mut_doc* d, const MeasMultitone* m) {
+    if (!m->valid) return yyjson_mut_null(d);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_int(d, o, "tones", m->tones);
+    jset_num_or_null(d, o, "total_dbfs", m->total_dbfs);
+    jset_num_or_null(d, o, "tdn_pct", m->tdn_pct);
+    jset_num_or_null(d, o, "tdn_db", m->tdn_db);
+    return o;
+}
+
+yyjson_mut_val* meas_crosstalk_json(yyjson_mut_doc* d, const MeasCrosstalk* m) {
+    if (!m->valid) return yyjson_mut_null(d);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_int(d, o, "from_channel", m->from_channel);
+    jset_num_or_null(d, o, "freq_hz", m->freq_hz);
+    jset_num_or_null(d, o, "db", m->db);
+    return o;
+}
+
+yyjson_mut_val* meas_spectrum_json(yyjson_mut_doc* d, const MeasSpectrum* m) {
+    if (!m->valid) return yyjson_mut_null(d);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_num_or_null(d, o, "f1_hz", m->f1_hz);
+    jset_num_or_null(d, o, "level_dbfs", m->level_dbfs);
+    yyjson_mut_val* hs = yyjson_mut_arr(d);
+    for (const MeasHarmonic& h : m->harmonics) {
+        yyjson_mut_val* q = yyjson_mut_obj(d);
+        jset_int(d, q, "n", h.n);
+        jset_num(d, q, "freq_hz", h.freq_hz);
+        jset_num_or_null(d, q, "dbc", h.dbc);
+        yyjson_mut_arr_append(hs, q);
+    }
+    jset_val(d, o, "harmonics", hs);
+    jset_num_or_null(d, o, "thd_pct", m->thd_pct);
+    jset_num_or_null(d, o, "thd_db", m->thd_db);
+    jset_num_or_null(d, o, "thdn_pct", m->thdn_pct);
+    jset_num_or_null(d, o, "thdn_db", m->thdn_db);
+    jset_num_or_null(d, o, "sinad_db", m->sinad_db);
+    jset_num_or_null(d, o, "snr_db", m->snr_db);
+    jset_num_or_null(d, o, "enob", m->enob);
+    jset_num_or_null(d, o, "noise_dbfs", m->noise_dbfs);
+    jset_num_or_null(d, o, "noise_density_db", m->noise_density_db);
+    jset_num_or_null(d, o, "noise_a_dbfs", m->noise_a_dbfs);
+    jset_num_or_null(d, o, "snr_a_db", m->snr_a_db);
+    jset_num_or_null(d, o, "dynamic_range_db", m->dynamic_range_db);
+    jset_num_or_null(d, o, "dynamic_range_a_db", m->dynamic_range_a_db);
+    jset_val(d, o, "intermod", meas_intermod_json(d, &m->intermod));
+    jset_val(d, o, "multitone", meas_multitone_json(d, &m->multitone));
+    yyjson_mut_val* band = yyjson_mut_arr(d);
+    yyjson_mut_arr_append(band, yyjson_mut_real(d, m->band_lo_hz));
+    yyjson_mut_arr_append(band, yyjson_mut_real(d, m->band_hi_hz));
+    jset_val(d, o, "band_hz", band);
+    if (m->has_crosstalk) jset_val(d, o, "crosstalk", meas_crosstalk_json(d, &m->crosstalk));
+    return o;
+}
+
+yyjson_mut_val* meas_waveform_json(yyjson_mut_doc* d, const MeasWaveform* m) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_num_or_null(d, o, "mean", m->mean);
+    jset_num_or_null(d, o, "rms", m->rms);
+    jset_num_or_null(d, o, "ac_rms", m->ac_rms);
+    jset_num_or_null(d, o, "max", m->max);
+    jset_num_or_null(d, o, "min", m->min);
+    jset_num_or_null(d, o, "pp", m->pp);
+    jset_num_or_null(d, o, "crest", m->crest);
+    jset_num_or_null(d, o, "rms_dbfs", m->rms_dbfs);
+    jset_num_or_null(d, o, "freq_hz", m->freq_hz);
+    return o;
+}

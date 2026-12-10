@@ -1,0 +1,110 @@
+// Basic measurements of a waveform and of a spectrum (notes/framework/interfaces.md, Section 15): a port of
+// frontend/scm_client/measure.py.
+//
+// Waveform measurements work on the raw frames of a trace (full scale = 1). Spectrum measurements work on the one-sided
+// power spectrum P_k of one channel in FS^2 per bin (a sine of peak amplitude A centred on a bin reads A^2/2), with the
+// window's equivalent noise bandwidth B in bins: the power of a tone is the sum of P_k over its main lobe divided by B,
+// and the power of noise in a band is the sum of P_k over the band divided by B. Levels in dBFS refer to a full-scale
+// sine, so a power P reads 10 log10(2 P) and an rms value s reads 20 log10(s sqrt(2)) (AES17).
+//
+// Python's None is NaN in the numbers here and `valid == false` for a whole result; the *_json functions write them
+// as the Python gateway does (None as null).
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "json.h"
+
+// Main-lobe half width in bins of the windows, by the engine's window code (a K-term cosine sum has its first zero at
+// K bins): rectangular, Hann, Blackman-Harris (4 terms), flat top (5 terms), Blackman-Harris (7 terms); `def` for any
+// other code (measure.py, LOBE_BY_CODE).
+int meas_lobe_by_code(int code, int def);
+
+// Power gain of the A-weighting at f (Hz), 1 at 1 kHz: the analytic expression of IEC 61672-1, Annex E, with the pole
+// frequencies as commonly published (20.598997, 107.65265, 737.86223 and 12194.217 Hz). The standard's own table is
+// the check still to make (notes/framework/framework_plan.md, Section 21).
+double a_weighting_power(double f);
+
+struct MeasProduct {
+    double freq_hz;
+    int order;
+    double dbc;  // NaN: the product was left out (its lobe leaves the band or overlaps a tone's lobe)
+};
+
+enum MeasImdMethod { IMD_MODULATION = 0, IMD_DIFFERENCE = 1, IMD_POWER = 2 };
+
+struct MeasIntermod {
+    bool valid;
+    double f_low_hz, f_high_hz, level_low_dbfs, level_high_dbfs;
+    std::vector<MeasProduct> products;
+    int method;  // MeasImdMethod
+    double d2_pct, d3_pct, imd_pct, imd_db;
+};
+
+struct MeasMultitone {
+    bool valid;
+    int tones;
+    double total_dbfs, tdn_pct, tdn_db;
+};
+
+struct MeasCrosstalk {
+    bool valid;
+    int from_channel;
+    double freq_hz, db;
+};
+
+struct MeasHarmonic {
+    int n;
+    double freq_hz, dbc;
+};
+
+struct MeasSpectrum {
+    bool valid;
+    double f1_hz, level_dbfs;
+    std::vector<MeasHarmonic> harmonics;
+    double thd_pct, thd_db, thdn_pct, thdn_db, sinad_db, snr_db, enob, noise_dbfs, noise_density_db, noise_a_dbfs,
+        snr_a_db, dynamic_range_db, dynamic_range_a_db;
+    MeasIntermod intermod;
+    MeasMultitone multitone;
+    double band_lo_hz, band_hi_hz;
+    bool has_crosstalk;  // the gateway's readout adds the crosstalk to a channel's measurements
+    MeasCrosstalk crosstalk;
+};
+
+struct MeasWaveform {
+    double mean, rms, ac_rms, max, min, pp, crest, rms_dbfs, freq_hz;
+};
+
+// Intermodulation of the two largest tones in the band, or invalid when no second tone lies within `within_db` of the
+// largest (a harmonic of the largest, 2 to 5 times its frequency, does not count as a second tone). See measure.cpp.
+MeasIntermod meas_intermod(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
+                           double f_lo = 20.0, double f_hi = 20000.0, double within_db = 20.0);
+// Total distortion + noise (TD+N) of a multitone signal in the band, or invalid with fewer than min_tones strong tones.
+MeasMultitone meas_multitone_tdn(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
+                                 double f_lo = 20.0, double f_hi = 20000.0, double within_db = 12.0, int min_tones = 3,
+                                 int max_tones = 64);
+// Inter-channel crosstalk from the loudest driven channel to each quieter channel at the driven tone's frequency: one
+// entry per channel of p (channels x n_bins).
+std::vector<MeasCrosstalk> meas_crosstalk(const double* p, uint32_t channels, uint32_t n_bins, double fs, double nfft,
+                                          double enbw_bins, int lobe, double f_lo = 20.0, double f_hi = 20000.0,
+                                          double min_separation_db = 20.0);
+// Frequency of the largest line of y (NaN if none), from a Hann-windowed FFT zero-padded four times.
+double meas_peak_frequency(const double* y, uint64_t n, double fs);
+// Frequency of a line of the trace from its rising crossings after the components slower than it are removed (NaN:
+// none); f_hint NaN for none.
+double meas_crossing_frequency(const double* y, uint64_t n, double fs, double f_hint);
+// Per channel of x (frames x channels, float32 as the stream holds them): mean, rms, ac_rms, max, min, pp, crest,
+// rms_dbfs, freq_hz. hints (one per channel, NaN for none, may be shorter or null) as in measure.waveform.
+std::vector<MeasWaveform> meas_waveform(const float* x, uint64_t frames, uint32_t channels, double fs,
+                                        const double* hints, uint32_t n_hints);
+// The measurements of one channel's power spectrum p (bins 0 .. nfft/2) in the band f_lo .. f_hi (limited to fs/2).
+MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe,
+                           double f_lo = 20.0, double f_hi = 20000.0, int harmonics = 9);
+
+// The results as JSON values in d, as measure.py's dictionaries (None as null; an invalid result is null).
+yyjson_mut_val* meas_intermod_json(yyjson_mut_doc* d, const MeasIntermod* m);
+yyjson_mut_val* meas_multitone_json(yyjson_mut_doc* d, const MeasMultitone* m);
+yyjson_mut_val* meas_crosstalk_json(yyjson_mut_doc* d, const MeasCrosstalk* m);
+yyjson_mut_val* meas_spectrum_json(yyjson_mut_doc* d, const MeasSpectrum* m);
+yyjson_mut_val* meas_waveform_json(yyjson_mut_doc* d, const MeasWaveform* m);

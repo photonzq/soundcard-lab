@@ -1,0 +1,294 @@
+// Scope, spectrum and spectrogram computed from the frames a StreamReader returns: a port of
+// frontend/scm_client/processing.py with a plain C-style interface (structures and free functions).
+//
+// The spectrum follows the conventions of engine/src/spectrum.h, which are those of scipy.signal.welch: periodic
+// windows, the mean of each segment removed, segments of nfft samples advanced by the hop, and the one-sided power
+// spectrum, in which a sine of amplitude A centred on a bin reads A^2 / 2 (full scale = sample value 1). It is shown in
+// dB relative to full scale with a full-scale sine at 0 dBFS (AES17), that is 10 log10(P / 0.5).
+//
+// The main page uses the Spectrogram (the engine computes the scope and the spectrum); the Generator page's output
+// preview uses the Scope and the Spectrum. Where the Python code takes None for "leave as it is", the configure
+// functions take NaN for a number and -1 for a code.
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "block_log.h"  // DataPiece: a continuous piece of the frames a reader returned
+
+struct FftRealD;
+
+// ---- windows and helpers ------------------------------------------------------------------------------------------------
+
+// The windows by the engine's window code (spectrum.h, WindowKind): rect, hann, blackmanharris (4 terms), flattop,
+// blackmanharris7 (7 terms, H.-H. Albrecht, ICASSP 2001); cosine-sum coefficients as in scipy.signal.windows and
+// engine/src/spectrum.cpp.
+constexpr int kProcWindows = 5;
+extern const char* const kWindowNames[kProcWindows];
+// Main-lobe half width in bins (a K-term cosine sum has its first zero at K bins): processing.py, LOBE_HALF_WIDTH.
+extern const int kLobeHalfWidth[kProcWindows];
+int window_code(const char* name);  // the code of a window's name, -1 if it is none of WINDOWS
+int window_terms(int kind);
+const double* window_coefs(int kind);
+// Equivalent noise bandwidth of a periodic cosine-sum window, in bins.
+double window_enbw_bins(int kind);
+// Periodic ("DFT-even") cosine-sum window of n samples.
+void window_values(int kind, uint32_t n, std::vector<double>* out);
+
+// The averaging modes, lengths and cross-spectrum forms by their codes (AVERAGE_MODES, LENGTHS, CROSS_KINDS; the
+// modes' and forms' codes are the engine's AverageMode and CrossForm, spectrum.h).
+extern const char* const kAverageModes[4];  // linear, exponential, peak, none
+extern const char* const kLengths[3];       // unbounded, count, seconds
+extern const char* const kCrossKinds[3];    // off, magnitude, real
+int name_index(const char* const* names, int n, const char* s);  // -1 if s is null or not among them
+
+// Frames between segment starts: round(nfft (1 - overlap)), at least 1 (welch_hop_from_overlap).
+int64_t hop_from_overlap(int64_t nfft, double overlap);
+// Segments whose data lie within `seconds` of continuous data: max(1, floor((T fs - nfft) / hop) + 1).
+int64_t segments_for_seconds(double seconds, double rate, int64_t nfft, int64_t hop);
+// Snap a requested tone frequency to the nearest interior FFT bin k fs / nfft (1 <= k <= nfft / 2 - 1); *bin is -1
+// (Python's None) when fs, nfft or the frequency do not allow it, and the frequency is returned as it is.
+double snap_to_fft_bin(double freq_hz, double fs, int64_t nfft, int64_t* bin);
+
+// Python's round() and numpy.round: to the nearest integer, halves to even.
+double round_half_even(double x);
+
+// ---- the scope ----------------------------------------------------------------------------------------------------------
+
+// The newest frames of one stream, continuous, for the scope; cleared at a break. `epoch` counts the clearings, so
+// that a user of the history notices that the data no longer follow on.
+struct ScopeHistory {
+    uint32_t channels;
+    uint64_t cap;            // frames buf holds
+    std::vector<float> buf;  // cap x channels
+    uint64_t n;              // valid frames at the end of buf
+    uint64_t end_index;      // engine index one past the newest frame
+    uint64_t epoch;
+};
+
+void history_init(ScopeHistory* h, uint32_t channels, uint64_t frames);
+void history_clear(ScopeHistory* h);
+void history_add(ScopeHistory* h, uint64_t first_index, const float* data, uint64_t frames, bool after_break);
+// The newest min(frames, n) frames (frames x channels); *got is how many.
+const float* history_newest(const ScopeHistory* h, uint64_t frames, uint64_t* got);
+
+// Minimum-maximum pairs of y (n values x ch channels) over `pixels` columns: out is ch x (2 pixels).
+void minmax(const float* y, uint64_t n, uint32_t ch, uint32_t pixels, std::vector<float>* out);
+
+enum ScopeMode { SCOPE_AUTO = 0, SCOPE_NORMAL = 1, SCOPE_FREE = 2 };
+enum ScopeSlope { SCOPE_RISING = 0, SCOPE_FALLING = 1 };
+enum ScopeRun { SCOPE_RUNNING = 0, SCOPE_ARMED = 1, SCOPE_STOPPED = 2 };
+extern const char* const kScopeModes[3];   // auto, normal, free
+extern const char* const kScopeSlopes[2];  // rising, falling
+extern const char* const kScopeRuns[3];    // running, armed, stopped
+
+// A trace: x0 (s, the first value's time from the trigger), dx, the values channels x points, and whether they are
+// minimum-maximum pairs.
+struct RefScopeTrace {
+    double x0, dx;
+    uint32_t channels, points;
+    bool minmax;
+    std::vector<float> values;
+};
+
+struct ScopeAccepted {
+    int64_t k;  // index of the frame after the crossing
+    double c;   // crossing time in frames
+};
+
+// Triggered scope.
+//
+// Modes: auto (trigger, else free-running after a third of a second), normal (trigger only, the last trace stays),
+// free (no trigger, newest data). The trigger is a crossing of `level` on `channel` with the chosen slope, located
+// between samples by linear interpolation and placed at `position` (fraction of the span before the trigger).
+// Holdoff: after an accepted trigger, crossings within `holdoff` seconds are ignored, as in an oscilloscope; the
+// triggers are accepted in time order over all the data, and the newest accepted trigger with a full span of data
+// around it is shown. Run states: running, armed (single: waiting for the first trigger after the arming), stopped
+// (the last trace stays).
+struct Scope {
+    double rate;
+    uint32_t channels;
+    double span;  // s
+    int mode;     // ScopeMode
+    double level;
+    int channel;
+    int slope;  // ScopeSlope
+    double position;
+    double holdoff;  // s
+    int run_state;   // ScopeRun
+    ScopeHistory history;
+    bool has_last;
+    RefScopeTrace last;
+    uint64_t last_id;           // counts the traces made (Python compares the trace objects themselves)
+    std::vector<float> last_raw;  // the raw frames of the trace (frames x channels), for the waveform measurements
+    bool has_last_raw;
+    int64_t last_first_index;  // -1: none
+    uint64_t last_seq;
+    int untriggered;  // updates without a trigger in auto mode
+    bool triggered;
+    // the chain of accepted triggers
+    uint64_t epoch;
+    bool has_scanned;
+    int64_t scanned_to;  // engine index up to which crossings were examined
+    std::vector<ScopeAccepted> accepted;  // oldest first
+    bool has_arm;
+    int64_t arm_index;
+};
+
+void scope_init(Scope* s, double rate, uint32_t channels);
+// The settings; NaN leaves a number as it is, -1 a mode or a slope.
+void scope_configure(Scope* s, double span, int mode, double level, double channel, int slope, double position,
+                     double holdoff);
+void scope_run(Scope* s);
+void scope_stop(Scope* s);
+void scope_single(Scope* s);
+void scope_feed(Scope* s, uint64_t first_index, const float* data, const DataPiece* pieces, uint32_t n_pieces);
+// The trace to show, or the previous one if there is nothing new (null before the first). `pixels` columns.
+const RefScopeTrace* scope_trace(Scope* s, uint32_t pixels);
+// Forget the last trace (new settings: the next trace follows them).
+void scope_forget_last(Scope* s);
+
+// ---- the spectrogram ----------------------------------------------------------------------------------------------------
+
+// Rows of the short-time power spectrum of one channel, in dBFS, for the spectrogram: one windowed FFT segment of
+// nfft samples every hop = nfft (1 - overlap) samples, with the conventions of Spectrum. When segments come faster
+// than kSgramMaxRowsPerS, consecutive segments are averaged (power) into one row. At a break the partial segment and
+// the partial average are dropped, and the next row is flagged as following a break.
+constexpr int kSgramMaxRowsPerS = 100;
+constexpr int kSgramPendingMax = 2000;
+extern const double kSgramOverlaps[4];  // 0, 0.5, 0.75, 0.875
+
+struct Spectrogram {
+    double rate;
+    uint32_t channels;
+    uint64_t version;
+    uint32_t nfft;
+    int window_kind;
+    double overlap;
+    uint32_t channel;
+    std::vector<double> w;
+    double sum_w;
+    uint32_t hop;
+    uint32_t average;
+    std::vector<double> seg;
+    uint32_t fill;
+    bool has_next;
+    uint64_t next_index;
+    std::vector<double> acc;
+    uint32_t acc_n;
+    bool after_break;
+    std::vector<float> rows;  // pending rows, bins values each
+    std::vector<uint8_t> flags;
+    std::vector<double> times;
+    FftRealD* plan;
+    std::vector<double> x, X, work;
+};
+
+void spectrogram_init(Spectrogram* g, double rate, uint32_t channels);
+void spectrogram_free(Spectrogram* g);
+// NaN leaves nfft, overlap or channel as they are, a null or unknown window name the window.
+void spectrogram_configure(Spectrogram* g, double nfft, const char* window, double overlap, double channel);
+double spectrogram_row_interval(const Spectrogram* g);  // s between rows
+uint32_t spectrogram_bins(const Spectrogram* g);
+void spectrogram_feed(Spectrogram* g, uint64_t first_index, const float* data, const DataPiece* pieces,
+                      uint32_t n_pieces);
+// The rows made since the last call (rows x bins float32), their flags (1: after a break) and the time of the first
+// row in s; false if there are none.
+bool spectrogram_take(Spectrogram* g, std::vector<float>* rows, std::vector<uint8_t>* flags, double* t0);
+
+// ---- the spectrum -------------------------------------------------------------------------------------------------------
+
+// Averaged spectrum of every channel and, if asked, the averaged cross-spectrum of a pair of channels.
+//
+// Segments of nfft samples advance by the hop, round(nfft (1 - overlap)); at a break the partial segment is dropped and
+// the average goes on. The averaging follows engine/src/spectrum.cpp (process_segment, welch_feed) step for step:
+//
+// - linear: the mean of the segments since the last clear; with a length N > 0 it stops at N segments (complete) and
+//   later segments are formed but not added;
+// - exponential: the mean up to N segments, then each new segment weighted by 1/N (time constant N segments);
+// - peak: the largest value of each bin;
+// - none: the latest segment.
+//
+// The length is unbounded (linear only: the average runs until it is stopped), a number of segments, or a duration
+// converted to segments with segments_for_seconds. `hold` stops adding segments without clearing.
+//
+// The cross-spectrum of channels a and b is G_ab = conj(X_a) X_b, averaged as a complex number with the same weights
+// (peak hold averages it linearly, as engine/src/xspectrum.cpp does), in the one-sided power scaling of the spectrum:
+// the same sine of amplitude A on both channels reads A^2 / 2. Noise that the two channels do not share averages out
+// of it as 1 / sqrt(N) in magnitude, while what they share stays (E. Rubiola, F. Vernotte, "The cross-spectrum
+// experimental method", arXiv:1003.0113, Section 3). It is shown as |G_ab| or as max(Re G_ab, 0+), the real part of
+// the average with negative values replaced by the smallest positive number (Section 6.6).
+enum SpecMode { SPEC_LINEAR = 0, SPEC_EXPONENTIAL = 1, SPEC_PEAK = 2, SPEC_NONE = 3 };
+enum SpecLength { LEN_UNBOUNDED = 0, LEN_COUNT = 1, LEN_SECONDS = 2 };
+enum SpecCross { XS_OFF = 0, XS_MAGNITUDE = 1, XS_REAL = 2 };
+
+struct Spectrum {
+    double rate;
+    uint32_t channels;
+    uint32_t nfft;
+    int window_kind;
+    double overlap;
+    int mode;       // SpecMode
+    int length_by;  // SpecLength
+    int64_t count;
+    double seconds;
+    int cross;  // SpecCross
+    int pair[2];
+    bool hold;
+    uint64_t version;
+    std::vector<double> w;
+    double sum_w, enbw_bins;
+    int64_t hop;
+    std::vector<double> seg;  // nfft x channels; made at the first frames, so that a spectrum only configured costs
+                              // no more than its window
+    uint32_t fill;
+    bool has_next;
+    uint64_t next_index;
+    std::vector<double> scale;  // per bin: 2 / sum_w^2, DC and Nyquist 1 / sum_w^2
+    bool has_acc;
+    std::vector<double> acc;  // channels x bins, not yet scaled (as the engine's accumulator)
+    bool has_accx;
+    std::vector<double> accx;  // bins complex (re, im)
+    int64_t segments;
+    int64_t total;  // segments added since the last clear (as segments, but counting on in "none")
+    FftRealD* plan;
+    std::vector<double> x, X, work;  // X: channels x bins complex of the latest segment
+};
+
+void spectrum_init(Spectrum* s, double rate, uint32_t channels);
+void spectrum_free(Spectrum* s);
+// NaN leaves a number as it is, -1 a code; pair is used when has_pair (a and b as numbers).
+void spectrum_configure(Spectrum* s, double nfft, int window_kind, int mode, int length_by, double count,
+                        double seconds, int cross, bool has_pair, double pair_a, double pair_b, double overlap);
+void spectrum_clear(Spectrum* s);  // drop the average (the partial segment is kept, as the data still follow on)
+int64_t spectrum_target(const Spectrum* s);  // N, the engine's average_count: 0 for an unbounded linear average
+bool spectrum_complete(const Spectrum* s);
+double spectrum_equivalent_segments(const Spectrum* s);  // including the exponential average's startup
+double spectrum_data_seconds(const Spectrum* s);  // the continuous data the averaged segments span
+void spectrum_feed(Spectrum* s, uint64_t first_index, const float* data, const DataPiece* pieces, uint32_t n_pieces);
+// One exact nfft-frame block (frames x channels) aligned to a scope trigger, as a single segment.
+bool spectrum_feed_triggered(Spectrum* s, const float* frames, uint64_t n);
+// One-sided power spectrum of every channel, channels x bins (FS^2); false before the first segment.
+bool spectrum_power(const Spectrum* s, std::vector<double>* p);
+// Averaged cross-spectrum G_ab of the pair, bins complex (re, im), FS^2; false if there is none.
+bool spectrum_cross_power(const Spectrum* s, std::vector<double>* g);
+// dBFS of every channel and, as a last row, the cross-spectrum if it is on: rows x bins float32; *rows and *cross
+// say how many rows and whether the last is the cross-spectrum. False before the first segment.
+bool spectrum_dbfs(const Spectrum* s, std::vector<float>* db, uint32_t* rows, bool* cross);
+// Largest tone of a channel of p (channels x bins, from spectrum_power) above skip_hz: frequency (power-weighted
+// centre of its main lobe) and level in dBFS (the power in the main lobe over the window's equivalent noise bandwidth
+// in bins, so that the level does not depend on where the tone falls between bins). False if there is none.
+bool spectrum_peak(const Spectrum* s, const std::vector<double>& p, uint32_t channel, double skip_hz, double* freq_hz,
+                   double* level_dbfs);
+
+// Integrate one-sided FFT bin powers p (bins 0 .. nfft/2, sine-scaled FS^2) into IEC 61260-1 base-10
+// fractional-octave bands (1, 3, 6, 12 or 24 bands per octave): fc, f_lo, f_hi and level_dbfs for all bands whose
+// centre >= max(f_min, df) and upper edge <= f_max (NaN: fs / 2). Fractional bin overlap at each band edge conserves
+// total power across adjacent bands, so a full-scale sine reads 0 dBFS in its band, white noise rises at
+// +3.01 dB/octave, and pink noise is flat.
+void fractional_octave_bands(const double* p, uint32_t n_bins, double fs, int64_t nfft, double enbw_bins,
+                             int bands_per_octave, double f_min, double f_max, std::vector<double>* fc,
+                             std::vector<double>* f_lo, std::vector<double>* f_hi, std::vector<double>* level_dbfs);
+
+// A real FFT plan of n points, double precision, shared by length (made once, kept until the program ends).
+FftRealD* fft_plan_d(uint32_t n);
