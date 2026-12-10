@@ -7,7 +7,7 @@ quantities).
       against the generator's level (for the twin tone, the peak of the two tones together). Each level is measured on
       0.5 s at 48 kHz by the program's own functions: levelsweep.measure_point for the single tone and
       measure.intermod for the twin tone, both on the 7-term Blackman-Harris spectrum of levelsweep.power_spectrum.
-  framework_levels_gateway: the gateway steps the level and measures each block (proposed).
+  framework_levels_gateway: the gateway steps the level, waits a set settling time and measures each block (chosen).
   framework_levels_schedule: the engine plays a schedule of levels, the gateway measures each block as it arrives
       (open).
   framework_levels_lockin: the lock-in's demodulators read the fundamental and harmonics at each level (limited).
@@ -161,10 +161,10 @@ GRID = dict(cell_w=1.08, cell_h=0.86, gap_x=0.30, gap_y=0.46, legend_rows=2, leg
 
 
 def gateway():
-    d = Diagram(cols=6, rows=2, verdict="Proposed: the gateway steps the level, finds each block by the offset, "
-                                         "and measures it", verdict_kind="good", **GRID)
+    d = Diagram(cols=6, rows=2, verdict="Chosen: the gateway steps the level, waits a set settling time, "
+                                         "and measures each block", verdict_kind="good", **GRID)
     d.block("page", 0, 0, "Level sweep", ["quantities, axis,", "stop rules"], role="ui")
-    d.block("gw", 1, 0, "Gateway", ["one level at a", "time; the block", "by the offset"], role="new")
+    d.block("gw", 1, 0, "Gateway", ["one level at a", "time; a set", "settling time"], role="new")
     d.block("gen", 2, 0, "Generator", ["tone or", "twin tone"], role="native")
     d.block("dut", 3, 0, "Device", ["under test"], role="hw")
     d.block("ring", 4, 0, "Input ring", ["raw or", "filtered"], role="native")

@@ -5052,7 +5052,7 @@ figures read off its curves: the level at a given THD+N, the compression point, 
 dynamic range. This section states what the
 present sweep lacks (Section 33.1), works out what the wider sweeps measure from one model of a device (Section 33.2),
 the axes they can be drawn against (Section 33.3), four designs and the time each takes (Section 33.4), the readings
-and the rules that end a sweep (Section 33.5), and the decisions left to the user (Section 33.6). The figures and the
+and the rules that end a sweep (Section 33.5), and the decisions (Section 33.6). The figures and the
 numbers come from `scripts_archive/fig_level_sweeps.py`.
 
 ### 33.1 What the present sweep measures, and what it lacks
@@ -5186,12 +5186,13 @@ the generator's level, so a level at which the device has folded back is kept in
 
 ### 33.4 Four designs, and the time a sweep takes
 
-The proposed design (Figure 76) widens the present sweep in the gateway. The gateway still steps the level and
+The chosen design (Figure 76) widens the present sweep in the gateway. The gateway still steps the level and
 measures each block with `measure.spectrum`, and with `measure.intermod` for two tones. It plays the two tones as a
 multitone source locked to the FFT's bins, so that the products fall on bins and the digital floor stays low (Section
-21). It finds each level's block from the output index at which the change begins plus the measured offset $\Delta$
-between output and input (Eq. 14), instead of a fixed settling time. It can read the raw or the filtered input,
-and a second input for the device's input voltage. No engine code changes.
+21). As the user decided, each level waits a settling time the user sets, as the present sweep does, so the offset is
+paid inside that time. Finding each block from the output index at which the change begins plus the measured offset
+$\Delta$ between output and input (Eq. 14) would shorten the sweep (Eq. 106) and stays a later option. The sweep can
+read the raw or the filtered input, and a second input for the device's input voltage. No engine code changes.
 
 The design with a schedule (Figure 77) puts the levels into the engine. The stepped sine gets an amplitude for each
 step (its schedule holds frequencies only, `engine/src/generator.h`), the gateway sends the schedule once and measures
@@ -5226,9 +5227,8 @@ meters' averaging blur one level into the next.
 
 ![Figure 76](figures/framework_levels_gateway.png)
 
-*Figure 76. The proposed design: the gateway steps the level, finds each level's block by the output index of the
-change and the offset $\Delta$, and measures it from the raw or the filtered input. Drawing:
-`scripts_archive/fig_level_sweeps.py`.*
+*Figure 76. The chosen design: the gateway steps the level, waits the settling time the user sets, and measures each
+level's block from the raw or the filtered input. Drawing: `scripts_archive/fig_level_sweeps.py`.*
 
 ![Figure 77](figures/framework_levels_schedule.png)
 
@@ -5271,40 +5271,43 @@ A sweep ends at the first of these:
 A sweep can also halve its step near a reading it is looking for, so that the compression point or the level at 1 %
 is found to a fraction of a dB without a fine step over the whole range.
 
-### 33.6 Decisions left to the user
+### 33.6 Decisions
 
-The design, the place on the pages and the scope of a first build are the user's to decide; Table 67 lists each with
-its cases. The settings among them are software, so their values are left as cases with their consequences.
+Table 67 lists each decision with its cases. The user decided the design, the page and the scope of the first build:
+the gateway steps the level and waits a settling time the user sets; every level sweep leaves the frequency-response
+page for a page of its own, so that the frequency-response page keeps the sweeps of frequency only; and the first
+build adds the received level with the readings, two tones and intermodulation, the other axes, the stop rules, the
+filtered input and several frequencies per run. The rows marked open remain to be decided.
 
 *Table 67. The decisions of the wider level sweep, with their cases.*
 
 | Decision or setting | Cases | Consequence |
 |---|---|---|
-| Design | The gateway steps the level, blocks found by $\Delta$ (Figure 76), proposed | No engine change; one offset per level (Eq. 106) |
+| Design | The gateway steps the level (Figure 76), decided | No engine change; the offset paid at each level (Eq. 106) |
 | | The engine plays a schedule (Figure 77) | One offset per sweep; a level per step in the stepped sine and a two-tone step |
 | | The lock-in reads each level (Figure 78) | Fast, with the phase; no THD+N or IMD |
-| Where it lives | The frequency-response page's Level sweep, widened | One page for sweeps of frequency and of level |
-| | A page of its own | Room for the axes, the readings and several curves |
-| Stimuli | A tone, as now | THD+N, harmonics, gain, phase |
-| | Two tones: SMPTE, DIN, AES17 modulation distortion, CCIF | Intermodulation against level |
-| | A multitone | Total distortion and noise against level |
-| Quantities drawn | A chosen set of the rows of Table 66, each in its own plot or overlaid | What the page shows at once |
-| The axis | The generator's level (dBFS, V, dBu) | No measured axis needed |
-| | The received level, the device's input voltage on a second input, or the power into a load (Eq. 105) | Ratings as amplifiers are rated; needs the input's calibration or a second input |
-| Frequencies | One per run, as now | A single curve per quantity |
-| | Several per run | A family of curves; the run time times the number of frequencies |
-| Input | Raw, as now | THD+N over the measurement band |
-| | Raw or filtered (Section 27) | THD+N in the filter's band, for example with the hum removed |
-| How a level settles | A fixed time, as now | Simple; pays the offset inside the settle |
+| Where it lives | A page of its own, with every level sweep, decided | Room for the axes, the readings and several curves; the frequency-response page keeps frequency sweeps only |
+| | The frequency-response page's Level sweep, widened | One page for sweeps of frequency and of level |
+| Stimuli | A tone, as now, decided | THD+N, harmonics, gain, phase |
+| | Two tones: SMPTE, DIN, AES17 modulation distortion, CCIF, decided | Intermodulation against level |
+| | A multitone (open) | Total distortion and noise against level |
+| Quantities drawn | A chosen set of the rows of Table 66, each in its own plot or overlaid (open) | What the page shows at once |
+| The axis | The generator's level (dBFS, V, dBu), decided | No measured axis needed |
+| | The received level, the device's input voltage on a second input, or the power into a load (Eq. 105), decided | Ratings as amplifiers are rated; needs the input's calibration or a second input |
+| Frequencies | Several per run, decided | A family of curves; the run time times the number of frequencies |
+| | One per run, as now | A single curve per quantity |
+| Input | Raw or filtered (Section 27), decided | THD+N in the filter's band, for example with the hum removed |
+| | Raw, as now | THD+N over the measurement band |
+| How a level settles | A fixed time that the user sets, as now, decided | Simple; pays the offset inside the settle |
 | | The offset $\Delta$ plus a device settle (Eq. 106) | Shorter sweeps; needs $\Delta$ measured (Section 18) |
 | | Repeated until two blocks agree | Follows a slow device; the time per level varies |
-| Rules that end a sweep | Clipping only, as now | As now |
-| | Also a THD+N limit, a compression limit, an output voltage or power limit | Protects the device and stops where the curve is read |
-| Readings | Any of Section 33.5 | Shown beside the plots and kept in the CSV |
-| Direction | Upwards only | As now |
-| | Up and then down | Shows heating and other memory in the device as a gap between the two curves |
-| Results | The CSV, as now | Compared outside the program |
-| | Kept, with earlier runs drawn over the newest | The comparison the Tonebench analysis ranks first among the gaps |
+| Rules that end a sweep | Clipping, a THD+N limit, a compression limit, an output voltage or power limit, decided | Protects the device and stops where the curve is read |
+| | Clipping only, as now | As now |
+| Readings | Those of Section 33.5, decided | Shown beside the plots and kept in the CSV |
+| Direction | Upwards only (open) | As now |
+| | Up and then down (open) | Shows heating and other memory in the device as a gap between the two curves |
+| Results | The CSV, as now (open) | Compared outside the program |
+| | Kept, with earlier runs drawn over the newest (open) | The comparison the Tonebench analysis ranks first among the gaps |
 
 ### 33.7 The checks when it is built
 
