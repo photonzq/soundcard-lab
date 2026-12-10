@@ -5,8 +5,7 @@
   framework_port_inside: the gateway's work inside the engine's process, one program (limited).
   framework_port_frozen: the Python gateway packed with its interpreter, numpy and scipy (rejected).
   framework_port_lines: the gateway's Python today, in lines per part, measured with wc -l on main; the part that a
-      port drops (the fallback scope and spectrum of scm_client.processing, and the layout readers that the engine's
-      headers replace) is shown apart.
+      port drops (the layout readers that the engine's headers replace) is shown apart.
 
 Diagrams with flow_style.py (the layout check must pass); the bar chart in the plots' style: Arial, 8 pt, legend
 outside the axes, 600 dpi PNG and PDF with editable text. The line counts are those of the section's Table 71; the
@@ -96,7 +95,7 @@ PARTS = [
      3228 + 645 + 642 + 470 + 439 + 396 + 35, 0),
     ("Engine access\n(layout, engine, reader, results,\nshared memory, atomics)", 0, 242 + 297 + 139 + 89 + 47 + 75),
     ("Measurements and decoding\n(measure, monitor, FRA, lock-in, delta,\nlevel sweep, meters, impedance, units)",
-     430 + 96 + 127 + 144 + 146 + 88 + 35 + 494 + 297, 641),
+     430 + 96 + 127 + 144 + 146 + 88 + 35 + 494 + 297 + 641, 0),
     ("Filter and calibration designs\n(generator filter, input filter,\ncalibration)", 492 + 332 + 350, 0),
     ("Recorder\n(core, record, export)", 472, 0),
 ]
@@ -112,7 +111,7 @@ def lines_figure():
     ax.barh(y, keep, height=0.6, color=COLORS["primary"], edgecolor=COLORS["neutral"], linewidth=0.4,
             label="Written again in the compiled gateway")
     ax.barh(y, drop, left=keep, height=0.6, color=COLORS["highlight"], edgecolor=COLORS["neutral"], linewidth=0.4,
-            label="Dropped: the engine's headers or results do it")
+            label="Dropped: the engine's headers do it")
     for yi, k, dr in zip(y, keep, drop):
         ax.text(k + dr + 60, yi, f"{k + dr}", va="center", ha="left", color=COLORS["text"])
     ax.set_yticks(y, [p[0] for p in PARTS])

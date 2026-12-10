@@ -5707,8 +5707,9 @@ the recorder, a process of its own, adds 472 lines (`frontend/recorder/core.py`,
 WebSocket), and polls the engine. Table 71 and Figure 87 group the lines by what they do. Two groups need not be
 written again. The engine access (layout, shared memory, readers, results, 889 lines) re-declares in Python what the
 engine's headers `shm_layout.h` and `results_layout.h` already define, so a compiled gateway includes those headers.
-`scm_client/processing.py` (641 lines) computes the scope and the spectrum only when the engine publishes no results
-mapping, which the engine has published for a long time (interfaces.md, Sections 10 and 11). That leaves 9 358 lines to write again.
+`scm_client/processing.py` (641 lines) must be written again although the engine computes the main page's scope and
+spectrum (interfaces.md, Sections 10 and 11): its scope and spectrum compute the Generator page's preview of the
+output, and its spectrogram the main page's. That leaves 9 999 lines to write again.
 
 *Table 71. The gateway's Python by part, in lines (`wc -l` on main), and the part a compiled gateway drops.*
 
@@ -5716,15 +5717,15 @@ mapping, which the engine has published for a long time (interfaces.md, Sections
 |---|---|---|---|
 | Server, state and the pages' services | `gateway.py`, `calibrationweb`, `impedanceweb`, `filesweb`, `datafiles`, `recordings`, `accent` | 5 855 | None |
 | Engine access | `layout`, `engine`, `reader`, `results`, `shm`, `atomics` | 889 | All: the engine's headers |
-| Measurements and decoding | `measure`, `monitor`, `fra`, `lockin`, `delta`, `levelsweep`, `meters`, `impedance`, `calexport`, `processing` | 2 498 | `processing` (641): the engine's scope and spectrum |
+| Measurements and decoding | `measure`, `monitor`, `fra`, `lockin`, `delta`, `levelsweep`, `meters`, `impedance`, `calexport`, `processing` | 2 498 | None: `processing` serves the preview and the spectrogram |
 | Filter and calibration designs | `genfilter`, `input_filter`, `calibration` | 1 174 | None |
 | Recorder | `recorder/core`, `record`, `export` | 472 | None |
-| Total | | 10 888 | 1 530 |
+| Total | | 10 888 | 889 |
 
 ![Figure 87](figures/framework_port_lines.png)
 
 *Figure 87. The gateway's Python by part (Table 71): the lines a compiled gateway writes again, and those it drops
-because the engine's headers or results already do the work. Drawing: `scripts_archive/fig_gateway_port.py`.*
+because the engine's headers already define them. Drawing: `scripts_archive/fig_gateway_port.py`.*
 
 The pages themselves (`frontend/web`, 982 kB, about 13 400 lines of HTML and JavaScript) are not part of the port: they
 run in a browser on any other computer or telephone, and a compiled gateway serves the same files and speaks the
@@ -5839,11 +5840,11 @@ layouts are declared again, and its programs are larger. The choice is the user'
 
 ### 36.5 The size of the work and where the risk lies
 
-The port writes again 9 358 lines of Python (Table 71) and adds the replacements of Table 72, about 900 lines. Python
+The port writes again 9 999 lines of Python (Table 71) and adds the replacements of Table 72, about 900 lines. Python
 with numpy is denser than C++: an expression over whole arrays becomes a loop, and an aiohttp handler becomes a
 handler of a server library with its own parsing of the message. If the rewritten lines grow by a factor between 1.2
 and 1.8, an assumption and not a measurement, the compiled gateway comes to between
-$1.2 \times 9\,358 + 900 \approx 12\,000$ and $1.8 \times 9\,358 + 900 \approx 17\,700$ lines, the size of the engine
+$1.2 \times 9\,999 + 900 \approx 12\,900$ and $1.8 \times 9\,999 + 900 \approx 18\,900$ lines, the size of the engine
 itself (15 951 lines). The Linux side of the engine (Table 73) adds an ALSA stream layer of roughly the size of the
 WASAPI files it replaces (745 lines) and small changes elsewhere.
 
