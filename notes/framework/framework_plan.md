@@ -5688,6 +5688,209 @@ Table 70 lists the decisions with their cases. The user decided the split by met
 | The sweep page's steps | Level, frequency, or both as a grid, in one runner, decided | One runner for every distortion sweep, which can in principle also measure as the stepped sine does; a grid's time is the product of the two counts |
 | | Level and frequency as separate modes | Simpler pages; no grid |
 
+## 36. A compiled gateway for small machines without Python
+
+The program runs today as a compiled engine and a Python gateway. That suits a desktop computer, but a small
+embedded machine (a single-board computer with a little flash and no Python, or a device where an interpreter and
+numerical libraries are not wanted) can run the engine and could serve the pages, yet not the gateway as it stands.
+This section measures what the gateway is made of and how much of it depends on Python's libraries. It then names what
+replaces each library in a compiled language, and what the engine itself still ties to Windows. It compares three
+designs, estimates the size of the work, and leaves the choices to the user. The figures come from
+`scripts_archive/fig_gateway_port.py`. Nothing has been ported or built for this section; every size below is either
+measured on the present code (stated so) or a condition.
+
+### 36.1 What the gateway is made of
+
+The gateway is 10 419 lines of Python (`wc -l` of `frontend/gateway.py` and `frontend/scm_client/*.py` on main), and
+the recorder, a process of its own, adds 472 lines (`frontend/recorder/core.py`, `record.py` and `export.py`).
+`gateway.py` alone handles 36 kinds of message from the pages, serves 23 routes (pages, CSV and JSON downloads, the
+WebSocket), and polls the engine. Table 71 and Figure 87 group the lines by what they do. Two groups need not be
+written again. The engine access (layout, shared memory, readers, results, 889 lines) re-declares in Python what the
+engine's headers `shm_layout.h` and `results_layout.h` already define, so a compiled gateway includes those headers.
+`scm_client/processing.py` (641 lines) computes the scope and the spectrum only when the engine publishes no results
+mapping, which the engine has published for a long time (interfaces.md, Sections 10 and 11). That leaves 9 358 lines to write again.
+
+*Table 71. The gateway's Python by part, in lines (`wc -l` on main), and the part a compiled gateway drops.*
+
+| Part | Modules | Lines | Dropped by a port |
+|---|---|---|---|
+| Server, state and the pages' services | `gateway.py`, `calibrationweb`, `impedanceweb`, `filesweb`, `datafiles`, `recordings`, `accent` | 5 855 | None |
+| Engine access | `layout`, `engine`, `reader`, `results`, `shm`, `atomics` | 889 | All: the engine's headers |
+| Measurements and decoding | `measure`, `monitor`, `fra`, `lockin`, `delta`, `levelsweep`, `meters`, `impedance`, `calexport`, `processing` | 2 498 | `processing` (641): the engine's scope and spectrum |
+| Filter and calibration designs | `genfilter`, `input_filter`, `calibration` | 1 174 | None |
+| Recorder | `recorder/core`, `record`, `export` | 472 | None |
+| Total | | 10 888 | 1 530 |
+
+![Figure 87](figures/framework_port_lines.png)
+
+*Figure 87. The gateway's Python by part (Table 71): the lines a compiled gateway writes again, and those it drops
+because the engine's headers or results already do the work. Drawing: `scripts_archive/fig_gateway_port.py`.*
+
+The pages themselves (`frontend/web`, 982 kB, about 13 400 lines of HTML and JavaScript) are not part of the port: they
+run in a browser on any other computer or telephone, and a compiled gateway serves the same files and speaks the
+same messages (Sections 8, 9 and the later sections of the interface note).
+
+**The gateway's footprint today.** The gateway imports three libraries from outside Python's own: aiohttp (the HTTP
+and WebSocket server), numpy (in 22 of its 27 modules) and scipy (in `calibration.py` and `input_filter.py` only). On
+this computer the installed packages measure 44 MB for numpy, 121 MB for scipy and about 10 MB for aiohttp with its
+helpers (`du -sm` of each package folder). Anaconda's numpy also loads Intel's MKL, 406 MB of libraries here. A
+numpy built against OpenBLAS for a small Linux machine is smaller, but that size has not been measured; the point is
+that the interpreter and these packages come to tens of megabytes at least, against 1.36 MB for the engine itself
+(`engine.exe`, an MSVC Debug build).
+
+### 36.2 What replaces each library
+
+Most of the numerical code is array arithmetic that loops replace one for one: `np.asarray`, `np.abs`, `np.zeros`,
+`np.where` and their like account for most of the 781 uses of numpy. The functions that need real code are
+few, and Table 72 lists them with what replaces them. The two largest are scipy's bounded least squares, which fits the
+calibration's equaliser (Section 29), and the Bessel and Butterworth designs with their corners at $-3$ dB (Section 27),
+which need polynomial roots.
+
+*Table 72. The gateway's dependencies and what replaces them in a compiled gateway (C++ named; Rust and Go have their
+equivalents).*
+
+| Dependency | Where it is used | Replacement | Size of the work |
+|---|---|---|---|
+| aiohttp: HTTP, WebSocket, static files, routes | `gateway.py` and the `*web` services | A server library: CivetWeb (MIT licence), Boost.Beast (Boost licence) or uWebSockets (Apache-2.0) | Library; the routes and the dispatch are written again |
+| `json` | Every message | nlohmann/json or yyjson (both MIT) | Library |
+| `asyncio` tasks and timers | The polls of the engine, the broadcasts | One event loop, or a few threads with timers | Small |
+| `np.fft.rfft`, `irfft` | FRA gating, measurements | The engine's `fft.cpp` | None |
+| `np.roots` | Pole-zero maps (`genfilter`), the Bessel design, pole radii | Eigenvalues of the companion matrix, or Aberth iterations | About 150 lines |
+| `scipy.signal.butter`, `bessel` (`norm="mag"`), `sosfreqz`, `freqz`, `sosfilt`, `lfilter` | `input_filter`, `calibrationweb` | Analog prototypes, the bilinear transform, pairing into sections; responses and filtering are a few loops | About 400 lines |
+| `scipy.optimize.brentq` | The corners at $-3$ dB | Brent's method | About 40 lines |
+| `scipy.optimize.least_squares` with bounds | The calibration's equaliser fit | A bounded Levenberg-Marquardt method | About 300 lines, checked against scipy's fits |
+| `scipy.signal.welch` | `processing` only | Dropped: the engine's spectrum | None |
+| `zipfile` | The Files page's exports | miniz (MIT) | Library |
+| `subprocess` | Starting the recorder; the accent colours | The recorder as a thread or a compiled process; a fixed palette away from Windows | Small |
+| `ctypes` with `kernel32` | Opening the engine's mappings | The engine's own `shm_*` code | None |
+
+### 36.3 What still ties the engine to Windows
+
+The engine is 15 951 lines of C++. The plan kept everything Windows-specific in its own files (Section 11, rule 6), and
+a search for compiler-specific code (`__declspec`, MSVC intrinsics, the `_s` functions) outside them finds none. The
+files that use Windows come to 1 354 lines: the WASAPI streams and devices (`wasapi_stream`, `wasapi_devices`,
+`device_list`, 745 lines), the system effects switch (`wasapi_sysfx`, 137), the shared memory and the engine's folder
+(`shm_win`, `shm_access`, `engine_dir`, 161) and the host (`engine_host`, 311). `engine_main.cpp` (2 311 lines) calls
+Windows in six places: COM's start three times, one wait, one sleep and the console's stop handler. The portable
+files have not yet been compiled on Linux: the ThreadSanitizer build in WSL2 that Section 12 planned has not run
+(Section 16), so that compile is the first check of any port. Table 73 lists what Linux needs.
+
+*Table 73. The engine's Windows parts and their Linux counterparts.*
+
+| Windows part | Linux counterpart | Note |
+|---|---|---|
+| WASAPI capture and render streams, device positions and performance-counter times | ALSA (`snd_pcm` with its hardware time stamps), or a portable layer such as miniaudio or PortAudio | The ingest's rules for times, gaps and repeats (Section 4) were tuned on WASAPI's positions and must be checked again on ALSA's |
+| Named file mappings | `shm_open` and `mmap` | Small |
+| The performance counter | `clock_gettime(CLOCK_MONOTONIC)` | Small |
+| MMCSS thread priority | `SCHED_FIFO` priority | Needs the right to raise priority |
+| COM, the console's stop handler | Signal handlers | Small |
+| The system effects switch (Section 17), Windows' endpoint volume (Section 29.1), the accent colours | None needed: ALSA has no system effects; the mixer's controls differ per device | Off on Linux |
+
+A small machine also has little memory, and the rings take most of the engine's. A ring of $T$ seconds at the rate
+$f_s$ with $C$ channels of $b$ bytes holds
+
+$$
+M = T f_s C b, \tag{115}
+$$
+
+where $T$ is the ring's length (10 s by default, `--ring-seconds`), $f_s$ the sample rate, $C$ the channels and $b$ the
+bytes per sample (4, 32-bit floats). At 48 kHz with two channels, $M = 10 \times 48\,000 \times 2 \times 4 = 3.84$ MB
+per ring, and the input, the filtered input and the output make three such rings, 11.5 MB; at 192 kHz one ring is
+15.4 MB. On a machine with tens of megabytes to spare, a ring of 2 s at 48 kHz, 0.77 MB, keeps what the pages and the
+recorder's pre-roll need.
+
+### 36.4 Three designs
+
+The proposed design (Figure 88) writes the gateway again in a compiled language as a process of its own, beside the
+engine as now. It reads the engine's shared memory through the engine's own headers and serves the same pages with
+the same messages through a server library. It keeps the engine's real-time threads apart from the network and from
+the pages' work, so that a slow page or a crash of the gateway cannot stall the capture, and the Python gateway keeps
+working against the same engine while the port proceeds.
+
+The limited design (Figure 89) puts the gateway's work into the engine's process as threads of its own: one program to
+install and no second process to start. But the network and the designs then share the process with the capture and
+render threads, so a fault in the server takes the measurement down with it, and the engine's rule of no lock and no allocation in
+the capture and render threads (Section 11, rule 4) has to hold against much more code.
+
+The rejected design (Figure 90) packs the present Python gateway with its interpreter, numpy, scipy and aiohttp into
+one program. It needs no new code, but it carries the tens of megabytes of Section 36.1 and an interpreter that the
+target was to do without.
+
+![Figure 88](figures/framework_port_process.png)
+
+*Figure 88. The proposed design: a compiled gateway as its own process beside the engine, reading the shared memory
+through the engine's headers and serving the unchanged pages. Drawing: `scripts_archive/fig_gateway_port.py`.*
+
+![Figure 89](figures/framework_port_inside.png)
+
+*Figure 89. The limited design: the gateway's work in the engine's own process. Drawing:
+`scripts_archive/fig_gateway_port.py`.*
+
+![Figure 90](figures/framework_port_frozen.png)
+
+*Figure 90. The rejected design: the Python gateway packed with its interpreter and libraries. Drawing:
+`scripts_archive/fig_gateway_port.py`.*
+
+**The language.** C++ shares the engine's headers, its FFT and its filters directly, builds with the same tool chain
+and gives the smallest program. Rust gives memory safety where the program faces the network and builds easily for
+other processors, but the shared-memory layouts must be declared again (or generated from the C headers) and checked
+against them. Go writes the server and the state fastest, but its numerical code is the most verbose of the three, the
+layouts are declared again, and its programs are larger. The choice is the user's (Table 74).
+
+### 36.5 The size of the work and where the risk lies
+
+The port writes again 9 358 lines of Python (Table 71) and adds the replacements of Table 72, about 900 lines. Python
+with numpy is denser than C++: an expression over whole arrays becomes a loop, and an aiohttp handler becomes a
+handler of a server library with its own parsing of the message. If the rewritten lines grow by a factor between 1.2
+and 1.8, an assumption and not a measurement, the compiled gateway comes to between
+$1.2 \times 9\,358 + 900 \approx 12\,000$ and $1.8 \times 9\,358 + 900 \approx 17\,700$ lines, the size of the engine
+itself (15 951 lines). The Linux side of the engine (Table 73) adds an ALSA stream layer of roughly the size of the
+WASAPI files it replaces (745 lines) and small changes elsewhere.
+
+The risk lies less in the amount than in three places.
+
+1. **The gateway's behaviour.** The pages rely on 36 kinds of message and on the fields of the state message, and most of
+   the gateway's checks (`frontend/checks`, 10 214 lines of Python) call the Python gateway's methods directly rather
+   than speaking to it over the WebSocket, so they cannot check a compiled gateway as they stand. The end-to-end and
+   live checks (`end_to_end_check.py`, `lockin_end_to_end_check.py` and the others) do speak to a running gateway, and
+   the page checks (`frontend/checks/*.js`, 4 999 lines) test the pages with stand-ins, so they stay valid. Turning the
+   direct checks into checks over the WebSocket, run against both gateways, is the safeguard.
+2. **The numerical designs.** The equaliser fit and the Bessel corners must agree with scipy's within a stated
+   tolerance. Reference files that the Python code writes on a desktop computer let the compiled code be checked
+   against them.
+3. **The ALSA streams.** The rules for time stamps, gaps and repeats (Section 4) were found on WASAPI and a few
+   devices. On ALSA they must be checked again on the target's interfaces, with the live checks the plan already has.
+
+**An order of work.** First, the contract: a catalogue of every message and state field in the interface note, and the
+direct checks turned into checks over the WebSocket. Second, the engine compiled and checked on Linux with POSIX
+shared memory and ALSA. Third, the compiled gateway with the scope, the spectrum, the generator and the state, enough
+for the main page and the Generator page. Then the other pages one at a time (lock-in, meters, filters, FRA,
+impedance, calibration, files, the recorder), each finished when its checks pass against both gateways. Last, the
+Python gateway kept for desktop work or retired, as the user decides.
+
+### 36.6 Decisions left to the user
+
+*Table 74. The decisions of a compiled gateway, with their cases.*
+
+| Decision | Cases | Consequence |
+|---|---|---|
+| The target | A small Linux machine with ALSA, the pages opened from another device | The design of this section |
+| | Windows only, on a small computer | No ALSA work; the port saves only the interpreter's space |
+| | A microcontroller without an operating system | Out of this design's reach: the engine needs threads, shared memory and megabytes for its rings (Eq. 115) |
+| The design | A compiled gateway as its own process (Figure 88), proposed | The engine stays isolated; the Python gateway works alongside during the port |
+| | The gateway inside the engine's process (Figure 89) | One program; the network shares the real-time process |
+| The language | C++ | Shares the engine's headers and code; the smallest program |
+| | Rust | Memory safety at the network; layouts declared again or generated |
+| | Go | The server is quickest to write; numerical code verbose; a larger program |
+| The server library (C++) | CivetWeb (MIT), Boost.Beast (Boost licence), uWebSockets (Apache-2.0) | All permissive; they differ in size and in how much the program writes itself |
+| The recorder | A thread of the compiled gateway | One process fewer |
+| | Its own compiled process, as now in Python | The recording survives a restart of the gateway |
+| The Python gateway | Kept for desktop work | Two gateways to keep in step; every change goes into both |
+| | Retired once the compiled one passes every check | One gateway; the Python checks become WebSocket checks or are retired with it |
+| Windows-only features away from Windows | Off: the system effects switch, the endpoint volume, the accent colours | The pages hide what does not apply |
+| How much to port first | Every page | The longest path to a first use |
+| | The main page, the generator and the lock-in first | A usable instrument early; the other pages follow |
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
