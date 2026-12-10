@@ -1,0 +1,208 @@
+{
+ "demod": [
+  {
+   "settings": {},
+   "args": [
+    1000.0,
+    0.0,
+    0.1,
+    100.0,
+    1.0,
+    0.0
+   ],
+   "iargs": [
+    65536,
+    1,
+    66561,
+    -1
+   ]
+  },
+  {
+   "settings": {
+    "input": "difference",
+    "a": 2,
+    "b": 3,
+    "ref": "pll",
+    "ref_index": 1,
+    "harmonic": 3,
+    "poles": 0,
+    "periods": 5,
+    "ratio_to": 2,
+    "freq_hz": 997.0,
+    "phase_deg": 123.4,
+    "tau": 0.02,
+    "rate": 400.0,
+    "window": 9.0,
+    "means": 1
+   },
+   "args": [
+    997.0,
+    2.1537362969610028,
+    0.02,
+    400.0,
+    9.0,
+    1.0
+   ],
+   "iargs": [
+    197121,
+    258,
+    327683,
+    2
+   ]
+  },
+  {
+   "settings": {
+    "input": "nonsense",
+    "ref": "nonsense",
+    "a": 1.9,
+    "poles": 4.2,
+    "phase_deg": -720.5,
+    "means": 2
+   },
+   "args": [
+    1000.0,
+    -12.575097260619145,
+    0.1,
+    100.0,
+    1.0,
+    2.0
+   ],
+   "iargs": [
+    65792,
+    1,
+    66561,
+    -1
+   ]
+  }
+ ],
+ "fast": [
+  {
+   "settings": {},
+   "args": [
+    1000.0,
+    0.0,
+    0.005
+   ],
+   "iargs": [
+    256,
+    257
+   ]
+  },
+  {
+   "settings": {
+    "input": 1,
+    "ref": "oscillator",
+    "tone": 3,
+    "harmonic": 2,
+    "poles": 0,
+    "freq_hz": 12.5,
+    "phase_deg": 90.0,
+    "tau": 0.5
+   },
+   "args": [
+    12.5,
+    1.5707963267948966,
+    0.5
+   ],
+   "iargs": [
+    196609,
+    2
+   ]
+  },
+  {
+   "settings": {
+    "ref": "?",
+    "harmonic": 1.7
+   },
+   "args": [
+    1000.0,
+    0.0,
+    0.005
+   ],
+   "iargs": [
+    256,
+    257
+   ]
+  }
+ ],
+ "ctl": [
+  {
+   "settings": {},
+   "args": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.5,
+    0.0
+   ],
+   "iargs": [
+    512,
+    0
+   ]
+  },
+  {
+   "settings": {
+    "quantity": "phase",
+    "actuator": "phase",
+    "setpoint": 45.0,
+    "demod": 1,
+    "tone": 2,
+    "kp": 1.0,
+    "ki": 3.0,
+    "out_min": -1.0,
+    "out_max": 1.0,
+    "slew": 0.25
+   },
+   "args": [
+    0.7853981633974483,
+    1.0,
+    3.0,
+    -1.0,
+    1.0,
+    0.25
+   ],
+   "iargs": [
+    66305,
+    2
+   ]
+  },
+  {
+   "settings": {
+    "quantity": "y",
+    "actuator": "frequency",
+    "setpoint": -0.3
+   },
+   "args": [
+    -0.3,
+    0.0,
+    1.0,
+    0.0,
+    0.5,
+    0.0
+   ],
+   "iargs": [
+    131328,
+    0
+   ]
+  },
+  {
+   "settings": {
+    "quantity": "q",
+    "actuator": "q"
+   },
+   "args": [
+    0.0,
+    0.0,
+    1.0,
+    0.0,
+    0.5,
+    0.0
+   ],
+   "iargs": [
+    512,
+    0
+   ]
+  }
+ ]
+}

@@ -1,0 +1,793 @@
+{
+ "correlate": [
+  {
+   "name": "integer lag 37",
+   "nx": 1000,
+   "ny": 1300,
+   "sb": 11,
+   "k": 37,
+   "a": 0.0,
+   "sn": 12,
+   "scale": 0.1,
+   "lo": 0,
+   "hi": 300,
+   "guard": 4,
+   "sign": 1.0,
+   "result": {
+    "lag": 36.99564764513494,
+    "peak": 343.7280899136381,
+    "quality": 0.9952288287854011,
+    "ratio": 10.040887727533292,
+    "next_from_peak": 49,
+    "at_edge": false
+   },
+   "x_head": [
+    -0.18789572723814563,
+    0.3235031238114814,
+    -0.9553209650601733
+   ],
+   "y_head": [
+    -0.5940775425925262,
+    -0.23148896387745171,
+    0.6687334290696053
+   ]
+  },
+  {
+   "name": "fractional lag 123.4",
+   "nx": 1500,
+   "ny": 2000,
+   "sb": 21,
+   "k": 123,
+   "a": 0.4,
+   "sn": 22,
+   "scale": 0.05,
+   "lo": 0,
+   "hi": 500,
+   "guard": 4,
+   "sign": 1.0,
+   "result": {
+    "lag": 123.33525026861464,
+    "peak": 291.525897220474,
+    "quality": 0.8281576369023573,
+    "ratio": 10.807875917294576,
+    "next_from_peak": 104,
+    "at_edge": false
+   },
+   "x_head": [
+    0.6520344604413411,
+    0.7225337183177358,
+    0.16649377079894734
+   ],
+   "y_head": [
+    0.6737074257057201,
+    0.6909463401731963,
+    0.24252992051666816
+   ]
+  },
+  {
+   "name": "inverted, lag 80.75",
+   "nx": 800,
+   "ny": 1200,
+   "sb": 31,
+   "k": 80,
+   "a": 0.75,
+   "sn": 32,
+   "scale": 0.2,
+   "lo": 0,
+   "hi": 400,
+   "guard": 16,
+   "sign": -1.0,
+   "result": {
+    "lag": 80.90462958770551,
+    "peak": -189.70301562392507,
+    "quality": 0.9157628837794988,
+    "ratio": 8.605910941853933,
+    "next_from_peak": -72,
+    "at_edge": false
+   },
+   "x_head": [
+    -0.5080353518791725,
+    -0.87843568717601,
+    -0.711691493341932
+   ],
+   "y_head": [
+    0.3847198753072856,
+    0.9509772094804299,
+    -0.12198402495683897
+   ]
+  },
+  {
+   "name": "peak outside the window (edge)",
+   "nx": 600,
+   "ny": 1000,
+   "sb": 41,
+   "k": 300,
+   "a": 0.0,
+   "sn": 42,
+   "scale": 0.05,
+   "lo": 0,
+   "hi": 100,
+   "guard": 4,
+   "sign": 1.0,
+   "result": {
+    "lag": 13.095979914275713,
+    "peak": 20.08326147423822,
+    "quality": 0.09609306328209906,
+    "ratio": 1.1734033008991285,
+    "next_from_peak": 73,
+    "at_edge": false
+   },
+   "x_head": [
+    0.331894835800314,
+    -0.4794050926697555,
+    0.41012324251718857
+   ],
+   "y_head": [
+    0.6464639184992991,
+    0.3551439468546571,
+    -0.3926320503189464
+   ]
+  },
+  {
+   "name": "guard covers every lag",
+   "nx": 500,
+   "ny": 520,
+   "sb": 51,
+   "k": 10,
+   "a": 0.25,
+   "sn": 52,
+   "scale": 0.05,
+   "lo": 0,
+   "hi": 20,
+   "guard": 40,
+   "sign": 1.0,
+   "result": {
+    "lag": 10.13982327887713,
+    "peak": 122.1206474658768,
+    "quality": 0.9481165011802868,
+    "ratio": "inf",
+    "next_from_peak": 0,
+    "at_edge": false
+   },
+   "x_head": [
+    -0.8281749765201996,
+    -0.08037449816350128,
+    -0.4680620216236908
+   ],
+   "y_head": [
+    0.2929175267052664,
+    -0.6195098323215286,
+    0.3067933258686059
+   ]
+  },
+  {
+   "name": "negative lags searched",
+   "nx": 700,
+   "ny": 700,
+   "sb": 61,
+   "k": -25,
+   "a": 0.5,
+   "sn": 62,
+   "scale": 0.1,
+   "lo": -100,
+   "hi": 100,
+   "guard": 4,
+   "sign": 1.0,
+   "result": {
+    "lag": -24.499392260216137,
+    "peak": 116.44318615920565,
+    "quality": 0.7058003317164144,
+    "ratio": 5.4170346631568,
+    "next_from_peak": 49,
+    "at_edge": false
+   },
+   "x_head": [
+    0.011755211159287127,
+    0.31865609634275294,
+    0.6537527142354298
+   ],
+   "y_head": [
+    -0.01530618255137799,
+    -0.09153054193842276,
+    0.5084156232623793
+   ]
+  }
+ ],
+ "phase_slope": [
+  {
+   "name": "broadband, fraction 0.3",
+   "seed": 71,
+   "k": 40,
+   "a": 0.3,
+   "n": 1024,
+   "lag": 40,
+   "narrow": false,
+   "frac": 0.17165963432324097
+  },
+  {
+   "name": "broadband, fraction -0.2 seen as lag 41",
+   "seed": 72,
+   "k": 40,
+   "a": 0.8,
+   "n": 1024,
+   "lag": 41,
+   "narrow": false,
+   "frac": -0.09059384864478791
+  },
+  {
+   "name": "narrowband: too few bins",
+   "seed": 73,
+   "k": 40,
+   "a": 0.3,
+   "n": 1024,
+   "lag": 40,
+   "narrow": true,
+   "frac": null
+  }
+ ],
+ "records": [
+  {
+   "name": "usable records behind a gap and an empty record",
+   "out": [
+    {
+     "first_index": 1000,
+     "device_position": 600,
+     "qpc_100ns": 10000000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 1480,
+     "device_position": 1087,
+     "qpc_100ns": 10600000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 1960,
+     "device_position": 1561,
+     "qpc_100ns": 11200000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 2440,
+     "device_position": 2048,
+     "qpc_100ns": 11800000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 2920,
+     "device_position": 2522,
+     "qpc_100ns": 12400000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 3400,
+     "device_position": 3009,
+     "qpc_100ns": 13000000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 3880,
+     "device_position": 3483,
+     "qpc_100ns": 13600000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 4360,
+     "device_position": 3970,
+     "qpc_100ns": 14200000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 4840,
+     "device_position": 4444,
+     "qpc_100ns": 14800000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 5800,
+     "device_position": 0,
+     "qpc_100ns": 0,
+     "frames": 480,
+     "flags": 8
+    }
+   ],
+   "inp": [
+    {
+     "first_index": 2000,
+     "device_position": 0,
+     "qpc_100ns": 10100000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 2480,
+     "device_position": 0,
+     "qpc_100ns": 10700000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 2960,
+     "device_position": 0,
+     "qpc_100ns": 11300000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 3440,
+     "device_position": 0,
+     "qpc_100ns": 11900000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 3920,
+     "device_position": 0,
+     "qpc_100ns": 12500000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 4400,
+     "device_position": 0,
+     "qpc_100ns": 13100000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 4880,
+     "device_position": 0,
+     "qpc_100ns": 13700000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 5360,
+     "device_position": 0,
+     "qpc_100ns": 14300000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 5840,
+     "device_position": 0,
+     "qpc_100ns": 14900000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 6320,
+     "device_position": 0,
+     "qpc_100ns": 15500000,
+     "frames": 480,
+     "flags": 0
+    },
+    {
+     "first_index": 6800,
+     "device_position": 0,
+     "qpc_100ns": 16200000,
+     "frames": 0,
+     "flags": 0
+    }
+   ],
+   "rate": 48000.0,
+   "coarse": -1483.9999999999995,
+   "queue": 0.00825,
+   "recent_out": 10
+  },
+  {
+   "name": "six output records (even count for the median)",
+   "out": [
+    {
+     "first_index": 100,
+     "device_position": 50,
+     "qpc_100ns": 50000000,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 356,
+     "device_position": 307,
+     "qpc_100ns": 50053333,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 612,
+     "device_position": 564,
+     "qpc_100ns": 50106666,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 868,
+     "device_position": 821,
+     "qpc_100ns": 50159999,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 1124,
+     "device_position": 1078,
+     "qpc_100ns": 50213332,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 1380,
+     "device_position": 1335,
+     "qpc_100ns": 50266665,
+     "frames": 256,
+     "flags": 0
+    }
+   ],
+   "inp": [
+    {
+     "first_index": 300,
+     "device_position": 0,
+     "qpc_100ns": 50020000,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 556,
+     "device_position": 0,
+     "qpc_100ns": 50073333,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 812,
+     "device_position": 0,
+     "qpc_100ns": 50126666,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 1068,
+     "device_position": 0,
+     "qpc_100ns": 50179999,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 1324,
+     "device_position": 0,
+     "qpc_100ns": 50233332,
+     "frames": 256,
+     "flags": 0
+    }
+   ],
+   "rate": 48000.0,
+   "coarse": 148.99839999999995,
+   "queue": 0.0009895833333333334,
+   "recent_out": 6
+  },
+  {
+   "name": "no input record",
+   "out": [
+    {
+     "first_index": 100,
+     "device_position": 50,
+     "qpc_100ns": 50000000,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 356,
+     "device_position": 307,
+     "qpc_100ns": 50053333,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 612,
+     "device_position": 564,
+     "qpc_100ns": 50106666,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 868,
+     "device_position": 821,
+     "qpc_100ns": 50159999,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 1124,
+     "device_position": 1078,
+     "qpc_100ns": 50213332,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 1380,
+     "device_position": 1335,
+     "qpc_100ns": 50266665,
+     "frames": 256,
+     "flags": 0
+    }
+   ],
+   "inp": [],
+   "rate": 44100.0,
+   "coarse": null,
+   "queue": 0.0010770975056689342,
+   "recent_out": 6
+  },
+  {
+   "name": "no output time stamps",
+   "out": [
+    {
+     "first_index": 0,
+     "device_position": 0,
+     "qpc_100ns": 0,
+     "frames": 10,
+     "flags": 0
+    },
+    {
+     "first_index": 10,
+     "device_position": 0,
+     "qpc_100ns": 0,
+     "frames": 10,
+     "flags": 0
+    },
+    {
+     "first_index": 20,
+     "device_position": 0,
+     "qpc_100ns": 0,
+     "frames": 10,
+     "flags": 0
+    },
+    {
+     "first_index": 30,
+     "device_position": 0,
+     "qpc_100ns": 0,
+     "frames": 10,
+     "flags": 0
+    }
+   ],
+   "inp": [
+    {
+     "first_index": 300,
+     "device_position": 0,
+     "qpc_100ns": 50020000,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 556,
+     "device_position": 0,
+     "qpc_100ns": 50073333,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 812,
+     "device_position": 0,
+     "qpc_100ns": 50126666,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 1068,
+     "device_position": 0,
+     "qpc_100ns": 50179999,
+     "frames": 256,
+     "flags": 0
+    },
+    {
+     "first_index": 1324,
+     "device_position": 0,
+     "qpc_100ns": 50233332,
+     "frames": 256,
+     "flags": 0
+    }
+   ],
+   "rate": 44100.0,
+   "coarse": null,
+   "queue": null,
+   "recent_out": 4
+  }
+ ],
+ "loops": [
+  {
+   "t_q": 0.01,
+   "t_x": 0.005,
+   "result": [
+    0.019,
+    6.578947368421053
+   ]
+  },
+  {
+   "t_q": 0.0213,
+   "t_x": -0.0004,
+   "result": [
+    0.0249,
+    5.020080321285142
+   ]
+  }
+ ],
+ "wrap": {
+  "records": [
+   {
+    "first_index": 0,
+    "device_position": 0,
+    "qpc_100ns": 1,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 1,
+    "device_position": 1,
+    "qpc_100ns": 2,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 2,
+    "device_position": 2,
+    "qpc_100ns": 3,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 3,
+    "device_position": 3,
+    "qpc_100ns": 4,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 4,
+    "device_position": 4,
+    "qpc_100ns": 5,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 5,
+    "device_position": 5,
+    "qpc_100ns": 6,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 6,
+    "device_position": 6,
+    "qpc_100ns": 7,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 7,
+    "device_position": 7,
+    "qpc_100ns": 8,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 8,
+    "device_position": 8,
+    "qpc_100ns": 9,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 9,
+    "device_position": 9,
+    "qpc_100ns": 10,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 10,
+    "device_position": 10,
+    "qpc_100ns": 11,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 11,
+    "device_position": 11,
+    "qpc_100ns": 12,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 12,
+    "device_position": 12,
+    "qpc_100ns": 13,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 13,
+    "device_position": 13,
+    "qpc_100ns": 14,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 14,
+    "device_position": 14,
+    "qpc_100ns": 15,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 15,
+    "device_position": 15,
+    "qpc_100ns": 16,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 16,
+    "device_position": 16,
+    "qpc_100ns": 17,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 17,
+    "device_position": 17,
+    "qpc_100ns": 18,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 18,
+    "device_position": 18,
+    "qpc_100ns": 19,
+    "frames": 1,
+    "flags": 0
+   },
+   {
+    "first_index": 19,
+    "device_position": 19,
+    "qpc_100ns": 20,
+    "frames": 1,
+    "flags": 0
+   }
+  ],
+  "block_capacity": 8,
+  "firsts": [
+   19,
+   18,
+   17,
+   16,
+   15,
+   14,
+   13
+  ]
+ },
+ "meas": {
+  "rate": 8000,
+  "out_channels": 2,
+  "in_channels": 2,
+  "capacity": 65536,
+  "largest": 256,
+  "block_capacity": 64,
+  "wc_out": 40000,
+  "wc_in": 40000,
+  "base_seed": 101,
+  "out0_seed": 102,
+  "in0_seed": 103,
+  "noise_seed": 104,
+  "base_offset": 5000,
+  "k": 1234,
+  "a": 0.37,
+  "noise_scale": 0.05,
+  "source_start": 20000
+ }
+}
