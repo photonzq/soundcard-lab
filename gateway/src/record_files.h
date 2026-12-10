@@ -1,0 +1,111 @@
+// What the recorder program (gateway/recorder) and the gateway's side of it (record.cpp) share: the recorder's
+// folders and named stop event, the process checks, the export of a recording as WAV or RF64 (a port of
+// frontend/recorder/export.py), and the few pieces of Python's behaviour that the files and messages depend on, so that
+// both write exactly what the Python recorder and gateway write (notes/framework/interfaces.md, Section 15.5):
+// json.dumps with indent, repr() of the recorder's printed status, str() of a pathlib.Path, float() and int() of a
+// page's value, and Path.write_text, which on Windows turns each newline into CRLF.
+//
+// Nothing here uses the gateway's state (gw.h), so that the recorder program links it without the rest of the gateway.
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <string>
+
+#include "yyjson.h"
+
+// ---- Python's text of values ------------------------------------------------------------------------------------------
+
+// json.dumps(v, indent=indent) with Python's defaults (ensure_ascii, "," and ": " with an indent, ", " and ": "
+// without one when indent < 0, NaN and Infinity as Python writes them).
+std::string py_json(yyjson_mut_val* v, int indent);
+// repr() of a value made of dictionaries, lists, strings, numbers, None and booleans: {'file': 'x', 'error': None}.
+std::string py_repr(yyjson_mut_val* v);
+std::string py_repr_str(const std::string& s);  // repr() of a string
+// str() of a page's value: a string as it is, 12, 12.0, True, None.
+std::string py_str(yyjson_val* v);
+// f"{v:.{prec}g}" (nan and inf as Python writes them).
+std::string py_format_g(double v, int prec);
+// float(x) of a page's value (a number, a boolean, or a string Python's float() reads); false where Python raises.
+bool py_float_of(yyjson_val* v, double* out);
+bool py_float_text(const std::string& s, double* out);  // float() of a string
+// int(x) of a page's value (an integer, a float truncated, a boolean, or a string of an integer); false where Python
+// raises.
+bool py_int_of(yyjson_val* v, int64_t* out);
+// Text of a fixed-size UTF-8 field as Python's bytes.decode("utf-8", errors="replace") gives it.
+std::string utf8_replace(const char* p, size_t n);
+
+// ---- paths as pathlib gives them ------------------------------------------------------------------------------------
+
+// str(Path(p)): separators made the system's, repeated separators and "." parts removed, no trailing separator.
+std::string py_path(const std::string& p);
+std::string path_join(const std::string& dir, const std::string& name);  // str(Path(dir) / name)
+std::string path_name(const std::string& p);                             // Path(p).name
+std::string path_parent(const std::string& p);                           // str(Path(p).parent)
+std::string path_stem(const std::string& p);                             // Path(p).stem
+std::string path_with_suffix(const std::string& p, const char* suffix);  // str(Path(p).with_suffix(suffix))
+std::filesystem::path fs_path(const std::string& utf8);
+std::string fs_text(const std::filesystem::path& p);  // UTF-8
+bool path_exists(const std::string& p);
+bool path_is_dir(const std::string& p);
+bool path_is_file(const std::string& p);
+void path_unlink(const std::string& p);  // Path.unlink(missing_ok=True), errors ignored
+// Path.mkdir(parents=True, exist_ok=True); false with the text of Python's OSError in *err.
+bool make_dirs(const std::string& p, std::string* err);
+// A recording base name shared by the gateway and CLI, using the portable filename characters.
+bool rec_valid_name(const std::string& name);
+using RecordJson = std::unique_ptr<yyjson_doc, decltype(&yyjson_doc_free)>;
+RecordJson rec_read_json(const std::string& path);
+// A recording file is either a stream file or one of its status, log or stop files.
+bool rec_file_parts(const std::string& file, std::string* name, std::string* stream, std::string* ext);
+// Resolve one filename inside a recording folder. Refuse paths, symlinks leaving the folder and Windows ADS names.
+std::string rec_local_file(const std::string& folder, const std::string& file);
+// Text of Python's OSError for a system error code and a file name: "[WinError 3] The system cannot find the path
+// specified: 'Q:\\x'" on Windows, "[Errno 2] No such file or directory: 'x'" elsewhere.
+std::string py_oserror(int code, const std::string& path);
+// Path.write_text(text, encoding="utf-8"): each "\n" becomes the system's newline (CRLF on Windows).
+bool write_text(const std::string& path, const std::string& text, std::string* err);
+bool read_file(const std::string& path, std::string* out);
+// os.replace(src, dst)
+bool replace_file(const std::string& src, const std::string& dst, std::string* err);
+
+// ---- the recorder's folders, stop event and process -------------------------------------------------------------------
+
+// The status folder (record.py, REGISTRY): soundcard-recorder in %LOCALAPPDATA%, or in the home folder without it.
+std::string recorder_registry();
+// The default folder of the recordings (record.py and recordings.py): soundcard-recordings in the home folder.
+std::string recorder_default_dir();
+std::string home_dir();
+uint32_t own_process_id();
+// Whether a process with this number runs (recordings.py, process_alive).
+bool process_alive(int64_t pid);
+// The named event Local\scm-rec-stop-PID (record.py, stop_event): created by the recorder (manual reset), set by
+// `--stop PID` and by the gateway. rec_stop_event_set returns false when no recorder of that process takes a stop.
+void* rec_stop_event_create(uint32_t pid);
+bool rec_stop_event_signalled(void* h);
+bool rec_stop_event_set(int64_t pid);
+void rec_handle_close(void* h);
+// time.strftime(fmt) in local time, and in UTC (time.gmtime()).
+std::string local_time_text(const char* fmt);
+std::string utc_time_text(const char* fmt);
+
+// ---- the export (frontend/recorder/export.py) -------------------------------------------------------------------------
+
+struct RecExport {
+    std::string out;   // the file written
+    std::string fmt;   // "wav" or "rf64"
+    uint64_t frames;
+    std::string error;  // Python's text of the error, when it failed
+};
+
+// The bytes a WAV file of 32-bit float samples holds before its samples' data chunk, less the data chunk's header
+// (export.py: 4 + the fmt chunk + the fact chunk): the WAV limit is header + 8 + data bytes < 2^32.
+uint64_t rec_wav_riff_bytes(uint64_t data_bytes);
+// Export a recording's raw frames, from its sidecar, as WAV (32-bit float) or, past the WAV limit or when asked, as
+// RF64 (EBU Tech 3306); fmt "auto", "wav" or "rf64"; out "" for the samples' file with the suffix .wav. Blocking: the
+// gateway calls it without its lock.
+bool rec_export(const std::string& sidecar, const std::string& out, const std::string& fmt, RecExport* r);
+std::string rec_export_temp(const std::string& out);
+bool rec_hdf5_available();
+bool rec_export_hdf5(const std::string& sidecar, const std::string& out, RecExport* r);

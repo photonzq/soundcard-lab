@@ -1,21 +1,567 @@
-// Stub of the part "record" (modules.h): its fields of the default state, nothing else, until it is ported.
-#include "defaults.h"
+// Recorder process supervision and the Record panel's state (interfaces.md, Section 15.5).
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <optional>
+#include <set>
+
 #include "gw.h"
 #include "modules.h"
+#include "record_files.h"
+#include "record_web.h"
 
-void record_init() {}
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace {
+namespace fs = std::filesystem;
+using Json = RecordJson;
+
+constexpr double kGB = 1e9;
+constexpr std::array kStreams = {"input", "output", "filtered"};
+constexpr std::array kChoices = {"input", "output", "input,output", "filtered", "filtered,output", "input,filtered"};
+
+struct Settings {
+    std::string streams = "input", dir, format = "none";
+    double pre = 0;
+    std::optional<double> seconds, limit;
+};
+
+struct StreamFormat {
+    uint32_t rate = 0, channels = 0;
+    uint64_t bytes_per_s() const { return uint64_t{rate} * channels * sizeof(float) + 32 * 100; }
+};
+
+struct Estimate {
+    std::array<StreamFormat, kStreams.size()> streams{};
+    std::optional<double> bytes_per_s, seconds, limit_seconds;
+};
+
+struct Job {
+    std::string name, folder, format;
+};
+
+Settings g_settings;
+std::map<uint32_t, Job> g_exports;
+std::set<std::string> g_starting;
+std::set<std::string> g_exporting;
+Json g_running{nullptr, yyjson_doc_free}, g_finished{nullptr, yyjson_doc_free};
+std::string g_message, g_level = "ok", g_listed_folder;
+std::optional<uint64_t> g_free_bytes;
+double g_next_scan = 0;
+bool g_scanning = false;
+
+std::string trim(const std::string& s) {
+    const auto first = s.find_first_not_of(" \t\r\n");
+    return first == s.npos ? "" : s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+void say(const std::string& text, bool error = false) {
+    g_message = text;
+    g_level = error ? "error" : "ok";
+    g_next_scan = 0;
+    G->state_dirty = true;
+}
+
+std::string str(yyjson_val* v, const char* key) {
+    const char* s = yyjson_get_str(yyjson_obj_get(v, key));
+    return s ? s : "";
+}
+
+void number(yyjson_mut_doc* d, yyjson_mut_val* obj, const char* key, std::optional<double> v) {
+    jset_num_or_null(d, obj, key, v.value_or(NAN));
+}
+
+void duration(yyjson_mut_doc* d, yyjson_mut_val* obj, yyjson_val* frames, double rate) {
+    number(d, obj, "seconds", yyjson_is_num(frames) && rate > 0
+        ? std::optional(yyjson_get_num(frames) / rate) : std::nullopt);
+}
+
+std::vector<fs::path> json_paths(const std::string& folder) {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(fs_path(folder), ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code file_error;
+        if (it->path().extension() == ".json" && it->is_regular_file(file_error)) out.push_back(it->path());
+    }
+    return out;
+}
+
+Json running() {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* rows = yyjson_mut_arr(d);
+    auto paths = json_paths(recorder_registry());
+    std::sort(paths.begin(), paths.end());
+    for (const auto& p : paths) {
+        const auto doc = rec_read_json(fs_text(p));
+        yyjson_val* src = yyjson_doc_get_root(doc.get());
+        const uint64_t pid = yyjson_get_uint(yyjson_obj_get(src, "pid"));
+        if (pid == 0 || pid > UINT32_MAX) continue;
+        yyjson_mut_val* row = yyjson_mut_arr_add_obj(d, rows);
+        const std::string folder = str(src, "dir");
+        jset_int(d, row, "pid", static_cast<int64_t>(pid));
+        jset_str(d, row, "name", str(src, "name"));
+        jset_str(d, row, "dir", folder);
+        jset_bool(d, row, "alive", process_alive(static_cast<int64_t>(pid)));
+        yyjson_mut_val* streams = yyjson_mut_obj_add_arr(d, row, "streams");
+        size_t i, n;
+        yyjson_val* s;
+        yyjson_arr_foreach(yyjson_obj_get(src, "streams"), i, n, s) {
+            if (!yyjson_is_obj(s)) continue;
+            const auto side_path = rec_local_file(folder, str(s, "file") + ".json");
+            const auto info = side_path.empty() ? Json(nullptr, yyjson_doc_free) : rec_read_json(side_path);
+            yyjson_val* side = yyjson_doc_get_root(info.get());
+            auto* item = jcopy_imm(d, s);
+            duration(d, item, yyjson_obj_get(s, "frames"), yyjson_get_num(yyjson_obj_get(side, "sample_rate")));
+            yyjson_mut_arr_append(streams, item);
+        }
+    }
+    auto* out = yyjson_mut_val_imut_copy(rows, nullptr);
+    yyjson_mut_doc_free(d);
+    return Json(out, yyjson_doc_free);
+}
+
+Json finished(const std::string& folder) {
+    std::vector<std::pair<fs::file_time_type, fs::path>> paths;
+    for (const auto& p : json_paths(folder)) {
+        if (fs_text(p.filename()).ends_with(".status.json")) continue;
+        std::error_code ec;
+        const auto time = fs::last_write_time(p, ec);
+        if (!ec) paths.emplace_back(time, p);
+    }
+    std::sort(paths.rbegin(), paths.rend());
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* rows = yyjson_mut_arr(d);
+    for (const auto& [time, p] : paths) {
+        (void)time;
+        const auto doc = rec_read_json(fs_text(p));
+        auto* side = yyjson_doc_get_root(doc.get());
+        const std::string raw = str(yyjson_obj_get(side, "files"), "samples");
+        if (str(side, "phase") != "ended" || path_name(raw) != raw || raw.empty()) continue;
+        auto* row = yyjson_mut_arr_add_obj(d, rows);
+        const auto name = fs_text(p.stem());
+        const auto wav = path_with_suffix(raw, ".wav"), h5 = path_with_suffix(raw, ".h5");
+        const auto* stream_key = raw.ends_with("_filtered.f32") ? "filtered" : "direction";
+        auto* stream = yyjson_obj_get(side, "stream");
+        jset_str(d, row, "file", fs_text(p.filename()));
+        jset_str(d, row, "name", name.substr(0, name.rfind('_')));
+        jset_str(d, row, "stream", std::strcmp(stream_key, "filtered") == 0 ? "filtered" : str(stream, stream_key));
+        jset_str(d, row, "device", str(stream, "device"));
+        jset_str(d, row, "started_utc", str(side, "started_utc"));
+        for (const char* key : {"sample_rate", "channels", "frames", "frames_missed", "ended", "error"})
+            jset_val(d, row, key, jcopy_imm(d, yyjson_obj_get(side, key)));
+        duration(d, row, yyjson_obj_get(side, "frames"), yyjson_get_num(yyjson_obj_get(side, "sample_rate")));
+        if (path_is_file(path_join(folder, wav))) jset_str(d, row, "exported", wav);
+        else jset_null(d, row, "exported");
+        if (path_is_file(path_join(folder, h5))) jset_str(d, row, "exported_h5", h5);
+        else jset_null(d, row, "exported_h5");
+        if (yyjson_mut_arr_size(rows) == 12) break;
+    }
+    auto* out = yyjson_mut_val_imut_copy(rows, nullptr);
+    yyjson_mut_doc_free(d);
+    return Json(out, yyjson_doc_free);
+}
+
+std::optional<uint64_t> free_space(const std::string& folder) {
+    std::error_code ec;
+    auto p = fs::absolute(fs_path(folder), ec);
+    while (!ec && !p.empty()) {
+        if (fs::exists(p, ec)) {
+            const auto space = fs::space(p, ec);
+            if (!ec) return space.available;
+        }
+        if (p == p.parent_path()) break;
+        p = p.parent_path();
+    }
+    return std::nullopt;
+}
+
+Estimate estimate(const Settings& cfg) {
+    Estimate e;
+    e.seconds = cfg.seconds;
+    uint64_t total = 0;
+    bool complete = true;
+    const int input = gw_input_slot(), output = gw_output_slot();
+    const bool filtered = G->stream && G->stream->name.find("-flt-") != std::string::npos;
+    const int slots[] = {input, output, filtered ? input : -1};
+    for (size_t i = 0; i < kStreams.size(); ++i) {
+        // The allowed stream lists have no overlapping names.
+        if (cfg.streams.find(kStreams[i]) == std::string::npos) continue;
+        if (slots[i] < 0) {
+            complete = false;
+            continue;
+        }
+        const auto& s = G->state.streams[slots[i]];
+        e.streams[i] = {s.sample_rate, s.channels};
+        total += e.streams[i].bytes_per_s();
+    }
+    if (complete && total > 0) {
+        e.bytes_per_s = static_cast<double>(total);
+        if (cfg.limit) {
+            e.limit_seconds = *cfg.limit * kGB / *e.bytes_per_s;
+            e.seconds = std::min(e.seconds.value_or(INFINITY), *e.limit_seconds);
+        }
+    }
+    return e;
+}
+
+#ifdef _WIN32
+// Quote a path or argument for the Windows process command line, including trailing backslashes before a quote.
+std::wstring quote(const std::wstring& arg) {
+    std::wstring out = L"\"";
+    size_t slashes = 0;
+    for (wchar_t c : arg) {
+        if (c == L'\\') {
+            ++slashes;
+            continue;
+        }
+        out.append(c == L'"' ? 2 * slashes + 1 : slashes, L'\\');
+        slashes = 0;
+        out += c;
+    }
+    out.append(2 * slashes, L'\\');
+    return out + L'"';
+}
+#endif
+
+uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est, void** process, std::string* error) {
+    if (!make_dirs(job.folder, error)) {
+        *error = "The folder cannot be made: " + *error;
+        return 0;
+    }
+    for (const auto* stream : kStreams) {
+        for (const auto* ext : {".f32", ".blocks", ".json", ".wav", ".h5"}) {
+            if (path_exists(path_join(job.folder, job.name + "_" + stream + ext))) {
+                *error = "A recording named " + job.name + " is already in " + job.folder + "; choose another name.";
+                return 0;
+            }
+        }
+    }
+    if (cfg.limit && !est.bytes_per_s) {
+        *error = "A size limit needs the rate of every stream chosen, and one of them is not open in the engine.";
+        return 0;
+    }
+    const auto free = free_space(job.folder);
+    if (free && est.bytes_per_s && est.seconds) {
+        const double need = *est.bytes_per_s * *est.seconds * (cfg.format == "none" ? 1 : 2);
+        if (need > static_cast<double>(*free)) {
+            char text[180];
+            std::snprintf(text, sizeof(text), " would need about %.2f GB%s, and the folder's disk has %.2f GB free.",
+                          need / kGB, cfg.format == "none" ? "" : " with its export", static_cast<double>(*free) / kGB);
+            *error = job.name + text + " Set a shorter length or limit, or another folder.";
+            return 0;
+        }
+    }
+#ifdef _WIN32
+    std::wstring module(32768, L'\0');
+    const DWORD n = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+    if (!n || n == module.size()) {
+        *error = "The gateway executable's folder could not be found.";
+        return 0;
+    }
+    module.resize(n);
+    const auto executable = fs::path(module).parent_path() / L"recorder.exe";
+    const auto log_path = fs_path(path_join(job.folder, job.name + ".log"));
+    SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+    HANDLE log = CreateFileW(log_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             &inherit, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (log == INVALID_HANDLE_VALUE) {
+        const DWORD code = GetLastError();
+        *error = code == ERROR_FILE_EXISTS ? "A recording named " + job.name + " is already in " + job.folder + "."
+                                           : "The recorder's log could not be opened: " + py_oserror(code, fs_text(log_path));
+        return 0;
+    }
+    HANDLE input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+    HANDLE handles[] = {log, input};
+    STARTUPINFOEXW start{};
+    start.StartupInfo.cb = sizeof(start);
+    start.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    start.StartupInfo.hStdInput = input;
+    start.StartupInfo.hStdOutput = start.StartupInfo.hStdError = log;
+    SIZE_T bytes = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &bytes);
+    std::vector<uintptr_t> attrs((bytes + sizeof(uintptr_t) - 1) / sizeof(uintptr_t));
+    start.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrs.data());
+    const bool initialized = input != INVALID_HANDLE_VALUE && bytes &&
+        InitializeProcThreadAttributeList(start.lpAttributeList, 1, 0, &bytes);
+    const bool inherited = initialized && UpdateProcThreadAttribute(start.lpAttributeList, 0,
+        PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof(handles), nullptr, nullptr);
+    std::wstring command = quote(executable.native());
+    // Use name=value for strings so a path or recording name beginning with a hyphen stays a value.
+    for (const auto& arg : {"--streams=" + cfg.streams, "--dir=" + job.folder, "--name=" + job.name})
+        command += L" " + quote(fs_path(arg).native());
+    command += L" --pre";
+    command += L" " + quote(fs_path(py_format_g(cfg.pre, 6)).native());
+    if (est.seconds) command += L" --seconds " + quote(fs_path(py_format_g(*est.seconds, 6)).native());
+    PROCESS_INFORMATION child{};
+    const bool launched = inherited && CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
+        DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
+        &start.StartupInfo, &child);
+    const DWORD failure = GetLastError();
+    if (initialized) DeleteProcThreadAttributeList(start.lpAttributeList);
+    if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
+    CloseHandle(log);
+    if (!launched) {
+        path_unlink(fs_text(log_path));
+        *error = "The recorder did not start: " + py_oserror(failure, fs_text(executable));
+        return 0;
+    }
+    CloseHandle(child.hThread);
+    *process = child.hProcess;
+    return child.dwProcessId;
+#else
+    (void)process;
+    *error = "The recorder requires the Windows engine.";
+    return 0;
+#endif
+}
+
+bool child_running(void* process, uint32_t* code) {
+#ifdef _WIN32
+    DWORD result = 0;
+    if (!GetExitCodeProcess(static_cast<HANDLE>(process), &result)) return false;
+    *code = result;
+    return WaitForSingleObject(static_cast<HANDLE>(process), 0) == WAIT_TIMEOUT;
+#else
+    (void)process;
+    (void)code;
+    return false;
+#endif
+}
+
+std::string log_tail(const Job& job) {
+    std::ifstream in(fs_path(path_join(job.folder, job.name + ".log")), std::ios::binary | std::ios::ate);
+    if (!in) return "";
+    const auto end = static_cast<std::streamoff>(in.tellg());
+    in.seekg(std::max<std::streamoff>(0, end - 8192));
+    std::string line, last;
+    while (std::getline(in, line))
+        if (!trim(line).empty()) last = trim(line);
+    return last;
+}
+
+void export_sidecar(const std::string& folder, const std::string& file, const std::string& fmt) {
+    const auto p = path_join(folder, file);
+    if (g_exporting.contains(p)) return;
+    g_exporting.insert(p);
+    say("Exporting " + file + ".");
+    gw_spawn([p, file, fmt] {
+        gw_unlock();
+        RecExport result;
+        const auto safe = rec_local_file(path_parent(p), file);
+        const auto side = safe.empty() ? Json(nullptr, yyjson_doc_free) : rec_read_json(safe);
+        const bool ended = str(yyjson_doc_get_root(side.get()), "phase") == "ended";
+        const bool ok = ended && (fmt == "h5" ? rec_export_hdf5(safe, "", &result) : rec_export(safe, "", fmt, &result));
+        gw_lock();
+        g_exporting.erase(p);
+        if (ok) {
+            const auto kind = result.fmt == "h5" ? "HDF5" : result.fmt == "rf64" ? "RF64" : "WAV";
+            say("Wrote " + path_name(result.out) + " (" + kind + ", " + std::to_string(result.frames) + " frames).");
+        } else if (!ended) say(file + " is not a finished recording in " + path_parent(p) + ".", true);
+        else say("Export of " + file + " failed: " + result.error, true);
+    });
+}
+
+void start_recording(std::string name) {
+    if (name.empty()) name = local_time_text("rec-%Y%m%d-%H%M%S");
+    if (!rec_valid_name(name)) {
+        say("A name may hold letters, digits, dots, hyphens and underscores only.", true);
+        return;
+    }
+    if (!g_starting.insert(name).second) {
+        say("A recording named " + name + " is already starting.", true);
+        return;
+    }
+    const Settings cfg = g_settings;
+    const Estimate est = estimate(cfg);
+    const Job job{name, cfg.dir, cfg.format};
+    gw_spawn([job, cfg, est] {
+        gw_unlock();
+        std::string error;
+        void* process = nullptr;
+        const uint32_t pid = start_process(job, cfg, est, &process, &error);
+        gw_lock();
+        if (!pid) {
+            g_starting.erase(job.name);
+            say(error, true);
+            return;
+        }
+        const std::string label = job.name + " (process " + std::to_string(pid) + ")";
+        say("Starting " + label + ".");
+        uint32_t code = 1;
+        bool alive = true, registered = false;
+        const auto reg = path_join(recorder_registry(), std::to_string(pid) + ".json");
+        const double deadline = mono_seconds() + 4;
+        gw_unlock();
+        while (mono_seconds() < deadline) {
+            if (path_is_file(reg)) {
+                registered = true;
+                break;
+            }
+            alive = child_running(process, &code);
+            if (!alive) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        const std::string why = registered ? "" : log_tail(job);
+        if (!registered) alive = child_running(process, &code);
+        rec_handle_close(process);
+        gw_lock();
+        g_starting.erase(job.name);
+        if (job.format != "none" && (registered || alive || code == 0)) g_exports.emplace(pid, job);
+        if (registered) say("Recording " + label + " to " + job.folder + ".");
+        else if (alive) say(job.name + " has not registered after 4 s; see " + job.name + ".log.", true);
+        else say(job.name + (code == 0 ? " ended: " : " did not record: ") + (why.empty() ? "no output" : why), code != 0);
+    });
+}
+
+}  // namespace
+
+void record_init() {
+    g_settings.dir = recorder_default_dir();
+    record_web_init();
+}
 
 bool record_handle(const char* kind, const Msg* m) {
-    (void)kind; (void)m;
-    return false;
+    if (std::strcmp(kind, "record") != 0) return false;
+    const std::string streams = mstr(m, "streams", "");
+    if (std::find(kChoices.begin(), kChoices.end(), streams) != kChoices.end()) g_settings.streams = streams;
+    for (const char* key : {"seconds", "limit_gb"}) {
+        if (!mhas(m, key)) continue;
+        const double v = mnum(m, key, 0);
+        auto& field = std::strcmp(key, "seconds") == 0 ? g_settings.seconds : g_settings.limit;
+        field = v > 0 ? std::optional(v) : std::nullopt;
+    }
+    g_settings.pre = std::clamp(mnum(m, "pre", g_settings.pre), 0.0, 3600.0);
+    const auto folder = trim(mstr(m, "dir", ""));
+    if (!folder.empty() && folder != g_settings.dir) {
+        g_settings.dir = folder;
+        g_next_scan = 0;
+    }
+    const auto format = mstr(m, "export", "");
+    if (format == "none" || format == "wav" || (format == "h5" && rec_hdf5_available())) g_settings.format = format;
+    const auto action = mstr(m, "action", "");
+    if (action == "start") start_recording(trim(mstr(m, "name", "")));
+    else if (action == "stop" || action == "forget") {
+        int64_t pid = 0;
+        if (!py_int_of(mget(m, "pid"), &pid) || pid <= 0 || pid > UINT32_MAX) {
+            say("The recorder process ID is invalid.", true);
+        } else if (action == "stop") {
+            if (rec_stop_event_set(pid)) say("Asked recorder " + std::to_string(pid) + " to stop.");
+            else say("No recorder with process " + std::to_string(pid) + " takes a stop now.", true);
+        } else if (process_alive(pid)) say("Recorder " + std::to_string(pid) + " still runs; stop it instead.", true);
+        else {
+            path_unlink(path_join(recorder_registry(), std::to_string(pid) + ".json"));
+            say("Forgot the status of recorder " + std::to_string(pid) + ", which had ended without removing it.");
+        }
+    } else if (action == "export") {
+        const auto file = mstr(m, "file", "");
+        const auto fmt = mstr(m, "format", "auto");
+        std::string name, stream, ext;
+        if (!rec_file_parts(file, &name, &stream, &ext) || ext != ".json")
+            say("Choose a finished recording in " + g_settings.dir + ".", true);
+        else if (fmt == "h5" && !rec_hdf5_available()) say("HDF5 support is unavailable in this build.", true);
+        else export_sidecar(g_settings.dir, file, fmt == "rf64" || fmt == "h5" ? fmt : "auto");
+    }
+    return true;
 }
 
 void record_tick(double t) {
-    (void)t;
+    if (g_scanning || t < g_next_scan) return;
+    g_next_scan = t + 0.5;
+    g_scanning = true;
+    const auto folder = g_settings.dir;
+    const auto watched = g_exports;
+    gw_spawn([folder, watched] {
+        gw_unlock();
+        auto active = running();
+        auto done = finished(folder);
+        const auto space = free_space(folder);
+        std::map<uint32_t, std::vector<std::string>> due;
+        for (const auto& [pid, job] : watched) {
+            if (process_alive(pid) || path_is_file(path_join(recorder_registry(), std::to_string(pid) + ".json"))) continue;
+            auto& sides = due[pid];
+            for (const auto* stream : kStreams) {
+                auto file = job.name + "_" + stream + ".json";
+                const auto side = rec_read_json(path_join(job.folder, file));
+                if (str(yyjson_doc_get_root(side.get()), "phase") == "ended") sides.push_back(std::move(file));
+            }
+        }
+        gw_lock();
+        g_running = std::move(active);
+        if (folder == g_settings.dir) {
+            g_finished = std::move(done);
+            g_free_bytes = space;
+            g_listed_folder = folder;
+        }
+        for (const auto& [pid, sides] : due) {
+            const auto& job = watched.at(pid);
+            g_exports.erase(pid);
+            for (const auto& file : sides) export_sidecar(job.folder, file, job.format == "wav" ? "auto" : job.format);
+        }
+        g_scanning = false;
+        G->state_dirty = true;
+    });
 }
 
 void record_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    jset_val(d, m, "record", default_copy(d, "record"));
+    auto* record = yyjson_mut_obj_add_obj(d, m, "record");
+    auto* cfg = yyjson_mut_obj_add_obj(d, record, "settings");
+    jset_str(d, cfg, "streams", g_settings.streams);
+    jset_str(d, cfg, "dir", g_settings.dir);
+    jset_str(d, cfg, "export", g_settings.format);
+    jset_num(d, cfg, "pre", g_settings.pre);
+    number(d, cfg, "seconds", g_settings.seconds);
+    number(d, cfg, "limit_gb", g_settings.limit);
+    jset_val(d, record, "running", g_running ? jcopy_imm(d, yyjson_doc_get_root(g_running.get())) : yyjson_mut_arr(d));
+    auto* done = yyjson_mut_obj_add_arr(d, record, "finished");
+    if (g_finished && g_listed_folder == g_settings.dir) {
+        size_t i, n;
+        yyjson_val* item;
+        yyjson_arr_foreach(yyjson_doc_get_root(g_finished.get()), i, n, item) {
+            auto* row = jcopy_imm(d, item);
+            jset_bool(d, row, "exporting", g_exporting.contains(path_join(g_settings.dir, str(item, "file"))));
+            yyjson_mut_arr_append(done, row);
+        }
+    }
+    auto* starting = yyjson_mut_obj_add_arr(d, record, "starting");
+    for (const auto& name : g_starting) yyjson_mut_arr_add_strcpy(d, starting, name.c_str());
+    auto* exports = yyjson_mut_obj_add_obj(d, record, "exports");
+    for (const auto& [pid, job] : g_exports) jset_str(d, exports, std::to_string(pid).c_str(), job.format);
+    jset_str(d, record, "message", g_message);
+    jset_str(d, record, "level", g_level);
+    jset_str(d, record, "default_dir", recorder_default_dir());
+    jset_bool(d, record, "hdf5", rec_hdf5_available());
+    const Estimate e = estimate(g_settings);
+    auto* est = yyjson_mut_obj_add_obj(d, record, "estimate");
+    auto* streams = yyjson_mut_obj_add_obj(d, est, "streams");
+    for (size_t i = 0; i < kStreams.size(); ++i) {
+        const auto& s = e.streams[i];
+        if (s.rate == 0) continue;
+        auto* stream = yyjson_mut_obj_add_obj(d, streams, kStreams[i]);
+        jset_int(d, stream, "rate", s.rate);
+        jset_int(d, stream, "channels", s.channels);
+        jset_val(d, stream, "bytes_per_s", yyjson_mut_uint(d, s.bytes_per_s()));
+    }
+    const auto free = g_listed_folder == g_settings.dir ? g_free_bytes : std::nullopt;
+    number(d, est, "bytes_per_s", e.bytes_per_s);
+    number(d, est, "seconds", e.seconds);
+    number(d, est, "limit_seconds", e.limit_seconds);
+    number(d, est, "bytes", e.bytes_per_s && e.seconds ? std::optional(*e.bytes_per_s * *e.seconds) : std::nullopt);
+    number(d, est, "free_seconds", free && e.bytes_per_s ? std::optional(static_cast<double>(*free) / *e.bytes_per_s)
+                                                        : std::nullopt);
+    jset_val(d, est, "free_bytes", free ? yyjson_mut_uint(d, *free) : yyjson_mut_null(d));
 }
 
-std::string record_folder() { return home_folder() + "/soundcard-recordings"; }
+std::string record_folder() { return g_settings.dir.empty() ? recorder_default_dir() : g_settings.dir; }
+
+bool record_busy(const std::string& folder, const std::string& name) {
+    if (g_starting.contains(name)) return true;
+    for (const auto* stream : kStreams)
+        if (g_exporting.contains(path_join(folder, name + "_" + stream + ".json"))) return true;
+    return false;
+}

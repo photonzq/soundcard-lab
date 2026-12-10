@@ -12,6 +12,7 @@
 #include "main_page.h"
 #include "modules.h"
 #include "preview.h"
+#include "record_web.h"
 
 namespace {
 
@@ -185,8 +186,7 @@ void files_init() {
 }
 
 bool files_handle(const char* kind, const Msg* m) {
-    (void)kind; (void)m;
-    return false;
+    return std::strcmp(kind, "files") == 0 && record_web_delete(m);
 }
 
 void files_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
@@ -195,6 +195,7 @@ void files_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     for (const TraceSpec& spec : kTraces)
         if (trace_available(spec)) yyjson_mut_arr_append(keys, yyjson_mut_str(d, spec.key));
     jset_val(d, f, "available", keys);
+    record_web_state(d, f);
     jset_val(d, m, "files", f);
 }
 
