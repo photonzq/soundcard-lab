@@ -19,7 +19,7 @@ from aiohttp import ClientSession, web
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generator_render_check as G  # noqa: E402
-from page_render_check import EDGE, Cdp  # noqa: E402
+from page_render_check import EDGE, Cdp, free_port, stop_edge  # noqa: E402
 
 FAILED = []
 BASE_STATE = G.state_message  # the stand-in's own state, before it is replaced
@@ -139,6 +139,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
     print(f"screenshots in {out}")
+    args.cdp_port = free_port(args.cdp_port)
     edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
                              "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                              f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
@@ -152,6 +153,7 @@ def main():
             edge.wait(timeout=10)
         except subprocess.TimeoutExpired:
             edge.kill()
+        stop_edge(profile)
         shutil.rmtree(profile, ignore_errors=True)
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks FAILED")
     return 1 if FAILED else 0

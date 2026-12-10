@@ -12,6 +12,7 @@ errors and uncaught exceptions, and saves a screenshot after each step.
 import argparse
 import asyncio
 import json
+import math
 import shutil
 import struct
 import subprocess
@@ -26,7 +27,7 @@ from aiohttp import ClientSession, WSMsgType, web
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from page_render_check import EDGE, Cdp  # noqa: E402
+from page_render_check import EDGE, Cdp, free_port, stop_edge  # noqa: E402
 from processing_checks import FakeStream  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
@@ -239,6 +240,8 @@ async def run(args, out, received):
                        deviceScaleFactor=1, mobile=False)
         await cdp.call("Page.navigate", url=f"http://127.0.0.1:{args.port}/generator")
         await asyncio.sleep(2.0)
+        # an error while the page loads leaves the diagram undrawn and every later check failing: name it first
+        check("no JavaScript errors while the page loads", not cdp.errors, "; ".join(cdp.errors[:3]))
         views = [m for m in received if m.get("type") == "views"]
         # The page's own request names the preview views; the shared header's connection (header.js) asks for no traces.
         page_views = [m for m in views if "out_scope" in m]
@@ -262,7 +265,10 @@ async def run(args, out, received):
         # Every box is centred on a horizontal wire and on a vertical bus, to within a pixel.
         hy = sorted({round(l[1], 1) for l in lines if l[1] == l[3]})
         vx = sorted({round(l[0], 1) for l in lines if l[0] == l[2]})
-        off = max(min(abs(by - y) for y in hy) + min(abs(bx - x) for x in vx) for bx, by in boxes)
+        # (no boxes, wires or buses drawn: an infinite offset, a failed check, and the run goes on to report the
+        # page's script errors)
+        off = max((min(abs(by - y) for y in hy) + min(abs(bx - x) for x in vx) for bx, by in boxes),
+                  default=math.inf) if hy and vx else math.inf
         check("each routing box sits on the crossing of its wire and its bus (largest offset, px)", off <= 1.0,
               f"{off:.2f}")
         check("no block's text overflows its box", not any(b[4] for b in blocks),
@@ -345,6 +351,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
     print(f"screenshots in {out}")
+    args.cdp_port = free_port(args.cdp_port)
     edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
                              "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                              f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
@@ -359,6 +366,7 @@ def main():
         except subprocess.TimeoutExpired:
             edge.kill()
         time.sleep(0.5)
+        stop_edge(profile)
         shutil.rmtree(profile, ignore_errors=True)
     print("all checks passed" if not FAILED else f"{len(FAILED)} checks failed: {FAILED}")
     return 1 if FAILED else 0

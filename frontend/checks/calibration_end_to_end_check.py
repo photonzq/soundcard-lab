@@ -329,6 +329,7 @@ def main():
         gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT, env=dict(os.environ))
         if args.page:
+            args.cdp_port = prc.free_port(args.cdp_port)
             edge = subprocess.Popen([str(prc.EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
                                      "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                                      f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
@@ -355,6 +356,7 @@ def main():
             eng.terminate()
         elog.close()
         glog.close()
+        prc.stop_edge(profile)
         shutil.rmtree(profile, ignore_errors=True)
     print(f"{'all checks passed' if not FAILED else 'FAILED: ' + ', '.join(FAILED)}")
     return 1 if FAILED else 0

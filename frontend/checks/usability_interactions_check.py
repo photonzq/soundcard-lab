@@ -126,6 +126,24 @@ async def generator_page(cdp, args, out):
     n_err = len(cdp.errors)
     await open_page(cdp, args, "/generator")
     js = cdp.js
+
+    async def until(expr, seconds=5.0):
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < seconds:
+            if await js(expr):
+                return True
+            await asyncio.sleep(0.2)
+        return False
+
+    # A source's row exists only once the user adds it (interfaces.md, Section 25.4): Add takes tone 2 first, and
+    # Convert makes it source 1 (row 1), whose settings dialog is the source dialog with its Kind list.
+    await js("ws.send(JSON.stringify({type: 'generator_rows', action: 'add'})); 1")
+    added = await until("!!(state && state.generator && state.generator.added.includes('tone1'))")
+    await js("ws.send(JSON.stringify({type: 'generator_rows', action: 'convert', slot: 'tone1', kind: 'wave'})); 1")
+    converted = await until("!!(state && state.generator && state.generator.rows.includes('source0'))")
+    prc.check("a row added and converted to a source (source 1)", added and converted,
+              f"added {added}, converted {converted}")
+    await asyncio.sleep(0.3)
     await js("openDialog(1); 1")
     await asyncio.sleep(0.5)
     labels = {}
@@ -143,6 +161,10 @@ async def generator_page(cdp, args, out):
     await asyncio.sleep(0.3)
     prc.check("Escape on the page shuts the open dialog",
               await js("!document.getElementById('src-dialog').open"), "")
+    # the row added for the check goes again, so the gateway's rows are as they were
+    await js("ws.send(JSON.stringify({type: 'generator_rows', action: 'remove', slot: 'source0'})); 1")
+    prc.check("the row added for the check removed again",
+              await until("!!(state && state.generator && !state.generator.rows.includes('source0'))"), "")
     prc.check("generator page: no JavaScript errors", len(cdp.errors) == n_err, "; ".join(cdp.errors[n_err:n_err + 3]))
 
 

@@ -23,7 +23,7 @@ from pathlib import Path
 from aiohttp import ClientSession
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from page_render_check import EDGE, FAILED, FRONTEND, SET, Cdp, L, Engine, EngineGone, check, engine_bin  # noqa: E402
+from page_render_check import EDGE, FAILED, FRONTEND, SET, Cdp, L, Engine, EngineGone, check, engine_bin, free_port, stop_edge  # noqa: E402
 from gateway_cmd import gateway_command  # noqa: E402
 
 
@@ -250,6 +250,7 @@ def main():
                 time.sleep(0.2)
         gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
+        args.cdp_port = free_port(args.cdp_port)
         edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
                                  "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                                  f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
@@ -278,6 +279,7 @@ def main():
         elog.close()
         glog.close()
         time.sleep(0.5)
+        stop_edge(profile)
         shutil.rmtree(profile, ignore_errors=True)
         if not FAILED:
             shutil.rmtree(logs, ignore_errors=True)

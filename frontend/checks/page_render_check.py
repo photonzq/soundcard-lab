@@ -120,6 +120,35 @@ async def fresh_level(cdp, hz, seconds=2.0):
     return await cdp.js(f"{AT}({hz})")
 
 
+
+def free_port(port):
+    """The port asked for when nothing listens on it at 127.0.0.1, else a free one the system gives: a check must not
+    reach a browser (or a server) it did not start, such as a headless Edge left from an earlier run."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            pass
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def stop_edge(profile):
+    """Ends every Edge process whose command line names this temporary profile. Edge's launcher hands over to a browser
+    process of its own, so ending the process a check started leaves the browser running, holding its debugging port."""
+    import psutil
+    key = str(profile).lower()
+    for p in psutil.process_iter(["name", "cmdline"]):
+        try:
+            if (p.info["name"] or "").lower() == "msedge.exe" and key in " ".join(p.info["cmdline"] or []).lower():
+                p.kill()
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+
+
 async def wait_for_page(http, url, timeout=30.0):
     """Return once the gateway answers `url` with 200. It prints its address before its web server listens, and Edge
     keeps its error page after a navigation that finds nothing, so a page is asked for only once the server answers."""
@@ -353,6 +382,7 @@ def main():
                 time.sleep(0.2)
         gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
+        args.cdp_port = free_port(args.cdp_port)
         edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
                                  "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                                  f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
@@ -379,6 +409,7 @@ def main():
         elog.close()
         glog.close()
         time.sleep(0.5)
+        stop_edge(profile)
         shutil.rmtree(profile, ignore_errors=True)
         if not FAILED:
             shutil.rmtree(logs, ignore_errors=True)
