@@ -43,6 +43,13 @@ static int64_t g_source_playing = 0;
 static GenPass g_pass, g_pass_defaults;
 static uint32_t g_fra_outputs = 1;  // the outputs the FRA's excitation plays on (bit c: output c + 1), shared by the pages
 static bool g_sysfx_by_us = false;  // this gateway asked the engine to switch the enhancements off
+// What other parts answer for the generator (generator.h).
+struct GenHooks {
+    bool (*sweep_uses_tone0)();
+    bool (*sweep_uses_source)(int k);
+    const char* (*fra_phase)();
+    const char* (*delta_source)();
+};
 static GenHooks g_hooks = {nullptr, nullptr, nullptr, nullptr};
 
 // ---- small helpers ------------------------------------------------------------------------------------------------------
@@ -316,7 +323,13 @@ uint32_t gen_fra_outputs_mask() { return g_fra_outputs; }
 int gen_fra_outputs() { return static_cast<int>(g_fra_outputs); }
 bool gen_tone_on() { return g_tone.on; }
 
-void gen_set_hooks(const GenHooks* hooks) { g_hooks = hooks ? *hooks : GenHooks{nullptr, nullptr, nullptr, nullptr}; }
+void gen_set_sweep_hooks(bool (*uses_tone0)(), bool (*uses_source)(int k)) {
+    g_hooks.sweep_uses_tone0 = uses_tone0;
+    g_hooks.sweep_uses_source = uses_source;
+}
+
+void gen_set_fra_phase_hook(const char* (*fra_phase)()) { g_hooks.fra_phase = fra_phase; }
+void gen_set_delta_source_hook(const char* (*delta_source)()) { g_hooks.delta_source = delta_source; }
 
 static const char* fra_phase() { return g_hooks.fra_phase ? g_hooks.fra_phase() : "idle"; }
 

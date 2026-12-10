@@ -74,16 +74,13 @@ void gen_set_source_playing(uint32_t bits);
 GenPass* gen_pass_data();
 uint32_t gen_fra_outputs_mask();
 
-// What other parts answer for the generator: whether the Sweeps page's sweep uses tone 0 or a source slot (scm_client
-// sweeper.uses_tone0, uses_source), the FRA's phase as last read (gateway.py, fra_phase) and the offset's source
-// (delta["source"]). Each may be null; the generator then takes no sweep, "idle" and "none".
-struct GenHooks {
-    bool (*sweep_uses_tone0)();
-    bool (*sweep_uses_source)(int k);
-    const char* (*fra_phase)();
-    const char* (*delta_source)();
-};
-void gen_set_hooks(const GenHooks* hooks);
+// What other parts answer for the generator, each registered by its part (null: none): whether the Sweeps page's sweep
+// uses tone 0 or a source slot (scm_client sweeper.uses_tone0, uses_source; the sweeper part), the FRA's phase as last
+// read (gateway.py, fra_phase; the FRA part) and the offset's source (delta["source"]; the lock-in part). Without them
+// the generator takes no sweep, "idle" and "none".
+void gen_set_sweep_hooks(bool (*uses_tone0)(), bool (*uses_source)(int k));
+void gen_set_fra_phase_hook(const char* (*fra_phase)());
+void gen_set_delta_source_hook(const char* (*delta_source)());
 bool gen_fra_playing();  // the FRA's excitation plays (aligning or measuring)
 
 // ---- page messages that other parts send too (gateway.py, _tone, _extra_tone, _source) ---------------------------------
