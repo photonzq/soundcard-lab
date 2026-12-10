@@ -1,0 +1,337 @@
+// The offset Delta between the output and input indices (framework_plan.md, Sections 24.3 to 24.5; interfaces.md,
+// Section 8): a port of frontend/gateway.py's _stream_keys, _delta_state, _set_delta, _delta_message and _delta_measure,
+// with the constants DELTA_*. The estimation itself is in delta_est.cpp (scm_client/delta.py).
+//
+// The record (Python's self.delta) and the measurement's settings (self.delta_cfg) are one object of the store,
+// "delta": their fields do not overlap, and the state's field "delta" is the two together with "stale" and "rate".
+#include <algorithm>
+#include <chrono>
+#include <cstdarg>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "delta_est.h"
+#include "gen_commands.h"  // SRK_WHITE_NOISE, the source kind of code 40
+#include "gw.h"
+#include "lockin.h"
+#include "modules.h"
+
+// The source numbers (gateway.py, SOURCE_SLOTS and INPUT_ROWS): the last two play the inputs' rows of the Generator page
+// (interfaces.md, Section 25.5), and neither Add nor the offset measurement takes them.
+static const int kSourceSlots = 8;
+static const int kInputRows = 2;
+static const int kInputSlot0 = kSourceSlots - kInputRows;
+
+// The offset's measurement (framework_plan.md, Table 44: the cases chosen for the first version)
+static const double kDeltaWindowsS[2] = {0.25, 1.0};  // search round the coarse offset, widened when the peak lies at the edge
+// Lags within this of the peak belong to it: through the room the same sound arrives again 0.5 to 1 ms later (a
+// loudspeaker's ringing, a reflection a few tens of centimetres longer), which a narrower guard would count as a
+// competing peak; a cable gives one clean peak either way.
+static const double kDeltaGuardS = 0.002;
+// The peak over the next peak, at least. Lowered from 3 to 2 for a noisy room: through the room correct measurements
+// (each 5 to 9 ms beyond the time stamps, repeatable within 0.1 frame in one session) had ratios 2.07, 2.15, 2.21 and
+// 3.62, and the one wrong measurement (668 ms before the time stamps) 1.01. A loopback cable gives ratios far above
+// either.
+static const double kDeltaAcceptRatio = 2.0;
+static const int64_t kDeltaSeed = 4321;
+
+static yyjson_mut_val* rec() { return store_obj(&G->store, "delta"); }
+
+static void set_message(const std::string& text) { jset_str(G->store.doc, rec(), "message", text); }
+
+void delta_init() {
+    yyjson_mut_doc* d = G->store.doc;
+    yyjson_mut_val* r = rec();
+    jset_num(d, r, "frames", 0.0);
+    jset_str(d, r, "source", "none");
+    jset_null(d, r, "in_key");
+    jset_null(d, r, "out_key");
+    jset_null(d, r, "set_at");
+    jset_null(d, r, "quality");
+    jset_null(d, r, "ratio");
+    jset_null(d, r, "coarse");
+    jset_str(d, r, "message", "");
+    jset_bool(d, r, "measuring", false);
+    jset_null(d, r, "queue_ms");
+    jset_null(d, r, "outside_ms");
+    jset_null(d, r, "loop_ms");
+    jset_null(d, r, "crossover_hz");
+    // the measurement's settings: level (dB re full scale), burst length (s), outputs (mask, 0 all), input (channel)
+    jset_num(d, r, "level_db", -20.0);
+    jset_num(d, r, "seconds", 0.5);
+    jset_int(d, r, "outputs", 0);
+    jset_int(d, r, "input", 0);
+}
+
+// (input key, output key): each the stream's mapping name, generation and session, or null. Delta belongs to one pair
+// of sessions; a reopen of either stream changes its key.
+static yyjson_mut_val* stream_key(yyjson_mut_doc* d, int slot) {
+    const StreamStatus* s = slot >= 0 ? gw_slot(slot) : nullptr;
+    if (s == nullptr) return yyjson_mut_null(d);
+    yyjson_mut_val* a = yyjson_mut_arr(d);
+    yyjson_mut_arr_append(a, yyjson_mut_strcpy(d, field_text(s->stream_mapping, sizeof(s->stream_mapping)).c_str()));
+    yyjson_mut_arr_append(a, yyjson_mut_sint(d, static_cast<int64_t>(s->generation)));
+    yyjson_mut_arr_append(a, yyjson_mut_sint(d, static_cast<int64_t>(s->session)));
+    return a;
+}
+
+static bool key_equal(yyjson_mut_val* stored, yyjson_mut_val* now) {
+    const bool sn = stored == nullptr || yyjson_mut_is_null(stored);
+    const bool nn = now == nullptr || yyjson_mut_is_null(now);
+    if (sn || nn) return sn && nn;
+    return yyjson_mut_equals(stored, now);
+}
+
+void delta_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
+    yyjson_mut_val* r = rec();
+    yyjson_mut_val* o = jcopy(d, r);
+    yyjson_mut_val* k_in = stream_key(d, gw_input_slot());
+    yyjson_mut_val* k_out = stream_key(d, gw_output_slot());
+    const bool stale = jstr(r, "source", "none") != "none" &&
+                       (!key_equal(jget(r, "in_key"), k_in) || !key_equal(jget(r, "out_key"), k_out));
+    jset_bool(d, o, "stale", stale);
+    jset_num(d, o, "rate", G->stream != nullptr ? static_cast<double>(G->stream->rate) : 0.0);
+    jset_val(d, m, "delta", o);
+}
+
+double delta_frames() { return jnum(rec(), "frames", 0.0); }
+
+bool delta_measured() { return jstr(rec(), "source", "none") != "none"; }
+
+// What a measurement adds to the record (Python's **extra of _set_delta, and the info dict of _delta_measure).
+struct DeltaInfo {
+    bool have;  // quality, ratio, coarse, next_ms
+    double quality, ratio, coarse, next_ms;
+    bool have_loop;  // queue_ms, outside_ms, loop_ms, crossover_hz (Eqs. 41 and 42)
+    double queue_ms, outside_ms, loop_ms, crossover_hz;
+};
+
+static void put_info(const DeltaInfo* info) {
+    if (info == nullptr) return;
+    yyjson_mut_doc* d = G->store.doc;
+    yyjson_mut_val* r = rec();
+    if (info->have) {
+        jset_num_or_null(d, r, "quality", info->quality);
+        jset_num(d, r, "ratio", info->ratio);  // infinity is written as null
+        jset_num(d, r, "coarse", info->coarse);
+        jset_num(d, r, "next_ms", info->next_ms);
+    }
+    if (info->have_loop) {
+        jset_num(d, r, "queue_ms", info->queue_ms);
+        jset_num(d, r, "outside_ms", info->outside_ms);
+        jset_num(d, r, "loop_ms", info->loop_ms);
+        jset_num(d, r, "crossover_hz", info->crossover_hz);
+    }
+}
+
+static double wall_seconds() {
+    using namespace std::chrono;
+    return duration<double>(system_clock::now().time_since_epoch()).count();
+}
+
+// Sets Delta in the engine (code 35, for the generator trigger and the lock-in) and in the record.
+static bool set_delta(double frames, const char* source, const DeltaInfo* info) {
+    CmdResult r = gw_cmd(CMD_DELTA_SET, 0, {frames});
+    if (!cmd_ok(&r)) {
+        set_message(std::string("the engine refused the offset: ") + r.reply);
+        return false;
+    }
+    main_set_delta_value(frames);  // the scope's copy (Section 8)
+    yyjson_mut_doc* d = G->store.doc;
+    yyjson_mut_val* o = rec();
+    jset_num(d, o, "frames", frames);
+    jset_str(d, o, "source", source);
+    jset_val(d, o, "in_key", stream_key(d, gw_input_slot()));
+    jset_val(d, o, "out_key", stream_key(d, gw_output_slot()));
+    jset_num(d, o, "set_at", wall_seconds());
+    jset_null(d, o, "quality");
+    jset_null(d, o, "ratio");
+    jset_null(d, o, "coarse");
+    jset_null(d, o, "queue_ms");
+    jset_null(d, o, "outside_ms");
+    jset_null(d, o, "loop_ms");
+    jset_null(d, o, "crossover_hz");
+    put_info(info);
+    G->state_dirty = true;
+    return true;
+}
+
+bool delta_set(double frames, const char* source) { return set_delta(frames, source, nullptr); }
+
+static std::string fmt(const char* f, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, f);
+    std::vsnprintf(buf, sizeof(buf), f, ap);
+    va_end(ap);
+    return buf;
+}
+
+static void delta_measure();
+
+// Page message {type: "delta", action: "measure" | "set", ...}: measure from a noise burst with the settings level_db,
+// seconds, outputs (mask, 0 all) and input (channel), or set `frames` by hand.
+bool delta_handle(const Msg* m) {
+    yyjson_mut_doc* d = G->store.doc;
+    yyjson_mut_val* c = rec();
+    if (mhas(m, "level_db")) jset_num(d, c, "level_db", std::fmin(-6.0, std::fmax(-60.0, mnum(m, "level_db", jnum(c, "level_db", -20.0)))));
+    if (mhas(m, "seconds")) jset_num(d, c, "seconds", std::fmin(2.0, std::fmax(0.1, mnum(m, "seconds", jnum(c, "seconds", 0.5)))));
+    if (mhas(m, "outputs")) jset_int(d, c, "outputs", static_cast<int64_t>(mnum(m, "outputs", static_cast<double>(jint(c, "outputs", 0)))));
+    if (mhas(m, "input")) {
+        const int64_t in = static_cast<int64_t>(mnum(m, "input", static_cast<double>(jint(c, "input", 0))));
+        jset_int(d, c, "input", in > 0 ? in : 0);
+    }
+    if (mstr_is(m, "action", "set")) {
+        if (!G->engine) {
+            set_message("no engine");
+            return true;
+        }
+        const double f = mnum(m, "frames", NAN);
+        if (!std::isfinite(f)) {
+            set_message("the offset must be a number of frames");
+            return true;
+        }
+        if (set_delta(f, "hand", nullptr)) set_message(fmt("offset set by hand: %.3f frames", f));
+    } else if (mstr_is(m, "action", "measure") && !jbool(c, "measuring", false)) {
+        jset_bool(d, c, "measuring", true);
+        set_message("measuring: a noise burst plays");
+        G->state_dirty = true;
+        gw_spawn(delta_measure);
+    }
+    return true;
+}
+
+static uint64_t write_count(StreamMap* s) { return s->v.ring.counts->write_count.load(std::memory_order_acquire); }
+
+// The steps of the measurement; the caller closes the streams and ends the measurement whatever happens.
+static void measure_steps(StreamMap** in_p, StreamMap** out_p) {
+    if (!G->engine || !G->have_state) {
+        set_message("no engine");
+        return;
+    }
+    const int i = gw_input_slot(), o = gw_output_slot();
+    if (i < 0 || o < 0) {
+        set_message("the offset needs an input and an output stream");
+        return;
+    }
+    const std::string in_name = field_text(gw_slot(i)->stream_mapping, sizeof(gw_slot(i)->stream_mapping));
+    const std::string out_name = field_text(gw_slot(o)->stream_mapping, sizeof(gw_slot(o)->stream_mapping));
+    StreamMap* in_s = *in_p = stream_open(in_name.c_str());
+    if (in_s == nullptr) {
+        set_message("measurement failed: the input stream " + in_name + " could not be opened");
+        return;
+    }
+    StreamMap* out_s = *out_p = stream_open(out_name.c_str());
+    if (out_s == nullptr) {
+        set_message("measurement failed: the output stream " + out_name + " could not be opened");
+        return;
+    }
+    const uint32_t rate_u = in_s->rate;
+    const double rate = static_cast<double>(rate_u);
+    if (out_s->rate != rate_u) {
+        set_message(fmt("the output runs at %u Hz and the input at %u Hz", out_s->rate, rate_u));
+        return;
+    }
+    if (jint(rec(), "input", 0) >= static_cast<int64_t>(in_s->channels)) {
+        set_message(fmt("the input has %u channels", in_s->channels));
+        return;
+    }
+    const int64_t all = out_s->channels >= 63 ? -1 : (static_cast<int64_t>(1) << out_s->channels) - 1;
+    const int64_t mask = jint(rec(), "outputs", 0) & all;
+    uint32_t out_ch = 0;
+    if (mask) {
+        while (!((mask >> out_ch) & 1)) ++out_ch;
+    }
+    int k = -1;
+    for (int s = kInputSlot0 - 1; s >= 0; --s) {  // not the inputs' slots
+        if (!gen_slot_plays(("source" + std::to_string(s)).c_str())) {
+            k = s;
+            break;
+        }
+    }
+    if (k < 0) {
+        set_message("every source number is in use; stop one to measure the offset");
+        return;
+    }
+    const double amp = std::pow(10.0, jnum(rec(), "level_db", -20.0) / 20.0) / std::sqrt(2.0);  // rms re a full-scale sine
+    const double ramp = 0.005;
+    CmdResult r = gw_cmd(CMD_SOURCE_SET, static_cast<uint32_t>(k), {0.0, amp, 0.5, 0.0, 0.0, ramp, 0.0, 0.0},
+                         {static_cast<int64_t>(SRK_WHITE_NOISE), mask, kDeltaSeed, 0});
+    if (!cmd_ok(&r)) {
+        set_message(std::string("the burst could not start: ") + r.reply);
+        return;
+    }
+    const int64_t ramp_frames = static_cast<int64_t>(ramp * rate);
+    const int64_t start = static_cast<int64_t>(r.results[0]) + ramp_frames;
+    gw_sleep(jnum(rec(), "seconds", 0.5));
+    gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(k));
+    const int64_t frames = std::max<int64_t>(static_cast<int64_t>(jnum(rec(), "seconds", 0.5) * rate) - 2 * ramp_frames,
+                                             static_cast<int64_t>(0.05 * rate));
+    double coarse = 0.0;
+    if (!delta_coarse_offset(out_s, in_s, rate, &coarse)) {
+        set_message("no time stamps in the rings yet");
+        return;
+    }
+    const int64_t guard = std::max<int64_t>(4, static_cast<int64_t>(kDeltaGuardS * rate));
+    XcorrResult res = {};
+    bool have = false;
+    for (double window_s : kDeltaWindowsS) {
+        const int64_t window = static_cast<int64_t>(window_s * rate);
+        const int64_t need = start + frames / 4 + frames / 2 + static_cast<int64_t>(std::nearbyint(coarse)) + window + 1;
+        const double t0 = mono_seconds();
+        while (static_cast<int64_t>(write_count(in_s)) < need && mono_seconds() - t0 < 5.0) gw_sleep(0.05);
+        have = delta_fine_offset(out_s, in_s, out_ch, static_cast<uint32_t>(jint(rec(), "input", 0)), start, frames,
+                                 coarse, window, guard, &res);
+        // widen when the peak is at the edge or not clear: a peak far outside the window leaves only noise inside it,
+        // whose largest value need not lie at the edge
+        if (have && !res.at_edge && res.ratio >= kDeltaAcceptRatio) break;
+    }
+    if (!have) {
+        set_message("the burst's frames were not found in both rings");
+        return;
+    }
+    if (res.at_edge) {
+        set_message("the peak lies more than 1 s from the coarse offset; is the output connected?");
+        return;
+    }
+    DeltaInfo info = {};
+    info.have = true;
+    info.quality = res.quality;
+    info.ratio = res.ratio;
+    info.coarse = coarse;
+    info.next_ms = 1e3 * static_cast<double>(res.next_from_peak) / rate;
+    if (res.ratio < kDeltaAcceptRatio) {
+        put_info(&info);
+        set_message(fmt("not accepted: the peak is %.2f times the next, below %g, at %.3f frames, %.1f ms beyond the "
+                        "time stamps; the next peak lies %+.2f ms from it; offset unchanged",
+                        res.ratio, kDeltaAcceptRatio, res.delta, (res.delta - coarse) / rate * 1e3, info.next_ms));
+        return;
+    }
+    double t_q = 0.0;
+    if (delta_output_queue(out_s, rate, &t_q)) {  // the loop delay of Eq. (41) and the crossover of Eq. (42) (Section 24.1)
+        double loop = 0.0, fc = 0.0;
+        delta_loop_estimate(t_q, (res.delta - coarse) / rate, &loop, &fc);
+        info.have_loop = true;
+        info.queue_ms = 1e3 * t_q;
+        info.outside_ms = 1e3 * (res.delta - coarse) / rate;
+        info.loop_ms = 1e3 * loop;
+        info.crossover_hz = fc;
+    }
+    if (set_delta(res.delta, "measured", &info))
+        set_message(fmt("measured %.3f frames (%.3f ms); %.1f ms beyond the time stamps", res.delta,
+                        1e3 * res.delta / rate, (res.delta - coarse) / rate * 1e3));
+}
+
+// The loopback probe's method (delta_est.h): a white-noise burst on the chosen outputs from a free source number, its
+// output frames correlated with the input frames round the coarse offset from the time stamps.
+static void delta_measure() {
+    StreamMap* in_s = nullptr;
+    StreamMap* out_s = nullptr;
+    measure_steps(&in_s, &out_s);
+    if (in_s != nullptr) stream_close(in_s);
+    if (out_s != nullptr) stream_close(out_s);
+    jset_bool(G->store.doc, rec(), "measuring", false);
+    G->state_dirty = true;
+}
