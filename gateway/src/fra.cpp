@@ -1,32 +1,528 @@
-// Stub of the part "fra" (modules.h): its fields of the default state, nothing else, until it is ported.
+// The frequency-response part (a port of frontend/gateway.py's _poll_fra, _fra_message, impulse_data route;
+// notes/framework/interfaces.md, Sections 13 and 20.4).
+#include "fra.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "civetweb.h"
 #include "defaults.h"
+#include "generator.h"
 #include "gw.h"
+#include "impedance.h"
+#include "input_filter.h"
 #include "modules.h"
 
-void fra_init() {}
+namespace {
 
-bool fra_handle(const char* kind, const Msg* m) {
-    (void)kind; (void)m;
-    return false;
+constexpr uint64_t kFraFilteredBit = 1ull << 16;  // layout.py, FRA_FILTERED_BIT: code 70/73 iargs[1]
+constexpr const char* const kFraStates[7] = {
+    "idle", "aligning", "measuring", "complete", "cancelled", "failed", "analyzing",
+};
+const double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+bool g_polling = false;
+double g_next_poll = 0.0;
+std::string g_phase = "idle";
+std::string g_status_json;  // last fra_status sent (text, cached locally instead of binary gw_send_frame)
+
+uint64_t g_result_number = 0;
+std::string g_result_json;
+
+uint64_t g_impulse_number = 0;
+bool g_has_impulse = false;
+FraImpulse g_impulse = {};
+std::string g_gated_json;
+
+// Hooks
+bool (*g_sweep_running)() = nullptr;
+const FraCalibrationHooks* g_cal = nullptr;
+void (*g_send_hook)(int target, int page, const std::string& text) = nullptr;
+
+// Optional synthetic results for checks (consumed once by poll_fra_body; caller owns memory).
+bool g_test_mode = false;
+const Result* g_test_fra = nullptr;
+const Result* g_test_imp = nullptr;
+
+void emit_view(const std::string& text) {
+    if (g_send_hook) g_send_hook(1, 0, text);
+    if (view_wanted(V_FRA)) send_view(V_FRA, text, false);
 }
 
-void fra_tick(double t) {
-    (void)t;
+void emit_page(int page, const std::string& text) {
+    if (g_send_hook) g_send_hook(2, page, text);
+    if (page > 0) send_page(page, text, false);
+}
+
+bool fra_slot_available() { return G->results != nullptr && results_slot(G->results, "fra") != nullptr; }
+
+std::string build_fra_reply(const char* action, bool ok, const std::string& message, const std::string& warning,
+                            bool has_run, int64_t run, int64_t total) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "fra_reply");
+    jset_str(d, o, "action", action);
+    jset_bool(d, o, "ok", ok);
+    jset_str(d, o, "message", message);
+    jset_str(d, o, "warning", warning);
+    if (has_run) {
+        jset_int(d, o, "run", run);
+        jset_int(d, o, "total", total);
+    } else {
+        jset_null(d, o, "run");
+        jset_null(d, o, "total");
+    }
+    std::string out = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    return out;
+}
+
+bool parse_int_arg(yyjson_val* v, int64_t* out) {
+    if (v == nullptr) return false;
+    std::string et, em;
+    return gen_py_int(v, out, &et, &em);
+}
+
+// One poll pass (gateway.py, _poll_fra). Runs with G->mu held; releases G->mu across gw_cmd.
+void poll_fra_body() {
+    g_polling = true;
+    ResultsMap* mapping = G->results;
+    CmdResult reply = gw_cmd(CMD_FRA_STATUS);
+    if ((!g_test_mode && mapping != G->results) || !cmd_ok(&reply)) {
+        g_polling = false;
+        return;
+    }
+
+    const int64_t run = static_cast<int64_t>(reply.results[0]);
+    const int64_t phase_i = static_cast<int64_t>(reply.results[1]);
+    const int64_t done = static_cast<int64_t>(reply.results[2]);
+    const int64_t total = static_cast<int64_t>(reply.results[3]);
+    const char* phase_s = (phase_i >= 0 && phase_i < 7) ? kFraStates[phase_i] : "idle";
+    if (g_phase != phase_s) {
+        g_phase = phase_s;
+        G->state_dirty = true;
+    }
+
+    std::string status_json;
+    {
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_str(d, o, "type", "fra_status");
+        jset_int(d, o, "run", run);
+        jset_str(d, o, "phase", phase_s);
+        jset_int(d, o, "done", done);
+        jset_int(d, o, "total", total);
+        jset_str(d, o, "message", field_text(reply.reply, sizeof(reply.reply)));
+        status_json = json_text(d, o);
+        yyjson_mut_doc_free(d);
+    }
+
+    Result local_res = {};
+    const Result* res = nullptr;
+    if (g_test_mode) {
+        if (g_test_fra != nullptr && g_test_fra->number > g_result_number) {
+            res = g_test_fra;
+            g_test_fra = nullptr;
+        }
+    } else if (mapping != nullptr && results_read_slot(mapping, "fra", g_result_number, &local_res)) {
+        res = &local_res;
+    }
+
+    if (res != nullptr) {
+        g_result_number = res->number;
+        FraResultInfo info = {};
+        std::memcpy(&info, res->raw_header + 152, sizeof(info));
+        const uint32_t nrows = res->h.channels;
+        const uint32_t npts = res->h.points;
+        const float* vals = res->f32();
+        std::vector<std::vector<double>> rows(nrows, std::vector<double>(npts, kNaN));
+        if (res->values.size() >= static_cast<size_t>(nrows) * npts * sizeof(float)) {
+            for (uint32_t r = 0; r < nrows; ++r)
+                for (uint32_t c = 0; c < npts; ++c) rows[r][c] = static_cast<double>(vals[r * npts + c]);
+        }
+        const std::vector<std::vector<double>> measured = rows;
+        const bool filtered = (res->h.flags & RESF_FILTERED) != 0;
+        const bool normalized = info.normalized != 0;
+        if (filtered) fra_unfilter(&rows, static_cast<int>(info.response_channel), info.reference_channel, normalized);
+        bool cal_changed = false;
+        if (g_cal && g_cal->fra_correct) {
+            cal_changed = g_cal->fra_correct(&rows, static_cast<int>(info.response_channel), info.reference_channel,
+                                             filtered);
+        }
+        if (normalized && cal_changed && g_cal && g_cal->eq_response) {
+            std::complex<double> hr = g_cal->eq_response(static_cast<int>(info.response_channel), 1000.0);
+            std::complex<double> hq =
+                info.reference_channel >= 0 ? g_cal->eq_response(info.reference_channel, 1000.0) : std::complex<double>(1.0, 0.0);
+            fra_renormalize(&rows, hr / hq);
+        }
+        fra_thd_follows(measured, &rows);
+
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_str(d, o, "type", "fra_result");
+        jset_int(d, o, "run", static_cast<int64_t>(info.run_id));
+        jset_num(d, o, "level_dbfs", info.level_dbfs);
+        jset_num(d, o, "settle_ms", 1000.0 * info.settle_s);
+        jset_num(d, o, "dwell_ms", 1000.0 * info.dwell_s);
+        jset_num(d, o, "offset_frames", info.offset_frames);
+        jset_num(d, o, "sample_rate", res->h.sample_rate);
+        jset_int(d, o, "output", static_cast<int64_t>(info.output_channel));
+        jset_int(d, o, "response", static_cast<int64_t>(info.response_channel));
+        jset_int(d, o, "reference", static_cast<int64_t>(info.reference_channel));
+        jset_bool(d, o, "normalized", normalized);
+        yyjson_mut_val* jrows = yyjson_mut_arr(d);
+        for (const auto& row : rows) {
+            yyjson_mut_val* jr = yyjson_mut_arr(d);
+            for (double v : row) {
+                if (std::isfinite(v)) yyjson_mut_arr_append(jr, yyjson_mut_real(d, v));
+                else yyjson_mut_arr_append(jr, yyjson_mut_null(d));
+            }
+            yyjson_mut_arr_append(jrows, jr);
+        }
+        jset_val(d, o, "rows", jrows);
+        jset_bool(d, o, "filtered", filtered);
+        g_result_json = json_text(d, o);
+        yyjson_mut_doc_free(d);
+
+        emit_view(g_result_json);
+        impedance_on_fra_result(static_cast<int64_t>(info.run_id), rows, info.reference_channel,
+                                static_cast<int64_t>(info.response_channel));
+    }
+
+    Result local_imp = {};
+    const Result* imp_res = nullptr;
+    if (g_test_mode) {
+        if (g_test_imp != nullptr && g_test_imp->number > g_impulse_number) {
+            imp_res = g_test_imp;
+            g_test_imp = nullptr;
+        }
+    } else if (mapping != nullptr && results_slot(mapping, "impulse") != nullptr &&
+               results_read_slot(mapping, "impulse", g_impulse_number, &local_imp)) {
+        imp_res = &local_imp;
+    }
+
+    if (imp_res != nullptr) {
+        FraImpulse imp = {};
+        if (fra_impulse_from_result(*imp_res, &imp)) {
+            g_impulse_number = imp_res->number;
+            if (imp.filtered) {
+                imp.unfilter = filter_ratio(static_cast<int>(imp.response), imp.reference);
+                imp.has_unfilter = true;
+            }
+            g_impulse = std::move(imp);
+            g_has_impulse = true;
+            g_gated_json.clear();
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            std::string msg = json_text(d, fra_impulse_json(d, g_impulse));
+            yyjson_mut_doc_free(d);
+            emit_view(msg);
+        }
+    }
+
+    if (g_status_json != status_json) {
+        g_status_json = status_json;
+        emit_view(g_status_json);
+        impedance_on_fra_status(g_status_json);
+    }
+    g_polling = false;
+}
+
+void spawn_poll_fra() {
+    if (g_polling) return;
+    g_polling = true;
+    gw_spawn([]() { poll_fra_body(); });
+}
+
+int r_impulse_data(mg_connection* c, void*) {
+    const mg_request_info* ri = mg_get_request_info(c);
+    std::string uri = ri && ri->local_uri ? ri->local_uri : "";
+    const std::string prefix = "/fra/impulse/";
+    if (uri.size() <= prefix.size() || uri.compare(0, prefix.size(), prefix) != 0) {
+        http_not_found(c);
+        return 404;
+    }
+    const std::string run_str = uri.substr(prefix.size());
+    const bool wav = http_query(c, "wav") == "1";
+
+    std::string body, ctype, filename;
+    gw_lock();
+    const bool ok = fra_impulse_http_body(run_str, wav, &body, &ctype, &filename);
+    gw_unlock();
+    if (!ok) {
+        http_not_found(c);
+        return 404;
+    }
+    std::string hdrs = "Cache-Control: no-store\r\n";
+    if (!filename.empty()) hdrs = "Content-Disposition: attachment; filename=\"" + filename + "\"\r\n" + hdrs;
+    http_send(c, 200, ctype.c_str(), body, hdrs.c_str());
+    return 200;
+}
+
+}  // namespace
+
+// ---- public API (fra.h) ------------------------------------------------------------------------------------------------
+
+const char* fra_phase() { return g_phase.c_str(); }
+const std::string& fra_result_json() { return g_result_json; }
+const FraImpulse* fra_impulse() { return g_has_impulse ? &g_impulse : nullptr; }
+const std::string& fra_gated_json() { return g_gated_json; }
+
+void fra_set_sweep_running_hook(bool (*running)()) { g_sweep_running = running; }
+void fra_set_calibration_hooks(const FraCalibrationHooks* hooks) { g_cal = hooks; }
+void fra_set_send_hook(void (*hook)(int target, int page, const std::string& text)) { g_send_hook = hook; }
+
+void fra_set_test_results(const Result* fra_res, const Result* impulse_res) {
+    g_test_mode = true;
+    g_test_fra = fra_res;
+    g_test_imp = impulse_res;
+}
+
+void fra_poll_once_for_check() { poll_fra_body(); }
+
+void fra_set_impulse_for_check(const FraImpulse* imp) {
+    if (imp) {
+        g_impulse = *imp;
+        g_has_impulse = true;
+        g_gated_json.clear();
+    } else {
+        g_has_impulse = false;
+        g_impulse = FraImpulse{};
+        g_gated_json.clear();
+    }
+}
+
+bool fra_impulse_http_body(const std::string& run_str, bool wav, std::string* body, std::string* content_type,
+                           std::string* filename) {
+    if (!g_has_impulse || run_str != std::to_string(g_impulse.run)) return false;
+    if (wav) {
+        *body = fra_impulse_wav(g_impulse);
+        *content_type = "audio/wav";
+        *filename = "fra-run-" + std::to_string(g_impulse.run) + "-impulse.wav";
+    } else {
+        body->assign(reinterpret_cast<const char*>(g_impulse.samples.data()),
+                     g_impulse.samples.size() * sizeof(float));
+        *content_type = "application/octet-stream";
+        filename->clear();
+    }
+    return true;
+}
+
+// ---- modules.h ---------------------------------------------------------------------------------------------------------
+
+void fra_init() {
+    g_polling = false;
+    g_next_poll = 0.0;
+    g_phase = "idle";
+    g_status_json.clear();
+    g_result_number = 0;
+    g_result_json.clear();
+    g_impulse_number = 0;
+    g_has_impulse = false;
+    g_impulse = FraImpulse{};
+    g_gated_json.clear();
+    g_test_mode = false;
+    g_test_fra = nullptr;
+    g_test_imp = nullptr;
+}
+
+bool fra_route_init() {
+    server_route("/fra/impulse/", r_impulse_data);
+    return true;
 }
 
 void fra_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    jset_val(d, m, "fra_available", default_copy(d, "fra_available"));
-    jset_val(d, m, "fra_phase", default_copy(d, "fra_phase"));
+    jset_bool(d, m, "fra_available", fra_slot_available());
+    jset_str(d, m, "fra_phase", g_phase);
 }
 
-void fra_results_closed() {}
+void fra_results_closed() {
+    g_result_number = 0;
+    g_result_json.clear();
+    g_impulse_number = 0;
+    g_has_impulse = false;
+    g_impulse = FraImpulse{};
+    g_gated_json.clear();
+    g_status_json.clear();
+    g_phase = "idle";
+}
 
 void fra_views_added(int page, unsigned added) {
-    (void)page; (void)added;
+    if (!(added & (1u << V_FRA))) return;
+    if (!g_status_json.empty()) emit_page(page, g_status_json);
+    if (!g_result_json.empty()) emit_page(page, g_result_json);
+    if (g_has_impulse) {
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        std::string msg = json_text(d, fra_impulse_json(d, g_impulse));
+        yyjson_mut_doc_free(d);
+        emit_page(page, msg);
+    }
 }
 
-void fra_stop_output() {}
+void fra_tick(double t) {
+    if (t < g_next_poll || g_polling) return;
+    if (!(view_wanted(V_FRA) || view_wanted(V_IMPEDANCE))) return;
+    if (!fra_slot_available()) return;
+    g_next_poll = t + 0.25;
+    spawn_poll_fra();
+}
 
-bool fra_route_init() {
-    return false;
+void fra_stop_output() {
+    if (!g_polling && view_wanted(V_FRA) && fra_slot_available()) spawn_poll_fra();
+}
+
+bool fra_handle(const char* kind, const Msg* m) {
+    if (std::strcmp(kind, "fra") != 0) return false;
+    // Python checks `ws not in self._wanted("fra")`: ignore when the sender page does not show V_FRA (unless page == 0
+    // in a unit check without a live WebSocket).
+    if (m->page > 0 && !(page_views(m->page) & (1u << V_FRA))) return true;
+
+    const std::string action = mstr(m, "action", "");
+    if (action == "start" && g_sweep_running && g_sweep_running()) {
+        emit_page(m->page, build_fra_reply("start", false,
+                                           "A sweep is running on the Sweeps page: cancel it first.", "", false, 0, 0));
+        return true;
+    }
+
+    if (action == "gate") {
+        yyjson_val* rev = mget(m, "revision");
+        int64_t req_run = -1;
+        const bool have_run = parse_int_arg(mget(m, "run"), &req_run);
+        if (!g_has_impulse || !have_run || static_cast<uint64_t>(req_run) != g_impulse.run) {
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* o = yyjson_mut_obj(d);
+            jset_str(d, o, "type", "fra_gate");
+            jset_str(d, o, "error", "The impulse response is no longer available.");
+            if (rev != nullptr) jset_val(d, o, "revision", jcopy_imm(d, rev));
+            else jset_null(d, o, "revision");
+            emit_page(m->page, json_text(d, o));
+            yyjson_mut_doc_free(d);
+            return true;
+        }
+        const double start_ms = mnum(m, "start_ms", kNaN);
+        const double end_ms = mnum(m, "end_ms", kNaN);
+        const double taper_ms = mnum(m, "taper_ms", kNaN);
+        yyjson_val* apv = mget(m, "at_peak");
+        const bool at_peak = apv != nullptr && yyjson_is_true(apv);
+
+        // Copy impulse and release G->mu during the FFT, matching Python's asyncio.to_thread(impulse.gate, ...).
+        const FraImpulse imp_copy = g_impulse;
+        gw_unlock();
+        FraGateResult gr = fra_impulse_gate(imp_copy, start_ms, end_ms, taper_ms, at_peak);
+        gw_lock();
+
+        if (!gr.ok) {
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* o = yyjson_mut_obj(d);
+            jset_str(d, o, "type", "fra_gate");
+            jset_str(d, o, "error", gr.error);
+            if (rev != nullptr) jset_val(d, o, "revision", jcopy_imm(d, rev));
+            else jset_null(d, o, "revision");
+            emit_page(m->page, json_text(d, o));
+            yyjson_mut_doc_free(d);
+            return true;
+        }
+        if (imp_copy.has_unfilter) fra_gate_divide(&gr, imp_copy.unfilter);
+        if (g_cal && g_cal->gate_correct) g_cal->gate_correct(&gr, imp_copy);
+
+        // Save the gated response (without revision) for snapshots / Files page, and send with revision to the page.
+        {
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            g_gated_json = json_text(d, fra_gate_json(d, imp_copy, gr, nullptr));
+            yyjson_mut_doc_free(d);
+        }
+        {
+            yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+            yyjson_mut_val* o = fra_gate_json(d, imp_copy, gr, rev);
+            if (rev == nullptr) jset_null(d, o, "revision");
+            emit_page(m->page, json_text(d, o));
+            yyjson_mut_doc_free(d);
+        }
+        return true;
+    }
+
+    CmdResult reply = {};
+    std::string warning;
+    if (action == "cancel") {
+        reply = gw_cmd(CMD_FRA_CANCEL);
+        if (cmd_ok(&reply) && !g_polling && fra_slot_available()) spawn_poll_fra();
+    } else if (action == "start") {
+        const bool swept = mstr_is(m, "method", "impulse");
+        std::vector<double> args = {mnum(m, "low_hz", 0.0), mnum(m, "high_hz", 0.0), mnum(m, "dbfs", 0.0)};
+        if (swept) {
+            args.push_back(mnum(m, "sweep_s", 0.0));
+            args.push_back(mnum(m, "tail_s", 0.0));
+            args.push_back(mnum(m, "trigger_level", 0.05));
+            args.push_back(mnum(m, "excitation", 0.0));
+            args.push_back(mnum(m, "order", 15.0));
+        } else {
+            args.push_back(mnum(m, "settle_ms", 0.0) / 1000.0);
+            args.push_back(mnum(m, "dwell_ms", 0.0) / 1000.0);
+            yyjson_val* nv = mget(m, "normalize");
+            args.push_back((nv != nullptr && yyjson_is_true(nv)) ? 1.0 : 0.0);
+        }
+
+        int64_t a0 = 0, out_ch = 0, resp_ch = 0, ref_ch = 0;
+        bool ok_args = true;
+        if (swept) {
+            yyjson_val* rv = mget(m, "repeats");
+            if (rv == nullptr) a0 = 4;
+            else ok_args = parse_int_arg(rv, &a0);
+        } else {
+            ok_args = parse_int_arg(mget(m, "points"), &a0);
+        }
+        ok_args = ok_args && parse_int_arg(mget(m, "output"), &out_ch) &&
+                  parse_int_arg(mget(m, "response"), &resp_ch) &&
+                  parse_int_arg(mget(m, "reference"), &ref_ch);
+        auto in_i32 = [](int64_t v) { return v >= -2147483647LL && v <= 2147483647LL; };
+        ok_args = ok_args && in_i32(a0) && in_i32(out_ch) && in_i32(resp_ch) && in_i32(ref_ch);
+
+        uint64_t mask = gen_fra_outputs_mask();
+        if (ok_args && mhas(m, "outputs")) {
+            int64_t mo = 0;
+            if (!parse_int_arg(mget(m, "outputs"), &mo)) ok_args = false;
+            else if (mo != 0) mask = static_cast<uint64_t>(mo) & 0xFFFFFFFFull;
+        }
+        mask &= 0xFFFFFFFFull;
+        if (ok_args && mask == 0) ok_args = false;
+
+        if (!ok_args) {
+            reply.status = -1;
+            reply.result_code = -1;
+            std::snprintf(reply.reply, sizeof(reply.reply), "Invalid measurement settings.");
+        } else {
+            uint32_t lowest = 0;
+            uint64_t tmp = mask;
+            while ((tmp & 1ull) == 0) {
+                tmp >>= 1;
+                ++lowest;
+            }
+            uint64_t packed = (mask << 32) | static_cast<uint64_t>(lowest);
+            yyjson_val* fv = mget(m, "filtered");
+            const bool want_filtered = (fv != nullptr && yyjson_is_true(fv)) && filter_active();
+            filter_set_fra_filtered(want_filtered);
+            if (want_filtered) packed |= kFraFilteredBit;
+            const int64_t packed_i64 = static_cast<int64_t>(packed);
+
+            gen_set_fra_outputs_mask(static_cast<uint32_t>(mask));
+            warning = gen_fra_warning(static_cast<uint32_t>(mask));
+
+            const std::vector<int64_t> iargs = {a0, packed_i64, resp_ch, ref_ch};
+            reply = gw_cmd_v(swept ? CMD_FRA_SWEEP_START : CMD_FRA_START, 0, args, iargs, "", 2.0);
+            G->state_dirty = true;
+        }
+    } else {
+        return true;
+    }
+
+    const bool ok = cmd_ok(&reply);
+    const bool has_run = ok && action == "start";
+    emit_page(m->page, build_fra_reply(action.c_str(), ok, field_text(reply.reply, sizeof(reply.reply)),
+                                       has_run ? warning : "", has_run,
+                                       has_run ? static_cast<int64_t>(reply.results[0]) : 0,
+                                       has_run ? static_cast<int64_t>(reply.results[1]) : 0));
+    return true;
 }
