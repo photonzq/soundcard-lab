@@ -355,6 +355,12 @@ async def filter_messages():
         {"type": "filter", "action": "apply", "time": False,
          "highpass": {"on": True, "type": "butterworth", "order": 8, "corner_hz": 10}},
         {"call": "reload"},
+        # a channel with the Gaussian FIR alone (no sections) beside the other channel's equaliser: a reload must keep
+        # it applied with 0 sections and its width, not switch it off (framework_plan.md, Section 36.7, fault 3)
+        {"call": "equaliser", "on": True, "rows": {"1": eq_two}},
+        {"type": "filter", "action": "apply", "channels": [0], "time": False, "highpass": {"on": False},
+         "lowpass": {"on": True, "type": "gaussian", "corner_hz": 5000}},
+        {"call": "reload"},
         {"call": "equaliser", "on": False, "rows": {}},
         {"type": "filter", "action": "off", "time": False},
     ]

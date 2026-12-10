@@ -5946,7 +5946,7 @@ runs thirteen of them in turn against one gateway or the other.
 | `main_check` | The main page: scope, spectrum, spectrogram, measurements, state message | 848 |
 | `gen_check` | The generator, its sources and the output preview's settings | 1 773 |
 | `preview_check` | The Generator page's preview of the output | 462 |
-| `filter_check` | The input filter's designs, responses and pole-zero maps | 2 699 |
+| `filter_check` | The input filter's designs, responses and pole-zero maps | 2 716 |
 | `meters_check` | The meters | 87 |
 | `lockin_check` | The lock-in and the delta method | 603 |
 | `impedance_check` | The impedance page | 1 835 |
