@@ -57,6 +57,15 @@ METER_LEVELS = [("zf", "L_ZF"), ("zs", "L_ZS"), ("af", "L_AF"), ("as", "L_AS"), 
                 ("zeq", "L_Zeq since the reset"), ("aeq", "L_Aeq since the reset"), ("ceq", "L_Ceq since the reset"),
                 ("zfmax", "L_ZFmax since the reset"), ("afmax", "L_AFmax since the reset"),
                 ("cfmax", "L_CFmax since the reset")]
+# The harmonic readings (interfaces.md, Section 26.6), when the engine's rows hold them: empty without a reading of the
+# interval (the tone off or changing, or the readings off).
+METER_HARMONICS = [("reading", "harmonics: a reading of this interval", None),
+                   ("freq_hz", "harmonics: the tone's frequency", "Hz"),
+                   ("level_dbfs", "harmonics: the fundamental, coherent", "dB re a full-scale sine"),
+                   ("phase_deg", "harmonics: the fundamental's phase against the tone", "deg"),
+                   ("thd_db", "harmonics: THD", "dB"), ("thd_pct", "harmonics: THD", "%")] + \
+                  [(k, f"harmonics: harmonic {k + 2}", "dBc") for k in range(4)] + \
+                  [("periods", "harmonics: periods used (0 for Hann)", None)]
 
 
 def _chan(n, prefix="ch"):
@@ -224,6 +233,13 @@ class FilesService:
         rows = [[f"{name} ({unit})" if unit else name] + [c[key] for c in chans] for key, name, unit in METER_ROWS]
         rows += [[f"{name} (dB re a full-scale sine)"] + [c["levels"][key] for c in chans] for key, name in METER_LEVELS]
         rows += [[flag] + [int(c[flag]) for c in chans] for flag in ("valid", "break", "clipped")]
+        if any(c.get("harmonics") is not None for c in chans):
+            def value(c, key):
+                h = c.get("harmonics") or {}
+                v = h.get("hd_dbc", [None] * 4)[key] if isinstance(key, int) else h.get(key)
+                return int(v) if isinstance(v, bool) else v
+            rows += [[f"{name} ({unit})" if unit else name] + [value(c, key) for c in chans]
+                     for key, name, unit in METER_HARMONICS]
         return {"kind": "table", "title": "Meters: the newest interval of the engine's meters (interfaces.md, Section 19); "
                 "an empty level is no signal", "unit": "", "columns": ["quantity"] + _chan(len(chans)), "rows": rows,
                 "info": {k: d[k] for k in ("first_index", "end_index", "sample_rate", "interval_s")}}

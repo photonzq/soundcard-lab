@@ -5,8 +5,8 @@ quantities).
       (a) the received level of the fundamental against the generator's level, with the straight line of the small-
       signal gain and the 1 dB compression point; (b) THD+N, the third harmonic and the twin-tone third-order IMD
       against the generator's level (for the twin tone, the peak of the two tones together). Each level is measured on
-      0.5 s at 48 kHz by the program's own functions: levelsweep.measure_point for the single tone and
-      measure.intermod for the twin tone, both on the 7-term Blackman-Harris spectrum of levelsweep.power_spectrum.
+      0.5 s at 48 kHz by the program's own functions: sweeper.measure_point for the single tone and
+      measure.intermod for the twin tone, both on the 7-term Blackman-Harris spectrum of sweeper.power_spectrum.
   framework_levels_gateway: the gateway steps the level, waits a set settling time and measures each block (chosen).
   framework_levels_schedule: the engine plays a schedule of levels, the gateway measures each block as it arrives
       (open).
@@ -33,7 +33,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 FIG = HERE.parent / "figures"
 sys.path.insert(0, str(HERE.parents[2] / "frontend"))
-from scm_client import levelsweep as LS  # noqa: E402
+from scm_client import sweeper as LS  # noqa: E402
 from scm_client import measure  # noqa: E402
 
 import flow_style  # noqa: E402

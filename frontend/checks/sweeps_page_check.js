@@ -1,0 +1,574 @@
+// Runs the Sweeps page's script (web/plot.js, web/units.js, web/fra_math.js, then web/sweeps.js) in Node against a
+// stand-in for the document parsed from sweeps.html, the canvas, the local storage and the WebSocket, feeds it the
+// gateway's messages (state, sweep_reply, sweep_status, sweep_result), operates its controls, and checks the messages
+// it sends (interfaces.md, Section 26.3), the curves it draws (one per inner sweep, a dash pattern per series), the
+// axes, the readings beside the plots, the units of a stand-in calibration, the CSV, the header's link and the Plots
+// dialog, which is not modal. The results fed are computed here from the device of framework_plan.md, Section 33.2,
+// y = 0.5 x - 0.2 x^3. No browser, gateway or engine is used; drawing calls are recorded, not rendered.
+//
+//     node frontend/checks/sweeps_page_check.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const WEB = path.join(__dirname, "..", "web");
+const failed = [];
+let passed = 0;
+function check(name, value, reference, tolerance) {
+    const err = Math.abs(value - reference), ok = err <= tolerance;
+    if (!ok) failed.push(name); else passed++;
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
+}
+const yes = (name, cond) => check(name + " (1 = yes)", cond ? 1 : 0, 1, 0);
+
+// ---- a small document: elements, markup and the selectors the script uses ------------------------------------------
+const VOID = new Set(["input", "br", "meta", "link", "img", "hr"]);
+
+// A canvas's context records what is drawn: the texts, every stroke with its colour, dash pattern and the segments
+// in its path, and the dash patterns set.
+function mockContext() {
+    const rec = {texts: [], strokes: [], dashes: [], calls: {}};
+    let segs = 0, dash = [];
+    const ctx = new Proxy({}, {
+        get(t, k) {
+            if (k in t) return t[k];
+            if (k === "rec") return rec;
+            return (...args) => {
+                rec.calls[k] = (rec.calls[k] || 0) + 1;
+                if (k === "fillText") rec.texts.push(String(args[0]));
+                else if (k === "beginPath") segs = 0;
+                else if (k === "lineTo") segs++;
+                else if (k === "setLineDash") { dash = args[0]; rec.dashes.push(JSON.stringify(args[0])); }
+                else if (k === "stroke") rec.strokes.push({color: t.strokeStyle, dash: JSON.stringify(dash), segs});
+                else if (k === "measureText") return {width: 7 * String(args[0]).length};
+                return undefined;
+            };
+        },
+        set(t, k, v) { t[k] = v; return true; },
+    });
+    return ctx;
+}
+
+class El {
+    constructor(tag, a = {}) {
+        this.tagName = tag.toUpperCase();
+        this.children = [];
+        this.parentNode = null;
+        this.listeners = {};
+        this.dataset = {};
+        this.style = {};
+        this.attrs = {};
+        this.id = a.id || "";
+        this.className = a.class || "";
+        this.type = a.type || "";
+        this.hidden = "hidden" in a;
+        this.checked = "checked" in a;
+        this.selected = "selected" in a;
+        this.disabled = "disabled" in a;
+        this.open = false;
+        this.textContent = "";
+        this._value = typeof a.value === "string" ? a.value : "";
+        this.options = [];
+        this.selectedIndex = -1;
+        for (const k of Object.keys(a)) {
+            this.attrs[k] = a[k];
+            if (k.startsWith("data-"))
+                this.dataset[k.slice(5).replace(/-(\w)/g, (_, c) => c.toUpperCase())] = a[k] === true ? "" : a[k];
+        }
+    }
+    get value() {
+        if (this.tagName !== "SELECT") return this._value;
+        return this.selectedIndex >= 0 ? this.options[this.selectedIndex].value : "";
+    }
+    set value(v) {
+        if (this.tagName === "SELECT") this.selectedIndex = this.options.findIndex(o => o.value === String(v));
+        else this._value = String(v);
+    }
+    add(o) {
+        this.options.push(o);
+        o.parentNode = this;
+        if (o.selected || this.selectedIndex < 0) this.selectedIndex = this.options.length - 1;
+    }
+    get offsetParent() {  // null while the element or one around it is hidden, as a browser's
+        for (let e = this; e; e = e.parentNode) if (e.hidden) return null;
+        return {};
+    }
+    get nextElementSibling() {
+        const p = this.parentNode;
+        return p ? p.children[p.children.indexOf(this) + 1] || null : null;
+    }
+    get innerHTML() { return this._html || ""; }
+    set innerHTML(html) {
+        this._html = html;
+        for (const c of this.children) c.parentNode = null;
+        this.children = [];
+        this.options = [];
+        this.selectedIndex = -1;
+        parseInto(this, html);
+        this.textContent = String(html).replace(/<[^>]*>/g, "");
+    }
+    appendChild(c) {
+        if (c.parentNode) c.remove();
+        c.parentNode = this;
+        this.children.push(c);
+        return c;
+    }
+    append(...xs) { for (const x of xs) if (typeof x === "string") this.textContent += x; else this.appendChild(x); }
+    remove() {
+        const p = this.parentNode;
+        if (p) { p.children.splice(p.children.indexOf(this), 1); this.parentNode = null; }
+    }
+    after(c) {
+        c.parentNode = this.parentNode;
+        this.parentNode.children.splice(this.parentNode.children.indexOf(this) + 1, 0, c);
+    }
+    replaceChildren(...nodes) {
+        for (const c of this.children) c.parentNode = null;
+        this.children = [];
+        this.options = [];
+        this.selectedIndex = -1;
+        this.textContent = "";
+        for (const n of nodes) { if (n.tagName === "OPTION") this.add(n); else this.appendChild(n); }
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k]; }
+    hasAttribute(k) { return k in this.attrs; }
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+    fire(type, ev) { (this.listeners[type] || []).forEach(fn => fn(Object.assign({preventDefault() {}}, ev || {}))); }
+    dispatchEvent(ev) { this.fire(ev.type, ev); }
+    *walk() { for (const c of this.children) { yield c; yield* c.walk(); } }
+    querySelectorAll(sel) {
+        const parts = sel.trim().split(/\s+/);
+        return [...this.walk()].filter(e => matchesPath(e, parts));
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    getContext() { return this.ctx || (this.ctx = mockContext()); }
+    getBoundingClientRect() {
+        return this.tagName === "CANVAS" ? {left: 0, top: 0, width: 800, height: 240} :
+            {left: 900, top: 40, right: 960, bottom: 60, width: 60, height: 20};
+    }
+    show() { this.open = true; }
+    showModal() { this.open = true; this.modal = true; }
+    close() { this.open = false; this.fire("close"); }
+    click() { this.clicked = (this.clicked || 0) + 1; }
+    get text() { return [...this.children.map(c => c.text), this.textContent].filter(Boolean).join(" "); }
+}
+
+function matches(e, simple) {
+    const m = /^([a-z]\w*)?((?:\.[\w-]+)*)((?:\[[^\]]+\])*)$/i.exec(simple);
+    if (!m) throw new Error("selector not supported by the stand-in: " + simple);
+    if (m[1] && e.tagName !== m[1].toUpperCase()) return false;
+    const classes = e.className.split(/\s+/);
+    for (const c of (m[2].match(/\.[\w-]+/g) || [])) if (!classes.includes(c.slice(1))) return false;
+    for (const at of (m[3].match(/\[[^\]]+\]/g) || [])) {
+        const am = /^\[data-([\w-]+)(?:="([^"]*)")?\]$/.exec(at);
+        if (!am) throw new Error("attribute selector not supported by the stand-in: " + at);
+        const v = e.dataset[am[1].replace(/-(\w)/g, (_, ch) => ch.toUpperCase())];
+        if (v === undefined || (am[2] !== undefined && v !== am[2])) return false;
+    }
+    return true;
+}
+
+function matchesPath(e, parts) {
+    if (!matches(e, parts[parts.length - 1])) return false;
+    let i = parts.length - 2;
+    for (let a = e.parentNode; a && i >= 0; a = a.parentNode) if (matches(a, parts[i])) i--;
+    return i < 0;
+}
+
+function attrsOf(text) {
+    const a = {};
+    for (const m of text.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) a[m[1]] = m[2] === undefined ? true : m[2];
+    return a;
+}
+
+function parseInto(root, html) {
+    const stack = [root];
+    for (const m of html.matchAll(/<!--[\s\S]*?-->|<\/(\w+)\s*>|<(\w+)\b([^>]*)>|([^<]+)/g)) {
+        const top = stack[stack.length - 1];
+        if (m[1]) {
+            const i = stack.map(e => e.tagName).lastIndexOf(m[1].toUpperCase());
+            if (i > 0) stack.length = i;
+        } else if (m[2]) {
+            const tag = m[2].toLowerCase(), el = new El(tag, attrsOf(m[3]));
+            if (tag === "option") top.add(el); else top.appendChild(el);
+            if (!VOID.has(tag)) stack.push(el);
+        } else if (m[4] && m[4].trim()) {
+            top.textContent += m[4].trim();
+        }
+    }
+}
+
+const pageHtml = fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8");
+const scripts = ["plot.js", "units.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const sweepsJs = scripts[3][1];
+
+function openPage(store) {
+    const body = new El("body");
+    parseInto(body, pageHtml.slice(pageHtml.indexOf("<body>") + 6, pageHtml.indexOf("</body>")));
+    const byId = id => { for (const e of body.walk()) if (e.id === id) return e; return null; };
+    const page = {body, byId, sent: [], socket: null, blobs: [], docListeners: {}, timers: [], created: []};
+    class FakeSocket {
+        constructor(url) { this.url = url; this.readyState = 1; page.socket = this; }
+        send(m) { page.sent.push(JSON.parse(m)); }
+    }
+    FakeSocket.OPEN = 1;
+    const sandbox = {
+        console, JSON, Object, Array, Math, Number, String, Map, Set, parseFloat, parseInt, isFinite, Infinity,
+        document: {getElementById: byId, createElement: tag => { const e = new El(tag); page.created.push(e); return e; },
+                   documentElement: body,
+                   querySelectorAll: sel => body.querySelectorAll(sel), activeElement: null,
+                   addEventListener: (t, fn) => { (page.docListeners[t] = page.docListeners[t] || []).push(fn); }},
+        getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
+        window: {devicePixelRatio: 1},
+        location: {host: "127.0.0.1:8765", pathname: "/sweeps"},
+        WebSocket: FakeSocket,
+        Option: function Option(text, value) {
+            const o = new El("option", {value: String(value)});
+            o.textContent = text;
+            return o;
+        },
+        setTimeout: (fn, ms) => { page.timers.push(fn); return page.timers.length; },
+        setInterval: () => 0,
+        Event: class { constructor(t) { this.type = t; } },
+        Blob: class { constructor(parts) { this.text = parts.join(""); page.blobs.push(this); } },
+        URL: {createObjectURL: () => "blob:sweep", revokeObjectURL() {}},
+        ResizeObserver: class { observe() {} },
+        requestAnimationFrame: cb => { cb(); return 1; },
+        localStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }},
+    };
+    vm.createContext(sandbox);
+    for (const [f, text] of scripts) vm.runInContext(text, sandbox, {filename: f});
+    page.deliver = m => page.socket.onmessage({data: JSON.stringify(m)});
+    page.ev = expr => vm.runInContext(expr, sandbox);
+    page.last = type => page.sent.filter(m => m.type === type).at(-1);
+    page.set = (id, v) => {
+        const e = byId(id);
+        if (e.type === "checkbox") e.checked = v; else e.value = String(v);
+        e.fire("change");
+    };
+    page.click = id => byId(id).fire("click");
+    page.key = key => (page.docListeners.keydown || []).forEach(fn => fn({key, defaultPrevented: false}));
+    return page;
+}
+
+// ---- the gateway's messages -----------------------------------------------------------------------------------------
+const stream = (dir, ch) => ({slot: dir === "input" ? 0 : 1, direction: dir, device: dir === "input" ? "Line In" : "Line Out",
+                              state: "running", rate: 48000, channels: ch, counters: {clipped_samples: 0}});
+const state = over => Object.assign({type: "state", status: "running", level: "ok", engine: {pid: 1, heartbeat_ms: 100},
+                                     input: stream("input", 2), output: stream("output", 2), calibration: null,
+                                     filter: {active: false}, sweep: {running: false}}, over || {});
+// The model of plan Section 33.2 at each level: B1 = g A - 3 c A^3 / 4, the third harmonic c A^3 / 4, noise in the band
+// P_N = 7.49e-12 FS^2; a grid of two inner sweeps of level (100 Hz and 1 kHz), -60 to 0 dBFS in 2 dB steps.
+const G = 0.5, C = 0.2, PN = 7.493e-12;
+const db20 = x => 20 * Math.log10(x);
+function point(index, outer, level, freq) {
+    const a = 10 ** (level / 20), b1 = G * a - 0.75 * C * a ** 3, h3 = C * a ** 3 / 4;
+    const thdn = 10 * Math.log10((h3 * h3 / 2 + PN) / (b1 * b1 / 2));
+    return {index, outer, level_dbfs: level, freq_hz: freq, tones_hz: null, input_dbfs: db20(b1), gain_db: db20(b1 / a),
+            phase_deg: 0.0, thdn_db: thdn, thdn_pct: 100 * 10 ** (thdn / 20), thd_db: db20(h3 / b1),
+            thd_pct: 100 * h3 / b1, snr_db: 10 * Math.log10(b1 * b1 / 2 / PN), noise_dbfs: 10 * Math.log10(2 * PN),
+            hd_dbc: [-130, db20(h3 / b1), -140, -150, null, null, null, null, null], imd_pct: null, d2_pct: null,
+            d3_pct: null, ref_dbfs: level, clipped: false, stopped_by: null, frames: 24000};
+}
+const LEVELS = Array.from({length: 31}, (_, i) => -60 + 2 * i);
+const FREQS = [100, 1000];
+const points = FREQS.flatMap((f, j) => LEVELS.map((lv, i) => point(31 * j + i, j, lv, f)));
+const reading = (outer, f) => ({outer, kind: "level", freq_hz: f, level_dbfs: null, steps: 31,
+    small_signal_gain_db: -6.0232, compression_dbfs: -4.4273, compression_input_dbfs: -11.4505, thdn_target_pct: 1,
+    thdn_target_dbfs: -10.13, least_thdn_db: -72.01, least_thdn_pct: 0.02508, least_thdn_dbfs: -28.0,
+    least_thdn_hz: f, dynamic_range_db: 102.3, largest_unclipped_dbfs: 0.0, clipped_dbfs: null, stopped_by: null});
+const settings = {levels: {start_dbfs: -60, stop_dbfs: 0, step_db: 2}, freqs: {start_hz: 100, stop_hz: 1000, per_decade: 1},
+                  order: "levels_inner", stimulus: "tone", outputs: 1, response: 1, reference: 0, input: "raw",
+                  settle_ms: 300, dwell_ms: 500, window: "periods", harmonics: 10, stops: {}, thdn_target_pct: 1,
+                  levels_dbfs: LEVELS, freqs_hz: FREQS, band_hz: [20, 20000]};
+const resultMsg = over => Object.assign({type: "sweep_result", run: 1, settings, sample_rate: 48000, phase: "complete",
+                                         message: "Sweep complete.", total: 62, points,
+                                         readings: [reading(0, 100), reading(1, 1000)]}, over || {});
+// A stand-in for the state's calibration: output 1 with K = 1 V/FS, input 2 with K = 2 V/FS.
+const CAL = {name: "bench", note: "", f_cal_hz: 1000, files: ["bench"], instruments: "",
+             outputs: [{channel: 0, k_v_per_fs: 1.0, date: null}],
+             inputs: [{channel: 0, k_v_per_fs: null, fs_spl_db: null, date: null, curve: null},
+                      {channel: 1, k_v_per_fs: 2.0, fs_spl_db: null, date: null, curve: null}],
+             compensation: {on: false, tolerance_db: 0.1, loaded: []}, volume_ok: true, volume_message: "", volume: {},
+             devices: {}, message: "", reading: null};
+
+// ---- checks ---------------------------------------------------------------------------------------------------------
+const store = {};
+const P = openPage(store);
+
+console.log("the page");
+const looked = [...sweepsJs.matchAll(/\$\("([\w-]+)"\)/g)].map(m => m[1]);
+const missing = [...new Set(looked)].filter(id => !P.byId(id));
+check(`every element the script looks up exists in sweeps.html (missing: ${missing.join(", ") || "none"})`,
+      missing.length, 0, 0);
+const links = P.body.querySelectorAll("nav.page-links a").map(a => a.attrs.href);
+yes("the shared header: ten links with /sweeps after /fra, Stop output, header.js last",
+    links.length === 10 && links.indexOf("/sweeps") === links.indexOf("/fra") + 1 && !!P.body.querySelector(".stop-engine") &&
+    pageHtml.indexOf("/static/header.js") > pageHtml.indexOf("/static/sweeps.js"));
+yes("plot.js, units.js and fra_math.js load before sweeps.js",
+    ["plot.js", "units.js", "fra_math.js", "sweeps.js"].map(f => pageHtml.indexOf(`/static/${f}`))
+        .every((v, i, a) => v > 0 && (i === 0 || v > a[i - 1])));
+const icons = P.body.querySelectorAll("button.info");
+yes(`explanations behind information icons: ${icons.length}, each with its bubble (popover manual)`,
+    icons.length >= 18 && icons.every(b => { const pop = P.byId(b.dataset.info); return pop && pop.attrs.popover === "manual" &&
+                                                     pop.className.split(" ").includes("info-pop"); }));
+yes("the dialog is not modal: sweeps.js never calls showModal, and the dialog floats",
+    !/showModal/.test(sweepsJs) && P.byId("sw-plots-dialog").className === "floating");
+check("plots shown at first: received level, gain, THD+N", P.body.querySelectorAll("[data-quantity]")
+    .filter(e => !e.hidden).length, 3, 0);
+
+console.log("connecting and the setup");
+P.socket.onopen();
+const views = P.sent[0];
+yes("on connecting it asks for the sweep view and no traces",
+    views.type === "views" && views.sweep === true && !views.scope && !views.spectrum && !views.spectrogram);
+P.deliver(state());
+check("response input: one option per input", P.byId("sw-response").options.length, 2, 0);
+check("reference input: None and one per input", P.byId("sw-reference").options.length, 3, 0);
+check("output boxes: one per output", P.byId("sw-outputs").querySelectorAll("input").length, 2, 0);
+yes("output 1 ticked at first", P.byId("sw-outputs").querySelectorAll("input")[0].checked &&
+    !P.byId("sw-outputs").querySelectorAll("input")[1].checked);
+yes("Run enabled with both streams running, Cancel not", !P.byId("sw-start").disabled && P.byId("sw-cancel").disabled);
+yes(`the devices line ("${P.byId("sw-devices").textContent}")`, P.byId("sw-devices").textContent === "Line Out → Line In, 48000 Hz");
+yes(`the steps line for -60 to 0 dBFS in 2 dB at one frequency ("${P.byId("sw-steps").textContent}")`,
+    P.byId("sw-steps").textContent === "31 levels × 1 frequency: 31 steps, about 26 s");
+yes("one frequency: no stop, per decade or order fields", P.byId("sw-fstop").hidden && P.byId("sw-fppd").hidden &&
+    P.byId("sw-order").hidden);
+P.set("sw-response", "1");
+P.set("sw-reference", "0");
+P.click("sw-start");
+let s = P.last("sweep");
+yes("Run sends the start: levels, one frequency, tone, outputs 1, response 2, reference 1, raw, periods, K 10",
+    s && s.action === "start" && JSON.stringify(s.levels) === '{"start_dbfs":-60,"stop_dbfs":0,"step_db":2}' &&
+    JSON.stringify(s.freqs) === '{"start_hz":1000}' && s.stimulus === "tone" && s.outputs === 1 && s.response === 1 &&
+    s.reference === 0 && s.input === "raw" && s.window === "periods" && s.harmonics === 10 && s.settle_ms === 300 &&
+    s.dwell_ms === 500 && s.thdn_target_pct === 1 && s.order === "levels_inner");
+yes("  no stop rule but clipping: every limit null", Object.values(s.stops).every(v => v === null));
+yes("while waiting for the reply: Run disabled", P.byId("sw-start").disabled);
+P.deliver({type: "sweep_reply", action: "start", ok: false, message: "An FRA measurement is running.", run: null,
+           total: null, warning: ""});
+yes("a refusal shows in the error colour and Run is enabled again",
+    P.byId("sw-message").textContent === "An FRA measurement is running." &&
+    /status-error/.test(P.byId("sw-message").className) && !P.byId("sw-start").disabled);
+
+P.set("sw-fmode", "range");
+P.set("sw-fstart", "100");
+P.set("sw-fstop", "10000");
+P.set("sw-fppd", "1");
+yes("a range of frequencies with several levels: stop, per decade and the order shown",
+    !P.byId("sw-fstop").hidden && !P.byId("sw-fppd").hidden && !P.byId("sw-order").hidden);
+yes(`  the steps line ("${P.byId("sw-steps").textContent}")`,
+    P.byId("sw-steps").textContent === "31 levels × 3 frequencies: 93 steps, about 78 s");
+P.set("sw-order", "freqs_inner");
+P.set("sw-stop-thdn-on", true);
+P.set("sw-stop-thdn", "-50");
+P.set("sw-stop-w-on", true);
+P.set("sw-stop-w", "0.5");
+P.set("sw-stop-load", "8");
+P.set("sw-input", "filtered");
+P.set("sw-window", "hann");
+P.click("sw-start");
+s = P.last("sweep");
+yes("the start of a grid: the frequency range, the order, the stops, filtered, Hann",
+    JSON.stringify(s.freqs) === '{"start_hz":100,"stop_hz":10000,"per_decade":1}' && s.order === "freqs_inner" &&
+    s.stops.thdn_db === -50 && s.stops.compression_db === null && s.stops.max_vrms === null && s.stops.max_w === 0.5 &&
+    s.stops.load_ohm === 8 && s.input === "filtered" && s.window === "hann");
+yes(`  the stop rules' summary ("${P.byId("sw-stops-sum").textContent}")`,
+    P.byId("sw-stops-sum").textContent === "Stop rules: clipping, THD+N > -50 dB, 0.5 W into 8 Ω");
+P.deliver({type: "sweep_reply", action: "start", ok: false, message: "x", run: null, total: null, warning: ""});
+P.set("sw-stimulus", "smpte");
+P.set("sw-fmode", "one");
+P.set("sw-stimulus", "din");
+yes(`DIN with one frequency: its upper tone, 8000 Hz, and the label ("${P.byId("sw-fstart-lab").textContent}")`,
+    P.byId("sw-fstart").value === "8000" && P.byId("sw-fstart-lab").textContent === "Upper tone (Hz)");
+P.set("sw-stimulus", "ccif");
+yes(`CCIF: 19000 Hz, the lower tone ("${P.byId("sw-fstart-lab").textContent}")`,
+    P.byId("sw-fstart").value === "19000" && P.byId("sw-fstart-lab").textContent === "Lower tone (Hz)");
+P.click("sw-start");
+yes("its start names the stimulus ccif and the frequency", P.last("sweep").stimulus === "ccif" &&
+    P.last("sweep").freqs.start_hz === 19000);
+P.deliver({type: "sweep_reply", action: "start", ok: false, message: "x", run: null, total: null, warning: ""});
+const nSent = P.sent.length;
+P.set("sw-lstart", "-10");
+P.set("sw-lstop", "-20");
+P.click("sw-start");
+yes("a stop level below the start: said, nothing sent", P.sent.length === nSent &&
+    /status-error/.test(P.byId("sw-message").className));
+P.set("sw-lstart", "-100");
+P.set("sw-lstop", "0");
+P.set("sw-lstep", "0.01");
+P.click("sw-start");
+yes(`over 2000 steps: said ("${P.byId("sw-message").textContent}"), nothing sent`, P.sent.length === nSent &&
+    /at most 2000/.test(P.byId("sw-message").textContent));
+P.set("sw-lstep", "2");
+P.set("sw-lstart", "-60");
+P.set("sw-stimulus", "tone");
+P.set("sw-stop-thdn-on", false);
+P.set("sw-stop-w-on", false);
+P.set("sw-input", "raw");
+
+console.log("a sweep that runs");
+P.set("sw-fmode", "range");
+P.set("sw-fstart", "100");
+P.set("sw-fstop", "1000");
+P.set("sw-fppd", "1");
+P.set("sw-order", "levels_inner");
+P.click("sw-start");
+P.deliver({type: "sweep_reply", action: "start", ok: true, message: "Sweep of 62 steps started.", run: 1, total: 62,
+           warning: "Other sources play on the stimulus outputs (output 1: source 3). The measurement contains them."});
+yes("started: Run disabled, Cancel enabled, the warning shown",
+    P.byId("sw-start").disabled && !P.byId("sw-cancel").disabled && !P.byId("sw-warning").hidden);
+points.slice(0, 5).forEach((p, i) => P.deliver({type: "sweep_status", run: 1, phase: "measuring", done: i + 1,
+                                                 total: 62, message: `Measured ${i + 1} steps.`, point: p}));
+check("progress: steps done", P.byId("sw-progress").value, 5, 0);
+const lvlCtx = P.byId("sw-c-level").getContext();
+lvlCtx.rec.strokes.length = 0;
+P.ev("draw()");
+yes("the received level is drawn from the points so far, one curve in the first colour",
+    lvlCtx.rec.strokes.some(st => st.color === "--ch1" && st.segs === 4));
+P.click("sw-cancel");
+yes("Cancel sends the cancel", JSON.stringify(P.last("sweep")) === '{"type":"sweep","action":"cancel"}');
+P.deliver({type: "sweep_reply", action: "cancel", ok: true, message: "Cancelling the sweep.", run: null, total: null,
+           warning: ""});
+
+console.log("a finished grid: two inner sweeps of level");
+P.deliver({type: "sweep_status", run: 1, phase: "complete", done: 62, total: 62, message: "Sweep complete."});
+for (const id of ["sw-c-level", "sw-c-gain", "sw-c-thdn"]) P.byId(id).getContext().rec.strokes.length = 0;
+P.deliver(resultMsg());
+yes("done: Run enabled, Cancel disabled, Save CSV enabled",
+    !P.byId("sw-start").disabled && P.byId("sw-cancel").disabled && !P.byId("sw-export").disabled);
+for (const [id, name] of [["sw-c-level", "received level"], ["sw-c-gain", "gain"], ["sw-c-thdn", "THD+N"]]) {
+    const st = P.byId(id).getContext().rec.strokes.filter(x => /^--ch/.test(x.color) && x.segs > 0);
+    yes(`${name}: one curve per inner sweep, 30 segments each, in the first two colours`,
+        st.length === 2 && st[0].color === "--ch1" && st[1].color === "--ch2" && st.every(x => x.segs === 30));
+}
+const keyText = P.byId("sw-keys").children.map(c => c.textContent);
+yes(`the key names the inner sweeps by frequency (${keyText.join(", ")})`, keyText.join("|") === "100 Hz|1 kHz");
+yes(`the result line ("${P.byId("sw-result-info").textContent}")`,
+    P.byId("sw-result-info").textContent === "Sweep 1 · tone · input 2, reference 1 (raw) · 62 of 62 steps · complete");
+const lt = lvlCtx.rec.texts;
+yes("the level plot's axes: dBFS across and up, ticks of the generator's level", lt.filter(t => t === "dBFS").length >= 2 &&
+    lt.includes("-60") && lt.includes("0"));
+const rd = P.byId("sw-readings").text;
+yes("the readings: two blocks, by frequency", P.byId("sw-readings").querySelectorAll("div").length === 2 &&
+    /100 Hz/.test(rd) && /1 kHz/.test(rd));
+yes(`  with the compression point, the level at 1 % THD+N, the least THD+N and the dynamic range`,
+    rd.includes("-4.43 dBFS") && rd.includes("-11.45 dBFS") && rd.includes("-10.13 dBFS") && rd.includes("-72.01 dB") &&
+    rd.includes("102.30 dB") && rd.includes("0.0251 %"));
+
+console.log("the Plots dialog");
+P.click("sw-plots-open");
+const dlg = P.byId("sw-plots-dialog");
+yes("Plots… opens the dialog, not modal", dlg.open && !dlg.modal);
+P.key("Escape");
+yes("Escape shuts it", !dlg.open);
+P.click("sw-plots-open");
+P.click("sw-plots-close");
+yes("Close shuts it", !dlg.open);
+P.set("sw-q-gain", false);
+P.set("sw-q-harmonics", true);
+P.set("sw-q-imd", true);
+yes("unticking gain hides its plot; ticking harmonics and IMD shows theirs",
+    P.byId("sw-p-gain").hidden && !P.byId("sw-p-harmonics").hidden && !P.byId("sw-p-imd").hidden);
+yes("  the choice is kept across reloads (data-persist)", P.byId("sw-q-harmonics").dataset.persist !== undefined);
+const hCtx = P.byId("sw-c-harmonics").getContext();
+hCtx.rec.strokes.length = 0;
+P.ev("draw()");
+const hs = hCtx.rec.strokes.filter(x => /^--ch/.test(x.color) && x.segs > 0);
+yes("harmonics 2 to 5: four dash patterns for each of the two curves (2nd, 3rd, 4th, 5th)",
+    hs.length === 8 && new Set(hs.map(x => x.dash)).size === 4 && hs.filter(x => x.color === "--ch2").length === 4);
+const iCtx = P.byId("sw-c-imd").getContext();
+yes("intermodulation of a tone's sweep: no values, said", iCtx.rec.texts.includes("No values for this quantity"));
+
+console.log("axes");
+const xUnits = ctx => ctx.rec.texts;
+P.set("sw-axis", "recv");
+lvlCtx.rec.texts.length = 0;
+lvlCtx.rec.strokes.length = 0;
+P.ev("draw()");
+yes("received level: drawn against itself, a line of 30 segments per curve",
+    lvlCtx.rec.strokes.filter(x => x.segs === 30).length === 2);
+P.set("sw-axis", "ref");
+yes("reference level: the reference input's level", P.ev("axisOf(shown(), unitsOf(shown())).x(shown().points[0])") === -60);
+P.set("sw-axis", "power");
+lvlCtx.rec.texts.length = 0;
+P.ev("draw()");
+yes("power into a load without input 2's K: said on the plot",
+    xUnits(lvlCtx).some(t => /needs input 2's K/.test(t)) && !P.byId("sw-load").hidden);
+P.deliver(state({calibration: CAL}));
+P.set("sw-load", "8");
+lvlCtx.rec.texts.length = 0;
+P.ev("draw()");
+const pw = P.ev("axisOf(shown(), unitsOf(shown())).x(shown().points[30])");
+const b1 = G - 0.75 * C;
+check("with K = 2 V/FS, the power at 0 dBFS into 8 ohm, (K B1)^2 / (2 R) (W, plan Eq. 105)", pw, (2 * b1) ** 2 / 16,
+      1e-12);
+yes("  the axis in W, on a log scale", xUnits(lvlCtx).includes("W") && P.ev("axisOf(shown(), unitsOf(shown())).log"));
+P.set("sw-axis", "freq");
+const fres = resultMsg({run: 2, settings: Object.assign({}, settings, {order: "freqs_inner", levels_dbfs: [-20],
+    freqs_hz: [100, 1000, 10000]}), points: [100, 1000, 10000].map((f, i) => point(i, 0, -20, f)),
+    readings: [Object.assign(reading(0, 1000), {kind: "frequency", level_dbfs: -20, freq_hz: null})], total: 3});
+lvlCtx.rec.texts.length = 0;
+P.deliver(fres);
+yes("a sweep of frequency against frequency: Hz on a log axis, ticks 100 to 10k",
+    xUnits(lvlCtx).includes("Hz") && xUnits(lvlCtx).includes("1k") && xUnits(lvlCtx).includes("10k"));
+yes(`  its key names the level ("${P.byId("sw-keys").children.map(c => c.textContent).join()}")`,
+    P.byId("sw-keys").children[0].textContent === "-20.0 dBFS");
+yes("  its readings give the least THD+N at a frequency, no compression row",
+    /Least THD\+N/.test(P.byId("sw-readings").text) && !/compression/.test(P.byId("sw-readings").text));
+P.deliver(resultMsg({run: 3}));
+P.set("sw-axis", "gen");
+
+console.log("units");
+P.set("sw-units", "dbu");
+lvlCtx.rec.texts.length = 0;
+P.ev("draw()");
+const DBU = -20 * Math.log10(Math.sqrt(0.6));
+const offOut = 20 * Math.log10(1.0 / Math.SQRT2) + DBU, offIn = 20 * Math.log10(2.0 / Math.SQRT2) + DBU;
+yes("dBu: the generator's axis and the received level in dBu", xUnits(lvlCtx).filter(t => t === "dBu").length >= 2);
+const u = P.ev("unitsOf(shown())");
+check("  the generator's offset, output 1's K = 1 V/FS (dB)", u.output.db, offOut, 1e-9);
+check("  the received level's offset, input 2's K = 2 V/FS (dB)", u.input.db, offIn, 1e-9);
+check("  the gain in V/V: + 20 log10(2 / 1) (dB)", u.gain.db, 20 * Math.log10(2), 1e-9);
+yes("  the readings in dBu: the compression point at the generator and the input",
+    P.byId("sw-readings").text.includes(`${(-4.4273 + offOut).toFixed(2)} dBu`) &&
+    P.byId("sw-readings").text.includes(`${(-11.4505 + offIn).toFixed(2)} dBu`));
+
+console.log("the CSV");
+P.click("sw-export");
+const csv = P.blobs.at(-1).text.split("\r\n");
+yes("Save CSV: the points' heading with the harmonics 2 to 10 and the dBu columns and the calibration",
+    csv[0].startsWith("index,outer,level_dbfs,freq_hz,tone_low_hz,tone_high_hz,input_dbfs,gain_db,phase_deg,thdn_db") &&
+    csv[0].includes("hd2_dbc") && csv[0].includes("hd10_dbc") && csv[0].includes("level_dbu") &&
+    csv[0].includes("input_dbu") && csv[0].includes("gain_db_re_1_v_per_v") && csv[0].endsWith(",calibration"));
+check("  one row per point, a blank line, the readings' heading and a row per inner sweep", csv.length,
+      1 + 62 + 1 + 1 + 2 + 1, 0);
+yes("  the readings' heading", csv[64].startsWith("outer,kind,freq_hz,level_dbfs,steps,small_signal_gain_db,compression_dbfs"));
+const cols = csv[0].split(","), row = csv[31].split(",");
+check("  a row's level_dbu: level_dbfs + the output's offset (dBu)", Number(row[cols.indexOf("level_dbu")]),
+      Number(row[cols.indexOf("level_dbfs")]) + offOut, 1e-9);
+const link = P.created.filter(e => e.tagName === "A").at(-1);
+yes(`  downloaded as ${link && link.download}`, link && link.download === "sweep-run-3.csv" && link.clicked === 1);
+P.set("sw-units", "fs");
+
+console.log("the cursor");
+P.byId("sw-c-level").fire("pointermove", {offsetX: 400, offsetY: 100});
+yes(`the point under the pointer in the plot's head ("${P.byId("sw-p-level-cursor").textContent}")`,
+    /^(100 Hz|1 kHz) · -?\d+\.\d dBFS, (100 Hz|1 kHz): -?\d+\.\d\d dBFS$/.test(P.byId("sw-p-level-cursor").textContent));
+P.byId("sw-c-level").fire("pointerleave");
+yes("and gone when it leaves", P.byId("sw-p-level-cursor").textContent === "");
+
+console.log("a page that opens during a sweep");
+const Q = openPage({});
+Q.socket.onopen();
+Q.deliver(state({sweep: {running: true, run: 4, phase: "measuring", done: 7, total: 62, slot: "tone0"}}));
+yes("the state of a running sweep: Run disabled, Cancel enabled", Q.byId("sw-start").disabled &&
+    !Q.byId("sw-cancel").disabled);
+Q.deliver(resultMsg({run: 4, phase: "measuring", points: points.slice(0, 7), readings: []}));
+check("the result so far is drawn: points", Q.ev("shown().points.length"), 7, 0);
+yes("the readings wait for the end", /When the sweep ends/.test(Q.byId("sw-readings").text));
+
+console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : `${passed} of ${passed} checks pass`);
+process.exit(failed.length ? 1 : 0);

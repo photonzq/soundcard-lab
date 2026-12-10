@@ -97,6 +97,9 @@ check(`  its tooltip ("${icon.title}") (1 = names them)`, icon.title === "Sendin
 check("  and the same for screen readers (1 = yes)", icon.attrs["aria-label"] === icon.title ? 1 : 0, 1, 0);
 deliver(state({fra_phase: "measuring"}));
 check(`an FRA sweep: tooltip ("${icon.title}") (1 = names the FRA)`, icon.title === "Sending output: FRA" ? 1 : 0, 1, 0);
+deliver(state({sweep: {running: true, slot: "tone0"}}));
+check(`a sweep of the Sweeps page: tooltip ("${icon.title}") (1 = names the sweep)`,
+      icon.title === "Sending output: sweep" && icon.textContent === SPEAKER ? 1 : 0, 1, 0);
 deliver(state({tones: [{on: false}, {on: true}, {on: false}]}));
 check(`tone 3 of the generator page: tooltip ("${icon.title}") (1 = names it)`,
       icon.title === "Sending output: tone 3" && icon.textContent === SPEAKER ? 1 : 0, 1, 0);
@@ -127,6 +130,27 @@ check("count falls (stream reopened): no badge (1 = hidden)", ids["hdr-clip-in"]
     fold.open = false;
     fold.fire("toggle");
     check("folding a box is remembered (1 = yes)", store["scm-ui:/generator:fold-tone"] === "0" ? 1 : 0, 1, 0);
+
+    // Every page's header holds the same links in the same order, Sweeps after FRA (interfaces.md, Sections 8.3 and
+    // 26.4), each opening in its own named window.
+    console.log("the links of every page");
+    const WEB = path.join(__dirname, "..", "web");
+    const LINKS = [["/", "scm-main", "Scope and spectrum"], ["/generator", "scm-generator", "Generator"],
+                   ["/lockin", "scm-lockin", "Lock-in"], ["/fra", "scm-fra", "FRA"], ["/sweeps", "scm-sweeps", "Sweeps"],
+                   ["/impedance", "scm-impedance", "Impedance"], ["/meters", "scm-meters", "Meters"],
+                   ["/files", "scm-files", "Files"], ["/filters", "scm-filters", "Filters"],
+                   ["/calibration", "scm-calibration", "Calibration"]];
+    const pages = fs.readdirSync(WEB).filter(f => f.endsWith(".html")).sort();
+    for (const page of pages) {
+        const html = fs.readFileSync(path.join(WEB, page), "utf8");
+        const nav = /<nav class="page-links"[^>]*>([\s\S]*?)<\/nav>/.exec(html);
+        const got = nav ? [...nav[1].matchAll(/<a (?:id="[^"]*" )?href="([^"]*)" target="([^"]*)">([^<]*)<\/a>/g)]
+            .map(m => [m[1], m[2], m[3]]) : [];
+        check(`${page}: the ten links in order, Sweeps after FRA (1 = yes)`,
+              JSON.stringify(got) === JSON.stringify(LINKS) ? 1 : 0, 1, 0);
+    }
+    check("the pages with the shared header (sweeps.html among them)", pages.filter(p =>
+        fs.readFileSync(path.join(WEB, p), "utf8").includes('class="page-links"')).length, 10, 0);
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exit(failed.length ? 1 : 0);
 })();

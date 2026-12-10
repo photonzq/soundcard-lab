@@ -2410,7 +2410,8 @@ in the browser's local storage under `scm.meters.v1`; "Default panels" restores 
 peak to peak and peak frequency of channel 1), and "Reset Leq and holds" sends code 81. The toolbar also holds the
 pages' common Snapshot button (`save.js`, Section 8.2), which keeps every result the gateway has, the meters
 included, and a Save CSV link to `/api/trace/meters.csv`, the newest interval as a table with a row per quantity
-and a column per input channel.
+and a column per input channel. With Harmonics ticked in the toolbar, a table under it shows each channel's
+harmonic readings of Section 26.6, and the CSV holds their rows.
 
 | Reading | Source | Units offered |
 |---|---|---|
@@ -2541,7 +2542,7 @@ links now include it. The main page's Input panel has a button Filters… that o
 while a filter is set. The lock-in page states that the lock-in reads the unfiltered input. The Record panel offers
 the filtered input (`--streams filtered`, `filtered,output`, `input,filtered` of `record.py`).
 
-## 21. Loop margins, group delay and distortion against level on the FRA page
+## 21. Loop margins and group delay on the FRA page
 
 The reasons and the derivations are in `framework_plan.md`, Section 28.
 
@@ -2565,47 +2566,19 @@ message to the gateway. The response must not move by $180^\circ$ or more betwee
 
 ### 21.2 Distortion against level
 
-**Level sweep** in the Method list shows, in place of the frequency range and the stimulus peak: Frequency (Hz, 20 to
-20 000), Start level and Stop level (dBFS peak, −120 to 0), Step (dB, 0.1 to 20), Settle (ms, 10 to 5000) and Dwell
-(ms, 50 to 5000), with the stimulus outputs and the response input. The Inputs list and the filtered input are hidden:
-the sweep measures one raw input. The plots are THD+N, THD and the 2nd and 3rd harmonics against the generator's level,
-and the gain against it, with a ring round a level where the input clipped. Run and Cancel send
-
-| Message | Fields |
-|---|---|
-| `fra` with `action` `level_start` | `outputs` (mask, bit $c$ = output $c + 1$), `response` (input from 0), `freq_hz`, `start_dbfs`, `stop_dbfs`, `step_db`, `settle_ms`, `dwell_ms` |
-| `fra` with `action` `level_cancel` | none |
-
-The gateway answers the sender with `fra_reply` (`action` `level_start` or `level_cancel`, `ok`, `message`, and for a
-start `run` and `total`, the number of levels), and sends these to every page that shows the `fra` view, the newest of
-each also to a page that starts to show it:
-
-| Message | Fields |
-|---|---|
-| `fra_level_status` | `run`, `phase` (`measuring`, `complete`, `cancelled` or `failed`), `done`, `total`, `message` |
-| `fra_level_result` | `run`, `freq_hz`, `response`, `outputs`, `band_hz` (low and high, Hz), `settle_ms`, `dwell_ms`, `sample_rate`, `phase`, `message`, and `points`, one record per level measured: `generator_dbfs`, `input_dbfs`, `gain_db`, `thdn_db`, `thdn_pct`, `thd_db`, `thd_pct`, `snr_db`, `hd_dbc` (the 2nd to the 5th harmonic, dBc) and `clipped`; the values are null where the tone was not found |
-
-The gateway refuses a start without an engine or an input stream, while a sweep or an FRA run is going, with a
-frequency outside the main page's measurement band (`measure.f_lo` to `measure.f_hi`, at most half the sample rate),
-with a settling time or a dwell out of range, an input that does not exist, no output, or levels that
-`levelsweep.levels` refuses (a start not below the stop, a step not above 0, a stop above 0 dBFS, more than 121
-levels). Its `_level_sweep` sets tone 0 with code 20 for each level (`args`: the frequency, the peak amplitude
-$10^{L/20}$ and phase 0; `iargs[0]`: the output mask). The block's first frame is the capture's write count when the
-command returns plus the settling time in frames; once written, the block of the dwell's length is copied from the raw
-input stream (`copy_range`) and measured by `levelsweep.measure_point`: the 7-term Blackman–Harris window, then
-`measure.spectrum` with the main page's band and harmonics, and no point when the largest line lies more than two main
-lobes from the tone. The sweep stops after a level whose block reaches 0.999 FS on the response input. At the end the
-gateway sets tone 0 back as it was (code 20 with its settings, or code 21), except after Stop output, which ends the
-sweep without playing anything, or when the engine went away. While it runs, an FRA `start` is refused, and a `tone`
-message of the main page changes nothing (the tone's `message` says why). Save CSV in this mode writes
-`generator_dbfs`, `input_dbfs`, `gain_db`, `thdn_db`, `thdn_pct`, `thd_db`, `thd_pct`, `snr_db`, `hd2_dbc` to
-`hd5_dbc` and `clipped` (1 or 0), one row per level.
+The level sweep that this section described has moved to the Sweeps page and the gateway's sweeper (Sections 26.3 and
+26.4), which step the level, the frequency or both. The frequency-response page no longer has the Level sweep method,
+its fields and its two plots, and the gateway no longer takes or sends its messages (`fra` with `action` `level_start`
+or `level_cancel`, `fra_level_status`, `fra_level_result`). `frontend/scm_client/levelsweep.py` is gone: its block
+measurement (`power_spectrum`, `measure_point` and the 7-term Blackman–Harris window) is in
+`frontend/scm_client/sweeper.py`, where the calibration's tone reading (Section 22.4) also takes it, and its checks
+`level_sweep_check.py` and `fra_level_render_check.py` have given way to `sweeper_check.py` and
+`sweeps_page_check.js`. The stepped sine's distortion plot stays on the frequency-response page.
 
 ### 21.3 Checks
 
-`node frontend/checks/fra_math_check.js` (the calculations of Section 21.1), `frontend/checks/level_sweep_check.py`
-(the sweep through stand-ins for the engine and the input) and `frontend/checks/fra_level_render_check.py` (the page
-in a headless Edge with the engine and the gateway; plays sound). Their results are in `framework_plan.md`, Table 53.
+`node frontend/checks/fra_math_check.js` (the calculations of Section 21.1); its results are in `framework_plan.md`,
+Table 53. The level sweep's checks are now those of the sweeper (Section 26.5).
 
 ## 22. Calibration in physical units
 
@@ -3487,6 +3460,73 @@ and `gain_db` of the fundamental, `phase_deg` of the fundamental against the ton
 reference input, `clipped`, `stopped_by`). The readings travel in `sweep_result` as `readings`, one record per inner
 sweep. The CSV holds one row per point and the readings after the points.
 
+**As built (gateway).** `SweepService` in `frontend/scm_client/sweeper.py` is the gateway's `sweeps`; pages ask
+for the view `sweep`, and the state message carries `sweep` (`running`, `run`, `phase`, `done`, `total` and `slot`,
+`tone0` or `source7` while a sweep plays there), which the shared header's output indicator names as "sweep". The
+levels run from the start up to the stop in the step given (one level when start and stop are equal), from $-140$ to
+0 dBFS; the frequencies are spaced evenly on a logarithmic axis with both ends included,
+$n = \max(2, \lceil p \log_{10}(f_2/f_1) \rceil + 1)$ of them for $p$ points per decade. One frequency makes a
+sweep of level and one level a sweep of frequency, whatever order is asked. A start is refused, with the reason, without an engine or an
+input stream, while a sweep or an FRA measurement runs, when the engine has no harmonics slot, when the output's rate
+differs from the input's, for the filtered input without a filtered stream, for a tone outside the main page's
+measurement band or a twin tone outside $f_\mathrm{lo}$ to $0.49 f_s$, for a dwell of fewer than 4 periods of the
+lowest tone, a settling time outside 10 ms to 10 s, a dwell outside 20 ms to 5 s, $K$ outside 2 to 10, more than 2000
+steps, a reference equal to the response, and for a step beyond an output limit (named), a limit without the output's
+calibration, or a power limit without a load.
+
+Tone 0 plays with code 20 at the step's frequency and peak $10^{L/20}$, phase 0 at output frame 0, on the outputs'
+mask. Two tones play with code 40, kind 9 + 256 × 2 (zero phases, so that the two peaks meet and the pair's peak is
+$a_\mathrm{low} + a_\mathrm{high}$), on engine source 7, with a period of the smallest power of two of at least
+$f_s$ frames (65536 at 48 kHz, bins 0.73 Hz apart), both frequencies locked to the nearest bin and sent in `text` as
+"$f$ $a$" pairs, $a_\mathrm{low} = A\,r/(r+1)$ and $a_\mathrm{high} = A/(r+1)$ for the ratio $r$ (4 or 1) and
+$A = 10^{L/20}$. In a sweep of frequency the upper tone of SMPTE, DIN and AES17 is the step's frequency and the lower
+stays at 60, 250 or 41 Hz; the CCIF pair is $f$ and $f + 1$ kHz; the page fills in each method's own pair. Tone 0's
+settings, or source 7's record, are kept at the start; at the end tone 0 plays again with its own settings (code 20)
+or is switched off (code 21), and source 7 plays its own source again (code 40 from the Generator page's settings, and
+its bursts) or is switched off (code 41). Source 7 is the Generator page's Input 2 row (Section 25.5), whose
+pass-through stops while a twin-tone sweep plays there. While a sweep plays, a `tone` message for tone 0, a `source`
+message for source 7, an FRA start and the Calibration page's tone are refused, with the reason in their messages.
+Stop output ends a sweep without playing anything again, and an engine that goes away fails it.
+
+Each step's block starts at the input's write count when the stimulus's command returns plus the settling time, and
+holds the dwell's frames; the settling time must cover the offset $\Delta$ between output and input and the ramp, as
+code 97 refuses a block that a change of its reference tone reaches. On the raw input the gateway reads the capture
+stream's own ring (it follows the filtered stream otherwise), through the input's equaliser from a pre-roll of up to
+0.2 s; on the filtered input the filtered ring; clipping is judged on the raw samples either way. Code 97 goes to
+target 0 with `args` ($f$, $K$) and `iargs` (the block's first index, its frames, the mask of the response and the
+reference input + 65536 × the window + 1048576 for the filtered input, and 0, tone 0, as the reference); the gateway
+reads the harmonics slot at once and takes the rows whose request number, at byte 152, is that of `results[0]`,
+asking again, at most three times in all, when another client's result is there. Two tones are read one at a time
+with $K = 1$, no reference and the Hann window, whatever window is set: over whole periods of one tone the other
+would leak into its reading by about $a_\mathrm{other}/(\pi\,\Delta f\,T)$, 0.005 dB for the CCIF pair in 0.5 s. The
+amplitudes are made the device's: on the raw input multiplied by $\lvert H_\mathrm{eq}(kf)\rvert$ (Section 22.2), on
+the filtered input divided by the high-pass's and low-pass's $\lvert H(kf)\rvert$ (Section 20.4), the fundamental's
+phase moved by the same factor's angle; THD follows from the corrected $a_2$ to $a_K$ below $0.49 f_s$. The received
+level is $a_1$, or for two tones $a_\mathrm{low} + a_\mathrm{high}$, the received peak of the pair, and the gain is
+the received level less the generator's; `ref_dbfs` is the same on the reference input. THD+N, the SNR and the noise
+come from `measure_point` (the main page's band and harmonics count); for two tones `measure.intermod` reads up to
+$0.49 f_s$, so that the CCIF product at $2f_2 - f_1$, 21 kHz for 19 and 20 kHz, counts beyond the main page's
+20 kHz edge, and THD+N, THD and the SNR stay null. The compression rule acts in a sweep of level, against the median
+gain of the earlier steps whose SNR exceeds 40 dB (for two tones every earlier step with a gain), from the fourth such
+step; the output limits are checked only before the start, with $V_\mathrm{rms} = K_\mathrm{out}$ times the
+stimulus's rms in FS for the largest $K_\mathrm{out}$ of the outputs played on, and $P = V_\mathrm{rms}^2/R$.
+
+The messages carry more than the list above: `sweep_reply` has `warning` when other signals play on the stimulus's
+outputs; each `sweep_status` of a step measured has `point`, its record, so that a page draws the sweep as it runs; a
+page that starts to show the view during a sweep gets a `sweep_result` with `phase` `measuring` and the points so far;
+`sweep_result` has `total`, and its settings the levels and frequencies run (`levels_dbfs`, `freqs_hz`), the order
+run and `band_hz`. A point also has `index`, `tones_hz` (the pair as played), `noise_dbfs`, `frames` (the frames the
+demodulator used) and `break` (the harmonics result's flag of a gap, a new session or a filter change in the block). A
+readings record has `outer`, `kind` (`level` or `frequency`), `freq_hz` or `level_dbfs` of the inner sweep, `steps`,
+`small_signal_gain_db`, `compression_dbfs` and `compression_input_dbfs`, `thdn_target_pct` and `thdn_target_dbfs`,
+`least_thdn_db`, `least_thdn_pct`, `least_thdn_dbfs` and `least_thdn_hz`, `dynamic_range_db`,
+`largest_unclipped_dbfs`, `clipped_dbfs` and `stopped_by`. The compression point is sought going up from the lowest
+step whose SNR exceeds 40 dB; the level at the THD+N target going up from the least THD+N; the dynamic range is
+$-L - \mathrm{THD{+}N}(L)$ at the step nearest $-60$ dBFS within 1 dB of it, which is 60 dB less THD+N at $-60$ dBFS,
+as Eq. (104) has it. In an inner sweep of frequency only the gain and the least THD+N with its frequency are read.
+The CSV is written by the page (Section 26.4). `frontend/checks/sweeper_check.py` runs the gateway's sweeps through
+`sweep_standin.py`, a stand-in for the engine whose code 97 fits the block as `engine/src/harmonics.h` does.
+
 ### 26.4 The page
 
 `/sweeps` is `frontend/web/sweeps.html` and `sweeps.js`, with the shared header, whose links gain "Sweeps". Its setup
@@ -3501,6 +3541,30 @@ The frequency-response page loses its Level sweep method, its messages (`fra` wi
 `fra_level_status`, `fra_level_result`) and its plots; it keeps its other methods and the stepped sine's distortion
 plot. `frontend/scm_client/levelsweep.py`'s block measurement moves into the sweeper.
 
+**As built (page).** The setup panel holds Stimulus, Outputs (a box per output, kept in the browser), Response
+input, Reference input (None or an input), Input (Raw, Filtered), the levels (dBFS), Frequencies (One or Range, with
+Stop and Points per decade), Order ("Levels first", "Frequencies first", shown for a grid), Settle and Dwell (ms),
+Window, Harmonics up to ($K$), the THD+N reading (%), a folding box of the stop rules whose summary names those set,
+and Units; a line gives the count of steps and their time at settle and dwell plus 40 ms each (plan, Eq. 106); Run,
+Cancel and Save CSV; a progress bar, the gateway's message and its warning. The setup's fields, the inputs
+excepted, are kept across reloads. Above the plots stand the sweep's line, Against (Generator level, Received level, Reference level, Power into
+a load with its R, Frequency) and Plots…, a dialog that is not modal (Close or Escape shuts it) with a box per
+quantity, the received level, the gain and THD+N ticked at first, the choice kept. Each inner sweep has a colour of
+the page's six (`--ch1` to `--ch4`, `--cross`, `--marker`), named in a key above the plots; a quantity of several
+series draws them solid, dashed, dotted and dash-dot (harmonics 2 to 5; IMD, $d_2$, $d_3$). Every point has a dot,
+and a ring where the input clipped or a stop rule acted. The frequency and the power lie on logarithmic axes. A
+measured axis is drawn only while it rises within each inner sweep, and the steps left out are counted beside the key.
+The pointer reads the nearest point into the plot's head. The levels in the plots and the readings follow the units:
+the generator's at the first output ticked, the received and the reference levels at their inputs, the gain in V/V
+(`fra_math.js`, `levelAxisOffsets` and `fraGainScale`); the power uses the response input's $K$ and needs it. The
+readings beside the plots are one block per inner sweep. Save CSV writes `sweep-run-<run>.csv`: a row per point
+(`index`, `outer`, `level_dbfs`, `freq_hz`, `tone_low_hz`, `tone_high_hz`, `input_dbfs`, `gain_db`, `phase_deg`,
+`thdn_db`, `thdn_pct`, `thd_db`, `thd_pct`, `snr_db`, `noise_dbfs`, `hd2_dbc` to `hd<K>_dbc`, `imd_pct`, `d2_pct`,
+`d3_pct`, `ref_dbfs`, `clipped`, `break`, `stopped_by`, and in physical units the levels and the gain with the
+calibration's name), a blank line, and a row per readings record under its own heading. Every page's header has the
+link Sweeps after FRA (`header_check.js` checks the ten links of every page). `frontend/checks/sweeps_page_check.js`
+runs the page in Node against a stand-in document.
+
 ### 26.5 Checks
 
 Engine, in `dsp_checks`: the demodulator against a synthetic block with known harmonics, amplitudes and phases, both
@@ -3510,7 +3574,8 @@ mean over the blocks; the stepped sine's rows against the shared function. In `c
 its results slot. The layout check against `layout_dump` with nine slots. Gateway, `frontend/checks/sweeper_check.py`
 through stand-ins for the engine and the input: the modelled device of plan Section 33.2 swept in level, in frequency
 and as a grid, against Eqs. (100) to (104); each stop rule at its step; the readings; the twin tones' $d_3$ against
-Eq. (102); the settings put back. `frontend/checks/sweeps_page_check.js`: the page's messages and plots. Live: a cable
+Eq. (102); the settings put back. `frontend/checks/sweeps_page_check.js`: the page's messages and plots. `frontend/checks/meters_harmonics_check.py`:
+the gateway's code 82 as pages open and close (Section 26.6). Live: a cable
 from output to input, a sweep of level and a sweep of frequency, read back against the converters' own figures.
 
 ### 26.6 Harmonics on the Meters page
@@ -3570,6 +3635,26 @@ none is; it sends it again after a new engine or a new input stream. The page sh
 level (in the calibration's units, Section 22.6), its phase, THD (dB and %) and harmonics 2 to 5, and "no reading"
 while the tone is off or changing; the explanations sit behind an information icon. The CSV of the newest interval
 holds the new rows.
+
+**As built (gateway and page).** The Meters page sends `{type: "meters", harmonics: {on, tone, window}}`
+(`tone` 0 to 3, `window` `periods` or `hann`) when it connects and at every change, from the setting it keeps with its
+layout under `scm.meters.v1`; the state message carries `meters_harmonics` (`on`, `tone`, `window`, `active` while
+the engine has them on, and `message`, a refusal). In its check of the engine every 0.25 s, and at once after a change
+of the setting, the gateway compares what should be in force, on with the tone and the window while the setting is on,
+the engine has a meters slot, the meters run (an interval above 0) and a page shows the `meters` view, with what it
+last sent for the same engine (results mapping) and input stream, and sends code 82 when they differ. Off goes only to
+the engine that had them on, as a new engine starts with them off; a refusal is not sent again until the setting, the
+engine or the input changes; the gateway's own stop switches them off. `frontend/scm_client/meters.py` decodes columns
+26 to 35 into each channel's `harmonics` (`reading`, `on`, `freq_hz`, `level_dbfs`, `phase_deg`, `thd_db`, `thd_pct`,
+`hd_dbc` of harmonics 2 to 5, `periods`), every value null without a reading and $-999$ read as null; a row of 32
+columns gives none. The page's toolbar has the box Harmonics with its information icon, Tone 1 to 4 and the window;
+a table under the toolbar gives per channel $f$, the fundamental in the units chosen, its phase, THD in dB and %, and
+harmonics 2 to 5, or "no reading (tone n off or changing)", and says so when the engine gives no readings. The CSV of
+the newest interval holds rows "harmonics: …" for the reading's flag, $f$, the fundamental (dB re a full-scale sine,
+with its dBV and dBu rows where $K$ is known), its phase, THD in dB and %, harmonics 2 to 5 and the periods. Checks:
+the harmonic part of `meters_page_check.js`, and `frontend/checks/meters_harmonics_check.py` (the decoding, code 82
+through a stand-in engine as pages open and close, after a new engine and a new input, a refusal, the meters off,
+the gateway's stop, and the CSV's rows).
 
 **Checks.** `meters_checks`: the readings against synthetic channels with known harmonics and phases, both windows;
 no reading across a change of the tone; no work while off (the readings stay zero, flag bit 1 clear). `command_checks`:

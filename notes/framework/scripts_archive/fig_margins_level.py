@@ -4,7 +4,7 @@
   frequency-response page's points, 26 a decade, with the phase margin at the 0 dB crossing and the gain margin where
   the phase reaches -180 degrees (Eqs. 67 and 68); (b) THD+N and THD against the generator's level for a device
   y = g x - c x^3 with white noise at its input, each level measured by the gateway's own code
-  (frontend/scm_client/levelsweep.py) on a 0.5 s block at 48 kHz, beside THD from Eq. (72) and the noise's share.
+  (frontend/scm_client/sweeper.py, then levelsweep.py) on a 0.5 s block at 48 kHz, beside THD from Eq. (72) and the noise's share.
 
 Style of the plotting guide: Arial 8 pt, the restrained palette, 1.5 pt curves, legend below the axes, 600 dpi PNG and
 PDF with editable text.
@@ -23,7 +23,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 FIG = HERE.parent / "figures"
 sys.path.insert(0, str(HERE.parents[2] / "frontend"))
-from scm_client import levelsweep as LS  # noqa: E402
+from scm_client import sweeper as LS  # noqa: E402
 
 FONT_SIZE = 8.0
 COLORS = {"primary": "#385C9E", "neutral": "#4D4D4D", "warm_accent": "#9E403D", "cool_accent": "#477A57",

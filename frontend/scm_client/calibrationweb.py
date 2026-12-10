@@ -14,7 +14,7 @@ import numpy as np
 from aiohttp import web
 
 from . import calibration as C
-from . import levelsweep as LS
+from . import sweeper as SW
 from .reader import copy_range
 
 NAME_RE = re.compile(r"^[A-Za-z0-9 ._-]{1,60}$")
@@ -358,8 +358,8 @@ class CalibrationService:
             msg = {"on": on, "channels": 1 << out}
             if on:
                 msg.update(freq_hz=float(m.get("freq_hz") or self.cal["f_cal_hz"]), dbfs=float(m["dbfs"]))
-            if getattr(gw, "level_task", None) is not None:
-                return "the level sweep is using the tone"
+            if gw.sweeps.uses_tone0():
+                return "the sweep on the Sweeps page is using the tone"
             await gw._tone(msg)
             return gw.tone.get("message") or ("tone on" if on else "tone off")
         if action == "read":
@@ -480,9 +480,9 @@ class CalibrationService:
             raise ValueError("the input's frames were not available")
         y = np.asarray(x[:, ch], dtype=np.float64)
         # Only the tone's level is wanted, so the band is the third of an octave round it: hum, a fan or a louder line
-        # elsewhere in the spectrum cannot be taken for the tone (the level sweep's band is the whole audio band).
+        # elsewhere in the spectrum cannot be taken for the tone (a sweep's band is the whole audio band).
         band = 2 ** (1 / 6)
-        m = await asyncio.to_thread(LS.measure_point, y, float(s.rate), freq, max(freq / band, 1.0),
+        m = await asyncio.to_thread(SW.measure_point, y, float(s.rate), freq, max(freq / band, 1.0),
                                     min(freq * band, 0.49 * s.rate), 1)
         if m is None or m["level_dbfs"] is None:
             raise ValueError(f"no tone near {freq:g} Hz on input {ch + 1}")

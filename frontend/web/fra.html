@@ -16,6 +16,7 @@
         <a href="/generator" target="scm-generator">Generator</a>
         <a href="/lockin" target="scm-lockin">Lock-in</a>
         <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/sweeps" target="scm-sweeps">Sweeps</a>
         <a href="/impedance" target="scm-impedance">Impedance</a>
         <a href="/meters" target="scm-meters">Meters</a>
         <a href="/files" target="scm-files">Files</a>
@@ -42,7 +43,6 @@
                         <select id="fra-method">
                             <option value="stepped">Stepped sine</option>
                             <option value="impulse">Impulse response</option>
-                            <option value="level">Level sweep</option>
                         </select>
                         <label for="fra-excitation" data-fra-impulse hidden>Excitation</label>
                         <select id="fra-excitation" data-fra-impulse hidden>
@@ -54,8 +54,8 @@
                             <option value="4">MLS</option>
                             <option value="6">External trigger</option>
                         </select>
-                        <label for="fra-mode" data-fra-not-level>Inputs</label>
-                        <select id="fra-mode" data-fra-not-level>
+                        <label for="fra-mode">Inputs</label>
+                        <select id="fra-mode">
                             <option value="single">Single channel</option>
                             <option value="pair">Two channels</option>
                         </select>
@@ -67,14 +67,14 @@
                         <select id="fra-reference" data-fra-pair hidden></select>
                         <label for="fra-normalize" data-fra-single data-fra-step>Normalize at 1 kHz</label>
                         <input id="fra-normalize" type="checkbox" data-fra-single data-fra-step checked>
-                        <label for="fra-low" data-fra-not-level>Start (Hz)</label>
-                        <input id="fra-low" type="number" min="10" step="any" value="100" data-fra-not-level required>
-                        <label for="fra-high" data-fra-not-level>Stop (Hz)</label>
-                        <input id="fra-high" type="number" min="10" step="any" value="10000" data-fra-not-level required>
+                        <label for="fra-low">Start (Hz)</label>
+                        <input id="fra-low" type="number" min="10" step="any" value="100" required>
+                        <label for="fra-high">Stop (Hz)</label>
+                        <input id="fra-high" type="number" min="10" step="any" value="10000" required>
                         <label for="fra-points" data-fra-step>Log-spaced points</label>
                         <input id="fra-points" type="number" min="2" max="127" value="20" data-fra-step required>
-                        <label for="fra-level" data-fra-generated data-fra-not-level>Stimulus peak (dBFS)</label>
-                        <input id="fra-level" type="number" min="-75" max="0" step="0.5" value="-24" data-fra-generated data-fra-not-level required>
+                        <label for="fra-level" data-fra-generated>Stimulus peak (dBFS)</label>
+                        <input id="fra-level" type="number" min="-75" max="0" step="0.5" value="-24" data-fra-generated required>
                         <label for="fra-settle" data-fra-step>Settle (ms)</label>
                         <input id="fra-settle" type="number" min="10" max="2000" value="70" data-fra-step required>
                         <label for="fra-dwell" data-fra-step>Minimum dwell (ms)</label>
@@ -91,18 +91,6 @@
                         <input id="fra-trigger" type="number" min="-0.999" max="0.999" step="any" value="0.05" data-fra-impulse data-fra-external required disabled hidden>
                         <label for="fra-tail" data-fra-impulse hidden>Decay tail (s)</label>
                         <input id="fra-tail" type="number" min="0.05" max="5" step="any" value="1" data-fra-impulse required disabled hidden>
-                        <label for="fra-level-freq" data-fra-level hidden>Frequency (Hz)</label>
-                        <input id="fra-level-freq" type="number" min="20" max="20000" step="any" value="1000" data-fra-level required disabled hidden>
-                        <label for="fra-level-start" data-fra-level hidden>Start level (dBFS)</label>
-                        <input id="fra-level-start" type="number" min="-120" max="0" step="any" value="-60" data-fra-level required disabled hidden>
-                        <label for="fra-level-stop" data-fra-level hidden>Stop level (dBFS)</label>
-                        <input id="fra-level-stop" type="number" min="-120" max="0" step="any" value="0" data-fra-level required disabled hidden>
-                        <label for="fra-level-step" data-fra-level hidden>Step (dB)</label>
-                        <input id="fra-level-step" type="number" min="0.1" max="20" step="any" value="2" data-fra-level required disabled hidden>
-                        <label for="fra-level-settle" data-fra-level hidden>Settle (ms)</label>
-                        <input id="fra-level-settle" type="number" min="10" max="5000" value="300" data-fra-level required disabled hidden>
-                        <label for="fra-level-dwell" data-fra-level hidden>Dwell (ms)</label>
-                        <input id="fra-level-dwell" type="number" min="50" max="5000" value="500" data-fra-level required disabled hidden>
                     </div>
                 </fieldset>
                 <div class="fra-settings">
@@ -111,7 +99,7 @@
                         <select id="fra-units"></select>
                     </div>
                 </div>
-                <p class="small" data-fra-not-level><label><input type="checkbox" id="fra-filtered" disabled> Measure on the filtered input</label><button type="button" class="info" id="fra-filtered-about-i" data-info="fra-filtered-about" aria-label="Information">&#xE946;</button><span id="fra-filtered-about" class="info-pop" popover="manual">The response is measured on the input after the input filter (Filters page) and then divided by the filter's known response, so the result is the device's: with Normalize at 1 kHz relative to its value at 1 kHz. The harmonics are corrected at their own frequencies and the THD follows from the corrected 2nd to 4th (the 5th as measured). For the impulse methods the gated response is divided in the same way; the impulse itself is shown as measured. Without this the FRA reads the unfiltered input. Offered while a filter is set.</span></p>
+                <p class="small"><label><input type="checkbox" id="fra-filtered" disabled> Measure on the filtered input</label><button type="button" class="info" id="fra-filtered-about-i" data-info="fra-filtered-about" aria-label="Information">&#xE946;</button><span id="fra-filtered-about" class="info-pop" popover="manual">The response is measured on the input after the input filter (Filters page) and then divided by the filter's known response, so the result is the device's: with Normalize at 1 kHz relative to its value at 1 kHz. The harmonics are corrected at their own frequencies and the THD follows from the corrected 2nd to 4th (the 5th as measured). For the impulse methods the gated response is divided in the same way; the impulse itself is shown as measured. Without this the FRA reads the unfiltered input. Offered while a filter is set.</span></p>
                 <p id="fra-filtered-note" class="small accent-text" hidden>Measured on the filtered input; gain and phase divided by the filter's response.</p>
                 <p id="fra-reference-warn" class="small status-error" hidden></p>
                 <div class="buttons">
@@ -205,19 +193,6 @@
                 <span class="small" style="margin-left: auto"><span class="trace-key-1">THD</span> <span class="trace-key-2">2nd</span> <span class="trace-key-3">3rd</span> <span class="trace-key-4">4th harmonic</span></span>
             </div>
             <canvas id="fra-distortion" aria-label="Harmonic distortion against frequency"></canvas>
-        </div>
-        <div id="fra-leveldist-panel" class="panel plot" hidden>
-            <div class="plot-head">
-                <h2>Distortion against level</h2><button type="button" class="info" id="fra-ldist-help-i" data-info="fra-ldist-help" aria-label="Information">&#xE946;</button><div id="fra-ldist-help" class="info-pop info-math" popover="manual">At each level <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>L</mi><mi>g</mi></msub></mrow></math> (dBFS peak) the tone plays at <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>f</mi></mrow></math>; after the settle time a block of the dwell is taken from the response input (unfiltered), its mean removed, windowed with the 7-term Blackman-Harris window and transformed. With the main page's measurement band and harmonics, as there (Measurements' bubble), and lobes of ±7 bins: <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>P</mi><mn>1</mn></msub></mrow></math> the fundamental's power, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>P</mi><mi>n</mi></msub></mrow></math> the harmonics', <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>P</mi><mrow><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi></mrow></msub></mrow></math> the band's, <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mrow><mi mathvariant="normal">H</mi><mi mathvariant="normal">D</mi></mrow><mi>n</mi></msub><mo>&#x0003D;</mo><mn>10</mn><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mfrac><mrow><msub><mi>P</mi><mi>n</mi></msub></mrow><mrow><msub><mi>P</mi><mn>1</mn></msub></mrow></mfrac><mo>&#x0002C;</mo><mspace width="1em" /><mrow><mi mathvariant="normal">T</mi><mi mathvariant="normal">H</mi><mi mathvariant="normal">D</mi></mrow><mo>&#x0003D;</mo><mn>10</mn><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mfrac><mrow><msub><mo>&#x02211;</mo><mi>n</mi></msub><msub><mi>P</mi><mi>n</mi></msub></mrow><mrow><msub><mi>P</mi><mn>1</mn></msub></mrow></mfrac><mo>&#x0002C;</mo><mspace width="1em" /><mrow><mi mathvariant="normal">T</mi><mi mathvariant="normal">H</mi><mi mathvariant="normal">D</mi><mrow><mo>&#x0002B;</mo></mrow><mi mathvariant="normal">N</mi></mrow><mo>&#x0003D;</mo><mn>10</mn><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mfrac><mrow><msub><mi>P</mi><mrow><mi mathvariant="normal">b</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi></mrow></msub><mo>&#x02212;</mo><msub><mi>P</mi><mn>1</mn></msub></mrow><mrow><msub><mi>P</mi><mn>1</mn></msub></mrow></mfrac><mo>&#x0002E;</mo></mrow></math> THD+N includes noise, hum and spurs in the band. A clipped block is ringed and ends the sweep.</div><span id="fra-leveldist-cursor" class="small value"></span>
-                <span class="small" style="margin-left: auto"><span class="trace-key-1">THD+N</span> <span class="trace-key-2">THD</span> <span class="trace-key-3">2nd</span> <span class="trace-key-4">3rd harmonic</span></span>
-            </div>
-            <canvas id="fra-leveldist" aria-label="THD+N, THD and harmonics against the generator's level"></canvas>
-        </div>
-        <div id="fra-levelgain-panel" class="panel plot" hidden>
-            <div class="plot-head">
-                <h2>Gain against level</h2><button type="button" class="info" id="fra-lgain-help-i" data-info="fra-lgain-help" aria-label="Information">&#xE946;</button><div id="fra-lgain-help" class="info-pop info-math" popover="manual"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>G</mi><mo>&#x0003D;</mo><mn>10</mn><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mn>2</mn><msub><mi>P</mi><mn>1</mn></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mo>&#x02212;</mo><msub><mi>L</mi><mi>g</mi></msub><mtext>&#x000A0;</mtext><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">B</mi></mrow><mo>&#x0002C;</mo></mrow></math> the fundamental's level at the response input (dBFS, from the same block as Distortion against level) over the level played: input full scale over output full scale, the fundamental only. Compression shows as a falling <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>G</mi></mrow></math>.</div><span id="fra-levelgain-cursor" class="small value"></span>
-            </div>
-            <canvas id="fra-levelgain" aria-label="The input's level minus the generator's against the generator's level"></canvas>
         </div>
     </section>
 </main>

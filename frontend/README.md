@@ -15,11 +15,11 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 |---|---|---|
 | Engine | `engine/apps/engine_main.cpp`, built as `engine.exe` | Opens one input and one output stream, writes the input into its stream mapping, runs the live oscilloscope and spectrum and publishes them in the results mapping, plays the generator's tones and sources, and takes commands from the command ring in shared memory |
 | Helper library | `engine/src/shm_access.cpp`, built as `shm_access.dll` | Atomic loads, stores, fetch-and-add and compare-and-swap for the counters in shared memory; whether a client could do without it is examined in `notes/framework/interfaces.md`, Section 7.1 |
-| Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `input_filter` (the input filter's designs with SciPy, its limits, presets and the response, impulse and step the Filters page plots), `genfilter` (the filter on each generator source: its blocks, their design as sections and a linear-phase FIR, its limits and the response the editor plots), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour), `calibration` (the conversions, the CSV readers and the IIR equaliser), `calibrationweb` (the gateway's calibration: files, procedures, the equalisers, the lock-in's factors), `calexport` (physical units in the exports) |
+| Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `sweeper` (the sweeps of level and frequency of the Sweeps page, interfaces.md Section 26.3), `input_filter` (the input filter's designs with SciPy, its limits, presets and the response, impulse and step the Filters page plots), `genfilter` (the filter on each generator source: its blocks, their design as sections and a linear-phase FIR, its limits and the response the editor plots), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour), `calibration` (the conversions, the CSV readers and the IIR equaliser), `calibrationweb` (the gateway's calibration: files, procedures, the equalisers, the lock-in's factors), `calexport` (physical units in the exports) |
 | Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
-| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), `genfilter.js` (the filter editor of a generator slot, shared by the generator page and the FRA page, Section 25), the Calibration page `calibration.html` with `calibration.js`, and `units.js` (every page's choice of units, Section 22.6) |
+| Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Sweeps page `sweeps.html` with `sweeps.js` (interfaces.md, Section 26.4), the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), `genfilter.js` (the filter editor of a generator slot, shared by the generator page and the FRA page, Section 25), the Calibration page `calibration.html` with `calibration.js`, and `units.js` (every page's choice of units, Section 22.6) |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`) |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `level_sweep_check.py`, `fra_level_render_check.py`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py`, `calibration_check.py`, `calibration_gateway_check.py`, `calibration_export_check.py`, `calibration_page_check.js`, `lockin_units_check.js`, `volume_live_check.py`, `calibration_end_to_end_check.py`, `persistence_render_check.py`, `passthrough_gateway_check.py`, `passthrough_render_check.py`, `passthrough_live_check.py`, `genfilter_check.py`, `genfilter_page_check.js`, `genfilter_live_check.py` |
+| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `sweeper_check.py`, `sweep_standin.py`, `sweeps_page_check.js`, `meters_harmonics_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py`, `calibration_check.py`, `calibration_gateway_check.py`, `calibration_export_check.py`, `calibration_page_check.js`, `lockin_units_check.js`, `volume_live_check.py`, `calibration_end_to_end_check.py`, `persistence_render_check.py`, `passthrough_gateway_check.py`, `passthrough_render_check.py`, `passthrough_live_check.py`, `genfilter_check.py`, `genfilter_page_check.js`, `genfilter_live_check.py` |
 
 ## Running it
 
@@ -86,14 +86,30 @@ the measured frequency points with wrapped phase.
 **Loop margins** in the Phase plot's head reads the gain and phase margins off a measured open-loop response: choose
 Unstable at −180° for a loop gain measured with the loop opened, or Unstable at 0° for the ratio across an injection
 point in a closed loop (the reference input on the side that goes into the loop, the response input on the side that
-comes back). **Group delay** adds a plot of the phase's slope. **Level sweep** in the Method list steps the test tone
-through a list of levels at one frequency and plots THD+N, THD, the 2nd and 3rd harmonics and the gain against the
-level; it stops at the first level where the input clips and sets the tone back afterwards. Details: interface note,
-Section 21. The excitation's filter is set from its row's filter box on the generator page; the stepped sine and the
+comes back). **Group delay** adds a plot of the phase's slope. Sweeps of level, and distortion and THD+N against
+frequency, are on the Sweeps page (below). The excitation's filter is set from its row's filter box on the generator page; the stepped sine and the
 impulse method's excitation play through it, and the result contains it. It cannot change while a run is in progress.
 
 A cancelled or failed run leaves the last completed result available. The [FRA archive](../notes/framework/scripts_archive/fra/README.md)
 contains the development checks and records.
+
+## The Sweeps page
+
+Open [Sweeps](http://127.0.0.1:8765/sweeps) from any page's header. It steps the test signal's level, its frequency,
+or both as a grid, and measures each step: the fundamental and harmonics 2 to 10 read coherently by the engine's
+demodulator (code 97), THD+N, the noise and the SNR from the block's spectrum, and for two tones (SMPTE, DIN, AES17,
+CCIF) the intermodulation. The stimulus is tone 1, or a twin tone played on the Generator page's Input 2 row; its own
+settings come back when the sweep ends. Set the levels, one frequency or a range, the settling time and the dwell,
+the raw or the filtered input, a reference input (the device's input voltage) if wired, and the stop rules (the
+input clipping always; a THD+N limit, a compression limit, an output voltage or power limit checked before the
+start), and press **Run**. The plots show the quantities chosen in **Plots…** against the generator's level, the
+received level, the reference level, the power into a load or the frequency, one curve per inner sweep; the readings
+beside them give the compression point, the level at a THD+N, the least THD+N, the dynamic range and the largest
+level before clipping. **Save CSV** writes the points and the readings. Details: interface note, Sections 26.3 and
+26.4.
+
+The Meters page's **Harmonics** box shows each channel's coherent harmonic readings of a tone (its level, phase, THD
+and harmonics 2 to 5); the engine computes them only while the box is ticked and a Meters page is open (Section 26.6).
 
 ## The impedance page
 
@@ -491,8 +507,8 @@ node frontend\checks\meters_page_check.js
 
 runs `plot.js` and `meters.js` in Node against a stand-in document and checks the default panels, the messages the
 page sends, each reading and unit against the meters and readout messages it is fed, adding, setting, closing and
-moving panels, the history line, the trend plot (traces, axes, limits, CSV and the hour it keeps), and the layout
-restored after a reload.
+moving panels, the history line, the trend plot (traces, axes, limits, CSV and the hour it keeps), the layout
+restored after a reload, and the Harmonics setting and table.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\meters_page_render_check.py --silent
@@ -512,20 +528,29 @@ runs `fra_math.js` in Node: the loop margins and the group delay of an integrato
 low-pass and of an integrator with a resonance, against their formulas.
 
 ```powershell
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\level_sweep_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\sweeper_check.py
 ```
 
-runs the level sweep through stand-ins for the engine and the input: one block's THD and THD+N, a device with a known
-cubic distortion at ten levels, the stop at a clipped input, Cancel and Stop output, the tone set back, and the
-refusals.
+runs the gateway's sweeps through `sweep_standin.py`, a stand-in for the engine (tone 0, the sources, code 97 and
+the harmonics slot) and its input, whose device is $y = 0.5x - 0.2x^3$ with noise of $3 \times 10^{-6}$ FS: a sweep
+of level against the received level of Eq. (100), the compression point of Eq. (101) and the dynamic range of
+Eq. (104) (framework plan), a sweep of frequency through a low-pass, a grid in both orders, the twin tones' $d_3$
+against Eq. (102), each stop rule at its step, the output limits, Cancel and Stop output, the settings put back,
+the filtered input, the messages and the refusals.
 
 ```powershell
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\fra_level_render_check.py
+node frontend\checks\sweeps_page_check.js
 ```
 
-starts the engine and the gateway, opens the FRA page in a headless Edge, gives it a response with known margins and
-reads back the margins and the group delay, then runs a level sweep from −50 to −10 dBFS on the default output and
-input. It plays sound and saves screenshots (`--out DIR`).
+runs the Sweeps page in Node against a stand-in document: the messages it sends, the curves, axes, readings, units,
+the CSV, the header's link and the Plots dialog.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\meters_harmonics_check.py
+```
+
+decodes the meters' harmonic columns and checks the gateway's code 82, on while a page shows the meters with
+Harmonics ticked and off when none does, through the same stand-in engine, and the rows of the meters' CSV.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\end_to_end_check.py --silent

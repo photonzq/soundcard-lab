@@ -30,7 +30,7 @@ from scm_client.impedanceweb import ImpedanceService
 from scm_client.calibrationweb import CalibrationService
 from scm_client import meters as MT
 from scm_client import measure
-from scm_client import levelsweep as LS
+from scm_client.sweeper import SweepService
 from scm_client.accent import read_accent
 from scm_client.engine import DeviceList, Engine, EngineGone, StreamMapping
 from scm_client.fra import ImpulseResponse
@@ -50,7 +50,7 @@ KIND_OUT_SCOPE, KIND_OUT_SPECTRUM = 5, 6  # the generator page's preview (kind 4
 KIND_PERSIST = 7  # the scope's persistence picture (interfaces.md, Section 24.4)
 PERSIST_HEAD = struct.Struct("<IIIIdd")  # after HEADER: width, height, generation, flags, traces counted, page's number
 PERSIST_RATE_HZ = 10.0  # pictures per second of capture, at most
-VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "impedance", "filter", "calibration", "persist")
+VIEWS = ("scope", "spectrum", "spectrogram", "out_scope", "out_spectrum", "lockin", "fra", "meters", "impedance", "filter", "calibration", "persist", "sweep")
 DEFAULT_VIEWS = ("scope", "spectrum", "spectrogram")  # what a page gets until it says otherwise
 OUT_VIEWS = ("out_scope", "out_spectrum")
 FRA_INFO = struct.Struct("<QddddIIiI")  # metadata in the results header at byte 152
@@ -381,11 +381,15 @@ class Gateway:
         self.impulse_number = 0
         self.impulse = None
         self.fra_gated = None  # the newest gated response a page asked for (snapshots, Files page)
-        self.level_task = None  # the running sweep of distortion against level (interfaces.md, Section 21)
-        self.level_cancel = None  # why the sweep is to stop: "cancel" (the page), "stop" (Stop output), "engine"
-        self.level_run = 0
-        self.level_status = None  # the newest fra_level_status message, for a page that opens later
-        self.level_result = None  # the newest fra_level_result message
+        # The sweeper of the Sweeps page (scm_client.sweeper; interfaces.md, Section 26.3), which also took over
+        # the level sweep the FRA page had.
+        self.sweeps = SweepService(self)
+        # The meters' harmonic readings (interfaces.md, Section 26.6): the Meters page's setting, whether the
+        # engine has them on, and the request last applied (on or off, for which engine and input stream), so
+        # that code 82 goes out only when that changes.
+        self.meters_harm = {"on": False, "tone": 0, "window": "periods", "active": False, "message": ""}
+        self.meters_harm_sent = None
+        self.meters_harm_busy = False
 
     # ---- engine connection ----------------------------------------------------------------------------------------
 
@@ -472,8 +476,7 @@ class Gateway:
         self.impulse = None
         self.fra_gated = None  # the newest gated response a page asked for (snapshots, Files page)
         self.cached.pop("fra", None)
-        if self.level_task is not None and self.level_cancel is None:
-            self.level_cancel = "engine"
+        self.sweeps.stop("engine")
 
     def _close_monitor(self):
         if self.outmon is not None:
@@ -1059,7 +1062,8 @@ class Gateway:
              "filter": self._filter_state(), "generator": self._gen_state(),
              "persist": {k: v for k, v in self.persist_cfg.items() if k != "ranges"},
              "input_message": self.input_message, "output_message": self.output_message,
-             "devices": self.device_view, "passthrough": self._pass_state()}
+             "devices": self.device_view, "passthrough": self._pass_state(),
+             "sweep": self.sweeps.state(), "meters_harmonics": dict(self.meters_harm)}
         m["scope"]["run_state"] = self.scope_state if self.results is not None else (
             self.scope.run_state if self.scope is not None else "running")
         if self.engine is not None:
@@ -1730,7 +1734,20 @@ class Gateway:
 
     async def _meters_message(self, m):
         """Page message {type: "meters", interval_s} sets the update interval (0 switches the meters off), and
-        {type: "meters", action: "reset"} starts Leq, the largest levels and the holds again."""
+        {type: "meters", action: "reset"} starts Leq, the largest levels and the holds again, and
+        {type: "meters", harmonics: {on, tone, window}} sets the harmonic readings (Section 26.6)."""
+        h = m.get("harmonics")
+        if isinstance(h, dict):
+            c = self.meters_harm
+            if "on" in h:
+                c["on"] = h["on"] is True
+            if "tone" in h:
+                c["tone"] = int(min(max(_num(h["tone"], c["tone"]), 0), 3))
+            if h.get("window") in ("periods", "hann"):
+                c["window"] = h["window"]
+            self.state_dirty = True
+            await self._meters_harm_sync()
+            return
         if m.get("action") == "reset":
             r = await self._cmd(MT.CMD_METERS_RESET)
             self.meters_message = "Leq and holds started again" if self._ok(r) else f"reset refused: {r['reply']}"
@@ -1745,6 +1762,45 @@ class Gateway:
             else:
                 self.meters_message = f"interval refused: {r['reply']}"
             self.state_dirty = True
+
+    def _meters_harm_want(self):
+        """The harmonic readings as they should be in the engine now: ((on, tone, window), (engine, input)). On
+        while the setting is on, the meters run and at least one page shows the meters view."""
+        c = self.meters_harm
+        on = bool(c["on"] and self.engine is not None and self.results is not None and
+                  "meters" in self.results.slots and self.meters_interval > 0 and self._wanted("meters"))
+        return (on, c["tone"], c["window"]) if on else (False,), (self.results_name, self.stream_key)
+
+    async def _meters_harm_sync(self):
+        """Code 82 when the harmonic readings should change (interfaces.md, Section 26.6): on with the tone and
+        the window while a page shows the meters and the setting is on, off as soon as no page shows them, and
+        on again after a new engine or a new input stream. Off is sent only to the engine that had them on;
+        a new engine starts with them off."""
+        if self.meters_harm_busy:
+            return
+        want = self._meters_harm_want()
+        sent = self.meters_harm_sent
+        if sent == want:
+            return
+        c = self.meters_harm
+        if not want[0][0] and (sent is None or not sent[0][0] or sent[1][0] != want[1][0] or
+                                self.engine is None):
+            self.meters_harm_sent = want
+            if c["active"]:
+                c["active"] = False
+                self.state_dirty = True
+            return
+        self.meters_harm_busy = True
+        try:
+            on = want[0][0]
+            r = await self._cmd(L.CMD_METERS_HARMONICS, iargs=(1 if on else 0, c["tone"],
+                                                              1 if c["window"] == "hann" else 0))
+            self.meters_harm_sent = want  # a refusal is not repeated until the setting or the engine changes
+            c["active"] = bool(on and self._ok(r) and r["results"][0] >= 1)
+            c["message"] = "" if self._ok(r) else f"harmonics refused: {r['reply']}"
+            self.state_dirty = True
+        finally:
+            self.meters_harm_busy = False
 
     async def _send_lockin(self, t):
         """Forwards new lock-in stream frames (binary kind 4, channel-major) at every pass and the snapshot (JSON
@@ -2231,12 +2287,10 @@ class Gateway:
         if ws not in self._wanted("fra"):
             return
         action = m.get("action")
-        if action in ("level_start", "level_cancel"):
-            await self._level_message(m, ws, action)
-            return
-        if action == "start" and self.level_task is not None:
+        if action == "start" and self.sweeps.running():
             await self._broadcast(json.dumps({"type": "fra_reply", "action": "start", "ok": False,
-                                              "message": "A level sweep is running: cancel it first.",
+                                              "message": "A sweep is running on the Sweeps page: cancel it "
+                                                         "first.",
                                               "warning": "", "run": None, "total": None}), sockets=[ws])
             return
         if action == "gate":
@@ -2311,142 +2365,6 @@ class Gateway:
                                           "total": int(reply["results"][1]) if ok and action == "start" else None}),
                               sockets=[ws])
 
-    # ---- distortion against level (interfaces.md, Section 21) -----------------------------------------------------
-    async def _level_message(self, m, ws, action):
-        """The FRA page's requests about distortion against level."""
-        run = total = None
-        if action == "level_cancel":
-            if self.level_task is not None and self.level_cancel is None:
-                self.level_cancel = "cancel"
-            ok, message = True, "Cancelling the level sweep."
-        else:
-            ok, message, run, total = self._level_start(m)
-        await self._broadcast(json.dumps({"type": "fra_reply", "action": action, "ok": ok, "message": message,
-                                          "warning": "", "run": run, "total": total}), sockets=[ws])
-
-    def _level_start(self, m):
-        if self.engine is None or self.stream is None:
-            return False, "No engine or no input stream.", None, None
-        if self.level_task is not None:
-            return False, "A level sweep is already running.", None, None
-        if self.fra_phase in ("aligning", "measuring", "analyzing"):
-            return False, "An FRA measurement is running.", None, None
-        try:
-            lv = LS.levels(_num(m.get("start_dbfs"), math.nan), _num(m.get("stop_dbfs"), math.nan),
-                           _num(m.get("step_db"), math.nan))
-            freq = _num(m.get("freq_hz"), math.nan)
-            settle = _num(m.get("settle_ms"), math.nan) / 1000.0
-            dwell = _num(m.get("dwell_ms"), math.nan) / 1000.0
-            response = int(m.get("response", 0))
-            mask = (int(m["outputs"]) if m.get("outputs") else self.fra_outputs) & 0xFFFFFFFF
-        except (TypeError, ValueError, KeyError) as e:
-            return False, f"Invalid level-sweep settings: {e}.", None, None
-        fs = float(self.stream.rate)
-        mc = self.meas_cfg
-        f_lo, f_hi = float(mc["f_lo"]), min(float(mc["f_hi"]), fs / 2)
-        if not (math.isfinite(freq) and f_lo < freq < f_hi):
-            return False, f"The frequency must lie inside the measurement band, {f_lo:g} to {f_hi:g} Hz.", None, None
-        if not (0.01 <= settle <= 5.0 and 0.05 <= dwell <= 5.0):
-            return False, "Settle must be 10 to 5000 ms and the dwell 50 to 5000 ms.", None, None
-        if not 0 <= response < self.stream.channels:
-            return False, "No such input.", None, None
-        if not mask:
-            return False, "No output chosen.", None, None
-        self.level_run += 1
-        self.level_cancel = None
-        self.fra_outputs = mask
-        cfg = {"run": self.level_run, "levels": lv, "freq_hz": freq, "outputs": mask, "response": response,
-               "settle_s": settle, "dwell_s": dwell, "f_lo": f_lo, "f_hi": f_hi, "harmonics": int(mc["harmonics"])}
-        task = asyncio.ensure_future(self._level_sweep(cfg))
-        self.tasks.add(task)
-        task.add_done_callback(self.tasks.discard)
-        self.level_task = task
-        return True, f"Level sweep of {len(lv)} levels started.", self.level_run, len(lv)
-
-    async def _level_sweep(self, cfg):
-        """Tone 0 at each level in turn; after the settling time, a block of the raw response input of the dwell's
-        length, measured as the main page measures a spectrum. The tone's own settings come back at the end, unless
-        Stop output ended the sweep."""
-        run, lv, freq, mask, ch = cfg["run"], cfg["levels"], cfg["freq_hz"], cfg["outputs"], cfg["response"]
-        stream = self.stream
-        fs = float(stream.rate)
-        settle_n, dwell_n = int(round(cfg["settle_s"] * fs)), int(round(cfg["dwell_s"] * fs))
-        saved = {k: self.tone.get(k) for k in ("on", "freq_hz", "dbfs", "channels", "phase_deg")}
-        points, phase, message = [], "failed", ""
-        self.tone["message"] = "in use by the level sweep on the FRA page"
-        self.state_dirty = True
-
-        async def status(ph, msg):
-            self.level_status = json.dumps({"type": "fra_level_status", "run": run, "phase": ph, "done": len(points),
-                                            "total": len(lv), "message": msg})
-            await self._broadcast(self.level_status, "fra")
-
-        try:
-            await status("measuring", "Measuring distortion against level.")
-            for level in lv:
-                if self.level_cancel is not None:
-                    break
-                r = await self._cmd(L.CMD_TONE_SET, target=0, args=(freq, 10.0 ** (level / 20.0), 0.0), iargs=(mask,))
-                if not self._ok(r):
-                    message = f"The tone was refused at {level:g} dBFS: {self._said(r)}."
-                    break
-                if self.stream is not stream:
-                    message = "The input stream changed during the sweep."
-                    break
-                first = stream.write_count() + settle_n
-                end = first + dwell_n
-                deadline = time.monotonic() + 3.0 * (settle_n + dwell_n) / fs + 2.0
-                while stream.write_count() < end and self.level_cancel is None and time.monotonic() < deadline:
-                    await asyncio.sleep(0.02)
-                if self.level_cancel is not None:
-                    break
-                # With the compensation on, the block is read as the compensated input would read it: through the
-                # input's equaliser, from a pre-roll taken out of the settling time (Section 22.2).
-                pre = min(settle_n, int(0.2 * fs)) if self.calibration.eq_sos(ch) is not None else 0
-                x = copy_range(stream, first - pre, end)
-                if x is None:
-                    message = f"The input frames at {level:g} dBFS were not available (late or overwritten)."
-                    break
-                clipped = bool(np.max(np.abs(x[pre:, ch])) >= 0.999)  # at the converter, before any equaliser
-                y = self.calibration.compensate(ch, x[:, ch], pre)
-                m = await asyncio.to_thread(LS.measure_point, y, fs, freq, cfg["f_lo"], cfg["f_hi"], cfg["harmonics"])
-                points.append(LS.point_record(level, m, clipped))
-                await status("measuring", f"Measured {len(points)} of {len(lv)} levels.")
-                if clipped:
-                    phase, message = "complete", f"Stopped: the input clipped at {level:g} dBFS."
-                    break
-            else:
-                phase, message = "complete", "Measurement complete."
-            if self.level_cancel == "cancel":
-                phase, message = "cancelled", "Measurement cancelled."
-            elif self.level_cancel == "stop":
-                phase, message = "cancelled", "Stopped by Stop output."
-            elif self.level_cancel == "engine":
-                phase, message = "failed", "The engine went away."
-        except Exception as e:  # noqa: BLE001 - the page is told, and the tone is restored below
-            phase, message = "failed", f"The level sweep failed: {e}"
-        finally:
-            try:
-                if self.level_cancel not in ("stop", "engine") and self.engine is not None:
-                    if saved["on"]:
-                        await self._cmd(L.CMD_TONE_SET, target=0,
-                                        args=(saved["freq_hz"], 10.0 ** (saved["dbfs"] / 20.0),
-                                              math.radians(saved.get("phase_deg") or 0.0)),
-                                        iargs=(saved["channels"],))
-                    else:
-                        await self._cmd(L.CMD_TONE_OFF, target=0)
-            finally:
-                self.tone["message"] = ""
-                self.state_dirty = True
-                self.level_result = json.dumps({
-                    "type": "fra_level_result", "run": run, "freq_hz": freq, "response": ch, "outputs": mask,
-                    "band_hz": [cfg["f_lo"], cfg["f_hi"]], "settle_ms": 1000 * cfg["settle_s"],
-                    "dwell_ms": 1000 * cfg["dwell_s"], "sample_rate": fs, "points": points, "phase": phase,
-                    "message": message}, allow_nan=False)
-                self.level_task = None
-                await self._broadcast(self.level_result, "fra")
-                await status(phase, message)
-
     async def pump(self):
         t_retry = t_state = t_readout = t_check = t_sources = t_out = t_fra = t_rec = 0.0
         while True:
@@ -2465,6 +2383,8 @@ class Gateway:
                         self._check_output()
                         self._check_genfilters()
                         self._read_events()
+                        if not self.meters_harm_busy:
+                            self._spawn(self._meters_harm_sync())
                     if t >= t_sources and self._output_slot()[0] is not None:
                         t_sources = t + 1.0
                         self._spawn(self._poll_sources())
@@ -2536,10 +2456,8 @@ class Gateway:
                     await self._broadcast(self.fra_result, sockets=[ws])
                 if "fra" in self.views[ws] - old and self.impulse is not None:
                     await self._broadcast(json.dumps(self.impulse.message()), sockets=[ws])
-                if "fra" in self.views[ws] - old:
-                    for msg in (self.level_status, self.level_result):
-                        if msg is not None:
-                            await self._broadcast(msg, sockets=[ws])
+                if "sweep" in self.views[ws] - old:
+                    await self.sweeps.page_opened(ws)
                 if "calibration" in self.views[ws] - old:
                     await self.calibration.page_opened(ws)
                 if "impedance" in self.views[ws] - old:
@@ -2594,6 +2512,8 @@ class Gateway:
             await self._counters_message(m)
         elif kind == "fra":
             await self._fra_message(m)
+        elif kind == "sweep":
+            await self.sweeps.handle(m)
         elif kind == "impedance":
             await self.impedance.handle(m)
         elif kind == "calibration":
@@ -2831,8 +2751,8 @@ class Gateway:
 
     async def _tone(self, m):
         t = self.tone
-        if self.level_task is not None:  # the FRA page's level sweep plays tone 0 until it ends
-            t["message"] = "in use by the level sweep on the FRA page; the change was not made"
+        if self.sweeps.uses_tone0():  # the Sweeps page's sweep plays tone 0 until it ends
+            t["message"] = "in use by the sweep on the Sweeps page; the change was not made"
             return
         if "freq_hz" in m:  # an empty field arrives as null: kept as not a number, and said so below
             t["requested_freq_hz"] = _num(m["freq_hz"], math.nan)
@@ -2956,6 +2876,9 @@ class Gateway:
     async def _source(self, m):
         k = int(min(max(int(m.get("slot", 0)), 0), SOURCE_SLOTS - 1))
         s = self.sources[k]
+        if self.sweeps.uses_source(k):  # the twin tone of a sweep plays there until it ends (Section 26.3)
+            s["message"] = "in use by the sweep on the Sweeps page; the change was not made"
+            return
         if m.get("kind") in L.SOURCE_KINDS:
             s["kind"] = m["kind"]
         for key in ("sub", "seed", "period", "order", "channels", "input", "demod"):
@@ -3074,6 +2997,8 @@ class Gateway:
             for k, s in enumerate(self.sources):
                 if s["on"]:
                     await self._cmd(L.CMD_SOURCE_OFF, target=k)
+            if self.meters_harm["active"]:  # the meters spend nothing on harmonics once no page shows them
+                await self._cmd(L.CMD_METERS_HARMONICS, iargs=(0, 0, 0))
         self._disconnect("gateway stopped")
 
 
@@ -3092,6 +3017,9 @@ def make_app(gw):
 
     async def lockin_page(request):
         return web.FileResponse(WEB / "lockin.html", headers={"Cache-Control": "no-store"})
+
+    async def sweeps_page(request):
+        return web.FileResponse(WEB / "sweeps.html", headers={"Cache-Control": "no-store"})
 
     async def fra_page(request):
         return web.FileResponse(WEB / "fra.html", headers={"Cache-Control": "no-store"})
@@ -3132,8 +3060,7 @@ def make_app(gw):
         for source in gw.sources:
             source.update(on=False, applied_db=None)
         gw.source_playing = 0
-        if gw.level_task is not None:  # the level sweep ends without playing the tone again
-            gw.level_cancel = "stop"
+        gw.sweeps.stop("stop")  # a sweep ends without playing its stimulus again
         gw.state_dirty = True
         if not gw.fra_polling and gw._wanted("fra") and gw.results is not None and "fra" in gw.results.slots:
             gw._spawn(gw._poll_fra())
@@ -3190,6 +3117,7 @@ def make_app(gw):
     app.router.add_get("/meters", meters_page)
     app.router.add_get("/filters", filters_page)
     app.router.add_get("/fra", fra_page)
+    app.router.add_get("/sweeps", sweeps_page)
     app.router.add_post("/stop", stop_control)
     app.router.add_get("/fra/impulse/{run}", impulse_data)
     app.router.add_get("/theme.css", theme)

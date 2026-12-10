@@ -848,5 +848,68 @@ check("full scale: the axis reads FS and the CSV FS, with no prefix (1 = yes)",
       eTexts().includes("FS") && !eTexts().some(t => /^[kmµnp]FS$/.test(t)) &&
       fsCsv[0] === "time_utc,seconds,trace,value,unit" &&
       fsCsv.slice(1, -1).map(csvRow).every(m => m && m[2] === "FS") ? 1 : 0, 1, 0);
+
+// ---- the harmonic readings (interfaces.md, Section 26.6) ---------------------------------------------------------------
+// The Harmonics setting in the toolbar, sent on connecting and on every change and kept with the page's settings; the
+// table of the readings per channel, "no reading" while the tone is off or changing, the level in the units chosen.
+console.log("harmonic readings");
+const hstore = {};
+const H = openPage(hstore);
+H.socket.onopen();
+const harmMsgs = () => H.sent.filter(m => m.type === "meters" && m.harmonics);
+check("on connecting the setting is sent: off, tone 1 (0), whole periods (1 = yes)",
+      harmMsgs().length === 1 && JSON.stringify(harmMsgs()[0].harmonics) === '{"on":false,"tone":0,"window":"periods"}'
+      ? 1 : 0, 1, 0);
+check("off: the table is hidden, the tone and window lists disabled (1 = yes)",
+      H.byId("mt-harm").hidden && H.byId("mt-harm-tone").disabled && H.byId("mt-harm-window").disabled ? 1 : 0, 1, 0);
+const hon = H.byId("mt-harm-on");
+hon.checked = true;
+hon.fire("change");
+check("Harmonics ticked: sent on with tone 0 and whole periods (1 = yes)",
+      JSON.stringify(harmMsgs().at(-1).harmonics) === '{"on":true,"tone":0,"window":"periods"}' ? 1 : 0, 1, 0);
+check("  and kept with the page's settings (1 = yes)",
+      JSON.parse(hstore["scm.meters.v1"]).harmonics.on === true ? 1 : 0, 1, 0);
+H.byId("mt-harm-tone").value = "2";
+H.byId("mt-harm-tone").fire("change");
+H.byId("mt-harm-window").value = "hann";
+H.byId("mt-harm-window").fire("change");
+check("tone 3 and Hann: sent as tone 2 and hann (1 = yes)",
+      JSON.stringify(harmMsgs().at(-1).harmonics) === '{"on":true,"tone":2,"window":"hann"}' ? 1 : 0, 1, 0);
+const HARM = {reading: true, on: true, freq_hz: 1000.0, level_dbfs: -20.5, phase_deg: 12.5, thd_db: -60.0,
+              thd_pct: 0.1, hd_dbc: [-70.0, -61.0, null, -90.0], periods: 100};
+const NOREAD = {reading: false, on: true, freq_hz: null, level_dbfs: null, phase_deg: null, thd_db: null, thd_pct: null,
+                hd_dbc: [null, null, null, null], periods: null};
+H.deliver(metersMsg({harmonics: HARM}, {harmonics: NOREAD}));
+// a cell's text with that of the boxes inside it (the stand-in keeps each element's own text apart, trimmed)
+const deep = e => [...e.children.map(deep), e.textContent].filter(Boolean).join(" ");
+const rowsOf = () => H.byId("mt-harm-table").querySelectorAll("tr").map(r => r.querySelectorAll("td").map(deep));
+const hr = rowsOf();
+check("the table: a heading row and a row per channel, shown", !H.byId("mt-harm").hidden ? hr.length : -1, 3, 0);
+check("  channel 1: f, the fundamental in dBFS, the phase, THD in dB and %, harmonics 2 to 5 (1 = yes)",
+      JSON.stringify(hr[1]) === JSON.stringify(["Ch 1", "1000.00", "-20.50 dBFS", "12.50", "-60.00", "0.1000", "-70.0",
+                                                "-61.0", "-", "-90.0"]) ? 1 : 0, 1, 0);
+console.log(`    (row: ${hr[1].join(" | ")})`);
+check(`  channel 2: no reading, naming the tone ("${hr[2][1]}") (1 = yes)`,
+      hr[2].length === 2 && hr[2][1] === "no reading (tone 3 off or changing)" ? 1 : 0, 1, 0);
+H.deliver(stateWith(calOf(K1, LFS1)));
+H.byId("mt-units").value = "dbv";
+H.byId("mt-units").fire("change");
+const hv = rowsOf()[1];
+check("in dBV: the fundamental plus 20 log10(K / sqrt 2) (dBV)", parseFloat(hv[2]), -20.5 + 20 * Math.log10(K1 / Math.SQRT2),
+      0.006);
+check("  its unit dBV (1 = yes)", / dBV$/.test(hv[2]) ? 1 : 0, 1, 0);
+H.deliver({type: "state", status: "engine running", level: "ok",
+           meters_harmonics: {on: true, tone: 2, window: "hann", active: false, message: "harmonics refused: no meters"}});
+check("a refusal from the engine shows beside the setting (1 = yes)",
+      H.byId("mt-harm-msg").textContent === "harmonics refused: no meters" ? 1 : 0, 1, 0);
+H.deliver(metersMsg({harmonics: null}, {harmonics: null}));
+check("an engine without the readings: the table says so (1 = yes)",
+      H.byId("mt-harm-table").textContent === "This engine gives no harmonic readings." ? 1 : 0, 1, 0);
+const H2 = openPage(hstore);
+H2.socket.onopen();
+check("a reloaded page keeps the setting: ticked, tone 3, Hann, and sends it (1 = yes)",
+      H2.byId("mt-harm-on").checked && H2.byId("mt-harm-tone").value === "2" && H2.byId("mt-harm-window").value === "hann" &&
+      JSON.stringify(H2.sent.find(m => m.harmonics).harmonics) === '{"on":true,"tone":2,"window":"hann"}' ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

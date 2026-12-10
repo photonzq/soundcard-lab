@@ -2,6 +2,8 @@
 // moved by the user, the layout kept in the browser's local storage. The engine computes the meters on every sample
 // (message "meters"); the peak frequency, the frequency from crossings and the distortion figures come from the
 // gateway's measurements in the readout (Section 18). A trend plot at the bottom draws chosen readings against time.
+// With Harmonics ticked, a table under the toolbar shows the engine's coherent harmonic readings of each channel
+// (Section 26.6).
 // The readings show in full-scale units, or in volts or sound pressure where the calibration in force allows and the
 // user picks them in the toolbar (units.js; Section 22.6): see "physical units" below.
 "use strict";
@@ -106,6 +108,7 @@ function save() {
     // the layout only: not the element, the history line or the SI prefix shown last (render), which belong to the view
     const keep = panels.map(({id, el, hist, lastPrefix, ...p}) => p);  // eslint-disable-line no-unused-vars
     localStorage.setItem(STORE, JSON.stringify({interval: $("mt-interval").value, panels: keep,
+                                                harmonics: harmSetting(),
                                                 trend: {span: trend.span, traces: trend.traces.map(traceSpec)}}));
 }
 
@@ -113,6 +116,11 @@ function load() {
     let s = null;
     try { s = JSON.parse(localStorage.getItem(STORE) || "null"); } catch { s = null; }
     if (s && s.interval) $("mt-interval").value = s.interval;
+    if (s && s.harmonics) {
+        $("mt-harm-on").checked = s.harmonics.on === true;
+        if (["0", "1", "2", "3"].includes(String(s.harmonics.tone))) $("mt-harm-tone").value = String(s.harmonics.tone);
+        if (["periods", "hann"].includes(s.harmonics.window)) $("mt-harm-window").value = s.harmonics.window;
+    }
     (s && Array.isArray(s.panels) ? s.panels : DEFAULTS).forEach(p => addPanel(p, false));
     if (s && s.trend && SPANS[s.trend.span]) {
         trend.span = s.trend.span;
@@ -445,6 +453,9 @@ function showState(m) {
     const sel = $("mt-interval"), v = m.meters_interval != null ? String(m.meters_interval) : null;
     if (v && document.activeElement !== sel && sel.value !== v && [...sel.options].some(o => o.value === v))
         sel.value = v;
+    // the harmonic readings' refusal by the engine, if any (Section 26.6)
+    const hm = (m.meters_harmonics && m.meters_harmonics.message) || "";
+    if ($("mt-harm-msg").textContent !== hm) $("mt-harm-msg").textContent = hm;
     // the calibration in force: units.js offers what it allows and calls unitsChanged when the units shown change
     CalUnits.update(m);
 }
@@ -461,6 +472,7 @@ function unitsChanged() {
     trendAuto.clear();
     renderTraceList();
     scheduleTrend();
+    showHarmonics();
 }
 
 function showMeters(m) {
@@ -478,6 +490,55 @@ function showMeters(m) {
         `${(m.interval_s * 1000).toFixed(0)} ms; Leq over ${fnum(m.channels.length ? m.channels[0].leq_seconds : 0, 5, 1, false)} s` +
         (c ? "; a channel reached full scale" : "") + (m.channels.some(x => x.break) ? "; a break in the data" : "");
     onUpdate("meters");
+    showHarmonics();
+}
+
+// ---- the harmonic readings (interfaces.md, Section 26.6) ------------------------------------------------------------
+// The setting goes to the gateway, which has the engine compute them only while a Meters page is open with it on.
+// The table: per channel the tone's frequency, the fundamental's level in the units chosen (its offset, Eq. 76 or
+// 79; dBFS where the channel cannot be converted), its phase against the tone, THD in dB and % and harmonics 2 to
+// 5 in dBc, or "no reading" for an interval in which the tone was off or changing.
+function harmSetting() {
+    return {on: $("mt-harm-on").checked, tone: parseInt($("mt-harm-tone").value, 10), window: $("mt-harm-window").value};
+}
+
+function sendHarmonics() {
+    send({type: "meters", harmonics: harmSetting()});
+    save();
+    showHarmonics();
+}
+
+function showHarmonics() {
+    const on = $("mt-harm-on").checked;
+    $("mt-harm-tone").disabled = $("mt-harm-window").disabled = !on;
+    $("mt-harm").hidden = !on;
+    if (!on) return;
+    const chans = lastMeters ? lastMeters.channels : [];
+    const table = $("mt-harm-table");
+    if (!chans.length) { showIn(table, "<tr><td>Waiting for the meters.</td></tr>"); return; }
+    if (chans.every(c => c.harmonics === null || c.harmonics === undefined)) {
+        showIn(table, "<tr><td>This engine gives no harmonic readings.</td></tr>");
+        return;
+    }
+    const tone = `tone ${parseInt($("mt-harm-tone").value, 10) + 1}`;
+    let html = "<tr><th>Channel</th><th class=\"num\">f (Hz)</th><th class=\"num\">Fundamental</th>" +
+        "<th class=\"num\">Phase (°)</th><th class=\"num\">THD (dB)</th><th class=\"num\">THD (%)</th>" +
+        "<th class=\"num\">2nd</th><th class=\"num\">3rd</th><th class=\"num\">4th</th><th class=\"num\">5th (dBc)</th></tr>";
+    chans.forEach((c, ch) => {
+        const h = c.harmonics;
+        if (!h || !h.reading) {
+            html += `<tr><td>Ch ${ch + 1}</td><td colspan="9">no reading (${tone} off or changing)</td></tr>`;
+            return;
+        }
+        const off = CalUnits.offset(ch, "input");
+        const unit = off === null ? "dBFS" : CalUnits.levelUnit(ch, "input");
+        const lv = h.level_dbfs === null ? null : h.level_dbfs + (off || 0);
+        html += `<tr><td>Ch ${ch + 1}</td><td class="num">${fnum(h.freq_hz, 5, 2, false)}</td>` +
+            `<td class="num">${fnum(lv, 3, 2, true)} ${unit}</td><td class="num">${fnum(h.phase_deg, 3, 2, true)}</td>` +
+            `<td class="num">${fnum(h.thd_db, 3, 2, true)}</td><td class="num">${fnum(h.thd_pct, 2, 4, false)}</td>` +
+            h.hd_dbc.map(v => `<td class="num">${fnum(v, 3, 1, true)}</td>`).join("") + "</tr>";
+    });
+    showIn(table, html);
 }
 
 function refillChannels() {
@@ -497,6 +558,7 @@ function connect() {
     ws.onopen = () => {
         send({type: "views", scope: false, spectrum: false, spectrogram: false, meters: true});
         send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
+        send({type: "meters", harmonics: harmSetting()});  // the setting kept in this browser (Section 26.6)
     };
     ws.onmessage = ev => {
         if (typeof ev.data !== "string") return;
@@ -811,6 +873,7 @@ $("mt-tr-clear").addEventListener("click", () => {
     scheduleTrend();
 });
 $("mt-tr-csv").addEventListener("click", saveCsv);
+["mt-harm-on", "mt-harm-tone", "mt-harm-window"].forEach(id => $(id).addEventListener("change", sendHarmonics));
 $("mt-trend-box").addEventListener("toggle", scheduleTrend);
 trendPlot = new Plot($("mt-tr-plot"), 16, scheduleTrend);
 setInterval(scheduleTrend, 1000);  // the time axis moves on while no values arrive
@@ -820,4 +883,5 @@ setInterval(checkStale, 1000);
 CalUnits.attach($("mt-units"), {kinds: ["input"]});
 CalUnits.onChange(unitsChanged);
 load();
+showHarmonics();
 connect();

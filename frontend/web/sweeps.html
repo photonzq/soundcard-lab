@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sweeps</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+/* Layout only (notes/framework/interfaces.md, Section 26.4): the setup at the left, the plots, the readings at the
+   right; the key of the inner sweeps and the stop rules' rows. */
+.sweeps-main aside.sweep-readings { width: 270px; }
+.sweeps-main progress { display: block; width: 100%; margin-top: 12px; }
+.sweep-keys { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 4px; min-height: 16px; }
+.trace-chip { display: inline-flex; align-items: center; gap: 6px; }
+.trace-chip .swatch { display: inline-block; width: 16px; height: 3px; }
+.sweep-tools { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.sweep-tools input { width: 70px; }
+.stop-rules .form { grid-template-columns: 1fr 90px; }
+.stop-rules label input[type="checkbox"] { margin: 0 4px 0 0; vertical-align: middle; }
+.reading-block { margin-bottom: 8px; }
+.reading-block h3 { font-size: 14px; margin: 4px 0 2px 0; font-weight: 600; }
+#sw-plots-dialog .form { grid-template-columns: auto auto; }
+</style>
+</head>
+<body>
+<header class="fra-header">
+    <h1>Sweeps</h1>
+    <span id="status" class="status-error">connecting to the gateway</span>
+    <nav class="page-links" aria-label="Pages">
+        <a href="/" target="scm-main">Scope and spectrum</a>
+        <a href="/generator" target="scm-generator">Generator</a>
+        <a href="/lockin" target="scm-lockin">Lock-in</a>
+        <a href="/fra" target="scm-fra">FRA</a>
+        <a href="/sweeps" target="scm-sweeps">Sweeps</a>
+        <a href="/impedance" target="scm-impedance">Impedance</a>
+        <a href="/meters" target="scm-meters">Meters</a>
+        <a href="/files" target="scm-files">Files</a>
+        <a href="/filters" target="scm-filters">Filters</a>
+        <a href="/calibration" target="scm-calibration">Calibration</a>
+    </nav>
+    <div class="header-end">
+        <span id="hdr-clip-in" class="small status-error clip-badge" role="status" hidden>Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge" role="status" hidden>Output clipping</span>
+        <span id="hdr-output" class="output-icon output-none" role="status" title="No connection to the gateway" aria-label="No connection to the gateway">&#xE74F;</span>
+        <button type="button" class="stop-engine">Stop output</button>
+        <span class="stop-message small" role="status"></span>
+    </div>
+</header>
+<main class="sweeps-main fra-main">
+    <aside>
+        <section class="panel">
+            <h2>Sweep<button type="button" class="info" id="sw-help-i" data-info="sw-help" aria-label="Information">&#xE946;</button><span id="sw-help" class="info-pop" popover="manual">Each step sets the stimulus at its level (dBFS peak at the generator) and frequency, waits the settling time, takes a block of the dwell's length from the input and measures it: the fundamental and harmonics 2 to K coherently, by the engine's demodulator against the stimulus tone's phase; THD+N, the noise and the SNR from the spectrum of the same block (7-term Blackman-Harris window, the main page's measurement band); intermodulation for two tones. A list of levels and a list of frequencies make the steps, one inner sweep for each value of the outer list; at most 2000 steps. The stimulus's own settings are kept before the sweep and put back after it, except after Stop output.</span></h2>
+            <p id="sw-devices" class="small">Waiting for the audio streams.</p>
+            <form id="sw-form">
+                <fieldset id="sw-settings" class="fra-settings">
+                    <div class="form">
+                        <label for="sw-stimulus">Stimulus<button type="button" class="info" id="sw-stimulus-help-i" data-info="sw-stimulus-help" aria-label="Information">&#xE946;</button><span id="sw-stimulus-help" class="info-pop" popover="manual">Tone: tone 1 of the generator at the step's frequency, phase 0 at output frame 0. Two tones: a multitone on engine source 8 (the Generator page's Input 2 row), each tone on a bin of a period of 2^k frames of at least one second, zero phases, the step's level being the peak of the two together. SMPTE: 60 Hz and f, 4:1 (f = 7 kHz by the standard); DIN: 250 Hz and f, 4:1 (8 kHz); AES17 modulation distortion: 41 Hz and f, 4:1 (7993 Hz); CCIF: f and f + 1 kHz, 1:1 (19 and 20 kHz). The generator filter of the slot applies.</span></label>
+                        <select id="sw-stimulus" data-persist>
+                            <option value="tone" selected>Tone</option>
+                            <option value="smpte">SMPTE</option>
+                            <option value="din">DIN</option>
+                            <option value="aes17">AES17</option>
+                            <option value="ccif">CCIF</option>
+                        </select>
+                        <span>Outputs</span>
+                        <span id="sw-outputs" class="fra-outputs"></span>
+                        <label for="sw-response">Response input</label>
+                        <select id="sw-response"></select>
+                        <label for="sw-reference">Reference input</label>
+                        <select id="sw-reference"><option value="" selected>None</option></select>
+                        <label for="sw-input">Input<button type="button" class="info" id="sw-input-help-i" data-info="sw-input-help" aria-label="Information">&#xE946;</button><span id="sw-input-help" class="info-pop" popover="manual">Raw: the converter's input, through the input's equaliser when the calibration's compensation is on. Filtered: after the high-pass and low-pass of the Filters page, so that THD+N is that of the filter's band; the levels and harmonics are divided by the filter's response. Clipping is judged on the raw samples either way.</span></label>
+                        <select id="sw-input" data-persist>
+                            <option value="raw" selected>Raw</option>
+                            <option value="filtered">Filtered</option>
+                        </select>
+                        <label for="sw-lstart">Start level (dBFS)</label>
+                        <input id="sw-lstart" type="number" min="-140" max="0" step="any" value="-60" required data-persist>
+                        <label for="sw-lstop">Stop level (dBFS)</label>
+                        <input id="sw-lstop" type="number" min="-140" max="0" step="any" value="0" required data-persist>
+                        <label for="sw-lstep">Level step (dB)</label>
+                        <input id="sw-lstep" type="number" min="0.1" max="60" step="any" value="2" required data-persist>
+                        <label for="sw-fmode">Frequencies</label>
+                        <select id="sw-fmode" data-persist>
+                            <option value="one" selected>One</option>
+                            <option value="range">Range</option>
+                        </select>
+                        <label for="sw-fstart" id="sw-fstart-lab">Frequency (Hz)</label>
+                        <input id="sw-fstart" type="number" min="1" step="any" value="1000" required data-persist>
+                        <label for="sw-fstop" data-range hidden>Stop (Hz)</label>
+                        <input id="sw-fstop" type="number" min="1" step="any" value="10000" required data-range hidden data-persist>
+                        <label for="sw-fppd" data-range hidden>Points per decade</label>
+                        <input id="sw-fppd" type="number" min="1" max="100" step="1" value="3" required data-range hidden data-persist>
+                        <label for="sw-order" data-grid hidden>Order<button type="button" class="info" id="sw-order-help-i" data-info="sw-order-help" aria-label="Information">&#xE946;</button><span id="sw-order-help" class="info-pop" popover="manual">Levels first: a sweep of level at each frequency, one curve per frequency. Frequencies first: a sweep of frequency at each level, one curve per level. A stop rule ends the inner sweep it acts in; the next one starts.</span></label>
+                        <select id="sw-order" data-grid hidden data-persist>
+                            <option value="levels_inner" selected>Levels first</option>
+                            <option value="freqs_inner">Frequencies first</option>
+                        </select>
+                        <label for="sw-settle">Settle (ms)</label>
+                        <input id="sw-settle" type="number" min="10" max="10000" step="any" value="300" required data-persist>
+                        <label for="sw-dwell">Dwell (ms)</label>
+                        <input id="sw-dwell" type="number" min="20" max="5000" step="any" value="500" required data-persist>
+                        <label for="sw-window">Window<button type="button" class="info" id="sw-window-help-i" data-info="sw-window-help" aria-label="Information">&#xE946;</button><span id="sw-window-help" class="info-pop" popover="manual">The demodulator's window for the harmonics of a tone. Whole periods: the largest whole number of periods the block holds, a noise bandwidth of 1 bin, 11.8 dB below the spectrum's lobe of 15 bins. Hann: the whole block, 1.5 bins. Two tones are read with Hann, so that neither leaks into the other's reading.</span></label>
+                        <select id="sw-window" data-persist>
+                            <option value="periods" selected>Whole periods</option>
+                            <option value="hann">Hann</option>
+                        </select>
+                        <label for="sw-harmonics">Harmonics up to</label>
+                        <input id="sw-harmonics" type="number" min="2" max="10" step="1" value="10" required data-persist>
+                        <label for="sw-target">THD+N reading (%)<button type="button" class="info" id="sw-target-help-i" data-info="sw-target-help" aria-label="Information">&#xE946;</button><span id="sw-target-help" class="info-pop" popover="manual">The readings give the level at which THD+N reaches this value, going up from its least, interpolated linearly in dB between the two steps that bracket it.</span></label>
+                        <input id="sw-target" type="number" min="0.0001" max="100" step="any" value="1" required data-persist>
+                    </div>
+                </fieldset>
+                <details id="sw-stops-box" class="stop-rules">
+                    <summary id="sw-stops-sum">Stop rules</summary>
+                    <p class="small">Clipping at 0.999 FS always<button type="button" class="info" id="sw-stops-help-i" data-info="sw-stops-help" aria-label="Information">&#xE946;</button><span id="sw-stops-help" class="info-pop" popover="manual">An inner sweep ends at the first step whose response input reaches 0.999 FS, whose THD+N exceeds the limit, or whose gain lies more than the limit below the median gain of the earlier steps with an SNR above 40 dB (in a sweep of level, from the fourth such step). The output limits act at the generator's outputs, with the output's calibration K: V rms = K times the stimulus's rms in FS, and P = V rms squared over the load. Every step is checked against them before the sweep starts, and a sweep with a step beyond them is refused, naming the step.</span></p>
+                    <div class="form">
+                        <label for="sw-stop-thdn"><input id="sw-stop-thdn-on" type="checkbox" data-persist aria-label="Use the THD+N limit">THD+N above (dB)</label>
+                        <input id="sw-stop-thdn" type="number" min="-200" max="40" step="any" value="-20" data-persist>
+                        <label for="sw-stop-comp"><input id="sw-stop-comp-on" type="checkbox" data-persist aria-label="Use the compression limit">Gain fallen by (dB)</label>
+                        <input id="sw-stop-comp" type="number" min="0.01" max="60" step="any" value="3" data-persist>
+                        <label for="sw-stop-vrms"><input id="sw-stop-vrms-on" type="checkbox" data-persist aria-label="Use the output voltage limit">Output above (V rms)</label>
+                        <input id="sw-stop-vrms" type="number" min="0" step="any" value="1" data-persist>
+                        <label for="sw-stop-w"><input id="sw-stop-w-on" type="checkbox" data-persist aria-label="Use the output power limit">Output above (W)</label>
+                        <input id="sw-stop-w" type="number" min="0" step="any" value="0.1" data-persist>
+                        <label for="sw-stop-load">Into (Ω)</label>
+                        <input id="sw-stop-load" type="number" min="0.1" step="any" value="32" data-persist>
+                    </div>
+                </details>
+                <div class="form">
+                    <label for="sw-units">Units<button type="button" class="info" id="sw-units-help-i" data-info="sw-units-help" aria-label="Information">&#xE946;</button><span id="sw-units-help" class="info-pop" popover="manual">Full scale until another unit is chosen here; the choice is kept for this page. Under volts the generator's levels are those at the first output ticked (its K), the received level at the response input and the reference level at the reference input (their K); the gain is in V/V. The level fields stay in dBFS, which is what the engine is sent.</span></label>
+                    <select id="sw-units"></select>
+                </div>
+                <p id="sw-steps" class="small value"></p>
+                <div class="buttons">
+                    <button id="sw-start" class="button-primary" type="button" disabled title="Starts the sweep: plays the stimulus on the outputs ticked">Run</button>
+                    <button id="sw-cancel" type="button" disabled>Cancel</button>
+                    <button id="sw-export" type="button" disabled>Save CSV</button>
+                </div>
+            </form>
+            <progress id="sw-progress" max="1" value="0" aria-label="Sweep progress"></progress>
+            <p id="sw-message" class="small" role="status" aria-live="polite"></p>
+            <p id="sw-warning" class="small status-warning" role="status" hidden></p>
+        </section>
+    </aside>
+    <section class="plots fra-plots" aria-label="Sweep results">
+        <div class="fra-result-bar">
+            <span id="sw-result-info" class="small value">Run a sweep to display its curves.</span>
+            <span class="sweep-tools small">
+                <label for="sw-axis">Against</label><button type="button" class="info" id="sw-axis-help-i" data-info="sw-axis-help" aria-label="Information">&#xE946;</button><div id="sw-axis-help" class="info-pop info-math" popover="manual">The generator's level is the step's level, dBFS peak, or dBV and dBu at the first output ticked. The received level is the fundamental on the response input, the reference level the one on the reference input (the device's input voltage, when that input is wired there); for two tones the peak of the pair. The power into a load from the received level <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>L</mi></mrow></math> (dBFS) and the response input's <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>K</mi><mi>in</mi></msub></mrow></math> (V/FS, an attenuator included): <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>P</mi><mo>&#x0003D;</mo><mfrac><mrow><msup><mrow><mo stretchy="false">&#x00028;</mo><msub><mi>K</mi><mi>in</mi></msub><mspace width="0.167em" /><msup><mn>10</mn><mrow><mi>L</mi><mo>&#x0002F;</mo><mn>20</mn></mrow></msup><mo stretchy="false">&#x00029;</mo></mrow><mn>2</mn></msup></mrow><mrow><mn>2</mn><mi>R</mi></mrow></mfrac><mo>&#x0002E;</mo></mrow></math> A measured axis is drawn only while it rises with the generator's level; a step where the device folded back stays in the record and the CSV.</div>
+                <select id="sw-axis" data-persist>
+                    <option value="gen" selected>Generator level</option>
+                    <option value="recv">Received level</option>
+                    <option value="ref">Reference level</option>
+                    <option value="power">Power into a load</option>
+                    <option value="freq">Frequency</option>
+                </select>
+                <label for="sw-load" data-power hidden>R (Ω)</label>
+                <input id="sw-load" type="number" min="0.1" step="any" value="8" data-power hidden data-persist>
+                <button id="sw-plots-open" type="button">Plots…</button>
+            </span>
+        </div>
+        <div id="sw-keys" class="sweep-keys small"></div>
+        <div id="sw-p-level" class="panel plot" data-quantity="level">
+            <div class="plot-head"><h2>Received level</h2><button type="button" class="info" id="sw-p-level-help-i" data-info="sw-p-level-help" aria-label="Information">&#xE946;</button><span id="sw-p-level-help" class="info-pop" popover="manual">The fundamental's level on the response input, read coherently: dBFS (a full-scale sine reads 0), or dBV, dBu or dB SPL with the input's calibration. For two tones the peak of the pair. Its bend below a line of slope 1 is the device's compression.</span><span id="sw-p-level-cursor" class="cursor-readout small"></span></div>
+            <canvas id="sw-c-level" aria-label="Received level against the axis chosen"></canvas>
+        </div>
+        <div id="sw-p-gain" class="panel plot" data-quantity="gain">
+            <div class="plot-head"><h2>Gain</h2><button type="button" class="info" id="sw-p-gain-help-i" data-info="sw-p-gain-help" aria-label="Information">&#xE946;</button><span id="sw-p-gain-help" class="info-pop" popover="manual">The received level minus the generator's level (dB); in V/V with both calibrations. The readings take the median gain of the steps whose SNR exceeds 40 dB as the small-signal gain; the 1 dB compression point lies where the gain has fallen 1 dB below it.</span><span id="sw-p-gain-cursor" class="cursor-readout small"></span></div>
+            <canvas id="sw-c-gain" aria-label="Gain against the axis chosen"></canvas>
+        </div>
+        <div id="sw-p-thdn" class="panel plot" data-quantity="thdn">
+            <div class="plot-head"><h2>THD+N</h2><button type="button" class="info" id="sw-p-thdn-help-i" data-info="sw-p-thdn-help" aria-label="Information">&#xE946;</button><span id="sw-p-thdn-help" class="info-pop" popover="manual">The power in the measurement band outside the fundamental's main lobe over the fundamental's, from the block's spectrum (dB; the percentage in the cursor's line). It falls 1 dB per dB where the noise rules and rises 2 dB per dB where a cubic distortion does.</span><span id="sw-p-thdn-cursor" class="cursor-readout small"></span></div>
+            <canvas id="sw-c-thdn" aria-label="THD+N against the axis chosen"></canvas>
+        </div>
+        <div id="sw-p-thd" class="panel plot" data-quantity="thd" hidden>
+            <div class="plot-head"><h2>THD</h2><button type="button" class="info" id="sw-p-thd-help-i" data-info="sw-p-thd-help" aria-label="Information">&#xE946;</button><span id="sw-p-thd-help" class="info-pop" popover="manual">The root-sum-square of harmonics 2 to K below 0.49 fs over the fundamental, all read coherently by the engine's demodulator (dB).</span><span id="sw-p-thd-cursor" class="cursor-readout small"></span></div>
+            <canvas id="sw-c-thd" aria-label="THD against the axis chosen"></canvas>
+        </div>
+        <div id="sw-p-harmonics" class="panel plot" data-quantity="harmonics" hidden>
+            <div class="plot-head"><h2>Harmonics 2 to 5</h2><button type="button" class="info" id="sw-p-harmonics-help-i" data-info="sw-p-harmonics-help" aria-label="Information">&#xE946;</button><span id="sw-p-harmonics-help" class="info-pop" popover="manual">Each harmonic's amplitude over the fundamental's (dBc), read coherently. The line's pattern tells the harmonic: solid the 2nd, dashed the 3rd, dotted the 4th, dash-dot the 5th; the colour tells the inner sweep.</span><span id="sw-p-harmonics-cursor" class="cursor-readout small"></span></div>
+            <canvas id="sw-c-harmonics" aria-label="Harmonics 2 to 5 against the axis chosen"></canvas>
+        </div>
+        <div id="sw-p-phase" class="panel plot" data-quantity="phase" hidden>
+            <div class="plot-head"><h2>Phase</h2><button type="button" class="info" id="sw-p-phase-help-i" data-info="sw-p-phase-help" aria-label="Information">&#xE946;</button><span id="sw-p-phase-help" class="info-pop" popover="manual">The fundamental's phase against tone 1's own at the same output frame, less the offset between output and input the engine has (degrees). One tone only.</span><span id="sw-p-phase-cursor" class="cursor-readout small"></span></div>
+            <canvas id="sw-c-phase" aria-label="Phase against the axis chosen"></canvas>
+        </div>
+        <div id="sw-p-snr" class="panel plot" data-quantity="snr" hidden>
+            <div class="plot-head"><h2>SNR</h2><button type="button" class="info" id="sw-p-snr-help-i" data-info="sw-p-snr-help" aria-label="Information">&#xE946;</button><span id="sw-p-snr-help" class="info-pop" popover="manual">The fundamental's power over the noise in the measurement band, the noise taken from the bins outside the fundamental's and the harmonics' lobes (dB).</span><span id="sw-p-snr-cursor" class="cursor-readout small"></span></div>
+            <canvas id="sw-c-snr" aria-label="SNR against the axis chosen"></canvas>
+        </div>
+        <div id="sw-p-imd" class="panel plot" data-quantity="imd" hidden>
+            <div class="plot-head"><h2>Intermodulation</h2><button type="button" class="info" id="sw-p-imd-help-i" data-info="sw-p-imd-help" aria-label="Information">&#xE946;</button><span id="sw-p-imd-help" class="info-pop" popover="manual">Two tones only, in dB (20 log10 of the ratio). SMPTE, DIN and AES17: the sidebands of the upper tone at f2 ± f1 (d2) and f2 ± 2 f1 (d3) over it, root-sum-square, and IMD of all four. CCIF: d2 = A(f2 - f1) and d3 = (A(2 f1 - f2) + A(2 f2 - f1)) over A1 + A2, read up to 0.49 fs. Solid IMD, dashed d2, dotted d3.</span><span id="sw-p-imd-cursor" class="cursor-readout small"></span></div>
+            <canvas id="sw-c-imd" aria-label="Intermodulation against the axis chosen"></canvas>
+        </div>
+    </section>
+    <aside class="sweep-readings">
+        <section class="panel">
+            <h2>Readings<button type="button" class="info" id="sw-readings-help-i" data-info="sw-readings-help" aria-label="Information">&#xE946;</button><span id="sw-readings-help" class="info-pop" popover="manual">One block per inner sweep, computed by the gateway when the sweep ends. Gain: the small-signal gain, the median gain of the steps with an SNR above 40 dB. 1 dB compression: the generator's level (and the received level) where the gain has fallen 1 dB below it. At THD+N: the level where THD+N reaches the value set, going up. Least THD+N and its level. Dynamic range: 60 dB less THD+N at a step within 1 dB of -60 dBFS, or -L less THD+N at that step's level L. Largest unclipped: the highest step whose input stayed below 0.999 FS. Levels in the units chosen; the inner sweeps of frequency give the least THD+N and its frequency.</span></h2>
+            <div id="sw-readings" class="small"><p>None yet.</p></div>
+        </section>
+    </aside>
+</main>
+<dialog id="sw-plots-dialog" class="floating" aria-labelledby="sw-plots-title">
+    <h2 id="sw-plots-title">Plots</h2>
+    <div class="form">
+        <label for="sw-q-level">Received level</label><input id="sw-q-level" type="checkbox" data-q="level" checked data-persist>
+        <label for="sw-q-gain">Gain</label><input id="sw-q-gain" type="checkbox" data-q="gain" checked data-persist>
+        <label for="sw-q-thdn">THD+N</label><input id="sw-q-thdn" type="checkbox" data-q="thdn" checked data-persist>
+        <label for="sw-q-thd">THD</label><input id="sw-q-thd" type="checkbox" data-q="thd" data-persist>
+        <label for="sw-q-harmonics">Harmonics 2 to 5</label><input id="sw-q-harmonics" type="checkbox" data-q="harmonics" data-persist>
+        <label for="sw-q-phase">Phase</label><input id="sw-q-phase" type="checkbox" data-q="phase" data-persist>
+        <label for="sw-q-snr">SNR</label><input id="sw-q-snr" type="checkbox" data-q="snr" data-persist>
+        <label for="sw-q-imd">Intermodulation</label><input id="sw-q-imd" type="checkbox" data-q="imd" data-persist>
+    </div>
+    <div class="buttons dialog-buttons"><button id="sw-plots-close" type="button">Close</button></div>
+</dialog>
+<script src="/static/plot.js"></script>
+<script src="/static/units.js"></script>
+<script src="/static/fra_math.js"></script>
+<script src="/static/sweeps.js"></script>
+<script src="/static/header.js"></script>
+</body>
+</html>

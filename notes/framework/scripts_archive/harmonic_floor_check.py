@@ -1,5 +1,5 @@
 """The noise floor of one harmonic read two ways, on blocks that hold a tone and white noise but no distortion:
-the gateway's lobe sum (levelsweep.measure_point -> measure.spectrum, 7-term Blackman-Harris) and a coherent Hann
+the gateway's lobe sum (sweeper.measure_point -> measure.spectrum, 7-term Blackman-Harris) and a coherent Hann
 demodulation at k f (the method of the engine's fra_stepped_point). The mean reading in power over many blocks is the
 floor; Eq. (113) of framework_plan.md predicts 10 log10(15 / 1.5) = 10.0 dB between them.
 Run:  python harmonic_floor_check.py"""
@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "frontend"))
-from scm_client import levelsweep as LS  # noqa: E402
+from scm_client import sweeper as LS  # noqa: E402
 
 FS, T, F, A, SIGMA, TRIALS = 48000, 0.5, 1000.0, 0.1, 1e-4, 200
 n = np.arange(int(FS * T))

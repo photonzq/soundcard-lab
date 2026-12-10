@@ -93,12 +93,15 @@
             say(m.request_message, false);
         }
         const now = Date.now();
-        const parts = [];  // what sends output: the tones by their numbers on the generator page, sources, the FRA
+        // what sends output: the tones by their numbers on the generator page, sources, the FRA, and a sweep of the
+        // Sweeps page, which plays tone 1 or a source without marking them on
+        const parts = [];
         if (m.tone && m.tone.on) parts.push("tone 1");
         (m.tones || []).forEach((t, k) => { if (t && t.on) parts.push(`tone ${k + 2}`); });
         const sources = (m.sources || []).filter(s => s.on || s.playing).length;
         if (sources) parts.push(sources === 1 ? "1 source" : `${sources} sources`);
         if (m.fra_phase === "aligning" || m.fra_phase === "measuring") parts.push("FRA");
+        if (m.sweep && m.sweep.running) parts.push("sweep");
         if (parts.length) outputIcon("sending", "Sending output: " + parts.join(", "));
         else if (m.output) outputIcon("silent", "Output open; nothing is sending");
         else outputIcon("none", "No output stream");
