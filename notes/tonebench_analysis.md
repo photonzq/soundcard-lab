@@ -68,14 +68,15 @@ it today.
 | Frequency response | Periodic chirp deconvolved; Bode, Nyquist, Nichols, pole-zero and H(s)-surface views | Swept and stepped sine; Bode, loop margins, group delay |
 | Impulse response | Gated, with harmonic distortion against frequency, cumulative spectral decay and burst decay | Gated impulse of the swept measurement |
 | Oscilloscope triggers | Edge, pulse width, window, dropout, runt, generator repeat | Edge with hysteresis, window, pulse width, the generator's tone |
-| Oscilloscope views | Intensity grading, averaging, envelope, cursors, math channel, X-Y, eye, pass/fail mask | Cursor readouts |
+| Oscilloscope views | Intensity grading, averaging, envelope, cursors, math channel, X-Y, eye, pass/fail mask | Intensity grading in the engine (Section 3.3), cursor readouts |
 | Impedance | Series reference resistor, open/short calibration, Thiele-Small parameters | Series and shunt fixtures with thru, open, short and load steps |
 | Output impedance, crosstalk sweeps | Yes | None (crosstalk as a spectrum readout) |
 | Lock-in amplifier and PLL | None | Eight demodulators, PLL, a feedback controller |
 | Level meters | Metric tiles on the FFT screen | A Meters page with A, C, Z weighting and a trend |
 | Recording | Captures kept with results | A recorder of the raw streams, with WAV, RF64 and HDF5 export |
 | Calibration | Loopback and impedance-fixture calibrations | Volts, sound pressure, response curves compensated in the engine |
-| Filters | A patch editor with nine block kinds in six places (Section 4) | High-pass and low-pass on the input, and the calibration's equaliser |
+| Filters | A patch editor with nine block kinds in six places (Section 4) | High-pass and low-pass on the input, the calibration's equaliser, and a filter on each generator source (Section 4.3) |
+| Pass-through | From input to output, with a filter patch on each channel | A pass-through source of the generator, filtered by its slot's filter, and control outputs of the lock-in |
 | Projects, history, reports | SQLite projects, result history and overlays, PDF reports | Snapshots and files |
 | Simulation | A simulated analyser with synthetic devices; LTspice and QSpice import | None |
 | Help | A built-in manual (15 and 55 pages), 37 calculators | The notes |
@@ -382,19 +383,20 @@ filter, and nothing divides it out; the level set is the level before the filter
 
 ## 5. The choices this analysis raises
 
-Table 4 gathers the choices, each with its cases and what follows from them. The user decided the filter on the
-stimulus, which is built as Section 4.3 describes; the others are open, and none needs to be taken before another.
+Table 4 gathers the choices, each with its cases and what follows from them. The user decided the intensity-graded
+scope, built in the engine with both counts and both kinds of length, and the filter on the stimulus, built as Section
+4.3 describes; the others are open, and none needs to be taken before another.
 
 *Table 4. Choices raised by Tonebench, with their cases.*
 
 | Choice | Cases | Consequence |
 |---|---|---|
 | Whether to add an intensity-graded scope, and where | In the page, from the trace it already receives (Figure 2) | Page code only; counts at most one record per display update, 9 % of the records in the example of Eq. 4 |
-| | In the engine, every record (Figure 3) | New engine code (hit buffer, Eq. 5) and a snapshot frame of Eq. 6's size; counts every record |
+| | In the engine, every record (Figure 3) (decided, built) | New engine code (hit buffer, Eq. 5) and a snapshot frame of Eq. 6's size; counts every record |
 | | Not now | Nothing changes |
-| What a pixel counts | Once per record (Tonebench) | Shows how often the trace visits each pixel: jitter and rare events |
+| What a pixel counts | Once per record (Tonebench); both, selectable (decided, built) | Shows how often the trace visits each pixel: jitter and rare events |
 | | Once per sample, engine only | Shows where the waveform dwells, as an analog scope does; a different measurement |
-| How persistence is set | In records: 8, 32, 128, infinite (Tonebench) | Means the same whatever the trigger rate |
+| How persistence is set | In records: 8, 32, 128, infinite (Tonebench); both, selectable (decided, built) | Means the same whatever the trigger rate |
 | | In seconds | Reads like a bench scope's setting; its depth in records varies with the trigger rate |
 | Notch and peaking blocks on the input | Add them to the input filter stage | Gateway design and page controls; no engine change; mains hum removable before the spectrum and meters |
 | | Not now | Nothing changes |
@@ -407,9 +409,41 @@ stimulus, which is built as Section 4.3 describes; the others are open, and none
 | A patch graph with junctions | Build it | Signal shaping beyond what measurement needs; a large page and engine change |
 | | Leave it out | Filters stay a fixed chain per channel |
 
+## 6. What we still lack against Tonebench, largest first
+
+With the intensity-graded scope, the filter on each generator source and the pass-through built, Table 2 still has rows
+where our program is narrower. The gaps differ in how many measurements need them, in how much of Tonebench's way of
+working they carry, and in what they cost us. Table 5 ranks them by the first two and states the third. The ranking is
+a suggestion for the user, who picks what comes next.
+
+*Table 5. The gaps that remain against Tonebench [T1], largest first.*
+
+| Rank | Gap | Tonebench | Ours today | What building it takes |
+|---|---|---|---|---|
+| 1 | Keeping and comparing results | Projects in SQLite, a history of results, earlier results overlaid on the plots, PDF reports | Snapshots written as files, downloads as CSV; no page overlays an earlier result | A result store in the gateway (the snapshots' history of the Files page is a start), overlays in the shared plot code, a list of results on each page; no engine change |
+| 2 | Distortion and decay from the swept impulse | Harmonic distortion against frequency, cumulative spectral decay and burst decay from the gated impulse | Harmonics only from the stepped sine (second to fourth, one frequency at a time); the swept impulse gives the linear response alone | DSP in the gateway on the synchronized sweep's impulse, in which each harmonic's response arrives at its own time ahead of the linear one [S1; S2]; views on the frequency-response page; no engine change |
+| 3 | Scope tools | Averaging on a common fractional-sample grid, envelope, math channel, X-Y, eye, pass/fail mask; dropout and runt triggers | Intensity grading and cursor readouts; edge, window, pulse-width and generator triggers | Averaging and the two triggers in the engine's scope; math, X-Y and envelope in the page |
+| 4 | Sweeps of other quantities | IMD against level, output impedance, crosstalk against frequency | THD against level (the level sweep); crosstalk as a spectrum reading | Runners in the gateway in the level sweep's form |
+| 5 | More views and models of a response | Nyquist, Nichols, pole-zero and H(s) views; Thiele–Small parameters | Bode, loop margins and group delay; impedance with component values | Nyquist and Nichols in the page; fits in the gateway |
+| 6 | Notch, peaking and FIR blocks on the input | Any block in the analysis position | High-pass and low-pass, and the equaliser | The generator filter's designs (`frontend/scm_client/genfilter.py`) loaded through the input filter's codes 90 to 92; a FIR longer than 255 taps needs engine code (Eq. 10) |
+| 7 | Simulation and help | A simulated analyser with synthetic devices, SPICE import, a manual and 37 calculators | Stand-ins inside the checks; the notes | A stand-in engine for users, and pages of help |
+
+The first gap is the largest because it touches every measurement kind. A frequency response, a spectrum or an
+impedance is rarely read alone. It is read against something: the same device before and after a change, a second
+unit, a datasheet curve or a loopback. Tonebench builds its way of working around stored results it can lay over one
+another [T1, `README.md`]. In our program today, a user compares two runs by downloading their CSV files and plotting them
+elsewhere. The second gap is the largest among the measurements themselves: one
+synchronized sweep gives in seconds the harmonic distortion against frequency that the stepped sine collects point by
+point, and the decay views are standard in loudspeaker work. The sixth is now the cheapest, because the designs it
+needs were written for the generator's filter and the input filter's engine stage already runs sections.
+
 ## References
 
 - [T1] breedj, Tonebench - Audio Equipment Analyzer, GitHub repository, commit
   `299c2cc5bec9f83b17dea873c3d4487e9863b36f` (8 December 2026, version 0.12.1), read on 9 December 2026.
   https://github.com/breedj/tonebench-audio-equipment-analyzer/tree/299c2cc5bec9f83b17dea873c3d4487e9863b36f.
   Files and lines cited are listed in `research_records/tonebench_findings.md`.
+- [S1] A. Farina, "Simultaneous measurement of impulse response and distortion with a swept-sine technique", 108th AES
+  Convention, Paris, February 2000, preprint 5093. http://www.angelofarina.it/Public/Papers/134-AES00.PDF
+- [S2] A. Novak, L. Simon, P. Lotton, "Synchronized Swept-Sine: Theory, Application, and Implementation", J. Audio
+  Eng. Soc. 63(10), 786–798 (2015). https://doi.org/10.17743/jaes.2015.0071
