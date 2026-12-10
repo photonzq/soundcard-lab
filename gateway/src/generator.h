@@ -1,0 +1,138 @@
+// The generator part's own interface (a port of frontend/gateway.py's tones, sources, pass-through, input and output
+// requests, and of the Generator page's rows and filters): the settings as plain structures, the pure functions that
+// build the engine commands' arguments, and what other parts use (the sweeper, the impedance and calibration pages, the
+// FRA, the offset measurement). Everything here runs with the lock held (gw.h).
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "json.h"
+
+// The source slots (gateway.py, SOURCE_SLOTS) and the inputs' rows of the Generator page (interfaces.md, Section 25.5):
+// the last source slots are kept for the pass-through of inputs 1 and 2, one each, and neither Add nor the offset
+// measurement takes them.
+constexpr int kGenSourceSlots = 8;
+constexpr int kGenInputRows = 2;
+constexpr int kGenInputSlot0 = kGenSourceSlots - kGenInputRows;  // source 6 (0-based) plays input 1, source 7 input 2
+
+// A tone: tone 1 (the engine's tone 0, with the lock to an FFT bin) or tones 2 to 4 (the engine's tones 1 to 3, rows of
+// the Generator page that the lock-in can reference and act on; interfaces.md, Section 8.5). NaN stands for a value the
+// page left empty (Python's nan) and, in applied_dbfs, for None.
+struct GenTone {
+    bool on;
+    double freq_hz;
+    double requested_freq_hz;  // tone 1 only
+    bool lock_fft_bin;         // tone 1 only
+    int64_t fft_bin;           // tone 1 only; -1 for None
+    double dbfs;
+    int64_t channels;
+    double applied_dbfs;
+    std::string message;
+    double phase_deg;  // the phase at output frame 0 (interfaces.md, Section 8.6)
+};
+
+// A source slot's settings (gateway.py, _source_defaults). The pass-through (kind "pass": sub is the ring, 0 filtered,
+// 1 raw) and the control outputs (kind "control": sub is the quantity, 0 X, 1 Y, 2 R, 3 phase, 4 the controller's
+// value); Section 23. NaN in applied_db and info stands for None.
+struct GenSource {
+    std::string kind;
+    int64_t sub;
+    double freq, freq2, level_db, value, duty, phase_deg;
+    int64_t seed, period, order;
+    double length, fade_ms, repeat, ramp_ms;
+    std::vector<std::pair<double, double>> tones;  // multitone: [frequency, level dB], at most 4
+    int64_t channels;
+    bool on;
+    double gain_db;
+    int64_t input, demod;
+    double scale, offset;
+    double burst_period, burst_on;
+    double applied_db;
+    double info;
+    std::string message;
+};
+
+// The pass-through's settings as the engine starts with them (interfaces.md, Section 23.2), and its status. NaN in the
+// status numbers stands for None.
+struct GenPass {
+    double margin_ms, latency_ms, gain_limit_db;
+    std::string message, state;
+    double L, D, latency_now_ms;
+    int64_t missing;
+    double least, headroom_ms, headroom_min_ms, drift;
+    bool delta_measured;
+};
+
+// ---- the settings, for other parts --------------------------------------------------------------------------------------
+GenTone* gen_tone_data(int k);  // k = 0: tone 1; 1 to 3: tones 2 to 4
+GenSource* gen_source_data(int k);
+uint32_t gen_source_playing();
+void gen_set_source_playing(uint32_t bits);
+GenPass* gen_pass_data();
+uint32_t gen_fra_outputs_mask();
+
+// What other parts answer for the generator: whether the Sweeps page's sweep uses tone 0 or a source slot (scm_client
+// sweeper.uses_tone0, uses_source), the FRA's phase as last read (gateway.py, fra_phase) and the offset's source
+// (delta["source"]). Each may be null; the generator then takes no sweep, "idle" and "none".
+struct GenHooks {
+    bool (*sweep_uses_tone0)();
+    bool (*sweep_uses_source)(int k);
+    const char* (*fra_phase)();
+    const char* (*delta_source)();
+};
+void gen_set_hooks(const GenHooks* hooks);
+bool gen_fra_playing();  // the FRA's excitation plays (aligning or measuring)
+
+// ---- page messages that other parts send too (gateway.py, _tone, _extra_tone, _source) ---------------------------------
+void gen_tone_message(const Msg* m);        // tone 1
+void gen_extra_tone_message(const Msg* m);  // tones 2 to 4 ("index" 1 to 3)
+void gen_source_message(const Msg* m);
+
+// ---- pure functions: the commands' arguments ---------------------------------------------------------------------------
+struct GenCommandArgs {
+    std::vector<double> args;
+    std::vector<int64_t> iargs;
+    std::string text;
+};
+// Code 40 for a source's settings (gateway.py, _source_command; interfaces.md, Section 5).
+GenCommandArgs gen_source_command(const GenSource& s);
+// Code 20 for a tone: frequency, peak amplitude 10^(dBFS/20), phase in radians; iargs the channel mask.
+GenCommandArgs gen_tone_command(const GenTone& t);
+// Code 44: margin and latency in seconds, the gain limit in dB.
+GenCommandArgs gen_pass_command(const GenPass& p);
+// processing.snap_to_fft_bin: the nearest interior FFT bin k fs / nfft (1 <= k <= nfft/2 - 1); bin -1 for none.
+double gen_snap_to_fft_bin(double freq_hz, double fs, double nfft, int64_t* bin);
+
+// ---- the FRA's view of the generator (gateway.py, _outputs_mask, _fra_shared, _fra_warning) ---------------------------
+// A block's channel mask as the outputs it plays on: 0 means every output (Section 5).
+uint32_t gen_outputs_mask(int64_t channels);
+// The outputs (1-based, rising) where a tone or a source that plays shares the mask, and what plays there.
+std::vector<std::pair<int, std::vector<std::string>>> gen_fra_shared(uint32_t mask);
+std::string gen_fra_warning(uint32_t mask);
+
+// ---- between generator.cpp and genfilter.cpp ---------------------------------------------------------------------------
+// The rows' actions on tone and source slots (gateway.py, _extra_tone and _source called with a dictionary).
+void gen_extra_tone_set(int k, bool has_on, bool on);
+void gen_source_set_on(int k, bool on);
+bool gen_engine_present();
+// A page request the gateway did not understand (gateway.py, ws_handler): the shared header shows it on every page.
+void gen_not_understood(const char* kind, const char* error_type, const std::string& text);
+// Python's int() of a JSON value: false with the error's type and text for a value int() refuses.
+bool gen_py_int(yyjson_val* v, int64_t* out, std::string* err_type, std::string* err_text);
+std::string gen_py_repr(yyjson_val* v);
+
+// The generator filters' state, for the rows (genfilter.cpp).
+bool genfilter_slot_filtered(const std::string& slot);
+bool genfilter_has_bits();
+uint32_t genfilter_bits();
+void genfilter_set_bits(bool known, uint32_t bits);  // the status of code 43, read by gen_poll
+
+// For checks: the messages the rows and the previews sent to pages (generator_rows_reply, genfilter_view), recorded
+// while on, and the number of generator filter tasks still running (previews, loads again).
+void genfilter_record_sends(bool on);
+std::vector<std::string> genfilter_take_sent();
+int genfilter_tasks();
+int gen_tasks();  // the generator's polls still running
