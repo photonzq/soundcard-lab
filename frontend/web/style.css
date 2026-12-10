@@ -491,17 +491,17 @@ main.generator > .diagram-panel {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
     padding: 0 6px;
     white-space: nowrap;
 }
-.sum-sign {  /* the sum's sigma */
+.sum-sign {  /* the sum's sigma, set apart from the limiter's curve and its count */
     font-size: 15px;
+    margin-right: 12px;
     line-height: 1;
     flex: none;
 }
 /* the limiter's clipped transfer characteristic: in the strip's line, not placed like the wires' layer */
-.diagram .lim-sign { position: static; flex: none; }
+.diagram .lim-sign { position: static; flex: none; margin-right: 3px; }  /* close to the clipped count */
 .lim-sign polyline { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
 .sum-clipped { white-space: nowrap; }
 /* The output device's name and format in the strip at the top left of the diagram. */
