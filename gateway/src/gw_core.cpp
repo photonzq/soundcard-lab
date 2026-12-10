@@ -1,6 +1,7 @@
 // The gateway's core: a port of frontend/gateway.py's engine connection (_connect, _disconnect, _check_stream,
 // _read_devices, _read_events), main loop (pump), page dispatch (handle), state message (_state_message), routes
 // (make_app) and main. The parts it calls are declared in modules.h.
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -26,6 +27,9 @@
 
 static Gateway g_gateway;
 Gateway* G = &g_gateway;
+
+// Stop needs a lifetime-safe handle to the command mapping while another handler holds G->mu.
+static std::atomic<std::weak_ptr<EngineLink>> g_stop_engine;
 
 static std::string g_cached[V_COUNT];
 static bool g_have_cached[V_COUNT];
@@ -65,6 +69,11 @@ void gw_set_status(const std::string& text, const std::string& level) {
 
 void gw_lock() { G->mu.lock(); }
 void gw_unlock() { G->mu.unlock(); }
+
+void gw_set_engine(std::shared_ptr<EngineLink> engine) {
+    g_stop_engine.store(engine, std::memory_order_release);
+    G->engine = std::move(engine);
+}
 
 void gw_spawn(std::function<void()> fn) {
     std::thread([fn]() {
@@ -260,7 +269,7 @@ static void connect_engine() {
         gw_set_status(std::string("no engine running (") + err + ")", "error");
         return;
     }
-    G->engine = std::shared_ptr<EngineLink>(e, engine_close);
+    gw_set_engine(std::shared_ptr<EngineLink>(e, engine_close));
     uint64_t n = engine_event_count(e);
     G->event_next = n > 30 ? n - 30 : 0;
     gw_set_status("engine found", "ok");
@@ -271,7 +280,7 @@ static void disconnect_engine(const std::string& why) {
     close_results();
     close_devices();
     preview_engine_lost();
-    G->engine.reset();
+    gw_set_engine(nullptr);
     G->have_state = false;
     gen_engine_lost();
     genfilter_engine_lost();
@@ -711,20 +720,22 @@ static int r_stop(mg_connection* c, void*) {
         http_send(c, 415, "text/plain", "415: Unsupported Media Type");
         return 415;
     }
-    http_body(c);
-    gw_lock();
-    std::shared_ptr<EngineLink> e = G->engine;
+    // The body carries no parameters. Signal the engine as soon as the request headers are
+    // accepted, before waiting for the gateway state lock or a command-ring slot.
+    const auto e = g_stop_engine.load(std::memory_order_acquire).lock();
     if (!e) {
-        gw_unlock();
         http_send(c, 503, "application/json", "{\"message\": \"Engine disconnected.\"}");
         return 503;
     }
-    uint64_t generation = engine_stop_now(e.get());
-    gen_stop_output();
-    sweep_stop("stop");  // a sweep ends without playing its stimulus again
-    fra_stop_output();
-    G->state_dirty = true;
-    gw_log("stop output sent (generation %llu)", static_cast<unsigned long long>(generation));
+    const uint64_t generation = engine_stop_now(e.get());
+    gw_lock();
+    if (G->engine == e) {
+        gen_stop_output();
+        sweep_stop("stop");  // a sweep ends without playing its stimulus again
+        fra_stop_output();
+        G->state_dirty = true;
+        gw_log("stop output sent (generation %llu)", static_cast<unsigned long long>(generation));
+    }
     gw_unlock();
     char body[128];
     std::snprintf(body, sizeof(body), "{\"generation\": %llu, \"message\": \"Output stopped.\"}",

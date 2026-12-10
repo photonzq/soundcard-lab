@@ -65,6 +65,8 @@ void gw_set_status(const std::string& text, const std::string& level);
 // The lock (see above). gw_lock and gw_unlock are for threads the gateway did not start (the server's).
 void gw_lock();
 void gw_unlock();
+// Publish the engine connection to the gateway and its out-of-band Stop handler. The caller holds the gateway lock.
+void gw_set_engine(std::shared_ptr<EngineLink> engine);
 // A task: fn runs on a thread of its own, holding the lock.
 void gw_spawn(std::function<void()> fn);
 void gw_sleep(double seconds);  // releases the lock while sleeping
