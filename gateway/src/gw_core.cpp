@@ -733,6 +733,8 @@ static int r_stop(mg_connection* c, void*) {
     return 200;
 }
 
+void gw_wire_parts();  // wiring.cpp
+
 // ---- running ------------------------------------------------------------------------------------------------------------
 
 void gw_run() { pump(); }
@@ -789,6 +791,7 @@ void gw_init(double fps) {
     server_route("/favicon.ico$", r_favicon);
     server_route("/stop$", r_stop);
     fra_route_init();
+    gw_wire_parts();
 }
 
 std::string gw_state_message() { return state_message(); }

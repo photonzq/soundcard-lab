@@ -661,6 +661,19 @@ static void service(yyjson_val* root) {
         nm += ")";
         // the state message's impedance field
         std::string state = gw_state_message();
+        // The reason a tone did not start is the generator part's message (its check covers it): with the generator
+        // merged and no engine it reads "no engine", as the Python gateway's own _tone writes, where the Python
+        // check's stand-in gateway left it empty. Only the impedance part's own wording is compared here.
+        {
+            const std::string lead = "The tone did not start: ";
+            yyjson_val* ref_msg = get(get(e, "state"), "message");
+            size_t at = state.find("\"message\":\"" + lead);
+            if (at != std::string::npos && yyjson_is_str(ref_msg) &&
+                std::string(yyjson_get_str(ref_msg)).rfind(lead, 0) == 0) {
+                size_t from = at + 11 + lead.size(), to = state.find('"', from);
+                state.replace(from, to - from, std::string(yyjson_get_str(ref_msg)).substr(lead.size()));
+            }
+        }
         yyjson_doc* sd = yyjson_read(state.data(), state.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
         check_json(nm + ": state.impedance", sd ? get(yyjson_doc_get_root(sd), "impedance") : nullptr,
                    get(e, "state"), tol);

@@ -13,6 +13,7 @@
 // the part that keeps them does what the Python gateway did. It reads the tone's and the lock-in's settings from the
 // store objects "tone" and "lockin" (gateway.py, self.tone and self.lockin_cfg) and whether the tone plays from
 // gen_tone_on.
+#include "generator.h"
 #include "impedance.h"
 
 #include <algorithm>
@@ -1057,10 +1058,10 @@ static yyjson_mut_val* lockin_demod(int j) {
 static bool demod_on(int j) { return mtruth(jget(lockin_demod(j), "on")); }
 
 static std::string tone_text(const char* key) {  // a field of the tone's settings (gateway.py, self.tone) as text
-    yyjson_mut_val* v = jget(jget(G->store.root, "tone"), key);
-    if (v == nullptr) return "";
-    if (yyjson_mut_is_str(v)) return yyjson_mut_get_str(v);
-    if (yyjson_mut_is_num(v)) return pyfmt("%.6g", yyjson_mut_get_num(v));
+    const GenTone* t = gen_tone_data(0);  // the generator part keeps the tone (generator.h)
+    if (t == nullptr) return "";
+    if (std::strcmp(key, "message") == 0) return t->message;
+    if (std::strcmp(key, "freq_hz") == 0) return pyfmt("%.6g", t->freq_hz);
     return "";
 }
 
