@@ -333,6 +333,10 @@ class FilesService:
             out.update(("out_scope", "out_spectrum"))
         if gw.fra_result is not None:
             out.add("fra")
+        if getattr(gw, "impulse", None) is not None:  # the newest swept measurement's impulse response
+            out.add("fra_impulse")
+        if getattr(gw, "fra_gated", None) is not None:  # the newest gate a page applied to it
+            out.add("fra_gated")
         if gw.results is not None and "lockin" in gw.results.slots and gw.lockin.snapshot is not None:
             out.add("lockin")
         if self.lockin_history.n:
@@ -452,7 +456,7 @@ class FilesService:
             # a WAV older than the recording's sidecar belongs to an earlier recording of the same name: export again
             if not out.exists() or out.stat().st_mtime < side.stat().st_mtime:
                 await asyncio.get_running_loop().run_in_executor(None, X.export, str(side), None, "auto")
-            return web.FileResponse(out, headers=attachment(out.name))
+            return web.FileResponse(out, headers={**attachment(out.name), "Content-Type": "audio/wav"})
 
         async def h5(request):
             """A recording's stream as HDF5 (datafiles.export_hdf5), exported first if it has not been."""

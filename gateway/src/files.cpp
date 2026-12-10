@@ -721,6 +721,9 @@ std::vector<std::string> traces_available() {
         out.insert("out_spectrum");
     }
     if (!fra_text().empty()) out.insert("fra");
+    if (fra_impulse() != nullptr) out.insert("fra_impulse");  // the newest swept measurement's impulse response
+    if ((g_check.fra_gated != nullptr && !g_check.fra_gated->empty()) || !fra_gated_json().empty())
+        out.insert("fra_gated");  // the newest gate a page applied to it (as trace_fra_gated finds it)
     if (results_has("lockin") && lockin_snapshot() != nullptr) out.insert("lockin");
     if (g_lockin_history.n) out.insert("lockin_stream");
     if (impedance_has_result()) out.insert("impedance");

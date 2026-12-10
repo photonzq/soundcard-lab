@@ -357,13 +357,16 @@ static void check_stream() {
     }
     static const char* const kStates[] = {"closed", "open", "running", "device lost", "error"};
     const char* state = s.stream_state < 5 ? kStates[s.stream_state] : "?";
-    // The first packet of every session carries the driver's discontinuity flag in shared mode, so only
-    // discontinuities beyond one per session count as breaks.
+    // The first packet of every session carries the driver's discontinuity flag in shared mode, and a stream's
+    // first time stamps may not yet agree with its positions, so only discontinuities and time mismatches beyond one
+    // per session count as breaks (interfaces.md, Section 8.4).
     int64_t per_session = s.session > 1 ? static_cast<int64_t>(s.session) : 1;
     int64_t extra_disc = static_cast<int64_t>(s.discontinuities) - per_session;
     if (extra_disc < 0) extra_disc = 0;
-    uint64_t warn = s.gap_events + static_cast<uint64_t>(extra_disc) + s.repeated_packets + s.time_mismatches +
-                    s.refused_packets;
+    int64_t extra_tm = static_cast<int64_t>(s.time_mismatches) - per_session;
+    if (extra_tm < 0) extra_tm = 0;
+    uint64_t warn = s.gap_events + static_cast<uint64_t>(extra_disc) + s.repeated_packets +
+                    static_cast<uint64_t>(extra_tm) + s.refused_packets;
     if (std::strcmp(state, "running") != 0)
         gw_set_status(std::string("input stream ") + state, "warning");
     else if (warn)

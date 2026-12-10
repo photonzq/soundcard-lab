@@ -597,11 +597,13 @@ class Gateway:
             self.state_dirty = True
         state = L.STREAM_STATES.get(int(s["stream_state"]), "?")
         c = s
-        # The first packet of every session carries the driver's discontinuity flag in shared mode, so only
-        # discontinuities beyond one per session count as breaks.
-        extra_disc = max(0, int(c["discontinuities"]) - max(1, int(c["session"])))
-        warn = int(c["gap_events"]) + extra_disc + int(c["repeated_packets"]) + int(c["time_mismatches"]) + \
-            int(c["refused_packets"])
+        # The first packet of every session carries the driver's discontinuity flag in shared mode, and a stream's
+        # first time stamps may not yet agree with its positions, so only discontinuities and time mismatches beyond
+        # one per session count as breaks (interfaces.md, Section 8.4).
+        per_session = max(1, int(c["session"]))
+        extra_disc = max(0, int(c["discontinuities"]) - per_session)
+        extra_tm = max(0, int(c["time_mismatches"]) - per_session)
+        warn = int(c["gap_events"]) + extra_disc + int(c["repeated_packets"]) + extra_tm + int(c["refused_packets"])
         if state != "running":
             self._set_status(f"input stream {state}", "warning")
         elif warn:

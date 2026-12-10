@@ -22,6 +22,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -113,6 +115,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -267,6 +271,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -422,6 +428,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -639,6 +647,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -857,6 +867,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -1075,6 +1087,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -1355,6 +1369,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -1573,6 +1589,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -1791,6 +1809,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -2009,6 +2029,8 @@
     "level": "error",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -2227,6 +2249,8 @@
     "level": "error",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -2505,6 +2529,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -2848,6 +2874,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -3191,6 +3219,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -3534,6 +3564,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -3882,6 +3914,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -4226,6 +4260,8 @@
     "level": "ok",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -4570,6 +4606,8 @@
     "level": "error",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -4913,6 +4951,8 @@
     "level": "error",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",
@@ -5256,6 +5296,8 @@
     "level": "error",
     "available": [
      "fra",
+     "fra_gated",
+     "fra_impulse",
      "lockin",
      "lockin_stream",
      "measurements",

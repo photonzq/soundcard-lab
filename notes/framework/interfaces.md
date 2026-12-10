@@ -435,6 +435,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `meters` | `interval_s` (the update interval in s, 0.001 or more; 0 switches the meters off): code 80; or `action` `reset`: code 81. The gateway keeps the interval only when the engine accepts it and sends it again to an engine it finds later; the state's `meters_interval` is the interval in force and `meters_message` the reply to a refused interval or to a reset. Section 19 |
 | `counters` | `action` `reset` with `streams` (`input`, `output` or `both`): the streams' health counters back to zero, code 66 (Section 8.4); the gateway's reply goes into the state's `counters_message` |
 | `impedance` | the impedance page (Section 13.1), `action`: `settings` with any of `mode` (`series` or `shunt`), `u1`, `u2` (the inputs read as $U_1$ and $U_2$, from 0), `input_type` (`mic`, `line` or `instrument`), `outputs` (mask), `dbfs`, `low_hz`, `high_hz`, `points` (2 to 127), `settle_ms`, `dwell_ms`, `r` and `std` (the reference resistor and the load standard: `ohm`, `extra` (`none`, `c` or `l`), `c_pf`, `l_nh`), `skip` (`thru`, `open`, `short`, `load`: true to skip), `interp` (`linear` or `pchip`), `spot_hz`, `spot_tau`; `measure` with `role` (`thru`, `open`, `short`, `load` or `device`): a stepped sine, code 70; `cancel` (code 71); `clear` with `role`; `spot_start` (with the settings) and `spot_stop`; `set_save` with `name` and `comment`; `set_load` with `name` and `keep_thru`; `set_delete` with `name`; `set_import` with `data` (a set as exported) and `name` |
+| `fra` | the FRA page (Section 13), from a page that shows the `fra` view: `action` `start` with `method` (`stepped` or `impulse`), `low_hz`, `high_hz`, `dbfs` (the level, dBFS), `outputs` (a mask; absent: the setting of Section 8.5), `output`, `response` and `reference` (input channels from 0; the reference −1 uses the generator), `filtered` (true: measured on the filtered input, Section 20.4); for `stepped` also `points`, `settle_ms`, `dwell_ms` and `normalize`; for `impulse` also `sweep_s`, `tail_s`, `trigger_level`, `excitation` (the codes of Section 13), `order` and `repeats`; a start is refused while a sweep of the Sweeps page runs. `cancel`. `gate` with `run`, `start_ms`, `end_ms`, `taper_ms`, `at_peak` (true: the phase from the peak) and `revision` (returned with the answer) |
 
 **Gateway to page**: text messages (JSON) and binary messages for traces.
 
@@ -448,6 +449,11 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `meters` | when the engine has published a newer result, at most at the gateway's update rate, to pages that show the `meters` view; with an interval shorter than the gateway's update period, only the newest interval is sent | `first_index`, `end_index` (the interval's capture indices), `sample_rate`, `interval_s`, `channels` (per input channel, from the row of Section 19.2: `rms`, `mean`, `ac_rms`, `peak`, `max`, `min`, `pkpk` (FS), `crest`, `peak_hold`, `max_hold`, `min_hold` (FS), `leq_seconds`, `interval_s`, `levels` with `zf`, `zs`, `af`, `as`, `cf`, `cs`, `zeq`, `aeq`, `ceq`, `zfmax`, `afmax`, `cfmax` (dB re a full-scale sine; `null` for a mean square of zero), `valid`, `break`, `clipped`) |
 | `out_readout` | five times a second, to pages that show `out_scope` or `out_spectrum` | `channels` (per output channel: the waveform measurements of Section 18 over the newest `seconds` of output, `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`, with `peak`, the largest magnitude; and from the preview's spectrum `tone_hz` and `tone_dbfs`, the strongest line above 10 Hz as for `peaks` below), `seconds` (0.5 once that much output has been read), `triggered`, `segments` (FFT frames in the average), `missed_frames` (output frames the gateway's reader lost), `bin_hz`, `enbw_bins`. The preview's settings travel in `state`, field `preview`: the fields of the `preview` message, with `open` (true while the gateway reads the output ring for a page), `rate` and `bin_hz` while it is open |
 | `readout` | five times a second | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `noise_a_dbfs`, `snr_a_db`, `dynamic_range_db`, `dynamic_range_a_db`, `intermod` (None, or `method`, `f_low_hz`, `f_high_hz`, `level_low_dbfs`, `level_high_dbfs`, `imd_pct`, `imd_db`, `d2_pct`, `d3_pct`, `products` [`freq_hz`, `order`, `dbc`]), `band_hz`; Section 18) |
+| `fra_reply` | to the page that sent a `fra` `start` or `cancel` | `action`, `ok`, `message` (the engine's reply), `warning` (other signals on the driven outputs, Section 8.5), and after an accepted start `run` and `total` (the steps or stages), else null |
+| `fra_status` | when the measurement's status changes, to pages that show the `fra` view | `run`, `phase` (`idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; a run ends in one of the last three, which the engine keeps until the next start), `done`, `total`, `message` |
+| `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms`, `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized`, `filtered`, `rows` (the ten rows of Section 13, null where the engine has no value) |
+| `fra_impulse` | after a swept measurement, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `low_hz`, `high_hz`, `sweep_s` (the length played, Section 13), `tail_s`, `first_frame`, `end_frame`, `peak_frame`, `sample_rate`, `output`, `response`, `reference`, `excitation`; the samples come from `GET /fra/impulse/{run}` |
+| `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg` and `revision`; or `error` and `revision` |
 
 With the engine's results, the scope and spectrum messages carry the engine's values unchanged (Section 10: the
 pairs flag, `x0`, `dx`, the cross row with flag bit 1 of the page's header for flag bit 5 of the result), and a
@@ -607,6 +613,8 @@ Delete asks first in the page and removes the files from the disk; a recording t
 synthetic results and a stand-in recording: the CSVs against the signals, a snapshot's CSV and HDF5 files, the zips
 read back, the WAV, names that would leave the folder, Delete).
 
+WAV downloads, a recording's stream and an impulse response alike, are sent as `audio/wav`.
+
 ### 8.3 What every page shares
 
 Every page (`index.html`, `generator.html`, `lockin.html`, `fra.html`, `meters.html`, `files.html`) has the same header and loads
@@ -728,6 +736,8 @@ control for that. Table 8.4 lists them as built. A reset is applied by the threa
 count is lost to a race between that thread and the command: the processing thread for the spectrum, meters and
 lock-in, which also handles the commands, and for the streams' counters the capture thread at its next packet and the
 render thread at its next block (code 66 asks them through a request number that each thread acknowledges).
+
+The pages' status line says "running, with breaks in the input (see the counters)" while the input stream's counters show a break: gap events, repeated or refused packets, and discontinuities and time mismatches beyond one of each per stream session. The first packet of a session carries the driver's discontinuity flag in shared mode, and a stream's first time stamps may not yet agree with its positions, so one of each per session is not a break.
 
 *Table 8.4. The engine's accumulated statistics, their reset and the control on the pages.*
 
@@ -1361,7 +1371,7 @@ wave, DC, sweep) can be added by the render thread directly, as tones are.
 ## 13. Frequency-response measurements
 
 The stepped-sine page at `/fra` uses the engine's capture and render streams. The FRA job owns the selected output
-while it runs. Start requires an idle generator and matching nominal sample rates. Scope, spectrum, generator preview
+while it runs. Start requires matching nominal sample rates; other signals may play beside it (Section 8.5). Scope, spectrum, generator preview
 and lock-in views continue to receive data in their own sockets. The worker correlates a short captured noise burst
 against the render-ring stimulus to locate the measuring windows. It checks those windows for gaps and clipping
 and publishes a completed result from the command thread. Cancel ramps the stimulus down at the next render block
@@ -1382,9 +1392,10 @@ and keeps the preceding completed result.
 | 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. |
 | 73, impulse response | `args`: lower and upper frequency (Hz), peak level (dBFS), sweep length or external-trigger timeout (s), decay tail (s), signed trigger level (FS), excitation code, sequence order. `iargs`: number of periods, then the three channel selectors used by command 70. |
 
-The `fra` slot of kind 3 stores six float32 rows: frequency (Hz), gain (dB), wrapped phase (degrees), H2 gain,
-H2 phase and coherence. In two-channel mode the first gain and phase are H1. A missing value is NaN in the mapping
-and `null` in the JSON.
+The `fra` slot of kind 3 stores ten float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase (degrees),
+H2 gain, H2 phase, coherence, THD (dB) and the 2nd, 3rd and 4th harmonics (dBc). In two-channel mode the first gain
+and phase are H1; with one input, H2 and the coherence are missing. A missing value is NaN in the mapping and `null` in
+the JSON. A run's status ends in `complete`, `cancelled` or `failed`, and the engine keeps it until the next start.
 
 The coherence is the magnitude-squared coherence of the stepped sine with two inputs (`fra_stepped_pair` in
 `engine/src/fra.cpp`). At each test frequency $f$ the step's measuring window is cut into $M = 4$ equal segments; in
@@ -1425,7 +1436,10 @@ the strongest sample in the retained interval. One hundred milliseconds before t
 
 The `impulse` slot of kind 5 stores one float32 row in time order. `ImpulseResultInfo` at buffer byte 152 holds
 the ID, excitation and channel settings, signed first frame and signed peak frame. The gateway announces it with
-`fra_impulse`. `GET /fra/impulse/{run}` returns little-endian float32 samples, or a float32 WAV with a reference
+`fra_impulse`, whose `sweep_s` is the length played, not the one asked for: the synchronized sweep (excitation 0)
+takes $L = \max(1, \mathrm{round}(f_1 T / \ln(f_2/f_1)))/f_1$ for the length $T$ asked for and the band $f_1$ to $f_2$,
+so that $f_1 L$ is a whole number, and plays $\mathrm{round}(L \ln(f_2/f_1) f_s)$ frames
+(`gen_sweep_frames`, `engine/src/generator.cpp`). `GET /fra/impulse/{run}` returns little-endian float32 samples, or a float32 WAV with a reference
 cue when `wav=1` is given. A `fra` message with action `gate` takes the run ID, start, end and taper in milliseconds,
 the optional peak phase origin and a request revision. The gateway transforms that window off its event loop and
 returns `fra_gate` to the requesting socket. The other subscribers can choose their own gates without another
@@ -1649,7 +1663,8 @@ change. Check: `layout_check.py` with the new field, and the gateway's `state` c
 The recorder is `frontend/recorder/record.py`, a process of its own that the gateway, a script or a terminal starts.
 It is a client of the engine like the gateway (Section 4), registered under the name `recorder` followed by the
 recording's name, and it changes nothing in the engine. These are its interfaces; a change to any of them is made here
-first.
+first. A recording's name is 1 to 64 of the characters A to Z, a to z, 0 to 9, `.`, `_` and `-`; the Files page's
+listing also shows names of up to 80 such characters, so that files named by other means are listed.
 
 **Starting it.** The command line is
 
@@ -2420,7 +2435,10 @@ peak to peak and peak frequency of channel 1), and "Reset Leq and holds" sends c
 pages' common Snapshot button (`save.js`, Section 8.2), which keeps every result the gateway has, the meters
 included, and a Save CSV link to `/api/trace/meters.csv`, the newest interval as a table with a row per quantity
 and a column per input channel. With Harmonics ticked in the toolbar, a table under it shows each channel's
-harmonic readings of Section 26.6, and the CSV holds their rows.
+harmonic readings of Section 26.6, and the CSV holds their rows. The peak frequency and the frequency from crossings
+come from the gateway's readout (Section 18), whose band the main page's `measure` message sets (`f_lo`, `f_hi`): the
+Meters page has no band of its own, so a room's hum below a tone is its peak unless the main page's band starts above
+it.
 
 | Reading | Source | Units offered |
 |---|---|---|
@@ -3202,19 +3220,23 @@ loads of all slots go one after the other, each under a new load number. A load 
 `result_code` 3 waits for the next output stream or rate; one that met no output stream or a full queue (1, 4) is
 tried again at the next check, a quarter of a second later.
 
-**Rows** (Section 25.5). The gateway keeps the rows the user added, as it keeps its other generator settings. Two source slots are the inputs' rows: `source6` plays input 1 and `source7` input 2, each the pass-through of Section 23 (kind 11) from the start, from the filtered ring, at 0 dB, on the output of its number. A `source` message to them takes every setting but the kind and the input, which stay; Add never takes them, Remove and Convert are refused, and the offset measurement of Section 8 takes its free slot below them. **Page to
+**Rows** (Section 25.5). The gateway keeps the rows the user added, as it keeps its other generator settings. Two source slots are the inputs' rows: `source6` plays input 1 and `source7` input 2, each the pass-through of Section 23 (kind 11) from the start, from the filtered ring, at 0 dB, on the output of its number, set up but not playing (`on` false) until the user switches it on. A `source` message to them takes every setting but the kind and the input, which stay; Add never takes them, Remove and Convert are refused, and the offset measurement of Section 8 takes its free slot below them. **Page to
 gateway**: `{type: "generator_rows", action, slot, kind}` with `action` `add` (no `slot`), `remove` (the row's
 `slot`) or `convert` (the row's `slot` and the `kind` chosen: `sine` or a source kind of code 40). Add takes the
 first tone slot `tone1` to `tone3` that no row shows, as a sine, and otherwise the first such source slot with its
-kept settings; it is refused when every tone and source slot has a row. Remove stops the slot if it plays (code 21 or
+kept settings; it is refused when every tone and source slot has a row ("every tone and source slot has a row"). Remove stops the slot if it plays (code 21 or
 41), sends code 96 if it has a filter, and drops it from the rows added; the slot keeps its settings, and `tone0` and
-`fra` cannot be removed. Convert of a source slot to `sine`, or of a tone slot to a source kind, takes the first free
+`fra` cannot be removed ("the tone generator and the FRA excitation stay"), nor an input's row ("an input's row
+stays; its On box switches it off"); a slot that cannot be stopped or whose filter stays on keeps its row, and its
+message says "refused: it still plays, so the row stays" or "refused: its filter is still on, so the row stays".
+Convert of `tone0`, `fra` or an input's row is refused ("this row has no choice of kind"). Convert of a source slot to `sine`, or of a tone slot to a source kind, takes the first free
 slot of the other sort and, in one step: stops the old slot if it played; carries over the frequency, the level (a
 sine's peak in dBFS and a source's level in dBFS, as each defines it), the phase and the outputs (a tone has no ramp
 of its own to carry); gives a source its new kind, the kind's own sub-kind starting at its default when the kind
 changes; applies the old slot's blocks to the new slot and sends code 96 to the old one; starts the new slot if the old
 one played; and puts the new slot in the old one's place among the rows added. With no slot of that sort free it is
-refused, and the row's message (the tone's or the source's `message`) says why. **Gateway to page**: the answer
+refused, and the row's message (the tone's or the source's `message`) says why ("refused: no free tone slot (tones 2
+to 4); remove a row first", or the same with "source slot (sources 1 to 8)"). **Gateway to page**: the answer
 `{type: "generator_rows_reply", action, ok, slot, from, message}` to the asking page alone, `slot` being the row's
 slot after the action (the new one after a convert, the added one after an add), which the page then opens; and the
 state's field `generator` gains `rows`, the slots shown in their order (the inputs' slots, `tone0`, the rows added,
