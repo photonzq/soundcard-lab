@@ -4985,7 +4985,7 @@ and zeros of the blocks being edited, each with its block, and the page draws th
 setting and equal axes, or in the z-plane, the FIR's zeros left out or drawn apart. A pole outside the unit circle is
 already refused (the design is not stable), so the map serves to read the filter: where each block's roots lie, how
 close a notch's poles sit to its zeros, and how slowly a pole near the frequency axis settles. A map of a measured
-response, as Tonebench draws it, needs the fit and belongs to the FRA page; it is not part of this section.
+response, as Tonebench draws it, needs the fit and belongs to the FRA page; Section 34 plans it.
 
 As built in the generator's editor: `genfilter.roots` in the gateway gives the poles and zeros of each preview, and
 `frontend/web/polezero.js` draws them under the response plots, in the s-plane with a logarithmic radius from 0.1 Hz to
@@ -5320,6 +5320,208 @@ the stand-ins of `level_sweep_check.py` play the modelled device:
 Live, a cable from output to input gives the converters' own curves. A resistive divider into a diode pair, which
 compresses, gives a measured compression point to set against one read from a slow stepped sine.
 
+## 34. A map of poles and zeros for measured responses
+
+The map of Section 32.6 shows a designed filter's poles and zeros, which its sections give exactly. A measured
+response has no sections: the FRA gives the device's complex response $H_m$ at the frequencies $f_m$, and its poles
+and zeros must be found by fitting a model to those values. The map then tells what a Bode plot only hints at: the
+natural frequency and $Q$ of a resonance, a corner hidden under a slope, whether a device has more poles than its
+slope suggests, and how far a loop's poles sit from the frequency axis. Tonebench draws such a map on its
+frequency-response and stepped-sine screens [GF4]. The user asked for one on the FRA page. This section states what
+Tonebench does (Section 34.1), the model and its fit (Section 34.2), why a delay must be fitted with it (Section 34.3),
+what the data determine and what they do not (Section 34.4), where the fit could run and what the page would show
+(Section 34.5), and the decisions, which are the user's (Section 34.6); Section 34.7 lists the checks. Nothing of it is
+built. The figures and the numbers come from `scripts_archive/fig_measured_polezero.py`.
+
+### 34.1 Tonebench fits a rational model in s to the measured response
+
+Tonebench fits $H(s) = N(s)/D(s)$, a ratio of polynomials in the Laplace variable $s$, to the measured response by
+Levy's linear least squares [MP1] with Sanathanan–Koerner reweighting [MP2], with the frequency normalised by the
+geometric mean of the band, and draws the model's roots on the map of [GF4]. Its code chooses this over vector fitting
+[MP3] because the filters it measures are of order 2 to 8, where the reweighted linear problem is well conditioned once
+the frequency is normalised; and it notes that a pure delay, which no ratio of polynomials represents, comes back as
+spurious pairs of poles and zeros unless the delay is restored before the fit [GF5]. The method's papers were not read
+here; Sections 34.2 and 34.3 derive what the plan needs and check it on a synthetic response.
+
+### 34.2 The model and its fit
+
+The model is a ratio of polynomials in the normalised variable $s/\omega_0$ behind a delay $T$:
+
+$$
+H(s) = e^{-sT}\,\frac{N(s)}{D(s)}, \qquad
+N(s) = \sum_{k=0}^{n_b} b_k \left(\frac{s}{\omega_0}\right)^{k}, \qquad
+D(s) = 1 + \sum_{k=1}^{n_a} a_k \left(\frac{s}{\omega_0}\right)^{k}, \qquad
+\omega_0 = 2\pi\sqrt{f_\mathrm{min} f_\mathrm{max}}, \tag{107}
+$$
+
+with $n_b$ and $n_a$ the orders of the numerator and the denominator, the constant term of $D$ fixed at 1 so that the
+model is not scaled twice, and $f_\mathrm{min}$ and $f_\mathrm{max}$ the ends of the band fitted. Fitting
+$\sum_m w_m \lvert H_m - H(j\omega_m) \rvert^2$ directly is a nonlinear problem in the $a_k$. Levy's step multiplies each
+error by $D(j\omega_m)$, which makes it linear in all coefficients:
+
+$$
+\min_{b,\,a} \sum_m w_m \left\lvert N(j\omega_m) - H_m\, e^{j\omega_m T} D(j\omega_m) \right\rvert^2, \tag{108}
+$$
+
+a real least-squares problem in the $n_b + 1 + n_a$ coefficients once real and imaginary parts are stacked. Its error
+is the true error times $\lvert D \rvert$, which weights the band where $\lvert D \rvert$ is large, usually the top. The
+Sanathanan–Koerner iteration removes that weight: iteration $i$ solves Eq. (108) with
+
+$$
+w_m^{(i)} = \frac{w_m}{\left\lvert D^{(i-1)}(j\omega_m) \right\rvert^2}, \tag{109}
+$$
+
+$D^{(i-1)}$ being the previous iteration's denominator ($D^{(0)} = 1$, Levy's problem), so that once the coefficients
+settle the error minimised is $\sum_m w_m \lvert H_m e^{j\omega_m T} - N/D \rvert^2$, the true one. The script below runs 12
+iterations.
+
+The normalisation is what keeps the problem solvable. Without it the column of $s^k$ holds $(2\pi f_m)^k$, which over
+20 Hz to 20 kHz spans from about $10^{2k}$ to $(2\pi \times 20\,000)^k$; with it the columns span
+$(f_m/f_0)^k$, at most $(f_\mathrm{max}/f_0)^k = (1000)^{k/2}$ for a band of three decades, $f_0 = \omega_0/2\pi$. The
+condition number of the design matrix of Eq. (108) on the synthetic response below, measured by the script, is
+
+$$
+\kappa = 3.6 \times 10^{14}\ \text{unnormalised and}\ 5.8 \times 10^{3}\ \text{normalised for } n_b = n_a = 3; \qquad
+\kappa = 5.7 \times 10^{24}\ \text{and}\ 4.9 \times 10^{6}\ \text{for } n_b = n_a = 5. \tag{110}
+$$
+
+A condition number above $1/\epsilon \approx 4.5 \times 10^{15}$, $\epsilon$ being the 64-bit rounding, leaves no
+significant digit in the solution, so the unnormalised fit of order 5 is noise, while the normalised one keeps about
+nine digits.
+
+The weights $w_m$ can come from the measurement. For an FRA result with two inputs the coherence $\gamma_m^2$ of each
+point is known (`interfaces.md`, Section 13). With an output noise of power $N_m$ beside a signal of power $S_m$,
+$\gamma_m^2 = S_m/(S_m + N_m)$, so $(1 - \gamma_m^2)/\gamma_m^2 = N_m/S_m$; the variance of the estimated $H_m$ relative to
+$\lvert H_m \rvert^2$ is proportional to that noise-to-signal ratio, and the least-squares weight of each point is its
+inverse:
+
+$$
+w_m \propto \frac{\gamma_m^2}{\left(1 - \gamma_m^2\right) \lvert H_m \rvert^2}, \tag{111}
+$$
+
+the factor $1/\lvert H_m \rvert^2$ making the error relative, so that the response's deep parts count as much as its
+peaks. A single-input result has no coherence; there the weights are $1/\lvert H_m \rvert^2$ alone.
+
+### 34.3 A delay must be fitted with the model
+
+What reaches the FRA is the device behind the path's delays. With two inputs the reference and the response pass the
+same converters, whose delays cancel in $H_1 = G_{xy}/G_{xx}$; with one input the FRA removes the delay its pilot
+estimates (`interfaces.md`, Section 13). Either way a residual delay remains: the device's own, any error of the pilot's estimate, and
+a converter's delay that does not cancel. A delay $e^{-sT}$ is not a ratio of polynomials, and a fit that must take it
+as part of $N/D$ approximates it as an all-pass, poles on the left and zeros mirrored on the right; the first-order
+Padé form $e^{-sT} \approx (1 - sT/2)/(1 + sT/2)$ already puts a zero at $s = +2/T$, at
+$2/(2\pi \times 0.25\ \mathrm{ms}) = 1.27$ kHz for $T = 0.25$ ms. The fit therefore takes $T$ as a parameter: Eq. (108) is
+solved for each $T$ of a scan, and the $T$ kept is the one of least residual,
+
+$$
+T^{*} = \arg\min_{T} r(T), \qquad
+r(T) = \sqrt{\frac{1}{M} \sum_{m=1}^{M} \frac{\left\lvert H_m - e^{-j\omega_m T} N_T(j\omega_m)/D_T(j\omega_m) \right\rvert^2}{\lvert H_m \rvert^2}}, \tag{112}
+$$
+
+$N_T/D_T$ being the fit for that $T$ and $M$ the number of points; the script scans $T$ over ±1 ms in 81 steps and
+refines the best by golden section, about 160 fits in all.
+
+Figure 80 shows a synthetic FRA result: a first-order high-pass at 20 Hz times a resonance at 1 kHz with $Q = 5$, behind
+a residual delay of 0.25 ms (12 frames at 48 kHz), at 128 points from 20 Hz to 20 kHz (the FRA's largest stepped
+sine), with a complex noise of 1 % of $\lvert H \rvert$ at each point. Taking the delay as part of the device, a fit of
+order 3/3 misses the response above 2 kHz by up to 30 dB ($r = 7.7$), puts three zeros in the right half-plane
+(a real one at 4.6 kHz and a pair at 1.8 kHz), loses the high-pass's pole for one at −2.0 kHz, and finds the resonance at
+995 Hz with $Q = 5.3$. With the delay fitted and the device's own orders, 1/3, the fit finds $T = 0.2500$ ms,
+$r = 0.0100$ (the noise put in), the resonance at 999.7 Hz with $Q = 5.005$, and the high-pass's pole at 20.3 Hz with its
+zero at −0.23 Hz instead of 0 Hz.
+
+![Figure 80](figures/framework_mpz_fit.png)
+
+*Figure 80. A synthetic FRA result (grey points: a high-pass at 20 Hz times a resonance at 1 kHz with $Q = 5$, behind
+0.25 ms, with 1 % noise) fitted by a rational model in $s$. Dashed, the delay taken as part of the device (order 3/3):
+the response above 2 kHz is missed and zeros appear in the right half-plane. Solid, the delay fitted with the model
+(Eq. 112, order 1/3): the fit follows the points within the noise, and its roots, on the map in the s-plane with a
+logarithmic radius as in the filter editor (Section 32.6), lie on the device's poles (squares). Drawing:
+`scripts_archive/fig_measured_polezero.py`.*
+
+### 34.4 What the data determine
+
+**The orders.** A fit of higher orders than the device's spends its extra roots where the data do not constrain
+them. With the delay fitted, order 3/3 on the same data gives the right poles (999.8 Hz with $Q = 5.004$, 20.3 Hz) but
+two extra zeros at −170 kHz and +32 kHz, far beyond the band, and a delay of 0.2462 ms, the zero at +32 kHz taking most
+of the rest of the delay ($1/(2\pi \times 32\ \mathrm{kHz}) = 5\ \mu\mathrm{s}$ of lag); its residual, $r = 0.041$, is four times the
+noise. The orders are therefore a setting: chosen by the user, or found as the smallest whose residual reaches the
+noise, which the coherence of Eq. (111) estimates.
+
+**The band.** A root far outside $f_\mathrm{min}$ to $f_\mathrm{max}$ shapes the response inside it only through a
+constant slope, so its place is not determined; the map should show the band and mark the roots outside it. Near the
+band's lower edge the same holds in part: the high-pass's pole at 20 Hz and its zero at 0 Hz came out at 20.3 Hz and
+−0.23 Hz, because above 20 Hz $(s + 2\pi \times 0.23)/(s + 2\pi \times 20.3)$ differs from $s/(s + 2\pi \times 20)$ by
+less than the noise. A converter's roll-off above about $0.4 f_s$ belongs to the path and not to the device; the band
+should stop below it.
+
+**The right half-plane.** A stable device has its poles on the left, so a pole on the right is a fault of the fit (too
+high an order, an unfitted delay, a band that includes a converter's roll-off) and is flagged. A zero on the right may
+be real, a device that is not minimum-phase, or what is left of a delay, as in the dashed fit of Figure 80.
+
+### 34.5 Where the fit runs, and what the page shows
+
+Two places fit: the gateway (Figure 81) and the page (Figure 82). In the gateway, NumPy fits the FRA result as it arrives, or again when the page's
+settings change, and sends the model in a message of its own: the roots, the delay, the residual and the fitted curve.
+One fit then serves the page, the files and the exports, and the checks run it in Python. In the page, as Tonebench
+does, a script beside `fra_math.js` fits the response the page already has, with no message and no gateway code, but
+with a second implementation of the fit beside the Python one the checks need.
+
+Either way the FRA page would gain a Model box: the orders, the band, the delay (fitted, or fixed), the weights, and the
+readout of the residual and the delay; the fitted curve over the measured one on the Bode plot; and the map of
+`polezero.js`, shared with the filter editor (Section 32.6), in the s-plane with a logarithmic radius, the band drawn
+as an annulus and the roots outside it dimmed, with each root's natural frequency and $Q$ listed under it. The model
+would also be kept with the result in its files, as its coefficients and roots.
+
+![Figure 81](figures/framework_mpz_gateway.png)
+
+*Figure 81. Suggested: the gateway fits the FRA result with NumPy (Eqs. 107 to 112) and sends the model; the FRA page
+draws the fit on the Bode plot and the roots with the filter editor's map. Drawing:
+`scripts_archive/fig_measured_polezero.py`.*
+
+![Figure 82](figures/framework_mpz_page.png)
+
+*Figure 82. The alternative: the page's script fits the response it holds, as Tonebench does; no new message, but a
+second implementation of the fit. Drawing: `scripts_archive/fig_measured_polezero.py`.*
+
+### 34.6 Decisions left to the user
+
+Table 68 lists the decisions with their cases and consequences; none is made.
+
+*Table 68. The decisions of a map of poles and zeros for measured responses, with their cases.*
+
+| Decision | Cases | Consequence |
+|---|---|---|
+| Where the fit runs | In the gateway (Figure 81) | One fit for the page, the files and the checks; a message more |
+| | In the page (Figure 82) | No gateway code; two implementations |
+| Orders | Chosen by the user, each 0 to 8 | The user's model; extra roots where the data are silent when too high |
+| | Found: the smallest orders whose residual reaches the noise | Needs a noise estimate; the coherence gives it with two inputs |
+| | Found as a start, then the user's | |
+| Delay | Fitted with the model (Eq. 112) | Right roots with a residual delay; a scan of about 160 fits |
+| | Fixed by the user | One fit; right only if the delay is known |
+| | None | Spurious roots on the right with any residual delay (Figure 80) |
+| Weights | From the coherence and relative (Eq. 111) | Noisy points count less; needs two inputs |
+| | Relative only, $1/\lvert H_m \rvert^2$ | Every point alike |
+| Band | The whole result | A converter's roll-off may enter the fit |
+| | Chosen by the user, by default up to $0.4 f_s$ | The device's band alone |
+| The model's variable | $s$, as the device is analog | Roots in hertz and $Q$ directly |
+| | $z$ at the capture rate | Roots as a digital filter's; mapped by Eq. (99) for the map |
+| Roots outside the band | Dimmed on the map and listed apart | Undetermined roots seen as such |
+| | Not shown | A cleaner map; the model's own roots hidden |
+| Which results | Stepped sine (up to 128 points) and swept (the gated response resampled on a log grid) | Every method's result can be fitted |
+| | Stepped sine only | The fewest points, the fastest fit |
+| The model in the files | Coefficients, roots, delay and residual kept with the result | The model travels with the data |
+| | Not kept | Fitted again when a result is opened |
+
+### 34.7 The checks when it is built
+
+The fit against synthetic responses of known roots: the case of Figure 80 (the resonance within 0.1 % in frequency and
+$Q$, the delay within a frame, the residual at the noise), higher orders and a band that includes a converter's
+roll-off, each with the roots it gives printed beside the device's. Then a loopback through the generator's filter
+(Section 31): a peaking section at 1 kHz with $Q = 5$ and +12 dB on the FRA's slot, measured through a cable, whose
+poles and zeros are known from the section and Eq. (99) and should come back within the bilinear transform's warping
+at 1 kHz, about $(\pi f_0/f_s)^2 = 0.4$ %. Then a real device, a filter or an amplifier, against its own model.
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit
@@ -5510,3 +5712,15 @@ compresses, gives a measured compression point to set against one read from a sl
   radius setting, the half-planes), and `web/src/response/rationalFit.ts`, lines 4–24 (the fit: Levy's linear least
   squares with Sanathanan–Koerner reweighting, the frequency normalised by the band's geometric mean, a
   continuous-time model). The repository states no licence.
+- [GF5] breedj, Tonebench - Audio Equipment Analyzer, GitHub repository, commit
+  `299c2cc5bec9f83b17dea873c3d4487e9863b36f`, read on 10 December 2026: `web/src/response/rationalFit.ts`, lines 20–34
+  (a pure delay is not rational and comes back as spurious pole-zero pairs; the delay restored before the fit). The
+  repository states no licence.
+- [MP1] E. C. Levy, "Complex-curve fitting", IRE Transactions on Automatic Control AC-4(1), 37–43 (1959).
+  https://doi.org/10.1109/TAC.1959.6429401 (the paper's text was not read).
+- [MP2] C. K. Sanathanan, J. Koerner, "Transfer function synthesis as a ratio of two complex polynomials", IEEE
+  Transactions on Automatic Control 8(1), 56–58 (1963). https://doi.org/10.1109/TAC.1963.1105517 (the paper's text
+  was not read).
+- [MP3] B. Gustavsen, A. Semlyen, "Rational approximation of frequency domain responses by vector fitting", IEEE
+  Transactions on Power Delivery 14(3), 1052–1061 (1999). https://doi.org/10.1109/61.772353 (the paper's text was
+  not read).

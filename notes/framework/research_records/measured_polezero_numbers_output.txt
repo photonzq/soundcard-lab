@@ -1,0 +1,20 @@
+Normalising frequency: omega_0 = 2 pi sqrt(20 x 20000) = 2 pi x 632.46 Hz
+  order 3/3: condition of Levy's design matrix, s in rad/s: 3.6e+14; normalised: 5.75e+03
+    largest power of the unnormalised s: (2 pi 20000)^3 = 1.98e+15; of the normalised: (fmax / f0)^3 = 3.16e+04
+  order 5/5: condition of Levy's design matrix, s in rad/s: 5.71e+24; normalised: 4.9e+06
+    largest power of the unnormalised s: (2 pi 20000)^5 = 3.13e+25; of the normalised: (fmax / f0)^5 = 3.16e+07
+Fit of order 3/3, delay taken as part of the device: rms relative residual 7.6565
+  poles (Hz): -2012.51+0.00j; -93.53+990.14j; -93.53-990.14j
+  zeros (Hz): 4617.88+0.00j; 1844.80+962.55j; 1844.80-962.55j
+  poles right of the frequency axis: 0; zeros: 3
+Fit of order 3/3 with the delay fitted: T = 0.2462 ms (device 0.25 ms), rms relative residual 0.0411 (noise 0.01)
+  poles (Hz): -99.908+994.805j; -99.908-994.805j; -20.313+0.000j
+  zeros (Hz): -170478.455+0.000j; 31992.313+0.000j; -0.209+0.000j
+    pole f_n = 999.809 Hz, Q = 5.0036
+    pole f_n = 20.313 Hz (real)
+  device: high-pass pole at 20 Hz (real), resonance at 1000 Hz with Q 5; zero at 0 Hz
+Fit of order 1/3 with the delay fitted: T = 0.2500 ms, rms relative residual 0.0100
+  poles (Hz): -99.871+994.669j; -99.871-994.669j; -20.321+0.000j
+  zeros (Hz): -0.2258+0.0000j
+    pole f_n = 999.670 Hz, Q = 5.0048
+    pole f_n = 20.321 Hz (real)
