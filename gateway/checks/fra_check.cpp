@@ -1,0 +1,408 @@
+// Checks of the FRA part (src/fra_calc.cpp, src/fra.cpp) against the Python code it ports (frontend/scm_client/fra.py
+// and frontend/gateway.py), using reference values written by gateway/tools/fra_reference.py into checks/data/fra_calc.json.
+//
+// Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; exits 1 if any failed.
+// Does not start the engine.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "defaults.h"
+#include "fra.h"
+#include "fra_calc.h"
+#include "generator.h"
+#include "gw.h"
+#include "impedance.h"
+#include "input_filter.h"
+#include "modules.h"
+
+#ifndef GATEWAY_SOURCE_DIR
+#define GATEWAY_SOURCE_DIR "."
+#endif
+
+static const double kNaN = std::numeric_limits<double>::quiet_NaN();
+static int g_failed = 0, g_count = 0;
+
+static void report(bool ok, const std::string& name, const std::string& value, const std::string& reference,
+                   double err, double tol) {
+    ++g_count;
+    if (!ok) ++g_failed;
+    std::printf("%s %s: value %s, reference %s, error %.2e, tolerance %.0e\n", ok ? "ok  " : "FAIL", name.c_str(),
+                value.c_str(), reference.c_str(), err, tol);
+}
+
+static void check_num(const std::string& name, double v, double ref, double tol) {
+    bool ok = (std::isnan(v) && std::isnan(ref)) || (std::isfinite(v) && std::isfinite(ref) && std::abs(v - ref) <= tol);
+    double err = (std::isnan(v) && std::isnan(ref)) ? 0.0 : std::abs(v - ref);
+    char bv[48], br[48];
+    std::snprintf(bv, sizeof(bv), "%.9g", v);
+    std::snprintf(br, sizeof(br), "%.9g", ref);
+    report(ok, name, bv, br, err, tol);
+}
+
+static void check_str(const std::string& name, const std::string& v, const std::string& ref) {
+    bool ok = v == ref;
+    report(ok, name, v, ref, ok ? 0.0 : 1.0, 0.0);
+}
+
+static void check_bool(const std::string& name, bool v, bool ref) {
+    report(v == ref, name, v ? "true" : "false", ref ? "true" : "false", v == ref ? 0.0 : 1.0, 0.0);
+}
+
+static std::vector<unsigned char> b64_decode(const char* s) {
+    static const int8_t T[256] = {
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-1,-1,-1,
+        -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
+        -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+        -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    };
+    std::vector<unsigned char> out;
+    uint32_t acc = 0;
+    int bits = 0;
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p) {
+        int8_t v = T[*p];
+        if (v < 0) continue;
+        acc = (acc << 6) | static_cast<uint32_t>(v);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<unsigned char>((acc >> bits) & 0xFFu));
+        }
+    }
+    return out;
+}
+
+static std::vector<double> arr_num(yyjson_val* a) {
+    std::vector<double> out;
+    if (!a || !yyjson_is_arr(a)) return out;
+    yyjson_arr_iter it = yyjson_arr_iter_with(a);
+    yyjson_val* e;
+    while ((e = yyjson_arr_iter_next(&it)) != nullptr) {
+        out.push_back(yyjson_is_num(e) ? yyjson_get_num(e) : kNaN);
+    }
+    return out;
+}
+
+static std::vector<std::vector<double>> arr_2d(yyjson_val* a) {
+    std::vector<std::vector<double>> out;
+    if (!a || !yyjson_is_arr(a)) return out;
+    yyjson_arr_iter it = yyjson_arr_iter_with(a);
+    yyjson_val* r;
+    while ((r = yyjson_arr_iter_next(&it)) != nullptr) out.push_back(arr_num(r));
+    return out;
+}
+
+static void check_vec(const std::string& name, const std::vector<double>& v, const std::vector<double>& ref,
+                      double tol) {
+    if (v.size() != ref.size()) {
+        check_num(name + " length", static_cast<double>(v.size()), static_cast<double>(ref.size()), 0.0);
+        return;
+    }
+    double max_err = 0.0;
+    bool ok = true;
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (std::isnan(v[i]) && std::isnan(ref[i])) continue;
+        if (!std::isfinite(v[i]) || !std::isfinite(ref[i])) {
+            ok = false;
+            max_err = std::numeric_limits<double>::infinity();
+            break;
+        }
+        double e = std::abs(v[i] - ref[i]);
+        if (e > max_err) max_err = e;
+        if (e > tol) ok = false;
+    }
+    char b[48];
+    std::snprintf(b, sizeof(b), "%.3e", max_err);
+    report(ok, name, b, "0", max_err, tol);
+}
+
+static void check_gate_against(const std::string& label, const FraGateResult& g, yyjson_val* ref) {
+    check_bool(label + ": ok", g.ok, true);
+    check_num(label + ": start_ms", g.start_ms, yyjson_get_num(yyjson_obj_get(ref, "start_ms")), 1e-12);
+    check_num(label + ": end_ms", g.end_ms, yyjson_get_num(yyjson_obj_get(ref, "end_ms")), 1e-12);
+    check_num(label + ": taper_ms", g.taper_ms, yyjson_get_num(yyjson_obj_get(ref, "taper_ms")), 1e-12);
+    check_num(label + ": gate_resolution_hz", g.gate_resolution_hz,
+              yyjson_get_num(yyjson_obj_get(ref, "gate_resolution_hz")), 1e-12);
+    yyjson_val* rows = yyjson_obj_get(ref, "rows");
+    check_vec(label + ": freq_hz", g.freq_hz, arr_num(yyjson_arr_get(rows, 0)), 1e-9);
+    check_vec(label + ": mag_db", g.mag_db, arr_num(yyjson_arr_get(rows, 1)), 1e-9);
+    check_vec(label + ": phase_deg", g.phase_deg, arr_num(yyjson_arr_get(rows, 2)), 1e-7);
+    check_vec(label + ": unwrapped_phase_deg", g.unwrapped_phase_deg,
+              arr_num(yyjson_obj_get(ref, "unwrapped_phase_deg")), 1e-7);
+}
+
+// ---- stand-in hooks for service checks ---------------------------------------------------------------------------------
+
+struct SentCmd {
+    uint32_t code, target;
+    std::vector<double> args;
+    std::vector<int64_t> iargs;
+};
+static std::vector<SentCmd> g_cmds;
+static std::vector<std::pair<int, std::string>> g_sent;
+static bool g_fake_sweep_running = false;
+static double g_fake_status[4] = {0, 0, 0, 0};
+static std::string g_fake_reply = "ok";
+
+static void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& args,
+                     const std::vector<int64_t>& iargs, const char*, CmdResult* out) {
+    g_cmds.push_back({code, target, args, iargs});
+    std::memset(out, 0, sizeof(*out));
+    out->status = CS_DONE;
+    out->result_code = 0;
+    if (code == CMD_FRA_START || code == CMD_FRA_SWEEP_START) {
+        out->results[0] = 42.0;
+        out->results[1] = 20.0;
+        std::snprintf(out->reply, sizeof(out->reply), "started");
+    } else if (code == CMD_FRA_CANCEL) {
+        std::snprintf(out->reply, sizeof(out->reply), "cancelled");
+    } else if (code == CMD_FRA_STATUS) {
+        for (int i = 0; i < 4; ++i) out->results[i] = g_fake_status[i];
+        std::snprintf(out->reply, sizeof(out->reply), "%s", g_fake_reply.c_str());
+    } else {
+        std::snprintf(out->reply, sizeof(out->reply), "ok");
+    }
+}
+
+static void send_hook(int target, int, const std::string& text) { g_sent.push_back({target, text}); }
+static bool fake_sweep_running() { return g_fake_sweep_running; }
+
+static void handle_json(const std::string& text) {
+    Msg m = {};
+    if (!msg_parse(text.data(), text.size(), &m)) return;
+    m.page = 0;
+    gw_handle("fra", &m);
+    msg_free(&m);
+}
+
+int main() {
+    const std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/fra_calc.json";
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) {
+        std::printf("FAIL cannot open %s\n", path.c_str());
+        return 1;
+    }
+    std::ostringstream ss;
+    ss << ifs.rdbuf();
+    std::string raw = ss.str();
+    yyjson_doc* doc = yyjson_read(raw.data(), raw.size(), 0);
+    if (!doc) {
+        std::printf("FAIL invalid json in %s\n", path.c_str());
+        return 1;
+    }
+    yyjson_val* root = yyjson_doc_get_root(doc);
+
+    // ---- 1. Numerical checks against Python reference -----------------------------------------------------------------
+    yyjson_val* jimp = yyjson_obj_get(root, "impulse");
+    auto sb = b64_decode(yyjson_get_str(yyjson_obj_get(jimp, "samples_f32_b64")));
+    auto wb = b64_decode(yyjson_get_str(yyjson_obj_get(jimp, "wav_b64")));
+
+    FraImpulse imp = {};
+    imp.run = static_cast<uint64_t>(yyjson_get_int(yyjson_obj_get(jimp, "run")));
+    imp.level_dbfs = -12.0;
+    imp.low_hz = yyjson_get_num(yyjson_obj_get(jimp, "low_hz"));
+    imp.high_hz = yyjson_get_num(yyjson_obj_get(jimp, "high_hz"));
+    imp.sweep_s = 2.0;
+    imp.tail_s = 0.5;
+    imp.first_frame = yyjson_get_int(yyjson_obj_get(jimp, "first"));
+    imp.peak_frame = yyjson_get_int(yyjson_obj_get(jimp, "peak"));
+    imp.sample_rate = static_cast<int32_t>(yyjson_get_int(yyjson_obj_get(jimp, "rate")));
+    imp.output = 0;
+    imp.response = 0;
+    imp.reference = -1;
+    imp.excitation = 0;
+    imp.samples.resize(sb.size() / sizeof(float));
+    std::memcpy(imp.samples.data(), sb.data(), sb.size());
+    imp.end_frame = imp.first_frame + static_cast<int64_t>(imp.samples.size());
+
+    // Byte-for-byte WAV equality.
+    std::string wav = fra_impulse_wav(imp);
+    bool wav_eq = wav.size() == wb.size() && std::memcmp(wav.data(), wb.data(), wb.size()) == 0;
+    check_bool("impulse WAV matches Python byte for byte", wav_eq, true);
+
+    // Gate checks.
+    FraGateResult gr_ref = fra_impulse_gate(imp, -2.0, 20.0, 1.0, false);
+    check_gate_against("gate_ref", gr_ref, yyjson_obj_get(root, "gate_ref"));
+    check_gate_against("gate_peak", fra_impulse_gate(imp, -2.0, 20.0, 1.0, true), yyjson_obj_get(root, "gate_peak"));
+    check_gate_against("gate_late", fra_impulse_gate(imp, 2.0, 22.0, 0.5, false), yyjson_obj_get(root, "gate_late"));
+
+    // Gate validation errors.
+    yyjson_val* errs = yyjson_obj_get(root, "gate_errors");
+    yyjson_arr_iter eit = yyjson_arr_iter_with(errs);
+    yyjson_val* ee;
+    while ((ee = yyjson_arr_iter_next(&eit)) != nullptr) {
+        std::string ename = yyjson_get_str(yyjson_obj_get(ee, "name"));
+        yyjson_val* ea = yyjson_obj_get(ee, "args");
+        double a0 = yyjson_is_num(yyjson_arr_get(ea, 0)) ? yyjson_get_num(yyjson_arr_get(ea, 0)) : kNaN;
+        double a1 = yyjson_is_num(yyjson_arr_get(ea, 1)) ? yyjson_get_num(yyjson_arr_get(ea, 1)) : kNaN;
+        double a2 = yyjson_is_num(yyjson_arr_get(ea, 2)) ? yyjson_get_num(yyjson_arr_get(ea, 2)) : kNaN;
+        bool ap = yyjson_is_true(yyjson_obj_get(ee, "at_peak"));
+        FraGateResult bad = fra_impulse_gate(imp, a0, a1, a2, ap);
+        check_bool("gate error " + ename + ": !ok", bad.ok, false);
+        check_str("gate error " + ename + ": message", bad.error, yyjson_get_str(yyjson_obj_get(ee, "error")));
+    }
+
+    // _gate_divide against Butterworth 80 Hz HP.
+    {
+        FilterCfg cfg = filter_default_cfg();
+        cfg.highpass.on = true;
+        cfg.highpass.type = "butterworth";
+        cfg.highpass.order = 2;
+        cfg.highpass.corner_hz = 80.0;
+        cfg.lowpass.on = false;
+        auto des = std::make_shared<FilterDesign>(filter_design(cfg, static_cast<double>(imp.sample_rate)));
+        FilterRatio fr = {des, nullptr, static_cast<double>(imp.sample_rate)};
+        FraGateResult gd = gr_ref;
+        fra_gate_divide(&gd, fr);
+        check_bool("gate_divide: filter_corrected", gd.filter_corrected, true);
+        check_gate_against("gate_divide", gd, yyjson_obj_get(yyjson_obj_get(root, "gate_divide"), "result"));
+    }
+
+    // _thd_follows.
+    {
+        yyjson_val* jt = yyjson_obj_get(root, "thd_follows");
+        auto meas = arr_2d(yyjson_obj_get(jt, "measured"));
+        auto corr = arr_2d(yyjson_obj_get(jt, "corrected_in"));
+        auto ref_out = arr_2d(yyjson_obj_get(jt, "out"));
+        fra_thd_follows(meas, &corr);
+        check_vec("thd_follows: row 6 (THD)", corr[6], ref_out[6], 1e-12);
+    }
+
+    // _renormalize.
+    {
+        yyjson_val* jr = yyjson_obj_get(root, "renormalize");
+        auto in = arr_2d(yyjson_obj_get(jr, "in"));
+        auto ref_out = arr_2d(yyjson_obj_get(jr, "out"));
+        std::complex<double> h1k(yyjson_get_num(yyjson_obj_get(jr, "h1k_re")),
+                                 yyjson_get_num(yyjson_obj_get(jr, "h1k_im")));
+        fra_renormalize(&in, h1k);
+        for (int r : {1, 2, 3, 4}) check_vec("renormalize: row " + std::to_string(r), in[r], ref_out[r], 1e-12);
+    }
+
+    // smooth_fractional_octave.
+    {
+        yyjson_val* js = yyjson_obj_get(root, "smooth");
+        auto f = arr_num(yyjson_obj_get(js, "f"));
+        auto db = arr_num(yyjson_obj_get(js, "db"));
+        check_vec("smooth 1/3 oct", fra_smooth_fractional_octave(f, db, 3.0), arr_num(yyjson_obj_get(js, "s3")), 1e-12);
+        check_vec("smooth 1/12 oct", fra_smooth_fractional_octave(f, db, 12.0), arr_num(yyjson_obj_get(js, "s12")), 1e-12);
+    }
+
+    // ---- 2. Message handling, polling, HTTP body and hooks ------------------------------------------------------------
+    gw_init(30.0);
+    gw_lock();
+    gw_set_command_hook(cmd_hook);
+    fra_set_send_hook(send_hook);
+    fra_set_sweep_running_hook(fake_sweep_running);
+
+    // Start refused while a sweep runs.
+    g_fake_sweep_running = true;
+    g_cmds.clear();
+    g_sent.clear();
+    handle_json(R"({"type":"fra","action":"start","method":"stepped","low_hz":100,"high_hz":10000,"dbfs":-20,"settle_ms":70,"dwell_ms":240,"normalize":true,"points":20,"output":0,"response":0,"reference":-1})");
+    check_num("start refused while sweep runs: cmds sent", static_cast<double>(g_cmds.size()), 0.0, 0.0);
+    check_bool("start refused while sweep runs: ok false",
+               !g_sent.empty() && g_sent.back().second.find("\"ok\":false") != std::string::npos, true);
+    g_fake_sweep_running = false;
+
+    // Stepped start command packing (outputs mask 0b101 -> lowest 0, mask << 32 | 0).
+    g_cmds.clear();
+    g_sent.clear();
+    handle_json(R"({"type":"fra","action":"start","method":"stepped","low_hz":100,"high_hz":10000,"dbfs":-24,"settle_ms":70,"dwell_ms":240,"normalize":true,"points":20,"output":0,"outputs":5,"response":1,"reference":0})");
+    check_num("stepped start: 1 cmd", static_cast<double>(g_cmds.size()), 1.0, 0.0);
+    check_num("stepped start: CMD_FRA_START", static_cast<double>(g_cmds[0].code), static_cast<double>(CMD_FRA_START), 0.0);
+    check_num("stepped start: settle_s", g_cmds[0].args[3], 0.07, 1e-12);
+    check_num("stepped start: dwell_s", g_cmds[0].args[4], 0.24, 1e-12);
+    check_num("stepped start: normalize", g_cmds[0].args[5], 1.0, 0.0);
+    check_num("stepped start: iargs[0] points", static_cast<double>(g_cmds[0].iargs[0]), 20.0, 0.0);
+    check_num("stepped start: iargs[1] packed mask", static_cast<double>(g_cmds[0].iargs[1]),
+              static_cast<double>((5ull << 32) | 0ull), 0.0);
+    check_num("stepped start: shared fra_outputs updated", static_cast<double>(gen_fra_outputs_mask()), 5.0, 0.0);
+
+    // Swept start command packing (outputs mask 0b10 -> lowest 1).
+    g_cmds.clear();
+    g_sent.clear();
+    handle_json(R"({"type":"fra","action":"start","method":"impulse","low_hz":20,"high_hz":20000,"dbfs":-18,"sweep_s":2.0,"tail_s":1.0,"trigger_level":0.1,"excitation":4,"order":15,"repeats":3,"output":1,"outputs":2,"response":0,"reference":-1})");
+    check_num("swept start: CMD_FRA_SWEEP_START", static_cast<double>(g_cmds[0].code),
+              static_cast<double>(CMD_FRA_SWEEP_START), 0.0);
+    check_num("swept start: iargs[0] repeats", static_cast<double>(g_cmds[0].iargs[0]), 3.0, 0.0);
+    check_num("swept start: iargs[1] packed mask", static_cast<double>(g_cmds[0].iargs[1]),
+              static_cast<double>((2ull << 32) | 1ull), 0.0);
+    check_num("swept start: args[6] excitation", g_cmds[0].args[6], 4.0, 0.0);
+
+    // Cancel sends CMD_FRA_CANCEL.
+    g_cmds.clear();
+    g_sent.clear();
+    handle_json(R"({"type":"fra","action":"cancel"})");
+    check_num("cancel: CMD_FRA_CANCEL", static_cast<double>(g_cmds[0].code), static_cast<double>(CMD_FRA_CANCEL), 0.0);
+
+    // Poll FRA with synthetic stepped result and impulse result.
+    Result syn_fra = {};
+    syn_fra.number = 1;
+    syn_fra.h.channels = kFraRows;
+    syn_fra.h.points = 3;
+    syn_fra.h.sample_rate = 48000.0;
+    syn_fra.h.flags = 0;
+    FraResultInfo finfo = {7, -20.0, 0.07, 0.24, 12.5, 0, 0, -1, 1};
+    std::memcpy(syn_fra.raw_header + 152, &finfo, sizeof(finfo));
+    std::vector<float> fvals(kFraRows * 3, std::numeric_limits<float>::quiet_NaN());
+    fvals[0] = 100.f; fvals[1] = 1000.f; fvals[2] = 10000.f;
+    fvals[3] = -1.f;  fvals[4] = 0.f;    fvals[5] = -3.f;
+    fvals[6] = 5.f;   fvals[7] = 0.f;    fvals[8] = -45.f;
+    syn_fra.values.resize(fvals.size() * sizeof(float));
+    std::memcpy(syn_fra.values.data(), fvals.data(), syn_fra.values.size());
+
+    Result syn_imp = {};
+    syn_imp.number = 1;
+    syn_imp.h.channels = 1;
+    syn_imp.h.points = static_cast<uint32_t>(imp.samples.size());
+    syn_imp.h.sample_rate = 48000.0;
+    syn_imp.h.flags = 0;
+    ImpulseResultInfo iinfo = {7, -12.0, 20.0, 20000.0, 2.0, 0.5, imp.first_frame, imp.peak_frame, 0, 0, -1, 0};
+    std::memcpy(syn_imp.raw_header + 152, &iinfo, sizeof(iinfo));
+    syn_imp.values.resize(imp.samples.size() * sizeof(float));
+    std::memcpy(syn_imp.values.data(), imp.samples.data(), syn_imp.values.size());
+
+    g_fake_status[0] = 7.0; g_fake_status[1] = 3.0; g_fake_status[2] = 3.0; g_fake_status[3] = 3.0;
+    g_fake_reply = "Measurement complete.";
+    g_sent.clear();
+    fra_set_test_results(&syn_fra, &syn_imp);
+    fra_poll_once_for_check();
+    check_str("poll: fra_phase updated to complete", fra_phase(), "complete");
+    check_bool("poll: fra_result populated", !fra_result_json().empty(), true);
+    check_bool("poll: fra_impulse populated", fra_impulse() != nullptr && fra_impulse()->run == 7, true);
+    check_num("poll: sent 3 messages (result, impulse, status)", static_cast<double>(g_sent.size()), 3.0, 0.0);
+
+    // Gate message via fra_handle.
+    g_sent.clear();
+    handle_json(R"({"type":"fra","action":"gate","run":7,"revision":5,"start_ms":-2.0,"end_ms":20.0,"taper_ms":1.0,"at_peak":false})");
+    check_bool("gate handle: fra_gated_json populated", !fra_gated_json().empty(), true);
+    check_bool("gate handle: reply has revision 5",
+               !g_sent.empty() && g_sent.back().second.find("\"revision\":5") != std::string::npos, true);
+
+    // HTTP /fra/impulse/{run} raw & WAV.
+    std::string body, ctype, fname;
+    check_bool("http impulse wrong run -> 404", fra_impulse_http_body("999", false, &body, &ctype, &fname), false);
+    check_bool("http impulse raw -> 200", fra_impulse_http_body("7", false, &body, &ctype, &fname), true);
+    check_str("http impulse raw content-type", ctype, "application/octet-stream");
+    check_num("http impulse raw bytes", static_cast<double>(body.size()),
+              static_cast<double>(imp.samples.size() * sizeof(float)), 0.0);
+    check_bool("http impulse wav -> 200", fra_impulse_http_body("7", true, &body, &ctype, &fname), true);
+    check_str("http impulse wav content-type", ctype, "audio/wav");
+    check_str("http impulse wav filename", fname, "fra-run-7-impulse.wav");
+    check_bool("http impulse wav matches Python", body.size() == wb.size() && std::memcmp(body.data(), wb.data(), wb.size()) == 0, true);
+
+    gw_unlock();
+    yyjson_doc_free(doc);
+    std::printf("%d checks, %d failed\n", g_count, g_failed);
+    return g_failed ? 1 : 0;
+}

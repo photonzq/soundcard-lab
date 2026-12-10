@@ -1,0 +1,74 @@
+// Pure numerical and formatting functions of the FRA part (a port of frontend/scm_client/fra.py and the FRA helpers of
+// frontend/gateway.py: _thd_follows, _renormalize, _gate_divide, _fra_unfilter; interfaces.md, Sections 13 and 20.4).
+#pragma once
+
+#include <complex>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "engine_link.h"
+#include "input_filter.h"
+#include "json.h"
+
+// Saved impulse response from RES_IMPULSE (scm_client/fra.py, ImpulseResponse).
+struct FraImpulse {
+    uint64_t run;
+    double level_dbfs, low_hz, high_hz, sweep_s, tail_s;
+    int64_t first_frame, end_frame, peak_frame;
+    int32_t sample_rate;
+    uint32_t output, response;
+    int32_t reference;
+    uint32_t excitation;
+    bool filtered;        // RESF_FILTERED on the impulse result
+    bool has_unfilter;    // unfilter holds the input filter's H_response / H_reference as set during this run
+    FilterRatio unfilter;
+    std::vector<float> samples;
+};
+
+// Gated frequency response from a saved impulse (ImpulseResponse.gate, plus optional filter / calibration corrections).
+struct FraGateResult {
+    bool ok;
+    std::string error;
+    double start_ms, end_ms, taper_ms, gate_resolution_hz;
+    bool at_peak;
+    bool filter_corrected;
+    std::vector<double> freq_hz;
+    std::vector<double> mag_db;
+    std::vector<double> phase_deg;            // NaN where Python emits None
+    std::vector<double> unwrapped_phase_deg;  // NaN where Python emits None
+};
+
+// Unpack RES_IMPULSE (ImpulseResultInfo at byte 152 and float32 samples). Returns false if the header or length is bad.
+bool fra_impulse_from_result(const Result& r, FraImpulse* out);
+
+// Impulse metadata message (ImpulseResponse.message(): type "fra_impulse").
+yyjson_mut_val* fra_impulse_json(yyjson_mut_doc* d, const FraImpulse& imp);
+
+// Gated frequency response of a saved impulse (ImpulseResponse.gate). On invalid gate settings, returns ok = false with
+// the exact error message of fra.py.
+FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double end_ms, double taper_ms, bool at_peak);
+
+// Gated response JSON message (type "fra_gate"); copies revision if non-null.
+yyjson_mut_val* fra_gate_json(yyjson_mut_doc* d, const FraImpulse& imp, const FraGateResult& g,
+                              yyjson_val* revision);
+
+// 32-bit float IEEE WAV file with fmt, fact, cue (at -first_frame) and data chunks (ImpulseResponse.wav()).
+std::string fra_impulse_wav(const FraImpulse& imp);
+
+// Divide a gated impulse response by H(f) (gateway.py, _gate_divide; Section 20.4).
+void fra_gate_divide(FraGateResult* res, const FilterRatio& ratio);
+
+// Row 6 (THD, dB) updated after rows 7..9 (HD2..HD4, dBc) were corrected (gateway.py, _thd_follows).
+void fra_thd_follows(const std::vector<std::vector<double>>& measured, std::vector<std::vector<double>>* corrected);
+
+// Divide H1 and H2 rows (1,2 and 3,4) by a correction's value at 1 kHz (gateway.py, _renormalize).
+void fra_renormalize(std::vector<std::vector<double>>* rows, std::complex<double> h1k);
+
+// Divide a stepped-sine FRA result measured on the filtered input by the applied input filter's response
+// (gateway.py, _fra_unfilter; Section 20.4).
+void fra_unfilter(std::vector<std::vector<double>>* rows, int response, int ref, bool normalized);
+
+// Constant-Q fractional-octave power smoothing of a frequency response (scm_client/fra.py, smooth_fractional_octave).
+std::vector<double> fra_smooth_fractional_octave(const std::vector<double>& freqs, const std::vector<double>& mag_db,
+                                                 double bands_per_octave);

@@ -73,6 +73,7 @@ uint32_t gen_source_playing();
 void gen_set_source_playing(uint32_t bits);
 GenPass* gen_pass_data();
 uint32_t gen_fra_outputs_mask();
+void gen_set_fra_outputs_mask(uint32_t mask);
 
 // What other parts answer for the generator, each registered by its part (null: none): whether the Sweeps page's sweep
 // uses tone 0 or a source slot (scm_client sweeper.uses_tone0, uses_source; the sweeper part), the FRA's phase as last

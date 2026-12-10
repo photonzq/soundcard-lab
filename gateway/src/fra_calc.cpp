@@ -1,0 +1,483 @@
+// Pure numerical and formatting functions of the FRA part (a port of frontend/scm_client/fra.py and the FRA helpers of
+// frontend/gateway.py).
+#include "fra_calc.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstring>
+#include <limits>
+
+#include "fft.h"
+
+namespace {
+
+constexpr double kPi = 3.1415926535897932384626433832795;
+const double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+int64_t py_round(double x) { return static_cast<int64_t>(std::llrint(x)); }
+
+double wrap_deg(double deg) {
+    double r = std::fmod(deg + 180.0, 360.0);
+    if (r < 0.0) r += 360.0;
+    return r - 180.0;
+}
+
+uint32_t fra_next_pow2(uint64_t v) {
+    if (v <= 1) return 1;
+    uint64_t p = 1;
+    while (p < v) p <<= 1;
+    return static_cast<uint32_t>(p);
+}
+
+void append_u16_le(std::string* s, uint16_t v) {
+    char b[2] = {static_cast<char>(v & 0xFFu), static_cast<char>((v >> 8) & 0xFFu)};
+    s->append(b, 2);
+}
+
+void append_u32_le(std::string* s, uint32_t v) {
+    char b[4] = {
+        static_cast<char>(v & 0xFFu), static_cast<char>((v >> 8) & 0xFFu),
+        static_cast<char>((v >> 16) & 0xFFu), static_cast<char>((v >> 24) & 0xFFu),
+    };
+    s->append(b, 4);
+}
+
+void append_i32_le(std::string* s, int32_t v) { append_u32_le(s, static_cast<uint32_t>(v)); }
+
+}  // namespace
+
+bool fra_impulse_from_result(const Result& r, FraImpulse* out) {
+    if (out == nullptr || r.h.points == 0) return false;
+    if (r.values.size() < static_cast<size_t>(r.h.points) * sizeof(float)) return false;
+    ImpulseResultInfo info = {};
+    std::memcpy(&info, r.raw_header + 152, sizeof(info));
+    out->run = info.run_id;
+    out->level_dbfs = info.level_dbfs;
+    out->low_hz = info.low_hz;
+    out->high_hz = info.high_hz;
+    out->sweep_s = info.sweep_s;
+    out->tail_s = info.tail_s;
+    out->first_frame = info.first_frame;
+    out->peak_frame = info.peak_frame;
+    out->sample_rate = static_cast<int32_t>(r.h.sample_rate);
+    out->output = info.output_channel;
+    out->response = info.response_channel;
+    out->reference = info.reference_channel;
+    out->excitation = info.excitation;
+    out->filtered = (r.h.flags & RESF_FILTERED) != 0;
+    out->has_unfilter = false;
+    out->unfilter = FilterRatio{};
+    out->samples.resize(r.h.points);
+    std::memcpy(out->samples.data(), r.f32(), static_cast<size_t>(r.h.points) * sizeof(float));
+    out->end_frame = out->first_frame + static_cast<int64_t>(out->samples.size());
+    return true;
+}
+
+yyjson_mut_val* fra_impulse_json(yyjson_mut_doc* d, const FraImpulse& imp) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "fra_impulse");
+    jset_int(d, o, "run", static_cast<int64_t>(imp.run));
+    jset_num(d, o, "level_dbfs", imp.level_dbfs);
+    jset_num(d, o, "low_hz", imp.low_hz);
+    jset_num(d, o, "high_hz", imp.high_hz);
+    jset_num(d, o, "sweep_s", imp.sweep_s);
+    jset_num(d, o, "tail_s", imp.tail_s);
+    jset_int(d, o, "first_frame", imp.first_frame);
+    jset_int(d, o, "end_frame", imp.end_frame);
+    jset_int(d, o, "peak_frame", imp.peak_frame);
+    jset_int(d, o, "sample_rate", imp.sample_rate);
+    jset_int(d, o, "output", static_cast<int64_t>(imp.output));
+    jset_int(d, o, "response", static_cast<int64_t>(imp.response));
+    jset_int(d, o, "reference", static_cast<int64_t>(imp.reference));
+    jset_int(d, o, "excitation", static_cast<int64_t>(imp.excitation));
+    return o;
+}
+
+FraGateResult fra_impulse_gate(const FraImpulse& imp, double start_ms, double end_ms, double taper_ms, bool at_peak) {
+    FraGateResult res = {};
+    res.ok = false;
+    res.at_peak = at_peak;
+    res.filter_corrected = false;
+
+    const double scale = static_cast<double>(imp.sample_rate) / 1000.0;
+    if (!(std::isfinite(start_ms) && std::isfinite(end_ms) && std::isfinite(taper_ms))) {
+        res.error = "Enter finite gate times.";
+        return res;
+    }
+    if (!(static_cast<double>(imp.first_frame) / scale - 0.5 / scale <= start_ms && start_ms < end_ms &&
+          end_ms <= static_cast<double>(imp.end_frame) / scale + 0.5 / scale)) {
+        res.error = "Put the start and end of the gate inside the recorded impulse.";
+        return res;
+    }
+    const int64_t start = std::max(imp.first_frame, py_round(start_ms * scale));
+    const int64_t end = std::min(imp.end_frame, py_round(end_ms * scale));
+    const int64_t n = end - start;
+    if (n < 16 || !(0.0 <= taper_ms && taper_ms <= (static_cast<double>(n) / 2.0) / scale)) {
+        res.error = "The gate needs at least 16 samples and room for both tapers.";
+        return res;
+    }
+    const int64_t taper = std::min(py_round(taper_ms * scale), n / 2);
+
+    const uint32_t nfft = fra_next_pow2(static_cast<uint64_t>(std::max<int64_t>(2 * n, imp.sample_rate / 2)));
+    std::vector<double> x(nfft, 0.0);
+    const size_t off = static_cast<size_t>(start - imp.first_frame);
+    for (int64_t i = 0; i < n; ++i) x[static_cast<size_t>(i)] = static_cast<double>(imp.samples[off + static_cast<size_t>(i)]);
+    if (taper > 0) {
+        for (int64_t i = 0; i < taper; ++i) {
+            const double w = 0.5 - 0.5 * std::cos(kPi * (static_cast<double>(i) + 0.5) / static_cast<double>(taper));
+            x[static_cast<size_t>(i)] *= w;
+            x[static_cast<size_t>(n - 1 - i)] *= w;
+        }
+    }
+
+    FftRealD* plan = fft_reald_create(nfft);
+    if (plan == nullptr) {
+        res.error = "Out of memory for FFT.";
+        return res;
+    }
+    const size_t n_half = static_cast<size_t>(nfft / 2 + 1);
+    std::vector<double> spec(2 * n_half, 0.0);
+    std::vector<double> work(nfft, 0.0);
+    const int rc = fft_reald_forward(plan, x.data(), spec.data(), work.data());
+    fft_reald_destroy(plan);
+    if (rc != 0) {
+        res.error = "FFT failed.";
+        return res;
+    }
+
+    const double df = static_cast<double>(imp.sample_rate) / static_cast<double>(nfft);
+    const int64_t lo = std::max<int64_t>(0, static_cast<int64_t>(std::ceil(imp.low_hz / df)));
+    const int64_t hi = std::min<int64_t>(static_cast<int64_t>(n_half - 1),
+                                         static_cast<int64_t>(std::floor(imp.high_hz / df)));
+    if (hi < lo) {
+        res.error = "Frequency range contains no FFT bins.";
+        return res;
+    }
+
+    const size_t m = static_cast<size_t>(hi - lo + 1);
+    const int64_t centre = (start <= imp.peak_frame && imp.peak_frame < end) ? imp.peak_frame : (start + n / 2);
+    const double shift_frames = static_cast<double>(start - centre);
+    const double delay_frames = static_cast<double>(centre - (at_peak ? imp.peak_frame : 0));
+
+    std::vector<double> f(m), magnitude(m), delay_phase(m), phase(m), h_angle(m), unwrapped(m, kNaN);
+    double max_mag = 0.0;
+    for (size_t i = 0; i < m; ++i) {
+        const size_t bin = static_cast<size_t>(lo) + i;
+        const double fi = df * static_cast<double>(bin);
+        f[i] = fi;
+        const std::complex<double> raw(spec[2 * bin], spec[2 * bin + 1]);
+        const double a_shift = -2.0 * kPi * fi * shift_frames / static_cast<double>(imp.sample_rate);
+        const std::complex<double> h = raw * std::polar(1.0, a_shift);
+        const double mag = std::abs(h);
+        magnitude[i] = mag;
+        if (mag > max_mag) max_mag = mag;
+        h_angle[i] = std::arg(h);
+        const double dp = -360.0 * fi * delay_frames / static_cast<double>(imp.sample_rate);
+        delay_phase[i] = dp;
+        const std::complex<double> hd = h * std::polar(1.0, dp * (kPi / 180.0));
+        phase[i] = std::arg(hd) * (180.0 / kPi);
+    }
+
+    // Unwrap contiguous valid segments on the full FFT grid near the impulse, then add the reference delay analytically.
+    const double thresh = 32.0 * DBL_EPSILON * max_mag;
+    size_t i = 0;
+    while (i < m) {
+        if (!(magnitude[i] > thresh)) {
+            ++i;
+            continue;
+        }
+        const size_t seg_start = i;
+        while (i < m && magnitude[i] > thresh) ++i;
+        const size_t seg_end = i;
+        double acc = 0.0;
+        double prev_rad = h_angle[seg_start];
+        const double p0 = prev_rad * (180.0 / kPi) + delay_phase[seg_start];
+        const double branch = 360.0 * std::rint((p0 - phase[seg_start]) / 360.0);
+        unwrapped[seg_start] = p0 - branch;
+        for (size_t j = seg_start + 1; j < seg_end; ++j) {
+            const double cur = h_angle[j];
+            double dd = cur - prev_rad;
+            // Match numpy.unwrap: map delta into (-pi, pi] (modulo 2*pi, -pi mapped to +pi when dd > 0).
+            double ddmod = std::fmod(dd + kPi, 2.0 * kPi);
+            if (ddmod < 0.0) ddmod += 2.0 * kPi;
+            ddmod -= kPi;
+            if (ddmod == -kPi && dd > 0.0) ddmod = kPi;
+            const double corr = (std::abs(dd) < kPi) ? 0.0 : (ddmod - dd);
+            acc += corr;
+            prev_rad = cur;
+            const double pj = (cur + acc) * (180.0 / kPi) + delay_phase[j];
+            unwrapped[j] = pj - branch;
+        }
+    }
+    for (size_t j = 0; j < m; ++j) {
+        if (!std::isfinite(unwrapped[j])) phase[j] = kNaN;
+    }
+
+    // Sample onto unique rounded indices of np.geomspace(lo, hi, 1800) - lo.
+    std::vector<size_t> bins;
+    bins.reserve(1800);
+    if (lo == hi) {
+        bins.push_back(0);
+    } else {
+        const double log_lo = std::log10(static_cast<double>(lo));
+        const double log_hi = std::log10(static_cast<double>(hi));
+        int64_t last_b = -1;
+        for (int k = 0; k < 1800; ++k) {
+            double v;
+            if (k == 0) v = static_cast<double>(lo);
+            else if (k == 1799) v = static_cast<double>(hi);
+            else v = std::pow(10.0, log_lo + (log_hi - log_lo) * (static_cast<double>(k) / 1799.0));
+            int64_t b = py_round(v);
+            if (b < lo) b = lo;
+            if (b > hi) b = hi;
+            if (b != last_b) {
+                bins.push_back(static_cast<size_t>(b - lo));
+                last_b = b;
+            }
+        }
+    }
+
+    res.ok = true;
+    res.start_ms = static_cast<double>(start) / scale;
+    res.end_ms = static_cast<double>(end) / scale;
+    res.taper_ms = static_cast<double>(taper) / scale;
+    res.gate_resolution_hz = static_cast<double>(imp.sample_rate) / static_cast<double>(n);
+    res.freq_hz.resize(bins.size());
+    res.mag_db.resize(bins.size());
+    res.phase_deg.resize(bins.size());
+    res.unwrapped_phase_deg.resize(bins.size());
+    for (size_t k = 0; k < bins.size(); ++k) {
+        const size_t idx = bins[k];
+        res.freq_hz[k] = f[idx];
+        res.mag_db[k] = 20.0 * std::log10(std::max(magnitude[idx], 1e-15));
+        res.phase_deg[k] = phase[idx];
+        res.unwrapped_phase_deg[k] = unwrapped[idx];
+    }
+    return res;
+}
+
+yyjson_mut_val* fra_gate_json(yyjson_mut_doc* d, const FraImpulse& imp, const FraGateResult& g,
+                              yyjson_val* revision) {
+    yyjson_mut_val* o = fra_impulse_json(d, imp);
+    jset_str(d, o, "type", "fra_gate");
+    jset_str(d, o, "method", "impulse");
+    jset_num(d, o, "start_ms", g.start_ms);
+    jset_num(d, o, "end_ms", g.end_ms);
+    jset_num(d, o, "taper_ms", g.taper_ms);
+    jset_bool(d, o, "at_peak", g.at_peak);
+    jset_num(d, o, "gate_resolution_hz", g.gate_resolution_hz);
+    if (g.filter_corrected) jset_bool(d, o, "filter_corrected", true);
+
+    yyjson_mut_val* rows = yyjson_mut_arr(d);
+    auto push_row = [&](const std::vector<double>& v) {
+        yyjson_mut_val* a = yyjson_mut_arr(d);
+        for (double x : v) {
+            if (std::isfinite(x)) yyjson_mut_arr_append(a, yyjson_mut_real(d, x));
+            else yyjson_mut_arr_append(a, yyjson_mut_null(d));
+        }
+        return a;
+    };
+    yyjson_mut_arr_append(rows, push_row(g.freq_hz));
+    yyjson_mut_arr_append(rows, push_row(g.mag_db));
+    yyjson_mut_arr_append(rows, push_row(g.phase_deg));
+    jset_val(d, o, "rows", rows);
+    jset_val(d, o, "unwrapped_phase_deg", push_row(g.unwrapped_phase_deg));
+    if (revision != nullptr) jset_val(d, o, "revision", jcopy_imm(d, revision));
+    return o;
+}
+
+std::string fra_impulse_wav(const FraImpulse& imp) {
+    const uint32_t rate = static_cast<uint32_t>(imp.sample_rate);
+    const uint32_t n_samples = static_cast<uint32_t>(imp.samples.size());
+    const uint32_t data_bytes = n_samples * 4u;
+    const uint32_t zero = static_cast<uint32_t>(-imp.first_frame);
+
+    std::string chunks;
+    chunks.reserve(100);
+    // fmt chunk: 16 bytes, IEEE float (format 3), mono, 32-bit.
+    chunks.append("fmt ", 4);
+    append_u32_le(&chunks, 16);
+    append_u16_le(&chunks, 3);
+    append_u16_le(&chunks, 1);
+    append_u32_le(&chunks, rate);
+    append_u32_le(&chunks, 4u * rate);
+    append_u16_le(&chunks, 4);
+    append_u16_le(&chunks, 32);
+    // fact chunk: sample count.
+    chunks.append("fact", 4);
+    append_u32_le(&chunks, 4);
+    append_u32_le(&chunks, n_samples);
+    // cue chunk: the reference origin is stored as a cue at -first_frame.
+    chunks.append("cue ", 4);
+    append_u32_le(&chunks, 28);
+    append_u32_le(&chunks, 1);
+    append_u32_le(&chunks, 1);
+    append_u32_le(&chunks, zero);
+    chunks.append("data", 4);
+    append_u32_le(&chunks, 0);
+    append_u32_le(&chunks, 0);
+    append_u32_le(&chunks, zero);
+    // data header.
+    chunks.append("data", 4);
+    append_u32_le(&chunks, data_bytes);
+
+    std::string out;
+    out.reserve(12 + chunks.size() + data_bytes);
+    out.append("RIFF", 4);
+    append_u32_le(&out, static_cast<uint32_t>(4 + chunks.size() + data_bytes));
+    out.append("WAVE", 4);
+    out.append(chunks);
+    if (data_bytes > 0) out.append(reinterpret_cast<const char*>(imp.samples.data()), data_bytes);
+    return out;
+}
+
+void fra_gate_divide(FraGateResult* res, const FilterRatio& ratio) {
+    if (res == nullptr || !res->ok || res->freq_hz.empty()) return;
+    const size_t n = res->freq_hz.size();
+    std::vector<std::complex<double>> h(n);
+    filter_ratio_eval(ratio, res->freq_hz.data(), n, h.data());
+    for (size_t i = 0; i < n; ++i) {
+        const double db = 20.0 * std::log10(std::max(std::abs(h[i]), 1e-300));
+        const double deg = std::arg(h[i]) * (180.0 / kPi);
+        res->mag_db[i] -= db;
+        if (std::isfinite(res->phase_deg[i])) res->phase_deg[i] = wrap_deg(res->phase_deg[i] - deg);
+        if (std::isfinite(res->unwrapped_phase_deg[i])) res->unwrapped_phase_deg[i] -= deg;
+    }
+    res->filter_corrected = true;
+}
+
+void fra_thd_follows(const std::vector<std::vector<double>>& measured, std::vector<std::vector<double>>* corrected) {
+    if (corrected == nullptr || corrected->size() <= 9 || measured.size() <= 9) return;
+    auto& out = *corrected;
+    const size_t n = out[6].size();
+    for (size_t i = 0; i < n; ++i) {
+        const double thd = measured[6][i];
+        if (!std::isfinite(thd)) continue;
+        double p = std::pow(10.0, thd / 10.0);
+        bool changed = false;
+        for (int r : {7, 8, 9}) {
+            const double a = measured[r][i], b = out[r][i];
+            if (std::isfinite(a) && std::isfinite(b)) {
+                p = p - std::pow(10.0, a / 10.0) + std::pow(10.0, b / 10.0);
+                if (a != b) changed = true;
+            }
+        }
+        if (changed) out[6][i] = 10.0 * std::log10(std::max(p, 1e-20));
+    }
+}
+
+void fra_renormalize(std::vector<std::vector<double>>* rows, std::complex<double> h1k) {
+    if (rows == nullptr) return;
+    auto& out = *rows;
+    const double db = 20.0 * std::log10(std::max(std::abs(h1k), 1e-300));
+    const double deg = std::arg(h1k) * (180.0 / kPi);
+    const int pairs[2][2] = {{1, 2}, {3, 4}};
+    for (const auto& pr : pairs) {
+        if (static_cast<size_t>(pr[1]) >= out.size()) continue;
+        auto& g = out[pr[0]];
+        auto& p = out[pr[1]];
+        for (size_t i = 0; i < g.size(); ++i) {
+            if (std::isfinite(g[i])) g[i] -= db;
+            if (std::isfinite(p[i])) p[i] = wrap_deg(p[i] - deg);
+        }
+    }
+}
+
+void fra_unfilter(std::vector<std::vector<double>>* rows, int response, int ref, bool normalized) {
+    if (rows == nullptr || rows->size() < 5) return;
+    auto& out = *rows;
+    const size_t n = out[0].size();
+    if (n == 0) return;
+
+    std::vector<bool> ok(n);
+    std::vector<double> fv(n);
+    for (size_t i = 0; i < n; ++i) {
+        ok[i] = std::isfinite(out[0][i]) && out[0][i] > 0.0;
+        fv[i] = ok[i] ? out[0][i] : 1.0;
+    }
+
+    std::vector<std::complex<double>> hr(n), hq(n, {1.0, 0.0}), h(n);
+    filter_correction(response, fv.data(), n, hr.data());
+    if (ref >= 0) filter_correction(ref, fv.data(), n, hq.data());
+    for (size_t i = 0; i < n; ++i) h[i] = hr[i] / hq[i];
+
+    if (normalized) {
+        const FilterRatio ratio = filter_ratio(response, ref);
+        const double f1k = 1000.0;
+        std::complex<double> h1k(1.0, 0.0);
+        filter_ratio_eval(ratio, &f1k, 1, &h1k);
+        for (size_t i = 0; i < n; ++i) h[i] /= h1k;
+    }
+
+    const int pairs[2][2] = {{1, 2}, {3, 4}};
+    for (size_t i = 0; i < n; ++i) {
+        if (!ok[i]) continue;
+        const double db = 20.0 * std::log10(std::max(std::abs(h[i]), 1e-300));
+        const double deg = std::arg(h[i]) * (180.0 / kPi);
+        for (const auto& pr : pairs) {
+            if (std::isfinite(out[pr[0]][i])) out[pr[0]][i] -= db;
+            if (std::isfinite(out[pr[1]][i])) out[pr[1]][i] = wrap_deg(out[pr[1]][i] - deg);
+        }
+    }
+
+    const double fs = filter_applied_fs();
+    if (out.size() > 9 && fs > 0.0) {
+        std::vector<double> fk(n);
+        std::vector<std::complex<double>> hk(n);
+        const int hrows[3][2] = {{2, 7}, {3, 8}, {4, 9}};
+        for (const auto& hr_pair : hrows) {
+            const int k = hr_pair[0];
+            const int row = hr_pair[1];
+            for (size_t i = 0; i < n; ++i) fk[i] = std::min(static_cast<double>(k) * fv[i], 0.4999 * fs);
+            filter_correction(response, fk.data(), n, hk.data());
+            for (size_t i = 0; i < n; ++i) {
+                if (!ok[i] || !(static_cast<double>(k) * fv[i] < 0.5 * fs)) continue;
+                if (!std::isfinite(out[row][i])) continue;
+                const double corr = 20.0 * std::log10(std::max(std::abs(hr[i]), 1e-300)) -
+                                    20.0 * std::log10(std::max(std::abs(hk[i]), 1e-300));
+                out[row][i] += corr;
+            }
+        }
+    }
+}
+
+std::vector<double> fra_smooth_fractional_octave(const std::vector<double>& freqs, const std::vector<double>& mag_db,
+                                                 double bands_per_octave) {
+    std::vector<double> out = mag_db;
+    if (!(bands_per_octave > 0.0) || freqs.size() < 2 || freqs.size() != mag_db.size()) return out;
+
+    std::vector<size_t> idx;
+    idx.reserve(freqs.size());
+    for (size_t i = 0; i < freqs.size(); ++i) {
+        if (std::isfinite(freqs[i]) && freqs[i] > 0.0 && std::isfinite(mag_db[i])) idx.push_back(i);
+    }
+    const size_t n = idx.size();
+    if (n < 2) return out;
+
+    std::vector<double> u(n), p(n), du(n);
+    for (size_t i = 0; i < n; ++i) {
+        u[i] = std::log2(freqs[idx[i]]);
+        p[i] = std::pow(10.0, mag_db[idx[i]] / 10.0);
+    }
+    du[0] = std::max(u[1] - u[0], 1e-12);
+    du[n - 1] = std::max(u[n - 1] - u[n - 2], 1e-12);
+    for (size_t i = 1; i + 1 < n; ++i) du[i] = std::max(0.5 * (u[i + 1] - u[i - 1]), 1e-12);
+
+    const double half = 0.5 / bands_per_octave;
+    size_t lo = 0, hi = 0;
+    for (size_t i = 0; i < n; ++i) {
+        const double ui = u[i];
+        while (lo < n && u[lo] < ui - half) ++lo;
+        while (hi < n && u[hi] <= ui + half) ++hi;
+        double num = 0.0, den = 0.0;
+        for (size_t j = lo; j < hi; ++j) {
+            const double w = 0.5 * (1.0 + std::cos(kPi * (u[j] - ui) / half)) * du[j];
+            num += w * p[j];
+            den += w;
+        }
+        const double sm = den > 0.0 ? num / den : p[i];
+        out[idx[i]] = 10.0 * std::log10(std::max(sm, 1e-30));
+    }
+    return out;
+}

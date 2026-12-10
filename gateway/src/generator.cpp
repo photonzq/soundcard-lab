@@ -320,6 +320,7 @@ uint32_t gen_source_playing() { return static_cast<uint32_t>(g_source_playing); 
 void gen_set_source_playing(uint32_t bits) { g_source_playing = bits; }
 GenPass* gen_pass_data() { return &g_pass; }
 uint32_t gen_fra_outputs_mask() { return g_fra_outputs; }
+void gen_set_fra_outputs_mask(uint32_t mask) { g_fra_outputs = mask; }
 int gen_fra_outputs() { return static_cast<int>(g_fra_outputs); }
 bool gen_tone_on() { return g_tone.on; }
 

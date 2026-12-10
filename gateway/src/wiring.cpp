@@ -4,6 +4,7 @@
 // calibration, no sweep, the FRA idle).
 #include <string>
 
+#include "fra.h"
 #include "generator.h"
 #include "gw.h"
 #include "impedance.h"
@@ -29,4 +30,7 @@ static const char* delta_source() { return delta_measured() ? "set" : "none"; }
 void gw_wire_parts() {
     lockin_set_snapshot_hook(snapshot_to_impedance);
     gen_set_delta_source_hook(delta_source);
+    gen_set_fra_phase_hook(fra_phase);
+    static const ImpedanceHooks kImpHooks = {fra_phase, gen_fra_warning};
+    impedance_set_hooks(kImpHooks);
 }
