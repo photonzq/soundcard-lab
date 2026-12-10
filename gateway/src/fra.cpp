@@ -239,7 +239,11 @@ void spawn_poll_fra() {
 
 int r_impulse_data(mg_connection* c, void*) {
     const mg_request_info* ri = mg_get_request_info(c);
-    std::string uri = ri && ri->local_uri ? ri->local_uri : "";
+    if (ri == nullptr || std::strcmp(ri->request_method, "GET") != 0) {  // a GET route only, as aiohttp's add_get
+        http_send(c, 405, "text/plain", "405: Method Not Allowed", "Allow: GET\r\n");
+        return 405;
+    }
+    std::string uri = ri->local_uri ? ri->local_uri : "";
     const std::string prefix = "/fra/impulse/";
     if (uri.size() <= prefix.size() || uri.compare(0, prefix.size(), prefix) != 0) {
         http_not_found(c);
@@ -347,6 +351,10 @@ void fra_results_closed() {
     g_impulse = FraImpulse{};
     g_gated_json.clear();
     g_status_json.clear();
+    // Python keeps the last phase read (gateway.py, _close_results leaves fra_phase), so a run that was "measuring"
+    // when the engine went away keeps the FRA row playing and the sweeper and impedance blocked until a new engine
+    // is polled; here the phase goes back to idle with the results, and the pages hear of it.
+    if (g_phase != "idle") G->state_dirty = true;
     g_phase = "idle";
 }
 

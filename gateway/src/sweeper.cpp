@@ -871,7 +871,9 @@ bool measure_step(const SweepPlan& plan, SweepPoint* rec, StreamMap* raw, Stream
         return false;
     }
 
-    const uint32_t nch = stream_channels();
+    // the channel count of the ring the samples were read from, not of whatever stream the core holds now
+    const StreamMap* read_ring = filtered ? flt : raw;
+    const uint32_t nch = g_test_env ? stream_channels() : (read_ring ? read_ring->channels : 0);
     const std::vector<float>& clip_src = filtered ? xr : x;
     const size_t clip_frames = nch ? clip_src.size() / nch : 0;
     const size_t clip_start = filtered ? 0 : static_cast<size_t>(pre);
@@ -934,9 +936,15 @@ void run_sweep(SweepPlan plan) {
     g_live.message.clear();
     g_has_live = true;
 
+    // The sweep opens its own handles on the rings it reads, so that they stay valid while the lock is released
+    // (gw_cmd, gw_sleep) even if the core closes its input stream meanwhile; whether the input stream changed is told
+    // by its mapping name and generation, never by a pointer the core may have freed.
     StreamMap* raw = nullptr;
     StreamMap* flt = nullptr;
     StreamMap* own = nullptr;
+    StreamMap* own_flt = nullptr;
+    const std::string key0 = G->stream_key;
+    const uint32_t gen0 = G->stream_key_gen;
     std::string phase = "failed";
     std::string message;
     std::map<int64_t, std::string> stopped;
@@ -953,22 +961,24 @@ void run_sweep(SweepPlan plan) {
             std::string raw_name = sname;
             raw_name.replace(pos, 5, "-str-");
             raw = stream_open(raw_name.c_str());
+            flt = stream_open(sname.c_str());
+            own = raw;
+            own_flt = flt;
+            if (raw == nullptr || flt == nullptr) {
+                rings_ok = false;
+                message = "The sweep failed: could not open the raw input stream.";
+            }
+        } else if (s != nullptr) {
+            raw = stream_open(sname.c_str());
+            own = raw;
             if (raw == nullptr) {
                 rings_ok = false;
                 message = "The sweep failed: could not open the raw input stream.";
-            } else {
-                flt = s;
-                own = raw;
             }
-        } else {
-            raw = s;
-            flt = nullptr;
-            own = nullptr;
         }
     }
 
     const bool want_filtered = plan.input == "filtered";
-    StreamMap* active_ring = want_filtered ? flt : raw;
 
     if (rings_ok) {
         say("measuring", "Sweep started.", nullptr);
@@ -990,7 +1000,7 @@ void run_sweep(SweepPlan plan) {
                 break;
             }
             if (g_test_env == nullptr) {
-                if (G->stream == nullptr || (G->stream != active_ring && G->stream != flt)) {
+                if (G->stream == nullptr || G->stream_key != key0 || G->stream_key_gen != gen0) {
                     message = "The input stream changed during the sweep.";
                     broke = true;
                     break;
@@ -1004,7 +1014,7 @@ void run_sweep(SweepPlan plan) {
             const uint64_t first = ring_write_count(raw, flt, want_filtered) + static_cast<uint64_t>(settle_n);
             const uint64_t end = first + static_cast<uint64_t>(dwell_n);
             const double deadline = now_seconds() + 3.0 * static_cast<double>(settle_n + dwell_n) / fs + 2.0;
-            while (ring_write_count(raw, flt, want_filtered) < end && g_cancel_reason.empty() &&
+            while (g_cancel_reason.empty() && ring_write_count(raw, flt, want_filtered) < end &&
                    now_seconds() < deadline) {
                 sleep_seconds(0.02);
             }
@@ -1079,6 +1089,7 @@ void run_sweep(SweepPlan plan) {
     }
 
     if (own != nullptr) stream_close(own);
+    if (own_flt != nullptr) stream_close(own_flt);
     set_slot_message(is_tone0, "");
 
     g_live.phase = phase;

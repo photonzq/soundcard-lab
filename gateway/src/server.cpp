@@ -232,7 +232,9 @@ const char* mime_type(const std::string& path) {
 void http_send(mg_connection* conn, int status, const char* content_type, const std::string& body,
                const char* extra_headers) {
     const char* reason = status == 200 ? "OK" : status == 204 ? "No Content" : status == 404 ? "Not Found" :
-                         status == 400 ? "Bad Request" : status == 415 ? "Unsupported Media Type" :
+                         status == 400 ? "Bad Request" : status == 405 ? "Method Not Allowed" :
+                         status == 409 ? "Conflict" : status == 415 ? "Unsupported Media Type" :
+                         status == 500 ? "Internal Server Error" : status == 501 ? "Not Implemented" :
                          status == 503 ? "Service Unavailable" : "Error";
     mg_printf(conn, "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %llu\r\nConnection: close\r\n%s\r\n", status,
               reason, content_type, static_cast<unsigned long long>(body.size()), extra_headers ? extra_headers : "");
