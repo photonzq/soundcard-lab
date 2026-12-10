@@ -253,6 +253,7 @@ static void close_results() {
     G->results_name.clear();
     main_results_closed();
     fra_results_closed();
+    filter_results_closed();
     sweep_stop("engine");
 }
 

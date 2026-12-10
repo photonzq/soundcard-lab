@@ -352,6 +352,7 @@ class Gateway:
         self.filt_message = ""
         self.filt_views = {}  # per page (None: every page), the preview request waiting while one is computed
         self.filt_applied_plots = (None, None)  # (key, plots) of the applied design last analysed
+        self.filt_serial = 0  # the serial number of the last design stored, the plots' cache key (not id(), reused)
         self.filt_load = 0
         self.filt_seen = 0
         self.filt_slot = {}
@@ -476,6 +477,10 @@ class Gateway:
         self.impulse = None
         self.fra_gated = None  # the newest gated response a page asked for (snapshots, Files page)
         self.cached.pop("fra", None)
+        self.filt_seen = 0  # a new mapping counts its results from 0
+        if self.fra_phase != "idle":  # no FRA runs without the engine: the pages' headers stop showing one
+            self.fra_phase = "idle"
+            self.state_dirty = True
         self.sweeps.stop("engine")
 
     def _close_monitor(self):
@@ -1136,6 +1141,8 @@ class Gateway:
                                                                                  len(d["par"])))
         if not self._ok(r):
             return f"refused: {r['reply']}"
+        self.filt_serial += 1
+        d["serial"] = self.filt_serial
         for c in chans:
             self.filt_applied[c] = d["cfg"]
             self.filt_design[c] = d
@@ -1158,7 +1165,7 @@ class Gateway:
         rows = serial + eq + par
         if len(rows) > IF.MAX_SECTIONS:
             return f"input {c + 1}: the filter and the equaliser need more than {IF.MAX_SECTIONS} sections"
-        if not rows:
+        if not rows and (d is None or not d["sigma"]):  # a Gaussian FIR alone has no sections but is a filter
             r = await self._cmd(L.CMD_FILTER_OFF, iargs=(0, 0, 1 << c, 0))
             self.filt_applied.pop(c, None)
             self.filt_design.pop(c, None)
@@ -1173,6 +1180,8 @@ class Gateway:
         if not self._ok(r):
             return f"refused: {r['reply']}"
         if d is not None:
+            self.filt_serial += 1
+            d["serial"] = self.filt_serial
             self.filt_applied[c] = d["cfg"]
             self.filt_design[c] = d  # the high-pass and low-pass alone: the FRA's correction leaves the equaliser in
         else:
@@ -1247,7 +1256,7 @@ class Gateway:
             out = {"type": "filter_view", "fs": fs, "channel": ch, "applied": None, "preview": None}
             d = self.filt_design.get(ch)
             if d is not None and abs(self.filt_fs - fs) < 0.5:
-                key = (id(d), fs, want_time)  # the applied design changes only on an apply: analyse it once
+                key = (d["serial"], fs, want_time)  # the applied design changes only on an apply: analyse it once
                 if self.filt_applied_plots[0] != key:
                     self.filt_applied_plots = (key, IF.analysis(d, fs, time_responses=want_time))
                 out["applied"] = {"cfg": d["cfg"], "summary": d["summary"], "plots": self.filt_applied_plots[1]}
@@ -2660,13 +2669,13 @@ class Gateway:
         fs = 0.0
         if self.stream is not None:
             fs = float(self.stream.rate)
-        elif self.state is not None:
-            ins = self.state.streams[0]
-            outs = self.state.streams[1]
-            if ins.active and ins.sample_rate:
-                fs = float(ins.sample_rate)
-            elif outs.active and outs.sample_rate:
-                fs = float(outs.sample_rate)
+        elif self.state is not None:  # no input attached yet: the engine's input stream, else its output stream
+            _, ins = self._input_slot()
+            _, outs = self._output_slot()
+            if ins is not None and int(ins["sample_rate"]):
+                fs = float(ins["sample_rate"])
+            elif outs is not None and int(outs["sample_rate"]):
+                fs = float(outs["sample_rate"])
         if t["lock_fft_bin"] and fs > 0:
             t["freq_hz"], t["fft_bin"] = snap_to_fft_bin(t["requested_freq_hz"], fs, self.spec_cfg["nfft"])
         else:

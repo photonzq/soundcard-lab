@@ -3180,7 +3180,9 @@ plan Section 27.3); `fir_zeros`, the FIR's $L - 1$ zeros, counted and not listed
 its `block`, `kind`, `poles` and `zeros` as lists of `{f, q, real, n}` for the roots with $\mathrm{Im}\,z \ge 0$: the
 natural frequency $f = \lvert s \rvert/2\pi$ of $s = f_s \ln z$ (plan, Eq. 99), $Q = \lvert s \rvert/(-2\,\mathrm{Re}\,s)$
 for a complex root left of the frequency axis (otherwise null), whether $s$ is real, and how many equal roots there
-are. Apply loads it
+are. Within a block, roots at $z = 0$ cancel in pairs, a zero there against a pole there (an odd order leaves one in
+each of two sections), and a root still at the origin is listed in `poles` or `zeros` but has no natural frequency,
+since $\ln 0$ has no image in the $s$-plane. Apply loads it
 into the engine; off removes it. **Gateway to page**: the state's field `generator.filters`, per slot with a filter:
 `blocks`, `summary`, `sections`, `taps`, `delay_ms`, `streaming_ok` (false when $L > 1023$), and `message`. After a new
 engine, output stream or sample rate the gateway designs and loads every slot's filter again.
