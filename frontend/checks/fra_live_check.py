@@ -27,7 +27,7 @@ reference or bound, the error and the tolerance.
 
     python frontend/checks/fra_live_check.py [--port 8781] [--dbfs -16]
 
-The gateway is the Python one, or the compiled one when SCM_GATEWAY_BIN names its executable (gateway_cmd.py)."""
+The gateway is the one gateway_cmd.py finds (SCM_GATEWAY_BIN, or the preset build)."""
 import argparse
 import asyncio
 import json

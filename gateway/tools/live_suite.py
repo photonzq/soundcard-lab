@@ -1,5 +1,5 @@
-"""Runs the live checks of frontend/checks one after the other against one gateway, the Python one or the compiled one
-(SCM_GATEWAY_BIN, gateway_cmd.py), each with its own engine, and prints one summary line per check (its last line, or
+"""Runs the live checks of frontend/checks one after the other against the gateway (the preset build, or
+SCM_GATEWAY_BIN; gateway_cmd.py), each with its own engine, and prints one summary line per check (its last line, or
 why it stopped) and the lines of failed checks. The engine is SCM_ENGINE_BIN. The checks play quiet tones on the
 default output and record the default input; nothing else may use the engine meanwhile.
 
@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CHECKS = ["end_to_end_check.py", "counters_reset_check.py", "tone_bin_lock_check.py", "delta_end_to_end_check.py",
           "lockin_end_to_end_check.py", "feedback_end_to_end_check.py", "input_filter_end_to_end_check.py",
           "input_processing_check.py", "calibration_end_to_end_check.py", "sweeper_live_check.py",
-          "page_render_check.py", "lockin_page_render_check.py", "persistence_render_check.py"]
+          "page_render_check.py", "lockin_page_render_check.py", "persistence_render_check.py", "fra_live_check.py",
+          "files_live_check.py", "meters_live_check.py", "generator_live_check.py", "all_pages_render_check.py"]
 
 
 def engine_running():
@@ -25,7 +26,7 @@ def engine_running():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--gateway-bin", default="", help="the compiled gateway; without it, gateway.py")
+    ap.add_argument("--gateway-bin", default="", help="the gateway.exe to run (default: gateway_cmd.py's)")
     ap.add_argument("--only", nargs="*", default=None, help="check file names to run (default: all)")
     ap.add_argument("--log", default="", help="also write the summary to this file")
     ap.add_argument("--timeout", type=float, default=420.0)
@@ -35,9 +36,7 @@ def main():
     env = dict(os.environ)
     if a.gateway_bin:
         env["SCM_GATEWAY_BIN"] = a.gateway_bin
-    else:
-        env.pop("SCM_GATEWAY_BIN", None)
-    which = "compiled gateway" if a.gateway_bin else "gateway.py"
+    which = a.gateway_bin or env.get("SCM_GATEWAY_BIN") or "the preset build of gateway.exe"
     lines = [f"live suite against {which}"]
     for name in (a.only or CHECKS):
         if engine_running():

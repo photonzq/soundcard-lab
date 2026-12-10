@@ -1,7 +1,8 @@
-# First front end: scope, spectrum, spectrogram, measurements and signal generator
+# The pages and the checks: scope, spectrum, spectrogram, measurements and signal generator
 
 A web page that shows the engine's input as a triggered scope, an averaged spectrum and a spectrogram with basic
-measurements of both, and sets a tone and the generator's other signals on the output, served by a Python gateway. The
+measurements of both, and sets a tone and the generator's other signals on the output, served by the gateway
+(`gateway/`, a compiled program; `gateway/PORTING.md`). The
 engine computes the scope and the spectrum itself and publishes them in shared memory; the gateway sets them with
 commands, forwards them, and computes the spectrogram and the measurements. A second page, the generator page, shows
 the generator as a block diagram, with the routing of the tone and the sources to the outputs, beside a preview of
@@ -15,43 +16,56 @@ the pages are specified in `notes/framework/interfaces.md`; the design is in `no
 |---|---|---|
 | Engine | `engine/apps/engine_main.cpp`, built as `engine.exe` | Opens one input and one output stream, writes the input into its stream mapping, runs the live oscilloscope and spectrum and publishes them in the results mapping, plays the generator's tones and sources, and takes commands from the command ring in shared memory |
 | Helper library | `engine/src/shm_access.cpp`, built as `shm_access.dll` | Atomic loads, stores, fetch-and-add and compare-and-swap for the counters in shared memory; whether a client could do without it is examined in `notes/framework/interfaces.md`, Section 7.1 |
-| Client package | `frontend/scm_client/` | `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the reader of the stream mapping, Eq. 7 of the plan, and a copy of a range of frames), `results` (the reader of the engine's results mapping), `sweeper` (the sweeps of level and frequency of the Sweeps page, interfaces.md Section 26.3), `input_filter` (the input filter's designs with SciPy, its limits, presets and the response, impulse and step the Filters page plots), `genfilter` (the filter on each generator source: its blocks, their design as sections and a linear-phase FIR, its limits and the response the editor plots), `processing` (the reference scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the generator page's preview of the output ring), `accent` (the Windows accent colour), `calibration` (the conversions, the CSV readers and the IIR equaliser), `calibrationweb` (the gateway's calibration: files, procedures, the equalisers, the lock-in's factors), `calexport` (physical units in the exports) |
-| Gateway | `frontend/gateway.py` | Serves the page, sets the engine's scope and spectrum with commands and sends the page their results over a WebSocket, computes the spectrogram rows and the measurements, and turns the tone and source settings into commands; with an engine that publishes no results it computes the scope and the spectrum with the reference code |
+| Check library | `frontend/scm_client/` | The Python code the checks use: `layout` (the shared structures as NumPy types), `atomics`, `shm`, `engine` (finding the engine, state, events, client registration, commands), `reader` (the stream mapping's reader, Eq. 7 of the plan), `results` (the results mapping's reader), and the reference computations the checks judge results by: `processing` (scope, spectrum and spectrogram rows), `measure` (the measurements), `monitor` (the output preview), `input_filter` and `genfilter` (the filters' designs with SciPy), `calibration` (conversions and the equaliser), `delta`, `meters`, `fra`, `impedance` and `accent` |
+| Gateway | `gateway/`, built as `gateway.exe` and `recorder.exe` | Serves the pages, sets the engine's processing with commands and sends the pages their results over a WebSocket, computes the spectrogram rows and the measurements, runs the measurements of every page, and starts the recorder; `gateway/PORTING.md` describes its parts and its checks |
 | Pages | `frontend/web/` | `index.html`, `style.css` (every colour with its source), `colormaps.js` (the spectrogram's colour maps), `app.js` (drawing and controls), `plot.js` (the plot area and axes both pages use), the generator page `generator.html` with `generator.js`, the Meters page `meters.html` with `meters.js`, the Sweeps page `sweeps.html` with `sweeps.js` (interfaces.md, Section 26.4), the Filters page `filters.html` with `filters.js` (the input filter, `notes/framework/interfaces.md`, Section 20), `genfilter.js` (the filter editor of a generator slot, shared by the generator page and the FRA page, Section 25), the Calibration page `calibration.html` with `calibration.js`, and `units.js` (every page's choice of units, Section 22.6) |
 | Tools | `frontend/tools/` | `make_colormaps.py`, which writes `colormaps.js` from matplotlib's colour-map tables; `make_impedance_equations.js`, which writes `impedance_equations.js`, the impedance page's equations as MathML, with KaTeX (`node frontend\tools\make_impedance_equations.js <path to katex.min.js>`) |
-| Checks | `frontend/checks/` | `layout_check.py`, `processing_checks.py`, `page_logic_check.js`, `page_render_check.py`, `engine_results_check.py`, `end_to_end_check.py`, `input_processing_check.py`, `generator_page_check.js`, `generator_render_check.py`, `gateway_send_check.py`, `recordings_check.py`, `record_page_check.js`, `files_check.py`, `header_check.js`, `pages_header_check.py`, `sweeper_check.py`, `sweep_standin.py`, `sweeps_page_check.js`, `meters_harmonics_check.py`, `fra_outputs_check.py`, `fra_parallel_check.py`, `phase_coherence_check.py`, `meters_page_check.js`, `meters_page_render_check.py`, `fra_math_check.js`, `lockin_history_check.js`, `feedback_end_to_end_check.py`, `counters_reset_check.py`, `gateway_actions_check.py`, `impedance_check.py`, `impedance_service_check.py`, `impedance_page_render_check.py`, `input_filter_design_check.py`, `input_filter_end_to_end_check.py`, `calibration_check.py`, `calibration_gateway_check.py`, `calibration_export_check.py`, `calibration_page_check.js`, `lockin_units_check.js`, `volume_live_check.py`, `calibration_end_to_end_check.py`, `persistence_render_check.py`, `passthrough_gateway_check.py`, `passthrough_render_check.py`, `passthrough_live_check.py`, `genfilter_check.py`, `genfilter_page_check.js`, `genfilter_live_check.py` |
+| Checks | `frontend/checks/` | The checks of the pages (`*.js`, in Node with stand-ins), the reference checks of the check library, and the live checks that start the engine and the gateway (below); the gateway's own check programs are in `gateway/checks` |
 
-## Running it
+## Building and starting
 
-The engine's targets `engine` and `shm_access` are built with the engine's presets (see
-`engine/README.md`), for example from a "Developer PowerShell for VS" window in the `engine` folder:
+The engine and the gateway are built with their presets, from a "Developer PowerShell for VS" window (the engine's
+targets `engine` and `shm_access`, `engine/README.md`; the gateway's `gateway` and `recorder`, `gateway/PORTING.md`):
 
 ```powershell
+Push-Location engine
 cmake --preset msvc-release
-```
-
-```powershell
+cmake --build --preset msvc-release --target engine shm_access
+Pop-Location
+Push-Location gateway
+cmake --preset msvc-release
 cmake --build --preset msvc-release
+Pop-Location
 ```
 
-Then start the engine, in its own window. By default it opens the default input and output in exclusive mode,
-timer-driven; `--capture-shared` and `--render-shared` share the devices with other programs instead, and `--help`
-lists the other options (devices, buffer, level limit, ramp time).
+They build into `%LOCALAPPDATA%\soundcard-engine-build\msvc-release` and `%LOCALAPPDATA%\soundcard-gateway-build\msvc-release`.
+Then, from the repository folder,
 
 ```powershell
-& "$env:LOCALAPPDATA\soundcard-engine-build\msvc-release\engine.exe"
+.\start.ps1 -Shared
 ```
 
-Start the gateway in a second window, from the repository folder; it needs NumPy and aiohttp, and finds the engine by
-itself (it keeps looking if the engine is started later or restarted):
+starts the engine and the gateway in that window and opens `http://127.0.0.1:8765/` once the gateway answers; Ctrl+C
+or closing the window stops both. `-Shared` shares the input and the output with other programs; without it the engine
+opens both exclusively, timer-driven, its default. `-EngineArgs` passes further engine options (`engine.exe --help`
+lists them: devices, buffer, level limit, ramp time), `-Port` the gateway's port, and `-NoBrowser` leaves the browser
+alone. An engine already running is used as it is.
+
+The two programs can also be started by hand, each in its own window: the engine first, then the gateway, which finds
+the engine by itself and keeps looking if the engine starts later or restarts.
 
 ```powershell
-& "C:\ProgramData\anaconda3\python.exe" frontend\gateway.py
+& "$env:LOCALAPPDATA\soundcard-engine-build\msvc-release\engine.exe" --capture-shared --render-shared
 ```
 
-Open `http://127.0.0.1:8765/` in a browser. The gateway listens on 127.0.0.1 only; `--port` changes the port. The
-client package looks for `shm_access.dll` in the folder named by the environment variable `SCM_ENGINE_BIN`, and
-otherwise in the build folders of the presets `msvc-release`, `msvc-debug` and `msvc-asan`.
+```powershell
+& "$env:LOCALAPPDATA\soundcard-gateway-build\msvc-release\gateway.exe"
+```
+
+The gateway listens on 127.0.0.1 only; `--port` changes the port and `--web` the folder of the pages (by default this
+folder's `web`). `recorder.exe` must stay beside `gateway.exe`. The checks find both programs in the same build folders,
+or in the folders the environment variables `SCM_ENGINE_BIN` (the engine's) and `SCM_GATEWAY_BIN` (the gateway's
+program or folder) name.
 
 ## Frequency response
 
@@ -224,7 +238,7 @@ ground for low impedances (the series mode) or $R$ to ground for high ones (the 
 Instruments' LabOne (its plots' Save CSV, its history lists and its File Manager; `notes/framework/interfaces.md`,
 Section 8.2).
 
-- **Record**: starts the recorder (`frontend/recorder/record.py`, a process of its own that outlives the gateway) for
+- **Record**: starts the recorder (`recorder.exe`, a process of its own that outlives the gateway) for
   the input, the output or both, until stopped or for a set time, from up to the ring's length before the start, into
   the data folder, optionally up to a size; before the start it shows the data rate, the size, the free space and how
   long it lasts, and a recording that would not fit is not started; when a recording ends it can also be saved as WAV
@@ -269,7 +283,7 @@ preview at the right (`notes/framework/interfaces.md`, Section 8.1).
   equaliser of octave or third-octave bands, a linear-phase FIR from a wanted response), each with its fields, Bypass,
   Up, Down and Remove; the magnitude, phase (less the FIR's constant delay) and group delay of the blocks being edited;
   and Apply, Revert, Off and Close (or Escape). The gateway designs the filter at the output's rate
-  (`scm_client/genfilter.py`) and loads it into the engine (codes 93 to 95: the sections, the taps eight at a time,
+  (`gateway/src/genfilter_design.cpp`) and loads it into the engine (codes 93 to 95: the sections, the taps eight at a time,
   then apply; code 96 removes it). What plays in the slot plays through it, measurement runs included, and nothing
   divides it out; a level set is the level before the filter. After a new engine, output stream or sample rate the
   gateway loads every slot's filter again, designed for the new rate.
@@ -411,19 +425,11 @@ and its refusal, Add disabled when every slot has a row), the filter boxes and t
 drawing and readout, and a gateway without an output stream.
 
 ```powershell
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\genfilter_check.py
 node frontend\checks\genfilter_page_check.js
 ```
 
-check the filter on each generator source without the engine and without sound. The first checks the designs against
-SciPy (the cookbook sections against the bilinear transform of their analog prototypes, the high-pass and low-pass
-against the input filter's, the graphic equaliser's base-10 centres and Q, the FIR from a response against `firwin2`
-with its symmetry, delay and magnitude, a whole design against `sosfreqz`, the plots), the limits and refusals, and
-the gateway's messages through a stand-in for the engine (codes 93 to 96 with their arguments, the state field
-`generator.filters`, previews to one page, refusals keeping the previous filter, the load again after a new output
-stream or rate, a gateway without an engine), and the rows (add, remove with codes 21, 41 and 96, convert both ways
-with the settings and the filter, refusals, the state's rows). The second runs `genfilter.js` in Node and checks the
-editor: its dialog and information icons, opened without being modal and shut by Close and Escape, blocks of every
+checks the filter editor of a generator source without the engine and without sound (the gateway's designs and
+messages are checked by `gateway/checks/gen_check`). It runs `genfilter.js` in Node and checks the editor: its dialog and information icons, opened without being modal and shut by Close and Escape, blocks of every
 kind added, edited, bypassed, moved and removed, the preview, apply and off messages with the slot's name, a view
 drawn, the filter boxes' text, Revert, the FRA's slot held during a run, and the pages' markup (no filter lines in
 the dialogs or on the FRA page).
@@ -435,29 +441,6 @@ the dialogs or on the FRA page).
 renders the generator page in a headless Microsoft Edge with a fresh temporary profile against a stand-in gateway that
 sends synthetic messages (no engine, nothing played), checks that every routing box sits on its crossing and that no
 block's text overflows, opens a dialog, and saves screenshots.
-
-```powershell
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\gateway_send_check.py
-```
-
-checks the gateway's sending with stand-in pages: a page that stops reading holds up neither the broadcasts nor the
-other pages, misses only its own messages, and is given up after the send timeout.
-
-```powershell
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\files_check.py
-```
-
-checks the Files page's gateway side without the engine: the CSV of each result against synthetic signals, snapshots
-in CSV and HDF5 read back, the history's Save and Discard, the folder's listing, the zips of a recording and of a
-snapshot read back, the WAV export on download, names that would leave the data folder, and Delete.
-
-```powershell
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\recordings_check.py
-```
-
-checks the gateway's side of the recorder without the engine: the running list from stand-in status files (and one
-left by a process that ended), Stop through the named event, Forget, the finished list and its export to WAV, the names
-the page may send, and starting stand-in recorder scripts, one that registers and one that fails with its reason.
 
 ```powershell
 node frontend\checks\record_page_check.js
@@ -495,13 +478,6 @@ command: after a reset of the input's counters its packet count falls back to wh
 keeps rising, the same for the output, both at once, and the gateway's reply in the state.
 
 ```powershell
-python frontend\checks\gateway_actions_check.py
-```
-
-runs the gateway's source handling against a stand-in engine that records the commands: bursts sent again after every
-source set and kept for a stopped source's start, burst values stored only when valid and accepted, and refusals said.
-
-```powershell
 node frontend\checks\meters_page_check.js
 ```
 
@@ -528,29 +504,11 @@ runs `fra_math.js` in Node: the loop margins and the group delay of an integrato
 low-pass and of an integrator with a resonance, against their formulas.
 
 ```powershell
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\sweeper_check.py
-```
-
-runs the gateway's sweeps through `sweep_standin.py`, a stand-in for the engine (tone 0, the sources, code 97 and
-the harmonics slot) and its input, whose device is $y = 0.5x - 0.2x^3$ with noise of $3 \times 10^{-6}$ FS: a sweep
-of level against the received level of Eq. (100), the compression point of Eq. (101) and the dynamic range of
-Eq. (104) (framework plan), a sweep of frequency through a low-pass, a grid in both orders, the twin tones' $d_3$
-against Eq. (102), each stop rule at its step, the output limits, Cancel and Stop output, the settings put back,
-the filtered input, the messages and the refusals.
-
-```powershell
 node frontend\checks\sweeps_page_check.js
 ```
 
 runs the Sweeps page in Node against a stand-in document: the messages it sends, the curves, axes, readings, units,
 the CSV, the header's link and the Plots dialog.
-
-```powershell
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\meters_harmonics_check.py
-```
-
-decodes the meters' harmonic columns and checks the gateway's code 82, on while a page shows the meters with
-Harmonics ticked and off when none does, through the same stand-in engine, and the rows of the meters' CSV.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\end_to_end_check.py --silent
@@ -579,30 +537,23 @@ setting of the system, so only with the consent of the computer's user.
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\impedance_check.py
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\impedance_service_check.py
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\impedance_page_render_check.py
 ```
 
-check the impedance page without the engine and without sound. The first recovers simulated devices through the
-corrections of both modes, for every combination of skipped steps, and checks the interpolation, the representations,
-the swap check, the flags and the files. The second runs the gateway's side with a stand-in for the engine's commands:
-the sweeps of each step, a swapped step refused, calibration sets saved, loaded and imported, the files and the spot
-mode. The third renders the page in a headless Edge with a fresh profile against a simulated fixture, operates its
-controls and saves screenshots (`--out DIR`).
+checks the impedance computations of the check library without the engine and without sound: simulated devices
+recovered through the corrections of both modes, for every combination of skipped steps, the interpolation, the
+representations, the swap check, the flags and the files (the gateway's side is checked by
+`gateway/checks/impedance_check`).
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_check.py
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_gateway_check.py
-& "C:\ProgramData\anaconda3\python.exe" frontend\checks\calibration_export_check.py
 node frontend\checks\calibration_page_check.js
 node frontend\checks\lockin_units_check.js
 ```
 
-check the calibration without the engine and without sound: the conversions, the CSV readers and the equaliser
-(within the tolerance at 48 and 192 kHz, the boost limit and the range rules kept, 0 dB at the calibration frequency,
-every pole inside the unit circle); the gateway's procedures through stand-ins for the engine and the input, the
-equaliser loaded with the input filter, the FRA and lock-in corrections, the volume warning and the files; the
-physical units added to the exports; the Calibration page's panels and messages; and the lock-in page's conversions.
+check the calibration without the engine and without sound: the conversions, the CSV readers and the equaliser of the
+check library (within the tolerance at 48 and 192 kHz, the boost limit and the range rules kept, 0 dB at the
+calibration frequency, every pole inside the unit circle); the Calibration page's panels and messages; and the lock-in
+page's conversions (the gateway's procedures are checked by `gateway/checks/calibration_check`).
 
 ```powershell
 & "C:\ProgramData\anaconda3\python.exe" frontend\checks\volume_live_check.py
@@ -612,7 +563,8 @@ physical units added to the exports; the Calibration page's panels and messages;
 start the engine (shared input and output) and the gateway. The first reads each stream's Windows volume settings.
 The second plays a 1 kHz tone at -20 dBFS for a few seconds, reads it back on input 1, sets the factors from
 stand-in DMM readings, checks the spectrum's CSV in dBV, loads an equaliser for a 6 dB shelf and compares the engine's
-filtered ring with SciPy on the raw ring, and with `--page` renders the Calibration page in a headless Edge. It makes
+filtered ring with SciPy on the raw ring (information only, as the gateway designs its own equaliser) and in
+third-octave bands, and with `--page` renders the Calibration page in a headless Edge. It makes
 a calibration in memory only and never saves one, and it does not change Windows' volume settings.
 
 ```powershell
@@ -625,3 +577,25 @@ per trace, per sample with the colour map, 0.5 s with the scope stopped so that 
 that the pictures have the plot's size and carry the page's settings, that 500 traces are counted a second (every
 other trigger, since traces do not overlap), that the picture fades below one step two seconds after the scope
 stopped, and that no JavaScript error occurs, and saves a screenshot after each step (`--out DIR`).
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\fra_live_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\files_live_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\meters_live_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\generator_live_check.py
+& "C:\ProgramData\anaconda3\python.exe" frontend\checks\all_pages_render_check.py --out DIR
+```
+
+start the engine (shared input and output) and the gateway and check, through the gateway, the FRA (a stepped and a
+swept sine through the speaker and the microphone, the impulse route, the gates and the CSV exports), the recorder and
+the Files page (a recording, its downloads, zips and WAV, a snapshot and every trace's CSV, the data folder left as it
+was), the meters against a tone, the Generator page's rows, a source and a filter read back from the output ring, and
+every page rendered in a headless Edge (framework_plan.md, Section 36.8). The tone checks take `--dbfs` for a quiet
+room.
+
+```powershell
+& "C:\ProgramData\anaconda3\python.exe" gateway\tools\live_suite.py --dbfs -16 --log live.txt
+```
+
+runs every live check through the gateway one after the other, each with its own engine, and prints a line per check
+with the failed lines; `--only NAME ...` runs some of them.

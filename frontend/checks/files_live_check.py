@@ -23,7 +23,7 @@ snapshots that its own gateway's history lists as saved.
 
     python frontend/checks/files_live_check.py [--port 8782] [--seconds 3]
 
-The gateway is the Python one, or the compiled one when SCM_GATEWAY_BIN names it (gateway_cmd.py)."""
+The gateway is the one gateway_cmd.py finds (SCM_GATEWAY_BIN, or the preset build)."""
 import argparse
 import asyncio
 import csv

@@ -6208,6 +6208,48 @@ FRA result, a run ending in `complete`, `cancelled` or `failed`, and `sweep_s` a
 recording's name (15.5), the Meters page's peak frequency following the main page's band (19.4), and the rows'
 refusal texts with the inputs' rows set up but not playing (25.4).
 
+### 36.9 The Python gateway retired
+
+Once both gateways had passed the end-to-end test of Section 36.8, the user retired the Python gateway, so that one
+gateway is kept in step with the contract instead of two. The user chose to keep a Python library for the checks, to
+build the compiled gateway with presets as the engine is built, and to start both programs with one script.
+
+**What was removed.** `frontend/gateway.py`; its services in `frontend/scm_client` (`calibrationweb`, `filesweb`,
+`impedanceweb`, `lockin`, `sweeper`, `recordings`, `datafiles`, `calexport`); the Python recorder, `frontend/recorder`;
+and the 16 checks that tested those directly (the 13 that loaded `gateway.py`, the export, recordings and sweep
+stand-in checks). Their behaviour is checked by the compiled gateway's check programs (Table 75) and the live checks of
+Table 76. In all 33 files and 12 540 lines went; the repository's history keeps them up to commit `eed46f5`, and
+`gateway/PORTING.md` names the C++ file that ports each module.
+
+**What stays in Python.** `frontend/scm_client` keeps 17 modules, 4 133 lines: the engine access (`layout`,
+`atomics`, `shm`, `engine`, `reader`, `results`) and the reference computations the checks judge results by
+(`processing`, `measure`, `monitor`, `input_filter`, `genfilter`, `calibration`, `delta`, `meters`, `fra`,
+`impedance`, `accent`). The live checks, the reference checks and the page checks' stand-ins use them; the program
+itself does not.
+
+**The reference data frozen.** The scripts that wrote the compiled gateway's reference data by running the Python
+gateway (ten in `gateway/tools`) moved to `scripts_archive/gateway_port/reference_tools/`, and the data they wrote
+stays in `gateway/checks/data` as it is. A deliberate change of the gateway's behaviour now changes its reference data
+with it, by hand or through a check of its own, and says why. The two scripts that use only the check library
+(`calibration_reference.py`, `eqfit_reference.py`) still run.
+
+**Building and starting.** `gateway/CMakePresets.json` builds into `%LOCALAPPDATA%\soundcard-gateway-build\<preset>`
+(`msvc-release`, `msvc-debug`), beside the engine's `soundcard-engine-build`. The checks find `gateway.exe` there, or
+where `SCM_GATEWAY_BIN` points, and serve the pages of their own checkout (`--web`). `start.ps1` in the repository's
+root starts the engine and the gateway in one window, the pages from its own checkout, opens the page once the
+gateway answers, and stops both on Ctrl+C or when the window closes; an engine already running is used as it is.
+
+**The contract and the notes.** `interfaces.md` names the compiled gateway as the gateway (Sections 1 and 8) and
+`recorder.exe` as the recorder (Section 15.5); later sections that name a Python module of the gateway are left as
+written, with Section 8 pointing to `gateway/PORTING.md` for the C++ file. The recording guide moved to
+`gateway/recorder/recording_guide.md`. `frontend/README.md` describes the pages, the check library, building and
+starting, and the checks that remain.
+
+**Checks after the retirement.** The 15 check programs, the 13 page checks in Node and the Python checks without an
+engine pass on the branch, except `generator_render_check.py`, which already failed on `main` before it: it looks for
+the Generator diagram's routing boxes, which the diagram's newer layout no longer draws as it expects. The live checks
+were run on `main` after the merge, with the presets built from it.
+
 ## References
 
 - [W1] Microsoft, IAudioCaptureClient::GetBuffer (device position as frames from the start of the stream in a 64-bit

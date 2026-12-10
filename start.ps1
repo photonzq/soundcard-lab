@@ -1,0 +1,88 @@
+<#
+.SYNOPSIS
+Starts the engine and the gateway in this window and opens the page; Ctrl+C or closing the window stops both.
+
+.DESCRIPTION
+The engine (engine.exe) and the gateway (gateway.exe) are taken from their preset builds, in
+%LOCALAPPDATA%\soundcard-engine-build\<preset> and %LOCALAPPDATA%\soundcard-gateway-build\<preset> (README.md says how
+to build them). Both run in this window, so their messages show here and Ctrl+C, or closing the window, reaches both:
+each then stops as it does on its own Ctrl+C (the engine ramps its output down, the gateway closes its pages). An
+engine that already runs, started elsewhere, is used as it is and left running at the end. The page opens in the
+default browser once the gateway answers.
+
+.PARAMETER Port
+The gateway's port (default 8765); the page is http://127.0.0.1:<Port>/.
+
+.PARAMETER Shared
+Opens the input and the output in shared mode, so that other programs keep using the devices (the engine's
+--capture-shared --render-shared). Without it the engine opens both exclusively, its default.
+
+.PARAMETER EngineArgs
+Further options for the engine, as `engine.exe --help` lists them, for example -EngineArgs '--buffer-ms','10'.
+
+.PARAMETER Preset
+The build preset whose programs run (default msvc-release).
+
+.PARAMETER NoBrowser
+Does not open the page.
+
+.EXAMPLE
+.\start.ps1 -Shared
+#>
+param(
+    [int]$Port = 8765,
+    [switch]$Shared,
+    [string[]]$EngineArgs = @(),
+    [string]$Preset = "msvc-release",
+    [switch]$NoBrowser
+)
+$ErrorActionPreference = "Stop"
+
+$engineExe = Join-Path $env:LOCALAPPDATA "soundcard-engine-build\$Preset\engine.exe"
+$gatewayExe = Join-Path $env:LOCALAPPDATA "soundcard-gateway-build\$Preset\gateway.exe"
+foreach ($exe in $engineExe, $gatewayExe) {
+    if (-not (Test-Path $exe)) { throw "$exe was not found: build it first (README.md, 'Building and starting')." }
+}
+
+$engineOptions = @()
+if ($Shared) { $engineOptions += "--capture-shared", "--render-shared" }
+$engineOptions += $EngineArgs
+
+$engine = $null
+$other = Get-Process -Name engine -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($other) {
+    Write-Host "An engine already runs (process $($other.Id)); the gateway uses it and it is left running."
+} elseif ($engineOptions.Count -gt 0) {
+    $engine = Start-Process -FilePath $engineExe -ArgumentList $engineOptions -NoNewWindow -PassThru
+} else {
+    $engine = Start-Process -FilePath $engineExe -NoNewWindow -PassThru
+}
+
+# The pages beside this script, whichever checkout the gateway was built from.
+$web = Join-Path $PSScriptRoot "frontend\web"
+$gateway = Start-Process -FilePath $gatewayExe -ArgumentList "--port", "$Port", "--web", "`"$web`"" -NoNewWindow -PassThru
+$page = "http://127.0.0.1:$Port/"
+if (-not $NoBrowser) {
+    # The page opens once the gateway answers (at most 10 s).
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline -and -not $gateway.HasExited) {
+        try {
+            Invoke-WebRequest -Uri $page -UseBasicParsing -TimeoutSec 1 | Out-Null
+            Start-Process $page
+            break
+        } catch {
+            Start-Sleep -Milliseconds 300
+        }
+    }
+}
+Write-Host "Page: $page  (Ctrl+C here stops the gateway and the engine.)"
+
+try {
+    Wait-Process -Id $gateway.Id
+} finally {
+    # Ctrl+C or closing the window has reached both programs; give each a few seconds to stop as it does on its own,
+    # and end it only if it has not.
+    foreach ($p in @($gateway, $engine)) {
+        if ($p -and -not $p.HasExited -and -not $p.WaitForExit(5000)) { Stop-Process -Id $p.Id -Force }
+    }
+}

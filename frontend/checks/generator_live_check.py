@@ -1,6 +1,6 @@
 """Live check of the Generator page's operations through a gateway (interfaces.md, Sections 8.1, 12, 23.6, 25.4 and
 25.5; framework_plan.md, Section 36.8 and Table 76, the row "Generator page"). It starts its own engine (both streams
-in shared mode) and a gateway (gateway.py, or the compiled one when SCM_GATEWAY_BIN names it), talks to the gateway
+in shared mode) and the gateway (the one gateway_cmd.py finds), talks to the gateway
 over its WebSocket as the Generator page does, and judges what the engine renders by reading the output ring back
 from the engine's shared memory, so that the room does not enter and the tolerances can be tight. What plays is
 moderate: a sine at -20 dBFS and a two-tone multitone at -26 dBFS per tone, on output 1 only, for a few seconds.
@@ -28,7 +28,7 @@ Each check prints its value, the reference or bound, the error and the tolerance
 and the engine is stopped with SHUTDOWN, also after an error.
 
     python frontend/checks/generator_live_check.py [--port 8784]
-        (SCM_ENGINE_BIN: the folder of engine.exe; SCM_GATEWAY_BIN: the compiled gateway, if it is the one to check)"""
+        (SCM_ENGINE_BIN: the folder of engine.exe; SCM_GATEWAY_BIN: another gateway.exe than the preset build)"""
 import argparse
 import asyncio
 import json

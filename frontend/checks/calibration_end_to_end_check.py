@@ -14,8 +14,8 @@ What is checked:
      names the calibration.
   4. The compensation in the engine: a curve (a 6 dB shelf above 3 kHz) given to input 1, the equaliser designed and
      loaded, the engine's filter slot set on input 1 alone, and the filtered ring against SciPy on the raw ring with
-     the same equaliser designed here, within the rounding of 32-bit floats (information only against the compiled
-     gateway, which designs its own equaliser: framework_plan.md, Section 36.7). Against either gateway, the engine's
+     the same equaliser designed here (information only: the gateway designs its own equaliser, which differs from
+     this one at the rounding level, framework_plan.md, Section 36.7). The engine's
      equaliser measured from the rings in the third-octave bands inside the curve's range lies within twice the
      equaliser's tolerance of the one designed here, since each is within the tolerance of the same target.
   5. Off: the compensation off clears the slot.
@@ -219,14 +219,11 @@ async def run(args, out):
             detail = (f"{n - skip} frames from index {first + skip} ({skip} frames skipped for the starting state, "
                       f"largest pole radius {r_max:.4f}; difference before them {float(np.max(dev[:skip])):.3g}), "
                       f"largest error {err:.3g} (input peak {peak:.3g}), tolerance {tol:.3g}")
-            if not os.environ.get("SCM_GATEWAY_BIN"):
-                check("4. the filtered ring against SciPy with the equaliser", err <= tol, detail)
-            else:
-                # The compiled gateway designs its own equaliser (a port of scipy's solver whose path parts from
-                # Python's at the rounding level): the designs differ, mainly below the curve's range, where the curve
-                # has no points and their error is not counted. The bands below judge it instead.
-                print(f"INFO  4. the filtered ring against SciPy with the equaliser designed here (the compiled "
-                      f"gateway designs its own): {detail}")
+            # The gateway designs its own equaliser (a port of scipy's solver whose path parts from Python's at the
+            # rounding level): the designs differ, mainly below the curve's range, where the curve has no points and
+            # their error is not counted. The bands below judge it instead (framework_plan.md, Section 36.8).
+            print(f"INFO  4. the filtered ring against SciPy with the equaliser designed here (the gateway designs its "
+                  f"own): {detail}")
             # The engine's equaliser measured from the rings: in each third-octave band wholly inside the curve's
             # range, the filtered ring's power over the raw ring's, against the same band of the design made here.
             # Each design is within tol_db of one target at every point of its grid inside the range (interfaces.md,

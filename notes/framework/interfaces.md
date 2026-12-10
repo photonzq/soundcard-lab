@@ -1,7 +1,7 @@
 # Interfaces between the engine and its clients
 
-This note is the contract between the parts of the program that are written separately: the engine (C++), the Python
-client library, the gateway and the web page. Code on either side of an interface is built against this note, and a
+This note is the contract between the parts of the program that are written separately: the engine (C++), the
+gateway (C++, `gateway/`), the web pages, and the Python library the checks use (`frontend/scm_client`). Code on either side of an interface is built against this note, and a
 change to an interface is made here first. The byte layouts of the shared memory that already exist are defined in
 `../../engine/src/shm_layout.h`, `block_log.h`, `events.h` and `ring.h`; this note adds what the front end needs and
 states the rules that the headers alone do not show.
@@ -17,6 +17,12 @@ another part's files is listed here before it is made.
 | Engine command path | `engine/src/command_ring.h`, `engine/src/engine_dir.h`, `engine/src/engine_dir.cpp`, `engine/src/gen_commands.h`, `engine/src/gen_commands.cpp`, `engine/src/shm_access.cpp`, `engine/apps/engine_main.cpp` | Directory mapping, command mapping, helper library, the commands the engine executable executes (Sections 3 to 6) |
 | Engine diagnostics | [Engine diagnostics archive](scripts_archive/engine_diagnostics/) | Optional native checks, layout dump, FFT demo and loopback probe |
 | Front end | `frontend/` | Gateway and page protocol (Section 8), page colours and fonts (Section 9), measurements (Section 18) |
+| Gateway | `gateway/` | The gateway and the recorder as compiled programs (Sections 8 and 15.5; plan Section 36) |
+
+The Python gateway, `frontend/gateway.py` with the services of `frontend/scm_client`, and the Python recorder,
+`frontend/recorder/`, which the paragraphs below name as they were when written, were retired once the compiled
+gateway had passed the end-to-end test (plan Sections 36.8 and 36.9); the repository's history keeps them up to commit
+`eed46f5`.
 
 The command path and the front end are edited by one line of work, which owns these files: the engine executable and
 the render-time queue, the gateway (`frontend/gateway.py`), the client package (`frontend/scm_client/`), the pages
@@ -390,23 +396,26 @@ the engine. Dropping the library entirely is the same as the second case restric
 
 ## 8. The gateway and the page
 
-The gateway is a Python process on the engine's computer. It sets the engine's live oscilloscope and spectrum with
-the commands of Section 11.3 and forwards their results (Section 10), computes the rows of the spectrogram and the
-measurements of Section 18 with NumPy, serves the page and its files over HTTP, and talks to the page over one WebSocket. It listens on
-127.0.0.1 unless told otherwise.
+The gateway is a compiled program on the engine's computer (`gateway/`, plan Section 36). It sets the engine's live
+oscilloscope and spectrum with the commands of Section 11.3 and forwards their results (Section 10), computes the rows
+of the spectrogram and the measurements of Section 18, serves the page and its files over HTTP, and talks to the page
+over one WebSocket. It listens on 127.0.0.1 unless told otherwise:
+`gateway.exe [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]`, with `recorder.exe` (Section 15.5) in the same
+folder; `--web` names the folder of the pages, by default `frontend/web`. `start.ps1` in the repository's root starts
+the engine and the gateway together.
 
-The gateway is `frontend/gateway.py`; it uses the client package `frontend/scm_client` (Sections 3 to 7) and serves
+The gateway reaches the engine through the engine's own headers (Sections 2 to 6) and serves
 `frontend/web` at `/static/`, the page at `/`, the generator page at `/generator` (Section 8.1), the Files page at
 `/files` and its downloads under `/api/` (Section 8.2), the lock-in page at `/lockin` (Section 16.5), the impedance page at `/impedance` (Section 13.1), the accent
 colours at
 `/theme.css` (Section 9) and the WebSocket at `/ws`. Settings are shared by every page connected to one gateway, except the views each page shows. The gateway
 uses tone 0 of the generator; other clients can use tones 1 to 3.
 
-A second, compiled gateway implements the same contract for machines without Python (`gateway/`, plan Section 36):
-`gateway.exe [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]`, with `recorder.exe` in the same folder. The
-build points `--web` at `frontend/web` by default. It serves the same routes and messages; the differences it makes on
-purpose are listed in the plan's Section 36.7. A change to this contract goes into both gateways. The live checks of
-`frontend/checks` run against the compiled one when the variable `SCM_GATEWAY_BIN` names `gateway.exe`.
+The gateway was ported from a Python gateway (`frontend/gateway.py` with the services of `frontend/scm_client`),
+retired once both had passed the end-to-end test (plan Sections 36.8 and 36.9). Where a later section names a Python
+module or function as the gateway's, `gateway/PORTING.md` names the C++ file that ports it; the differences the port
+made on purpose are in the plan's Section 36.7. The live checks of `frontend/checks` start `gateway.exe` from its preset
+build, or the one the variable `SCM_GATEWAY_BIN` names.
 
 **Page to gateway**: text messages, one JSON object each, with a `type` field. Fields left out keep their value.
 
@@ -1660,7 +1669,8 @@ change. Check: `layout_check.py` with the new field, and the gateway's `state` c
 
 ### 15.5 The recorder process and what it offers the gateway and the page
 
-The recorder is `frontend/recorder/record.py`, a process of its own that the gateway, a script or a terminal starts.
+The recorder is `recorder.exe` (`gateway/recorder`, ported from the retired `frontend/recorder/record.py`), a process
+of its own that the gateway, a script or a terminal starts; `gateway/recorder/recording_guide.md` explains its use.
 It is a client of the engine like the gateway (Section 4), registered under the name `recorder` followed by the
 recording's name, and it changes nothing in the engine. These are its interfaces; a change to any of them is made here
 first. A recording's name is 1 to 64 of the characters A to Z, a to z, 0 to 9, `.`, `_` and `-`; the Files page's
@@ -1669,8 +1679,8 @@ listing also shows names of up to 80 such characters, so that files named by oth
 **Starting it.** The command line is
 
 ```
-python frontend/recorder/record.py [--streams input|output|input,output] [--seconds T] [--pre S]
-                                   [--dir DIR] [--name NAME] [--queue-seconds Q] [--poll-ms P]
+recorder.exe [--streams input|output|input,output] [--seconds T] [--pre S]
+             [--dir DIR] [--name NAME] [--queue-seconds Q] [--poll-ms P]
 ```
 
 `--streams` chooses the streams (default `input`); `--seconds` the length (default: until stopped); `--pre` how far in
@@ -1687,8 +1697,8 @@ records of the span, as in Section 2) and `.json` (the sidecar: `phase` `recordi
 `stream` with `slot`, `direction`, `device`, `share_mode`, `wait_mode`, `session`, `generation`, `stream_mapping` and
 `pre_seconds`, then `sample_rate`, `channels`, `sample_format`, `first_index`, `stop_index`, `files`, and at the end
 `ended`, `frames`, `last_index`, `frames_missed`, `missed` as pairs of first index and length, `block_records_lost`,
-`events` as the dictionaries of the client package's `Engine.events`, and `error`). `frontend/recorder/export.py SIDECAR [--format
-auto|wav|rf64]` writes a WAV or RF64 file of the samples beside them.
+`events` as the dictionaries of the engine's events, and `error`). `recorder.exe --export SIDECAR [--format
+auto|wav|rf64] [--out OUT]` writes a WAV or RF64 file of the samples beside them.
 
 **Its status.** Once a second, `DIR/NAME.status.json`, and `PID.json` in the folder `soundcard-recorder` under
 `%LOCALAPPDATA%`, hold `pid`, `name`, `dir` and, for each stream, `file`, `frames`, `next_index`, `frames_missed`,
@@ -1698,7 +1708,7 @@ folder list the recorders that are running; a file whose process no longer exist
 killed.
 
 **Stopping it.** Any of: the named event `Local\scm-rec-stop-PID` (manual reset, created by the recorder; setting it
-is what `record.py --stop PID` does), a file `DIR/NAME.stop`, Ctrl+C in its console, or ending the process (the files
+is what `recorder.exe --stop PID` does), a file `DIR/NAME.stop`, Ctrl+C in its console, or ending the process (the files
 then lack the final sidecar). The recorder ends a stream's recording by itself when the engine stops or when the
 stream is reopened.
 

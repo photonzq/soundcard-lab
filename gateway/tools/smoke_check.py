@@ -1,4 +1,4 @@
-"""A first check of a running gateway (either the Python one or the compiled one), without an engine: the pages and
+"""A first check of a running gateway, without an engine: the pages and
 their files are served, the theme has the accent variables, and the WebSocket sends a state message whose fields are
 those of the Python gateway's default state (gateway/src/state_defaults.inc). Prints one line per check with its
 value, the reference, the error and the tolerance. Run on the desktop computer:

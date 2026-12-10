@@ -11,7 +11,7 @@ shared input (the output stays shared). At the end the engine is stopped with th
     python frontend/checks/end_to_end_check.py [--silent | --quiet-output] [--exclusive-input] [--port 8766] [--dbfs -36]
                                                [--gateway-bin PATH]
 
-With --gateway-bin the compiled gateway (gateway/) runs in place of gateway.py, so that both are checked alike."""
+With --gateway-bin that gateway.exe runs in place of the preset build gateway_cmd.py finds."""
 import argparse
 import asyncio
 import json
@@ -337,7 +337,7 @@ def main():
                     help="open the output stream but play nothing: check the preview of the output, no tone")
     ap.add_argument("--exclusive-input", action="store_true", help="open the input in exclusive mode")
     ap.add_argument("--gateway-bin", default="",
-                    help="run this compiled gateway (gateway/, framework_plan.md Section 36) instead of gateway.py")
+                    help="run this gateway.exe instead of the preset build (gateway_cmd.py)")
     args = ap.parse_args()
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-e2e-"))
