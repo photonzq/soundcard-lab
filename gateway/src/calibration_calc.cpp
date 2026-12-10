@@ -1,6 +1,7 @@
 // Calibration calculations (calibration_calc.h): a port of frontend/scm_client/calibration.py.
 #include "calibration_calc.h"
 #include "json.h"
+#include "lsq_trf.h"
 
 #include <algorithm>
 #include <cctype>
@@ -234,7 +235,7 @@ std::string fmt_num_csv(double v) {
     return py_repr(v);  // Python's csv module writes str(float)
 }
 
-// ---- Bounded Levenberg-Marquardt solver for design_equaliser --------------------------------------------------------
+// ---- the residuals of design_equaliser's least-squares fits ---------------------------------------------------------
 
 struct EqProblem {
     double fs = 48000.0;
@@ -288,164 +289,19 @@ void eq_eval_residual(const EqProblem& prob, const std::vector<double>& p, std::
     }
 }
 
-double vec_cost(const std::vector<double>& r) {
-    double s = 0.0;
-    for (double v : r) s += v * v;
-    return 0.5 * s;
+// The residual callback for lsq_trf: user points at the EqProblem.
+void eq_residual_cb(const std::vector<double>& x, std::vector<double>* r, void* user) {
+    eq_eval_residual(*static_cast<const EqProblem*>(user), x, r);
 }
 
-// Gaussian elimination with partial pivoting for small dense systems (n <= 48).
-bool solve_linear(std::vector<double> A, std::vector<double> b, size_t n, std::vector<double>* x) {
-    x->assign(n, 0.0);
-    if (n == 0) return true;
-    for (size_t col = 0; col < n; ++col) {
-        size_t piv = col;
-        double best = std::fabs(A[col * n + col]);
-        for (size_t row = col + 1; row < n; ++row) {
-            const double v = std::fabs(A[row * n + col]);
-            if (v > best) {
-                best = v;
-                piv = row;
-            }
-        }
-        if (best < 1e-18) return false;
-        if (piv != col) {
-            for (size_t j = col; j < n; ++j) std::swap(A[col * n + j], A[piv * n + j]);
-            std::swap(b[col], b[piv]);
-        }
-        const double diag = A[col * n + col];
-        for (size_t row = col + 1; row < n; ++row) {
-            const double f = A[row * n + col] / diag;
-            if (f == 0.0) continue;
-            for (size_t j = col + 1; j < n; ++j) A[row * n + j] -= f * A[col * n + j];
-            b[row] -= f * b[col];
-        }
-    }
-    for (size_t i = n; i-- > 0;) {
-        double s = b[i];
-        for (size_t j = i + 1; j < n; ++j) s -= A[i * n + j] * (*x)[j];
-        (*x)[i] = s / A[i * n + i];
-        if (!std::isfinite((*x)[i])) return false;
-    }
-    return true;
-}
-
-// Active-set box-constrained Levenberg-Marquardt optimizer.
-std::vector<double> solve_bounded_lm(const EqProblem& prob, std::vector<double> x, const std::vector<double>& lo,
-                                     const std::vector<double>& hi, int max_nfev) {
-    const size_t n = x.size();
-    for (size_t j = 0; j < n; ++j) x[j] = std::max(lo[j], std::min(hi[j], x[j]));
-
-    std::vector<double> r;
-    eq_eval_residual(prob, x, &r);
-    const size_t m = r.size();
-    double cost = vec_cost(r);
-    int nfev = 1;
-    double lambda = 1e-3;
-
-    std::vector<double> J(m * n, 0.0);
-    std::vector<double> r_pert(m), r_try(m), x_try(n), g(n), jtj(n * n);
-
-    while (nfev < max_nfev) {
-        // Finite-difference Jacobian respecting box bounds.
-        for (size_t j = 0; j < n; ++j) {
-            double h = 1e-7 * std::max(1.0, std::fabs(x[j]));
-            if (x[j] + h > hi[j]) h = -h;
-            if (x[j] + h < lo[j]) h = (hi[j] - lo[j]) * 0.5;
-            if (std::fabs(h) < 1e-14) {
-                for (size_t i = 0; i < m; ++i) J[i * n + j] = 0.0;
-                continue;
-            }
-            const double old = x[j];
-            x[j] = old + h;
-            eq_eval_residual(prob, x, &r_pert);
-            x[j] = old;
-            const double inv_h = 1.0 / h;
-            for (size_t i = 0; i < m; ++i) J[i * n + j] = (r_pert[i] - r[i]) * inv_h;
-        }
-
-        // Build g = J^T r and J^T J.
-        std::fill(g.begin(), g.end(), 0.0);
-        std::fill(jtj.begin(), jtj.end(), 0.0);
-        for (size_t i = 0; i < m; ++i) {
-            const double ri = r[i];
-            const double* ji = J.data() + i * n;
-            for (size_t a = 0; a < n; ++a) {
-                g[a] += ji[a] * ri;
-                for (size_t b = a; b < n; ++b) jtj[a * n + b] += ji[a] * ji[b];
-            }
-        }
-        for (size_t a = 0; a < n; ++a)
-            for (size_t b = 0; b < a; ++b) jtj[a * n + b] = jtj[b * n + a];
-
-        // Identify free variables (not pinned against a bound by the gradient).
-        std::vector<size_t> free_idx;
-        free_idx.reserve(n);
-        double proj_g_norm = 0.0;
-        for (size_t j = 0; j < n; ++j) {
-            const bool at_lo = x[j] <= lo[j] + 1e-12 && g[j] > 0.0;
-            const bool at_hi = x[j] >= hi[j] - 1e-12 && g[j] < 0.0;
-            if (!at_lo && !at_hi) {
-                free_idx.push_back(j);
-                proj_g_norm = std::max(proj_g_norm, std::fabs(g[j]));
-            }
-        }
-        if (free_idx.empty() || proj_g_norm < 1e-10) break;
-
-        const size_t nf = free_idx.size();
-        bool accepted = false;
-        double step_norm = 0.0;
-        double cost_gain = 0.0;
-
-        for (int inner = 0; inner < 12 && nfev < max_nfev; ++inner) {
-            std::vector<double> A(nf * nf), rhs(nf), dx_f;
-            for (size_t a = 0; a < nf; ++a) {
-                const size_t ia = free_idx[a];
-                rhs[a] = -g[ia];
-                for (size_t b = 0; b < nf; ++b) {
-                    const size_t ib = free_idx[b];
-                    A[a * nf + b] = jtj[ia * n + ib];
-                }
-                const double scale = std::max(jtj[ia * n + ia], 1e-6);
-                A[a * nf + a] += lambda * scale;
-            }
-            if (!solve_linear(A, rhs, nf, &dx_f)) {
-                lambda = std::min(lambda * 10.0, 1e12);
-                continue;
-            }
-            x_try = x;
-            step_norm = 0.0;
-            for (size_t a = 0; a < nf; ++a) {
-                const size_t ia = free_idx[a];
-                const double nv = std::max(lo[ia], std::min(hi[ia], x[ia] + dx_f[a]));
-                step_norm += (nv - x[ia]) * (nv - x[ia]);
-                x_try[ia] = nv;
-            }
-            step_norm = std::sqrt(step_norm);
-            if (step_norm < 1e-12) {
-                accepted = false;
-                break;
-            }
-
-            eq_eval_residual(prob, x_try, &r_try);
-            ++nfev;
-            const double cost_try = vec_cost(r_try);
-            if (cost_try < cost) {
-                cost_gain = cost - cost_try;
-                x = x_try;
-                r = r_try;
-                cost = cost_try;
-                lambda = std::max(lambda * 0.3, 1e-10);
-                accepted = true;
-                break;
-            }
-            lambda = std::min(lambda * 5.0, 1e12);
-        }
-
-        if (!accepted) break;
-        if (cost_gain < 1e-11 * std::max(1.0, cost) && step_norm < 1e-8) break;
-    }
-    return x;
+// One least-squares fit of design_equaliser: scipy.optimize.least_squares(residual, x0, bounds=(lo, hi),
+// max_nfev=max_nfev) with its defaults (method "trf", 2-point Jacobian), ported in lsq_trf.cpp. Returns the
+// solution, or x0 if the fit could not start (Python would raise there).
+std::vector<double> eq_fit(const EqProblem& prob, const std::vector<double>& x0, const std::vector<double>& lo,
+                           const std::vector<double>& hi, int max_nfev) {
+    LsqResult res;
+    if (!lsq_trf(eq_residual_cb, const_cast<EqProblem*>(&prob), x0, lo, hi, max_nfev, &res)) return x0;
+    return res.x;
 }
 
 }  // namespace
@@ -833,7 +689,7 @@ bool cal_design_equaliser(const std::vector<CalCurvePoint>& points, double fs, d
     };
     std::vector<double> lo, hi;
     make_bounds(2, &lo, &hi);
-    p = solve_bounded_lm(prob, p, lo, hi, 200);
+    p = eq_fit(prob, p, lo, hi, 200);
 
     std::vector<double> evec;
     double worst = worst_error(p, &evec);
@@ -856,12 +712,12 @@ bool cal_design_equaliser(const std::vector<CalCurvePoint>& points, double fs, d
         };
         prob.kinds.push_back(CAL_BQ_PEAK);
         prob.fixed = p;
-        p_new = solve_bounded_lm(prob, p_new, lo1, hi1, 60);
+        p_new = eq_fit(prob, p_new, lo1, hi1, 60);
         prob.fixed.clear();
 
         p.insert(p.end(), p_new.begin(), p_new.end());
         make_bounds(prob.kinds.size(), &lo, &hi);
-        p = solve_bounded_lm(prob, p, lo, hi, 60);
+        p = eq_fit(prob, p, lo, hi, 40);
         worst = worst_error(p, &evec);
     }
 
