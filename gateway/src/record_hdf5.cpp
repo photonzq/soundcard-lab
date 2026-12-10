@@ -107,6 +107,11 @@ bool missed_dataset(hid_t file, yyjson_val* rows) {
 }  // namespace
 #endif
 
+std::mutex& rec_hdf5_lock() {
+    static std::mutex mu;
+    return mu;
+}
+
 bool rec_hdf5_available() {
 #ifdef GATEWAY_HAS_HDF5
     return true;
@@ -119,8 +124,7 @@ bool rec_export_hdf5(const std::string& sidecar, const std::string& out_given, R
     *result = {};
 #ifdef GATEWAY_HAS_HDF5
     // HDF5 builds can be non-thread-safe. Serialize its calls while allowing WAV and recording to proceed.
-    static std::mutex hdf5_mu;
-    const std::lock_guard lock(hdf5_mu);
+    const std::lock_guard lock(rec_hdf5_lock());
     std::string text;
     if (!read_file(sidecar, &text)) {
         result->error = "the recording sidecar could not be read";

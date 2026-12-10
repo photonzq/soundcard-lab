@@ -1,0 +1,40 @@
+// The Files part (files.cpp, a port of frontend/scm_client/filesweb.py; interfaces.md, Section 8.2) beyond the hooks of
+// modules.h: the lock-in history's functions that the lock-in part calls (registered in wiring.cpp), the traces for
+// the checks, and the checks' stand-ins.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "files_data.h"
+
+// The lock-in history kept for /api/trace/lockin_stream.csv (filesweb.py, lockin_history.add): new frames of the
+// lock-in stream, whether or not a page shows the lock-in.
+void files_lockin_history_add(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels);
+// The length of the lock-in history in seconds, held within 10 to 3600 s (filesweb.py, set_lockin_history); NaN keeps
+// the length (Python's _num with the history's own length as the default).
+void files_lockin_history_seconds(double seconds);
+
+// ---- for the checks ------------------------------------------------------------------------------------------------
+
+// The traces of the keys that can be made now, annotated with the calibration (FilesService.traces); the lock held.
+std::vector<std::pair<std::string, Trace>> files_traces(const std::vector<std::string>& keys);
+// The snapshot history and the lock-in history as they are.
+const SnapshotHistory& files_history();
+const StreamHistory& files_lockin_history();
+// The wall clock in place of time.time (null for it).
+void files_set_clock_for_check(double (*now)());
+// Texts in place of what other parts give, so that a check gives the Python reference the same inputs: the readout
+// (main_readout), the stepped-sine result (fra_result_json), the gated response (fra_gated_json) and the state message
+// a snapshot records (gw_state_message). A null pointer, or an empty text for the FRA's, uses the part's own.
+struct FilesCheckTexts {
+    const std::string* readout;
+    const std::string* fra_result;
+    const std::string* fra_gated;
+    const std::string* state;
+};
+void files_set_check_texts(const FilesCheckTexts& texts);
+// The answer of POST /api/snapshot as it would be sent ({"message", "level"}), with the action taken; the lock held.
+std::string files_snapshot_reply();

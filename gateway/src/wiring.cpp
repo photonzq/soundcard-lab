@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "calibration.h"
+#include "files.h"
 #include "fra.h"
 #include "generator.h"
 #include "gw.h"
@@ -16,6 +17,7 @@
 #include "input_filter.h"
 #include "lockin.h"
 #include "modules.h"
+#include "record_web.h"
 #include "sweeper.h"
 
 // The impedance page's spot mode follows every lock-in snapshot (gateway.py, _send_lockin: self.impedance.on_lockin),
@@ -144,4 +146,9 @@ void gw_wire_parts() {
         cal_k_output, cal_eq_response, cal_has_eq, cal_compensate,
     };
     sweep_set_calibration_hooks(kSweepCalHooks);
+
+    // The Files part keeps the lock-in history (gateway.py: self.files.lockin_history.add and set_lockin_history) and
+    // lists the snapshots beside the recordings (datafiles.listing).
+    lockin_set_history_hooks(files_lockin_history_add, files_lockin_history_seconds);
+    record_web_set_snapshots_hook(snapshot_listing);
 }

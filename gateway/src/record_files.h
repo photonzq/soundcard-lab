@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include "yyjson.h"
@@ -108,4 +109,6 @@ uint64_t rec_wav_riff_bytes(uint64_t data_bytes);
 bool rec_export(const std::string& sidecar, const std::string& out, const std::string& fmt, RecExport* r);
 std::string rec_export_temp(const std::string& out);
 bool rec_hdf5_available();
+// The one lock of the HDF5 library's calls (its builds can be non-thread-safe): the recordings' and the snapshots'.
+std::mutex& rec_hdf5_lock();
 bool rec_export_hdf5(const std::string& sidecar, const std::string& out, RecExport* r);
