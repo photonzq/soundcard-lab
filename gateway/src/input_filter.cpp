@@ -939,7 +939,7 @@ static std::string load_channel(const FilterCfg* cfg, int c) {
     if (rows.size() > static_cast<size_t>(kFilterMaxSectionsDesign))
         return "input " + std::to_string(c + 1) + ": the filter and the equaliser need more than " +
                std::to_string(kFilterMaxSectionsDesign) + " sections";
-    if (rows.empty()) {
+    if (rows.empty() && !(d && d->sigma > 0.0)) {  // a Gaussian FIR alone has no sections but is a filter
         const CmdResult r = gw_cmd(CMD_FILTER_OFF, 0, {}, {0, 0, int64_t(1) << c, 0});
         forget_channel(c);
         return cmd_ok(&r) ? "no filter" : std::string("switching off refused: ") + r.reply;
@@ -1341,6 +1341,10 @@ void filter_engine_setup() {
 }
 
 bool filter_has_name() { return !g_name.empty(); }
+
+// The results mapping closed: a new engine's mapping counts its results from 0, so its filter slot is read from its
+// first result rather than once its count passes the old engine's.
+void filter_results_closed() { g_seen = 0; }
 
 // ---- for the FRA ------------------------------------------------------------------------------------------------------------
 

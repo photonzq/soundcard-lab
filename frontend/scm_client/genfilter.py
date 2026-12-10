@@ -348,6 +348,9 @@ def _section_roots(row):
     return (np.roots(nz) if len(nz) > 1 else np.zeros(0, complex)), np.roots(a)
 
 
+ORIGIN = 1e-12  # |z| at or below which a root counts as z = 0
+
+
 def _natural(r, fs):
     """For the z-plane root r, s = sigma + j omega = fs ln r (framework_plan.md, Eq. 99): the natural frequency
     f_n = |s| / 2 pi (Hz); Q = |s| / (-2 sigma) for a complex root left of the frequency axis, None otherwise; and
@@ -364,7 +367,7 @@ def _group(items, fs):
     count}, equal ones counted together."""
     out = []
     for r in items:
-        if r.imag < -1e-12 * max(abs(r), 1e-300):
+        if r.imag < -1e-12 * max(abs(r), 1e-300) or abs(r) <= ORIGIN:  # z = 0 has no image in the s-plane
             continue
         fn, q, real = _natural(r, fs)
         for e in out:
@@ -401,6 +404,24 @@ def roots(d):
         take(blk, zr, pr)
     for row in d["par"]:
         take(d.get("par_block", -1), [], _section_roots(row)[1])
+    # SciPy pairs an odd-order filter's roots so that one section has two zeros and one pole and another one zero and
+    # two poles; each then carries a root at z = 0 that the other cancels. A block's roots at the origin cancel in pairs.
+    for blk, e in per.items():
+        k = min(sum(abs(r) <= ORIGIN for r in e["z"]), sum(abs(r) <= ORIGIN for r in e["p"]))
+        for key, flat in (("z", zeros), ("p", poles)):
+            left = k
+            kept = []
+            for r in e[key]:
+                if left and abs(r) <= ORIGIN:
+                    left -= 1
+                else:
+                    kept.append(r)
+            e[key] = kept
+            left = k
+            for i in range(len(flat) - 1, -1, -1):
+                if left and flat[i][2] == blk and abs(complex(flat[i][0], flat[i][1])) <= ORIGIN:
+                    del flat[i]
+                    left -= 1
     blocks = []
     for blk in sorted(per):
         kind = d["blocks"][blk]["kind"] if 0 <= blk < len(d["blocks"]) else ""

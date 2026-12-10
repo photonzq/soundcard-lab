@@ -1684,11 +1684,14 @@ static void natural(GfComplex r, double fs, double* fn, double* q, bool* real) {
     *q = (!*real && s.real() < -1e-12 * std::max(as, 1.0)) ? as / (-2.0 * s.real()) : NAN;
 }
 
-// The roots with Im >= 0 (each conjugate pair once) as {f, q, real, n}, equal ones counted together.
+static const double kOrigin = 1e-12;  // |z| at or below which a root counts as z = 0 (genfilter.ORIGIN)
+
+// The roots with Im >= 0 (each conjugate pair once) as {f, q, real, n}, equal ones counted together; a root at z = 0
+// has no image in the s-plane and is left out.
 static std::vector<GfRootGroup> group(const std::vector<GfComplex>& items, double fs) {
     std::vector<GfRootGroup> out;
     for (const GfComplex& r : items) {
-        if (r.imag() < -1e-12 * std::max(std::abs(r), 1e-300)) continue;
+        if (r.imag() < -1e-12 * std::max(std::abs(r), 1e-300) || std::abs(r) <= kOrigin) continue;
         double fn, q;
         bool real;
         natural(r, fs, &fn, &q, &real);
@@ -1740,6 +1743,35 @@ void gfd_roots(const GfDesign& d, GfRoots* out) {
         std::vector<GfComplex> zr, pr;
         section_roots(row, &zr, &pr);
         take(d.par_block, {}, pr);
+    }
+    // SciPy pairs an odd-order filter's roots so that one section has two zeros and one pole and another one zero and
+    // two poles; each then carries a root at z = 0 that the other cancels. A block's roots at the origin cancel in
+    // pairs, in its own lists and in the z-plane lists (the last ones of the block first, as genfilter.roots does).
+    for (size_t e = 0; e < order.size(); ++e) {
+        auto at_origin = [](const GfComplex& r) { return std::abs(r) <= kOrigin; };
+        const std::ptrdiff_t nz = std::count_if(pz[e].begin(), pz[e].end(), at_origin);
+        const std::ptrdiff_t np = std::count_if(pp[e].begin(), pp[e].end(), at_origin);
+        const std::ptrdiff_t k = std::min(nz, np);
+        if (k == 0) continue;
+        for (std::vector<GfComplex>* list : {&pz[e], &pp[e]}) {
+            std::ptrdiff_t left = k;
+            std::vector<GfComplex> kept;
+            for (const GfComplex& r : *list) {
+                if (left > 0 && at_origin(r)) --left;
+                else kept.push_back(r);
+            }
+            *list = kept;
+        }
+        for (std::vector<std::array<double, 3>>* flat : {&out->zeros, &out->poles}) {
+            std::ptrdiff_t left = k;
+            for (size_t i = flat->size(); i-- > 0 && left > 0;) {
+                const auto& v = (*flat)[i];
+                if (static_cast<int>(v[2]) == order[e] && std::hypot(v[0], v[1]) <= kOrigin) {
+                    flat->erase(flat->begin() + static_cast<std::ptrdiff_t>(i));
+                    --left;
+                }
+            }
+        }
     }
     std::vector<size_t> idx(order.size());
     std::iota(idx.begin(), idx.end(), 0);
