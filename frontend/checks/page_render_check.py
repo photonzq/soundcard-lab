@@ -287,8 +287,8 @@ async def run(args, out):
             " links: document.querySelectorAll('.page-links a').length,"
             " stopRight: document.querySelector('.stop-engine').getBoundingClientRect().left >"
             "  document.querySelector('.page-links').getBoundingClientRect().right})"))
-        check("header: nine page links, this one marked, Stop to their right",
-              hdr["links"] == 9 and hdr["current"] == "Scope and spectrum" and hdr["stopRight"], json.dumps(hdr))
+        check("header: ten page links, this one marked, Stop to their right",
+              hdr["links"] == 10 and hdr["current"] == "Scope and spectrum" and hdr["stopRight"], json.dumps(hdr))
         # Cursor readouts: a pointer over the scope and the spectrum.
         cur = {}
         for canvas, readout in (("scope", "scope-cursor"), ("spectrum", "spec-cursor")):  # one plot under the pointer
