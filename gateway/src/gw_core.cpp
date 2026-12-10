@@ -711,9 +711,11 @@ static int r_stop(mg_connection* c, void*) {
     return 200;
 }
 
-// ---- main ---------------------------------------------------------------------------------------------------------------
+// ---- running ------------------------------------------------------------------------------------------------------------
 
-static void shutdown_gateway() {
+void gw_run() { pump(); }
+
+void gw_shutdown() {
     gw_lock();
     if (G->engine) {
         gen_shutdown();
@@ -723,31 +725,7 @@ static void shutdown_gateway() {
     gw_unlock();
 }
 
-#ifdef _WIN32
-static BOOL WINAPI on_console(DWORD) {
-    gw_lock();
-    G->quit = true;
-    gw_unlock();
-    return TRUE;
-}
-#endif
-
-int main(int argc, char** argv) {
-    std::string host = "127.0.0.1", web = GATEWAY_DEFAULT_WEB;
-    int port = 8765;
-    double fps = 30.0;
-    for (int i = 1; i < argc; ++i) {
-        std::string a = argv[i];
-        if (a == "--host" && i + 1 < argc) host = argv[++i];
-        else if (a == "--port" && i + 1 < argc) port = std::atoi(argv[++i]);
-        else if (a == "--fps" && i + 1 < argc) fps = std::atof(argv[++i]);
-        else if (a == "--web" && i + 1 < argc) web = argv[++i];
-        else {
-            std::printf("Gateway between the engine's shared memory and the page (notes/framework/interfaces.md, "
-                        "Section 8).\n\nusage: gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]\n");
-            return a == "--help" || a == "-h" ? 0 : 2;
-        }
-    }
+void gw_init(double fps) {
     G->period = 1.0 / (fps > 0 ? fps : 30.0);
     G->quit = false;
     G->have_state = false;
@@ -789,18 +767,7 @@ int main(int argc, char** argv) {
     server_route("/favicon.ico$", r_favicon);
     server_route("/stop$", r_stop);
     fra_route_init();
-
-    char err[160];
-    if (!server_start(host.c_str(), port, web.c_str(), err, sizeof(err))) {
-        gw_log("%s", err);
-        return 1;
-    }
-#ifdef _WIN32
-    SetConsoleCtrlHandler(on_console, TRUE);
-#endif
-    gw_log("accent %s (%s); open http://%s:%d/", G->accent_dark1.c_str(), G->accent_source.c_str(), host.c_str(), port);
-    pump();
-    shutdown_gateway();
-    server_stop();
-    return 0;
 }
+
+std::string gw_state_message() { return state_message(); }
+void gw_handle(const char* kind, const Msg* m) { handle(kind, m); }

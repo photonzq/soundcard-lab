@@ -98,5 +98,13 @@ void bin_append_u32(std::string* s, uint32_t v);
 void bin_append_f64(std::string* s, double v);
 void bin_append_f32s(std::string* s, const float* v, size_t n);
 
+// Running the gateway (main.cpp): the settings and routes, the main loop until G->quit, and the end.
+void gw_init(double fps);
+void gw_run();
+void gw_shutdown();
+// For checks: the state message, and one page message handled as if it came from a page.
+std::string gw_state_message();
+void gw_handle(const char* kind, const Msg* m);
+
 // The time as Python's time.strftime("%H:%M:%S").
 std::string clock_text();
