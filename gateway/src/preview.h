@@ -1,0 +1,91 @@
+// The Generator page's preview of the output (notes/framework/interfaces.md, Section 8.1): the output monitor, a port
+// of frontend/scm_client/monitor.py (OutputMonitor), and what other parts read of the preview part (preview.cpp): the
+// settings (gateway.py, self.prev_cfg) and the monitor while it is open (self.outmon), which the Files page saves.
+//
+// The engine writes every block it renders into the output stream's ring after the sources are summed and held within
+// the level limit, and the same block then goes to the device (engine/src/output.cpp, output_render). Reading that ring
+// shows what the device is given, with the sum and the limit, rather than what the settings ask for. The ring is read
+// without the engine waiting (interfaces.md, Section 2), so a slow reader only misses frames; the scope and the spectrum
+// start again at a break, as for the input.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "engine_link.h"
+#include "json.h"
+#include "processing.h"
+#include "stream_reader.h"
+
+// The waveform measurements use the newest half second of output (monitor.py, MEASURE_SECONDS).
+constexpr double kMonitorMeasureSeconds = 0.5;
+
+// The preview's settings as the monitor takes them (gateway.py, prev_cfg; interfaces.md, Section 8, message
+// `preview`): span (s), trigger ("auto": a rising edge through `level` on output `channel`, free-running after a third
+// of a second without one; "free": the newest span), channel, level (FS), nfft, window (a name of WINDOWS), average (0:
+// the latest FFT frame; N > 0: exponential average with a time constant of N frames), pixels.
+struct PreviewCfg {
+    double span;
+    std::string trigger;
+    double channel;
+    double level;
+    double nfft;
+    std::string window;
+    double average;
+    double pixels;
+};
+
+// The output monitor (monitor.py, OutputMonitor): a scope trace, an averaged spectrum and readout measurements of the
+// frames the engine gives its output device.
+struct OutputMonitor {
+    StreamMap* stream;  // owned: closed by monitor_close
+    double rate;
+    uint32_t channels;
+    StreamReader reader;  // at most one second per poll
+    bool reader_on;
+    Scope scope;
+    Spectrum spectrum;
+    // What was sent last: the scope's trace by its number (Python compares the trace objects), the spectrum by its
+    // version and total.
+    bool has_sent_scope;
+    uint64_t sent_scope_id;
+    bool has_sent_spec;
+    uint64_t sent_spec_version;
+    int64_t sent_spec_total;
+    bool fresh;  // frames arrived or the settings changed since the last trace
+};
+
+// The monitor of an opened stream mapping (it takes the mapping over); false if the reader's buffers cannot be had, the
+// mapping then closed.
+bool monitor_open(OutputMonitor* mon, StreamMap* stream);
+void monitor_close(OutputMonitor* mon);
+// The settings (monitor.py, configure). Segments overlap by half.
+void monitor_configure(OutputMonitor* mon, const PreviewCfg& cfg);
+// The frames since the last poll, up to four seconds of them (catching up if more than a second is waiting).
+void monitor_poll(OutputMonitor* mon);
+// A trace not sent yet, or null. Without new frames there is no new trace.
+const RefScopeTrace* monitor_scope_trace(OutputMonitor* mon, uint32_t pixels);
+// dBFS rows (channels x bins, float32) of a spectrum not sent yet; false if there is none.
+bool monitor_spectrum_rows(OutputMonitor* mon, std::vector<float>* db, uint32_t* rows);
+// Send the newest trace and spectrum again (to a page that has just asked for them).
+void monitor_resend(OutputMonitor* mon);
+// The readout's fields added to out (monitor.py, readout): channels (per output channel the waveform measurements of
+// measure.h over the newest kMonitorMeasureSeconds, peak, the largest magnitude, and the largest tone above 10 Hz of
+// the spectrum, tone_hz and tone_dbfs), seconds, triggered, segments, missed_frames, bin_hz, enbw_bins.
+void monitor_readout(OutputMonitor* mon, yyjson_mut_doc* d, yyjson_mut_val* out);
+
+// ---- the preview part (preview.cpp) -----------------------------------------------------------------------------------
+
+// The preview's settings: the store's object "preview" (gateway.py, prev_cfg). Not to be kept across gw_cmd, gw_sleep
+// or the end of the caller's function (json.h).
+yyjson_mut_val* preview_settings();
+PreviewCfg preview_cfg();
+// The output monitor while it is open, else null (gateway.py, self.outmon).
+OutputMonitor* preview_monitor();
+// Open the monitor on the stream mapping `name` of generation `generation` and configure it with the settings, as
+// preview_check does when a page shows the preview and the output slot names a new mapping; false if the mapping
+// cannot be opened (it is being opened: tried again at the next check).
+bool preview_open(const char* name, uint32_t generation);
+// The "out_readout" text message (gateway.py, _out_readout).
+std::string preview_readout_text();
