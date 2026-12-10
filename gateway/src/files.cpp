@@ -1,131 +1,855 @@
-// Current traces as CSV (interfaces.md, Section 8.2; frontend/scm_client/filesweb.py and datafiles.py).
-#include <charconv>
+// The gateway's side of the Files page (interfaces.md, Section 8.2): a port of frontend/scm_client/filesweb.py. The
+// measurement results as traces, CSV downloads of each, snapshots and their history, the snapshots of the data folder
+// (listing, downloads, zips, deletions) and the lock-in history; the recordings' part is record_web.cpp.
+//
+// It reads the gateway's own results (the engine's scope and spectrum, the readout's measurements, the Generator page's
+// preview, the frequency response, the lock-in's snapshot, the meters, the impedance page's sweep) through the parts'
+// accessors. The data folder is the recorder's folder.
+#include "files.h"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <ctime>
-#include <string>
+#include <filesystem>
+#include <set>
 #include <string_view>
 
+#include "calexport.h"
 #include "civetweb.h"
-#include "defaults.h"
+#include "fra.h"
 #include "gw.h"
+#include "impedance.h"
+#include "impedance_calc.h"  // pyfmt
+#include "lockin.h"
 #include "main_page.h"
+#include "meters.h"
 #include "modules.h"
 #include "preview.h"
+#include "record_files.h"
 #include "record_web.h"
+#include "record_zip.h"
 
 namespace {
 
-struct TraceSpec {
-    const char* key;
-    const char* title;
-    const char* settings;
-    bool time;
-    bool output;
-};
+// The traces of the Files page (filesweb.py, TRACES), in the order a snapshot takes them.
+const char* const kTraceKeys[] = {"scope",  "spectrum",      "measurements", "out_scope", "out_spectrum", "fra",
+                                  "fra_impulse", "fra_gated", "lockin",       "lockin_stream", "meters",    "impedance"};
+// The engine's window codes as the spectrum's info names them (filesweb.py, WINDOW_NAMES).
+const char* const kWindowCodeNames[] = {"rect", "hann", "blackmanharris", "flattop", "blackmanharris7"};
 
-// Sorted for the state message's list of available downloads.
-constexpr TraceSpec kTraces[] = {
-    {"out_scope", "Output: the samples given to the output device, time from the preview's trigger", "preview", true, true},
-    {"out_spectrum", "Output spectrum in dBFS", "preview", false, true},
-    {"scope", "Scope: the input's samples of the trace shown, time from the trigger", "scope", true, false},
-    {"spectrum", "Spectrum: one-sided power of the input in dBFS (a full-scale sine reads 0 dBFS); a cross row holds "
-                 "the cross-spectrum of the pair; -300 stands for a value that is not positive", "spectrum", false, false},
-};
-
-struct Trace {
-    uint32_t channels = 0;
-    bool cross = false;
-    double x0 = 0.0, dx = 0.0;
-    std::vector<float> values;
-    std::string info;
-};
-
-bool trace_available(const TraceSpec& spec) {
-    if (spec.output) {
-        const OutputMonitor* mon = preview_monitor();
-        return mon != nullptr && (spec.time ? mon->scope.has_last && mon->scope.has_last_raw : mon->spectrum.segments > 0);
-    }
-    return spec.time ? G->stream != nullptr && main_scope_result() != nullptr : main_spectrum_result() != nullptr;
+SnapshotHistory g_history;
+StreamHistory make_lockin_history() {
+    StreamHistory h;
+    stream_history_init(&h, kLockinHistorySeconds, kLockinHistoryChannels, kLockinHistoryMaxFrames);
+    return h;
 }
 
-bool trace_values(const TraceSpec& spec, Trace* trace, yyjson_mut_doc* d, yyjson_mut_val* meta) {
-    if (!trace_available(spec)) return false;
-    if (spec.output) {
-        const OutputMonitor& mon = *preview_monitor();
-        jset_num(d, meta, "sample_rate", mon.rate);
-        if (spec.time) {
-            trace->channels = mon.channels;
-            trace->x0 = mon.scope.last.x0;
-            trace->dx = 1.0 / mon.rate;
-            trace->values = mon.scope.last_raw;
-        } else {
-            const Spectrum& s = mon.spectrum;
-            if (!spectrum_dbfs(&s, &trace->values, &trace->channels, &trace->cross)) return false;
-            trace->dx = mon.rate / s.nfft;
-            jset_int(d, meta, "nfft", s.nfft);
-            jset_str(d, meta, "window", kWindowNames[s.window_kind]);
-            jset_int(d, meta, "segments", s.segments);
+// Made at start-up, so that the lock-in's state has the history's fields also before files_init.
+StreamHistory g_lockin_history = make_lockin_history();
+std::string g_message;
+std::string g_level = "ok";
+double (*g_clock)() = nullptr;
+FilesCheckTexts g_check = {nullptr, nullptr, nullptr, nullptr};
+
+std::string folder() { return record_folder(); }
+
+double now_seconds() {
+    if (g_clock != nullptr) return g_clock();
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+// _say: the page's message; it replaces a recording deletion's message (one message, as the Python service keeps).
+void say(const std::string& text, const char* level = "ok") {
+    g_message = text;
+    g_level = level;
+    record_web_clear_message();
+}
+
+// ---- JSON helpers ------------------------------------------------------------------------------------------------------
+
+std::shared_ptr<yyjson_mut_doc> parse_mut(const std::string& text) {
+    yyjson_doc* d = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    if (d == nullptr) return nullptr;
+    yyjson_mut_doc* m = yyjson_doc_mut_copy(d, nullptr);
+    yyjson_doc_free(d);
+    if (m == nullptr) return nullptr;
+    return std::shared_ptr<yyjson_mut_doc>(m, yyjson_mut_doc_free);
+}
+
+yyjson_mut_val* get(yyjson_mut_val* obj, const char* key) {
+    return obj != nullptr && yyjson_mut_is_obj(obj) ? yyjson_mut_obj_get(obj, key) : nullptr;
+}
+
+// str() of a JSON value: None, True, 12, 12.0, text.
+std::string str_of(yyjson_mut_val* v) {
+    if (v == nullptr || yyjson_mut_is_null(v)) return "None";
+    if (yyjson_mut_is_bool(v)) return yyjson_mut_get_bool(v) ? "True" : "False";
+    if (yyjson_mut_is_uint(v)) return std::to_string(yyjson_mut_get_uint(v));
+    if (yyjson_mut_is_sint(v)) return std::to_string(yyjson_mut_get_sint(v));
+    if (yyjson_mut_is_real(v)) return repr_float(yyjson_mut_get_real(v));
+    if (yyjson_mut_is_str(v)) return std::string(yyjson_mut_get_str(v), yyjson_mut_get_len(v));
+    return py_repr(v);
+}
+
+// The truth of a JSON value, as Python's bool() of it.
+bool truthy(yyjson_mut_val* v) {
+    if (v == nullptr || yyjson_mut_is_null(v)) return false;
+    if (yyjson_mut_is_bool(v)) return yyjson_mut_get_bool(v);
+    if (yyjson_mut_is_num(v)) return yyjson_mut_get_num(v) != 0.0;
+    if (yyjson_mut_is_str(v)) return yyjson_mut_get_len(v) > 0;
+    if (yyjson_mut_is_arr(v)) return yyjson_mut_arr_size(v) > 0;
+    return yyjson_mut_obj_size(v) > 0;
+}
+
+void put(Trace* t, const char* key, yyjson_mut_val* v) {
+    yyjson_mut_obj_put(t->info, yyjson_mut_strcpy(t->doc.get(), key), v);
+}
+void put_int(Trace* t, const char* key, int64_t v) { put(t, key, yyjson_mut_sint(t->doc.get(), v)); }
+void put_uint(Trace* t, const char* key, uint64_t v) { put(t, key, yyjson_mut_uint(t->doc.get(), v)); }
+void put_real(Trace* t, const char* key, double v) { put(t, key, yyjson_mut_real(t->doc.get(), v)); }
+void put_str(Trace* t, const char* key, const std::string& v) {
+    put(t, key, yyjson_mut_strncpy(t->doc.get(), v.data(), v.size()));
+}
+// A stream's rate: an integer in Python (the stream header's sample_rate).
+yyjson_mut_val* rate_val(yyjson_mut_doc* d, double rate) {
+    return rate == std::floor(rate) && std::fabs(rate) < 9e15 ? yyjson_mut_sint(d, static_cast<int64_t>(rate))
+                                                               : yyjson_mut_real(d, rate);
+}
+
+// dict(gw.xxx_cfg): a settings object of the store with its keys in the Python gateway's order (the store keeps the
+// default state's sorted keys), then any key a part added since, without the field only the state message carries.
+yyjson_mut_val* settings_copy(yyjson_mut_doc* d, const char* name, std::initializer_list<const char*> order,
+                              const char* state_only) {
+    yyjson_mut_val* src = store_obj(&G->store, name);
+    yyjson_mut_val* out = yyjson_mut_obj(d);
+    for (const char* k : order)
+        if (yyjson_mut_val* v = yyjson_mut_obj_get(src, k)) yyjson_mut_obj_put(out, yyjson_mut_strcpy(d, k), jcopy(d, v));
+    yyjson_mut_obj_iter it = yyjson_mut_obj_iter_with(src);
+    yyjson_mut_val* k;
+    while ((k = yyjson_mut_obj_iter_next(&it)) != nullptr) {
+        const std::string key(yyjson_mut_get_str(k), yyjson_mut_get_len(k));
+        if (key == state_only || yyjson_mut_obj_get(out, key.c_str()) != nullptr) continue;
+        yyjson_mut_obj_put(out, yyjson_mut_strncpy(d, key.data(), key.size()), jcopy(d, yyjson_mut_obj_iter_get_val(k)));
+    }
+    return out;
+}
+
+yyjson_mut_val* scope_settings(yyjson_mut_doc* d) {
+    return settings_copy(d, "scope", {"span", "mode", "level", "channel", "slope", "position", "holdoff", "type",
+                                      "hysteresis", "low", "high", "window_when", "pulse_negative", "pulse_condition",
+                                      "width_min", "width_max", "gen_tone", "gen_phase_deg", "delta", "pixels"},
+                         "run_state");
+}
+
+yyjson_mut_val* spectrum_settings(yyjson_mut_doc* d) {
+    return settings_copy(d, "spectrum", {"nfft", "window", "overlap", "average", "length_by", "count", "seconds",
+                                         "cross", "pair", "hold", "triggered"}, "");
+}
+
+yyjson_mut_val* preview_settings_copy(yyjson_mut_doc* d) {
+    return settings_copy(d, "preview", {"span", "trigger", "channel", "level", "nfft", "window", "average", "pixels"},
+                         "open");
+}
+
+std::vector<std::string> chan_names(size_t n, const char* prefix) {
+    std::vector<std::string> out;
+    for (size_t c = 0; c < n; ++c) out.push_back(prefix + std::to_string(c + 1));
+    return out;
+}
+
+// The results mapping has the slot, and is mapped (a stand-in of the checks may name slots without memory).
+bool results_has(const char* slot) {
+    return G->results != nullptr && G->results->m.base != nullptr && results_slot(G->results, slot) != nullptr;
+}
+
+// ---- the results as traces -----------------------------------------------------------------------------------------
+
+bool trace_scope(Trace* t) {
+    const Result* r = main_scope_result();
+    if (r == nullptr || G->stream == nullptr) return false;
+    std::vector<float> x;
+    StreamMap* stream = G->stream;
+    // The plotted trace can be min/max pairs: the original samples of its range, refused if overwritten.
+    if (!stream_copy_range(stream, r->h.first_index, r->h.end_index, &x)) return false;
+    const uint32_t ch = stream->channels;
+    const double rate = stream->rate;
+    *t = trace_new(TRACE_TIME);
+    t->title = "Scope: the input's samples of the trace shown, time from the trigger";
+    t->unit = "FS";
+    t->x0 = r->h.x0;
+    t->dx = 1.0 / rate;
+    t->columns = chan_names(ch, "ch");
+    const size_t n = ch ? x.size() / ch : 0;
+    t->values.assign(ch, std::vector<double>(n));
+    for (size_t i = 0; i < n; ++i)
+        for (uint32_t c = 0; c < ch; ++c) t->values[c][i] = x[i * ch + c];
+    put_str(t, "source", "engine");
+    put_uint(t, "first_index", r->h.first_index);
+    put(t, "triggered", yyjson_mut_bool(t->doc.get(), (r->h.flags & RESF_TRIGGERED) != 0));
+    put(t, "sample_rate", rate_val(t->doc.get(), rate));
+    put(t, "settings", scope_settings(t->doc.get()));
+    return true;
+}
+
+bool trace_spectrum(Trace* t) {
+    const Result* r = main_spectrum_result();
+    if (r == nullptr) return false;
+    const ResultBuffer& h = r->h;
+    const bool cross = (h.flags & RESF_CROSS) != 0;
+    *t = trace_new(TRACE_FREQUENCY);
+    t->title = "Spectrum: one-sided power of the input in dBFS (a full-scale sine reads 0 dBFS); a cross row holds the "
+               "cross-spectrum of the pair; -300 stands for a value that is not positive";
+    t->unit = "dBFS";
+    t->x0 = h.x0;
+    t->dx = h.dx;
+    const size_t n = h.points;
+    const size_t have = r->values.size() / sizeof(float);
+    t->values.assign(h.channels, std::vector<double>(n));
+    for (uint32_t c = 0; c < h.channels; ++c)
+        for (size_t i = 0; i < n && c * n + i < have; ++i) t->values[c][i] = r->f32()[c * n + i];
+    const uint32_t plain = h.channels > (cross ? 1u : 0u) ? h.channels - (cross ? 1u : 0u) : 0u;
+    t->columns = chan_names(plain, "ch");
+    if (cross) t->columns.push_back("cross");
+    put_str(t, "source", "engine");
+    put_int(t, "nfft", h.nfft);
+    put_str(t, "window", h.window < 5 ? kWindowCodeNames[h.window] : std::to_string(h.window));
+    put_uint(t, "segments", h.segments);
+    put_real(t, "enbw_bins", h.enbw_bins);
+    put_real(t, "sample_rate", h.sample_rate);
+    put(t, "settings", spectrum_settings(t->doc.get()));
+    return true;
+}
+
+struct RowSpec {
+    const char* key;
+    const char* name;
+    const char* unit;
+};
+
+const RowSpec kWaveformRows[] = {{"mean", "DC", "FS"}, {"rms", "RMS", "FS"}, {"rms_dbfs", "RMS", "dBFS"},
+                                 {"ac_rms", "AC RMS", "FS"}, {"max", "maximum", "FS"}, {"min", "minimum", "FS"},
+                                 {"pp", "peak to peak", "FS"}, {"crest", "crest factor", ""},
+                                 {"freq_hz", "frequency", "Hz"}};
+const RowSpec kSpectrumRows[] = {{"f1_hz", "fundamental", "Hz"}, {"level_dbfs", "fundamental level", "dBFS"},
+                                 {"thd_pct", "THD", "%"}, {"thd_db", "THD", "dB"}, {"thdn_pct", "THD+N", "%"},
+                                 {"thdn_db", "THD+N", "dB"}, {"sinad_db", "SINAD", "dB"}, {"snr_db", "SNR", "dB"},
+                                 {"enob", "ENOB", "bits"}, {"noise_dbfs", "noise in band", "dBFS"},
+                                 {"noise_density_db", "noise density", "dB re FS^2/Hz"}};
+
+std::string row_label(const RowSpec& r) {
+    return r.unit != nullptr && r.unit[0] ? std::string(r.name) + " (" + r.unit + ")" : std::string(r.name);
+}
+
+bool trace_measurements(Trace* t) {
+    const std::string text = g_check.readout != nullptr ? *g_check.readout : main_readout();
+    auto doc = parse_mut(text);
+    if (!doc) return false;
+    yyjson_mut_val* meas = get(yyjson_mut_doc_get_root(doc.get()), "measurements");
+    yyjson_mut_val* w = get(meas, "waveform");
+    yyjson_mut_val* s = get(meas, "spectrum");
+    const size_t nw = w && yyjson_mut_is_arr(w) ? yyjson_mut_arr_size(w) : 0;
+    const size_t ns = s && yyjson_mut_is_arr(s) ? yyjson_mut_arr_size(s) : 0;
+    const size_t n = std::max(nw, ns);
+    if (n == 0) return false;
+    *t = trace_new(TRACE_TABLE);
+    t->title = "Measurements of the input (interfaces.md, Section 18)";
+    t->unit = "";
+    t->columns = {"quantity"};
+    for (const auto& c : chan_names(n, "ch")) t->columns.push_back(c);
+    for (const RowSpec& spec : kWaveformRows) {
+        std::vector<Cell> row = {cell_text(row_label(spec))};
+        for (size_t c = 0; c < n; ++c)
+            row.push_back(c < nw ? cell_of_json(get(yyjson_mut_arr_get(w, c), spec.key)) : cell_null());
+        t->rows.push_back(std::move(row));
+    }
+    for (const RowSpec& spec : kSpectrumRows) {
+        std::vector<Cell> row = {cell_text(row_label(spec))};
+        for (size_t c = 0; c < n; ++c) {
+            yyjson_mut_val* e = c < ns ? yyjson_mut_arr_get(s, c) : nullptr;
+            row.push_back(truthy(e) ? cell_of_json(get(e, spec.key)) : cell_null());
         }
+        t->rows.push_back(std::move(row));
+    }
+    for (int k = 2; k <= 10; ++k) {
+        std::vector<Cell> row = {cell_text("H" + std::to_string(k) + " (dBc)")};
+        for (size_t c = 0; c < n; ++c) {
+            yyjson_mut_val* e = c < ns ? yyjson_mut_arr_get(s, c) : nullptr;
+            Cell v = cell_null();
+            yyjson_mut_val* hs = truthy(e) ? get(e, "harmonics") : nullptr;
+            if (hs != nullptr && yyjson_mut_is_arr(hs)) {
+                yyjson_mut_arr_iter it = yyjson_mut_arr_iter_with(hs);
+                yyjson_mut_val* h;
+                while ((h = yyjson_mut_arr_iter_next(&it)) != nullptr) {
+                    yyjson_mut_val* hn = get(h, "n");
+                    if (hn != nullptr && yyjson_mut_is_num(hn) && yyjson_mut_get_num(hn) == k) {
+                        v = cell_of_json(get(h, "dbc"));
+                        break;
+                    }
+                }
+            }
+            row.push_back(v);
+        }
+        t->rows.push_back(std::move(row));
+    }
+    put(t, "band", settings_copy(t->doc.get(), "measure", {"f_lo", "f_hi", "harmonics"}, ""));
+    return true;
+}
+
+bool trace_out_scope(Trace* t) {
+    const OutputMonitor* mon = preview_monitor();
+    if (mon == nullptr || !mon->scope.has_last_raw || !mon->scope.has_last) return false;
+    const uint32_t ch = mon->channels;
+    const std::vector<float>& x = mon->scope.last_raw;
+    *t = trace_new(TRACE_TIME);
+    t->title = "Output: the samples given to the output device, time from the preview's trigger";
+    t->unit = "FS";
+    t->x0 = mon->scope.last.x0;
+    t->dx = 1.0 / mon->rate;
+    t->columns = chan_names(ch, "out");
+    const size_t n = ch ? x.size() / ch : 0;
+    t->values.assign(ch, std::vector<double>(n));
+    for (size_t i = 0; i < n; ++i)
+        for (uint32_t c = 0; c < ch; ++c) t->values[c][i] = x[i * ch + c];
+    put(t, "sample_rate", rate_val(t->doc.get(), mon->rate));
+    put(t, "settings", preview_settings_copy(t->doc.get()));
+    return true;
+}
+
+bool trace_out_spectrum(Trace* t) {
+    const OutputMonitor* mon = preview_monitor();
+    if (mon == nullptr) return false;
+    std::vector<float> db;
+    uint32_t rows = 0;
+    bool cross = false;
+    if (!spectrum_dbfs(&mon->spectrum, &db, &rows, &cross)) return false;
+    const Spectrum& s = mon->spectrum;
+    *t = trace_new(TRACE_FREQUENCY);
+    t->title = "Output spectrum in dBFS";
+    t->unit = "dBFS";
+    t->x0 = 0.0;
+    t->dx = mon->rate / s.nfft;
+    t->columns = chan_names(rows, "out");  // every row, a cross row too, as the Python service names them
+    const size_t n = rows ? db.size() / rows : 0;
+    t->values.assign(rows, std::vector<double>(n));
+    for (uint32_t c = 0; c < rows; ++c)
+        for (size_t i = 0; i < n; ++i) t->values[c][i] = db[c * n + i];
+    put(t, "sample_rate", rate_val(t->doc.get(), mon->rate));
+    put_int(t, "nfft", s.nfft);
+    put_str(t, "window", s.window_kind >= 0 && s.window_kind < kProcWindows ? kWindowNames[s.window_kind] : "");
+    put_int(t, "segments", s.segments);
+    put(t, "settings", preview_settings_copy(t->doc.get()));
+    return true;
+}
+
+// The rows of a result (rows x points, lists) as table rows (points x rows): list(zip(*rows)).
+void transpose_rows(yyjson_mut_val* rows, yyjson_mut_val* extra, Trace* t) {
+    std::vector<yyjson_mut_val*> lists;
+    if (rows != nullptr && yyjson_mut_is_arr(rows)) {
+        yyjson_mut_arr_iter it = yyjson_mut_arr_iter_with(rows);
+        yyjson_mut_val* r;
+        while ((r = yyjson_mut_arr_iter_next(&it)) != nullptr) lists.push_back(r);
+    }
+    if (extra != nullptr) lists.push_back(extra);
+    if (lists.empty()) return;
+    size_t n = SIZE_MAX;
+    for (yyjson_mut_val* l : lists) n = std::min(n, yyjson_mut_is_arr(l) ? yyjson_mut_arr_size(l) : size_t{0});
+    for (size_t i = 0; i < n; ++i) {
+        std::vector<Cell> row;
+        for (yyjson_mut_val* l : lists) row.push_back(cell_of_json(yyjson_mut_arr_get(l, i)));
+        t->rows.push_back(std::move(row));
+    }
+}
+
+// The info of a result: its fields but the ones named, in its order.
+void copy_info(Trace* t, yyjson_mut_val* r, std::initializer_list<const char*> skip) {
+    yyjson_mut_obj_iter it = yyjson_mut_obj_iter_with(r);
+    yyjson_mut_val* k;
+    while ((k = yyjson_mut_obj_iter_next(&it)) != nullptr) {
+        const std::string key(yyjson_mut_get_str(k), yyjson_mut_get_len(k));
+        bool skipped = false;
+        for (const char* s : skip) skipped = skipped || key == s;
+        if (!skipped)
+            yyjson_mut_obj_put(t->info, yyjson_mut_strncpy(t->doc.get(), key.data(), key.size()),
+                               yyjson_mut_val_mut_copy(t->doc.get(), yyjson_mut_obj_iter_get_val(k)));
+    }
+}
+
+// The stepped-sine result's columns (engine/src/results_layout.h, kFraRows), named as the FRA page's Export CSV names
+// them: H1 and H2 with a reference input, the gain relative to 1 kHz when normalized, the plain gain otherwise; the
+// harmonics are hd2 to hd4, so that "h2" means only the H2 estimator.
+std::vector<std::string> fra_columns(bool dual, bool normalized) {
+    std::vector<std::string> head;
+    if (dual) head = {"frequency_hz", "h1_db", "h1_phase_deg", "h2_db", "h2_phase_deg", "coherence"};
+    else if (normalized)
+        head = {"frequency_hz", "relative_gain_db", "relative_phase_deg", "unused_db", "unused_deg", "unused"};
+    else head = {"frequency_hz", "gain_db", "phase_deg", "unused_db", "unused_deg", "unused"};
+    for (const char* c : {"thd_dbc", "hd2_dbc", "hd3_dbc", "hd4_dbc"}) head.push_back(c);
+    return head;
+}
+
+// The newest stepped-sine result (gateway.py, self.fra_result), "" if none.
+const std::string& fra_text() {
+    return g_check.fra_result != nullptr && !g_check.fra_result->empty() ? *g_check.fra_result : fra_result_json();
+}
+
+bool trace_fra(Trace* t) {
+    const std::string text = fra_text();
+    if (text.empty()) return false;
+    auto doc = parse_mut(text);
+    yyjson_mut_val* r = doc ? yyjson_mut_doc_get_root(doc.get()) : nullptr;
+    if (r == nullptr || !yyjson_mut_is_obj(r)) return false;
+    yyjson_mut_val* rows = get(r, "rows");
+    if (rows == nullptr || !yyjson_mut_is_arr(rows)) return false;
+    *t = trace_new(TRACE_TABLE);
+    transpose_rows(rows, nullptr, t);
+    copy_info(t, r, {"rows", "type"});
+    yyjson_mut_val* ref = get(r, "reference");
+    const bool dual = ref == nullptr ? false : yyjson_mut_is_num(ref) && yyjson_mut_get_num(ref) >= 0;
+    std::vector<std::string> cols = fra_columns(dual, truthy(get(r, "normalized")));
+    cols.resize(std::min(cols.size(), yyjson_mut_arr_size(rows)));
+    t->columns = cols;
+    t->title = "Frequency response, stepped sine, run " + str_of(get(r, "run")) +
+               ": frequency, gain and phase (H1 and H2 with a reference input, with the coherence), THD and harmonics "
+               "in dBc; empty where the engine has no value";
+    t->unit = "";
+    return true;
+}
+
+// The impulse response of the newest swept measurement (fra.cpp), time from the reference origin.
+bool trace_fra_impulse(Trace* t) {
+    const FraImpulse* imp = fra_impulse();
+    if (imp == nullptr) return false;
+    *t = trace_new(TRACE_TIME);
+    copy_info(t, fra_impulse_json(t->doc.get(), *imp), {"type"});
+    t->title = "Impulse response, swept measurement, run " + std::to_string(imp->run) + ": time from the reference origin";
+    t->unit = "FS";
+    t->x0 = static_cast<double>(imp->first_frame) / static_cast<double>(imp->sample_rate);
+    t->dx = 1.0 / imp->sample_rate;
+    t->columns = {"impulse"};
+    t->values.assign(1, std::vector<double>(imp->samples.begin(), imp->samples.end()));
+    return true;
+}
+
+// The frequency response of the newest gate a page applied to that impulse.
+bool trace_fra_gated(Trace* t) {
+    const std::string text =
+        g_check.fra_gated != nullptr && !g_check.fra_gated->empty() ? *g_check.fra_gated : fra_gated_json();
+    if (text.empty()) return false;
+    auto doc = parse_mut(text);
+    yyjson_mut_val* g = doc ? yyjson_mut_doc_get_root(doc.get()) : nullptr;
+    if (g == nullptr || !yyjson_mut_is_obj(g)) return false;
+    yyjson_mut_val* start = get(g, "start_ms");
+    yyjson_mut_val* end = get(g, "end_ms");
+    if (start == nullptr || end == nullptr || !yyjson_mut_is_num(start) || !yyjson_mut_is_num(end)) return false;
+    *t = trace_new(TRACE_TABLE);
+    transpose_rows(get(g, "rows"), get(g, "unwrapped_phase_deg"), t);
+    copy_info(t, g, {"rows", "unwrapped_phase_deg", "type"});
+    t->title = "Frequency response, gated impulse, run " + str_of(get(g, "run")) + ", gate " +
+               pyfmt("%.3f", yyjson_mut_get_num(start)) + " to " + pyfmt("%.3f", yyjson_mut_get_num(end)) +
+               " ms: frequency, gain, phase and unwrapped phase";
+    t->unit = "";
+    t->columns = {"frequency_hz", "gain_db", "phase_deg", "unwrapped_phase_deg"};
+    return true;
+}
+
+// The newest lock-in snapshot the gateway has read (Lockin.snapshot); before the first, the newest the results mapping
+// holds, without the calibration's fields (read_snapshot of a reader that has read none). False without a lock-in slot.
+bool lockin_snap(LockinSnapshot* out) {
+    if (!results_has("lockin")) return false;
+    if (const LockinSnapshot* s = lockin_snapshot()) {
+        *out = *s;
         return true;
     }
-    const Result& result = *(spec.time ? main_scope_result() : main_spectrum_result());
-    const ResultBuffer& h = result.h;
-    jset_str(d, meta, "source", "engine");
-    trace->x0 = h.x0;
-    if (spec.time) {
-        StreamMap* stream = G->stream;
-        // The plotted trace can be min/max pairs. Copy the original sample range, and refuse it if overwritten.
-        if (!stream_copy_range(stream, h.first_index, h.end_index, &trace->values)) return false;
-        trace->channels = stream->channels;
-        trace->dx = 1.0 / stream->rate;
-        jset_val(d, meta, "first_index", yyjson_mut_uint(d, h.first_index));
-        jset_bool(d, meta, "triggered", (h.flags & RESF_TRIGGERED) != 0);
-        jset_num(d, meta, "sample_rate", stream->rate);
+    Result r;
+    if (!results_read_slot(G->results, "lockin", 0, &r) || !lockin_decode_snapshot(&r, out)) return false;
+    out->has_cal = false;
+    return true;
+}
+
+bool trace_lockin(Trace* t) {
+    LockinSnapshot snap;
+    if (!lockin_snap(&snap)) return false;
+    *t = trace_new(TRACE_TABLE);
+    yyjson_mut_doc* d = t->doc.get();
+    t->title = "Lock-in: the newest snapshot of the eight demodulators (interfaces.md, Section 16.3)";
+    t->unit = "FS rms, rad";
+    // The keys of the first demodulator whose values are not lists or dictionaries, in the snapshot's order: "cal"
+    // only where the first demodulator's factor is None.
+    t->columns = {"enabled", "settled", "overload", "ref_missing", "x", "y", "r", "phase", "mean_x", "mean_y", "std_x",
+                  "std_y", "ref_hz", "tau", "poles", "enbw", "rate", "index", "generation"};
+    const bool cal_column = snap.has_cal && !snap.demods[0].has_cal;
+    if (cal_column) t->columns.push_back("cal");
+    for (const LockinDemodRow& r : snap.demods) {
+        std::vector<Cell> row = {cell_bool(r.enabled), cell_bool(r.settled), cell_bool(r.overload),
+                                 cell_bool(r.ref_missing), cell_real(r.x), cell_real(r.y), cell_real(r.r),
+                                 cell_real(r.phase), cell_real(r.mean_x), cell_real(r.mean_y), cell_real(r.std_x),
+                                 cell_real(r.std_y), cell_real(r.ref_hz), cell_real(r.tau), cell_int(r.poles),
+                                 cell_real(r.enbw), cell_real(r.rate), cell_int(r.index), cell_int(r.generation)};
+        if (cal_column)
+            row.push_back(r.has_cal ? cell_text("[" + repr_float(r.cal_re) + ", " + repr_float(r.cal_im) + "]")
+                                    : cell_null());
+        t->rows.push_back(std::move(row));
+    }
+    yyjson_mut_val* plls = yyjson_mut_arr(d);
+    for (const LockinPllRow& p : snap.plls) {
+        yyjson_mut_val* o = yyjson_mut_arr_add_obj(d, plls);
+        yyjson_mut_obj_add_bool(d, o, "enabled", p.enabled);
+        yyjson_mut_obj_add_bool(d, o, "locked", p.locked);
+        yyjson_mut_obj_add_real(d, o, "freq_hz", p.freq_hz);
+        yyjson_mut_obj_add_real(d, o, "phase_err", p.phase_err);
+        yyjson_mut_obj_add_real(d, o, "amplitude", p.amplitude);
+        yyjson_mut_obj_add_real(d, o, "bandwidth", p.bandwidth);
+        yyjson_mut_obj_add_sint(d, o, "channel", p.channel);
+        yyjson_mut_obj_add_real(d, o, "locked_s", p.locked_s);
+    }
+    put(t, "plls", plls);
+    put_real(t, "rate", snap.rate);
+    return true;
+}
+
+bool trace_lockin_stream(Trace* t) {
+    const StreamHistory& h = g_lockin_history;
+    if (h.n == 0) return false;
+    std::vector<int64_t> idx;
+    std::vector<float> v;
+    stream_history_frames(&h, &idx, &v);
+    LockinSnapshot snap;
+    const bool have = lockin_snap(&snap);
+    std::vector<int> on;
+    for (int j = 0; j < kLockinDemods; ++j)
+        if (!have || snap.demods[j].enabled) on.push_back(j);
+    *t = trace_new(TRACE_TIME);
+    yyjson_mut_doc* d = t->doc.get();
+    t->title = "Lock-in history: X and Y of the demodulators that are on, in FS rms; the time is the lock-in frame's "
+               "index divided by the output rate";
+    t->unit = "FS rms";
+    const size_t n = idx.size();
+    t->has_x = true;
+    t->x.resize(n);
+    for (size_t i = 0; i < n; ++i) t->x[i] = static_cast<double>(idx[i]) / h.rate;
+    t->x0 = static_cast<double>(idx[0]) / h.rate;
+    t->dx = 1.0 / h.rate;
+    t->float32 = true;  // the ring's float32 values
+    for (int j : on) {
+        for (int k = 0; k < 2; ++k) {
+            t->columns.push_back((k ? "Y" : "X") + std::to_string(j + 1));
+            std::vector<double> col(n);
+            const size_t c = static_cast<size_t>(2 * j + k);
+            for (size_t i = 0; i < n; ++i) col[i] = v[i * h.channels + c];
+            t->values.push_back(std::move(col));
+        }
+    }
+    put(t, "sample_rate", rate_val(d, h.rate));
+    put_uint(t, "frames", h.n);
+    put_uint(t, "kept_at_most", h.capacity);
+    put_int(t, "first_index", idx[0]);
+    put_int(t, "last_index", idx[n - 1]);
+    if (have) {
+        yyjson_mut_val* dm = yyjson_mut_obj(d);
+        for (int j : on) {
+            const LockinDemodRow& r = snap.demods[j];
+            yyjson_mut_val* o = yyjson_mut_obj(d);
+            yyjson_mut_obj_add_real(d, o, "ref_hz", r.ref_hz);
+            yyjson_mut_obj_add_real(d, o, "tau", r.tau);
+            yyjson_mut_obj_add_sint(d, o, "poles", r.poles);
+            yyjson_mut_obj_add_real(d, o, "enbw", r.enbw);
+            yyjson_mut_obj_put(dm, yyjson_mut_strcpy(d, std::to_string(j + 1).c_str()), o);
+        }
+        put(t, "demodulators", dm);
     } else {
-        if (h.channels == 0 || h.points == 0) return false;
-        trace->channels = h.channels;
-        trace->cross = (h.flags & RESF_CROSS) != 0;
-        trace->dx = h.dx;
-        trace->values.assign(result.f32(), result.f32() + static_cast<size_t>(h.channels) * h.points);
-        jset_int(d, meta, "nfft", h.nfft);
-        jset_str(d, meta, "window", h.window < kProcWindows ? kWindowNames[h.window] : std::to_string(h.window));
-        jset_val(d, meta, "segments", yyjson_mut_uint(d, h.segments));
-        jset_num(d, meta, "enbw_bins", h.enbw_bins);
-        jset_num(d, meta, "sample_rate", h.sample_rate);
+        put_str(t, "demodulators", "the snapshot was not available: all eight shown");
     }
     return true;
 }
 
-void csv_number(std::string* text, double value) {
-    if (!std::isfinite(value)) return;  // missing values have empty cells
-    char digits[32];
-    const auto r = std::to_chars(digits, digits + sizeof(digits), value, std::chars_format::general);
-    text->append(digits, r.ptr);
+// The rows of the meters' table (interfaces.md, Section 19): the decoded scalars, the levels (IEC 61672-1 symbols, dB
+// re a full-scale sine) and the flags; the harmonic readings (Section 26.6) when the engine's rows hold them, empty
+// without a reading of the interval (the tone off or changing, or the readings off).
+const RowSpec kMeterRows[] = {{"rms", "rms", "FS"}, {"mean", "DC", "FS"}, {"ac_rms", "AC rms", "FS"},
+                              {"peak", "peak", "FS"}, {"max", "maximum", "FS"}, {"min", "minimum", "FS"},
+                              {"pkpk", "peak to peak", "FS"}, {"crest", "crest factor", ""},
+                              {"peak_hold", "peak hold since the reset", "FS"},
+                              {"max_hold", "maximum hold since the reset", "FS"},
+                              {"min_hold", "minimum hold since the reset", "FS"},
+                              {"leq_seconds", "time integrated since the reset", "s"},
+                              {"interval_s", "length of the interval", "s"}};
+const RowSpec kMeterLevels[] = {{"zf", "L_ZF", nullptr}, {"zs", "L_ZS", nullptr}, {"af", "L_AF", nullptr},
+                                {"as", "L_AS", nullptr}, {"cf", "L_CF", nullptr}, {"cs", "L_CS", nullptr},
+                                {"zeq", "L_Zeq since the reset", nullptr}, {"aeq", "L_Aeq since the reset", nullptr},
+                                {"ceq", "L_Ceq since the reset", nullptr},
+                                {"zfmax", "L_ZFmax since the reset", nullptr},
+                                {"afmax", "L_AFmax since the reset", nullptr},
+                                {"cfmax", "L_CFmax since the reset", nullptr}};
+// Keys "0" to "3" are the harmonics 2 to 5 of hd_dbc.
+const RowSpec kMeterHarmonics[] = {{"reading", "harmonics: a reading of this interval", nullptr},
+                                   {"freq_hz", "harmonics: the tone's frequency", "Hz"},
+                                   {"level_dbfs", "harmonics: the fundamental, coherent", "dB re a full-scale sine"},
+                                   {"phase_deg", "harmonics: the fundamental's phase against the tone", "deg"},
+                                   {"thd_db", "harmonics: THD", "dB"},
+                                   {"thd_pct", "harmonics: THD", "%"},
+                                   {"0", "harmonics: harmonic 2", "dBc"},
+                                   {"1", "harmonics: harmonic 3", "dBc"},
+                                   {"2", "harmonics: harmonic 4", "dBc"},
+                                   {"3", "harmonics: harmonic 5", "dBc"},
+                                   {"periods", "harmonics: periods used (0 for Hann)", nullptr}};
+
+// The newest interval of the engine's meters, read without changing what the gateway sends the Meters page.
+bool trace_meters(Trace* t) {
+    if (!results_has("meters")) return false;
+    Result r;
+    if (!results_read_slot(G->results, "meters", 0, &r)) return false;
+    auto doc = parse_mut(meters_decode(r));
+    yyjson_mut_val* m = doc ? yyjson_mut_doc_get_root(doc.get()) : nullptr;
+    yyjson_mut_val* chans = get(m, "channels");
+    if (chans == nullptr || !yyjson_mut_is_arr(chans)) return false;
+    std::vector<yyjson_mut_val*> cs;
+    yyjson_mut_arr_iter it = yyjson_mut_arr_iter_with(chans);
+    yyjson_mut_val* c;
+    while ((c = yyjson_mut_arr_iter_next(&it)) != nullptr) cs.push_back(c);
+    *t = trace_new(TRACE_TABLE);
+    t->title = "Meters: the newest interval of the engine's meters (interfaces.md, Section 19); an empty level is no "
+               "signal";
+    t->unit = "";
+    t->columns = {"quantity"};
+    for (const auto& name : chan_names(cs.size(), "ch")) t->columns.push_back(name);
+    for (const RowSpec& spec : kMeterRows) {
+        std::vector<Cell> row = {cell_text(row_label(spec))};
+        for (yyjson_mut_val* ch : cs) row.push_back(cell_of_json(get(ch, spec.key)));
+        t->rows.push_back(std::move(row));
+    }
+    for (const RowSpec& spec : kMeterLevels) {
+        std::vector<Cell> row = {cell_text(std::string(spec.name) + " (dB re a full-scale sine)")};
+        for (yyjson_mut_val* ch : cs) row.push_back(cell_of_json(get(get(ch, "levels"), spec.key)));
+        t->rows.push_back(std::move(row));
+    }
+    for (const char* flag : {"valid", "break", "clipped"}) {
+        std::vector<Cell> row = {cell_text(flag)};
+        for (yyjson_mut_val* ch : cs) row.push_back(cell_int(truthy(get(ch, flag)) ? 1 : 0));  // int(c[flag])
+        t->rows.push_back(std::move(row));
+    }
+    bool any = false;
+    for (yyjson_mut_val* ch : cs) {
+        yyjson_mut_val* h = get(ch, "harmonics");
+        any = any || (h != nullptr && !yyjson_mut_is_null(h));
+    }
+    if (any) {
+        for (const RowSpec& spec : kMeterHarmonics) {
+            std::vector<Cell> row = {cell_text(row_label(spec))};
+            for (yyjson_mut_val* ch : cs) {
+                yyjson_mut_val* h = get(ch, "harmonics");
+                Cell v = cell_null();
+                if (spec.key[0] >= '0' && spec.key[0] <= '3') {
+                    yyjson_mut_val* hd = get(h, "hd_dbc");
+                    if (hd != nullptr && yyjson_mut_is_arr(hd))
+                        v = cell_of_json(yyjson_mut_arr_get(hd, static_cast<size_t>(spec.key[0] - '0')));
+                } else {
+                    v = cell_of_json(get(h, spec.key));
+                }
+                if (v.kind == CELL_BOOL) v = cell_int(v.integer);  // int(v) if isinstance(v, bool)
+                row.push_back(v);
+            }
+            t->rows.push_back(std::move(row));
+        }
+    }
+    for (const char* k : {"first_index", "end_index", "sample_rate", "interval_s"}) {
+        yyjson_mut_val* v = get(m, k);
+        put(t, k, v ? yyjson_mut_val_mut_copy(t->doc.get(), v) : yyjson_mut_null(t->doc.get()));
+    }
+    return true;
 }
 
-std::string trace_csv(const TraceSpec& spec, const Trace& trace) {
-    std::string text = "# " + std::string(spec.title) + "\n# unit: " + (spec.time ? "FS" : "dBFS") +
-                       "\n# info: " + trace.info + (spec.time ? "\ntime_s" : "\nfrequency_hz");
-    const uint32_t channels = trace.channels;
-    for (uint32_t c = 0; c < channels; ++c) {
-        if (trace.cross && c + 1 == channels)
-            text += ",cross";
-        else
-            text += (spec.output ? ",out" : ",ch") + std::to_string(c + 1);
+// The impedance page's corrected sweep, naming the calibration set and the skipped steps (impedanceweb.py, trace).
+bool trace_impedance(Trace* t) {
+    yyjson_mut_doc* tmp = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* src = impedance_trace(tmp);
+    if (src == nullptr) {
+        yyjson_mut_doc_free(tmp);
+        return false;
     }
-    text += '\n';
-    const size_t points = trace.values.size() / channels;
-    // Sample rings are frame-major. FFT results store one contiguous row per channel.
-    for (size_t i = 0; i < points; ++i) {
-        csv_number(&text, trace.x0 + static_cast<double>(i) * trace.dx);
-        for (uint32_t c = 0; c < channels; ++c) {
-            text += ',';
-            csv_number(&text, trace.values[spec.time ? i * channels + c : c * points + i]);
+    *t = trace_new(TRACE_TABLE);
+    t->title = str_of(get(src, "title"));
+    t->unit = str_of(get(src, "unit"));
+    yyjson_mut_arr_iter it = yyjson_mut_arr_iter_with(get(src, "columns"));
+    yyjson_mut_val* c;
+    while ((c = yyjson_mut_arr_iter_next(&it)) != nullptr) t->columns.push_back(str_of(c));
+    it = yyjson_mut_arr_iter_with(get(src, "rows"));
+    yyjson_mut_val* r;
+    while ((r = yyjson_mut_arr_iter_next(&it)) != nullptr) {
+        std::vector<Cell> row;
+        yyjson_mut_arr_iter jt = yyjson_mut_arr_iter_with(r);
+        yyjson_mut_val* v;
+        while ((v = yyjson_mut_arr_iter_next(&jt)) != nullptr) row.push_back(cell_of_json(v));
+        t->rows.push_back(std::move(row));
+    }
+    yyjson_mut_val* info = get(src, "info");
+    if (info != nullptr && yyjson_mut_is_obj(info)) copy_info(t, info, {});
+    yyjson_mut_doc_free(tmp);
+    return true;
+}
+
+bool build_trace(const std::string& key, Trace* t) {
+    if (key == "scope") return trace_scope(t);
+    if (key == "spectrum") return trace_spectrum(t);
+    if (key == "measurements") return trace_measurements(t);
+    if (key == "out_scope") return trace_out_scope(t);
+    if (key == "out_spectrum") return trace_out_spectrum(t);
+    if (key == "fra") return trace_fra(t);
+    if (key == "fra_impulse") return trace_fra_impulse(t);
+    if (key == "fra_gated") return trace_fra_gated(t);
+    if (key == "lockin") return trace_lockin(t);
+    if (key == "lockin_stream") return trace_lockin_stream(t);
+    if (key == "meters") return trace_meters(t);
+    if (key == "impedance") return trace_impedance(t);
+    return false;
+}
+
+std::vector<std::string> all_keys() { return std::vector<std::string>(std::begin(kTraceKeys), std::end(kTraceKeys)); }
+
+// The traces a CSV can be made of now (cheap tests only: no copying), sorted.
+std::vector<std::string> traces_available() {
+    std::set<std::string> out;
+    if (main_scope_result() != nullptr) out.insert("scope");
+    if (main_spectrum_result() != nullptr) {
+        out.insert("spectrum");
+        out.insert("measurements");
+    }
+    if (preview_monitor() != nullptr) {
+        out.insert("out_scope");
+        out.insert("out_spectrum");
+    }
+    if (!fra_text().empty()) out.insert("fra");
+    if (results_has("lockin") && lockin_snapshot() != nullptr) out.insert("lockin");
+    if (g_lockin_history.n) out.insert("lockin_stream");
+    if (impedance_has_result()) out.insert("impedance");
+    if (results_has("meters") && results_published(G->results, "meters") > 0) out.insert("meters");
+    return std::vector<std::string>(out.begin(), out.end());
+}
+
+// ---- messages from the page ----------------------------------------------------------------------------------------
+
+// The id of a page's message as History.find takes it (int(ident)); false, with Python's text where it raises a
+// ValueError, or with an empty text where it raises another exception (the message then stays).
+bool message_id(const Msg* m, int64_t* id, std::string* error) {
+    yyjson_val* v = mget(m, "id");
+    if (v == nullptr) {
+        *id = -1;
+        return true;
+    }
+    if (py_int_of(v, id)) return true;
+    if (yyjson_is_str(v)) *error = "invalid literal for int() with base 10: " + py_repr_str(yyjson_get_str(v));
+    else if (yyjson_is_real(v) && std::isnan(yyjson_get_real(v))) *error = "cannot convert float NaN to integer";
+    else error->clear();
+    return false;
+}
+
+// History.find of the page's id: int(ident) is evaluated per item, so that an id that is not a number finds nothing
+// in an empty history.
+bool find_item(const Msg* m, SnapshotItem** item, std::string* error) {
+    *item = nullptr;
+    if (g_history.items.empty()) return true;
+    int64_t id;
+    if (!message_id(m, &id, error)) return false;
+    *item = history_find(&g_history, id);
+    return true;
+}
+
+void take_snapshot() {
+    const std::string state = g_check.state != nullptr ? *g_check.state : gw_state_message();
+    auto doc = parse_mut(state);
+    yyjson_mut_val* st = doc ? yyjson_mut_doc_get_root(doc.get()) : nullptr;
+    if (st != nullptr && yyjson_mut_is_obj(st)) yyjson_mut_obj_remove_key(st, "events");
+    std::vector<std::pair<std::string, Trace>> traces = files_traces(all_keys());
+    SnapshotItem* item = history_add(&g_history, doc, st, std::move(traces), now_seconds());
+    if (item->snap.traces.empty()) {
+        history_discard(&g_history, item->id);
+        say("Nothing to take: no trace has arrived yet.", "error");
+        return;
+    }
+    std::vector<std::string> keys;
+    for (const auto& kt : item->snap.traces) keys.push_back(kt.first);
+    std::sort(keys.begin(), keys.end());
+    std::string text = "Took " + item->snap.name + " (";
+    for (size_t i = 0; i < keys.size(); ++i) text += (i ? ", " : "") + keys[i];
+    text += ")";
+    if (g_history.autosave) {
+        std::string dir, error;
+        if (!history_save(&g_history, folder(), item, &dir, &error)) {
+            say(error, "error");
+            return;
         }
-        text += '\n';
+        text += ", saved to " + dir;
     }
-    return text;
+    say(text + ".");
+}
+
+void files_message(const Msg* m) {
+    const std::string action = mstr(m, "action", "");
+    std::string error;
+    if (action == "snapshot") {
+        take_snapshot();
+    } else if (action == "save") {
+        SnapshotItem* item;
+        if (!find_item(m, &item, &error)) {
+            if (!error.empty()) say(error, "error");
+            return;
+        }
+        if (item == nullptr) {
+            say("That snapshot is no longer in the history.", "error");
+            return;
+        }
+        std::string dir;
+        if (!history_save(&g_history, folder(), item, &dir, &error)) say(error, "error");
+        else say("Saved " + item->snap.name + " to " + dir + ".");
+    } else if (action == "save_all") {
+        int n = 0;
+        for (auto& item : g_history.items) {
+            if (item.saved) continue;
+            std::string dir;
+            if (!history_save(&g_history, folder(), &item, &dir, &error)) {
+                say(error, "error");
+                return;
+            }
+            ++n;
+        }
+        say("Saved " + std::to_string(n) + " snapshot" + (n != 1 ? "s" : "") + ".");
+    } else if (action == "discard") {
+        SnapshotItem* item;
+        if (!find_item(m, &item, &error)) {
+            if (!error.empty()) say(error, "error");
+            return;
+        }
+        say(item != nullptr && history_discard(&g_history, item->id) ? "Discarded."
+                                                                      : "That snapshot is no longer in the history.");
+    } else if (action == "options") {
+        if (mhas(m, "autosave")) g_history.autosave = mbool(m, "autosave", false);
+        yyjson_val* f = mget(m, "formats");
+        if (f != nullptr && yyjson_is_arr(f)) {
+            std::vector<std::string> keep;
+            size_t i, n;
+            yyjson_val* x;
+            yyjson_arr_foreach(f, i, n, x) {
+                if (!yyjson_is_str(x)) continue;
+                const std::string s = yyjson_get_str(x);
+                if (s == "csv" || (s == "hdf5" && files_hdf5_available())) keep.push_back(s);
+            }
+            g_history.formats = keep.empty() ? std::vector<std::string>{"csv"} : keep;
+        }
+    } else if (action == "delete_recording") {
+        record_web_delete(m);  // the recordings' part (record_web.cpp) says what it did
+    } else if (action == "delete_snapshot") {
+        yyjson_val* name = mget(m, "name");
+        if (!delete_snapshot(folder(), name ? py_str(name) : "", &error)) say(error, "error");
+        else say("Deleted snapshot " + py_str(name) + ".");
+    }
+}
+
+// ---- HTTP ------------------------------------------------------------------------------------------------------------
+
+std::string attachment(const std::string& name) {
+    return "Content-Disposition: attachment; filename=\"" + name + "\"\r\nCache-Control: no-store\r\n";
 }
 
 int files_page(mg_connection* conn, void*) {
@@ -133,35 +857,37 @@ int files_page(mg_connection* conn, void*) {
     return 200;
 }
 
-int files_trace(mg_connection* conn, void*) {
+int files_trace_route(mg_connection* conn, void*) {
     const mg_request_info* request = mg_get_request_info(conn);
     const std::string_view uri = request->local_uri ? request->local_uri : "";
     constexpr std::string_view prefix = "/api/trace/", suffix = ".csv";
-    const TraceSpec* spec = nullptr;
-    if (std::strcmp(request->request_method, "GET") == 0 && uri.starts_with(prefix) && uri.ends_with(suffix)) {
-        const std::string_view key = uri.substr(prefix.size(), uri.size() - prefix.size() - suffix.size());
-        for (const TraceSpec& candidate : kTraces)
-            if (key == candidate.key) spec = &candidate;
-    }
-    if (spec == nullptr) {
+    const bool get_or_head =
+        std::strcmp(request->request_method, "GET") == 0 || std::strcmp(request->request_method, "HEAD") == 0;
+    if (!get_or_head || !uri.starts_with(prefix) || !uri.ends_with(suffix) ||
+        uri.size() <= prefix.size() + suffix.size()) {
         http_not_found(conn);
         return 404;
     }
-    Trace trace;
-    {
-        // Copy the values and settings together. CSV formatting and the HTTP write run after unlocking.
-        std::lock_guard<std::mutex> lock(G->mu);
-        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
-        yyjson_mut_val* meta = yyjson_mut_obj(d);
-        if (trace_values(*spec, &trace, d, meta)) {
-            jset_val(d, meta, "settings", jcopy(d, store_obj(&G->store, spec->settings)));
-            trace.info = json_text(d, meta);
-        }
-        yyjson_mut_doc_free(d);
-    }
-    if (trace.info.empty() || trace.channels == 0 || trace.values.empty() || trace.values.size() % trace.channels != 0) {
-        http_send(conn, 404, "text/plain", "no " + std::string(spec->key) + " result yet");
+    const std::string key(uri.substr(prefix.size(), uri.size() - prefix.size() - suffix.size()));
+    const auto keys = all_keys();
+    if (key.find('/') != std::string::npos || std::find(keys.begin(), keys.end(), key) == keys.end()) {
+        http_send(conn, 404, "text/plain; charset=utf-8", "no trace " + key);
         return 404;
+    }
+    std::vector<std::pair<std::string, Trace>> got;
+    {
+        // Copy the values and settings together; the CSV text and the HTTP write follow without the lock.
+        std::lock_guard<std::mutex> lock(G->mu);
+        got = files_traces({key});
+    }
+    if (got.empty()) {
+        http_send(conn, 404, "text/plain; charset=utf-8", "no " + key + " result yet");
+        return 404;
+    }
+    std::string csv, error;
+    if (!trace_csv(got[0].second, &csv, &error)) {
+        http_send(conn, 500, "text/plain; charset=utf-8", "500 Internal Server Error\n\nServer got itself in trouble");
+        return 500;
     }
     const std::time_t now = std::time(nullptr);
     std::tm tm{};
@@ -172,33 +898,168 @@ int files_trace(mg_connection* conn, void*) {
 #endif
     char date[20] = {};
     std::strftime(date, sizeof(date), "%Y%m%d-%H%M%S", &tm);
-    const std::string headers = "Content-Disposition: attachment; filename=\"" + std::string(spec->key) + "-" +
-                                date + ".csv\"\r\nCache-Control: no-store\r\n";
-    http_send(conn, 200, "text/csv; charset=utf-8", trace_csv(*spec, trace), headers.c_str());
+    http_send(conn, 200, "text/csv; charset=utf-8", csv, attachment(key + "-" + date + ".csv").c_str());
+    return 200;
+}
+
+// The Snapshot buttons of the pages (save.js): take one, and answer with the message.
+int files_snapshot_route(mg_connection* conn, void*) {
+    if (std::strcmp(mg_get_request_info(conn)->request_method, "POST") != 0) {
+        http_send(conn, 405, "text/plain; charset=utf-8", "405: Method Not Allowed", "Allow: POST\r\n");
+        return 405;
+    }
+    std::string body;
+    {
+        std::lock_guard<std::mutex> lock(G->mu);
+        body = files_snapshot_reply();
+    }
+    http_send(conn, 200, "application/json; charset=utf-8", body);
+    return 200;
+}
+
+std::string folder_locked() {
+    std::lock_guard<std::mutex> lock(G->mu);
+    return folder();
+}
+
+// /api/zip/snapshot/NAME: a stored zip of the snapshot's files in a folder of its name.
+int files_zip_route(mg_connection* conn, void*) {
+    const mg_request_info* request = mg_get_request_info(conn);
+    const std::string uri = request->local_uri ? request->local_uri : "";
+    constexpr std::string_view prefix = "/api/zip/snapshot/";
+    const std::string name = uri.size() > prefix.size() && uri.starts_with(prefix) ? uri.substr(prefix.size()) : "";
+    const std::string base = folder_locked();
+    std::vector<RecordingZipFile> files;
+    const std::string d =
+        name.empty() || name.find('/') != std::string::npos ? "" : files_inside(base, "snapshots/" + name);
+    if (!d.empty() && path_is_dir(d)) {
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(fs_path(d), ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code e2;
+            if (!it->is_regular_file(e2)) continue;
+            const uint64_t bytes = it->file_size(e2);
+            if (!e2) files.push_back({it->path(), name + "/" + fs_text(it->path().filename()), bytes});
+        }
+        // sorted(d.iterdir()): by name, without case on Windows as pathlib compares there
+        auto fold = [](std::string s) {
+#ifdef _WIN32
+            for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+#endif
+            return s;
+        };
+        std::sort(files.begin(), files.end(),
+                  [&fold](const RecordingZipFile& a, const RecordingZipFile& b) { return fold(a.name) < fold(b.name); });
+    }
+    if (files.empty()) {
+        http_send(conn, 404, "text/plain; charset=utf-8", "no snapshot " + name + " in the data folder");
+        return 404;
+    }
+    if (std::strcmp(request->request_method, "HEAD") == 0) http_send(conn, 200, "application/zip", "");
+    else recording_zip(conn, name, files);
+    return 200;
+}
+
+// /api/download/snapshots/NAME/FILE: a file of a snapshot (datafiles.inside keeps it inside the data folder).
+int files_download_route(mg_connection* conn, void*) {
+    const mg_request_info* request = mg_get_request_info(conn);
+    const std::string uri = request->local_uri ? request->local_uri : "";
+    constexpr std::string_view prefix = "/api/download/";
+    const std::string base = folder_locked();
+    const std::string p = uri.starts_with(prefix) ? files_inside(base, uri.substr(prefix.size())) : "";
+    if (p.empty() || !path_is_file(p)) {
+        http_send(conn, 404, "text/plain; charset=utf-8", "no such file in the data folder");
+        return 404;
+    }
+    mg_send_mime_file2(conn, p.c_str(), mime_type(p), attachment(path_name(p)).c_str());
     return 200;
 }
 
 }  // namespace
 
+// ---- the part's functions (modules.h, files.h) -------------------------------------------------------------------
+
+std::vector<std::pair<std::string, Trace>> files_traces(const std::vector<std::string>& keys) {
+    std::vector<std::pair<std::string, Trace>> out;
+    bool have_cal = false;
+    CalExportSource cal;
+    for (const auto& k : keys) {
+        Trace t;
+        if (!build_trace(k, &t)) continue;
+        if (!have_cal) {  // the calibration in force (the Python gateway always has its calibration service)
+            cal = calexport_source();
+            have_cal = true;
+        }
+        calexport_annotate(cal, k, &t);
+        out.emplace_back(k, std::move(t));
+    }
+    return out;
+}
+
+const SnapshotHistory& files_history() { return g_history; }
+const StreamHistory& files_lockin_history() { return g_lockin_history; }
+void files_set_clock_for_check(double (*now)()) { g_clock = now; }
+void files_set_check_texts(const FilesCheckTexts& texts) { g_check = texts; }
+
+std::string files_snapshot_reply() {
+    take_snapshot();
+    G->state_dirty = true;
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_strncpy(d, o, "message", g_message.data(), g_message.size());
+    yyjson_mut_obj_add_strncpy(d, o, "level", g_level.data(), g_level.size());
+    std::string text = py_json(o, -1);
+    yyjson_mut_doc_free(d);
+    return text;
+}
+
+void files_lockin_history_add(uint64_t first, double rate, const float* data, uint64_t frames, uint32_t channels) {
+    stream_history_add(&g_lockin_history, static_cast<int64_t>(first), rate, data, frames, channels);
+}
+
+void files_lockin_history_seconds(double seconds) {
+    if (std::isnan(seconds)) seconds = g_lockin_history.seconds;
+    stream_history_set_seconds(&g_lockin_history,
+                               std::min(std::max(seconds, kLockinHistoryMinSeconds), kLockinHistoryMaxSeconds));
+}
+
 void files_init() {
+    history_init(&g_history);
+    stream_history_init(&g_lockin_history, kLockinHistorySeconds, kLockinHistoryChannels, kLockinHistoryMaxFrames);
+    g_message.clear();
+    g_level = "ok";
     server_route("/files$", files_page);
-    server_route("/api/trace/", files_trace);
+    server_route("/api/trace/", files_trace_route);
+    server_route("/api/snapshot$", files_snapshot_route);
+    // Without a trailing '/', these match before record_web.cpp's "/api/download/" and "/api/zip/" prefixes.
+    server_route("/api/zip/snapshot", files_zip_route);
+    server_route("/api/download/snapshots", files_download_route);
 }
 
 bool files_handle(const char* kind, const Msg* m) {
-    return std::strcmp(kind, "files") == 0 && record_web_delete(m);
+    if (std::strcmp(kind, "files") != 0) return false;
+    files_message(m);
+    return true;
 }
 
 void files_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    yyjson_mut_val* f = default_copy(d, "files");
+    yyjson_mut_val* f = yyjson_mut_obj(d);
+    history_state(d, f, g_history);
+    jset_str(d, f, "message", g_message);
+    jset_str(d, f, "level", g_level);
     yyjson_mut_val* keys = yyjson_mut_arr(d);
-    for (const TraceSpec& spec : kTraces)
-        if (trace_available(spec)) yyjson_mut_arr_append(keys, yyjson_mut_str(d, spec.key));
+    for (const auto& k : traces_available()) yyjson_mut_arr_add_strncpy(d, keys, k.data(), k.size());
     jset_val(d, f, "available", keys);
-    record_web_state(d, f);
+    record_web_state(d, f);  // a recording deletion's message, when it is newer than this part's
     jset_val(d, m, "files", f);
 }
 
+// For the state's lockin record: the length asked for, the frames the ring holds at the stream's rate (0 before the
+// rate is known), the frames kept so far, and whether the frame cap shortened the history.
 void files_lockin_history_state(yyjson_mut_doc* d, yyjson_mut_val* lockin) {
-    (void)d; (void)lockin;
+    const StreamHistory& h = g_lockin_history;
+    jset_num(d, lockin, "history_s", h.seconds);
+    jset_val(d, lockin, "history_frames", yyjson_mut_uint(d, h.capacity));
+    jset_val(d, lockin, "history_kept", yyjson_mut_uint(d, h.n));
+    jset_bool(d, lockin, "history_capped",
+              h.rate != 0.0 && static_cast<double>(h.capacity) < std::nearbyint(h.seconds * h.rate));
 }

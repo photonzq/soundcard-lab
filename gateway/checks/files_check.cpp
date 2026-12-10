@@ -1,34 +1,124 @@
-// The current-trace CSV routes (interfaces.md, Section 8.2) over HTTP, fed with synthetic engine mappings.
+// The Files part (files.cpp, files_data.cpp, calexport.cpp) against the Python FilesService, datafiles and calexport
+// (reference values from gateway/tools/files_reference.py in gateway/checks/data/files_*.json):
+//
+//   1. every trace's CSV download (/api/trace/{key}.csv) for the same inputs, built through the same stand-ins the
+//      other parts' checks use (a results mapping and streams in shared memory, the parts' own functions), with the
+//      default calibration and with a calibration loaded from a file in the data folder; the state's files record;
+//   2. a sequence of the page's snapshot messages and POST /api/snapshot with a fixed clock and state message in a
+//      temporary data folder: the messages, the history in the state, the files written, the listing, the zip and the
+//      downloads of a snapshot;
+//   3. calexport on synthetic traces of every kind through stand-in calibrations, Python's float text and the CSV's
+//      refusal of values that are not finite;
+//   4. the lock-in history ring, the length limits through the lock-in part's page message, and the state's fields.
+//
+// Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; the count failed at the
+// end; the program exits 1 if any failed. Texts are compared whole; a difference prints the first position that differs.
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <limits>
+#include <filesystem>
 #include <string>
 #include <vector>
 
+#include "calexport.h"
 #include "civetweb.h"
+#include "files.h"
+#include "files_data.h"
+#include "fra.h"
 #include "gw.h"
+#include "lockin.h"
 #include "modules.h"
 #include "preview.h"
+#include "record_files.h"
 
-static int failures = 0;
+namespace fs = std::filesystem;
 
-static void check(const char* what, int actual, int expected) {
-    const bool ok = actual == expected;
-    failures += !ok;
-    std::printf("%s %s: value %d, reference %d, error %d, tolerance 0\n",
-                ok ? "ok" : "FAIL", what, actual, expected, actual - expected);
+static int g_checks = 0, g_failed = 0;
+
+static void report(bool ok, const std::string& name, const std::string& value, const std::string& reference,
+                   const std::string& error, const std::string& tolerance) {
+    ++g_checks;
+    g_failed += !ok;
+    std::printf("%s %s: value %s, reference %s, error %s, tolerance %s\n", ok ? "ok   " : "FAIL ", name.c_str(),
+                value.c_str(), reference.c_str(), error.c_str(), tolerance.c_str());
 }
+
+static void check_int(const std::string& name, int64_t value, int64_t reference) {
+    report(value == reference, name, std::to_string(value), std::to_string(reference),
+           std::to_string(value - reference), "0");
+}
+
+static void check_num(const std::string& name, double value, double reference, double tol) {
+    const double err = std::fabs(value - reference);
+    const bool ok = err <= tol || (std::isnan(value) && std::isnan(reference));
+    report(ok, name, repr_float(value), repr_float(reference), repr_float(err), repr_float(tol));
+}
+
+static std::string clip(const std::string& s) {
+    std::string out;
+    for (char c : s.substr(0, 70)) out += c == '\n' ? '|' : c == '\r' ? '~' : c;
+    return "\"" + out + "\"";
+}
+
+// Texts compared whole: the error is the first position that differs (-1 for equal texts), with the text from there.
+static void check_text(const std::string& name, const std::string& value, const std::string& reference) {
+    size_t k = 0;
+    while (k < value.size() && k < reference.size() && value[k] == reference[k]) ++k;
+    if (value == reference) {
+        report(true, name, std::to_string(value.size()) + " characters",
+               std::to_string(reference.size()) + " characters", "-1 (equal)", "0");
+    } else {
+        const size_t from = k > 20 ? k - 20 : 0;
+        report(false, name, clip(value.substr(std::min(from, value.size()))),
+               clip(reference.substr(std::min(from, reference.size()))), "first difference at " + std::to_string(k),
+               "0");
+    }
+}
+
+// ---- JSON of the reference -----------------------------------------------------------------------------------------
+
+static yyjson_val* get(yyjson_val* v, const char* key) { return yyjson_obj_get(v, key); }
+static double num(yyjson_val* v) { return yyjson_get_num(v); }
+static std::string str(yyjson_val* v) {
+    return v && yyjson_is_str(v) ? std::string(yyjson_get_str(v), yyjson_get_len(v)) : "";
+}
+
+static yyjson_doc* load(const char* name) {
+    const std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/" + name;
+    yyjson_read_err err;
+    yyjson_doc* d = yyjson_read_file(path.c_str(), YYJSON_READ_ALLOW_INF_AND_NAN, nullptr, &err);
+    if (d == nullptr) report(false, std::string("read ") + name, err.msg, "a JSON file", "1", "0");
+    return d;
+}
+
+// json.dumps(v) of a reference value (Python's separators), for comparisons of whole records.
+static std::string dumps(yyjson_val* v) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    std::string s = py_json(v ? yyjson_val_mut_copy(d, v) : yyjson_mut_null(d), -1);
+    yyjson_mut_doc_free(d);
+    return s;
+}
+
+static std::string replace_all(std::string s, const std::string& from, const std::string& to) {
+    if (from.empty()) return s;
+    for (size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + to.size())) s.replace(p, from.size(), to);
+    return s;
+}
+
+// ---- HTTP ------------------------------------------------------------------------------------------------------------
 
 struct Reply {
     int status = 0;
-    std::string body, attachment, cache;
+    std::string body, attachment;
 };
 
-static Reply get(int port, const char* path) {
+static Reply http(int port, const char* method, const std::string& path) {
     char err[160] = {};
     Reply out;
     mg_connection* c = mg_download("127.0.0.1", port, 0, err, sizeof(err),
-                                   "GET %s HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n", path);
+                                   "%s %s HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                   method, path.c_str());
     if (!c) {
         std::printf("HTTP request failed: %s\n", err);
         return out;
@@ -36,140 +126,643 @@ static Reply get(int port, const char* path) {
     const mg_response_info* info = mg_get_response_info(c);
     if (info) {
         out.status = info->status_code;
-        for (int i = 0; i < info->num_headers; ++i) {
-            const auto& h = info->http_headers[i];
-            if (std::strcmp(h.name, "Content-Disposition") == 0) out.attachment = h.value;
-            if (std::strcmp(h.name, "Cache-Control") == 0) out.cache = h.value;
-        }
+        for (int i = 0; i < info->num_headers; ++i)
+            if (std::strcmp(info->http_headers[i].name, "Content-Disposition") == 0)
+                out.attachment = info->http_headers[i].value;
     }
-    char data[4096];
+    char data[8192];
     int n;
-    while ((n = mg_read(c, data, sizeof(data))) > 0) out.body.append(data, n);
+    while ((n = mg_read(c, data, sizeof(data))) > 0) out.body.append(data, static_cast<size_t>(n));
     mg_close_connection(c);
     return out;
+}
+
+// ---- the stand-ins ---------------------------------------------------------------------------------------------------
+
+static double g_t0 = 0.0;
+static double fixed_clock() { return g_t0; }
+
+// A page message handled as the gateway handles one from a page.
+static void handle(const char* kind, const std::string& text) {
+    Msg m;
+    if (!msg_parse(text.data(), text.size(), &m)) {
+        report(false, "parse of " + text, "not parsed", "parsed", "1", "0");
+        return;
+    }
+    gw_lock();
+    gw_handle(kind, &m);
+    gw_unlock();
+    msg_free(&m);
+}
+
+// The state message's field as json.dumps writes it, the data folder written as <DATA>.
+static std::string state_field(const char* key, const std::string& data_escaped) {
+    gw_lock();
+    const std::string st = gw_state_message();
+    gw_unlock();
+    yyjson_doc* d = yyjson_read(st.data(), st.size(), 0);
+    const std::string out = d ? dumps(get(yyjson_doc_get_root(d), key)) : "";
+    yyjson_doc_free(d);
+    return replace_all(out, data_escaped, "<DATA>");
+}
+
+static void check_csvs(int port, yyjson_val* csv, const std::string& round) {
+    size_t i, n;
+    yyjson_val *k, *v;
+    yyjson_obj_foreach(csv, i, n, k, v) {
+        const std::string key = yyjson_get_str(k);
+        const Reply r = http(port, "GET", "/api/trace/" + key + ".csv");
+        if (yyjson_is_null(v)) {
+            check_int(round + ": " + key + ".csv without a result: HTTP status", r.status, 404);
+            check_text(round + ": " + key + ".csv without a result: text", r.body, "no " + key + " result yet");
+            continue;
+        }
+        check_int(round + ": " + key + ".csv: HTTP status", r.status, 200);
+        check_text(round + ": " + key + ".csv", r.body, str(v));
+    }
+}
+
+// The lock-in history's fields of the state's lockin record.
+static void check_lockin_state(const std::string& name, yyjson_val* ref) {
+    gw_lock();
+    const std::string st = gw_state_message();
+    gw_unlock();
+    yyjson_doc* d = yyjson_read(st.data(), st.size(), 0);
+    yyjson_val* lk = get(yyjson_doc_get_root(d), "lockin");
+    check_num(name + ": history_s (s)", num(get(lk, "history_s")), num(get(ref, "history_s")), 0.0);
+    check_int(name + ": history_frames", static_cast<int64_t>(num(get(lk, "history_frames"))),
+              static_cast<int64_t>(num(get(ref, "history_frames"))));
+    check_int(name + ": history_kept", static_cast<int64_t>(num(get(lk, "history_kept"))),
+              static_cast<int64_t>(num(get(ref, "history_kept"))));
+    check_int(name + ": history_capped (1 = yes)", yyjson_get_bool(get(lk, "history_capped")),
+              yyjson_get_bool(get(ref, "history_capped")));
+    yyjson_doc_free(d);
+}
+
+// A trace from the reference's description (files_reference.py, calexport_cases).
+static Trace trace_of(yyjson_val* t) {
+    const std::string kind = str(get(t, "kind"));
+    Trace out = trace_new(kind == "time" ? TRACE_TIME : kind == "frequency" ? TRACE_FREQUENCY : TRACE_TABLE);
+    out.title = str(get(t, "title"));
+    out.unit = str(get(t, "unit"));
+    size_t i, n;
+    yyjson_val* v;
+    yyjson_arr_foreach(get(t, "columns"), i, n, v) out.columns.push_back(str(v));
+    if (out.kind == TRACE_TABLE) {
+        yyjson_val* row;
+        yyjson_arr_foreach(get(t, "rows"), i, n, row) {
+            std::vector<Cell> cells;
+            size_t j, m;
+            yyjson_val* c;
+            yyjson_arr_foreach(row, j, m, c) {
+                const std::string ty = str(get(c, "t"));
+                yyjson_val* x = get(c, "v");
+                if (ty == "r") cells.push_back(cell_real(num(x)));
+                else if (ty == "i") cells.push_back(cell_int(yyjson_get_sint(x)));
+                else if (ty == "b") cells.push_back(cell_bool(yyjson_get_bool(x)));
+                else if (ty == "s") cells.push_back(cell_text(str(x)));
+                else cells.push_back(cell_null());
+            }
+            out.rows.push_back(cells);
+        }
+    } else {
+        out.x0 = num(get(t, "x0"));
+        out.dx = num(get(t, "dx"));
+        out.float32 = yyjson_get_bool(get(t, "float32"));
+        if (yyjson_val* x = get(t, "x")) {
+            out.has_x = true;
+            yyjson_arr_foreach(x, i, n, v) out.x.push_back(num(v));
+        }
+        yyjson_val* row;
+        yyjson_arr_foreach(get(t, "values"), i, n, row) {
+            std::vector<double> r;
+            size_t j, m;
+            yyjson_val* c;
+            yyjson_arr_foreach(row, j, m, c) r.push_back(out.float32 ? static_cast<float>(num(c)) : num(c));
+            out.values.push_back(r);
+        }
+    }
+    size_t j, m;
+    yyjson_val *k, *x;
+    yyjson_obj_foreach(get(t, "info"), j, m, k, x)
+        yyjson_mut_obj_put(out.info, yyjson_mut_strcpy(out.doc.get(), yyjson_get_str(k)),
+                           yyjson_val_mut_copy(out.doc.get(), x));
+    return out;
+}
+
+static CalExportSource source_of(yyjson_val* s) {
+    CalExportSource out;
+    out.name = str(get(s, "name"));
+    out.f_cal_hz = num(get(s, "f_cal_hz"));
+    out.volume_ok = yyjson_get_bool(get(s, "volume_ok"));
+    out.volume_message = str(get(s, "volume_message"));
+    out.compensation_on = yyjson_get_bool(get(s, "compensation_on"));
+    const double nan = std::nan("");
+    size_t i, n;
+    yyjson_val* e;
+    yyjson_arr_foreach(get(s, "inputs"), i, n, e) {
+        yyjson_val* k = get(e, "k_v_per_fs");
+        yyjson_val* l = get(e, "fs_spl_db");
+        out.inputs.push_back({static_cast<int>(num(get(e, "channel"))), yyjson_is_num(k) ? num(k) : nan,
+                              yyjson_is_num(l) ? num(l) : nan});
+    }
+    yyjson_arr_foreach(get(s, "outputs"), i, n, e) {
+        yyjson_val* k = get(e, "k_v_per_fs");
+        out.outputs.push_back({static_cast<int>(num(get(e, "channel"))), yyjson_is_num(k) ? num(k) : nan, nan});
+    }
+    yyjson_arr_foreach(get(s, "demods"), i, n, e) {
+        if (yyjson_is_arr(e)) out.demods.push_back({true, num(yyjson_arr_get(e, 0)), num(yyjson_arr_get(e, 1))});
+        else out.demods.push_back({false, 0.0, 0.0});
+    }
+    return out;
+}
+
+// ---- 1. the traces -------------------------------------------------------------------------------------------------
+
+struct Mappings {
+    SharedMapping results{}, input{}, output{}, lockin{};
+    StreamViews in{}, out{}, lk{};
+    std::string prefix;
+};
+
+static bool make_mappings(yyjson_val* inputs, Mappings* mp) {
+    char err[160] = {};
+    const ResultSlotRequest slots[] = {{RES_SCOPE, 0, 2, 64, "scope"},
+                                       {RES_SPECTRUM, 0, 3, 8, "spectrum"},
+                                       {RES_LOCKIN, 0, 13, 32, "lockin"},
+                                       {RES_METERS, 0, 2, 48, "meters"}};
+    const uint64_t rbytes = results_layout_bytes(slots, 4);
+    const uint64_t sbytes = stream_layout(1024, 2, 16).total_bytes;
+    const uint64_t lbytes = stream_layout(1024, 16, 64).total_bytes;
+    const bool made = shm_create(&mp->results, (mp->prefix + "-results").c_str(), rbytes, err, sizeof(err)) &&
+                      results_init(mp->results.base, rbytes, slots, 4, 1) &&
+                      shm_create(&mp->input, (mp->prefix + "-input").c_str(), sbytes, err, sizeof(err)) &&
+                      stream_init(mp->input.base, sbytes, 1, 48000, 2, 1024, 512, 16, &mp->in) &&
+                      shm_create(&mp->output, (mp->prefix + "-output").c_str(), sbytes, err, sizeof(err)) &&
+                      stream_init(mp->output.base, sbytes, 1, 48000, 2, 1024, 512, 16, &mp->out) &&
+                      shm_create(&mp->lockin, (mp->prefix + "-lockin").c_str(), lbytes, err, sizeof(err)) &&
+                      stream_init(mp->lockin.base, lbytes, 1, 100, 16, 1024, 32, 64, &mp->lk);
+    if (!made) {
+        report(false, "shared-memory stand-ins created", err, "created", "1", "0");
+        return false;
+    }
+    // the input frames, from index 0
+    std::vector<float> frames;
+    size_t i, n;
+    yyjson_val *row, *x;
+    yyjson_arr_foreach(get(inputs, "frames"), i, n, row) {
+        frames.push_back(static_cast<float>(num(yyjson_arr_get(row, 0))));
+        frames.push_back(static_cast<float>(num(yyjson_arr_get(row, 1))));
+    }
+    ring_write(&mp->in.ring, frames.data(), frames.size() / 2);
+    // the scope's trace (a min/max display of two points: the CSV reads the input ring)
+    yyjson_val* sc = get(inputs, "scope");
+    ResultBuffer* b = results_begin(mp->results.base, 0);
+    b->kind = RES_SCOPE;
+    b->channels = 2;
+    b->points = 2;
+    b->flags = RESF_MINMAX | (yyjson_get_bool(get(sc, "triggered")) ? RESF_TRIGGERED : 0u);
+    b->first_index = static_cast<uint64_t>(num(get(sc, "first_index")));
+    b->end_index = static_cast<uint64_t>(num(get(sc, "end_index")));
+    b->x0 = num(get(sc, "x0"));
+    b->dx = 1e-4;
+    results_publish(mp->results.base, 0, b);
+    // the spectrum
+    yyjson_val* sp = get(inputs, "spectrum");
+    b = results_begin(mp->results.base, 1);
+    b->kind = RES_SPECTRUM;
+    b->channels = static_cast<uint32_t>(yyjson_arr_size(get(sp, "values")));
+    b->points = static_cast<uint32_t>(yyjson_arr_size(yyjson_arr_get(get(sp, "values"), 0)));
+    b->flags = yyjson_get_bool(get(sp, "cross")) ? RESF_CROSS : 0u;
+    b->x0 = num(get(sp, "x0"));
+    b->dx = num(get(sp, "dx"));
+    b->nfft = static_cast<uint32_t>(num(get(sp, "nfft")));
+    b->window = static_cast<uint32_t>(num(get(sp, "window")));
+    b->segments = static_cast<uint64_t>(num(get(sp, "segments")));
+    b->enbw_bins = num(get(sp, "enbw_bins"));
+    b->sample_rate = num(get(sp, "sample_rate"));
+    float* v = results_values(b);
+    yyjson_arr_foreach(get(sp, "values"), i, n, row) {
+        size_t j, m;
+        yyjson_arr_foreach(row, j, m, x) *v++ = static_cast<float>(num(x));
+    }
+    results_publish(mp->results.base, 1, b);
+    // the lock-in's snapshot, naming the lock-in stream
+    b = results_begin(mp->results.base, 2);
+    b->kind = RES_LOCKIN;
+    b->channels = 13;
+    b->points = 16;
+    b->dx = num(get(inputs, "lockin_dx"));
+    unsigned char* hb = reinterpret_cast<unsigned char*>(b);
+    const std::string lname = mp->prefix + "-lockin";
+    std::memset(hb + 160, 0, 64);
+    std::memcpy(hb + 160, lname.data(), std::min<size_t>(lname.size(), 63));
+    double* dv = reinterpret_cast<double*>(results_values(b));
+    yyjson_arr_foreach(get(inputs, "lockin_rows"), i, n, x) dv[i] = num(x);
+    results_publish(mp->results.base, 2, b);
+    // the meters
+    yyjson_val* mh = get(inputs, "meter_h");
+    b = results_begin(mp->results.base, 3);
+    b->kind = RES_METERS;
+    b->channels = 2;
+    b->points = 48;
+    b->first_index = static_cast<uint64_t>(num(get(mh, "first_index")));
+    b->end_index = static_cast<uint64_t>(num(get(mh, "end_index")));
+    b->sample_rate = num(get(mh, "sample_rate"));
+    b->dx = num(get(mh, "dx"));
+    v = results_values(b);
+    yyjson_arr_foreach(get(inputs, "meter_rows"), i, n, row) {
+        size_t j, m;
+        yyjson_arr_foreach(row, j, m, x) *v++ = static_cast<float>(num(x));
+    }
+    results_publish(mp->results.base, 3, b);
+    // the lock-in stream: each value says where it came from, (index x 16 + channel) / 1000
+    for (uint64_t f = 0; f < 1024; ++f)
+        for (uint32_t k = 0; k < 16; ++k) mp->lk.ring.data[f * 16 + k] = static_cast<float>((f * 16 + k) * 0.001);
+    return true;
+}
+
+static void set_up_parts(yyjson_val* inputs, Mappings* mp) {
+    gw_lock();
+    G->stream = stream_open((mp->prefix + "-input").c_str());
+    G->results = results_open((mp->prefix + "-results").c_str());
+    const bool attached = G->stream != nullptr && G->results != nullptr;
+    if (attached) main_send_traces();
+    // the lock-in: the first pass opens the stream and starts its reader at the write count, the next reads the frames
+    const uint64_t first = static_cast<uint64_t>(num(get(inputs, "lockin_first")));
+    const uint64_t count = static_cast<uint64_t>(num(get(inputs, "lockin_frames")));
+    mp->lk.ring.counts->write_count.store(first);
+    lockin_tick(1000.0);
+    mp->lk.ring.counts->write_count.store(first + count);
+    lockin_tick(1000.05);
+    // the Generator page's preview: its newest trace and spectrum as the monitor holds them
+    const bool opened = preview_open((mp->prefix + "-output").c_str(), 1);
+    size_t i, n;
+    yyjson_val *row, *x;
+    if (opened) {
+        OutputMonitor* mon = preview_monitor();
+        mon->scope.last_raw.clear();
+        yyjson_arr_foreach(get(inputs, "out_raw"), i, n, row) {
+            mon->scope.last_raw.push_back(static_cast<float>(num(yyjson_arr_get(row, 0))));
+            mon->scope.last_raw.push_back(static_cast<float>(num(yyjson_arr_get(row, 1))));
+        }
+        mon->scope.has_last_raw = true;
+        mon->scope.last.x0 = num(get(inputs, "out_x0"));
+        mon->scope.has_last = true;
+        // powers that give the reference's dBFS rows exactly: p = 0.5 10^(L/10) (spectrum_dbfs)
+        yyjson_val* os = get(inputs, "out_spectrum");
+        Spectrum& s = mon->spectrum;
+        s.nfft = static_cast<uint32_t>(num(get(os, "nfft")));
+        s.scale.assign(s.nfft / 2 + 1, 1.0);
+        s.acc.clear();
+        yyjson_arr_foreach(get(inputs, "out_db"), i, n, row) {
+            size_t j, m;
+            yyjson_arr_foreach(row, j, m, x) s.acc.push_back(0.5 * std::pow(10.0, num(x) / 10));
+        }
+        s.has_acc = true;
+        s.has_accx = false;
+        s.segments = static_cast<int64_t>(num(get(os, "segments")));
+    }
+    // the newest impulse response of a swept measurement
+    yyjson_val* im = get(inputs, "impulse");
+    FraImpulse imp{};
+    imp.run = static_cast<uint64_t>(num(get(im, "run")));
+    imp.level_dbfs = num(get(im, "level_dbfs"));
+    imp.low_hz = num(get(im, "low_hz"));
+    imp.high_hz = num(get(im, "high_hz"));
+    imp.sweep_s = num(get(im, "sweep_s"));
+    imp.tail_s = num(get(im, "tail_s"));
+    imp.first_frame = static_cast<int64_t>(num(get(im, "first_frame")));
+    imp.peak_frame = static_cast<int64_t>(num(get(im, "peak_frame")));
+    imp.sample_rate = static_cast<int32_t>(num(get(im, "sample_rate")));
+    imp.output = static_cast<uint32_t>(num(get(im, "output")));
+    imp.response = static_cast<uint32_t>(num(get(im, "response")));
+    imp.reference = static_cast<int32_t>(num(get(im, "reference")));
+    imp.excitation = static_cast<uint32_t>(num(get(im, "excitation")));
+    yyjson_arr_foreach(get(im, "samples"), i, n, x) imp.samples.push_back(static_cast<float>(num(x)));
+    imp.end_frame = imp.first_frame + static_cast<int64_t>(imp.samples.size());
+    fra_set_impulse_for_check(&imp);
+    gw_unlock();
+    check_int("stand-ins: input stream and results mapping attached (1 = yes)", attached, 1);
+    check_int("stand-ins: output monitor opened (1 = yes)", opened, 1);
+    check_int("stand-ins: frames the lock-in part gave the history (registered in wiring.cpp)",
+              static_cast<int64_t>(files_lockin_history().n), static_cast<int64_t>(count));
+}
+
+static void close_parts(Mappings* mp) {
+    gw_lock();
+    preview_engine_lost();
+    lockin_results_closed();
+    fra_set_impulse_for_check(nullptr);
+    stream_close(G->stream);
+    results_close(G->results);
+    G->stream = nullptr;
+    G->results = nullptr;
+    main_results_closed();
+    gw_unlock();
+    shm_close(&mp->lockin);
+    shm_close(&mp->output);
+    shm_close(&mp->input);
+    shm_close(&mp->results);
+}
+
+// ---- 2. snapshots --------------------------------------------------------------------------------------------------
+
+static std::string names_of(yyjson_val* obj) {
+    std::string out;
+    size_t i, n;
+    yyjson_val *k, *v;
+    yyjson_obj_foreach(obj, i, n, k, v) out += std::string(out.empty() ? "" : ", ") + yyjson_get_str(k);
+    return out;
+}
+
+static std::string folder_names(const std::string& dir, bool skip_h5) {
+    std::vector<std::string> names;
+    std::error_code ec;
+    for (fs::directory_iterator it(fs_path(dir), ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string f = fs_text(it->path().filename());
+        if (!skip_h5 || f != "snapshot.h5") names.push_back(f);
+    }
+    std::sort(names.begin(), names.end());
+    std::string out;
+    for (const auto& s : names) out += (out.empty() ? "" : ", ") + s;
+    return out;
+}
+
+static void check_snapshots(int port, yyjson_val* ref, const std::string& data, const std::string& data_escaped) {
+    size_t i, n;
+    yyjson_val* step;
+    yyjson_arr_foreach(get(ref, "steps"), i, n, step) {
+        yyjson_val* m = get(step, "message");
+        const std::string label = "snapshot step " + std::to_string(i + 1) + " " + (yyjson_is_str(m) ? str(m) : dumps(m));
+        if (yyjson_is_str(m) && str(m) == "POST") {
+            const Reply r = http(port, "POST", "/api/snapshot");
+            check_int(label + ": HTTP status", r.status, 200);
+            check_text(label + ": answer", replace_all(r.body, data_escaped, "<DATA>"), str(get(step, "reply")));
+        } else {
+            handle("files", dumps(m));
+        }
+        std::string value = state_field("files", data_escaped);
+        if (files_hdf5_available())  // the reference has no HDF5: compare without the fields that name it
+            value = replace_all(replace_all(value, "\"hdf5\": true", "\"hdf5\": false"), ", \"hdf5\"]", "]");
+        check_text(label + ": the state's files record", value, dumps(get(step, "state")));
+    }
+    // the files written into snapshots/
+    yyjson_val* files = get(ref, "files");
+    const std::string snaps = path_join(data, "snapshots");
+    check_text("snapshots: the folders in snapshots/", folder_names(snaps, false), names_of(files));
+    yyjson_val *k, *v;
+    yyjson_obj_foreach(files, i, n, k, v) {
+        const std::string dir = path_join(snaps, yyjson_get_str(k));
+        check_text(std::string("snapshot ") + yyjson_get_str(k) + ": its files", folder_names(dir, true), names_of(v));
+        size_t j, m;
+        yyjson_val *fk, *fv;
+        yyjson_obj_foreach(v, j, m, fk, fv) {
+            std::string text;
+            read_file(path_join(dir, yyjson_get_str(fk)), &text);
+            check_text(std::string("snapshot ") + yyjson_get_str(k) + "/" + yyjson_get_str(fk), text, str(fv));
+        }
+    }
+    // the snapshots' part of the listing, without the times of the folders
+    const Reply r = http(port, "GET", "/api/files");
+    check_int("listing: HTTP status", r.status, 200);
+    yyjson_doc* ld = yyjson_read(r.body.data(), r.body.size(), 0);
+    yyjson_mut_doc* md = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* listed = yyjson_val_mut_copy(md, get(yyjson_doc_get_root(ld), "snapshots"));
+    std::vector<yyjson_mut_val*> items;
+    yyjson_mut_arr_iter it = yyjson_mut_arr_iter_with(listed);
+    yyjson_mut_val* e;
+    while ((e = yyjson_mut_arr_iter_next(&it)) != nullptr) {
+        yyjson_mut_obj_remove_key(e, "mtime");
+        items.push_back(e);
+    }
+    std::sort(items.begin(), items.end(), [](yyjson_mut_val* a, yyjson_mut_val* b) {
+        return std::strcmp(yyjson_mut_get_str(yyjson_mut_obj_get(a, "name")),
+                           yyjson_mut_get_str(yyjson_mut_obj_get(b, "name"))) < 0;
+    });
+    yyjson_mut_val* sorted = yyjson_mut_arr(md);
+    for (yyjson_mut_val* s : items) yyjson_mut_arr_append(sorted, yyjson_mut_val_mut_copy(md, s));
+    check_text("listing: the snapshots (name, time, files, traces)", py_json(sorted, -1), dumps(get(ref, "listing")));
+    yyjson_mut_doc_free(md);
+    yyjson_doc_free(ld);
+    // a snapshot's zip and downloads
+    yyjson_obj_foreach(files, i, n, k, v) {
+        const std::string name = yyjson_get_str(k);
+        const Reply z = http(port, "GET", "/api/zip/snapshot/" + name);
+        check_int("zip of " + name + ": HTTP status", z.status, 200);
+        check_text("zip of " + name + ": sent as", z.attachment, "attachment; filename=\"" + name + ".zip\"");
+        int missing = 0;
+        size_t j, m;
+        yyjson_val *fk, *fv;
+        yyjson_obj_foreach(v, j, m, fk, fv) {
+            if (z.body.find(name + "/" + yyjson_get_str(fk)) == std::string::npos) ++missing;
+            if (z.body.find(str(fv)) == std::string::npos) ++missing;
+        }
+        check_int("zip of " + name + ": entries named NAME/FILE or stored whole that are missing", missing, 0);
+        const Reply d = http(port, "GET", "/api/download/snapshots/" + name + "/scope.csv");
+        check_int("download of " + name + "/scope.csv: HTTP status", d.status, 200);
+        check_text("download of " + name + "/scope.csv: the file", d.body, str(get(v, "scope.csv")));
+        check_text("download of " + name + "/scope.csv: sent as", d.attachment, "attachment; filename=\"scope.csv\"");
+        break;  // one snapshot is enough
+    }
+    check_int("zip of a snapshot that is not there: HTTP status", http(port, "GET", "/api/zip/snapshot/nosuch").status,
+              404);
+    check_int("download of a file that is not there: HTTP status",
+              http(port, "GET", "/api/download/snapshots/nosuch/scope.csv").status, 404);
+    check_int("download of a name that leaves the folder: HTTP status",
+              http(port, "GET", "/api/download/snapshots/%2E%2E/%2E%2E/x.csv").status, 404);
+}
+
+// ---- 3. calexport ----------------------------------------------------------------------------------------------------
+
+static void check_calexport(yyjson_val* ref) {
+    yyjson_val* sources = get(ref, "sources");
+    size_t i, n;
+    yyjson_val* c;
+    yyjson_arr_foreach(get(ref, "cases"), i, n, c) {
+        Trace t = trace_of(get(c, "trace"));
+        const std::string key = str(get(c, "key")), src = str(get(c, "source"));
+        calexport_annotate(source_of(get(sources, src.c_str())), key, &t);
+        std::string csv, error;
+        const bool ok = trace_csv(t, &csv, &error);
+        check_text("calexport " + std::to_string(i + 1) + " " + key + " with " + src, ok ? csv : error,
+                   str(get(c, "csv")));
+    }
+    yyjson_val* p;
+    yyjson_arr_foreach(get(ref, "repr"), i, n, p)
+        check_text("repr of " + str(yyjson_arr_get(p, 1)), repr_float(num(yyjson_arr_get(p, 0))), str(yyjson_arr_get(p, 1)));
+    yyjson_arr_foreach(get(ref, "errors"), i, n, p) {
+        Trace t = trace_new(TRACE_TABLE);
+        t.title = "t";
+        size_t j, m;
+        yyjson_val *k, *x;
+        yyjson_obj_foreach(get(p, "info"), j, m, k, x)
+            yyjson_mut_obj_put(t.info, yyjson_mut_strcpy(t.doc.get(), yyjson_get_str(k)),
+                               yyjson_val_mut_copy(t.doc.get(), x));
+        std::string csv, error;
+        const bool ok = trace_csv(t, &csv, &error);
+        check_text("CSV of a trace whose info holds " + dumps(get(p, "info")) + ": the refusal", ok ? "accepted" : error,
+                   str(get(p, "error")));
+    }
+}
+
+// ---- 4. the lock-in history ---------------------------------------------------------------------------------------
+
+static void check_history(yyjson_val* ref) {
+    StreamHistory h;
+    stream_history_init(&h, 0.1, 2, 1000);
+    size_t i, n;
+    yyjson_val* s;
+    yyjson_arr_foreach(get(ref, "steps"), i, n, s) {
+        yyjson_val* op = get(s, "op");
+        const std::string label = "history step " + std::to_string(i + 1) + " " + dumps(op);
+        if (str(yyjson_arr_get(op, 0)) == "add") {
+            const int64_t a = static_cast<int64_t>(num(yyjson_arr_get(op, 1)));
+            const uint64_t frames = static_cast<uint64_t>(num(yyjson_arr_get(op, 3)));
+            std::vector<float> data;
+            for (uint64_t k = 0; k < frames; ++k) {
+                data.push_back(static_cast<float>(a + static_cast<int64_t>(k)));
+                data.push_back(static_cast<float>(-(a + static_cast<int64_t>(k))));  // -arange: an integer negated
+            }
+            stream_history_add(&h, a, num(yyjson_arr_get(op, 2)), data.data(), frames, 2);
+        } else {
+            stream_history_set_seconds(&h, num(yyjson_arr_get(op, 1)));
+        }
+        check_int(label + ": frames of room", static_cast<int64_t>(h.capacity),
+                  static_cast<int64_t>(num(get(s, "capacity"))));
+        check_int(label + ": frames kept", static_cast<int64_t>(h.n), static_cast<int64_t>(num(get(s, "n"))));
+        check_num(label + ": rate (Hz)", h.rate, yyjson_is_null(get(s, "rate")) ? 0.0 : num(get(s, "rate")), 0.0);
+        std::vector<int64_t> idx;
+        std::vector<float> v;
+        stream_history_frames(&h, &idx, &v);
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* ai = yyjson_mut_arr(d);
+        for (int64_t x : idx) yyjson_mut_arr_add_sint(d, ai, x);
+        yyjson_mut_val* av = yyjson_mut_arr(d);
+        for (float x : v) yyjson_mut_arr_add_real(d, av, x);
+        check_text(label + ": indices, the oldest first", py_json(ai, -1), dumps(get(s, "index")));
+        check_text(label + ": values", py_json(av, -1), dumps(get(s, "values")));
+        yyjson_mut_doc_free(d);
+    }
+    // the service's length limits through the lock-in part's page message (gateway.py: history_s)
+    yyjson_arr_foreach(get(ref, "service"), i, n, s) {
+        yyjson_val* hs = get(s, "history_s");
+        handle("lockin", "{\"type\": \"lockin\", \"history_s\": " + dumps(hs) + "}");
+        check_lockin_state("lock-in page message history_s " + dumps(hs), get(s, "state"));
+    }
+    std::vector<float> data(50 * 16, 0.0f);
+    for (int k = 0; k < 50; ++k) {
+        data[static_cast<size_t>(k) * 16] = static_cast<float>(0.001 * k);
+        data[static_cast<size_t>(k) * 16 + 1] = static_cast<float>(-0.001 * k);
+    }
+    gw_lock();
+    files_lockin_history_add(1000, 100.0, data.data(), 50, 16);
+    gw_unlock();
+    check_lockin_state("50 more frames of the lock-in stream", get(ref, "after_add"));
 }
 
 int main() {
     gw_init(30);
     const uint64_t nonce = static_cast<uint64_t>(mono_seconds() * 1e6);
-    int port = 31000 + static_cast<int>(nonce % 24000);
+    const int port = 31000 + static_cast<int>(nonce % 24000);
     char err[160] = {};
     if (!server_start("127.0.0.1", port, GATEWAY_DEFAULT_WEB, err, sizeof(err))) {
-        std::printf("FAIL %s\n", err);
+        std::printf("FAIL server: %s\n1 failed\n", err);
         return 1;
     }
-    check("Files page is served", get(port, "/files").status, 200);
-    check("an absent scope trace returns 404", get(port, "/api/trace/scope.csv").status, 404);
-    check("an unknown trace returns 404", get(port, "/api/trace/unknown.csv").status, 404);
-
-    const ResultSlotRequest slots[] = {{RES_SCOPE, 0, 2, 8, "scope"}, {RES_SPECTRUM, 0, 3, 8, "spectrum"}};
-    const uint64_t result_bytes = results_layout_bytes(slots, 2);
-    const uint64_t stream_bytes = stream_layout(1024, 2, 16).total_bytes;
-    const std::string prefix = "scm-files-check-" + std::to_string(nonce);
-    SharedMapping results = {}, input = {}, output = {};
-    StreamViews in, out;
-    const bool made = shm_create(&results, (prefix + "-results").c_str(), result_bytes, err, sizeof(err)) &&
-                      results_init(results.base, result_bytes, slots, 2, 1) &&
-                      shm_create(&input, (prefix + "-input").c_str(), stream_bytes, err, sizeof(err)) &&
-                      stream_init(input.base, stream_bytes, 1, 48000, 2, 1024, 512, 16, &in) &&
-                      shm_create(&output, (prefix + "-output").c_str(), stream_bytes, err, sizeof(err)) &&
-                      stream_init(output.base, stream_bytes, 1, 48000, 2, 1024, 512, 16, &out);
-    check("synthetic mappings created", made, 1);
-    if (made) {
-        // Supply four raw frames but a two-point min/max display, so CSV must read the input ring.
-        const float x[] = {0.25f, -0.5f, 0.125f, 0.25f, 0.375f, -0.25f, 0.5f, 0.125f};
-        ring_write(&in.ring, x, 4);
-        ResultBuffer* scope = results_begin(results.base, 0);
-        scope->kind = RES_SCOPE;
-        scope->channels = 2;
-        scope->points = 2;
-        scope->flags = RESF_MINMAX | RESF_TRIGGERED;
-        scope->end_index = 4;
-        scope->x0 = -1.0 / 48000;
-        scope->dx = 4.0 / 48000;
-        results_publish(results.base, 0, scope);
-        ResultBuffer* spec = results_begin(results.base, 1);
-        spec->kind = RES_SPECTRUM;
-        spec->channels = 3;
-        spec->points = 2;
-        spec->flags = RESF_CROSS;
-        spec->dx = 100.0;
-        spec->sample_rate = 48000;
-        spec->window = 1;
-        const float spectrum[] = {-20, -21, -30, -31, -40, std::numeric_limits<float>::quiet_NaN()};
-        std::memcpy(results_values(spec), spectrum, sizeof(spectrum));
-        results_publish(results.base, 1, spec);
-
-        gw_lock();
-        G->stream = stream_open((prefix + "-input").c_str());
-        G->results = results_open((prefix + "-results").c_str());
-        const bool attached = G->stream && G->results;
-        if (attached) main_send_traces();
-        yyjson_mut_val* preview = preview_settings();
-        jset_str(G->store.doc, preview, "trigger", "free");
-        jset_int(G->store.doc, preview, "nfft", 256);
-        const bool opened = preview_open((prefix + "-output").c_str(), 1);
-        if (opened) {
-            OutputMonitor* mon = preview_monitor();
-            reader_start_at(&mon->reader, 0);
-            std::vector<float> frames(2 * 512);
-            for (size_t i = 0; i < 512; ++i) {
-                const float s = i % 16 < 8 ? 0.25f : -0.25f;
-                frames[2 * i] = s;
-                frames[2 * i + 1] = -0.5f * s;
-            }
-            BlockRecord block = {0, 0, 0, 512, BLK_SESSION_START};
-            blocks_append(&out.blocks, &block);
-            ring_write(&out.ring, frames.data(), 512);
-            monitor_poll(mon);
-            monitor_scope_trace(mon, 32);
-        }
-        const std::string state = gw_state_message();
-        gw_unlock();
-        check("input mappings attached", attached, 1);
-        check("output monitor attached", opened, 1);
-        check("CSV availability in state", state.find("\"available\":[\"out_scope\",\"out_spectrum\",\"scope\",\"spectrum\"]")
-              != std::string::npos, 1);
-
-        const Reply a = get(port, "/api/trace/scope.csv");
-        check("scope download status", a.status, 200);
-        check("scope attached under a dated CSV name", a.attachment.starts_with("attachment; filename=\"scope-"), 1);
-        check("scope download bypasses browser cache", a.cache == "no-store", 1);
-        check("scope exports the raw samples and trigger-relative time",
-              a.body.find("time_s,ch1,ch2\n") != std::string::npos &&
-              a.body.find(",0.25,-0.5\n0,0.125,0.25\n") != std::string::npos &&
-              a.body.find(",0.5,0.125\n") != std::string::npos, 1);
-        const Reply b = get(port, "/api/trace/spectrum.csv");
-        check("spectrum download status", b.status, 200);
-        check("spectrum preserves the cross row and blanks a missing value",
-              b.body.find("frequency_hz,ch1,ch2,cross\n0,-20,-30,-40\n100,-21,-31,\n") != std::string::npos, 1);
-        const Reply c = get(port, "/api/trace/out_scope.csv");
-        check("output scope contains the preview's raw samples", c.status == 200 &&
-              c.body.find("time_s,out1,out2\n") != std::string::npos && c.body.find(",0.25,-0.125\n") != std::string::npos, 1);
-        const Reply d = get(port, "/api/trace/out_spectrum.csv");
-        check("output spectrum contains both output channels", d.status == 200 &&
-              d.body.find("frequency_hz,out1,out2\n") != std::string::npos, 1);
-        check("repeating the output spectrum export keeps the same data",
-              get(port, "/api/trace/out_spectrum.csv").body == d.body, 1);
-
-        const std::vector<float> overwrite(2 * 512, 0.0f);
-        ring_write(&in.ring, overwrite.data(), 512);
-        ring_write(&in.ring, overwrite.data(), 512);
-        check("an overwritten raw trace returns 404", get(port, "/api/trace/scope.csv").status, 404);
-
-        gw_lock();
-        preview_engine_lost();
-        stream_close(G->stream);
-        results_close(G->results);
-        G->stream = nullptr;
-        G->results = nullptr;
-        main_results_closed();
-        gw_unlock();
+    yyjson_doc* traces_doc = load("files_traces.json");
+    yyjson_doc* snaps_doc = load("files_snapshots.json");
+    yyjson_doc* cal_doc = load("files_calexport.json");
+    yyjson_doc* hist_doc = load("files_lockin_history.json");
+    if (!traces_doc || !snaps_doc || !cal_doc || !hist_doc) {
+        std::printf("%d checks, %d failed\n", g_checks, g_failed);
+        return 1;
     }
-    shm_close(&output);
-    shm_close(&input);
-    shm_close(&results);
+    yyjson_val* tr = yyjson_doc_get_root(traces_doc);
+    yyjson_val* sn = yyjson_doc_get_root(snaps_doc);
+    yyjson_val* inputs = get(tr, "inputs");
+
+    // A data folder of its own (the recorder's folder, as the Files page sets it), without a calibration.
+    std::error_code ec;
+    const fs::path tmp = fs::temp_directory_path() / ("scm-files-check-" + std::to_string(nonce));
+    fs::create_directories(tmp, ec);
+    const std::string data = py_path(fs_text(tmp));
+    yyjson_mut_doc* md = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* rec = yyjson_mut_obj(md);
+    yyjson_mut_obj_add_str(md, rec, "type", "record");
+    yyjson_mut_obj_add_strncpy(md, rec, "dir", data.data(), data.size());
+    std::string data_escaped = py_json(yyjson_mut_strncpy(md, data.data(), data.size()), -1);
+    data_escaped = data_escaped.substr(1, data_escaped.size() - 2);
+    handle("record", py_json(rec, -1));
+    yyjson_mut_doc_free(md);
+    gw_lock();
+    const std::string folder = record_folder();
+    calibration_init();  // the calibration of the data folder: none
+    gw_unlock();
+    check_text("the data folder is the recorder's folder", folder, data);
+
+    // The texts the other parts would give, as the reference gives them to the Python service.
+    const std::string readout = str(get(inputs, "readout")), fra_result = str(get(inputs, "fra_result")),
+                      fra_gated = str(get(inputs, "fra_gated")), state = str(get(sn, "state_text"));
+    files_set_check_texts({&readout, &fra_result, &fra_gated, &state});
+    g_t0 = num(get(sn, "t0"));
+    files_set_clock_for_check(fixed_clock);
+
+    check_int("the Files page is served: HTTP status", http(port, "GET", "/files").status, 200);
+    const Reply unknown = http(port, "GET", "/api/trace/secret.csv");
+    check_int("an unknown trace: HTTP status", unknown.status, 404);
+    check_text("an unknown trace: text", unknown.body, "no trace secret");
+    check_int("GET of the snapshot route: HTTP status", http(port, "GET", "/api/snapshot").status, 405);
+
+    Mappings mp;
+    mp.prefix = "scm-files-check-" + std::to_string(nonce);
+    if (make_mappings(inputs, &mp)) {
+        set_up_parts(inputs, &mp);
+        check_csvs(port, get(tr, "csv"), "default calibration");
+        const Reply a = http(port, "GET", "/api/trace/scope.csv");
+        check_int("scope.csv: sent as a dated download (1 = yes)",
+                  a.attachment.starts_with("attachment; filename=\"scope-") && a.attachment.ends_with(".csv\""), 1);
+        std::string files_record = state_field("files", data_escaped);
+        if (files_hdf5_available()) files_record = replace_all(files_record, "\"hdf5\": true", "\"hdf5\": false");
+        check_text("the state's files record (history, options, message, traces available)", files_record,
+                   dumps(get(tr, "files_state")));
+        check_lockin_state("the state's lock-in history", get(tr, "lockin_state"));
+
+        // a calibration in the data folder, loaded as at start, then none again
+        std::string werr;
+        const std::string cal_dir = path_join(data, "calibration");
+        make_dirs(cal_dir, &werr);
+        write_text(path_join(cal_dir, "bench.json"), str(get(inputs, "calibration_file")), &werr);
+        write_text(path_join(cal_dir, "current.txt"), "bench", &werr);
+        gw_lock();
+        calibration_init();
+        gw_unlock();
+        check_csvs(port, get(tr, "csv_calibrated"), "calibration loaded");
+        path_unlink(path_join(cal_dir, "current.txt"));
+        gw_lock();
+        calibration_init();
+        gw_unlock();
+
+        if (files_hdf5_available()) handle("files", "{\"type\": \"files\", \"action\": \"options\", \"formats\": [\"csv\"]}");
+        check_snapshots(port, sn, data, data_escaped);
+        check_history(yyjson_doc_get_root(hist_doc));
+        // the scope's frames overwritten in the input ring: the trace is refused rather than mixed
+        const std::vector<float> zeros(2 * 1024, 0.0f);
+        ring_write(&mp.in.ring, zeros.data(), 1024);
+        ring_write(&mp.in.ring, zeros.data(), 1024);
+        check_int("an overwritten scope trace: HTTP status", http(port, "GET", "/api/trace/scope.csv").status, 404);
+        close_parts(&mp);
+    }
+    check_calexport(yyjson_doc_get_root(cal_doc));
+
+    files_set_check_texts({nullptr, nullptr, nullptr, nullptr});
+    files_set_clock_for_check(nullptr);
     server_stop();
-    std::printf("%d failed\n", failures);
-    return failures != 0;
+    fs::remove_all(tmp, ec);
+    yyjson_doc_free(traces_doc);
+    yyjson_doc_free(snaps_doc);
+    yyjson_doc_free(cal_doc);
+    yyjson_doc_free(hist_doc);
+    std::printf("%d checks, %d failed\n", g_checks, g_failed);
+    return g_failed != 0;
 }

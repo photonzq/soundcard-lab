@@ -1608,6 +1608,17 @@ bool cal_lockin_factor(int ch, double f_hz, double* re, double* im) {
 
 std::string cal_name() { return g_cal.name; }
 
+void cal_channels(const char* kind, std::vector<int>* out) {
+    out->clear();
+    if (kind && std::strcmp(kind, "output") == 0) {
+        for (const auto& e : g_cal.outputs) out->push_back(e.channel);
+    } else {
+        for (const auto& e : g_cal.inputs) out->push_back(e.channel);
+    }
+}
+
+double cal_f_cal_hz() { return g_cal.f_cal_hz; }
+
 bool cal_fra_correct(std::vector<std::vector<double>>* rows, int response, int ref, bool filtered) {
     if (filtered || !g_cal.comp_on || !rows || rows->size() < 5) return false;
     if (!cal_has_eq(response) && (ref < 0 || !cal_has_eq(ref))) return false;

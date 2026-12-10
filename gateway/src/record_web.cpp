@@ -27,6 +27,7 @@ using Folder = std::map<std::string, std::vector<File>>;
 std::string g_message;
 bool g_error = false;
 std::set<std::string> g_pending_deletes;
+RecordWebSnapshots g_snapshots = nullptr;
 
 std::string text(yyjson_val* v, const char* key) {
     const char* s = yyjson_get_str(yyjson_obj_get(v, key));
@@ -110,7 +111,8 @@ int listing(mg_connection* conn, void*) {
     jset_str(d, root, "dir", folder);
     jset_bool(d, root, "hdf5", rec_hdf5_available());
     auto* rows = yyjson_mut_obj_add_arr(d, root, "recordings");
-    yyjson_mut_obj_add_arr(d, root, "snapshots");
+    auto* snapshots = yyjson_mut_obj_add_arr(d, root, "snapshots");
+    if (g_snapshots != nullptr) g_snapshots(d, snapshots, folder);
     for (const auto& [time, name] : order) {
         const auto& files = data.at(name);
         auto* row = yyjson_mut_arr_add_obj(d, rows);
@@ -290,6 +292,13 @@ bool record_web_delete(const Msg* m) {
         G->state_dirty = true;
     });
     return true;
+}
+
+void record_web_set_snapshots_hook(RecordWebSnapshots fill) { g_snapshots = fill; }
+
+void record_web_clear_message() {
+    g_message.clear();
+    g_error = false;
 }
 
 void record_web_state(yyjson_mut_doc* d, yyjson_mut_val* files) {

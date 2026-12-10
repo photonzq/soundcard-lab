@@ -39,6 +39,10 @@ bool cal_fra_correct(std::vector<std::vector<double>>* rows, int response, int r
 void cal_gate_correct(FraGateResult* gr, const FraImpulse& imp);
 
 bool cal_volume_status(std::string* message);
+// The channels of the file's input or output entries, in the file's order, and the calibration frequency (the exports'
+// record of the calibration, calexport.info).
+void cal_channels(const char* kind, std::vector<int>* out);
+double cal_f_cal_hz();
 bool cal_csv_part(const std::string& part, std::string* out);
 
 // ---- for the checks -------------------------------------------------------------------------------------------------
