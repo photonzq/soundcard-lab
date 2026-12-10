@@ -1,0 +1,56 @@
+// The main page's part (main_page.cpp) beyond the hooks of modules.h: the pure functions that build the engine
+// commands' arguments from the settings (so that checks compare them with the Python gateway's), and what other parts
+// read of it (the Files page: the results shown).
+//
+// The settings live in the store (json.h): "scope", "spectrum", "spectrogram", "measure" and "persist", the Python
+// gateway's scope_cfg, spec_cfg, sgram_cfg, meas_cfg and persist_cfg (persist_cfg without its "ranges", which this
+// part keeps apart since the state message leaves them out).
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "engine_link.h"
+#include "json.h"
+
+// A command to the engine as the Python gateway sends it: code, args and iargs (target 0).
+struct MainCmd {
+    uint32_t code;
+    std::vector<double> args;
+    std::vector<int64_t> iargs;
+};
+
+// The scope's command 30 (gateway.py, _scope_args): args (span, position, level, hysteresis, holdoff, auto timeout, a6,
+// a7) and iargs (trigger code, channel, points, generator tone + 256 phase16) for the trigger mode `mode` (auto,
+// normal, single, free).
+MainCmd main_scope_command(yyjson_mut_val* scope_cfg, const char* mode);
+// The trigger mode _scope_set asks for: Single is the engine's single mode, or free running stopped after the first
+// trace when the scope is free running.
+std::string main_scope_mode(yyjson_mut_val* scope_cfg, const std::string& scope_state);
+// The spectrum's average_count for a stream of rate fs (gateway.py, _spectrum_count).
+int64_t main_spectrum_count(yyjson_mut_val* spec_cfg, double fs);
+// The spectrum's command 33 (gateway.py, _spectrum_set): args (overlap, the shortest publishing interval) and iargs
+// (nfft, window code, average code with bit 16 for a triggered spectrum, count).
+MainCmd main_spectrum_command(yyjson_mut_val* spec_cfg, double fs);
+// The cross-spectrum's command 37 (form, a, b); false when the cross-spectrum is off.
+bool main_spectrum_cross_command(yyjson_mut_val* spec_cfg, MainCmd* out);
+
+struct PersistRange {
+    double lo, hi;
+};
+// The persistence's commands 39 for the settings (gateway.py, _persist_set): one off command, or one per distinct level
+// range among the channels with the tag on the last. _persist_set sends them in order and stops at the first refusal.
+std::vector<MainCmd> main_persist_commands(yyjson_mut_val* persist_cfg, const std::vector<PersistRange>& ranges,
+                                           double tag);
+
+// The level ranges the page sent last (persist_cfg["ranges"]), the scope's run state (running, armed, stopped) and the
+// persistence's tag, for checks.
+const std::vector<PersistRange>& main_persist_ranges();
+const std::string& main_scope_state();
+int64_t main_persist_tag();
+
+// The engine's scope trace and spectrum read last (gateway.py, scope_res and spec_res), null when there is none; for
+// the Files page.
+const Result* main_scope_result();
+const Result* main_spectrum_result();

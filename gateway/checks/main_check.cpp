@@ -1,0 +1,941 @@
+// Checks of the main page's part against the Python code it ports (reference values from gateway/tools/main_reference.py
+// in gateway/checks/data/main_*.json):
+//
+// - processing.h against scm_client/processing.py: the helpers, the spectrogram's rows, the scope's traces, the
+//   spectrum's powers, dBFS rows, cross-spectra and peaks, and the fractional-octave bands, on the same float32 signal;
+// - measure.h against scm_client/measure.py: the spectrum measurements, intermodulation, multitone, crosstalk, the
+//   waveform measurements and the frequency estimates, on the same spectra and frames;
+// - main_page.cpp against gateway.py: the commands' arguments, the page messages' handling (the commands sent, through
+//   the command stand-in, and the state fields after each message) and the readout of a spectrum result.
+//
+// Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; a comparison of a
+// JSON object prints one line with the count of values that agree and the largest error, and a line for each value
+// that does not. At the end the count of failures; the exit code is 1 if any check failed.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "gw.h"
+#include "main_page.h"
+#include "measure.h"
+#include "modules.h"
+#include "processing.h"
+
+#ifndef GATEWAY_SOURCE_DIR
+#define GATEWAY_SOURCE_DIR "."
+#endif
+
+static const double kNaN = std::numeric_limits<double>::quiet_NaN();
+static int g_checks = 0, g_failed = 0;
+
+// ---- reporting ----------------------------------------------------------------------------------------------------------
+
+static void report(bool ok, const std::string& name, const std::string& value, const std::string& ref, double err,
+                   double tol) {
+    ++g_checks;
+    if (!ok) ++g_failed;
+    std::printf("%-4s %s  value=%s  ref=%s  err=%.3g  tol=%.3g\n", ok ? "ok" : "FAIL", name.c_str(), value.c_str(),
+                ref.c_str(), err, tol);
+}
+
+// A line under a failed summary check: printed, not counted.
+static void detail(const std::string& name, const std::string& value, const std::string& ref, double err, double tol) {
+    std::printf("FAIL   %s  value=%s  ref=%s  err=%.3g  tol=%.3g\n", name.c_str(), value.c_str(), ref.c_str(), err, tol);
+}
+
+static std::string num_text(double v) {
+    if (std::isnan(v)) return "None";
+    char b[40];
+    std::snprintf(b, sizeof(b), "%.17g", v);
+    return b;
+}
+
+// NaN stands for Python's None: two NaNs agree.
+static bool check_num(const std::string& name, double v, double r, double atol, double rtol = 0.0) {
+    const double tol = atol + rtol * std::fabs(r);
+    double err = 0.0;
+    bool ok;
+    if (std::isnan(v) || std::isnan(r)) {
+        ok = std::isnan(v) && std::isnan(r);
+        err = ok ? 0.0 : std::numeric_limits<double>::infinity();
+    } else {
+        err = std::fabs(v - r);
+        ok = err <= tol;
+    }
+    report(ok, name, num_text(v), num_text(r), err, tol);
+    return ok;
+}
+
+static bool check_int(const std::string& name, int64_t v, int64_t r) {
+    report(v == r, name, std::to_string(v), std::to_string(r), static_cast<double>(v > r ? v - r : r - v), 0.0);
+    return v == r;
+}
+
+static bool check_str(const std::string& name, const std::string& v, const std::string& r) {
+    report(v == r, name, v, r, v == r ? 0.0 : 1.0, 0.0);
+    return v == r;
+}
+
+// Arrays: the largest absolute error against atol + rtol * (largest magnitude of the reference).
+static bool check_arr(const std::string& name, const std::vector<double>& v, const std::vector<double>& r, double atol,
+                      double rtol) {
+    if (v.size() != r.size()) {
+        report(false, name + " (length)", std::to_string(v.size()), std::to_string(r.size()), 1.0, 0.0);
+        return false;
+    }
+    double big = 0.0, err = 0.0;
+    size_t at = 0;
+    for (size_t i = 0; i < r.size(); ++i) big = std::max(big, std::fabs(r[i]));
+    for (size_t i = 0; i < r.size(); ++i) {
+        double e = std::fabs(v[i] - r[i]);
+        if (std::isnan(v[i]) != std::isnan(r[i])) e = std::numeric_limits<double>::infinity();
+        if (std::isnan(v[i]) && std::isnan(r[i])) e = 0.0;
+        if (e > err) {
+            err = e;
+            at = i;
+        }
+    }
+    const double tol = atol + rtol * big;
+    char vv[80], rr[80];
+    std::snprintf(vv, sizeof(vv), "%zu values, [%zu]=%.10g", v.size(), at, v.empty() ? 0.0 : v[at]);
+    std::snprintf(rr, sizeof(rr), "[%zu]=%.10g, max |ref| %.4g", at, r.empty() ? 0.0 : r[at], big);
+    report(err <= tol, name, vv, rr, err, tol);
+    return err <= tol;
+}
+
+// ---- reading the reference ----------------------------------------------------------------------------------------------
+
+static yyjson_doc* read_ref(const char* file) {
+    std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/" + file;
+    yyjson_read_err err;
+    yyjson_doc* d = yyjson_read_file(path.c_str(), 0, nullptr, &err);
+    if (d == nullptr) std::printf("FAIL cannot read %s: %s\n", path.c_str(), err.msg);
+    return d;
+}
+
+static yyjson_val* J(yyjson_val* o, const char* k) { return yyjson_obj_get(o, k); }
+static double D(yyjson_val* o, const char* k) {
+    yyjson_val* v = J(o, k);
+    return v && yyjson_is_num(v) ? yyjson_get_num(v) : kNaN;
+}
+static int64_t I(yyjson_val* o, const char* k) {
+    yyjson_val* v = J(o, k);
+    if (v == nullptr) return 0;
+    if (yyjson_is_int(v)) return yyjson_get_sint(v);
+    if (yyjson_is_bool(v)) return yyjson_get_bool(v) ? 1 : 0;
+    return static_cast<int64_t>(yyjson_get_num(v));
+}
+static std::string Str(yyjson_val* o, const char* k) {
+    yyjson_val* v = J(o, k);
+    return v && yyjson_is_str(v) ? yyjson_get_str(v) : "";
+}
+static double num_of(yyjson_val* v) { return v && yyjson_is_num(v) ? yyjson_get_num(v) : kNaN; }
+
+static std::vector<unsigned char> b64(const char* s) {
+    static int t[256];
+    static bool init = false;
+    if (!init) {
+        // the standard alphabet with N, S, U, n, s and u replaced by ! # $ % & * (main_reference.py)
+        const char* a = "ABCDEFGHIJKLM!OPQR#T$VWXYZabcdefghijklm%opqr&t*vwxyz0123456789+/";
+        for (int i = 0; i < 256; ++i) t[i] = -1;
+        for (int i = 0; i < 64; ++i) t[static_cast<unsigned char>(a[i])] = i;
+        init = true;
+    }
+    std::vector<unsigned char> out;
+    int acc = 0, bits = 0;
+    for (const char* p = s; *p; ++p) {
+        const int v = t[static_cast<unsigned char>(*p)];
+        if (v < 0) continue;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<unsigned char>((acc >> bits) & 0xFF));
+        }
+    }
+    return out;
+}
+
+// An array stored as {"f32": base64} or {"f64": base64}, as doubles.
+static std::vector<double> arr(yyjson_val* v) {
+    std::vector<double> out;
+    if (v == nullptr) return out;
+    if (yyjson_val* a = J(v, "f32")) {
+        std::vector<unsigned char> b = b64(yyjson_get_str(a));
+        out.resize(b.size() / 4);
+        for (size_t i = 0; i < out.size(); ++i) {
+            float f;
+            std::memcpy(&f, b.data() + 4 * i, 4);
+            out[i] = f;
+        }
+    } else if (yyjson_val* a8 = J(v, "f64")) {
+        std::vector<unsigned char> b = b64(yyjson_get_str(a8));
+        out.resize(b.size() / 8);
+        for (size_t i = 0; i < out.size(); ++i) std::memcpy(&out[i], b.data() + 8 * i, 8);
+    }
+    return out;
+}
+
+static std::vector<float> arr32(yyjson_val* v) {
+    std::vector<double> d = arr(v);
+    std::vector<float> f(d.size());
+    for (size_t i = 0; i < d.size(); ++i) f[i] = static_cast<float>(d[i]);  // float32 values, exactly
+    return f;
+}
+
+// ---- comparing JSON values ----------------------------------------------------------------------------------------------
+
+struct Cmp {
+    int leaves, bad;
+    double maxerr, tol_at_max;  // the largest error among the values that agree, and the tolerance there
+};
+
+static std::string val_text(yyjson_val* v) {
+    if (v == nullptr) return "(absent)";
+    char* s = yyjson_val_write(v, 0, nullptr);
+    std::string t = s ? s : "?";
+    std::free(s);
+    if (t.size() > 120) t = t.substr(0, 117) + "...";
+    return t;
+}
+
+// a: the value made here, b: the reference. Numbers agree within atol + rtol |b|; with `types`, an integer and a real
+// number do not agree (Python writes 1 and 1.0 apart).
+static void cmp_json(const std::string& path, yyjson_val* a, yyjson_val* b, double atol, double rtol, bool types, Cmp* c) {
+    auto bad = [&](const std::string& why, double err) {
+        ++c->leaves;
+        ++c->bad;
+        detail(path + why, val_text(a), val_text(b), err, atol + rtol * std::fabs(num_of(b)));
+    };
+    if (b == nullptr || yyjson_is_null(b)) {
+        if (a != nullptr && yyjson_is_null(a)) {
+            ++c->leaves;
+            return;
+        }
+        bad("", 1.0);
+        return;
+    }
+    if (yyjson_is_num(b)) {
+        if (a == nullptr || !yyjson_is_num(a)) {
+            bad("", 1.0);
+            return;
+        }
+        const double e = std::fabs(yyjson_get_num(a) - yyjson_get_num(b));
+        if (e > atol + rtol * std::fabs(yyjson_get_num(b))) {
+            bad("", e);
+            return;
+        }
+        if (types && yyjson_is_int(a) != yyjson_is_int(b)) {
+            bad(" (integer or real)", 0.0);
+            return;
+        }
+        ++c->leaves;
+        if (e >= c->maxerr) {
+            c->maxerr = e;
+            c->tol_at_max = atol + rtol * std::fabs(yyjson_get_num(b));
+        }
+        return;
+    }
+    if (yyjson_is_bool(b) || yyjson_is_str(b)) {
+        if (a == nullptr || !yyjson_equals(a, b)) {
+            bad("", 1.0);
+            return;
+        }
+        ++c->leaves;
+        return;
+    }
+    if (yyjson_is_arr(b)) {
+        if (a == nullptr || !yyjson_is_arr(a) || yyjson_arr_size(a) != yyjson_arr_size(b)) {
+            bad(" (array)", 1.0);
+            return;
+        }
+        for (size_t i = 0; i < yyjson_arr_size(b); ++i)
+            cmp_json(path + "[" + std::to_string(i) + "]", yyjson_arr_get(a, i), yyjson_arr_get(b, i), atol, rtol, types, c);
+        return;
+    }
+    if (yyjson_is_obj(b)) {
+        if (a == nullptr || !yyjson_is_obj(a)) {
+            bad(" (object)", 1.0);
+            return;
+        }
+        yyjson_val *k, *v;
+        yyjson_obj_iter it = yyjson_obj_iter_with(b);
+        while ((k = yyjson_obj_iter_next(&it)) != nullptr) {
+            v = yyjson_obj_iter_get_val(k);
+            cmp_json(path + "." + yyjson_get_str(k), yyjson_obj_get(a, yyjson_get_str(k)), v, atol, rtol, types, c);
+        }
+        it = yyjson_obj_iter_with(a);
+        while ((k = yyjson_obj_iter_next(&it)) != nullptr)
+            if (yyjson_obj_get(b, yyjson_get_str(k)) == nullptr) {
+                ++c->leaves;
+                ++c->bad;
+                detail(path + "." + yyjson_get_str(k) + " (not in the reference)",
+                       val_text(yyjson_obj_iter_get_val(k)), "(absent)", 1.0, 0.0);
+            }
+    }
+}
+
+static void check_json(const std::string& name, yyjson_val* a, yyjson_val* b, double atol, double rtol, bool types) {
+    Cmp c{0, 0, 0.0, atol};
+    cmp_json(name, a, b, atol, rtol, types, &c);
+    report(c.bad == 0, name, std::to_string(c.leaves - c.bad) + " values agree", std::to_string(c.leaves) + " values",
+           c.maxerr, c.tol_at_max);
+}
+
+// A mutable value made here, compared through its JSON text.
+static void check_json_mut(const std::string& name, yyjson_mut_doc* d, yyjson_mut_val* a, yyjson_val* b, double atol,
+                           double rtol, bool types) {
+    std::string t = json_text(d, a);
+    yyjson_doc* ad = yyjson_read(t.data(), t.size(), 0);
+    check_json(name, ad ? yyjson_doc_get_root(ad) : nullptr, b, atol, rtol, types);
+    if (ad) yyjson_doc_free(ad);
+}
+
+// ---- processing ---------------------------------------------------------------------------------------------------------
+
+struct Call {
+    uint64_t first, frames;
+    std::vector<DataPiece> pieces;
+};
+
+static std::vector<Call> read_calls(yyjson_val* calls) {
+    std::vector<Call> out;
+    for (size_t i = 0; i < yyjson_arr_size(calls); ++i) {
+        yyjson_val* c = yyjson_arr_get(calls, i);
+        Call k;
+        k.first = static_cast<uint64_t>(I(c, "first"));
+        k.frames = static_cast<uint64_t>(I(c, "frames"));
+        yyjson_val* ps = J(c, "pieces");
+        for (size_t j = 0; j < yyjson_arr_size(ps); ++j) {
+            yyjson_val* p = yyjson_arr_get(ps, j);
+            DataPiece dp;
+            dp.first_index = static_cast<uint64_t>(yyjson_get_num(yyjson_arr_get(p, 0)));
+            dp.frames = static_cast<uint64_t>(yyjson_get_num(yyjson_arr_get(p, 1)));
+            dp.after_break = yyjson_get_bool(yyjson_arr_get(p, 2));
+            k.pieces.push_back(dp);
+        }
+        out.push_back(k);
+    }
+    return out;
+}
+
+static void check_processing() {
+    yyjson_doc* doc = read_ref("main_processing.json");
+    if (doc == nullptr) {
+        ++g_failed;
+        return;
+    }
+    yyjson_val* R = yyjson_doc_get_root(doc);
+    const std::vector<float> x = arr32(J(R, "signal"));
+    const uint32_t C = static_cast<uint32_t>(I(R, "channels"));
+    const double rate = D(R, "rate");
+    const uint64_t base = static_cast<uint64_t>(I(R, "base"));
+    const std::vector<Call> calls = read_calls(J(R, "calls"));
+    auto data_of = [&](uint64_t first) { return x.data() + (first - base) * C; };
+
+    // helpers
+    yyjson_val* v;
+    size_t i, n;
+    yyjson_arr_foreach(J(R, "hop"), i, n, v) {
+        const int64_t nfft = yyjson_get_sint(yyjson_arr_get(v, 0));
+        const double o = yyjson_get_num(yyjson_arr_get(v, 1));
+        check_int("hop_from_overlap(" + std::to_string(nfft) + ", " + num_text(o) + ")", hop_from_overlap(nfft, o),
+                  yyjson_get_sint(yyjson_arr_get(v, 2)));
+    }
+    yyjson_arr_foreach(J(R, "segments"), i, n, v) {
+        const double s = yyjson_get_num(yyjson_arr_get(v, 0)), r = yyjson_get_num(yyjson_arr_get(v, 1));
+        const int64_t nf = yyjson_get_sint(yyjson_arr_get(v, 2)), h = yyjson_get_sint(yyjson_arr_get(v, 3));
+        check_int("segments_for_seconds(" + num_text(s) + ", " + num_text(r) + ", " + std::to_string(nf) + ", " +
+                      std::to_string(h) + ")",
+                  segments_for_seconds(s, r, nf, h), yyjson_get_sint(yyjson_arr_get(v, 4)));
+    }
+    for (int k = 0; k < kProcWindows; ++k) {
+        check_num(std::string("window_enbw_bins(") + kWindowNames[k] + ")", window_enbw_bins(k), D(J(R, "enbw"), kWindowNames[k]),
+                  1e-14, 1e-14);
+        check_int(std::string("LOBE_HALF_WIDTH[") + kWindowNames[k] + "]", kLobeHalfWidth[k], I(J(R, "lobe"), kWindowNames[k]));
+        std::vector<double> w;
+        window_values(k, 16, &w);
+        check_arr(std::string("window(") + kWindowNames[k] + ", 16)", w, arr(J(J(R, "windows16"), kWindowNames[k])), 1e-15, 0);
+    }
+    yyjson_arr_foreach(J(R, "snap"), i, n, v) {
+        const double f = num_of(yyjson_arr_get(v, 0)), fs = yyjson_get_num(yyjson_arr_get(v, 1));
+        const int64_t nf = yyjson_get_sint(yyjson_arr_get(v, 2));
+        int64_t bin;
+        const double got = snap_to_fft_bin(f, fs, nf, &bin);
+        const std::string nm = "snap_to_fft_bin(" + num_text(f) + ", " + num_text(fs) + ", " + std::to_string(nf) + ")";
+        check_num(nm + " frequency", got, num_of(yyjson_arr_get(v, 3)), 1e-12, 0);
+        check_int(nm + " bin", bin, yyjson_get_sint(yyjson_arr_get(v, 4)));
+    }
+
+    // spectrogram
+    yyjson_arr_foreach(J(R, "spectrogram"), i, n, v) {
+        yyjson_val* cfg = J(v, "cfg");
+        const std::string nm = "spectrogram[" + std::to_string(i) + "]";
+        Spectrogram g;
+        spectrogram_init(&g, rate, C);
+        const std::string win = Str(cfg, "window");
+        spectrogram_configure(&g, D(cfg, "nfft"), win.c_str(), D(cfg, "overlap"), D(cfg, "channel"));
+        check_int(nm + " nfft", g.nfft, I(v, "nfft"));
+        check_int(nm + " hop", g.hop, I(v, "hop"));
+        check_int(nm + " average", g.average, I(v, "average"));
+        check_int(nm + " bins", spectrogram_bins(&g), I(v, "bins"));
+        check_num(nm + " row_interval", spectrogram_row_interval(&g), D(v, "row_interval"), 1e-15, 0);
+        yyjson_val* takes = J(v, "takes");
+        for (size_t c = 0; c < calls.size(); ++c) {
+            spectrogram_feed(&g, calls[c].first, data_of(calls[c].first), calls[c].pieces.data(),
+                             static_cast<uint32_t>(calls[c].pieces.size()));
+            std::vector<float> rows;
+            std::vector<uint8_t> flags;
+            double t0 = 0;
+            const bool got = spectrogram_take(&g, &rows, &flags, &t0);
+            yyjson_val* t = yyjson_arr_get(takes, c);
+            const std::string tn = nm + " take " + std::to_string(c);
+            if (yyjson_is_null(t)) {
+                check_int(tn + " rows (none)", got ? 1 : 0, 0);
+                continue;
+            }
+            check_int(tn + " rows", static_cast<int64_t>(flags.size()), I(t, "n"));
+            std::string fl, fr;
+            for (uint8_t f : flags) fl += static_cast<char>('0' + f);
+            yyjson_val* fv;
+            size_t fi, fn;
+            yyjson_arr_foreach(J(t, "flags"), fi, fn, fv) fr += static_cast<char>('0' + yyjson_get_sint(fv));
+            check_str(tn + " flags", fl, fr);
+            check_num(tn + " t0", t0, D(t, "t0"), 1e-12, 0);
+            const uint32_t B = spectrogram_bins(&g);
+            std::vector<double> mine;
+            yyjson_val* pv;
+            size_t pi, pn;
+            yyjson_arr_foreach(J(t, "pick"), pi, pn, pv) {
+                const size_t r = static_cast<size_t>(yyjson_get_sint(pv));
+                for (uint32_t k = 0; k < B; ++k) mine.push_back(r < flags.size() ? rows[r * B + k] : kNaN);
+            }
+            // dBFS in float32: rounding of the last float32 bit (8e-6 dB at 100 dB) and of the FFT's double sums
+            check_arr(tn + " rows (dBFS, picked)", mine, arr(J(t, "rows")), 2e-5, 0);
+        }
+        spectrogram_free(&g);
+    }
+
+    // scope
+    yyjson_val* chunks = J(R, "scope_chunks");
+    yyjson_arr_foreach(J(R, "scope"), i, n, v) {
+        yyjson_val* cfg = J(v, "cfg");
+        const std::string nm = "scope[" + std::to_string(i) + "]";
+        const uint32_t pixels = static_cast<uint32_t>(I(v, "pixels"));
+        Scope s;
+        scope_init(&s, rate, C);
+        scope_configure(&s, D(cfg, "span"), name_index(kScopeModes, 3, Str(cfg, "mode").c_str()), D(cfg, "level"),
+                        D(cfg, "channel"), name_index(kScopeSlopes, 2, Str(cfg, "slope").c_str()), D(cfg, "position"),
+                        D(cfg, "holdoff"));
+        int discrete_bad = 0, steps = 0;
+        double x0_err = 0, val_err = 0;
+        yyjson_val* st;
+        size_t si, sn;
+        yyjson_arr_foreach(J(v, "steps"), si, sn, st) {
+            yyjson_val* ch = yyjson_arr_get(chunks, si);
+            const uint64_t first = static_cast<uint64_t>(yyjson_get_num(yyjson_arr_get(ch, 0)));
+            const uint64_t frames = static_cast<uint64_t>(yyjson_get_num(yyjson_arr_get(ch, 1)));
+            DataPiece p{first, frames, yyjson_get_bool(yyjson_arr_get(ch, 2))};
+            const std::string a = Str(st, "action");
+            if (a == "single") scope_single(&s);
+            if (a == "run") scope_run(&s);
+            if (a == "stop") scope_stop(&s);
+            scope_feed(&s, first, data_of(first), &p, 1);
+            const RefScopeTrace* tr = scope_trace(&s, pixels);
+            ++steps;
+            const std::string sn2 = nm + " step " + std::to_string(si);
+            bool ok = Str(st, "run_state") == kScopeRuns[s.run_state] && I(st, "triggered") == (s.triggered ? 1 : 0) &&
+                      I(st, "seq") == static_cast<int64_t>(s.last_seq) && I(st, "first") == s.last_first_index &&
+                      (J(st, "x0") != nullptr) == (tr != nullptr);
+            if (ok && tr != nullptr) {
+                ok = I(st, "minmax") == (tr->minmax ? 1 : 0) && I(st, "channels") == tr->channels &&
+                     I(st, "points") == tr->points;
+                x0_err = std::max(x0_err, std::fabs(tr->x0 - D(st, "x0")) + std::fabs(tr->dx - D(st, "dx")));
+                std::vector<double> ref = arr(J(st, "values"));
+                if (ref.size() != tr->values.size()) {
+                    ok = false;
+                } else {
+                    for (size_t k = 0; k < ref.size(); ++k) val_err = std::max(val_err, std::fabs(tr->values[k] - ref[k]));
+                }
+            }
+            if (!ok) {
+                ++discrete_bad;
+                detail(sn2 + " (run state, trigger, sequence, first frame, trace shape)",
+                       std::string(kScopeRuns[s.run_state]) + " seq " + std::to_string(s.last_seq) + " first " +
+                           std::to_string(s.last_first_index) + (tr ? " trace" : " none"),
+                       Str(st, "run_state") + " seq " + std::to_string(I(st, "seq")) + " first " +
+                           std::to_string(I(st, "first")) + (J(st, "x0") ? " trace" : " none"),
+                       1.0, 0.0);
+            }
+        }
+        report(discrete_bad == 0, nm + " run states, triggers, sequences, first frames, trace shapes",
+               std::to_string(steps - discrete_bad) + " steps agree", std::to_string(steps) + " steps", discrete_bad, 0);
+        check_num(nm + " x0 and dx (largest error over the steps)", x0_err, 0.0, 1e-12, 0);
+        check_num(nm + " trace values (largest error over the steps; float32 copies)", val_err, 0.0, 0.0, 0);
+    }
+
+    // spectrum
+    yyjson_arr_foreach(J(R, "spectrum"), i, n, v) {
+        yyjson_val* cfg = J(v, "cfg");
+        const std::string nm = "spectrum[" + std::to_string(i) + "]";
+        Spectrum sp;
+        spectrum_init(&sp, rate, C);
+        yyjson_val* pair = J(cfg, "pair");
+        const std::string wk = Str(cfg, "window_kind"), md = Str(cfg, "mode"), lb = Str(cfg, "length_by"),
+                          cr = Str(cfg, "cross");
+        spectrum_configure(&sp, D(cfg, "nfft"), J(cfg, "window_kind") ? window_code(wk.c_str()) : -1,
+                           J(cfg, "mode") ? name_index(kAverageModes, 4, md.c_str()) : -1,
+                           J(cfg, "length_by") ? name_index(kLengths, 3, lb.c_str()) : -1, D(cfg, "count"),
+                           D(cfg, "seconds"), J(cfg, "cross") ? name_index(kCrossKinds, 3, cr.c_str()) : -1,
+                           pair != nullptr, pair ? num_of(yyjson_arr_get(pair, 0)) : 0,
+                           pair ? num_of(yyjson_arr_get(pair, 1)) : 0, D(cfg, "overlap"));
+        check_int(nm + " nfft", sp.nfft, I(v, "nfft"));
+        check_int(nm + " hop", sp.hop, I(v, "hop"));
+        check_num(nm + " enbw_bins", sp.enbw_bins, D(v, "enbw_bins"), 0, 1e-13);
+        check_int(nm + " pair a", sp.pair[0], yyjson_get_sint(yyjson_arr_get(J(v, "pair"), 0)));
+        check_int(nm + " pair b", sp.pair[1], yyjson_get_sint(yyjson_arr_get(J(v, "pair"), 1)));
+        check_str(nm + " cross", kCrossKinds[sp.cross], Str(v, "cross_kind"));
+        const int64_t hold_after = I(v, "hold_after");
+        yyjson_val* steps = J(v, "steps");
+        for (size_t c = 0; c < calls.size(); ++c) {
+            spectrum_feed(&sp, calls[c].first, data_of(calls[c].first), calls[c].pieces.data(),
+                          static_cast<uint32_t>(calls[c].pieces.size()));
+            yyjson_val* st = yyjson_arr_get(steps, c);
+            const std::string sn2 = nm + " after call " + std::to_string(c);
+            check_int(sn2 + " segments", sp.segments, I(st, "segments"));
+            check_int(sn2 + " total", sp.total, I(st, "total"));
+            check_int(sn2 + " target", spectrum_target(&sp), I(st, "target"));
+            check_int(sn2 + " complete", spectrum_complete(&sp) ? 1 : 0, I(st, "complete"));
+            check_num(sn2 + " equivalent_segments", spectrum_equivalent_segments(&sp), D(st, "equivalent_segments"), 0, 1e-12);
+            check_num(sn2 + " data_seconds", spectrum_data_seconds(&sp), D(st, "data_seconds"), 1e-15, 0);
+            std::vector<double> p;
+            const bool has = spectrum_power(&sp, &p);
+            check_int(sn2 + " has a power spectrum", has ? 1 : 0, J(st, "rows") ? 1 : 0);
+            if (has && J(st, "power")) check_arr(sn2 + " power (FS^2)", p, arr(J(st, "power")), 0, 1e-10);
+            if (has && J(st, "rows")) {
+                std::vector<float> db;
+                uint32_t rows = 0;
+                bool cross = false;
+                spectrum_dbfs(&sp, &db, &rows, &cross);
+                check_int(sn2 + " dBFS rows", rows, I(st, "rows"));
+                check_int(sn2 + " cross row", cross ? 1 : 0, I(st, "cross"));
+                if (J(st, "dbfs")) check_arr(sn2 + " dBFS (float32)", std::vector<double>(db.begin(), db.end()), arr(J(st, "dbfs")), 2e-5, 0);
+                std::vector<double> g;
+                if (J(st, "cross_power")) {
+                    check_int(sn2 + " has a cross-spectrum", spectrum_cross_power(&sp, &g) ? 1 : 0, 1);
+                    check_arr(sn2 + " cross-spectrum (re, im)", g, arr(J(st, "cross_power")), 0, 1e-10);
+                }
+                yyjson_val* peaks = J(st, "peaks");
+                for (uint32_t ch = 0; ch < 2; ++ch) {
+                    double f = kNaN, l = kNaN;
+                    spectrum_peak(&sp, p, ch, 10.0, &f, &l);
+                    yyjson_val* pk = yyjson_arr_get(peaks, ch);
+                    check_num(sn2 + " peak " + std::to_string(ch) + " frequency", f, D(pk, "freq_hz"), 0, 1e-12);
+                    check_num(sn2 + " peak " + std::to_string(ch) + " level", l, D(pk, "level_dbfs"), 1e-9, 0);
+                }
+            }
+            if (hold_after == static_cast<int64_t>(c)) sp.hold = true;
+        }
+        yyjson_val* st = yyjson_arr_get(steps, calls.size());
+        const bool trig = spectrum_feed_triggered(&sp, x.data(), x.size() / C);
+        check_int(nm + " feed_triggered", trig ? 1 : 0, I(st, "triggered_ok"));
+        check_int(nm + " after feed_triggered segments", sp.segments, I(st, "segments"));
+        check_int(nm + " after feed_triggered total", sp.total, I(st, "total"));
+        std::vector<double> p;
+        if (spectrum_power(&sp, &p) && J(st, "power")) check_arr(nm + " after feed_triggered power", p, arr(J(st, "power")), 0, 1e-10);
+        spectrum_free(&sp);
+    }
+    yyjson_arr_foreach(J(R, "spectrum_configure"), i, n, v) {
+        yyjson_val* cfg = J(v, "cfg");
+        const std::string nm = "spectrum configure[" + std::to_string(i) + "]";
+        Spectrum sp;
+        spectrum_init(&sp, rate, static_cast<uint32_t>(I(v, "channels")));
+        yyjson_val* pair = J(cfg, "pair");
+        const std::string wk = Str(cfg, "window_kind"), md = Str(cfg, "mode"), lb = Str(cfg, "length_by"),
+                          cr = Str(cfg, "cross");
+        spectrum_configure(&sp, D(cfg, "nfft"), J(cfg, "window_kind") ? window_code(wk.c_str()) : -1,
+                           J(cfg, "mode") ? name_index(kAverageModes, 4, md.c_str()) : -1,
+                           J(cfg, "length_by") ? name_index(kLengths, 3, lb.c_str()) : -1, D(cfg, "count"),
+                           D(cfg, "seconds"), J(cfg, "cross") ? name_index(kCrossKinds, 3, cr.c_str()) : -1,
+                           pair != nullptr, pair ? num_of(yyjson_arr_get(pair, 0)) : 0,
+                           pair ? num_of(yyjson_arr_get(pair, 1)) : 0, D(cfg, "overlap"));
+        check_int(nm + " nfft", sp.nfft, I(v, "nfft"));
+        check_str(nm + " window", kWindowNames[sp.window_kind], Str(v, "window"));
+        check_num(nm + " overlap", sp.overlap, D(v, "overlap"), 0, 0);
+        check_str(nm + " mode", kAverageModes[sp.mode], Str(v, "mode"));
+        check_str(nm + " length_by", kLengths[sp.length_by], Str(v, "length_by"));
+        check_int(nm + " count", sp.count, I(v, "count"));
+        check_num(nm + " seconds", sp.seconds, D(v, "seconds"), 0, 0);
+        check_str(nm + " cross", kCrossKinds[sp.cross], Str(v, "cross"));
+        check_int(nm + " pair a", sp.pair[0], yyjson_get_sint(yyjson_arr_get(J(v, "pair"), 0)));
+        check_int(nm + " pair b", sp.pair[1], yyjson_get_sint(yyjson_arr_get(J(v, "pair"), 1)));
+        spectrum_free(&sp);
+    }
+
+    // fractional-octave bands
+    yyjson_val* bands = J(R, "bands");
+    const std::vector<double> p0 = arr(J(bands, "p"));
+    yyjson_arr_foreach(J(bands, "cases"), i, n, v) {
+        std::vector<double> fc, lo, hi, db;
+        fractional_octave_bands(p0.data(), static_cast<uint32_t>(p0.size()), rate, 8192, D(bands, "enbw"),
+                                static_cast<int>(I(v, "b")), D(v, "f_min"), D(v, "f_max"), &fc, &lo, &hi, &db);
+        const std::string nm = "fractional_octave_bands[" + std::to_string(i) + "] (" + std::to_string(I(v, "b")) +
+                               " per octave)";
+        check_int(nm + " bands", static_cast<int64_t>(fc.size()), I(v, "n"));
+        check_arr(nm + " fc", fc, arr(J(v, "fc")), 0, 1e-13);
+        check_arr(nm + " f_lo", lo, arr(J(v, "lo")), 0, 1e-13);
+        check_arr(nm + " f_hi", hi, arr(J(v, "hi")), 0, 1e-13);
+        check_arr(nm + " level (dBFS)", db, arr(J(v, "db")), 1e-9, 0);
+    }
+    yyjson_doc_free(doc);
+}
+
+// ---- measure ------------------------------------------------------------------------------------------------------------
+
+static void check_measure() {
+    yyjson_doc* doc = read_ref("main_measure.json");
+    if (doc == nullptr) {
+        ++g_failed;
+        return;
+    }
+    yyjson_val* R = yyjson_doc_get_root(doc);
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    // The inputs are the same doubles, so the results agree to the rounding of sums taken in another order.
+    const double atol = 1e-9, rtol = 1e-9;
+    yyjson_val* v;
+    size_t i, n;
+    yyjson_arr_foreach(J(R, "cases"), i, n, v) {
+        const std::vector<double> p = arr(J(v, "p"));
+        const uint32_t B = static_cast<uint32_t>(p.size());
+        const double fs = D(v, "fs"), nfft = D(v, "nfft"), enbw = D(v, "enbw"), f_lo = D(v, "f_lo"), f_hi = D(v, "f_hi");
+        const int lobe = static_cast<int>(I(v, "lobe")), harm = static_cast<int>(I(v, "harmonics"));
+        const std::string nm = "measure " + Str(v, "name");
+        MeasSpectrum ms = meas_spectrum(p.data(), B, fs, nfft, enbw, lobe, f_lo, f_hi, harm);
+        check_json_mut(nm + " spectrum", d, meas_spectrum_json(d, &ms), J(v, "spectrum"), atol, rtol, false);
+        MeasIntermod im = meas_intermod(p.data(), B, fs, nfft, enbw, lobe, f_lo, f_hi);
+        check_json_mut(nm + " intermod", d, meas_intermod_json(d, &im), J(v, "intermod"), atol, rtol, false);
+        MeasMultitone mt = meas_multitone_tdn(p.data(), B, fs, nfft, enbw, lobe, f_lo, f_hi);
+        check_json_mut(nm + " multitone", d, meas_multitone_json(d, &mt), J(v, "multitone"), atol, rtol, false);
+    }
+    yyjson_arr_foreach(J(R, "crosstalk"), i, n, v) {
+        const std::vector<double> p = arr(J(v, "p"));
+        const uint32_t C = static_cast<uint32_t>(I(v, "channels"));
+        std::vector<MeasCrosstalk> xt = meas_crosstalk(p.data(), C, static_cast<uint32_t>(p.size() / C), D(v, "fs"),
+                                                       D(v, "nfft"), D(v, "enbw"), static_cast<int>(I(v, "lobe")));
+        yyjson_mut_val* a = yyjson_mut_arr(d);
+        for (const MeasCrosstalk& x : xt) yyjson_mut_arr_append(a, meas_crosstalk_json(d, &x));
+        check_json_mut("measure crosstalk " + Str(v, "name"), d, a, J(v, "result"), atol, rtol, false);
+    }
+    yyjson_val* W = J(R, "waveform");
+    const std::vector<float> wsig = arr32(J(W, "signal"));
+    yyjson_arr_foreach(J(W, "cases"), i, n, v) {
+        const uint32_t C = static_cast<uint32_t>(I(v, "channels"));
+        const uint64_t frames = static_cast<uint64_t>(I(v, "frames"));
+        std::vector<double> hints;
+        yyjson_val* hv = J(v, "hints");
+        if (hv && yyjson_is_arr(hv))
+            for (size_t k = 0; k < yyjson_arr_size(hv); ++k) hints.push_back(num_of(yyjson_arr_get(hv, k)));
+        std::vector<MeasWaveform> w = meas_waveform(wsig.data(), frames, C, 48000.0, hints.empty() ? nullptr : hints.data(),
+                                                    static_cast<uint32_t>(hints.size()));
+        yyjson_mut_val* a = yyjson_mut_arr(d);
+        for (const MeasWaveform& m : w) yyjson_mut_arr_append(a, meas_waveform_json(d, &m));
+        check_json_mut("measure waveform " + Str(v, "name"), d, a, J(v, "result"), atol, rtol, false);
+    }
+    yyjson_arr_foreach(J(R, "freqs"), i, n, v) {
+        const uint32_t ch = static_cast<uint32_t>(I(v, "channel"));
+        const uint64_t frames = static_cast<uint64_t>(I(v, "frames"));
+        std::vector<double> y(frames);
+        for (uint64_t k = 0; k < frames; ++k) y[k] = wsig[k * 6 + ch];
+        const std::string nm = "channel " + std::to_string(ch) + ", " + std::to_string(frames) + " frames";
+        check_num("peak_frequency " + nm, meas_peak_frequency(y.data(), frames, 48000.0), D(v, "peak"), 0, 1e-9);
+        check_num("crossing_frequency " + nm, meas_crossing_frequency(y.data(), frames, 48000.0, kNaN), D(v, "crossing"), 0, 1e-9);
+    }
+    yyjson_arr_foreach(J(R, "a_weighting"), i, n, v) {
+        const double f = yyjson_get_num(yyjson_arr_get(v, 0));
+        check_num("a_weighting_power(" + num_text(f) + ")", a_weighting_power(f), yyjson_get_num(yyjson_arr_get(v, 1)), 1e-300, 1e-13);
+    }
+    yyjson_mut_doc_free(d);
+    yyjson_doc_free(doc);
+}
+
+// ---- the gateway --------------------------------------------------------------------------------------------------------
+
+struct Rec {
+    uint32_t code;
+    std::vector<double> args;
+    std::vector<int64_t> iargs;
+};
+static std::vector<Rec> g_rec;
+
+// The stand-in engine, answering as main_reference.py's: refused (result 3, "no") for the persistence's command with
+// the channel mask 2 and for the cross-spectrum in its real form; done ("ok") otherwise.
+static void stand_in(uint32_t code, uint32_t target, const std::vector<double>& args, const std::vector<int64_t>& iargs,
+                     const char* text, CmdResult* out) {
+    (void)target;
+    (void)text;
+    g_rec.push_back({code, args, iargs});
+    const bool refuse = (code == CMD_PERSIST_SET && iargs.size() > 3 && iargs[3] == 2) ||
+                        (code == CMD_SPECTRUM_CROSS && !iargs.empty() && iargs[0] == 2);
+    out->status = CS_DONE;
+    out->result_code = refuse ? 3 : 0;
+    std::snprintf(out->reply, sizeof(out->reply), "%s", refuse ? "no" : "ok");
+}
+
+static std::string cmd_text(uint32_t code, const std::vector<double>& a, const std::vector<int64_t>& ia) {
+    std::string s = std::to_string(code) + " (";
+    for (size_t k = 0; k < a.size(); ++k) s += (k ? ", " : "") + num_text(a[k]);
+    s += ") (";
+    for (size_t k = 0; k < ia.size(); ++k) s += (k ? ", " : "") + std::to_string(ia[k]);
+    return s + ")";
+}
+
+// One command against a reference {"code", "args", "iargs"}: exact, since both build the same numbers.
+static bool same_cmd(uint32_t code, const std::vector<double>& a, const std::vector<int64_t>& ia, yyjson_val* r,
+                     std::string* ref_text) {
+    std::vector<double> ra;
+    std::vector<int64_t> ri;
+    yyjson_val* v;
+    size_t i, n;
+    yyjson_arr_foreach(J(r, "args"), i, n, v) ra.push_back(yyjson_get_num(v));
+    yyjson_arr_foreach(J(r, "iargs"), i, n, v) ri.push_back(yyjson_get_sint(v));
+    *ref_text = cmd_text(static_cast<uint32_t>(I(r, "code")), ra, ri);
+    return code == static_cast<uint32_t>(I(r, "code")) && a == ra && ia == ri;
+}
+
+static void check_commands(const std::string& name, const std::vector<Rec>& got, yyjson_val* ref) {
+    const size_t nref = yyjson_arr_size(ref);
+    std::string mine, theirs;
+    bool ok = got.size() == nref;
+    for (size_t k = 0; k < std::max(got.size(), nref); ++k) {
+        std::string rt;
+        if (k < got.size() && k < nref) {
+            if (!same_cmd(got[k].code, got[k].args, got[k].iargs, yyjson_arr_get(ref, k), &rt)) ok = false;
+        } else if (k < nref) {
+            std::vector<double> dummy;
+            same_cmd(0, dummy, {}, yyjson_arr_get(ref, k), &rt);
+        }
+        if (k < got.size()) mine += (mine.empty() ? "" : "; ") + cmd_text(got[k].code, got[k].args, got[k].iargs);
+        if (k < nref) theirs += (theirs.empty() ? "" : "; ") + rt;
+    }
+    report(ok, name + " commands", mine.empty() ? "(none)" : mine, theirs.empty() ? "(none)" : theirs, ok ? 0.0 : 1.0, 0.0);
+}
+
+// A results mapping in memory with the main page's slots, laid out by the engine's own results_init.
+static ResultsMap* make_results(std::vector<uint64_t>* mem) {
+    ResultSlotRequest req[3] = {{RES_SCOPE, 0, 2, 8192, "scope"},
+                                {RES_SPECTRUM, 0, 3, 8193, "spectrum"},
+                                {RES_PERSIST, 0, 2, 1024, "persist"}};
+    const uint64_t bytes = results_layout_bytes(req, 3);
+    mem->assign(static_cast<size_t>(bytes / 8 + 16), 0);
+    void* base = mem->data();
+    results_init(base, bytes, req, 3, 1);
+    ResultsMap* r = new ResultsMap();
+    r->m.base = base;
+    r->m.bytes = bytes;
+    r->name = "stand-in";
+    const ResultsHeader* h = static_cast<const ResultsHeader*>(base);
+    for (uint32_t k = 0; k < h->slot_count; ++k) {
+        ResultsSlot s;
+        s.name = field_text(h->slots[k].name, sizeof(h->slots[k].name));
+        s.index = k;
+        s.kind = h->slots[k].kind;
+        s.offset = h->slots[k].offset;
+        s.buffer_bytes = h->slots[k].buffer_bytes;
+        s.max_channels = h->slots[k].max_channels;
+        s.max_points = h->slots[k].max_points;
+        r->slots.push_back(s);
+    }
+    return r;
+}
+
+static void check_state_fields(const std::string& name, yyjson_val* ref) {
+    std::string text = gw_state_message();
+    yyjson_doc* sd = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* root = sd ? yyjson_doc_get_root(sd) : nullptr;
+    static const char* const kFields[] = {"scope", "spectrum", "spectrogram", "measure", "persist"};
+    for (const char* f : kFields) check_json(name + " state." + f, J(root, f), J(ref, f), 1e-12, 1e-12, true);
+    if (sd) yyjson_doc_free(sd);
+}
+
+static void check_gateway() {
+    yyjson_doc* doc = read_ref("main_gateway.json");
+    if (doc == nullptr) {
+        ++g_failed;
+        return;
+    }
+    yyjson_val* R = yyjson_doc_get_root(doc);
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_val* v;
+    size_t i, n;
+
+    // the commands' arguments
+    yyjson_val* A = J(R, "args");
+    yyjson_arr_foreach(J(A, "scope"), i, n, v) {
+        if (J(v, "state") != nullptr) {
+            yyjson_mut_val* cfg = yyjson_mut_obj(d);
+            jset_str(d, cfg, "mode", Str(v, "cfg_mode"));
+            check_str("scope mode for " + Str(v, "state") + " / " + Str(v, "cfg_mode"), main_scope_mode(cfg, Str(v, "state")),
+                      Str(v, "mode"));
+            continue;
+        }
+        yyjson_mut_val* cfg = jcopy_imm(d, J(v, "cfg"));
+        MainCmd c = main_scope_command(cfg, Str(v, "mode").c_str());
+        std::string rt;
+        yyjson_mut_val* r = yyjson_mut_obj(d);
+        jset_int(d, r, "code", CMD_SCOPE_SET);
+        jset_val(d, r, "args", jcopy_imm(d, J(v, "args")));
+        jset_val(d, r, "iargs", jcopy_imm(d, J(v, "iargs")));
+        std::string t = json_text(d, r);
+        yyjson_doc* rd = yyjson_read(t.data(), t.size(), 0);
+        const bool ok = same_cmd(c.code, c.args, c.iargs, yyjson_doc_get_root(rd), &rt);
+        report(ok, "scope command " + std::to_string(i) + " (" + Str(v, "mode") + ")", cmd_text(c.code, c.args, c.iargs), rt,
+               ok ? 0 : 1, 0);
+        yyjson_doc_free(rd);
+    }
+    yyjson_arr_foreach(J(A, "spectrum"), i, n, v) {
+        yyjson_mut_val* cfg = jcopy_imm(d, J(v, "cfg"));
+        const double fs = D(v, "fs");
+        check_int("spectrum count " + std::to_string(i), main_spectrum_count(cfg, fs), I(v, "count"));
+        std::vector<Rec> got;
+        MainCmd c = main_spectrum_command(cfg, fs);
+        got.push_back({c.code, c.args, c.iargs});
+        MainCmd x;
+        if (main_spectrum_cross_command(cfg, &x)) got.push_back({x.code, x.args, x.iargs});
+        check_commands("spectrum " + std::to_string(i), got, J(v, "commands"));
+    }
+    yyjson_arr_foreach(J(A, "persist"), i, n, v) {
+        yyjson_mut_val* cfg = jcopy_imm(d, J(v, "cfg"));
+        std::vector<PersistRange> ranges;
+        yyjson_val* rv;
+        size_t ri, rn;
+        yyjson_arr_foreach(J(v, "ranges"), ri, rn, rv) ranges.push_back({num_of(yyjson_arr_get(rv, 0)), num_of(yyjson_arr_get(rv, 1))});
+        std::vector<MainCmd> cmds = main_persist_commands(cfg, ranges, D(v, "tag"));
+        std::vector<Rec> got;
+        for (const MainCmd& c : cmds) got.push_back({c.code, c.args, c.iargs});
+        check_commands("persist " + std::to_string(i), got, J(v, "commands"));
+    }
+
+    // the page messages, through gw_handle, with the commands sent and the state fields after each
+    gw_set_command_hook(stand_in);
+    std::vector<uint64_t> mem;
+    ResultsMap* results = make_results(&mem);
+    StreamMap* stream = new StreamMap();
+    yyjson_val* key;
+    yyjson_obj_iter it = yyjson_obj_iter_with(J(R, "scenarios"));
+    while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
+        yyjson_val* sc = yyjson_obj_iter_get_val(key);
+        const std::string sname = std::string("scenario ") + yyjson_get_str(key);
+        main_init();  // a fresh part, as a fresh Python gateway
+        G->stream = nullptr;
+        G->results = nullptr;
+        yyjson_val* sv = J(sc, "stream");
+        if (sv != nullptr && yyjson_is_arr(sv)) {
+            stream->rate = static_cast<uint32_t>(yyjson_get_num(yyjson_arr_get(sv, 0)));
+            stream->channels = static_cast<uint32_t>(yyjson_get_num(yyjson_arr_get(sv, 1)));
+            stream->name = "stand-in-str-0";
+            G->stream = stream;
+            main_stream_attached();
+        }
+        if (I(sc, "results")) G->results = results;
+        yyjson_val* steps = J(sc, "steps");
+        g_rec.clear();
+        if (I(sc, "setup")) main_engine_setup();
+        check_commands(sname + " step 0 (start)", g_rec, J(yyjson_arr_get(steps, 0), "commands"));
+        check_state_fields(sname + " step 0", J(yyjson_arr_get(steps, 0), "fields"));
+        for (size_t k = 1; k < yyjson_arr_size(steps); ++k) {
+            yyjson_val* st = yyjson_arr_get(steps, k);
+            char* mt = yyjson_val_write(J(st, "message"), 0, nullptr);
+            Msg m;
+            const bool parsed = msg_parse(mt, std::strlen(mt), &m);
+            std::free(mt);
+            const std::string step = sname + " step " + std::to_string(k) + " (" + Str(J(st, "message"), "type") + ")";
+            if (!parsed) {
+                report(false, step + " message parsed", "no", "yes", 1, 0);
+                continue;
+            }
+            g_rec.clear();
+            std::string kind = mstr(&m, "type", "");
+            gw_handle(kind.c_str(), &m);
+            msg_free(&m);
+            check_commands(step, g_rec, J(st, "commands"));
+            check_state_fields(step, J(st, "fields"));
+        }
+        if (G->stream != nullptr) main_stream_closed();
+        G->stream = nullptr;
+        G->results = nullptr;
+        main_results_closed();
+    }
+
+    // the readout of a spectrum result (two channels and a cross row)
+    {
+        yyjson_val* ro = J(R, "readout");
+        yyjson_val* h = J(ro, "header");
+        main_init();
+        std::vector<uint64_t> mem2;
+        ResultsMap* r2 = make_results(&mem2);
+        void* base = r2->m.base;
+        ResultBuffer* b = results_begin(base, 1);
+        b->kind = static_cast<uint32_t>(I(h, "kind"));
+        b->channels = static_cast<uint32_t>(I(h, "channels"));
+        b->points = static_cast<uint32_t>(I(h, "points"));
+        b->flags = static_cast<uint32_t>(I(h, "flags"));
+        b->first_index = static_cast<uint64_t>(I(h, "first_index"));
+        b->end_index = static_cast<uint64_t>(I(h, "end_index"));
+        b->x0 = D(h, "x0");
+        b->dx = D(h, "dx");
+        b->sample_rate = D(h, "sample_rate");
+        b->segments = static_cast<uint64_t>(I(h, "segments"));
+        b->window = static_cast<uint32_t>(I(h, "window"));
+        b->average = static_cast<uint32_t>(I(h, "average"));
+        b->average_count = static_cast<uint32_t>(I(h, "average_count"));
+        b->scaling = static_cast<uint32_t>(I(h, "scaling"));
+        b->enbw_bins = D(h, "enbw_bins");
+        b->nfft = static_cast<uint32_t>(I(h, "nfft"));
+        b->hop = static_cast<uint32_t>(I(h, "hop"));
+        b->equivalent_segments = D(h, "equivalent_segments");
+        b->cross_form = static_cast<uint32_t>(I(h, "cross_form"));
+        b->cross_a = static_cast<uint32_t>(I(h, "cross_a"));
+        b->cross_b = static_cast<uint32_t>(I(h, "cross_b"));
+        const std::vector<float> vals = arr32(J(ro, "values"));
+        std::memcpy(results_values(b), vals.data(), vals.size() * sizeof(float));
+        results_publish(base, 1, b);
+        stream->rate = 48000;
+        stream->channels = 2;
+        G->stream = stream;
+        G->results = r2;
+        yyjson_val* mc = J(ro, "measure");
+        yyjson_mut_val* meas = store_obj(&G->store, "measure");
+        jset_num(G->store.doc, meas, "f_lo", D(mc, "f_lo"));
+        jset_num(G->store.doc, meas, "f_hi", D(mc, "f_hi"));
+        jset_int(G->store.doc, meas, "harmonics", I(mc, "harmonics"));
+        main_send_traces();  // reads the published spectrum
+        check_int("readout: the spectrum result was read", main_spectrum_result() != nullptr ? 1 : 0, 1);
+        std::string text = main_readout();
+        yyjson_doc* rd = yyjson_read(text.data(), text.size(), 0);
+        check_json("readout", rd ? yyjson_doc_get_root(rd) : nullptr, J(ro, "readout"), 1e-9, 1e-9, false);
+        if (rd) yyjson_doc_free(rd);
+        G->stream = nullptr;
+        G->results = nullptr;
+        main_results_closed();
+        delete r2;
+    }
+    gw_set_command_hook(nullptr);
+    delete results;
+    delete stream;
+    yyjson_mut_doc_free(d);
+    yyjson_doc_free(doc);
+}
+
+int main() {
+    gw_init(30.0);
+    gw_lock();  // every part's function runs with the lock held
+    check_processing();
+    check_measure();
+    check_gateway();
+    gw_unlock();
+    std::printf("%d checks, %d failed\n", g_checks, g_failed);
+    return g_failed ? 1 : 0;
+}

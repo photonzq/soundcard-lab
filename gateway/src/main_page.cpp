@@ -1,51 +1,867 @@
-// Stub of the part "main" (modules.h): its fields of the default state, nothing else, until it is ported.
+// The main page: the scope, its persistence, the spectrum, the spectrogram, the measurements and the readout. A port
+// of frontend/gateway.py: _scope_args, _scope_set, _persist_set, _persist_message, _send_persist, _forget,
+// _spectrum_count, _spectrum_set, _configure_spectrogram, _send_engine_traces, the spectrogram's part of _send_traces
+// and _read, _spectrum_power, _trace_frames, _readout, _scope_message, _spectrum_message, the "spectrogram", "persist"
+// and "measure" branches of handle(), the first part of _engine_setup, and the main page's fields of _state_message.
+//
+// The engine computes the scope, its persistence and the spectrum (interfaces.md, Sections 10, 11 and 24) and this part
+// forwards them; the gateway computes the spectrogram rows (processing.h) and the measurements (measure.h, Section 15).
+// The Python gateway's reference path, which computed the scope and the spectrum itself when the engine published no
+// results mapping, is not ported: with no results mapping no scope and no spectrum are sent. Only the reference
+// objects' settings are kept where the pages see them (the spectrum's settings as the reference spectrum accepted
+// them, its hold, and the scope's run state).
+#include "main_page.h"
+
+#include <cmath>
+#include <cstring>
+#include <limits>
+
 #include "defaults.h"
 #include "gw.h"
+#include "measure.h"
 #include "modules.h"
+#include "persistence.h"
+#include "processing.h"
+#include "spectrum.h"
+#include "trigger.h"
 
-void main_init() {}
+static const double kNaN = std::numeric_limits<double>::quiet_NaN();
 
-void main_stream_attached() {}
+// Binary messages (interfaces.md, Section 8): kinds and flags of the header.
+enum { KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7 };
+enum { FLAG_MINMAX = 1, FLAG_CROSS = 2 };  // FLAG_CROSS, spectrum: the last row is the cross-spectrum of the pair
+static const int kScopePoints = 8192;           // the engine's scope slot holds this many values per channel
+static const double kAutoTimeoutS = 0.25;
+static const double kSpectrumPublishS = 1.0 / 30.0;  // the shortest time between two spectra the engine publishes
+static const double kPersistRateHz = 10.0;           // pictures per second of capture, at most
 
-void main_stream_closed() {}
+// The trigger's names by the engine's codes (trigger.h: TriggerType, TriggerSlope, TriggerMode, PulseCondition) and the
+// window, average and cross-spectrum names by theirs (spectrum.h: WindowKind, AverageMode, CrossForm; processing.h).
+static const char* const kTrigTypes[] = {"edge", "window", "pulse", "generator"};
+static const char* const kTrigSlopes[] = {"rising", "falling", "either"};
+static const char* const kTrigModes[] = {"auto", "normal", "single", "free"};
+static const char* const kPulseConds[] = {"shorter", "longer", "inside", "outside"};
+static_assert(TRIG_GENERATOR == 3 && SLOPE_EITHER == 2 && TRIG_FREE == 3 && PULSE_OUTSIDE == 3, "trigger codes");
+static_assert(WIN_BLACKMAN_HARRIS_7 == 4 && AVG_NONE == 3 && CROSS_REAL == 2, "spectrum codes");
 
-void main_results_closed() {}
+// ---- the part's state ---------------------------------------------------------------------------------------------------
 
-void main_engine_setup() {}
+static uint64_t g_res_scope_n = 0, g_res_spec_n = 0, g_res_persist_n = 0;  // numbers of the results last read
+static Result g_scope_res, g_spec_res, g_scratch;
+static bool g_have_scope_res = false, g_have_spec_res = false;
+// The persistence (Section 24.4): the picture's size and each channel's level range follow the page's plot; the tag
+// numbers the settings, so that a picture of older settings is not sent.
+static int64_t g_persist_tag = 0;
+static std::vector<PersistRange> g_persist_ranges;
+static std::string g_scope_state = "running";  // running, armed (single: waiting), stopped
+// The spectrogram of the input stream (while there is one).
+static Spectrogram g_sgram;
+static bool g_have_sgram = false;
+// The Python reference's spectrum and scope while there is an input stream: only their settings are used.
+static Spectrum g_ref_spec;
+static bool g_have_ref_spec = false;
+static bool g_have_ref_scope = false;
+static int g_ref_run = SCOPE_RUNNING;
 
-void main_read() {}
+static yyjson_mut_val* S(const char* name) { return store_obj(&G->store, name); }
+static yyjson_mut_doc* SD() { return G->store.doc; }
 
-void main_send_traces() {}
+static int index_of(const char* const* names, int n, const std::string& s) { return name_index(names, n, s.c_str()); }
 
-std::string main_readout() {
-    return "";
+static bool has_slot(const char* slot) { return G->results != nullptr && results_slot(G->results, slot) != nullptr; }
+
+// A Result holds an atomic in its header, so a copy goes field by field (as engine_link.cpp copies it).
+static void result_take(Result* dst, Result* src) {
+    std::memcpy(dst->raw_header, src->raw_header, sizeof(dst->raw_header));
+    std::memcpy(reinterpret_cast<unsigned char*>(&dst->h) + 8, reinterpret_cast<unsigned char*>(&src->h) + 8,
+                sizeof(ResultBuffer) - 8);
+    dst->values.swap(src->values);
+    dst->number = src->number;
 }
 
-bool main_handle(const char* kind, const Msg* m) {
-    (void)kind; (void)m;
-    return false;
+const Result* main_scope_result() { return G->results != nullptr && g_have_scope_res ? &g_scope_res : nullptr; }
+const Result* main_spectrum_result() { return G->results != nullptr && g_have_spec_res ? &g_spec_res : nullptr; }
+const std::vector<PersistRange>& main_persist_ranges() { return g_persist_ranges; }
+const std::string& main_scope_state() { return g_scope_state; }
+int64_t main_persist_tag() { return g_persist_tag; }
+
+// ---- command arguments (pure) -------------------------------------------------------------------------------------------
+
+MainCmd main_scope_command(yyjson_mut_val* c, const char* mode) {
+    MainCmd cmd;
+    cmd.code = CMD_SCOPE_SET;
+    const std::string typ = jstr(c, "type", "edge");
+    int64_t sub = 0;
+    if (typ == "window")
+        sub = jstr(c, "window_when", "exit") == "enter" ? 1 : 0;
+    else if (typ == "pulse")
+        sub = std::max(0, index_of(kPulseConds, 4, jstr(c, "pulse_condition", "shorter")));
+    const int64_t neg = typ == "pulse" && jbool(c, "pulse_negative", false) ? 1 : 0;
+    const int64_t t = std::max(0, index_of(kTrigTypes, 4, typ));
+    const int64_t sl = std::max(0, index_of(kTrigSlopes, 3, jstr(c, "slope", "rising")));
+    const int64_t md = std::max(0, name_index(kTrigModes, 4, mode));
+    const int64_t code = t + 256 * sl + 65536 * md + (sub << 24) + (neg << 32);
+    const bool win = typ == "window";
+    const double a6 = win ? jnum(c, "low", -0.5) : jnum(c, "width_min", 0.001);
+    const double a7 = win ? jnum(c, "high", 0.5) : jnum(c, "width_max", 0.002);
+    cmd.args = {jnum(c, "span", 0.01), jnum(c, "position", 0.1), jnum(c, "level", 0.0), jnum(c, "hysteresis", 0.0),
+                jnum(c, "holdoff", 0.0), kAutoTimeoutS, a6, a7};
+    // the generator trigger's phase in 1/65536 of a turn (Python's % keeps the sign of the divisor)
+    double ph = std::fmod(jnum(c, "gen_phase_deg", 0.0), 360.0);
+    if (ph < 0) ph += 360.0;
+    const int64_t phase16 = (static_cast<int64_t>(round_half_even(ph / 360.0 * 65536.0)) % 65536 + 65536) % 65536;
+    const int64_t pixels = jint(c, "pixels", 1200);
+    cmd.iargs = {code, jint(c, "channel", 0), std::min<int64_t>(kScopePoints, std::max<int64_t>(2, 2 * pixels)),
+                 jint(c, "gen_tone", 0) + 256 * phase16};
+    return cmd;
 }
 
-void main_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    jset_val(d, m, "scope", default_copy(d, "scope"));
-    jset_val(d, m, "spectrum", default_copy(d, "spectrum"));
-    jset_val(d, m, "spectrogram", default_copy(d, "spectrogram"));
-    jset_val(d, m, "measure", default_copy(d, "measure"));
-    jset_val(d, m, "persist", default_copy(d, "persist"));
+std::string main_scope_mode(yyjson_mut_val* c, const std::string& scope_state) {
+    // Single: the engine's single mode takes one triggered trace. Free-running has no trigger, so Single there runs
+    // the free mode and stops after the first trace (in send_engine_traces), as an oscilloscope does.
+    const std::string mode = jstr(c, "mode", "auto");
+    if (scope_state == "armed") return mode == "free" ? "free" : "single";
+    return mode;
+}
+
+int64_t main_spectrum_count(yyjson_mut_val* c, double fs) {
+    const std::string avg = jstr(c, "average", "none"), by = jstr(c, "length_by", "unbounded");
+    if (avg == "peak" || avg == "none") return 0;
+    const int64_t nfft = jint(c, "nfft", 8192);
+    if (by == "seconds")
+        return segments_for_seconds(jnum(c, "seconds", 1.0), fs, nfft, hop_from_overlap(nfft, jnum(c, "overlap", 0.5)));
+    if (by == "unbounded" && avg == "linear") return 0;
+    return jint(c, "count", 100);
+}
+
+MainCmd main_spectrum_command(yyjson_mut_val* c, double fs) {
+    MainCmd cmd;
+    cmd.code = CMD_SPECTRUM_SET;
+    const int64_t avg = std::max(0, index_of(kAverageModes, 4, jstr(c, "average", "none"))) |
+                        (jbool(c, "triggered", false) ? (1 << 16) : 0);
+    cmd.args = {jnum(c, "overlap", 0.5), kSpectrumPublishS};
+    cmd.iargs = {jint(c, "nfft", 8192), std::max(0, window_code(jstr(c, "window", "flattop").c_str())), avg,
+                 main_spectrum_count(c, fs)};
+    return cmd;
+}
+
+bool main_spectrum_cross_command(yyjson_mut_val* c, MainCmd* out) {
+    const int form = index_of(kCrossKinds, 3, jstr(c, "cross", "off"));
+    if (form <= 0) return false;
+    yyjson_mut_val* pair = jget(c, "pair");
+    int64_t a = 0, b = 1;
+    if (pair != nullptr && yyjson_mut_is_arr(pair) && yyjson_mut_arr_size(pair) >= 2) {
+        a = yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 0));
+        b = yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 1));
+    }
+    out->code = CMD_SPECTRUM_CROSS;
+    out->args.clear();
+    out->iargs = {form, a, b};
+    return true;
+}
+
+std::vector<MainCmd> main_persist_commands(yyjson_mut_val* c, const std::vector<PersistRange>& ranges, double tag) {
+    std::vector<MainCmd> out;
+    const int64_t width = jint(c, "width", 0), height = jint(c, "height", 0);
+    const bool on = jbool(c, "on", false) && width >= kPersistMinSize && height >= kPersistMinSize && !ranges.empty();
+    if (!on) {
+        out.push_back({CMD_PERSIST_SET, {0.0, kPersistRateHz, 0.0, 0.0, tag}, {0, 0, 0, 0}});
+        return out;
+    }
+    const int64_t flags = PERSIST_ON | (jstr(c, "count", "record") == "sample" ? PERSIST_PER_SAMPLE : 0) |
+                          (jstr(c, "length_by", "records") == "seconds" ? PERSIST_SECONDS : 0);
+    const double length = jstr(c, "length_by", "records") == "infinite" ? 0.0 : jnum(c, "length", 32.0);
+    // One command per distinct level range, in the order the channels first use it, with the channels' mask.
+    std::vector<PersistRange> keys;
+    std::vector<int64_t> masks;
+    for (size_t ch = 0; ch < ranges.size() && ch < kPersistMaxChannels; ++ch) {
+        size_t i = 0;
+        while (i < keys.size() && !(keys[i].lo == ranges[ch].lo && keys[i].hi == ranges[ch].hi)) ++i;
+        if (i == keys.size()) {
+            keys.push_back(ranges[ch]);
+            masks.push_back(0);
+        }
+        masks[i] |= int64_t{1} << ch;
+    }
+    for (size_t i = 0; i < keys.size(); ++i) {
+        const bool last = i + 1 == keys.size();
+        out.push_back({CMD_PERSIST_SET, {length, kPersistRateHz, keys[i].lo, keys[i].hi, last ? tag : 0.0},
+                       {width, height, flags, masks[i]}});
+    }
+    return out;
+}
+
+// ---- commands to the engine ---------------------------------------------------------------------------------------------
+
+// Drop the results published before a command that changed the settings, so that the page and the readout never show
+// a trace or an average of the old settings.
+static void forget(const char* slot) {
+    if (G->results == nullptr) return;
+    const uint64_t n = results_published(G->results, slot);
+    if (std::strcmp(slot, "scope") == 0) {
+        g_res_scope_n = n;
+        g_have_scope_res = false;
+    } else {
+        g_res_spec_n = n;
+        g_have_spec_res = false;
+    }
+}
+
+static CmdResult send_cmd(const MainCmd& c) { return gw_cmd_v(c.code, 0, c.args, c.iargs, "", 2.0); }
+
+// Send the persistence settings to the engine (code 39), which clears the picture: one command per distinct level
+// range among the channels, the last one carrying the new tag, so that only a picture of the complete settings goes to
+// the pages.
+static void persist_set() {
+    if (G->results == nullptr || !has_slot("persist")) {
+        yyjson_mut_val* c = S("persist");
+        jset_str(SD(), c, "message", jbool(c, "on", false) ? "persistence needs the engine" : "");
+        G->state_dirty = true;
+        return;
+    }
+    g_persist_tag += 1;
+    const double tag = static_cast<double>(g_persist_tag);
+    std::vector<MainCmd> cmds = main_persist_commands(S("persist"), g_persist_ranges, tag);
+    if (cmds[0].iargs[2] == 0) {  // off
+        CmdResult r = send_cmd(cmds[0]);
+        yyjson_mut_val* c = S("persist");
+        jset_str(SD(), c, "message", jbool(c, "on", false) ? gw_said(r) : "");
+        G->state_dirty = true;
+        return;
+    }
+    CmdResult r;
+    for (size_t i = 0; i < cmds.size(); ++i) {
+        if (i > 0) {  // the picture's size as it is now (the Python code reads it again after each await)
+            yyjson_mut_val* c = S("persist");
+            cmds[i].iargs[0] = jint(c, "width", 0);
+            cmds[i].iargs[1] = jint(c, "height", 0);
+        }
+        r = send_cmd(cmds[i]);
+        if (!cmd_ok(&r)) break;
+    }
+    yyjson_mut_val* c = S("persist");
+    jset_str(SD(), c, "message", gw_said(r));
+    jset_int(SD(), c, "records", 0);
+    jset_int(SD(), c, "skipped", 0);
+    jset_int(SD(), c, "dropped", 0);
+    G->state_dirty = true;
+}
+
+static void scope_set() {
+    const std::string mode = main_scope_mode(S("scope"), g_scope_state);
+    CmdResult r = send_cmd(main_scope_command(S("scope"), mode.c_str()));
+    forget("scope");
+    jset_str(SD(), S("scope"), "message", gw_said(r));
+    G->state_dirty = true;
+    if (jbool(S("persist"), "on", false)) persist_set();  // new scope settings start the picture again (Section 24.4)
+}
+
+static void spectrum_set() {
+    if (G->stream == nullptr) return;
+    CmdResult r = send_cmd(main_spectrum_command(S("spectrum"), static_cast<double>(G->stream->rate)));
+    std::string msg = gw_said(r);
+    MainCmd x;
+    if (cmd_ok(&r) && main_spectrum_cross_command(S("spectrum"), &x)) {
+        CmdResult r2 = send_cmd(x);
+        msg += "; " + (cmd_ok(&r2) ? std::string(r2.reply) : "cross-spectrum " + gw_said(r2));
+    }
+    forget("spectrum");
+    yyjson_mut_val* c = S("spectrum");
+    jset_bool(SD(), c, "hold", false);
+    jset_str(SD(), c, "message", msg);
+    G->state_dirty = true;
+}
+
+void main_engine_setup() {
+    // Every setting to an engine just found (gateway.py, _engine_setup, its first part).
+    gw_cmd(CMD_DELTA_SET, 0, {jnum(S("scope"), "delta", 0.0)});
+    if (g_scope_state == "stopped")
+        gw_cmd(CMD_SCOPE_OFF);
+    else
+        scope_set();  // with the persistence, when it is on
+    if (g_scope_state == "stopped" || !jbool(S("persist"), "on", false))
+        persist_set();  // off as well: an engine may keep it on from an earlier gateway
+    spectrum_set();
+}
+
+// ---- the reference objects' settings ------------------------------------------------------------------------------------
+
+// The spectrum's settings as a spectrum of the stream's channels accepts them (gateway.py, _configure_spectrum): a
+// cross-spectrum needs two channels, and the pair must be two of the stream's channels.
+static void configure_spectrum() {
+    yyjson_mut_val* c = S("spectrum");
+    yyjson_mut_val* pair = jget(c, "pair");
+    double pa = 0, pb = 1;
+    bool has_pair = pair != nullptr && yyjson_mut_is_arr(pair) && yyjson_mut_arr_size(pair) >= 2;
+    if (has_pair) {
+        pa = static_cast<double>(yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 0)));
+        pb = static_cast<double>(yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 1)));
+    }
+    Spectrum* sp = &g_ref_spec;
+    spectrum_configure(sp, jnum(c, "nfft", 8192), window_code(jstr(c, "window", "flattop").c_str()),
+                       index_of(kAverageModes, 4, jstr(c, "average", "none")),
+                       index_of(kLengths, 3, jstr(c, "length_by", "unbounded")), jnum(c, "count", 100),
+                       jnum(c, "seconds", 1.0), index_of(kCrossKinds, 3, jstr(c, "cross", "off")), has_pair, pa, pb,
+                       jnum(c, "overlap", 0.5));
+    yyjson_mut_doc* d = SD();
+    jset_int(d, c, "nfft", sp->nfft);
+    jset_str(d, c, "window", kWindowNames[sp->window_kind]);
+    jset_str(d, c, "average", kAverageModes[sp->mode]);
+    jset_str(d, c, "length_by", kLengths[sp->length_by]);
+    jset_int(d, c, "count", sp->count);
+    jset_num(d, c, "seconds", sp->seconds);
+    jset_str(d, c, "cross", kCrossKinds[sp->cross]);
+    yyjson_mut_val* a = yyjson_mut_arr(d);
+    yyjson_mut_arr_append(a, yyjson_mut_sint(d, sp->pair[0]));
+    yyjson_mut_arr_append(a, yyjson_mut_sint(d, sp->pair[1]));
+    jset_val(d, c, "pair", a);
+    jset_num(d, c, "overlap", sp->overlap);
+}
+
+static void configure_spectrogram() {
+    yyjson_mut_val* c = S("spectrogram");
+    const std::string win = jstr(c, "window", "hann");
+    spectrogram_configure(&g_sgram, jnum(c, "nfft", 2048), win.c_str(), jnum(c, "overlap", 0.75), jnum(c, "channel", 0));
+    yyjson_mut_doc* d = SD();
+    jset_int(d, c, "nfft", g_sgram.nfft);
+    jset_str(d, c, "window", kWindowNames[g_sgram.window_kind]);
+    jset_num(d, c, "overlap", g_sgram.overlap);
+    jset_int(d, c, "channel", g_sgram.channel);
+}
+
+// ---- the stream and the results -----------------------------------------------------------------------------------------
+
+void main_init() {
+    // The settings from the Python gateway's default state, and every other piece of the part's state as a fresh
+    // gateway has it (so that a check can start again from the beginning).
+    yyjson_mut_val* sc = store_default("scope", "scope");
+    yyjson_mut_obj_remove_key(sc, "run_state");  // the state message adds it
+    store_default("spectrum", "spectrum");
+    store_default("spectrogram", "spectrogram");
+    store_default("measure", "measure");
+    store_default("persist", "persist");
+    g_scope_state = "running";
+    g_persist_tag = 0;
+    g_persist_ranges.clear();
+    g_res_scope_n = g_res_spec_n = g_res_persist_n = 0;
+    g_have_scope_res = g_have_spec_res = false;
+}
+
+void main_stream_attached() {
+    const double rate = static_cast<double>(G->stream->rate);
+    const uint32_t channels = G->stream->channels;
+    g_have_ref_scope = true;
+    g_ref_run = SCOPE_RUNNING;
+    if (g_have_ref_spec) spectrum_free(&g_ref_spec);
+    spectrum_init(&g_ref_spec, rate, channels);
+    g_have_ref_spec = true;
+    configure_spectrum();
+    gen_resolve_tone_freq();
+    if (g_have_sgram) spectrogram_free(&g_sgram);
+    spectrogram_init(&g_sgram, rate, channels);
+    g_have_sgram = true;
+    configure_spectrogram();
+}
+
+void main_stream_closed() {
+    if (g_have_sgram) spectrogram_free(&g_sgram);
+    g_have_sgram = false;
+    if (g_have_ref_spec) spectrum_free(&g_ref_spec);
+    g_have_ref_spec = false;
+    g_have_ref_scope = false;
+}
+
+void main_results_closed() {
+    g_res_scope_n = g_res_spec_n = g_res_persist_n = 0;
+    g_have_scope_res = g_have_spec_res = false;
+}
+
+// ---- reading and sending ------------------------------------------------------------------------------------------------
+
+void main_read() {
+    if (G->stream == nullptr || !G->reader_on || !g_have_sgram) return;
+    for (int i = 0; i < 4; ++i) {  // catch up if more than a second is waiting
+        ReadResult r = reader_poll(&G->reader);
+        if (r.frames > 0) spectrogram_feed(&g_sgram, r.first_index, G->reader.buf, r.pieces, r.n_pieces);
+        if (r.frames < G->reader.buf_frames) break;
+    }
+}
+
+// The engine's newest persistence picture of the settings in force, to the pages that show the scope.
+static void send_persist() {
+    if (!jbool(S("persist"), "on", false) || !has_slot("persist")) return;
+    if (!results_read_slot(G->results, "persist", g_res_persist_n, &g_scratch)) return;
+    g_res_persist_n = g_scratch.number;
+    PersistResultInfo info;
+    std::memcpy(&info, g_scratch.raw_header + 152, sizeof(info));
+    if (static_cast<int64_t>(round_half_even(info.tag)) != g_persist_tag) return;  // a picture of settings since replaced
+    yyjson_mut_val* c = S("persist");
+    jset_int(SD(), c, "records", static_cast<int64_t>(info.records));
+    jset_int(SD(), c, "skipped", static_cast<int64_t>(info.skipped));
+    jset_int(SD(), c, "dropped", static_cast<int64_t>(info.dropped));
+    const uint32_t w = info.width, h = info.height;
+    std::string data = bin_header(KIND_PERSIST, g_scratch.h.channels, w * h, g_scratch.h.flags, g_scratch.h.x0,
+                                  g_scratch.h.dx);
+    // after the header: width, height, generation, flags, traces counted, the page's number for the settings
+    bin_append_u32(&data, w);
+    bin_append_u32(&data, h);
+    bin_append_u32(&data, info.generation);
+    bin_append_u32(&data, info.flags);
+    bin_append_f64(&data, static_cast<double>(info.records));
+    bin_append_f64(&data, jnum(c, "seq", 0.0));
+    data.append(reinterpret_cast<const char*>(g_scratch.values.data()), g_scratch.values.size());
+    gw_send_frame(V_PERSIST, data);
+}
+
+static void send_engine_traces() {
+    if (results_read_slot(G->results, "scope", g_res_scope_n, &g_scratch)) {
+        result_take(&g_scope_res, &g_scratch);
+        g_have_scope_res = true;
+        g_res_scope_n = g_scope_res.number;
+        const ResultBuffer& h = g_scope_res.h;
+        if (g_scope_state == "armed" && ((h.flags & RESF_STOPPED) || jstr(S("scope"), "mode", "auto") == "free")) {
+            g_scope_state = "stopped";
+            G->state_dirty = true;
+            if (!(h.flags & RESF_STOPPED))  // free-running Single: the first trace, then the scope stops
+                gw_spawn([]() { gw_cmd(CMD_SCOPE_OFF); });
+        }
+        std::string data = bin_header(KIND_SCOPE, h.channels, h.points, (h.flags & RESF_MINMAX) ? FLAG_MINMAX : 0, h.x0, h.dx);
+        bin_append_f32s(&data, g_scope_res.f32(), static_cast<size_t>(h.channels) * h.points);
+        gw_send_frame(V_SCOPE, data);
+    }
+    send_persist();
+    if (results_read_slot(G->results, "spectrum", g_res_spec_n, &g_scratch)) {
+        result_take(&g_spec_res, &g_scratch);
+        g_have_spec_res = true;
+        g_res_spec_n = g_spec_res.number;
+        const ResultBuffer& h = g_spec_res.h;
+        const bool held = (h.flags & RESF_HELD) != 0;
+        yyjson_mut_val* c = S("spectrum");
+        if (held != jbool(c, "hold", false)) {
+            jset_bool(SD(), c, "hold", held);
+            G->state_dirty = true;
+        }
+        std::string data = bin_header(KIND_SPECTRUM, h.channels, h.points, (h.flags & RESF_CROSS) ? FLAG_CROSS : 0, h.x0, h.dx);
+        bin_append_f32s(&data, g_spec_res.f32(), static_cast<size_t>(h.channels) * h.points);
+        gw_send_frame(V_SPECTRUM, data);
+    }
+}
+
+void main_send_traces() {
+    if (G->results != nullptr) send_engine_traces();
+    if (!g_have_sgram) return;
+    std::vector<float> rows;
+    std::vector<uint8_t> flags;
+    double t0 = 0.0;
+    // taken even without a viewer, so that rows do not pile up
+    if (!spectrogram_take(&g_sgram, &rows, &flags, &t0) || !view_wanted(V_SPECTROGRAM)) return;
+    const Spectrogram& sg = g_sgram;
+    const uint32_t bins = spectrogram_bins(&sg);
+    std::string data = bin_header(KIND_SPECTROGRAM, 1, bins, 0, 0.0, sg.rate / sg.nfft);
+    // the spectrogram's extension: rows, channel, row interval, time of the first row; the rows' flags padded to 4
+    bin_append_u32(&data, static_cast<uint32_t>(flags.size()));
+    bin_append_u32(&data, sg.channel);
+    bin_append_f64(&data, spectrogram_row_interval(&sg));
+    bin_append_f64(&data, t0);
+    data.append(reinterpret_cast<const char*>(flags.data()), flags.size());
+    data.append((4 - flags.size() % 4) % 4, '\0');
+    bin_append_f32s(&data, rows.data(), rows.size());
+    send_view(V_SPECTROGRAM, data, true);
 }
 
 void main_page_opened(int page) {
-    (void)page;
+    // the latest traces, so that a new page does not wait for the next ones
+    const int views[2] = {V_SCOPE, V_SPECTRUM};
+    for (int v : views)
+        if (gw_cached(v) != nullptr) send_page(page, *gw_cached(v), true);
 }
 
 void main_views_added(int page, unsigned added) {
-    (void)page; (void)added;
+    (void)page;  // the core sends the cached traces of the views just asked for
+    (void)added;
 }
 
-double main_spectrum_nfft() {
-    return 0.0;
+// ---- the readout --------------------------------------------------------------------------------------------------------
+
+// The power rows of the spectrum shown (channels x bins, FS^2 per bin) and what the readout tells of it (gateway.py,
+// _spectrum_power); false if there is none.
+struct SpecPower {
+    std::vector<double> p;
+    uint32_t rows, bins;
+    double nfft, enbw, fs;
+    int lobe;
+};
+
+static bool spectrum_power_rows(SpecPower* sp) {
+    if (G->results == nullptr || !g_have_spec_res) return false;
+    const ResultBuffer& h = g_spec_res.h;
+    if (h.scaling != 0) return false;
+    sp->rows = (h.flags & RESF_CROSS) ? h.channels - 1 : h.channels;
+    sp->bins = h.points;
+    const float* v = g_spec_res.f32();
+    sp->p.resize(static_cast<size_t>(sp->rows) * sp->bins);
+    for (size_t i = 0; i < sp->p.size(); ++i) {
+        const double db = static_cast<double>(v[i]);
+        sp->p[i] = db <= -299.0 ? 0.0 : std::pow(10.0, db / 10.0) / 2.0;
+    }
+    sp->fs = h.sample_rate;
+    sp->nfft = static_cast<double>(h.nfft);
+    sp->enbw = h.enbw_bins;
+    sp->lobe = meas_lobe_by_code(static_cast<int>(h.window), 5);
+    return true;
 }
 
-void main_set_delta_value(double frames) {
-    (void)frames;
+std::string main_readout() {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    const bool live = G->results != nullptr;
+    jset_str(d, o, "type", "readout");
+    yyjson_mut_val* peaks = yyjson_mut_arr(d);
+    jset_val(d, o, "peaks", peaks);
+    jset_bool(d, o, "triggered", false);
+    jset_int(d, o, "missed_frames", 0);
+    jset_int(d, o, "segments", 0);
+    jset_str(d, o, "run_state", g_scope_state);
+    yyjson_mut_val* meas = yyjson_mut_obj(d);
+    yyjson_mut_val* wav = yyjson_mut_arr(d);
+    yyjson_mut_val* spe = yyjson_mut_arr(d);
+    jset_val(d, meas, "waveform", wav);
+    jset_val(d, meas, "spectrum", spe);
+    jset_val(d, o, "measurements", meas);
+    jset_str(d, o, "source", live ? "engine" : "gateway");
+    std::vector<double> hints;
+    SpecPower sp;
+    if (spectrum_power_rows(&sp)) {
+        const ResultBuffer& h = g_spec_res.h;
+        jset_int(d, o, "segments", static_cast<int64_t>(h.segments));
+        jset_int(d, o, "target", h.average_count);
+        jset_bool(d, o, "complete", (h.flags & RESF_COMPLETE) != 0);
+        jset_num(d, o, "data_seconds", sp.fs > 0 ? static_cast<double>(h.end_index - h.first_index) / sp.fs : 0.0);
+        jset_num(d, o, "equivalent_segments", h.equivalent_segments);
+        // the hold as the page set it: the engine publishes a held average only if it has segments
+        jset_bool(d, o, "hold", jbool(S("spectrum"), "hold", false));
+        yyjson_mut_val* mc = S("measure");
+        const double f_lo = jnum(mc, "f_lo", 20.0), f_hi = jnum(mc, "f_hi", 20000.0);
+        const int harm = static_cast<int>(jint(mc, "harmonics", 9));
+        std::vector<MeasSpectrum> ms(sp.rows);
+        for (uint32_t c = 0; c < sp.rows; ++c) {
+            ms[c] = meas_spectrum(sp.p.data() + static_cast<size_t>(c) * sp.bins, sp.bins, sp.fs, sp.nfft, sp.enbw,
+                                  sp.lobe, f_lo, f_hi, harm);
+            if (ms[c].valid) {
+                yyjson_mut_val* pk = yyjson_mut_obj(d);
+                jset_int(d, pk, "channel", c);
+                jset_num_or_null(d, pk, "freq_hz", ms[c].f1_hz);
+                jset_num_or_null(d, pk, "level_dbfs", ms[c].level_dbfs);
+                yyjson_mut_arr_append(peaks, pk);
+            }
+        }
+        if (sp.rows >= 2) {
+            std::vector<MeasCrosstalk> xt =
+                meas_crosstalk(sp.p.data(), sp.rows, sp.bins, sp.fs, sp.nfft, sp.enbw, sp.lobe, f_lo, f_hi);
+            for (uint32_t c = 0; c < sp.rows; ++c)
+                if (ms[c].valid) {
+                    ms[c].has_crosstalk = true;
+                    ms[c].crosstalk = xt[c];
+                }
+        }
+        for (uint32_t c = 0; c < sp.rows; ++c) {
+            yyjson_mut_arr_append(spe, meas_spectrum_json(d, &ms[c]));
+            // The spectrum's fundamental, averaged and above f_lo, tells the waveform's frequency which line to follow.
+            hints.push_back(ms[c].valid ? ms[c].f1_hz : kNaN);
+        }
+    }
+    // The raw frames of the trace shown, for the waveform measurements (gateway.py, _trace_frames).
+    if (live && g_have_scope_res && G->stream != nullptr) {
+        std::vector<float> x;
+        if (stream_copy_range(G->stream, g_scope_res.h.first_index, g_scope_res.h.end_index, &x)) {
+            const uint32_t ch = G->stream->channels;
+            const uint64_t frames = ch ? x.size() / ch : 0;
+            if (frames >= 2) {
+                std::vector<MeasWaveform> w = meas_waveform(x.data(), frames, ch, static_cast<double>(G->stream->rate),
+                                                            hints.data(), static_cast<uint32_t>(hints.size()));
+                for (const MeasWaveform& m : w) yyjson_mut_arr_append(wav, meas_waveform_json(d, &m));
+            }
+        }
+    }
+    if (live) {
+        if (g_have_scope_res) jset_bool(d, o, "triggered", (g_scope_res.h.flags & RESF_TRIGGERED) != 0);
+    } else if (g_have_ref_scope) {
+        jset_bool(d, o, "triggered", false);  // the reference scope, not ported, finds no trigger
+        jset_str(d, o, "run_state", kScopeRuns[g_ref_run]);
+    }
+    if (G->reader_on) jset_int(d, o, "missed_frames", static_cast<int64_t>(G->reader.missed_total));
+    std::string text = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    return text;
 }
+
+// ---- page messages ------------------------------------------------------------------------------------------------------
+
+// A message's value as Python's int(): the number truncated; false if it is not a number.
+static bool m_int(const Msg* m, const char* key, int64_t* out) {
+    const double v = mnum(m, key, kNaN);
+    if (std::isnan(v)) return false;
+    *out = static_cast<int64_t>(std::trunc(v));
+    return true;
+}
+
+static double clampd(double v, double lo, double hi) { return std::min(std::max(v, lo), hi); }
+
+static void scope_message(const Msg* m) {
+    yyjson_mut_doc* d = SD();
+    yyjson_mut_val* c = S("scope");
+    static const char* const kNums[] = {"span", "level", "position", "holdoff", "hysteresis", "low", "high",
+                                        "width_min", "width_max", "gen_phase_deg"};
+    for (const char* k : kNums)
+        if (mhas(m, k)) jset_num(d, c, k, mnum(m, k, jnum(c, k, 0.0)));
+    jset_num(d, c, "span", clampd(jnum(c, "span", 0.01), 1e-4, 1.0));
+    jset_num(d, c, "position", clampd(jnum(c, "position", 0.1), 0.0, 1.0));
+    jset_num(d, c, "holdoff", clampd(jnum(c, "holdoff", 0.0), 0.0, 1.0));
+    jset_num(d, c, "hysteresis", std::max(jnum(c, "hysteresis", 0.0), 0.0));
+    static const char* const kModes[] = {"auto", "normal", "free"};
+    static const char* const kWhen[] = {"exit", "enter"};
+    if (mstr_in(m, "mode", kModes, 3)) jset_str(d, c, "mode", mstr(m, "mode", ""));
+    if (mstr_in(m, "slope", kTrigSlopes, 3)) jset_str(d, c, "slope", mstr(m, "slope", ""));
+    if (mstr_in(m, "trigger", kTrigTypes, 4)) jset_str(d, c, "type", mstr(m, "trigger", ""));
+    if (mstr_in(m, "window_when", kWhen, 2)) jset_str(d, c, "window_when", mstr(m, "window_when", ""));
+    if (mstr_in(m, "pulse_condition", kPulseConds, 4)) jset_str(d, c, "pulse_condition", mstr(m, "pulse_condition", ""));
+    if (mhas(m, "pulse_negative")) jset_bool(d, c, "pulse_negative", mbool(m, "pulse_negative", false));
+    int64_t v;
+    if (m_int(m, "channel", &v)) jset_int(d, c, "channel", v);
+    if (m_int(m, "gen_tone", &v)) jset_int(d, c, "gen_tone", std::min<int64_t>(std::max<int64_t>(v, 0), 3));
+    if (m_int(m, "pixels", &v)) jset_int(d, c, "pixels", std::min<int64_t>(std::max<int64_t>(v, 100), 4000));
+    // the action: a string, or None when absent or null; any other value is neither
+    yyjson_val* av = mget(m, "action");
+    const bool none = av == nullptr || yyjson_is_null(av);
+    const std::string action = av != nullptr && yyjson_is_str(av) ? yyjson_get_str(av) : "";
+    if (G->results != nullptr) {
+        if (mhas(m, "delta")) {
+            const double old = jnum(c, "delta", 0.0);
+            const double dv = mnum(m, "delta", old);
+            if (dv != old) lockin_set_delta(dv, "hand");  // the one offset (Section 8)
+        }
+        if (action == "stop") {
+            g_scope_state = "stopped";
+            gw_cmd(CMD_SCOPE_OFF);
+        } else if (action == "run" || action == "single" || (none && g_scope_state != "stopped")) {
+            if (action == "run")
+                g_scope_state = "running";
+            else if (action == "single")
+                g_scope_state = "armed";
+            scope_set();
+        }
+        return;
+    }
+    if (mhas(m, "delta")) jset_num(d, c, "delta", mnum(m, "delta", jnum(c, "delta", 0.0)));
+    if (g_have_ref_scope) {  // the reference scope's run state (its traces are not ported)
+        if (action == "run")
+            g_ref_run = SCOPE_RUNNING;
+        else if (action == "stop")
+            g_ref_run = SCOPE_STOPPED;
+        else if (action == "single")
+            g_ref_run = SCOPE_ARMED;
+    }
+}
+
+// The main page's persistence settings: on or off, what a pixel counts, how long a trace stays, the picture's size
+// (its plot's, in CSS pixels) and each channel's level range in full scale.
+static void persist_message(const Msg* m) {
+    yyjson_mut_doc* d = SD();
+    yyjson_mut_val* c = S("persist");
+    if (mhas(m, "on")) jset_bool(d, c, "on", mbool(m, "on", false));
+    static const char* const kCount[] = {"record", "sample"};
+    static const char* const kBy[] = {"records", "seconds", "infinite"};
+    if (mstr_in(m, "count", kCount, 2)) jset_str(d, c, "count", mstr(m, "count", ""));
+    if (mstr_in(m, "length_by", kBy, 3)) jset_str(d, c, "length_by", mstr(m, "length_by", ""));
+    if (mhas(m, "length")) jset_num(d, c, "length", clampd(mnum(m, "length", jnum(c, "length", 32.0)), 0.01, 1e6));
+    if (mhas(m, "width")) {
+        int64_t w = static_cast<int64_t>(clampd(mnum(m, "width", 0), kPersistMinSize, kPersistMaxWidth));
+        jset_int(d, c, "width", w - w % 4);
+    }
+    if (mhas(m, "height"))
+        jset_int(d, c, "height", static_cast<int64_t>(clampd(mnum(m, "height", 0), kPersistMinSize, kPersistMaxHeight)));
+    if (mhas(m, "seq")) {
+        const double s = mnum(m, "seq", kNaN);
+        if (std::isnan(s))
+            jset_int(d, c, "seq", 0);  // Python's default, an integer
+        else
+            jset_num(d, c, "seq", s);
+    }
+    yyjson_val* rv = mget(m, "ranges");
+    if (rv != nullptr && yyjson_is_arr(rv)) {
+        std::vector<PersistRange> ranges;
+        size_t n = std::min<size_t>(yyjson_arr_size(rv), kPersistMaxChannels);
+        for (size_t i = 0; i < n; ++i) {
+            yyjson_val* pair = yyjson_arr_get(rv, i);
+            if (!yyjson_is_arr(pair) || yyjson_arr_size(pair) < 2) continue;
+            const double lo = vnum(yyjson_arr_get(pair, 0), kNaN), hi = vnum(yyjson_arr_get(pair, 1), kNaN);
+            if (std::isfinite(lo) && std::isfinite(hi) && lo < hi) ranges.push_back({lo, hi});
+        }
+        g_persist_ranges = ranges;
+    }
+    persist_set();
+}
+
+static void spectrogram_message(const Msg* m) {
+    yyjson_mut_doc* d = SD();
+    yyjson_mut_val* c = S("spectrogram");
+    int64_t v;
+    if (m_int(m, "nfft", &v)) jset_int(d, c, "nfft", v);
+    if (m_int(m, "channel", &v)) jset_int(d, c, "channel", v);
+    if (mstr_in(m, "window", kWindowNames, kProcWindows)) jset_str(d, c, "window", mstr(m, "window", ""));
+    if (mhas(m, "overlap")) {
+        const double o = mnum(m, "overlap", kNaN);
+        if (!std::isnan(o)) jset_num(d, c, "overlap", o);
+    }
+    if (g_have_sgram) configure_spectrogram();
+}
+
+static void measure_message(const Msg* m) {
+    yyjson_mut_doc* d = SD();
+    yyjson_mut_val* c = S("measure");
+    const double f_lo = std::max(0.0, mnum(m, "f_lo", jnum(c, "f_lo", 20.0)));
+    jset_num(d, c, "f_lo", f_lo);
+    jset_num(d, c, "f_hi", std::max(f_lo + 1.0, mnum(m, "f_hi", jnum(c, "f_hi", 20000.0))));
+    const double h = clampd(mnum(m, "harmonics", static_cast<double>(jint(c, "harmonics", 9))), 1.0, 50.0);
+    jset_int(d, c, "harmonics", static_cast<int64_t>(h));
+}
+
+struct SpecKeys {
+    int64_t nfft, count, pair_a, pair_b;
+    std::string window, average, length_by, cross;
+    double overlap, seconds;
+    bool triggered;
+};
+
+static SpecKeys spec_keys(yyjson_mut_val* c) {
+    SpecKeys k;
+    k.nfft = jint(c, "nfft", 8192);
+    k.window = jstr(c, "window", "flattop");
+    k.overlap = jnum(c, "overlap", 0.5);
+    k.average = jstr(c, "average", "none");
+    k.length_by = jstr(c, "length_by", "unbounded");
+    k.count = jint(c, "count", 100);
+    k.seconds = jnum(c, "seconds", 1.0);
+    k.cross = jstr(c, "cross", "off");
+    yyjson_mut_val* pair = jget(c, "pair");
+    const bool two = pair != nullptr && yyjson_mut_is_arr(pair) && yyjson_mut_arr_size(pair) >= 2;
+    k.pair_a = two ? yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 0)) : 0;
+    k.pair_b = two ? yyjson_mut_get_sint(yyjson_mut_arr_get(pair, 1)) : 1;
+    k.triggered = jbool(c, "triggered", false);
+    return k;
+}
+
+static void spectrum_message(const Msg* m) {
+    yyjson_mut_doc* d = SD();
+    yyjson_mut_val* c = S("spectrum");
+    const SpecKeys before = spec_keys(c);
+    int64_t v;
+    if (m_int(m, "nfft", &v) && (v & (v - 1)) == 0 && v >= 256 && v <= (1 << 18)) jset_int(d, c, "nfft", v);
+    if (mstr_in(m, "window", kWindowNames, kProcWindows)) jset_str(d, c, "window", mstr(m, "window", ""));
+    if (mhas(m, "overlap")) jset_num(d, c, "overlap", clampd(mnum(m, "overlap", before.overlap), 0.0, 0.875));
+    if (mstr_in(m, "average", kAverageModes, 4)) jset_str(d, c, "average", mstr(m, "average", ""));
+    if (mstr_in(m, "length_by", kLengths, 3)) jset_str(d, c, "length_by", mstr(m, "length_by", ""));
+    if (mhas(m, "count"))
+        jset_int(d, c, "count", static_cast<int64_t>(clampd(mnum(m, "count", static_cast<double>(before.count)), 1.0, 1e7)));
+    if (mhas(m, "seconds")) jset_num(d, c, "seconds", clampd(mnum(m, "seconds", before.seconds), 1e-3, 86400.0));
+    if (mstr_in(m, "cross", kCrossKinds, 3)) jset_str(d, c, "cross", mstr(m, "cross", ""));
+    yyjson_val* pv = mget(m, "pair");
+    if (pv != nullptr && yyjson_is_arr(pv) && yyjson_arr_size(pv) >= 2) {
+        const double a = vnum(yyjson_arr_get(pv, 0), kNaN), b = vnum(yyjson_arr_get(pv, 1), kNaN);
+        if (!std::isnan(a) && !std::isnan(b)) {
+            const int64_t ia = static_cast<int64_t>(std::trunc(a)), ib = static_cast<int64_t>(std::trunc(b));
+            if (ia != ib) {  // one channel twice is its own spectrum
+                yyjson_mut_val* arr = yyjson_mut_arr(d);
+                yyjson_mut_arr_append(arr, yyjson_mut_sint(d, ia));
+                yyjson_mut_arr_append(arr, yyjson_mut_sint(d, ib));
+                jset_val(d, c, "pair", arr);
+            }
+        }
+    }
+    if (mhas(m, "triggered")) jset_bool(d, c, "triggered", mbool(m, "triggered", false));
+    const SpecKeys now = spec_keys(c);
+    const bool nfft_changed = now.nfft != before.nfft;
+    const bool changed = nfft_changed || now.window != before.window || now.overlap != before.overlap ||
+                         now.average != before.average || now.length_by != before.length_by ||
+                         now.count != before.count || now.seconds != before.seconds || now.cross != before.cross ||
+                         now.pair_a != before.pair_a || now.pair_b != before.pair_b || now.triggered != before.triggered;
+    const std::string action = mstr(m, "action", "");
+    if (G->results != nullptr) {
+        if (changed) spectrum_set();
+        if (action == "restart") {
+            gw_cmd(CMD_SPECTRUM_CLEAR);
+            forget("spectrum");
+            jset_bool(SD(), S("spectrum"), "hold", false);
+        } else if (action == "stop" || action == "continue") {
+            gw_cmd(CMD_SPECTRUM_HOLD, 0, {}, {action == "stop" ? 1 : 0});
+            jset_bool(SD(), S("spectrum"), "hold", action == "stop");
+        }
+    } else if (g_have_ref_spec) {
+        configure_spectrum();
+        if (action == "restart")
+            spectrum_clear(&g_ref_spec);
+        else if (action == "stop")
+            g_ref_spec.hold = true;
+        else if (action == "continue")
+            g_ref_spec.hold = false;
+    }
+    if (nfft_changed) gen_tone_nfft_changed();  // a tone locked to an FFT bin moves with the FFT length
+}
+
+bool main_handle(const char* kind, const Msg* m) {
+    if (std::strcmp(kind, "scope") == 0)
+        scope_message(m);
+    else if (std::strcmp(kind, "persist") == 0)
+        persist_message(m);
+    else if (std::strcmp(kind, "spectrogram") == 0)
+        spectrogram_message(m);
+    else if (std::strcmp(kind, "spectrum") == 0)
+        spectrum_message(m);
+    else if (std::strcmp(kind, "measure") == 0)
+        measure_message(m);
+    else
+        return false;
+    return true;
+}
+
+// ---- the state message --------------------------------------------------------------------------------------------------
+
+void main_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
+    yyjson_mut_val* scope = jcopy(d, S("scope"));
+    const char* run = G->results != nullptr ? g_scope_state.c_str() : (g_have_ref_scope ? kScopeRuns[g_ref_run] : "running");
+    jset_str(d, scope, "run_state", run);
+    jset_val(d, m, "scope", scope);
+
+    yyjson_mut_val* sc = S("spectrum");
+    yyjson_mut_val* spec = jcopy(d, sc);
+    if (G->stream != nullptr) {
+        const double fs = static_cast<double>(G->stream->rate);
+        const int64_t nfft = jint(sc, "nfft", 8192);
+        jset_num(d, spec, "bin_hz", fs / static_cast<double>(nfft));
+        jset_int(d, spec, "target", main_spectrum_count(sc, fs));
+        jset_int(d, spec, "hop", hop_from_overlap(nfft, jnum(sc, "overlap", 0.5)));
+        jset_num(d, spec, "enbw_bins", window_enbw_bins(window_code(jstr(sc, "window", "flattop").c_str())));
+        if (G->results == nullptr && g_have_ref_spec) {
+            jset_bool(d, spec, "hold", g_ref_spec.hold);
+            jset_bool(d, spec, "complete", spectrum_complete(&g_ref_spec));
+        }
+    }
+    jset_val(d, m, "spectrum", spec);
+
+    yyjson_mut_val* sg = jcopy(d, S("spectrogram"));
+    if (g_have_sgram) {
+        jset_num(d, sg, "bin_hz", g_sgram.rate / g_sgram.nfft);
+        jset_int(d, sg, "bins", spectrogram_bins(&g_sgram));
+        jset_num(d, sg, "row_interval_s", spectrogram_row_interval(&g_sgram));
+        jset_int(d, sg, "rows_averaged", g_sgram.average);
+    }
+    jset_val(d, m, "spectrogram", sg);
+    jset_val(d, m, "measure", jcopy(d, S("measure")));
+    jset_val(d, m, "persist", jcopy(d, S("persist")));
+}
+
+// ---- hooks for other parts ----------------------------------------------------------------------------------------------
+
+double main_spectrum_nfft() { return jnum(S("spectrum"), "nfft", 8192); }
+
+void main_set_delta_value(double frames) { jset_num(SD(), S("scope"), "delta", frames); }
