@@ -1,29 +1,1377 @@
-// Stub of the part "filter" (modules.h): its fields of the default state, nothing else, until it is ported.
-#include "defaults.h"
+// The input filter (framework_plan.md, Section 27; interfaces.md, Section 20): a port of
+// frontend/scm_client/input_filter.py (the design and the response) and of the input filter's part of
+// frontend/gateway.py (_filter_channels, _filter_fs, _filter_apply, _filter_load_channel, _filter_reload_all,
+// _filter_reapply, _filter_message, _send_filter_view, _build_filter_view, _read_filter_slot, _filter_state,
+// _filter_correction, _filter_ratio).
+//
+// The gateway designs every filter here and loads it into the engine as second-order sections in 64-bit float (codes
+// 90 and 91); the engine runs them in the transposed direct form II and, for the Gaussian low-pass, makes the FIR's
+// taps from its width (engine/src/input_filter.cpp, filter_gaussian_taps, which filter_gaussian_taps below copies).
+// Types:
+//
+//   butterworth   SciPy's butter: the bilinear transform prewarped to the corner (-3 dB at the corner).
+//   bessel        SciPy's bessel with norm="mag" (-3 dB at the corner), by the same transform: it imitates the analog
+//                 Bessel's magnitude, but near f_s/4 its step overshoots far more than the analog filter's (Section
+//                 27.3).
+//   bessel_step   Low-pass only: the analog Bessel made step-invariant, so that its step response equals the analog
+//                 Bessel's at every sample, with the analog corner chosen so that the sampled filter is -3 dB at the
+//                 corner. It is built as a sum of first- and second-order terms straight from the analog poles p_i
+//                 and residues r_i, H(z) = sum_i (r_i / p_i) expm1(p_i T) z^-1 / (1 - exp(p_i T) z^-1), which the
+//                 engine runs as a parallel group of sections: no zeros are computed, since for a corner far below the
+//                 sample rate they are lost to cancellation in 64-bit arithmetic. Its stopband is as gentle as the
+//                 analog filter's.
+//   gaussian      Low-pass only: a Gaussian linear-phase FIR, taps exp(-k^2 / (2 sigma^2)) for |k| <= ceil(4 sigma),
+//                 sigma chosen for -3 dB at the corner; no overshoot, a constant delay of ceil(4 sigma) frames.
+//
+// The limits are the user's (Section 27.10): corners from 0.1 Hz to 0.45 f_s, orders 1 to 8, the low-pass above the
+// high-pass, and at most 255 FIR taps.
+#include "input_filter.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <set>
+
 #include "gw.h"
 #include "modules.h"
+// The engine's header of the same name, for the filter slot's columns and the engine's limits (this folder's
+// input_filter.h is the gateway's).
+#include "../../engine/src/input_filter.h"
+
+static_assert(kFilterMaxSectionsDesign == static_cast<int>(kFilterMaxSections), "the engine's section count");
+static_assert(kFilterMaxTapsDesign == static_cast<int>(kFilterMaxTaps), "the engine's tap count");
+
+static const double kPi = 3.14159265358979323846;
+
+// ---- settings -----------------------------------------------------------------------------------------------------------
+
+static const char* const kTypeKeys[] = {"butterworth", "bessel", "bessel_step", "gaussian"};
+static const char* const kTypeNames[] = {"Butterworth", "Bessel (bilinear)", "Bessel (step-invariant)", "Gaussian FIR"};
+static const char* const kHighpassTypes[] = {"butterworth", "bessel"};
+static const char* const kLowpassTypes[] = {"butterworth", "bessel", "bessel_step", "gaussian"};
+
+static const char* type_name(const std::string& t) {
+    for (int i = 0; i < 4; ++i)
+        if (t == kTypeKeys[i]) return kTypeNames[i];
+    return "";
+}
+
+FilterCfg filter_default_cfg() {
+    FilterCfg c;
+    c.highpass = {false, "butterworth", 4, 20.0};
+    c.lowpass = {false, "butterworth", 8, 20000.0};
+    return c;
+}
+
+static bool same_double(double a, double b) {
+    // as json.dumps(cfg, sort_keys=True) tells settings apart: equal values with equal signs, NaN like NaN
+    if (std::isnan(a) || std::isnan(b)) return std::isnan(a) && std::isnan(b);
+    return a == b && std::signbit(a) == std::signbit(b);
+}
+
+bool operator==(const FilterSide& a, const FilterSide& b) {
+    return a.on == b.on && a.type == b.type && a.order == b.order && same_double(a.corner_hz, b.corner_hz);
+}
+
+bool operator==(const FilterCfg& a, const FilterCfg& b) { return a.highpass == b.highpass && a.lowpass == b.lowpass; }
+
+// Python's truth value of a JSON value.
+static bool vtruth(yyjson_val* v) {
+    if (v == nullptr || yyjson_is_null(v)) return false;
+    if (yyjson_is_bool(v)) return yyjson_get_bool(v);
+    if (yyjson_is_num(v)) return yyjson_get_num(v) != 0.0;
+    if (yyjson_is_str(v)) return yyjson_get_len(v) > 0;
+    if (yyjson_is_arr(v)) return yyjson_arr_size(v) > 0;
+    if (yyjson_is_obj(v)) return yyjson_obj_size(v) > 0;
+    return false;
+}
+
+static const char* py_type_name(yyjson_val* v) {
+    if (v == nullptr || yyjson_is_null(v)) return "NoneType";
+    if (yyjson_is_bool(v)) return "bool";
+    if (yyjson_is_int(v)) return "int";
+    if (yyjson_is_real(v)) return "float";
+    if (yyjson_is_str(v)) return "str";
+    if (yyjson_is_arr(v)) return "list";
+    return "dict";
+}
+
+static std::string strip_ws(const std::string& s) {
+    size_t a = 0, b = s.size();
+    while (a < b && std::strchr(" \t\n\r\f\v", s[a]) != nullptr) ++a;
+    while (b > a && std::strchr(" \t\n\r\f\v", s[b - 1]) != nullptr) --b;
+    return s.substr(a, b - a);
+}
+
+static int64_t clamp_i64(double x) {
+    // whole numbers beyond int64 are kept at its edge (an order that large is refused either way)
+    const int64_t edge = 9200000000000000000LL;
+    if (x > 9.2e18) return edge;
+    if (x < -9.2e18) return -edge;
+    return static_cast<int64_t>(x);
+}
+
+// Python's int(text) in base 10: an optional sign, digits with single underscores between them, spaces around.
+static bool py_int_text(const std::string& text, int64_t* out) {
+    const std::string s = strip_ws(text);
+    size_t i = 0;
+    bool neg = false;
+    if (i < s.size() && (s[i] == '+' || s[i] == '-')) neg = s[i++] == '-';
+    if (i >= s.size()) return false;
+    double acc = 0.0;
+    bool prev_digit = false;
+    for (; i < s.size(); ++i) {
+        const char ch = s[i];
+        if (ch >= '0' && ch <= '9') {
+            acc = acc * 10.0 + (ch - '0');
+            prev_digit = true;
+        } else if (ch == '_' && prev_digit && i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9') {
+            prev_digit = false;
+        } else {
+            return false;
+        }
+    }
+    *out = clamp_i64(neg ? -acc : acc);
+    return true;
+}
+
+// Python's int(v) of a JSON value; false with the exception's type and text.
+static bool py_int(yyjson_val* v, int64_t* out, std::string* etype, std::string* etext) {
+    if (v != nullptr && yyjson_is_bool(v)) {
+        *out = yyjson_get_bool(v) ? 1 : 0;
+        return true;
+    }
+    if (v != nullptr && yyjson_is_sint(v)) {
+        *out = yyjson_get_sint(v);
+        return true;
+    }
+    if (v != nullptr && yyjson_is_uint(v)) {
+        *out = clamp_i64(static_cast<double>(yyjson_get_uint(v)));
+        return true;
+    }
+    if (v != nullptr && yyjson_is_real(v)) {
+        const double x = yyjson_get_real(v);
+        if (std::isnan(x)) {
+            *etype = "ValueError";
+            *etext = "cannot convert float NaN to integer";
+            return false;
+        }
+        if (std::isinf(x)) {
+            *etype = "OverflowError";
+            *etext = "cannot convert float infinity to integer";
+            return false;
+        }
+        *out = clamp_i64(std::trunc(x));
+        return true;
+    }
+    if (v != nullptr && yyjson_is_str(v)) {
+        const std::string s(yyjson_get_str(v), yyjson_get_len(v));
+        if (py_int_text(s, out)) return true;
+        *etype = "ValueError";
+        *etext = "invalid literal for int() with base 10: '" + s + "'";
+        return false;
+    }
+    *etype = "TypeError";
+    *etext = std::string("int() argument must be a string, a bytes-like object or a real number, not '") +
+             py_type_name(v) + "'";
+    return false;
+}
+
+// Python's float(v) of a JSON value.
+static bool py_float(yyjson_val* v, double* out) {
+    if (v != nullptr && yyjson_is_bool(v)) {
+        *out = yyjson_get_bool(v) ? 1.0 : 0.0;
+        return true;
+    }
+    if (v != nullptr && yyjson_is_num(v)) {
+        *out = yyjson_get_num(v);
+        return true;
+    }
+    if (v != nullptr && yyjson_is_str(v)) {
+        const std::string s = strip_ws(std::string(yyjson_get_str(v), yyjson_get_len(v)));
+        std::string t;
+        for (size_t i = 0; i < s.size(); ++i) {  // single underscores between digits, as Python allows
+            if (s[i] == '_' && i > 0 && i + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[i - 1])) &&
+                std::isdigit(static_cast<unsigned char>(s[i + 1])))
+                continue;
+            t += s[i];
+        }
+        if (t.empty() || t.find_first_of("xX") != std::string::npos) return false;
+        char* end = nullptr;
+        const double x = std::strtod(t.c_str(), &end);
+        if (end == t.c_str() || *end != 0) return false;
+        *out = x;
+        return true;
+    }
+    return false;
+}
+
+static void side_from(yyjson_val* s, const char* const* types, int ntypes, FilterSide* d) {
+    if (s == nullptr || !yyjson_is_obj(s)) return;  // (cfg or {}).get(side) or {}
+    yyjson_val* on = yyjson_obj_get(s, "on");
+    if (on != nullptr) d->on = vtruth(on);
+    yyjson_val* ty = yyjson_obj_get(s, "type");
+    if (ty != nullptr && yyjson_is_str(ty))
+        for (int i = 0; i < ntypes; ++i)
+            if (std::strcmp(yyjson_get_str(ty), types[i]) == 0) d->type = types[i];
+    // one try block, as in input_filter.py: a bad order leaves the corner as it was
+    yyjson_val* order = yyjson_obj_get(s, "order");
+    if (order != nullptr) {
+        int64_t o;
+        std::string et, ex;
+        if (!py_int(order, &o, &et, &ex)) return;
+        d->order = o;
+    }
+    yyjson_val* corner = yyjson_obj_get(s, "corner_hz");
+    if (corner != nullptr) {
+        double c;
+        if (!py_float(corner, &c)) return;
+        d->corner_hz = c;
+    }
+}
+
+FilterCfg filter_normalize(yyjson_val* cfg) {
+    FilterCfg c = filter_default_cfg();
+    if (cfg != nullptr && yyjson_is_obj(cfg)) {
+        side_from(yyjson_obj_get(cfg, "highpass"), kHighpassTypes, 2, &c.highpass);
+        side_from(yyjson_obj_get(cfg, "lowpass"), kLowpassTypes, 4, &c.lowpass);
+    }
+    return c;
+}
+
+// ---- formatting as Python's f-strings -----------------------------------------------------------------------------------
+
+static std::string fmt(const char* f, double v) {
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), f, v);
+    return buf;
+}
+
+std::string filter_hz_text(double f) { return f >= 1000 ? fmt("%g", f / 1000) + " kHz" : fmt("%g", f) + " Hz"; }
+
+// ---- the design ---------------------------------------------------------------------------------------------------------
+
+static cplx cmul2(cplx a, cplx b) {
+    return cplx(a.real() * b.real() - a.imag() * b.imag(), a.real() * b.imag() + a.imag() * b.real());
+}
+
+std::vector<double> filter_gaussian_taps(double sigma) {
+    const int L = static_cast<int>(std::ceil(4.0 * sigma));
+    std::vector<double> t(static_cast<size_t>(2 * L + 1));
+    double sum = 0.0;
+    for (int k = -L; k <= L; ++k) {
+        const double q = static_cast<double>(k) / sigma;
+        t[static_cast<size_t>(k + L)] = std::exp(-0.5 * (q * q));
+        sum += t[static_cast<size_t>(k + L)];
+    }
+    for (double& v : t) v /= sum;
+    return t;
+}
+
+static double fir_gain(const std::vector<double>& taps, double f, double fs) {
+    const double c = (-2.0 * kPi * f) * (1.0 / fs);  // as NumPy evaluates -2j * pi * f / fs * n
+    double re = 0.0, im = 0.0;
+    for (size_t n = 0; n < taps.size(); ++n) {
+        const double ph = c * static_cast<double>(n);
+        re += taps[n] * std::cos(ph);
+        im += taps[n] * std::sin(ph);
+    }
+    return std::hypot(re, im);
+}
+
+struct GaussCtx {
+    double fc, fs, target;
+};
+
+static double gauss_gain(double x, void* ctx) {
+    const GaussCtx* g = static_cast<const GaussCtx*>(ctx);
+    return fir_gain(filter_gaussian_taps(x), g->fc, g->fs) - g->target;
+}
+
+bool filter_gaussian_sigma(double fc, double fs, double* sigma) {
+    // The width of the continuous Gaussian, fs sqrt(ln 2) / (2 pi fc), is only a start: near half the sample rate the
+    // few taps of a narrow Gaussian attenuate less, so the width is found on the taps themselves, from a bracket.
+    GaussCtx g = {fc, fs, std::pow(10.0, -3.0103 / 20)};
+    const double s_max = (kFilterMaxTapsDesign - 1) / 8.0;
+    const std::vector<double> grid = np_geomspace(0.05, s_max, 400);
+    std::vector<double> vals(grid.size());
+    for (size_t k = 0; k < grid.size(); ++k) vals[k] = gauss_gain(grid[k], &g);
+    for (size_t k = 0; k + 1 < grid.size(); ++k) {
+        if (vals[k] > 0 && 0 >= vals[k + 1]) {  // the first width at which the gain at fc falls below -3 dB
+            double s;
+            brentq(gauss_gain, &g, grid[k], grid[k + 1], 1e-12, kBrentqRtol, kBrentqMaxiter, &s);
+            if (2 * std::ceil(4 * s) + 1 <= kFilterMaxTapsDesign) {
+                *sigma = s;
+                return true;
+            }
+            return false;
+        }
+    }
+    return false;
+}
+
+// NumPy's complex expm1: expm1(x) cos(y) - 2 sin^2(y / 2) + i exp(x) sin(y).
+static cplx cexpm1(cplx z) {
+    const double a = std::sin(z.imag() / 2);
+    return cplx(std::expm1(z.real()) * std::cos(z.imag()) - 2 * a * a, std::exp(z.real()) * std::sin(z.imag()));
+}
+
+bool filter_step_invariant_bessel(int order, double fa, double fs, std::vector<Biquad>* rows) {
+    // The term of each real pole p is d z^-1 / (1 - q z^-1), of each complex pair (taking p with positive imaginary
+    // part) (2 Re d z^-1 - 2 Re(d conj q) z^-2) / (1 - 2 Re q z^-1 + |q|^2 z^-2), with q = exp(p T) and
+    // d = (r / p) expm1(p T), r the residue of the analog H at p. The terms sum to 1 at dc.
+    rows->clear();
+    Zpk a;
+    if (!bessel_analog_zpk(order, 2 * kPi * fa, BAND_LOWPASS, &a)) return false;
+    const double T = 1.0 / fs;
+    for (size_t i = 0; i < a.p.size(); ++i) {
+        const cplx pi = a.p[i];
+        const double api = std::hypot(pi.real(), pi.imag());
+        if (pi.imag() < -1e-12 * api) continue;  // the pair is made from its partner with positive imaginary part
+        cplx den(1.0, 0.0);
+        for (size_t j = 0; j < a.p.size(); ++j)
+            if (j != i) den = cmul2(den, pi - a.p[j]);
+        const cplx r = cdiv(cplx(a.k, 0.0), den);
+        const cplx pT = cmul2(pi, cplx(T, 0.0));
+        const cplx d = cmul2(cdiv(r, pi), cexpm1(pT));
+        const double eq = std::exp(pT.real());
+        const cplx q(eq * std::cos(pT.imag()), eq * std::sin(pT.imag()));
+        Biquad b;
+        if (std::fabs(pi.imag()) <= 1e-12 * api) {
+            b = {{0.0, d.real(), 0.0, 1.0, -q.real(), 0.0}};
+        } else {
+            const double aq = std::hypot(q.real(), q.imag());
+            b = {{0.0, 2 * d.real(), -2 * cmul2(d, std::conj(q)).real(), 1.0, -2 * q.real(), aq * aq}};
+        }
+        rows->push_back(b);
+    }
+    return true;
+}
+
+static cplx par_response_at(const std::vector<Biquad>& par, double f, double fs) {
+    cplx h(0.0, 0.0);
+    for (const Biquad& row : par) h += freqz_at(row.c, 3, row.c + 3, 3, f, fs);
+    return h;
+}
+
+struct StepCtx {
+    int order;
+    double fc, fs, target;
+};
+
+static double step_gain(double fa, void* ctx) {
+    const StepCtx* s = static_cast<const StepCtx*>(ctx);
+    std::vector<Biquad> rows;
+    if (!filter_step_invariant_bessel(s->order, fa, s->fs, &rows)) return std::nan("");
+    const cplx h = par_response_at(rows, s->fc, s->fs);
+    return std::hypot(h.real(), h.imag()) - s->target;
+}
+
+// One side: chained sections, a Gaussian width, and for the step-invariant Bessel its parallel sections; or a problem.
+struct SideDesign {
+    bool ok;
+    std::vector<Biquad> sos;
+    double sigma;
+    std::string why;
+    bool has_par;
+    std::vector<Biquad> par;
+};
+
+static SideDesign design_side(bool highpass, const FilterSide& s, double fs) {
+    SideDesign out = {false, {}, 0.0, "", false, {}};
+    const FilterBand band = highpass ? BAND_HIGHPASS : BAND_LOWPASS;
+    const std::string name = highpass ? "high-pass" : "low-pass";
+    const double fc = s.corner_hz;
+    const int64_t order = s.order;
+    if (!(kFilterMinCornerHz <= fc && fc <= kFilterMaxCornerFs * fs)) {
+        out.why = "the " + name + " corner must lie between " + fmt("%g", kFilterMinCornerHz) +
+                  " Hz and 0.45 times the sample rate (" + fmt("%.0f", kFilterMaxCornerFs * fs) + " Hz)";
+        return out;
+    }
+    if (s.type == "gaussian") {
+        double sigma;
+        if (!filter_gaussian_sigma(fc, fs, &sigma)) {
+            const double lowest = fs * std::sqrt(std::log(2.0)) / (2 * kPi * ((kFilterMaxTapsDesign - 1) / 8.0));
+            out.why = "the Gaussian FIR needs a corner of at least " + fmt("%.0f", std::ceil(lowest)) +
+                      " Hz at this rate (255 taps)";
+            return out;
+        }
+        out.ok = true;
+        out.sigma = sigma;
+        return out;
+    }
+    if (!(1 <= order && order <= kFilterMaxOrder)) {
+        out.why = "the " + name + " order must be 1 to " + std::to_string(kFilterMaxOrder);
+        return out;
+    }
+    const int n = static_cast<int>(order);
+    if (s.type == "butterworth") {
+        out.ok = butter_sos(n, fc, fs, band, &out.sos);
+    } else if (s.type == "bessel") {
+        out.ok = bessel_sos(n, fc, fs, band, &out.sos);
+    } else {  // step-invariant Bessel low-pass: the analog corner for which the sampled filter is -3 dB at fc
+        StepCtx c = {n, fc, fs, std::pow(10.0, -3.0103 / 20)};
+        const double brackets[2][2] = {{0.5 * fc, 2.0 * fc}, {0.2 * fc, 5.0 * fc}};
+        for (const auto& br : brackets) {
+            double fa;
+            if (brentq(step_gain, &c, br[0], br[1], 1e-10 * fc, kBrentqRtol, kBrentqMaxiter, &fa) == BRENTQ_SIGN)
+                continue;
+            out.ok = filter_step_invariant_bessel(n, fa, fs, &out.par);
+            out.has_par = true;
+            if (!out.ok) out.why = "no step-invariant Bessel " + name + " could be made";
+            return out;
+        }
+        out.why = "no step-invariant Bessel " + name + " has -3 dB at " + fmt("%g", fc) + " Hz at this rate";
+        return out;
+    }
+    if (!out.ok) out.why = "the " + name + " cannot be designed";
+    return out;
+}
+
+double filter_max_pole(const std::vector<Biquad>& sos) {
+    double p = 0.0;
+    for (const Biquad& s : sos) {
+        double m = 0.0;
+        if (s.c[5] != 0) {
+            for (const cplx& r : poly_roots({1.0, s.c[4], s.c[5]})) m = std::max(m, std::hypot(r.real(), r.imag()));
+        } else {
+            m = std::fabs(-s.c[4]);
+        }
+        p = std::max(p, m);
+    }
+    return p;
+}
+
+static std::vector<Biquad> both(const std::vector<Biquad>& a, const std::vector<Biquad>& b) {
+    std::vector<Biquad> out = a;
+    out.insert(out.end(), b.begin(), b.end());
+    return out;
+}
+
+FilterDesign filter_design(const FilterCfg& cfg, double fs) {
+    static uint64_t serial = 0;
+    FilterDesign d;
+    d.cfg = cfg;
+    d.sigma = 0.0;
+    d.serial = ++serial;
+    std::vector<std::string> parts;
+    const FilterSide& hp = cfg.highpass;
+    const FilterSide& lp = cfg.lowpass;
+    if (hp.on && lp.on && !(lp.corner_hz > hp.corner_hz))
+        d.problems.push_back("the low-pass corner must lie above the high-pass corner");
+    for (int k = 0; k < 2; ++k) {
+        const bool highpass = k == 0;
+        const FilterSide& s = highpass ? hp : lp;
+        if (!s.on) continue;
+        SideDesign got = design_side(highpass, s, fs);
+        if (!got.why.empty()) {
+            d.problems.push_back(got.why);
+            continue;
+        }
+        if (got.has_par) d.par = got.par;
+        d.sos.insert(d.sos.end(), got.sos.begin(), got.sos.end());
+        if (d.sigma == 0.0) d.sigma = got.sigma;
+        const std::string order = s.type == "gaussian" ? "" : ", order " + std::to_string(s.order);
+        parts.push_back(std::string(highpass ? "high" : "low") + "-pass " + filter_hz_text(s.corner_hz) + " (" +
+                        type_name(s.type) + order + ")");
+    }
+    if (d.sos.size() + d.par.size() > static_cast<size_t>(kFilterMaxSectionsDesign))
+        d.problems.push_back("more sections than the engine holds");
+    if ((!d.sos.empty() || !d.par.empty()) && filter_max_pole(both(d.sos, d.par)) >= 1.0)
+        d.problems.push_back("the design is not stable");
+    if (parts.empty()) {
+        d.summary = "no filter";
+    } else {
+        for (size_t i = 0; i < parts.size(); ++i) d.summary += (i ? "; " : "") + parts[i];
+    }
+    return d;
+}
+
+int64_t filter_settle_frames(const std::vector<Biquad>& sos, double sigma, const std::vector<Biquad>& par) {
+    const std::vector<Biquad> all = par.empty() ? sos : both(sos, par);
+    const double p = all.empty() ? 0.0 : filter_max_pole(all);
+    double frames = (0.0 < p && p < 1.0) ? (kFilterSettleDbDesign / 20.0) * std::log(10.0) / -std::log(p) : 0.0;
+    if (sigma > 0) frames += 2 * std::ceil(4 * sigma) + 1;
+    return static_cast<int64_t>(std::ceil(frames));
+}
+
+void filter_response(const FilterDesign& d, const double* f, size_t n, double fs, std::complex<double>* h) {
+    for (size_t i = 0; i < n; ++i) h[i] = cplx(1.0, 0.0);
+    if (!d.sos.empty()) sosfreqz(d.sos, f, n, fs, h);
+    if (!d.par.empty())
+        for (size_t i = 0; i < n; ++i) h[i] = cmul2(h[i], par_response_at(d.par, f[i], fs));
+    if (d.sigma > 0) {
+        const std::vector<double> taps = filter_gaussian_taps(d.sigma);
+        for (size_t i = 0; i < n; ++i) {
+            const double x = f[i] / fs;
+            double re = 0.0, im = 0.0;
+            for (size_t k = 0; k < taps.size(); ++k) {
+                const double ph = -2.0 * kPi * (x * static_cast<double>(k));
+                re += std::cos(ph) * taps[k];
+                im += std::sin(ph) * taps[k];
+            }
+            h[i] = cmul2(h[i], cplx(re, im));
+        }
+    }
+}
+
+std::vector<double> filter_signal(const FilterDesign& d, const std::vector<double>& x) {
+    std::vector<double> y = x;
+    if (!d.sos.empty()) sosfilt(d.sos, x.data(), x.size(), y.data(), nullptr);
+    if (!d.par.empty()) {
+        std::vector<double> sum(y.size(), 0.0), t(y.size());
+        for (const Biquad& row : d.par) {
+            lfilter(row.c, 3, row.c + 3, 3, y.data(), y.size(), t.data(), nullptr);
+            for (size_t i = 0; i < y.size(); ++i) sum[i] += t[i];
+        }
+        y = sum;
+    }
+    if (d.sigma > 0) {
+        const std::vector<double> taps = filter_gaussian_taps(d.sigma);
+        std::vector<double> c(y.size(), 0.0);
+        for (size_t i = 0; i < y.size(); ++i) {
+            double s = 0.0;
+            const size_t kmax = std::min(i, taps.size() - 1);
+            for (size_t k = 0; k <= kmax; ++k) s += y[i - k] * taps[k];
+            c[i] = s;
+        }
+        y = c;
+    }
+    return y;
+}
+
+std::vector<FilterRow> filter_rows_of(const std::vector<Biquad>& sos) {
+    std::vector<FilterRow> out;
+    for (const Biquad& s : sos) out.push_back({{s.c[0], s.c[1], s.c[2], s.c[4], s.c[5]}});
+    return out;
+}
+
+std::vector<FilterRow> filter_sos_rows(const FilterDesign& d) { return filter_rows_of(both(d.sos, d.par)); }
+
+// ---- the analysis for the Filters page ------------------------------------------------------------------------------------
+
+static std::vector<double> resp_abs2(const FilterDesign& d, const std::vector<double>& f, double fs) {
+    std::vector<cplx> h(f.size());
+    filter_response(d, f.data(), f.size(), fs, h.data());
+    std::vector<double> out(f.size());
+    for (size_t i = 0; i < f.size(); ++i) {
+        const double a = std::hypot(h[i].real(), h[i].imag());
+        out[i] = a * a;
+    }
+    return out;
+}
+
+static double resp_abs2_at(const FilterDesign& d, double f, double fs) {
+    cplx h;
+    filter_response(d, &f, 1, fs, &h);
+    const double a = std::hypot(h.real(), h.imag());
+    return a * a;
+}
+
+static int64_t time_length(int64_t settle) {
+    return static_cast<int64_t>(
+        std::min(std::max(static_cast<double>(settle) * 1.2, 64.0), static_cast<double>(kFilterTimeFramesMax)));
+}
+
+static void time_responses(const FilterDesign& d, double fs, int64_t settle, FilterAnalysis* out) {
+    const int64_t n = time_length(settle);
+    std::vector<double> x(static_cast<size_t>(n), 0.0);
+    x[0] = 1.0;
+    const std::vector<double> hi = filter_signal(d, x);
+    std::vector<double> st(hi.size());
+    double cum = 0.0;
+    for (size_t i = 0; i < hi.size(); ++i) st[i] = cum += hi[i];
+    // impulse: linear time until it stays below 1 % of its peak, at least 32 frames
+    double peak = 0.0;
+    for (double v : hi) peak = std::max(peak, std::fabs(v));
+    int64_t last = -1;
+    for (size_t i = 0; i < hi.size(); ++i)
+        if (std::fabs(hi[i]) > 0.01 * peak) last = static_cast<int64_t>(i);
+    const double want = last >= 0 ? std::max(32.0, 1.5 * static_cast<double>(last + 1)) : 32.0;
+    const int64_t m = static_cast<int64_t>(std::min(std::min(want, static_cast<double>(n)), 4000.0));
+    // step: logarithmic time from one frame to n frames
+    const std::vector<double> lg = np_logspace(0.0, std::log10(static_cast<double>(n)), 500);
+    std::set<int64_t> idx;
+    for (double v : lg) idx.insert(static_cast<int64_t>(std::nearbyint(v)) - 1);
+    out->has_time = true;
+    out->impulse_t_s.clear();
+    out->impulse_per_s.clear();
+    for (int64_t i = 0; i < m; ++i) {
+        out->impulse_t_s.push_back(static_cast<double>(i) / fs);
+        out->impulse_per_s.push_back(hi[static_cast<size_t>(i)] * fs);
+    }
+    out->step_t_s.clear();
+    out->step.clear();
+    for (int64_t i : idx) {
+        out->step_t_s.push_back(static_cast<double>(i + 1) / fs);
+        out->step.push_back(st[static_cast<size_t>(i)]);
+    }
+    out->time_frames = n;
+}
+
+FilterAnalysis filter_analysis(const FilterDesign& d, double fs, bool time_responses_on) {
+    FilterAnalysis a = {};
+    const FilterSide& hp = d.cfg.highpass;
+    const FilterSide& lp = d.cfg.lowpass;
+    const double f_lo = hp.on ? std::min(1.0, 0.1 * hp.corner_hz) : 1.0;
+    a.f = np_logspace(std::log10(f_lo), std::log10(0.499 * fs), 600);
+    std::vector<cplx> h(a.f.size());
+    filter_response(d, a.f.data(), a.f.size(), fs, h.data());
+    // the passband reference: the geometric centre of the band, where the phase is referred to 0 (within +-180 deg)
+    if (hp.on && lp.on)
+        a.f_ref = std::sqrt(hp.corner_hz * lp.corner_hz);
+    else if (hp.on)
+        a.f_ref = 0.499 * fs;  // near half the sample rate, where a high-pass made by the bilinear transform has gain 1
+    else if (lp.on)
+        a.f_ref = lp.corner_hz / 1000.0;  // near dc, where the low-pass's gain is 1
+    else
+        a.f_ref = 1000.0;
+    std::vector<double> ang(h.size());
+    for (size_t i = 0; i < h.size(); ++i) ang[i] = std::atan2(h[i].imag(), h[i].real());
+    std::vector<double> ph = np_unwrap(ang);
+    size_t i_ref = 0;
+    for (size_t i = 1; i < a.f.size(); ++i)
+        if (std::fabs(a.f[i] - a.f_ref) < std::fabs(a.f[i_ref] - a.f_ref)) i_ref = i;
+    const double shift = 2 * kPi * std::nearbyint(ph[i_ref] / (2 * kPi));
+    for (double& v : ph) v -= shift;
+    const std::vector<double> fd = np_logspace(std::log10(f_lo) - 0.02, std::log10(0.4995 * fs), 3000);
+    std::vector<cplx> hd(fd.size());
+    filter_response(d, fd.data(), fd.size(), fs, hd.data());
+    std::vector<double> angd(hd.size()), wd(fd.size());
+    for (size_t i = 0; i < hd.size(); ++i) {
+        angd[i] = std::atan2(hd[i].imag(), hd[i].real());
+        wd[i] = 2 * kPi * fd[i];
+    }
+    std::vector<double> g = np_gradient(np_unwrap(angd), wd);
+    for (double& v : g) v = -v;
+    a.group_delay_s = np_interp(a.f, fd, g);
+    a.mag_db.resize(h.size());
+    a.phase_deg.resize(h.size());
+    for (size_t i = 0; i < h.size(); ++i) {
+        a.mag_db[i] = 20 * std::log10(std::max(std::hypot(h[i].real(), h[i].imag()), 1e-30));
+        a.phase_deg[i] = ph[i] * (180.0 / kPi);
+    }
+    // noise bandwidth: the integral of |H|^2 over 0 to fs/2 relative to the passband gain
+    std::vector<double> fl = np_linspace(0.0, 0.5 * fs, 1 << 13);
+    fl.erase(fl.begin());
+    const double g_ref = resp_abs2_at(d, a.f_ref, fs);
+    a.has_enbw = g_ref > 0;
+    a.enbw_hz = a.has_enbw ? np_trapezoid(resp_abs2(d, fl, fs), fl) / g_ref : 0.0;
+    const int64_t sf = filter_settle_frames(d.sos, d.sigma, d.par);
+    a.settle_s = static_cast<double>(sf) / fs;
+    // the realised -3 dB points
+    for (int k = 0; k < 2; ++k) {
+        const FilterSide& s = k == 0 ? hp : lp;
+        if (!s.on) continue;
+        const double gc = resp_abs2_at(d, s.corner_hz, fs);
+        const bool ok = gc > 0 && g_ref > 0;
+        const double v = ok ? 10 * std::log10(gc / g_ref) : 0.0;
+        if (k == 0) {
+            a.hp_corner = true;
+            a.hp_corner_ok = ok;
+            a.hp_corner_db = v;
+        } else {
+            a.lp_corner = true;
+            a.lp_corner_ok = ok;
+            a.lp_corner_db = v;
+        }
+    }
+    if (time_responses_on) {
+        time_responses(d, fs, sf, &a);
+        if (lp.on) {  // the low-pass side alone: its step's overshoot and rise time
+            FilterCfg c = filter_default_cfg();
+            c.lowpass = lp;
+            const FilterDesign dl = filter_design(c, fs);
+            if (dl.problems.empty()) {
+                const int64_t n = time_length(filter_settle_frames(dl.sos, dl.sigma, dl.par));
+                const std::vector<double> st = filter_signal(dl, std::vector<double>(static_cast<size_t>(n), 1.0));
+                int64_t i10 = 0, i90 = 0;
+                for (size_t i = 0; i < st.size(); ++i)
+                    if (st[i] >= 0.1) {
+                        i10 = static_cast<int64_t>(i);
+                        break;
+                    }
+                for (size_t i = 0; i < st.size(); ++i)
+                    if (st[i] >= 0.9) {
+                        i90 = static_cast<int64_t>(i);
+                        break;
+                    }
+                double mx = -HUGE_VAL;
+                for (double v : st) mx = std::max(mx, v);
+                a.has_lp_step = true;
+                a.lp_overshoot_pct = std::max(mx - 1.0, 0.0) * 100.0;
+                a.has_lp_rise = mx >= 0.9;
+                a.lp_rise_s = a.has_lp_rise ? static_cast<double>(i90 - i10) / fs : 0.0;
+            }
+        }
+    }
+    return a;
+}
+
+double filter_sig6(double v) {
+    char buf[40];
+    std::snprintf(buf, sizeof(buf), "%.6g", v);
+    return std::strtod(buf, nullptr);
+}
+
+static yyjson_mut_val* sig_array(yyjson_mut_doc* d, const std::vector<double>& x) {
+    yyjson_mut_val* a = yyjson_mut_arr(d);
+    for (double v : x)
+        yyjson_mut_arr_append(a, std::isfinite(v) ? yyjson_mut_real(d, filter_sig6(v)) : yyjson_mut_null(d));
+    return a;
+}
+
+bool filter_analysis_finite(const FilterAnalysis& a) {
+    if (!std::isfinite(a.f_ref) || !std::isfinite(a.settle_s)) return false;
+    if (a.has_enbw && !std::isfinite(a.enbw_hz)) return false;
+    if (a.hp_corner && a.hp_corner_ok && !std::isfinite(a.hp_corner_db)) return false;
+    if (a.lp_corner && a.lp_corner_ok && !std::isfinite(a.lp_corner_db)) return false;
+    if (a.has_lp_step && !std::isfinite(a.lp_overshoot_pct)) return false;
+    if (a.has_lp_rise && !std::isfinite(a.lp_rise_s)) return false;
+    return true;
+}
+
+yyjson_mut_val* filter_analysis_json(yyjson_mut_doc* d, const FilterAnalysis& a) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_val(d, o, "f", sig_array(d, a.f));
+    jset_val(d, o, "mag_db", sig_array(d, a.mag_db));
+    jset_val(d, o, "phase_deg", sig_array(d, a.phase_deg));
+    jset_val(d, o, "group_delay_s", sig_array(d, a.group_delay_s));
+    jset_num(d, o, "f_ref", a.f_ref);
+    if (a.has_enbw)
+        jset_num(d, o, "enbw_hz", a.enbw_hz);
+    else
+        jset_null(d, o, "enbw_hz");
+    jset_num(d, o, "settle_s", a.settle_s);
+    yyjson_mut_val* g = yyjson_mut_obj(d);
+    if (a.hp_corner) {
+        if (a.hp_corner_ok)
+            jset_num(d, g, "highpass", a.hp_corner_db);
+        else
+            jset_null(d, g, "highpass");
+    }
+    if (a.lp_corner) {
+        if (a.lp_corner_ok)
+            jset_num(d, g, "lowpass", a.lp_corner_db);
+        else
+            jset_null(d, g, "lowpass");
+    }
+    jset_val(d, o, "gain_at_corner_db", g);
+    if (a.has_time) {
+        jset_val(d, o, "impulse_t_s", sig_array(d, a.impulse_t_s));
+        jset_val(d, o, "impulse_per_s", sig_array(d, a.impulse_per_s));
+        jset_val(d, o, "step_t_s", sig_array(d, a.step_t_s));
+        jset_val(d, o, "step", sig_array(d, a.step));
+        jset_int(d, o, "time_frames", a.time_frames);
+    }
+    if (a.has_lp_step) {
+        jset_num(d, o, "lowpass_overshoot_pct", a.lp_overshoot_pct);
+        if (a.has_lp_rise)
+            jset_num(d, o, "lowpass_rise_s", a.lp_rise_s);
+        else
+            jset_null(d, o, "lowpass_rise_s");
+    }
+    return o;
+}
+
+static yyjson_mut_val* side_json(yyjson_mut_doc* d, const FilterSide& s) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_bool(d, o, "on", s.on);
+    jset_str(d, o, "type", s.type);
+    jset_int(d, o, "order", s.order);
+    jset_num(d, o, "corner_hz", s.corner_hz);
+    return o;
+}
+
+yyjson_mut_val* filter_cfg_json(yyjson_mut_doc* d, const FilterCfg& c) {
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_val(d, o, "highpass", side_json(d, c.highpass));
+    jset_val(d, o, "lowpass", side_json(d, c.lowpass));
+    return o;
+}
+
+// ---- the gateway's state of the input filter ------------------------------------------------------------------------------
+
+// Per input channel the settings applied and their design (at g_fs), the last reply, and the engine's filter slot as
+// read last (gateway.py, filt_*).
+struct SlotRow {
+    bool set, settled, other_rate;
+    int64_t start, settled_index;
+    double settle_s;
+    int64_t sections, parallel, taps;
+};
+
+static std::map<int, FilterCfg> g_applied;
+static std::map<int, std::shared_ptr<const FilterDesign>> g_design;
+static double g_fs = 0.0;
+static std::string g_message;
+static std::map<int, std::shared_ptr<FilterRequest>> g_views;  // per page (-1: every page), the request waiting
+static uint64_t g_plots_serial = 0;  // the applied design last analysed: its serial, rate, time responses, plots
+static double g_plots_fs = 0.0;
+static bool g_plots_time = false;
+static std::shared_ptr<const FilterAnalysis> g_plots;
+static int64_t g_load = 0;
+static uint64_t g_seen = 0;
+static std::map<int, SlotRow> g_slot;
+static std::string g_name;
+static bool g_fra_filtered = false;
+static std::vector<std::string> g_problems;
+static const FilterEqualiserHooks* g_eq = nullptr;
+
+void filter_set_equaliser_hooks(const FilterEqualiserHooks* hooks) { g_eq = hooks; }
+
+static bool eq_compensation_on() {
+    return g_eq != nullptr && g_eq->compensation_on != nullptr && g_eq->compensation_on();
+}
+
+static std::vector<FilterRow> eq_rows(int c) {
+    std::vector<FilterRow> rows;
+    if (g_eq != nullptr && g_eq->eq_rows != nullptr) g_eq->eq_rows(c, &rows);
+    return rows;
+}
+
+double filter_input_fs() { return G->stream != nullptr ? static_cast<double>(G->stream->rate) : 0.0; }
+
+// _filter_channels: every channel of the input for none, else the channels given that exist, in order.
+static std::vector<int> channels_of(const FilterRequest& r) {
+    const int n = G->stream != nullptr ? static_cast<int>(G->stream->channels) : 0;
+    std::vector<int> out;
+    if (r.all_channels) {
+        for (int c = 0; c < n; ++c) out.push_back(c);
+        return out;
+    }
+    std::set<int> s;
+    for (int64_t c : r.channels)
+        if (0 <= c && c < n) s.insert(static_cast<int>(c));
+    out.assign(s.begin(), s.end());
+    return out;
+}
+
+bool filter_request_from(const Msg* m, FilterRequest* out, std::string* error) {
+    out->all_channels = true;
+    out->channels.clear();
+    yyjson_val* ch = mget(m, "channels");
+    if (vtruth(ch)) {
+        out->all_channels = false;
+        std::vector<yyjson_val*> items;
+        std::vector<std::string> texts;  // a text iterates by its characters, an object by its keys
+        if (yyjson_is_arr(ch)) {
+            size_t i, mx;
+            yyjson_val* v;
+            yyjson_arr_foreach(ch, i, mx, v) items.push_back(v);
+        } else if (yyjson_is_str(ch)) {
+            const std::string s(yyjson_get_str(ch), yyjson_get_len(ch));
+            for (size_t i = 0; i < s.size();) {
+                const unsigned char b = static_cast<unsigned char>(s[i]);
+                const size_t len = b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
+                texts.push_back(s.substr(i, len));
+                i += len;
+            }
+        } else if (yyjson_is_obj(ch)) {
+            size_t i, mx;
+            yyjson_val *k, *v;
+            yyjson_obj_foreach(ch, i, mx, k, v) texts.push_back(std::string(yyjson_get_str(k), yyjson_get_len(k)));
+        } else {
+            *error = std::string("TypeError: '") + py_type_name(ch) + "' object is not iterable";
+            return false;
+        }
+        for (yyjson_val* v : items) {
+            int64_t c;
+            std::string et, ex;
+            if (!py_int(v, &c, &et, &ex)) {
+                *error = et + ": " + ex;
+                return false;
+            }
+            out->channels.push_back(c);
+        }
+        for (const std::string& t : texts) {
+            int64_t c;
+            if (!py_int_text(t, &c)) {
+                *error = "ValueError: invalid literal for int() with base 10: '" + t + "'";
+                return false;
+            }
+            out->channels.push_back(c);
+        }
+    }
+    yyjson_val* hp = mget(m, "highpass");
+    yyjson_val* lp = mget(m, "lowpass");
+    out->has_highpass = hp != nullptr && !yyjson_is_null(hp);
+    out->has_lowpass = lp != nullptr && !yyjson_is_null(lp);
+    out->cfg = filter_normalize(m->root);
+    yyjson_val* t = mget(m, "time");
+    out->want_time = !(t != nullptr && yyjson_is_false(t));
+    return true;
+}
+
+static void forget_channel(int c) {
+    g_applied.erase(c);
+    g_design.erase(c);
+}
+
+static std::string join(const std::vector<std::string>& v) {
+    std::string s;
+    for (size_t i = 0; i < v.size(); ++i) s += (i ? "; " : "") + v[i];
+    return s;
+}
+
+static std::vector<double> row_args(const FilterRow& r) { return std::vector<double>(r.v, r.v + 5); }
+
+// _filter_load_channel: one input channel's high-pass and low-pass (cfg, null for none) with its equaliser
+// (interfaces.md, Section 22.2): the filter's serial sections, then the equaliser's, then the filter's parallel group,
+// under the channel's own mask; a channel with neither is switched off.
+static std::string load_channel(const FilterCfg* cfg, int c) {
+    const double fs = filter_input_fs();
+    const bool on = cfg != nullptr && (cfg->highpass.on || cfg->lowpass.on);
+    std::shared_ptr<FilterDesign> d;
+    if (on) d = std::make_shared<FilterDesign>(filter_design(*cfg, fs));
+    if (d && !d->problems.empty()) return join(d->problems);
+    const std::vector<FilterRow> eq = eq_rows(c);
+    const std::vector<FilterRow> serial = d ? filter_rows_of(d->sos) : std::vector<FilterRow>();
+    const std::vector<FilterRow> par = d && !d->par.empty() ? filter_rows_of(d->par) : std::vector<FilterRow>();
+    std::vector<FilterRow> rows = serial;
+    rows.insert(rows.end(), eq.begin(), eq.end());
+    rows.insert(rows.end(), par.begin(), par.end());
+    if (rows.size() > static_cast<size_t>(kFilterMaxSectionsDesign))
+        return "input " + std::to_string(c + 1) + ": the filter and the equaliser need more than " +
+               std::to_string(kFilterMaxSectionsDesign) + " sections";
+    if (rows.empty()) {
+        const CmdResult r = gw_cmd(CMD_FILTER_OFF, 0, {}, {0, 0, int64_t(1) << c, 0});
+        forget_channel(c);
+        return cmd_ok(&r) ? "no filter" : std::string("switching off refused: ") + r.reply;
+    }
+    const int64_t load = ++g_load;
+    for (size_t k = 0; k < rows.size(); ++k) {
+        const CmdResult r = gw_cmd_v(CMD_FILTER_LOAD, 0, row_args(rows[k]), {static_cast<int64_t>(k), load}, "", 2.0);
+        if (!cmd_ok(&r)) return std::string("a section was refused: ") + r.reply;
+    }
+    const CmdResult r = gw_cmd_v(CMD_FILTER_APPLY, 0, {fs, d ? d->sigma : 0.0},
+                                 {static_cast<int64_t>(rows.size()), load, int64_t(1) << c,
+                                  static_cast<int64_t>(par.size())}, "", 2.0);
+    if (!cmd_ok(&r)) return std::string("refused: ") + r.reply;
+    if (d) {
+        g_applied[c] = d->cfg;
+        g_design[c] = d;  // the high-pass and low-pass alone: the FRA's correction leaves the equaliser in
+    } else {
+        forget_channel(c);
+    }
+    g_fs = fs;
+    std::vector<std::string> parts;
+    if (d) parts.push_back(d->summary);
+    if (!eq.empty()) parts.push_back("compensation, " + std::to_string(eq.size()) + " biquads");
+    return "applied: " + join(parts);
+}
+
+// _filter_apply: design cfg (null: off) for the channels at the input's rate and load it; the text for the page.
+static std::string filter_apply(const FilterCfg* cfg, const std::vector<int>& chans) {
+    const double fs = filter_input_fs();
+    if (!G->engine || fs <= 0.0 || chans.empty()) return "no engine or no input";
+    int64_t mask = 0;
+    for (int c : chans) mask += int64_t(1) << c;
+    bool any_eq = false;
+    for (int c : chans) any_eq = any_eq || !eq_rows(c).empty();
+    if (any_eq) {  // an equaliser makes each channel's load its own
+        std::vector<std::string> msgs;
+        for (int c : chans) {
+            const std::string s = load_channel(cfg, c);
+            if (std::find(msgs.begin(), msgs.end(), s) == msgs.end()) msgs.push_back(s);
+        }
+        return join(msgs);
+    }
+    if (cfg == nullptr || !(cfg->highpass.on || cfg->lowpass.on)) {
+        const CmdResult r = gw_cmd(CMD_FILTER_OFF, 0, {}, {0, 0, mask, 0});
+        if (!cmd_ok(&r)) return std::string("switching off refused: ") + r.reply;
+        for (int c : chans) forget_channel(c);
+        return "no filter";
+    }
+    std::shared_ptr<const FilterDesign> d = std::make_shared<FilterDesign>(filter_design(*cfg, fs));
+    if (!d->problems.empty()) return join(d->problems);
+    const std::vector<FilterRow> rows = filter_sos_rows(*d);
+    const int64_t load = ++g_load;
+    for (size_t k = 0; k < rows.size(); ++k) {
+        const CmdResult r = gw_cmd_v(CMD_FILTER_LOAD, 0, row_args(rows[k]), {static_cast<int64_t>(k), load}, "", 2.0);
+        if (!cmd_ok(&r)) return std::string("a section was refused: ") + r.reply;
+    }
+    const CmdResult r = gw_cmd_v(CMD_FILTER_APPLY, 0, {fs, d->sigma},
+                                 {static_cast<int64_t>(rows.size()), load, mask, static_cast<int64_t>(d->par.size())},
+                                 "", 2.0);
+    if (!cmd_ok(&r)) return std::string("refused: ") + r.reply;
+    for (int c : chans) {
+        g_applied[c] = d->cfg;
+        g_design[c] = d;
+    }
+    g_fs = fs;
+    const double settle = r.results[2];
+    return "applied: " + d->summary + (settle > 0 ? "; settles in " + fmt("%.3g", settle) + " s" : "");
+}
+
+std::string filter_reload_all() {
+    // Every input channel's filter and equaliser loaded again: after a change of the compensation, or a new rate or
+    // engine (interfaces.md, Section 22.2).
+    if (!G->engine || G->stream == nullptr) return "";
+    if (g_eq != nullptr && g_eq->refresh_for_rate != nullptr) g_eq->refresh_for_rate();
+    if (!G->engine || G->stream == nullptr) return "";
+    // the channels grouped by their settings, in the order of their first channel (null: no filter)
+    std::vector<std::pair<std::shared_ptr<FilterCfg>, std::vector<int>>> groups;
+    for (int c = 0; c < static_cast<int>(G->stream->channels); ++c) {
+        auto it = g_applied.find(c);
+        std::shared_ptr<FilterCfg> cfg = it != g_applied.end() ? std::make_shared<FilterCfg>(it->second) : nullptr;
+        bool found = false;
+        for (auto& g : groups)
+            if ((!g.first && !cfg) || (g.first && cfg && *g.first == *cfg)) {
+                g.second.push_back(c);
+                found = true;
+                break;
+            }
+        if (!found) groups.push_back({cfg, {c}});
+    }
+    std::vector<std::string> msgs;
+    for (auto& g : groups) msgs.push_back(filter_apply(g.first.get(), g.second));
+    std::vector<std::string> said, problems;
+    for (const std::string& s : msgs) {
+        if (!s.empty() && s != "no filter") said.push_back(s);
+        if (!s.empty() && s.compare(0, 7, "applied") != 0 && s != "no filter") problems.push_back(s);
+    }
+    if (!said.empty()) g_message = join(said);
+    // what went wrong in this reload alone, for the Calibration page's reply (a load that worked says "applied")
+    g_problems = problems;
+    G->state_dirty = true;
+    return g_message;
+}
+
+const std::vector<std::string>& filter_problems() { return g_problems; }
+void filter_clear_problems() { g_problems.clear(); }
+
+bool filter_applied_cfg(int ch, FilterCfg* out) {
+    auto it = g_applied.find(ch);
+    if (it == g_applied.end()) return false;
+    *out = it->second;
+    return true;
+}
+
+// ---- the filter_view message ------------------------------------------------------------------------------------------------
+
+std::string filter_view_text(const FilterRequest& req) {
+    // {type: "filter_view", fs, channel, applied: {cfg, summary, plots}, preview: {cfg, summary, problems, plots}}:
+    // the applied filter of the first channel asked for, and the settings the page is editing.
+    const double fs = filter_input_fs();
+    if (fs <= 0.0) return "";
+    const std::vector<int> chans = channels_of(req);
+    const int ch = chans.empty() ? 0 : chans[0];
+    const bool want_time = req.want_time;
+    std::shared_ptr<const FilterDesign> d;
+    auto it = g_design.find(ch);
+    if (it != g_design.end() && std::fabs(g_fs - fs) < 0.5) d = it->second;
+    std::shared_ptr<const FilterAnalysis> plots;
+    // the applied design changes only on an apply: analyse it once
+    const bool cached = d && g_plots && g_plots_serial == d->serial && g_plots_fs == fs && g_plots_time == want_time;
+    if (cached) plots = g_plots;
+    const bool preview = req.has_highpass || req.has_lowpass;
+    // The plots are computed with the lock released, as the Python gateway computes them in a worker thread
+    // (asyncio.to_thread); only copies of the state are used meanwhile.
+    gw_unlock();
+    if (d && !cached) plots = std::make_shared<FilterAnalysis>(filter_analysis(*d, fs, want_time));
+    FilterDesign p;
+    std::shared_ptr<FilterAnalysis> pplots;
+    if (preview) {
+        p = filter_design(req.cfg, fs);
+        if (p.problems.empty() && (p.cfg.highpass.on || p.cfg.lowpass.on))
+            pplots = std::make_shared<FilterAnalysis>(filter_analysis(p, fs, want_time));
+    }
+    gw_lock();
+    if (d && !cached) {
+        g_plots = plots;
+        g_plots_serial = d->serial;
+        g_plots_fs = fs;
+        g_plots_time = want_time;
+    }
+    // json.dumps(out, allow_nan=False): a value that is not finite makes the error reply instead
+    const char* bad = nullptr;
+    if ((d && !filter_analysis_finite(*plots)) || (pplots && !filter_analysis_finite(*pplots))) bad = "nan";
+    const FilterCfg* cfgs[2] = {d ? &d->cfg : nullptr, preview ? &p.cfg : nullptr};
+    for (const FilterCfg* c : cfgs)
+        if (c != nullptr && bad == nullptr)
+            for (double v : {c->highpass.corner_hz, c->lowpass.corner_hz})
+                if (!std::isfinite(v) && bad == nullptr) bad = std::isnan(v) ? "nan" : v > 0 ? "inf" : "-inf";
+    yyjson_mut_doc* doc = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* out = yyjson_mut_obj(doc);
+    jset_str(doc, out, "type", "filter_view");
+    jset_num(doc, out, "fs", fs);
+    jset_int(doc, out, "channel", ch);
+    jset_null(doc, out, "applied");
+    jset_null(doc, out, "preview");
+    if (bad != nullptr) {  // a design that cannot be sent: its settings and the reason
+        yyjson_mut_val* pv = yyjson_mut_obj(doc);
+        jset_val(doc, pv, "cfg", filter_cfg_json(doc, req.cfg));
+        jset_str(doc, pv, "summary", "");
+        yyjson_mut_val* pr = yyjson_mut_arr(doc);
+        const std::string why = std::string("Out of range float values are not JSON compliant: ") + bad;
+        yyjson_mut_arr_append(pr, yyjson_mut_strncpy(doc, why.data(), why.size()));
+        jset_val(doc, pv, "problems", pr);
+        jset_null(doc, pv, "plots");
+        jset_val(doc, out, "preview", pv);
+    } else {
+        if (d) {
+            yyjson_mut_val* ap = yyjson_mut_obj(doc);
+            jset_val(doc, ap, "cfg", filter_cfg_json(doc, d->cfg));
+            jset_str(doc, ap, "summary", d->summary);
+            jset_val(doc, ap, "plots", filter_analysis_json(doc, *plots));
+            jset_val(doc, out, "applied", ap);
+        }
+        if (preview) {
+            yyjson_mut_val* pv = yyjson_mut_obj(doc);
+            jset_val(doc, pv, "cfg", filter_cfg_json(doc, p.cfg));
+            jset_str(doc, pv, "summary", p.summary);
+            yyjson_mut_val* pr = yyjson_mut_arr(doc);
+            for (const std::string& s : p.problems)
+                yyjson_mut_arr_append(pr, yyjson_mut_strncpy(doc, s.data(), s.size()));
+            jset_val(doc, pv, "problems", pr);
+            if (pplots)
+                jset_val(doc, pv, "plots", filter_analysis_json(doc, *pplots));
+            else
+                jset_null(doc, pv, "plots");
+            jset_val(doc, out, "preview", pv);
+        }
+    }
+    std::string text = json_text(doc, out);
+    yyjson_mut_doc_free(doc);
+    return text;
+}
+
+// _send_filter_view: the requests of one page coalesced: while its plots are computed, a newer request replaces the
+// waiting one, and only the newest is computed next, so that plots arrive in order and keep up with a drag. key: the
+// page, or -1 for every page that shows the "filter" view.
+static void send_filter_view(const FilterRequest& req, int key) {
+    auto it = g_views.find(key);
+    if (it != g_views.end()) {
+        it->second = std::make_shared<FilterRequest>(req);
+        return;
+    }
+    g_views[key] = nullptr;
+    FilterRequest cur = req;
+    while (true) {
+        const std::string text = filter_view_text(cur);
+        if (!text.empty()) {
+            if (key >= 0)
+                send_page(key, text, false);
+            else
+                send_view(V_FILTER, text, false);
+        }
+        auto w = g_views.find(key);
+        if (w == g_views.end() || !w->second) break;
+        cur = *w->second;
+        w->second.reset();
+    }
+    g_views.erase(key);
+}
+
+// ---- the part's functions (modules.h) ---------------------------------------------------------------------------------------
 
 void filter_init() {}
 
 bool filter_handle(const char* kind, const Msg* m) {
-    (void)kind; (void)m;
-    return false;
+    // Page message {type: "filter", action: "preview" | "apply" | "off", highpass, lowpass, channels, time: bool}
+    // (interfaces.md, Section 20.5). A preview is designed here and answered to that page alone; apply and off go to
+    // the engine and every page that shows the "filter" view gets the new plots.
+    if (std::strcmp(kind, "filter") != 0) return false;
+    const std::string action = mstr(m, "action", "");
+    FilterRequest req;
+    std::string error;
+    if (!filter_request_from(m, &req, &error)) {
+        // a malformed request is not dropped in silence: the shared header shows this on every page (gateway.py's
+        // WebSocket handler)
+        G->request_message = clock_text() + ": a filter request was not understood (" + error + ")";
+        G->state_dirty = true;
+        return true;
+    }
+    if (action == "apply" || action == "off") {
+        g_message = filter_apply(action == "apply" ? &req.cfg : nullptr, channels_of(req));
+        G->state_dirty = true;
+        send_filter_view(req, -1);
+    } else if (action == "preview") {  // a task of its own, so that the page's next request can replace a waiting one
+        const int key = m->page > 0 ? m->page : -1;
+        gw_spawn([req, key]() { send_filter_view(req, key); });
+    }
+    return true;
+}
+
+void filter_slot_take(const Result& r) {
+    g_seen = r.number;
+    g_name = field_text(reinterpret_cast<const char*>(r.raw_header) + 160, 64);
+    std::map<int, SlotRow> slot;
+    const uint32_t channels = r.h.channels;
+    const size_t total = r.values.size() / sizeof(double);
+    const size_t pts = channels > 0 ? total / channels : 0;
+    const double* v = r.f64();
+    for (uint32_t c = 0; c < channels && pts > FC_PARALLEL; ++c) {
+        const double* row = v + c * pts;
+        const int64_t flags = static_cast<int64_t>(row[FC_FLAGS]);
+        SlotRow s;
+        s.set = (flags & 1) != 0;
+        s.settled = (flags & 2) != 0;
+        s.other_rate = (flags & 4) != 0;
+        s.start = static_cast<int64_t>(row[FC_START]);
+        s.settled_index = static_cast<int64_t>(row[FC_SETTLED]);
+        s.settle_s = row[FC_SETTLE_S];
+        s.sections = static_cast<int64_t>(row[FC_SECTIONS]);
+        s.parallel = static_cast<int64_t>(row[FC_PARALLEL]);
+        s.taps = static_cast<int64_t>(row[FC_TAPS]);
+        slot[static_cast<int>(c)] = s;
+    }
+    g_slot = slot;
+    G->state_dirty = true;
 }
 
 void filter_tick(double t) {
+    // _read_filter_slot: the engine's filter slot (Section 20.3): per channel whether a filter is set, has settled or
+    // was set for another rate, where it started and settled; and the filtered stream's name.
     (void)t;
+    if (G->results == nullptr || results_slot(G->results, "filter") == nullptr) return;
+    Result r;
+    if (!results_read_slot(G->results, "filter", g_seen, &r)) return;
+    filter_slot_take(r);
 }
 
 void filter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    jset_val(d, m, "filter", default_copy(d, "filter"));
+    // The state message's field "filter" (Section 20.5): small, for every page; the plots go in filter_view.
+    yyjson_mut_val* f = yyjson_mut_obj(d);
+    jset_bool(d, f, "active", !g_applied.empty());
+    yyjson_mut_val* per = yyjson_mut_obj(d);
+    std::set<std::string> summaries;
+    for (const auto& kv : g_applied) {
+        auto it = g_design.find(kv.first);
+        const std::string summary = it != g_design.end() ? it->second->summary : "";
+        yyjson_mut_val* c = yyjson_mut_obj(d);
+        jset_str(d, c, "summary", summary);
+        jset_val(d, c, "cfg", filter_cfg_json(d, kv.second));
+        jset_val(d, per, std::to_string(kv.first).c_str(), c);
+        summaries.insert(summary);
+    }
+    jset_val(d, f, "channels", per);
+    jset_str(d, f, "summary", summaries.empty() ? "no filter" : summaries.size() == 1 ? *summaries.begin()
+                                                                                     : "different on each channel");
+    jset_num(d, f, "fs", g_fs);
+    jset_str(d, f, "message", g_message);
+    yyjson_mut_val* eng = yyjson_mut_obj(d);
+    for (const auto& kv : g_slot) {
+        const SlotRow& s = kv.second;
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_bool(d, o, "set", s.set);
+        jset_bool(d, o, "settled", s.settled);
+        jset_bool(d, o, "other_rate", s.other_rate);
+        jset_int(d, o, "start", s.start);
+        jset_int(d, o, "settled_index", s.settled_index);
+        jset_num(d, o, "settle_s", s.settle_s);
+        jset_int(d, o, "sections", s.sections);
+        jset_int(d, o, "parallel", s.parallel);
+        jset_int(d, o, "taps", s.taps);
+        jset_val(d, eng, std::to_string(kv.first).c_str(), o);
+    }
+    jset_val(d, f, "engine", eng);
+    jset_str(d, f, "mapping", g_name);
+    jset_bool(d, f, "fra_filtered", g_fra_filtered);
+    yyjson_mut_val* types = yyjson_mut_obj(d);
+    for (int i = 0; i < 4; ++i) jset_str(d, types, kTypeKeys[i], kTypeNames[i]);
+    jset_val(d, f, "types", types);
+    yyjson_mut_val* side_types = yyjson_mut_obj(d);
+    yyjson_mut_val* sh = yyjson_mut_arr(d);
+    for (const char* t : kHighpassTypes) yyjson_mut_arr_append(sh, yyjson_mut_str(d, t));
+    yyjson_mut_val* sl = yyjson_mut_arr(d);
+    for (const char* t : kLowpassTypes) yyjson_mut_arr_append(sl, yyjson_mut_str(d, t));
+    jset_val(d, side_types, "highpass", sh);
+    jset_val(d, side_types, "lowpass", sl);
+    jset_val(d, f, "side_types", side_types);
+    // the presets (input_filter.py, PRESETS): their labels, and their settings as given (a side may be only "on")
+    struct Preset {
+        const char* key;
+        const char* label;
+        FilterSide hp;
+        bool lp_only_off;
+        FilterSide lp;
+    };
+    static const Preset kPresets[] = {
+        {"ac_1hz", "ac coupling at 1 Hz, first order (the corner of HP's analysers)", {true, "butterworth", 1, 1.0},
+         true, {false, "", 0, 0.0}},
+        {"ac_4hz", "ac coupling at 4.1 Hz, second order (like the APx515's)", {true, "butterworth", 2, 4.1}, true,
+         {false, "", 0, 0.0}},
+        {"audio", "audio band, 20 Hz to 20 kHz (fourth- and eighth-order Butterworth)", {true, "butterworth", 4, 20.0},
+         false, {true, "butterworth", 8, 20000.0}},
+    };
+    yyjson_mut_val* presets = yyjson_mut_obj(d);
+    yyjson_mut_val* preset_settings = yyjson_mut_obj(d);
+    for (const Preset& p : kPresets) {
+        jset_str(d, presets, p.key, p.label);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        jset_val(d, o, "highpass", side_json(d, p.hp));
+        if (p.lp_only_off) {
+            yyjson_mut_val* lo = yyjson_mut_obj(d);
+            jset_bool(d, lo, "on", false);
+            jset_val(d, o, "lowpass", lo);
+        } else {
+            jset_val(d, o, "lowpass", side_json(d, p.lp));
+        }
+        jset_val(d, preset_settings, p.key, o);
+    }
+    jset_val(d, f, "presets", presets);
+    jset_val(d, f, "preset_settings", preset_settings);
+    yyjson_mut_val* lim = yyjson_mut_obj(d);
+    jset_num(d, lim, "min_corner_hz", kFilterMinCornerHz);
+    jset_num(d, lim, "max_corner_fs", kFilterMaxCornerFs);
+    jset_int(d, lim, "max_order", kFilterMaxOrder);
+    jset_val(d, f, "limits", lim);
+    yyjson_mut_val* comp = yyjson_mut_obj(d);  // the equalisers loaded (Section 22.2)
+    if (g_eq != nullptr && g_eq->compensation_state != nullptr) g_eq->compensation_state(d, comp);
+    jset_val(d, f, "compensation", comp);
+    jset_val(d, m, "filter", f);
 }
 
 void filter_stream_attached(double rate) {
-    (void)rate;
+    // designed for another rate: the engine has switched it off; or an equaliser must be designed for this rate
+    if ((!g_applied.empty() && std::fabs(rate - g_fs) > 0.5) || calibration_needs_reload())
+        gw_spawn([]() { filter_reload_all(); });
 }
 
-void filter_engine_setup() {}
-
-bool filter_has_name() {
-    return false;
+void filter_engine_setup() {
+    // the input filter a page applied (Section 20), the equalisers (Section 22)
+    if (!g_applied.empty() || eq_compensation_on()) filter_reload_all();
 }
+
+bool filter_has_name() { return !g_name.empty(); }
+
+// ---- for the FRA ------------------------------------------------------------------------------------------------------------
+
+FilterRatio filter_ratio(int response, int ref) {
+    FilterRatio r;
+    auto a = g_design.find(response);
+    if (a != g_design.end()) r.response = a->second;
+    if (ref >= 0) {
+        auto b = g_design.find(ref);
+        if (b != g_design.end()) r.reference = b->second;
+    }
+    r.fs = g_fs;
+    return r;
+}
+
+void filter_ratio_eval(const FilterRatio& r, const double* f, size_t n, std::complex<double>* out) {
+    std::vector<cplx> hr(n, cplx(1.0, 0.0)), hq(n, cplx(1.0, 0.0));
+    if (r.response && r.fs > 0) filter_response(*r.response, f, n, r.fs, hr.data());
+    if (r.reference && r.fs > 0) filter_response(*r.reference, f, n, r.fs, hq.data());
+    for (size_t i = 0; i < n; ++i) out[i] = cdiv(hr[i], hq[i]);
+}
+
+void filter_correction(int ch, const double* f, size_t n, std::complex<double>* out) {
+    auto it = g_design.find(ch);
+    if (it == g_design.end() || g_fs <= 0.0) {
+        for (size_t i = 0; i < n; ++i) out[i] = cplx(1.0, 0.0);
+        return;
+    }
+    filter_response(*it->second, f, n, g_fs, out);
+}
+
+double filter_applied_fs() { return g_fs; }
+bool filter_active() { return !g_applied.empty(); }
+void filter_set_fra_filtered(bool on) { g_fra_filtered = on; }
+bool filter_fra_filtered() { return g_fra_filtered; }
