@@ -1,7 +1,8 @@
 """The offset Delta between the output and input indices, n_in = n_out + Delta (framework_plan.md, Eq. 14 and Sections
 24.3 to 24.5; interfaces.md, Section 8): a coarse value from the block records of the two rings, and the fine value
-from the cross-correlation of the output frames of a noise burst with the input frames, with a parabola for the
-fraction of a frame. The method is the loopback probe's (scripts_archive/engine_diagnostics/loopback_probe.cpp,
+from the cross-correlation of the output frames of a noise burst with the input frames. The fractional estimate uses
+the cross-spectrum phase slope with a parabolic fallback. The method follows the loopback probe
+(scripts_archive/engine_diagnostics/loopback_probe.cpp,
 coarse_offset and fine_offset, with engine/src/xcorr.cpp, estimate_delay_curve), here in NumPy for the gateway."""
 import numpy as np
 
@@ -80,17 +81,18 @@ def correlate(x, y, min_lag, max_lag, guard):
     vals = r[lags % n]
     j = int(np.argmax(np.abs(vals)))
     best = int(lags[j])
+    peak = float(vals[j])
+    inverted = peak < 0.0
     frac = 0.0
     if 0 < j < len(vals) - 1:
-        sgn = -1.0 if vals[j] < 0 else 1.0
-        a, b, c = sgn * vals[j - 1], sgn * vals[j], sgn * vals[j + 1]
+        sgn = -1.0 if inverted else 1.0
+        a, b, c = sgn * vals[j - 1], sgn * peak, sgn * vals[j + 1]
         den = a - 2.0 * b + c
         if den < 0.0:
             frac = 0.5 * (a - c) / den
-    slope = phase_slope_fraction(S, best, n)
+    slope = phase_slope_fraction(S, best, n, inverted=inverted)
     if slope is not None:
         frac = slope
-    peak = float(vals[j])
     m = np.arange(nx)
     jj = m + best
     ok = (jj >= 0) & (jj < ny)
@@ -108,13 +110,16 @@ def correlate(x, y, min_lag, max_lag, guard):
             "next_from_peak": second_lag - best, "at_edge": j == 0 or j == len(vals) - 1}
 
 
-def phase_slope_fraction(S, lag, n, rel=0.1):
+def phase_slope_fraction(S, lag, n, rel=0.1, *, inverted=False):
     """The fraction of a frame beyond the integer `lag` from the cross-spectrum S (rfft length n): with the integer lag
-    removed the phase is -2 pi k frac / n, which cannot wrap for |frac| <= 0.5; a least-squares slope through the origin
-    over the bins whose magnitude is at least `rel` of the largest, weighted by the magnitude. None if too few bins or
+    and any polarity inversion removed, the phase is -2 pi k frac / n, which cannot wrap for |frac| <= 0.5. Fit a
+    least-squares slope through the origin over bins whose magnitude is at least `rel` of the largest, weighted by
+    magnitude. None if too few bins or
     the slope lies beyond half a frame."""
     k = np.arange(len(S))
     R = S * np.exp(2j * np.pi * k * lag / n)
+    if inverted:
+        R = -R  # remove the pi offset before taking the principal phase
     mag = np.abs(R)
     use = (k > 0) & (mag >= rel * mag.max())
     if np.count_nonzero(use) < 8:

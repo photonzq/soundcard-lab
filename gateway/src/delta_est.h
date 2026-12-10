@@ -59,11 +59,12 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
                      int64_t guard, XcorrResult* out);
 
 // The fraction of a frame beyond the integer `lag` from the cross-spectrum S (bins 0 .. n/2 of an rfft of length n):
-// with the integer lag removed the phase is -2 pi k frac / n, which cannot wrap for |frac| <= 0.5; a least-squares
-// slope through the origin over the bins whose magnitude is at least `rel` of the largest, weighted by the magnitude.
+// With the integer lag and any polarity inversion removed, the phase is -2 pi k frac / n, which cannot wrap
+// for |frac| <= 0.5. Fit a least-squares slope through the origin over the bins whose magnitude is at least
+// `rel` of the largest, weighted by the magnitude.
 // False if fewer than 8 bins qualify or the slope lies beyond half a frame.
 bool delta_phase_slope_fraction(const std::vector<std::complex<double>>& S, int64_t lag, size_t n, double rel,
-                                double* frac);
+                                double* frac, bool inverted = false);
 
 // Delta from the burst: output frames start .. start + frames (the burst's middle half is used) against input frames
 // around where `coarse` puts them, searching coarse +- window. False if the frames are not (or no longer) in both

@@ -81,6 +81,15 @@ def main():
     check_at_least("quality", r["quality"], 0.8)
     check("peak not at the window's edge (1 = at the edge)", float(r["at_edge"]), 0.0, 0)
 
+    print("fractional delay with either loopback polarity")
+    true_lag = 120.35
+    x = np.pad(np.random.default_rng(91).standard_normal(6144) * np.hanning(6144), 1024)
+    y = delayed(x, true_lag, len(x))
+    for sign in (1, -1):
+        r = D.correlate(x, sign * y, 100, 140, guard=4)
+        check(f"lag for polarity {sign:+d} (frames)", r["lag"], true_lag, 0.005)
+        check(f"signed peak for polarity {sign:+d}", np.sign(r["peak"]), sign, 0.0)
+
     print("offset through fine_offset on stand-in rings")
     burst = rng.standard_normal(FS // 2)
     out = np.zeros(4 * FS)  # the real rings hold 10 s; this one holds 4 s, room for a 1 s window

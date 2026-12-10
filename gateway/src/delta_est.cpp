@@ -81,16 +81,18 @@ void delta_loop_estimate(double t_q, double t_x, double* loop_s, double* crossov
 }
 
 bool delta_phase_slope_fraction(const std::vector<std::complex<double>>& S, int64_t lag, size_t n, double rel,
-                                double* frac) {
+                                double* frac, bool inverted) {
     const size_t nb = S.size();
     if (nb == 0) return false;
     std::vector<std::complex<double>> R(nb);
     std::vector<double> mag(nb);
     double mmax = 0.0;
     for (size_t k = 0; k < nb; ++k) {
-        // exp(2 pi i k lag / n), the phase evaluated in the Python code's order
+        // Undo the integer delay and reverse the sign of an inverted cross-spectrum. Its pi offset
+        // would otherwise put the principal phase near +/-pi instead of near zero.
         const double ang = 2.0 * kPi * static_cast<double>(k) * static_cast<double>(lag) / static_cast<double>(n);
         R[k] = S[k] * std::complex<double>(std::cos(ang), std::sin(ang));
+        if (inverted) R[k] = -R[k];
         mag[k] = std::abs(R[k]);
         if (mag[k] > mmax) mmax = mag[k];
     }
@@ -107,8 +109,7 @@ bool delta_phase_slope_fraction(const std::vector<std::complex<double>>& S, int6
     }
     if (used < 8) return false;
     // After removing the integer delay, an unwrapped residual of d samples has phase -2 pi k d/n.
-    // The weighted fit through zero minimizes sum |R[k]| (phi[k] - slope*k)^2. It assumes the
-    // residual cross phase is centered on zero, as it is for a non-inverting loopback path.
+    // The weighted fit through zero minimizes sum |R[k]| (phi[k] - slope*k)^2.
     const double slope = num / den;  // radians per bin
     const double f = -slope * static_cast<double>(n) / (2 * kPi);
     if (!(std::fabs(f) <= 0.5)) return false;
@@ -158,16 +159,17 @@ bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int
     for (size_t i = 1; i < nl; ++i)
         if (std::fabs(vals[i]) > std::fabs(vals[j])) j = i;
     const int64_t best = lo + static_cast<int64_t>(j);
+    const double peak = vals[j];
+    const bool inverted = peak < 0;
     double frac = 0.0;
     if (j > 0 && j < nl - 1) {
-        const double sgn = vals[j] < 0 ? -1.0 : 1.0;
-        const double a = sgn * vals[j - 1], b = sgn * vals[j], c = sgn * vals[j + 1];
+        const double sgn = inverted ? -1.0 : 1.0;
+        const double a = sgn * vals[j - 1], b = sgn * peak, c = sgn * vals[j + 1];
         const double den = a - 2.0 * b + c;
         if (den < 0.0) frac = 0.5 * (a - c) / den;
     }
     double slope = 0.0;
-    if (delta_phase_slope_fraction(S, best, n, 0.1, &slope)) frac = slope;
-    const double peak = vals[j];
+    if (delta_phase_slope_fraction(S, best, n, 0.1, &slope, inverted)) frac = slope;
     double ey = 0.0, ex = 0.0;
     for (size_t m = 0; m < nx; ++m) {
         const int64_t jj = static_cast<int64_t>(m) + best;

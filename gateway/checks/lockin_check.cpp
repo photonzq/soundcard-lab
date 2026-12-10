@@ -291,6 +291,41 @@ static void check_phase_slope(yyjson_val* cases) {
     }
 }
 
+static void check_fractional_delay_polarity() {
+    constexpr size_t n = 8192;
+    constexpr double lag = 120.35, two_pi = 6.283185307179586;
+    std::vector<double> x(n, 0.0), work(n), half(n + 2), y(n);
+    const auto noise = lcg_array(91, 6144);
+    for (size_t m = 0; m < noise.size(); ++m) {
+        const double w = 0.5 - 0.5 * std::cos(two_pi * static_cast<double>(m) / static_cast<double>(noise.size() - 1));
+        x[1024 + m] = w * noise[m];
+    }
+    // Apply the known fractional delay to a zero-padded burst without using the estimator.
+    FftRealD* plan = fft_reald_create(n);
+    check_bool("fractional delay FFT plan", plan != nullptr, true);
+    if (!plan) return;
+    fft_reald_forward(plan, x.data(), half.data(), work.data());
+    for (size_t k = 0; k <= n / 2; ++k) {
+        const std::complex<double> sample(half[2 * k], half[2 * k + 1]);
+        const auto shifted = sample * std::polar(1.0, -two_pi * static_cast<double>(k) * lag / n);
+        half[2 * k] = shifted.real();
+        half[2 * k + 1] = shifted.imag();
+    }
+    fft_reald_inverse(plan, half.data(), y.data());
+    fft_reald_destroy(plan);
+    for (const bool inverted : {false, true}) {
+        if (inverted)
+            for (double& v : y) v = -v;
+        const std::string name = inverted ? "inverted fractional delay" : "non-inverted fractional delay";
+        XcorrResult r{};
+        const bool ok = delta_correlate(x.data(), x.size(), y.data(), y.size(), 100, 140, 4, &r);
+        check_bool(name + ": a result", ok, true);
+        if (!ok) continue;
+        check_num(name + " (frames)", r.lag, lag, 0.005);
+        check_bool(name + ": negative peak", r.peak < 0, inverted);
+    }
+}
+
 static BlockRecord block_of(yyjson_val* r) {
     BlockRecord b;
     b.first_index = static_cast<uint64_t>(yyjson_get_num(get(r, "first_index")));
@@ -849,6 +884,7 @@ int main() {
     if (dd != nullptr) {
         yyjson_val* r = yyjson_doc_get_root(dd);
         check_correlate(get(r, "correlate"));
+        check_fractional_delay_polarity();
         check_phase_slope(get(r, "phase_slope"));
         check_records(get(r, "records"), get(r, "loops"), get(r, "wrap"));
     }
