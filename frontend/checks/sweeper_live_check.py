@@ -37,6 +37,7 @@ from scm_client import layout as L  # noqa: E402
 from scm_client import meters as M  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 from scm_client.results import ResultsMapping  # noqa: E402
+from gateway_cmd import gateway_command  # noqa: E402
 
 FAILED = []
 F = 1000.0
@@ -235,7 +236,7 @@ def main():
             time.sleep(0.2)
         time.sleep(0.5)
         engine_part(eng)
-        gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(args.port)], stdout=glog,
+        gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
         asyncio.run(gateway_part(args.port))
     finally:

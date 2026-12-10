@@ -38,6 +38,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
+from gateway_cmd import gateway_command  # noqa: E402
 
 FAILED = []
 
@@ -281,7 +282,7 @@ def main():
                 other = f" (the directory names another engine, process {pid})" if pid else ""
                 raise RuntimeError(f"the engine did not start{other}; see {logdir / 'engine.txt'}")
             time.sleep(0.2)
-        gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(args.port)], stdout=glog,
+        gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
         asyncio.run(run(args))
     finally:

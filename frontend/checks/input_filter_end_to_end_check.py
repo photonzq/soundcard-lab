@@ -39,6 +39,7 @@ from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone, StreamMapping, _text  # noqa: E402
 from scm_client.results import ResultsMapping  # noqa: E402
 import page_render_check as prc  # noqa: E402
+from gateway_cmd import gateway_command  # noqa: E402
 
 FAILED = []
 
@@ -275,7 +276,7 @@ def main():
             if eng.poll() is not None or time.monotonic() - t0 > 10:
                 raise RuntimeError("the engine did not start (or another engine is running)")
             time.sleep(0.2)
-        gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(args.port)], stdout=glog,
+        gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
         if args.page:
             edge = subprocess.Popen([str(prc.EDGE), "--headless=new", "--disable-gpu", "--no-first-run",

@@ -24,6 +24,7 @@ from aiohttp import ClientSession
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from page_render_check import EDGE, FAILED, FRONTEND, SET, Cdp, L, Engine, EngineGone, check, engine_bin  # noqa: E402
+from gateway_cmd import gateway_command  # noqa: E402
 
 
 async def _drain(ws):
@@ -247,7 +248,7 @@ def main():
                 if eng.poll() is not None or time.monotonic() - t0 > 10:
                     raise RuntimeError("the engine did not start")
                 time.sleep(0.2)
-        gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(args.port)], stdout=glog,
+        gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
         edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
                                  "--no-default-browser-check", "--disable-extensions", "--mute-audio",

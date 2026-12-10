@@ -31,6 +31,7 @@ FRONTEND = CHECKS.parent
 sys.path.insert(0, str(FRONTEND))
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
+from gateway_cmd import gateway_command  # noqa: E402
 
 SET = PR.SET
 # What the page holds of the newest picture: its size, the settings' number against the page's own, the traces
@@ -197,7 +198,7 @@ def main():
                 if eng.poll() is not None or time.monotonic() - t0 > 10:
                     raise RuntimeError("the engine did not start")
                 time.sleep(0.2)
-        gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(args.port)], stdout=glog,
+        gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
         edge = subprocess.Popen([str(PR.EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
                                  "--no-default-browser-check", "--disable-extensions", "--mute-audio",

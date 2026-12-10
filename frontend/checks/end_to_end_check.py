@@ -31,6 +31,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
+from gateway_cmd import gateway_command  # noqa: E402
 
 HEADER = struct.Struct("<IIIIdd")
 SGRAM = struct.Struct("<IIdd")
@@ -363,8 +364,9 @@ def main():
                 other = f" (the directory names another engine, process {pid})" if pid else ""
                 raise RuntimeError(f"the engine did not start{other}; see {logdir / 'engine.txt'}")
             time.sleep(0.2)
-        cmd = [args.gateway_bin] if args.gateway_bin else [sys.executable, str(FRONTEND / "gateway.py")]
-        gw = subprocess.Popen(cmd + ["--port", str(args.port)], stdout=glog, stderr=subprocess.STDOUT)
+        if args.gateway_bin:  # as SCM_GATEWAY_BIN does for every live check (gateway_cmd.py)
+            os.environ["SCM_GATEWAY_BIN"] = args.gateway_bin
+        gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog, stderr=subprocess.STDOUT)
         asyncio.run(run(args))
     finally:
         if gw is not None:

@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from end_to_end_check import engine_bin  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
+from gateway_cmd import gateway_command  # noqa: E402
 
 HEADER = struct.Struct("<IIIIdd")
 PORT = 8773  # set from --port in main()
@@ -168,7 +169,7 @@ def main():
     gw = None
     try:
         time.sleep(1.5)
-        gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(PORT)],
+        gw = subprocess.Popen(gateway_command() + ["--port", str(PORT)],
                               stdout=open(logs / "gateway.txt", "w"), stderr=subprocess.STDOUT)
         asyncio.run(run())
     finally:
