@@ -8,7 +8,10 @@ its frequency with the tone on and off, and after a change of frequency. The ton
 --exclusive-input the input is opened in exclusive mode, which bypasses the processing that Windows may apply to a
 shared input (the output stays shared). At the end the engine is stopped with the SHUTDOWN command.
 
-    python frontend/checks/end_to_end_check.py [--silent | --quiet-output] [--exclusive-input] [--port 8766] [--dbfs -36]"""
+    python frontend/checks/end_to_end_check.py [--silent | --quiet-output] [--exclusive-input] [--port 8766] [--dbfs -36]
+                                               [--gateway-bin PATH]
+
+With --gateway-bin the compiled gateway (gateway/) runs in place of gateway.py, so that both are checked alike."""
 import argparse
 import asyncio
 import json
@@ -327,6 +330,8 @@ def main():
     ap.add_argument("--quiet-output", action="store_true",
                     help="open the output stream but play nothing: check the preview of the output, no tone")
     ap.add_argument("--exclusive-input", action="store_true", help="open the input in exclusive mode")
+    ap.add_argument("--gateway-bin", default="",
+                    help="run this compiled gateway (gateway/, framework_plan.md Section 36) instead of gateway.py")
     args = ap.parse_args()
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-e2e-"))
@@ -353,8 +358,8 @@ def main():
                 other = f" (the directory names another engine, process {pid})" if pid else ""
                 raise RuntimeError(f"the engine did not start{other}; see {logdir / 'engine.txt'}")
             time.sleep(0.2)
-        gw = subprocess.Popen([sys.executable, str(FRONTEND / "gateway.py"), "--port", str(args.port)], stdout=glog,
-                              stderr=subprocess.STDOUT)
+        cmd = [args.gateway_bin] if args.gateway_bin else [sys.executable, str(FRONTEND / "gateway.py")]
+        gw = subprocess.Popen(cmd + ["--port", str(args.port)], stdout=glog, stderr=subprocess.STDOUT)
         asyncio.run(run(args))
     finally:
         if gw is not None:
