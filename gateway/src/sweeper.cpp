@@ -1,23 +1,1292 @@
-// Stub of the part "sweep" (modules.h): its fields of the default state, nothing else, until it is ported.
+// The sweeper service (sweeper.h, modules.h): a port of SweepService in frontend/scm_client/sweeper.py
+// (notes/framework/interfaces.md, Section 26.3).
+#include "sweeper.h"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <complex>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
 #include "defaults.h"
 #include "gw.h"
 #include "modules.h"
+#include "processing.h"
+#include "server.h"
 
-void sweep_init() {}
+namespace {
 
-bool sweep_handle(const char* kind, const Msg* m) {
-    (void)kind; (void)m;
+constexpr double kPi = 3.1415926535897932384626433832795;
+constexpr int64_t kSourceKindMultitone = 9;  // layout.py, SOURCE_KINDS["multitone"]
+const double kNaN = std::numeric_limits<double>::quiet_NaN();
+
+struct SweepPlan {
+    int64_t run = 0;
+    std::vector<double> levels;
+    std::vector<double> freqs;
+    std::string order;
+    int stimulus = STIM_TONE;
+    std::string stimulus_name;
+    uint32_t outputs = 0;
+    int response = 0;
+    int reference = -1;  // -1 for None
+    std::string input;   // "raw" or "filtered"
+    double settle_s = 0.3;
+    double dwell_s = 0.5;
+    std::string window;  // "periods" or "hann"
+    int window_code = 0;
+    int harmonics = kSweepMaxHarmonics;
+    SweepStops stops = {kNaN, kNaN, kNaN, kNaN, kNaN};
+    std::string stops_json = "{}";
+    double thdn_target_pct = 1.0;
+    double f_lo = 20.0;
+    double f_hi = 20000.0;
+    std::vector<SweepStep> steps;
+    double sample_rate = 48000.0;
+    int spectrum_harmonics = 9;
+    std::string requested_json = "{}";
+};
+
+struct SweepLive {
+    SweepPlan plan;
+    std::vector<SweepPoint> points;
+    std::string phase;
+    std::string message;
+};
+
+struct SavedStimulus {
+    bool is_tone0 = true;
+    SweepSavedTone tone = {};
+    SweepSavedSource source = {};
+};
+
+// Service state (all protected by G->mu).
+bool g_running = false;
+std::string g_cancel_reason;
+int64_t g_run = 0;
+std::string g_slot;  // "" (null), "tone0", or "source7"
+std::string g_phase = "idle";
+int64_t g_done = 0;
+int64_t g_total = 0;
+std::string g_status_json;
+std::string g_result_json;
+bool g_has_live = false;
+SweepLive g_live;
+
+std::mutex g_idle_mu;
+std::condition_variable g_idle_cv;
+
+// Hooks.
+const char* (*g_fra_phase)() = nullptr;
+void (*g_source_stopped)(int k) = nullptr;
+SweepFilterResponse g_filter_resp = nullptr;
+SweepCalibrationHooks g_cal = {};
+SweepGeneratorHooks g_gen = {};
+double (*g_clock_now)() = nullptr;
+void (*g_clock_sleep)(double seconds) = nullptr;
+void (*g_send_hook)(int target, int page, const std::string& text) = nullptr;
+const SweepTestEnv* g_test_env = nullptr;
+
+// ---- helpers -------------------------------------------------------------------------------------------------------
+
+double db20(double x) { return std::isfinite(x) && x > 0.0 ? 20.0 * std::log10(x) : kNaN; }
+
+double now_seconds() { return g_clock_now ? g_clock_now() : mono_seconds(); }
+
+void sleep_seconds(double s) {
+    if (g_clock_sleep) {
+        gw_unlock();
+        g_clock_sleep(s);
+        gw_lock();
+    } else {
+        gw_sleep(s);
+    }
+}
+
+void emit_view(const std::string& text) {
+    if (g_send_hook) g_send_hook(1, 0, text);
+    if (view_wanted(V_SWEEP)) send_view(V_SWEEP, text, false);
+}
+
+void emit_page(int page, const std::string& text) {
+    if (g_send_hook) g_send_hook(2, page, text);
+    if (page > 0) send_page(page, text, false);
+}
+
+std::string upper_ascii(const std::string& s) {
+    std::string out = s;
+    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return out;
+}
+
+std::string quote_repr(const std::string& s) { return "'" + s + "'"; }
+
+bool engine_present() { return g_test_env ? g_test_env->engine_present : (G->engine != nullptr); }
+
+bool stream_present() { return g_test_env ? g_test_env->stream_present : (G->stream != nullptr); }
+
+double stream_rate() {
+    if (g_test_env) return g_test_env->stream_rate;
+    return G->stream ? static_cast<double>(G->stream->rate) : 0.0;
+}
+
+uint32_t stream_channels() {
+    if (g_test_env) return g_test_env->stream_channels;
+    return G->stream ? G->stream->channels : 0u;
+}
+
+std::string stream_name() {
+    if (g_test_env) return g_test_env->stream_name;
+    return G->stream ? G->stream->name : std::string();
+}
+
+bool harmonics_slot_available() {
+    if (g_test_env) return g_test_env->has_harmonics_slot;
+    return G->results != nullptr && results_slot(G->results, "harmonics") != nullptr;
+}
+
+bool output_slot_rate(double* out_rate) {
+    if (g_test_env) {
+        if (!g_test_env->has_output_rate) return false;
+        *out_rate = g_test_env->output_rate;
+        return true;
+    }
+    if (!G->have_state) return false;
+    const int idx = gw_output_slot();
+    if (idx < 0) return false;
+    const StreamStatus* ss = gw_slot(idx);
+    if (ss == nullptr) return false;
+    *out_rate = static_cast<double>(ss->sample_rate);
+    return true;
+}
+
+// Parse a JSON value as Python's float(v): accepts number, bool, or numeric string.
+bool py_float(yyjson_val* v, double* out) {
+    if (v == nullptr || yyjson_is_null(v)) return false;
+    if (yyjson_is_num(v)) {
+        *out = yyjson_get_num(v);
+        return true;
+    }
+    if (yyjson_is_bool(v)) {
+        *out = yyjson_get_bool(v) ? 1.0 : 0.0;
+        return true;
+    }
+    if (yyjson_is_str(v)) {
+        const char* s = yyjson_get_str(v);
+        char* end = nullptr;
+        const double x = std::strtod(s, &end);
+        if (end == s) return false;
+        while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') ++end;
+        if (*end != '\0') return false;
+        *out = x;
+        return true;
+    }
     return false;
 }
 
+// Parse a JSON value as Python's int(v): accepts integer, finite float (truncated toward 0), bool, or integer string.
+bool py_int(yyjson_val* v, int64_t* out) {
+    if (v == nullptr || yyjson_is_null(v)) return false;
+    if (yyjson_is_sint(v)) {
+        *out = yyjson_get_sint(v);
+        return true;
+    }
+    if (yyjson_is_uint(v)) {
+        *out = static_cast<int64_t>(yyjson_get_uint(v));
+        return true;
+    }
+    if (yyjson_is_real(v)) {
+        const double x = yyjson_get_real(v);
+        if (!std::isfinite(x)) return false;
+        *out = static_cast<int64_t>(x);
+        return true;
+    }
+    if (yyjson_is_bool(v)) {
+        *out = yyjson_get_bool(v) ? 1 : 0;
+        return true;
+    }
+    if (yyjson_is_str(v)) {
+        const char* s = yyjson_get_str(v);
+        char* end = nullptr;
+        const long long x = std::strtoll(s, &end, 10);
+        if (end == s) return false;
+        while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') ++end;
+        if (*end != '\0') return false;
+        *out = static_cast<int64_t>(x);
+        return true;
+    }
+    return false;
+}
+
+bool parse_opt_num(yyjson_val* obj, const char* key, bool* has_val, double* out, std::string* err) {
+    *has_val = false;
+    *out = kNaN;
+    if (obj == nullptr || !yyjson_is_obj(obj)) return true;
+    yyjson_val* v = yyjson_obj_get(obj, key);
+    if (v == nullptr || yyjson_is_null(v)) return true;
+    *has_val = true;
+    if (!py_float(v, out)) {
+        *err = std::string("could not convert ") + key + " to float";
+        return false;
+    }
+    return true;
+}
+
+bool parse_limit(yyjson_val* stops, const char* key, double* out, std::string* err) {
+    *out = kNaN;
+    if (stops == nullptr || !yyjson_is_obj(stops)) return true;
+    yyjson_val* v = yyjson_obj_get(stops, key);
+    if (v == nullptr || yyjson_is_null(v)) return true;
+    double x = kNaN;
+    if (!py_float(v, &x) || !std::isfinite(x)) {
+        *err = std::string("stop rule ") + key + " is not a number";
+        return false;
+    }
+    *out = x;
+    return true;
+}
+
+bool parse_plan(const Msg* m, SweepPlan* plan, std::string* err) {
+    const double fs = stream_rate();
+    const uint32_t nch = stream_channels();
+
+    yyjson_val* lv = mget(m, "levels");
+    yyjson_val* fq = mget(m, "freqs");
+    if (lv != nullptr && !yyjson_is_null(lv) && !yyjson_is_obj(lv)) {
+        *err = "levels must be an object";
+        return false;
+    }
+    if (fq != nullptr && !yyjson_is_null(fq) && !yyjson_is_obj(fq)) {
+        *err = "freqs must be an object";
+        return false;
+    }
+
+    bool h0 = false, h1 = false, h2 = false;
+    double l_start = kNaN, l_stop = kNaN, l_step = kNaN;
+    if (!parse_opt_num(lv, "start_dbfs", &h0, &l_start, err) ||
+        !parse_opt_num(lv, "stop_dbfs", &h1, &l_stop, err) ||
+        !parse_opt_num(lv, "step_db", &h2, &l_step, err)) {
+        return false;
+    }
+    if (!sweep_level_list(l_start, l_stop, l_step, &plan->levels, err)) return false;
+
+    bool fh0 = false, fh1 = false, fh2 = false;
+    double f_start = kNaN, f_stop = kNaN, f_ppd = kNaN;
+    if (!parse_opt_num(fq, "start_hz", &fh0, &f_start, err) ||
+        !parse_opt_num(fq, "stop_hz", &fh1, &f_stop, err) ||
+        !parse_opt_num(fq, "per_decade", &fh2, &f_ppd, err)) {
+        return false;
+    }
+    if (!sweep_freq_list(f_start, fh1, f_stop, f_ppd, &plan->freqs, err)) return false;
+
+    std::string stim_s = "tone";
+    if (yyjson_val* sv = mget(m, "stimulus")) {
+        if (!yyjson_is_str(sv)) {
+            *err = "unknown stimulus";
+            return false;
+        }
+        stim_s = yyjson_get_str(sv);
+    }
+    const int stim_code = sweep_stimulus_code(stim_s);
+    if (stim_code < 0) {
+        *err = "unknown stimulus " + quote_repr(stim_s);
+        return false;
+    }
+    plan->stimulus = stim_code;
+    plan->stimulus_name = stim_s;
+
+    std::string order_s = "levels_inner";
+    if (yyjson_val* ov = mget(m, "order")) {
+        if (!yyjson_is_str(ov)) {
+            *err = "unknown order";
+            return false;
+        }
+        order_s = yyjson_get_str(ov);
+    }
+    if (order_s != "levels_inner" && order_s != "freqs_inner") {
+        *err = "unknown order " + quote_repr(order_s);
+        return false;
+    }
+    plan->order = sweep_effective_order(plan->levels.size(), plan->freqs.size(), order_s);
+    if (!sweep_step_list(plan->levels, plan->freqs, plan->order, &plan->steps, err)) return false;
+
+    int64_t out_i = 0;
+    if (yyjson_val* ov = mget(m, "outputs")) {
+        if (!yyjson_is_null(ov) && !py_int(ov, &out_i)) {
+            *err = "invalid outputs";
+            return false;
+        }
+    }
+    plan->outputs = static_cast<uint32_t>(static_cast<uint64_t>(out_i) & 0xFFFFFFFFull);
+    if (plan->outputs == 0) {
+        *err = "no output chosen";
+        return false;
+    }
+
+    int64_t resp_i = 0;
+    if (yyjson_val* rv = mget(m, "response")) {
+        if (!py_int(rv, &resp_i)) {
+            *err = "invalid response input";
+            return false;
+        }
+    }
+    int64_t ref_i = -1;
+    if (yyjson_val* rfv = mget(m, "reference")) {
+        if (!yyjson_is_null(rfv)) {
+            if (!py_int(rfv, &ref_i)) {
+                *err = "invalid reference input";
+                return false;
+            }
+            if (ref_i < 0) ref_i = -1;
+        }
+    }
+    if (resp_i < 0 || static_cast<uint64_t>(resp_i) >= nch) {
+        *err = "the response input " + std::to_string(resp_i + 1) + " does not exist";
+        return false;
+    }
+    if (ref_i >= 0 && static_cast<uint64_t>(ref_i) >= nch) {
+        *err = "the reference input " + std::to_string(ref_i + 1) + " does not exist";
+        return false;
+    }
+    if (ref_i >= 0 && ref_i == resp_i) {
+        *err = "the reference input must differ from the response input";
+        return false;
+    }
+    plan->response = static_cast<int>(resp_i);
+    plan->reference = static_cast<int>(ref_i);
+
+    std::string inp_s = "raw";
+    if (yyjson_val* iv = mget(m, "input")) {
+        if (!yyjson_is_str(iv)) {
+            *err = "unknown input";
+            return false;
+        }
+        inp_s = yyjson_get_str(iv);
+    }
+    if (inp_s != "raw" && inp_s != "filtered") {
+        *err = "unknown input " + quote_repr(inp_s);
+        return false;
+    }
+    plan->input = inp_s;
+
+    double settle_ms = 300.0;
+    if (yyjson_val* sv = mget(m, "settle_ms")) {
+        if (!py_float(sv, &settle_ms)) {
+            *err = "invalid settling time";
+            return false;
+        }
+    }
+    double dwell_ms = 500.0;
+    if (yyjson_val* dv = mget(m, "dwell_ms")) {
+        if (!py_float(dv, &dwell_ms)) {
+            *err = "invalid dwell time";
+            return false;
+        }
+    }
+    plan->settle_s = settle_ms / 1000.0;
+    plan->dwell_s = dwell_ms / 1000.0;
+    if (!(kSweepSettleMin <= plan->settle_s && plan->settle_s <= kSweepSettleMax)) {
+        *err = "the settling time must be 10 ms to 10 s";
+        return false;
+    }
+    if (!(kSweepDwellMin <= plan->dwell_s && plan->dwell_s <= kSweepDwellMax)) {
+        *err = "the dwell must be 20 ms to 5 s";
+        return false;
+    }
+
+    std::string win_s = "periods";
+    if (yyjson_val* wv = mget(m, "window")) {
+        if (!yyjson_is_str(wv)) {
+            *err = "unknown window";
+            return false;
+        }
+        win_s = yyjson_get_str(wv);
+    }
+    if (win_s == "periods") plan->window_code = 0;
+    else if (win_s == "hann") plan->window_code = 1;
+    else {
+        *err = "unknown window " + quote_repr(win_s);
+        return false;
+    }
+    plan->window = win_s;
+
+    int64_t k_i = kSweepMaxHarmonics;
+    if (yyjson_val* hv = mget(m, "harmonics")) {
+        if (!yyjson_is_null(hv)) {
+            if (!py_int(hv, &k_i)) {
+                *err = "invalid harmonics";
+                return false;
+            }
+            if (k_i == 0) k_i = kSweepMaxHarmonics;  // Python: int(m.get("harmonics") or MAX_HARMONICS)
+        }
+    }
+    if (!(2 <= k_i && k_i <= kSweepMaxHarmonics)) {
+        *err = "the harmonics counted must be 2 to 10";
+        return false;
+    }
+    plan->harmonics = static_cast<int>(k_i);
+
+    yyjson_val* stops_v = mget(m, "stops");
+    if (stops_v != nullptr && !yyjson_is_null(stops_v) && !yyjson_is_obj(stops_v)) {
+        *err = "stops must be an object";
+        return false;
+    }
+    if (!parse_limit(stops_v, "thdn_db", &plan->stops.thdn_db, err) ||
+        !parse_limit(stops_v, "compression_db", &plan->stops.compression_db, err) ||
+        !parse_limit(stops_v, "max_vrms", &plan->stops.max_vrms, err) ||
+        !parse_limit(stops_v, "max_w", &plan->stops.max_w, err) ||
+        !parse_limit(stops_v, "load_ohm", &plan->stops.load_ohm, err)) {
+        return false;
+    }
+    if (!std::isnan(plan->stops.compression_db) && !(plan->stops.compression_db > 0.0)) {
+        *err = "the compression limit must be above 0 dB";
+        return false;
+    }
+    {
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = (stops_v && yyjson_is_obj(stops_v)) ? jcopy_imm(d, stops_v) : yyjson_mut_obj(d);
+        plan->stops_json = json_text(d, o);
+        yyjson_mut_doc_free(d);
+    }
+
+    plan->thdn_target_pct = 1.0;
+    if (mhas(m, "thdn_target_pct")) {
+        yyjson_val* tv = mget(m, "thdn_target_pct");
+        if (tv == nullptr || yyjson_is_null(tv)) {
+            plan->thdn_target_pct = kNaN;
+        } else {
+            double t = kNaN;
+            if (!py_float(tv, &t) || !(std::isfinite(t) && t > 0.0)) {
+                *err = "the THD+N target must be above 0 %";
+                return false;
+            }
+            plan->thdn_target_pct = t;
+        }
+    }
+
+    yyjson_mut_val* mc = store_obj(&G->store, "measure");
+    plan->f_lo = jnum(mc, "f_lo", 20.0);
+    plan->f_hi = std::min(jnum(mc, "f_hi", 20000.0), fs / 2.0);
+    plan->spectrum_harmonics = static_cast<int>(jint(mc, "harmonics", 9));
+    plan->sample_rate = fs;
+
+    const double top = plan->stimulus == STIM_TONE ? plan->f_hi : 0.49 * fs;
+    for (double f : plan->freqs) {
+        double tones[2] = {f, f};
+        int nt = 1;
+        if (plan->stimulus != STIM_TONE) {
+            double amp[2];
+            sweep_twin_tones(plan->stimulus, f, 0.0, fs, tones, amp);
+            nt = 2;
+        }
+        bool ok_band = true;
+        double min_t = tones[0];
+        for (int ti = 0; ti < nt; ++ti) {
+            if (!(plan->f_lo < tones[ti] && tones[ti] < top)) ok_band = false;
+            if (tones[ti] < min_t) min_t = tones[ti];
+        }
+        if (!ok_band) {
+            const std::string what =
+                plan->stimulus == STIM_TONE
+                    ? "The frequency"
+                    : ("The " + upper_ascii(plan->stimulus_name) + " pair at " + sweep_fmt_g(f) + " Hz");
+            *err = what + " must lie from " + sweep_fmt_g(plan->f_lo) + " to " + sweep_fmt_g(top) + " Hz";
+            return false;
+        }
+        if (plan->dwell_s * min_t < 4.0) {
+            *err = "the dwell must hold at least 4 periods of " + sweep_fmt_g(min_t) + " Hz";
+            return false;
+        }
+    }
+
+    // Snapshot the 14 requested fields so sweep_result.settings matches Python's dict(plan["requested"]).
+    {
+        static const char* const kReqKeys[] = {
+            "levels", "freqs", "order", "stimulus", "outputs", "response", "reference",
+            "input", "settle_ms", "dwell_ms", "window", "harmonics", "stops", "thdn_target_pct",
+        };
+        yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+        yyjson_mut_val* o = yyjson_mut_obj(d);
+        for (const char* k : kReqKeys) {
+            yyjson_val* v = mget(m, k);
+            if (v != nullptr) jset_val(d, o, k, jcopy_imm(d, v));
+            else jset_null(d, o, k);
+        }
+        plan->requested_json = json_text(d, o);
+        yyjson_mut_doc_free(d);
+    }
+    return true;
+}
+
+std::string build_reply_json(const std::string& action, bool ok, const std::string& message, bool has_run,
+                             int64_t run, int64_t total, const std::string& warning) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "sweep_reply");
+    jset_str(d, o, "action", action);
+    jset_bool(d, o, "ok", ok);
+    jset_str(d, o, "message", message);
+    if (has_run) {
+        jset_int(d, o, "run", run);
+        jset_int(d, o, "total", total);
+    } else {
+        jset_null(d, o, "run");
+        jset_null(d, o, "total");
+    }
+    jset_str(d, o, "warning", warning);
+    std::string out = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    return out;
+}
+
+std::string build_result_json(const SweepLive& live) {
+    const SweepPlan& plan = live.plan;
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+
+    yyjson_mut_val* settings = yyjson_mut_obj(d);
+    yyjson_doc* rdoc = yyjson_read(plan.requested_json.data(), plan.requested_json.size(), 0);
+    if (rdoc != nullptr && yyjson_is_obj(yyjson_doc_get_root(rdoc))) {
+        settings = jcopy_imm(d, yyjson_doc_get_root(rdoc));
+    }
+    if (rdoc != nullptr) yyjson_doc_free(rdoc);
+
+    jset_str(d, settings, "order", plan.order);
+    yyjson_mut_val* jlvs = yyjson_mut_arr(d);
+    for (double v : plan.levels) yyjson_mut_arr_append(jlvs, yyjson_mut_real(d, v));
+    jset_val(d, settings, "levels_dbfs", jlvs);
+    yyjson_mut_val* jfqs = yyjson_mut_arr(d);
+    for (double v : plan.freqs) yyjson_mut_arr_append(jfqs, yyjson_mut_real(d, v));
+    jset_val(d, settings, "freqs_hz", jfqs);
+    yyjson_mut_val* jband = yyjson_mut_arr(d);
+    yyjson_mut_arr_append(jband, yyjson_mut_real(d, plan.f_lo));
+    yyjson_mut_arr_append(jband, yyjson_mut_real(d, plan.f_hi));
+    jset_val(d, settings, "band_hz", jband);
+    jset_num(d, settings, "settle_ms", 1000.0 * plan.settle_s);
+    jset_num(d, settings, "dwell_ms", 1000.0 * plan.dwell_s);
+    jset_str(d, settings, "window", plan.window);
+    jset_int(d, settings, "harmonics", plan.harmonics);
+    jset_str(d, settings, "input", plan.input);
+    jset_str(d, settings, "stimulus", plan.stimulus_name);
+    jset_int(d, settings, "outputs", static_cast<int64_t>(plan.outputs));
+    jset_int(d, settings, "response", plan.response);
+    if (plan.reference >= 0) jset_int(d, settings, "reference", plan.reference);
+    else jset_null(d, settings, "reference");
+
+    yyjson_doc* sdoc = yyjson_read(plan.stops_json.data(), plan.stops_json.size(), 0);
+    if (sdoc != nullptr && yyjson_is_obj(yyjson_doc_get_root(sdoc))) {
+        jset_val(d, settings, "stops", jcopy_imm(d, yyjson_doc_get_root(sdoc)));
+    } else {
+        jset_val(d, settings, "stops", yyjson_mut_obj(d));
+    }
+    if (sdoc != nullptr) yyjson_doc_free(sdoc);
+    jset_num_or_null(d, settings, "thdn_target_pct", plan.thdn_target_pct);
+
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "sweep_result");
+    jset_int(d, o, "run", plan.run);
+    jset_val(d, o, "settings", settings);
+    jset_num(d, o, "sample_rate", plan.sample_rate);
+    jset_str(d, o, "phase", live.phase);
+    jset_str(d, o, "message", live.message);
+    jset_int(d, o, "total", static_cast<int64_t>(plan.steps.size()));
+
+    yyjson_mut_val* jpts = yyjson_mut_arr(d);
+    for (const SweepPoint& p : live.points) yyjson_mut_arr_append(jpts, sweep_point_json(d, p));
+    jset_val(d, o, "points", jpts);
+
+    const std::vector<SweepReadings> rds =
+        sweep_all_readings(live.points, plan.order, plan.levels, plan.freqs, plan.thdn_target_pct);
+    yyjson_mut_val* jrds = yyjson_mut_arr(d);
+    for (const SweepReadings& r : rds) yyjson_mut_arr_append(jrds, sweep_readings_json(d, r));
+    jset_val(d, o, "readings", jrds);
+
+    std::string out = json_text(d, o);
+    yyjson_mut_doc_free(d);
+    return out;
+}
+
+void say(const std::string& phase, const std::string& message, const SweepPoint* point) {
+    g_phase = phase;
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_str(d, o, "type", "sweep_status");
+    jset_int(d, o, "run", g_run);
+    jset_str(d, o, "phase", phase);
+    jset_int(d, o, "done", g_done);
+    jset_int(d, o, "total", g_total);
+    jset_str(d, o, "message", message);
+    g_status_json = json_text(d, o);
+    if (point != nullptr) {
+        jset_val(d, o, "point", sweep_point_json(d, *point));
+        std::string full = json_text(d, o);
+        yyjson_mut_doc_free(d);
+        emit_view(full);
+    } else {
+        yyjson_mut_doc_free(d);
+        emit_view(g_status_json);
+    }
+}
+
+// ---- stimulus save / set / restore ---------------------------------------------------------------------------------
+
+SavedStimulus save_stimulus(bool is_tone0) {
+    SavedStimulus s;
+    s.is_tone0 = is_tone0;
+    if (is_tone0) {
+        if (g_gen.save_tone0) {
+            g_gen.save_tone0(&s.tone);
+        } else {
+            yyjson_mut_val* t = jget(G->store.root, "tone");
+            s.tone.on = t ? jbool(t, "on", false) : false;
+            s.tone.freq_hz = t ? jnum(t, "freq_hz", 1000.0) : 1000.0;
+            s.tone.dbfs = t ? jnum(t, "dbfs", -20.0) : -20.0;
+            s.tone.channels = t ? jint(t, "channels", 0) : 0;
+            s.tone.phase_deg = t ? jnum(t, "phase_deg", 0.0) : 0.0;
+        }
+    } else {
+        if (g_gen.save_source) {
+            g_gen.save_source(kSweepTwinSource, &s.source);
+        } else {
+            s.source.on = false;
+            s.source.burst_period = 0.0;
+            s.source.burst_on = 0.0;
+        }
+    }
+    return s;
+}
+
+void set_slot_message(bool is_tone0, const char* msg) {
+    if (is_tone0) {
+        if (g_gen.set_tone0_message) {
+            g_gen.set_tone0_message(msg);
+        } else if (yyjson_mut_val* t = jget(G->store.root, "tone")) {
+            jset_str(G->store.doc, t, "message", msg);
+        }
+    } else {
+        if (g_gen.set_source_message) g_gen.set_source_message(kSweepTwinSource, msg);
+    }
+}
+
+CmdResult set_stimulus(const SweepPlan& plan, double level_dbfs, double f_hz) {
+    if (plan.stimulus == STIM_TONE) {
+        return gw_cmd(CMD_TONE_SET, 0, {f_hz, std::pow(10.0, level_dbfs / 20.0), 0.0},
+                      {static_cast<int64_t>(plan.outputs)});
+    }
+    double tf[2], ta[2];
+    sweep_twin_tones(plan.stimulus, f_hz, level_dbfs, plan.sample_rate, tf, ta);
+    char text[128];
+    std::snprintf(text, sizeof(text), "%.10g %.8g %.10g %.8g", tf[0], ta[0], tf[1], ta[1]);
+    const int64_t code = kSourceKindMultitone + 256 * kSweepTwinPhases;
+    return gw_cmd(CMD_SOURCE_SET, static_cast<uint32_t>(kSweepTwinSource),
+                  {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+                  {code, static_cast<int64_t>(plan.outputs), sweep_twin_period(plan.sample_rate), 2}, text);
+}
+
+CmdResult restore_stimulus(const SavedStimulus& saved) {
+    if (saved.is_tone0) {
+        if (saved.tone.on) {
+            const double ph_rad = (std::isfinite(saved.tone.phase_deg) ? saved.tone.phase_deg : 0.0) * (kPi / 180.0);
+            return gw_cmd(CMD_TONE_SET, 0,
+                          {saved.tone.freq_hz, std::pow(10.0, saved.tone.dbfs / 20.0), ph_rad},
+                          {saved.tone.channels});
+        }
+        return gw_cmd(CMD_TONE_OFF, 0);
+    }
+    if (g_gen.restore_source) g_gen.restore_source(kSweepTwinSource, true);
+    if (saved.source.on) {
+        CmdResult r = gw_cmd_v(CMD_SOURCE_SET, static_cast<uint32_t>(kSweepTwinSource), saved.source.cmd_args,
+                               saved.source.cmd_iargs, saved.source.cmd_text.c_str(), 2.0);
+        if (cmd_ok(&r) && saved.source.burst_period > 0.0) {
+            gw_cmd(CMD_SOURCE_BURST, static_cast<uint32_t>(kSweepTwinSource),
+                   {saved.source.burst_period, saved.source.burst_on});
+        }
+        return r;
+    }
+    CmdResult r = gw_cmd(CMD_SOURCE_OFF, static_cast<uint32_t>(kSweepTwinSource));
+    if (cmd_ok(&r) && g_source_stopped) g_source_stopped(kSweepTwinSource);
+    return r;
+}
+
+// ---- measurement of one step ---------------------------------------------------------------------------------------
+
+std::complex<double> correction_at(const SweepPlan& plan, int ch, double f_hz) {
+    if (plan.input == "filtered") {
+        double re = 1.0, im = 0.0;
+        if (g_filter_resp && g_filter_resp(ch, f_hz, &re, &im)) {
+            const std::complex<double> h(re, im);
+            return std::abs(h) > 1e-12 ? (1.0 / h) : std::complex<double>(1.0, 0.0);
+        }
+        return {1.0, 0.0};
+    }
+    double re = 1.0, im = 0.0;
+    if (g_cal.eq_response && g_cal.eq_response(ch, f_hz, &re, &im)) return {re, im};
+    return {1.0, 0.0};
+}
+
+void corrected_harmonics(const SweepPlan& plan, int ch, const SweepHarmRow& row, double f_hz, double amps[10],
+                         double* phase_rad) {
+    std::complex<double> h0(1.0, 0.0);
+    for (int k = 1; k <= kSweepMaxHarmonics; ++k) {
+        const double fk = std::min(static_cast<double>(k) * f_hz, 0.4999 * plan.sample_rate);
+        const std::complex<double> hk = correction_at(plan, ch, fk);
+        if (k == 1) h0 = hk;
+        amps[k - 1] = row.amps[k - 1] * std::abs(hk);
+    }
+    *phase_rad = row.phases[0] + std::arg(h0);
+}
+
+bool demodulate(const SweepPlan& plan, double f_hz, uint64_t first, uint64_t n, int k, int ref_tone, int window_code,
+                std::vector<SweepHarmRow>* rows, std::string* why) {
+    rows->clear();
+    uint32_t mask = 1u << plan.response;
+    if (plan.reference >= 0) mask |= 1u << plan.reference;
+    const int64_t i2 = sweep_harmonics_iarg(mask, window_code, plan.input == "filtered");
+
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        CmdResult r = gw_cmd(CMD_HARMONICS_MEASURE, 0, {f_hz, static_cast<double>(k)},
+                             {static_cast<int64_t>(first), static_cast<int64_t>(n), i2, static_cast<int64_t>(ref_tone)});
+        if (!cmd_ok(&r)) {
+            *why = gw_said(r);
+            return false;
+        }
+        Result res = {};
+        bool have = false;
+        if (g_test_env) {
+            have = g_test_env->read_harmonics && g_test_env->read_harmonics(0, &res);
+        } else if (G->results != nullptr && results_slot(G->results, "harmonics") != nullptr) {
+            have = results_read_slot(G->results, "harmonics", 0, &res);
+        }
+        const uint64_t req = static_cast<uint64_t>(r.results[0]);
+        if (have && sweep_harmonics_rows(&res, req, rows)) {
+            const bool brk = (res.h.flags & RESF_BREAK) != 0;
+            for (SweepHarmRow& row : *rows) row.brk = brk;
+            return true;
+        }
+    }
+    *why = "the harmonics slot held another request's result";
+    return false;
+}
+
+bool read_ring_range(StreamMap* raw, StreamMap* flt, bool want_filtered, uint64_t first, uint64_t end,
+                     std::vector<float>* out) {
+    if (g_test_env) {
+        return g_test_env->copy_range && g_test_env->copy_range(want_filtered, first, end, out);
+    }
+    StreamMap* s = want_filtered ? flt : raw;
+    return s != nullptr && stream_copy_range(s, first, end, out);
+}
+
+uint64_t ring_write_count(StreamMap* raw, StreamMap* flt, bool want_filtered) {
+    if (g_test_env) return g_test_env->write_count ? g_test_env->write_count(want_filtered) : 0;
+    StreamMap* s = want_filtered ? flt : raw;
+    return s != nullptr ? s->v.ring.counts->write_count.load(std::memory_order_acquire) : 0;
+}
+
+bool measure_step(const SweepPlan& plan, SweepPoint* rec, StreamMap* raw, StreamMap* flt, uint64_t first, uint64_t end,
+                  std::string* why) {
+    const double fs = plan.sample_rate;
+    const int ch = plan.response;
+    const int ref = plan.reference;
+    const bool filtered = plan.input == "filtered";
+    const uint64_t n = end - first;
+    const double f = rec->freq_hz;
+    const int k = plan.harmonics;
+
+    if (plan.stimulus == STIM_TONE) {
+        std::vector<SweepHarmRow> rows;
+        std::string dwhy;
+        if (!demodulate(plan, f, first, n, k, 0, plan.window_code, &rows, &dwhy) ||
+            static_cast<size_t>(ch) >= rows.size() || (ref >= 0 && static_cast<size_t>(ref) >= rows.size())) {
+            if (dwhy.empty()) dwhy = "missing channel in harmonics result";
+            *why = "the harmonics at " + sweep_fmt_g(rec->level_dbfs) + " dBFS, " + sweep_fmt_g(f) + " Hz: " + dwhy;
+            return false;
+        }
+        double amps[10], phase = kNaN;
+        corrected_harmonics(plan, ch, rows[ch], f, amps, &phase);
+        sweep_fill_harmonics(rec, amps, phase, k, fs, f);
+        rec->frames = rows[ch].frames;
+        rec->brk = rows[ch].brk;
+        if (ref >= 0) {
+            double ramps[10], rphase = kNaN;
+            corrected_harmonics(plan, ref, rows[ref], f, ramps, &rphase);
+            rec->ref_dbfs = db20(ramps[0]);
+        }
+    } else {
+        double tf[2], ta[2];
+        sweep_twin_tones(plan.stimulus, f, rec->level_dbfs, fs, tf, ta);
+        rec->has_tones = true;
+        rec->tones_hz[0] = tf[0];
+        rec->tones_hz[1] = tf[1];
+        double got_sum = 0.0, got_ref_sum = 0.0;
+        for (int ti = 0; ti < 2; ++ti) {
+            std::vector<SweepHarmRow> rows;
+            std::string dwhy;
+            if (!demodulate(plan, tf[ti], first, n, 1, -1, 1 /* hann */, &rows, &dwhy) ||
+                static_cast<size_t>(ch) >= rows.size() || (ref >= 0 && static_cast<size_t>(ref) >= rows.size())) {
+                if (dwhy.empty()) dwhy = "missing channel in harmonics result";
+                *why = "the tone at " + sweep_fmt_g(tf[ti]) + " Hz at " + sweep_fmt_g(rec->level_dbfs) + " dBFS: " +
+                       dwhy;
+                return false;
+            }
+            double amps[10], phase = kNaN;
+            corrected_harmonics(plan, ch, rows[ch], tf[ti], amps, &phase);
+            got_sum += amps[0];
+            if (ref >= 0) {
+                double ramps[10], rphase = kNaN;
+                corrected_harmonics(plan, ref, rows[ref], tf[ti], ramps, &rphase);
+                got_ref_sum += ramps[0];
+            }
+            rec->frames = rows[ch].frames;
+            rec->brk = rec->brk || rows[ch].brk;
+        }
+        rec->input_dbfs = db20(got_sum);
+        if (!std::isnan(rec->input_dbfs)) rec->gain_db = rec->input_dbfs - rec->level_dbfs;
+        if (ref >= 0) rec->ref_dbfs = db20(got_ref_sum);
+    }
+
+    const int64_t settle_n = static_cast<int64_t>(round_half_even(plan.settle_s * fs));
+    const int64_t pre =
+        (!filtered && g_cal.has_eq && g_cal.has_eq(ch)) ? std::min<int64_t>(settle_n, static_cast<int64_t>(0.2 * fs)) : 0;
+    if (first < static_cast<uint64_t>(pre)) {
+        *why = "the input frames at " + sweep_fmt_g(rec->level_dbfs) + " dBFS, " + sweep_fmt_g(f) +
+               " Hz were not available (late or overwritten)";
+        return false;
+    }
+
+    std::vector<float> x, xr;
+    const bool ok_x = read_ring_range(raw, flt, filtered, first - static_cast<uint64_t>(pre), end, &x);
+    const bool ok_xr = !filtered ? ok_x : read_ring_range(raw, flt, false, first, end, &xr);
+    if (!ok_x || !ok_xr) {
+        *why = "the input frames at " + sweep_fmt_g(rec->level_dbfs) + " dBFS, " + sweep_fmt_g(f) +
+               " Hz were not available (late or overwritten)";
+        return false;
+    }
+
+    const uint32_t nch = stream_channels();
+    const std::vector<float>& clip_src = filtered ? xr : x;
+    const size_t clip_frames = nch ? clip_src.size() / nch : 0;
+    const size_t clip_start = filtered ? 0 : static_cast<size_t>(pre);
+    bool clipped = false;
+    for (size_t fi = clip_start; fi < clip_frames; ++fi) {
+        if (std::fabs(clip_src[fi * nch + static_cast<size_t>(ch)]) >= 0.999f) {
+            clipped = true;
+            break;
+        }
+    }
+    rec->clipped = clipped;
+
+    const size_t x_frames = nch ? x.size() / nch : 0;
+    std::vector<double> xc(x_frames);
+    for (size_t fi = 0; fi < x_frames; ++fi) xc[fi] = static_cast<double>(x[fi * nch + static_cast<size_t>(ch)]);
+
+    std::vector<double> y;
+    if (!filtered && g_cal.compensate) {
+        g_cal.compensate(ch, xc, static_cast<size_t>(pre), &y);
+    } else {
+        const size_t start_off = static_cast<size_t>(pre);
+        if (start_off <= xc.size()) y.assign(xc.begin() + static_cast<std::ptrdiff_t>(start_off), xc.end());
+    }
+
+    // Heavy FFT off-lock, matching Python's asyncio.to_thread.
+    if (plan.stimulus == STIM_TONE) {
+        MeasSpectrum ms = {};
+        gw_unlock();
+        const bool ok_m = sweep_measure_point(y.data(), y.size(), fs, f, plan.f_lo, plan.f_hi,
+                                              plan.spectrum_harmonics, &ms);
+        gw_lock();
+        if (ok_m) sweep_fill_spectrum(rec, &ms);
+    } else {
+        std::vector<double> p;
+        double enbw = 0.0;
+        MeasIntermod im = {};
+        gw_unlock();
+        sweep_power_spectrum(y.data(), y.size(), &p, &enbw);
+        im = meas_intermod(p.data(), static_cast<uint32_t>(p.size()), fs, static_cast<double>(y.size()), enbw,
+                           kSweepLobe, plan.f_lo, 0.49 * fs);
+        gw_lock();
+        sweep_fill_intermod(rec, &im);
+    }
+    return true;
+}
+
+// ---- runner task ---------------------------------------------------------------------------------------------------
+
+void run_sweep(SweepPlan plan) {
+    const double fs = plan.sample_rate;
+    const int64_t settle_n = static_cast<int64_t>(round_half_even(plan.settle_s * fs));
+    const int64_t dwell_n = static_cast<int64_t>(round_half_even(plan.dwell_s * fs));
+    const bool level_kind = plan.order == "levels_inner" && plan.levels.size() > 1;
+    const bool is_tone0 = g_slot == "tone0";
+    const SavedStimulus saved = save_stimulus(is_tone0);
+
+    g_live = SweepLive{};
+    g_live.plan = plan;
+    g_live.phase = "measuring";
+    g_live.message.clear();
+    g_has_live = true;
+
+    StreamMap* raw = nullptr;
+    StreamMap* flt = nullptr;
+    StreamMap* own = nullptr;
+    std::string phase = "failed";
+    std::string message;
+    std::map<int64_t, std::string> stopped;
+
+    set_slot_message(is_tone0, "in use by the sweep on the Sweeps page");
+    G->state_dirty = true;
+
+    bool rings_ok = true;
+    if (g_test_env == nullptr) {
+        StreamMap* s = G->stream;
+        const std::string sname = s ? s->name : std::string();
+        const size_t pos = sname.find("-flt-");
+        if (pos != std::string::npos) {
+            std::string raw_name = sname;
+            raw_name.replace(pos, 5, "-str-");
+            raw = stream_open(raw_name.c_str());
+            if (raw == nullptr) {
+                rings_ok = false;
+                message = "The sweep failed: could not open the raw input stream.";
+            } else {
+                flt = s;
+                own = raw;
+            }
+        } else {
+            raw = s;
+            flt = nullptr;
+            own = nullptr;
+        }
+    }
+
+    const bool want_filtered = plan.input == "filtered";
+    StreamMap* active_ring = want_filtered ? flt : raw;
+
+    if (rings_ok) {
+        say("measuring", "Sweep started.", nullptr);
+        bool broke = false;
+        for (size_t i = 0; i < plan.steps.size(); ++i) {
+            if (!g_cancel_reason.empty()) {
+                broke = true;
+                break;
+            }
+            g_done = static_cast<int64_t>(i);
+            const SweepStep& st = plan.steps[i];
+            if (stopped.count(st.outer)) continue;
+
+            CmdResult r = set_stimulus(plan, st.level_dbfs, st.freq_hz);
+            if (!cmd_ok(&r)) {
+                message = "The stimulus was refused at " + sweep_fmt_g(st.level_dbfs) + " dBFS, " +
+                          sweep_fmt_g(st.freq_hz) + " Hz: " + gw_said(r) + ".";
+                broke = true;
+                break;
+            }
+            if (g_test_env == nullptr) {
+                if (G->stream == nullptr || (G->stream != active_ring && G->stream != flt)) {
+                    message = "The input stream changed during the sweep.";
+                    broke = true;
+                    break;
+                }
+            } else if (!g_test_env->stream_present) {
+                message = "The input stream changed during the sweep.";
+                broke = true;
+                break;
+            }
+
+            const uint64_t first = ring_write_count(raw, flt, want_filtered) + static_cast<uint64_t>(settle_n);
+            const uint64_t end = first + static_cast<uint64_t>(dwell_n);
+            const double deadline = now_seconds() + 3.0 * static_cast<double>(settle_n + dwell_n) / fs + 2.0;
+            while (ring_write_count(raw, flt, want_filtered) < end && g_cancel_reason.empty() &&
+                   now_seconds() < deadline) {
+                sleep_seconds(0.02);
+            }
+            if (!g_cancel_reason.empty()) {
+                broke = true;
+                break;
+            }
+
+            SweepPoint rec =
+                sweep_blank_point(static_cast<int64_t>(i), st.outer, st.level_dbfs, st.freq_hz, plan.harmonics);
+            std::string why;
+            if (!measure_step(plan, &rec, raw, flt, first, end, &why)) {
+                message = "The sweep failed: " + why + ".";
+                broke = true;
+                break;
+            }
+
+            std::vector<SweepPoint> earlier;
+            for (const SweepPoint& p : g_live.points)
+                if (p.outer == st.outer) earlier.push_back(p);
+            const std::string rule = sweep_stop_rule(plan.stops, rec, earlier, level_kind);
+            if (!rule.empty()) {
+                rec.stopped_by = rule;
+                stopped[st.outer] = rule;
+            }
+            g_live.points.push_back(rec);
+            g_done = static_cast<int64_t>(i + 1);
+            say("measuring", "Measured " + std::to_string(g_live.points.size()) + " steps.", &rec);
+        }
+
+        if (!broke) {
+            g_done = static_cast<int64_t>(plan.steps.size());
+            phase = "complete";
+            std::vector<const SweepPoint*> ended;
+            std::set<int64_t> outers;
+            for (const SweepPoint& p : g_live.points) {
+                outers.insert(p.outer);
+                if (!p.stopped_by.empty()) ended.push_back(&p);
+            }
+            if (ended.empty()) {
+                message = "Sweep complete.";
+            } else if (outers.size() == 1) {
+                const SweepPoint* p = ended[0];
+                message = "Sweep complete: stopped by " + std::string(sweep_rule_words(p->stopped_by)) + " at " +
+                          sweep_fmt_g(p->level_dbfs) + " dBFS, " + sweep_fmt_g(p->freq_hz) + " Hz.";
+            } else {
+                message = "Sweep complete: " + std::to_string(ended.size()) +
+                          " of the inner sweeps ended by a stop rule.";
+            }
+        }
+
+        if (g_cancel_reason == "cancel") {
+            phase = "cancelled";
+            message = "Sweep cancelled.";
+        } else if (g_cancel_reason == "stop") {
+            phase = "cancelled";
+            message = "Stopped by Stop output.";
+        } else if (g_cancel_reason == "engine") {
+            phase = "failed";
+            message = "The engine went away.";
+        }
+    }
+
+    // Restore stimulus (except after Stop output or engine loss).
+    if (g_cancel_reason != "stop" && g_cancel_reason != "engine" && engine_present()) {
+        CmdResult r = restore_stimulus(saved);
+        if (!cmd_ok(&r)) {
+            message += " The stimulus's settings could not be put back: " + gw_said(r) + ".";
+        }
+    } else if (!is_tone0 && g_gen.restore_source) {
+        g_gen.restore_source(kSweepTwinSource, false);
+    }
+
+    if (own != nullptr) stream_close(own);
+    set_slot_message(is_tone0, "");
+
+    g_live.phase = phase;
+    g_live.message = message;
+    g_result_json = build_result_json(g_live);
+    g_running = false;
+    g_slot.clear();
+    g_has_live = false;
+    G->state_dirty = true;
+    emit_view(g_result_json);
+    say(phase, message, nullptr);
+
+    {
+        std::lock_guard<std::mutex> lk(g_idle_mu);
+    }
+    g_idle_cv.notify_all();
+}
+
+void do_start(const Msg* m, bool* ok, std::string* message, bool* has_run, int64_t* run_out, int64_t* total_out,
+              std::string* warning) {
+    *ok = false;
+    *has_run = false;
+    *run_out = 0;
+    *total_out = 0;
+    warning->clear();
+
+    if (!engine_present() || !stream_present()) {
+        *message = "No engine or no input stream.";
+        return;
+    }
+    if (g_running) {
+        *message = "A sweep is already running.";
+        return;
+    }
+    if (g_fra_phase) {
+        const char* ph = g_fra_phase();
+        if (ph && (std::strcmp(ph, "aligning") == 0 || std::strcmp(ph, "measuring") == 0 ||
+                   std::strcmp(ph, "analyzing") == 0)) {
+            *message = "An FRA measurement is running.";
+            return;
+        }
+    }
+    if (!harmonics_slot_available()) {
+        *message = "This engine has no harmonic demodulator (code 97): update the engine.";
+        return;
+    }
+
+    SweepPlan plan;
+    std::string err;
+    if (!parse_plan(m, &plan, &err)) {
+        *message = "Invalid sweep settings: " + err + ".";
+        return;
+    }
+
+    const double fs = plan.sample_rate;
+    double out_rate = 0.0;
+    if (output_slot_rate(&out_rate) && static_cast<int64_t>(out_rate) != static_cast<int64_t>(fs)) {
+        *message = "The output runs at " + std::to_string(static_cast<int64_t>(out_rate)) +
+                   " Hz and the input at " + std::to_string(static_cast<int64_t>(fs)) +
+                   " Hz: the sweep needs one rate.";
+        return;
+    }
+    if (plan.input == "filtered" && stream_name().find("-flt-") == std::string::npos) {
+        *message = "This engine has no filtered input stream.";
+        return;
+    }
+
+    double k_out[32];
+    for (int c = 0; c < 32; ++c) {
+        k_out[c] = kNaN;
+        if ((plan.outputs >> c) & 1u) {
+            double k = 0.0;
+            if (g_cal.k_output && g_cal.k_output(c, &k) && k != 0.0 && std::isfinite(k)) k_out[c] = k;
+        }
+    }
+    const std::string refusal =
+        sweep_output_limit_refusal(plan.stops, plan.outputs, plan.stimulus, plan.steps, k_out, fs);
+    if (!refusal.empty()) {
+        *message = refusal;
+        return;
+    }
+
+    ++g_run;
+    g_cancel_reason.clear();
+    plan.run = g_run;
+    g_slot = plan.stimulus == STIM_TONE ? "tone0" : ("source" + std::to_string(kSweepTwinSource));
+
+    if (g_gen.shared_warning) {
+        const std::string own =
+            g_slot == "tone0" ? "tone 1" : ("source " + std::to_string(kSweepTwinSource + 1));
+        *warning = g_gen.shared_warning(plan.outputs, own.c_str());
+    }
+
+    g_phase = "measuring";
+    g_done = 0;
+    g_total = static_cast<int64_t>(plan.steps.size());
+    g_running = true;
+    G->state_dirty = true;
+
+    gw_spawn([plan]() { run_sweep(plan); });
+
+    const size_t n = plan.steps.size();
+    *ok = true;
+    *message = "Sweep of " + std::to_string(n) + " step" + (n != 1 ? "s" : "") + " started.";
+    *has_run = true;
+    *run_out = g_run;
+    *total_out = static_cast<int64_t>(n);
+}
+
+}  // namespace
+
+// ---- public API (sweeper.h) ----------------------------------------------------------------------------------------
+
+bool sweep_running() { return g_running; }
+bool sweep_uses_tone0() { return g_running && g_slot == "tone0"; }
+bool sweep_uses_source(int k) { return g_running && g_slot == ("source" + std::to_string(k)); }
+
+void sweep_set_fra_phase_hook(const char* (*fra_phase)()) { g_fra_phase = fra_phase; }
+void sweep_set_source_stopped_hook(void (*stopped)(int k)) { g_source_stopped = stopped; }
+void sweep_set_filter_hook(SweepFilterResponse response) { g_filter_resp = response; }
+void sweep_set_calibration_hooks(const SweepCalibrationHooks& hooks) { g_cal = hooks; }
+void sweep_set_generator_hooks(const SweepGeneratorHooks& hooks) { g_gen = hooks; }
+void sweep_set_clock(double (*now)(), void (*sleep)(double seconds)) {
+    g_clock_now = now;
+    g_clock_sleep = sleep;
+}
+void sweep_set_send_hook(void (*hook)(int target, int page, const std::string& text)) { g_send_hook = hook; }
+void sweep_set_test_env(const SweepTestEnv* env) { g_test_env = env; }
+
+void sweep_wait_idle_for_check() {
+    while (g_running) {
+        gw_unlock();
+        {
+            std::unique_lock<std::mutex> lk(g_idle_mu);
+            g_idle_cv.wait_for(lk, std::chrono::milliseconds(5));
+        }
+        gw_lock();
+    }
+}
+
+// ---- modules.h -----------------------------------------------------------------------------------------------------
+
+void sweep_init() {
+    g_running = false;
+    g_cancel_reason.clear();
+    g_run = 0;
+    g_slot.clear();
+    g_phase = "idle";
+    g_done = 0;
+    g_total = 0;
+    g_status_json.clear();
+    g_result_json.clear();
+    g_has_live = false;
+    g_live = SweepLive{};
+}
+
 void sweep_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    jset_val(d, m, "sweep", default_copy(d, "sweep"));
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_bool(d, o, "running", g_running);
+    jset_int(d, o, "run", g_run);
+    jset_str(d, o, "phase", g_phase);
+    jset_int(d, o, "done", g_done);
+    jset_int(d, o, "total", g_total);
+    if (g_slot.empty()) jset_null(d, o, "slot");
+    else jset_str(d, o, "slot", g_slot);
+    jset_val(d, m, "sweep", o);
 }
 
 void sweep_stop(const char* why) {
-    (void)why;
+    if (g_running && g_cancel_reason.empty()) {
+        g_cancel_reason = why ? why : "";
+    }
 }
 
 void sweep_views_added(int page, unsigned added) {
-    (void)page; (void)added;
+    if (!(added & (1u << V_SWEEP))) return;
+    if (g_running && g_has_live) {
+        emit_page(page, build_result_json(g_live));
+    } else if (!g_result_json.empty()) {
+        emit_page(page, g_result_json);
+    }
+    if (!g_status_json.empty()) emit_page(page, g_status_json);
+}
+
+bool sweep_handle(const char* kind, const Msg* m) {
+    if (std::strcmp(kind, "sweep") != 0) return false;
+    const std::string action = mstr(m, "action", "");
+    bool ok = false;
+    std::string message;
+    bool has_run = false;
+    int64_t run = 0, total = 0;
+    std::string warning;
+
+    if (action == "cancel") {
+        if (g_running && g_cancel_reason.empty()) {
+            g_cancel_reason = "cancel";
+            ok = true;
+            message = "Cancelling the sweep.";
+        } else {
+            ok = false;
+            message = "No sweep is running.";
+        }
+    } else if (action == "start") {
+        do_start(m, &ok, &message, &has_run, &run, &total, &warning);
+    } else {
+        return true;
+    }
+
+    emit_page(m->page, build_reply_json(action, ok, message, has_run, run, total, warning));
+    return true;
 }
