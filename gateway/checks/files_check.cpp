@@ -500,7 +500,10 @@ static void check_snapshots(int port, yyjson_val* ref, const std::string& data, 
             check_int(label + ": HTTP status", r.status, 200);
             check_text(label + ": answer", replace_all(r.body, data_escaped, "<DATA>"), str(get(step, "reply")));
         } else {
-            handle("files", dumps(m));
+            std::string request = dumps(m);
+            if (str(get(m, "action")) == "options")
+                request = replace_all(request, ", \"hdf5\"]", "]");  // these references were saved as CSV only
+            handle("files", request);
         }
         std::string value = state_field("files", data_escaped);
         if (files_hdf5_available())  // the reference has no HDF5: compare without the fields that name it
@@ -722,10 +725,13 @@ int main() {
         const Reply a = http(port, "GET", "/api/trace/scope.csv");
         check_int("scope.csv: sent as a dated download (1 = yes)",
                   a.attachment.starts_with("attachment; filename=\"scope-") && a.attachment.ends_with(".csv\""), 1);
-        std::string files_record = state_field("files", data_escaped);
-        if (files_hdf5_available()) files_record = replace_all(files_record, "\"hdf5\": true", "\"hdf5\": false");
-        check_text("the state's files record (history, options, message, traces available)", files_record,
-                   dumps(get(tr, "files_state")));
+        std::string expected_files = dumps(get(tr, "files_state"));
+        if (files_hdf5_available()) {
+            expected_files = replace_all(expected_files, "\"hdf5\": false", "\"hdf5\": true");
+            expected_files = replace_all(expected_files, "\"formats\": [\"csv\"]", "\"formats\": [\"csv\", \"hdf5\"]");
+        }
+        check_text("the state's files record (history, options, message, traces available)",
+                   state_field("files", data_escaped), expected_files);
         check_lockin_state("the state's lock-in history", get(tr, "lockin_state"));
 
         // a calibration in the data folder, loaded as at start, then none again
@@ -745,6 +751,15 @@ int main() {
 
         if (files_hdf5_available()) handle("files", "{\"type\": \"files\", \"action\": \"options\", \"formats\": [\"csv\"]}");
         check_snapshots(port, sn, data, data_escaped);
+        if (files_hdf5_available()) {
+            const auto& items = files_history().items;
+            const auto path = path_join(data, "snapshot-check.h5");
+            std::string bytes, error;
+            const bool wrote = !items.empty() && write_hdf5(path, items.front().snap, &error);
+            check_int("a snapshot exports as HDF5", wrote, 1);
+            check_int("the exported snapshot has an HDF5 signature",
+                      wrote && read_file(path, &bytes) && bytes.starts_with("\x89HDF\r\n\x1a\n"), 1);
+        }
         check_history(yyjson_doc_get_root(hist_doc));
         // the scope's frames overwritten in the input ring: the trace is refused rather than mixed
         const std::vector<float> zeros(2 * 1024, 0.0f);
