@@ -458,6 +458,8 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
         m1 += static_cast<double>(i) * p[i];
     }
     if (s1 <= 0) return out;
+    // The power-weighted bin centroid estimates the tone frequency between FFT bins. Windowing spreads
+    // an isolated tone over the lobe, whose summed power is ENBW times its RMS power in this scaling.
     const double p1 = s1 / enbw_bins;
     const double f1 = m1 / s1 * df;
     mark(&used, a, b);
@@ -486,6 +488,8 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
             free_sum += p[i];
             ++n_free;
         }
+    // Estimate the floor from the unguarded bins, then extend that mean over the measurement band.
+    // This extrapolation models a flat floor. p_band - p1 separately includes everything outside the tone lobe.
     const double p_noise = n_free ? free_sum / enbw_bins * (static_cast<double>(nb) / static_cast<double>(n_free)) : 0.0;
     const double p_rest = p_band - p1;  // harmonics and noise outside the fundamental's lobe
     const double bw = static_cast<double>(nb) * df;

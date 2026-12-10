@@ -133,6 +133,8 @@ CVec imp_parallel(const CVec& a, const CVec& b) {
 }
 
 CVec imp_coordinate(const CVec& h_m, const CVec& h_thru) {
+    // If h_m = h_thru / (1 + x), inverting the normalized transfer gives x directly.
+    // The thru then maps to zero, and the calibration equations can use the same coordinate for each standard.
     CVec out(h_m.size());
     for (size_t i = 0; i < h_m.size(); ++i) out[i] = h_thru[i] / h_m[i] - cx(1.0);
     return out;
@@ -276,6 +278,8 @@ static RVec pchip_slopes(const RVec& x, const RVec& y) {
             m[k] = 0.0;
         } else {
             double w1 = 2 * h[k] + h[k - 1], w2 = h[k] + 2 * h[k - 1];
+            // The harmonic mean approaches the smaller secant slope, which limits overshoot.
+            // Reversing direction at a knot instead gives the zero slope above.
             m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k]);
         }
     }

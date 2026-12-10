@@ -751,6 +751,28 @@ static ResultsMap* make_results(std::vector<uint64_t>* mem) {
     return r;
 }
 
+static void check_result_publication() {
+    std::vector<uint64_t> mem;
+    ResultsMap* r = make_results(&mem);
+    void* base = r->m.base;
+    ResultBuffer* b = results_begin(base, 0);
+    b->kind = RES_SCOPE;
+    b->channels = b->points = 1;
+    results_values(b)[0] = 0.5f;
+    results_publish(base, 0, b);
+    Result got;
+    check_int("result mapping: reads the published buffer", results_read_slot(r, "scope", 0, &got), 1);
+    // A stale publication can select a buffer already filled for a newer result. The new buffer
+    // sequence is even, but the writer has yet to advance the published count to that version.
+    b->number = 3;
+    b->seq.store(6, std::memory_order_release);
+    check_int("result mapping: skips a completed buffer ahead of publication", results_read_slot(r, "scope", 0, &got), 0);
+    results_control(base, 0)->published.store(3, std::memory_order_release);
+    check_int("result mapping: reads the same buffer after publication", results_read_slot(r, "scope", 0, &got), 1);
+    check_int("result mapping: a previously read result is skipped", results_read_slot(r, "scope", 3, &got), 0);
+    delete r;
+}
+
 static void check_state_fields(const std::string& name, yyjson_val* ref) {
     std::string text = gw_state_message();
     yyjson_doc* sd = yyjson_read(text.data(), text.size(), 0);
@@ -934,6 +956,7 @@ int main() {
     gw_lock();  // every part's function runs with the lock held
     check_processing();
     check_measure();
+    check_result_publication();
     check_gateway();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);

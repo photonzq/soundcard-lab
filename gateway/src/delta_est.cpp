@@ -73,6 +73,8 @@ bool delta_output_queue(StreamMap* out_stream, double rate, double* t_q) {
 }
 
 void delta_loop_estimate(double t_q, double t_x, double* loop_s, double* crossover_hz, double polls, double margin_deg) {
+    // The integrator contributes -90 degrees. A pure delay T contributes -360 f T degrees, so the
+    // remaining phase margin is 90 - 360 f T before counting any additional filter phase.
     const double t = t_q + t_x + polls;
     *loop_s = t;
     *crossover_hz = (90.0 - margin_deg) / (360.0 * t);
@@ -104,6 +106,9 @@ bool delta_phase_slope_fraction(const std::vector<std::complex<double>>& S, int6
         den += mag[k] * kk * kk;
     }
     if (used < 8) return false;
+    // After removing the integer delay, an unwrapped residual of d samples has phase -2 pi k d/n.
+    // The weighted fit through zero minimizes sum |R[k]| (phi[k] - slope*k)^2. It assumes the
+    // residual cross phase is centered on zero, as it is for a non-inverting loopback path.
     const double slope = num / den;  // radians per bin
     const double f = -slope * static_cast<double>(n) / (2 * kPi);
     if (!(std::fabs(f) <= 0.5)) return false;
@@ -114,6 +119,8 @@ bool delta_phase_slope_fraction(const std::vector<std::complex<double>>& S, int6
 bool delta_correlate(const double* x, size_t nx, const double* y, size_t ny, int64_t min_lag, int64_t max_lag,
                      int64_t guard, XcorrResult* out) {
     if (nx == 0 || ny == 0) return false;
+    // Zero-padding separates the positive and negative lags. The inverse of conj(X) Y then gives
+    // r[l] = sum_m x[m] y[m+l], so a delayed capture produces a positive peak lag.
     size_t n = 1;
     while (n < nx + ny) n <<= 1;
     const int64_t lo = std::max<int64_t>(min_lag, -(static_cast<int64_t>(nx) - 1));

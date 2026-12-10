@@ -303,8 +303,13 @@ bool results_read_slot(const ResultsMap* r, const char* slot, uint64_t newer_tha
         const unsigned char* b = base + s->offset + 64 + ((p - 1) % 2) * s->buffer_bytes;
         const ResultBuffer* rb = reinterpret_cast<const ResultBuffer*>(b);
         const uint64_t s1 = rb->seq.load(std::memory_order_acquire);
-        std::memcpy(out->raw_header, b, 256);
-        std::memcpy(reinterpret_cast<unsigned char*>(&out->h) + 8, b + 8, 256 - 8);
+        // The slot alternates between two buffers. A stable even sequence can belong to a later result
+        // if the writer reused this buffer after we read published. Match the sequence to that publication.
+        if (s1 != 2 * p) continue;
+        std::memcpy(out->raw_header, &s1, sizeof(s1));
+        std::memcpy(out->raw_header + sizeof(s1), b + sizeof(s1), kResultBufferHeaderBytes - sizeof(s1));
+        std::memcpy(reinterpret_cast<unsigned char*>(&out->h) + sizeof(s1), out->raw_header + sizeof(s1),
+                    kResultBufferHeaderBytes - sizeof(s1));
         const uint64_t ch = out->h.channels, pts = out->h.points;
         const uint32_t kind = out->h.kind;
         const bool wide = kind == RES_LOCKIN || kind == RES_FILTER || kind == RES_HARMONICS;
@@ -316,7 +321,8 @@ bool results_read_slot(const ResultsMap* r, const char* slot, uint64_t newer_tha
         if (bytes) std::memcpy(out->values.data(), b + kResultBufferHeaderBytes, static_cast<size_t>(bytes));
         std::atomic_thread_fence(std::memory_order_acquire);
         const uint64_t s2 = rb->seq.load(std::memory_order_relaxed);
-        if (s1 == s2 && (s1 & 1) == 0 && s1 != 0 && n == ch * pts) {
+        if (s1 == s2 && out->h.number == p && n == ch * pts) {
+            out->h.seq.store(s1, std::memory_order_relaxed);
             out->number = out->h.number;
             return true;
         }

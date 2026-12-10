@@ -434,6 +434,8 @@ static void sgram_segment_done(Spectrogram* g, uint64_t end_index) {
     mean /= N;
     for (uint32_t i = 0; i < N; ++i) g->x[i] = (g->seg[i] - mean) * g->w[i];
     fft_reald_forward(g->plan, g->x.data(), g->X.data(), g->work.data());
+    // An isolated sine at an interior bin has |X| = A sum(w)/2. Folding its negative bin gives
+    // A^2/2 after the coherent-gain correction. Average that linear power before converting to dBFS.
     const double s2 = g->sum_w * g->sum_w;
     for (uint32_t k = 0; k < B; ++k) {
         double p = (g->X[2 * k] * g->X[2 * k] + g->X[2 * k + 1] * g->X[2 * k + 1]) / s2;
@@ -627,6 +629,8 @@ double spectrum_equivalent_segments(const Spectrum* s) {
     if (s->mode != SPEC_EXPONENTIAL || n <= 0 || m <= n) return static_cast<double>(m);
     const double a = 1.0 / static_cast<double>(n);
     const double steady = a / (2.0 - a);
+    // For independent segments the equivalent count is 1/sum(weights^2). After the arithmetic mean
+    // of n frames, each EMA update scales that squared sum by (1-a)^2 and adds a^2.
     return 1.0 / (steady + (a - steady) * std::pow(1.0 - a, static_cast<double>(2 * (m - n))));
 }
 
