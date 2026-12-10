@@ -3325,6 +3325,140 @@ unfiltered one run through the filter offline, each within $10^{-7}$ of full sca
 filtered slots, and code 96 clears them. On the built-in output at 48 kHz the errors were $6.4 \times 10^{-9}$,
 $6.5 \times 10^{-7}$, $7.4 \times 10^{-9}$ and $6.3 \times 10^{-9}$.
 
+## 26. The general sweeper and the engine's harmonic demodulator
+
+The contract of `framework_plan.md`, Sections 33 and 35, with the user's decisions of Tables 67 and 70. A new page, the
+sweeper, steps the test signal's level, its frequency, or both as a grid, and measures each step. Every level sweep
+leaves the frequency-response page for it; the frequency-response page keeps its own methods, the stepped sine's
+distortion rows included. The harmonics of every step, and of every stepped-sine point, come from one demodulator in
+the engine, which reads a range of input frames coherently at the fundamental and its harmonics. THD+N, the noise, the
+SNR and intermodulation come from the gateway's spectrum measurement (`measure.py`), as on the main page. Each quantity
+is thus computed in one place.
+
+### 26.1 The harmonic demodulator
+
+One engine function (`engine/src/harmonics.h`, `harmonics.cpp`), taken out of the harmonic loop of
+`fra_stepped_point` (`engine/src/fra.cpp`), demodulates $n$ frames of one input channel at $k f$, $k = 1$ to $K$
+($K \le 10$, and only harmonics below $0.49 f_s$), and returns for each $k$ the peak amplitude $a_k$ (FS) and the phase
+$\theta_k$ (rad), and THD $= \sqrt{\sum_{k \ge 2} a_k^2} / a_1$. Two windows:
+
+- **Whole periods** (the default): a plain mean over the largest whole number $m$ of periods of $f$ that the range
+  holds, $\mathrm{round}(m f_s / f)$ frames from the range's start. Its noise bandwidth is 1 bin of the frames used
+  (plan, Eq. 113). Where $f_s/f$ is not a whole number the frame count rounds, and the leakage of the fundamental onto
+  a harmonic stays below the error $1/(2 \cdot \mathrm{frames})$ of that rounding; the check states it.
+- **Hann**: a Hann window over the whole range, noise bandwidth 1.5 bins, as the stepped sine has used.
+
+The phase reference is either a generator tone, whose 64-bit phase holds at output index $n_\mathrm{in} - \Delta$
+($\Delta$ as set by code 35, Section 18 of the plan), so that $\theta_k$ is the harmonic's phase against $k$ times the
+tone's phase; or none, so that $\theta_k$ is taken against frame 0 of the range at the frequency $f$. Amplitudes never
+depend on the reference. The stepped sine calls this function for its points (with its own reference and window, Hann
+as now), so its THD now counts harmonics 2 to 10 below $0.49 f_s$, where it counted 2 to 5; its rows 6 to 9 (THD and
+harmonics 2 to 4, Section 13) stay as they are.
+
+### 26.2 Command 97 and the harmonics slot
+
+| Code | Name | Target | Arguments | Results | Effect |
+|---|---|---|---|---|---|
+| 97 | `HARMONICS_MEASURE` | capture stream slot | `args[0]` $f$ (Hz); `iargs[0]` the first input index; `iargs[1]` the number of frames; `iargs[2]` = channel mask (bit $c$ for input $c$) + 65536 × window (0 whole periods, 1 Hann) + 1048576 × the input (0 raw, 1 filtered); `iargs[3]` the reference tone (0 to 3), or $-1$ for none; `args[1]` $K$, 0 meaning 10 | `results[0]` the request's number; `results[1]` the frames used; `results[2]` $a_1$ and `results[3]` THD of the lowest channel in the mask | Demodulates the range on each channel of the mask and publishes the result in the harmonics slot under the request's number. The range must be written already and still held by the ring; otherwise refused (`result_code` 3, "frames not in the ring"). Also refused for $f$ not above 0 or not below $0.49 f_s$, fewer than two periods, an empty mask or a channel the stream does not have, or the filtered input when no filter stream exists |
+
+The results mapping gets a ninth slot, `harmonics` (slot 8, kind 9), placed after slot 7 so that no other slot moves.
+`kMaxResultSlots` and `kLiveSlots` become 9 (the header still holds up to 63 entries), `MAX_RESULT_SLOTS` in
+`frontend/scm_client/layout.py` follows, `kResultsLayoutVersion` becomes 3, and the header table of Section 10 reads
+9 × 64 bytes. Like the lock-in's slot, its values are 64-bit floats, `points` counting them per row and `max_points`
+counting 32-bit units. One row per input channel of the stream, in channel order; a channel outside the request's
+mask holds zeros and has column 0 zero. Each row:
+
+| Columns | Content |
+|---|---|
+| 0 | 1 if the row holds a result of this request, else 0 |
+| 1 | $f$ (Hz) |
+| 2, 3 | Frames used; periods used (0 for Hann) |
+| 4 | THD (ratio) |
+| 5 to 24 | $a_k$ (FS peak) and $\theta_k$ (rad) for $k = 1$ to 10, in pairs; 0 and 0 above $K$ or above $0.49 f_s$ |
+
+`HarmonicsResultInfo` sits at byte 152 of the buffer header: the request's number (64-bit), the first input index,
+the frame count of the request, the window, the input (raw or filtered) and the reference tone ($-1$ for none).
+`first_index` and `end_index` give the range used.
+
+### 26.3 The sweeper in the gateway
+
+`frontend/scm_client/sweeper.py` runs a sweep as a list of steps. A step is a level (dBFS peak at the generator) and a
+frequency (Hz); the user gives a list of levels (start, stop, step in dB) and a list of frequencies (start, stop,
+points per decade, or one frequency), and the order: the levels inside the frequencies (a family of level sweeps, one
+per frequency) or the frequencies inside the levels (a family of frequency sweeps, one per level). One level or one
+frequency gives a plain sweep of the other. At most 2000 steps.
+
+For each step the runner sets the stimulus, waits the settling time the user sets (10 ms to 10 s), takes the block of
+the dwell's length from the input (raw or filtered, as chosen), and measures it:
+
+- the harmonics, from code 97 on the response input and, if set, the reference input, with the window chosen and the
+  stimulus tone as the phase reference;
+- THD+N, the noise and the SNR from `measure.spectrum` on the same block, as the level sweep does now (the 7-term
+  Blackman–Harris window, the band of the main page);
+- for two tones, intermodulation from `measure.intermod`.
+
+The stimulus is tone 0 (one tone), whose settings are kept before the sweep and put back after it; or two tones, played
+as a multitone locked to the FFT's bins (code 40, kind 9) on source 8 (engine source number 7), whose settings are kept and put back in the same
+way: SMPTE (60 Hz and 7 kHz, 4:1), DIN (250 Hz and 8 kHz, 4:1), AES17 modulation distortion (41 Hz and 7993 Hz, 4:1)
+or CCIF (19 and 20 kHz, 1:1), the step's level being the peak of the two together; for a sweep of frequency with two
+tones, the twin tone's pair moves together (CCIF: $f$ and $f + 1$ kHz). The slot's generator filter (Section 25)
+applies, as to every source.
+
+A sweep stops at the first step at which the response input reaches 0.999 FS (as now), and, where set, at the first
+step at which THD+N exceeds a limit (dB), at which the gain has fallen below its small-signal value by more than a
+limit (dB), or before a step whose level would exceed an output limit: a voltage (V rms at the output, needs the
+output's calibration, Section 22) or a power into a load $R$ (W, plan Eq. 105). Cancel and Stop output end it. A step
+the output limit refuses is checked before the sweep starts, and the sweep is refused with the step named. In a grid,
+a stop rule ends the current inner sweep and the runner goes on with the next outer value.
+
+**Readings**, per inner sweep, computed by the gateway from the points: the 1 dB compression point (the generator's
+level and the received level where the gain has fallen 1 dB below the median gain of the steps whose SNR exceeds
+40 dB); the level at a THD+N the user sets (default 1 %), interpolated linearly in dB between the two steps that
+bracket it; the least THD+N and its level; the dynamic range of plan Eq. (104) when a step lies within 1 dB of
+$-60$ dBFS; and the largest level before the input clipped.
+
+**Page to gateway**: a message of type `sweep` with `action` `start` or `cancel`. A start has `levels`
+(`start_dbfs`, `stop_dbfs`, `step_db`) and `freqs` (`start_hz`, `stop_hz`, `per_decade`, or `start_hz` alone),
+`order` (`levels_inner` or `freqs_inner`), `stimulus` (`tone`, `smpte`, `din`, `aes17`, `ccif`), `outputs` (mask),
+`response` and `reference` (input channels; `reference` may be null), `input` (`raw` or `filtered`), `settle_ms`,
+`dwell_ms`, `window` (`periods` or `hann`), `harmonics` ($K$), `stops` (`thdn_db`, `compression_db`, `max_vrms`,
+`max_w` with `load_ohm`; each may be null), and `thdn_target_pct`.
+
+**Gateway to page**: `sweep_reply` to the sender (`action`, `ok`, `message`, for a start `run` and `total`);
+`sweep_status` to every page that shows the `sweep` view (`run`, `phase` `measuring`, `complete`, `cancelled` or
+`failed`, `done`, `total`, `message`); and `sweep_result` (`run`, the settings, `sample_rate`, `phase`, `message`, and
+`points`, one record per step measured: `level_dbfs`, `freq_hz`, `outer` (the index of the inner sweep), `input_dbfs`
+and `gain_db` of the fundamental, `phase_deg` of the fundamental against the tone, `thdn_db`, `thdn_pct`, `thd_db`,
+`thd_pct`, `snr_db`, `hd_dbc` (harmonics 2 to $K$), `imd_pct` and `d2_pct`, `d3_pct` for two tones, `ref_dbfs` of the
+reference input, `clipped`, `stopped_by`). The readings travel in `sweep_result` as `readings`, one record per inner
+sweep. The CSV holds one row per point and the readings after the points.
+
+### 26.4 The page
+
+`/sweeps` is `frontend/web/sweeps.html` and `sweeps.js`, with the shared header, whose links gain "Sweeps". Its setup
+panel holds the settings of Section 26.3; its plots show the chosen quantities against the chosen axis: the
+generator's level, the received level, the reference input's level (the device's input voltage), the power into a
+load, or the frequency. One curve is drawn per inner sweep, and the quantities are the received level, the gain,
+THD+N, THD, harmonics 2 to 5, the fundamental's phase, the SNR and, for two tones, IMD, $d_2$ and $d_3$. Units follow
+the calibration (Section 22.6). The readings sit beside the plots. Explanations sit behind information icons (Section
+9.3), and dialogs are not modal.
+
+The frequency-response page loses its Level sweep method, its messages (`fra` with `level_start` and `level_cancel`,
+`fra_level_status`, `fra_level_result`) and its plots; it keeps its other methods and the stepped sine's distortion
+plot. `frontend/scm_client/levelsweep.py`'s block measurement moves into the sweeper.
+
+### 26.5 Checks
+
+Engine, in `dsp_checks`: the demodulator against a synthetic block with known harmonics, amplitudes and phases, both
+windows, with and without a whole number of samples per period, within the rounding the window allows; its noise
+floor against plan Eq. (113) on blocks of white noise (whole periods: 1 bin; Hann: 1.5 bins), within the spread of the
+mean over the blocks; the stepped sine's rows against the shared function. In `command_checks`: code 97's refusals and
+its results slot. The layout check against `layout_dump` with nine slots. Gateway, `frontend/checks/sweeper_check.py`
+through stand-ins for the engine and the input: the modelled device of plan Section 33.2 swept in level, in frequency
+and as a grid, against Eqs. (100) to (104); each stop rule at its step; the readings; the twin tones' $d_3$ against
+Eq. (102); the settings put back. `frontend/checks/sweeps_page_check.js`: the page's messages and plots. Live: a cable
+from output to input, a sweep of level and a sweep of frequency, read back against the converters' own figures.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme
