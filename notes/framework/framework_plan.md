@@ -5696,8 +5696,9 @@ numerical libraries are not wanted) can run the engine and could serve the pages
 This section measures what the gateway is made of and how much of it depends on Python's libraries. It then names what
 replaces each library in a compiled language, and what the engine itself still ties to Windows. It compares three
 designs, estimates the size of the work, and leaves the choices to the user. The figures come from
-`scripts_archive/fig_gateway_port.py`. Nothing has been ported or built for this section; every size below is either
-measured on the present code (stated so) or a condition.
+`scripts_archive/fig_gateway_port.py`. Sections 36.1 to 36.6 are the analysis made before the port, kept as written;
+every size in them is either measured on the code of that time (stated so) or a condition. Section 36.7 records the
+compiled gateway as it was built.
 
 ### 36.1 What the gateway is made of
 
@@ -5891,6 +5892,130 @@ Python gateway kept for desktop work or retired, as the user decides.
 | Windows-only features away from Windows | Off: the system effects switch, the endpoint volume, the accent colours | The pages hide what does not apply |
 | How much to port first | Every page | The longest path to a first use |
 | | The main page, the generator and the lock-in first | A usable instrument early; the other pages follow |
+
+The user chose the following. The compiled gateway runs as its own process (Figure 88). It is written in C++ in the
+engine's plain style, with modern features only where they remove real work. The server library is CivetWeb, and
+other libraries are chosen by weight, features and speed rather than by their code style. The checks are a Python
+harness on the desktop computer. The goal is to retire the Python gateway entirely. The work is tested on Windows
+first; the Linux port of the engine (Table 73) comes later. Every page is ported, and the recorder becomes a compiled
+process of its own, as the Python recorder is.
+
+### 36.7 The compiled gateway as built
+
+The compiled gateway lives in `gateway/` on the branch `cpp-gateway`. On the development computer the branch is
+checked out in its own work tree, beside the main checkout, so that the main checkout stays usable while the port
+proceeds. `gateway/PORTING.md` states the rules each part follows; this section records what was built, how it was
+checked, and what remains.
+
+**The structure.** The gateway is one process, `gateway.exe`, with the recorder beside it as `recorder.exe`. It
+includes the engine's own headers (`shm_layout.h`, `results_layout.h`, `command_ring.h`, `stream_reader.h`), so the
+889 lines of engine access in Table 71 were indeed dropped. Two libraries are vendored with their licences under
+`gateway/third_party`: CivetWeb 1.16 for HTTP and the WebSocket, and yyjson 0.13.0 for JSON, chosen over nlohmann/json
+for its speed and its small size. A stored (uncompressed) ZIP64 writer of 130 lines (`record_zip.cpp`) replaces miniz,
+because the Files page's archives hold float32 data that compresses poorly. One lock, `G->mu`, plays the part of Python's
+event loop. A command to the engine and a sleep release it, as an `await` does in Python. A spawned task runs on a
+thread of its own, holding the lock while it works. The settings are kept as JSON objects in a store whose defaults
+come from the Python gateway's default state (`gateway/src/state_defaults.inc`, written by
+`gateway/tools/make_state_defaults.py`). Each part is declared once in `gateway/src/modules.h` and connected in
+`wiring.cpp`. The numerical replacements of Table 72 sit in files of their own: the filter designs with Brent's method
+and polynomial roots in `filter_design.cpp`, and the calibration's fit in `calibration_calc.cpp`. The FFT is the
+engine's pocketfft.
+
+**The sizes.** The gateway's sources are 28 255 lines of C++ in 68 files (`gateway/src`), and the recorder's own
+sources add 992. The gateway's lines are about 3.0 times the 9 527 lines of Python they replace (Table 71 without the
+engine access and the recorder), and the recorder's about 2.1 times its 472. Both lie beyond the factor of 1.2 to 1.8
+assumed in Section 36.5: Python's array expressions and dictionaries became explicit loops and settings code. The Release build is 2.31 MB for `gateway.exe` and 0.41 MB for `recorder.exe` (MSVC, x64,
+without HDF5), against the tens of megabytes of the interpreter and its libraries (Section 36.1). The checks are 8 178
+lines of C++ in 14 programs, 4 147 lines of Python in `gateway/tools` that write their reference values, and 11 MB of
+reference data under `gateway/checks/data`.
+
+**The checks.** Each part has a check program (`gateway/checks/<part>_check.cpp`) that prints, for every check, the
+value, the reference written by the Python code, the error and the tolerance. Table 75 gives the counts on the
+combined build. They call the gateway's message handler with a stand-in for the engine and compare the state fields,
+the commands sent and the numerical results with the Python gateway's. The live checks of `frontend/checks` start the
+gateway through `frontend/checks/gateway_cmd.py`. With the variable `SCM_GATEWAY_BIN` set to `gateway.exe`, the same
+live checks run against the compiled gateway, and `SCM_ENGINE_BIN` chooses the engine. `gateway/tools/live_suite.py`
+runs thirteen of them in turn against one gateway or the other.
+
+*Table 75. The compiled gateway's check programs and the number of checks each passes on the combined build.*
+
+| Check program | What it compares with the Python gateway | Checks passed |
+|---|---|---|
+| `main_check` | The main page: scope, spectrum, spectrogram, measurements, state message | 848 |
+| `gen_check` | The generator, its sources and the output preview's settings | 1 773 |
+| `preview_check` | The Generator page's preview of the output | 462 |
+| `filter_check` | The input filter's designs, responses and pole-zero maps | 2 699 |
+| `meters_check` | The meters | 87 |
+| `lockin_check` | The lock-in and the delta method | 603 |
+| `impedance_check` | The impedance page | 1 835 |
+| `fra_check` | The FRA page: gating, impulse, margins, group delay | 84 |
+| `sweep_check` | The level sweep and the general sweeper | 178 |
+| `calibration_check` | Calibration, its files and exports | 142 |
+| `files_check` | The Files page: traces, snapshots, lists, archives | 314 |
+| `recorder_check` | The recorder against a synthetic engine | all (0 failed) |
+| `stop_check` | The Stop route and the shutdown | all |
+| `text_check` | Python's float text and the UTF-8 cutting of strings | 27 |
+
+On the live checks, the two gateways give the same results in this session for `counters_reset`,
+`input_filter_e2e`, `input_processing` and `sweeper_live`. Both fail the checks that need the room to carry a tone
+from the speaker to the microphone (the tone checks of `end_to_end`, `tone_bin_lock`, the lock-in's generator
+reference and its PLL, feedback, the delta method, the calibration's tone). Because both gateways fail them in the
+same way, the cause is the acoustic path (volume, placement), not the code. `end_to_end` passed in full on the compiled
+gateway in an earlier run. The render checks report a refused WebSocket connection on both gateways. The one live
+difference that belongs to the compiled gateway is the calibration's equaliser fit, which needed more biquads than
+scipy's (see the open items).
+
+**What differs on purpose.** A few behaviours differ from the Python gateway, each because the Python behaviour was
+an accident of the language rather than a rule of the contract.
+
+1. A NaN in a message is written as `null`, since JSON has no NaN; the pages already treat both as no value.
+2. A page message with a malformed field skips that field instead of setting the page's `request_message` to
+   Python's error text.
+3. The keys of the state message come in a different order; the pages read them by name.
+4. The Stop route marks the stop before it takes the lock, so a stop is never delayed behind a long command.
+5. A result of the engine is accepted only when its sequence number is even (the record complete, Section 10 of the
+   interface note).
+6. When the FRA results are lost, the compiled gateway also resets the FRA phase to idle and marks the state changed;
+   the Python gateway kept the stale phase (item 6 of the list below).
+
+The correction of the delta method's fractional delay on an inverted loopback was found during the port and made in
+both gateways.
+
+**Faults of the Python gateway found during the port.** Porting the code line by line exposed faults of the Python
+gateway. They are recorded here and have not been fixed in the Python code; the compiled gateway does what was
+intended.
+
+1. The Filters page's plots are cached by `id()` of the design object (`gateway.py`, the key built from `id(d)`), so a
+   new design that Python allocates at the address of a freed one shows the old plot.
+2. `filt_seen`, the last filter result read, is not reset when the engine restarts, so the first results of the new
+   engine are ignored until its sequence number passes the old one.
+3. The Gaussian filter is dropped when an equaliser is applied beside it.
+4. The preview of an odd-order low-pass filter is refused because an infinite value reaches the response.
+5. `_resolve_tone_freq` raises an AttributeError when there is no input stream.
+6. The FRA phase stays as it was after the results mapping is lost.
+7. The held average of `end_to_end` steps now and then; this happens on both gateways, so it lies in the engine or
+   the check, not in either gateway.
+
+**What remains.** The port is complete page by page, but these items are open.
+
+1. The calibration's equaliser fit. The compiled bounded Levenberg-Marquardt solver falls into poor local minima: on
+   a shelf of 6 dB above 3 kHz its two starting shelves leave errors of 0.83 to 2.25 dB where scipy's leave 0.02 to
+   0.33 dB, and the full fit then uses up to 9 biquads where scipy's uses 2 to 5. A faithful port of scipy's
+   trust-region reflective method (`least_squares(method="trf")`) is in progress, checked against scipy's fits.
+2. The calibration review's remaining items: unknown keys of a calibration file are dropped on saving, a loopback
+   curve gains fields of `null`, two message texts differ, and a sample rate of 0 is written as 0 where Python
+   writes `null`.
+3. HDF5 export. The recorder exports HDF5 only when CMake finds the HDF5 C library; it was not installed on the
+   development computer, so the build has none. Raw, WAV and RF64 exports work without it.
+4. The Files page serves the data folder's recordings and snapshots, but not other files placed there (no page links
+   them).
+5. The live checks that need a tone heard should be run again on both gateways with a loopback cable or the speaker
+   loud enough. The lock-in page's CSV exports, ported last, have passed `files_check` but not yet a live run.
+6. The Linux port: the engine's ALSA streams and POSIX shared memory (Table 73), and the gateway's own Windows code,
+   which sits in `#ifdef _WIN32` blocks of eight files (opening the engine's mappings, folders, starting and stopping
+   the recorder, the console).
+7. Retiring the Python gateway, once these items are closed: removing `frontend/gateway.py` and `scm_client` and
+   turning the direct Python checks that call its methods into WebSocket checks or retiring them.
 
 ## References
 

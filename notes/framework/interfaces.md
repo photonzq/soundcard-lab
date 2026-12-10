@@ -402,6 +402,12 @@ colours at
 `/theme.css` (Section 9) and the WebSocket at `/ws`. Settings are shared by every page connected to one gateway, except the views each page shows. The gateway
 uses tone 0 of the generator; other clients can use tones 1 to 3.
 
+A second, compiled gateway implements the same contract for machines without Python (`gateway/`, plan Section 36):
+`gateway.exe [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]`, with `recorder.exe` in the same folder. The
+build points `--web` at `frontend/web` by default. It serves the same routes and messages; the differences it makes on
+purpose are listed in the plan's Section 36.7. A change to this contract goes into both gateways. The live checks of
+`frontend/checks` run against the compiled one when the variable `SCM_GATEWAY_BIN` names `gateway.exe`.
+
 **Page to gateway**: text messages, one JSON object each, with a `type` field. Fields left out keep their value.
 
 | `type` | Fields |
