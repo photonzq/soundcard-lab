@@ -83,18 +83,22 @@ static std::vector<cplx> campos_zeros(int n) {
     return out;
 }
 
-// The ordinary Bessel polynomial y_n(x) = sum_j (n + j)! / ((n - j)! j! 2^j) x^j and its derivative, at a complex x.
-// SciPy finds its zeros on exp(1/x) K_{n+1/2}(1/x), which has the same zeros; the polynomial needs no special
-// functions and is evaluated exactly enough for n <= 8 (coefficients below 2^53).
-static void bessel_y(int n, cplx x, cplx* f, cplx* fp) {
-    double c[17];
+// The coefficients of the ordinary Bessel polynomial y_n(x) = sum_j (n + j)! / ((n - j)! j! 2^j) x^j (integers below
+// 2^53 for n <= 8, so exact). SciPy finds the zeros on exp(1/x) K_{n+1/2}(1/x), which has the same zeros; the
+// polynomial needs no special functions.
+static void bessel_coeffs(int n, double* c) {
     for (int j = 0; j <= n; ++j) {
         double v = 1.0;
         for (int m = n - j + 1; m <= n + j; ++m) v *= m;  // (n + j)! / (n - j)!
-        for (int m = 2; m <= j; ++m) v /= m;              // / j!
-        v /= std::ldexp(1.0, j);                          // / 2^j (exact: the quotient is an integer)
-        c[j] = v;
+        for (int m = 2; m <= j; ++m) v /= m;              // / j! (each quotient is a whole number)
+        c[j] = v / std::ldexp(1.0, j);                    // / 2^j (exact: the result is a whole number)
     }
+}
+
+// y_n and its derivative at a complex x, in double precision (for the Aberth iterations).
+static void bessel_y(int n, cplx x, cplx* f, cplx* fp) {
+    double c[17];
+    bessel_coeffs(n, c);
     cplx p(c[n], 0.0), d(0.0, 0.0);
     for (int j = n - 1; j >= 0; --j) {
         d = cmul(d, x) + p;
@@ -102,6 +106,46 @@ static void bessel_y(int n, cplx x, cplx* f, cplx* fp) {
     }
     *f = p;
     *fp = d;
+}
+
+// Double-double numbers (a value as an unevaluated sum hi + lo) for the Newton polish: y_n evaluated this way is
+// accurate to about eps^2 of its terms, so that the zeros come out as accurate as SciPy's (which are correct to about
+// 2e-16 relative); in plain double precision the polynomial's rounding would leave them about 1e-13 off.
+struct DD {
+    double hi, lo;
+};
+
+static DD dd_two_sum(double a, double b) {
+    const double s = a + b, bb = s - a;
+    return {s, (a - (s - bb)) + (b - bb)};
+}
+
+static DD dd_add(DD a, DD b) {
+    DD s = dd_two_sum(a.hi, b.hi);
+    const double e = s.lo + a.lo + b.lo;
+    const double hi = s.hi + e;
+    return {hi, e - (hi - s.hi)};
+}
+
+static DD dd_mul(DD a, double b) {
+    const double p = a.hi * b;
+    const double e = std::fma(a.hi, b, -p) + a.lo * b;
+    const double hi = p + e;
+    return {hi, e - (hi - p)};
+}
+
+static cplx bessel_y_dd(int n, cplx x) {
+    double c[17];
+    bessel_coeffs(n, c);
+    DD pr = {c[n], 0.0}, pi = {0.0, 0.0};
+    const double xr = x.real(), xi = x.imag();
+    for (int j = n - 1; j >= 0; --j) {
+        const DD nr = dd_add(dd_add(dd_mul(pr, xr), dd_mul(pi, -xi)), DD{c[j], 0.0});
+        const DD ni = dd_add(dd_mul(pr, xi), dd_mul(pi, xr));
+        pr = nr;
+        pi = ni;
+    }
+    return cplx(pr.hi + pr.lo, pi.hi + pi.lo);
 }
 
 static bool bessel_zeros(int n, std::vector<cplx>* out) {
@@ -130,15 +174,17 @@ static bool bessel_zeros(int n, std::vector<cplx>* out) {
             if (!std::isfinite(x[k].real()) || !std::isfinite(x[k].imag())) return false;
         if (small) break;
     }
-    // Newton's method on each zero (scipy.optimize.newton, tol 1e-15).
+    // Newton's method on each zero (as SciPy polishes with scipy.optimize.newton), with y_n in double-double so
+    // that the steps end at the zero's double value.
     for (size_t k = 0; k < N; ++k) {
         cplx p0 = x[k];
-        for (int it = 0; it < 50; ++it) {
-            cplx f, fp;
-            bessel_y(n, p0, &f, &fp);
+        for (int it = 0; it < 30; ++it) {
+            cplx f0, fp;
+            bessel_y(n, p0, &f0, &fp);
+            const cplx f = bessel_y_dd(n, p0);
             if (f == cplx(0.0, 0.0) || fp == cplx(0.0, 0.0)) break;
             const cplx p = p0 - cdiv(f, fp);
-            const bool done = cabs(p - p0) <= 1e-15;
+            const bool done = cabs(p - p0) <= 1e-17 * cabs(p0);
             p0 = p;
             if (done) break;
         }

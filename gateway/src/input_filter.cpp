@@ -28,6 +28,7 @@
 #include "input_filter.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -453,7 +454,7 @@ static std::vector<Biquad> both(const std::vector<Biquad>& a, const std::vector<
 }
 
 FilterDesign filter_design(const FilterCfg& cfg, double fs) {
-    static uint64_t serial = 0;
+    static std::atomic<uint64_t> serial{0};  // previews are designed with the lock released
     FilterDesign d;
     d.cfg = cfg;
     d.sigma = 0.0;

@@ -126,7 +126,8 @@ struct FilterRequest {
 };
 bool filter_request_from(const Msg* m, FilterRequest* out, std::string* error);
 // The filter_view message (interfaces.md, Section 20.5) for a request at the input's present rate, as text; empty
-// without an input. The applied design's plots are kept, since they change only on an apply.
+// without an input. The applied design's plots are kept, since they change only on an apply. Runs with the lock held
+// and releases it while the plots are computed (the Python gateway computes them in a worker thread).
 std::string filter_view_text(const FilterRequest& req);
 
 // The engine's filter slot (Section 20.3) as read: what _read_filter_slot keeps from a result of the slot.
