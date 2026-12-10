@@ -134,6 +134,17 @@ int gw_output_slot() {
 
 const StreamStatus* gw_slot(int i) { return i >= 0 ? &G->state.streams[i] : nullptr; }
 
+void gw_input_info(yyjson_mut_doc* d, yyjson_mut_val* out) {
+    if (!G->have_state) return;
+    int i = gw_input_slot();
+    if (i >= 0) {
+        jset_int(d, out, "rate", G->state.streams[i].sample_rate);
+        jset_str(d, out, "device", field_text(G->state.streams[i].device_name, sizeof(G->state.streams[i].device_name)));
+    }
+    int o = gw_output_slot();
+    if (o >= 0) jset_str(d, out, "output_device", field_text(G->state.streams[o].device_name, sizeof(G->state.streams[o].device_name)));
+}
+
 std::string bin_header(uint32_t kind, uint32_t channels, uint32_t points, uint32_t flags, double x0, double dx) {
     std::string s;
     bin_append_u32(&s, kind);

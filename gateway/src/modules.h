@@ -35,6 +35,7 @@ void gen_engine_setup();  // the pass-through's settings, if a page changed them
 void gen_stop_output();   // the Stop button (POST /stop): everything is off
 void gen_shutdown();      // the gateway stops: tones and sources off
 void gen_resolve_tone_freq();
+void gen_tone_nfft_changed();  // the spectrum's FFT length changed: a tone locked to a bin moves with it
 bool gen_slot_plays(const char* slot);
 bool gen_tone_on();
 int gen_fra_outputs();
@@ -54,6 +55,7 @@ void lockin_tick(double t);                            // the snapshot and the l
 void lockin_state(yyjson_mut_doc* d, yyjson_mut_val* m);
 void lockin_results_closed();
 void lockin_stream_attached();
+void lockin_set_delta(double frames, const char* source);  // the one offset (Section 8): "hand", ...
 
 // ---- the frequency response (fra.cpp) -------------------------------------------------------------------------------------
 void fra_init();
@@ -119,3 +121,4 @@ void record_init();
 bool record_handle(const char* kind, const Msg* m);
 void record_tick(double t);
 void record_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+std::string record_folder();  // the data folder, which is the recorder's (Files page, impedance and calibration sets)

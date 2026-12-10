@@ -81,6 +81,9 @@ std::string gw_said(const CmdResult& r);
 int gw_input_slot();
 int gw_output_slot();
 const StreamStatus* gw_slot(int i);
+// The input stream's rate and device and the output's device, for a record of the settings a measurement belongs to
+// (gateway.py, input_info): fields rate, device, output_device added to out; nothing without a state.
+void gw_input_info(yyjson_mut_doc* d, yyjson_mut_val* out);
 
 // The server's hooks (server.cpp calls them from its own threads; they take the lock).
 void gw_page_opened(int page);

@@ -17,3 +17,5 @@ void record_tick(double t) {
 void record_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, m, "record", default_copy(d, "record"));
 }
+
+std::string record_folder() { return home_folder() + "/soundcard-recordings"; }

@@ -44,3 +44,5 @@ bool gen_tone_on() {
 int gen_fra_outputs() {
     return 0;
 }
+
+void gen_tone_nfft_changed() {}

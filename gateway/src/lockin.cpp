@@ -22,3 +22,7 @@ void lockin_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
 void lockin_results_closed() {}
 
 void lockin_stream_attached() {}
+
+void lockin_set_delta(double frames, const char* source) {
+    (void)frames; (void)source;
+}
