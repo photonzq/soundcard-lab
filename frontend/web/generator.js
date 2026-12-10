@@ -32,7 +32,7 @@ const inputOf = i => inputSlots.indexOf(i);  // the input a row plays, or -1 for
 // for an input's row, by a line from the input's symbol at the left edge; a bus per output channel to their right
 // running up from the rows through the sum block to its output; and the Add button's row above the excitation's.
 const G = {row: 62, bw: 230, bh: 54, fgap: 20, fw: 200, gap: 40, bus: 52, addH: 40, symH: 22, sumTop: 28, sumH: 26,
-           sumW: 250, rowGap: 12, right: 12, inLine: 34, inLeft: 64};
+           sumW: 250, rowGap: 12, right: 12, inLine: 30, inLeft: 42};
 G.head = G.sumTop + G.sumH + G.rowGap;  // the first row's top
 const SPEAKER = "\uE767", MICROPHONE = "\uE720";  // glyphs of the Windows icon font, as in the header
 const SVG_NS = "http://www.w3.org/2000/svg";

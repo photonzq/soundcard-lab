@@ -1004,7 +1004,7 @@ check("a microphone symbol and number per input at the left edge, input 1 above 
 const rowBlocks = () => dg().filter(e => e.className === "block" && (e.children || []).some(k => k.className === "block-head"));
 // the blocks start right of the inputs' labelled lines (G.inLeft)
 check("the rows' blocks moved right of the inputs' lines (left edge in px)",
-      parseFloat(rowBlocks()[0].style.left), 64, 0);
+      parseFloat(rowBlocks()[0].style.left), 42, 0);
 check("every row's block at the same left edge (1 = yes)",
       rowBlocks().every(b => b.style.left === rowBlocks()[0].style.left) ? 1 : 0, 1, 0);
 const outSyms = dg().filter(e => e.className.split(" ").includes("bus-label"));
@@ -1065,7 +1065,7 @@ deliver(JSON.stringify(inState(ROWS_IN, false, 1)));
 check("an input stream of one channel: Input 1 only, and its line alone (1 = yes)",
       rowNames().join("|") === "Input 1|Tone generator|Source 1|FRA excitation" &&
       inLabels().map(e => e.title).join("|") === "Input 1" ? 1 : 0, 1, 0);
-check("with one input the blocks keep the same left edge (px)", parseFloat(rowBlocks()[0].style.left), 64, 0);
+check("with one input the blocks keep the same left edge (px)", parseFloat(rowBlocks()[0].style.left), 42, 0);
 const inOverPlay = inState(ROWS_IN, false, 1);
 inOverPlay.sources[7] = Object.assign(inOverPlay.sources[7], {on: true, playing: true});
 deliver(JSON.stringify(inOverPlay));
