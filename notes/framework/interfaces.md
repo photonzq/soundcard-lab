@@ -2380,7 +2380,7 @@ interval asked for, in seconds. The engine publishes one result at the end of ea
 | 21 to 23 | Peak hold, maximum hold, minimum hold since the reset (FS) |
 | 24 | Time integrated since the reset (s) |
 | 25 | Length of this interval (s) |
-| 26 to 31 | Zero, room for later columns |
+| 26 to 31 | Zero, room for later columns; from layout version 3, the harmonic readings of Section 26.6 in columns 26 to 35 of 48 |
 
 The symbols follow IEC 61672-1: $L$, then the frequency weighting (A, C or Z), then the time weighting (F for Fast,
 S for Slow), with "eq" for the equivalent level and "max" for the largest. `frontend/scm_client/meters.py` decodes a
@@ -2394,6 +2394,7 @@ These codes extend the table of Section 5. The engine fails both with "no meters
 |---|---|---|---|---|---|
 | 80 | `METERS_SET` | none | `args[0]` the interval (s); 0 or less switches the meters off; between 0 and 0.001 it is taken as 0.1 | `results[0]` the interval in force (s; 0 when off), `results[1]` its length in frames | Sets the interval and starts the current one again; Leq, the largest levels and the holds go on. The engine executable keeps the interval for an input it opens again |
 | 81 | `METERS_RESET` | none | none | none | Starts Leq, the largest Fast levels and the holds again |
+| 82 | `METERS_HARMONICS` | none | as in Section 26.6 | as in Section 26.6 | Switches the meters' harmonic readings on or off (Section 26.6) |
 
 ### 19.4 The Meters page
 
@@ -3458,6 +3459,49 @@ through stand-ins for the engine and the input: the modelled device of plan Sect
 and as a grid, against Eqs. (100) to (104); each stop rule at its step; the readings; the twin tones' $d_3$ against
 Eq. (102); the settings put back. `frontend/checks/sweeps_page_check.js`: the page's messages and plots. Live: a cable
 from output to input, a sweep of level and a sweep of frequency, read back against the converters' own figures.
+
+### 26.6 Harmonics on the Meters page
+
+The engine's meters (Section 19) gain the harmonic readings of the demodulator of Section 26.1, for every input
+channel and every update interval, but only while they are switched on: when they are off, or while the reference
+tone does not play, the meters spend nothing on them. The gateway switches them on only while a page shows them.
+
+**Command 82**, `METERS_HARMONICS`, target none: `iargs[0]` 1 on, 0 off; `iargs[1]` the reference tone (0 to 3, the
+page's tones 1 to 4); `iargs[2]` the window (0 whole periods, 1 Hann). `results[0]` is 1 while they are on. Refused
+(`result_code` 3) for a tone above 3 or an unknown window, and (`result_code` 1) while the meters are off (code 80).
+
+**What the meters compute.** While on, each channel is demodulated against the reference tone's 64-bit phase at the
+output index $n - \Delta$ (as the lock-in does, Section 16) at $k f$ for $k = 1$ to 10 below $0.49 f_s$, over the
+update interval: with whole periods, over the largest whole number of the tone's periods that the interval holds, from
+the interval's first frame; with Hann, over the whole interval with a Hann window. An interval in which the tone
+changed its frequency or its level, started or stopped, gives no reading (flag bit 0 clear).
+
+**The meters slot** grows from 32 to 48 columns per channel (`kMeterColumns`; `max_points` 48), in the same layout
+change as the ninth results slot (layout version 3). The new columns:
+
+| Column | Content |
+|---|---|
+| 26 | Flags: bit 0 a reading of this interval; bit 1 the harmonic meters are on |
+| 27 | The tone's frequency $f$ (Hz) |
+| 28 | The fundamental's level, read coherently (dB re a full-scale sine, as the other levels) |
+| 29 | The fundamental's phase against the tone (degrees, $-180$ to 180) |
+| 30 | THD from harmonics 2 to 10 (dB) |
+| 31 to 34 | Harmonics 2 to 5 (dBc) |
+| 35 | Periods used (0 for Hann) |
+| 36 to 47 | Zero, room for later columns |
+
+**The gateway and the page.** The Meters page gets a Harmonics setting: on or off (off by default), the reference
+tone (tone 1 by default) and the window (whole periods by default), kept with the meters' other settings. The gateway
+sends code 82 on while the setting is on and at least one page that shows the `meters` view is open, and off as soon as
+none is; it sends it again after a new engine or a new input stream. The page shows, per channel, the fundamental's
+level (in the calibration's units, Section 22.6), its phase, THD (dB and %) and harmonics 2 to 5, and "no reading"
+while the tone is off or changing; the explanations sit behind an information icon. The CSV of the newest interval
+holds the new rows.
+
+**Checks.** `meters_checks`: the readings against synthetic channels with known harmonics and phases, both windows;
+no reading across a change of the tone; no work while off (the readings stay zero, flag bit 1 clear). `command_checks`:
+code 82's refusals. `frontend/checks/meters_page_check.js`: the setting, the rows, "no reading". The gateway's on and
+off with pages opening and closing, through a stand-in for the engine.
 
 ## References
 
