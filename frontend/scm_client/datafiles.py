@@ -221,20 +221,28 @@ def _num(v):
     return repr(f) if np.isfinite(f) else ""
 
 
+def _field(v):
+    """A text field of a CSV line, quoted as the csv module does (QUOTE_MINIMAL): only when it holds a comma, a
+    double quote, CR or LF, its double quotes doubled."""
+    s = str(v)
+    return '"' + s.replace('"', '""') + '"' if any(c in s for c in ',"\r\n') else s
+
+
 def trace_csv(t):
     """A trace as CSV text: comment lines starting with '#' (title, unit, info as JSON), one header line, then one
-    line per point (time or frequency, then one column per row of values) or per table row."""
+    line per point (time or frequency, then one column per row of values) or per table row. Text fields are quoted
+    when they hold a comma (a meters quantity does), so that every line has the header's width."""
     out = io.StringIO()
     out.write(f"# {t['title']}\n")
     out.write(f"# unit: {t.get('unit', '')}\n")
     out.write("# info: " + json.dumps(t.get("info", {}), allow_nan=False, default=str) + "\n")
     if t["kind"] == "table":
-        out.write(",".join(t["columns"]) + "\n")
+        out.write(",".join(_field(c) for c in t["columns"]) + "\n")
         for row in t["rows"]:
-            out.write(",".join(_num(v) if isinstance(v, (int, float)) or v is None else str(v) for v in row) + "\n")
+            out.write(",".join(_num(v) if isinstance(v, (int, float)) or v is None else _field(v) for v in row) + "\n")
         return out.getvalue()
     xname = "time_s" if t["kind"] == "time" else "frequency_hz"
-    out.write(",".join([xname] + list(t["columns"])) + "\n")
+    out.write(",".join([xname] + [_field(c) for c in t["columns"]]) + "\n")
     v = np.asarray(t["values"], dtype=np.float64)
     x = np.asarray(t["x"], dtype=np.float64) if "x" in t else t["x0"] + np.arange(v.shape[1]) * t["dx"]
     for i in range(v.shape[1]):

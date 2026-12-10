@@ -85,7 +85,9 @@ void export_info(yyjson_mut_doc* d, yyjson_mut_val* stream, const File& sidecar,
     const bool ready = wav && samples && wav->size >= samples->size + 58;
     jset_bool(d, stream, "wav", ready);
     jset_bool(d, stream, "h5", h5 != nullptr);
-    if (ready && samples->size) jset_num(d, stream, "wav_done", 1);
+    // the fraction written while the export runs: the WAV's length over the samples', at most 1 (datafiles.listing)
+    if (wav && samples && samples->size)
+        jset_num(d, stream, "wav_done", std::min(static_cast<double>(wav->size) / static_cast<double>(samples->size), 1.0));
     else jset_null(d, stream, "wav_done");
 }
 

@@ -44,6 +44,10 @@ struct CalCurveRead {
 bool cal_read_curve(const std::string& text, CalCurveRead* out, std::string* err);
 std::string cal_write_curve(const std::vector<CalCurvePoint>& points, const std::string& title);
 
+// A text field of a CSV line, quoted as Python's csv module does (QUOTE_MINIMAL): only when it holds a comma, a double
+// quote, CR or LF, its double quotes doubled.
+std::string csv_escape(const std::string& s);
+
 struct CalFactorRow {
     std::string kind;  // "input" or "output"
     int channel;

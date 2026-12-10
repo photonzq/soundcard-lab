@@ -212,6 +212,8 @@ std::vector<std::vector<std::string>> parse_csv(const std::string& text) {
     return rows;
 }
 
+}  // namespace
+
 std::string csv_escape(const std::string& s) {
     bool need = false;
     for (char c : s) {
@@ -229,6 +231,8 @@ std::string csv_escape(const std::string& s) {
     out.push_back('"');
     return out;
 }
+
+namespace {
 
 std::string fmt_num_csv(double v) {
     if (!std::isfinite(v)) return "";

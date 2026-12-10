@@ -14,6 +14,7 @@
 #include <mutex>
 #include <system_error>
 
+#include "calibration_calc.h"
 #include "record_files.h"
 
 #ifdef GATEWAY_HAS_HDF5
@@ -166,16 +167,17 @@ bool trace_csv(const Trace& t, std::string* out, std::string* error) {
     s += "# unit: " + t.unit + "\n";
     s += "# info: " + py_json(t.info, -1) + "\n";
     if (t.kind == TRACE_TABLE) {
+        // text fields quoted when they hold a comma (a meters quantity does), as datafiles.trace_csv does
         for (size_t c = 0; c < t.columns.size(); ++c) {
             if (c) s += ',';
-            s += t.columns[c];
+            s += csv_escape(t.columns[c]);
         }
         s += '\n';
         for (const auto& row : t.rows) {
             for (size_t c = 0; c < row.size(); ++c) {
                 if (c) s += ',';
                 const Cell& v = row[c];
-                if (v.kind == CELL_TEXT) s += v.text;
+                if (v.kind == CELL_TEXT) s += csv_escape(v.text);
                 else if (v.kind != CELL_NULL) put_num(&s, v.num);
             }
             s += '\n';
@@ -183,7 +185,7 @@ bool trace_csv(const Trace& t, std::string* out, std::string* error) {
         return true;
     }
     s += t.kind == TRACE_TIME ? "time_s" : "frequency_hz";
-    for (const auto& c : t.columns) s += "," + c;
+    for (const auto& c : t.columns) s += "," + csv_escape(c);
     s += '\n';
     const size_t n = trace_points(t);
     s.reserve(s.size() + n * (12 + 20 * t.values.size()));
