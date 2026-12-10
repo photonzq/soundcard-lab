@@ -355,7 +355,8 @@ const all2 = descendants(d);
 check("no output stream: no crossings", all2.filter(e => e.className === "junction").length, 0, 0);
 check("no output stream: the sum block says so (1 = 'no output', tooltip 'No output stream')",
       all2.some(e => e.className === "block sum-block" && e.title === "No output stream" &&
-                     e.children[1].textContent === "no output") ? 1 : 0, 1, 0);
+                     e.children.some(k => /sum-clipped/.test(k.className) && k.textContent === "no output")) ?
+      1 : 0, 1, 0);
 check("no output stream: only free running is offered", elements["pv-trig"].options.length, 1, 0);
 
 // ---- tone locked to an FFT bin in the tone dialog ---------------------------------------------------------------------
@@ -1015,12 +1016,20 @@ const sumBlock = dg().find(e => e.className === "block sum-block");
 check("the slim sum block between the outputs' symbols and the first row (1 = yes)",
       sumBlock && parseFloat(sumBlock.style.top) + parseFloat(sumBlock.style.height) <
       parseFloat(rowBlocks()[0].style.top) && parseFloat(sumBlock.style.top) > 0 ? 1 : 0, 1, 0);
-check("the sum block's line reads the clipped samples (1 = 'clipped 0')",
-      sumBlock.children[1].textContent.replace(/\s+/g, " ").trim() === "clipped 0" ? 1 : 0, 1, 0);
+check("the sum strip: a circled sigma, the limiter's symbol, the clipped samples (1 = sigma, svg, '0')",
+      sumBlock.children[0].textContent === "\u03A3" && sumBlock.children[1].tagName === "SVG" &&
+      sumBlock.children[2].textContent === "0" && sumBlock.attrs["aria-label"] === "Sum and level limit" ? 1 : 0,
+      1, 0);
+// its right edge 16 px right of output 2's bus (busX(1) = 42 + 230 + 20 + 200 + 40 + 52 + 12 = 596), its least width
+// the two buses' spacing plus 2 x 16 px
+const diagramW = parseFloat(elements.diagram.style.width);
+check("the sum strip's right edge (px from the diagram's left)", diagramW - parseFloat(sumBlock.style.right), 596 + 16, 0);
+check("the sum strip's least width (px)", parseFloat(sumBlock.style.minWidth), 52 + 32, 0);
 const outDev = dg().find(e => e.className === "out-device");
 check("the output device's name and format in the strip at the top left (1 = yes)",
       outDev && outDev.style.left === "0px" && outDev.style.top === "0px" &&
-      parseFloat(outDev.style.width) <= parseFloat(sumBlock.style.left) && outDev.children.length === 2 ? 1 : 0, 1, 0);
+      parseFloat(outDev.style.width) <= diagramW - parseFloat(sumBlock.style.right) - parseFloat(sumBlock.style.minWidth) &&
+      outDev.children.length === 2 ? 1 : 0, 1, 0);
 check("no block at the bottom for the output device (count)",
       dg().filter(e => (e.children || []).some(k => k.textContent === "Output device")).length, 0, 0);
 const svgLines = () => dg().find(e => e.tagName === "SVG").children.filter(e => e.tagName === "LINE");

@@ -485,16 +485,32 @@ main.generator > .diagram-panel {
     vertical-align: -3px;
     margin-right: 2px;
 }
-/* The slim sum block at the top of the buses: its title and the clipped samples on one line. */
+/* The sum strip across the output buses: the sum's and the limiter's symbols and the clipped samples on one line;
+   positioned by its right edge, so that it widens to the left. */
 .sum-block {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding-top: 0;
-    padding-bottom: 0;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 6px;
+    white-space: nowrap;
 }
-.sum-block .block-title { white-space: nowrap; }
+.sum-sign {  /* a circled sigma, the summing junction */
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 17px;
+    height: 17px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    font-size: 11px;
+    line-height: 1;
+    flex: none;
+}
+/* a box with the clipped transfer characteristic, the limiter: in the strip's line, not placed like the wires' layer */
+.diagram .lim-sign { position: static; flex: none; }
+.lim-sign rect, .lim-sign polyline { fill: none; stroke: currentColor; stroke-width: 1; }
 .sum-clipped { white-space: nowrap; }
 /* The output device's name and format in the strip at the top left of the diagram. */
 .out-device {

@@ -28,11 +28,11 @@ const XTONES = 3, FRA_ROW = SOURCES + XTONES + 1;
 let inputSlots = [];  // the slot numbers i of the inputs' rows, input c at index c
 const inputOf = i => inputSlots.indexOf(i);  // the input a row plays, or -1 for every other row
 // Geometry of the diagram in CSS pixels: at the top the outputs' symbols, with the output device's name and format to
-// their left, and below them a slim sum block; then the rows of blocks, each with its filter box to its right and fed,
+// their left, and below them a narrow strip with the sum's and the limiter's symbols; then the rows of blocks, each with its filter box to its right and fed,
 // for an input's row, by a line from the input's symbol at the left edge; a bus per output channel to their right
 // running up from the rows through the sum block to its output; and the Add button's row above the excitation's.
 const G = {row: 62, bw: 230, bh: 54, fgap: 20, fw: 200, gap: 40, bus: 52, addH: 40, symH: 22, sumTop: 28, sumH: 26,
-           sumW: 250, rowGap: 12, right: 12, inLine: 30, inLeft: 42};
+           sumGrow: 64, rowGap: 12, right: 12, inLine: 30, inLeft: 42};
 G.head = G.sumTop + G.sumH + G.rowGap;  // the first row's top
 const SPEAKER = "\uE767", MICROPHONE = "\uE720";  // glyphs of the Windows icon font, as in the header
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -377,12 +377,12 @@ function geometry(C, list) {
     }
     const firstBus = C > 0 ? busX(0) : FX + G.fw + G.gap + 12;
     const lastBus = C > 0 ? busX(C - 1) : firstBus;
-    const sumW = Math.max(lastBus - firstBus + 32, G.sumW);  // centred over the buses
-    const sumX = Math.round((firstBus + lastBus - sumW) / 2);
-    const W = Math.max(sumX + sumW, lastBus + 16) + G.right;
+    const sumRight = lastBus + 16;  // the sum strip's right edge; it spans the buses and widens to the left if its
+    const sumMinW = lastBus - firstBus + 32;  // count needs room
+    const W = sumRight + G.right;
     const yLast = y.get(FRA_ROW) + G.bh / 2;  // the buses end at the lowest row's wire
-    return {y, addY: y.get(FRA_ROW) - G.addH, sumX, sumW, ySum: G.sumTop, yLast, W, H: y.get(FRA_ROW) + G.bh + 4,
-            lastBus};
+    return {y, addY: y.get(FRA_ROW) - G.addH, sumRight, sumMinW, ySum: G.sumTop, yLast, W,
+            H: y.get(FRA_ROW) + G.bh + 4, lastBus};
 }
 
 function el(tag, cls, parent) {
@@ -531,13 +531,26 @@ function buildDiagram(C, list) {
     d.append(ROW_ADD);
     ROW_ADD.style.left = X0 + "px";
     ROW_ADD.style.top = geo.addY + "px";
-    const sum = el("div", "block sum-block", d);  // slim: its title and the clipped samples on one line
-    place(sum, geo.sumX, geo.ySum, geo.sumW, G.sumH);
-    el("span", "block-title", sum).textContent = "Sum and level limit";
+    // the sum strip across the buses: a circled sigma for the sum, the limiter's symbol (a box with the clipped
+    // transfer characteristic) and the clipped samples; its right edge stays put and it widens to the left
+    const sum = el("div", "block sum-block", d);
+    sum.style.top = geo.ySum + "px";
+    sum.style.height = G.sumH + "px";
+    sum.style.right = (geo.W - geo.sumRight) + "px";
+    sum.style.minWidth = geo.sumMinW + "px";
+    sum.setAttribute("aria-label", "Sum and level limit");
+    const sigma = el("span", "sum-sign", sum);
+    sigma.textContent = "\u03A3";
+    sigma.title = "Sum of the rows routed to each output";
+    const lim = svgEl("svg", {class: "lim-sign", width: 20, height: 14, viewBox: "0 0 20 14"}, sum);
+    svgEl("title", {}, lim).textContent = "Level limit on each output";
+    svgEl("rect", {x: 0.5, y: 0.5, width: 19, height: 13}, lim);
+    svgEl("polyline", {points: "3,10.5 7,10.5 13,3.5 17,3.5"}, lim);
     sumBox = sum;
     sumLines = [el("span", "small sum-clipped", sum)];
-    const out = el("div", "out-device", d);  // the output device's name and format, left of the outputs' symbols
-    place(out, 0, 0, Math.max(geo.sumX - 12, 0), G.sumTop + G.sumH);
+    // the output device's name and format, left of the sum strip with room for it to widen by G.sumGrow
+    const out = el("div", "out-device", d);
+    place(out, 0, 0, Math.max(geo.sumRight - geo.sumMinW - G.sumGrow - 12, 0), G.sumTop + G.sumH);
     outLines = [el("div", "small block-text", out), el("div", "small block-text", out)];
 }
 
@@ -762,10 +775,10 @@ function showDiagram(m) {
     }
     if (m.output) {
         const o = m.output, clipped = o.counters.clipped_samples;
-        sumLines[0].textContent = `clipped ${clipped}`;
+        sumLines[0].textContent = String(clipped);
         sumLines[0].className = "small sum-clipped" + (clipped > 0 ? " status-warning" : "");
-        sumBox.title = `Clipped samples since the stream opened: ${clipped}; the level limit is set ` +
-            "when the engine starts";
+        sumBox.title = `Sum and level limit. Clipped samples since the stream opened: ${clipped}; the level limit ` +
+            "is set when the engine starts";
         outLines[0].textContent = o.device;
         outLines[0].title = o.device;
         outLines[1].textContent = `${o.rate} Hz, ${o.channels} channels, ${o.format}, ${o.share_mode}, ` +
