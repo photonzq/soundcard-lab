@@ -181,6 +181,42 @@ GEOMETRY = """(function () {
 })()"""
 
 
+# The diagram's top: the outputs' symbols' centres and bottom, the buses' x, the sum block, the first row and the
+# right edge of the output device's text.
+TOP = """(function () {
+  const d = document.getElementById('diagram').getBoundingClientRect();
+  const rel = r => [r.left - d.left, r.top - d.top, r.width, r.height];
+  const syms = [...document.querySelectorAll('#diagram .bus-label')].map(e => e.getBoundingClientRect());
+  const buses = [...document.querySelectorAll('#diagram .junction')].slice(0, syms.length).map(b => {
+    const r = b.getBoundingClientRect(); return r.left + r.width / 2 - d.left; });
+  const sum = rel(document.querySelector('#diagram .sum-block').getBoundingClientRect());
+  const firstRow = Math.min(...[...document.querySelectorAll('#diagram .block-head')].map(e =>
+    e.parentNode.getBoundingClientRect().top - d.top));
+  const dev = [...document.querySelectorAll('#diagram .out-device .block-text')].map(e => {
+    const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right - d.left; });
+  return {syms: syms.map(r => r.left + r.width / 2 - d.left), symBottom: Math.max(...syms.map(r => r.bottom - d.top)),
+          buses, sum, firstRow, devRight: Math.max(...dev, 0)};
+})()"""
+
+
+# The diagram's top: the outputs' symbols' centres and bottom, the buses' x, the sum block, the first row and the
+# right edge of the output device's text.
+TOP = """(function () {
+  const d = document.getElementById('diagram').getBoundingClientRect();
+  const rel = r => [r.left - d.left, r.top - d.top, r.width, r.height];
+  const syms = [...document.querySelectorAll('#diagram .bus-label')].map(e => e.getBoundingClientRect());
+  const buses = [...document.querySelectorAll('#diagram .junction')].slice(0, syms.length).map(b => {
+    const r = b.getBoundingClientRect(); return r.left + r.width / 2 - d.left; });
+  const sum = rel(document.querySelector('#diagram .sum-block').getBoundingClientRect());
+  const firstRow = Math.min(...[...document.querySelectorAll('#diagram .block-head')].map(e =>
+    e.parentNode.getBoundingClientRect().top - d.top));
+  const dev = [...document.querySelectorAll('#diagram .out-device .block-text')].map(e => {
+    const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right - d.left; });
+  return {syms: syms.map(r => r.left + r.width / 2 - d.left), symBottom: Math.max(...syms.map(r => r.bottom - d.top)),
+          buses, sum, firstRow, devRight: Math.max(...dev, 0)};
+})()"""
+
+
 async def run(args, out, received):
     async with ClientSession() as http:
         t0 = time.monotonic()
@@ -218,10 +254,10 @@ async def run(args, out, received):
         names = await cdp.js("[...document.querySelectorAll('#diagram .block-name')].map(e => e.textContent.trim())")
         check("the inputs' rows first, then the tone generator", names[:3] == ["Input 1", "Input 2", "Tone generator"],
               str(names[:3]))
-        ins = await cdp.js("[...document.querySelectorAll('#diagram .bus-label')].filter(e => /^In /.test("
-                           "e.textContent)).map(e => e.getBoundingClientRect().right)")
+        ins = await cdp.js("[...document.querySelectorAll('#diagram .in-label')].filter(e => /^Input /.test("
+                           "e.title)).map(e => e.getBoundingClientRect().right)")
         left = min(b[0] for b in blocks if abs(b[3] - 54) < 1)  # the rows' blocks, 54 px high (not the sum or output)
-        check("two input bus labels, both left of the rows' blocks", len(ins) == 2 and max(ins) - await cdp.js(
+        check("two inputs' symbols, both left of the rows' blocks", len(ins) == 2 and max(ins) - await cdp.js(
             "document.getElementById('diagram').getBoundingClientRect().left") < left, f"{ins}, blocks at {left:.0f}")
         # Every box is centred on a horizontal wire and on a vertical bus, to within a pixel.
         hy = sorted({round(l[1], 1) for l in lines if l[1] == l[3]})
@@ -232,8 +268,20 @@ async def run(args, out, received):
         check("no block's text overflows its box", not any(b[4] for b in blocks),
               ", ".join(str(i) for i, b in enumerate(blocks) if b[4]))
         live = await cdp.js("document.querySelectorAll('#diagram line.live').length")
-        # sources 3 and 5 and input 1: three row wires, two segments on each output bus, and input 1's bus and turn
-        check("wires of what plays drawn in the accent colour (9 segments)", live == 9, f"{live}")
+        # sources 3 and 5 and input 1: three row wires, two segments on each output bus, and input 1's line
+        check("wires of what plays drawn in the accent colour (8 segments)", live == 8, f"{live}")
+        # The top: the outputs' symbols centred on their buses, above the slim sum block, which sits above the first
+        # row; the output device's lines left of the sum block.
+        top = await cdp.js(TOP)
+        off = max(abs(c - x) for c, x in zip(top["syms"], top["buses"])) if top["syms"] else 99
+        check("two outputs' symbols, each centred on its bus (largest offset, px)",
+              len(top["syms"]) == 2 and off <= 1.5, f"{len(top['syms'])} symbols, {off:.2f}")
+        check("the symbols above the sum block, the sum block above the first row",
+              top["symBottom"] <= top["sum"][1] and top["sum"][1] + top["sum"][3] < top["firstRow"],
+              f"symbols end {top['symBottom']:.0f}, sum {top['sum'][1]:.0f}+{top['sum'][3]:.0f}, "
+              f"row at {top['firstRow']:.0f}")
+        check("the output device's lines end left of the sum block", top["devRight"] <= top["sum"][0],
+              f"{top['devRight']:.0f} vs {top['sum'][0]:.0f}")
         await cdp.shot(out / "generator_1_page.png")
         await cdp.js("document.querySelector('#diagram button[aria-label=\"Input 1 settings\"]').click()")
         await asyncio.sleep(0.5)

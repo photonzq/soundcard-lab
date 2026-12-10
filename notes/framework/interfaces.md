@@ -521,18 +521,19 @@ moving rows between a tone slot and a source slot are described in Section 25.5.
   Escape shuts it, and one dialog is open at a time. A changed setting is sent at once: a block that plays changes
   (the engine cross-fades, Section 6), and one that does not keeps it for its next start, which the diagram shows.
   The dialog's fields are those of the main page's source panel, shown only where they apply (Section 9.1).
-- **Routing.** One bus per output channel runs down to the right of the blocks, with a check box where each block's
-  wire crosses it: ticked, the block plays on that output (the `channels` mask; a mask of 0, every output, shows
+- **Routing.** One bus per output channel runs up to the right of the blocks to its output's symbol at the top (a
+  speaker and the output's number), with a check box where each block's wire crosses it: ticked, the block plays on that output (the `channels` mask; a mask of 0, every output, shows
   every box ticked). A block keeps at least one output: unticking the last one is refused with a note, and its On box
   switches it off.
-- **Sum and output.** The buses pass through a block for the sum and the level limit, which shows the output stream's
-  `clipped_samples`, to the output device with its name and format. The wires of every block that plays, and of the
-  buses it reaches, are drawn in the accent colour.
+- **Sum and output.** Above the first row the buses pass through a slim block for the sum and the level limit, one
+  line that shows the output stream's `clipped_samples`, to their outputs' symbols; the output device's name and
+  format stand at the diagram's top left. The wires of every block that plays, and of the buses it reaches from
+  its row up to the output, are drawn in the accent colour.
 - **Preview.** The time plot and the spectrum of kinds 5 and 6, a folded box with the `preview` settings whose summary
   states them, and a table of `out_readout` with a column per output.
 
-The engine does not report its level limit yet (Section 15.4), so the sum block says only that it is set when the
-engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
+The engine does not report its level limit yet (Section 15.4), so the sum block's tooltip says only that it is set
+when the engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
 `generator_render_check.py` (headless Edge against a stand-in gateway, no engine), the output monitor in
 `processing_checks.py`, and `end_to_end_check.py --quiet-output` (the output stream open, nothing played).
 
@@ -3232,10 +3233,10 @@ are crosses, zeros circles, and roots on one place are drawn once with their cou
 for example "1. High-pass: poles 20 Hz Q 0.541, 20 Hz Q 1.31; zeros 0 Hz ×4", and what the map leaves out. The dialogs and the FRA page have no filter line: the excitation's filter is set from its box.
 
 **The inputs' rows.** The rows of `generator.inputs` come first, named Input 1 and Input 2, one for each channel the
-input stream has and any other that plays, so that nothing plays unseen. Each input has a bus at the diagram's left,
-labelled In 1 or In 2 at the top like the outputs' buses, which runs down to its row and turns into the row's block;
-the blocks, filter boxes and output buses move right by the buses' width. The bus is drawn in the accent colour
-while the row plays. An input's row has an On box, Settings, a filter box and its crossings with the outputs like
+input stream has and any other that plays, so that nothing plays unseen. Each input's row is fed by a straight line from
+the diagram's left edge, which starts at the input's symbol (a microphone and the input's number) level with the
+row; the blocks, filter boxes and output buses move right by the line's length. The line is drawn in the accent
+colour while the row plays. An input's row has an On box, Settings, a filter box and its crossings with the outputs like
 every row, and no remove button. Its settings open the source dialog without Kind and Input: Signal (filtered or
 raw), Gain, Ramp and the pass-through's box (Section 23.6). The Kind list of the other source rows does not offer
 the pass-through, unless the slot already plays one. An information icon by the diagram's heading says what the

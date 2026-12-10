@@ -237,8 +237,8 @@ check("source 5's block reads 'Pink noise, -30.0 dBFS' (1 = yes)", texts[5].text
 const svg = all.find(e => e.tagName === "SVG");
 const lines = svg.children.filter(e => e.tagName === "LINE");
 const liveLines = lines.filter(e => e.attrs.class === "wire live");
-// Live: the wires of rows 3 and 5, and on each bus a segment from its topmost playing row to the sum and one from the
-// sum to the output device: 2 + 2 x 2.
+// Live: the wires of rows 3 and 5, and on each bus a segment from its lowest playing row up to the sum block and one
+// from the sum block up to the output's symbol: 2 + 2 x 2.
 check("wires in the accent colour for what plays", liveLines.length, 6, 0);
 check("idle wires: 13 rows and 2 segments per bus", lines.length - liveLines.length, 13 + 4, 0);
 const pv = last("preview");
@@ -353,8 +353,9 @@ check("the trigger choices: free running and outputs 1 and 2", elements["pv-trig
 deliver(stateMsg(null, Array.from({length: 8}, (_, k) => source(k))));
 const all2 = descendants(d);
 check("no output stream: no crossings", all2.filter(e => e.className === "junction").length, 0, 0);
-check("no output stream: the sum block says so (1 = yes)",
-      all2.some(e => e.textContent === "No output stream") ? 1 : 0, 1, 0);
+check("no output stream: the sum block says so (1 = 'no output', tooltip 'No output stream')",
+      all2.some(e => e.className === "block sum-block" && e.title === "No output stream" &&
+                     e.children[1].textContent === "no output") ? 1 : 0, 1, 0);
 check("no output stream: only free running is offered", elements["pv-trig"].options.length, 1, 0);
 
 // ---- tone locked to an FFT bin in the tone dialog ---------------------------------------------------------------------
@@ -860,8 +861,8 @@ check("a slot without a filter: 'No filter', dimmed (1 = yes)",
 check("the Add button is in the diagram, enabled, its reason's icon hidden (1 = yes)",
       dg().includes(elements["row-add-box"]) && !elements["row-add"].disabled && elements["row-add-full-i"].hidden ? 1 : 0,
       1, 0);
-check("Add sits between the last row and the excitation's (top px: 26 + 62)",
-      parseFloat(elements["row-add-box"].style.top), 26 + 62, 0);
+check("Add sits between the last row and the excitation's (top px: first row at 66, + 62)",
+      parseFloat(elements["row-add-box"].style.top), 66 + 62, 0);
 let nR = sent.length;
 fire(elements["row-add"], "click");
 let mR = sent[sent.length - 1];
@@ -892,7 +893,7 @@ deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"], {filters:
 check("Add again: Source 1 shown below Tone 2, and its settings open (1 = yes)",
       rowNames().join("|") === "Tone generator|Tone 2|Source 1|FRA excitation" && elements["src-dialog"].open &&
       !elements["tone-dialog"].open && elements["d-title"].textContent === "Source 1" ? 1 : 0, 1, 0);
-check("Add moved below the new row (top px: 26 + 3 x 62)", parseFloat(elements["row-add-box"].style.top), 26 + 3 * 62, 0);
+check("Add moved below the new row (top px: 66 + 3 x 62)", parseFloat(elements["row-add-box"].style.top), 66 + 3 * 62, 0);
 check("Source 1's box: the blocks in short, then the sections (1 = yes)",
       boxLines(2)[0][0] === "High-pass 20 Hz, peaking 1 kHz +6 dB" && boxLines(2)[1][0] === "2 sections" &&
       boxes()[2].title === filt.source0.summary ? 1 : 0, 1, 0);
@@ -995,27 +996,42 @@ check("an input stream of two channels: Input 1 and Input 2 first, then the othe
       rowNames().join("|") === "Input 1|Input 2|Tone generator|Source 1|FRA excitation" ? 1 : 0, 1, 0);
 check("only Source 1 has a remove button; the inputs' rows stay (count)",
       dg().filter(e => e.className === "row-remove").length, 1, 0);
-const inLabels = () => dg().filter(e => e.className === "small bus-label" && /^In /.test(e.textContent));
-check("a bus label per input, In 1 left of In 2 (1 = yes)",
-      inLabels().map(e => e.textContent).join("|") === "In 1|In 2" &&
-      parseFloat(inLabels()[0].style.left) < parseFloat(inLabels()[1].style.left) ? 1 : 0, 1, 0);
+const inLabels = () => dg().filter(e => e.className.split(" ").includes("in-label"));
+check("a microphone symbol and number per input at the left edge, input 1 above input 2 (1 = yes)",
+      inLabels().map(e => e.title + ":" + e.textContent).join("|") === "Input 1:\uE7201|Input 2:\uE7202" &&
+      inLabels().every(e => e.style.left === "2px") &&
+      parseFloat(inLabels()[0].style.top) < parseFloat(inLabels()[1].style.top) ? 1 : 0, 1, 0);
 const rowBlocks = () => dg().filter(e => e.className === "block" && (e.children || []).some(k => k.className === "block-head"));
-// the blocks start right of the input buses: input 2's bus at 12 + 40 px, then a gap of 16 px and 12 px
-check("the rows' blocks moved right of the input buses (left edge in px, 12 + 40 + 16 + 12)",
-      parseFloat(rowBlocks()[0].style.left), 80, 0);
+// the blocks start right of the inputs' labelled lines (G.inLeft)
+check("the rows' blocks moved right of the inputs' lines (left edge in px)",
+      parseFloat(rowBlocks()[0].style.left), 64, 0);
 check("every row's block at the same left edge (1 = yes)",
       rowBlocks().every(b => b.style.left === rowBlocks()[0].style.left) ? 1 : 0, 1, 0);
-const outBlock = dg().find(e => e.className === "block" && (e.children || []).some(k => k.textContent === "Output device"));
-check("the output device still spans from the left edge (px)", parseFloat(outBlock.style.left), 0, 0);
+const outSyms = dg().filter(e => e.className.split(" ").includes("bus-label"));
+check("a speaker symbol and number per output at the top of its bus (1 = yes)",
+      outSyms.map(e => e.title + ":" + e.textContent).join("|") === "Output 1:\uE7671|Output 2:\uE7672" &&
+      outSyms.every(e => e.style.top === "0px") ? 1 : 0, 1, 0);
+const sumBlock = dg().find(e => e.className === "block sum-block");
+check("the slim sum block between the outputs' symbols and the first row (1 = yes)",
+      sumBlock && parseFloat(sumBlock.style.top) + parseFloat(sumBlock.style.height) <
+      parseFloat(rowBlocks()[0].style.top) && parseFloat(sumBlock.style.top) > 0 ? 1 : 0, 1, 0);
+check("the sum block's line reads the clipped samples (1 = 'clipped 0')",
+      sumBlock.children[1].textContent.replace(/\s+/g, " ").trim() === "clipped 0" ? 1 : 0, 1, 0);
+const outDev = dg().find(e => e.className === "out-device");
+check("the output device's name and format in the strip at the top left (1 = yes)",
+      outDev && outDev.style.left === "0px" && outDev.style.top === "0px" &&
+      parseFloat(outDev.style.width) <= parseFloat(sumBlock.style.left) && outDev.children.length === 2 ? 1 : 0, 1, 0);
+check("no block at the bottom for the output device (count)",
+      dg().filter(e => (e.children || []).some(k => k.textContent === "Output device")).length, 0, 0);
 const svgLines = () => dg().find(e => e.tagName === "SVG").children.filter(e => e.tagName === "LINE");
-// idle: 5 rows' wires, 2 segments on each of the 2 output buses, and per input a bus down and a turn into its block
-check("idle wires with nothing playing: 5 rows + 2 x 2 output segments + 2 x 2 input segments",
-      svgLines().length, 5 + 4 + 4, 0);
+// idle: 5 rows' wires, 2 segments on each of the 2 output buses, and per input one straight line into its block
+check("idle wires with nothing playing: 5 rows + 2 x 2 output segments + 2 input lines",
+      svgLines().length, 5 + 4 + 2, 0);
 check("no wire in the accent colour (count)", svgLines().filter(e => e.attrs.class === "wire live").length, 0, 0);
 deliver(JSON.stringify(inState(ROWS_IN, true)));
-// Input 1 plays on output 1: its input's bus and turn, its row's wire, and output 1's two segments
-check("Input 1 playing on output 1: wires in the accent colour (input 2 + row 1 + output 2)",
-      svgLines().filter(e => e.attrs.class === "wire live").length, 5, 0);
+// Input 1 plays on output 1: its input's line, its row's wire, and output 1's two segments
+check("Input 1 playing on output 1: wires in the accent colour (input 1 + row 1 + output 2)",
+      svgLines().filter(e => e.attrs.class === "wire live").length, 4, 0);
 check("Input 1's crossings: output 1 ticked, output 2 not (1 = yes)",
       (() => { const j = dg().filter(e => e.className === "junction"); return j[0].checked && !j[1].checked; })() ? 1 : 0, 1, 0);
 check("Input 1 reads its pass-through under its name (1 = 'Pass-through of input 1 (filtered), 0.0 dB')",
@@ -1046,10 +1062,10 @@ check("Source 1's settings: Kind shown, the pass-through not offered in it (1 = 
       elements["d-kind"].options.find(o => o.value === "pass").hidden ? 1 : 0, 1, 0);
 elements["src-dialog"].close();
 deliver(JSON.stringify(inState(ROWS_IN, false, 1)));
-check("an input stream of one channel: Input 1 only, and its bus alone (1 = yes)",
+check("an input stream of one channel: Input 1 only, and its line alone (1 = yes)",
       rowNames().join("|") === "Input 1|Tone generator|Source 1|FRA excitation" &&
-      inLabels().map(e => e.textContent).join("|") === "In 1" ? 1 : 0, 1, 0);
-check("with one input bus the blocks start nearer the edge (px, 12 + 16 + 12)", parseFloat(rowBlocks()[0].style.left), 40, 0);
+      inLabels().map(e => e.title).join("|") === "Input 1" ? 1 : 0, 1, 0);
+check("with one input the blocks keep the same left edge (px)", parseFloat(rowBlocks()[0].style.left), 64, 0);
 const inOverPlay = inState(ROWS_IN, false, 1);
 inOverPlay.sources[7] = Object.assign(inOverPlay.sources[7], {on: true, playing: true});
 deliver(JSON.stringify(inOverPlay));

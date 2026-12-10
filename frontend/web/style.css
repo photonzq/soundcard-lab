@@ -473,6 +473,35 @@ main.generator > .diagram-panel {
     position: absolute;
     transform: translateX(-50%);
 }
+.in-label {  /* an input's symbol at the left end of its line (generator.js) */
+    position: absolute;
+    line-height: 18px;
+}
+/* The Generator diagram's inputs and outputs: a glyph of the Windows icon font (microphone, speaker) and the number. */
+.io-symbol { white-space: nowrap; }
+.io-glyph {
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-size: 15px;
+    vertical-align: -3px;
+    margin-right: 2px;
+}
+/* The slim sum block at the top of the buses: its title and the clipped samples on one line. */
+.sum-block {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+.sum-block .block-title { white-space: nowrap; }
+.sum-clipped { white-space: nowrap; }
+/* The output device's name and format in the strip at the top left of the diagram. */
+.out-device {
+    position: absolute;
+    overflow: hidden;
+}
+.out-device .block-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Idle wires in the plot frame's colour; the path of a block that plays in the accent fill colour. */
 .wire {

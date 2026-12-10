@@ -27,11 +27,14 @@ const XTONES = 3, FRA_ROW = SOURCES + XTONES + 1;
 // such slots shows no input buses, and its source slots stay ordinary rows.
 let inputSlots = [];  // the slot numbers i of the inputs' rows, input c at index c
 const inputOf = i => inputSlots.indexOf(i);  // the input a row plays, or -1 for every other row
-// Geometry of the diagram in CSS pixels: a bus per input channel at the left, down to its input's row; rows of blocks,
-// each with its filter box to its right; a bus per output channel to their right running down through the sum block
-// to the output device; and the Add button's row between the last row and the excitation's.
-const G = {head: 26, row: 62, bw: 230, bh: 54, fgap: 20, fw: 200, gap: 40, bus: 52, addH: 40, sumGap: 22, sumH: 62,
-           outGap: 24, outH: 64, right: 12, inBus: 40, inGap: 16};
+// Geometry of the diagram in CSS pixels: at the top the outputs' symbols, with the output device's name and format to
+// their left, and below them a slim sum block; then the rows of blocks, each with its filter box to its right and fed,
+// for an input's row, by a line from the input's symbol at the left edge; a bus per output channel to their right
+// running up from the rows through the sum block to its output; and the Add button's row above the excitation's.
+const G = {row: 62, bw: 230, bh: 54, fgap: 20, fw: 200, gap: 40, bus: 52, addH: 40, symH: 22, sumTop: 28, sumH: 26,
+           sumW: 250, rowGap: 12, right: 12, inLine: 34, inLeft: 64};
+G.head = G.sumTop + G.sumH + G.rowGap;  // the first row's top
+const SPEAKER = "\uE767", MICROPHONE = "\uE720";  // glyphs of the Windows icon font, as in the header
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 let ws = null, state = null, synced = false;
@@ -45,7 +48,7 @@ let pendingOpen = null;  // the slot whose settings open once its row is shown (
 // The Add button's box, from the page's markup: each build of the diagram clears it out of the document and puts it
 // back, so it is held here rather than looked up.
 const ROW_ADD = $("row-add-box");
-let svg = null, sumLines = null, outLines = null, geo = null;
+let svg = null, sumBox = null, sumLines = null, outLines = null, geo = null;
 let editing = null;  // the source number (0 to 7) whose dialog is open
 let toneIndex = 0;  // the tone the tone dialog edits: 0 for tone 1, 1 to 3 for tones 2 to 4
 let note = "";  // what the last refused action was, shown under the diagram
@@ -358,14 +361,13 @@ let FX = G.bw + G.fgap;  // the filter boxes' left edge
 const rowY = i => geo.y.get(i);  // top of the block of slot i
 const midY = i => rowY(i) + G.bh / 2;
 const busX = j => FX + G.fw + G.gap + j * G.bus + 12;
-const inBusX = c => 12 + c * G.inBus;  // the bus of input c
 
 // The rows' places from the list shown: one below the other, the Add button's row above the excitation's; the blocks
-// move right by the input buses' width when inputs' rows are shown.
+// move right to leave room for the inputs' labelled lines when inputs' rows are shown.
 function geometry(C, list) {
     const y = new Map();
     const nIn = list.filter(i => inputOf(i) >= 0).length;
-    X0 = nIn ? inBusX(Math.max(...list.map(inputOf))) + G.inGap + 12 : 0;
+    X0 = nIn ? G.inLeft : 0;
     FX = X0 + G.bw + G.fgap;
     let top = G.head;
     for (const i of list) {
@@ -373,13 +375,14 @@ function geometry(C, list) {
         y.set(i, top);
         top += G.row;
     }
-    const sumX = FX + G.fw + G.gap - 16;
-    const lastBus = C > 0 ? busX(C - 1) : sumX;
-    const sumW = Math.max(lastBus + 16 - sumX, 180);
-    const ySum = y.get(FRA_ROW) + G.bh + G.sumGap;
-    const yOut = ySum + G.sumH + G.outGap;
-    const W = sumX + sumW + G.right;
-    return {y, addY: y.get(FRA_ROW) - G.addH, sumX, sumW, ySum, yOut, W, H: yOut + G.outH + 4, lastBus};
+    const firstBus = C > 0 ? busX(0) : FX + G.fw + G.gap + 12;
+    const lastBus = C > 0 ? busX(C - 1) : firstBus;
+    const sumW = Math.max(lastBus - firstBus + 32, G.sumW);  // centred over the buses
+    const sumX = Math.round((firstBus + lastBus - sumW) / 2);
+    const W = Math.max(sumX + sumW, lastBus + 16) + G.right;
+    const yLast = y.get(FRA_ROW) + G.bh / 2;  // the buses end at the lowest row's wire
+    return {y, addY: y.get(FRA_ROW) - G.addH, sumX, sumW, ySum: G.sumTop, yLast, W, H: y.get(FRA_ROW) + G.bh + 4,
+            lastBus};
 }
 
 function el(tag, cls, parent) {
@@ -503,32 +506,38 @@ function buildDiagram(C, list) {
         }
         rows[i] = {block: b, on, lab, text, junctions, box, fl};
     }
-    for (let j = 0; j < C; j++) {
-        const s = el("span", "small bus-label", d);
-        s.textContent = `Out ${j + 1}`;
+    for (let j = 0; j < C; j++) {  // each output's symbol at the top of its bus
+        const s = el("span", "small bus-label io-symbol", d);
+        el("span", "io-glyph", s).textContent = SPEAKER;
+        s.append(String(j + 1));
+        s.title = `Output ${j + 1}`;
+        s.setAttribute("aria-label", s.title);
         s.style.left = busX(j) + "px";
-        s.style.top = "2px";
+        s.style.top = "0px";
     }
-    for (const i of list) {  // each input's bus, labelled at the top like the outputs'
+    for (const i of list) {  // each input's symbol at the left end of its line, level with its row
         const c = inputOf(i);
         if (c < 0) continue;
-        const s = el("span", "small bus-label", d);
-        s.textContent = `In ${c + 1}`;
-        s.style.left = inBusX(c) + "px";
-        s.style.top = "2px";
+        const s = el("span", "small in-label io-symbol", d);
+        el("span", "io-glyph", s).textContent = MICROPHONE;
+        s.append(String(c + 1));
+        s.title = `Input ${c + 1}`;
+        s.setAttribute("aria-label", s.title);
+        s.style.left = "2px";
+        s.style.top = (midY(i) - 9) + "px";
     }
     // the Add button and the icon that gives the reason when it is disabled, kept in the page's markup so that
     // header.js gives the icon its behaviour, placed in the row above the excitation's
     d.append(ROW_ADD);
     ROW_ADD.style.left = X0 + "px";
     ROW_ADD.style.top = geo.addY + "px";
-    const sum = el("div", "block", d);
+    const sum = el("div", "block sum-block", d);  // slim: its title and the clipped samples on one line
     place(sum, geo.sumX, geo.ySum, geo.sumW, G.sumH);
-    el("div", "block-title", sum).textContent = "Sum and level limit";
-    sumLines = [el("div", "small block-text", sum), el("div", "small block-text", sum)];
-    const out = el("div", "block", d);
-    place(out, 0, geo.yOut, geo.W - G.right, G.outH);
-    el("div", "block-title", out).textContent = "Output device";
+    el("span", "block-title", sum).textContent = "Sum and level limit";
+    sumBox = sum;
+    sumLines = [el("span", "small sum-clipped", sum)];
+    const out = el("div", "out-device", d);  // the output device's name and format, left of the outputs' symbols
+    place(out, 0, 0, Math.max(geo.sumX - 12, 0), G.sumTop + G.sumH);
     outLines = [el("div", "small block-text", out), el("div", "small block-text", out)];
 }
 
@@ -540,29 +549,27 @@ function line(x1, y1, x2, y2, live) {
 function drawWires() {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     const C = built, live = [];
-    const busTop = Array(C).fill(null);  // the topmost playing row on each bus
+    const busLow = Array(C).fill(null);  // the lowest playing row on each bus
     for (const i of shown) {  // each row's wire runs through its filter box to the last bus
         const y = midY(i) + 0.5, c = inputOf(i);
-        if (c >= 0) {  // an input's bus runs down from its label and turns into its row's block
-            const x = inBusX(c) + 0.5;
-            line(x, G.head - 6, x, y, false);
-            line(x, y, X0, y, false);
-            if (plays(i)) live.push([inBusX(c), G.head - 6, inBusX(c), midY(i)], [inBusX(c), midY(i), X0, midY(i)]);
+        if (c >= 0) {  // an input's line runs from its label straight into its row's block
+            line(G.inLine, y, X0, y, false);
+            if (plays(i)) live.push([G.inLine, midY(i), X0, midY(i)]);
         }
         line(X0 + G.bw, y, C > 0 ? geo.lastBus : FX, y, false);
         if (!plays(i) || C === 0) continue;
         const mask = maskOf(record(i));
         let last = -1;
-        for (let j = 0; j < C; j++) if (mask >> j & 1) { last = j; if (busTop[j] === null) busTop[j] = i; }
+        for (let j = 0; j < C; j++) if (mask >> j & 1) { last = j; busLow[j] = i; }
         if (last >= 0) live.push([X0 + G.bw, midY(i), busX(last), midY(i)]);
     }
     for (let j = 0; j < C; j++) {
         const x = busX(j) + 0.5;
-        line(x, G.head - 6, x, geo.ySum, false);
-        line(x, geo.ySum + G.sumH, x, geo.yOut, false);
-        if (busTop[j] !== null) {
-            live.push([busX(j), midY(busTop[j]), busX(j), geo.ySum]);
-            live.push([busX(j), geo.ySum + G.sumH, busX(j), geo.yOut]);
+        line(x, G.symH, x, geo.ySum, false);
+        line(x, geo.ySum + G.sumH, x, geo.yLast, false);
+        if (busLow[j] !== null) {
+            live.push([busX(j), midY(busLow[j]), busX(j), geo.ySum + G.sumH]);
+            live.push([busX(j), geo.ySum, busX(j), G.symH]);
         }
     }
     for (const [x1, y1, x2, y2] of live) line(x1, y1, x2, y2, true);
@@ -755,17 +762,18 @@ function showDiagram(m) {
     }
     if (m.output) {
         const o = m.output, clipped = o.counters.clipped_samples;
-        sumLines[0].innerHTML = `Clipped samples: ${fnum(clipped, 9, 0, false)}`;
-        sumLines[0].className = "small block-text" + (clipped > 0 ? " status-warning" : "");
-        sumLines[1].textContent = "Limit: set at engine start";  // fits the narrower sum block
+        sumLines[0].textContent = `clipped ${clipped}`;
+        sumLines[0].className = "small sum-clipped" + (clipped > 0 ? " status-warning" : "");
+        sumBox.title = `Clipped samples since the stream opened: ${clipped}; the level limit is set ` +
+            "when the engine starts";
         outLines[0].textContent = o.device;
         outLines[0].title = o.device;
         outLines[1].textContent = `${o.rate} Hz, ${o.channels} channels, ${o.format}, ${o.share_mode}, ` +
                                   `buffer ${o.buffer_frames} frames, ${o.state}`;
     } else {
-        sumLines[0].textContent = "No output stream";
-        sumLines[0].className = "small block-text";
-        sumLines[1].textContent = "";
+        sumLines[0].textContent = "no output";
+        sumLines[0].className = "small sum-clipped";
+        sumBox.title = "No output stream";
         outLines[0].textContent = "The engine has no output stream";
         outLines[1].textContent = "";
     }
