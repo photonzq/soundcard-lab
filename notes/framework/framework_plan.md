@@ -5918,15 +5918,17 @@ thread of its own, holding the lock while it works. The settings are kept as JSO
 come from the Python gateway's default state (`gateway/src/state_defaults.inc`, written by
 `gateway/tools/make_state_defaults.py`). Each part is declared once in `gateway/src/modules.h` and connected in
 `wiring.cpp`. The numerical replacements of Table 72 sit in files of their own: the filter designs with Brent's method
-and polynomial roots in `filter_design.cpp`, and the calibration's fit in `calibration_calc.cpp`. The FFT is the
-engine's pocketfft.
+and polynomial roots in `filter_design.cpp`, and the calibration's fit in `calibration_calc.cpp` with
+`lsq_trf.cpp`, a port of the path scipy's `least_squares` takes for that fit (the trust-region reflective method with
+bounds, the two-point Jacobian, the exact trust-region solver on a thin SVD; BSD-3-Clause, the SciPy developers). The
+FFT is the engine's pocketfft.
 
-**The sizes.** The gateway's sources are 28 255 lines of C++ in 68 files (`gateway/src`), and the recorder's own
+**The sizes.** The gateway's sources are 28 955 lines of C++ in 70 files (`gateway/src`), and the recorder's own
 sources add 992. The gateway's lines are about 3.0 times the 9 527 lines of Python they replace (Table 71 without the
 engine access and the recorder), and the recorder's about 2.1 times its 472. Both lie beyond the factor of 1.2 to 1.8
-assumed in Section 36.5: Python's array expressions and dictionaries became explicit loops and settings code. The Release build is 2.31 MB for `gateway.exe` and 0.41 MB for `recorder.exe` (MSVC, x64,
-without HDF5), against the tens of megabytes of the interpreter and its libraries (Section 36.1). The checks are 8 178
-lines of C++ in 14 programs, 4 147 lines of Python in `gateway/tools` that write their reference values, and 11 MB of
+assumed in Section 36.5: Python's array expressions and dictionaries became explicit loops and settings code. The Release build is 2.35 MB for `gateway.exe` and 0.41 MB for `recorder.exe` (MSVC, x64,
+without HDF5), against the tens of megabytes of the interpreter and its libraries (Section 36.1). The checks are 8 641
+lines of C++ in 15 programs, 4 404 lines of Python in `gateway/tools` that write their reference values, and 11 MB of
 reference data under `gateway/checks/data`.
 
 **The checks.** Each part has a check program (`gateway/checks/<part>_check.cpp`) that prints, for every check, the
@@ -5950,7 +5952,8 @@ runs thirteen of them in turn against one gateway or the other.
 | `impedance_check` | The impedance page | 1 835 |
 | `fra_check` | The FRA page: gating, impulse, margins, group delay | 84 |
 | `sweep_check` | The level sweep and the general sweeper | 178 |
-| `calibration_check` | Calibration, its files and exports | 142 |
+| `calibration_check` | Calibration, its files (unknown keys kept) and exports | 152 |
+| `eqfit_check` | The equaliser fit and its solver against scipy (17 designs, 3 solver problems) | 119 |
 | `files_check` | The Files page: traces, snapshots, lists, archives | 314 |
 | `recorder_check` | The recorder against a synthetic engine | all (0 failed) |
 | `stop_check` | The Stop route and the shutdown | all |
@@ -5961,9 +5964,12 @@ On the live checks, the two gateways give the same results in this session for `
 from the speaker to the microphone (the tone checks of `end_to_end`, `tone_bin_lock`, the lock-in's generator
 reference and its PLL, feedback, the delta method, the calibration's tone). Because both gateways fail them in the
 same way, the cause is the acoustic path (volume, placement), not the code. `end_to_end` passed in full on the compiled
-gateway in an earlier run. The render checks report a refused WebSocket connection on both gateways. The one live
-difference that belongs to the compiled gateway is the calibration's equaliser fit, which needed more biquads than
-scipy's (see the open items).
+gateway in an earlier run. The render checks report a refused WebSocket connection on both gateways. The calibration
+check's step 4 compares the engine's filtered ring with SciPy's filter using an equaliser that the check designs
+itself in Python. Against the compiled gateway the two designs now have the same number of sections (2 and 2), but
+their coefficients differ within the rounding spread described below, so the ring differs by $3.4\times10^{-5}$
+against the check's tolerance of $10^{-6}$. The check would need the coefficients the gateway loaded, which neither
+gateway publishes (open item 1).
 
 **What differs on purpose.** A few behaviours differ from the Python gateway, each because the Python behaviour was
 an accident of the language rather than a rule of the contract.
@@ -5998,10 +6004,18 @@ intended.
 
 **What remains.** The port is complete page by page, but these items are open.
 
-1. The calibration's equaliser fit. The compiled bounded Levenberg-Marquardt solver falls into poor local minima: on
-   a shelf of 6 dB above 3 kHz its two starting shelves leave errors of 0.83 to 2.25 dB where scipy's leave 0.02 to
-   0.33 dB, and the full fit then uses up to 9 biquads where scipy's uses 2 to 5. A faithful port of scipy's
-   trust-region reflective method (`least_squares(method="trf")`) is in progress, checked against scipy's fits.
+1. The calibration's equaliser fit agrees with Python's only within Python's own spread. The first compiled solver,
+   a bounded Levenberg-Marquardt method, fell into poor local minima (9 biquads where scipy's fit used 2 on a shelf
+   of 6 dB above 3 kHz) and was replaced by the port of scipy's method. On three solver problems that both sides
+   round alike, the port takes the same number of evaluations and ends at the same point. On the equaliser itself
+   the paths part: the fits are ill-conditioned, and at a "taper" start the shelves' frequency and Q have no effect,
+   so their gradient entries are rounding noise whose signs set the path. Python's own result moves just as much
+   when its residuals are perturbed by 2 units in the last place or its start by $10^{-12}$. `eqfit_check` therefore
+   accepts a design whose number of biquads is the reference's or that of one of two perturbed Python runs, and whose
+   coefficients lie within ten times the perturbed runs' spread. Of 17 designs, 14 have Python's number of biquads
+   and 3 that of a perturbed run. The calibration live check's step 4 needs the loaded coefficients to pass against
+   the compiled gateway: either both gateways publish them (for example as a CSV part of the Calibration page), or
+   the check compares within a tolerance; the choice is the user's.
 2. Two message texts of the calibration page differ from Python's. The file's other differences found in review
    (unknown keys dropped on saving, `null` sensitivity fields on a loopback curve, a missing rate written as 0) are
    fixed and checked in `calibration_check`.
