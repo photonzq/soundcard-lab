@@ -177,6 +177,29 @@ aside {
     flex-direction: column;
     gap: 6px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
+/* Reserved message lines (ui_audit.md): keep height fixed so status, reply and warning text never shifts controls. */
+.msg-line {
+    min-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.msg-line-2 {
+    min-height: 32px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+.slot-hidden { visibility: hidden; }
+.msg-slot, [data-snapshot-msg] { min-height: 16px; }
+.summary-line {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .panel {
@@ -345,6 +368,7 @@ details > .form {
 
 .buttons {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
 }
 
@@ -530,7 +554,14 @@ main.generator > .diagram-panel {
 dialog.floating {
     position: fixed;
     margin: 0;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    box-sizing: border-box;
 }
+dialog.floating p { contain: inline-size; }
+#diag-state { min-height: 32px; }
+#d-msg, #t-msg, #out-counters-msg, #gf-applied, #gf-design, #gf-problems, #gf-note, #gf-msg { min-height: 16px; }
+#d-state, #t-state { min-height: 32px; }
 
 dialog .form {
     grid-template-columns: auto 230px;
@@ -650,7 +681,8 @@ dialog.gf-dialog .form {
     text-overflow: ellipsis;
 }
 
-#cal-files { min-width: 10em; }  /* the Calibration page's saved files: not a sliver while the list is empty */
+#cal-files { min-width: 10em; max-width: 100%; flex: 1 1 0; }  /* the Calibration page's saved files: not a sliver while empty, never wider than the panel */
+#cal-comp-tol { width: 6em; }
 
 .filter-box .none {
     color: var(--text-disabled);
