@@ -34,7 +34,7 @@ body {
     background: var(--page);
     color: var(--text);
     font-variant-numeric: tabular-nums;
-    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-family: var(--sans);
     font-size: 14px;
     line-height: 20px;
     accent-color: var(--accent-dark1);
@@ -78,6 +78,65 @@ button:disabled {
     background: #F0F0F0;
     border-color: #C4C4C4;
     color: var(--text-disabled);
+}
+
+/* The text font (interfaces.md, Section 9): the Windows system font, Segoe UI Variable on Windows 11 or Segoe UI on
+   Windows 10 [U5]; where neither is installed, Selawik, Microsoft's open replacement for Segoe UI (SIL Open Font
+   License 1.1, fonts/Selawik-LICENSE.txt), as "SCM Text" from fonts/, before the system's own font. Its unicode-range
+   is Selawik's character map, all of which Segoe UI and Segoe UI Variable hold, so Windows never fetches it; a
+   character outside it (Greek letters, the minus sign U+2212) comes from system-ui. The overrides give Selawik Segoe
+   UI's ascent and descent (2210 and 514 units of 2048, Selawik's own are 2027 and 431) and no line gap. Selawik's
+   regular and bold advance like Segoe UI Variable's within 0.4 %; its semibold is 1.7 % wider and is drawn at 98.31 %
+   (size-adjust also scales the overrides, hence their larger values there). Measured with
+   notes/framework/scripts_archive/ui_fixes/font_widths.py. */
+:root {
+    --sans: "Segoe UI Variable Text", "Segoe UI", "SCM Text", system-ui, sans-serif;
+}
+
+@font-face {
+    font-family: "SCM Text";
+    src: url("fonts/selawk.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+    ascent-override: 107.91%;
+    descent-override: 25.10%;
+    line-gap-override: 0%;
+    unicode-range: U+D, U+20-7E, U+A1-A9, U+AB-B9, U+BB-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B,
+        U+12E-133, U+136-137, U+139-148, U+14A-14D, U+150-15B, U+15E-167, U+16A-16B, U+16E-17E, U+192, U+218-21B, U+237,
+        U+2C6-2C7, U+2D8-2DD, U+300-304, U+306-308, U+30A-30C, U+312, U+326-328, U+335-336, U+1E80-1E85, U+1EF2-1EF3,
+        U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+20AC, U+2122;
+}
+
+@font-face {
+    font-family: "SCM Text";
+    src: url("fonts/selawksb.woff2") format("woff2");
+    font-weight: 600;
+    font-style: normal;
+    font-display: block;
+    size-adjust: 98.31%;
+    ascent-override: 109.76%;
+    descent-override: 25.53%;
+    line-gap-override: 0%;
+    unicode-range: U+D, U+20-7E, U+A1-A9, U+AB-B9, U+BB-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B,
+        U+12E-133, U+136-137, U+139-148, U+14A-14D, U+150-15B, U+15E-167, U+16A-16B, U+16E-17E, U+192, U+218-21B, U+237,
+        U+2C6-2C7, U+2D8-2DD, U+300-304, U+306-308, U+30A-30C, U+312, U+326-328, U+335-336, U+1E80-1E85, U+1EF2-1EF3,
+        U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+20AC, U+2122;
+}
+
+@font-face {
+    font-family: "SCM Text";
+    src: url("fonts/selawkb.woff2") format("woff2");
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+    ascent-override: 107.91%;
+    descent-override: 25.10%;
+    line-gap-override: 0%;
+    unicode-range: U+D, U+20-7E, U+A1-A9, U+AB-B9, U+BB-107, U+10A-113, U+116-11B, U+11E-123, U+126-127, U+12A-12B,
+        U+12E-133, U+136-137, U+139-148, U+14A-14D, U+150-15B, U+15E-167, U+16A-16B, U+16E-17E, U+192, U+218-21B, U+237,
+        U+2C6-2C7, U+2D8-2DD, U+300-304, U+306-308, U+30A-30C, U+312, U+326-328, U+335-336, U+1E80-1E85, U+1EF2-1EF3,
+        U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+20AC, U+2122;
 }
 
 /* Every displayed value and all plot text in a fixed-width font (interfaces.md, Section 9), so that digits keep their
@@ -263,6 +322,22 @@ aside {
     min-width: 24px;
 }
 
+/* The icon font (interfaces.md, Section 9): Segoe Fluent Icons on Windows 11 or Segoe MDL2 Assets on Windows 10 [U9];
+   where neither is installed, "SCM Icons" from fonts/: the nine code points the pages use, with outlines from
+   Microsoft's Fluent UI System Icons (MIT licence, fonts/scm-icons-LICENSE.txt) and the Segoe icon fonts' metrics,
+   built by frontend/tools/make_icon_font.py. Its unicode-range is those nine, which both Segoe icon fonts hold, so
+   Windows never fetches it, and no other font's private-use glyphs stand in for them. */
+:root {
+    --icons: "Segoe Fluent Icons", "Segoe MDL2 Assets", "SCM Icons";
+}
+
+@font-face {
+    font-family: "SCM Icons";
+    src: url("fonts/scm-icons.woff2") format("woff2");
+    font-display: block;
+    unicode-range: U+E713, U+E720, U+E74F, U+E767, U+E8BB, U+E921-E923, U+E946;
+}
+
 /* Window controls of the plot panels: the browser's own buttons showing the caption glyphs of the Windows icon font,
    Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10) [U9]. */
 .plot-head .caption {
@@ -273,7 +348,7 @@ aside {
 
 /* The same glyphs on single buttons outside a caption (a trend trace's Remove on the Meters page). */
 .caption button, button.caption-glyph {
-    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-family: var(--icons);
     font-size: 10px;
     line-height: 16px;
     min-width: 28px;
@@ -285,7 +360,7 @@ aside {
    the bubble at the icon. Its text is the small text of the type ramp, in the normal weight and wrapping also where it
    sits inside a heading or a one-line plot heading. */
 button.info {
-    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-family: var(--icons);
     font-size: 12px;
     font-weight: normal;
     line-height: 12px;
@@ -463,7 +538,7 @@ a {
    the success colour while anything sends output (status-ok), the text colour while the output is open and silent,
    and the disabled text colour without an output stream or a gateway. */
 .output-icon {
-    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-family: var(--icons);
     font-size: 16px;
     line-height: 20px;
     cursor: default;
@@ -532,7 +607,7 @@ main.generator > .diagram-panel {
 /* The Generator diagram's inputs and outputs: a glyph of the Windows icon font (microphone, speaker) and the number. */
 .io-symbol { white-space: nowrap; }
 .io-glyph {
-    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-family: var(--icons);
     font-size: 15px;
     vertical-align: -3px;
     margin-right: 2px;
