@@ -34,18 +34,18 @@ message lines; each fix merged since adds its line to the finding, and the count
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 5 | 7 | 11 |
-| Filters | 5 | 5 | 12 |
+| Sweeps | 6 | 6 | 11 |
+| Filters | 6 | 5 | 11 |
 | Calibration | 5 | 8 | 13 |
 | Meters | 7 | 7 | 14 |
 | Files and Record | 5 | 4 | 21 |
 | Lock-in | 10 | 4 | 21 |
 | Generator | 11 | 6 | 8 |
-| FRA | 7 | 5 | 8 |
-| Impedance | 11 | 6 | 21 |
+| FRA | 9 | 3 | 8 |
+| Impedance | 12 | 6 | 20 |
 | Main | 3 | 5 | 12 |
 | Shared parts | 5 | 3 | 13 |
-| All | 74 | 60 | 154 |
+| All | 79 | 57 | 152 |
 
 ## The header's status, on every page
 
@@ -113,7 +113,8 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
   1.414 V rms on the output, above the limit of 1 V rms.") wrap to 2-3 lines and move the warning. Fix: a fixed two-line
   room each, clamped, with the full text as the title; possibly both directly under the buttons. Checks:
   `sweeps_page_check.js:353, 398, 404, 421-422`.
-  **Partly fixed** in f6aa968. `#sw-warning` still has no reserved room (it is toggled with `hidden`).
+  **Fixed** in f6aa968, e0003d9. `#sw-warning` has two reserved lines too, empty when there is no warning, its text in
+  the title.
 - **SWP-7.** Plain confirmations repeat the progress ("Starting the sweep…", "Sweep of 31 steps started.", "Sweep
   started.", "Measured 1 steps." … "Sweep complete."; `sweeps.js:572, 593, 594, 643`, `sweeper.cpp:984, 1045, 1058, 1196,
   1290`), against interfaces Section 8.3; "Measured 1 steps." is also wrong. Fix: show only refusals, failures, warnings
@@ -210,6 +211,8 @@ The page has no dialogs; Escape closes the information bubbles (rule 5 met).
   `hidden`, so `#f-msg` and the Readouts jump by about 36 px. Fix: keep its room (`visibility`), one line "Not applied:
   press Apply" (as the lock-in's "not applied: press Set"), the rest behind an information icon. Plan Section 27.7
   decided the line states both facts; the user to confirm the change.
+  **Fixed** in e0003d9. The line keeps its two lines of room (visibility); its wording is unchanged, the shorter one
+  is the user's to confirm.
 - **FLT-4.** `#f-msg` shows the plain confirmation "applied: high-pass … ; settles in 0.192 s" (three lines), the third
   copy of the summary, against interfaces Section 8.3. Fix: show only refusals and warnings, in a reserved two-line box.
   **Partly fixed** in b12d41c. The plain "applied: …" confirmation is still shown.
@@ -860,8 +863,8 @@ dialogs.
   "Input 2"; the "Generator page" link is recreated at every message, so a click can be lost. Interfaces Section 8.5 puts
   the note here with the link (kept). Fix: one reserved line with ellipsis, static markup for the link, the short
   wording of the section above, no second copy in the start message.
-  **Partly fixed** in 043a92b. The note has no reserved room (it is toggled with `hidden`), its link is made anew
-  every time, and it names "source 7/8".
+  **Fixed** in 043a92b, e0003d9. Two reserved lines with the link beside the text in the markup; the pass-through rows
+  are named "input 1" and "input 2".
 - **FRA-3.** `#fra-message` has no reserved room (0 to 4 lines) and appends kinds: " N points had insufficient signal." in
   grey (and "1 points"), the output warning; "Cancellation requested." is a plain confirmation; "Measurement complete."
   repeats the result bar. Fix: two clamped lines with title; the points warning in the result bar in the caution colour.
@@ -892,7 +895,8 @@ dialogs.
 - **FRA-9.** The filtered-input note moves the buttons by about 36 px, describes the last result received rather than the
   one shown, and never shows for the impulse methods (their messages carry `filter_corrected`, not `filtered`). Fix:
   " · filtered input" in the result text from the result shown.
-  **Partly fixed** in 043a92b. The note is still toggled with `hidden`, which moves the buttons.
+  **Fixed** in 043a92b, e0003d9. The note keeps its room (visibility) instead of the result bar's " · filtered input"
+  the audit proposed.
 - **FRA-10.** "Two capture channels are required." inserts a line above Run (interfaces Section 9.3 item 3 keeps it in
   view). Fix: one reserved warning line for the reasons Run is disabled (this, the rate mismatch).
   **Fixed** in f6aa968. The rate mismatch is not on this line.
@@ -946,6 +950,8 @@ wider bound for Noto Sans).
   **Fixed** in b1cb8cf.
 - **IMP-9.** The phantom-power warning (540 px, two lines) appears for Mic and moves the R table. Fix: one line "Phantom
   power (48 V) must be off on both inputs." reserved with `visibility`, the reason in the bubble.
+  **Fixed** in e0003d9. One line "Phantom power (48 V) must be off on both inputs." with the reason behind an
+  information icon, its room kept.
 - **IMP-10.** The result bar wraps to 2-3 lines and changes with every result or ticked step, so the five plots jump.
   **Fixed** in f6aa968, b1cb8cf.
 - **IMP-11, a bug.** `impedance.js:704` replaces the spot heading's classes and drops the `shrink` the HTML gives it, so from
@@ -1037,8 +1043,8 @@ by itself when an effect appears (17.3 item 6); stale data announced in the plot
   the panels move twice; the snapshot reply runs to several lines and never clears; `#scope-msg`, `#persist-msg`,
   `#m-msg`, `#tone-msg`, `#src-msg`, `#src-state`, `#counters-msg` likewise. Fix: a reserved one-line class with
   ellipsis and title; `#spec-msg` below its form; the refresh note on its own line. Checks: `page_logic_check.js:729-736`.
-  **Partly fixed** in 4840a72. The `showReply` lines are still toggled with `hidden`, `#spec-msg` is still above its
-  form, the refresh note is appended, and `#src-state` has no reserved room.
+  **Partly fixed** in 4840a72, e0003d9. The `showReply` lines are reserved; `#spec-msg` is still above its form, the
+  refresh note is appended, and `#src-state` has no reserved room.
 - **MAIN-5.** Summary lines wrap and unwrap: `#sum-scope` ("10 ms, Auto · single: waiting for a trigger", about 310 of 306 px)
   wraps on Single trace and moves the button under the pointer; `#sum-display` wraps on choosing volts with the log axis;
   `#sum-tone` goes from "Off" to two lines on Start tone; `#sum-spectrum` wraps at large FFT sizes; `#avg-sum` and
