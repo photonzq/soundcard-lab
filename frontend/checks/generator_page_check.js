@@ -2,8 +2,10 @@
 // and web/generator.js) in Node against
 // a stand-in for the browser's document, canvas and WebSocket, feeds it the gateway's messages (state, preview frames
 // of kinds 5 and 6, the output readout), operates its controls, and checks the diagram it builds, the messages it sends
-// and what it draws, and the dialogs' filter lines (the editor itself: genfilter_page_check.js). No browser and no
-// engine are used; drawing calls are recorded, not rendered.
+// and what it draws, and the dialogs' filter lines (the editor itself: genfilter_page_check.js). It also checks the
+// fixed geometry of the diagram (ui_audit.md, GEN-1 to GEN-8): the rows' two summary lines, the three lines under the
+// diagram, the blocks' width from their heads with a stand-in font's widths, and the rules of style.css that keep each
+// line one line tall. No browser and no engine are used; drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/generator_page_check.js
 "use strict";
@@ -42,6 +44,9 @@ function mockContext(canvas) {
 const elements = {};
 const listeners = new Map();  // element -> {type: [fn]}
 let created = 0;
+// The layout's widths (scrollWidth, offsetWidth, clientWidth) of a stand-in element: none, as without a layout, unless
+// a check below sets a stand-in font's widths here (the blocks' width from their heads, ui_audit.md GEN-5).
+let measure = () => undefined;
 function on(el, type, fn) {
     if (!listeners.has(el)) listeners.set(el, {});
     const l = listeners.get(el);
@@ -77,6 +82,9 @@ function makeElement(tag, props) {
         showModal() { this.open = true; this.modal = true; },
         getBoundingClientRect() { return {left: 0, top: 300, right: 500, bottom: 354, width: 500, height: 54}; },
         close() { this.open = false; fire(this, "close"); },
+        get scrollWidth() { return measure(this, "scrollWidth"); },
+        get offsetWidth() { return measure(this, "offsetWidth"); },
+        get clientWidth() { return measure(this, "clientWidth"); },
     };
     return Object.assign(el, props || {});
 }
@@ -230,10 +238,61 @@ const onBoxes = all.filter(e => e.tagName === "INPUT" && e.type === "checkbox" &
 check("one On box per row", onBoxes.length, 13, 0);
 check("On boxes ticked for the playing sources 3 and 5 only (1 = yes)",
       onBoxes.map((b, i) => b.checked === (i === 3 || i === 5)).every(x => x) ? 1 : 0, 1, 0);
+// Each row's two summary lines (ui_audit.md, GEN-4): what it plays, then how much; the rows' lines come first in the
+// diagram, two per row, then the output device's two.
 const texts = all.filter(e => e.className === "small block-text");
-check("source 3's block reads 'Square, 1 kHz, -20.0 dBFS' (1 = yes)",
-      texts[3].textContent === "Square, 1 kHz, -20.0 dBFS" ? 1 : 0, 1, 0);
-check("source 5's block reads 'Pink noise, -30.0 dBFS' (1 = yes)", texts[5].textContent === "Pink noise, -30.0 dBFS" ? 1 : 0, 1, 0);
+const lineOf = (list, k) => [list[2 * k], list[2 * k + 1]].map(e => e.textContent);
+check("two summary lines per row and the output device's two (count)", texts.length, 2 * 13 + 2, 0);
+check("source 3's block reads 'Square, 1 kHz' over '-20.0 dBFS' (1 = yes)",
+      lineOf(texts, 3).join("|") === "Square, 1 kHz|-20.0 dBFS" ? 1 : 0, 1, 0);
+check("source 5's block reads 'Pink noise' over '-30.0 dBFS' (1 = yes)",
+      lineOf(texts, 5).join("|") === "Pink noise|-30.0 dBFS" ? 1 : 0, 1, 0);
+check("each line's title is its full text (1 = yes)",
+      texts.every(e => e.title === e.textContent) ? 1 : 0, 1, 0);
+check("the FRA excitation, the gateway sending no fra_out, reads 'Set on the FRA page' over an empty line (1 = yes)",
+      lineOf(texts, 12).join("|") === "Set on the FRA page|" ? 1 : 0, 1, 0);
+check("the output device's state first, then its format (1 = yes, the title the same)",
+      texts[26].textContent === "test device" && texts[27].textContent ===
+      "Running · 48000 Hz, 2 channels, float32, shared, buffer 480 frames" && texts[27].title === texts[27].textContent ?
+      1 : 0, 1, 0);
+// The geometry before any layout is measured (the stand-in has none): blocks 230 px wide and 70 px high, rows 78 px
+// apart from the first row's top at 66 px, the filter boxes 20 px right of the blocks.
+const blocks0 = all.filter(e => e.className === "block" && e.children.some(k => k.className === "block-head"));
+check("the blocks' width without a layout to measure, G.bwMin (px)", parseFloat(blocks0[0].style.width), 230, 0);
+check("the blocks' height, a head and two summary lines (px)", parseFloat(blocks0[0].style.height), 70, 0);
+check("the rows' pitch: the second row's top less the first's (px)",
+      parseFloat(blocks0[1].style.top) - parseFloat(blocks0[0].style.top), 78, 0);
+check("the first row's top (px)", parseFloat(blocks0[0].style.top), 66, 0);
+check("the filter boxes as high as the blocks and 20 px right of them (1 = yes)",
+      all.filter(e => e.className === "block filter-box").every(b => b.style.height === "70px" &&
+          b.style.left === `${230 + 20}px`) ? 1 : 0, 1, 0);
+// The three lines under the diagram (GEN-1): always there, never hidden, the refusals and warnings empty here.
+const diagLines = ["diag-playing", "diag-refusals", "diag-warnings"].map(id => elements[id]);
+check("under the diagram: 'Playing: Source 3, Source 5.', no refusal, no warning (1 = yes)",
+      diagLines[0].textContent === "Playing: Source 3, Source 5." && diagLines[1].textContent === "" &&
+      diagLines[2].textContent === "" ? 1 : 0, 1, 0);
+check("the three lines stay shown while empty, none hidden (1 = yes)", diagLines.every(e => !e.hidden) ? 1 : 0, 1, 0);
+check("in the markup, the three lines in #diag-state, the refusals in the error colour and the warnings in the caution " +
+      "colour (1 = yes)", /<div id="diag-state" class="diag-state">\s*<p id="diag-playing" class="small"><\/p>\s*<p id="diag-refusals" class="small status-error"><\/p>\s*<p id="diag-warnings" class="small status-warning"><\/p>\s*<\/div>/.test(html) ? 1 : 0, 1, 0);
+// Each kind of line keeps one line's height whether or not it has text (style.css), and the rows' lines, the filter
+// boxes' lines and the dialogs' state lines are reserved and cut with an ellipsis.
+const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");  // no comments
+const rule = sel => { const m = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{([^}]*)\\}").exec(css);
+                      return m ? m[1] : ""; };
+const has = (body, ...decls) => decls.every(dcl => body.split(";").map(s => s.trim()).includes(dcl));
+check("style.css: each line under the diagram 16 px tall, on one line, cut with an ellipsis, no margin (1 = yes)",
+      has(rule(".diag-state > p"), "margin: 0", "height: 16px", "white-space: nowrap", "overflow: hidden",
+          "text-overflow: ellipsis") ? 1 : 0, 1, 0);
+check("style.css: a row's summary line and a filter box's line at least 16 px, on one line, cut with an ellipsis " +
+      "(1 = yes)", [".block-text", ".filter-text"].every(s => has(rule(s), "min-height: 16px",
+          "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis")) ? 1 : 0, 1, 0);
+// The name shrinks and does not grow: grown, its scrollWidth would be the head's free space, not the name's width, and
+// each build would measure the blocks 1 px wider than the last.
+check("style.css: a row's name gives way with an ellipsis and does not grow, its buttons never shrink (1 = yes)",
+      has(rule(".block-head > .block-name"), "flex: 0 1 auto", "min-width: 0", "overflow: hidden", "white-space: nowrap",
+          "text-overflow: ellipsis") && has(rule(".block-buttons"), "flex: none") ? 1 : 0, 1, 0);
+check("style.css: the dialogs' state lines 32 px, two lines at most (1 = yes)",
+      has(rule("#d-state, #t-state"), "height: 32px", "-webkit-line-clamp: 2", "overflow: hidden") ? 1 : 0, 1, 0);
 const svg = all.find(e => e.tagName === "SVG");
 const lines = svg.children.filter(e => e.tagName === "LINE");
 const liveLines = lines.filter(e => e.attrs.class === "wire live");
@@ -256,7 +315,19 @@ n0 = sent.length;
 junc(3, 1).checked = false;
 fire(junc(3, 1), "change");
 check("unticking the last output of source 3: refused, box ticked again, no message (1 = yes)",
-      sent.length === n0 && junc(3, 1).checked && elements["diag-state"].textContent.includes("keeps at least one output") ? 1 : 0, 1, 0);
+      sent.length === n0 && junc(3, 1).checked && elements["diag-refusals"].textContent ===
+      "Source 3 keeps at least one output; its On box switches it off." ? 1 : 0, 1, 0);
+check("the page's refusal on the refusals line, not on the line of what plays (1 = yes)",
+      elements["diag-refusals"].title === elements["diag-refusals"].textContent &&
+      elements["diag-playing"].textContent === "Playing: Source 3, Source 5." ? 1 : 0, 1, 0);
+// GEN-3: the page's own refusal goes at the next action on the page, a press of the pointer or of a key anywhere.
+(docListeners.pointerdown || []).forEach(fn => fn({type: "pointerdown"}));
+check("a pointer pressed anywhere on the page clears the page's refusal, the line keeps its place (1 = yes)",
+      elements["diag-refusals"].textContent === "" && !elements["diag-refusals"].hidden ? 1 : 0, 1, 0);
+junc(3, 1).checked = false;
+fire(junc(3, 1), "change");
+(docListeners.keydown || []).forEach(fn => fn({key: "Tab", defaultPrevented: false}));
+check("a key pressed clears it too (1 = yes)", elements["diag-refusals"].textContent === "" ? 1 : 0, 1, 0);
 onBoxes[1].checked = true;
 fire(onBoxes[1], "change");
 m = sent[sent.length - 1];
@@ -368,11 +439,11 @@ check("generator tone dialog: ticking lock to FFT bin sends lock_fft_bin true (1
 // The snapped frequency is shown to 0.001 Hz with its bin; unlocked tones keep the short form.
 const locked = {freq_hz: 1517.578125, requested_freq_hz: 1520, lock_fft_bin: true, fft_bin: 259, dbfs: -30,
                 applied_dbfs: -30, on: true};
-check("locked tone: summary shows 1517.578 Hz (bin 259) (1 = yes)",
-      run(`toneSummary(${JSON.stringify(locked)})`).includes("1517.578 Hz (bin 259)") ? 1 : 0, 1, 0);
-check("unlocked tone: summary keeps four significant figures (1 = yes)",
-      run(`toneSummary(${JSON.stringify(Object.assign({}, locked, {lock_fft_bin: false, fft_bin: null, freq_hz: 1520}))})`)
-          .includes("1.52 kHz") ? 1 : 0, 1, 0);
+check("locked tone: its first line 'Sine, 1517.578 Hz (bin 259)', its level on the second (1 = yes)",
+      run(`toneSummary(${JSON.stringify(locked)})`).join("|") === "Sine, 1517.578 Hz (bin 259)|-30.0 dBFS" ? 1 : 0, 1, 0);
+check("unlocked tone: summary keeps four significant figures (1 = 'Sine, 1.52 kHz')",
+      run(`toneSummary(${JSON.stringify(Object.assign({}, locked, {lock_fft_bin: false, fft_bin: null, freq_hz: 1520}))})`)[0]
+          === "Sine, 1.52 kHz" ? 1 : 0, 1, 0);
 
 // ---- preview auto-zoom by default; ±1 FS from the vertical range (the heading's y buttons step that list) ------------
 check("preview defaults to auto-zoom (pv-vrange auto) (1 = yes)", elements["pv-vrange"].value === "auto" ? 1 : 0, 1, 0);
@@ -405,12 +476,32 @@ rs.tone.message = "tone set";
 rs.sources[2].message = "refused: 1 to 4 tones";
 rs.sources[4].message = "held at the level limit";
 deliver(JSON.stringify(rs));
-const kids = elements["diag-state"].children || [];
-check("a plain confirmation is left out, a refusal and a warning shown (count)", kids.length, 2, 0);
-check("the refusal in the error colour (1 = yes)",
-      kids.some(k => k.className === "status-error" && k.textContent.includes("Source 3: refused: 1 to 4 tones")) ? 1 : 0, 1, 0);
-check("the warning in the caution colour (1 = yes)",
-      kids.some(k => k.className === "status-warning" && k.textContent.includes("level limit")) ? 1 : 0, 1, 0);
+check("a plain confirmation is left out: the refusal alone on the refusals line (1 = 'Source 3: refused: 1 to 4 tones.')",
+      elements["diag-refusals"].textContent === "Source 3: refused: 1 to 4 tones." ? 1 : 0, 1, 0);
+check("the warning alone on the warnings line (1 = 'Source 5: held at the level limit.')",
+      elements["diag-warnings"].textContent === "Source 5: held at the level limit." &&
+      elements["diag-warnings"].title === elements["diag-warnings"].textContent ? 1 : 0, 1, 0);
+check("the line of what plays carries neither (1 = 'Playing: Source 3, Source 5.')",
+      elements["diag-playing"].textContent === "Playing: Source 3, Source 5." ? 1 : 0, 1, 0);
+const textsR = descendants(d).filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
+check("source 5's row in the caution colour, pointing at the warning; source 3's, refused, not (1 = yes)",
+      /status-warning/.test(textsR[10].className) && /status-warning/.test(textsR[11].className) &&
+      !/status-warning/.test(textsR[6].className) ? 1 : 0, 1, 0);
+// The user's report: "Playing: Tone generator. … Tone generator: held at the level limit." on one line. The warning
+// goes to a line of its own; the row's summary stays as it was, the level limit not in it.
+const rsT = JSON.parse(stateMsg(stream("output", 2), Array.from({length: 8}, (_, k) => source(k)),
+                                {on: true, applied_dbfs: -0.5, dbfs: 3, message: "held at the level limit"}));
+deliver(JSON.stringify(rsT));
+const textsT = descendants(d).filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
+check("the tone held at the level limit: 'Playing: Tone generator.' alone on its line (1 = yes)",
+      elements["diag-playing"].textContent === "Playing: Tone generator." ? 1 : 0, 1, 0);
+check("and 'Tone generator: held at the level limit.' on the warnings line, no refusal (1 = yes)",
+      elements["diag-warnings"].textContent === "Tone generator: held at the level limit." &&
+      elements["diag-refusals"].textContent === "" ? 1 : 0, 1, 0);
+check("the tone's row: 'Sine, 1 kHz' over the level it plays, '-0.5 dBFS', in the caution colour (1 = yes)",
+      textsT[0].textContent === "Sine, 1 kHz" && textsT[1].textContent === "-0.5 dBFS" &&
+      textsT.slice(0, 2).every(e => /status-warning/.test(e.className)) ? 1 : 0, 1, 0);
+deliver(JSON.stringify(rs));
 // ---- an empty dialog field is named, not sent (usability review 2.8) ------------------------------------------------
 const nSrc = sent.filter(m => m.type === "source").length;
 elements["d-level"].value = "";
@@ -436,13 +527,16 @@ check("the FRA row's On box shows the measurement playing and cannot be switched
 check("the sources' On boxes stay usable during the measurement (1 = yes)", !onF[1].disabled && !onF[3].disabled ? 1 : 0, 1, 0);
 check("the FRA row is routed to output 1 only (1 = yes)", juncF[24].checked && !juncF[25].checked ? 1 : 0, 1, 0);
 const textsF = allF.filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
-check("source 5's block warns that it shares output 1 with the FRA (1 = yes)",
-      /shares output 1 with the FRA excitation/.test(textsF[5].textContent) && /status-warning/.test(textsF[5].className) ? 1 : 0,
-      1, 0);
-check("the FRA row names what shares its output (1 = yes)", /shared with source 5 on output 1/.test(textsF[12].textContent) ? 1 : 0, 1, 0);
-// The user's decision (ui_audit.md, the FRA shown as running): no FRA note under the diagram, the FRA page has it.
-check("the line under the diagram carries no FRA note while the measurement plays (1 = yes)",
-      !/Other sources|driven output|response contains/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+check("while the measurement plays, source 5's row, which shares output 1, in the caution colour, its summary as " +
+      "before (1 = yes)", lineOf(textsF, 5).join("|") === "Pink noise|-30.0 dBFS" &&
+      /status-warning/.test(textsF[10].className) ? 1 : 0, 1, 0);
+check("the FRA row reads 'Measuring', in the caution colour (1 = yes)",
+      lineOf(textsF, 12).join("|") === "Measuring|" && /status-warning/.test(textsF[24].className) ? 1 : 0, 1, 0);
+// The user's decision (ui_audit.md, the FRA shown as running): no FRA text on this page, the FRA page has it; the
+// rows' caution colour alone marks the sharing ("Playing:" may name the diagram's own FRA excitation row).
+check("the lines under the diagram carry no text of the FRA's sharing while the measurement plays (1 = yes)",
+      !/shared|Other sources|driven output|response contains/.test(diagLines.map(e => e.textContent).join(" ")) &&
+      elements["diag-warnings"].textContent === "" ? 1 : 0, 1, 0);
 let nF = sent.length;
 juncF[25].checked = true;
 fire(juncF[25], "change");
@@ -464,8 +558,9 @@ check("taking tone 3 off output 2: a tone message with index 2 and channels 1 (1
 // Phases at output frame 0 (Section 8.6): a tone's row shows its phase, and the tone dialog sends it.
 fraState.tones[0].phase_deg = 90;
 deliver(JSON.stringify(fraState));
-check("tone 2's row shows its phase of 90 degrees (1 = yes)", /, 90°$/.test(descendants(d).filter(e =>
-      typeof e.className === "string" && e.className.startsWith("small block-text"))[9].textContent) ? 1 : 0, 1, 0);
+check("tone 2's row shows its phase of 90 degrees after its level, on its second line (1 = '-20.0 dBFS, 90°')",
+      lineOf(descendants(d).filter(e => typeof e.className === "string" && e.className.startsWith("small block-text")),
+             9)[1] === "-20.0 dBFS, 90°" ? 1 : 0, 1, 0);
 const btnsF = descendants(d).filter(isSettings);
 fire(btnsF[9], "click");  // tone 2's Settings
 elements["t-phase"].value = "45";
@@ -480,13 +575,13 @@ fraState.fra_phase = "complete";
 fraState.fra_out = {outputs: 1, playing: false, shared: {"1": ["source 5"]}};
 deliver(JSON.stringify(fraState));
 const textsC = descendants(d).filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
-check("after the measurement, the line says what plays and has no FRA note (1 = yes)",
-      /Playing|Nothing plays/.test(elements["diag-state"].textContent) &&
-      !/Other sources|driven output|response contains/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+check("after the measurement, the lines say what plays and have no FRA note and no warning (1 = yes)",
+      /Playing|Nothing plays/.test(elements["diag-playing"].textContent) && elements["diag-warnings"].textContent === "" &&
+      !/Other sources|driven output|response contains/.test(diagLines.map(e => e.textContent).join(" ")) ? 1 : 0, 1, 0);
 check("after the measurement, source 5's block has no FRA text and no caution colour (1 = yes)",
-      !/FRA/.test(textsC[5].textContent) && !/status-warning/.test(textsC[5].className) ? 1 : 0, 1, 0);
-check("after the measurement, the FRA row names no shared signal and has no caution colour (1 = yes)",
-      !/shared with/.test(textsC[12].textContent) && !/status-warning/.test(textsC[12].className) ? 1 : 0, 1, 0);
+      !/FRA/.test(lineOf(textsC, 5).join(" ")) && !/status-warning/.test(textsC[10].className) ? 1 : 0, 1, 0);
+check("after the measurement, the FRA row reads 'Idle' and has no caution colour (1 = yes)",
+      lineOf(textsC, 12).join("|") === "Idle|" && !/status-warning/.test(textsC[24].className) ? 1 : 0, 1, 0);
 // No measurement at all (phase idle) and the tone generator on output 1, the FRA's default output.
 fraState.fra_phase = "idle";
 fraState.tone = Object.assign({}, fraState.tone, {on: true, channels: 1});
@@ -494,11 +589,11 @@ fraState.fra_out = {outputs: 1, playing: false, shared: {"1": ["tone 1", "source
 deliver(JSON.stringify(fraState));
 const textsI = descendants(d).filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
 check("no measurement: the tone generator's block says nothing of the FRA (1 = yes)",
-      !/FRA/.test(textsI[0].textContent) && !/status-warning/.test(textsI[0].className) ? 1 : 0, 1, 0);
-check("no measurement: the FRA row reads 'Plays while a measurement runs on output 1' (1 = yes)",
-      textsI[12].textContent === "Plays while a measurement runs on output 1" ? 1 : 0, 1, 0);
-check("no measurement: no FRA note under the diagram (1 = yes)",
-      !/Other sources|driven output|response contains/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+      !/FRA/.test(lineOf(textsI, 0).join(" ")) && !/status-warning/.test(textsI[0].className) ? 1 : 0, 1, 0);
+check("no measurement: the FRA row reads 'Idle' (1 = yes)", lineOf(textsI, 12).join("|") === "Idle|" ? 1 : 0, 1, 0);
+check("no measurement: no FRA note and no warning under the diagram (1 = yes)",
+      elements["diag-warnings"].textContent === "" &&
+      !/Other sources|driven output|response contains/.test(diagLines.map(e => e.textContent).join(" ")) ? 1 : 0, 1, 0);
 fraState.tone = Object.assign({}, fraState.tone, {on: false, channels: 0});
 fraState.fra_out = {outputs: 1, playing: false, shared: {"1": ["source 5"]}};
 deliver(JSON.stringify(fraState));
@@ -527,8 +622,15 @@ srcU[6] = source(6, {sub: 2, level_db: -80, channels: 1});
 srcU[7] = source(7, {kind: "mls", channels: 1});
 const unitState = (k1, k2, over) => JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), srcU,
     {on: true, dbfs: -20})), {calibration: calOut(k1, k2)}, over || {}));
-const blockTexts = () => descendants(d).filter(e => typeof e.className === "string" &&
-                                                     e.className.startsWith("small block-text"));
+// Each row's two summary lines: lines [what, how much], their texts joined by ", " as textContent (the one line the
+// rows had before the second line, less the warnings), and the class of the first.
+const blockTexts = () => {
+    const t = descendants(d).filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
+    return Array.from({length: Math.floor(t.length / 2)}, (_, k) => {
+        const lines = [t[2 * k].textContent, t[2 * k + 1].textContent];
+        return {lines, textContent: lines.filter(x => x).join(", "), className: t[2 * k].className};
+    });
+};
 const sentOf = type => sent.filter(x => x.type === type).length;
 const choose = sys => { elements.units.value = sys; fire(elements.units, "change"); };
 deliver(unitState(2, null));
@@ -541,8 +643,8 @@ check("choosing dBV sends nothing: the levels played stay (messages)", sentOf("s
 check("the choice is kept for this page (1 = 'dbv' under scm-ui:/generator:units)",
       run("localStorage").getItem("scm-ui:/generator:units") === "dbv" ? 1 : 0, 1, 0);
 let bt = blockTexts();
-check("source 1, a square of duty 50 % at -20 dBFS on output 1: '-17.0 dBV, 400 mV p-p, 200 mV rms' (1 = yes)",
-      bt[1].textContent === "Square, 1 kHz, -17.0 dBV, 400 mV p-p, 200 mV rms" ? 1 : 0, 1, 0);
+check("source 1, a square of duty 50 % at -20 dBFS on output 1: 'Square, 1 kHz' over '-17.0 dBV, 400 mV p-p, " +
+      "200 mV rms' (1 = yes)", bt[1].lines.join("|") === "Square, 1 kHz|-17.0 dBV, 400 mV p-p, 200 mV rms" ? 1 : 0, 1, 0);
 // The rms beside the peak in a block's line, read back from its text: K a times the wave's rms per unit peak.
 const peakRmsOf = t => {
     const m = /, ([\d.]+) (µV|mV|V) (?:peak|p-p), ([\d.]+) (µV|mV|V) rms$/.exec(t);
@@ -567,9 +669,13 @@ check("and its text reads 'Maximum-length sequence, order 16, -17.0 dBV, 200 mV 
       pr.text === "Maximum-length sequence, order 16, -17.0 dBV, 200 mV peak, 200 mV rms" ? 1 : 0, 1, 0);
 check("tone 1, -20 dBFS, converts with output 1: '-17.0 dBV, 141.4 mV rms' (1 = yes)",
       bt[0].textContent.startsWith("Sine, 1 kHz, -17.0 dBV, 141.4 mV rms") ? 1 : 0, 1, 0);
-check("source 2 on both outputs warns that output 2 has no factor, in the caution colour (1 = yes)",
-      bt[2].textContent === "Pink noise, -27.0 dBV, 44.72 mV rms · output 2 has no factor" &&
-      bt[2].className.includes("status-warning") ? 1 : 0, 1, 0);
+check("source 2 on both outputs: its row in the caution colour, the warning not in its summary (1 = yes)",
+      bt[2].lines.join("|") === "Pink noise|-27.0 dBV, 44.72 mV rms" && bt[2].className.includes("status-warning") ?
+      1 : 0, 1, 0);
+// the tone generator and tones 2 to 4 play on both outputs too (mask 0): one warning, the rows named in their order
+check(`and the warnings line says once that output 2 has no factor, naming the rows ('${
+      elements["diag-warnings"].textContent}', 1 = yes)`, elements["diag-warnings"].textContent ===
+      "Tone generator, Source 2, Tone 2, Tone 3, Tone 4: output 2 has no factor." ? 1 : 0, 1, 0);
 check("source 3 on output 2, which has no factor, stays in dBFS without a note (1 = yes)",
       bt[3].textContent === "Square, 1 kHz, -20.0 dBFS" && !bt[3].className.includes("status-warning") ? 1 : 0, 1, 0);
 check("source 4, DC 0.25 FS on output 1, reads K x 0.25 = 500 mV (1 = yes)", bt[4].textContent === "DC, 500 mV" ? 1 : 0, 1, 0);
@@ -705,8 +811,10 @@ check("output 2 without a factor: the time plot stays in FS (1 = yes)", yUnit(tc
 deliver(unitState(2, 1));
 check("both factors: the bubble names no output without one (1 = yes)",
       !/no calibration factor/.test(elements["units-about"].textContent) ? 1 : 0, 1, 0);
-check("both factors: source 2 warns that output 2 plays 20 log10(2/1) = 6.02 dB lower (1 = yes)",
-      blockTexts()[2].textContent.endsWith("· output 2 plays 6.02 dB lower") ? 1 : 0, 1, 0);
+check("both factors: the warnings line says output 2 plays 20 log10(2/1) = 6.02 dB lower than the level shown (1 = yes)",
+      elements["diag-warnings"].textContent ===
+      "Tone generator, Source 2, Tone 2, Tone 3, Tone 4: output 2 plays 6.02 dB lower." &&
+      blockTexts()[2].className.includes("status-warning") ? 1 : 0, 1, 0);
 tctx.texts.length = 0; fctx.texts.length = 0;
 deliver(frame(5, 2, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(480).map((_, i) => 0.1 * Math.sin(i / 7.6))));
 deliver(frame(6, 2, 4097, 0, 0, 48000 / 8192, new Float32Array(2 * 4097).fill(-150)));
@@ -885,8 +993,8 @@ check("a slot without a filter: 'No filter', dimmed (1 = yes)",
 check("the Add button is in the diagram, enabled, its reason's icon hidden (1 = yes)",
       dg().includes(elements["row-add-box"]) && !elements["row-add"].disabled && elements["row-add-full-i"].hidden ? 1 : 0,
       1, 0);
-check("Add sits between the last row and the excitation's (top px: first row at 66, + 62)",
-      parseFloat(elements["row-add-box"].style.top), 66 + 62, 0);
+check("Add sits between the last row and the excitation's (top px: first row at 66, + 78)",
+      parseFloat(elements["row-add-box"].style.top), 66 + 78, 0);
 let nR = sent.length;
 fire(elements["row-add"], "click");
 let mR = sent[sent.length - 1];
@@ -917,13 +1025,14 @@ deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"], {filters:
 check("Add again: Source 1 shown below Tone 2, and its settings open (1 = yes)",
       rowNames().join("|") === "Tone generator|Tone 2|Source 1|FRA excitation" && elements["src-dialog"].open &&
       !elements["tone-dialog"].open && elements["d-title"].textContent === "Source 1" ? 1 : 0, 1, 0);
-check("Add moved below the new row (top px: 66 + 3 x 62)", parseFloat(elements["row-add-box"].style.top), 66 + 3 * 62, 0);
+check("Add moved below the new row (top px: 66 + 3 x 78)", parseFloat(elements["row-add-box"].style.top), 66 + 3 * 78, 0);
 check("Source 1's box: the blocks in short, then the sections (1 = yes)",
       boxLines(2)[0][0] === "High-pass 20 Hz, peaking 1 kHz +6 dB" && boxLines(2)[1][0] === "2 sections" &&
       boxes()[2].title === filt.source0.summary ? 1 : 0, 1, 0);
-check("Tone 2's box: taps and delay, '(not loaded)' as a warning (1 = yes)",
-      boxLines(1)[0][0] === "FIR from 2 points" && boxLines(1)[1][0] === "255 taps, 2.66 ms (not loaded)" &&
-      /status-warning/.test(boxLines(1)[1][1]) ? 1 : 0, 1, 0);
+check("Tone 2's box: 'Not loaded' first, as a warning, then its taps and delay (1 = yes)",
+      boxLines(1)[0][0] === "FIR from 2 points" && boxLines(1)[1][0] === "Not loaded · 255 taps, 2.66 ms" &&
+      /status-warning/.test(boxLines(1)[1][1]) && boxes()[1].title === filt.tone1.summary + " (not loaded)" ? 1 : 0, 1, 0);
+check("every filter box has a title (1 = yes)", boxes().every(b => b.title !== "") ? 1 : 0, 1, 0);
 check("the excitation's box: every block bypassed, said dimmed (1 = yes)",
       boxLines(3)[0][0] === "All blocks bypassed" && /\bnone\b/.test(boxLines(3)[0][1]) && boxLines(3)[1][0] === "1 block" ?
       1 : 0, 1, 0);
@@ -980,9 +1089,10 @@ const rsR = rowsState(["tone0", "tone1", "tone2", "fra"]);
 rsR.tones = [2000, 3000, 4000].map((f, k) => ({on: false, freq_hz: f, dbfs: -20, channels: 0, applied_dbfs: null,
                                                phase_deg: 0, message: k === 1 ? why : ""}));
 deliver(JSON.stringify(rsR));
-check("the gateway's reason, the row's message, in the dialog's state line and under the diagram as an error (1 = yes)",
-      elements["t-state"].textContent.includes(why) && (elements["diag-state"].children || []).some(k =>
-          k.className === "status-error" && k.textContent.includes("Tone 3: " + why)) ? 1 : 0, 1, 0);
+check("the gateway's reason, the row's message, in the dialog's state line and on the refusals line (1 = yes)",
+      elements["t-state"].textContent === `Off (${why})` && /status-error/.test(elements["t-state"].className) &&
+      elements["t-state"].title === elements["t-state"].textContent &&
+      elements["diag-refusals"].textContent === `Tone 3: ${why}.` ? 1 : 0, 1, 0);
 fire(settingsOf("Tone generator"), "click");
 check("the tone generator's dialog has no Kind list (1 = yes)",
       elements["tone-dialog"].open && elements["t-kind"].hidden && elements["t-kind-lab"].hidden ? 1 : 0, 1, 0);
@@ -1066,8 +1176,9 @@ check("Input 1 playing on output 1: wires in the accent colour (input 1 + row 1 
       svgLines().filter(e => e.attrs.class === "wire live").length, 4, 0);
 check("Input 1's crossings: output 1 ticked, output 2 not (1 = yes)",
       (() => { const j = dg().filter(e => e.className === "junction"); return j[0].checked && !j[1].checked; })() ? 1 : 0, 1, 0);
-check("Input 1 reads its pass-through under its name (1 = 'Pass-through of input 1 (filtered), 0.0 dB')",
-      dg().filter(e => /block-text/.test(e.className))[0].textContent === "Pass-through of input 1 (filtered), 0.0 dB" ? 1 : 0, 1, 0);
+// an input's row: the diagram shows its input, so its lines say only filtered or raw, and its gain (GEN-4)
+check("Input 1 reads 'Filtered' over 'Gain 0.0 dB' (1 = yes)",
+      lineOf(dg().filter(e => /block-text/.test(e.className)), 0).join("|") === "Filtered|Gain 0.0 dB" ? 1 : 0, 1, 0);
 let nI = sent.length;
 const inOn = dg().filter(e => e.tagName === "INPUT" && e.type === "checkbox" && e.className !== "junction")[1];
 inOn.checked = true;
@@ -1109,6 +1220,113 @@ check("every slot not kept for an input shown (13 rows): Add disabled, its reaso
       rowNames().length === 13 && elements["row-add"].disabled && !elements["row-add-full-i"].hidden ? 1 : 0, 1, 0);
 deliver(JSON.stringify(inState(everyIn.filter(r => r !== "source5"), false)));
 check("one source slot free: Add enabled (1 = yes)", elements["row-add"].disabled ? 0 : 1, 1, 0);
+
+// ---- a long summary, the dialogs' state lines (ui_audit.md, GEN-4, GEN-10 to GEN-12) ---------------------------------
+console.log("long summaries and the dialogs' state lines");
+for (const id of ["src-dialog", "tone-dialog"]) if (elements[id].open) elements[id].close();
+const srcL = Array.from({length: 8}, (_, k) => source(k));
+// source 1: a square in dBV with a phase and bursts, far more than a line holds; source 3 plays and its last reply is
+// a plain confirmation; source 4, a multitone, was refused
+srcL[0] = source(0, {channels: 1, phase_deg: 90, burst_period: 1, burst_on: 0.1});
+srcL[2] = source(2, {on: true, playing: true, channels: 1, message: "source set"});
+srcL[3] = source(3, {kind: "multitone", tones: [[1000, -20], [3000, -20]], info: 2.345, channels: 1,
+                     message: "refused: 1 to 4 tones"});
+const stL = (tone) => JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), srcL, tone)),
+                                                   {calibration: calOut(2, 2)}));
+deliver(stL({on: false, message: "tone off", channels: 1}));
+let btL = blockTexts();
+const tL = descendants(d).filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
+check("a long summary: its first line still 'Square, 1 kHz', the level, phase and bursts alone on the second (1 = yes)",
+      btL[1].lines[0] === "Square, 1 kHz" &&
+      btL[1].lines[1] === "-17.0 dBV, 400 mV p-p, 200 mV rms, 90°, bursts of 0.1 s every 1 s" ? 1 : 0, 1, 0);
+check("that second line, longer than the about 35 characters a line holds, keeps its full text as its title (1 = yes)",
+      btL[1].lines[1].length > 35 && tL[3].title === btL[1].lines[1] ? 1 : 0, 1, 0);
+check("a multitone: 'Multitone, 2 tones' over its level per tone (1 = yes)",
+      btL[4].lines.join("|") === "Multitone, 2 tones|-17.0 dBV, 141.4 mV rms per tone" ? 1 : 0, 1, 0);
+fire(settingsOf("Source 3"), "click");
+check("source 3's dialog: 'Playing', the plain confirmation 'source set' left out, no colour (1 = yes)",
+      elements["d-state"].textContent === "Playing" && elements["d-state"].className === "small value" &&
+      elements["d-state"].title === "Playing" ? 1 : 0, 1, 0);
+fire(settingsOf("Source 4"), "click");
+check("source 4's dialog: 'Off', its crest factor, and the refusal, in the error colour (1 = yes)",
+      elements["d-state"].textContent === "Off, crest factor 2.35 (refused: 1 to 4 tones)" &&
+      /status-error/.test(elements["d-state"].className) ? 1 : 0, 1, 0);
+fire(settingsOf("Tone generator"), "click");
+check("the tone's dialog: 'Off', the confirmation 'tone off' left out (1 = yes)",
+      elements["t-state"].textContent === "Off" && !/status-/.test(elements["t-state"].className) ? 1 : 0, 1, 0);
+deliver(stL({on: true, applied_dbfs: -0.5, dbfs: 3, message: "held at the level limit", channels: 1}));
+check("a tone held at the level limit: 'Playing (held at the level limit)' in the caution colour (1 = yes)",
+      elements["t-state"].textContent === "Playing (held at the level limit)" &&
+      /status-warning/.test(elements["t-state"].className) ? 1 : 0, 1, 0);
+deliver(stL({on: true, lock_fft_bin: true, fft_bin: 21, freq_hz: 984.375, channels: 1, message: "tone set"}));
+check("a tone locked to a bin: 'Playing, bin 21: 984.375 Hz' (1 = yes)",
+      elements["t-state"].textContent === "Playing, bin 21: 984.375 Hz" ? 1 : 0, 1, 0);
+// GEN-11: a dialog that grows past the window's bottom moves up, at most to 8 px below its top.
+fire(settingsOf("Source 1"), "click");
+const dlgS = elements["src-dialog"], rectS = dlgS.getBoundingClientRect;
+dlgS.getBoundingClientRect = () => ({left: 512, top: 700, right: 900, bottom: 1100, width: 388, height: 400});
+fire(elements["d-bursts"], "toggle");
+check("Bursts unfolded takes the dialog 100 px past a 1000 px window: it moves up to 1000 - 400 - 8 (top px)",
+      parseFloat(dlgS.style.top), 1000 - 400 - 8, 0);
+dlgS.getBoundingClientRect = () => ({left: 512, top: 300, right: 900, bottom: 1500, width: 388, height: 1200});
+fire(elements["d-pass"], "toggle");
+check("a dialog taller than the window stops 8 px below its top and scrolls (top px)", parseFloat(dlgS.style.top), 8, 0);
+dlgS.getBoundingClientRect = rectS;
+dlgS.close();
+elements["tone-dialog"].close();
+
+// ---- the blocks' width from their heads (ui_audit.md, GEN-5) ----------------------------------------------------------
+// A stand-in font of CHAR px a character: a name takes 20 px for its On box and its characters, a button 16 px of
+// border and padding and its characters, buttons 4 px apart. A head needs the block's border and padding (bw less the
+// head's clientWidth, 18 px), the name, the gap of 8 px and the buttons.
+console.log("the blocks' width from their heads");
+let CHAR = 8;
+const nameW = e => 20 + CHAR * e.textContent.trim().length;
+const buttonsW = e => e.children.reduce((w, b) => w + 16 + CHAR * b.textContent.length, 0) + 4 * (e.children.length - 1);
+measure = (e, prop) => {
+    const cls = String(e.className).split(" ");
+    if (prop === "scrollWidth" && cls.includes("block-name")) return nameW(e);
+    if (prop === "offsetWidth" && cls.includes("block-buttons")) return buttonsW(e);
+    if (prop === "clientWidth" && cls.includes("block-head")) return run("G.bw") - 18;
+    return undefined;
+};
+run("var builds = 0; const buildOnce = buildDiagram; buildDiagram = function (...a) { builds++; return buildOnce(...a); }");
+const heads = () => rowBlocks().map(b => {
+    const head = b.children.find(k => k.className === "block-head");
+    return {name: nameW(head.children[0]), buttons: buttonsW(head.children[1]), width: parseFloat(b.style.width)};
+});
+run("builtRows = ''");  // the same rows built again, now with a layout to measure
+run("builds = 0");
+deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"])));
+const widest = Math.max(...heads().map(h => 18 + h.name + 8 + h.buttons));
+check("the widest head, 'Tone generator' (20 + 8 x 14) beside 'Settings…' (16 + 8 x 9), needs 18 + 132 + 8 + 88 (px)",
+      widest, 246, 0);
+check("the blocks take that width plus 1 px for rounding (px)", heads()[0].width, 247, 0);
+check("every row's block at that width (1 = yes)", heads().every(h => h.width === 247) ? 1 : 0, 1, 0);
+check("the width changed from 230 px: the diagram built twice for one state, once more with the new width (builds)",
+      run("builds"), 2, 0);
+check("every row's head fits with its buttons: rows whose name and buttons need more than the block (count)",
+      heads().filter(h => 18 + h.name + 8 + h.buttons > h.width).length, 0, 0);
+check("the filter boxes 20 px right of the wider blocks (1 = yes)",
+      boxes().every(b => b.style.left === `${247 + 20}px`) ? 1 : 0, 1, 0);
+run("builtRows = ''");
+run("builds = 0");
+deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"])));
+check("built again with the width unchanged: one build (builds)", run("builds"), 1, 0);
+// a font so wide that the heads would need more than 300 px: the blocks stop at 300 and the names give way
+CHAR = 20;
+run("builds = 0");
+run("refitBlocks()");  // as when a font arrives after the build
+check("a font that arrives later and widens the heads: the diagram built again once, at the new width (builds)",
+      run("builds"), 1, 0);
+check("heads needing 18 + 300 + 8 + 196 = 522 px: the blocks held at G.bwMax (px)", heads()[0].width, 300, 0);
+check("no button is cut: in every row the buttons fit within the block beside the gap (count of rows that do not)",
+      heads().filter(h => 18 + 8 + h.buttons > h.width).length, 0, 0);
+check("the name gives way instead: the tone generator's name has 300 - 26 - 196 = 78 px of its 300 (px)",
+      heads()[0].width - 26 - heads()[0].buttons, 78, 0);
+check("and the rows keep their summaries after the refit (1 = 'Sine, 1 kHz' on the tone generator's first line)",
+      blockTexts()[0].lines[0] === "Sine, 1 kHz" ? 1 : 0, 1, 0);
+measure = () => undefined;
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

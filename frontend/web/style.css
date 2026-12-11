@@ -508,7 +508,22 @@ main.generator > .diagram-panel {
     font-weight: 600;  /* text semibold of the type ramp [U5] */
 }
 
+/* A row's name, with its On box, is cut with an ellipsis before its buttons, which keep their width, so that no
+   button is ever cut (ui_audit.md, GEN-5); the blocks' width comes from the widest head (generator.js, headWidth).
+   It shrinks but does not grow, so that its scrollWidth is the name's own width, which headWidth measures; the head's
+   space-between keeps the buttons at the right. */
+.block-head > .block-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* A row's two summary lines and the output device's two lines: each one line tall, also when empty, cut with an
+   ellipsis, its full text in its title (generator.js). */
 .block-text {
+    min-height: 16px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -583,9 +598,25 @@ dialog.floating {
     box-sizing: border-box;
 }
 dialog.floating p { contain: inline-size; }
-#diag-state { min-height: 32px; }
+/* The three lines under the diagram (generator.js, showDiagLines; ui_audit.md, GEN-1): what plays, the refusals, the
+   warnings, each one line tall whether or not it has text, cut with an ellipsis, its full text in its title. */
+.diag-state { margin-top: 4px; }
+.diag-state > p {
+    margin: 0;
+    height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 #d-msg, #t-msg, #out-counters-msg, #gf-applied, #gf-design, #gf-problems, #gf-note, #gf-msg { min-height: 16px; }
-#d-state, #t-state { min-height: 32px; }
+/* A dialog's state line: two reserved lines, the rest cut, its full text in its title (ui_audit.md, GEN-10). */
+#d-state, #t-state {
+    height: 32px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
 
 dialog .form {
     grid-template-columns: auto 230px;
@@ -693,6 +724,7 @@ dialog.gf-dialog .form {
 .block-buttons {
     display: flex;
     gap: 4px;
+    flex: none;  /* never shrunk: the name gives way (.block-head > .block-name) */
 }
 
 .filter-box {
@@ -700,6 +732,7 @@ dialog.gf-dialog .form {
 }
 
 .filter-text {
+    min-height: 16px;  /* two line slots in every box, so that a first line alone stays where it is */
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

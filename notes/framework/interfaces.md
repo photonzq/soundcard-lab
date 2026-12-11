@@ -536,29 +536,47 @@ diagram is drawn from `state` (`tone`, `sources`, `output`), and every change go
 so pages open side by side agree. Which rows the diagram shows, each row's filter box, and adding, removing and
 moving rows between a tone slot and a source slot are described in Section 25.5.
 
-- **Blocks.** The gateway's tone and sources 1 to 8 stand in a column, each with an On box (a `tone` or `source`
-  message with `on`), a Settings button and a line that states what the block plays. The settings open in a dialog
-  that is not modal, beside the diagram and level with its block, so the diagram and the preview stay in use; Close or
-  Escape shuts it, and one dialog is open at a time. A changed setting is sent at once: a block that plays changes
-  (the engine cross-fades, Section 6), and one that does not keeps it for its next start, which the diagram shows.
-  The dialog's fields are those of the main page's source panel, shown only where they apply (Section 9.1).
+- **Blocks.** The gateway's tone and sources 1 to 8 stand in a column, each with an On box (a `tone` or `source` message
+  with `on`), a Settings button and two lines under them: what the block plays (its kind, shape, frequency or range) and
+  how much (its level in the units chosen, Section 22.6, with the volts, its phase and its bursts); an input's row reads
+  "Filtered" or "Raw" over its gain, the FRA excitation's row "Measuring" while the measurement aligns or measures and
+  "Idle" otherwise. The geometry is fixed for each build from what does not change with the state: a block is 70 px high
+  and the rows stand 78 px apart; the blocks' width is that of the widest row head (On box, name, buttons) as the page's
+  fonts draw it, measured at each build and held between 230 and 300 px, the diagram being built once more when it
+  changed, and again when a font that arrives later changes it; a longer name is cut with an ellipsis before the
+  buttons, which are never cut. Every line of a block, a filter box and the output device is one line tall, cut with an
+  ellipsis where it does not fit, its full text as its title. The settings open in a dialog that is not modal, beside
+  the diagram and level with its block, so the diagram and the preview stay in use; Close or Escape shuts it, and one
+  dialog is open at a time. A changed setting is sent at once: a block that plays changes (the engine cross-fades,
+  Section 6), and one that does not keeps it for its next start, which the diagram shows. The dialog's fields are those
+  of the main page's source panel, shown only where they apply (Section 9.1).
 - **Routing.** One bus per output channel runs up to the right of the blocks to its output's symbol at the top (a
-  speaker and the output's number), with a check box where each block's wire crosses it: ticked, the block plays on that output (the `channels` mask; a mask of 0, every output, shows
-  every box ticked). A block keeps at least one output: unticking the last one is refused with a note, and its On box
-  switches it off.
-- **Sum and output.** Above the first row the buses pass through a narrow strip that spans only the buses: a
-  Σ for the sum, the limiter's clipped transfer characteristic as a bare curve (flat, rising, flat; IEC 60617 draws
-  it in a box) and the output stream's `clipped_samples`, with "Sum and level limit" in its tooltip; it widens to the
-  left if the count needs room. Above it are the outputs' symbols; the output device's name and
-  format stand at the diagram's top left. The wires of every block that plays, and of the buses it reaches from
-  its row up to the output, are drawn in the accent colour.
+  speaker and the output's number), with a check box where each block's wire crosses it: ticked, the block plays on that
+  output (the `channels` mask; a mask of 0, every output, shows every box ticked). A block keeps at least one output:
+  unticking the last one is refused with a note on the refusals line under the diagram, and its On box switches it off.
+- **Sum and output.** Above the first row the buses pass through a narrow strip that spans only the buses: a Σ for the
+  sum, the limiter's clipped transfer characteristic as a bare curve (flat, rising, flat; IEC 60617 draws it in a box)
+  and the output stream's `clipped_samples`, with "Sum and level limit" in its tooltip; it widens to the left if the
+  count needs room. Above it are the outputs' symbols; the output device's name and, under it, its state first and its
+  format ("Running · 48000 Hz, 2 channels, float32, shared, buffer 480 frames") stand at the diagram's top left. The
+  wires of every block that plays, and of the buses it reaches from its row up to the output, are drawn in the accent
+  colour.
+- **Under the diagram.** Three lines, always there and one line tall each, cut with an ellipsis, the full text as title:
+  what plays ("Playing: Tone generator, Source 3." or "Nothing plays."); the refusals in the error colour (first the
+  page's own note, such as a refused routing click or Add, which goes at the user's next press of the pointer or of a
+  key on the page, then the engine's refusals by row); the warnings in the caution colour (the engine's replies taken
+  with a reservation, such as "Tone generator: held at the level limit.", and outputs whose factors differ from a
+  block's first output), rows with the same text named together. A row with a warning there is drawn in the caution
+  colour; plain confirmations are not shown.
 - **Preview.** The time plot and the spectrum of kinds 5 and 6, a folded box with the `preview` settings whose summary
   states them, and a table of `out_readout` with a column per output.
 
-The engine does not report its level limit yet (Section 15.4), so the sum block's tooltip says only that it is set
-when the engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
-`generator_render_check.py` (headless Edge against a stand-in gateway, no engine), the output monitor in
-`processing_checks.py`, and `end_to_end_check.py --quiet-output` (the output stream open, nothing played).
+The engine does not report its level limit yet (Section 15.4), so the sum block's tooltip says only that it is set when
+the engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
+`generator_render_check.py` (headless Edge against a stand-in gateway, no engine; it also counts the lines that the
+ellipsis cuts and the row buttons past their block's inner edge, and checks the three lines under the diagram at 16 px
+each), the output monitor in `processing_checks.py`, and `end_to_end_check.py --quiet-output` (the output stream open,
+nothing played).
 
 ### 8.2 The Files page and the data folder
 
@@ -688,6 +706,11 @@ the first edit until it is sent and a state message carries it (or the user puts
 that the state does not carry within three state messages gives way to the gateway's; New and Load drop the edits of the
 file's fields.
 
+On the generator page the source and tone dialogs' state lines say "Playing" or "Off" with what the row does not show (a
+multitone's crest factor, a sweep's length, the bin of a locked tone), and the engine's reply only when it is a refusal
+or a warning, in their colours; two lines are reserved for each, the rest cut, the full text as title. A dialog that
+grows past the window's bottom moves up, and one taller than the window scrolls.
+
 A page asks before it throws something away (usability review, Section 5), and names what is lost: on the Meters page Reset Leq and holds, Default panels and the trend's Clear; on the Files page Discard and Delete; on the main page a new input device or mode while the spectrum's average or the spectrogram holds something, and a new output while a tone or a source plays; closing the spectrogram while it has rows. The FRA page keeps the gate last applied for the next run, relative to the impulse's peak.
 
 One name for one thing (usability review, Section 6): the engine's tone 0 is "the tone generator" and "tone 1" where a number is asked for; a button names what it acts on where a page has several of a kind (Hold plots, Stop scope, Stop averaging, Start tone, Start source n); Save CSV and Save WAV download; a demodulator has one colour, from its number, in every plot, with its number in that colour in the tables as the key. A held plot says "held" at its top right in the caution colour; the Lock-in page's Hold freezes its strip chart, X-Y plot and statistics. A level's label says whether it is a peak or an rms level referred to a full-scale sine.
@@ -816,12 +839,13 @@ number; tone 1 (the engine's tone 0) is the main page's tone.
 
 **Pages.** The generator page has thirteen rows: tone 1, the eight sources, tones 2 to 4 and "FRA excitation". The
 excitation's On box shows whether the measurement plays and cannot be switched; its button opens the FRA page; its
-crossings set the outputs. While the measurement plays (`fra_out.playing`), a row whose signal shares an output with
-the excitation, and the excitation's own row, say so in the caution colour; the line under the diagram carries no FRA
-note (the FRA page has it), and when no measurement plays the rows say nothing of the FRA. The other rows stay usable
-during a measurement. The FRA page has a tick box per output ("Stimulus outputs", at least one ticked) and the shared
-outputs note under its message, worded by `fra_out.playing` ("Output 1 also plays tone 1: the response contains it."
-while playing, "…: a run's response would contain it." before), with a link to the generator page.
+crossings set the outputs. The excitation's row reads "Measuring" while the measurement plays (`fra_out.playing`) and
+"Idle" otherwise. While it plays, the rows whose signals share an output with the excitation, and the excitation's own
+row, are drawn in the caution colour, and no text of the FRA's is written under the diagram (the FRA page has it); when
+no measurement plays the rows say nothing of the FRA. The other rows stay usable during a measurement. The FRA page has
+a tick box per output ("Stimulus outputs", at least one ticked) and the shared outputs note under its message, worded by
+`fra_out.playing` ("Output 1 also plays tone 1: the response contains it." while playing, "…: a run's response would
+contain it." before), with a link to the generator page.
 
 **Limits.** A signal on another output can still reach the response input through the room (speakers to a microphone)
 or through crosstalk, which no rule in the engine sees; the coherence of a two-channel measurement shows it, a
@@ -3280,23 +3304,27 @@ the gateway started, counts as having a filter.
 
 ### 25.5 The pages
 
-The Generator page's block diagram shows the rows of `generator.rows` (Section 25.4): the tone generator (tone 0)
-first, which stays a sine and cannot be removed, and the FRA excitation last, both always; between them the rows the
-user added and every other slot that plays or has a filter, so that nothing plays unseen. Each row has a filter box
-between its block and the output buses, on the row's wire, which is drawn through it in the accent colour while the
-row plays. The box reads "No filter", dimmed, or a short summary of the active blocks ("High-pass 20 Hz, peaking 1 kHz
-+6 dB") over a second line with the sections, the taps and the FIR's delay; it adds "(not loaded)" as a warning when
-the engine does not have the filter, says so when every block is bypassed, and warns of a filter the engine reports
-that the gateway does not know. A click on the box opens the filter editor for that slot beside it, a non-modal
-dialog: the block list (add a block of any kind, its fields, bypass, move up or down, remove), the response of the
-blocks being edited (magnitude, phase and group delay, from previews), the map of their poles and zeros with each
-block's roots listed under it, and Apply, Off and Close. The editor is `frontend/web/genfilter.js`, with the block
-list of `filterblocks.js` and the map of `polezero.js`, which the Generator page loads before it; its explanations
-sit behind information icons (Section 9.3). The map draws `roots` in one of five planes, chosen in its head: the
-s-plane in hertz with a logarithmic radius from 0.1 Hz at the centre to $f_s/2$ at the edge (the first), the s-plane
-with a linear radius of 100 Hz, 1 kHz or 10 kHz (roots beyond it counted), or the z-plane with the unit circle; poles
-are crosses, zeros circles, and roots on one place are drawn once with their count. Under it, one line per block,
-for example "1. High-pass: poles 20 Hz Q 0.541, 20 Hz Q 1.31; zeros 0 Hz ×4", and what the map leaves out. The dialogs and the FRA page have no filter line: the excitation's filter is set from its box.
+The Generator page's block diagram shows the rows of `generator.rows` (Section 25.4): the tone generator (tone 0) first,
+which stays a sine and cannot be removed, and the FRA excitation last, both always; between them the rows the user added
+and every other slot that plays or has a filter, so that nothing plays unseen. Each row has a filter box between its
+block and the output buses, on the row's wire, which is drawn through it in the accent colour while the row plays. The
+box reads "No filter", dimmed, or a short summary of the active blocks ("High-pass 20 Hz, peaking 1 kHz +6 dB") over a
+second line with the sections, the taps and the FIR's delay; its second line starts with "Not loaded" as a warning when
+the engine does not have the filter ("Not loaded · 2 sections, 255 taps, 2.66 ms"), so that the ellipsis never cuts the
+warning; the box says so when every block is bypassed, and warns of a filter the engine reports that the gateway does
+not know ("Filter of an earlier session", with "Off or Apply replaces it." in its title). Each line is cut with an
+ellipsis where the box is too narrow, and the box always has a title: the gateway's full summary (with "(not loaded)"),
+or what the box says. A click on the box opens the filter editor for that slot beside it, a non-modal dialog: the block
+list (add a block of any kind, its fields, bypass, move up or down, remove), the response of the blocks being edited
+(magnitude, phase and group delay, from previews), the map of their poles and zeros with each block's roots listed under
+it, and Apply, Off and Close. The editor is `frontend/web/genfilter.js`, with the block list of `filterblocks.js` and
+the map of `polezero.js`, which the Generator page loads before it; its explanations sit behind information icons
+(Section 9.3). The map draws `roots` in one of five planes, chosen in its head: the s-plane in hertz with a logarithmic
+radius from 0.1 Hz at the centre to $f_s/2$ at the edge (the first), the s-plane with a linear radius of 100 Hz, 1 kHz
+or 10 kHz (roots beyond it counted), or the z-plane with the unit circle; poles are crosses, zeros circles, and roots on
+one place are drawn once with their count. Under it, one line per block, for example "1. High-pass: poles 20 Hz Q 0.541,
+20 Hz Q 1.31; zeros 0 Hz ×4", and what the map leaves out. The dialogs and the FRA page have no filter line: the
+excitation's filter is set from its box.
 
 **The inputs' rows.** The rows of `generator.inputs` come first, named Input 1 and Input 2, one for each channel the
 input stream has and any other that plays, so that nothing plays unseen. Each input's row is fed by a straight line from

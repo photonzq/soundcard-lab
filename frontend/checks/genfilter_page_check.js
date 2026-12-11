@@ -353,13 +353,16 @@ yes(`the filter box: the active blocks in short ('${bx.lines[0].text}')`, bx.lin
 yes(`  then sections, taps and delay ('${bx.lines[1].text}')`, bx.lines[1].text === "9 sections, 1023 taps, 10.7 ms" &&
     bx.lines[1].cls === "");
 bx = GF.box("source5");
-yes("a slot without a filter: 'No filter', dimmed (class none), no second line",
-    bx.lines[0].text === "No filter" && bx.lines[0].cls === "none" && bx.lines[1].text === "");
+yes("a slot without a filter: 'No filter', dimmed (class none), no second line, 'No filter' as its title",
+    bx.lines[0].text === "No filter" && bx.lines[0].cls === "none" && bx.lines[1].text === "" && bx.title === "No filter");
 state.generator.filters.tone1.loaded = false;
 GF.update(state);
 bx = GF.box("tone1");
-yes("a filter the engine does not have: '(not loaded)' as a warning", bx.lines[1].text.endsWith("(not loaded)") &&
-    bx.lines[1].cls === "status-warning");
+// the warning first, so that the box's ellipsis cuts the figures and not the warning (ui_audit.md, GEN-6)
+yes(`a filter the engine does not have: 'Not loaded' first on line 2, as a warning ('${bx.lines[1].text}')`,
+    bx.lines[1].text === "Not loaded · 9 sections, 1023 taps, 10.7 ms" && bx.lines[1].cls === "status-warning");
+yes("  and its title says so after the summary",
+    bx.title === state.generator.filters.tone1.summary + " (not loaded)");
 state.generator.filters.tone1.loaded = true;
 state.generator.filters.source7 = {blocks: [{kind: "notch", bypass: true, freq_hz: 50, q: 5},
                                             {kind: "peaking", bypass: true, freq_hz: 1000, q: 1, gain_db: 3}],
@@ -371,8 +374,9 @@ bx = GF.box("source7");
 yes("every block bypassed: said dimmed, with the number of blocks", bx.lines[0].text === "All blocks bypassed" &&
     bx.lines[0].cls === "none" && bx.lines[1].text === "2 blocks");
 bx = GF.box("tone3");
-yes("a filter the engine has but the gateway does not know: a warning", bx.lines[0].text === "Filter of an earlier session" &&
-    bx.lines[0].cls === "status-warning");
+yes("a filter the engine has but the gateway does not know: a warning, no second line, what to do in its title",
+    bx.lines[0].text === "Filter of an earlier session" && bx.lines[0].cls === "status-warning" &&
+    bx.lines[1].text === "" && bx.title === "Filter of an earlier session: Off or Apply replaces it.");
 delete state.generator.filters.source7;
 state.generator.engine_slots = [];
 // another page applies a new filter: blocks not changed here follow it
