@@ -184,9 +184,7 @@ function showState(m) {
         if (keep && +keep < nch) sel.value = keep;
     }
     const f = m.filter;
-    const appliedText = "Applied: " + f.summary;
-    setText($("f-applied"), appliedText);
-    $("f-applied").title = appliedText;
+    showApplied();
     const eng = Object.values(f.engine || {});
     let e = "";
     if (eng.some(c => c.other_rate)) e = "Set for another sample rate: off until the gateway designs it again.";
@@ -196,6 +194,21 @@ function showState(m) {
     $("f-engine").title = e;
     showMsg();
     showDiff();
+}
+
+// The filter in force: while the same filter is edited for every channel, the gateway's summary of all of them
+// ("Applied: …", or "different on each channel"); while one channel is chosen, that channel's, as the readouts and
+// the plots show it ("Input 2: …"; ui_audit.md, FLT-18).
+function showApplied() {
+    const f = state && state.filter;
+    if (!f) return;
+    let text = "Applied: " + f.summary;
+    if (!$("f-same").checked) {
+        const ch = channels()[0], c = f.channels && f.channels[String(ch)];
+        text = `Input ${ch + 1}: ` + (c ? c.summary || "-" : "no filter");
+    }
+    setText($("f-applied"), text);
+    $("f-applied").title = text;
 }
 
 function showDiff() {
@@ -383,7 +396,8 @@ function draw() {
         if (!vals.length) return {lo: -180, hi: 180};
         return {lo: Math.floor(Math.min(...vals) / 90) * 90 - 10, hi: Math.ceil(Math.max(...vals) / 90) * 90 + 10};
     }, wrap, r => linTicks(r, 6));
-    drawFreqPlot(P.gd, "group_delay_s", "log10 of the delay in s", vals => {
+    // the delay on a logarithmic axis, its ticks labelled in s, ms and µs (ui_audit.md, FLT-20)
+    drawFreqPlot(P.gd, "group_delay_s", "s, log scale", vals => {
         const pos = vals.filter(v => v > -20);
         if (!pos.length) return {lo: -6, hi: 0};
         return {lo: Math.floor(Math.min(...pos)) - 0.2, hi: Math.ceil(Math.max(...pos)) + 0.2};
@@ -496,9 +510,15 @@ $("f-same").addEventListener("change", () => {
     $("f-channel").disabled = $("f-same").checked;
     $("f-preset").value = "";
     setForm(appliedCfg());
+    showApplied();
     schedulePreview();
 });
-$("f-channel").addEventListener("change", () => { $("f-preset").value = ""; setForm(appliedCfg()); schedulePreview(); });
+$("f-channel").addEventListener("change", () => {
+    $("f-preset").value = "";
+    setForm(appliedCfg());
+    showApplied();
+    schedulePreview();
+});
 $("f-preset").addEventListener("change", () => {
     const k = $("f-preset").value;
     $("f-preset").title = (state && state.filter && state.filter.presets && state.filter.presets[k]) || "";

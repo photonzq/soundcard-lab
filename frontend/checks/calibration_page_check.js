@@ -63,6 +63,7 @@ class El {
         this.children = [];
         this.options = [];
         this.selectedIndex = -1;
+        this.textContent = "";  // the text nodes go too
         this.append(...items);
     }
     after(c) { this.sibling = c; }
@@ -70,6 +71,7 @@ class El {
     addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
     fire(type) { (this.listeners[type] || []).forEach(fn => fn({preventDefault() {}})); }
     *walk() { for (const c of this.children) { yield c; yield* c.walk(); } }
+    contains(n) { return n === this || [...this.walk()].includes(n); }
     text() { return this.textContent + this.children.map(c => c.text()).join(""); }
     getContext() { return this.ctx; }
     getBoundingClientRect() { return {left: 0, top: 0, width: 900, height: 300}; }
@@ -86,7 +88,7 @@ for (const m of html.matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)) {
     byIdMap.get("cal-import-part").append(o);
 }
 for (const m of html.matchAll(/<input\b[^>]*\bid="([\w-]+)"[^>]*\bvalue="([^"]*)"/g)) byIdMap.get(m[1])._value = m[2];
-const page = {sent: [], socket: null, confirms: [], answer: true, active: null};
+const page = {sent: [], socket: null, confirms: [], answer: true, active: null, selection: null};
 // An id written in the HTML, or one the script gave an element it built into a table.
 const getById = id => {
     if (byIdMap.has(id)) return byIdMap.get(id);
@@ -112,6 +114,7 @@ const sandbox = {
         get activeElement() { return page.active; },
     },
     confirm: text => { page.confirms.push(text); return page.answer; },
+    getSelection: () => page.selection,  // the user's selection, for setText in plot.js (null: none)
     getComputedStyle: () => ({getPropertyValue: () => "#3366cc"}),
     window: {devicePixelRatio: 1, addEventListener() {}},
     location: {host: "127.0.0.1:8765", protocol: "http:", pathname: "/calibration"},
@@ -169,11 +172,16 @@ check("two output rows", rowsOf("cal-outputs").length, 2, 0);
 check("two input rows", rowsOf("cal-inputs").length, 2, 0);
 check("two curve rows", rowsOf("cal-curves").length, 2, 0);
 check("output 1's factor shown in V/FS", /1\.50000 V\/FS/.test(getById("cal-out-k-0")?.textContent || "") ? 1 : 0, 1, 0);
-check("output 2 without a factor shows a dash", getById("cal-out-k-1")?.textContent === "–" ? 1 : 0, 1, 0);
+check("output 2 without a factor shows '-', not an en dash (CAL-13)", getById("cal-out-k-1")?.textContent === "-" ? 1 : 0,
+      1, 0);
+check("input 1 without a reading shows '-' (CAL-13)", getById("cal-in-read-0")?.textContent === "-" ? 1 : 0, 1, 0);
+check("no en dash for a missing value anywhere in the script (count of \\u2013 in calibration.js)",
+      (fs.readFileSync(path.join(WEB, "calibration.js"), "utf8").match(/–/g) || []).length, 0, 0);
 check("input 1's full-scale sine in dB SPL", /120\.00 dB SPL/.test(getById("cal-in-spl-0")?.textContent || "") ? 1 : 0, 1, 0);
 check("the reading shown on input 2", /-12\.500 dBFS/.test(getById("cal-in-read-1")?.textContent || "") ? 1 : 0, 1, 0);
-check("input 1's curve summary is short: source, range, biquads, error",
-      getById("cal-curve-0")?.textContent === "mic, 20–20k Hz, 9 biquads, ±0.071 dB" ? 1 : 0, 1, 0);
+check(`input 1's curve summary: kind by name, range as "20 Hz to 20 kHz", biquads, error (CAL-13) ` +
+      `("${getById("cal-curve-0")?.textContent}")`,
+      getById("cal-curve-0")?.textContent === "Microphone file, 20 Hz to 20 kHz, 9 biquads, ±0.071 dB" ? 1 : 0, 1, 0);
 check("its tooltip gives the whole description",
       /10 points from 20 Hz to 20000 Hz; its equaliser has 9 biquads, within 0\.071 dB of the target over the curve's range/
           .test(getById("cal-curve-0")?.title || "") ? 1 : 0, 1, 0);
@@ -313,9 +321,19 @@ console.log("8. The plot of the target and the equaliser");
 const f = Array.from({length: 50}, (_, i) => 10 * 2200 ** (i / 49));
 deliver({type: "calibration_view", fs: 48000, inputs: [{channel: 0, f, target_db: f.map(x => Math.log10(x)),
                                                        realised_db: f.map(x => Math.log10(x) + 0.01)}]});
-check("the plot names input 1", /input 1/.test(getById("cal-plot-info").textContent) ? 1 : 0, 1, 0);
+check("the plot names input 1", /input 1/.test(getById("cal-plot-info").text()) ? 1 : 0, 1, 0);
+// CAL-10: the key is each input's name in the colour of its traces (TRACES of plot.js: input n in --ch(n)), one line
+const keys = () => getById("cal-plot-info").children.map(k => `${k.className}:${k.textContent}`).join(" | ");
+deliver({type: "calibration_view", fs: 48000, inputs: [0, 1].map(channel => ({channel, f, target_db: f.map(() => 0),
+                                                                             realised_db: f.map(() => 0.01)}))});
+check(`CAL-10: coloured keys, one per input in its traces' colour (${keys()}) (1 = yes)`,
+      keys() === "trace-key-1:input 1 | trace-key-2:input 2" &&
+      getById("cal-plot-info").title === "input 1, input 2" ? 1 : 0, 1, 0);
+check("CAL-10: the key sits on one line cut with an ellipsis (class shrink of the plot heading) (1 = yes)",
+      /<span id="cal-plot-info" class="small shrink"><\/span>/.test(html) ? 1 : 0, 1, 0);
 deliver({type: "calibration_view", fs: 48000, inputs: []});
-check("no curve: the plot's note is empty", getById("cal-plot-info").textContent === "" ? 1 : 0, 1, 0);
+check("no curve: the plot's key is empty", getById("cal-plot-info").text() === "" &&
+      getById("cal-plot-info").children.length === 0 ? 1 : 0, 1, 0);
 
 // ui_audit CAL-18: a state message comes at least once a second, and a field the user changed was put back before
 // it was sent, so that Save could write under the old name.
@@ -489,5 +507,76 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     check("the same page, neither moved: no warning (1 = hidden)", shown(p.warn) === "(hidden)" ? 1 : 0, 1, 0);
 }
 
-console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
-process.exitCode = failed.length ? 1 : 0;
+(async () => {
+    console.log("11. The volume line, the values kept for copying, the curves' kinds, the file panel's words");
+    // CAL-23: each open stream's volume, "not readable" where the system gives no level, "slider at 0" below -120 dB
+    const quiet = Object.assign({}, CAL, {volume_ok: true});
+    const volText = () => getById("cal-volume").textContent;
+    deliver(state(quiet, {input: {channels: 2, volume: {known: false, db: null, mute: false}}}));
+    check(`CAL-23: an input whose volume cannot be read ("${volText()}") (1 = 'not readable', not 'No streams.')`,
+          volText() === "Input: not readable; Output: -11.56 dB, muted." ? 1 : 0, 1, 0);
+    deliver(state(quiet, {input: {channels: 2, volume: {known: true, db: -360, mute: false}}}));
+    check(`CAL-23: PipeWire's slider at zero, -360 dB ("${volText()}") (1 = 'slider at 0')`,
+          volText() === "Input: slider at 0; Output: -11.56 dB, muted." ? 1 : 0, 1, 0);
+    deliver(state(quiet, {input: {channels: 2, volume: {known: true, db: -119.5, mute: false}}}));
+    check(`CAL-23: -119.5 dB is still a level ("${volText()}") (1 = yes)`,
+          volText().startsWith("Input: -119.50 dB;") ? 1 : 0, 1, 0);
+    deliver(state(quiet, {input: null, output: null}));
+    check(`CAL-23: no stream at all ("${volText()}") (1 = 'No streams.')`, volText() === "No streams." ? 1 : 0, 1, 0);
+    deliver(state(CAL));
+
+    // CAL-22: a value the user has selected is not written over by the state messages until the selection goes
+    const kOut = getById("cal-out-k-0");
+    const before = kOut.textContent;
+    page.selection = {isCollapsed: false, rangeCount: 1, anchorNode: kOut, focusNode: kOut};
+    const k2 = Object.assign({}, CAL, {outputs: [{channel: 0, k_v_per_fs: 2.0, date: "2026-12-10"}]});
+    deliver(state(k2));
+    check("CAL-22: a selected factor stays as it is through a state message (1 = yes)",
+          kOut.textContent === before && /^1\.50000 V\/FS/.test(before) ? 1 : 0, 1, 0);
+    page.selection = null;
+    deliver(state(k2));
+    check("CAL-22: once the selection goes, the new factor shows (1 = yes)", /^2\.00000 V\/FS/.test(kOut.textContent) ? 1 : 0,
+          1, 0);
+    deliver(state(CAL));
+
+    // CAL-13: the curves' kinds by name
+    const loop = Object.assign({}, CAL, {inputs: [Object.assign({}, CAL.inputs[0], {curve: Object.assign({},
+        CAL.inputs[0].curve, {source: "loopback", file: "", f_lo: 10, f_hi: 24000, biquads: 6, max_error_db: 0.05})})]});
+    deliver(state(loop));
+    check(`CAL-13: a curve from the FRA ("${getById("cal-curve-0").textContent}") (1 = 'FRA loopback, 10 Hz to 24 kHz')`,
+          getById("cal-curve-0").textContent === "FRA loopback, 10 Hz to 24 kHz, 6 biquads, ±0.050 dB" &&
+          getById("cal-curve-0").title.startsWith("FRA loopback: 10 points") ? 1 : 0, 1, 0);
+    deliver(state(CAL));
+
+    // CAL-13: a curve file is labelled a microphone's by its sensitivity line (as the gateway reads one) or a .cal
+    // name, not by "mic" anywhere in its name
+    const fileIn = [...rowsOf("cal-curves")[1].walk()].find(e => e.tagName === "INPUT" && e.type === "file");
+    const ROWS = "20 -1.2\n1000 0\n20000 -3.1\n";
+    const kindFor = async (name, text) => {
+        fileIn.files = [{name, text: async () => text}];
+        const n = page.sent.length;
+        fileIn.fire("change");
+        for (let k = 0; k < 4 && page.sent.length === n; k++) await new Promise(r => setImmediate(r));
+        const m = page.sent[page.sent.length - 1];
+        return page.sent.length > n && m.action === "curve_csv" && m.input === 1 && m.file === name ? m.source : "(none)";
+    };
+    for (const [name, text, want, what] of [
+        ["7012345.txt", '"Sens Factor =-1.378dB, SERNO: 7012345"\n' + ROWS, "mic", "a miniDSP-style file named by its serial"],
+        ["mic-90deg.txt", "* Sensitivity 4.2 dB\n" + ROWS, "mic", "a file with a Sensitivity line"],
+        ["dynamic_response.csv", ROWS, "csv", "a plain curve whose name holds 'mic'"],
+        ["rew_export.cal", ROWS, "mic", "a .cal file"],
+        ["speaker.frd", ROWS, "csv", "a plain .frd curve"]]) {
+        const got = await kindFor(name, text);
+        check(`CAL-13: ${what} (${name}) is sent as "${got}" (1 = ${want})`, got === want ? 1 : 0, 1, 0);
+    }
+
+    // CAL-14: "Save CSV" as on the other pages, and the import row has a label
+    check("CAL-14: the export line says 'Save CSV:' (1 = yes)",
+          html.includes('<p class="small">Save CSV: <a href="/calibration/outputs.csv">') && !html.includes("Export CSV") ? 1 : 0,
+          1, 0);
+    check("CAL-14: the import row's list has a label (1 = yes)",
+          /<label for="cal-import-part"[^>]*>Import CSV<\/label>\s*<select id="cal-import-part">/.test(html) ? 1 : 0, 1, 0);
+
+    console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+    process.exitCode = failed.length ? 1 : 0;
+})();

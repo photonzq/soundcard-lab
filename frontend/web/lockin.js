@@ -444,23 +444,26 @@ function staleReason() {
 const clock = t => new Date(t).toTimeString().slice(0, 8);
 const staleText = () => `no data since ${clock(staleSince)}: ${staleWhy}`;
 
+// While no data come, the readout and statistics tables, the PLL lines and the fast demodulators' and controller's
+// lines keep their rows, with "-" for every value and the state "no data" (its title says since when and why), so that
+// nothing changes height (ui_audit.md, LCK-7); the plots say it over their last picture. A PLL line is there only for a
+// PLL that was on. Data that come again are shown by showSnapshot; a held statistics table gets its values back here.
 function checkStale() {
     const why = staleReason();
     if (why && (!staleSince || why !== staleWhy)) {
         staleSince = staleSince || lastSnapAt || Date.now();
         staleWhy = why;
-        const tb = $("li-read"), tr = document.createElement("tr"), td = document.createElement("td");
-        tb.textContent = "";
-        td.colSpan = 11; td.className = "small status-error"; td.textContent = staleText();
-        tr.appendChild(td); tb.appendChild(tr);
-        for (const id of ["li-pll-read", "li-f-read", "li-c-read"]) $(id).textContent = "";
-        $("li-stats").textContent = "";
-        $("li-pll-read").textContent = staleText();
-        if (cfg && cfg.fast) feedbackSummary();
+        if (snap) {
+            showReadouts(snap);
+            showPlls(snap);
+            showFeedbackSnapshot(snap);
+        } else if (cfg && cfg.fast) feedbackSummary();
+        if (statsSnap) showStats(statsSnap);
         requestDraw();
     } else if (!why && staleSince) {
         staleSince = null;
         staleWhy = "";
+        if (holding && statsSnap) showStats(statsSnap);
         if (cfg && cfg.fast) feedbackSummary();
         requestDraw();
     }
@@ -520,7 +523,12 @@ function clearEdits(form) {
 function showPending(form) {
     const f = FORMS[form];
     const bank = form === "demod" && ($("li-rate").dataset.touched || $("li-means").dataset.touched);
-    $(f.pending).textContent = bank || f.fields.some(id => $(id).dataset.edited) ? "not applied: press Set" : "";
+    const text = bank || f.fields.some(id => $(id).dataset.edited) ? "not applied: press Set" : "";
+    // one line in a place of its own, cut with an ellipsis where it is narrow, the full text as its title (LCK-5)
+    if ($(f.pending).textContent !== text) {
+        $(f.pending).textContent = text;
+        $(f.pending).title = text;
+    }
 }
 
 for (const [form, f] of Object.entries(FORMS))
@@ -783,15 +791,22 @@ function showStats(m) {
         if (!d.enabled) continue;
         const u = demodUnits(j, m), v = statsValues(j, d, u);  // V and Pa with the row's SI prefix
         if (Math.abs(u.im) > 1e-9 * Math.abs(u.re)) rotated = true;
-        tb.appendChild(tableRow([[`${j + 1}`, ""], [v.mx, "num"], [v.sx, "num"], [v.my, "num"], [v.sy, "num"],
-                                 [v.unit, ""]], j));
+        // no data: the row stays, its values "-" (LCK-7)
+        const val = t => (staleSince ? "-" : t);
+        tb.appendChild(tableRow([[`${j + 1}`, ""], [val(v.mx), "num"], [val(v.sx), "num"], [val(v.my), "num"],
+                                 [val(v.sy), "num"], [v.unit, ""]], j));
     }
     showNodes($("li-stats"), tb);
     // the table only while there is something in it: no empty heading under the chart (usability review 4.8)
     $("li-stats").parentElement.hidden = tb.children.length === 0;
-    const w = cfg && cfg.stats_window ? cfg.stats_window : num("li-span", 30);
-    $("li-stats-head").textContent = `Unit; engine statistics over ${+w.toFixed(3)} s, or since Clear or Set if that ` +
-        "is shorter" + (rotated ? "; the deviations in V or Pa take X and Y as varying independently" : "");
+    // the heading cell: the unit and the window; what the window is, in its bubble (LCK-15)
+    const w = +(cfg && cfg.stats_window ? cfg.stats_window : num("li-span", 30)).toFixed(3);
+    const head = `Unit (${w} s)`;
+    if ($("li-stats-head").textContent !== head) $("li-stats-head").textContent = head;
+    const about = `The unit of each row. The statistics are the engine's over the last ${w} s, the strip chart's ` +
+        "time span, or since Clear or a Set if that is shorter." +
+        (rotated ? " The deviations in V or Pa take X and Y as varying independently." : "");
+    if ($("li-stats-unit-help").textContent !== about) $("li-stats-unit-help").textContent = about;
 }
 
 // A table row of [text, class] cells; the first cell, the demodulator's number, in its colour as the colour key of the
@@ -964,6 +979,7 @@ function showDelta() {
     if (document.activeElement !== $("li-d-in") && delta.input != null) $("li-d-in").value = delta.input + 1;
 }
 
+let histShown = null;  // the history line as last written (showHistory)
 // The history of the lock-in stream that the gateway keeps for the strip chart's Save CSV (state field lockin.history_s,
 // and history_frames when a frame limit shortens it; interfaces.md, Section 8.2).
 function showHistory() {
@@ -982,7 +998,19 @@ function showHistory() {
     const parts = [];
     if (frames) parts.push(`room for ${frames} frames`);
     if (kept !== undefined && kept !== null) parts.push(`${fnum(kept, 8, 0, false)} kept so far`);
-    $("li-hist-info").innerHTML = parts.join(", ") + (cfg.history_capped ? " (shortened by the gateway's frame limit)" : "");
+    // written only when it changes, and the frame limit's note on its own line, so that the line neither grows nor is
+    // rewritten at every state message (LCK-34)
+    const html = parts.join(", ");
+    if (html !== histShown) {
+        histShown = html;
+        $("li-hist-info").innerHTML = html;
+        $("li-hist-info").title = $("li-hist-info").textContent;
+    }
+    const cap = cfg.history_capped ? "Shortened by the gateway's frame limit." : "";
+    if ($("li-hist-cap").textContent !== cap) {
+        $("li-hist-cap").textContent = cap;
+        $("li-hist-cap").title = cap;
+    }
 }
 
 // ---- readouts -------------------------------------------------------------------------------------------------------
@@ -1008,20 +1036,7 @@ function showSnapshot(m) {
         "settings but not running in the engine (it may have been restarted): Set them again.");
     $("li-sync").textContent = sync.join(" ");
     $("li-sync").hidden = sync.length === 0;
-    const pl = document.createElement("div");
-    for (let p = 0; p < LI_PLLS; p++) {
-        const q = m.plls[p];
-        if (!q.enabled) continue;
-        const line = document.createElement("p"), tag = document.createElement("span");
-        tag.textContent = q.locked ? "locked" : "not locked";
-        tag.className = q.locked ? "status-ok" : "status-warning";
-        line.append(`PLL ${p + 1} on input ${q.channel + 1}: `, tag, htmlSpan(
-                    `, ${fnum(q.freq_hz, 5, 4, false)} Hz, phase error ${fnum(q.phase_err, 1, 4, false)} rad rms, ` +
-                    `amplitude ${fnum(dbOf(q.amplitude), 3, 2, true)} dBFS` +
-                    (q.locked ? `, locked for ${fnum(q.locked_s, 6, 1, false)} s` : "")));
-        pl.appendChild(line);
-    }
-    showNodes($("li-pll-read"), pl);
+    showPlls(m);
     // the strip chart and the X-Y plot show only the demodulators that are on, with their factors: a change of either
     // redraws all three plots, also while they are held (a new factor comes with the snapshot, up to 0.1 s after the
     // state message that changed the calibration). The factors are compared to 4 digits, so that a PLL reference
@@ -1033,6 +1048,34 @@ function showSnapshot(m) {
 }
 let lastOnKey = "";
 
+// A line per PLL that is on: its numbers in boxes, then its state at the end, "locked for 12.3 s" or "not locked", so
+// that a change of state moves no number (ui_audit.md, LCK-13); while no data come, "-" and "no data" (LCK-7).
+function showPlls(m) {
+    const pl = document.createElement("div");
+    for (let p = 0; p < LI_PLLS; p++) {
+        const q = m.plls[p];
+        if (!q || !q.enabled) continue;
+        const line = document.createElement("p"), tag = document.createElement("span");
+        const v = x => (staleSince ? null : x);
+        if (staleSince) {
+            tag.textContent = "no data";
+            tag.className = "status-error";
+            tag.title = staleText();
+        } else if (q.locked) {
+            tag.className = "status-ok";
+            tag.append(htmlSpan(`locked for ${fnum(q.locked_s, 6, 1, false)} s`));
+        } else {
+            tag.textContent = "not locked";
+            tag.className = "status-warning";
+        }
+        line.append(`PLL ${p + 1} on input ${q.channel + 1}: `, htmlSpan(
+                    `${fnum(v(q.freq_hz), 5, 4, false)} Hz, phase error ${fnum(v(q.phase_err), 1, 4, false)} rad rms, ` +
+                    `amplitude ${fnum(v(dbOf(q.amplitude)), 3, 2, true)} dBFS; `), tag);
+        pl.appendChild(line);
+    }
+    showNodes($("li-pll-read"), pl);
+}
+
 // The readout table: one row per demodulator that is on, in the units chosen where its factor allows (demodUnits;
 // interfaces.md, Section 22.6), its unit with the row's SI prefix in the Unit column; and the output rate, with the
 // calibration whose factors are in use, in the panel's heading.
@@ -1043,19 +1086,21 @@ function showReadouts(m) {
         const d = m.demods[j];
         if (!d.enabled) continue;
         any = true;
-        const st = d.ref_missing ? ["no reference", "status-error"] : d.overload ? ["overload", "status-error"] :
-            d.settled ? ["settled", "status-ok"] : ["settling", "status-warning"];
+        // no data: the row stays, every value "-" and the state "no data", since when and why in its title (LCK-7)
+        const st = staleSince ? ["no data", "status-error", staleText()] : d.ref_missing ? ["no reference", "status-error"] :
+            d.overload ? ["overload", "status-error"] : d.settled ? ["settled", "status-ok"] : ["settling", "status-warning"];
         const u = demodUnits(j, m), v = readoutValues(j, d, u);
+        const val = t => (staleSince ? "-" : t);
         // R, X and Y in scientific notation of one width, or in V and Pa with the row's SI prefix and five
         // significant digits (readoutValues); dB and degrees with 2 decimals, the reference and ENBW in hertz with 4
         // (interfaces.md, Section 9)
         const desc = describe(j);
-        const cells = [[`${j + 1}`, ""], [v.r, "num"], [fixedText(u.db(d.r), 2), "num"],
-                       [fixedText(deg(u.phase(d.phase)), 2), "num"], [v.x, "num"], [v.y, "num"],
-                       [fixedText(d.ref_hz, 4), "num"],
-                       [fixedText(d.enbw, 4), "num"],
+        const cells = [[`${j + 1}`, ""], [val(v.r), "num"], [val(fixedText(u.db(d.r), 2)), "num"],
+                       [val(fixedText(deg(u.phase(d.phase)), 2)), "num"], [val(v.x), "num"], [val(v.y), "num"],
+                       [val(fixedText(d.ref_hz, 4)), "num"],
+                       [val(fixedText(d.enbw, 4)), "num"],
                        [v.unit, ""],
-                       [desc, engineOnly(j) || deltaProblem(j) ? "status-warning" : "", desc], [st[0], st[1]]];
+                       [desc, engineOnly(j) || deltaProblem(j) ? "status-warning" : "", desc], st];
         tb.appendChild(tableRow(cells, j));
     }
     if (!any) {
@@ -1064,10 +1109,16 @@ function showReadouts(m) {
         tr.appendChild(td); tb.appendChild(tr);
     }
     showNodes($("li-read"), tb);
+    // the output rate with one decimal (interfaces.md, Section 9), in the heading's free room (shrink), so that the
+    // Save CSV link after it stays where it is when the text comes or changes (LCK-23)
     const on = m.demods.find(d => d.enabled);
-    $("li-info").textContent = on ? `output rate ${g(on.rate, 6)} Sa/s` +
+    const info = on ? `output rate ${fixedText(on.rate, 1)} Sa/s` +
         (CalUnits.system() !== "fs" && m.calibration !== undefined ?
             `; calibration ${m.calibration || "(unsaved)"}` : "") : "";
+    if ($("li-info").textContent !== info) {
+        $("li-info").textContent = info;
+        $("li-info").title = info;
+    }
 }
 
 // ---- strip chart and X-Y plot -----------------------------------------------------------------------------------------
@@ -1111,7 +1162,7 @@ function drawStrip() {
     if (nh < 2 || !on.length) {
         P.message("no lock-in output yet");
         P.frame("s", "");
-        $("li-chart-info").textContent = holding ? "held" : "";
+        stripInfo(0);
         return;
     }
     const lines = [];  // [demodulator, 0: X / R / theta, 1: Y]
@@ -1176,7 +1227,17 @@ function drawStrip() {
     P.frame("s (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on, ps));
     if (holding) P.held();
     if (staleSince) P.stale(staleText());
-    $("li-chart-info").innerHTML = holding ? "held" : `${fnum(nh, 7, 0, false)} points`;
+    stripInfo(nh);
+}
+
+// The strip chart's heading says only "held" while held; the count of points the chart holds is in the title of its
+// Save CSV link, so that the full heading needs no room for it (ui_audit.md, LCK-9). Written only when it changes.
+const STRIP_CSV_TITLE = $("li-strip-csv").title;
+function stripInfo(points) {
+    const text = holding ? "held" : "";
+    if ($("li-chart-info").textContent !== text) $("li-chart-info").textContent = text;
+    const title = STRIP_CSV_TITLE + (points ? `. The strip chart holds ${points} points.` : "");
+    if ($("li-strip-csv").title !== title) $("li-strip-csv").title = title;
 }
 
 // The square plot area of a plot: the largest square inside its margins, centred; background and frame in it only.
@@ -1560,18 +1621,25 @@ function feedbackSummary() {
 
 function showFeedbackSnapshot(m) {
     if (cfg && cfg.fast) feedbackSummary();
+    // Each fast demodulator that is on: its state on a line of its own, then its numbers, all in fixed-width boxes and
+    // with "FS rms" once, so that a change of state moves no number and the lines wrap at the same places whatever the
+    // values (ui_audit.md, LCK-12); while no data come, "no data" and "-" (LCK-7).
     const fr = document.createElement("div");
+    const v = x => (staleSince ? null : x);
     (m.fast || []).forEach((f, j) => {
         if (!f.enabled) return;
-        const line = document.createElement("div"), tag = document.createElement("span");
-        tag.textContent = f.valid ? "valid" : "settling";
-        tag.className = f.valid ? "status-ok" : "status-warning";
+        const head = document.createElement("div"), tag = document.createElement("span");
+        [tag.textContent, tag.className] = staleSince ? ["no data", "status-error"] :
+            f.valid ? ["valid", "status-ok"] : ["settling", "status-warning"];
+        if (staleSince) tag.title = staleText();
+        head.append(`Fast ${j + 1}: `, tag);
         // in FS rms whatever the page's units: the controller works on these numbers, and its set point is in FS rms
         // (interfaces.md, Section 22.6 converts only the bank's demodulators)
-        line.append(htmlSpan(`Fast ${j + 1}: R ${fsci(f.r)} FS rms (${fnum(dbOf(f.r), 3, 2, true)} dBFS), ` +
-                    `θ ${fnum(deg(f.phase), 3, 2, true)}°, X ${fsci(f.x)} FS rms, Y ${fsci(f.y)} FS rms, ` +
-                    `ENBW ${fnum(f.enbw, 3, 4, false)} Hz; `), tag);
-        fr.appendChild(line);
+        const nums = document.createElement("div");
+        nums.append(htmlSpan(`R ${fsci(v(f.r))} FS rms (${fnum(v(dbOf(f.r)), 3, 2, true)} dBFS), ` +
+                    `θ ${fnum(v(deg(f.phase)), 3, 2, true)}°, X ${fsci(v(f.x))}, Y ${fsci(v(f.y))}, ` +
+                    `ENBW ${fnum(v(f.enbw), 3, 4, false)} Hz`));
+        fr.append(head, nums);
     });
     showNodes($("li-f-read"), fr);
     if (!m.fast) return;
@@ -1580,24 +1648,34 @@ function showFeedbackSnapshot(m) {
     showNodes($("li-c-read"), cr);
 }
 
+// The controller while it is on: its state on a line of its own (one line, the full text as its title), then its
+// numbers in fixed-width boxes, so that a change of state moves no number (ui_audit.md, LCK-11); while no data come,
+// "no data" and "-" (LCK-7).
 function ctlRead(c, cr) {
     if (!c || !c.on) return;
-    const tag = document.createElement("span");
-    if (c.outside) {  // not started: clamping to the limits would step the output, so the engine does not act
+    const head = document.createElement("div"), tag = document.createElement("span");
+    head.className = "li-state-line";
+    head.append(tag);
+    const nums = document.createElement("div");
+    cr.append(head, nums);
+    const as = actScale(c.actuator), v = x => (staleSince ? null : x);
+    if (!staleSince && c.outside) {  // not started: clamping to the limits would step the output, so the engine does not act
         tag.textContent = "not started: the tone's present value lies outside the limits";
         tag.className = "status-error";
-        const as = actScale(c.actuator);
-        cr.append(tag, htmlSpan(`; ${c.actuator} now ${fsci(c.output / as)} ${ACT_UNITS[c.actuator]}, limits ` +
-                  `${fsci(c.out_min / as)} to ${fsci(c.out_max / as)}; widen them or change the tone, then Set`));
+        head.title = tag.textContent;
+        nums.append(htmlSpan(`${c.actuator} now ${fsci(c.output / as)} ${ACT_UNITS[c.actuator]}, limits ` +
+                    `${fsci(c.out_min / as)} to ${fsci(c.out_max / as)}; widen them or change the tone, then Set`));
         return;
     }
-    const [txt, cls] = c.no_tone ? ["no tone to act on", "status-error"] : c.held ? ["held: no valid fast output",
-        "status-warning"] : c.limited ? ["at a limit", "status-warning"] : ["acting", "status-ok"];
+    const [txt, cls] = staleSince ? ["no data", "status-error"] : c.no_tone ? ["no tone to act on", "status-error"] :
+        c.held ? ["held: no valid fast output", "status-warning"] : c.limited ? ["at a limit", "status-warning"] :
+        ["acting", "status-ok"];
     tag.textContent = txt;
     tag.className = cls;
+    head.title = staleSince ? staleText() : txt;
     const unit = Q_UNITS[c.quantity], qs = qScale(c.quantity);
-    cr.append(tag, htmlSpan(`; measured ${fsci(c.measured / qs)} ${unit}, error ${fsci(c.error / qs)} ${unit}, ` +
-              `${c.actuator} ${fsci(c.output / actScale(c.actuator))} ${ACT_UNITS[c.actuator]}`));
+    nums.append(htmlSpan(`measured ${fsci(v(c.measured / qs))}, error ${fsci(v(c.error / qs))} ${unit}; ` +
+                `${c.actuator} ${fsci(v(c.output / as))} ${ACT_UNITS[c.actuator]}`));
 }
 
 $("li-f-n").addEventListener("change", () => loadFast(fbIndex(), true));

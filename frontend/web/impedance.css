@@ -31,8 +31,11 @@
 .imp-steps { border-collapse: collapse; width: 100%; margin: 6px 0; }
 .imp-steps td { padding: 3px 6px 3px 0; vertical-align: top; }
 .imp-steps td.imp-step-name { white-space: nowrap; }
+/* A step's status: three lines of fixed room, each cut with an ellipsis (ui_audit.md, IMP-14); the cell takes the
+   width the name and the button leave (max-width 0 lets an auto table cut the lines instead of widening the column). */
+.imp-steps td.imp-step-body { width: 100%; max-width: 0; }
 .imp-steps .imp-step-status { font-size: 12px; line-height: 16px; }
-.imp-steps .imp-step-status div { margin-bottom: 1px; }
+.imp-steps .imp-step-line { min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .imp-eq { margin: 8px 0 4px; font-size: 17px; overflow-x: auto; }
 .imp-defs { border-collapse: collapse; margin: 0 0 6px; font-size: 12px; line-height: 16px; }

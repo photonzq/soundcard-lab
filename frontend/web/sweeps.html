@@ -11,7 +11,11 @@
    right; the key of the inner sweeps and the stop rules' rows. */
 .sweeps-main aside.sweep-readings { width: 270px; }
 .sweeps-main progress { display: block; width: 100%; margin-top: 12px; }
-.sweep-keys { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 4px; min-height: 16px; }
+/* The key (ui_audit.md, SWP-9): the chips of every inner sweep, built once from the settings, wrap in their own box;
+   the note of steps not drawn has a slot of its own at the right, kept while empty, so that neither moves the other. */
+.sweep-keys { display: flex; align-items: flex-start; gap: 2px 14px; padding: 0 4px; min-height: 16px; }
+.sweep-key-chips { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.sweep-key-note { flex: 0 0 22em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .trace-chip { display: inline-flex; align-items: center; gap: 6px; }
 .trace-chip .swatch { display: inline-block; width: 16px; height: 3px; }
 .sweep-tools { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; flex: none; }
@@ -163,7 +167,7 @@
                 <button id="sw-plots-open" type="button">Plots…</button>
             </span>
         </div>
-        <div id="sw-keys" class="sweep-keys small"></div>
+        <div id="sw-keys" class="sweep-keys small"><span id="sw-key-chips" class="sweep-key-chips"></span><span id="sw-key-note" class="sweep-key-note status-warning"></span></div>
         <div id="sw-p-level" class="panel plot" data-quantity="level">
             <div class="plot-head"><h2>Received level</h2><button type="button" class="info" id="sw-p-level-help-i" data-info="sw-p-level-help" aria-label="Information">&#xE946;</button><span id="sw-p-level-help" class="info-pop" popover="manual">The fundamental's level on the response input, read coherently: dBFS (a full-scale sine reads 0), or dBV, dBu or dB SPL with the input's calibration. For two tones the peak of the pair. Its bend below a line of slope 1 is the device's compression.</span><span id="sw-p-level-cursor" class="cursor-readout small"></span></div>
             <canvas id="sw-c-level" aria-label="Received level against the axis chosen"></canvas>

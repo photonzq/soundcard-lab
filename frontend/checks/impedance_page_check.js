@@ -3,7 +3,9 @@
 // impedance field, impedance_status and impedance_spot), and checks what the page shows and allows: Cancel only for
 // this page's own sweep, every Measure greyed while another page's run holds the engine, the progress bar only for
 // this page's runs, a calibration step whose frequencies are missing (an imported set) shown without stopping the
-// page, and the spot heading keeping its class that cuts it with an ellipsis, with the full text as its title. No
+// page, the spot heading keeping its class that cuts it with an ellipsis, with the full text as its title, the steps'
+// status in three lines (IMP-14), a skipped step named so in the definitions (IMP-29), Snapshot without a sweep (IMP-36),
+// the cursor readout's default (IMP-18), and numbers beyond the SI prefixes and times of day in 24 hours (IMP-33). No
 // browser, gateway or engine is used; drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/impedance_page_check.js
@@ -355,6 +357,66 @@ console.log("replies by origin and kind");
     checkText("the same spot refusal of page 3's request: not shown", r.spot, "");
     deliver(stateMsg());
 }
+// ---- IMP-14, IMP-29, IMP-36: the steps' status lines, the definitions of a skipped step, Snapshot -------------------
+console.log("the calibration steps' status, the definitions, Snapshot (IMP-14, IMP-29, IMP-36)");
+const stepState = stateMsg({steps: {
+    thru: step({measured: true, measured_at: now - 12, points: 21, f_lo: 20, f_hi: 20000, found: "gain ratio +0.012 dB",
+                check: "the thru's gain lies far from 1", differs: ["points 31, now 21"]}),
+    open: step({measured: true, skipped: true, measured_at: now - 30, points: 21, found: "Y_sh: 1 MΩ"}),
+    short: step(), load: step({skipped: true})}});
+stepState.impedance.used = ["thru"];
+deliver(stepState);
+const lines = s => (elements["imp-status-" + s].innerHTML.match(/<div class="imp-step-line/g) || []).length;
+check("IMP-14: every step's status has three lines whatever it holds (thru, open, short, load; lines over 12)",
+      lines("thru") + lines("open") + lines("short") + lines("load"), 12, 0);
+checkText("IMP-14: a measured step with a parameter, a check and other settings: its three lines",
+          [...elements["imp-status-thru"].innerHTML.matchAll(/>([^<]*)<\/div>/g)].map(m => m[1]).join(" | "),
+          "measured 12 s ago, 21 points, 20.00 Hz to 20.00 kHz | gain ratio +0.012 dB | the thru's gain lies far from 1");
+checkText("IMP-14: every line and warning in full in the status's title (its lines joined by ' / ')",
+          elements["imp-status-thru"].title.split("\n").join(" / "),
+          "measured 12 s ago, 21 points, 20.00 Hz to 20.00 kHz / gain ratio +0.012 dB / the thru's gain lies far from 1 / " +
+          "measured with other settings: points 31, now 21");
+checkText("IMP-14: a skipped step that was measured: its lines", elements["imp-status-open"].textContent,
+          "measured 30 s ago, 21 pointsskipped: the reading is kept but not used");
+const defRows = $("defs").innerHTML.split("</tr>");
+check("IMP-29: the definitions call a measured but skipped step (the open) skipped, not 'not measured' (1 = yes)",
+      /admittance/.test(defRows[4]) && />skipped: taken as/.test(defRows[4]) ? 1 : 0, 1, 0);
+check("IMP-29: and a step not measured (the short) not measured (1 = yes)",
+      /in series with the device/.test(defRows[5]) && />not measured: taken as/.test(defRows[5]) ? 1 : 0, 1, 0);
+check("IMP-29: and a skipped step never measured (the load) skipped (1 = yes)",
+      /effective reference/.test(defRows[3]) && />skipped: taken as/.test(defRows[3]) ? 1 : 0, 1, 0);
+deliver({type: "impedance_result", f: []});
+deliver(stateMsg());
+check("IMP-36: Snapshot usable without a device sweep, as on every other page (0 = not greyed)",
+      $("snapshot").disabled ? 1 : 0, 0, 0);
+check("IMP-36: Save CSV and Save ZMA still wait for a sweep (1 = greyed)", $("csv").disabled && $("zma").disabled ? 1 : 0,
+      1, 0);
+
+// ---- IMP-18, IMP-33: the cursor readout's default text, numbers beyond the prefixes, times ------------------------
+console.log("the cursor readout's default, si() beyond the prefixes, the times (IMP-18, IMP-33)");
+const run = code => vm.runInContext(code, sandbox);
+checkText("IMP-33: 25 TΩ with its prefix", run("si(2.5e13, 'Ω')"), "25.000 TΩ");
+checkText("IMP-33: 1e15 Ω beyond the prefixes: the exponent, not '1.0000e+6 GΩ'", run("si(1e15, 'Ω')"), "1.0000e+15 Ω");
+checkText("IMP-33: -3e16 Ω", run("si(-3e16, 'Ω')"), "-3.0000e+16 Ω");
+checkText("IMP-33: 1e-18 F below the prefixes", run("si(1e-18, 'F')"), "1.0000e-18 F");
+checkText("IMP-33: 999.4 GΩ keeps its prefix", run("si(999.4e9, 'Ω')"), "999.40 GΩ");
+const keys = ["abs", "phase_deg", "rs", "xs", "cs", "ls", "gp", "bp", "cp", "lp", "rp", "q", "d"];
+deliver({type: "impedance_result", run: 3, measured_at: now, mode: "series", r: {ohm: 100}, used: ["thru"], skipped: [],
+         set_name: "", f: [100, 1000, 10000], rep: Object.fromEntries(keys.map(k => [k, [1, 2, 3]])),
+         raw_re: [100, 100, 100], raw_im: [0, 0, 0], flags: [0, 0, 0], flag_names: {}, z_re: [1, 2, 3], z_im: [0, 0, 0],
+         params: {}, coherence: [1, 1, 1], h_re: [0.5, 0.5, 0.5], h_im: [0, 0, 0]});
+checkText("IMP-18: the |Z| readout's default names no equation the page does not show", $("abs-cursor").textContent,
+          "dashed: uncorrected");
+check(`IMP-33: the result's time in 24 hours, hh:mm:ss ("${$("result-info").textContent}"; 1 = yes)`,
+      /^Run 3 at \d\d:\d\d:\d\d · series mode/.test($("result-info").textContent) ? 1 : 0, 1, 0);
+const d0 = new Date((now - 200000) * 1000), two = n => String(n).padStart(2, "0");
+const stamp = `${d0.getFullYear()}-${two(d0.getMonth() + 1)}-${two(d0.getDate())} ${two(d0.getHours())}:` +
+              `${two(d0.getMinutes())}:${two(d0.getSeconds())}`;
+deliver(stateMsg({steps: {thru: step({measured: true, measured_at: now - 200000, points: 21})}}));
+checkText("IMP-33: a step measured over a day and a half ago: the date and time, whatever the locale",
+          elements["imp-status-thru"].textContent, `measured ${stamp}, 21 points`);
+check("IMP-33: no locale-dependent time in impedance.js (toLocale...; count)",
+      (fs.readFileSync(path.join(WEB, "impedance.js"), "utf8").match(/toLocale\w*String/g) || []).length, 0, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

@@ -68,7 +68,7 @@
             </table></div>
         </section>
         <section class="panel plot">
-            <div class="plot-head"><h2>Target and equaliser<button type="button" class="info" id="cal-plot-about-i" data-info="cal-plot-about" aria-label="Information">&#xE946;</button><span id="cal-plot-about" class="info-pop" popover="manual">Per input with a curve: dashed, the target (the inverted curve with its range rule and limit); solid, the equaliser's response. Its error is counted over the curve's range only.</span></h2><span id="cal-plot-info" class="small value"></span></div>
+            <div class="plot-head"><h2>Target and equaliser<button type="button" class="info" id="cal-plot-about-i" data-info="cal-plot-about" aria-label="Information">&#xE946;</button><span id="cal-plot-about" class="info-pop" popover="manual">Per input with a curve: dashed, the target (the inverted curve with its range rule and limit); solid, the equaliser's response. Its error is counted over the curve's range only.</span></h2><span id="cal-plot-info" class="small shrink"></span></div>
             <canvas id="cal-plot" aria-label="Each input's target and its equaliser's response against frequency"></canvas>
         </section>
     </section>
@@ -94,10 +94,11 @@
                 <button id="cal-load" type="button">Load</button>
                 <button id="cal-delete" type="button">Delete</button>
             </div>
-            <p class="small">Export CSV: <a href="/calibration/outputs.csv">outputs</a>, <a href="/calibration/inputs.csv">inputs</a>,
+            <p class="small">Save CSV: <a href="/calibration/outputs.csv">outputs</a>, <a href="/calibration/inputs.csv">inputs</a>,
                 <a href="/calibration/spl.csv">sound pressure</a></p>
             <div class="cal-row">
-                <select id="cal-import-part" aria-label="What to import">
+                <label for="cal-import-part" class="small">Import CSV</label>
+                <select id="cal-import-part">
                     <option value="factors">Factors (V/FS)</option>
                     <option value="spl">Sound-pressure offsets</option>
                 </select>

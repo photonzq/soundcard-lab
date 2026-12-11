@@ -40,7 +40,7 @@
             <h2>Snapshots<button type="button" class="info" id="snap-about-i" data-info="snap-about" aria-label="Information">&#xE946;</button><span id="snap-about" class="info-pop" popover="manual">A snapshot keeps every result the gateway has now (the scope's samples, the spectrum, the measurements, the generator's preview, the frequency responses (stepped sine; the impulse and its gated response), the lock-in, the meters) with all settings. The newest 20 stay in this list.</span></h2>
             <div class="buttons"><button id="snap-take">Take a snapshot</button></div>
             <details id="snap-opts">
-                <summary id="snap-opts-sum" class="summary-line">Saving: at once, as CSV and HDF5</summary>
+                <summary id="snap-opts-sum" class="summary-line">Saving: -</summary>
                 <div class="form" style="grid-template-columns: 1fr auto">
                     <label for="snap-auto">Save each snapshot to the data folder at once</label>
                     <input id="snap-auto" type="checkbox" checked>
@@ -66,7 +66,7 @@
             <p id="files-msg" class="small"></p>
             <h2 style="margin-top: 12px">Recordings</h2>
             <table class="counters" id="rec-files"></table>
-            <h2 style="margin-top: 16px">Snapshots</h2>
+            <h2 style="margin-top: 16px">Saved snapshots</h2>
             <table class="counters" id="snap-files"></table>
         </div>
     </section>

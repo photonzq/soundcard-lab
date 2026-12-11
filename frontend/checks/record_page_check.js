@@ -246,6 +246,74 @@ const n = sent.length;
 $("rec-done").fire("click", {target: {dataset: {}}});
 check("a click beside the buttons sends nothing", sent.length - n, 0, 0);
 
+// Warnings of the recorder in the caution colour, errors in the error colour (ui_audit.md, FIL-30): missed frames, a
+// stream that ended because the engine stopped or the stream reopened, and a write error with the disk's message.
+deliver(stateMsg({
+    running: [{pid: 4242, name: "take-1", dir: "D:\\rec", alive: true, streams: [
+        {file: "take-1_input", frames: 96000, seconds: 2, frames_missed: 12, queue_seconds: 0.25, ended: null, error: null},
+        {file: "take-1_output", frames: 96000, seconds: 2, frames_missed: 0, queue_seconds: 0, ended: "stream reopened",
+         error: null},
+        {file: "take-1_filtered", frames: 96000, seconds: 2, frames_missed: 0, queue_seconds: 0, ended: "write error",
+         error: "disk full"}]}],
+    finished: [{file: "rec-c_input.json", name: "rec-c", stream: "input", device: "Mic", started_utc: "", sample_rate: 48000,
+                channels: 2, frames: 4800, seconds: 0.1, frames_missed: 7, ended: "engine stopped", error: null,
+                exported: null, exporting: false}]}));
+const run2 = $("rec-running").innerHTML, done2 = $("rec-done").innerHTML;
+check("FIL-30: 12 missed frames in the caution colour (1 = yes)",
+      /<span class="status-warning"><span class="fw"[^>]*>12<\/span> missed<\/span>/.test(run2) ? 1 : 0, 1, 0);
+check("FIL-30: in the list above, 3 missed in the caution colour and 0 missed in the text colour (1 = yes)",
+      /<span class="status-warning"><span class="fw"[^>]*>3<\/span> missed<\/span>/.test(run) &&
+      !/status-warning"><span class="fw"[^>]*>0</.test(run) ? 1 : 0, 1, 0);
+check("FIL-30: a stream reopened in the caution colour (1 = yes)",
+      run2.includes('<span class="status-warning">stream reopened</span>') ? 1 : 0, 1, 0);
+check("FIL-30: a write error and the disk's message in the error colour (1 = yes)",
+      run2.includes('<span class="status-error">write error</span>; <span class="status-error">disk full</span>') ? 1 : 0,
+      1, 0);
+check("FIL-30: a finished recording's engine stop and missed frames in the caution colour (1 = yes)",
+      done2.includes('<span class="status-warning">engine stopped</span>') &&
+      done2.includes('<span class="status-warning">7 frames missed</span>') ? 1 : 0, 1, 0);
+check("FIL-30: a complete recording keeps the text colour (1 = no colour on 'complete')",
+      !/status-\w+">complete/.test(done) && done.includes("complete") ? 1 : 0, 1, 0);
+
+// The lists are written only when their content changes, so that the focus and a click on Stop survive the state
+// messages that come every second (ui_audit.md, FIL-18).
+let writes = 0;
+const runningEl = $("rec-running");
+Object.defineProperty(runningEl, "innerHTML", {get() { return this._html; }, set(v) { writes++; this._html = v; },
+                                               configurable: true});
+const RUN = [{pid: 7, name: "take-9", dir: "D:\\rec", alive: true, streams: [
+    {file: "take-9_input", frames: 4800, seconds: 1, frames_missed: 0, queue_seconds: 0.1, ended: null, error: null}]}];
+deliver(stateMsg({running: RUN}));
+const w1 = writes;
+deliver(stateMsg({running: RUN}));
+deliver(stateMsg({running: RUN}));
+check("FIL-18: the running list is not written again while it does not change (writes)", writes - w1, 0, 0);
+deliver(stateMsg({running: [Object.assign({}, RUN[0], {streams: [Object.assign({}, RUN[0].streams[0], {seconds: 2})]})]}));
+check("FIL-18: a new length is written (writes)", writes - w1, 1, 0);
+
+// The streams of the filtered input only while an input filter is on (interfaces.md, Section 9.1; ui_audit.md,
+// FIL-27); a filtered stream the settings hold stays listed while it is chosen.
+const filtOpts = made.filter(e => e.tagName === "OPTION" && e.dataset.filtered !== undefined);
+const shownFilt = () => filtOpts.filter(o => !o.hidden).map(o => o.value).join(",");
+check("FIL-27: three filtered choices in the list, hidden in the markup (1 = yes)",
+      filtOpts.length === 3 && (root.innerHTML.match(/data-filtered hidden/g) || []).length === 3 ? 1 : 0, 1, 0);
+deliver(Object.assign(stateMsg(), {filter: {active: false}}));
+check(`FIL-27: no input filter: the filtered choices hidden (shown: "${shownFilt()}") (1 = none)`,
+      shownFilt() === "" ? 1 : 0, 1, 0);
+deliver(Object.assign(stateMsg(), {filter: {active: true}}));
+check(`FIL-27: an input filter on: all three offered (shown: "${shownFilt()}") (1 = yes)`,
+      shownFilt() === "filtered,filtered,output,input,filtered" ? 1 : 0, 1, 0);
+$("rec-streams").value = "filtered,output";
+$("rec-streams").fire("change");
+deliver(Object.assign(stateMsg(), {filter: {active: false}}));
+check(`FIL-27: the filter off while a filtered stream is chosen: that one stays (shown: "${shownFilt()}") (1 = yes)`,
+      shownFilt() === "filtered,output" ? 1 : 0, 1, 0);
+$("rec-streams").value = "input";
+$("rec-streams").fire("change");
+check("FIL-27: once another stream is chosen it leaves the list (1 = none shown)", shownFilt() === "" ? 1 : 0, 1, 0);
+deliver(stateMsg());
+check("FIL-27: a state without a filter field counts as no filter (1 = none shown)", shownFilt() === "" ? 1 : 0, 1, 0);
+
 deliver(stateMsg({message: "take-3 did not record: no engine", level: "error"}));
 check("an error reply is shown in the error colour (1 = yes)",
       $("rec-msg").className.includes("status-error") && $("rec-msg").textContent.includes("no engine") ? 1 : 0, 1, 0);

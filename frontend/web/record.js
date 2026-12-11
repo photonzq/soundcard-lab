@@ -24,9 +24,9 @@
                     <option value="input" selected>Input</option>
                     <option value="output">Output</option>
                     <option value="input,output">Input and output</option>
-                    <option value="filtered">Filtered input</option>
-                    <option value="filtered,output">Filtered input and output</option>
-                    <option value="input,filtered">Input and filtered input</option>
+                    <option value="filtered" data-filtered hidden>Filtered input</option>
+                    <option value="filtered,output" data-filtered hidden>Filtered input and output</option>
+                    <option value="input,filtered" data-filtered hidden>Input and filtered input</option>
                 </select>
                 <label for="rec-length">Length</label>
                 <select id="rec-length">
@@ -83,6 +83,44 @@
         const t = Math.round(s);
         return t >= 3600 ? `${(t / 3600).toFixed(1)} h` : `${Math.floor(t / 60)} min ${t % 60} s`;
     };
+    // How a stream ended (interfaces.md, Section 15.5): "complete" and "stopped" in the text colour, the engine
+    // stopping or the stream reopening in the caution colour, a write error in the error colour (ui_audit.md, FIL-30).
+    const ENDED_CLASS = {"engine stopped": "status-warning", "stream reopened": "status-warning",
+                         "write error": "status-error"};
+    const endedHtml = ended => (ENDED_CLASS[ended] ? `<span class="${ENDED_CLASS[ended]}">${esc(ended)}</span>`
+                                                   : esc(ended || ""));
+
+    // The lists are written again every second. So that the focus, a selection and a click on Stop survive
+    // (ui_audit.md, FIL-18), a list's content is written only when its HTML differs from what was written last, and
+    // then only the nodes that changed, as showIn does in plot.js (the panel needs no other script); a list holding the
+    // user's selection is left as it is until the selection goes.
+    const written = new Map();
+    function selectionIn(el) {
+        const s = typeof getSelection === "function" ? getSelection() : null;
+        if (!s || s.isCollapsed || !s.rangeCount || typeof el.contains !== "function") return false;
+        return el.contains(s.anchorNode) || el.contains(s.focusNode);
+    }
+    function morphNodes(a, b) {
+        const an = a.childNodes, bn = b.childNodes;
+        if (an.length !== bn.length) { a.replaceChildren(...Array.from(bn, n => n.cloneNode(true))); return; }
+        for (let i = 0; i < an.length; i++) {
+            const x = an[i], y = bn[i];
+            if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y.cloneNode(true), x); continue; }
+            if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
+            if (x.nodeType !== 1) continue;
+            for (const at of Array.from(y.attributes)) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+            for (const at of Array.from(x.attributes)) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+            morphNodes(x, y);
+        }
+    }
+    function rebuild(el, html) {
+        if (written.get(el) === html || selectionIn(el)) return;
+        written.set(el, html);
+        const t = el.childNodes && typeof el.replaceChildren === "function" ? document.createElement("template") : null;
+        if (!t || !t.content) { el.innerHTML = html; return; }  // (the checks' stand-in elements)
+        t.innerHTML = html;
+        morphNodes(el, t.content);
+    }
 
     function send(m) {
         if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(m));
@@ -176,30 +214,42 @@
             }
             for (const s of r.streams) {
                 const what = (s.file || "").split("_").pop();
-                let st = s.ended ? esc(s.ended) : `${box(fix(s.seconds, 1), 7)} s, ${box(s.frames_missed || 0, 6)} ` +
-                    `missed, queue ${box(fix(s.queue_seconds, 2), 5)} s`;
-                if (s.error) st += `; ${esc(s.error)}`;
+                // missed frames and a stream that ended early in the caution colour, an error in the error colour
+                const missed = `${box(s.frames_missed || 0, 6)} missed`;
+                let st = s.ended ? endedHtml(s.ended) : `${box(fix(s.seconds, 1), 7)} s, ` +
+                    (s.frames_missed ? `<span class="status-warning">${missed}</span>` : missed) +
+                    `, queue ${box(fix(s.queue_seconds, 2), 5)} s`;
+                if (s.error) st += `; <span class="status-error">${esc(s.error)}</span>`;
                 out.push(`<div class="small">${esc(what)}: ${st}</div>`);
             }
         }
         for (const name of starting) out.push(line(esc(name), "<span class=\"small\">starting</span>"));
-        $r("rec-running").innerHTML = out.join("");
+        rebuild($r("rec-running"), out.join(""));
     }
 
     function showFinished(list, dir) {
         $r("rec-done-sum").textContent = list.length ?
             `Finished recordings: the newest ${list.length} in ${dir}` : `Finished recordings: none in ${dir}`;
         $r("rec-done-sum").title = $r("rec-done-sum").textContent;
-        $r("rec-done").innerHTML = list.map(f => {
+        rebuild($r("rec-done"), list.map(f => {
             let act;
             if (f.exporting) act = `<span class="small">exporting</span>`;
             else if (f.exported) act = `<span class="small">${esc(f.exported)}</span>`;
             else act = `<button data-act="export" data-file="${esc(f.file)}">Export</button>`;
-            let info = `${fix(f.seconds, 2)} s, ${f.sample_rate} Hz, ${f.channels} channels, ${f.ended || ""}`;
-            if (f.frames_missed) info += `, ${f.frames_missed} frames missed`;
+            let info = esc(`${fix(f.seconds, 2)} s, ${f.sample_rate} Hz, ${f.channels} channels, `) + endedHtml(f.ended);
+            if (f.frames_missed) info += `, <span class="status-warning">${esc(f.frames_missed)} frames missed</span>`;
             return line(`${esc(f.name)}, ${esc(f.stream)}`, act) +
-                   `<div class="small" title="${esc(f.device)}">${esc(info)}</div>`;
-        }).join("");
+                   `<div class="small" title="${esc(f.device)}">${info}</div>`;
+        }).join(""));
+    }
+
+    // The streams with the filtered input are offered only while an input filter is on (interfaces.md, Sections 9.1
+    // and 20.5; ui_audit.md, FIL-27), from the state's `filter`; one the settings hold stays in the list while it is
+    // chosen, so that the list shows what the gateway records (without a filter the filtered stream equals the input).
+    let filterOn = false;
+    function filteredChoices() {
+        const chosen = $r("rec-streams").value;
+        root.querySelectorAll("[data-filtered]").forEach(o => { o.hidden = !filterOn && o.value !== chosen; });
     }
 
     // What a recording started now would take, from the gateway's estimate (interfaces.md, Section 15.5).
@@ -284,6 +334,10 @@
                     startedName = null;
                 }
             }
+            if (m.type === "state") {  // after the settings, so that a filtered stream they hold stays listed
+                filterOn = Boolean(m.filter && m.filter.active);
+                filteredChoices();
+            }
         };
         sock.onclose = () => setTimeout(connect, 1000);
     }
@@ -291,6 +345,7 @@
     // A changed setting is stored by the gateway; one that a field shown cannot give is named and not sent.
     function changed() {
         fields();
+        filteredChoices();  // a filtered stream left while no filter is on leaves the list
         const problems = fieldProblems();
         if (problems) {
             refuse(problems);

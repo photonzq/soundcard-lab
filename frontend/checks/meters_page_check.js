@@ -352,12 +352,21 @@ check("RMS unit shown", unitOf(rms) === "dBFS" ? 1 : 0, 1, 0);
 check("sound level, A Fast (dB, the engine's value)", shown(level), -7.5, 0.05);
 check("peak to peak (FS, four digits)", shown(pkpk), 0.999, 0.00005);
 check("peak frequency before any readout (NaN = the dash)", Number.isNaN(shown(pf)) ? 1 : 0, 1, 0);
+const whyOf = p => p.querySelector(".meter-value .num").title;
+check(`MTR-28: a panel drawn before the page connected says so ("${whyOf(pf)}") (1 = yes)`,
+      whyOf(pf) === "Connecting to the gateway" ? 1 : 0, 1, 0);
+A.ev("checkStale()");  // the page's pass once a second
+check(`MTR-28: connected, the dash's reason in the number's title ("${whyOf(pf)}") (1 = no measurement yet)`,
+      whyOf(pf) === "No measurement has come from the gateway yet" ? 1 : 0, 1, 0);
+check("MTR-28: a reading of the engine's meters with a value has no such title (1 = empty)", whyOf(rms) === "" ? 1 : 0,
+      1, 0);
 check("the channel lists offer both input channels",
       A.byId("mt-add-ch").options.length + rms.querySelector('[data-f="ch"]').options.length, 4, 0);
 check("the info line states channels, interval and Leq time (1 = yes)",
       A.byId("mt-info").textContent === "2 input channels; interval 100 ms; Leq over 12.3 s" ? 1 : 0, 1, 0);
 A.deliver(READOUT);
 check("peak frequency from the readout's spectrum (Hz, two digits)", shown(pf), 1000.00, 0.005);
+check("MTR-28: with a value the reason's title is empty (1 = yes)", whyOf(pf) === "" ? 1 : 0, 1, 0);
 
 console.log("adding, setting and closing panels");
 A.byId("mt-add-ch").value = "1";
@@ -367,6 +376,16 @@ check("Add meter: a fifth panel", A.panels().length, 5, 0);
 const thd2 = A.panels()[4];
 check("its title names channel 2 and THD (1 = yes)", titleOf(thd2) === "Ch 2 · THD" ? 1 : 0, 1, 0);
 check("channel 2 has no fundamental: the dash (1 = yes)", Number.isNaN(shown(thd2)) ? 1 : 0, 1, 0);
+check(`MTR-28: its reason ("${whyOf(thd2)}") (1 = names channel 2's measurement band)`,
+      whyOf(thd2) === "Channel 2: the main page's measurement band holds too few bins, or no signal" ? 1 : 0, 1, 0);
+A.byId("mt-add-ch").value = "1";
+A.byId("mt-add-reading").value = "freq";
+A.byId("mt-add").fire("click");
+const freq2 = A.panels()[A.panels().length - 1];
+check(`MTR-28: a frequency the readout leaves empty ("${whyOf(freq2)}") (1 = names the reading and channel)`,
+      Number.isNaN(shown(freq2)) &&
+      whyOf(freq2) === "The main page's measurements give no frequency (crossings) for channel 2" ? 1 : 0, 1, 0);
+freq2.querySelector(".meter-close").fire("click");
 setting(thd2, "ch", "0");
 check("set to channel 1: THD from the readout (%)", shown(thd2), 0.0123, 0.0005);
 check("the title follows the channel (1 = yes)", titleOf(thd2) === "Ch 1 · THD" ? 1 : 0, 1, 0);
@@ -449,6 +468,9 @@ A.byId("mt-reset").fire("click");
 check("Reset Leq and holds asks first, and a No sends nothing (messages sent)", A.sent.length - nSentBefore, 0, 0);
 check("the question names the history lines (1 = yes)",
       (A.confirms[A.confirms.length - 1] || "").includes("history line") ? 1 : 0, 1, 0);
+check("MTR-22: it names what the page shows, Leq, Max (Fast) and the peak hold, not 'max and min holds' (1 = yes)",
+      /^Reset Leq, Max \(Fast\) and the peak hold in the engine/.test(A.confirms[A.confirms.length - 1] || "") &&
+      !/max and min/.test(A.confirms[A.confirms.length - 1] || "") ? 1 : 0, 1, 0);
 A.answer = true;
 A.byId("mt-reset").fire("click");
 check("Reset Leq and holds sends the reset (1 = yes)", A.last().type === "meters" && A.last().action === "reset" ? 1 : 0, 1, 0);
@@ -540,6 +562,8 @@ check("values older than an hour are dropped (age of the oldest RMS value, s, at
 const nAsked = A.confirms.length;
 A.byId("mt-tr-clear").fire("click");
 check("Clear asks first while the trend holds values (questions)", A.confirms.length - nAsked, 1, 0);
+check("MTR-23: the question points to the trend's own Save CSV, not the toolbar's (1 = yes)",
+      (A.confirms[A.confirms.length - 1] || "").includes("; the trend's Save CSV keeps the values first.") ? 1 : 0, 1, 0);
 check("Clear empties every trace (values left)", A.ev("trend.traces.reduce((n, t) => n + t.ts.length, 0)"), 0, 0);
 check("and keeps the traces", nTraces(), 6, 0);
 
@@ -992,6 +1016,49 @@ console.log("replies by origin and kind");
     check("the harmonics' refusal of this page's request: shown (1 = yes)",
           R.byId("mt-harm-msg").textContent === "harmonics refused: meters are off (code 80)" ? 1 : 0, 1, 0);
 }
+// MTR-18: the Units choice has an information icon, as on the other pages with units.
+console.log("the units' information icon, the stale clock from the connection, the readout's reasons");
+const unitsLabel = A.byId("mt-units").parentNode.querySelectorAll("label").find(l => l.textContent === "Units");
+const unitsIcon = unitsLabel && unitsLabel.querySelector("button.info");
+const unitsPop = A.byId("mt-units-about");
+check("MTR-18: an information icon in the Units label, naming its bubble (1 = yes)",
+      unitsIcon && unitsIcon.id === "mt-units-about-i" && unitsIcon.dataset.info === "mt-units-about" ? 1 : 0, 1, 0);
+check("MTR-18: the bubble says how the readings convert and where the factors are set (1 = yes)",
+      unitsPop && /info-pop/.test(unitsPop.className) && /Calibration page/.test(unitsPop.textContent) &&
+      /dBV, dBu or dB SPL/.test(unitsPop.textContent) ? 1 : 0, 1, 0);
+
+// MTR-21: a page to which no meters message comes says so a few intervals after it connected.
+const S = openPage({});
+const hhmmss = s => new Date(s * 1000).toTimeString().slice(0, 8);
+const connectedAt = clock;
+S.socket.onopen();
+clock += 1;
+S.ev("checkStale()");
+check("MTR-21: 1 s after connecting with no meters yet: nothing said (1 = empty)", S.byId("mt-info").textContent === "" ? 1 : 0,
+      1, 0);
+clock += 2;
+S.ev("checkStale()");
+check(`MTR-21: 3 s after connecting: "${S.byId("mt-info").textContent}" in the error colour (1 = yes)`,
+      S.byId("mt-info").textContent === `no data since ${hhmmss(connectedAt)}: nothing from the engine` &&
+      /status-error/.test(S.byId("mt-info").className) ? 1 : 0, 1, 0);
+S.deliver(metersMsg());
+check("MTR-21: the first meters message clears it (1 = the info line, not in the error colour)",
+      /^2 input channels/.test(S.byId("mt-info").textContent) && !/status-error/.test(S.byId("mt-info").className) ? 1 : 0,
+      1, 0);
+
+// MTR-28: readouts that stopped coming, and a lost connection.
+S.deliver(READOUT);
+const readAt = clock;
+const sPf = S.panels().find(p => titleOf(p) === "Ch 1 · Peak frequency");
+check("MTR-28: a live readout: a value, no reason (1 = yes)", !Number.isNaN(shown(sPf)) && whyOf(sPf) === "" ? 1 : 0, 1, 0);
+clock += 3;
+S.ev("checkStale()");
+check(`MTR-28: readouts stopped 3 s ago: "${whyOf(sPf)}" (1 = names the time of the last)`,
+      Number.isNaN(shown(sPf)) && whyOf(sPf) === `No measurement from the gateway since ${hhmmss(readAt)}` ? 1 : 0, 1, 0);
+S.socket.readyState = 3;
+S.ev("checkStale()");
+check(`MTR-28: the connection lost: "${whyOf(sPf)}" (1 = says the gateway is not reachable)`,
+      whyOf(sPf) === "The gateway is not reachable" ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

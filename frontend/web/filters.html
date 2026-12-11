@@ -60,11 +60,11 @@
             <canvas id="f-gd"></canvas>
         </div>
         <div class="panel plot" id="f-imp-panel">
-            <div class="plot-head"><h2>Impulse response</h2><span class="small">h[n] &times; f<sub>s</sub> in 1/s, against time; samples along the top</span></div>
+            <div class="plot-head"><h2>Impulse response<button type="button" class="info" id="f-imp-about-i" data-info="f-imp-about" aria-label="Information">&#xE946;</button><span id="f-imp-about" class="info-pop" popover="manual">The impulse response of the applied filter (solid) and of the one being edited (dashed): h[n] &times; f<sub>s</sub> in 1/s against time, with the same instants in samples along the top.</span></h2></div>
             <canvas id="f-imp"></canvas>
         </div>
         <div class="panel plot" id="f-step-panel">
-            <div class="plot-head"><h2>Step response</h2><span class="small">against logarithmic time; samples along the top</span></div>
+            <div class="plot-head"><h2>Step response<button type="button" class="info" id="f-step-about-i" data-info="f-step-about" aria-label="Information">&#xE946;</button><span id="f-step-about" class="info-pop" popover="manual">The step response of the applied filter (solid) and of the one being edited (dashed), against time on a logarithmic axis, with the same instants in samples along the top.</span></h2></div>
             <canvas id="f-step"></canvas>
         </div>
     </section>

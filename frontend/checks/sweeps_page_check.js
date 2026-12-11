@@ -3,7 +3,10 @@
 // the WebSocket, feeds it the gateway's messages (state, sweep_reply, sweep_status, sweep_result), operates its
 // controls, and checks the messages it sends (interfaces.md, Section 26.3), the curves it draws (one per inner sweep, a
 // dash pattern per series), the axes, the readings beside the plots, the units of a stand-in calibration, the CSV, the
-// header's link and status line ("sweeping" only while the sweeper runs) and the Plots dialog, which is not modal. The
+// header's link and status line ("sweeping" only while the sweeper runs), the Plots dialog, which is not modal, and
+// what holds still (ui_audit.md): the stop rules and Units held while a sweep runs (SWP-19), one count of steps measured
+// and skipped with the progress bar (SWP-18), the key built once from the settings with its note in a slot of its own
+// (SWP-9), and the plots' short texts cut to fit (SWP-12). The
 // results fed are computed here from the device of framework_plan.md, Section 33.2, y = 0.5 x - 0.2 x^3. No browser,
 // gateway or engine is used; drawing calls are recorded, not rendered.
 //
@@ -456,10 +459,10 @@ for (const [id, name] of [["sw-c-level", "received level"], ["sw-c-gain", "gain"
     yes(`${name}: one curve per inner sweep, 30 segments each, in the first two colours`,
         st.length === 2 && st[0].color === "--ch1" && st[1].color === "--ch2" && st.every(x => x.segs === 30));
 }
-const keyText = P.byId("sw-keys").children.map(c => c.textContent);
+const keyText = P.byId("sw-key-chips").children.map(c => c.textContent);
 yes(`the key names the inner sweeps by frequency (${keyText.join(", ")})`, keyText.join("|") === "100 Hz|1 kHz");
 yes(`the result line ("${P.byId("sw-result-info").textContent}")`,
-    P.byId("sw-result-info").textContent === "Sweep 1 · tone · input 2, reference 1 (raw) · 62 of 62 steps · complete");
+    P.byId("sw-result-info").textContent === "Sweep 1 · tone · input 2, reference 1 (raw) · 62 of 62 steps measured · complete");
 const lt = lvlCtx.rec.texts;
 yes("the level plot's axes: dBFS across and up, ticks of the generator's level", lt.filter(t => t === "dBFS").length >= 2 &&
     lt.includes("-60") && lt.includes("0"));
@@ -508,7 +511,7 @@ P.set("sw-axis", "power");
 lvlCtx.rec.texts.length = 0;
 P.ev("draw()");
 yes("power into a load without input 2's K: said on the plot",
-    xUnits(lvlCtx).some(t => /needs input 2's K/.test(t)) && !P.byId("sw-load").hidden);
+    xUnits(lvlCtx).some(t => /^No K for input 2/.test(t)) && !P.byId("sw-load").hidden);
 P.deliver(state({calibration: CAL}));
 P.set("sw-load", "8");
 lvlCtx.rec.texts.length = 0;
@@ -526,8 +529,8 @@ lvlCtx.rec.texts.length = 0;
 P.deliver(fres);
 yes("a sweep of frequency against frequency: Hz on a log axis, ticks 100 to 10k",
     xUnits(lvlCtx).includes("Hz") && xUnits(lvlCtx).includes("1k") && xUnits(lvlCtx).includes("10k"));
-yes(`  its key names the level ("${P.byId("sw-keys").children.map(c => c.textContent).join()}")`,
-    P.byId("sw-keys").children[0].textContent === "-20.0 dBFS");
+yes(`  its key names the level ("${P.byId("sw-key-chips").children.map(c => c.textContent).join()}")`,
+    P.byId("sw-key-chips").children[0].textContent === "-20.0 dBFS");
 yes("  its readings give the least THD+N at a frequency, no compression row",
     /Least THD\+N/.test(P.byId("sw-readings").text) && !/compression/.test(P.byId("sw-readings").text));
 P.deliver(resultMsg({run: 3}));
@@ -571,6 +574,58 @@ yes(`the point under the pointer in the plot's head ("${P.byId("sw-p-level-curso
     /^(100 Hz|1 kHz) · -?\d+\.\d dBFS, (100 Hz|1 kHz): -?\d+\.\d\d dBFS$/.test(P.byId("sw-p-level-cursor").textContent));
 P.byId("sw-c-level").fire("pointerleave");
 yes("and gone when it leaves", P.byId("sw-p-level-cursor").textContent === "");
+
+// ---- SWP-19, SWP-18, SWP-9: the settings held while a sweep runs, one count, the key built once -------------------
+console.log("a sweep with a stop rule (ui_audit.md, SWP-19, SWP-18, SWP-9)");
+const stopInputs = () => P.byId("sw-stops-box").querySelectorAll("input");
+yes("SWP-19: before a sweep: the stop rules and Units can be changed",
+    stopInputs().length === 9 && stopInputs().every(e => !e.disabled) && !P.byId("sw-units").disabled);
+P.click("sw-start");
+P.deliver({type: "sweep_reply", action: "start", ok: true, message: "Sweep of 62 steps started.", run: 10, total: 62,
+           warning: ""});
+yes("SWP-19: while it runs: every stop rule's box and field and the Units list are held",
+    stopInputs().every(e => e.disabled) && P.byId("sw-units").disabled);
+const chips = () => P.byId("sw-key-chips").children;
+const firstChip = chips()[0];
+yes(`SWP-9: the key holds every inner sweep of the settings from the start, before any point (${chips().length} chips)`,
+    chips().length === 2 && chips().map(c => c.textContent).join("|") === "100 Hz|1 kHz");
+// inner sweep 1 (100 Hz) ends by the THD+N rule at its 20th step; the gateway passes its other 11 steps without a
+// status (done counts the steps passed, sweeper.cpp), and inner sweep 2 (1 kHz) runs on
+const stopped = points.slice(0, 20).map((p, i) => (i === 19 ? Object.assign({}, p, {stopped_by: "thdn"}) : p));
+stopped.forEach((p, i) => P.deliver({type: "sweep_status", run: 10, phase: "measuring", done: i + 1, total: 62,
+                                     message: "", point: p}));
+P.deliver({type: "sweep_status", run: 10, phase: "measuring", done: 32, total: 62, message: "", point: points[31]});
+const info = () => P.byId("sw-result-info").textContent;
+yes(`SWP-18: while it runs, one count with the progress bar ("${info()}"; bar ${P.byId("sw-progress").value} of ` +
+    `${P.byId("sw-progress").max})`,
+    / · 21 of 62 steps measured, 11 skipped by stop rules$/.test(info()) && Number(P.byId("sw-progress").value) === 32 &&
+    Number(P.byId("sw-progress").max) === 62);
+yes("SWP-18: the counts in fixed-width boxes as wide as the total's digits (3 boxes of 2 characters)",
+    (P.byId("sw-result-info").innerHTML.match(/class="fw" style="width:2ch"/g) || []).length === 3);
+P.byId("sw-c-level").fire("pointermove", {offsetX: 400, offsetY: 100});
+yes("SWP-9: the key is not built again as points come or the pointer moves (the same chips)", chips()[0] === firstChip);
+P.byId("sw-c-level").fire("pointerleave");
+P.deliver({type: "sweep_status", run: 10, phase: "complete", done: 62, total: 62, message: "Sweep complete."});
+const done = stopped.concat(points.slice(31));
+P.deliver(resultMsg({run: 10, points: done}));
+yes(`SWP-18: complete, one count with the full bar ("${info()}")`,
+    / · 51 of 62 steps measured, 11 skipped by stop rules · complete$/.test(info()) &&
+    Number(P.byId("sw-progress").value) === 62);
+yes("SWP-19: after the sweep: the stop rules and Units can be changed again",
+    stopInputs().every(e => !e.disabled) && !P.byId("sw-units").disabled);
+// a received level that falls at the last step of inner sweep 2: on the received level's axis that step is not
+// drawn, and the note says so in its own slot beside the chips
+const fell = done.map((p, i) => (i === done.length - 1 ? Object.assign({}, p, {input_dbfs: -100}) : p));
+P.deliver(resultMsg({run: 11, points: fell}));
+const chipsBefore = chips().slice();
+P.set("sw-axis", "recv");
+const note = P.byId("sw-key-note");
+yes(`SWP-9: the note of the steps not drawn in its own slot ("${note.textContent}"), its full text as its title`,
+    note.textContent === "1 step not drawn: the axis did not rise" && note.title === note.textContent);
+yes("SWP-9: the chips stay as they were when the note comes", chips().length === 2 &&
+    chips().every((c, i) => c === chipsBefore[i]));
+P.set("sw-axis", "gen");
+yes("SWP-9: the note's slot empty again, kept in the key", note.textContent === "" && note.parentNode === P.byId("sw-keys"));
 
 console.log("a page that opens during a sweep");
 const Q = openPage({});
@@ -638,6 +693,24 @@ yes("SWP-6: the warning line reserves two lines in the markup (msg-line-2)",
 
 // The header's status line (interfaces.md, Section 8.3; ui_audit.md, SWP-1): the gateway's warnings and errors only,
 // "sweeping" while the gateway's sweeper runs (state.sweep.running), not whenever the input stream runs.
+console.log("the plots' own short texts (ui_audit.md, SWP-12)");
+const E = openPage({});
+E.socket.onopen();
+E.deliver(state());
+const eTexts = () => E.byId("sw-c-level").getContext().rec.texts;
+yes(`SWP-12: no sweep yet: the plot says "No points" ("${eTexts().filter(t => /^No /.test(t)).join("|")}")`,
+    eTexts().includes("No points") && !eTexts().some(t => /sweep yet/.test(t)));
+eTexts().length = 0;
+E.deliver(resultMsg({run: 1, phase: "failed", message: "The stimulus was refused at -60 dBFS, 1000 Hz: refused.",
+                     points: [], readings: []}));
+yes("SWP-12: a failed sweep without points: the plot says \"No points\", not the gateway's message",
+    eTexts().includes("No points") && !eTexts().some(t => /refused/.test(t)));
+const stub = "({measureText: t => ({width: 7 * t.length})})";
+const textIs = (name, value, reference) => yes(`${name} ("${value}")`, value === reference);
+textIs("SWP-12: a text wider than the plot is cut to fit, by the canvas's measure",
+          E.ev(`fitText(${stub}, "abcdefghij", 50)`), "abcdef…");
+textIs("SWP-12: a text that fits stays whole", E.ev(`fitText(${stub}, "No points", 63)`), "No points");
+
 console.log("the header's status line");
 const S = openPage({});
 const line = S.byId("status");

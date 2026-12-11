@@ -195,6 +195,11 @@ function showState() {
     const rates = available && ins.rate !== outs.rate;
     const active = measuring();
     $("sw-settings").disabled = active || pending;
+    // the stop rules and the Units list lie outside the settings' fieldset, and are held with it while a sweep runs
+    // (ui_audit.md, SWP-19): the rules went with the start and a change would not reach the sweep; Units, which changes
+    // only what is shown, is held as well, as the audit asks
+    for (const e of $("sw-stops-box").querySelectorAll("input")) e.disabled = active || pending;
+    $("sw-units").disabled = active || pending;
     $("sw-start").disabled = !available || rates || active || pending;
     $("sw-cancel").disabled = !active || pending;
     $("sw-export").disabled = !shown()?.points?.length;
@@ -278,16 +283,16 @@ function axisOf(r, u) {
         return {kind, log: false, unit: u.input.unit, measured: true,
                 x: p => (p.input_dbfs === null ? null : p.input_dbfs + u.input.db)};
     if (kind === "ref") {
-        if (s.reference === null || s.reference === undefined)
-            return {kind, missing: "This sweep had no reference input."};
+        // what is missing, in a short fixed text for the plots (ui_audit.md, SWP-12)
+        if (s.reference === null || s.reference === undefined) return {kind, missing: "No reference input"};
         return {kind, log: false, unit: u.ref.unit, x: p => (p.ref_dbfs === null ? null : p.ref_dbfs + u.ref.db),
                 measured: true};
     }
     // the power into R from the received level and the response input's K (plan, Eq. 105), in W on a log axis
     const k = CalUnits.factor(s.response ?? 0, "input", "dbv");
     const load = num("sw-load");
-    if (!k) return {kind, missing: `The power needs input ${(s.response ?? 0) + 1}'s K (the Calibration page).`};
-    if (!(load > 0)) return {kind, missing: "The power needs the load's resistance."};
+    if (!k) return {kind, missing: `No K for input ${(s.response ?? 0) + 1} (Calibration page)`};
+    if (!(load > 0)) return {kind, missing: "No load resistance"};
     return {kind, log: true, unit: "W", measured: true,
             x: p => (p.input_dbfs === null ? null : (k * 10 ** (p.input_dbfs / 20)) ** 2 / (2 * load))};
 }
@@ -333,9 +338,11 @@ function draw() {
         if (item.panel.hidden || !p.visible) continue;
         const Q = QUANTITIES[item.q];
         p.begin();
+        // short fixed texts on the plots, cut to the plot's width; the gateway's own words go to the message line
+        // under the progress bar only (ui_audit.md, SWP-12)
         if (!curves.length || ax.missing) {
             p.frame(ax.unit || "", Q.unit(u));
-            p.message(ax.missing || (r ? r.message || "No points" : "No sweep yet"));
+            p.message(fitText(p.ctx, ax.missing || "No points", p.pw - 8));
             item.readout.textContent = "";
             continue;
         }
@@ -348,7 +355,7 @@ function draw() {
         const ys = lines.flatMap(l => l.values.flat()).filter(v => v !== null && Number.isFinite(v));
         if (!xs.length || !ys.length) {
             p.frame(ax.unit, Q.unit(u));
-            p.message("No values for this quantity");
+            p.message(fitText(p.ctx, "No values for this quantity", p.pw - 8));
             item.readout.textContent = "";
             continue;
         }
@@ -423,36 +430,88 @@ function draw() {
         p.unclip();
         p.frame(ax.unit, Q.unit(u));
     }
-    showKeys(r, u, curves, folded);
+    showKeys(r, u, folded);
 }
 
-function showKeys(r, u, curves, folded) {
-    const keys = $("sw-keys");
-    keys.replaceChildren();
-    for (const c of curves) {
-        const chip = document.createElement("span");
-        chip.className = "trace-chip";
-        const sw = document.createElement("span");
-        sw.className = "swatch";
-        sw.style.background = `var(${COLORS[c.outer % COLORS.length]})`;
-        chip.append(sw, curveName(r, c.outer, u));
-        keys.append(chip);
+// A text cut with an ellipsis to fit `width` pixels in the canvas's present font, as measured there (SWP-12).
+function fitText(ctx, text, width) {
+    const fits = t => ctx.measureText(t).width <= width;
+    if (fits(text)) return text;
+    let lo = 0, hi = text.length;  // the longest start of the text that fits with the ellipsis
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (fits(text.slice(0, mid).trimEnd() + "…")) lo = mid; else hi = mid - 1;
     }
-    if (folded) {
-        const note = document.createElement("span");
-        note.className = "status-warning";
-        note.textContent = `${folded} step${folded > 1 ? "s" : ""} not drawn: the axis did not rise`;
-        keys.append(note);
-    }
-    const info = $("sw-result-info");
-    if (!r) { info.textContent = "Run a sweep to display its curves."; info.title = info.textContent; return; }
+    return lo ? text.slice(0, lo).trimEnd() + "…" : "";
+}
+
+// The inner sweeps of a sweep, [outer, name] each: every one its settings list (the outer list of levels or
+// frequencies), so that the key holds all of them from the start; the curves measured where the settings lack it.
+function keyEntries(r, u) {
+    if (!r) return [];
     const s = r.settings || {};
-    const stim = {tone: "tone", smpte: "SMPTE", din: "DIN", aes17: "AES17", ccif: "CCIF"}[s.stimulus] || s.stimulus;
-    info.textContent = `Sweep ${r.run} · ${stim} · input ${(s.response ?? 0) + 1}` +
-        (s.reference !== null && s.reference !== undefined ? `, reference ${s.reference + 1}` : "") +
-        ` (${s.input || "raw"}) · ${r.points.length} of ${r.total ?? r.points.length} steps` +
-        (r.phase && r.phase !== "measuring" ? ` · ${r.phase}` : "");
-    info.title = info.textContent;
+    const outer = s.order === "freqs_inner" ? s.levels_dbfs : s.freqs_hz;
+    const outers = Array.isArray(outer) && outer.length ? outer.map((_, i) => i) : curvesOf(r).map(c => c.outer);
+    return outers.map(o => [o, curveName(r, o, u)]);
+}
+
+// The steps a stop rule skipped (SWP-18): those passed but not measured, so that the result line and the progress bar
+// (steps passed of the total) count alike. A complete sweep has passed every step; the status of the run on show says
+// how many it has passed so far; a result without one (an earlier gateway's) counts the rest of each inner sweep a stop
+// rule ended, the steps being in the order of the inner sweeps.
+function skippedSteps(r) {
+    const measured = r.points?.length ?? 0;
+    if (r.phase === "complete") return Math.max(0, (r.total ?? measured) - measured);
+    if (status.run === r.run && !r.earlier) return Math.max(0, (status.done || 0) - measured);
+    const s = r.settings || {};
+    const inner = (s.order === "freqs_inner" ? s.freqs_hz : s.levels_dbfs)?.length || 0;
+    let n = 0;
+    for (const c of curvesOf(r)) if (c.pts.some(p => p.stopped_by)) n += Math.max(0, inner - c.pts.length);
+    return n;
+}
+
+// The key (SWP-9): a chip per inner sweep of the settings, rebuilt only when the sweep or the units change, not at
+// every draw (a pointer move draws); the note of the steps a folded axis leaves out in its own slot beside the chips.
+let keyShown = null, infoShown = null;
+function showKeys(r, u, folded) {
+    const entries = keyEntries(r, u), sig = JSON.stringify(entries);
+    if (sig !== keyShown) {
+        keyShown = sig;
+        $("sw-key-chips").replaceChildren(...entries.map(([outer, name]) => {
+            const chip = document.createElement("span");
+            chip.className = "trace-chip";
+            const sw = document.createElement("span");
+            sw.className = "swatch";
+            sw.style.background = `var(${COLORS[outer % COLORS.length]})`;
+            chip.append(sw, name);
+            return chip;
+        }));
+    }
+    const note = folded ? `${folded} step${folded > 1 ? "s" : ""} not drawn: the axis did not rise` : "";
+    if ($("sw-key-note").textContent !== note) {
+        $("sw-key-note").textContent = note;
+        $("sw-key-note").title = note;
+    }
+    // the result line: one count with the progress bar's, steps measured and steps skipped by stop rules of the total,
+    // in boxes as wide as the total's digits, so that the line holds still while the sweep runs
+    let html = "Run a sweep to display its curves.";
+    if (r) {
+        const s = r.settings || {};
+        const stim = {tone: "tone", smpte: "SMPTE", din: "DIN", aes17: "AES17", ccif: "CCIF"}[s.stimulus] || s.stimulus;
+        const measured = r.points.length, total = r.total ?? measured, skipped = skippedSteps(r);
+        const d = String(total).length;
+        html = `Sweep ${r.run} · ${stim} · input ${(s.response ?? 0) + 1}` +
+            (s.reference !== null && s.reference !== undefined ? `, reference ${s.reference + 1}` : "") +
+            ` (${s.input || "raw"}) · ${fnum(measured, d, 0, false)} of ${fnum(total, d, 0, false)} steps measured` +
+            (skipped ? `, ${fnum(skipped, d, 0, false)} skipped by stop rules` : "") +
+            (r.phase && r.phase !== "measuring" ? ` · ${r.phase}` : "");
+    }
+    if (html !== infoShown) {
+        infoShown = html;
+        const info = $("sw-result-info");
+        info.innerHTML = html;
+        info.title = info.textContent;
+    }
 }
 
 // The readings of each inner sweep (Section 26.3), in the units chosen.

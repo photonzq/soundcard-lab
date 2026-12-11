@@ -13,7 +13,11 @@
 // stand-in WebSocket that keeps what the page sends): the strip chart's y scale written with its SI prefix and unit,
 // as the axis is, in a box wide enough for every value of its list; the reference number's bounds, tones 1 to 4 and
 // PLLs 1 and 2 as the engine has them; and each panel's Set, Start, Measure and Restart, which check their fields
-// before they send, then clear "not applied: press Set", and name a field left empty instead of sending a default.
+// before they send, then clear "not applied: press Set", and name a field left empty instead of sending a default;
+// and the lines and tables that hold still (ui_audit.md): the note's place (LCK-5), the rows kept with "-" while no data
+// come (LCK-7), the points' count in the Save CSV link's title (LCK-9), the states of the controller, the fast
+// demodulators and the PLLs apart from their numbers (LCK-11 to LCK-13), the statistics' heading (LCK-15), the output
+// rate (LCK-23) and the history line written only when it changes (LCK-34).
 //
 //     node frontend/checks/lockin_units_check.js
 "use strict";
@@ -383,6 +387,7 @@ function pageElement(tag, a = {}) {
         get() { return this._html || ""; },
         set(v) { this._html = String(v); this.textContent = String(v).replace(/<[^>]*>/g, ""); },
     });
+    Object.defineProperty(el, "children", {get() { return this.childNodes.filter(n => n.nodeType === 1); }});
     if (el.id) pageEls[el.id] = el;
     return el;
 }
@@ -701,6 +706,119 @@ console.log("the page run whole: replies by origin and kind");
     stateL({}, {"delta.message": 5}, DREF);
     checkText("the same failure of the main page's request (page 5): not shown", text("li-d-msg"), "");
 }
+// ---- lines and tables that hold still (ui_audit.md, LCK-5, 7, 9, 11, 12, 13, 15, 23, 34) ---------------------------
+console.log("the page run whole: lines and tables that hold still (LCK-5, 7, 9, 11, 12, 13, 15, 23, 34)");
+const styleCss = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+const pendTag = /<p id="li-pending" class="([^"]*)"/.exec(pageHtml);
+check("LCK-5: the demodulator's note has a reserved line of its own, not a place in the full button row (1 = yes)",
+      pendTag && /\bmsg-line\b/.test(pendTag[1]) && !/<span id="li-pending"/.test(pageHtml) ? 1 : 0, 1, 0);
+check("LCK-5: the other panels' notes take the rest of their rows and never wrap them (flex: 1 1 0; 1 = yes)",
+      /#li-p-pending, #li-f-pending, #li-c-pending \{ flex: 1 1 0; min-width: 0;/.test(styleCss) ? 1 : 0, 1, 0);
+typeIn("li-tau", 0.3);
+checkText("LCK-5: the note's full text is its title", pageEls["li-pending"].title, NOT_APPLIED);
+// a demodulator, a PLL, a fast demodulator and the controller that are on, as the gateway's state and snapshot give them
+const liveCfg = {rate: 100, means: 2, stats_window: 30,
+    demods: Array.from({length: 8}, (_, j) => ({on: j === 0, input: "single", a: 0, b: 1, ref: "oscillator", ref_index: 0,
+        freq_hz: 1000, harmonic: 1, phase_deg: 0, poles: 4, tau: 0.1, periods: 1, ratio_to: -1, enbw: 0.625, settle_s: 1})),
+    plls: [0, 1].map(p => ({on: p === 0, channel: 1, f_start: 1000, bandwidth: 10, lock_limit: 0.05, min_amplitude: 1e-4})),
+    fast: [0, 1].map(j => ({on: j === 0, input: 0, ref: "oscillator", tone: 0, freq_hz: 1000, harmonic: 1, phase_deg: 0,
+        poles: 1, tau: 0.005})),
+    ctl: {on: true, demod: 0, quantity: "r", actuator: "amplitude", tone: 0, setpoint: 0.01, kp: 0, ki: 1, out_min: 0,
+          out_max: 0.5, slew: 0}};
+const liveSnap = (over = {}) => Object.assign({type: "lockin", calibration: null,
+    demods: Array.from({length: 8}, (_, j) => ({enabled: j === 0, x: X, y: Y, r: R, phase: TH, ref_hz: 1000, enbw: 0.625,
+        settled: true, overload: false, ref_missing: false, cal: null, rate: 100, mean_x: X, mean_y: Y, std_x: 0.002,
+        std_y: 0.001})),
+    plls: [{enabled: true, channel: 1, locked: true, freq_hz: 1000.0123, phase_err: 0.0012, amplitude: 0.1,
+            locked_s: 12.34}, {enabled: false}],
+    fast: [{enabled: true, valid: true, r: R, x: X, y: Y, phase: TH, enbw: 12.5}, {enabled: false}],
+    ctl: {on: true, quantity: "r", actuator: "amplitude", outside: false, no_tone: false, held: false, limited: false,
+          measured: 0.05, error: 0.001, output: 0.25, out_min: 0, out_max: 0.5}}, over);
+// The stand-in's morphing (showNodes) copies neither the text set by textContent nor the title, which a browser's
+// does: the lines and tables are emptied before each snapshot, so that each is laid anew.
+const LIVE_IDS = ["li-read", "li-stats", "li-pll-read", "li-f-read", "li-c-read"];
+const fresh = () => { for (const id of LIVE_IDS) { pageEls[id].childNodes = []; delete pageEls[id]._text; } };
+const snapshotIn = s => { fresh(); page(`engineSeen = true; showSnapshot(${JSON.stringify(s)})`); };
+const noData = () => { fresh(); page("engineSeen = false; checkStale()"); };
+page(`cfg = ${JSON.stringify(liveCfg)}; delta = null; holding = false; staleSince = null; engineSeen = true`);
+snapshotIn(liveSnap());
+const cellsOf = id => pageEls[id].childNodes.map(tr => tr.childNodes.map(td => td.textContent));
+checkText("LCK-23: the output rate with one decimal", text("li-info"), "output rate 100.0 Sa/s");
+check("LCK-23: the output rate takes the heading's free room, so the Save CSV link after it never moves (1 = yes)",
+      /id="li-info" class="[^"]*\bshrink\b/.test(pageHtml) ? 1 : 0, 1, 0);
+checkText("LCK-15: the statistics' heading cell, the unit and the window", text("li-stats-head"), "Unit (30 s)");
+check("LCK-15: the rest in the cell's bubble (1 = yes)",
+      /over the last 30 s, the strip chart's time span, or since Clear or a Set/.test(text("li-stats-unit-help")) ? 1 : 0,
+      1, 0);
+const pllLine = () => pageEls["li-pll-read"].childNodes.map(p => p.textContent).join("|");
+const pllNumbers = () => pageEls["li-pll-read"].childNodes[0].childNodes[1].innerHTML;
+checkText("LCK-13: a locked PLL, its state at the end", pllLine(),
+          "PLL 1 on input 2: 1000.0123 Hz, phase error 0.0012 rad rms, amplitude -16.99 dBFS; locked for 12.3 s");
+const lockedNumbers = pllNumbers();
+snapshotIn(liveSnap({plls: [Object.assign({}, liveSnap().plls[0], {locked: false}), {enabled: false}]}));
+checkText("LCK-13: the same PLL not locked, its state at the end", pllLine(),
+          "PLL 1 on input 2: 1000.0123 Hz, phase error 0.0012 rad rms, amplitude -16.99 dBFS; not locked");
+check("LCK-13: the numbers' boxes before the state are the same whatever the state (1 = yes)",
+      pllNumbers() === lockedNumbers ? 1 : 0, 1, 0);
+const fastLines = () => pageEls["li-f-read"].childNodes.map(n => n.textContent);
+checkText("LCK-12: the fast demodulator's state on a line of its own", fastLines()[0], "Fast 1: valid");
+check(`LCK-12: its numbers on the next line, "FS rms" once ("${fastLines()[1]}"; count)`,
+      (fastLines()[1].match(/FS rms/g) || []).length, 1, 0);
+const fastNumbers = pageEls["li-f-read"].childNodes[1].childNodes[0].innerHTML;
+const ctlLines = () => pageEls["li-c-read"].childNodes.map(n => n.textContent);
+checkText("LCK-11: the controller's state on a line of its own", ctlLines()[0], "acting");
+checkText("LCK-11: its numbers on the next line", ctlLines()[1],
+          "measured 5.0000e-02, error 1.0000e-03 FS rms; amplitude 2.5000e-01 FS peak");
+const ctlNumbers = pageEls["li-c-read"].childNodes[1].childNodes[0].innerHTML;
+snapshotIn(liveSnap({fast: [Object.assign({}, liveSnap().fast[0], {valid: false}), {enabled: false}],
+                     ctl: Object.assign({}, liveSnap().ctl, {held: true})}));
+checkText("LCK-12: settling, its state line", fastLines()[0], "Fast 1: settling");
+check("LCK-12: settling, the numbers' line the same as when valid (1 = yes)",
+      pageEls["li-f-read"].childNodes[1].childNodes[0].innerHTML === fastNumbers ? 1 : 0, 1, 0);
+checkText("LCK-11: held, its state line", ctlLines()[0], "held: no valid fast output");
+check("LCK-11: held, the numbers' line the same as when acting (1 = yes)",
+      pageEls["li-c-read"].childNodes[1].childNodes[0].innerHTML === ctlNumbers ? 1 : 0, 1, 0);
+// LCK-9: the strip chart holds 50 frames of demodulator 1; its heading says nothing, the link's title the count
+page(`(() => { const ch = 16, n = 50, buf = new ArrayBuffer(32 + 4 * ch * n), dv = new DataView(buf);
+    dv.setUint32(0, 4, true); dv.setUint32(4, ch, true); dv.setUint32(8, n, true);
+    dv.setFloat64(16, 0, true); dv.setFloat64(24, 0.01, true);
+    histClear(); addFrames(buf); drawStrip(); })()`);
+checkText("LCK-9: the strip chart's heading without the count", text("li-chart-info"), "");
+check(`LCK-9: the count in the Save CSV link's title ("${pageEls["li-strip-csv"].title}"; 1 = yes)`,
+      pageEls["li-strip-csv"].title.endsWith("with the settings. The strip chart holds 50 points.") ? 1 : 0, 1, 0);
+page("holding = true; drawStrip(); holding = false");
+checkText("LCK-9: held, the heading says so", text("li-chart-info"), "held");
+// LCK-7: no data: the rows stay with "-" and the state "no data"
+noData();
+const rows = cellsOf("li-read");
+check("LCK-7: no data: the readout table keeps its row (rows)", rows.length, 1, 0);
+checkText("LCK-7: no data: R, its dB, theta, X, Y, the reference and the ENBW", rows[0].slice(1, 8).join(" "),
+          "- - - - - - -");
+checkText("LCK-7: no data: the State cell", rows[0][10], "no data");
+check("LCK-7: no data: the State cell's title says since when and why (1 = yes)",
+      /^no data since \d\d:\d\d:\d\d: no engine$/.test(pageEls["li-read"].childNodes[0].childNodes[10].title) ? 1 : 0, 1, 0);
+const srows = cellsOf("li-stats");
+checkText("LCK-7: no data: the statistics row kept, its values '-'", srows.length + ": " + srows[0].slice(1, 5).join(" "),
+          "1: - - - -");
+check("LCK-7: no data: the PLL line kept, its values '-' and its state 'no data' (1 = yes)",
+      pllLine() === "PLL 1 on input 2: - Hz, phase error - rad rms, amplitude - dBFS; no data" ? 1 : 0, 1, 0);
+checkText("LCK-7: no data: the fast demodulator's state line", fastLines()[0], "Fast 1: no data");
+checkText("LCK-7: no data: the controller's state line", ctlLines()[0], "no data");
+snapshotIn(liveSnap({plls: [{enabled: false}, {enabled: false}]}));
+checkText("LCK-7: data again: the State cell", cellsOf("li-read")[0][10], "settled");
+noData();
+checkText("LCK-7: no data with no PLL on: no PLL line repeats it", pllLine(), "");
+page("engineSeen = true; staleSince = null");
+// LCK-34: the history line, written only when it changes; the frame limit's note on its own line
+page(`cfg.history_s = 600; cfg.history_frames = 60000; cfg.history_kept = 1234; cfg.history_capped = false; showHistory()`);
+checkText("LCK-34: the history line", text("li-hist-info"), "room for 60000 frames, 1234 kept so far");
+pageEls["li-hist-info"].innerHTML = "(as written before)";
+page("showHistory()");
+checkText("LCK-34: an unchanged history: the line is not written again", text("li-hist-info"), "(as written before)");
+page("cfg.history_kept = 1300; cfg.history_capped = true; showHistory()");
+checkText("LCK-34: the history fills: the line written again, without the note", text("li-hist-info"),
+          "room for 60000 frames, 1300 kept so far");
+checkText("LCK-34: the frame limit's note on its own line", text("li-hist-cap"), "Shortened by the gateway's frame limit.");
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

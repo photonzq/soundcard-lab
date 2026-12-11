@@ -198,6 +198,11 @@ header {
 
 /* The Files page's names (recordings, snapshots) are never broken at their hyphens (usability review 4.4). */
 #rec-files td:first-child, #snap-files td:first-child { white-space: nowrap; }
+/* The Files page's tables keep their columns while a recording grows (ui_audit.md, FIL-7): the Size column at least
+   eleven characters of the monospaced font ("12345.6 MB"), the action cells (Zip, Delete) in the text font, on one
+   line, at the right. */
+#rec-files td.num, #snap-files td.num { width: 11ch; }
+#rec-files td.act, #snap-files td.act { text-align: right; white-space: nowrap; }
 
 .status-ok { color: var(--ok); }
 .status-warning { color: var(--warning); }
@@ -892,11 +897,20 @@ dialog.gf-dialog .form {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* "not applied: press Set" (ui_audit.md, LCK-5): in the PLL's, the fast demodulator's and the controller's button rows
+   it takes the rest of the row, never a line of its own, cut with an ellipsis; the demodulator's row is full, so its
+   note has a reserved line under the buttons (#li-pending, .msg-line). The full text is the title. */
 #li-pending, #li-p-pending, #li-f-pending, #li-c-pending {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
+#li-p-pending, #li-f-pending, #li-c-pending { flex: 1 1 0; min-width: 0; align-self: center; }
+/* The state words of the PLLs, the fast demodulators and the controller (LCK-11, LCK-12, LCK-13): the PLL's at the end
+   of its line, the others on a line of their own above the numbers, so that no boxed number moves as a state changes. */
+.li-state-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The history line for Save CSV (LCK-34): one line; the note of the gateway's frame limit on a reserved line of its own. */
+#li-hist-info, #li-hist-cap { min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #li-refn-label {
     min-height: 40px;
     display: flex;

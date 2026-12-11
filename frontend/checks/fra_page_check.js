@@ -7,7 +7,10 @@
 // - filtered-input note driven by the displayed result for both stepped (`filtered`) and impulse (`filter_corrected`) (FRA-9),
 // - stale results cleared when the engine restarts during a gateway disconnection (FRA-19),
 // - the header's status line: empty while all is well, "measuring" while this page's run aligns, measures or
-//   analyzes, the gateway's warnings after it, the lost connection in one wording (interfaces.md, Section 8.3).
+//   analyzes, the gateway's warnings after it, the lost connection in one wording (interfaces.md, Section 8.3),
+//   said nowhere else on the page (FRA-18),
+// - the magnitude readout's unit once (FRA-18), the impulse's peak and the gate's numbers in boxes (FRA-16), and the
+//   impulse plot and gate panel kept with the old impulse until the new one's samples are here (FRA-12).
 //
 //     node frontend/checks/fra_page_check.js
 "use strict";
@@ -312,6 +315,9 @@ sockets[sockets.length - 1].readyState = 3;
 sockets[sockets.length - 1].fire("close");
 checkText("the connection lost: the one wording, in the error colour", line.textContent + "|" + line.className,
           "the gateway is not reachable; retrying|status-error");
+// FRA-18: said once on the page, in the header's status line; the device line and the message line do not repeat it
+checkText("FRA-18: the connection lost: the device line does not repeat it", $("devices").textContent, "");
+checkText("FRA-18: the connection lost: the message line does not repeat it", $("message").textContent, "");
 
 // ---- the page message and the run's plain confirmations (interfaces.md, Section 8.3; ui_audit.md, FRA-3) ----------
 // The FRA page keeps no reply in the state; it takes its connection's number like every page. "Cancellation
@@ -349,3 +355,79 @@ console.log("the page message and the run's plain confirmations (FRA-3)");
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;
+// ---- FRA-18: the magnitude readout's unit once; FRA-16: the peak and the gate in boxes; FRA-12: the impulse kept -----
+(async () => {
+    const tick = () => new Promise(r => setImmediate(r));
+    timers.at(-1)();  // the page connects again
+    sockets[sockets.length - 1].fire("open");
+    deliver(stateMsg({pid: 200}));
+    console.log("the magnitude readout's unit once (FRA-18)");
+    $("method").value = "stepped";
+    $("method").dispatch("change");
+    deliver({type: "fra_result", run: 6, method: "stepped", output: 0, response: 0, reference: 1, normalized: false,
+             level_dbfs: -20, settle_ms: 70, dwell_ms: 240, sample_rate: 48000,
+             rows: [[100, 1000], [-3, -3], [0, 0], [-3.1, -3.1], [0, 0], [1, 1]]});
+    elements["fra-magnitude"].dispatch("pointermove", {offsetX: 1000});
+    checkText("FRA-18: H1 and H2 at the cursor, the unit once at the end", $("magnitude-cursor").textContent,
+              "1000.0 Hz, H1 -3.00, H2 -3.10 dB");
+
+    console.log("the impulse response kept until the new one is here (FRA-12), its numbers in boxes (FRA-16)");
+    // the fetch of an impulse's samples answers when the check lets it
+    const answers = [];
+    sandbox.fetch = () => new Promise(resolve => answers.push(n => resolve({ok: true,
+        arrayBuffer: async () => new Float32Array(n).buffer})));
+    // the impulse panel's and the gate panel's hidden state, every time the page sets it
+    const hiddenLog = [];
+    for (const id of ["fra-impulse-panel", "fra-gate-panel"]) {
+        let h = elements[id].hidden;
+        Object.defineProperty(elements[id], "hidden", {get: () => h, set: v => { h = v; hiddenLog.push(`${id} ${v}`); }});
+    }
+    $("method").value = "impulse";
+    $("method").dispatch("change");
+    const impulseMsg = run => ({type: "fra_impulse", run, first_frame: 0, end_frame: 4800, peak_frame: 48,
+                                sample_rate: 48000, response: 0, reference: -1, output: 0, excitation: 0});
+    const gated = (run, revision) => ({type: "fra_gate", run, revision, start_ms: -4, end_ms: 51, taper_ms: 1,
+        gate_resolution_hz: 18.18, method: "impulse", excitation: 0, sweep_s: 2, at_peak: false, output: 0, response: 0,
+        reference: -1, level_dbfs: -20, sample_rate: 48000, low_hz: 100, high_hz: 1000,
+        rows: [[100, 1000], [0, 0], [0, 0], [null, null], [null, null], [null, null]]});
+    const lastGate = () => sockets[sockets.length - 1].sent.filter(m => m.type === "fra" && m.action === "gate").at(-1);
+    deliver(impulseMsg(7));
+    answers.shift()(4800);
+    await tick();
+    check("the first impulse: its panel and the gate panel shown (1 = yes)",
+          !$("impulse-panel").hidden && !$("gate-panel").hidden ? 1 : 0, 1, 0);
+    check("  its gate asked for (run)", lastGate() ? lastGate().run : -1, 7, 0);
+    deliver(gated(7, lastGate().revision));
+    checkText("FRA-16: the gate's length and resolution", $("gate-message").textContent,
+              "Gate 55.00 ms, resolution 1/T about 18.2 Hz");
+    check("FRA-16: both in fixed-width boxes (count of boxes)", ($("gate-message").innerHTML.match(/class="fw"/g) || []).length,
+          2, 0);
+    checkText("FRA-16: the impulse's peak", $("impulse-info").textContent, "Peak 1.00 ms");
+    check("FRA-16: the peak in a fixed-width box (1 = yes)", /class="fw"/.test($("impulse-info").innerHTML) ? 1 : 0, 1, 0);
+    check("the gated result of run 7 on show (1 = yes)", /^Run 7 /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+    hiddenLog.length = 0;
+    deliver(impulseMsg(8));
+    await tick();
+    check("FRA-12: a new impulse being fetched: the impulse and gate panels stay (1 = yes)",
+          !$("impulse-panel").hidden && !$("gate-panel").hidden ? 1 : 0, 1, 0);
+    check("FRA-12: and the result of run 7 stays on show (1 = yes)", /^Run 7 /.test($("result-info").textContent) ? 1 : 0,
+          1, 0);
+    answers.shift()(4800);
+    await tick();
+    check("FRA-12: the new samples here: the new impulse's gate asked for (run)", lastGate().run, 8, 0);
+    check("FRA-12: until its reply, the result of run 7 stays (1 = yes)",
+          /^Run 7 /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+    deliver(gated(8, lastGate().revision));
+    check("FRA-12: the reply: the result of run 8 (1 = yes)", /^Run 8 /.test($("result-info").textContent) ? 1 : 0, 1, 0);
+    checkText("FRA-12: the panels were never hidden on the way (hidden set true; none)",
+              hiddenLog.filter(e => e.endsWith("true")).join(", ") || "none", "none");
+    deliver(impulseMsg(9));
+    answers.shift()(10);  // fewer samples than the impulse's frames
+    await tick();
+    check("FRA-12: a new impulse that cannot be read: its panels go (1 = hidden)",
+          $("impulse-panel").hidden && $("gate-panel").hidden ? 1 : 0, 1, 0);
+    checkText("  and the message says why", $("message").textContent, "Incomplete impulse recording.");
+
+    console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+    process.exitCode = failed.length ? 1 : 0;
+})();

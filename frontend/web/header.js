@@ -1,9 +1,11 @@
 // The header shared by every page (notes/framework/interfaces.md, Section 8.3), in two rows that keep their height
 // whatever they show: row 1 the links to the other pages with the current one marked, the output indicator and Stop
 // output; row 2 the status line, the clipping badges for the input and the output, and Stop output's reply, each in
-// room of its own. It also keeps the page's layout across reloads. It keeps its own WebSocket to the gateway that asks
-// for no traces, so that it works the same on every page without the page's script. The status line is the one part
-// the page's script writes, through ScmHeader below, since the page knows its own connection and its own state.
+// room of its own. It also keeps the page's layout across reloads, and gives every list (<select>) the selected
+// option's text as its title, so that a text cut in a narrow list can still be read. It keeps its own WebSocket to the
+// gateway that asks for no traces, so that it works the same on every page without the page's script. The status line
+// is the one part the page's script writes, through ScmHeader below, since the page knows its own connection and its
+// own state.
 (() => {
     "use strict";
     const $ = id => document.getElementById(id);
@@ -173,6 +175,38 @@
         };
     }
     connect();
+
+    // ---- the titles of the lists ------------------------------------------------------------------------------------
+    // A closed list (<select>) narrower than its selected option's text cuts that text, so every list on the page shows
+    // the selected text as its title (ui_audit.md, SWP-14, FRA-15, LCK-20, GEN-17, IMP-22, FIL-13). Only a list whose
+    // title is empty, or still holds what this routine wrote (kept in data-auto-title), is written: a title the page
+    // sets itself (units.js, the device lists) is never overwritten, and once the page has set one the list is left to
+    // it until the page empties it again. Written at once for the user's choice (a change, caught in the capture phase
+    // before the page's own handlers), and once a second for values that a script sets.
+    function listTitle(sel) {
+        const auto = sel.dataset ? sel.dataset.autoTitle : undefined;
+        if (sel.title && sel.title !== auto) {  // the page's own title
+            if (auto !== undefined) delete sel.dataset.autoTitle;
+            return;
+        }
+        const options = sel.options || [];
+        const chosen = sel.multiple && sel.selectedOptions ? Array.from(sel.selectedOptions) :
+            sel.selectedIndex >= 0 && options[sel.selectedIndex] ? [options[sel.selectedIndex]] : [];
+        const text = chosen.map(o => String(o.label || o.text || o.textContent || "").trim()).join(", ");
+        if (sel.title !== text) sel.title = text;
+        if (sel.dataset && sel.dataset.autoTitle !== text) sel.dataset.autoTitle = text;
+    }
+    function listTitles() {
+        for (const sel of document.querySelectorAll("select")) listTitle(sel);
+    }
+    listTitles();
+    setInterval(listTitles, 1000);
+    if (document.addEventListener) {
+        document.addEventListener("change", ev => {
+            const t = ev.target;
+            if (t && t.tagName === "SELECT") listTitle(t);
+        }, true);
+    }
 
     // ---- information icons ------------------------------------------------------------------------------------------
     // A description that need not be read every time sits behind an information icon (interfaces.md, Section 9.3): a
