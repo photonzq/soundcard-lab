@@ -34,18 +34,18 @@ message lines; each fix merged since adds its line to the finding, and the count
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 13 | 7 | 3 |
-| Filters | 11 | 5 | 6 |
-| Calibration | 9 | 10 | 7 |
-| Meters | 13 | 8 | 7 |
-| Files and Record | 13 | 5 | 12 |
-| Lock-in | 22 | 5 | 8 |
-| Generator | 15 | 5 | 5 |
-| FRA | 15 | 4 | 1 |
-| Impedance | 18 | 7 | 13 |
-| Main | 6 | 5 | 9 |
-| Shared parts | 13 | 3 | 5 |
-| All | 148 | 64 | 76 |
+| Sweeps | 14 | 7 | 2 |
+| Filters | 13 | 5 | 4 |
+| Calibration | 10 | 10 | 6 |
+| Meters | 14 | 8 | 6 |
+| Files and Record | 14 | 6 | 10 |
+| Lock-in | 23 | 6 | 6 |
+| Generator | 16 | 5 | 4 |
+| FRA | 16 | 3 | 1 |
+| Impedance | 19 | 7 | 12 |
+| Main | 9 | 5 | 6 |
+| Shared parts | 14 | 3 | 4 |
+| All | 162 | 65 | 61 |
 
 ## The header's status, on every page
 
@@ -123,6 +123,8 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
   and end messages that add something; the count as "12 of 31 steps" in number boxes beside the progress bar, as the FRA
   page does (`fra.js:306-307`). The gateway's texts are frozen reference data (`sweep_calc.json` lines 1561, 1601, 1641,
   1967): the user's call.
+  **Fixed** in d2eaf2d. Plain confirmations hidden, "Measured N steps." among them; cancels without colour, stop-rule
+  ends as warnings.
 - **SWP-8.** `#sw-result-info` ("Sweep 1 · tone · input 2, reference 1 (raw) · 62 of 62 steps · complete", about 435 px)
   wraps to 2-3 lines in the 662 px column beside the tools, and moves the key and the plots as the count grows. Fix:
   `flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis` with a title, and
@@ -225,18 +227,22 @@ The page has no dialogs; Escape closes the information bubbles (rule 5 met).
   is the user's to confirm.
 - **FLT-4.** `#f-msg` shows the plain confirmation "applied: high-pass … ; settles in 0.192 s" (three lines), the third
   copy of the summary, against interfaces Section 8.3. Fix: show only refusals and warnings, in a reserved two-line box.
-  **Partly fixed** in b12d41c. The plain "applied: …" confirmation is still shown.
+  **Fixed** in b12d41c, d2eaf2d.
 - **FLT-5.** The reply's colour is guessed from words (`/refused|must|cannot|no /`, `filters.js:134`): "no filter" (All
   off's reply) shows in the error colour, while real refusals ("the design is not stable", "more sections than the
   engine holds", "the Gaussian FIR needs a corner of at least 201 Hz at this rate (255 taps)", "input 1: the filter and
   the equaliser need more than 16 sections") show in grey; `genfilter.js:194` uses another regex for the same purpose.
   Fix in the page: with FLT-4, every shown reply is a refusal. Alternative in the gateway: prefix failures "refused: "
   as Section 8.3 does for the other replies (frozen `filter_messages.json` and `filter_check.cpp` part 5 would change).
+  **Partly fixed** in d2eaf2d. Only refusals are shown and "no filter" is hidden, but the kind is still read from the
+  words.
 - **FLT-6.** `filter.message` is one global value that is never cleared: the Calibration page's compensation makes this
   page say "applied: compensation, 3 biquads" though nothing was done here; switching it off leaves that text; a reload
   or a second window shows an old reply; a refusal stays after the settings are fixed. Fix in the page: show only the
   reply to this page's own Apply or All off, cleared at the next edit and at load. Alternative: the gateway answers the
   requesting page only.
+  **Fixed** in d2eaf2d. Only this page's own replies, refusals only; the Calibration page's compensation reply stays
+  on that page.
 - **FLT-7.** `#f-engine` says "Running in the engine …" when only the Calibration page's equaliser is loaded (the slot's
   `set` flag), beside "Applied: no filter". Fix: take the state from `f.active` and the channel's settings; name the
   equaliser at most in the title of `#f-applied` (interfaces Section 22.2 keeps the page's analysis to the high-pass and
@@ -374,7 +380,8 @@ plan Section 37 (the volume warning kept on Linux).
   holds for its own USB microphone's input volume)"), against Section 8.3 (the reply under the panel that caused it, no
   plain confirmations). Fix: the gateway names the action and channel of each reply; the page puts it in a reserved
   line under that panel and shows only refusals and warnings.
-  **Partly fixed** in b12d41c. The line is still at the bottom of the side column and shows plain confirmations.
+  **Partly fixed** in b12d41c, d2eaf2d. Only refusals and warnings, and only this page's; the line is still at the
+  bottom of the side column.
 - **CAL-8.** Warnings show in the confirmation grey: "held at the level limit", "the sweep on the Sweeps page is using
   the tone" (returned as a success though interfaces Section 26.3 says the tone is refused then), "; the input clipped",
   the rate-change design failures, ", clipped" in the reading cell. Fix: the sweep case refused; a level with each reply
@@ -430,6 +437,7 @@ plan Section 37 (the volume warning kept on Linux).
   and v_dmm required").
 - **CAL-20.** A reply never clears: one from hours ago shows as current when the page is opened. Fix: show only replies to
   this page's own requests since it opened.
+  **Fixed** in d2eaf2d. A page shows only the replies to its own requests since it connected.
 - **CAL-21.** While disconnected, clicks are dropped without a word. Fix: "the gateway is not reachable; the last change
   was not sent", as the other pages.
   **Fixed** in 8bf6301, d9df225.
@@ -475,6 +483,7 @@ meters' refusals in the toolbar; this keeps them there.
 - **MTR-2.** `#mt-msg` shows "Leq and holds started again" after every Reset, a plain confirmation (Section 8.3) that the
   gateway clears only on a successful interval change; "interval refused: no meters" stays red after a new engine
   brings meters back. Fix: show only refusals; clear the "no meters" refusal when meters arrive.
+  **Fixed** in d2eaf2d. "Leq and holds started again" hidden; "no meters" goes when meters arrive.
 - **MTR-3.** The Snapshot reply ("Took snap-… (fra, fra_gated, fra_impulse, lockin, meters, …), saved to <path>.") lists
   every trace key and the path, wraps onto one to three toolbar lines and never clears (`save.js:9-21`). Fix: a strip
   cell with ellipsis, the title set, an ok reply cleared after 5 s as Stop output's.
@@ -608,9 +617,12 @@ while it does not exist (5.5), sizes in MB with one decimal and the running valu
 - **FIL-10.** Delete in the right-hand tables answers in the Snapshots panel on the left. Fix: the gateway sends the
   folder's replies apart; the page shows them on `#files-msg`'s line. Checks: `files_live_check.py:583-595`.
 - **FIL-11.** A Snapshot failure on another page ("Nothing to take: no trace has arrived yet.") shows in red here too.
+  **Fixed** in d2eaf2d.
 - **FIL-12.** Plain confirmations stay for hours ("Recording … to …", "Asked recorder 4242 to stop.", "Saved 3 snapshots.",
   "Discarded.", "Deleted snapshot …"). Fix: errors until the next action, ok replies hidden after 5 s; the name field
   cleared from the state, not from the text "Starting NAME ".
+  **Partly fixed** in d2eaf2d. The plain confirmations are hidden; the name field is still cleared from the reply's
+  text.
 - **FIL-13.** Explanations in options and labels ("Nothing more (32-bit float samples and sidecar)", "WAV, 32-bit float
   (RF64 past 4 GB)", "HDF5 (samples, block records, sidecar)", "Name (empty: date and time)"), cut in the 150 px column
   with no title, and no information icon on the panel. Fix: "Nothing more", "WAV", "HDF5", "Name" with a placeholder, a
@@ -672,10 +684,13 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   controller set", "measured 1234.500 frames (25.719 ms); …"), some repeating the line above (`#li-filter-info`) against
   Section 8.3. Fix: show only refusals and reservations. Checks: `lockin_page_render_check.py:95-97` (asserts "ENBW" in
   `li-msg`; move it to `#li-filter-info`).
+  **Fixed** in d2eaf2d.
 - **LCK-3.** Replies caused elsewhere appear here: the Impedance page's spot mode sets demodulators 7 and 8, and the
   Demodulator panel shows "demodulator 8: ENBW …"; a refused offset typed on the main page shows in the offset box; with
   demodulator 4 selected the line reads "demodulator 1: …"; a reload shows an old reply. Fix: the reply with its index,
   connection and time; or the page shows only replies after its own request and for the selected number.
+  **Partly fixed** in d2eaf2d. Replies caused on other pages are not shown, and the demodulator's reply shows only for
+  the selected number; the PLL's and fast demodulator's replies are not matched to the selected number.
 - **LCK-4.** `#li-filter-info` ("As set: ENBW 1.2345 Hz, settles to 99 % in 0.46 s", about 300 px in 306 px) wraps for
   larger values and always in Noto Sans, and goes away for a demodulator that is off. Fix: a form row after "Time constant
   (s)", "-" while off (usability review 2.2 wants it beside the time constant).
@@ -899,6 +914,7 @@ gateway never does while a source plays: the reason this fault went unseen).
   **Partly fixed** in e35f8c1. The lines still wrap and grow.
 - **GEN-19.** The filter editor shows plain confirmations ("applied: …", "off", "loaded for 48000 Hz: …") that repeat
   "Applied: …".
+  **Fixed** in d2eaf2d.
 - **GEN-20.** The filter editor stays open for a removed row (applying there brings the row back), and can sit over the
   settings dialog.
   **Partly fixed** in d9df225. The editor can still sit over the settings dialog.
@@ -933,8 +949,8 @@ dialogs.
 - **FRA-3.** `#fra-message` has no reserved room (0 to 4 lines) and appends kinds: " N points had insufficient signal." in
   grey (and "1 points"), the output warning; "Cancellation requested." is a plain confirmation; "Measurement complete."
   repeats the result bar. Fix: two clamped lines with title; the points warning in the result bar in the caution colour.
-  **Partly fixed** in f6aa968. The appended points warning, "Cancellation requested." and "Measurement complete."
-  remain.
+  **Fixed** in f6aa968, d2eaf2d. "Cancellation requested." and "Measurement complete." hidden; the points warning in
+  the caution colour.
 - **FRA-4.** The engine's FRA texts are cut at 31 characters (`char reply[32]`, `command_ring.h:138`), so the page shows
   "Waiting for the alignment signa", "Processing the impulse response", "Could not find the alignment si", "The input
   clipped. Reduce the s", "The 1 kHz normalization point w", "FRA needs matching input and ou", "Choose 2 to 127
@@ -1012,7 +1028,8 @@ wider bound for Noto Sans).
   ("Measuring the Thru: 3 of 31 steps."), so it is gone for the rest of the run; it uses the FRA's wording.
 - **IMP-4.** Gateway messages never clear, and a stale one ("The device's sweep is in (run 12).") takes precedence over "The
   FRA page's measurement holds the engine.", so the user no longer learns why Measure device is greyed.
-  **Partly fixed** in 4e29412. The gateway's messages still never clear.
+  **Partly fixed** in 4e29412, d2eaf2d. A newly opened page shows no old reply; a reply still stays on its own page
+  until the next.
 - **IMP-5.** The Snapshot reply is overwritten within a second and its error is grey; the page does not use `save.js` as
   every other page does.
 - **IMP-6.** A failed import is reported for less than a second (`showSets` rewrites the line).
@@ -1048,6 +1065,7 @@ wider bound for Noto Sans).
   **Fixed** in b1cb8cf.
 - **IMP-17.** The spot message repeats the Spot bubble and stays after Stop ("… the tone plays on the outputs chosen."); plain
   confirmations ("Spot measurement started.", "The thru is in (run 12).", "Saved the calibration set X.").
+  **Partly fixed** in d2eaf2d. The plain confirmations are hidden; the spot message still repeats its bubble.
 - **IMP-18.** The cursor readout's default text "dashed: uncorrected, Eq. (1) or (2)" names equations the page does not number.
   **Fixed** in 2d8dad9.
 - **IMP-19.** The progress bar fills during the FRA page's runs (it takes every `impedance_status`) and stays full after a run.
@@ -1091,7 +1109,8 @@ wider bound for Noto Sans).
 - **IMP-37 (other pages).** A refused spot start copies `lockin.message`, which can be an unrelated confirmation; the spot's
   demodulator 7 and 8 replies land on the lock-in page; every Measure here sets the FRA's output mask, so the generator page
   shows the FRA note for an impedance run.
-  **Partly fixed** in 4e29412, 043a92b. The replies of demodulators 7 and 8 still land on the Lock-in page.
+  **Fixed** in 4e29412, 043a92b, d2eaf2d. The spot mode's demodulator replies are tagged for the Impedance page and
+  not shown on the Lock-in page.
 - **IMP-38.** Live regions rewritten every second even when unchanged (screen readers re-announce; selections lost).
   **Partly fixed** in b1cb8cf. The other live lines are still rewritten.
 - **IMP-39.** No check covers `impedance.js`; `impedance_plan.md` 9.1 names two checks that no longer exist.
@@ -1146,12 +1165,14 @@ by itself when an effect appears (17.3 item 6); stale data announced in the plot
   **Fixed** in 4840a72.
 - **MAIN-8.** "output counters reset at hh:mm:ss" from the Generator page shows under this page's Reset counters, which resets
   the input (the gateway keeps one `counters_message`).
+  **Fixed** in d2eaf2d.
 - **MAIN-9.** The volume warning concerns the output on a page that converts only the input ("… output -3.00 dB (calibrated at
   +0.00 dB)"), sits in the 150 px Units cell where it grows the row by 5 to 7 lines, and says "Windows' volume" on Linux.
   Fix: one flag and text per direction; a line of its own under Units with ellipsis; "the system volume" on Linux.
   **Fixed** in 8bf6301, 0432049.
 - **MAIN-10.** A refusal of the Generator page's request shows in this page's tone and source summaries (one `tone.message`
   for every page).
+  **Fixed** in d2eaf2d.
 - **MAIN-11.** Three messages vanish within a second: "refused here: enter a valid value for Trigger level (FS)" is hidden by
   the next state and the gateway's value is put back in the field, so the note and the entry both disappear; "Tick at
   least one output." for a source goes into `#src-state`, rewritten by the next state; "the gateway is not reachable; the
@@ -1164,6 +1185,7 @@ by itself when an effect appears (17.3 item 6); stale data announced in the plot
 - **MAIN-13.** Plain confirmations shown against Section 8.3: "Playing 1000 Hz at -20.0 dBFS (tone set)", "Off (tone off)",
   "Source 1: square, -20.0 dBFS Source 1: source set.", "No source plays. Source 1: source off." (never hidden),
   "input shared, raw" kept for good; refusals such as "reopen failed; input as before" in the same grey.
+  **Fixed** in d2eaf2d. Confirmations hidden; refusals in the error colour, warnings in the caution colour.
 - **MAIN-14.** Lines that explain or repeat: `#cross-info` (four lines of explanation the bubble already gives), the snapshot
   reply's trace list and folder, `#m-source`'s band repeating the summary, "Accent colour from the fallback value", "shared
   mode." at the end of `#in-line`.
@@ -1294,6 +1316,8 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   invalid literal for int() with base 10: 'abc')"). Fix: the gateway answers the sending page alone (it knows the
   connection), the page shows it under the panel that sent it, in plain words. Against usability review 2.8: the user's
   decision.
+  **Fixed** in d2eaf2d. The gateway tags the reply with the sending page; the Generator and Filters pages show it
+  under their panels, the header no more.
 - **SHR-7.** Without Segoe UI the text has no fallback of its widths (above).
   **Fixed** in 31a6b95. Selawik as "SCM Text" after the Segoe fonts, its widths measured; not yet seen in a render on
   Linux.
