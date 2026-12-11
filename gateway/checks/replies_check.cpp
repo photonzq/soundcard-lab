@@ -10,8 +10,9 @@
 //      handled is tagged 3; the same text from page 5 is tagged 5; a reply cleared to empty leaves replies; a reply the
 //      gateway makes without a request has no tag, also when it repeats a tagged text. For the tone, a tone of the
 //      rows, a source, the pass-through, the input and output requests, request_message, the lock-in, the input
-//      filter, a generator filter, the calibration, the meters, the persistence and the scope, the Files page and a
-//      recording's deletion (one path), the recorder and the offset. (The input's controls are in the state only with
+//      filter, a generator filter, the calibration, the meters, the persistence and the scope, the Files page's two
+//      lines (the Snapshots panel's, and the data folder's for the deletions of a recording or a snapshot), the
+//      recorder and the offset. (The input's controls are in the state only with
 //      the engine's mapping of them, which input_controls_check builds; their reply is a GwReply like the others.)
 //   3. Runs and tasks: the replies at the end of an impedance sweep answer the page that started it, whatever thread
 //      reads the end; the offset's measurement, a task the request spawned, answers the page that asked; the replies of
@@ -512,14 +513,23 @@ static void check_tags() {
     request(3, R"({"type":"persist","on":false})");
     expect("persistence off from page 3: no reply", "persist.message", "", -1);
 
-    // the Files page and a recording's deletion (one path), the recorder
+    // the Files page: the Snapshots panel's line and the data folder's (the deletions, ui_audit.md FIL-10), each
+    // tagged on its own; then the recorder
     request(3, R"({"type":"files","action":"save","id":987654})");
     expect("Files page request from page 3", "files.message", "That snapshot is no longer in the history.", 3);
     request(5, R"({"type":"files","action":"delete_recording","name":"../no"})");
-    expect("a deletion from page 5", "files.message", "Choose a finished recording that is available to delete.", 5);
+    expect("a recording's deletion from page 5", "files.folder_message",
+           "Choose a finished recording that is available to delete.", 5);
+    expect("a recording's deletion from page 5: its level", "files.folder_level", "error", -1);
+    expect("  the Snapshots panel's line untouched", "files.message", "That snapshot is no longer in the history.", 3);
     request(3, R"({"type":"files","action":"save","id":987654})");
     expect("the Files page's reply again from page 3", "files.message", "That snapshot is no longer in the history.",
            3);
+    expect("  the folder's line untouched", "files.folder_message",
+           "Choose a finished recording that is available to delete.", 5);
+    request(7, R"({"type":"files","action":"delete_snapshot","name":"../no"})");
+    expect("a snapshot's deletion from page 7", "files.folder_message", "No snapshot ../no in the data folder.", 7);
+    expect("  the Snapshots panel's line untouched", "files.message", "That snapshot is no longer in the history.", 3);
     request(3, R"({"type":"record","action":"stop","pid":0})");
     expect("recorder request from page 3", "record.message", "The recorder process ID is invalid.", 3);
 

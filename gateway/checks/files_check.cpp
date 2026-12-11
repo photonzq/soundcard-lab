@@ -6,7 +6,9 @@
 //      default calibration and with a calibration loaded from a file in the data folder; the state's files record;
 //   2. a sequence of the page's snapshot messages and POST /api/snapshot with a fixed clock and state message in a
 //      temporary data folder: the messages, the history in the state, the files written, the listing, the zip and the
-//      downloads of a snapshot;
+//      downloads of a snapshot; then the two reply lines, the Snapshots panel's files.message and the data folder's
+//      files.folder_message (the deletions), their levels and their tags by the requesting page, one line left alone
+//      by a reply on the other (the reference's deletion steps were edited by hand for this split, ui_audit.md FIL-10);
 //   3. calexport on synthetic traces of every kind through stand-in calibrations, Python's float text and the CSV's
 //      refusal of values that are not finite;
 //   4. the lock-in history ring, the length limits through the lock-in part's page message, and the state's fields.
@@ -576,6 +578,85 @@ static void check_snapshots(int port, yyjson_val* ref, const std::string& data, 
               http(port, "GET", "/api/download/snapshots/%2E%2E/%2E%2E/x.csv").status, 404);
 }
 
+// ---- 2b. the two reply lines -----------------------------------------------------------------------------------------
+
+// A page message handled as the core handles one from page connection `page`: its replies are tagged with that number
+// (interfaces.md, Section 8.3).
+static void handle_from(int page, const std::string& text) {
+    Msg m;
+    if (!msg_parse(text.data(), text.size(), &m)) {
+        report(false, "parse of " + text, "not parsed", "parsed", "1", "0");
+        return;
+    }
+    m.page = page;
+    gw_lock();
+    gw_handle("files", &m);
+    gw_unlock();
+    msg_free(&m);
+}
+
+// A reply of the state's files record (its text, "(absent)" without the field) and the tag that replies gives its path
+// ("(none)" without one).
+struct LineNow {
+    std::string text, level, tag;
+};
+static LineNow line_now(const char* key, const char* level_key) {
+    gw_lock();
+    const std::string st = gw_state_message();
+    gw_unlock();
+    LineNow out{"(absent)", "(absent)", "(none)"};
+    yyjson_doc* d = yyjson_read(st.data(), st.size(), 0);
+    yyjson_val* root = d ? yyjson_doc_get_root(d) : nullptr;
+    yyjson_val* f = root ? get(root, "files") : nullptr;
+    if (f && get(f, key)) out.text = str(get(f, key));
+    if (f && get(f, level_key)) out.level = str(get(f, level_key));
+    yyjson_val* tag = root ? get(get(root, "replies"), (std::string("files.") + key).c_str()) : nullptr;
+    if (tag && yyjson_is_int(tag)) out.tag = std::to_string(yyjson_get_sint(tag));
+    yyjson_doc_free(d);
+    return out;
+}
+
+static void check_line(const std::string& name, const char* key, const char* level_key, const std::string& text,
+                       const std::string& level, const std::string& tag) {
+    const LineNow now = line_now(key, level_key);
+    check_text(name + ": files." + key, now.text, text);
+    check_text(name + ": files." + level_key, now.level, level);
+    check_text(name + ": replies[\"files." + key + "\"]", now.tag, tag);
+}
+
+// The data folder's deletions answer on a line of their own, files.folder_message with folder_level, apart from the
+// Snapshots panel's files.message (ui_audit.md, FIL-10), each tagged with the page whose request it answers; a reply on
+// one line leaves the other line, its text and its tag, as they were.
+static void check_reply_lines(const std::string& data) {
+    const LineNow snap = line_now("message", "level");  // the reference's last step: "Saved 0 snapshots.", untagged
+    check_text("before: the Snapshots panel's reply", snap.text, "Saved 0 snapshots.");
+    handle_from(4, R"({"type": "files", "action": "delete_snapshot", "name": "no-such-snapshot"})");
+    check_line("a deletion of a missing snapshot from page 4", "folder_message", "folder_level",
+               "No snapshot no-such-snapshot in the data folder.", "error", "4");
+    check_line("  the Snapshots panel's line untouched", "message", "level", snap.text, snap.level, snap.tag);
+    handle_from(7, R"({"type": "files", "action": "save", "id": 987654})");
+    check_line("a Save of a snapshot no longer kept, from page 7", "message", "level",
+               "That snapshot is no longer in the history.", "error", "7");
+    check_line("  the folder's line untouched", "folder_message", "folder_level",
+               "No snapshot no-such-snapshot in the data folder.", "error", "4");
+    handle_from(9, R"({"type": "files", "action": "delete_recording", "name": "../no"})");
+    check_line("a deletion of a recording named outside the folder, from page 9", "folder_message", "folder_level",
+               "Choose a finished recording that is available to delete.", "error", "9");
+    check_line("  the Snapshots panel's line untouched", "message", "level",
+               "That snapshot is no longer in the history.", "error", "7");
+    // a saved snapshot deleted: a plain confirmation at the level ok, tagged too
+    std::string werr;
+    const std::string dir = path_join(path_join(data, "snapshots"), "check-folder-line");
+    make_dirs(dir, &werr);
+    write_text(path_join(dir, "scope.csv"), "time_s,ch1\n", &werr);
+    handle_from(5, R"({"type": "files", "action": "delete_snapshot", "name": "check-folder-line"})");
+    check_line("a saved snapshot deleted from page 5", "folder_message", "folder_level",
+               "Deleted snapshot check-folder-line.", "ok", "5");
+    check_int("  its folder is gone (1 = yes)", path_is_dir(dir) ? 0 : 1, 1);
+    check_line("  the Snapshots panel's line untouched", "message", "level",
+               "That snapshot is no longer in the history.", "error", "7");
+}
+
 // ---- 3. calexport ----------------------------------------------------------------------------------------------------
 
 static void check_calexport(yyjson_val* ref) {
@@ -757,6 +838,7 @@ int main() {
 
         if (files_hdf5_available()) handle("files", "{\"type\": \"files\", \"action\": \"options\", \"formats\": [\"csv\"]}");
         check_snapshots(port, sn, data, data_escaped);
+        check_reply_lines(data);
         if (files_hdf5_available()) {
             const auto& items = files_history().items;
             const auto path = path_join(data, "snapshot-check.h5");

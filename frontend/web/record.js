@@ -122,8 +122,28 @@
         morphNodes(el, t.content);
     }
 
+    // The lost connection in the words of every page (header.js; interfaces.md, Section 8.3; ui_audit.md, FIL-24): a
+    // change the panel could not send is said on its reply line, and the running list shows "-" for its values while
+    // nothing comes, with since when and why in each line's title.
+    const UNREACHABLE = "the gateway is not reachable";
+    const clock = t => new Date(t).toTimeString().slice(0, 8);
+    let stateAt = Date.now(), staleSince = null;  // when the last state came; since when none has (null: they come)
+    const staleText = () => `no data since ${clock(staleSince)}: ${UNREACHABLE}`;
+
+    // A request of the user's; true when it went to the gateway. Otherwise the reply line says that it was not sent,
+    // until the panel's next request goes out.
     function send(m) {
-        if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(m));
+        if (sock && sock.readyState === WebSocket.OPEN) {
+            sock.send(JSON.stringify(m));
+            if (ownMsg && ownMsg.notSent) {
+                ownMsg = null;
+                showMsg();
+            }
+            return true;
+        }
+        refuse(UNREACHABLE + "; the last change was not sent");
+        ownMsg.notSent = true;
+        return false;
     }
 
     // The number fields shown, checked before a message is sent (interfaces.md, Section 8.3): an empty field or one
@@ -203,8 +223,11 @@
     const LINE = 'style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px"';
     const line = (name, act) => `<div ${LINE}><span>${name}</span>${act}</div>`;
 
+    // While no state comes (the panel's connection lost), every value is "-", and the line's title says since when and
+    // why; the names and buttons stay, so that a click is answered (it is said not to be sent).
     function showRunning(list, starting) {
-        const out = [];
+        const out = [], stale = staleSince !== null;
+        const why = stale ? ` title="${esc(staleText())}"` : "";
         for (const r of list) {
             out.push(line(esc(r.name), r.alive ? `<button data-act="stop" data-pid="${r.pid}">Stop</button>`
                                                : `<button data-act="forget" data-pid="${r.pid}">Forget</button>`));
@@ -214,6 +237,11 @@
             }
             for (const s of r.streams) {
                 const what = (s.file || "").split("_").pop();
+                if (stale) {
+                    out.push(`<div class="small"${why}>${esc(what)}: ${box("-", 7)} s, ${box("-", 6)} missed, ` +
+                             `queue ${box("-", 5)} s</div>`);
+                    continue;
+                }
                 // missed frames and a stream that ended early in the caution colour, an error in the error colour
                 const missed = `${box(s.frames_missed || 0, 6)} missed`;
                 let st = s.ended ? endedHtml(s.ended) : `${box(fix(s.seconds, 1), 7)} s, ` +
@@ -223,7 +251,8 @@
                 out.push(`<div class="small">${esc(what)}: ${st}</div>`);
             }
         }
-        for (const name of starting) out.push(line(esc(name), "<span class=\"small\">starting</span>"));
+        for (const name of starting)
+            out.push(line(esc(name), `<span class="small"${why}>${stale ? "-" : "starting"}</span>`));
         rebuild($r("rec-running"), out.join(""));
     }
 
@@ -316,30 +345,56 @@
         else send({type: "record", action: b.dataset.act, pid: parseInt(b.dataset.pid, 10)});
     }
 
+    // The name is cleared once the recording it names has started, as the state shows it (interfaces.md, Section 8;
+    // ui_audit.md, FIL-12), not from the reply's text: a recorder of that name in `running` whose process was not
+    // listed when Record was pressed, or a finished stream of that name that was not. A refused start (a name in use,
+    // the folder full) leaves the name, so that it can be corrected; a name the user has changed since, or is editing,
+    // stays.
+    let started = null;  // {name, pids, done}: the name sent with Record, the processes and finished names then listed
+    function startedNow(rec) {
+        if (!started) return false;
+        if ((rec.running || []).some(r => r.name === started.name && !started.pids.has(r.pid))) return true;
+        return (rec.finished || []).some(f => f.name === started.name && !started.done.has(f.name));
+    }
+    function clearStartedName(rec) {
+        if (!startedNow(rec)) return;
+        const field = $r("rec-name");
+        if (document.activeElement !== field && field.value.trim() === started.name) field.value = "";
+        started = null;
+    }
+
     function connect() {
         sock = new WebSocket(`ws://${location.host}/ws`);
         sock.onopen = () => {
             recSynced = false;
-            send({type: "views", scope: false, spectrum: false, spectrogram: false});  // the state only
+            // the state only; sent past send(), which answers the user's own requests
+            sock.send(JSON.stringify({type: "views", scope: false, spectrum: false, spectrogram: false}));
         };
         sock.onmessage = ev => {
             if (typeof ev.data !== "string") return;
             const m = JSON.parse(ev.data);
             if (m.type === "page") replies.hello(m);  // this panel's connection's number (replies.js)
+            if (m.type === "state") {
+                stateAt = Date.now();
+                staleSince = null;
+            }
             if (m.type === "state" && m.record) {
                 rmsg = m;
                 showRecord(m.record);
-                if (startedName && (m.record.message || "").startsWith(`Starting ${startedName} `)) {
-                    if (document.activeElement !== $r("rec-name")) $r("rec-name").value = "";
-                    startedName = null;
-                }
+                clearStartedName(m.record);
             }
             if (m.type === "state") {  // after the settings, so that a filtered stream they hold stays listed
                 filterOn = Boolean(m.filter && m.filter.active);
                 filteredChoices();
             }
         };
-        sock.onclose = () => setTimeout(connect, 1000);
+        sock.onclose = () => {
+            if (staleSince === null) {  // the list's values stop being live (each retry closes again: kept)
+                staleSince = stateAt;
+                if (rstate) showRunning(rstate.running, rstate.starting || []);
+            }
+            setTimeout(connect, 1000);
+        };
     }
 
     // A changed setting is stored by the gateway; one that a field shown cannot give is named and not sent.
@@ -358,8 +413,8 @@
     ["rec-streams", "rec-seconds", "rec-pre", "rec-dir", "rec-limit", "rec-limit-gb", "rec-export"].forEach(id =>
         $r(id).addEventListener("change", changed));
     $r("rec-length").addEventListener("change", changed);
-    // The name is cleared once the gateway says the recording starts, so that the next one does not reuse it.
-    let startedName = null;
+    // Record; the name is cleared once the recording has started (clearStartedName), so that the next one does not
+    // reuse it.
     $r("rec-start").addEventListener("click", () => {
         const problems = fieldProblems();
         if (problems) {
@@ -368,8 +423,10 @@
         }
         ownMsg = null;
         showMsg();
-        startedName = $r("rec-name").value.trim();
-        send(Object.assign(settings(), {action: "start", name: startedName}));
+        const name = $r("rec-name").value.trim();
+        if (!send(Object.assign(settings(), {action: "start", name}))) return;
+        started = !name ? null : {name, pids: new Set(((rstate && rstate.running) || []).map(r => r.pid)),
+                                  done: new Set(((rstate && rstate.finished) || []).map(f => f.name))};
     });
     $r("rec-running").addEventListener("click", onListClick);
     $r("rec-done").addEventListener("click", onListClick);

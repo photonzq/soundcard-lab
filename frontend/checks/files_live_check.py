@@ -14,8 +14,9 @@ and the Files page do:
 - downloads the trace CSVs /api/trace/KEY.csv for the keys the Files page offers (the `available` field of the state's
   `files` record), each answering with its comment lines, a header and rows, and the keys it does not offer answering
   404;
-- deletes the recording and the snapshot with the Files page's Delete messages, removes whatever else of this run is
-  left, and checks that the data folder holds the same files as before the run.
+- deletes the recording and the snapshot with the Files page's Delete messages (their replies on the data folder's
+  line, the state's `files.folder_message` and `folder_level`), removes whatever else of this run is left, and checks
+  that the data folder holds the same files as before the run.
 
 No tone is played: the recording holds whatever the microphone hears. The recording's name begins with
 `files-live-check-`; a snapshot's name is chosen by the gateway (`snap-` and the time), so the check removes only the
@@ -580,19 +581,22 @@ async def run(args, run_state):
         # ---- Delete, as the Files page's Delete buttons send it ------------------------------------------------------
         print("delete the recording and the snapshot with the Files page's messages")
         for action, what in (("delete_snapshot", snap), ("delete_recording", name)):
-            said = f"Deleted {action.split('_')[1]} {what}"  # filesweb.py's message: "Deleted snapshot NAME." and so on
+            # the data folder's reply line, apart from the Snapshots panel's files.message (ui_audit.md, FIL-10):
+            # "Deleted snapshot NAME." and "Deleted recording NAME (N files)."
+            said = f"Deleted {action.split('_')[1]} {what}"
 
             def deleted():
-                return (page.state["files"].get("message") or "").startswith(said)
+                return (page.state["files"].get("folder_message") or "").startswith(said)
 
             await page.send(type="files", action=action, name=what)
             try:
                 await page.wait(deleted, 10, f"{action} message")
             except TimeoutError:
                 pass
-            print(f"  {action}: {page.state['files'].get('message')!r} ({page.state['files'].get('level')})")
-            check_yes(f"{action}: the files message says it was deleted, level ok",
-                      deleted() and page.state["files"].get("level") == "ok", f"begins {said!r}")
+            print(f"  {action}: {page.state['files'].get('folder_message')!r} "
+                  f"({page.state['files'].get('folder_level')})")
+            check_yes(f"{action}: the folder's reply says it was deleted, level ok",
+                      deleted() and page.state["files"].get("folder_level") == "ok", f"begins {said!r}")
         await asyncio.sleep(0.5)
         st_, _, _, body = await get(http, url + "/api/files")
         listing = json.loads(body)
