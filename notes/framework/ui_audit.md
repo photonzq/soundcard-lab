@@ -42,10 +42,10 @@ message lines; each fix merged since adds its line to the finding, and the count
 | Lock-in | 23 | 6 | 6 |
 | Generator | 16 | 5 | 4 |
 | FRA | 16 | 3 | 1 |
-| Impedance | 19 | 7 | 12 |
+| Impedance | 25 | 6 | 7 |
 | Main | 9 | 5 | 6 |
 | Shared parts | 14 | 3 | 4 |
-| All | 165 | 64 | 59 |
+| All | 171 | 63 | 54 |
 
 ## The header's status, on every page
 
@@ -1027,15 +1027,20 @@ wider bound for Noto Sans).
   refused step shows nothing in its own row (interfaces Section 8.3: under the panel that caused it). Fix: a topic with
   each message; the page shows each in its panel. The reference data `impedance_service.json` are frozen and need hand
   edits.
+  **Fixed** in 2b13fe7. A reply per panel with its level: the Sweep panel, each step's row, the Calibration panel, the
+  sets, the spot.
 - **IMP-3.** The warning about other sources on the driven outputs is overwritten within a moment by the progress text
   ("Measuring the Thru: 3 of 31 steps."), so it is gone for the rest of the run; it uses the FRA's wording.
+  **Partly fixed** in 2b13fe7. The warning stays in its panel for the whole run; it still uses the FRA's wording.
 - **IMP-4.** Gateway messages never clear, and a stale one ("The device's sweep is in (run 12).") takes precedence over "The
   FRA page's measurement holds the engine.", so the user no longer learns why Measure device is greyed.
-  **Partly fixed** in 4e29412, d2eaf2d. A newly opened page shows no old reply; a reply still stays on its own page
-  until the next.
+  **Fixed** in 4e29412, d2eaf2d, 2b13fe7. Each panel's reply stays until that panel's next one; a new page shows none
+  of the old.
 - **IMP-5.** The Snapshot reply is overwritten within a second and its error is grey; the page does not use `save.js` as
   every other page does.
+  **Fixed** in 2b13fe7. The Snapshot goes through save.js on a line of its own.
 - **IMP-6.** A failed import is reported for less than a second (`showSets` rewrites the line).
+  **Fixed** in 2b13fe7. A failed import stays on the sets' line until the next action there.
 - **IMP-7.** The device line has no fixed height and no title; "Open the input and the output from Scope and spectrum." is
   306.4 px in 306 px, two lines by a fraction of a pixel.
   **Fixed** in b1cb8cf.
@@ -1064,11 +1069,12 @@ wider bound for Noto Sans).
   **Fixed** in 2d8dad9. Three fixed lines per step, cut with an ellipsis, all in the title.
 - **IMP-15.** The skipped-steps warning and "The device's sweep was measured with other settings: …" appear and disappear,
   and the second concerns the result but sits in the Calibration panel.
+  **Fixed** in 2b13fe7. The device's other settings in the Sweep panel; the skipped-steps line keeps its room.
 - **IMP-16.** The spot table's columns jitter up to ten times a second; `innerHTML` loses selections.
   **Fixed** in b1cb8cf.
 - **IMP-17.** The spot message repeats the Spot bubble and stays after Stop ("… the tone plays on the outputs chosen."); plain
   confirmations ("Spot measurement started.", "The thru is in (run 12).", "Saved the calibration set X.").
-  **Partly fixed** in d2eaf2d. The plain confirmations are hidden; the spot message still repeats its bubble.
+  **Fixed** in d2eaf2d, 2b13fe7. Confirmations hidden; the spot's description removed; its replies on the spot line.
 - **IMP-18.** The cursor readout's default text "dashed: uncorrected, Eq. (1) or (2)" names equations the page does not number.
   **Fixed** in 2d8dad9.
 - **IMP-19.** The progress bar fills during the FRA page's runs (it takes every `impedance_status`) and stays full after a run.
