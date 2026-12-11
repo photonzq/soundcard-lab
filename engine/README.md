@@ -73,8 +73,8 @@ directly and offers the presets in its toolbar.
 
 The engine and the gateway build on Linux with a C++20 compiler (gcc 10 or Clang 10 and newer), CMake and Ninja (framework_plan.md,
 Section 37). A machine needs three things: the build tools and libraries, the right to give the audio threads
-real-time priority, and room for the build folders. The commands below are for the mainstream distributions; others
-name the packages alike.
+real-time priority, and room for the build folders. Some machines need a fourth, a microphone jack that their BIOS
+leaves undeclared. The commands below are for the mainstream distributions; others name the packages alike.
 
 ### 1. The build tools and libraries
 
@@ -178,6 +178,70 @@ To unplug the drive for a while, run `sudo umount /mnt/artifacts` first; the lin
 drive up for good, unmount it, delete its line (`sudo sed -i.bak '\|/mnt/artifacts|d' /etc/fstab`, which keeps the old
 file as `/etc/fstab.bak`) and run `sudo systemctl daemon-reload`. For ext4 instead of btrfs, use `mkfs.ext4` and the
 options `ext4 noatime,nofail 0 2`.
+
+### 4. A headset jack whose microphone the BIOS does not declare (some machines)
+
+The engine records the inputs the sound driver offers, and the driver offers only the pins that the BIOS's pin table
+declares. On some machines that table declares a headset jack's output but leaves its microphone contact as "not
+connected", so with a headset plugged in Linux still records the built-in microphones. This is a fault of the
+machine's BIOS, the same on every unit of that model, and it is fixed once per machine. The Intel NUC7i5BNH and
+NUC7i7BNH (Realtek ALC283 codec) are such machines (framework_plan.md, Section 37.8).
+
+**Checking a machine.** The driver prints the inputs it set up when it starts. With a headset jack, the list should
+name a headset or external microphone next to the internal one:
+
+```bash
+sudo dmesg | grep -A12 'autoconfig for'
+```
+
+A machine with the fault lists only the internal microphone, for example `inputs:` followed by `Mic=0x12` and nothing
+else. The pins themselves are in the codec's description; a pin marked `[N/A]` (default `0x411111f0`) is declared not
+connected:
+
+```bash
+grep -hE '^Node 0x(18|19|1a) |Pin Default' /proc/asound/card*/codec#* | grep -A1 '^Node'
+```
+
+**The fix: a driver option.** The HD-Audio driver has fixes for known machines ("models"), chosen by an option. For
+an ALC283 the model is `alc283-headset`, described as "Headset pin fixups on ALC283"; other codecs have their own, listed
+in the kernel's HD-Audio documentation (https://docs.kernel.org/sound/hd-audio/models.html). Set it as an option of the
+driver and restart:
+
+```bash
+echo 'options snd-hda-intel model=alc283-headset' | sudo tee /etc/modprobe.d/headset-mic.conf
+```
+
+```bash
+sudo reboot
+```
+
+After the restart, the check above lists a headset microphone as well, and the engine's input then offers both
+microphones. To undo the fix, delete the file and restart:
+
+```bash
+sudo rm /etc/modprobe.d/headset-mic.conf && sudo reboot
+```
+
+**If the option does not help: a pin override.** The driver can also take the pin's declaration from a file. The file
+names the codec (its vendor and subsystem identifiers, from the first lines of `/proc/asound/card0/codec#0`) and gives
+the pin a new default; the example is the ALC283 of the NUC7i7BNH, with pin 0x19 declared a microphone jack on the
+front panel:
+
+```bash
+printf '[codec]\n0x10ec0283 0x80862068 0\n\n[pincfg]\n0x19 0x02a11040\n' | sudo tee /lib/firmware/hda-jack-retask.fw
+```
+
+```bash
+echo 'options snd-hda-intel patch=hda-jack-retask.fw' | sudo tee /etc/modprobe.d/headset-mic.conf && sudo reboot
+```
+
+The value `0x02a11040` reads, from the left: a jack (`0`), external on the front panel (`2`), a microphone input
+(`a`), a 3.5 mm connector (`1`), black (`1`), with presence detection (`0`), in association 4, position 0 (`40`). A
+pin override declares the contact only. A combination jack also needs the codec switched between the two headset
+wirings (CTIA and OMTP), which the override does not do, so its microphone may work with one kind of headset only; try
+the driver option first. The file's form is the kernel's "Early Patching" (https://docs.kernel.org/sound/hd-audio/notes.html),
+and the graphical tool `hdajackretask` (package `alsa-tools-gui` on Ubuntu and Debian) changes pins on the running
+codec, to try a value before writing it into the file. To undo, delete both files and restart.
 
 ## Building and checking on Linux
 
