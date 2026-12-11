@@ -61,16 +61,8 @@ static std::string sweep_shared_warning(uint32_t outputs, const char* own_name) 
             if (!own_name || n != own_name) names.push_back(n);
         if (!names.empty()) filtered.push_back({e.first, std::move(names)});
     }
-    if (filtered.empty()) return "";
-    std::sort(filtered.begin(), filtered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    std::string where;
-    for (size_t i = 0; i < filtered.size(); ++i) {
-        if (i) where += "; ";
-        where += "output " + std::to_string(filtered[i].first) + ": ";
-        for (size_t j = 0; j < filtered[i].second.size(); ++j)
-            where += (j ? ", " : "") + filtered[i].second[j];
-    }
-    return "Other sources play on the stimulus outputs (" + where + "). The measurement contains them.";
+    // worded as the FRA's (ui_audit.md, SWP-21): "Output 1 also plays the tone generator: the response contains it."
+    return gen_shared_sentence(std::move(filtered), "the response contains");
 }
 
 static void sweep_save_tone0(SweepSavedTone* out) {

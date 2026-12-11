@@ -491,7 +491,7 @@ P.set("sw-fppd", "1");
 P.set("sw-order", "levels_inner");
 P.click("sw-start");
 P.deliver({type: "sweep_reply", action: "start", ok: true, message: "Sweep of 62 steps started.", run: 1, total: 62,
-           warning: "Other sources play on the stimulus outputs (output 1: source 3). The measurement contains them."});
+           warning: "Output 1 also plays Source 3: the response contains it."});
 yes("started: Run disabled, Cancel enabled, the warning shown",
     P.byId("sw-start").disabled && !P.byId("sw-cancel").disabled && !P.byId("sw-warning").hidden);
 yes("the plain 'Sweep of 62 steps started.' is not on the message line, kept empty (SWP-7)",
@@ -757,7 +757,7 @@ yes("SWP-23: disabled filtered option resets input select to raw", R.byId("sw-in
 
 // SWP-17: #sw-warning clears once the sweep leaves measuring.
 R.deliver({type: "sweep_reply", action: "start", ok: true, run: 2, total: 10, message: "Started.",
-           warning: "Other sources play on output 1."});
+           warning: "Output 1 also plays Source 3: the response contains it."});
 yes("SWP-17: warning shown while measuring", !R.byId("sw-warning").hidden && R.byId("sw-warning").text !== "");
 R.deliver({type: "sweep_status", run: 2, phase: "complete", done: 10, total: 10, message: "Sweep complete."});
 yes("SWP-17: warning cleared when sweep completes, its two lines kept",

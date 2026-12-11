@@ -111,6 +111,16 @@ double gen_snap_to_fft_bin(double freq_hz, double fs, double nfft, int64_t* bin)
 uint32_t gen_outputs_mask(int64_t channels);
 // The outputs (1-based, rising) where a tone or a source that plays shares the mask, and what plays there.
 std::vector<std::pair<int, std::vector<std::string>>> gen_fra_shared(uint32_t mask);
+// A slot of gen_fra_shared by the Generator page's name for its row (ui_audit.md, GEN-23): "tone 1" is "the tone
+// generator", "tone 2" to "tone 4" are "Tone 2" to "Tone 4", the inputs' pass-through slots are "input 1" and "input 2",
+// and "source n" is "Source n"; anything else is returned as it is.
+std::string gen_slot_label(const std::string& id);
+// The note of other signals on a measurement's outputs, worded as the FRA page's note (interfaces.md, Section 8.5):
+// "Output 1 also plays the tone generator: SAYS it." with outputs that carry the same signals in one clause
+// ("Outputs 1 and 2 also play Source 5 and Tone 2"), clauses joined by "; " and "them" for more than one signal;
+// empty when nothing is shared. SAYS is "the response contains" for the FRA and the sweeper.
+std::string gen_shared_sentence(std::vector<std::pair<int, std::vector<std::string>>> shared, const std::string& says);
+// The FRA's warning: gen_shared_sentence of gen_fra_shared(mask), saying "the response contains".
 std::string gen_fra_warning(uint32_t mask);
 
 // ---- between generator.cpp and genfilter.cpp ---------------------------------------------------------------------------

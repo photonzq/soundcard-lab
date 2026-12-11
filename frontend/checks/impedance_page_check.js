@@ -414,8 +414,7 @@ const elsewhere = panel => Object.entries(LINES).filter(([p, id]) => p !== panel
 // ---- IMP-3: the progress on a line of its own, the warning of other signals kept ------------------------------------
 console.log("the progress and a warning of other signals on the driven outputs (IMP-3)");
 {
-    const OTHER = "Other sources are active on the driven output (output 1: tone 1). The response contains them: check " +
-        "the Generator page.";
+    const OTHER = "Output 1 also plays the tone generator: the impedance measured includes it.";
     deliver(stateMsg({phase: "measuring", pending: "device", said: {device: [OTHER, "warning"]},
                       replies: {"impedance.messages.device": 11}}));
     deliver({type: "impedance_status", run: 9, phase: "aligning", done: 0, total: 21, message: "ok", role: "device"});

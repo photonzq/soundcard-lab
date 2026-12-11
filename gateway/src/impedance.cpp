@@ -954,14 +954,14 @@ static bool fra_busy() {
 }
 
 // The warning of other sources on the driven outputs in this page's words (ui_audit.md, IMP-3): the generator's
-// warning for the FRA (gen_fra_warning: "Other sources are active on the driven output (WHERE). The response contains
-// them: check the Generator page.") keeps its list of outputs and sources, WHERE, and says what it means for the
-// impedance; a text without that list is passed on as it is.
+// warning for the FRA (gen_fra_warning: "Output 1 also plays Source 2: the response contains it.", worded as the FRA
+// page's note, GEN-23 and SWP-21) keeps its outputs and signals and says what they mean for the impedance ("…: the
+// impedance measured includes it."); a text without that ending is passed on as it is.
 static std::string own_warning(const std::string& fra) {
-    const size_t a = fra.find('('), b = fra.find(").", a == std::string::npos ? 0 : a);
-    if (fra.empty() || a == std::string::npos || b == std::string::npos) return fra;
-    return "Other sources play on the outputs that drive the fixture (" + fra.substr(a + 1, b - a - 1) +
-           "), so the impedance measured includes them: see the Generator page.";
+    static const std::string kSays = ": the response contains ";
+    const size_t a = fra.rfind(kSays);
+    if (a == std::string::npos) return fra;
+    return fra.substr(0, a) + ": the impedance measured includes " + fra.substr(a + kSays.size());
 }
 
 static bool measure(yyjson_val* role_v) {

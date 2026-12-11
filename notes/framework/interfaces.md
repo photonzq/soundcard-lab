@@ -1029,8 +1029,13 @@ number; tone 1 (the engine's tone 0) is the main page's tone.
   "tone 1" to "tone 4" and "source 1" to "source 8"). The mask is one setting for every page: the message
   `{type: "fra_outputs", mask}` sets it (the generator page's crossings of the excitation's row, the FRA page's boxes),
   and an FRA start with `outputs` sets it too.
-- The start's reply `fra_reply` carries `warning` when other signals play on the driven outputs: "Other sources are
-  active on the driven output (output N: names). The response contains them: check the Generator page."
+- The start's reply `fra_reply` carries `warning` when other signals play on the driven outputs, worded as the FRA
+  page's note while the measurement plays: "Output 1 also plays the tone generator: the response contains it." Outputs
+  that carry the same signals share one clause ("Outputs 1 and 2 also play Source 5 and Tone 2"), clauses are joined by
+  "; " ("…; output 2 also plays Tone 3"), the signals go by the generator page's names for its rows ("tone 1" the tone
+  generator, "tone 2" to "tone 4" Tone 2 to Tone 4, the inputs' pass-through slots input 1 and input 2, "source n"
+  Source n), and "them" stands for more than one signal. The sweeper and the impedance page word their warnings the same
+  way (Sections 26 and 13.1); `fra_out.shared` keeps the slots' own names, which the pages translate.
 - `tones` in the state: tones 2 to 4 (`on`, `freq_hz`, `dbfs`, `channels`, `applied_dbfs`, `message`); the `tone`
   message with `index` 1 to 3 sets them (no lock to an FFT bin; that stays tone 1's). Every reset of the tone (Stop
   output, a reopened output, the gateway stopping) also resets them.
@@ -1768,11 +1773,11 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   ("Measuring the thru: 3 of 21 steps.") has a line of its own under the progress bar; the settings the device's sweep
   was measured with that differ from the present ones are on a reserved line in the Sweep panel; the skipped-steps line
   keeps its room; a file the page cannot read as a set is named on the sets' line until the next action on that panel. A
-  sweep's warning of other sources reads "Other sources play on the outputs that drive the fixture (WHERE), so the
-  impedance measured includes them: see the Generator page." A refusal begins with what was not done ("The correction
-  could not be computed: ", "Not measured: ", "The set was not saved/loaded/deleted/imported: ") and names a file
-  without its folder. The spot panel's values after Stop stay in the disabled colour under "stopped; the last reading
-  came at …", and read "-" under "no data since …" while the gateway is lost or no reading has come for 3 s. Checks:
+  sweep's warning of other sources is the FRA's (Section 8.5) with its own ending: "Output 1 also plays Source 2: the
+  impedance measured includes it." A refusal begins with what was not done ("The correction could not be computed: ",
+  "Not measured: ", "The set was not saved/loaded/deleted/imported: ") and names a file without its folder. The spot
+  panel's values after Stop stay in the disabled colour under "stopped; the last reading came at …", and read "-" under
+  "no data since …" while the gateway is lost or no reading has come for 3 s. Checks:
   `gateway/checks/impedance_check.cpp` (Sections 2 to 4), `gateway/checks/replies_check.cpp`,
   `frontend/checks/impedance_page_check.js`.
 - **The correction.** A step is used when it is measured and not skipped; the stand-ins of the plan's Table 3 take the
@@ -4022,20 +4027,22 @@ step; the output limits are checked only before the start, with $V_\mathrm{rms} 
 stimulus's rms in FS for the largest $K_\mathrm{out}$ of the outputs played on, and $P = V_\mathrm{rms}^2/R$.
 
 The messages carry more than the list above: `sweep_reply` has `warning` when other signals play on the stimulus's
-outputs; each `sweep_status` of a step measured has `point`, its record, so that a page draws the sweep as it runs; a
-page that starts to show the view during a sweep gets a `sweep_result` with `phase` `measuring` and the points so far;
-`sweep_result` has `total`, and its settings the levels and frequencies run (`levels_dbfs`, `freqs_hz`), the order
-run and `band_hz`. A point also has `index`, `tones_hz` (the pair as played), `noise_dbfs`, `frames` (the frames the
-demodulator used) and `break` (the harmonics result's flag of a gap, a new session or a filter change in the block). A
-readings record has `outer`, `kind` (`level` or `frequency`), `freq_hz` or `level_dbfs` of the inner sweep, `steps`,
-`small_signal_gain_db`, `compression_dbfs` and `compression_input_dbfs`, `thdn_target_pct` and `thdn_target_dbfs`,
-`least_thdn_db`, `least_thdn_pct`, `least_thdn_dbfs` and `least_thdn_hz`, `dynamic_range_db`,
-`largest_unclipped_dbfs`, `clipped_dbfs` and `stopped_by`. The compression point is sought going up from the lowest
-step whose SNR exceeds 40 dB; the level at the THD+N target going up from the least THD+N; the dynamic range is
-$-L - \mathrm{THD{+}N}(L)$ at the step nearest $-60$ dBFS within 1 dB of it, which is 60 dB less THD+N at $-60$ dBFS,
-as Eq. (104) has it. In an inner sweep of frequency only the gain and the least THD+N with its frequency are read.
-The CSV is written by the page (Section 26.4). `frontend/checks/sweeper_check.py` runs the gateway's sweeps through
-`sweep_standin.py`, a stand-in for the engine whose code 97 fits the block as `engine/src/harmonics.h` does.
+outputs, worded as the FRA's (Section 8.5, "Output 1 also plays the tone generator: the response contains it.") and
+leaving out the slot that plays the sweep's own stimulus (tone 1 for a tone, source 8 otherwise); each `sweep_status` of
+a step measured has `point`, its record, so that a page draws the sweep as it runs; a page that starts to show the view
+during a sweep gets a `sweep_result` with `phase` `measuring` and the points so far; `sweep_result` has `total`, and its
+settings the levels and frequencies run (`levels_dbfs`, `freqs_hz`), the order run and `band_hz`. A point also has
+`index`, `tones_hz` (the pair as played), `noise_dbfs`, `frames` (the frames the demodulator used) and `break` (the
+harmonics result's flag of a gap, a new session or a filter change in the block). A readings record has `outer`, `kind`
+(`level` or `frequency`), `freq_hz` or `level_dbfs` of the inner sweep, `steps`, `small_signal_gain_db`,
+`compression_dbfs` and `compression_input_dbfs`, `thdn_target_pct` and `thdn_target_dbfs`, `least_thdn_db`,
+`least_thdn_pct`, `least_thdn_dbfs` and `least_thdn_hz`, `dynamic_range_db`, `largest_unclipped_dbfs`, `clipped_dbfs`
+and `stopped_by`. The compression point is sought going up from the lowest step whose SNR exceeds 40 dB; the level at
+the THD+N target going up from the least THD+N; the dynamic range is $-L - \mathrm{THD{+}N}(L)$ at the step nearest
+$-60$ dBFS within 1 dB of it, which is 60 dB less THD+N at $-60$ dBFS, as Eq. (104) has it. In an inner sweep of
+frequency only the gain and the least THD+N with its frequency are read. The CSV is written by the page (Section 26.4).
+`frontend/checks/sweeper_check.py` runs the gateway's sweeps through `sweep_standin.py`, a stand-in for the engine whose
+code 97 fits the block as `engine/src/harmonics.h` does.
 
 ### 26.4 The page
 

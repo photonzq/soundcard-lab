@@ -449,18 +449,64 @@ std::vector<std::pair<int, std::vector<std::string>>> gen_fra_shared(uint32_t ma
     return shared;
 }
 
-std::string gen_fra_warning(uint32_t mask) {
-    auto shared = gen_fra_shared(mask);
+std::string gen_slot_label(const std::string& id) {
+    const auto number = [&id](size_t from) {
+        int n = 0;
+        for (size_t i = from; i < id.size(); ++i) {
+            if (id[i] < '0' || id[i] > '9') return -1;
+            n = n * 10 + (id[i] - '0');
+        }
+        return id.size() > from ? n : -1;
+    };
+    if (id.rfind("tone ", 0) == 0) {
+        const int n = number(5);
+        if (n == 1) return "the tone generator";
+        if (n > 1) return "Tone " + std::to_string(n);
+    } else if (id.rfind("source ", 0) == 0) {
+        const int n = number(7);
+        const int c = n - 1 - kGenInputSlot0;  // an input's pass-through row is named by its input
+        if (n > 0) return c >= 0 && c < kGenInputRows ? "input " + std::to_string(c + 1) : "Source " + std::to_string(n);
+    }
+    return id;
+}
+
+std::string gen_shared_sentence(std::vector<std::pair<int, std::vector<std::string>>> shared, const std::string& says) {
     if (shared.empty()) return "";
     std::sort(shared.begin(), shared.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    std::string where;
-    for (size_t i = 0; i < shared.size(); ++i) {
-        if (i) where += "; ";
-        where += "output " + std::to_string(shared[i].first) + ": ";
-        for (size_t j = 0; j < shared[i].second.size(); ++j) where += (j ? ", " : "") + shared[i].second[j];
+    // outputs that carry the same signals share one clause, in the order of their first output
+    std::vector<std::pair<std::vector<int>, std::vector<std::string>>> groups;
+    std::vector<std::string> distinct;
+    for (const auto& e : shared) {
+        for (const std::string& n : e.second)
+            if (std::find(distinct.begin(), distinct.end(), n) == distinct.end()) distinct.push_back(n);
+        bool found = false;
+        for (auto& g : groups)
+            if (g.second == e.second) {
+                g.first.push_back(e.first);
+                found = true;
+                break;
+            }
+        if (!found) groups.push_back({{e.first}, e.second});
     }
-    return "Other sources are active on the driven output (" + where +
-           "). The response contains them: check the Generator page.";
+    const auto list = [](const std::vector<std::string>& xs) {
+        std::string s;
+        for (size_t i = 0; i < xs.size(); ++i) s += (i == 0 ? "" : i + 1 == xs.size() ? " and " : ", ") + xs[i];
+        return s;
+    };
+    std::string text;
+    for (size_t i = 0; i < groups.size(); ++i) {
+        std::vector<std::string> outs, names;
+        for (int o : groups[i].first) outs.push_back(std::to_string(o));
+        for (const std::string& n : groups[i].second) names.push_back(gen_slot_label(n));
+        const bool several = outs.size() > 1;
+        text += std::string(i ? "; o" : "O") + "utput" + (several ? "s " : " ") + list(outs) +
+                (several ? " also play " : " also plays ") + list(names);
+    }
+    return text + ": " + says + (distinct.size() > 1 ? " them." : " it.");
+}
+
+std::string gen_fra_warning(uint32_t mask) {
+    return gen_shared_sentence(gen_fra_shared(mask), "the response contains");
 }
 
 // ---- the tone's frequency ------------------------------------------------------------------------------------------------

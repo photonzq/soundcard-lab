@@ -1002,13 +1002,9 @@ static void run_in_progress() {
 // interfaces.md, Sections 8.3 and 13.1; ui_audit.md, IMP-2 and IMP-3. Requests from pages 3 and 5 (the core tags what
 // it stores while it handles a page's request with that page's number); a sweep's end read while another page's
 // request is handled (page 7) still answers the page that started the sweep.
-static const char* const kWarning =
-    "Other sources are active on the driven output (output 1: source 2). The response contains them: check the "
-    "Generator page.";
-// IMP-3: the warning in the impedance page's own words, with the generator's list of outputs and sources
-static const char* const kOwnWarning =
-    "Other sources play on the outputs that drive the fixture (output 1: source 2), so the impedance measured includes "
-    "them: see the Generator page.";
+static const char* const kWarning = "Output 1 also plays Source 2: the response contains it.";
+// IMP-3: the warning in the impedance page's own words, with the generator's outputs and signals (GEN-23, SWP-21)
+static const char* const kOwnWarning = "Output 1 also plays Source 2: the impedance measured includes it.";
 static bool g_warn_now = false;
 static std::string warning_stand_in(uint32_t) { return g_warn_now ? kWarning : ""; }
 

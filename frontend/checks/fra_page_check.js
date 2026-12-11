@@ -238,7 +238,7 @@ deliver(stateMsg({playing: false, shared: {}}));
 // ---- FRA-4: stepped progress keyed on phase, no duplicate warning in fra_reply ---------------------------------------
 console.log("stepped progress and fra_reply (FRA-4)");
 deliver({type: "fra_reply", action: "start", ok: true, run: 1, total: 20, message: "Aligning output and input.",
-         warning: "Other sources are active on the driven output (output 1: tone 1)."});
+         warning: "Output 1 also plays the tone generator: the response contains it."});
 checkText("fra_reply start: message does not append duplicate shared warning", $("message").textContent,
           "Aligning output and input.");
 deliver({type: "fra_status", run: 1, phase: "measuring", done: 7, total: 20, message: "Arbitrary text."});

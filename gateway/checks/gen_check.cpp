@@ -798,6 +798,31 @@ static void message_checks(yyjson_val* steps) {
     delete in;
 }
 
+// 6. The note of other signals on a measurement's outputs (gen_shared_sentence; ui_audit.md, GEN-23 and SWP-21): the
+// Generator page's names for its rows, one clause for outputs that carry the same signals, "them" for more than one.
+static void shared_sentence_checks() {
+    std::printf("6. The note of other signals on a measurement's outputs\n");
+    check_text("tone 1 by its row's name", gen_slot_label("tone 1"), "the tone generator");
+    check_text("tone 3 by its row's name", gen_slot_label("tone 3"), "Tone 3");
+    check_text("source 2 by its row's name", gen_slot_label("source 2"), "Source 2");
+    check_text("source 7, input 1's pass-through slot", gen_slot_label("source 7"), "input 1");
+    check_text("source 8, input 2's pass-through slot", gen_slot_label("source 8"), "input 2");
+    check_text("a name of another form, as it is", gen_slot_label("source x"), "source x");
+    check_text("nothing shared: no note", gen_shared_sentence({}, "the response contains"), "");
+    check_text("one signal on one output", gen_shared_sentence({{1, {"tone 1"}}}, "the response contains"),
+               "Output 1 also plays the tone generator: the response contains it.");
+    check_text("one signal on two outputs, listed out of order",
+               gen_shared_sentence({{2, {"source 5"}}, {1, {"source 5"}}}, "the response contains"),
+               "Outputs 1 and 2 also play Source 5: the response contains it.");
+    check_text("three outputs, two clauses",
+               gen_shared_sentence({{1, {"tone 2", "source 7"}}, {2, {"tone 2"}}, {3, {"tone 2", "source 7"}}},
+                                   "the response contains"),
+               "Outputs 1 and 3 also play Tone 2 and input 1; output 2 also plays Tone 2: the response contains them.");
+    check_text("the Impedance page's words",
+               gen_shared_sentence({{1, {"source 2"}}}, "the impedance measured includes"),
+               "Output 1 also plays Source 2: the impedance measured includes it.");
+}
+
 // 5. Reset counters and the input frames the gateway's own reader missed (the main page's readout, missed_frames): a
 // reset of the input's counters that the engine takes starts that count again at 0, so that the main page's warning
 // of them goes with Reset counters (ui_audit.md, MAIN-3); a refused reset, or one of the output alone, leaves it.
@@ -851,6 +876,7 @@ int main() {
     argument_checks(root);
     message_checks(yyjson_obj_get(yyjson_doc_get_root(mdoc), "steps"));
     missed_frames_checks();
+    shared_sentence_checks();
     yyjson_doc_free(dd);
     yyjson_doc_free(mdoc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);
