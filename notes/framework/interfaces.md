@@ -3740,9 +3740,14 @@ and events, the packets' time stamps) are times of `CLOCK_MONOTONIC` in units of
 An endpoint's identifier (Section 17.6, the device list's `id`; the `text` of codes 60 and 64) is an ALSA PCM name:
 `hw:CARD=<card>,DEV=<device>` for a PCM device of a card, `<card>` the card's id as `/proc/asound/cards` gives it (for
 example `PCH`), opened directly in exclusive mode; and `default`, PipeWire's default sink or source, in shared mode.
-The device list holds each card's PCM devices per direction, with `exclusive_formats` the formats its hardware accepts
-and `mix_rate` and `mix_channels` zero, and PipeWire's default once per direction, with PipeWire's rate and channels.
-Shared mode takes `default` only; a card's identifier with shared mode is refused.
+The device list holds first `default` once per direction, named "Default input" or "Default output" (with
+"(PipeWire)" when ALSA's configuration describes it so), `is_default` 1, and the rate and channels the engine asks
+of it (48 kHz, 2 channels, float32), and then each card's PCM devices of the direction, named "<card>, <PCM>" (for
+example "HDA Intel PCH, ALC283 Analog"), with `exclusive_formats` the formats its hardware accepts (0 while another
+program holds the card) and `mix_rate` and `mix_channels` zero. Shared mode takes `default` only; a card's identifier
+with shared mode is refused, and so is `default` with exclusive mode. With no identifier, exclusive mode opens the
+first card's PCM of the direction. A card that PipeWire holds cannot be opened exclusively: the open fails with a
+message saying so (Section 37.1 of the plan).
 
 ### 27.4 The stream status and the commands that do not apply
 
@@ -3753,6 +3758,12 @@ Shared mode takes `default` only; a card's identifier with shared mode is refuse
 - The volume fields (Section 22.1) come from ALSA's mixer: for a card, its mixer's `Master` (or `PCM`) element for
   playback and `Capture` for capture, with `volume_hardware` 1; for PipeWire's PCM, PipeWire's control plugin, with
   `volume_hardware` 0. `volume_db` is the mixer's level in dB and `volume_scalar` the control's value over its range.
+  PipeWire's control gives no dB: its value is the cube root of the linear gain (the plugin's default volume
+  method), so `volume_db` is $60 \log_{10}$ of `volume_scalar`, and −360 dB at zero. A card's element without dB
+  information leaves the volume unknown.
+- `buffer_frames` is the PCM's buffer and `period_100ns` its period: event-driven, a period of `--buffer-ms` (10 ms by
+  default) and a buffer of four periods for an input and three for an output; timer-driven, a buffer of `--buffer-ms`
+  (200 ms by default) and a period of a quarter of it, at most 10 ms.
 - Codes 61 and 62 (`SYSFX_DISABLE`, `SYSFX_RESTORE`) are refused; code 60's processing choice 1 is the same as 0.
 - The capture and render threads run with `SCHED_FIFO` at the priority `--rt-priority` (80 by default) when the user's
   limit allows it, and at normal priority otherwise; the engine prints which at start.

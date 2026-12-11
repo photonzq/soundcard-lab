@@ -6318,14 +6318,21 @@ For every packet the ingest needs the device position of its first frame, the ti
 100 ns, and flags for a discontinuity, a silent packet and a doubtful time stamp (Section 4, `ingest_packet`). WASAPI
 gives all three with the packet. ALSA gives them as follows.
 
-The position is the count of frames the stream has read since it started, kept by the layer. ALSA reports a lost
-stretch as an xrun: the read fails with `-EPIPE`, the stream is prepared and started again, and the frames lost in
-between are not counted. The layer then marks the next packet as a discontinuity, and the ingest starts a new session
-(Section 4), as it does after a WASAPI discontinuity.
+The position is the count of frames since the stream started, kept by the layer, and it counts the frames that were
+lost as well as those read. The ingest does not start a new session at a discontinuity: it takes the frames missing
+from the jump of the position and fills them with zeros (Section 4, Eq. (4)), as after a WASAPI discontinuity, whose
+device position counts the lost frames too. The layer therefore lets the stream run free: its stop threshold is
+ALSA's boundary, so an input read too late is not stopped but overwrites its oldest frames, and the frames available
+then exceed the buffer. The layer skips those frames and one period more (`snd_pcm_forward`; the hardware may be
+writing the next ones), adds them to the position, and marks the next packet as a discontinuity. A stream that stops
+after all (an xrun on a plugin that ignores the stop threshold, a suspend) is prepared and started again, and the
+frames lost meanwhile are counted from the time stamps: the gap between the expected time of the next frame and the
+first frame after the restart, times the rate.
 
 The time comes from the stream's time stamp. Set to the monotonic clock (`snd_pcm_sw_params_set_tstamp_type` with
-`SND_PCM_TSTAMP_TYPE_MONOTONIC`), `snd_pcm_htimestamp` returns the number $a$ of frames available to read and the time
-$t$ at which the hardware pointer last moved, when the newest of those frames had just been captured. The first of the
+`SND_PCM_TSTAMP_TYPE_MONOTONIC`), the PCM's status (`snd_pcm_status`, which reads the hardware pointer anew) gives the
+number $a$ of frames available to read and the time $t$ at which the pointer was read, when the newest of those frames
+had just been captured. The first of the
 $a$ frames was captured $a$ frame periods earlier:
 
 $$
@@ -6342,12 +6349,31 @@ $$
 p_\mathrm{play} = w - d, \tag{119}
 $$
 
-where $w$ is the count of frames written since the stream started and $d$ the delay. A render loop that keeps $q$
-frames queued writes whenever $d < q$; an xrun on output (`-EPIPE` on writing) means the device ran dry, and the frames
-it played as silence are skipped in the generator's time line (`output_skip`), as on WASAPI.
+where $w$ is the count of frames written since the stream started and $d$ the delay, both from the same status. A
+render loop that keeps $q$ frames queued writes whenever $d < q$. The output runs free as well, and ALSA silences
+each part of the buffer once it has played (the silence size is the boundary): an output that runs dry plays zeros,
+not old frames, and its delay falls below zero. The play position of Eq. (119) then runs ahead of $w$, and the loop
+records the frames played as silence in the generator's time line (`output_skip`) and moves the write position on by
+as many, as on WASAPI. A stream that stops after all is filled and started again, the frames it would have played
+meanwhile skipped by time.
+
+The buffer and period follow the engine's settings. Event-driven, the period is `--buffer-ms` (10 ms by default) and
+the buffer four periods for an input and three for an output; the render loop keeps the output's buffer full and
+wakes when a period has played. Timer-driven, the buffer is `--buffer-ms` (200 ms by default), the period a quarter of
+it and at most 10 ms, and the loops sleep the poll interval (2 ms by default); the output keeps `--queue-ms` queued.
+The shared PCM is opened in 32-bit float at 48 kHz, PipeWire's default clock rate, with two channels, unless the
+stream asks for others; PipeWire converts to its own.
 
 Both times are taken on `CLOCK_MONOTONIC`, converted to 100 ns, so the time rule's tolerances keep their meaning. The
 tolerances were tuned on WASAPI's positions (Table 73) and are checked again on ALSA's.
+
+The first runs on the Linux machine opened both streams in all four modes, exclusive and shared, event-driven and
+timer-driven, for 4 to 6 s each; both threads ran at real-time priority 80, the engine logged no gap, repeated packet
+or time mismatch, and `SIGINT` stopped it with every mapping but the directory removed. The card's PCM offers
+`S32_LE`, and ALSA reports 32 significant bits for it under both the standard subformat and `MSBITS_MAX`, refusing
+`MSBITS_24`, although its codec lists 16, 20 and 24 bits (`/proc/asound/card0/codec#0`;
+`scripts_archive/linux_port/alsa_subformat_probe.c`). The engine labels the stream int32 as ALSA reports it; the
+samples convert to the same values either way.
 
 ### 37.3 The platform layer
 
@@ -6376,7 +6402,11 @@ The other Windows parts of the engine have small counterparts (Table 73):
    17) have nothing to do: their fields stay zero and their commands are refused with a note.
 7. **The volume.** The user chose to watch the volume on Linux as on Windows (Section 29.1): ALSA's mixer gives the
    card's own volume for an exclusive stream, and PipeWire's control plugin gives the desktop's volume for a shared
-   one, read once a second into the same fields.
+   one, read once a second into the same fields. A card's mixer gives its level in dB; PipeWire's control plugin
+   gives none, and its value is the cube root of the linear gain under the plugin's default volume method
+   (`ctl_pipewire.c`, `volume_from_linear` and `volume_to_linear` with `VOLUME_METHOD_CUBIC`, PipeWire 1.0.5 [LX1]),
+   so the linear gain is $g = v^3$ and the level $L = 20 \log_{10} g = 60 \log_{10} v$ dB, where $v$ is the control's
+   value over its range: the slider at $v = 0.40$ is $60 \log_{10} 0.40 = -23.9$ dB.
 
 The engine reaches these through four headers, each with a Windows and a Linux file behind it: `platform.h` (the
 names' prefix, the process id, the clocks, sleeping, the console's stop, a stream thread's set-up, UTF-8 for the
@@ -6640,3 +6670,6 @@ build folder on a larger drive, and the build and check commands.
 - [MP3] B. Gustavsen, A. Semlyen, "Rational approximation of frequency domain responses by vector fitting", IEEE
   Transactions on Power Delivery 14(3), 1052–1061 (1999). https://doi.org/10.1109/61.772353 (the paper's text was
   not read).
+- [LX1] PipeWire, tag 1.0.5, `pipewire-alsa/alsa-plugins/ctl_pipewire.c`: `DEFAULT_VOLUME_METHOD` "cubic",
+  `volume_from_linear` (`cbrtf`, then scaled to 0 to `VOLUME_MAX` = 0x10000) and `volume_to_linear` (cubed); no dB
+  or TLV callback. https://github.com/PipeWire/pipewire/blob/1.0.5/pipewire-alsa/alsa-plugins/ctl_pipewire.c

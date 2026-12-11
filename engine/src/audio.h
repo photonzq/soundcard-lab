@@ -28,7 +28,8 @@ constexpr const char* kAudioApi = "WASAPI";
 inline int audio_list(bool capture, DeviceInfo* out, int max, char* err, size_t errlen) {
     return wasapi_list(capture, out, max, err, errlen);
 }
-inline int audio_exclusive_formats(const wchar_t* id, uint32_t max_channels, FormatSupport* out, int max) {
+// An endpoint's identifier names its direction on Windows; ALSA's PCM names do not, so the direction is passed.
+inline int audio_exclusive_formats(bool, const wchar_t* id, uint32_t max_channels, FormatSupport* out, int max) {
     return wasapi_exclusive_formats(id, max_channels, out, max);
 }
 inline int audio_open(AudioStream* s, const StreamConfig* cfg, char* err, size_t errlen) {

@@ -41,7 +41,7 @@ int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t
             r.mix_format = static_cast<uint32_t>(d.mix_format);
             FormatSupport fs[64];
             const uint32_t max_ch = d.mix_channels > 2 ? d.mix_channels : 2;
-            const int nf = audio_exclusive_formats(d.id, max_ch, fs, 64);
+            const int nf = audio_exclusive_formats(capture, d.id, max_ch, fs, 64);
             r.exclusive_formats = nf > 0 ? static_cast<uint32_t>(nf) : 0u;
             utf8_of(d.id, r.id, sizeof(r.id));
             std::snprintf(r.name, sizeof(r.name), "%s", d.name);

@@ -100,6 +100,21 @@ if(WIN32)
 
     add_executable(engine apps/engine_main.cpp)
     target_link_libraries(engine PRIVATE engine_win)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The Linux audio layer (framework plan, Section 37): ALSA for both modes, the card's own PCM for exclusive use
+    # and PipeWire's ALSA plugin (the PCM "default") for shared use. Needs ALSA's headers (libasound2-dev,
+    # alsa-lib-devel; engine/README.md).
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(ALSA REQUIRED IMPORTED_TARGET alsa)
+    add_library(engine_linux STATIC
+        src/alsa_devices.cpp
+        src/alsa_stream.cpp
+        src/sysfx_none.cpp
+        src/device_list.cpp)
+    target_link_libraries(engine_linux PUBLIC engine_platform PkgConfig::ALSA)
+
+    add_executable(engine apps/engine_main.cpp)
+    target_link_libraries(engine PRIVATE engine_linux)
 endif()
 
 # Atomics for clients that read and write the engine's shared-memory mappings.
