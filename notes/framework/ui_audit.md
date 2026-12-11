@@ -34,18 +34,18 @@ message lines; each fix merged since adds its line to the finding, and the count
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 9 | 7 | 7 |
+| Sweeps | 13 | 7 | 3 |
 | Filters | 11 | 5 | 6 |
 | Calibration | 9 | 10 | 7 |
 | Meters | 13 | 8 | 7 |
 | Files and Record | 13 | 5 | 12 |
-| Lock-in | 13 | 5 | 17 |
+| Lock-in | 22 | 5 | 8 |
 | Generator | 15 | 5 | 5 |
-| FRA | 12 | 4 | 4 |
-| Impedance | 13 | 7 | 18 |
+| FRA | 15 | 4 | 1 |
+| Impedance | 18 | 7 | 13 |
 | Main | 6 | 5 | 9 |
 | Shared parts | 13 | 3 | 5 |
-| All | 127 | 64 | 97 |
+| All | 148 | 64 | 76 |
 
 ## The header's status, on every page
 
@@ -131,6 +131,8 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
 - **SWP-9.** The colour key grows during a run (a chip per new inner sweep) and carries a warning ("12 steps not drawn:
   the axis did not rise"); it is rebuilt at every pointer move. Fix: build every chip at the start from the settings,
   give the note its own slot, rebuild the key only when it changes. Checks: `sweeps_page_check.js:447-448, 517-518`.
+  **Fixed** in 2d8dad9. Every chip built from the settings at the start, the note in a slot of its own, the key
+  rebuilt only when it changes.
 - **SWP-10.** The stop rules' summary wraps to two lines ("Stop rules: clipping, THD+N > -20 dB, gain −3 dB, 1 V rms,
   0.1 W into 32 Ω") and uses U+2212 before a number (Section 9 asks for a hyphen-minus). Fix: one line with ellipsis and
   a title; "gain -3 dB".
@@ -142,6 +144,7 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
   Hz: …"), unmeasured, so it runs past the edges; the empty page says the same thing five times ("Run a sweep to display
   its curves.", "No sweep yet" three times, "None yet."). Fix: short fixed plot texts ("No points", "No reference
   input"), the gateway's text only in `#sw-message`, ellipsis by `measureText`. Checks: `sweeps_page_check.js:483, 499`.
+  **Fixed** in 2d8dad9. Short fixed plot texts cut to fit; the gateway's text only in the message line.
 - **SWP-13 (Linux).** 18 information icons (`&#xE946;` at `sweeps.html:53, 58, 72, 94, 103, 110, 116, 131, 150, 165,
   169, 173, 177, 181, 185, 189, 193, 199`) and the output icon (`&#xE74F;`, U+E767 from `header.js:80`) have no font on
   Linux. Shared fix (see the shared audit).
@@ -165,8 +168,10 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
 - **SWP-18.** Two counts disagree: the progress bar counts steps passed (skipped by stop rules included), the result line
   only steps measured ("40 of 62 steps · complete" under a full bar). Fix: one count ("40 measured, 22 skipped by stop
   rules").
+  **Fixed** in 2d8dad9. "40 of 62 steps measured, 22 skipped by stop rules", agreeing with the progress bar.
 - **SWP-19.** The stop rules and Units lie outside the disabled `#sw-settings` fieldset and stay editable during a sweep.
   Fix: disable them while measuring.
+  **Fixed** in 2d8dad9. The stop rules and Units are held with the setup while a sweep runs.
 - **SWP-20.** Curve colours repeat after six inner sweeps. Suggestion: a second cue (a point marker) per cycle; the
   user's call.
 - **SWP-21.** Names and units: "Start level (dBFS)" does not say peak (the FRA page says "Stimulus peak (dBFS)"; Section
@@ -677,7 +682,7 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   **Partly fixed** in b1cb8cf. The line is not a form row after the time constant, and it shows no "-" while off.
 - **LCK-5.** "not applied: press Set" wraps in the four-button row (about 76 px left for about 125 px), so the first
   keystroke moves everything below by about 6 px (22 px in Noto Sans). Fix: one line with ellipsis in the row.
-  **Open.** Since e35f8c1 `.buttons` wraps, so the note probably drops to a new line and still moves what is below.
+  **Fixed** in 2d8dad9. In the rest of the row for three panels, on a reserved line under the demodulator's full row.
 - **LCK-6.** The readout and statistics tables re-flow at every snapshot: after Auto phase, Y and θ flip sign ("1.2345e-05"
   against "-1.2345e-05"), dB crosses -10, a PLL's reference crosses 1000, the State cell changes word; in an automatic
   table at full width every column boundary moves. Interfaces Section 9 claims fixed formats keep the columns still; they
@@ -687,6 +692,7 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
 - **LCK-7.** When data stop, all rows become one red row "no data since …", `#li-pll-read` repeats the sentence with no PLL
   on, and the statistics table keeps only its header (against usability review 4.8); on reconnection the plot row resizes
   twice. Fix: keep the rows with "-" and State "no data".
+  **Fixed** in 2d8dad9. The rows stay with "-" and State "no data"; the PLL line only for a PLL that was on.
 - **LCK-8.** "statistics: no lock-in" appears in red in the strip-chart heading when the span changes or Clear is pressed
   while the engine's live processing is not ready, though the gateway accepted the request; it stays after the input
   returns, pushes the heading's controls left and at 1280 px overflows onto the X-Y panel. The page's refusal test
@@ -694,15 +700,19 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   under the statistics table.
 - **LCK-9.** The strip-chart heading is full at 1280 px (about 650 of 685 px): "  12345 points" shows only as an ellipsis,
   with no title, nothing in Noto Sans. Fix: drop the count or move it into the Save CSV link's title.
+  **Fixed** in 2d8dad9. The count is in the Save CSV link's title.
 - **LCK-10.** The Feedback summary appends several kinds of message and wraps over 3-4 lines, changing at up to 10 Hz as the
   controller goes between "acting" and "at a limit", moving the PLL and Plots panels. Fix: one line with ellipsis and title,
   the decided state words (usability review 3.2) kept; the gateway/engine disagreement on its own reserved line.
   **Partly fixed** in b1cb8cf. The disagreement between the gateway and the engine has no line of its own.
 - **LCK-11.** The controller line starts with a state tag of varying width ("acting; measured …", "held: no valid fast
   output; …"), which moves the boxed numbers and rewraps the 3 lines. Fix: the state on its own line.
+  **Fixed** in 2d8dad9. The state on a line of its own above the numbers.
 - **LCK-12.** The fast demodulators' lines (about 750 px each) wrap at points that depend on the tag; "FS rms" three times.
+  **Fixed** in 2d8dad9. The state on a line of its own; "FS rms" once.
 - **LCK-13.** The PLL's "locked"/"not locked" tag moves every number after it by 4 characters, and flickers near the limit.
   Fix: a fixed-width tag or the tag at the end; "locked for -" always shown.
+  **Fixed** in 2d8dad9. The state at the end of the line.
 - **LCK-14.** The sync and units warnings share one paragraph with no reserved room; the sync message is said three times
   (here, in the table cell, in `#li-msg`) and its singular grammar breaks ("Demodulator 3 are on … Set them again").
   Fix: the per-demodulator state in its row; the volume warning on a reserved line (Section 22.6 "beside the choice").
@@ -710,6 +720,7 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   no reserved room and is said three times.
 - **LCK-15.** The statistics header cell carries an explanation over 2-4 lines ("Unit; engine statistics over 30 s, or since
   Clear or Set if that is shorter; …"). Fix: "Unit (30 s)", the rest in the bubble.
+  **Fixed** in 2d8dad9. "Unit (30 s)" with the rest in its bubble.
 - **LCK-16.** The offset box's summary ("Output-to-input offset: 1234.500 frames = 25.719 ms") goes to two lines once set;
   the loop line restates the Feedback box's in other words. Fix: one line with ellipsis; one wording.
   **Partly fixed** in b1cb8cf. The two wordings of the loop are unchanged.
@@ -733,6 +744,7 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   **Fixed** in 4e29412.
 - **LCK-23.** "output rate 100.000 Sa/s" pads to six significant digits (Section 9 gives one decimal) and moves the Save CSV
   link when it appears.
+  **Fixed** in 2d8dad9.
 - **LCK-24.** Labels change height with the selection ("Tone (1: the tone generator)" two lines, "PLL number" one), moving
   every row below by 20 px. Fix: a minimum height.
   **Fixed** in b1cb8cf.
@@ -767,6 +779,7 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
 - **LCK-33.** The engine-only note can inherit the error colour of an earlier refusal.
   **Fixed** in 4e29412.
 - **LCK-34.** The history line grows by "(shortened by the gateway's frame limit)" and is rewritten every second.
+  **Fixed** in 2d8dad9. Written only when it changes; the note on a reserved line of its own.
 - **LCK-35 (header).** A long status or the clipping badges wrap the header at 1280 px, moving the page down.
   **Fixed** in 8ee957d.
 
@@ -956,6 +969,7 @@ dialogs.
   **Fixed** in 0432049.
 - **FRA-12.** The impulse plot and the gate panel vanish and come back at every new impulse (the old samples are dropped
   before the fetch), so the column re-lays out twice. Fix: keep the old until the new arrive.
+  **Fixed** in 2d8dad9. The old impulse and gate stay until the new samples arrive.
 - **FRA-13 (header).** The header's `#status` has no reserved room.
   **Fixed** in 8ee957d.
 - **FRA-14 (Linux).** Twelve information icons and the output icon have no font.
@@ -967,10 +981,12 @@ dialogs.
   **Partly fixed** in 80e9c7c. The lists' selected texts are their titles; the wrapping labels and the impulse plot's
   cut y labels remain.
 - **FRA-16.** "Peak 12.34 ms" and "Gate 55.00 ms, resolution 1/T about 18.2 Hz" are live numbers outside boxes.
+  **Fixed** in 2d8dad9.
 - **FRA-17.** Names: "Input 1 / generator" and "Gain is relative to the generator." (Section 8.3 reserves "generator" for
   the tone generator); "measured input" against the label "Response input"; "Stimulus" here, "FRA excitation" on the
   generator page (documented); U+2212 in "Unstable at −180°" (interfaces Section 21.1 spells it so: the user's call).
 - **FRA-18.** The disconnection said three times on one page; the unit repeated after each estimator in the magnitude readout.
+  **Fixed** in 2d8dad9. Only the header says the gateway is not reachable; the unit once after the values.
 - **FRA-19.** Validation messages stay after the field is fixed; after a disconnection during which the engine restarted,
   the old engine's result stays as current (Save WAV then fetches a run that no longer exists); the setup bubble is
   rewritten at every state.
@@ -1025,6 +1041,7 @@ wider bound for Noto Sans).
 - **IMP-14.** The calibration steps' status lines vary from 1 to 6 lines per step; the age ("12 s ago" to "1.2 h ago")
   changes a line's width every 5 s and its wrap on Linux; check lines take about three lines. Fix: three fixed lines per
   step (state, parameter found, first warning with all in the title).
+  **Fixed** in 2d8dad9. Three fixed lines per step, cut with an ellipsis, all in the title.
 - **IMP-15.** The skipped-steps warning and "The device's sweep was measured with other settings: …" appear and disappear,
   and the second concerns the result but sits in the Calibration panel.
 - **IMP-16.** The spot table's columns jitter up to ten times a second; `innerHTML` loses selections.
@@ -1032,6 +1049,7 @@ wider bound for Noto Sans).
 - **IMP-17.** The spot message repeats the Spot bubble and stays after Stop ("… the tone plays on the outputs chosen."); plain
   confirmations ("Spot measurement started.", "The thru is in (run 12).", "Saved the calibration set X.").
 - **IMP-18.** The cursor readout's default text "dashed: uncorrected, Eq. (1) or (2)" names equations the page does not number.
+  **Fixed** in 2d8dad9.
 - **IMP-19.** The progress bar fills during the FRA page's runs (it takes every `impedance_status`) and stays full after a run.
   **Fixed** in 4e29412.
 - **IMP-20, acting on another page's run.** Cancel is enabled whenever any FRA run is aligning or measuring, so it cancels the
@@ -1056,6 +1074,7 @@ wider bound for Noto Sans).
 - **IMP-28.** Error texts show protocol names and Python error strings ("set_save: …", "settings: math domain error", "[Errno
   2] No such file or directory: '<full path>'", which cannot wrap); empty fields are sent as 0 and clamped silently.
 - **IMP-29.** A measured but skipped step is called "not measured" in the definitions.
+  **Fixed** in 2d8dad9.
 - **IMP-30.** Spot flags are never named without a device sweep (the names come with the sweep's result).
   **Fixed** in 4e29412.
 - **IMP-31.** After Stop or a disconnection the spot panel keeps its last values as live; the cursor readouts keep old text
@@ -1063,10 +1082,12 @@ wider bound for Noto Sans).
   **Partly fixed** in 4e29412. The spot panel keeps its last values as live after Stop or a disconnection.
 - **IMP-32.** Values at the cursor vanish on leaving the plot and cannot be copied (a click to pin the cursor is a suggestion).
 - **IMP-33.** `si()` gives "1.0000e+6 GΩ" above about 1e14; the times depend on the browser's locale ("10:15:23 AM").
+  **Fixed** in 2d8dad9. Prefixes up to T, the exponent beyond; 24-hour times and yyyy-mm-dd dates.
 - **IMP-34.** "Calibration" and "Calibration sets" here are not the Calibration page ("Fixture calibration" would separate them).
 - **IMP-35, a crash.** `hz(st.f_lo)` throws for an imported set whose frequencies are all null, which stops the page updating.
   **Fixed** in 4e29412.
 - **IMP-36.** Snapshot is greyed without a device sweep, unlike every other page.
+  **Fixed** in 2d8dad9.
 - **IMP-37 (other pages).** A refused spot start copies `lockin.message`, which can be an unrelated confirmation; the spot's
   demodulator 7 and 8 replies land on the lock-in page; every Measure here sets the FRA's output mask, so the generator page
   shows the FRA note for an impedance run.
