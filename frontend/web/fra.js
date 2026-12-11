@@ -239,6 +239,7 @@ function showShared() {
     a.target = "scm-generator";
     a.textContent = "Generator page";
     note.append(a);
+    note.title = note.textContent;
 }
 
 function showState() {
@@ -298,9 +299,10 @@ function showState() {
         devices.textContent = socket?.readyState !== WebSocket.OPEN ? "The gateway is not reachable." : missing;
         devices.className = "small status-error";
     }
+    devices.title = devices.textContent;
     // what the reference is: in the setup title's information bubble; a missing channel stays in view
     el("reference-warn").textContent = insufficient ? "Two capture channels are required." : "";
-    el("reference-warn").hidden = !insufficient;
+    el("reference-warn").title = el("reference-warn").textContent;
     el("reference-help-i").hidden = insufficient;
     el("reference-help").textContent = insufficient ? "" :
         external ? "Trigger on the " + (paired ? "recorded reference" : "response input") +
@@ -323,6 +325,7 @@ function showStatus(next) {
         message.innerHTML = "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps.";
     else message.textContent = (next.message || "") + (missing ? " " + missing + " points had insufficient signal." : "");
     message.className = "small" + (next.phase === "failed" ? " status-error" : "");
+    message.title = message.textContent;
     showState();
 }
 
@@ -362,6 +365,7 @@ function displayResult() {
             " at " + levelStr + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "") + " · ") +
             duration + gainNote(gainScale(data));
     } else el("result-info").textContent = "Run a measurement to display its response.";
+    el("result-info").title = el("result-info").textContent;
     showUnitsNote(unitsNote(gainScale(data), data));
     redraw();
     drawImpulse();
@@ -398,6 +402,7 @@ async function loadImpulse(data) {
     } catch (error) {
         if (controller === socket && impulse === data && impulseMode()) {
             message.textContent = error.message;
+            message.title = error.message;
             message.className = "small status-error";
         }
         return;
@@ -493,6 +498,7 @@ function drawImpulse() {
     p.unclip();
     p.frame("ms", gain.unit);
     el("impulse-info").textContent = "Peak " + (impulse.peak_frame * scale).toFixed(2) + " ms";
+    el("impulse-info").title = el("impulse-info").textContent;
     el("zoom").textContent = fullImpulse ? "Fit gate" : "Full record";
     el("zoom").title = fullImpulse ? "Shows the gate with 10 ms either side" : "Shows the whole impulse recording";
 }
@@ -587,6 +593,7 @@ function showMarginsInfo(margins) {
     const n = margins.gainCrossings.length, k = margins.phaseCrossings.length;
     if (n > 1 || k > 1) text += " (the least of " + n + " gain and " + k + " phase crossings)";
     info.textContent = text;
+    info.title = text;
 }
 
 // The margins drawn on the magnitude and phase plots: dashed lines at 0 dB and at the unstable phase (every 360°
@@ -762,7 +769,8 @@ function redraw() {
             // fixed-width fields (interfaces.md, Section 9): hertz with one decimal, values with two, "-" where a
             // point has no value
             item.readout.innerHTML = fnum(frequencies[cursor], 5, 1, false) + " Hz, " + val.join(", ");
-        } else item.readout.innerHTML = "";
+            item.readout.title = item.readout.textContent;
+        } else { item.readout.innerHTML = ""; item.readout.title = ""; }
         p.unclip();
         p.frame("Hz", item.unit);
     }

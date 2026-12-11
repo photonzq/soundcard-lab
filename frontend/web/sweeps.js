@@ -147,12 +147,13 @@ function startMessage() {
 function stepsLine() {
     const nl = levelCount(), nf = freqCount();
     const line = $("sw-steps");
-    if (nl === null || nf === null) { line.textContent = ""; return; }
+    if (nl === null || nf === null) { line.textContent = ""; line.title = ""; return; }
     const n = nl * nf;
     const s = n * (num("sw-settle") + num("sw-dwell") + 40) / 1000;
     const t = s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(1)} min`;
     line.textContent = `${nl} level${nl > 1 ? "s" : ""} × ${nf} frequenc${nf > 1 ? "ies" : "y"}: ${n} steps, ` +
         `about ${t}`;
+    line.title = line.textContent;
     line.className = "small value" + (n > MAX_STEPS ? " status-error" : "");
 }
 
@@ -163,6 +164,7 @@ function stopsSummary() {
     if ($("sw-stop-vrms-on").checked) parts.push(`${$("sw-stop-vrms").value} V rms`);
     if ($("sw-stop-w-on").checked) parts.push(`${$("sw-stop-w").value} W into ${$("sw-stop-load").value} Ω`);
     $("sw-stops-sum").textContent = "Stop rules: clipping" + (parts.length ? ", " + parts.join(", ") : "");
+    $("sw-stops-sum").title = $("sw-stops-sum").textContent;
 }
 
 function showFields() {
@@ -218,6 +220,7 @@ function showState() {
                 "No output stream running.";
         dev.className = "small status-error";
     }
+    dev.title = dev.textContent;
     const filt = [...$("sw-input").options].find(o => o.value === "filtered");
     if (filt) {
         filt.disabled = !(deviceState?.filter && deviceState.filter.active);
@@ -420,7 +423,8 @@ function draw() {
                 `${Q.unit(u)}${extra}` +
                 (q.clipped ? ", clipped" : "") + (q.break ? ", a break in the input" : "") +
                 (q.stopped_by ? `, stopped (${STOP_WORDS[q.stopped_by]})` : "");
-        } else item.readout.textContent = "";
+            item.readout.title = item.readout.textContent;
+        } else { item.readout.textContent = ""; item.readout.title = ""; }
         p.unclip();
         p.frame(ax.unit, Q.unit(u));
     }
@@ -446,13 +450,14 @@ function showKeys(r, u, curves, folded) {
         keys.append(note);
     }
     const info = $("sw-result-info");
-    if (!r) { info.textContent = "Run a sweep to display its curves."; return; }
+    if (!r) { info.textContent = "Run a sweep to display its curves."; info.title = info.textContent; return; }
     const s = r.settings || {};
     const stim = {tone: "tone", smpte: "SMPTE", din: "DIN", aes17: "AES17", ccif: "CCIF"}[s.stimulus] || s.stimulus;
     info.textContent = `Sweep ${r.run} · ${stim} · input ${(s.response ?? 0) + 1}` +
         (s.reference !== null && s.reference !== undefined ? `, reference ${s.reference + 1}` : "") +
         ` (${s.input || "raw"}) · ${r.points.length} of ${r.total ?? r.points.length} steps` +
         (r.phase && r.phase !== "measuring" ? ` · ${r.phase}` : "");
+    info.title = info.textContent;
 }
 
 // The readings of each inner sweep (Section 26.3), in the units chosen.
@@ -561,6 +566,7 @@ function exportCsv() {
 function say(text, kind) {
     const m = $("sw-message");
     m.textContent = text || "";
+    m.title = m.textContent;
     m.className = "small" + (kind ? " " + kind : "");
 }
 
