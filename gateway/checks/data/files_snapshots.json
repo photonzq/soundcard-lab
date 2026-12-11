@@ -4256,8 +4256,10 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "Deleted snapshot snap-20251210-155320.",
+    "message": "Saved 0 snapshots.",
     "level": "ok",
+    "folder_message": "Deleted snapshot snap-20251210-155320.",
+    "folder_level": "ok",
     "available": [
      "fra",
      "fra_gated",
@@ -4602,8 +4604,10 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "No snapshot ../take-1 in the data folder.",
-    "level": "error",
+    "message": "Saved 0 snapshots.",
+    "level": "ok",
+    "folder_message": "No snapshot ../take-1 in the data folder.",
+    "folder_level": "error",
     "available": [
      "fra",
      "fra_gated",
@@ -4947,8 +4951,10 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "No snapshot  in the data folder.",
-    "level": "error",
+    "message": "Saved 0 snapshots.",
+    "level": "ok",
+    "folder_message": "No snapshot  in the data folder.",
+    "folder_level": "error",
     "available": [
      "fra",
      "fra_gated",
@@ -5292,8 +5298,10 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "No snapshot  in the data folder.",
-    "level": "error",
+    "message": "Saved 0 snapshots.",
+    "level": "ok",
+    "folder_message": "No snapshot  in the data folder.",
+    "folder_level": "error",
     "available": [
      "fra",
      "fra_gated",

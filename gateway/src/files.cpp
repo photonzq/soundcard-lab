@@ -1,6 +1,7 @@
 // The gateway's side of the Files page (interfaces.md, Section 8.2): a port of frontend/scm_client/filesweb.py. The
 // measurement results as traces, CSV downloads of each, snapshots and their history, the snapshots of the data folder
-// (listing, downloads, zips, deletions) and the lock-in history; the recordings' part is record_web.cpp.
+// (listing, downloads, zips, deletions) and the lock-in history; the recordings' part is record_web.cpp, which also
+// keeps the data folder's reply line (files.folder_message), apart from the Snapshots panel's (files.message).
 //
 // It reads the gateway's own results (the engine's scope and spectrum, the readout's measurements, the Generator page's
 // preview, the frequency response, the lock-in's snapshot, the meters, the impedance page's sweep) through the parts'
@@ -49,7 +50,7 @@ StreamHistory make_lockin_history() {
 
 // Made at start-up, so that the lock-in's state has the history's fields also before files_init.
 StreamHistory g_lockin_history = make_lockin_history();
-GwReply g_message;  // the reply to the page's last request, tagged with its page (reply.h)
+GwReply g_message;  // the Snapshots panel's reply to a page's last request, tagged with its page (reply.h)
 std::string g_level = "ok";
 double (*g_clock)() = nullptr;
 FilesCheckTexts g_check = {nullptr, nullptr, nullptr, nullptr};
@@ -61,11 +62,12 @@ double now_seconds() {
     return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-// _say: the page's message; it replaces a recording deletion's message (one message, as the Python service keeps).
+// _say: the Snapshots panel's reply (files.message: a snapshot taken, saved or discarded) and the answer of
+// POST /api/snapshot. The data folder's deletions answer on a line of their own (record_web_folder_say; ui_audit.md,
+// FIL-10).
 void say(const std::string& text, const char* level = "ok") {
     g_message = text;
     g_level = level;
-    record_web_clear_message();
 }
 
 // ---- JSON helpers ------------------------------------------------------------------------------------------------------
@@ -845,11 +847,11 @@ void files_message(const Msg* m) {
             g_history.formats = keep.empty() ? std::vector<std::string>{"csv"} : keep;
         }
     } else if (action == "delete_recording") {
-        record_web_delete(m);  // the recordings' part (record_web.cpp) says what it did
+        record_web_delete(m);  // the recordings' part (record_web.cpp) says what it did, on the folder's line
     } else if (action == "delete_snapshot") {
         yyjson_val* name = mget(m, "name");
-        if (!delete_snapshot(folder(), name ? py_str(name) : "", &error)) say(error, "error");
-        else say("Deleted snapshot " + py_str(name) + ".");
+        if (!delete_snapshot(folder(), name ? py_str(name) : "", &error)) record_web_folder_say(error, true);
+        else record_web_folder_say("Deleted snapshot " + py_str(name) + ".", false);
     }
 }
 
@@ -1053,10 +1055,10 @@ void files_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     history_state(d, f, g_history);
     jset_reply(d, f, "message", g_message, "files.message");
     jset_str(d, f, "level", g_level);
+    record_web_state(d, f);  // the data folder's reply line, folder_message and folder_level, once there is one
     yyjson_mut_val* keys = yyjson_mut_arr(d);
     for (const auto& k : traces_available()) yyjson_mut_arr_add_strncpy(d, keys, k.data(), k.size());
     jset_val(d, f, "available", keys);
-    record_web_state(d, f);  // a recording deletion's message, when it is newer than this part's
     jset_val(d, m, "files", f);
 }
 

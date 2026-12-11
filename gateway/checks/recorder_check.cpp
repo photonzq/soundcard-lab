@@ -169,6 +169,32 @@ std::string str(yyjson_val* object, const char* key) {
     return s ? s : "";
 }
 
+// The data folder's reply line of the state's files record (record_web.h) with its tag from the state's replies
+// (interfaces.md, Section 8.3): text, level and the page it answers (0: no tag).
+struct FolderLine {
+    std::string text, level;
+    long long tag = 0;
+};
+FolderLine folder_line() {
+    gw_lock();
+    auto* d = yyjson_mut_doc_new(nullptr);
+    auto* root = yyjson_mut_obj(d);
+    record_state(d, root);  // the record's replies too, so that their tags are kept
+    auto* files = yyjson_mut_obj_add_obj(d, root, "files");
+    record_web_state(d, files);
+    gw_replies_state(d, root);
+    gw_unlock();
+    FolderLine out;
+    const auto* text = yyjson_mut_get_str(yyjson_mut_obj_get(files, "folder_message"));
+    const auto* level = yyjson_mut_get_str(yyjson_mut_obj_get(files, "folder_level"));
+    out.text = text ? text : "";
+    out.level = level ? level : "";
+    auto* tag = yyjson_mut_obj_get(yyjson_mut_obj_get(root, "replies"), "files.folder_message");
+    if (tag != nullptr && yyjson_mut_is_int(tag)) out.tag = yyjson_mut_get_sint(tag);
+    yyjson_mut_doc_free(d);
+    return out;
+}
+
 bool write_bytes(const std::string& path, const std::string& bytes) {
     std::ofstream out(fs_path(path), std::ios::binary);
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -512,8 +538,43 @@ int main(int argc, char** argv) {
             std::fclose(f);
         }
     }
-    message("{\"action\":\"delete_recording\",\"name\":\"automatic\"}", "files");
+    // A deletion answers on the data folder's line (files.folder_message), tagged with the page that asked, also from
+    // the task that deletes; the recorder's start and stop reply is left alone (ui_audit.md, FIL-10). The start's own
+    // task says its last reply as it leaves `starting`, which may come after the Stop above: wait for it first.
+    check("no recorder is starting", pump_until([] {
+        return yyjson_arr_size(yyjson_obj_get(yyjson_doc_get_root(state().get()), "starting")) == 0;
+    }));
+    const auto record_said = str(yyjson_doc_get_root(state().get()), "message");
+    {
+        const GwOrigin from(5);  // the core's origin while it handles page 5's request (reply.h)
+        message("{\"action\":\"delete_recording\",\"name\":\"automatic\"}", "files");
+    }
     check("Files deletes the completed set", pump_until([&] { return !path_exists(auto_wav); }));
+    const auto deleted = [](const char* start) {
+        return [start] { return folder_line().text.starts_with(start); };
+    };
+    check("the deletion answers on the folder's line", pump_until(deleted("Deleted recording automatic (")));
+    {
+        const auto line = folder_line();
+        std::printf("     folder_message: %s (%s, page %lld)\n", line.text.c_str(), line.level.c_str(), line.tag);
+        check("  at the level ok, tagged with the page that asked (5)", line.level == "ok" && line.tag == 5);
+    }
+    {
+        const GwOrigin from(6);
+        message("{\"action\":\"delete_recording\",\"name\":\"automatic\"}", "files");
+    }
+    check("a second deletion of the same recording answers on the folder's line",
+          pump_until(deleted("No recording automatic in the data folder.")));
+    {
+        const auto line = folder_line();
+        std::printf("     folder_message: %s (%s, page %lld)\n", line.text.c_str(), line.level.c_str(), line.tag);
+        check("  at the level error, tagged with the page that asked (6)", line.level == "error" && line.tag == 6);
+    }
+    {
+        const auto now = str(yyjson_doc_get_root(state().get()), "message");
+        std::printf("     record.message before: %s\n     record.message after: %s\n", record_said.c_str(), now.c_str());
+        check("the recorder's start and stop reply is unchanged by the deletions", now == record_said);
+    }
     server_stop();
     stream_close(G->stream);
     G->stream = nullptr;

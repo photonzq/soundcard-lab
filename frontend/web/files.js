@@ -6,6 +6,11 @@
 // the folder's contents come from GET /api/files, read every three seconds and after each change. Downloads are plain
 // links to the gateway (/api/trace, /api/download, /api/zip, /api/wav), so the browser saves them in its download
 // folder as it saves any file.
+//
+// Each panel answers on its own line (interfaces.md, Section 8.3; ui_audit.md, FIL-10): the Snapshots panel on
+// #snap-msg with the gateway's `files.message`, the data folder on #files-msg, beside its tables, with the gateway's
+// `files.folder_message`. A click while the gateway is unreachable says so on the line of the panel clicked
+// (FIL-24).
 "use strict";
 
 const $ = id => document.getElementById(id);
@@ -15,10 +20,42 @@ const TRACE_NAMES = {scope: "Scope (the input's samples)", spectrum: "Spectrum",
                      fra: "Frequency response (stepped sine)", fra_impulse: "Impulse response (swept)",
                      fra_gated: "Frequency response (gated impulse)", lockin: "Lock-in demodulators",
                      lockin_stream: "Lock-in history (X and Y over time)", meters: "Meters (the newest interval)"};
-let ws = null, fstate = null, optsSynced = false, listing = null;
+// fmsg: the state message that brought fstate, for the replies' tags (replies.js)
+let ws = null, fstate = null, fmsg = null, optsSynced = false, listing = null;
 
-function send(m) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+// The lost connection in the words of every page (header.js): a change the page could not send, and the age of data
+// that stopped coming (interfaces.md, Section 8.3).
+const UNREACHABLE = "the gateway is not reachable";
+const NOT_SENT = UNREACHABLE + "; the last change was not sent";
+const clock = t => new Date(t).toTimeString().slice(0, 8);
+
+// The page's own note per line, "snap" (the Snapshots panel) or "folder" (the data folder): NOT_SENT after a click
+// that could not be sent, until that panel's next request goes out.
+const notes = {snap: "", folder: ""};
+const connected = () => Boolean(ws && ws.readyState === WebSocket.OPEN);
+
+// Sends a request of the panel `line`; true when it went to the gateway.
+function send(m, line) {
+    if (connected()) {
+        ws.send(JSON.stringify(m));
+        if (line && notes[line]) {
+            notes[line] = "";
+            showLine(line);
+        }
+        return true;
+    }
+    if (line) notSent(line);
+    return false;
+}
+
+function notSent(line) {
+    notes[line] = NOT_SENT;
+    showLine(line);
+}
+
+function showLine(line) {
+    if (line === "snap") showSnapLine();
+    else showFolderLine();
 }
 
 // Sizes always in MB with one decimal, so that a column of them lines up and keeps its unit (interfaces.md, Section 9).
@@ -77,7 +114,7 @@ function sendOptions() {
     const formats = [];
     if ($("snap-csv").checked) formats.push("csv");
     if ($("snap-h5").checked && !$("snap-h5").hidden) formats.push("hdf5");
-    send({type: "files", action: "options", autosave: $("snap-auto").checked, formats});
+    send({type: "files", action: "options", autosave: $("snap-auto").checked, formats}, "snap");
 }
 
 function optsSummary(f) {
@@ -86,17 +123,32 @@ function optsSummary(f) {
 }
 
 // The Snapshots panel's reply line: the gateway's reply to this page's own request or its own (replies.js;
-// interfaces.md, Section 8.3; ui_audit.md, FIL-11), a refusal only: one at the level "error" (files.cpp: "Nothing to take: no trace has
-// arrived yet.", a save's or a deletion's failure), or "That snapshot is no longer in the history.", which Discard
-// gives at the level "ok". The plain confirmations ("Took snap-… (…), saved to ….", "Saved 3 snapshots.", "Discarded.",
-// "Deleted snapshot ….", "Deleted recording … (… files).") are not shown (FIL-12).
+// interfaces.md, Section 8.3; ui_audit.md, FIL-11), a refusal only: one at the level "error" (files.cpp: "Nothing to
+// take: no trace has arrived yet.", a save's failure), or "That snapshot is no longer in the history.", which Discard
+// gives at the level "ok". The plain confirmations ("Took snap-… (…), saved to ….", "Saved 3 snapshots.",
+// "Discarded.") are not shown (FIL-12). The data folder's deletions answer on the folder's line (folderReply).
 function filesReply(m, f) {
-    const t = f.message && ScmReplies.mine(m, "files.message") ? f.message : "";
+    const t = f && f.message && ScmReplies.mine(m, "files.message") ? f.message : "";
     return t && (f.level === "error" || /no longer in the history/.test(t)) ? t : "";
+}
+
+// A message line written only where it changed, so that a selection in it survives the state messages.
+function setLine(msg, text, cls) {
+    if (msg.textContent !== text) msg.textContent = text;
+    if (msg.title !== text) msg.title = text;
+    if (msg.className !== cls) msg.className = cls;
+}
+
+// The line under the Snapshots panel's buttons: the page's own note, else the gateway's refusal. One line, cut with an
+// ellipsis (style.css), the full text as its title.
+function showSnapLine() {
+    const text = notes.snap || filesReply(fmsg, fstate);
+    setLine($("snap-msg"), text, "small" + (text ? " status-error" : ""));
 }
 
 function showFiles(f, m) {
     fstate = f;
+    fmsg = m;
     // the boxes show what the gateway saves at every state (usability review 3.4): a change made on another page, or the
     // gateway's falling back to CSV when both are unticked, shows here; a box the user is on keeps its tick
     const keep = el => document.activeElement === el;
@@ -107,10 +159,8 @@ function showFiles(f, m) {
     optsSynced = true;
     $("snap-opts-sum").textContent = optsSummary(f);
     $("snap-opts-sum").title = $("snap-opts-sum").textContent;
-    const msg = $("snap-msg");
-    msg.textContent = filesReply(m, f);
-    msg.title = msg.textContent;
-    msg.className = "small" + (msg.textContent ? " status-error" : "");
+    showSnapLine();
+    showFolderLine();
     const LINE = 'style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px"';
     rebuild($("snap-list"), f.items.map(s => {
         const act = s.saved ? `<span class="small">saved</span>` :
@@ -151,20 +201,39 @@ function h5Link(s) {
            "a long recording takes a while")}">Export as HDF5</a>`;
 }
 
-function showExports() {
+// The WAV exports this page started and the listing does not show done yet, as a text ("" for none).
+function exportsText() {
     if (listing) for (const r of listing.recordings) for (const s of r.streams) if (s.wav) exporting.delete(s.sidecar);
-    if (!exporting.size) {
-        if ($("files-msg").dataset.wav) { $("files-msg").textContent = ""; delete $("files-msg").dataset.wav; }
-        return;
-    }
+    if (!exporting.size) return "";
     const now = Date.now(), done = {};
     if (listing) for (const r of listing.recordings) for (const s of r.streams) done[s.sidecar] = s.wav_done;
-    $("files-msg").textContent = [...exporting.entries()].map(([side, e]) =>
+    return [...exporting.entries()].map(([side, e]) =>
         `Exporting ${e.name} to WAV in the data folder: ` +
         (typeof done[side] === "number" ? `${Math.floor(100 * done[side])} % written, ` : "") +
         `${Math.round((now - e.at) / 1000)} s so far; the download starts when the export is done.`).join(" ");
-    $("files-msg").title = $("files-msg").textContent;
-    $("files-msg").dataset.wav = "1";
+}
+
+// The data folder's line (#files-msg, beside the folder's tables; two lines of room, cut with an ellipsis by
+// style.css, the full text as its title). In this order: the page's own note (a Delete that could not be sent); the
+// gateway's reply to this page's own deletion (files.folder_message; replies.js), a refusal only, at the level "error"
+// (record_web.cpp: "Choose a finished recording that is available to delete.", "No recording NAME in the data
+// folder.", "NAME is still recording; stop it first.", a removal that failed; files_data.cpp: "No snapshot NAME in the
+// data folder."), until the page's next action in the folder; since when the listing has not come, while it cannot be
+// read ("no data since hh:mm:ss: the gateway is not reachable"); the WAV exports the page started. The plain "Deleted
+// recording NAME (N files)." and "Deleted snapshot NAME." are not shown (ui_audit.md, FIL-10, FIL-12).
+let listingAt = Date.now(), listingStale = null;  // when the last listing came; since when none has (null: it comes)
+let folderDismissed = null;  // a refusal shown when the user next acted in the folder (an export link), hidden since
+
+function folderReply() {
+    const f = fstate;
+    const t = f && f.folder_message && ScmReplies.mine(fmsg, "files.folder_message") ? f.folder_message : "";
+    return t && f.folder_level === "error" && t !== folderDismissed ? t : "";
+}
+
+function showFolderLine() {
+    const trouble = notes.folder || folderReply() ||
+        (listingStale !== null ? `no data since ${clock(listingStale)}: ${UNREACHABLE}` : "");
+    setLine($("files-msg"), trouble || exportsText(), "small" + (trouble ? " status-error" : ""));
 }
 
 function showListing(d) {
@@ -204,44 +273,57 @@ function showListing(d) {
         snaps.join("") : "<tr><td class=\"small\">No saved snapshots in this folder.</td></tr>");
 }
 
+// The listing; when it cannot be fetched, the folder's line says since when the tables are old (interfaces.md,
+// Section 8.3: no page shows old data as if it were live).
 async function refresh() {
     try {
         const r = await fetch("/api/files", {cache: "no-store"});
         if (r.ok) {
             showListing(await r.json());
-            if (!$("files-msg").dataset.wav) $("files-msg").textContent = "";
-            showExports();
+            listingAt = Date.now();
+            listingStale = null;
         }
     } catch (e) {
-        $("files-msg").textContent = "The gateway is not reachable.";
+        if (listingStale === null) listingStale = listingAt;
     }
+    showFolderLine();
 }
 
-// Delete asks first: the files are removed from the disk, not moved to the recycle bin.
+// Delete asks first: the files are removed from the disk, not moved to the recycle bin. While the gateway is
+// unreachable it asks nothing and says that the request was not sent.
 function onFolderClick(ev) {
     const b = ev.target;
     if (b && b.dataset && b.dataset.wav) {  // the browser follows the link; the page notes the export meanwhile
         exporting.set(b.dataset.wav, {name: b.dataset.name, at: Date.now()});
-        showExports();
+        folderDismissed = folderReply() || folderDismissed;  // the user's next action in the folder ends the refusal
+        notes.folder = "";
+        showFolderLine();
         return;
     }
     if (!b || !b.dataset || !b.dataset.act || b.disabled) return;
+    if (!connected()) {
+        notSent("folder");
+        return;
+    }
     const what = b.dataset.act === "delete_recording" ? "recording" : "snapshot";
     if (!confirm(`Delete the ${what} ${b.dataset.name} and all its files from the disk? This cannot be undone.`)) return;
-    send({type: "files", action: b.dataset.act, name: b.dataset.name});
-    setTimeout(refresh, 300);
+    folderDismissed = null;
+    if (send({type: "files", action: b.dataset.act, name: b.dataset.name}, "folder")) setTimeout(refresh, 300);
 }
 
 // Discard drops a snapshot that was never saved, so it asks first, as Delete does (usability review 5.2).
 function onSnapClick(ev) {
     const b = ev.target;
     if (!b || !b.dataset || !b.dataset.act) return;
+    if (!connected()) {
+        notSent("snap");
+        return;
+    }
     if (b.dataset.act === "discard") {
         const s = fstate ? fstate.items.find(x => x.id === parseInt(b.dataset.id, 10)) : null;
         if (!confirm(`Discard the unsaved snapshot${s ? " " + s.name : ""}? It was never written to the disk.`)) return;
     }
-    send({type: "files", action: b.dataset.act, id: parseInt(b.dataset.id, 10)});
-    setTimeout(refresh, 300);
+    if (send({type: "files", action: b.dataset.act, id: parseInt(b.dataset.id, 10)}, "snap")) setTimeout(refresh, 300);
 }
 
 function connect() {
@@ -264,8 +346,12 @@ function connect() {
     };
 }
 
-$("snap-take").addEventListener("click", () => { send({type: "files", action: "snapshot"}); setTimeout(refresh, 500); });
-$("snap-save-all").addEventListener("click", () => { send({type: "files", action: "save_all"}); setTimeout(refresh, 500); });
+$("snap-take").addEventListener("click", () => {
+    if (send({type: "files", action: "snapshot"}, "snap")) setTimeout(refresh, 500);
+});
+$("snap-save-all").addEventListener("click", () => {
+    if (send({type: "files", action: "save_all"}, "snap")) setTimeout(refresh, 500);
+});
 ["snap-auto", "snap-csv", "snap-h5"].forEach(id => $(id).addEventListener("change", sendOptions));
 $("snap-list").addEventListener("click", onSnapClick);
 $("rec-files").addEventListener("click", onFolderClick);
@@ -279,4 +365,4 @@ if (typeof sessionStorage !== "undefined") {
 connect();
 refresh();
 setInterval(refresh, 3000);
-setInterval(() => { if (exporting.size) showExports(); }, 1000);
+setInterval(() => { if (exporting.size) showFolderLine(); }, 1000);

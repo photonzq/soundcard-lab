@@ -2,8 +2,9 @@
 // feeds it the gateway's state (field `files`) and a listing of the data folder, and checks what the page shows: the
 // saving summary before the first state (ui_audit.md, FIL-29), the tables' action cells in the text font with Zip and
 // Delete in every row, Delete disabled while a recording runs (FIL-7, FIL-25, FIL-26), the recorder's warnings and
-// errors in their colours (FIL-30), and that the lists and tables are written only when their content changes (FIL-18).
-// No browser and no gateway are used.
+// errors in their colours (FIL-30), that the lists and tables are written only when their content changes (FIL-18),
+// and the lost connection (FIL-24): a click says on its panel's line that it was not sent, and the folder's line says
+// since when the tables are old while the listing cannot be read. No browser and no gateway are used.
 //
 //     node frontend/checks/files_page_check.js
 "use strict";
@@ -142,5 +143,58 @@ socket.onmessage({data: JSON.stringify({type: "state", files: Object.assign({}, 
 check("FIL-18: a result less: the links written once, the snapshot list not (writes)",
       (w("trace-links") - before.links) * 10 + (w("snap-list") - before.list), 10, 0);
 
-console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
-process.exit(failed.length ? 1 : 0);
+// ---- FIL-24: a click while the gateway is unreachable ------------------------------------------------------------------
+// It is said on the line of the panel clicked, in the words of the other pages, and nothing is sent or asked; the
+// other panel's line is left alone; the panel's next request that goes out ends the note.
+console.log("the lost connection");
+const NOT_SENT = "the gateway is not reachable; the last change was not sent";
+const said = id => $(id).textContent === NOT_SENT && $(id).title === NOT_SENT && /status-error/.test($(id).className);
+socket.readyState = 3;
+let nSent = sent.length, nAsked = confirms.length;
+run("onFolderClick")({target: {dataset: {act: "delete_recording", name: "rec-old"}}});
+check("Delete while unreachable: asks nothing, sends nothing (questions + messages)",
+      confirms.length - nAsked + sent.length - nSent, 0, 0);
+check("  the folder's line says it was not sent (1 = yes), the Snapshots line not (1 = empty)",
+      (said("files-msg") ? 10 : 0) + ($("snap-msg").textContent === "" ? 1 : 0), 11, 0);
+for (const [what, act] of [["Take a snapshot", () => $("snap-take").fire("click")],
+                           ["Save all unsaved", () => $("snap-save-all").fire("click")],
+                           ["Discard", () => run("onSnapClick")({target: {dataset: {act: "discard", id: "1"}}})],
+                           ["Save", () => run("onSnapClick")({target: {dataset: {act: "save", id: "1"}}})],
+                           ["a saving option", () => { $("snap-auto").checked = false; $("snap-auto").fire("change"); }]]) {
+    $("snap-msg").textContent = "";
+    act();
+    check(`${what} while unreachable: nothing sent or asked, said on the Snapshots line (1 = yes)`,
+          confirms.length === nAsked && sent.length === nSent && said("snap-msg") ? 1 : 0, 1, 0);
+}
+check("  the folder's line keeps its own note (1 = yes)", said("files-msg") ? 1 : 0, 1, 0);
+socket.readyState = 1;  // connected again
+$("snap-take").fire("click");
+check("connected again: Take a snapshot goes out and the Snapshots line's note goes (1 = yes)",
+      sent.length === nSent + 1 && sent[nSent].action === "snapshot" && $("snap-msg").textContent === "" ? 1 : 0, 1, 0);
+check("  the folder's note stays until the folder's next request (1 = yes)", said("files-msg") ? 1 : 0, 1, 0);
+nSent = sent.length;
+run("onFolderClick")({target: {dataset: {act: "delete_snapshot", name: "snap-1"}}});
+check("the next Delete is asked, goes out, and the folder's note goes (1 = yes)",
+      confirms.length === nAsked + 1 && sent.length === nSent + 1 && sent[nSent].action === "delete_snapshot" &&
+      $("files-msg").textContent === "" ? 1 : 0, 1, 0);
+
+// ---- the folder's tables while the listing cannot be read: since when they are old (interfaces.md, Section 8.3) ----
+async function listingChecks() {
+    sandbox.fetch = async () => { throw new TypeError("Failed to fetch"); };
+    await run("refresh()");
+    const t = $("files-msg").textContent;
+    check(`the listing cannot be read: the folder's line "${t}" (1 = since when, in the error colour)`,
+          /^no data since \d\d:\d\d:\d\d: the gateway is not reachable$/.test(t) && $("files-msg").title === t &&
+          /status-error/.test($("files-msg").className) ? 1 : 0, 1, 0);
+    await run("refresh()");
+    check("  a second failure keeps the time of the last listing (1 = same text)",
+          $("files-msg").textContent === t ? 1 : 0, 1, 0);
+    sandbox.fetch = async () => ({ok: true, json: async () => LISTING});
+    await run("refresh()");
+    check("the listing read again: the line empty (1 = yes)", $("files-msg").textContent === "" ? 1 : 0, 1, 0);
+}
+
+listingChecks().then(() => {
+    console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+    process.exit(failed.length ? 1 : 0);
+});
