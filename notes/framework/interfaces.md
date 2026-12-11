@@ -681,7 +681,11 @@ colour; plain confirmations such as "scope set" are not shown. Before sending, a
 names an empty field or one outside its min and max next to the button instead of sending nothing or a default. The
 fields that the gateway also stores (the scope's, the spectrum's, the band's, the tone's and the sources' settings on
 the main page) follow the gateway's values whenever they are not being edited, so that a value the gateway clamped or
-another window changed shows, and a click never sends an old value back.
+another window changed shows, and a click never sends an old value back. On the Calibration page the file's name, note,
+instruments and calibration frequency, each curve's rule and boost limit, and the tolerance keep the user's value from
+the first edit until it is sent and a state message carries it (or the user puts the gateway's value back); a sent value
+that the state does not carry within three state messages gives way to the gateway's; New and Load drop the edits of the
+file's fields.
 
 A page asks before it throws something away (usability review, Section 5), and names what is lost: on the Meters page Reset Leq and holds, Default panels and the trend's Clear; on the Files page Discard and Delete; on the main page a new input device or mode while the spectrum's average or the spectrogram holds something, and a new output while a tone or a source plays; closing the spectrogram while it has rows. The FRA page keeps the gate last applied for the next run, relative to the impulse's peak.
 
@@ -2699,11 +2703,11 @@ download them.
 
 | Action | Fields | What the gateway does |
 |---|---|---|
-| `tone` | `output`, `freq_hz`, `dbfs`, `on` | Plays tone 0 on that output at the peak level (code 20) or stops it (code 21), for the DMM |
+| `tone` | `output`, `freq_hz`, `dbfs`, `on` | Plays tone 0 on that output at the peak level (code 20) or stops it (code 21), for the DMM; refused while the Sweeps page's sweep plays tone 0 ("refused: the sweep on the Sweeps page is using the tone"; Section 26.3) |
 | `read` | `input`, `freq_hz`, `seconds` | Takes a block of the raw input and measures the tone's rms in FS as the level sweep does (Section 21.2), in the third of an octave round `freq_hz`, so that hum or a louder line elsewhere is not taken for the tone; answers `x_rms_fs` and `level_dbfs` |
-| `set_output` | `output`, `v_dmm`, `a_fs` | $K_\mathrm{out} = \sqrt{2}\, V_\mathrm{DMM}/a$ (plan, Eq. 77) |
-| `set_input` | `input`, `v_dmm`, `x_rms_fs` | $K_\mathrm{in} = V_\mathrm{DMM}/x_\mathrm{rms}$ |
-| `set_spl` | `input`, `l_cal_db`, `level_dbfs` | $L_\mathrm{FS} = L_\mathrm{cal} - L_\mathrm{dBFS}$ (plan, Eq. 79) |
+| `set_output` | `output`, `v_dmm`, `a_fs` (optional) | $K_\mathrm{out} = \sqrt{2}\, V_\mathrm{DMM}/a$ (plan, Eq. 77); without `a_fs`, $a$ is the peak at which tone 1 plays on that output as the engine applied it (`tone.applied_dbfs`; a tone held at the level limit plays below the level asked for), and the reply adds ", from the tone's peak of -6.02 dBFS"; refused while the tone does not play on that output ("the tone does not play on output n; play it there and read the DMM first") or its applied level is unknown ("the level the tone plays at on output n is not known; play it again") |
+| `set_input` | `input`, `v_dmm`, `x_rms_fs` (optional) | $K_\mathrm{in} = V_\mathrm{DMM}/x_\mathrm{rms}$; without `x_rms_fs`, the last `read` of that input; refused with "read input n first" (and "; the last reading is of input m") when there is none or it is of another input |
+| `set_spl` | `input`, `l_cal_db`, `level_dbfs` (optional) | $L_\mathrm{FS} = L_\mathrm{cal} - L_\mathrm{dBFS}$ (plan, Eq. 79); without `level_dbfs`, the last `read` of that input, refused as for `set_input` |
 | `set_sensitivity` | `input`, `s_v_per_pa` | $L_\mathrm{FS}$ from $S$ and the input's $K$ (Eq. 79) |
 | `curve_from_fra` | `input` | The latest single-channel FRA result, gain and phase, as the input's loopback curve |
 | `curve_csv` | `input`, `source`, `file`, `text` | Reads a curve, or a microphone file with its sensitivity |
@@ -2715,8 +2719,11 @@ download them.
 **Gateway to page**: the state message's field `calibration`: `name`, `note`, `f_cal_hz`, `files` (the names in the
 folder), `outputs` and `inputs` (per channel $K$ and, for inputs, $L_\mathrm{FS}$ and the curve's summary: points,
 range, rule, limit, the equaliser's biquads and largest error), `compensation` (`on`, `tolerance_db`, `loaded`),
-`volume_ok` (false when a Windows volume setting differs from the file's), `volume_message`, `message` (the reply to the
-last request) and `reading` (the last `read`). And the message `calibration_view` to the Calibration page: per input with
+`volume_ok` (false when a volume setting differs from the file's), `volume_message`, and each direction apart:
+`volume_input_ok`, `volume_input_message`, `volume_output_ok`, `volume_output_message` (`volume_ok` and `volume_message`
+cover both). A message begins "Windows' volume differs from the calibration's: " on Windows and "The system volume
+differs from the calibration's: " elsewhere, then "input +3.00 dB (calibrated at +0.00 dB)", "output -10.00 dB
+(calibrated at -6.00 dB)" or both joined by "; ". Then `message` (the reply to the last request) and `reading` (the last `read`). And the message `calibration_view` to the Calibration page: per input with
 a curve, `f`, the target in dB and the equaliser's realised response in dB.
 
 ### 22.5 The Calibration page
@@ -2727,8 +2734,10 @@ the CSV imports and exports); outputs (per output, a tone at the calibration fre
 $K_\mathrm{out}$); inputs (per input, a reading of the tone, the DMM's reading, $K_\mathrm{in}$); sound pressure (per
 input, the calibrator's level and its reading, or the microphone's sensitivity, giving $L_\mathrm{FS}$); curves (per
 input, from the latest FRA result, a CSV or a microphone file; the range rule; the boost limit; a plot of the target and
-the equaliser); the compensation (on or off, the tolerance); and Windows' volume settings against the file's, with the
-warning.
+the equaliser); the compensation (on or off, the tolerance); and the volume settings against the file's, with the
+warning (the panel "Volume settings"). The output's Set K sends no level: the gateway takes the level the tone plays at.
+Tone on names an empty or out-of-range level instead of sending it ("refused here: enter output n's tone level, -60 to 0
+dBFS peak"), and Set K and Set send an input's reading only when the last reading is of that input.
 
 ### 22.6 Units on the other pages
 
@@ -2742,7 +2751,7 @@ multiplied by $K_\mathrm{in} H_\mathrm{eq}(h f_r)$, the factor that the lock-in 
 them with $a = \sqrt{2}\, V/K_\mathrm{out}$; and the frequency-response page's gain in V/V (plan, Eq. 82) and the level
 sweep's axes in dBu. Exports carry both units and the calibration's name.
 
-As built: `frontend/web/units.js` holds each page's choice (full scale; volts with levels in dBV or dBu; sound pressure in dB SPL and Pa) in the browser's storage under `scm-ui:<page>:units`, offers only what the calibration in force allows, converts with `factor` (FS to V or Pa) and `offset` (dBFS to dBV, dBu or dB SPL), and shows the volume warning beside the choice; a channel without what the choice needs stays in full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the gateway has not set (one on since before the gateway started, whose input it does not know), and the snapshot carries the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`, `ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`, `r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps behind information icons (Section 9.3). Two more readers of the raw input are corrected: a gated response of the swept measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results are (`equaliser_corrected` marks it), and the level sweep reads each block through the input's equaliser, from a pre-roll of up to 0.2 s taken out of the settling time, so that its level and harmonics are those of the compensated input; clipping is still judged on the raw samples. The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of voltages.
+As built: `frontend/web/units.js` holds each page's choice (full scale; volts with levels in dBV or dBu; sound pressure in dB SPL and Pa) in the browser's storage under `scm-ui:<page>:units`, offers only what the calibration in force allows, converts with `factor` (FS to V or Pa) and `offset` (dBFS to dBV, dBu or dB SPL), and shows beside the choice the volume warning of the kinds the page attached (`CalUnits.attach(select, {kinds})`): a page that converts only inputs (main page, Meters, Lock-in) warns only of the input's volume, the Generator only of the output's, the FRA and Sweeps pages of either, with the text of both when both differ; from a gateway without the split fields, the combined warning; a channel without what the choice needs stays in full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the gateway has not set (one on since before the gateway started, whose input it does not know), and the snapshot carries the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`, `ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`, `r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps behind information icons (Section 9.3). Two more readers of the raw input are corrected: a gated response of the swept measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results are (`equaliser_corrected` marks it), and the level sweep reads each block through the input's equaliser, from a pre-roll of up to 0.2 s taken out of the settling time, so that its level and harmonics are those of the compensated input; clipping is still judged on the raw samples. The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of voltages.
 
 Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 
