@@ -642,10 +642,16 @@ The HTTP routes, all answering 404 for a name that is not there:
 | `GET /api/wav/NAME_STREAM.json` | A finished recording's stream as WAV (RF64 past 4 GB), exported beside the recording first if it has not been |
 | `POST /api/snapshot` | Takes a snapshot, as the `files` message's `snapshot` |
 
-Delete asks first in the page and removes the files from the disk; a recording that runs is not deleted. Checks:
-`frontend/checks/files_check.py` (the routes with aiohttp's test server and a gateway whose loop is not started,
-synthetic results and a stand-in recording: the CSVs against the signals, a snapshot's CSV and HDF5 files, the zips
-read back, the WAV, names that would leave the folder, Delete).
+Delete asks first in the page and removes the files from the disk; a recording that runs is not deleted. Its Delete
+stays in the row, disabled, with the title "Stop the recording first"; every row's last cell holds Zip and Delete in the
+text font, and the Size column is at least eleven characters wide, so the columns keep their widths while a recording
+grows or ends. The folder's lists are headed "Recordings" and "Saved snapshots". The recorder's warnings (missed frames,
+a stream ended by `engine stopped` or `stream reopened`) show in the caution colour, a `write error` and its message in
+the error colour. The page writes its lists and tables only when their content changed, and then only the nodes that
+changed. Checks also: `frontend/checks/files_page_check.js`. Checks: `frontend/checks/files_check.py` (the routes with
+aiohttp's test server and a gateway whose loop is not started, synthetic results and a stand-in recording: the CSVs
+against the signals, a snapshot's CSV and HDF5 files, the zips read back, the WAV, names that would leave the folder,
+Delete).
 
 WAV downloads, a recording's stream and an impulse response alike, are sent as `audio/wav`.
 
@@ -697,6 +703,11 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
    `details` element with an id, and the value of every control marked `data-persist` (restored with a `change`
    event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the smoothing and the phase wrap. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
+7. **The lists' titles.** Every list (`<select>`) whose title the page does not set itself shows its selected option's
+   text as its title, so that a text cut by a narrow list can be read: `header.js` writes it when the user picks an
+   option (a `change` event on the document, in the capture phase) and once a second for a value a script set, and marks
+   such a list with `data-auto-title`. A title the page sets (units.js, the device lists) is never overwritten; once the
+   page has set one, the list is left to it until the page empties the title again.
 
 On the scope and spectrum page:
 
@@ -818,16 +829,17 @@ cannot touch it.
 
 Checks: `frontend/checks/header_check.js` (header.js in Node with stand-ins: the marked link, the indicators, the
 clipping hold with the badges switched by their class, the Stop reply and its title cleared, a folding box kept, the
-status line's rule for ok, warning and error with the page states and the lost connection; from the markup of the ten
-pages the same two-row outline with no element hidden by the attribute, and the stylesheet's reserved slots),
-`pages_header_check.py` (in a browser: the outline on every page, and with the longest status, both badges and a Stop
-reply written at once the header's height, `main`'s top, Stop output and every slot unchanged within 0.5 px; the fonts
-drawn, Section 9), `page_logic_check.js` (the summaries and the three readouts against known frames),
-`page_render_check.py` (the header, the readouts and a reload in a browser) and `usability_interactions_check.py` (the
-interactions of usability review Sections 5 to 9 in a browser, with the input only: Hold, a kept selection, the trigger
-level's step, the confirmation before an input reopening, Close and a view setting across a reload, the level labels,
-Escape, the lock-in's Hold of its statistics and the controller in degrees, the meters' Reset). The gate's dragging has
-been tried only by reading the code, for want of a measured impulse in the checks.
+status line's rule for ok, warning and error with the page states and the lost connection; the lists' titles (the
+selected text, a page's own title kept); from the markup of the ten pages the same two-row outline with no element
+hidden by the attribute, and the stylesheet's reserved slots), `pages_header_check.py` (in a browser: the outline on
+every page, and with the longest status, both badges and a Stop reply written at once the header's height, `main`'s top,
+Stop output and every slot unchanged within 0.5 px; the fonts drawn, Section 9), `page_logic_check.js` (the summaries
+and the three readouts against known frames), `page_render_check.py` (the header, the readouts and a reload in a
+browser) and `usability_interactions_check.py` (the interactions of usability review Sections 5 to 9 in a browser, with
+the input only: Hold, a kept selection, the trigger level's step, the confirmation before an input reopening, Close and
+a view setting across a reload, the level labels, Escape, the lock-in's Hold of its statistics and the controller in
+degrees, the meters' Reset). The gate's dragging has been tried only by reading the code, for want of a measured impulse
+in the checks.
 
 ### 8.4 Statistics the engine accumulates, and how each is reset
 
@@ -2622,6 +2634,11 @@ empties the traces; Save CSV writes every value as a file from the browser, one 
 with the panels in local storage, the values are not. With nothing stored, the plot shows the rms value and
 $L_\mathrm{AF}$ of channel 1.
 
+A reading from `readout` without a value shows "-" with the reason as its number's title (connecting, the gateway not
+reachable, no measurement yet or none since a time, no spectrum or trace or channel in the main page's measurements, a
+band with too few bins or no signal, or the reading missing). The stale note counts from the page's first connection.
+The Units choice has its information icon.
+
 ## 20. The input filter
 
 A high-pass and a low-pass that the engine applies in software to the input ahead of the measurements, set on a page of
@@ -2718,10 +2735,14 @@ message `filter_view`, to the page that asked or, after an apply or off, to ever
 low-pass `lowpass_overshoot_pct` and `lowpass_rise_s` (of the low-pass alone). The FRA result message has `filtered`.
 
 **The pages**: `/filters` is `frontend/web/filters.html` and `filters.js`, with the shared header (Section 8.3), whose
-links now include it. The main page's Input panel has a button Filters… that opens it in the window named
-`scm-filters`, and a line with the filter in force; the scope, spectrum and spectrogram show "filtered" in their heads
-while a filter is set. The lock-in page states that the lock-in reads the unfiltered input. The Record panel offers
-the filtered input (`--streams filtered`, `filtered,output`, `input,filtered` of `record.py`).
+links now include it. The main page's Input panel has a button Filters… that opens it in the window named `scm-filters`,
+and a line with the filter in force; the scope, spectrum and spectrogram show "filtered" in their heads while a filter
+is set. The lock-in page states that the lock-in reads the unfiltered input. The Record panel offers the filtered input
+(`--streams filtered`, `filtered,output`, `input,filtered` of `record.py`) while an input filter is on
+(`filter.active`), and the one the settings hold while it is chosen (Section 9.1). The Filters page's line of the filter
+in force reads "Applied: …" (the `summary`) while the same filter is edited for every channel, and "Input n: …" (that
+channel's `summary`, or "no filter") while one channel is chosen; the group delay's unit reads "s, log scale"; the
+Impulse and Step plots' captions sit behind information icons.
 
 ## 21. Loop margins and group delay on the FRA page
 
@@ -2878,6 +2899,14 @@ the equaliser); the compensation (on or off, the tolerance); and the volume sett
 warning (the panel "Volume settings"). The output's Set K sends no level: the gateway takes the level the tone plays at.
 Tone on names an empty or out-of-range level instead of sending it ("refused here: enter output n's tone level, -60 to 0
 dBFS peak"), and Set K and Set send an input's reading only when the last reading is of that input.
+
+Missing values read "-". A curve's kind reads "Microphone file", "CSV file" or "FRA loopback", its range "20 Hz to 20
+kHz". A curve file is sent as `mic` when its name ends in `.cal` or it holds a sensitivity line as the gateway reads one
+("Sens Factor" or "Sensitivity" with a value in dB, on a line that is not a row of numbers), otherwise as `csv`; the
+gateway keeps the kind only as the curve's label. The volume panel names each open stream: its level in dB, "not
+readable" where the system gives none, "slider at 0" below -120 dB; "No streams." only without a stream. The plot's key
+names each input in its traces' colour on one line. The links read "Save CSV:", the import row is labelled "Import CSV",
+and the values are written through `setText`.
 
 ### 22.6 Units on the other pages
 
