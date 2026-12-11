@@ -685,11 +685,12 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    WebSocket is closed, "the gateway is not reachable; the last change was not sent" when a change could not be sent.
    While all is well it is empty: the gateway's "running" at the level `ok` is not shown. A page may put its own state
    in front: the Sweeps page "sweeping" while the state's `sweep.running`, the FRA page "measuring" while its own run
-   aligns, measures or analyzes; in the accent text colour while nothing is wrong, otherwise before the trouble and in
-   its colour ("sweeping · running, with breaks in the input"). The pages write it through `ScmHeader` (header.js):
-   `gateway(m, pageState)`, `connection(socket, m, pageState)`, `retrying()`, `notSent()`, `status(text, level,
-   pageState, detail)`; `ScmHeader.last` holds the last call for the checks. The page scripts call it as
-   `globalThis.ScmHeader?.…`, since they load before header.js.
+   aligns, measures or analyzes, the Impedance page "measuring" while its own sweep (a step or the device,
+   `impedance.pending`) runs, but not during the FRA page's runs or the spot reading; in the accent text colour while
+   nothing is wrong, otherwise before the trouble and in its colour ("sweeping · running, with breaks in the input").
+   The pages write it through `ScmHeader` (header.js): `gateway(m, pageState)`, `connection(socket, m, pageState)`,
+   `retrying()`, `notSent()`, `status(text, level, pageState, detail)`; `ScmHeader.last` holds the last call for the
+   checks. The page scripts call it as `globalThis.ScmHeader?.…`, since they load before header.js.
 5. **Its own connection.** `header.js` opens a WebSocket of its own and sends `views` with `scope`, `spectrum` and
    `spectrogram` false, so it receives the state messages and no traces, whatever the page's script does.
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
