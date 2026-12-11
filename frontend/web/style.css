@@ -281,7 +281,10 @@ aside {
 .msg-line-link > a { flex: none; }
 /* The units' volume warning (units.js): a reserved line across a .form grid, under the Units list. */
 .form > .units-line { grid-column: 1 / -1; margin: 0; }
-.msg-slot, [data-snapshot-msg] { min-height: 16px; }
+.msg-slot { min-height: 16px; }
+/* The Snapshot reply on every page (save.js; ui_audit.md, MTR-3, SHR-5): one line, also when empty, cut with an
+   ellipsis; its full text, with the traces and the folder, is its title. */
+[data-snapshot-msg] { min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msg-slot > p { margin: 0; }
 .summary-line {
     white-space: nowrap;
@@ -511,6 +514,9 @@ details > .form {
 .fra-phase-mode input { vertical-align: middle; margin: 0 4px 0 0; }
 .fra-phase-controls { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; flex: none; }
 .fra-phase-controls .fra-phase-mode { margin-left: 0; }
+/* The impulse gate's labels on one line (ui_audit.md, FRA-15): its fields hold a few digits, so they take 100 px rather
+   than the side column's 150 px, which leaves room for "Phase relative to peak" and "Taper per edge (ms)". */
+#fra-gate-form .form { grid-template-columns: 1fr 100px; }
 @media (max-width: 720px) {
     .fra-main { display: block; }
     .fra-main aside { width: auto; margin-bottom: 12px; }
@@ -714,7 +720,7 @@ dialog.floating p { contain: inline-size; }
     overflow: hidden;
     text-overflow: ellipsis;
 }
-#d-msg, #t-msg, #out-counters-msg, #gf-applied, #gf-design, #gf-problems, #gf-note, #gf-msg { min-height: 16px; }
+#d-msg, #t-msg, #out-counters-msg { min-height: 16px; }
 /* A dialog's state line: two reserved lines, the rest cut, its full text in its title (ui_audit.md, GEN-10). */
 #d-state, #t-state {
     height: 32px;
@@ -855,9 +861,13 @@ dialog.gf-dialog .form {
     margin-left: auto;
 }
 
+/* The roots' list keeps two lines of room whatever the number of blocks, and scrolls within them (ui_audit.md,
+   GEN-18); its full text is its title. The editor's other status lines take .msg-line and .msg-line-2 (genfilter.js). */
 .gf-pz-list {
     white-space: pre-line;
     margin: 2px 0 6px;
+    height: 32px;
+    overflow-y: auto;
 }
 
 /* The Generator page's rows (interfaces.md, Section 25.5): a row's Settings and remove buttons side by side; its filter
@@ -891,12 +901,16 @@ dialog.gf-dialog .form {
     -webkit-line-clamp: 2;
     overflow: hidden;
 }
-#li-p-msg, #li-f-msg, #li-c-msg, #li-d-msg, #li-filter-info {
+#li-p-msg, #li-f-msg, #li-c-msg, #li-d-msg, #li-filter-info, #li-stats-msg {
     min-height: 16px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* The selected demodulator's filter as set (LCK-4): a row of the form right after its time constant, across both
+   columns. The statistics' refusal (LCK-8): a reserved line under the statistics table, not in the chart's heading. */
+#li-filter-info { grid-column: 1 / -1; margin: 0; }
+#li-stats-msg { flex: none; }
 /* "not applied: press Set" (ui_audit.md, LCK-5): in the PLL's, the fast demodulator's and the controller's button rows
    it takes the rest of the row, never a line of its own, cut with an ellipsis; the demodulator's row is full, so its
    note has a reserved line under the buttons (#li-pending, .msg-line). The full text is the title. */
@@ -959,6 +973,21 @@ table.li-read-table td:nth-child(11) { white-space: nowrap; }
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* The scope's heading (ui_audit.md, MAIN-3): the run state in a slot of 13 em whatever it says, so that "triggered"
+   and "waiting for a trigger" do not move what follows ("single: waiting for a trigger" is 11.8 em in Segoe UI and
+   Selawik); it gives way only where the heading is out of room, cut with an ellipsis, its text in its title. The
+   persistence's count has a box of its own beside it (app.js). */
+.plot-head > #scope-info { flex: 0 1 13em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.plot-head > #scope-persist { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The spectrum's and the spectrogram's heading lines give way where the heading is out of room (MAIN-17 (c)). */
+.plot-head > #spec-info, .plot-head > #sgram-info { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The vertical range's box keeps its 9 characters; a longer text ("±0.002 V or FS") is cut there, its text in its
+   title, rather than run over the + button (MAIN-20). */
+#scope-y-val { overflow: hidden; text-overflow: ellipsis; }
+/* The averaging's and the cross-spectrum's summaries: one line of fixed width, cut with an ellipsis, their text in
+   their titles, so that their information icon stays where it is as the numbers change (MAIN-5). */
+#avg-sum, #cross-sum { display: inline-block; width: calc(100% - 40px); vertical-align: bottom; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
 #run, #li-hold { min-width: 9.5em; }
 #scope-run { min-width: 7.5em; }
 #avg-hold { min-width: 9.5em; }

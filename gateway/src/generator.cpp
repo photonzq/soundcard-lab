@@ -850,6 +850,10 @@ static void counters_message(const Msg* m) {
     }
     int64_t which = mstr_is(m, "streams", "input") ? 1 : mstr_is(m, "streams", "output") ? 2 : 3;
     CmdResult r = gw_cmd(CMD_COUNTERS_RESET, 0, {}, {which});
+    // The frames of the input that the gateway's own reader missed (the main page's readout, missed_frames) start
+    // again with the input's counters, so that the main page's warning of them goes with Reset counters
+    // (ui_audit.md, MAIN-3).
+    if (cmd_ok(&r) && (which & 1) != 0) G->reader.missed_total = 0;
     const char* name = which == 1 ? "input" : which == 2 ? "output" : "input and output";
     G->counters_message = cmd_ok(&r) ? std::string(name) + " counters reset at " + clock_text()
                                      : std::string(name) + " counters: " + r.reply;

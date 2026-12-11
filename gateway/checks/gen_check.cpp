@@ -15,6 +15,8 @@
 //      as the Python reference's stand-in does: per step the commands sent, the messages to pages, and the state's
 //      fields tone, tones, sources, passthrough, fra_out and generator, the request, counters, input and output
 //      messages and the FRA's warning.
+//   5. Reset counters and the input frames the gateway's reader missed: started again by a reset of the input that
+//      the engine takes, kept otherwise (ui_audit.md, MAIN-3).
 //
 // Known difference, not counted: a value the Python gateway holds as NaN is written by it as NaN, by the compiled
 // gateway as null (json.h); the comparison takes a null for a reference that is not finite.
@@ -796,6 +798,44 @@ static void message_checks(yyjson_val* steps) {
     delete in;
 }
 
+// 5. Reset counters and the input frames the gateway's own reader missed (the main page's readout, missed_frames): a
+// reset of the input's counters that the engine takes starts that count again at 0, so that the main page's warning
+// of them goes with Reset counters (ui_audit.md, MAIN-3); a refused reset, or one of the output alone, leaves it.
+static void missed_frames_checks() {
+    std::printf("5. Reset counters and the frames the gateway's reader missed\n");
+    gw_lock();
+    gw_set_command_hook(stand_in);
+    std::shared_ptr<EngineLink> fake(new EngineLink(), [](EngineLink* e) { delete e; });
+    G->engine = fake;
+    auto reset = [](const char* streams) {
+        const std::string t = std::string("{\"type\":\"counters\",\"action\":\"reset\",\"streams\":\"") + streams + "\"}";
+        Msg m;
+        if (msg_parse(t.c_str(), t.size(), &m)) {
+            gw_handle("counters", &m);
+            msg_free(&m);
+        }
+        settle();
+    };
+    g_refuse.clear();
+    G->reader.missed_total = 1234;
+    reset("output");
+    check_num("Reset counters of the output: the input's missed frames kept", static_cast<double>(G->reader.missed_total),
+              1234, 0);
+    g_refuse[CMD_COUNTERS_RESET] = 1;
+    reset("input");
+    check_num("a reset of the input that the engine refuses: kept", static_cast<double>(G->reader.missed_total), 1234, 0);
+    g_refuse.clear();
+    reset("input");
+    check_num("a reset of the input: started again at 0", static_cast<double>(G->reader.missed_total), 0, 0);
+    G->reader.missed_total = 99;
+    reset("both");
+    check_num("a reset of both streams: started again at 0", static_cast<double>(G->reader.missed_total), 0, 0);
+    check_text("its reply as before", norm_time(G->counters_message), "input and output counters reset at T");
+    gw_set_command_hook(nullptr);
+    G->engine.reset();
+    gw_unlock();
+}
+
 int main() {
     std::string dir = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/";
     yyjson_doc* dd = read_file(dir + "gen_design.json");
@@ -810,6 +850,7 @@ int main() {
     piece_checks(yyjson_obj_get(root, "pieces"));
     argument_checks(root);
     message_checks(yyjson_obj_get(yyjson_doc_get_root(mdoc), "steps"));
+    missed_frames_checks();
     yyjson_doc_free(dd);
     yyjson_doc_free(mdoc);
     std::printf("%d of %d checks failed\n", g_failed, g_count);

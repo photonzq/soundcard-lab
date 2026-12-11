@@ -6,7 +6,10 @@
 // header's link and status line ("sweeping" only while the sweeper runs), the Plots dialog, which is not modal, and
 // what holds still (ui_audit.md): the stop rules and Units held while a sweep runs (SWP-19), one count of steps measured
 // and skipped with the progress bar (SWP-18), the key built once from the settings with its note in a slot of its own
-// (SWP-9), and the plots' short texts cut to fit (SWP-12). The
+// (SWP-9), the plots' short texts cut to fit (SWP-12), the rates' mismatch on the warning line and the device line
+// empty while the header says the gateway is not reachable (SWP-4), the stop rules' hyphen-minus (SWP-10), the twin
+// tones' short labels (SWP-15), the cursor readout without the curve's name (SWP-16), a field error that goes once the
+// field is corrected (SWP-17) and Save CSV's title while the sweep runs (SWP-23). The
 // results fed are computed here from the device of framework_plan.md, Section 33.2, y = 0.5 x - 0.2 x^3. No browser,
 // gateway or engine is used; drawing calls are recorded, not rendered.
 //
@@ -346,6 +349,20 @@ yes(`the steps line for -60 to 0 dBFS in 2 dB at one frequency ("${P.byId("sw-st
     P.byId("sw-steps").textContent === "31 levels × 1 frequency: 31 steps, about 26 s");
 yes("one frequency: no stop, per decade or order fields", P.byId("sw-fstop").hidden && P.byId("sw-fppd").hidden &&
     P.byId("sw-order").hidden);
+// SWP-4: the rates' mismatch on the warning line, not appended to the device line
+yes("SWP-4: the rates agree: the warning line empty", P.byId("sw-warning").textContent === "");
+P.deliver(state({output: Object.assign(stream("output", 2), {rate: 44100})}));
+yes(`SWP-4: rates that differ: the device line names the devices alone, not in the caution colour ` +
+    `("${P.byId("sw-devices").textContent}")`, P.byId("sw-devices").textContent === "Line Out → Line In" &&
+    !/status-/.test(P.byId("sw-devices").className));
+yes(`SWP-4: the mismatch on the warning line ("${P.byId("sw-warning").textContent}"), its full text as its title`,
+    P.byId("sw-warning").textContent === "Rates differ: output 44100 Hz, input 48000 Hz." &&
+    P.byId("sw-warning").title === P.byId("sw-warning").textContent);
+yes("SWP-4: and Run disabled", P.byId("sw-start").disabled);
+P.deliver(state());
+yes("SWP-4: the rates agree again: the warning line empty, kept in the layout, the device line with the rate",
+    P.byId("sw-warning").textContent === "" && !P.byId("sw-warning").hidden &&
+    P.byId("sw-devices").textContent === "Line Out → Line In, 48000 Hz" && !P.byId("sw-start").disabled);
 P.set("sw-response", "1");
 P.set("sw-reference", "0");
 P.click("sw-start");
@@ -387,6 +404,11 @@ yes("the start of a grid: the frequency range, the order, the stops, filtered, H
     s.stops.load_ohm === 8 && s.input === "filtered" && s.window === "hann");
 yes(`  the stop rules' summary ("${P.byId("sw-stops-sum").textContent}")`,
     P.byId("sw-stops-sum").textContent === "Stop rules: clipping, THD+N > -50 dB, 0.5 W into 8 Ω");
+P.set("sw-stop-comp-on", true);
+yes(`SWP-10: the compression rule in the summary with the hyphen-minus, no U+2212 ("${P.byId("sw-stops-sum").textContent}")`,
+    P.byId("sw-stops-sum").textContent === "Stop rules: clipping, THD+N > -50 dB, gain -3 dB, 0.5 W into 8 Ω" &&
+    !/\u2212/.test(P.byId("sw-stops-sum").textContent));
+P.set("sw-stop-comp-on", false);
 P.deliver({type: "sweep_reply", action: "start", ok: false, message: "x", run: null, total: null, warning: ""});
 P.set("sw-stimulus", "smpte");
 P.set("sw-fmode", "one");
@@ -396,6 +418,14 @@ yes(`DIN with one frequency: its upper tone, 8000 Hz, and the label ("${P.byId("
 P.set("sw-stimulus", "ccif");
 yes(`CCIF: 19000 Hz, the lower tone ("${P.byId("sw-fstart-lab").textContent}")`,
     P.byId("sw-fstart").value === "19000" && P.byId("sw-fstart-lab").textContent === "Lower tone (Hz)");
+P.set("sw-fmode", "range");
+yes(`SWP-15: CCIF over a range: the short label ("${P.byId("sw-fstart-lab").textContent}")`,
+    P.byId("sw-fstart-lab").textContent === "Lower tone, start (Hz)");
+P.set("sw-stimulus", "din");
+yes(`SWP-15: DIN over a range: the short label ("${P.byId("sw-fstart-lab").textContent}")`,
+    P.byId("sw-fstart-lab").textContent === "Upper tone, start (Hz)");
+P.set("sw-stimulus", "ccif");
+P.set("sw-fmode", "one");
 P.click("sw-start");
 yes("its start names the stimulus ccif and the frequency", P.last("sweep").stimulus === "ccif" &&
     P.last("sweep").freqs.start_hz === 19000);
@@ -406,13 +436,34 @@ P.set("sw-lstop", "-20");
 P.click("sw-start");
 yes("a stop level below the start: said, nothing sent", P.sent.length === nSent &&
     /status-error/.test(P.byId("sw-message").className));
+P.set("sw-lstop", "0");
+yes(`SWP-17: the stop level corrected: the field error goes ("${P.byId("sw-message").textContent}")`,
+    P.byId("sw-message").textContent === "" && !/status-/.test(P.byId("sw-message").className));
 P.set("sw-lstart", "-100");
 P.set("sw-lstop", "0");
 P.set("sw-lstep", "0.01");
 P.click("sw-start");
 yes(`over 2000 steps: said ("${P.byId("sw-message").textContent}"), nothing sent`, P.sent.length === nSent &&
     /at most 2000/.test(P.byId("sw-message").textContent));
+P.set("sw-lstep", "0.04");
+yes(`SWP-17: still over 2000 steps: the error follows the fields ("${P.byId("sw-message").textContent}")`,
+    P.byId("sw-message").textContent === "2501 levels by 1 frequency make 2501 steps; at most 2000." &&
+    /status-error/.test(P.byId("sw-message").className));
 P.set("sw-lstep", "2");
+yes("SWP-17: within 2000 steps again: the error goes", P.byId("sw-message").textContent === "");
+P.set("sw-reference", "1");
+P.click("sw-start");
+yes(`SWP-17: the same response and reference input: said ("${P.byId("sw-message").textContent}"), nothing sent`,
+    P.sent.length === nSent && P.byId("sw-message").textContent === "Choose different response and reference inputs.");
+P.set("sw-reference", "0");
+yes("SWP-17: another reference input chosen: the error goes", P.byId("sw-message").textContent === "");
+P.set("sw-lstop", "-20");
+P.click("sw-start");
+P.deliver({type: "sweep_reply", action: "start", ok: false, message: "An FRA measurement is running.", run: null,
+           total: null, warning: ""});
+P.set("sw-lstop", "0");
+yes("SWP-17: a refusal of the gateway's stays when a field changes (only the page's field errors go)",
+    P.byId("sw-message").textContent === "An FRA measurement is running.");
 P.set("sw-lstart", "-60");
 P.set("sw-stimulus", "tone");
 P.set("sw-stop-thdn-on", false);
@@ -435,6 +486,10 @@ yes("the plain 'Sweep of 62 steps started.' is not on the message line, kept emp
 points.slice(0, 5).forEach((p, i) => P.deliver({type: "sweep_status", run: 1, phase: "measuring", done: i + 1,
                                                  total: 62, message: `Measured ${i + 1} steps.`, point: p}));
 check("progress: steps done", P.byId("sw-progress").value, 5, 0);
+yes(`SWP-23: Save CSV while the sweep runs says that it saves the points so far ("${P.byId("sw-export").title}")`,
+    !P.byId("sw-export").disabled &&
+    P.byId("sw-export").title === "Saves the points measured so far: the sweep is still running, and its readings come " +
+    "when it ends.");
 yes("'Measured 5 steps.' repeats the bar and is not shown (SWP-7)", P.byId("sw-message").textContent === "");
 const lvlCtx = P.byId("sw-c-level").getContext();
 lvlCtx.rec.strokes.length = 0;
@@ -454,6 +509,7 @@ for (const id of ["sw-c-level", "sw-c-gain", "sw-c-thdn"]) P.byId(id).getContext
 P.deliver(resultMsg());
 yes("done: Run enabled, Cancel disabled, Save CSV enabled",
     !P.byId("sw-start").disabled && P.byId("sw-cancel").disabled && !P.byId("sw-export").disabled);
+yes("SWP-23: the sweep's result here: Save CSV's title no longer says partial", P.byId("sw-export").title === "");
 for (const [id, name] of [["sw-c-level", "received level"], ["sw-c-gain", "gain"], ["sw-c-thdn", "THD+N"]]) {
     const st = P.byId(id).getContext().rec.strokes.filter(x => /^--ch/.test(x.color) && x.segs > 0);
     yes(`${name}: one curve per inner sweep, 30 segments each, in the first two colours`,
@@ -570,8 +626,11 @@ P.set("sw-units", "fs");
 
 console.log("the cursor");
 P.byId("sw-c-level").fire("pointermove", {offsetX: 400, offsetY: 100});
-yes(`the point under the pointer in the plot's head ("${P.byId("sw-p-level-cursor").textContent}")`,
-    /^(100 Hz|1 kHz) · -?\d+\.\d dBFS, (100 Hz|1 kHz): -?\d+\.\d\d dBFS$/.test(P.byId("sw-p-level-cursor").textContent));
+yes(`SWP-16: the point under the pointer in the plot's head, without the curve's name ` +
+    `("${P.byId("sw-p-level-cursor").textContent}")`,
+    /^-?\d+\.\d dBFS, (100 Hz|1 kHz): -?\d+\.\d\d dBFS$/.test(P.byId("sw-p-level-cursor").textContent));
+yes("SWP-16: the readout's full text is its title", P.byId("sw-p-level-cursor").title ===
+    P.byId("sw-p-level-cursor").textContent);
 P.byId("sw-c-level").fire("pointerleave");
 yes("and gone when it leaves", P.byId("sw-p-level-cursor").textContent === "");
 
@@ -718,6 +777,7 @@ yes(`before the first state: the page's first text stays ("${line.textContent}")
     line.textContent === "connecting to the gateway");
 S.socket.onopen();
 yes("connected, no state yet: still connecting", line.textContent === "connecting to the gateway");
+yes("SWP-4: no state yet: the device line empty (the header says it connects)", S.byId("sw-devices").textContent === "");
 S.deliver(state({}));
 yes("the input stream runs, no sweep: the status is empty (not 'running')",
     line.textContent === "" && line.className === "");
@@ -738,6 +798,8 @@ S.socket.readyState = 3;
 S.socket.onclose();
 yes(`the connection lost: "${line.textContent}", in the error colour`,
     line.textContent === "the gateway is not reachable; retrying" && line.className === "status-error");
+yes(`SWP-4: the connection lost: the device line does not repeat it ("${S.byId("sw-devices").textContent}")`,
+    S.byId("sw-devices").textContent === "");
 
 // ---- the page message and the sweep's ends (interfaces.md, Section 8.3; ui_audit.md, decision 4, SWP-7) -------------
 // The Sweeps page keeps no reply in the state; it takes its connection's number like every page, and its message line

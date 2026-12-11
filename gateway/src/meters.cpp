@@ -204,6 +204,17 @@ static bool harm_settled(const HarmWant& want) {
     return false;
 }
 
+// The engine's reply to code 82 as the Meters page shows it: without the command code the engine names at its end
+// ("meters are off (code 80)", engine/src/meters.cpp, meters_harmonics_problem, where code 80 is the command that
+// switches the meters off with an interval of 0), which says nothing to the page's user (ui_audit.md, MTR-4); the
+// engine's console keeps it.
+static std::string page_reply(const char* reply) {
+    std::string t = reply;
+    const size_t at = t.rfind(" (code ");
+    if (at != std::string::npos && !t.empty() && t.back() == ')') t.erase(at);
+    return t;
+}
+
 // _meters_harm_sync: code 82 when the harmonic readings should change (interfaces.md, Section 26.6): on with the tone
 // and the window while a page shows the meters and the setting is on, off as soon as no page shows them, and on again
 // after a new engine or a new input stream. Off is sent only to the engine that had them on.
@@ -217,7 +228,7 @@ static void harm_sync() {
     g_sent = want;  // a refusal is not repeated until the setting or the engine changes
     g_have_sent = true;
     g_harm.active = on && cmd_ok(&r) && r.results[0] >= 1;
-    g_harm.message = cmd_ok(&r) ? "" : std::string("harmonics refused: ") + r.reply;
+    g_harm.message = cmd_ok(&r) ? "" : std::string("harmonics refused: ") + page_reply(r.reply);
     G->state_dirty = true;
     g_busy = false;
 }

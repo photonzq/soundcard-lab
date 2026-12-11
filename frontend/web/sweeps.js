@@ -24,6 +24,12 @@ let result = null;  // the newest sweep_result of a sweep that ended
 let live = null;    // the running sweep as the page knows it: {run, settings, points, sample_rate}
 let lastStart = null;  // the settings last sent, for a sweep this page started
 let cursor = null;  // {quantity, curve, index} of the point under the pointer
+// The warning line's two kinds (ui_audit.md, SWP-4): the gateway's warning about the sweep running (its reply's
+// `warning`), and the rates' mismatch that keeps Run disabled, which takes the line while it lasts.
+let sweepWarning = "", rateWarning = "";
+// The field error on the message line, by its kind (startMessage's key), "" for none: it goes once the fields no longer
+// give it (ui_audit.md, SWP-17).
+let fieldError = "";
 
 const measuring = () => status.phase === "measuring";
 const lowestOutput = mask => 31 - Math.clz32(mask & -mask);
@@ -118,16 +124,18 @@ function stopValue(id) {
     return $(id + "-on").checked && Number.isFinite(num(id)) ? num(id) : null;
 }
 
-// The start message (Section 26.3), or a reason the page does not send it.
+// The start message (Section 26.3), or a reason the page does not send it, with its kind (key).
 function startMessage() {
     const nl = levelCount(), nf = freqCount();
-    if (nl === null) return {error: "The stop level must not lie below the start level, and the step must be above 0."};
-    if (nf === null) return {error: "The stop frequency must lie above the start frequency."};
+    if (nl === null)
+        return {key: "levels", error: "The stop level must not lie below the start level, and the step must be above 0."};
+    if (nf === null) return {key: "freqs", error: "The stop frequency must lie above the start frequency."};
     if (nl * nf > MAX_STEPS)
-        return {error: `${nl} levels by ${nf} frequenc${nf > 1 ? "ies" : "y"} make ${nl * nf} steps; ` +
+        return {key: "steps", error: `${nl} levels by ${nf} frequenc${nf > 1 ? "ies" : "y"} make ${nl * nf} steps; ` +
             `at most ${MAX_STEPS}.`};
     const ref = $("sw-reference").value;
-    if (ref !== "" && ref === $("sw-response").value) return {error: "Choose different response and reference inputs."};
+    if (ref !== "" && ref === $("sw-response").value)
+        return {key: "inputs", error: "Choose different response and reference inputs."};
     const freqs = $("sw-fmode").value === "one" ? {start_hz: num("sw-fstart")} :
         {start_hz: num("sw-fstart"), stop_hz: num("sw-fstop"), per_decade: num("sw-fppd")};
     const vrms = stopValue("sw-stop-vrms"), w = stopValue("sw-stop-w");
@@ -159,7 +167,7 @@ function stepsLine() {
 function stopsSummary() {
     const parts = [];
     if ($("sw-stop-thdn-on").checked) parts.push(`THD+N > ${$("sw-stop-thdn").value} dB`);
-    if ($("sw-stop-comp-on").checked) parts.push(`gain −${$("sw-stop-comp").value} dB`);
+    if ($("sw-stop-comp-on").checked) parts.push(`gain -${$("sw-stop-comp").value} dB`);  // the hyphen-minus (SWP-10)
     if ($("sw-stop-vrms-on").checked) parts.push(`${$("sw-stop-vrms").value} V rms`);
     if ($("sw-stop-w-on").checked) parts.push(`${$("sw-stop-w").value} W into ${$("sw-stop-load").value} Ω`);
     $("sw-stops-sum").textContent = "Stop rules: clipping" + (parts.length ? ", " + parts.join(", ") : "");
@@ -178,12 +186,26 @@ function showFields() {
         if (e.tagName === "SELECT") e.disabled = !grid;
     }
     const st = $("sw-stimulus").value;
+    // a twin tone's labels short enough for the label column (ui_audit.md, SWP-15)
     $("sw-fstart-lab").textContent = st === "tone" ? (range ? "Start (Hz)" : "Frequency (Hz)") :
         (st === "ccif" ? "Lower tone" : "Upper tone") + (range ? ", start (Hz)" : " (Hz)");
     const power = $("sw-axis").value === "power";
     for (const e of document.querySelectorAll("[data-power]")) e.hidden = !power;
     stepsLine();
     stopsSummary();
+    fieldCheck();
+}
+
+// A field error on the message line goes once the fields no longer give it, and follows them while they still do (the
+// count of steps over the limit); it is checked again at every change of a field (ui_audit.md, SWP-17).
+function fieldCheck() {
+    if (!fieldError) return;
+    const m = startMessage();
+    if (m.key !== fieldError) say("", "");
+    else if ($("sw-message").textContent !== m.error) {
+        say(m.error, "status-error");
+        fieldError = m.key;
+    }
 }
 
 function showState() {
@@ -202,25 +224,33 @@ function showState() {
     $("sw-units").disabled = active || pending;
     $("sw-start").disabled = !available || rates || active || pending;
     $("sw-cancel").disabled = !active || pending;
-    $("sw-export").disabled = !shown()?.points?.length;
+    const r = shown();
+    $("sw-export").disabled = !r?.points?.length;
+    // Save CSV of a sweep that has not ended writes the points measured so far, and says so (ui_audit.md, SWP-23)
+    const partial = r && r === live ?
+        "Saves the points measured so far: the sweep is still running, and its readings come when it ends." : "";
+    if ($("sw-export").title !== partial) $("sw-export").title = partial;
     $("sw-progress").max = status.total || 1;
     $("sw-progress").value = status.done || 0;
     // the header's status line: the gateway's warnings and errors, after "sweeping" while the gateway's sweeper runs
     // (header.js); before the first state it says it is connecting
     globalThis.ScmHeader?.connection(socket, deviceState, deviceState?.sweep?.running ? "sweeping" : "");
+    // The device line names the devices, with their rate while they share one; the rates' mismatch, which keeps Run
+    // disabled, is on the warning line (ui_audit.md, SWP-4). While the gateway is not reachable, and before its first
+    // state, the line is empty: the header's status line says so (interfaces.md, Section 8.3).
     const dev = $("sw-devices");
     if (available) {
-        const rates = ins.rate !== outs.rate;
-        dev.textContent = outs.device + " → " + ins.device + ", " +
-            (rates ? `rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz` : `${ins.rate} Hz`);
-        dev.className = "small" + (rates ? " status-warning" : "");
+        dev.textContent = outs.device + " → " + ins.device + (rates ? "" : `, ${ins.rate} Hz`);
+        dev.className = "small";
     } else {
-        dev.textContent = !socket || socket.readyState !== WebSocket.OPEN ? "The gateway is not reachable." :
-            !deviceState?.engine ? "No engine." : ins?.state !== "running" ? "No input stream running." :
+        dev.textContent = !deviceState || !socket || socket.readyState !== WebSocket.OPEN ? "" :
+            !deviceState.engine ? "No engine." : ins?.state !== "running" ? "No input stream running." :
                 "No output stream running.";
         dev.className = "small status-error";
     }
     dev.title = dev.textContent;
+    rateWarning = rates ? `Rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` : "";
+    showWarning();
     const filt = [...$("sw-input").options].find(o => o.value === "filtered");
     if (filt) {
         filt.disabled = !(deviceState?.filter && deviceState.filter.active);
@@ -420,7 +450,8 @@ function draw() {
             const q = here.p;
             const extra = item.q === "thdn" && q.thdn_pct !== null ? `, ${fixedText(q.thdn_pct, 4)} %` :
                 item.q === "thd" && q.thd_pct !== null ? `, ${fixedText(q.thd_pct, 4)} %` : "";
-            item.readout.textContent = `${curveName(r, here.outer, u)} · ${(q.level_dbfs + u.output.db).toFixed(1)} ` +
+            // the step's level and frequency, which name its curve too, so the curve's name is not repeated (SWP-16)
+            item.readout.textContent = `${(q.level_dbfs + u.output.db).toFixed(1)} ` +
                 `${u.output.unit}, ${fmtHz(q.freq_hz)}: ${Q.names[here.s]}${fixedText(here.v, 2)} ` +
                 `${Q.unit(u)}${extra}` +
                 (q.clipped ? ", clipped" : "") + (q.break ? ", a break in the input" : "") +
@@ -618,14 +649,22 @@ function exportCsv() {
 
 // ---- the gateway's messages -----------------------------------------------------------------------------------------
 // The warning line under the message (#sw-warning): two lines reserved whether or not it has text, cut there, its
-// full text as its title, so that a warning coming or going moves nothing.
-function showWarning(t) {
+// full text as its title, so that a warning coming or going moves nothing. It holds the rates' mismatch while the rates
+// differ, otherwise the gateway's warning about the sweep running (SWP-4).
+function showWarning() {
     const e = $("sw-warning");
-    e.textContent = t;
+    const t = rateWarning || sweepWarning;
+    if (e.textContent !== t) e.textContent = t;
     e.title = t;
 }
 
+function setSweepWarning(t) {
+    sweepWarning = t;
+    showWarning();
+}
+
 function say(text, kind) {
+    fieldError = "";  // the line says something else now; the Run handler marks its own field errors
     const m = $("sw-message");
     m.textContent = text || "";
     m.title = m.textContent;
@@ -652,7 +691,7 @@ function onStatus(m) {
     status = {run: m.run, phase: m.phase, done: m.done, total: m.total, message: m.message};
     if (m.phase !== "measuring") {
         pending = false;  // a sweep that ended needs no reply to a cancel any more
-        showWarning("");
+        setSweepWarning("");
     }
     if (m.point) {
         if (!live || live.run !== m.run) live = {run: m.run, settings: lastStart?.run === m.run ? lastStart.settings :
@@ -676,7 +715,7 @@ function followSweep(sw) {
         status = {run: sw.run, phase: sw.running ? "measuring" : sw.phase, done: sw.done, total: sw.total, message: ""};
         if (!sw.running) {
             pending = false;
-            showWarning("");
+            setSweepWarning("");
         }
         if (live && live.run > sw.run) live = null;
         if (result && result.run > sw.run) result.earlier = true;  // on show until a sweep of this gateway ends
@@ -688,7 +727,7 @@ function followSweep(sw) {
         status = {run: sw.run, phase: "measuring", done: sw.done, total: sw.total, message: ""};
     else if (!sw.running && status.phase === "measuring") {  // it ended, and its last status did not reach the page
         pending = false;
-        showWarning("");
+        setSweepWarning("");
         status = {run: sw.run, phase: sw.phase === "measuring" ? "idle" : sw.phase, done: sw.done, total: sw.total,
                   message: status.message};
     }
@@ -714,7 +753,7 @@ function onReply(m) {
                 phase: "measuring", message: ""};
         sweepSay(m.message, false);
     } else sweepSay(m.message, !m.ok);
-    showWarning(m.warning || "");
+    setSweepWarning(m.warning || "");
     redraw();
 }
 
@@ -751,7 +790,11 @@ $("sw-start").addEventListener("click", () => {
     if ($("sw-start").disabled || !socket || socket.readyState !== WebSocket.OPEN) return;
     if (typeof $("sw-form").reportValidity === "function" && !$("sw-form").reportValidity()) return;
     const m = startMessage();
-    if (m.error) { say(m.error, "status-error"); return; }
+    if (m.error) {
+        say(m.error, "status-error");
+        fieldError = m.key;  // until the fields no longer give it (fieldCheck; SWP-17)
+        return;
+    }
     // the settings as the result will carry them, for the curves drawn while the sweep runs
     const fs = deviceState?.input?.rate;
     const nl = levelCount(), nf = freqCount();
@@ -786,6 +829,7 @@ for (const id of ["sw-lstart", "sw-lstop", "sw-lstep", "sw-fmode", "sw-fstart", 
 }
 $("sw-axis").addEventListener("change", () => { cursor = null; showFields(); draw(); });
 $("sw-load").addEventListener("change", draw);
+for (const id of ["sw-response", "sw-reference"]) $(id).addEventListener("change", fieldCheck);  // SWP-17
 
 // The Plots dialog: not modal, beside the page; Close or Escape shuts it. Each box shows or hides its plot.
 function showPlots() {

@@ -108,6 +108,10 @@ elements.spectrogram = Object.assign(elements.spectrogram, mockCanvas(800, 300))
 
 const sent = [];
 const intervals = [];
+// the document's listeners (app.js: the user's next action, MAIN-11; inputcontrols.js: Escape), and the elements a
+// selector of the form "#id input" finds (the tone's and the sources' output boxes), set by the checks below
+const docListeners = {};
+const queryAll = {};
 const confirms = [];
 const selected = {};  // document.querySelector results, one stand-in per selector
 class FakeSocket {
@@ -124,13 +128,14 @@ const sandbox = {
     document: {
         getElementById: id => elements[id] || element(id),
         createElement: tag => (tag === "canvas" ? mockCanvas(0, 0) : element("created-" + Math.random(), {})),
-        querySelectorAll: sel => {  // [data-x]: the elements with that data attribute; anything else: none
+        querySelectorAll: sel => {  // [data-x]: the elements with that data attribute; "#id input" as set; else none
+            if (queryAll[sel]) return queryAll[sel];
             const m = /^\[data-([\w-]+)\]$/.exec(sel);
             return m ? Object.values(elements).filter(e => e.dataset && e.dataset[m[1]] !== undefined) : [];
         },
         querySelector: sel => selected[sel] || (selected[sel] = element("query " + sel)),
         documentElement: {},
-        addEventListener() {},  // inputcontrols.js: Escape shuts its dialog
+        addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
     },
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
     ResizeObserver: class { observe() {} },
@@ -144,6 +149,7 @@ const sandbox = {
 vm.createContext(sandbox);
 for (const f of ["colormaps.js", "plot.js", "replies.js", "units.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
+const docEvent = (type, ev) => (docListeners[type] || []).forEach(fn => fn(Object.assign({key: "x"}, ev || {})));
 const deliver = data => run("ws").onmessage({data});
 const fire = id => (listeners[id] || []).forEach(fn => fn());
 
@@ -363,10 +369,14 @@ deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_fram
 check("waveform table shows the frequency (1 = yes)", elements["m-wave"].innerHTML.includes("1000.02") ? 1 : 0, 1, 0);
 check("spectrum table shows the THD and H2 (1 = yes)",
       elements["m-spec"].innerHTML.includes("0.0860") && elements["m-spec"].innerHTML.includes("-61.3") ? 1 : 0, 1, 0);
-check("a row per reported harmonic: Harmonic 2 and no Harmonic 3 (1 = yes)",
-      elements["m-spec"].innerHTML.includes("Harmonic 2 (dBc)") && !elements["m-spec"].innerHTML.includes("Harmonic 3")
-      ? 1 : 0, 1, 0);
+// MAIN-6: a row per harmonic up to the Harmonics setting (9: the 2nd to the 10th), whatever the readout reports
+const harmRows = () => [...elements["m-spec"].innerHTML.matchAll(/<td>Harmonic (\d+) \(dBc\)<\/td>/g)].map(x => +x[1]);
+check(`MAIN-6: harmonic rows 2 to 10 for the setting of 9, the 2nd reported, the others "-" (rows ${harmRows().join(", ")})`,
+      harmRows().join() === "2,3,4,5,6,7,8,9,10" &&
+      /<td>Harmonic 3 \(dBc\)<\/td><td class="num">-<\/td>/.test(elements["m-spec"].innerHTML) ? 1 : 0, 1, 0);
 check("measurement source named (1 = engine)", /engine/i.test(elements["m-source"].textContent) ? 1 : 0, 1, 0);
+check(`MAIN-14: a band other than the one set (20 to 10000 Hz, not 20000) is named ("${elements["m-source"].textContent}"; 1 = yes)`,
+      elements["m-source"].textContent === "By the engine; band 20.0 to 10000.0 Hz" ? 1 : 0, 1, 0);
 check("no intermodulation or dynamic-range rows for a single tone (1 = none)",
       !elements["m-spec"].innerHTML.includes("Intermodulation") &&
       !elements["m-spec"].innerHTML.includes("Dynamic range") ? 1 : 0, 1, 0);
@@ -389,6 +399,11 @@ check("intermodulation rows: method, tones and IMD shown (1 = yes)",
 check("dynamic range and A-weighted noise shown (1 = yes)",
       elements["m-spec"].innerHTML.includes("100.0") && elements["m-spec"].innerHTML.includes("102.3") &&
       elements["m-spec"].innerHTML.includes("-103.2") ? 1 : 0, 1, 0);
+check(`MAIN-6: no harmonic reported, the harmonic rows stay, 2 to 10 (rows ${harmRows().join(", ")})`,
+      harmRows().join() === "2,3,4,5,6,7,8,9,10" ? 1 : 0, 1, 0);
+check(`MAIN-14: the band as set, 20 to 20000 Hz, is not repeated ("${elements["m-source"].textContent}"; 1 = yes)`,
+      elements["m-source"].textContent === "By the engine" &&
+      elements["m-source"].title === "By the engine; band 20.0 to 20000.0 Hz" ? 1 : 0, 1, 0);
 
 // Signal sources: their fields and messages.
 elements["src-kind"].value = "sweep";
@@ -779,6 +794,10 @@ check("spectrum table shows Multitone TD+N row when present (1 = yes)",
       elements["m-spec"].innerHTML.includes("Multitone TD+N (dB)") && elements["m-spec"].innerHTML.includes("-70.0") ? 1 : 0, 1, 0);
 check("spectrum table shows Crosstalk row when present (1 = yes)",
       elements["m-spec"].innerHTML.includes("Crosstalk (dB)") && elements["m-spec"].innerHTML.includes("-80.0") ? 1 : 0, 1, 0);
+check("MAIN-6: the intermodulation and dynamic-range rows, shown before, stay with '-' (1 = yes)",
+      /<td>Intermodulation<\/td><td class="num">-<\/td>/.test(elements["m-spec"].innerHTML) &&
+      /<td>Dynamic range, tone at -60 dBFS \(dB\)<\/td><td class="num">-<\/td>/.test(elements["m-spec"].innerHTML)
+      ? 1 : 0, 1, 0);
 
 // ---- Reset counters in the Engine panel (command 66 through the gateway's counters message) ---------------------------
 fire("counters-reset");
@@ -966,13 +985,34 @@ fire("tone-toggle");
 check("with the level filled in, Start sends (count)", sent.filter(m => m.type === "tone").length - nTone, 1, 0);
 check("and the note goes (1 = empty)", elements["tone-msg"].textContent === "" ? 1 : 0, 1, 0);
 // ---- data that stopped coming (usability review 3.1) ----------------------------------------------------------------
+deliver(JSON.stringify({type: "readout", peaks: [{channel: 0, freq_hz: 1000.01, level_dbfs: -20.0}], triggered: true,
+    missed_frames: 0, segments: 4, target: 0, complete: false, hold: false, data_seconds: 0.4, run_state: "running",
+    source: "engine",
+    measurements: {waveform: [{mean: 0.001, rms: 0.0707, ac_rms: 0.0707, max: 0.1, min: -0.1, pp: 0.2, crest: 1.414,
+                               rms_dbfs: -20.0, freq_hz: 1000.02}],
+                   spectrum: [{f1_hz: 1000.0, level_dbfs: -20.0, harmonics: [{n: 2, freq_hz: 2000, dbc: -61.3}],
+                               thd_pct: 0.086, thd_db: -61.3, thdn_pct: 0.1, thdn_db: -60, sinad_db: 60, snr_db: 75,
+                               enob: 9.4, noise_dbfs: -95, noise_density_db: -138, band_hz: [20, 20000]}]}}));
+const rowsLive = {wave: (elements["m-wave"].innerHTML.match(/<tr>/g) || []).length,
+                  spec: (elements["m-spec"].innerHTML.match(/<tr>/g) || []).length};
 const noEngine = JSON.parse(JSON.stringify(baseState));
 noEngine.engine = null;
 deliver(JSON.stringify(noEngine));
 run("scopePlot.ctx").texts = [];
 intervals.forEach(fn => fn());  // the page's once-a-second check
 check("without the engine, the readouts say since when there has been no data (1 = yes)",
-      /^no data since \d\d:\d\d:\d\d: no engine$/.test(elements.peaks.textContent) ? 1 : 0, 1, 0);
+      /^no data since \d\d:\d\d:\d\d: no engine$/.test(elements["m-source"].textContent) &&
+      elements.peaks.title === elements["m-source"].textContent ? 1 : 0, 1, 0);
+check(`MAIN-6: the largest tones keep their line per channel with "-" ("${elements.peaks.textContent}"; 1 = yes)`,
+      elements.peaks.textContent === "Channel 1: largest tone - Hz, - dBFS" ? 1 : 0, 1, 0);
+{
+    const cells = id => [...elements[id].innerHTML.matchAll(/<td class="num">([^<]*)<\/td>/g)].map(x => x[1]);
+    const rows = id => (elements[id].innerHTML.match(/<tr>/g) || []).length;
+    check(`MAIN-6: the measurement tables keep their rows (${rows("m-wave")} and ${rows("m-spec")}; before ` +
+          `${rowsLive.wave} and ${rowsLive.spec}), every cell "-" (1 = yes)`,
+          rows("m-wave") === rowsLive.wave && rows("m-spec") === rowsLive.spec && cells("m-wave").length > 0 &&
+          cells("m-wave").concat(cells("m-spec")).every(t => t === "-") ? 1 : 0, 1, 0);
+}
 check("and the scope plot says so too (1 = yes)",
       (run("scopePlot.ctx").texts || []).some(t => /^no data since/.test(t)) ? 1 : 0, 1, 0);
 deliver(JSON.stringify(baseState));
@@ -1297,5 +1337,215 @@ check("full scale: the range's text and the heading as in index.html (1 = \u00b1
       elements.vrange.options.find(o => o.value === "0.001").text === "\u00b10.001 FS" &&
       elements["scope-y-val"].textContent === "\u00b10.001 FS" ? 1 : 0, 1, 0);
 elements.vrange.value = "1"; fire("vrange");
+
+// ---- the main page's findings of the UI audit (ui_audit.md, MAIN-3, 4, 5, 11, 12, 14, 17, 20) -------------------------
+console.log("the main page's reserved lines and kept rows");
+const fresh = over => Object.assign(JSON.parse(JSON.stringify(baseState)), over || {});
+deliver(JSON.stringify(fresh()));
+// MAIN-3: the scope's heading holds the run state alone, in a slot of fixed width; the missed frames on a line of their
+// own in the caution colour, gone when the gateway's count starts again (Reset counters); the persistence's count apart
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 1234, segments: 4,
+                        run_state: "running"}));
+check(`MAIN-3: the heading's run state alone ("${elements["scope-info"].textContent}"; 1 = triggered)`,
+      elements["scope-info"].textContent === "triggered" && elements["scope-info"].title === "triggered" ? 1 : 0, 1, 0);
+check(`MAIN-3: the missed frames on their own line, in the caution colour ("${elements["scope-missed"].textContent}"; 1 = yes)`,
+      elements["scope-missed"].textContent === "1234 frames missed by the gateway" &&
+      /<p id="scope-missed" class="small msg-line status-warning"><\/p>/.test(html) &&
+      /Reset counters/.test(elements["scope-missed"].title) ? 1 : 0, 1, 0);
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: false, missed_frames: 0, segments: 4, run_state: "running"}));
+check("MAIN-3: the gateway's count back at 0 (Reset counters): the line empty, kept (1 = yes)",
+      elements["scope-missed"].textContent === "" && !elements["scope-missed"].hidden &&
+      elements["scope-info"].textContent === "waiting for a trigger" ? 1 : 0, 1, 0);
+check("MAIN-3: persistence off: no count in the heading (1 = its box hidden)", elements["scope-persist"].hidden ? 1 : 0, 1, 0);
+elements.persist.value = "records:8";
+fire("persist");
+check(`MAIN-3: persistence on: its count in a box of its own, "-" before a picture ("${elements["scope-persist"].textContent}"; 1 = yes)`,
+      !elements["scope-persist"].hidden && elements["scope-persist"].textContent === "persistence of - traces" &&
+      /class="fw" style="width:7ch"/.test(elements["scope-persist"].innerHTML) ? 1 : 0, 1, 0);
+elements.persist.value = "off";
+fire("persist");
+{
+    const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+    const rule = sel => (new RegExp(sel.replace(/[.#>]/g, c => "\\" + c) + "\\s*\\{([^}]*)\\}").exec(css) || [])[1] || "";
+    check("MAIN-3: the run state's slot takes 13 em whatever its text, cut with an ellipsis (1 = yes)",
+          /flex:\s*0 1 13em/.test(rule(".plot-head > #scope-info")) && /text-overflow:\s*ellipsis/.test(rule(".plot-head > #scope-info"))
+          ? 1 : 0, 1, 0);
+    check("MAIN-5: the averaging's and the cross-spectrum's summaries one line, cut, of fixed width (1 = yes)",
+          /white-space:\s*nowrap/.test(rule("#avg-sum, #cross-sum")) && /text-overflow:\s*ellipsis/.test(rule("#avg-sum, #cross-sum")) &&
+          /width:\s*calc\(100% - \d+px\)/.test(rule("#avg-sum, #cross-sum")) ? 1 : 0, 1, 0);
+    check("MAIN-20: the vertical range's box cut with an ellipsis, not run over its + button (1 = yes)",
+          /overflow:\s*hidden/.test(rule("#scope-y-val")) && /text-overflow:\s*ellipsis/.test(rule("#scope-y-val")) ? 1 : 0, 1, 0);
+    check("MAIN-17 (c): the spectrum's and the spectrogram's heading lines shrink, cut with an ellipsis (1 = yes)",
+          /min-width:\s*0/.test(rule(".plot-head > #spec-info, .plot-head > #sgram-info")) &&
+          /text-overflow:\s*ellipsis/.test(rule(".plot-head > #spec-info, .plot-head > #sgram-info")) ? 1 : 0, 1, 0);
+}
+// MAIN-4: the markup's reserved lines
+{
+    const at = t => html.indexOf(t);
+    check("MAIN-4: the Spectrum panel's reply below its form, before the averaging (1 = yes)",
+          at('id="spec-msg"') > at('id="spec-triggered"') && at('id="spec-msg"') < at('id="avg-box"') ? 1 : 0, 1, 0);
+    check("MAIN-4: the sources' state line reserved for two lines, never hidden (1 = yes)",
+          /<p id="src-state" class="small value msg-line-2"><\/p>/.test(html) && !elements["src-state"].hidden ? 1 : 0, 1, 0);
+    check("MAIN-20: the Input and Output panels are not hidden in the markup (1 = yes)",
+          /<div class="panel" id="in-panel">/.test(html) && /<div class="panel" id="out-panel">/.test(html) ? 1 : 0, 1, 0);
+    check("MAIN-20: the three 'filtered' marks keep their room, hidden by their visibility (count)",
+          (html.match(/<span class="small accent-text filtered-mark slot-hidden">filtered<\/span>/g) || []).length, 3, 0);
+}
+// MAIN-4: the device list's refresh note under the panel that asked, on a line of its own
+fire("in-refresh");
+check("MAIN-4: Refresh asks for the device list (1 = yes)", sent.filter(m => m.type === "devices").pop().action === "refresh"
+      ? 1 : 0, 1, 0);
+deliver(JSON.stringify(fresh({devices: {refreshes: 1, inputs: [{id: "a", name: "A", default: true, in_use: true}],
+                                        outputs: [{id: "b", name: "B", default: true, in_use: true}]}})));
+check(`MAIN-4: the note on the Input panel's own line ("${elements["in-refresh-note"].textContent}"; 1 = yes)`,
+      elements["in-refresh-note"].textContent === "Device list refreshed: 1 inputs, 1 outputs." &&
+      elements["out-refresh-note"].textContent === "" && !/refreshed/.test(elements["proc-reply"].textContent) &&
+      !/refreshed/.test(elements["out-reply"].textContent) ? 1 : 0, 1, 0);
+// MAIN-5: the summaries' titles
+check("MAIN-5: the averaging's and the cross-spectrum's summaries carry their text as title (1 = yes)",
+      elements["avg-sum"].title === elements["avg-sum"].textContent && elements["avg-sum"].title.startsWith("Averaging:") &&
+      elements["cross-sum"].title === elements["cross-sum"].textContent ? 1 : 0, 1, 0);
+// MAIN-14: the cross-spectrum's line keeps its figures, the explanation is the bubble's
+run("state").spectrum.cross = "real";
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: false, missed_frames: 0, segments: 100, target: 0,
+                        complete: false, hold: false, data_seconds: 1.08, run_state: "running"}));
+check(`MAIN-14: the cross-spectrum's line: its figures only ("${elements["cross-info"].textContent}"; 1 = yes)`,
+      elements["cross-info"].textContent === "Noise the two channels do not share: about 10.0 dB below one channel's own " +
+      "floor after 100 FFT frames." && /<p id="cross-info" class="small value msg-line-2"/.test(html) ? 1 : 0, 1, 0);
+run("state").spectrum.cross = "off";
+// MAIN-14: the accent colour behind the Engine panel's information icon; the input's line without the mode
+check("MAIN-14: the accent colour's source behind the Engine panel's icon, not in the panel (1 = yes)",
+      elements["engine-about"].textContent === "Accent colour from Windows settings" && !elements["engine-about-i"].hidden &&
+      !/Accent colour/.test(elements.engine.textContent) ? 1 : 0, 1, 0);
+check(`MAIN-14: the input's line without the mode ("${elements["in-line"].textContent}"; 1 = yes)`,
+      elements["in-line"].textContent === "48000 Hz, 2 channels, float32." ? 1 : 0, 1, 0);
+// MAIN-6: every counter listed, also at zero
+check("MAIN-6: the Engine panel lists every input counter, also at zero (1 = gap events, at 0, listed)",
+      /<td>gap events<\/td><td class="num">0<\/td>/.test(elements.engine.innerHTML) &&
+      (elements.engine.innerHTML.match(/<tr>/g) || []).length === Object.keys(counters).length - 1 ? 1 : 0, 1, 0);
+
+console.log("messages kept until the next action (MAIN-11, MAIN-12)");
+// MAIN-11 (1): a refused entry of the trigger level: the note and the entry stay over a state message
+deliver(JSON.stringify(fresh()));
+const nScope = sent.filter(m => m.type === "scope").length;
+elements.tlevel.value = "";
+fire("tlevel");
+const scopeNote = "refused here: enter a valid value for tlevel";
+check(`MAIN-11: an empty trigger level is refused here ("${elements["scope-msg"].textContent}"; 1 = yes, nothing sent)`,
+      elements["scope-msg"].textContent === scopeNote && /status-error/.test(elements["scope-msg"].className) &&
+      sent.filter(m => m.type === "scope").length === nScope ? 1 : 0, 1, 0);
+deliver(JSON.stringify(fresh()));
+check("MAIN-11: a state message keeps the note and the entry (1 = yes)",
+      elements["scope-msg"].textContent === scopeNote && elements.tlevel.value === "" ? 1 : 0, 1, 0);
+elements.span.value = "0.02";
+fire("span");
+check("MAIN-11: another field sent meanwhile sends the gateway's level, not a default (FS)",
+      sent.filter(m => m.type === "scope").pop().level, baseState.scope.level, 0);
+docEvent("pointerdown");
+check("MAIN-11: the next click on the page takes the note away, its line kept (1 = yes)",
+      elements["scope-msg"].textContent === "" && /msg-line/.test(elements["scope-msg"].className) &&
+      !/status-error/.test(elements["scope-msg"].className) ? 1 : 0, 1, 0);
+deliver(JSON.stringify(fresh()));
+check("MAIN-11: and the field follows the gateway again (FS)", parseFloat(elements.tlevel.value), baseState.scope.level, 0);
+elements.span.value = "0.01";
+fire("span");
+// MAIN-11 (2): a source started with no output ticked: the note under its Start button, kept over a state
+queryAll["#src-outs input"] = [{checked: false}, {checked: false}];
+elements["src-slot"].value = "0";
+fire("src-start");
+deliver(JSON.stringify(fresh()));
+check(`MAIN-11: "Tick at least one output." under the source's Start button, kept over a state (1 = yes)`,
+      elements["src-msg"].textContent === "Tick at least one output." && /status-error/.test(elements["src-msg"].className) &&
+      !/Tick/.test(elements["src-state"].textContent) ? 1 : 0, 1, 0);
+docEvent("keydown");
+check("MAIN-11: gone at the next key press (1 = yes)", elements["src-msg"].textContent === "" ? 1 : 0, 1, 0);
+delete queryAll["#src-outs input"];
+// the tone's own refusal, likewise
+queryAll["#outs input"] = [{checked: false}, {checked: false}];
+fire("tone-toggle");
+deliver(JSON.stringify(fresh()));
+check("MAIN-11: the tone's \"Tick at least one output.\" in the error colour, kept over a state (1 = yes)",
+      elements["tone-msg"].textContent === "Tick at least one output." && /status-error/.test(elements["tone-msg"].className)
+      ? 1 : 0, 1, 0);
+docEvent("pointerdown");
+check("MAIN-12: gone at the next click (1 = yes)", elements["tone-msg"].textContent === "" ? 1 : 0, 1, 0);
+delete queryAll["#outs input"];
+// MAIN-11 (3): "the last change was not sent" stays in the header until the next action
+{
+    const said = [];
+    sandbox.ScmHeader = {notSent: () => said.push("not sent"), retrying: () => said.push("retrying"), gateway() {}};
+    run("ws").readyState = 3;
+    fire("counters-reset");
+    run("ws").onclose();
+    check(`MAIN-11: a change made without a connection: "not sent", then no "retrying" over it (${said.join(", ")}; 1 = yes)`,
+          said.join() === "not sent" ? 1 : 0, 1, 0);
+    docEvent("pointerdown");
+    run("ws").onclose();
+    check(`MAIN-11: after the next action the next attempt says "retrying" (${said.join(", ")}; 1 = yes)`,
+          said.join() === "not sent,retrying" ? 1 : 0, 1, 0);
+    // MAIN-12: while the gateway is not reachable the tone's and the sources' summaries say "unknown"
+    const playingState = fresh();
+    playingState.tone = Object.assign({}, playingState.tone, {on: true, applied_dbfs: -20});
+    run("ws").readyState = 1;
+    deliver(JSON.stringify(playingState));
+    check(`MAIN-12: connected, the summaries say what plays ("${elements["sum-tone"].textContent}", ` +
+          `"${elements["sum-sources"].textContent}"; 1 = yes)`,
+          /^Playing/.test(elements["sum-tone"].textContent) && /playing/.test(elements["sum-sources"].textContent) ? 1 : 0, 1, 0);
+    run("ws").readyState = 3;
+    intervals.forEach(fn => fn());
+    check(`MAIN-12: not reachable: both summaries "unknown", in the plain colour (1 = yes)`,
+          elements["sum-tone"].textContent === "unknown" && elements["sum-sources"].textContent === "unknown" &&
+          !/accent/.test(elements["sum-tone"].className + elements["sum-sources"].className) &&
+          /^no data since \d\d:\d\d:\d\d: the gateway is not reachable$/.test(elements["sum-tone"].title) ? 1 : 0, 1, 0);
+    check("MAIN-12: the sources' line emptied, not repeating that the gateway is not reachable (1 = yes)",
+          elements["src-state"].textContent === "" && !elements["src-state"].hidden ? 1 : 0, 1, 0);
+    run("unitsChanged()");
+    check("MAIN-12: a redraw meanwhile (new units) keeps them unknown (1 = yes)",
+          elements["sum-tone"].textContent === "unknown" ? 1 : 0, 1, 0);
+    run("ws").readyState = 1;
+    deliver(JSON.stringify(fresh()));
+    intervals.forEach(fn => fn());
+    check("MAIN-12: connected again, the summaries from the state (1 = 'Off', 'playing')",
+          elements["sum-tone"].textContent === "Off" && /playing/.test(elements["sum-sources"].textContent) ? 1 : 0, 1, 0);
+    delete sandbox.ScmHeader;
+}
+// MAIN-12: the reply to Reset counters that the gateway keeps for good goes at the next action, until Reset again
+const refusedCounters = () => fresh({counters_message: "input counters: no such stream open"});
+deliver(JSON.stringify(refusedCounters()));
+check("MAIN-12: the counters' refusal shows (1 = yes)",
+      elements["counters-msg"].textContent === "input counters: no such stream open" ? 1 : 0, 1, 0);
+docEvent("pointerdown");
+deliver(JSON.stringify(refusedCounters()));
+check("MAIN-12: after the next click, the same stored refusal is not shown again (1 = empty)",
+      elements["counters-msg"].textContent === "" ? 1 : 0, 1, 0);
+docEvent("pointerdown");
+fire("counters-reset");
+deliver(JSON.stringify(refusedCounters()));
+check("MAIN-12: Reset counters again: its refusal shows again (1 = yes)",
+      elements["counters-msg"].textContent === "input counters: no such stream open" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(fresh()));
+
+console.log("the panels without a stream, the scope's margin (MAIN-20, MAIN-17)");
+const noStreams = fresh({input: null, output: null,
+                         devices: {refreshes: 1, inputs: [{id: "a", name: "A", default: true, in_use: false}],
+                                   outputs: [{id: "b", name: "B", default: true, in_use: false}]}});
+deliver(JSON.stringify(noStreams));
+check("MAIN-20: without streams the Input and Output panels stay (1 = not hidden)",
+      !elements["in-panel"].hidden && !elements["out-panel"].hidden ? 1 : 0, 1, 0);
+check(`MAIN-20: their lines say so ("${elements["in-line"].textContent}", "${elements["out-line"].textContent}"; 1 = yes)`,
+      elements["in-line"].textContent === "No input stream." && elements["out-line"].textContent === "No output stream." &&
+      elements["proc-summary"].textContent === "none" && elements["out-summary"].textContent === "none" ? 1 : 0, 1, 0);
+check("MAIN-20: their device lists offer the engine's devices, so that one can be chosen here (options)",
+      elements["in-device"].options.length + elements["out-device"].options.length, 2, 0);
+deliver(JSON.stringify(fresh()));
+check("MAIN-20: the y range's box carries its text as title (1 = yes)",
+      elements["scope-y-val"].title === elements["scope-y-val"].textContent && elements["scope-y-val"].title !== "" ? 1 : 0, 1, 0);
+check("MAIN-17 (d): at +-1 FS the scope keeps its 60 px left margin (px)", run("scopePlot.m.l"), 60, 0);
+elements.vrange.value = "0.001"; fire("vrange");
+check("MAIN-17 (d): at +-0.001 FS the margin holds '-0.0010' (px, 7 x 7.2 + 10 rounded up)", run("scopePlot.m.l"), 61, 0);
+elements.vrange.value = "1"; fire("vrange");
+check("MAIN-17 (c): the spectrum heading's line carries its text as title (1 = yes)",
+      elements["spec-info"].title === elements["spec-info"].textContent ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

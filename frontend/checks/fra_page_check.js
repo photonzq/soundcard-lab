@@ -10,7 +10,10 @@
 //   analyzes, the gateway's warnings after it, the lost connection in one wording (interfaces.md, Section 8.3),
 //   said nowhere else on the page (FRA-18),
 // - the magnitude readout's unit once (FRA-18), the impulse's peak and the gate's numbers in boxes (FRA-16), and the
-//   impulse plot and gate panel kept with the old impulse until the new one's samples are here (FRA-12).
+//   impulse plot and gate panel kept with the old impulse until the new one's samples are here (FRA-12),
+// - the rates' mismatch on the warning line above Run, not on the device line (FRA-8), the page's own field problems
+//   gone once the fields are fixed and the setup bubble written only when its text changes (FRA-19), and the impulse
+//   plot's left margin from its measured y labels, with the gate form's label column (FRA-15).
 //
 //     node frontend/checks/fra_page_check.js
 "use strict";
@@ -353,6 +356,100 @@ console.log("the page message and the run's plain confirmations (FRA-3)");
           line().text === "1 points had insufficient signal." && /status-warning/.test(line().cls) ? 1 : 0, 1, 0);
 }
 
+// ---- FRA-8: the rates' mismatch on the warning line; FRA-19: field problems that go, the setup bubble ----------------
+console.log("the rates' mismatch on the warning line (FRA-8), field problems and the setup bubble (FRA-19)");
+{
+    timers.at(-1)();  // the page connects again (the connection was lost above)
+    sockets[sockets.length - 1].fire("open");
+    $("method").value = "stepped";
+    $("method").dispatch("change");
+    $("mode").value = "single";
+    const rated = (rate, channels = 2) => Object.assign(stateMsg({pid: 200}), {
+        output: Object.assign(stream("output"), {rate}), input: Object.assign(stream("input"), {channels})});
+    deliver(rated(44100));
+    checkText("FRA-8: rates that differ: the device line names the devices alone", $("devices").textContent,
+              "test device → test device (shared raw)");
+    checkText("FRA-8: the device line not in the caution colour", $("devices").className, "small");
+    checkText("FRA-8: the mismatch on the warning line above Run", $("reference-warn").textContent,
+              "Rates differ: output 44100 Hz, input 48000 Hz.");
+    check("FRA-8: in the caution colour, its full text as its title, Run disabled (1 = yes)",
+          /status-warning/.test($("reference-warn").className) &&
+          $("reference-warn").title === $("reference-warn").textContent && $("start").disabled ? 1 : 0, 1, 0);
+    $("mode").value = "pair";
+    deliver(rated(44100, 1));
+    checkText("FRA-8, FRA-10: two inputs with one capture channel as well: both reasons on the line",
+              $("reference-warn").textContent,
+              "Two capture channels are required. Rates differ: output 44100 Hz, input 48000 Hz.");
+    check("  in the error colour (1 = yes)", /status-error/.test($("reference-warn").className) ? 1 : 0, 1, 0);
+    $("mode").value = "single";
+    deliver(rated(48000));
+    checkText("FRA-8: the rates agree again: the warning line empty", $("reference-warn").textContent, "");
+    checkText("FRA-8: the device line with the rate again", $("devices").textContent,
+              "test device → test device (shared raw), 48000 Hz");
+
+    const socket = () => sockets[sockets.length - 1];
+    const sentNow = () => socket().sent.filter(m => m.type === "fra" && m.action === "start").length;
+    const before = sentNow();
+    $("mode").value = "pair";
+    $("mode").dispatch("change");
+    $("response").value = "0";
+    $("reference").value = "0";
+    $("start").click();
+    checkText("FRA-19: the same reference and response input: said", $("message").textContent,
+              "Choose different reference and response inputs.");
+    check("  in the error colour, its full text as its title, nothing sent (1 = yes)",
+          /status-error/.test($("message").className) && $("message").title === $("message").textContent &&
+          sentNow() === before ? 1 : 0, 1, 0);
+    $("reference").value = "1";
+    $("reference").dispatch("change");
+    checkText("FRA-19: another reference input chosen: the message goes", $("message").textContent + "|" +
+              $("message").className, "|small");
+    $("mode").value = "single";
+    $("mode").dispatch("change");
+    $("low").value = "20000";
+    $("start").click();
+    checkText("FRA-19: a start frequency above the stop: said", $("message").textContent,
+              "Stop frequency must be above start frequency.");
+    $("high").value = "30000";
+    $("high").dispatch("input");
+    checkText("FRA-19: the stop frequency raised above it: the message goes", $("message").textContent, "");
+    $("low").value = "100";
+    $("high").value = "10000";
+    deliver({type: "fra_reply", action: "start", ok: true, run: 30, total: 2, message: "Aligning output and input.",
+             warning: ""});
+    deliver({type: "fra_status", run: 30, phase: "failed", done: 0, total: 2, message: "No alignment signal found."});
+    $("low").dispatch("change");
+    checkText("FRA-19: a run's failure stays when a field changes (only the page's field problems go)",
+              $("message").textContent, "No alignment signal found.");
+
+    // the setup bubble: written only when its text changes. The stand-in's text setter empties the children, so a
+    // marker child stays only while nothing is written.
+    const help = elements["fra-reference-help"], marker = {textContent: ""};
+    deliver(stateMsg({pid: 200}));
+    help.children.push(marker);
+    deliver(stateMsg({pid: 200}));
+    deliver(stateMsg({pid: 200}));
+    check("FRA-19: two more state messages with the same setup: the bubble not written again (1 = yes)",
+          help.children.includes(marker) ? 1 : 0, 1, 0);
+    $("normalize").checked = !$("normalize").checked;
+    $("normalize").dispatch("change");
+    check("FRA-19: a setting that changes its text: written (1 = yes)", help.children.includes(marker) ? 0 : 1, 1, 0);
+    $("normalize").checked = !$("normalize").checked;
+    $("normalize").dispatch("change");
+
+    // FRA-15: the gate form's label column from the stylesheet: the side column's 289 px of content (320 px less a
+    // 17 px scroll bar's room, the panel's border and padding) less the field column and the 8 px gap, against the
+    // labels at 7.5 px a character, a generous average of the 14 px text in Segoe UI and Noto Sans (an estimate)
+    const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+    const col = /#fra-gate-form \.form \{ grid-template-columns: 1fr (\d+)px; \}/.exec(css);
+    const room = 289 - (col ? Number(col[1]) : 150) - 8;
+    const gateLabels = [...html.slice(html.indexOf('<form id="fra-gate-form">'), html.indexOf("</form>",
+        html.indexOf('<form id="fra-gate-form">'))).matchAll(/<label for="[\w-]+">([^<]*)<\/label>/g)].map(m => m[1]);
+    const longest = gateLabels.reduce((a, b) => (b.length > a.length ? b : a), "");
+    check(`FRA-15: the gate form's longest label ("${longest}") at 7.5 px a character fits its column of ${room} px ` +
+          "(px over)", Math.max(0, 7.5 * longest.length - room), 0, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;
 // ---- FRA-18: the magnitude readout's unit once; FRA-16: the peak and the gate in boxes; FRA-12: the impulse kept -----
@@ -427,6 +524,33 @@ process.exitCode = failed.length ? 1 : 0;
     check("FRA-12: a new impulse that cannot be read: its panels go (1 = hidden)",
           $("impulse-panel").hidden && $("gate-panel").hidden ? 1 : 0, 1, 0);
     checkText("  and the message says why", $("message").textContent, "Incomplete impulse recording.");
+
+    console.log("the impulse plot's y labels not cut (FRA-15)");
+    // an impulse from -4e-5 to 5e-5 FS: the axis -6e-5 to 6e-5 in steps of 2e-5, labels "-0.00006" to "0.00006", 8
+    // characters at the stand-in's 7 px each
+    sandbox.fetch = async () => ({ok: true, arrayBuffer: async () => {
+        const a = new Float32Array(4800);
+        a[48] = 5e-5;
+        a[60] = -4e-5;
+        return a.buffer;
+    }});
+    deliver(impulseMsg(10));
+    await tick();
+    await tick();
+    const ml = vm.runInContext("impulsePlot.m.l", sandbox);
+    check("FRA-15: the impulse plot's left margin from its widest y label, 56 px + 6 px + 4 px (px)", ml, 66, 0);
+    check("FRA-15: the widest label's left edge inside the canvas (px from the edge, at least 4)",
+          Math.min(4, ml - 6 - 7 * "-0.00006".length), 4, 0);
+    sandbox.fetch = async () => ({ok: true, arrayBuffer: async () => {
+        const a = new Float32Array(4800);
+        a[48] = 0.5;
+        return a.buffer;
+    }});
+    deliver(impulseMsg(11));
+    await tick();
+    await tick();
+    check("FRA-15: labels that fit the 60 px margin keep it, as the other plots have (px)",
+          vm.runInContext("impulsePlot.m.l", sandbox), 60, 0);
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;
