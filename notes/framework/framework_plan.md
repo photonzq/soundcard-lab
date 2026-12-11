@@ -6510,11 +6510,18 @@ PipeWire, the headset on the jack) ended with 15 passing and 20 failing:
 - Nine render checks timed out on their first navigation. Chrome on Linux asks the desktop's keyring over D-Bus for
   the key of its cookie store before its first request; in an SSH session the keyring is locked, so every request
   waited, while a `data:` page, which needs no cookies, loaded at once. With `--password-store=basic` the page loads
-  at once; the checks now start Chrome with it on Linux (`programs.BROWSER_FLAGS`), and the render checks are to be
-  run again.
+  at once; the checks now start Chrome with it on Linux (`programs.BROWSER_FLAGS`). Run again one at a time, seven of
+  the nine pass in full. `page_render_check.py` fails only where it looks for the tone at the input.
+  `generator_render_check.py` finds 4 of the diagram's 24 blocks with text wider than the block: Linux has no Segoe
+  UI, and Chrome draws the pages in Noto Sans, the font `fc-match "Segoe UI"` names, which is wider. A browser on
+  Windows that opens the pages from the Linux machine still draws them in Segoe UI. A fallback font of Segoe UI's
+  widths for the pages is open.
 - `files_live_check.py` counted the data folder and its `snapshots` folder as left by the run: they did not exist
   before on this machine, the gateway made them, and Delete rightly leaves them. They are still removed when empty,
-  but only the run's own files count now.
+  but only the run's own files count now, and the check passes.
+
+With these fixes 23 of the 35 Python checks pass on the Linux machine; of the other 12, eleven need the tone at the
+input and one is the font.
 
 ### 37.6 Setting up a Linux machine
 
