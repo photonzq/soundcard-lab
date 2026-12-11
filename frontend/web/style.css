@@ -702,6 +702,48 @@ dialog.gf-dialog .form {
 #cal-files { min-width: 10em; max-width: 100%; flex: 1 1 0; }  /* the Calibration page's saved files: not a sliver while empty, never wider than the panel */
 #cal-comp-tol { width: 6em; }
 
+/* Lock-in reserved message lines, stable summary lines, and fixed-layout readout/statistics tables. */
+#li-msg {
+    min-height: 32px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+#li-p-msg, #li-f-msg, #li-c-msg, #li-d-msg, #li-filter-info {
+    min-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#li-pending, #li-p-pending, #li-f-pending, #li-c-pending {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#li-refn-label {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+}
+#li-d-sum, #li-fb-sum {
+    display: inline-block;
+    max-width: calc(100% - 36px);
+    vertical-align: bottom;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+table.li-read-table, table.li-stats-table { table-layout: fixed; }
+table.li-read-table { min-width: 780px; }
+table.li-stats-table { min-width: 460px; }
+table.li-read-table td:nth-child(10), table.li-read-table th:nth-child(10) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+table.li-read-table td:nth-child(11) { white-space: nowrap; }
+
 .filter-box .none {
     color: var(--text-disabled);
 }

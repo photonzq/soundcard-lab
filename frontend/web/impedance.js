@@ -291,6 +291,7 @@ function showSets() {
         `${(chosen.steps || []).join(", ") || "no step"}${saved ? ", saved " + saved : ""}` +
         `${chosen.comment ? ": " + chosen.comment : ""}` :
         imp.sets.length ? "" : "No set saved yet.";
+    $("set-info").title = $("set-info").textContent;
     for (const id of ["set-load", "set-export", "set-delete"]) $(id).disabled = !chosen;
     if (!focused($("set-name")) && !$("set-name").value) $("set-name").value = imp.cfg.set_name || "";
 }
@@ -370,9 +371,11 @@ function showStatus(m) {
     const own = Boolean(m.role) && active;
     p.max = own && m.total > 0 ? m.total : 1;
     p.value = own ? m.done || 0 : 0;
-    if (m.role && m.phase === "measuring")
+    if (m.role && m.phase === "measuring") {
         $("message").innerHTML = "Measuring the " + STEP_NAMES[m.role] + ": " + fnum(m.done, 3, 0, false) + " of " +
             fnum(m.total, 3, 0, false) + " steps.";
+        $("message").title = $("message").textContent;
+    }
     showState();
 }
 
@@ -397,6 +400,7 @@ function showState() {
             ins.rate !== outs.rate ? `The rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` :
             "Two input channels are required.";
     }
+    dev.title = dev.textContent;
     channelOptions($("u1"), ins?.channels ?? 0);
     channelOptions($("u2"), ins?.channels ?? 0);
     if (!imp) return;
@@ -412,7 +416,7 @@ function showState() {
     // value is only compared with what it found (Section 5.7).
     const measuredBy = c.mode === "series" ? "open" : "load";
     const typeUsed = !imp.used.includes(measuredBy);
-    $("input-type-label").textContent = "Input U2's type" + (typeUsed ? "" : " (unused)");
+    $("input-type-label").textContent = typeUsed ? "Input U2's type" : "U2's type (unused)";
     $("input-type-label").title = typeUsed ? `Its stated resistance stands in for the ${measuredBy} step, which is ` +
         "not used." : `The ${measuredBy} step measures input 2 itself; the stated resistance is only compared with ` +
         "what it found.";
@@ -434,9 +438,11 @@ function showState() {
     if (!(status.role && status.phase === "measuring")) {
         msg.textContent = otherRun && imp.level !== "error" ?
             "The FRA page's measurement holds the engine." : (imp.message || "");
+        msg.title = msg.textContent;
         msg.className = "small" + (imp.level === "error" ? " status-error" : "");
     }
     $("spot-message").textContent = imp.spot.message || "";
+    $("spot-message").title = $("spot-message").textContent;
     $("spot-panel").hidden = !imp.spot.on && !spot;
     const has = Boolean(result?.f?.length);
     $("csv").disabled = $("zma").disabled = $("snapshot").disabled = !has;
@@ -584,6 +590,7 @@ function redraw() {
         const key = name === "abs" ? "abs" : name === "phase" ? "phase_deg" : name === "primary" ? k1 : k2;
         $(name + "-cursor").textContent = cursor !== null ? hz(f[cursor]) + ": " + quantity(key, result.rep[key][cursor]) +
             (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : (raw ? "dashed: uncorrected, Eq. (1) or (2)" : "");
+        $(name + "-cursor").title = $(name + "-cursor").textContent;
     }
     showCursorTable();
     if (imp) showDefinitions(imp.cfg.mode, imp.used);
@@ -614,30 +621,33 @@ function drawNyquist(p) {
     p.unclip();
     $("nyquist-cursor").textContent = cursor !== null ? hz(result.f[cursor]) + ": " + si(re[cursor], "Ω") + ", " +
         si(im[cursor], "Ω") + " j" : "";
+    $("nyquist-cursor").title = $("nyquist-cursor").textContent;
 }
 
 function showCursorTable() {
     const t = $("cursor-table");
-    if (!result?.f?.length || cursor === null) {
-        const html = `<tr><td class="small">Move the pointer over a plot.</td></tr>`;
-        if (t.innerHTML !== html) t.innerHTML = html;
-        return;
-    }
-    const i = cursor, r = result.rep;
-    const names = Object.entries(result.flag_names).filter(([bit]) => result.flags[i] & Number(bit)).map(([, n]) => n);
-    const cells = [["Frequency", hz(result.f[i])], ["|Z|", quantity("abs", r.abs[i])], ["Phase", quantity("phase_deg", r.phase_deg[i])],
-        ["Rs", quantity("rs", r.rs[i])], ["Xs", quantity("xs", r.xs[i])], ["Cs", quantity("cs", r.cs[i])],
-        ["Ls", quantity("ls", r.ls[i])], ["Rp", quantity("rp", r.rp[i])], ["Cp", quantity("cp", r.cp[i])],
-        ["Lp", quantity("lp", r.lp[i])], ["Gp", quantity("gp", r.gp[i])], ["Bp", quantity("bp", r.bp[i])],
-        ["Q", quantity("q", r.q[i])], ["D", quantity("d", r.d[i])],
-        ["γ²", Number.isFinite(result.coherence[i]) ? result.coherence[i].toFixed(4) : "-"],
-        ["Flags", names.length ? names.join(", ") : "none"]];
+    const active = Boolean(result?.f?.length && cursor !== null);
+    const i = active ? cursor : 0, r = active ? result.rep : null;
+    const names = active ? Object.entries(result.flag_names).filter(([bit]) => result.flags[i] & Number(bit)).map(([, n]) => n) : [];
+    const cells = [
+        ["Frequency", active ? hz(result.f[i]) : "-"], ["|Z|", active ? quantity("abs", r.abs[i]) : "-"],
+        ["Phase", active ? quantity("phase_deg", r.phase_deg[i]) : "-"],
+        ["Rs", active ? quantity("rs", r.rs[i]) : "-"], ["Xs", active ? quantity("xs", r.xs[i]) : "-"],
+        ["Cs", active ? quantity("cs", r.cs[i]) : "-"],
+        ["Ls", active ? quantity("ls", r.ls[i]) : "-"], ["Rp", active ? quantity("rp", r.rp[i]) : "-"],
+        ["Cp", active ? quantity("cp", r.cp[i]) : "-"],
+        ["Lp", active ? quantity("lp", r.lp[i]) : "-"], ["Gp", active ? quantity("gp", r.gp[i]) : "-"],
+        ["Bp", active ? quantity("bp", r.bp[i]) : "-"],
+        ["Q", active ? quantity("q", r.q[i]) : "-"], ["D", active ? quantity("d", r.d[i]) : "-"],
+        ["γ²", active && Number.isFinite(result.coherence[i]) ? result.coherence[i].toFixed(4) : "-"],
+    ];
     const rows = [];
-    for (let k = 0; k < cells.length; k += 4)
-        rows.push("<tr>" + cells.slice(k, k + 4).map(([n, v]) =>
-            `<td>${n}</td><td class="num${n === "Flags" && names.length ? " status-warning" : ""}">${v}</td>`).join("") + "</tr>");
-    const html = rows.join("");
-    if (t.innerHTML !== html) t.innerHTML = html;
+    for (let k = 0; k < cells.length; k += 3)
+        rows.push("<tr>" + cells.slice(k, k + 3).map(([n, v]) => `<td>${n}</td><td class="num">${v}</td>`).join("") + "</tr>");
+    const flagsText = !active ? "Move the pointer over a plot." : (names.length ? names.join(", ") : "none");
+    const flagsCls = !active ? "small imp-flags-cell" : (names.length ? "status-warning imp-flags-cell" : "imp-flags-cell");
+    rows.push(`<tr><td>Flags</td><td colspan="5" class="${flagsCls}" title="${flagsText.replace(/"/g, "&quot;")}">${flagsText}</td></tr>`);
+    showIn(t, rows.join(""));
 }
 
 function nearestFrequency(p, event) {
@@ -682,6 +692,7 @@ function showResult(m) {
             (result.skipped.length ? ` · not used: ${result.skipped.join(", ")}` : "") +
             (result.set_name ? ` · set ${result.set_name}` : "");
     } else info.textContent = "Measure the device to see its impedance.";
+    info.title = info.textContent;
     redraw();
     showState();
 }
@@ -720,14 +731,15 @@ function showSpot(m) {
     spot = m;
     strip.push([m.time, m]);
     while (strip.length && strip[0][0] < m.time - KEEP_S) strip.shift();
-    const rows = [`<tr><td></td><td class="num">now</td><td class="num">mean</td><td></td></tr>`];
+    const rows = [`<colgroup><col class="imp-sc-name"><col class="imp-sc-val"><col class="imp-sc-val"><col class="imp-sc-extra"></colgroup>` +
+                  `<tr><td></td><td class="num">now</td><td class="num">mean</td><td></td></tr>`];
     for (const k of ["abs", "phase_deg", "rs", "xs", "cs", "ls", "rp", "cp", "lp", "q", "d"]) {
         const extra = k === "abs" && m.spread_ohm !== null ? "± " + si(m.spread_ohm, "Ω", 3) : "";
         rows.push(`<tr><td>${NAMES[k]}</td><td class="num">${quantity(k, m.now[k])}</td>` +
                   `<td class="num">${quantity(k, m.mean[k])}</td><td class="num">${extra}</td></tr>`);
     }
     const names = Object.entries(result?.flag_names || FLAG_NAMES).filter(([bit]) => m.flags & Number(bit)).map(([, n]) => n);
-    $("spot-table").innerHTML = rows.join("");
+    showIn($("spot-table"), rows.join(""));
     const state = m.ref_missing ? "no tone" : m.overload ? "input overload" : m.settled ? "settled" : "settling";
     // the heading keeps the classes impedance.html gives it (shrink cuts it with an ellipsis instead of pushing Span and
     // Save CSV aside); the full text is its title

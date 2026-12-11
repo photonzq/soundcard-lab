@@ -559,6 +559,7 @@ function loadDemod(j, fresh) {
         $("li-msg").textContent = `Demodulator ${j + 1} was set before this gateway started. Its reference frequency ` +
             `(${g(e.ref_hz, 8)} Hz, shown as harmonic 1), filter and time constant come from the engine; its input, ` +
             "reference kind, harmonic and phase are not known here. Check them before Set.";
+        $("li-msg").title = $("li-msg").textContent;
         $("li-msg").className = "small";
     } else {
         follow("li-freq", d.freq_hz); follow("li-harm", d.harmonic); follow("li-poles", d.poles); follow("li-tau", d.tau);
@@ -798,10 +799,11 @@ function showStats(m) {
 // plots (usability review 6.7).
 function tableRow(cells, j) {
     const tr = document.createElement("tr");
-    cells.forEach(([text, cls], i) => {
+    cells.forEach(([text, cls, title], i) => {
         const td = document.createElement("td");
         td.textContent = text;
         if (cls) td.className = cls;
+        if (title) td.title = title;
         if (i === 0) { td.style.color = `var(${colourOf(j)})`; td.style.fontWeight = "600"; }
         tr.appendChild(td);
     });
@@ -866,6 +868,7 @@ function fieldNote(id, bad) {
     if (!bad.length) { delete notes[id]; return true; }
     notes[id] = {text: `Enter a valid value for: ${bad.join(", ")}.`, at: Date.now()};
     $(id).textContent = notes[id].text;
+    $(id).title = notes[id].text;
     $(id).className = "small status-error";
     return false;
 }
@@ -879,6 +882,7 @@ function reply(id, text, hint) {
     if (noteHeld(id)) return;  // the page's own note about a field stays a while
     const bad = isRefusal(text);
     $(id).textContent = (text || "") + (bad && hint ? ` (${hint})` : "");
+    $(id).title = $(id).textContent;
     $(id).className = "small" + (bad ? " status-error" : "");
 }
 
@@ -893,6 +897,7 @@ function showReplies() {
     const d = cfg.demods[j];
     $("li-filter-info").textContent = d.on && d.enbw > 0 ?
         `As set: ENBW ${fixedText(d.enbw, 4)} Hz, settles to 99 % in ${fixedText(d.settle_s, 2)} s` : "";
+    $("li-filter-info").title = $("li-filter-info").textContent;
 }
 
 // The offset: value in frames and milliseconds, where it came from, and whether it belongs to the present streams.
@@ -922,6 +927,7 @@ function showDelta() {
     else { state = delta.source === "measured" ? "measured for these streams" : "set by hand for these streams";
            cls = "status-ok"; }
     sum.textContent = delta.source === "none" ? "Output-to-input offset: not set" : `Output-to-input offset: ${val}`;
+    sum.title = sum.textContent;
     stat.textContent = "";
     const tag = document.createElement("span");
     tag.textContent = state;
@@ -940,6 +946,7 @@ function showDelta() {
     $("li-d-loop-about-i").hidden = !loop;
     if (!noteHeld("li-d-msg")) {  // the page's own note about a field of Measure or Set stays a while (fieldNote)
         $("li-d-msg").textContent = delta.message || "";
+        $("li-d-msg").title = $("li-d-msg").textContent;
         $("li-d-msg").className = "small";
     }
     for (const [id, key] of [["li-d-level", "level_db"], ["li-d-sec", "seconds"]])
@@ -1032,12 +1039,13 @@ function showReadouts(m) {
         // R, X and Y in scientific notation of one width, or in V and Pa with the row's SI prefix and five
         // significant digits (readoutValues); dB and degrees with 2 decimals, the reference and ENBW in hertz with 4
         // (interfaces.md, Section 9)
+        const desc = describe(j);
         const cells = [[`${j + 1}`, ""], [v.r, "num"], [fixedText(u.db(d.r), 2), "num"],
                        [fixedText(deg(u.phase(d.phase)), 2), "num"], [v.x, "num"], [v.y, "num"],
                        [fixedText(d.ref_hz, 4), "num"],
                        [fixedText(d.enbw, 4), "num"],
                        [v.unit, ""],
-                       [describe(j), engineOnly(j) || deltaProblem(j) ? "status-warning" : ""], [st[0], st[1]]];
+                       [desc, engineOnly(j) || deltaProblem(j) ? "status-warning" : "", desc], [st[0], st[1]]];
         tb.appendChild(tableRow(cells, j));
     }
     if (!any) {
@@ -1516,10 +1524,12 @@ function feedbackSummary() {
     add("Feedback: ");
     if (staleSince) {
         add(staleText(), "status-error");
+        sum.title = sum.textContent;
         return;
     }
     if (!snap || !snap.fast || !snap.ctl) {
         add("no engine report yet");
+        sum.title = sum.textContent;
         return;
     }
     const fast = snap.fast.map((f, j) => f.enabled ? `${j + 1} ${f.valid ? "valid" : "settling"}` : null).filter(x => x);
@@ -1536,6 +1546,7 @@ function feedbackSummary() {
     }
     const gone = (cfg.ctl.on && !c.on) || cfg.fast.some((f, j) => f.on && !snap.fast[j].enabled);
     if (gone) add("; set on in the gateway but not running in the engine (restarted?): Set again", "status-warning");
+    sum.title = sum.textContent;
 }
 
 function showFeedbackSnapshot(m) {
