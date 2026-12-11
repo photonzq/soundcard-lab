@@ -1,22 +1,17 @@
-// The engine's list of audio endpoints (device_list.h), filled from WASAPI.
+// The engine's list of audio endpoints (device_list.h), filled from the platform's audio layer (audio.h): WASAPI on
+// Windows, ALSA on Linux.
 #include "device_list.h"
 
 #include <cstdio>
 #include <cwchar>
 #include <vector>
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-
+#include "audio.h"
+#include "platform.h"
 #include "shm_layout.h"
-#include "wasapi_devices.h"
 
 static void utf8_of(const wchar_t* w, char* out, size_t n) {
-    out[0] = 0;
-    if (w != nullptr && w[0] != 0) WideCharToMultiByte(CP_UTF8, 0, w, -1, out, static_cast<int>(n), nullptr, nullptr);
-    out[n - 1] = 0;
+    plat_wide_to_utf8(w, out, n);
 }
 
 static void mark(DeviceRecord* recs, uint32_t count, const char* cap, const char* ren) {
@@ -33,7 +28,7 @@ int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t
     for (int pass = 0; pass < 2; ++pass) {
         const bool capture = pass == 0;
         const int room = static_cast<int>(kMaxListedDevices - out.size());
-        const int n = wasapi_list(capture, devs.data(), room, err, errlen);
+        const int n = audio_list(capture, devs.data(), room, err, errlen);
         if (n < 0) return -1;
         for (int i = 0; i < n; ++i) {
             const DeviceInfo& d = devs[i];
@@ -46,7 +41,7 @@ int device_list_refresh(void* base, const wchar_t* capture_in_use, const wchar_t
             r.mix_format = static_cast<uint32_t>(d.mix_format);
             FormatSupport fs[64];
             const uint32_t max_ch = d.mix_channels > 2 ? d.mix_channels : 2;
-            const int nf = wasapi_exclusive_formats(d.id, max_ch, fs, 64);
+            const int nf = audio_exclusive_formats(d.id, max_ch, fs, 64);
             r.exclusive_formats = nf > 0 ? static_cast<uint32_t>(nf) : 0u;
             utf8_of(d.id, r.id, sizeof(r.id));
             std::snprintf(r.name, sizeof(r.name), "%s", d.name);

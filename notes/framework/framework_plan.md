@@ -6357,7 +6357,9 @@ The other Windows parts of the engine have small counterparts (Table 73):
    `mmap`. Windows' names are private to a login session (`Local\scm-…`); `/dev/shm`, where Linux keeps the objects, is
    shared by the machine's users, so the Linux names carry the user's id, `/scm-<uid>-…`, and each user has an engine
    of their own (interfaces.md, Section 27.1). The objects are created for the owner alone (mode 0600) and removed with
-   `shm_unlink` when the engine stops.
+   `shm_unlink` when the engine stops. Since an object outlives every process that maps it, the directory's name is
+   kept when the engine stops, as a client's handle keeps it on Windows, and the objects of an engine that ended
+   without stopping are removed by the next one at its start.
 2. **The clock.** The performance counter becomes `CLOCK_MONOTONIC`; the start time in UTC comes from `CLOCK_REALTIME`,
    counted from 1601 as on Windows.
 3. **Priority.** MMCSS's "Pro Audio" task becomes `SCHED_FIFO` for the capture and render threads. The user chose to
@@ -6375,6 +6377,20 @@ The other Windows parts of the engine have small counterparts (Table 73):
 7. **The volume.** The user chose to watch the volume on Linux as on Windows (Section 29.1): ALSA's mixer gives the
    card's own volume for an exclusive stream, and PipeWire's control plugin gives the desktop's volume for a shared
    one, read once a second into the same fields.
+
+The engine reaches these through four headers, each with a Windows and a Linux file behind it: `platform.h` (the
+names' prefix, the process id, the clocks, sleeping, the console's stop, a stream thread's set-up, UTF-8 for the
+endpoints' identifiers; `platform_win.cpp`, `platform_posix.cpp`), `shm.h` (the mappings; `shm_win.cpp`,
+`shm_posix.cpp`), `sysfx.h` (the enhancements switch; `wasapi_sysfx.cpp`, and `sysfx_none.cpp`, which refuses every
+change) and `audio.h` (the streams and devices under one set of names, `audio_open`, `audio_capture_loop` and so on;
+WASAPI, or ALSA in `alsa_stream.cpp`). The settings, readings and device records both audio layers share are in
+`stream_types.h`. With these the engine's own files, the host, the directory and the device list, have no
+operating-system call left. A check program, `platform_checks` (`scripts_archive/engine_diagnostics`), checks the
+layer on both systems: the prefix, the clocks against the C library's, a process that runs and one that cannot,
+UTF-8 round trips with non-Latin text, identifiers too long for their buffer refused, the shared memory (a new mapping
+zero-filled, a name that exists refused, a client's write seen by the creator, the name gone after close), and on
+Linux the directory's name kept, a stale object removed while a running process's stays, and the stop signals. All
+its checks pass on Windows and on the Linux machine.
 
 ### 37.4 The gateway and the recorder
 

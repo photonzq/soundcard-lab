@@ -16,16 +16,14 @@
 #include "ingest.h"
 #include "output.h"
 #include "sample.h"
+#include "stream_types.h"
 
-enum ShareMode : uint32_t { SHARE_EXCLUSIVE = 0, SHARE_SHARED = 1 };
-enum WaitMode : uint32_t { WAIT_EVENT = 0, WAIT_TIMER = 1 };
-
-// Windows' own signal processing on a shared-mode stream (noise suppression, echo cancellation, gain control,
-// beamforming and the like, applied by the audio processing objects of the endpoint). Exclusive-mode streams bypass
-// it anyway. PROC_RAW asks for raw mode (AUDCLNT_STREAMOPTIONS_RAW) where the endpoint supports it, and otherwise
-// switches off on this stream the effects that may be switched (IAudioEffectsManager, Windows 11); both act on this
-// stream only and change no setting of the system. PROC_DEFAULT leaves the processing as Windows applies it.
-enum ProcessingMode : uint32_t { PROC_RAW = 0, PROC_DEFAULT = 1 };
+// ProcessingMode (stream_types.h) on Windows: Windows' own signal processing on a shared-mode stream (noise
+// suppression, echo cancellation, gain control, beamforming and the like, applied by the audio processing objects of
+// the endpoint). Exclusive-mode streams bypass it anyway. PROC_RAW asks for raw mode (AUDCLNT_STREAMOPTIONS_RAW) where
+// the endpoint supports it, and otherwise switches off on this stream the effects that may be switched
+// (IAudioEffectsManager, Windows 11); both act on this stream only and change no setting of the system. PROC_DEFAULT
+// leaves the processing as Windows applies it.
 
 // The effects reported for a stream, one bit each (bit k: the k-th AUDIO_EFFECT_TYPE of ksmedia.h, from acoustic echo
 // cancellation = 0 to deep noise suppression = 18; bit 31: an effect of another type).
@@ -38,22 +36,6 @@ enum EffectBit : uint32_t {
     EFF_OTHER = 1u << 31,
 };
 const char* effect_bit_name(uint32_t bit_index);
-
-struct StreamConfig {
-    const wchar_t* device_id;  // null: the default endpoint of the direction
-    ShareMode share;
-    WaitMode wait;
-    uint32_t rate;           // 0: the mix rate
-    uint32_t channels;       // 0: the mix channel count
-    SampleFormat format;     // exclusive, FMT_UNKNOWN: the first of int24-in-32, int32, int24, int16, float32 accepted
-                             // shared: ignored, the mix format is used
-    uint64_t buffer_100ns;   // 0: event-driven exclusive uses the default device period, others 20 ms (event) or
-                             // 200 ms (timer)
-    uint32_t poll_ms;        // timer-driven: interval between polls
-    bool render;             // false: capture stream, true: render stream
-    uint64_t period_100ns;   // timer-driven exclusive: requested device period, clamped by Windows [W3]; 0: default
-    ProcessingMode processing;  // shared mode: PROC_RAW (the zero default) or PROC_DEFAULT
-};
 
 struct WasapiStream {
     void* device;   // IMMDevice*
@@ -87,15 +69,6 @@ struct WasapiStream {
     void* endpoint_volume;   // IAudioEndpointVolume*, activated by the first wasapi_volume_read, released by close
 };
 
-// Windows' volume settings of a stream's endpoint (interfaces.md Section 22.1).
-struct VolumeReading {
-    bool known;     // the endpoint's volume could be read
-    bool mute;
-    bool hardware;  // ENDPOINT_HARDWARE_SUPPORT_VOLUME
-    double db;      // master volume level, dB
-    double scalar;  // the same on the 0 to 1 slider scale
-};
-
 int wasapi_open(WasapiStream* s, const StreamConfig* cfg, char* err, size_t errlen);
 
 // Read the endpoint's master volume, mute and hardware support. Call it from the thread that opened the stream (COM),
@@ -111,19 +84,9 @@ int wasapi_start(WasapiStream* s);
 int wasapi_stop(WasapiStream* s);
 void wasapi_close(WasapiStream* s);
 
-enum LoopEnd { LOOP_STOPPED = 0, LOOP_DEVICE_LOST = 1, LOOP_ERROR = 2 };
-
 // Capture until *stop becomes nonzero or the device fails. Raises the thread to the MMCSS task "Pro Audio" while it
 // runs. *hr_out receives the failing HRESULT, if any. Call from the capture thread after wasapi_start.
 int wasapi_capture_loop(WasapiStream* s, Ingest* in, std::atomic<int>* stop, long* hr_out);
-
-struct RenderLoopConfig {
-    uint64_t queue_frames;      // timer-driven and shared event-driven: frames kept queued ahead of the device
-    uint64_t tolerance_frames;  // how far the play position may run ahead of the frames written before it counts
-                                // as an underrun (allows for position jitter)
-    uint32_t stall_after_ms;    // debug: hold the render thread once, this long after the start (0: never)
-    uint32_t stall_ms;
-};
 
 // Render until *stop becomes nonzero or the device fails: fill the buffer before starting, keep the queue filled from
 // output_render, and when the play position runs ahead of the frames written, record the frames played without new

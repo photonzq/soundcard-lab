@@ -1,4 +1,4 @@
-#include "shm_win.h"
+#include "shm.h"
 
 #include <cstdio>
 #include <cstring>
@@ -12,7 +12,8 @@ static void set_err(char* err, size_t errlen, const char* what, DWORD code) {
     if (err != nullptr && errlen > 0) std::snprintf(err, errlen, "%s failed, error %lu", what, code);
 }
 
-bool shm_create(SharedMapping* m, const char* name, uint64_t bytes, char* err, size_t errlen) {
+// Create the mapping, or open it if exists_ok and it exists; map `bytes` bytes.
+static bool create(SharedMapping* m, const char* name, uint64_t bytes, bool exists_ok, char* err, size_t errlen) {
     std::memset(m, 0, sizeof(*m));
     HANDLE h = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, static_cast<DWORD>(bytes >> 32),
                                   static_cast<DWORD>(bytes & 0xFFFFFFFFu), name);
@@ -20,7 +21,7 @@ bool shm_create(SharedMapping* m, const char* name, uint64_t bytes, char* err, s
         set_err(err, errlen, "CreateFileMapping", GetLastError());
         return false;
     }
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    if (!exists_ok && GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(h);
         set_err(err, errlen, "CreateFileMapping (name already exists)", ERROR_ALREADY_EXISTS);
         return false;
@@ -36,6 +37,14 @@ bool shm_create(SharedMapping* m, const char* name, uint64_t bytes, char* err, s
     m->bytes = bytes;
     std::snprintf(m->name, sizeof(m->name), "%s", name);
     return true;
+}
+
+bool shm_create(SharedMapping* m, const char* name, uint64_t bytes, char* err, size_t errlen) {
+    return create(m, name, bytes, false, err, errlen);
+}
+
+bool shm_create_or_open(SharedMapping* m, const char* name, uint64_t bytes, char* err, size_t errlen) {
+    return create(m, name, bytes, true, err, errlen);
 }
 
 bool shm_open_existing(SharedMapping* m, const char* name, char* err, size_t errlen) {
@@ -65,3 +74,5 @@ void shm_close(SharedMapping* m) {
     if (m->handle != nullptr) CloseHandle(static_cast<HANDLE>(m->handle));
     std::memset(m, 0, sizeof(*m));
 }
+
+int shm_remove_stale(const char*) { return 0; }

@@ -7,23 +7,15 @@
 #include <cstdlib>
 #include <cstring>
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 
-uint64_t host_utc_now_100ns() {
-    FILETIME ft;
-    GetSystemTimePreciseAsFileTime(&ft);
-    return (uint64_t{ft.dwHighDateTime} << 32) | ft.dwLowDateTime;
-}
+uint64_t host_utc_now_100ns() { return plat_utc_100ns(); }
 
 bool host_create_control(EngineHost* h, uint64_t event_capacity, uint64_t heartbeat_ms, char* err, size_t errlen) {
     std::memset(h, 0, sizeof(*h));
-    h->pid = GetCurrentProcessId();
+    h->pid = plat_pid();
     h->start_utc_100ns = host_utc_now_100ns();
     char name[96];
-    std::snprintf(name, sizeof(name), "%s-ctl-%u-%llu", kNamePrefix, h->pid,
+    std::snprintf(name, sizeof(name), "%s-ctl-%u-%llu", plat_name_prefix(), h->pid,
                   static_cast<unsigned long long>(h->start_utc_100ns));
     ControlLayout L = control_layout(event_capacity);
     if (!shm_create(&h->control_map, name, L.total_bytes, err, errlen)) return false;
@@ -63,7 +55,7 @@ static int open_slot(EngineHost* h, const StreamSizing* s, uint32_t direction, c
     }
     uint32_t generation = ++h->generation;
     char name[96];
-    std::snprintf(name, sizeof(name), "%s-str-%u-%llu-%u", kNamePrefix, h->pid,
+    std::snprintf(name, sizeof(name), "%s-str-%u-%llu-%u", plat_name_prefix(), h->pid,
                   static_cast<unsigned long long>(h->start_utc_100ns), generation);
     StreamLayout L = stream_layout(capacity, s->channels, blocks);
     if (!shm_create(&sl->map, name, L.total_bytes, err, errlen)) return -1;
@@ -104,7 +96,7 @@ int host_open_capture(EngineHost* h, const StreamSizing* s, char* err, size_t er
     {
         const uint32_t generation = h->state.streams[slot].generation;
         char fname[96];
-        std::snprintf(fname, sizeof(fname), "%s-flt-%u-%llu-%u", kNamePrefix, h->pid,
+        std::snprintf(fname, sizeof(fname), "%s-flt-%u-%llu-%u", plat_name_prefix(), h->pid,
                       static_cast<unsigned long long>(h->start_utc_100ns), generation);
         const uint64_t cap = sl->views.ring.capacity, blocks = sl->views.blocks.capacity;
         const uint64_t K = sl->views.hdr->largest_write_frames;
@@ -178,7 +170,7 @@ void* host_create_results(EngineHost* h, int capture_slot, uint32_t max_scope_po
                        max_scope_points, max_nfft, req);
     const uint64_t bytes = results_layout_bytes(req, kLiveSlots);
     char name[96];
-    std::snprintf(name, sizeof(name), "%s-res-%u-%llu", kNamePrefix, h->pid,
+    std::snprintf(name, sizeof(name), "%s-res-%u-%llu", plat_name_prefix(), h->pid,
                   static_cast<unsigned long long>(h->start_utc_100ns));
     if (h->results_generation > 0) {  // a client may still hold the previous mapping: a new name, not the old one
         const size_t n = std::strlen(name);
@@ -218,7 +210,7 @@ StreamViews* host_create_lockin_stream(EngineHost* h, uint32_t rate, double ring
     const uint64_t blocks = cap < 4096 ? cap : 4096;
     StreamLayout L = stream_layout(cap, ch, blocks);
     char name[96];
-    std::snprintf(name, sizeof(name), "%s-lck-%u-%llu-%u", kNamePrefix, h->pid,
+    std::snprintf(name, sizeof(name), "%s-lck-%u-%llu-%u", plat_name_prefix(), h->pid,
                   static_cast<unsigned long long>(h->start_utc_100ns), h->lockin_generation + 1);
     SharedMapping m;
     std::memset(&m, 0, sizeof(m));

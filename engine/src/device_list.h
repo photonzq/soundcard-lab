@@ -57,7 +57,7 @@ inline void device_list_init(void* base) {
     std::memcpy(h->magic, kDeviceListMagic, sizeof(h->magic));
 }
 
-// Windows (device_list.cpp). List the active endpoints of both directions into the mapping, marking those whose
+// device_list.cpp, through the platform's audio layer (audio.h). List the active endpoints of both directions into the mapping, marking those whose
 // identifiers are capture_in_use and render_in_use (null or empty: none). Returns the number listed, or -1 (the list is
 // then unchanged). Lists every endpoint's exclusive-mode formats, so it takes a moment; call it at start-up and on
 // request, and device_list_mark when only the endpoints in use change.

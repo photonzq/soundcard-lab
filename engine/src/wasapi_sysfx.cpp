@@ -1,4 +1,4 @@
-#include "wasapi_sysfx.h"
+#include "sysfx.h"
 
 #include <cstdio>
 #include <cstdlib>

@@ -1,0 +1,102 @@
+// platform.h on Windows.
+#include "platform.h"
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <objbase.h>
+
+static std::atomic<int>* g_stop_flag = nullptr;
+
+static BOOL WINAPI on_ctrl(DWORD) {
+    if (g_stop_flag != nullptr) g_stop_flag->store(1);
+    return TRUE;
+}
+
+const char* plat_name_prefix() { return "Local\\scm"; }
+
+uint32_t plat_pid() { return GetCurrentProcessId(); }
+
+uint64_t plat_utc_100ns() {
+    FILETIME ft;
+    GetSystemTimePreciseAsFileTime(&ft);
+    return (uint64_t{ft.dwHighDateTime} << 32) | ft.dwLowDateTime;
+}
+
+uint64_t plat_monotonic_100ns() {
+    static const uint64_t freq = [] {
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        return static_cast<uint64_t>(f.QuadPart);
+    }();
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    const uint64_t t = static_cast<uint64_t>(c.QuadPart);
+    return (t / freq) * 10000000ull + (t % freq) * 10000000ull / freq;
+}
+
+void plat_local_time(unsigned* hour, unsigned* minute, unsigned* second) {
+    SYSTEMTIME st = {};
+    GetLocalTime(&st);
+    *hour = st.wHour;
+    *minute = st.wMinute;
+    *second = st.wSecond;
+}
+
+void plat_sleep_ms(uint32_t ms) { Sleep(ms); }
+
+bool plat_process_alive(uint32_t pid) {
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (h == nullptr) return false;
+    const bool alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+    CloseHandle(h);
+    return alive;
+}
+
+bool plat_init(std::atomic<int>* stop, char* err, size_t errlen) {
+    g_stop_flag = stop;
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCtrlHandler(on_ctrl, TRUE);
+    if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+        std::snprintf(err, errlen, "COM initialisation failed");
+        return false;
+    }
+    return true;
+}
+
+void plat_done() { CoUninitialize(); }
+
+void plat_thread_begin() { CoInitializeEx(nullptr, COINIT_MULTITHREADED); }
+
+void plat_thread_end() { CoUninitialize(); }
+
+bool plat_utf8_to_wide(const char* s, wchar_t* out, size_t n) {
+    out[0] = 0;
+    if (s == nullptr || s[0] == 0) return false;
+    if (MultiByteToWideChar(CP_UTF8, 0, s, -1, out, static_cast<int>(n)) <= 0) {
+        out[0] = 0;
+        return false;
+    }
+    return true;
+}
+
+void plat_wide_to_utf8(const wchar_t* w, char* out, size_t n) {
+    out[0] = 0;
+    if (w == nullptr || w[0] == 0) return;
+    const int need = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+    if (need <= 0) return;
+    std::string s(static_cast<size_t>(need), '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), need, nullptr, nullptr) <= 0) return;
+    size_t k = std::strlen(s.c_str());
+    if (k >= n) {  // cut at a whole character: not inside a sequence's continuation bytes
+        k = n - 1;
+        while (k > 0 && (static_cast<unsigned char>(s[k]) & 0xC0) == 0x80) --k;
+    }
+    std::memcpy(out, s.data(), k);
+    out[k] = 0;
+}

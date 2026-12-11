@@ -4,8 +4,8 @@
 // and the output of a render slot, increments the heartbeat and refreshes the state record from their counters.
 //
 // Mapping names are fresh for each run and each stream: <prefix>-ctl-<pid>-<start> and
-// <prefix>-str-<pid>-<start>-<generation>, in the session-local namespace. The prefix is a placeholder until the program
-// has a name.
+// <prefix>-str-<pid>-<start>-<generation>, the prefix plat_name_prefix() (platform.h): "Local\scm" in Windows'
+// session-local namespace, "/scm-<uid>" on Linux.
 #pragma once
 
 #include <cstddef>
@@ -15,10 +15,9 @@
 #include "ingest.h"
 #include "input_filter.h"
 #include "output.h"
+#include "platform.h"
+#include "shm.h"
 #include "shm_layout.h"
-#include "shm_win.h"
-
-constexpr const char* kNamePrefix = "Local\\scm";
 
 struct StreamSlot {
     bool open;

@@ -2131,7 +2131,7 @@ shows a warning on that input, naming the effects, and offers three ways out:
 While a setting of the system is changed, the page shows it permanently next to the input, with a button that
 restores it at once.
 
-**The third way is built in the engine core** (`engine/src/wasapi_sysfx.h`, `sysfx_journal.h`), with a
+**The third way is built in the engine core** (`engine/src/sysfx.h`, `sysfx_journal.h`), with a
 command-line tool, `sysfx_tool` (`list`, read only; `disable N`; `restore N`; `restore-all`; `settings`, which opens
 Windows' sound settings for the second way):
 
@@ -3717,6 +3717,13 @@ numeric id (`getuid`): the directory mapping is `/scm-<uid>-engine` (Section 3),
 `engine_host.h`). Windows' `Local\` names are private to a login session; `/dev/shm` is shared by all users, so the
 user's id keeps each user's engine apart. The engine creates the objects with mode 0600, for the owner alone, and
 removes them with `shm_unlink` when it stops.
+
+An object stays in `/dev/shm` until its name is removed, whoever still maps it, and this makes two rules that Windows
+does not need. The directory mapping is opened if it exists, and its name is left in place when the engine stops, as a
+client's handle keeps the mapping on Windows, so that a client holding it sees the next engine's entry. And an engine
+that ended without stopping (a crash, `SIGKILL`) leaves its objects behind: the next engine of the same user removes,
+at its start, every object named `<prefix>-<kind>-<pid>-…`, `<kind>` three letters, whose process no longer runs, and
+prints how many it removed. A mapping is refused if its object belongs to another user.
 
 A client opens a mapping with `shm_open(name, O_RDWR, 0)` and takes its length from `fstat`; from Python it opens the
 file `/dev/shm/<name without the leading slash>` and maps it with `mmap.mmap(fd, length)`. The rules of Section 2 hold

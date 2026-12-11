@@ -14,7 +14,9 @@ add_engine_diagnostic(dsp_checks engine_core)
 add_engine_diagnostic(meters_checks engine_core)
 add_engine_diagnostic(pass_checks engine_core)
 add_engine_diagnostic(filter_feed_tool engine_core)
-add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks meters_checks pass_checks filter_feed_tool)
+add_engine_diagnostic(platform_checks engine_platform)
+add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks meters_checks pass_checks filter_feed_tool
+                  platform_checks)
 
 if(WIN32)
     add_engine_diagnostic(device_lister engine_win)

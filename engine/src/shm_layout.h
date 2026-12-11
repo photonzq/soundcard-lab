@@ -1,6 +1,6 @@
 // Layout of the shared memory (framework plan, Section 5, Figure 3 and Table 4): a control mapping for the engine's
 // lifetime and a stream mapping for each opened stream. The functions here only place and check the structures in a
-// block of memory; shm_win.h creates the named mappings. Python mirrors these structures with NumPy types, and the
+// block of memory; shm.h creates the named mappings. Python mirrors these structures with NumPy types, and the
 // layout check prints every size and offset so that both sides can be compared.
 //
 // All fields have fixed widths, all regions start on 64-byte boundaries, and every count is 64-bit. The magic values

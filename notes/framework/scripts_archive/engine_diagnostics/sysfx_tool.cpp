@@ -1,5 +1,5 @@
 // Windows enhancements of the audio endpoints: list them (read only), switch one endpoint's off with a note in the
-// journal, put it back, or put back everything the journal holds (src/wasapi_sysfx.h). "settings" opens Windows'
+// journal, put it back, or put back everything the journal holds (src/sysfx.h). "settings" opens Windows'
 // sound settings, where the user switches them by hand.
 //
 //   sysfx_tool list
@@ -21,7 +21,7 @@
 
 #include "sysfx_journal.h"
 #include "wasapi_devices.h"
-#include "wasapi_sysfx.h"
+#include "sysfx.h"
 
 static void usage() {
     std::printf("usage: sysfx_tool list | disable N | restore N | restore-all | settings [--journal PATH]\n");

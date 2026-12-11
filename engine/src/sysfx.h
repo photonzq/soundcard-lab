@@ -8,6 +8,9 @@
 // (STGM_READWRITE). Writing an endpoint's properties normally needs administrator rights; without them the write is
 // refused and nothing changes. Whether a written value takes effect for streams opened afterwards is to be checked on
 // each device by listing the effects of a new stream (wasapi_stream.h).
+//
+// Windows: wasapi_sysfx.cpp. Linux applies no system effects to a PCM (interfaces.md, Section 27.4): sysfx_none.cpp
+// gives no journal, reports every endpoint's value as unknown and refuses every change.
 #pragma once
 
 #include <cstddef>

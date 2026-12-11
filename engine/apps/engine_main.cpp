@@ -18,12 +18,7 @@
 #include <thread>
 #include <vector>
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#include <objbase.h>
-
+#include "audio.h"
 #include "command_ring.h"
 #include "device_list.h"
 #include "engine_dir.h"
@@ -34,9 +29,8 @@
 #include "harmonics_command.h"
 #include "live.h"
 #include "passthrough.h"
-#include "wasapi_devices.h"
-#include "wasapi_stream.h"
-#include "wasapi_sysfx.h"
+#include "platform.h"
+#include "sysfx.h"
 
 static std::atomic<int> g_stop{0};
 
@@ -57,9 +51,9 @@ static void detailf(char* buf, size_t cap, const char* fmt, ...) {
 }
 
 static void log_status(const char* fmt, ...) {
-    SYSTEMTIME st = {};
-    GetLocalTime(&st);
-    std::printf("[%02u:%02u:%02u] [engine] ", st.wHour, st.wMinute, st.wSecond);
+    unsigned hour = 0, minute = 0, second = 0;
+    plat_local_time(&hour, &minute, &second);
+    std::printf("[%02u:%02u:%02u] [engine] ", hour, minute, second);
     va_list ap;
     va_start(ap, fmt);
     std::vprintf(fmt, ap);
@@ -140,11 +134,6 @@ static const char* fra_state_name(FraRunState st) {
     }
 }
 
-static BOOL WINAPI on_ctrl(DWORD) {
-    g_stop.store(1);
-    return TRUE;
-}
-
 constexpr uint32_t kScopePoints = 8192;   // values per channel of a scope result (the gateway asks for 2 per pixel)
 constexpr uint32_t kMaxNfft = 262144;     // longest spectrum segment
 constexpr double kAutoTimeoutS = 0.25;    // auto trigger: an untriggered trace after this long without a trigger
@@ -165,6 +154,7 @@ struct Options {
     bool no_capture;
     bool no_render;
     ProcessingMode processing;  // shared input: raw (default) or Windows' processing
+    uint32_t rt_priority;       // Linux: SCHED_FIFO priority of the stream threads (0: normal scheduling)
 };
 
 static void usage() {
@@ -182,6 +172,7 @@ static void usage() {
         "  --limit-dbfs L       output level limit (default -6 dBFS)\n"
         "  --ramp-ms R          ramps of tone and source starts, stops and level changes (default 10)\n"
         "  --processing raw|default  shared input: bypass Windows' processing (raw, the default) or keep it\n"
+        "  --rt-priority P      Linux: SCHED_FIFO priority of the stream threads, 1 to 99 (default 80; 0: normal)\n"
         "  --no-capture | --no-render\n");
 }
 
@@ -198,6 +189,7 @@ static bool parse(int argc, char** argv, Options* o) {
     o->limit_dbfs = -6;
     o->ramp_ms = 10;
     o->position_tolerance_ms = 1;
+    o->rt_priority = 80;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         bool has_value = i + 1 < argc;
@@ -217,6 +209,11 @@ static bool parse(int argc, char** argv, Options* o) {
         else if (!std::strcmp(a, "--ring-seconds")) o->ring_seconds = std::atof(argv[++i]);
         else if (!std::strcmp(a, "--limit-dbfs")) o->limit_dbfs = std::atof(argv[++i]);
         else if (!std::strcmp(a, "--ramp-ms")) o->ramp_ms = std::atof(argv[++i]);
+        else if (!std::strcmp(a, "--rt-priority")) {
+            const int v = std::atoi(argv[++i]);
+            if (v < 0 || v > 99) return false;
+            o->rt_priority = static_cast<uint32_t>(v);
+        }
         else if (!std::strcmp(a, "--processing")) {
             const char* m = argv[++i];
             if (!std::strcmp(m, "raw")) o->processing = PROC_RAW;
@@ -234,7 +231,7 @@ static bool device_id_at(bool render, int index, wchar_t* id, size_t n, char* er
     id[0] = 0;
     if (index < 0) return true;
     std::vector<DeviceInfo> devs(32);
-    int count = wasapi_list(!render, devs.data(), static_cast<int>(devs.size()), err, errlen);
+    int count = audio_list(!render, devs.data(), static_cast<int>(devs.size()), err, errlen);
     if (index >= count) {
         std::snprintf(err, errlen, "no %s endpoint %d (found %d)", render ? "render" : "capture", index, count);
         return false;
@@ -251,11 +248,11 @@ static bool device_id_of_text(const char* text, size_t len, wchar_t* id, size_t 
     std::memcpy(buf, text, k);
     buf[k] = 0;
     if (buf[0] == 0) return false;
-    return MultiByteToWideChar(CP_UTF8, 0, buf, -1, id, static_cast<int>(n)) > 0;
+    return plat_utf8_to_wide(buf, id, n);
 }
 
 // Open a stream on an endpoint (null or empty: the default endpoint of the direction).
-static bool open_stream(WasapiStream* ws, bool render, const wchar_t* id, ShareMode share, ProcessingMode processing,
+static bool open_stream(AudioStream* ws, bool render, const wchar_t* id, ShareMode share, ProcessingMode processing,
                         const Options& o, char* err, size_t errlen) {
     StreamConfig sc = {};
     sc.device_id = (id != nullptr && id[0] != 0) ? id : nullptr;
@@ -265,19 +262,20 @@ static bool open_stream(WasapiStream* ws, bool render, const wchar_t* id, ShareM
     sc.poll_ms = o.poll_ms;
     sc.render = render;
     sc.processing = processing;
-    return wasapi_open(ws, &sc, err, errlen) == 0;
+    sc.rt_priority = o.rt_priority;
+    return audio_open(ws, &sc, err, errlen) == 0;
 }
 
-static void print_stream(const char* what, const WasapiStream& ws) {
+static void print_stream(const char* what, const AudioStream& ws) {
     std::printf("%s: %s\n  %s mode, %s, %s, %u Hz, %u channels; buffer %u frames = %.3f ms\n", what, ws.name,
                 ws.share == SHARE_EXCLUSIVE ? "exclusive" : "shared",
                 ws.wait == WAIT_EVENT ? "event-driven" : "timer-driven", format_name(ws.format), ws.rate, ws.channels,
                 ws.buffer_frames, ws.buffer_100ns / 1e4);
 }
 
-static void set_status(StreamStatus* st, const WasapiStream& ws) {
+static void set_status(StreamStatus* st, const AudioStream& ws) {
     std::snprintf(st->device_name, sizeof(st->device_name), "%s", ws.name);
-    WideCharToMultiByte(CP_UTF8, 0, ws.id, -1, st->device_id, sizeof(st->device_id), nullptr, nullptr);
+    plat_wide_to_utf8(ws.id, st->device_id, sizeof(st->device_id));
     st->share_mode = ws.share;
     st->wait_mode = ws.wait;
     st->buffer_frames = ws.buffer_frames;
@@ -285,7 +283,7 @@ static void set_status(StreamStatus* st, const WasapiStream& ws) {
 }
 
 // The processing state of an input (interfaces.md Section 17).
-static void set_processing(StreamStatus* st, const WasapiStream& ws, ProcessingMode mode, bool sysfx_held) {
+static void set_processing(StreamStatus* st, const AudioStream& ws, ProcessingMode mode, bool sysfx_held) {
     st->raw_supported = ws.raw_supported;
     st->raw_active = ws.raw_active;
     st->effects_known = ws.effects_known;
@@ -307,10 +305,10 @@ struct VolumeSeen {
     double db = 0.0;
 };
 
-static void poll_volume(StreamStatus* st, WasapiStream* ws, VolumeSeen* seen, EventRing* events, uint32_t slot,
+static void poll_volume(StreamStatus* st, AudioStream* ws, VolumeSeen* seen, EventRing* events, uint32_t slot,
                         uint64_t index) {
     VolumeReading v;
-    if (!wasapi_volume_read(ws, &v)) {
+    if (!audio_volume_read(ws, &v)) {
         st->volume_known = 0;
         seen->valid = false;
         return;
@@ -336,13 +334,7 @@ static uint64_t now_ms() {
             .count());
 }
 
-static bool process_alive(uint32_t pid) {
-    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid);
-    if (h == nullptr) return false;
-    bool alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
-    CloseHandle(h);
-    return alive;
-}
+static bool process_alive(uint32_t pid) { return plat_process_alive(pid); }
 
 static void reply(CommandRecord* r, int32_t code, const char* text) {
     r->result_code = code;
@@ -400,7 +392,7 @@ static void lockin_stream_follow(EngineHost* host, Live* live, uint32_t* stream_
 
 // The input: its stream, slot, thread and stop flag, so that it can be reopened in another mode while the output runs.
 struct Input {
-    WasapiStream ws;
+    AudioStream ws;
     int slot;
     std::thread thread;
     std::atomic<int> stop{0};
@@ -433,7 +425,7 @@ static bool input_open(Input* in, EngineHost* host, const Options& o, const wcha
     csz.time_tolerance_seconds = 5e-3;  // the time rule of ingest.h, with the tolerance of the FFT demo
     in->slot = host_open_capture(host, &csz, err, errlen);
     if (in->slot < 0) {
-        wasapi_close(&in->ws);
+        audio_close(&in->ws);
         return false;
     }
     fast_restart(g_fast, static_cast<double>(in->ws.rate));  // its capture thread has not started yet
@@ -450,13 +442,13 @@ static void input_start(Input* in, EngineHost* host) {
     in->stop.store(0);
     in->end.store(-1);
     in->thread = std::thread([in, host] {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        if (wasapi_start(&in->ws) != 0) in->end.store(LOOP_ERROR);
+        plat_thread_begin();
+        if (audio_start(&in->ws) != 0) in->end.store(LOOP_ERROR);
         else {
-            in->end.store(wasapi_capture_loop(&in->ws, &host->slots[in->slot].ingest, &in->stop, &in->hr));
-            wasapi_stop(&in->ws);
+            in->end.store(audio_capture_loop(&in->ws, &host->slots[in->slot].ingest, &in->stop, &in->hr));
+            audio_stop(&in->ws);
         }
-        CoUninitialize();
+        plat_thread_end();
     });
     host_status(host, in->slot)->stream_state = ST_RUNNING;
 }
@@ -467,7 +459,7 @@ static void input_close(Input* in, EngineHost* host) {
     if (in->slot >= 0) {
         host_status(host, in->slot)->stream_state = ST_CLOSED;
         host_close_stream(host, in->slot);
-        wasapi_close(&in->ws);
+        audio_close(&in->ws);
         in->slot = -1;
     }
 }
@@ -502,15 +494,16 @@ int main(int argc, char** argv) {
         usage();
         return 2;
     }
-    SetConsoleOutputCP(CP_UTF8);
-    SetConsoleCtrlHandler(on_ctrl, TRUE);
-    if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
-        std::printf("COM initialisation failed\n");
+    char err[256];
+    if (!plat_init(&g_stop, err, sizeof(err))) {
+        std::printf("%s\n", err);
         return 1;
     }
-    char err[256];
+    // Linux: remove the mappings an engine of this user left when it ended without stopping (shm.h).
+    const int stale = shm_remove_stale(plat_name_prefix());
+    if (stale > 0) std::printf("removed %d mapping(s) left by an earlier run that did not stop\n", stale);
     // Put back any endpoint setting that an earlier run changed and could not restore (for example after a crash).
-    char journal[MAX_PATH * 3] = "";
+    char journal[1024] = "";
     if (sysfx_default_journal(journal, sizeof(journal))) {
         int restored = sysfx_restore_all(journal, err, sizeof(err));
         if (restored > 0) std::printf("put back the enhancements setting of %d endpoint(s) left by an earlier run\n", restored);
@@ -523,7 +516,7 @@ int main(int argc, char** argv) {
     }
 
     // ---- streams -------------------------------------------------------------------------------------------------
-    WasapiStream rs = {};
+    AudioStream rs = {};
     Input in;
     in.slot = -1;
     int rslot = -1;
@@ -588,7 +581,7 @@ int main(int argc, char** argv) {
         rsz.level_limit_dbfs = o.limit_dbfs;
         rslot = host_open_render(&host, &rsz, &gen, e, elen);
         if (rslot < 0) {
-            wasapi_close(&rs);
+            audio_close(&rs);
             gen_commands_free(queue);
             delete queue;
             queue = nullptr;
@@ -615,10 +608,10 @@ int main(int argc, char** argv) {
         rcfg.queue_frames = static_cast<uint64_t>(o.queue_ms * 1e-3 * rs.rate);
         rcfg.tolerance_frames = rs.rate / 1000;
         render = std::thread([&] {
-            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            rend.store(wasapi_render_loop(&rs, &host.slots[rslot].output, &rstop, &rhr, &rcfg));
-            wasapi_stop(&rs);
-            CoUninitialize();
+            plat_thread_begin();
+            rend.store(audio_render_loop(&rs, &host.slots[rslot].output, &rstop, &rhr, &rcfg));
+            audio_stop(&rs);
+            plat_thread_end();
         });
         host_status(&host, rslot)->stream_state = ST_RUNNING;
     };
@@ -628,7 +621,7 @@ int main(int argc, char** argv) {
         if (rslot >= 0) {
             host_status(&host, rslot)->stream_state = ST_CLOSED;
             host_close_stream(&host, rslot);
-            wasapi_close(&rs);
+            audio_close(&rs);
             rslot = -1;
         }
         if (have_gen) {
@@ -654,7 +647,7 @@ int main(int argc, char** argv) {
     std::memset(&dev_map, 0, sizeof(dev_map));
     {
         char dev_name[96];
-        std::snprintf(dev_name, sizeof(dev_name), "%s-dev-%u-%llu", kNamePrefix, host.pid,
+        std::snprintf(dev_name, sizeof(dev_name), "%s-dev-%u-%llu", plat_name_prefix(), host.pid,
                       static_cast<unsigned long long>(host.start_utc_100ns));
         if (shm_create(&dev_map, dev_name, device_list_bytes(), err, sizeof(err))) {
             device_list_init(dev_map.base);
@@ -873,7 +866,7 @@ int main(int argc, char** argv) {
     SharedMapping cmd_map, dir_map;
     CommandViews cmd;
     char cmd_name[96];
-    std::snprintf(cmd_name, sizeof(cmd_name), "%s-cmd-%u-%llu", kNamePrefix, host.pid,
+    std::snprintf(cmd_name, sizeof(cmd_name), "%s-cmd-%u-%llu", plat_name_prefix(), host.pid,
                   static_cast<unsigned long long>(host.start_utc_100ns));
     if (!shm_create(&cmd_map, cmd_name, command_total_bytes(), err, sizeof(err)) ||
         !command_init(cmd_map.base, cmd_map.bytes, &cmd)) {
@@ -1722,7 +1715,7 @@ int main(int argc, char** argv) {
                 // The capture thread starts it at its next packet: wait for that, so that the reply has the index.
                 for (int i = 0; i < 300 && sl.filter.applied_generation.load(std::memory_order_acquire) !=
                                                cfg.generation; ++i)
-                    Sleep(1);
+                    plat_sleep_ms(1);
                 const bool started = sl.filter.applied_generation.load(std::memory_order_acquire) == cfg.generation;
                 r->results[0] = cfg.generation;
                 r->results[1] = started ? static_cast<double>(sl.filter.start_index.load(std::memory_order_acquire))
@@ -2352,7 +2345,7 @@ int main(int argc, char** argv) {
         }
         if (t - t_effects >= 1000 && in.slot >= 0 && in.ws.share == SHARE_SHARED) {
             t_effects = t;  // another program or the user can switch an effect while the engine runs
-            if (wasapi_effects_refresh(&in.ws)) {
+            if (audio_effects_refresh(&in.ws)) {
                 set_processing(host_status(&host, in.slot), in.ws, in.processing, sysfx_held);
                 event_write(&host.control.events, static_cast<uint32_t>(in.slot), EV_EFFECTS_CHANGED,
                             ring_write_count(&host.slots[in.slot].views.ring), 0, 0, in.ws.effects_on,
@@ -2396,7 +2389,7 @@ int main(int argc, char** argv) {
     shm_close(&cmd_map);
     if (dev_map.base != nullptr) shm_close(&dev_map);
     host_close(&host);
-    CoUninitialize();
+    plat_done();
     std::printf("stopped\n");
     return 0;
 }

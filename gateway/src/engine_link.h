@@ -17,7 +17,7 @@
 #include "engine_dir.h"
 #include "results_layout.h"
 #include "shm_layout.h"
-#include "shm_win.h"
+#include "shm.h"
 
 // The result of one command: the record's status, result code, results and reply.
 struct CmdResult {

@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "shm_win.h"
+#include "shm.h"
 
 constexpr char kMagicDirectory[8] = {'S', 'C', 'M', 'D', 'I', 'R', '0', '1'};
 constexpr uint32_t kDirectoryLayoutVersion = 1;

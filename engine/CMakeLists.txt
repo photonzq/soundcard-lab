@@ -78,17 +78,25 @@ target_include_directories(engine_core PUBLIC src)
 target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
 target_link_libraries(engine_core PUBLIC Threads::Threads)
 
-# The Windows parts: named mappings, the engine host, WASAPI devices and streams.
+# The platform layer (framework plan, Section 37.3): the names' prefix, the clocks, the console's stop and the shared
+# memory (platform.h, shm.h), and the engine host and directory built on them.
+if(WIN32)
+    add_library(engine_platform STATIC src/platform_win.cpp src/shm_win.cpp src/engine_host.cpp src/engine_dir.cpp)
+    target_link_libraries(engine_platform PUBLIC engine_core ole32)
+else()
+    add_library(engine_platform STATIC src/platform_posix.cpp src/shm_posix.cpp src/engine_host.cpp src/engine_dir.cpp)
+    # shm_open lives in librt with glibc before 2.34 and in libc since; linking rt is harmless on both.
+    target_link_libraries(engine_platform PUBLIC engine_core rt)
+endif()
+
+# The Windows audio layer: WASAPI devices, streams and the endpoints' enhancements.
 if(WIN32)
     add_library(engine_win STATIC
-        src/shm_win.cpp
-        src/engine_host.cpp
-        src/engine_dir.cpp
         src/wasapi_devices.cpp
         src/wasapi_stream.cpp
         src/wasapi_sysfx.cpp
         src/device_list.cpp)
-    target_link_libraries(engine_win PUBLIC engine_core ole32 avrt shell32)
+    target_link_libraries(engine_win PUBLIC engine_platform ole32 avrt shell32)
 
     add_executable(engine apps/engine_main.cpp)
     target_link_libraries(engine PRIVATE engine_win)

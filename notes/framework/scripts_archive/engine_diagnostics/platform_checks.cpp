@@ -1,0 +1,231 @@
+// Plain check runner for the platform layer (framework plan, Section 37.3; interfaces.md, Section 27): the names'
+// prefix, the clocks, whether a process runs, UTF-8 and wide strings, the shared memory (create, open, refuse a name
+// that exists, remove the name at close) and, on Linux, the removal of stale objects and the stop signals. Each check
+// prints its value, reference, error and tolerance; the program returns 1 if any check fails.
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <cwchar>
+#include <thread>
+
+#include "platform.h"
+#include "shm.h"
+
+#if !defined(_WIN32)
+#include <csignal>
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+static int g_failures = 0;
+
+static void check(const char* name, double value, double reference, double tolerance) {
+    const double error = std::fabs(value - reference);
+    const bool ok = error <= tolerance;
+    if (!ok) ++g_failures;
+    std::printf("  %s %s: value %.9g, reference %.9g, error %.3g, tolerance %.3g\n", ok ? "ok  " : "FAIL", name, value,
+                reference, error, tolerance);
+}
+
+// A process id that cannot run: Windows' ids are multiples of 4, and Linux's are at most pid_max (2^22 at most).
+constexpr uint32_t kNoSuchPid = 2147483001u;
+
+static void check_names_and_clocks() {
+    std::printf("names and clocks\n");
+    char expect[32];
+#if defined(_WIN32)
+    std::snprintf(expect, sizeof(expect), "Local\\scm");
+#else
+    std::snprintf(expect, sizeof(expect), "/scm-%u", static_cast<unsigned>(getuid()));
+#endif
+    std::printf("  prefix %s\n", plat_name_prefix());
+    check("the names' prefix is the platform's", std::strcmp(plat_name_prefix(), expect) == 0 ? 1 : 0, 1, 0);
+
+    // UTC since 1601 against the C library's seconds since 1970 (11 644 473 600 s apart).
+    const double utc_s = static_cast<double>(plat_utc_100ns()) * 1e-7;
+    const double ref_s = static_cast<double>(std::time(nullptr)) + 11644473600.0;
+    check("UTC since 1601, s", utc_s, ref_s, 2.0);
+
+    // The monotonic clock against the standard library's steady clock, which uses the same clock on both systems.
+    const double mono_s = static_cast<double>(plat_monotonic_100ns()) * 1e-7;
+    const double steady_s =
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    check("monotonic clock against steady_clock, s", mono_s, steady_s, 1e-3);
+
+    const uint64_t t0 = plat_monotonic_100ns();
+    plat_sleep_ms(20);
+    const uint64_t t1 = plat_monotonic_100ns();
+    // A sleep may last longer than asked, by the scheduler's tick at most on an idle machine: 19 to 50 ms.
+    check("a 20 ms sleep on the monotonic clock (19 to 50 ms), ms", static_cast<double>(t1 - t0) * 1e-4, 34.5, 15.5);
+
+    check("this process runs", plat_process_alive(plat_pid()) ? 1 : 0, 1, 0);
+    check("an impossible process id does not run", plat_process_alive(kNoSuchPid) ? 1 : 0, 0, 0);
+}
+
+static void check_strings() {
+    std::printf("UTF-8 and wide strings\n");
+    const char* samples[] = {"hw:CARD=PCH,DEV=0", "default",
+                             "Mikrofon (Gr\xC3\xB6\xC3\x9F" "e) \xE2\x80\x94 \xE5\xA3\xB0\xE5\x8D\xA1 \xF0\x9F\x8E\xA4"};
+    for (const char* s : samples) {
+        wchar_t w[256];
+        char back[512];
+        const bool ok = plat_utf8_to_wide(s, w, 256);
+        plat_wide_to_utf8(w, back, sizeof(back));
+        std::printf("  \"%s\"\n", s);
+        check("converted to wide", ok ? 1 : 0, 1, 0);
+        check("round trip equals the input", std::strcmp(back, s) == 0 ? 1 : 0, 1, 0);
+    }
+    wchar_t w[8];
+    check("empty input refused", plat_utf8_to_wide("", w, 8) ? 1 : 0, 0, 0);
+    const bool fits = plat_utf8_to_wide("abcdefghij", w, 4);
+    check("an identifier longer than the room is refused", fits ? 1 : 0, 0, 0);
+    check("and leaves an empty string", static_cast<double>(std::wcslen(w)), 0, 0);
+    // A name cut to the room at a whole character: "a\u00e9b" is 4 bytes, cut to a room of 3 it is "a" alone.
+    const wchar_t name[] = {L'a', static_cast<wchar_t>(0xE9), L'b', 0};
+    char cut[3];
+    plat_wide_to_utf8(name, cut, sizeof(cut));
+    check("a long name is cut at a whole character (1 byte)", static_cast<double>(std::strlen(cut)), 1, 0);
+#if !defined(_WIN32)
+    check("an overlong sequence refused", plat_utf8_to_wide("\xC0\xAF", w, 8) ? 1 : 0, 0, 0);
+    check("a lone continuation byte refused", plat_utf8_to_wide("a\x80" "b", w, 8) ? 1 : 0, 0, 0);
+#endif
+}
+
+static void check_shared_memory() {
+    std::printf("shared memory\n");
+    char name[96];
+    std::snprintf(name, sizeof(name), "%s-chk-%u-%llu", plat_name_prefix(), plat_pid(),
+                  static_cast<unsigned long long>(plat_utc_100ns()));
+    char err[256] = "";
+    SharedMapping a, b, c;
+    const uint64_t bytes = 65536;
+    const bool created = shm_create(&a, name, bytes, err, sizeof(err));
+    if (!created) std::printf("  %s\n", err);
+    check("created", created ? 1 : 0, 1, 0);
+    if (!created) return;
+    bool zero = true;
+    for (uint64_t i = 0; i < bytes; ++i) zero = zero && static_cast<unsigned char*>(a.base)[i] == 0;
+    check("a new mapping is zero-filled", zero ? 1 : 0, 1, 0);
+    for (uint64_t i = 0; i < bytes; ++i) static_cast<unsigned char*>(a.base)[i] = static_cast<unsigned char>(i * 7 + 3);
+
+    const bool again = shm_create(&c, name, bytes, err, sizeof(err));
+    std::printf("  creating it again: %s\n", again ? "succeeded" : err);
+    check("a name that exists is refused", again ? 1 : 0, 0, 0);
+    if (again) shm_close(&c);
+
+    const bool opened = shm_open_existing(&b, name, err, sizeof(err));
+    if (!opened) std::printf("  %s\n", err);
+    check("opened by name", opened ? 1 : 0, 1, 0);
+    if (opened) {
+        check("its size covers the mapping, bytes", b.bytes >= bytes ? 1 : 0, 1, 0);
+        check("it shows the creator's bytes", std::memcmp(a.base, b.base, bytes) == 0 ? 1 : 0, 1, 0);
+        static_cast<unsigned char*>(b.base)[100] = 0xA5;
+        check("the creator sees the client's write", static_cast<unsigned char*>(a.base)[100], 0xA5, 0);
+        shm_close(&b);
+    }
+    shm_close(&a);
+    const bool after = shm_open_existing(&b, name, err, sizeof(err));
+    if (after) shm_close(&b);
+    check("gone once its creator and its clients closed it", after ? 1 : 0, 0, 0);
+
+#if !defined(_WIN32)
+    // The client's view outlives the creator's close (the name is removed, the memory stays until the client lets go).
+    char name2[96];
+    std::snprintf(name2, sizeof(name2), "%s-chk-%u-2", plat_name_prefix(), plat_pid());
+    if (shm_create(&a, name2, bytes, err, sizeof(err)) && shm_open_existing(&b, name2, err, sizeof(err))) {
+        static_cast<unsigned char*>(a.base)[5] = 42;
+        shm_close(&a);
+        check("a client's view stays valid after the creator closed", static_cast<unsigned char*>(b.base)[5], 42, 0);
+        const bool reopened = shm_open_existing(&c, name2, err, sizeof(err));
+        if (reopened) shm_close(&c);
+        check("but the name is gone for new clients", reopened ? 1 : 0, 0, 0);
+        shm_close(&b);
+    } else {
+        check("the second mapping could be made", 0, 1, 0);
+    }
+
+    // The directory's kind of mapping: opened if it exists, and its name kept after close.
+    char dname[96];
+    std::snprintf(dname, sizeof(dname), "%s-chkdir-%u", plat_name_prefix(), plat_pid());
+    const bool d1 = shm_create_or_open(&a, dname, 4096, err, sizeof(err));
+    if (d1) static_cast<char*>(a.base)[0] = 'D';
+    const bool d2 = shm_create_or_open(&b, dname, 4096, err, sizeof(err));
+    check("created or opened twice", (d1 && d2) ? 1 : 0, 1, 0);
+    if (d1 && d2) check("the second sees the first's byte", static_cast<char*>(b.base)[0], 'D', 0);
+    if (d1) shm_close(&a);
+    if (d2) shm_close(&b);
+    const bool kept = shm_open_existing(&c, dname, err, sizeof(err));
+    if (kept) {
+        check("its name stays after both closed, and so does its content", static_cast<char*>(c.base)[0], 'D', 0);
+        shm_close(&c);
+    } else {
+        check("its name stays after both closed", 0, 1, 0);
+    }
+    shm_unlink(dname);
+
+    // A stale object: named as an engine's mapping, with the id of a process that does not run.
+    char stale[96], live[96];
+    std::snprintf(stale, sizeof(stale), "%s-str-%u-1-1", plat_name_prefix(), kNoSuchPid);
+    std::snprintf(live, sizeof(live), "%s-str-%u-1-1", plat_name_prefix(), plat_pid());
+    for (const char* n : {stale, live}) {
+        const int fd = shm_open(n, O_RDWR | O_CREAT, 0600);
+        if (fd >= 0) {
+            if (ftruncate(fd, 4096) != 0) std::printf("  ftruncate(%s) failed\n", n);
+            close(fd);
+        }
+    }
+    const int removed = shm_remove_stale(plat_name_prefix());
+    std::printf("  stale objects removed: %d\n", removed);
+    check("at least the stale object was removed", removed >= 1 ? 1 : 0, 1, 0);
+    const int fs = shm_open(stale, O_RDONLY, 0);
+    if (fs >= 0) close(fs);
+    check("the stale object is gone", fs >= 0 ? 1 : 0, 0, 0);
+    const int fl = shm_open(live, O_RDONLY, 0);
+    if (fl >= 0) close(fl);
+    check("the object of a running process stays", fl >= 0 ? 1 : 0, 1, 0);
+    shm_unlink(live);
+#endif
+}
+
+#if !defined(_WIN32)
+static void check_signals() {
+    std::printf("stop signals\n");
+    std::atomic<int> stop{0};
+    char err[64];
+    plat_init(&stop, err, sizeof(err));
+    raise(SIGTERM);
+    check("SIGTERM sets the stop flag", stop.load(), 1, 0);
+    stop.store(0);
+    raise(SIGINT);
+    check("SIGINT sets the stop flag", stop.load(), 1, 0);
+    int blocked = -1;
+    std::thread t([&] {
+        plat_thread_begin();
+        sigset_t s;
+        pthread_sigmask(SIG_BLOCK, nullptr, &s);
+        blocked = (sigismember(&s, SIGINT) == 1 && sigismember(&s, SIGTERM) == 1) ? 1 : 0;
+        plat_thread_end();
+    });
+    t.join();
+    check("a stream thread blocks the stop signals", blocked, 1, 0);
+}
+#endif
+
+int main() {
+    check_names_and_clocks();
+    check_strings();
+    check_shared_memory();
+#if !defined(_WIN32)
+    check_signals();
+#endif
+    if (g_failures == 0) std::printf("all checks passed\n");
+    else std::printf("%d check(s) failed\n", g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

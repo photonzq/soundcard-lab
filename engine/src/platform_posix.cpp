@@ -1,0 +1,167 @@
+// platform.h on Linux (and other POSIX systems).
+#include "platform.h"
+
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <ctime>
+
+#include <pthread.h>
+#include <signal.h>
+#include <unistd.h>
+
+static std::atomic<int>* g_stop_flag = nullptr;
+
+static void on_signal(int) {
+    if (g_stop_flag != nullptr) g_stop_flag->store(1);  // a lock-free atomic store is safe in a signal handler
+}
+
+const char* plat_name_prefix() {
+    static char prefix[32];
+    if (prefix[0] == 0) std::snprintf(prefix, sizeof(prefix), "/scm-%u", static_cast<unsigned>(getuid()));
+    return prefix;
+}
+
+uint32_t plat_pid() { return static_cast<uint32_t>(getpid()); }
+
+// Seconds from 1601-01-01 to 1970-01-01: 369 years with 89 leap days.
+constexpr uint64_t kUnixEpochFrom1601s = 11644473600ull;
+
+uint64_t plat_utc_100ns() {
+    timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (static_cast<uint64_t>(ts.tv_sec) + kUnixEpochFrom1601s) * 10000000ull +
+           static_cast<uint64_t>(ts.tv_nsec) / 100u;
+}
+
+uint64_t plat_monotonic_100ns() {
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<uint64_t>(ts.tv_sec) * 10000000ull + static_cast<uint64_t>(ts.tv_nsec) / 100u;
+}
+
+void plat_local_time(unsigned* hour, unsigned* minute, unsigned* second) {
+    const time_t t = time(nullptr);
+    struct tm tm = {};
+    localtime_r(&t, &tm);
+    *hour = static_cast<unsigned>(tm.tm_hour);
+    *minute = static_cast<unsigned>(tm.tm_min);
+    *second = static_cast<unsigned>(tm.tm_sec);
+}
+
+void plat_sleep_ms(uint32_t ms) {
+    timespec ts{static_cast<time_t>(ms / 1000u), static_cast<long>(ms % 1000u) * 1000000L};
+    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {
+    }
+}
+
+bool plat_process_alive(uint32_t pid) {
+    if (pid == 0) return false;
+    // kill with signal 0 only checks: EPERM means the process runs under another user.
+    return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+}
+
+bool plat_init(std::atomic<int>* stop, char*, size_t) {
+    g_stop_flag = stop;
+    struct sigaction sa = {};
+    sa.sa_handler = on_signal;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;
+    sigaction(SIGINT, &sa, nullptr);
+    sigaction(SIGTERM, &sa, nullptr);
+    struct sigaction ign = {};
+    ign.sa_handler = SIG_IGN;
+    sigemptyset(&ign.sa_mask);
+    sigaction(SIGPIPE, &ign, nullptr);
+    return true;
+}
+
+void plat_done() {}
+
+void plat_thread_begin() {
+    sigset_t s;
+    sigemptyset(&s);
+    sigaddset(&s, SIGINT);
+    sigaddset(&s, SIGTERM);
+    pthread_sigmask(SIG_BLOCK, &s, nullptr);
+}
+
+void plat_thread_end() {}
+
+// UTF-8 to UTF-32 and back, independent of the locale. Invalid sequences make the conversion fail.
+bool plat_utf8_to_wide(const char* s, wchar_t* out, size_t n) {
+    out[0] = 0;
+    if (s == nullptr || s[0] == 0) return false;
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(s);
+    size_t k = 0;
+    while (*p != 0) {
+        uint32_t c = *p++;
+        int more = 0;
+        if (c >= 0xF0 && c <= 0xF4) {
+            c &= 0x07;
+            more = 3;
+        } else if (c >= 0xE0) {
+            c &= 0x0F;
+            more = 2;
+        } else if (c >= 0xC2 && c <= 0xDF) {
+            c &= 0x1F;
+            more = 1;
+        } else if (c >= 0x80) {
+            out[0] = 0;
+            return false;
+        }
+        for (int i = 0; i < more; ++i) {
+            if ((*p & 0xC0) != 0x80) {
+                out[0] = 0;
+                return false;
+            }
+            c = (c << 6) | (*p++ & 0x3Fu);
+        }
+        const bool overlong = (more == 2 && c < 0x800) || (more == 3 && c < 0x10000);
+        if (overlong || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
+            out[0] = 0;
+            return false;
+        }
+        if (k + 1 >= n) {  // no room: refused
+            out[0] = 0;
+            return false;
+        }
+        out[k++] = static_cast<wchar_t>(c);
+    }
+    out[k] = 0;
+    return k > 0;
+}
+
+void plat_wide_to_utf8(const wchar_t* w, char* out, size_t n) {
+    out[0] = 0;
+    if (w == nullptr) return;
+    size_t k = 0;
+    for (; *w != 0; ++w) {
+        uint32_t c = static_cast<uint32_t>(*w);
+        if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) c = 0xFFFD;
+        char b[4];
+        int m;
+        if (c < 0x80) {
+            b[0] = static_cast<char>(c);
+            m = 1;
+        } else if (c < 0x800) {
+            b[0] = static_cast<char>(0xC0 | (c >> 6));
+            b[1] = static_cast<char>(0x80 | (c & 0x3F));
+            m = 2;
+        } else if (c < 0x10000) {
+            b[0] = static_cast<char>(0xE0 | (c >> 12));
+            b[1] = static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+            b[2] = static_cast<char>(0x80 | (c & 0x3F));
+            m = 3;
+        } else {
+            b[0] = static_cast<char>(0xF0 | (c >> 18));
+            b[1] = static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+            b[2] = static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+            b[3] = static_cast<char>(0x80 | (c & 0x3F));
+            m = 4;
+        }
+        if (k + static_cast<size_t>(m) >= n) break;  // truncated at a whole character
+        for (int i = 0; i < m; ++i) out[k++] = b[i];
+    }
+    out[k] = 0;
+}
