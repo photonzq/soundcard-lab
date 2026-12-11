@@ -67,12 +67,53 @@ function timeWanted() {
     return $("f-show-impulse").checked || $("f-show-step").checked;
 }
 
+// The corners of the sides that are on, checked before a preview or Apply is sent (interfaces.md, Section 8.3): an
+// empty corner, or one outside 0.1 Hz to 0.45 times the sample rate, is named with its range on the reply line and
+// nothing is sent, so that the gateway does not design its default corner (20 Hz or 20 kHz) in its place.
+const CORNER_NAMES = {highpass: "High-pass corner", lowpass: "Low-pass corner"};
+let ownMsg = "";  // the page's own refusal, on the reply line until the corners are right again
+
+function sampleRate() {
+    if (view && view.fs > 0) return view.fs;
+    if (state && state.filter && state.filter.fs > 0) return state.filter.fs;
+    return state && state.input && state.input.rate > 0 ? state.input.rate : 0;
+}
+
+function cornerProblems() {
+    const lim = state && state.filter && state.filter.limits ? state.filter.limits
+                                                             : {min_corner_hz: 0.1, max_corner_fs: 0.45};
+    const fs = sampleRate(), top = fs > 0 ? lim.max_corner_fs * fs : Infinity;
+    const range = fs > 0 ? `${lim.min_corner_hz} Hz to ${+top.toPrecision(6)} Hz` : `at least ${lim.min_corner_hz} Hz`;
+    const out = [];
+    for (const side of SIDES) {
+        if (!$(`f-${side}-on`).checked) continue;
+        const text = String($(`f-${side}-corner`).value).trim(), v = Number(text);
+        if (text === "" || !isFinite(v) || v < lim.min_corner_hz || v > top) out.push(`${CORNER_NAMES[side]}: ${range}`);
+    }
+    return out.join("; ");
+}
+
+// The reply line: the page's own refusal, or else the gateway's last reply.
+function showMsg() {
+    const text = ownMsg || (state && state.filter && state.filter.message) || "";
+    $("f-msg").textContent = text;
+    $("f-msg").className = "small" + (ownMsg || /refused|must|cannot|no /.test(text) ? " status-error" : "");
+}
+
+// Whether the corners may be sent; if not, the reply line names them.
+function cornersOk() {
+    ownMsg = cornerProblems();
+    showMsg();
+    return !ownMsg;
+}
+
 // A preview at once, then at most every 100 ms while settings change or a corner is dragged, and once more after the
 // last change, so that the plots follow a drag as it happens.
 function schedulePreview() {
     clearTimeout(timer);
     const go = () => {
         lastSent = performance.now();
+        if (!cornersOk()) return;
         send({type: "filter", action: "preview", time: timeWanted(), ...settings()});
     };
     const wait = 100 - (performance.now() - lastSent);
@@ -130,8 +171,7 @@ function showState(m) {
     else if (eng.some(c => c.set && !c.settled)) e = "Settling after the last change.";
     else if (eng.some(c => c.set)) e = "Running in the engine; the lock-in reads the unfiltered input.";
     $("f-engine").textContent = e;
-    $("f-msg").textContent = f.message || "";
-    $("f-msg").className = "small" + (/refused|must|cannot|no /.test(f.message || "") ? " status-error" : "");
+    showMsg();
     showDiff();
 }
 
@@ -447,7 +487,9 @@ $("f-preset").addEventListener("change", () => {
 for (const id of ["f-show-gd", "f-show-impulse", "f-show-step"])
     $(id).addEventListener("change", () => { draw(); if (id !== "f-show-gd") schedulePreview(); });
 $("f-wrap").addEventListener("change", draw);
-$("f-apply").addEventListener("click", () => send({type: "filter", action: "apply", time: timeWanted(), ...settings()}));
+$("f-apply").addEventListener("click", () => {
+    if (cornersOk()) send({type: "filter", action: "apply", time: timeWanted(), ...settings()});
+});
 $("f-revert").addEventListener("click", () => { setForm(appliedCfg()); schedulePreview(); });
 $("f-off").addEventListener("click", () => {
     const ch = channels();

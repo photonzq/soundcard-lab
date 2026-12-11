@@ -1,0 +1,182 @@
+// Runs the Filters page's script (web/plot.js and web/filters.js) in Node against a stand-in for the browser's document,
+// canvas and WebSocket, feeds it the gateway's state message (field `filter`) and a filter_view, operates its controls,
+// and checks the messages it sends: that a corner of a side that is on is checked before a preview or Apply is sent
+// (interfaces.md, Section 8.3; ui_audit.md, FLT-14), an empty corner or one outside 0.1 Hz to 0.45 times the sample rate
+// being named with its range on the reply line instead of being sent as null, which the gateway would replace with
+// its default corner. No browser, gateway or engine is used.
+//
+//     node frontend/checks/filters_page_check.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const WEB = path.join(__dirname, "..", "web");
+const failed = [];
+function check(name, value, reference, tolerance) {
+    const err = Math.abs(value - reference), ok = err <= tolerance;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
+}
+
+// ---- stand-ins ----------------------------------------------------------------------------------------------------
+function mockContext() {
+    return new Proxy({}, {
+        get(t, k) {
+            if (k in t) return t[k];
+            if (k === "measureText") return s => ({width: 7 * String(s).length});
+            return () => {};
+        },
+        set(t, k, v) { t[k] = v; return true; },
+    });
+}
+
+// Element defaults from filters.html: the value and state of every input, the options of every list.
+const html = fs.readFileSync(path.join(WEB, "filters.html"), "utf8");
+const elements = {};
+const listeners = {};
+function element(id, props) {
+    const el = Object.assign({id, value: "", checked: false, disabled: false, hidden: false, textContent: "",
+        className: "", title: "", style: {}, dataset: {}, options: [], offsetParent: {},
+        setAttribute() {},
+        addEventListener(type, fn) { ((listeners[id] = listeners[id] || {})[type] = listeners[id][type] || []).push(fn); },
+        add(opt) { this.options.push(opt); if (this.options.length === 1) this.value = opt.value; }}, props);
+    Object.defineProperty(el, "innerHTML", {
+        get() { return this._html || ""; },
+        set(v) { this._html = v; if (v === "") this.options = []; },
+    });
+    elements[id] = el;
+    return el;
+}
+function attrsOf(text) {
+    const a = {};
+    for (const m of text.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) a[m[1]] = m[2] === undefined ? true : m[2];
+    return a;
+}
+for (const m of html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
+    const opts = [...m[2].matchAll(/<option value="([^"]*)"/g)].map(o => ({value: o[1]}));
+    element(attrsOf(m[1]).id, {value: opts.length ? opts[0].value : "", options: opts});
+}
+for (const m of html.matchAll(/<input\b([^>]*)>/g)) {
+    const a = attrsOf(m[1]);
+    if (!a.id) continue;
+    if (a.type === "checkbox") element(a.id, {checked: a.checked !== undefined});
+    else element(a.id, {value: typeof a.value === "string" ? a.value : ""});
+}
+for (const m of html.matchAll(/<\w+\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {
+    const a = attrsOf(m[1]);
+    if (!elements[a.id]) element(a.id, {});
+}
+for (const id of ["f-mag", "f-phase", "f-gd", "f-imp", "f-step"]) {
+    const c = elements[id];
+    c.getContext = () => (c.ctx = c.ctx || mockContext());
+    c.getBoundingClientRect = () => ({left: 0, top: 0, width: 700, height: 200});
+}
+
+const sent = [];
+let clock = 0;
+class FakeSocket {
+    constructor() { this.readyState = 1; }
+    send(m) { sent.push(JSON.parse(m)); }
+}
+FakeSocket.OPEN = 1;
+const sandbox = {
+    console, Math, JSON, Object, Array, Number, String, Infinity, isFinite, parseFloat, parseInt, Proxy, Map, Set,
+    window: {devicePixelRatio: 1, addEventListener() {}},
+    location: {host: "127.0.0.1:8765"},
+    document: {getElementById: id => elements[id] || element(id, {}), documentElement: {}},
+    getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
+    ResizeObserver: class { observe() {} },
+    performance: {now: () => (clock += 1000)},  // every preview is past the 100 ms between two
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    WebSocket: FakeSocket,
+    Option: function (text, value) { this.text = text; this.value = value; },
+};
+vm.createContext(sandbox);
+for (const f of ["plot.js", "filters.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+const run = code => vm.runInContext(code, sandbox);
+const deliver = m => run("ws").onmessage({data: JSON.stringify(m)});
+const fire = (id, type) => ((listeners[id] || {})[type] || []).forEach(fn => fn({}));
+const last = action => sent.filter(m => m.type === "filter" && m.action === action).pop();
+const msg = () => elements["f-msg"];
+
+// ---- the state ----------------------------------------------------------------------------------------------------
+const stateMsg = message => ({type: "state", status: "running", level: "ok", input: {channels: 2, rate: 48000},
+    filter: {side_types: {highpass: ["butterworth", "bessel"], lowpass: ["butterworth", "bessel", "bessel_step", "gaussian"]},
+             types: {butterworth: "Butterworth", bessel: "Bessel", bessel_step: "Bessel, step-invariant",
+                     gaussian: "Gaussian FIR"},
+             limits: {min_corner_hz: 0.1, max_corner_fs: 0.45, max_order: 8},
+             presets: {audio: "Audio band, 20 Hz to 20 kHz"},
+             preset_settings: {audio: {highpass: {on: true, type: "butterworth", order: 4, corner_hz: 20},
+                                       lowpass: {on: true, type: "butterworth", order: 8, corner_hz: 20000}}},
+             channels: {}, summary: "no filter", fs: 0, message: message || "", engine: {}}});
+
+console.log("filters page");
+run("ws").onopen();
+check("its socket asks for the filter view (1 = yes)", sent.length && sent[0].type === "views" && sent[0].filter ? 1 : 0, 1, 0);
+deliver(stateMsg());
+let m = last("preview");
+check("the first state sends a preview with both sides off (1 = yes)",
+      m && !m.highpass.on && !m.lowpass.on ? 1 : 0, 1, 0);
+elements["f-highpass-on"].checked = true;
+fire("f-highpass-on", "change");
+m = last("preview");
+check("ticking the high-pass previews it at the corner in the field, 20 Hz (1 = yes)",
+      m.highpass.on && m.highpass.corner_hz === 20 ? 1 : 0, 1, 0);
+
+// A corner of a side that is on, empty or out of range: named with its range, nothing sent (FLT-14).
+function refused(what, text, act) {
+    const n = sent.length;
+    act();
+    check(`${what}: nothing sent (messages)`, sent.length - n, 0, 0);
+    check(`  "${text}" on the reply line in the error colour (1 = yes)`,
+          msg().textContent === text && msg().className.includes("status-error") ? 1 : 0, 1, 0);
+}
+const typeCorner = (side, v) => () => { elements[`f-${side}-corner`].value = v; fire(`f-${side}-corner`, "input"); };
+refused("an empty high-pass corner", "High-pass corner: 0.1 Hz to 21600 Hz", typeCorner("highpass", ""));
+deliver(stateMsg());
+check("  the refusal stays through the next state message (1 = yes)",
+      msg().textContent === "High-pass corner: 0.1 Hz to 21600 Hz" ? 1 : 0, 1, 0);
+refused("Apply with the empty corner", "High-pass corner: 0.1 Hz to 21600 Hz", () => fire("f-apply", "click"));
+refused("a high-pass corner of 0.05 Hz", "High-pass corner: 0.1 Hz to 21600 Hz", typeCorner("highpass", "0.05"));
+refused("a high-pass corner of 30 kHz", "High-pass corner: 0.1 Hz to 21600 Hz", typeCorner("highpass", "30000"));
+elements["f-highpass-corner"].value = "20";
+elements["f-lowpass-on"].checked = true;
+elements["f-lowpass-corner"].value = "";
+refused("an empty low-pass corner", "Low-pass corner: 0.1 Hz to 21600 Hz", () => fire("f-lowpass-on", "change"));
+elements["f-highpass-corner"].value = "";
+refused("both corners empty", "High-pass corner: 0.1 Hz to 21600 Hz; Low-pass corner: 0.1 Hz to 21600 Hz",
+        typeCorner("lowpass", ""));
+
+// Right again: sent, and the refusal gone.
+elements["f-highpass-corner"].value = "20";
+typeCorner("lowpass", "20000")();
+m = last("preview");
+check("with both corners right the preview is sent with them (1 = yes)",
+      m.highpass.on && m.highpass.corner_hz === 20 && m.lowpass.on && m.lowpass.corner_hz === 20000 ? 1 : 0, 1, 0);
+check("  and the reply line is empty again (1 = yes)", msg().textContent === "" ? 1 : 0, 1, 0);
+fire("f-apply", "click");
+m = last("apply");
+check("Apply sends the corners typed (1 = yes)",
+      m && m.highpass.corner_hz === 20 && m.lowpass.corner_hz === 20000 ? 1 : 0, 1, 0);
+deliver(stateMsg("refused: the low-pass corner must lie above the high-pass corner"));
+check("the gateway's reply shows on the line when the page has none (1 = yes)",
+      msg().textContent.startsWith("refused:") && msg().className.includes("status-error") ? 1 : 0, 1, 0);
+
+// A side that is off is not checked; the range follows the sample rate of the gateway's view.
+elements["f-lowpass-on"].checked = false;
+elements["f-lowpass-corner"].value = "";
+const nOff = sent.length;
+fire("f-lowpass-on", "change");
+m = last("preview");
+check("a side switched off with an empty corner still previews (1 = yes)",
+      sent.length - nOff === 1 && !m.lowpass.on && m.highpass.corner_hz === 20 ? 1 : 0, 1, 0);
+deliver({type: "filter_view", fs: 44100, applied: null, preview: null});
+refused("at 44.1 kHz a high-pass corner of 20 kHz", "High-pass corner: 0.1 Hz to 19845 Hz", typeCorner("highpass", "20000"));
+typeCorner("highpass", "19845")();
+check("at 44.1 kHz a corner of 19845 Hz, 0.45 times the rate, is sent (1 = yes)",
+      last("preview").highpass.corner_hz === 19845 && msg().textContent.startsWith("refused:") ? 1 : 0, 1, 0);
+
+console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+process.exit(failed.length ? 1 : 0);

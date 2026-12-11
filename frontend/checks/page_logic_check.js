@@ -180,7 +180,10 @@ const state0 = {type: "state", status: "running", level: "ok", running: true, en
                   row_interval_s: 512 / 48000, rows_averaged: 1},
     events: [{number: 0, code: 9, name: "stream open", stream: 0, index: 0, session: 0, arg0: 0, arg1: 0}],
     accent_source: "UISettings"};
+elements["proc-fold"].open = true;  // as header.js restores a panel the user left open (interfaces.md, Section 8.3)
 deliver(JSON.stringify(state0));
+check("the first state, with no effect on, leaves the Input panel open as restored (1 = open; ui_audit.md, MAIN-20)",
+      elements["proc-fold"].open ? 1 : 0, 1, 0);
 check("after the first state: a scope message and a views message were sent (count)",
       sent.filter(m => m.type === "scope" || m.type === "views").length >= 2 ? 1 : 0, 1, 0);
 deliver(JSON.stringify({type: "readout", peaks: [{channel: 0, freq_hz: 1000.01, level_dbfs: -20.0}], triggered: true,
@@ -426,6 +429,7 @@ const proc = {raw_supported: true, raw_active: false, effects_known: true, effec
               effects_fixed: ["noise suppression"], switched_off: [], sysfx: "not set", sysfx_changed: false,
               mode: "default"};
 check("a state without processing hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
+elements["proc-fold"].open = false;  // the user folds it
 deliver(JSON.stringify(withProcessing(proc)));
 check("an effect that is on shows the warning (1 = shown)", elements["proc-warning"].hidden ? 0 : 1, 1, 0);
 check("and opens the folded panel (1 = open)", elements["proc-fold"].open ? 1 : 0, 1, 0);
@@ -510,6 +514,91 @@ check("then sends the output request (1 = yes)", om && om.mode === "exclusive" &
 fire("in-refresh");
 check("refresh asks for the device list (1 = yes)", sent.filter(m => m.type === "devices").pop().action === "refresh" ? 1 : 0,
       1, 0);
+
+// ---- the Input and Output panels on Linux (interfaces.md, Section 27; ui_audit.md, MAIN-18) ---------------------------
+// PipeWire's "default" in shared mode, the cards ("hw:CARD=…") with mix rate 0 in exclusive mode only; no processing.
+const linuxProc = {raw_supported: false, raw_active: false, effects_known: false, effects_on: [], effects_fixed: [],
+                   switched_off: [], sysfx: "not set", sysfx_changed: false, mode: "default"};
+const linuxDevices = dir => [
+    {direction: dir, id: "default", name: `Default ${dir} (PipeWire)`, default: true, rate: 48000, channels: 2,
+     format: "float32", exclusive: false, in_use: true},
+    {direction: dir, id: "hw:CARD=PCH,DEV=0", name: "HDA Intel PCH, ALC283 Analog", default: false, rate: 0, channels: 0,
+     format: "unknown", exclusive: true, in_use: false}];
+const linuxState = cardIn => {
+    const m = withProcessing(linuxProc);
+    m.platform = "linux";
+    m.devices = {refreshes: 3, inputs: linuxDevices("input"), outputs: linuxDevices("output")};
+    m.input.device = cardIn ? "HDA Intel PCH, ALC283 Analog" : "Default input (PipeWire)";
+    m.input.device_id = cardIn ? "hw:CARD=PCH,DEV=0" : "default";
+    m.input.share_mode = cardIn ? "exclusive" : "shared";
+    m.devices.inputs[0].in_use = !cardIn;
+    m.devices.inputs[1].in_use = cardIn;
+    m.output.device = "Default output (PipeWire)";
+    return m;
+};
+const modeOption = (id, value) => elements[id].options.find(o => o.value === value);
+const lastInput = () => sent.filter(m => m.type === "input").pop();
+deliver(JSON.stringify(linuxState(false)));
+check(`Linux, shared: the processing line names PipeWire, not Windows (1 = yes; "${elements["proc-line"].textContent}")`,
+      elements["proc-line"].textContent.includes("PipeWire") && !elements["proc-line"].textContent.includes("Windows") ? 1 : 0,
+      1, 0);
+check("Linux: the input's raw choice is hidden (1 = hidden)", modeOption("in-mode", "raw").hidden ? 1 : 0, 1, 0);
+check("Linux: the input's shared choice reads 'Shared (PipeWire)' (1 = yes)",
+      modeOption("in-mode", "default").text === "Shared (PipeWire)" ? 1 : 0, 1, 0);
+check("Linux: the exclusive choices read 'Exclusive (the card)' (1 = yes)",
+      modeOption("in-mode", "exclusive").text === "Exclusive (the card)" &&
+      modeOption("out-mode", "exclusive").text === "Exclusive (the card)" &&
+      modeOption("out-mode", "shared").text === "Shared (PipeWire)" ? 1 : 0, 1, 0);
+check("Linux: exclusive is offered while a card accepts it, with PipeWire's default in use (1 = enabled)",
+      modeOption("in-mode", "exclusive").disabled ? 0 : 1, 1, 0);
+check("Linux: the mode shows shared (1 = yes)", elements["in-mode"].value === "default" ? 1 : 0, 1, 0);
+elements["in-device"].value = "hw:CARD=PCH,DEV=0";
+fire("in-device");
+check("Linux: choosing a card sends it in exclusive mode (1 = yes)",
+      lastInput().action === "exclusive" && lastInput().device === "hw:CARD=PCH,DEV=0" ? 1 : 0, 1, 0);
+elements["in-mode"].value = "exclusive";
+fire("in-mode");
+check("Linux: Exclusive from the mode list sends the card, not 'default' (1 = yes)",
+      lastInput().action === "exclusive" && lastInput().device === "hw:CARD=PCH,DEV=0" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(linuxState(true)));
+check(`Linux, exclusive: the processing line names the card, not Windows (1 = yes; "${elements["proc-line"].textContent}")`,
+      elements["proc-line"].textContent.includes("card") && !elements["proc-line"].textContent.includes("Windows") ? 1 : 0,
+      1, 0);
+elements["in-device"].value = "default";
+fire("in-device");
+check("Linux: choosing PipeWire's default sends it in shared mode (1 = yes)",
+      lastInput().action === "default" && lastInput().device === "default" ? 1 : 0, 1, 0);
+elements["in-device"].value = "hw:CARD=PCH,DEV=0";  // the card in use, selected
+elements["in-mode"].value = "default";
+fire("in-mode");
+check("Linux: Shared from the mode list sends PipeWire's default, not the card (1 = yes)",
+      lastInput().action === "default" && lastInput().device === "default" ? 1 : 0, 1, 0);
+elements["out-device"].value = "hw:CARD=PCH,DEV=0";
+fire("out-device");
+let lo = sent.filter(m => m.type === "output").pop();
+check("Linux: choosing an output card sends it in exclusive mode (1 = yes)",
+      lo.mode === "exclusive" && lo.device === "hw:CARD=PCH,DEV=0" ? 1 : 0, 1, 0);
+elements["out-device"].value = "default";
+elements["out-mode"].value = "shared";
+fire("out-mode");
+lo = sent.filter(m => m.type === "output").pop();
+check("Linux: Shared for the output sends PipeWire's default (1 = yes)",
+      lo.mode === "shared" && lo.device === "default" ? 1 : 0, 1, 0);
+// Windows again: the words of index.html, the raw choice back, a device sent with the mode in the list.
+const winState = JSON.parse(JSON.stringify(devState));
+winState.platform = "windows";
+deliver(JSON.stringify(winState));
+check("Windows: the raw choice shown again (1 = shown)", modeOption("in-mode", "raw").hidden ? 0 : 1, 1, 0);
+check("Windows: the processing line speaks of Windows' processing (1 = yes)",
+      elements["proc-line"].textContent.startsWith("Shared mode with Windows' processing") ? 1 : 0, 1, 0);
+elements["in-device"].value = "{in-1}";
+fire("in-device");
+check("Windows: choosing an input sends the mode in the list, as before (1 = yes)",
+      lastInput().action === elements["in-mode"].value && lastInput().device === "{in-1}" ? 1 : 0, 1, 0);
+elements["in-mode"].value = "exclusive";
+fire("in-mode");
+check("Windows: a mode is sent without a device, as before (1 = yes)",
+      lastInput().action === "exclusive" && !("device" in lastInput()) ? 1 : 0, 1, 0);
 
 // ---- tone locked to an FFT bin ---------------------------------------------------------------------------------------
 elements["tone-lock-bin"].checked = true;

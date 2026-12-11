@@ -49,7 +49,7 @@
                     <option value="h5">HDF5 (samples, block records, sidecar)</option>
                 </select>
                 <label for="rec-pre">Start in the past (s)</label>
-                <input id="rec-pre" type="number" min="0" step="any" value="0">
+                <input id="rec-pre" type="number" min="0" max="3600" step="any" value="0">
                 <label for="rec-dir">Folder</label>
                 <input id="rec-dir" type="text">
                 <label for="rec-name">Name (empty: date and time)</label>
@@ -59,6 +59,7 @@
         <p id="rec-est" class="small"></p>
         <div class="buttons"><button id="rec-start">Record</button></div>
         <p id="rec-msg" class="small"></p>
+        <p id="rec-export-msg" class="small"></p>
         <div id="rec-running"></div>
         <details id="rec-done-box">
             <summary id="rec-done-sum">Finished recordings: none</summary>
@@ -73,14 +74,50 @@
                           "filtered": "filtered input", "filtered,output": "filtered input and output",
                           "input,filtered": "input and filtered input"};
     const EXPORT_NAMES = {wav: "WAV", h5: "HDF5"};
-    // Sizes in decimal units (1 GB = 10^9 bytes), durations in h, min and s.
+    // Sizes in decimal units (1 GB = 10^9 bytes), durations in h, min and s. A duration is rounded before it is split,
+    // so that 119.6 s reads "2 min 0 s" and 59.96 s "1 min 0 s", never "1 min 60 s" or "60.0 s".
     const bytes = b => b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` :
                        `${Math.round(b / 1e3)} kB`;
-    const dur = s => s >= 3600 ? `${(s / 3600).toFixed(1)} h` : s >= 60 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` :
-                     `${s.toFixed(1)} s`;
+    const dur = s => {
+        if (Math.round(s * 10) < 600) return `${s.toFixed(1)} s`;
+        const t = Math.round(s);
+        return t >= 3600 ? `${(t / 3600).toFixed(1)} h` : `${Math.floor(t / 60)} min ${t % 60} s`;
+    };
 
     function send(m) {
         if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(m));
+    }
+
+    // The number fields shown, checked before a message is sent (interfaces.md, Section 8.3): an empty field or one
+    // outside its range is named with its range on the reply line, and nothing is sent, so that no field silently
+    // becomes a default (a length of "until stopped", no size limit, a start at 0 s).
+    const NUMBER_FIELDS = [
+        {id: "rec-seconds", label: "Length (s)", min: 0.1, max: null, shown: () => $r("rec-length").value === "time"},
+        {id: "rec-limit-gb", label: "Stop at (GB)", min: 0.001, max: null, shown: () => $r("rec-limit").value === "size"},
+        {id: "rec-pre", label: "Start in the past (s)", min: 0, max: 3600, shown: () => true}];
+    function fieldProblems() {
+        const out = [];
+        for (const f of NUMBER_FIELDS) {
+            if (!f.shown()) continue;
+            const text = String($r(f.id).value).trim(), v = Number(text);
+            if (text === "" || !isFinite(v) || v < f.min || (f.max !== null && v > f.max))
+                out.push(`${f.label}: a number ` + (f.max === null ? `of at least ${f.min}` : `from ${f.min} to ${f.max}`));
+        }
+        return out.join("; ");
+    }
+
+    // The reply line: the gateway's last reply, or the page's own refusal, which stays until the gateway's reply
+    // changes or the user presses Record again.
+    let ownMsg = null;
+    function showMsg() {
+        const msg = $r("rec-msg"), gateway = rstate ? rstate.message || "" : "";
+        if (ownMsg && gateway !== ownMsg.over) ownMsg = null;
+        msg.textContent = ownMsg ? ownMsg.text : gateway;
+        msg.className = "small" + (ownMsg || (rstate && rstate.level === "error") ? " status-error" : "");
+    }
+    function refuse(text) {
+        ownMsg = {text, over: rstate ? rstate.message || "" : ""};
+        showMsg();
     }
 
     function settings() {
@@ -189,9 +226,11 @@
             recSynced = true;
             fields();
         }
-        const msg = $r("rec-msg");
-        msg.textContent = rec.message || "";
-        msg.className = "small" + (rec.level === "error" ? " status-error" : "");
+        showMsg();
+        // the exports' replies on their own line, apart from the start and stop replies (interfaces.md, Section 15.5)
+        const exp = $r("rec-export-msg");
+        exp.textContent = rec.export_message || "";
+        exp.className = "small" + (rec.export_level === "error" ? " status-error" : "");
         showEstimate(rec);
         showRunning(rec.running, rec.starting || []);
         showFinished(rec.finished, rec.settings.dir);
@@ -225,12 +264,31 @@
         sock.onclose = () => setTimeout(connect, 1000);
     }
 
+    // A changed setting is stored by the gateway; one that a field shown cannot give is named and not sent.
+    function changed() {
+        fields();
+        const problems = fieldProblems();
+        if (problems) {
+            refuse(problems);
+            return;
+        }
+        ownMsg = null;
+        showMsg();
+        send(settings());
+    }
     ["rec-streams", "rec-seconds", "rec-pre", "rec-dir", "rec-limit", "rec-limit-gb", "rec-export"].forEach(id =>
-        $r(id).addEventListener("change", () => { fields(); send(settings()); }));
-    $r("rec-length").addEventListener("change", () => { fields(); send(settings()); });
+        $r(id).addEventListener("change", changed));
+    $r("rec-length").addEventListener("change", changed);
     // The name is cleared once the gateway says the recording starts, so that the next one does not reuse it.
     let startedName = null;
     $r("rec-start").addEventListener("click", () => {
+        const problems = fieldProblems();
+        if (problems) {
+            refuse(problems);
+            return;
+        }
+        ownMsg = null;
+        showMsg();
         startedName = $r("rec-name").value.trim();
         send(Object.assign(settings(), {action: "start", name: startedName}));
     });
