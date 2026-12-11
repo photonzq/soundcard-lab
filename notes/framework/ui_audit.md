@@ -40,12 +40,12 @@ message lines; each fix merged since adds its line to the finding, and the count
 | Meters | 7 | 7 | 14 |
 | Files and Record | 5 | 4 | 21 |
 | Lock-in | 10 | 4 | 21 |
-| Generator | 4 | 7 | 14 |
+| Generator | 11 | 6 | 8 |
 | FRA | 7 | 5 | 8 |
 | Impedance | 11 | 6 | 21 |
 | Main | 3 | 5 | 12 |
 | Shared parts | 5 | 3 | 13 |
-| All | 67 | 61 | 160 |
+| All | 74 | 60 | 154 |
 
 ## The header's status, on every page
 
@@ -758,13 +758,14 @@ gateway never does while a source plays: the reason this fault went unseen).
   colour), warnings such as "Tone generator: held at the level limit." (caution colour). Whether "Playing: …" stays
   (the diagram shows what plays) is the user's call. Checks: `generator_page_check.js:259, 402-413, 443-444, 479-481,
   960-962`.
-  **Partly fixed** in e35f8c1. The panel's width comes from the diagram; `#diag-state` has only `min-height: 32px`,
-  with no clamp and no separate lines, so a long text still grows it and moves the Output stream box.
+  **Fixed** in e35f8c1, 72eba46. Three one-line slots under the diagram: what plays, the refusals, the warnings.
 - **GEN-2, the user's fault (a).** The FRA note on the generator page; see the section above. Interfaces Section 8.5
   (lines 812-815) prescribes the note on this page and needs the new wording.
   **Fixed** in 043a92b.
 - **GEN-3.** The page's refusal note ("Source 3 keeps at least one output; its On box switches it off.") stays until the
   next routing click, possibly for good, in grey though it is a refusal.
+  **Fixed** in 72eba46. The note is on the refusals line in the error colour and goes at the user's next action on the
+  page.
 - **GEN-4, block texts cut (the user's report).** Each row's summary has 212 × 16 px (about 35 characters in Segoe UI, 31
   in Noto Sans); cut on Windows already: "Square, 1 kHz, -17.0 dBV, 400 mV p-p, 200 mV rms" (48), "Pink noise, -27.0 dBV,
   44.72 mV rms · output 2 has no factor" (60), "Pass-through of input 1 (filtered), 0.0 dB" (42), "Sine, 1517.578 Hz (bin 259),
@@ -772,18 +773,22 @@ gateway never does while a source plays: the reason this fault went unseen).
   (50), "Maximum-length sequence, order 16, -20.0 dBFS" (45), "Playing the measurement's excitation on output 1"
   (48), any summary with bursts, phase, units note or FRA suffix. The warnings are appended last, so the ellipsis cuts
   exactly the warning and leaves the caution colour without a visible reason.
+  **Fixed** in 72eba46. Two reserved summary lines per block, each cut with an ellipsis and its full text as title.
 - **GEN-5 (Linux).** Row heads overflow in Noto Sans ("Tone generator" plus "Settings…" about 220 px against 212):
   `.block { overflow: hidden }` cuts "Settings…" or the remove button. Very likely the 4 overflowing blocks the render
   check counted.
+  **Fixed** in 72eba46. The blocks' width comes from the widest head (230 to 300 px); a name is cut before its
+  buttons, which are never cut.
 - **GEN-6.** Filter boxes: "High-pass 20 Hz, peaking 1 kHz +6 dB" (interfaces Section 25.5's own example) is cut, and
   "(not loaded)" at the end of line 2 is cut; the earlier-session box has an empty title and an explanation as visible
   text.
+  **Fixed** in 72eba46. "Not loaded" comes first, and every box has a title.
 - **GEN-7.** The sum strip's clipped count grows left digit by digit and moves Σ and the limiter curve by half a digit
   each time; proportional digits; "no output" reaches about 10-15 px into the device box. A fixed box would make the
   strip wider than the buses with two outputs, against interfaces Section 8.1 (the user's call).
 - **GEN-8.** The output device's second line ("48000 Hz, 2 channels, float32, shared, buffer 480 frames, running", about
   360-400 px of 410) is cut at higher rates or exclusive mode, has no title, and has the state last.
-  **Partly fixed** in e35f8c1. The line has a title, but the text is still cut with the state last.
+  **Fixed** in 72eba46. The state comes first, with a title on both lines.
 - **Recommended fix for the block texts (rejecting content-sized blocks, whose sizes would change with almost every state
   message and move the buses under the pointer):** a fixed geometry per build from what does not change with state: the
   block width from the widest measured head once per build (230 to 300 px), the name cut before any button; two
@@ -800,12 +805,14 @@ gateway never does while a source plays: the reason this fault went unseen).
   "Playing: Square, 1 kHz, -20.0 dBFS (source set)"), so the label column and Start/Close move; `#d-pstate`'s six live
   numbers (about 100 characters, not in boxes) change the width at every state while a pass-through plays. Fix:
   `dialog.floating p { contain: inline-size }`, two clamped lines for the state, reserved message lines, boxed numbers.
-  **Partly fixed** in e35f8c1. The lines are not clamped, and `#d-pstate`'s numbers are not in boxes.
+  **Partly fixed** in e35f8c1, 72eba46. The state lines have two clamped lines with a title; `#d-pstate`'s numbers are
+  still not in boxes.
 - **GEN-11.** A dialog can run off the bottom of a 720 px window when a kind with more fields, Bursts or the pass-through
   box opens (no max-height, top clamped only at opening).
   **Fixed** in e35f8c1.
 - **GEN-12.** The dialogs' state lines repeat the row's summary and append plain confirmations ("(source set)", "Off (tone
   off)"), against Section 8.3.
+  **Fixed** in 72eba46. The state lines say "Playing" or "Off" and only refusals or warnings.
 - **GEN-13.** Dialog messages carry over to the next row's dialog ("Enter a valid value for: …" from Source 2 in Source 3's).
   **Fixed** in d9df225.
 - **GEN-14.** Escape closes a dialog together with an open information bubble inside it (the filter editor checks; these
@@ -834,6 +841,7 @@ gateway never does while a source plays: the reason this fault went unseen).
   rows' "Tone generator"/"Source 5"; "Out 1" in the readout table, "Output 1" elsewhere.
 - **GEN-24 (Linux, to check).** The MathML bubbles need a math font on Linux.
 - **GEN-25.** `generator_render_check.py` defines `TOP` twice and repeats the sum-strip check.
+  **Partly fixed** in 72eba46. The duplicate `TOP` and sum-strip check are gone; the check has not been run since.
 
 ## FRA page (fra.html, fra.js, fra_math.js)
 
