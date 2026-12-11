@@ -424,9 +424,7 @@ function send(obj) {
         ws.send(JSON.stringify(obj));
         return true;
     }
-    const st = $("status");  // not dropped in silence: the change did not reach the gateway
-    st.textContent = "the gateway is not reachable; the last change was not sent";
-    st.className = "status-error";
+    globalThis.ScmHeader?.notSent();  // not dropped in silence: the change did not reach the gateway (header.js)
     return false;
 }
 
@@ -818,9 +816,7 @@ function sendStatsWindow() {
 
 function showState(m) {
     engineSeen = !!m.engine;
-    const st = $("status");
-    st.textContent = m.status;
-    st.className = "status-" + m.level;
+    globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     if (m.lockin) cfg = m.lockin;
     // the calibration in force (state field calibration), taken after the settings that say which demodulators can be
     // converted; a change redraws at once (CalUnits.onChange, at the end)
@@ -1379,9 +1375,7 @@ function connect() {
         }
     };
     ws.onclose = () => {
-        const st = $("status");
-        st.textContent = "the gateway is not reachable; retrying";
-        st.className = "status-error";
+        globalThis.ScmHeader?.retrying();
         setTimeout(connect, 1000);
     };
 }

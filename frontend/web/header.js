@@ -1,10 +1,54 @@
-// The header shared by every page (notes/framework/interfaces.md, Section 8.3): the links to the other pages with the
-// current one marked, Stop output, an indicator while the output plays, clipping badges for the input and the output,
-// and the page's layout remembered across reloads. It keeps its own WebSocket to the gateway that asks for no traces,
-// so that it works the same on every page without the page's script.
+// The header shared by every page (notes/framework/interfaces.md, Section 8.3), in two rows that keep their height
+// whatever they show: row 1 the links to the other pages with the current one marked, the output indicator and Stop
+// output; row 2 the status line, the clipping badges for the input and the output, and Stop output's reply, each in
+// room of its own. It also keeps the page's layout across reloads. It keeps its own WebSocket to the gateway that asks
+// for no traces, so that it works the same on every page without the page's script. The status line is the one part
+// the page's script writes, through ScmHeader below, since the page knows its own connection and its own state.
 (() => {
     "use strict";
     const $ = id => document.getElementById(id);
+
+    // ---- the status line --------------------------------------------------------------------------------------------
+    // Trouble only: the gateway's status at the level "warning" or "error", or the page's own words about its
+    // connection; empty while all is well (the gateway's "running" at the level "ok" is not shown). A page may put its
+    // own state in front ("sweeping" on the Sweeps page, "measuring" on the FRA page), in the accent colour while
+    // nothing is wrong and in the trouble's colour with it. The line is cut with an ellipsis; its title holds the full
+    // text and, in brackets, the gateway's detail (the counts of the breaks in the input). The page scripts load before
+    // this one, so they call it as globalThis.ScmHeader?.gateway(m): a call before this script ran is dropped and the
+    // line keeps the page's first text, "connecting to the gateway".
+    const UNREACHABLE = "the gateway is not reachable";
+    let lastStatus = null;  // the last call, read by the checks
+    function status(text, level, pageState, detail, fromState) {
+        const s = lastStatus = {text: text || "", level: level || "ok", pageState: pageState || "", detail: detail || "",
+                                fromState: Boolean(fromState)};
+        const line = $("status");
+        if (!line) return;
+        const trouble = s.level === "warning" || s.level === "error" ? s.text : "";
+        const shown = [s.pageState, trouble].filter(Boolean).join(" · ");
+        const cls = trouble ? "status-" + s.level : s.pageState ? "accent-text" : "";
+        const title = trouble && s.detail ? `${shown} (${s.detail})` : shown;
+        if (line.textContent !== shown) line.textContent = shown;
+        if (line.className !== cls) line.className = cls;
+        if (line.title !== title) line.title = title;
+    }
+    globalThis.ScmHeader = {
+        // status(text, level, pageState, detail): any text at a level "ok", "warning" or "error"
+        status: (text, level, pageState, detail) => status(text, level, pageState, detail, false),
+        // the gateway's status from a state message (its fields status, level and status_detail)
+        gateway: (m, pageState) => status(m.status, m.level, pageState, m.status_detail, true),
+        // the page's own connection to the gateway is lost; a change made meanwhile was not sent
+        retrying: () => status(UNREACHABLE + "; retrying", "error"),
+        notSent: () => status(UNREACHABLE + "; the last change was not sent", "error"),
+        // from the page's socket and the last state it received: closing or closed, retrying; open with a state, the
+        // gateway's status; still connecting, or open before the first state, the line is left as it is
+        connection: (socket, m, pageState) => {
+            const rs = socket ? socket.readyState : 0;  // 0 connecting, 1 open, 2 closing, 3 closed
+            if (rs === 1 && m) status(m.status, m.level, pageState, m.status_detail, true);
+            else if (rs > 1) status(UNREACHABLE + "; retrying", "error");
+        },
+        // {text, level, pageState, detail, fromState} of the last call, or null before the first
+        get last() { return lastStatus; },
+    };
 
     // ---- the current page -------------------------------------------------------------------------------------------
     const here = location.pathname.replace(/\/+$/, "") || "/";
@@ -14,12 +58,14 @@
     }
 
     // ---- Stop output ------------------------------------------------------------------------------------------------
+    // The reply shows in its slot of fixed width for 5 s, cut with an ellipsis, the full text as its title.
     const message = document.querySelector(".stop-message");
     let request = 0, clearTimer = 0;
     function say(text, keep) {
         message.textContent = text;
+        message.title = text;
         clearTimeout(clearTimer);
-        if (!keep) clearTimer = setTimeout(() => { message.textContent = ""; }, 5000);
+        if (!keep) clearTimer = setTimeout(() => { message.textContent = ""; message.title = ""; }, 5000);
     }
     async function stopOutput() {
         const id = ++request;
@@ -31,7 +77,7 @@
             const result = await response.json();
             if (id === request) say(result.message, false);
         } catch {
-            if (id === request) say("Could not reach the gateway.", false);  // the fetch itself failed
+            if (id === request) say("The gateway is not reachable.", false);  // the fetch itself failed
         }
     }
     document.querySelector(".stop-engine").addEventListener("click", stopOutput);
@@ -60,16 +106,18 @@
 
     // ---- output and clipping indicators -----------------------------------------------------------------------------
     // A clip badge shows while the stream's count of clipped samples has risen in the last HOLD_MS, so that a short
-    // overload is still seen; its tooltip gives the count since the stream opened.
+    // overload is still seen; its tooltip gives the count since the stream opened. Off, it keeps its room (the class
+    // "off" hides it by visibility), so that nothing beside it moves.
     const HOLD_MS = 5000;
     const clip = {input: {last: null, at: -Infinity}, output: {last: null, at: -Infinity}};  // at: the last rise
+    const badgeOff = (badge, off) => badge.classList.toggle("off", off);
     function clipBadge(dir, stream, badge, now) {
         const c = clip[dir];
-        if (!stream) { c.last = null; badge.hidden = true; return; }
+        if (!stream) { c.last = null; badgeOff(badge, true); return; }
         const n = stream.counters.clipped_samples;
         if (c.last !== null && n > c.last) c.at = now;
         c.last = n;
-        badge.hidden = now - c.at > HOLD_MS;
+        badgeOff(badge, now - c.at > HOLD_MS);
         badge.title = `${n} clipped samples since the ${dir} stream opened or its counters were reset`;
     }
     // The output indicator beside Stop output: the speaker glyph (U+E767) in the success colour while anything sends
@@ -119,8 +167,8 @@
             if (m.type === "state") show(m);
         };
         ws.onclose = () => {
-            for (const id of ["hdr-clip-in", "hdr-clip-out"]) $(id).hidden = true;
-            outputIcon("none", "No connection to the gateway");
+            for (const id of ["hdr-clip-in", "hdr-clip-out"]) badgeOff($(id), true);
+            outputIcon("none", "The gateway is not reachable");
             lastState = null;
             setTimeout(connect, 2000);
         };

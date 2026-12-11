@@ -32,6 +32,7 @@ struct Gateway {
     StateFields state;                   // the engine's state record as read last
     bool have_state;
     std::string status, level;
+    std::string status_detail;  // what the status sums up (the counts of the breaks in the input), for a tooltip
     bool state_dirty;
     bool running;  // the page's Run/Stop of the traces
     std::deque<std::string> events;  // the newest engine events as JSON objects (text)
@@ -60,7 +61,13 @@ struct Gateway {
 extern Gateway* G;
 
 void gw_log(const char* fmt, ...);
-void gw_set_status(const std::string& text, const std::string& level);
+// The status of the state message (fields status, level and status_detail). A change of the text or the level sends a
+// state message at once and has a line in the log; a change of the detail alone goes with the next state message.
+void gw_set_status(const std::string& text, const std::string& level, const std::string& detail = "");
+// The detail of "running, with breaks in the input": the non-zero counts of the breaks, such as "3 gap events,
+// 1 repeated packet"; discontinuities and time mismatches are those beyond one per stream session. Empty when all are 0.
+std::string gw_input_breaks_text(uint64_t gap_events, uint64_t discontinuities, uint64_t repeated_packets,
+                                 uint64_t time_mismatches, uint64_t refused_packets);
 
 // The lock (see above). gw_lock and gw_unlock are for threads the gateway did not start (the server's).
 void gw_lock();

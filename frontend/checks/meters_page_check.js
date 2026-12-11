@@ -1,4 +1,5 @@
-// Runs the Meters page's script (web/plot.js, web/units.js, then web/meters.js) in Node against a stand-in for the
+// Runs the Meters page's script (web/plot.js, web/units.js, web/meters.js, then the status line of web/header.js, the
+// header's status the page writes) in Node against a stand-in for the
 // document, the canvas, the local storage and the WebSocket, feeds it the gateway's messages (meters, readout, state),
 // operates its controls, panels and trend plot, and checks what each panel shows, which traces the trend plot keeps
 // and draws, what the page sends and which layout it keeps, and the readings in physical units with a stand-in
@@ -190,6 +191,11 @@ function parseInto(root, html) {
 
 const pageHtml = fs.readFileSync(path.join(WEB, "meters.html"), "utf8");
 const scripts = ["plot.js", "units.js", "meters.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+// The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
+// header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
+const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
+const statusPart = "(() => { const $ = id => document.getElementById(id);\n" + headerJs.slice(
+    headerJs.indexOf("    // ---- the status line"), headerJs.indexOf("    // ---- the current page")) + "})();";
 const metersJs = scripts.find(([f]) => f === "meters.js")[1];
 
 // One page: its document, its socket, what it sent; `store` is the local storage, kept across pages to check a reload.
@@ -233,6 +239,7 @@ function openPage(store) {
     };
     vm.createContext(sandbox);
     for (const [f, text] of scripts) vm.runInContext(text, sandbox, {filename: f});
+    vm.runInContext(statusPart, sandbox, {filename: "header.js, the status line"});
     page.deliver = m => page.socket.onmessage({data: JSON.stringify(m)});
     page.ev = expr => vm.runInContext(expr, sandbox);  // the script's own variables, such as `trend`
     page.flush = () => page.frames.splice(0).forEach(cb => cb());  // run the animation frames asked for
@@ -319,9 +326,15 @@ check("on connecting it asks for the meters view and no traces (1 = yes)",
 check("then sets the update interval, 100 ms by default (s)", A.sent[1].type === "meters" ? A.sent[1].interval_s : NaN, 0.1, 0);
 
 console.log("readings");
+A.deliver({type: "state", status: "running, with breaks in the input", level: "warning",
+           status_detail: "2 gap events"});
+check("the gateway's warning is shown in the header in its colour, the detail in the title (1 = yes)",
+      A.byId("status").textContent === "running, with breaks in the input" &&
+      A.byId("status").className === "status-warning" &&
+      A.byId("status").title === "running, with breaks in the input (2 gap events)" ? 1 : 0, 1, 0);
 A.deliver({type: "state", status: "engine running", level: "ok"});
-check("the gateway's status is shown in its colour (1 = yes)",
-      A.byId("status").textContent === "engine running" && A.byId("status").className === "status-ok" ? 1 : 0, 1, 0);
+check("the gateway's status at the level ok is not shown: the header's status is empty (1 = yes)",
+      A.byId("status").textContent === "" && A.byId("status").className === "" ? 1 : 0, 1, 0);
 A.deliver({type: "state", status: "engine running", level: "ok", meters_message: "interval refused: no meters",
            meters_interval: 0.5});
 check("a refused interval shows in the toolbar in the error colour (1 = yes)",

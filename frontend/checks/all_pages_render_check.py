@@ -5,11 +5,13 @@ screenshots").
 
 It starts the engine (both streams in shared mode), the gateway named by gateway_cmd.gateway_command(), and Edge with a
 fresh temporary profile and its own debugging port. It waits until the gateway answers HTTP before it opens any page.
-Then for each of the ten pages it checks that the page loads (HTTP 200), that the status line and one element of the
-page's main panel are filled from the gateway's messages, that the header holds the ten page links with this page
-marked and its output indicator set, and that the console shows no JavaScript errors, no uncaught exceptions and no
-network errors (such as a WebSocket connection refused). No control that plays sound is operated. At the end it stops
-Edge, the gateway and the engine, and deletes the temporary profile.
+Then for each of the ten pages it checks that the page loads (HTTP 200), that the header's status line follows the
+gateway's state (written from a state message: empty while the gateway's level is "ok", its text at "warning" or
+"error"; interfaces.md, Section 8.3) and one element of the page's main panel is filled from the gateway's messages,
+that the header holds the ten page links with this page marked and its output indicator set, and that the console
+shows no JavaScript errors, no uncaught exceptions and no network errors (such as a WebSocket connection refused). No
+control that plays sound is operated. At the end it stops Edge, the gateway and the engine, and deletes the temporary
+profile.
 
     python frontend/checks/all_pages_render_check.py [--out DIR] [--port 8785] [--cdp-port 9245]
 
@@ -87,9 +89,16 @@ PAGES = [
      " return {ok: o >= 1 && i >= 1, value: o + ' output rows, ' + i + ' input rows'}; })()"),
 ]
 
-# The status line beside the header, which every page fills from the state; before that it says it is connecting.
+# The header's status line (row 2), which every page writes from the state through ScmHeader (header.js) and which
+# shows trouble only: empty while the gateway's level is "ok" (its "running" not shown), the gateway's text at
+# "warning" or "error", after the page's own state if it has one (none while this check plays nothing). Before the
+# first state it says "connecting to the gateway"; ScmHeader.last is the last call, fromState once a state was written.
 STATUS = ("(() => { const t = (document.getElementById('status') || {}).textContent || '';"
-          " return {ok: t !== '' && t !== 'connecting to the gateway' && !/not reachable/.test(t), value: t}; })()")
+          " const L = window.ScmHeader ? window.ScmHeader.last : null;"
+          " const trouble = L && (L.level === 'warning' || L.level === 'error') ? L.text : '';"
+          " const want = L ? [L.pageState, trouble].filter(Boolean).join(' \\u00b7 ') : null;"
+          " return {ok: Boolean(L && L.fromState) && t === want && !/not reachable/.test(t),"
+          " value: JSON.stringify({shown: t, level: L ? L.level : null, gateway: L ? L.text : null})}; })()")
 
 # The header (header.js): its links, the one marked as this page, and the output indicator, which header.js sets from
 # the state it receives over its own WebSocket.
@@ -195,8 +204,8 @@ async def run(args, out):
                 print(f"  the page did not show the gateway's messages within 20 s")
             await asyncio.sleep(args.settle)  # plots and readouts that follow the state are drawn meanwhile
             st = await cdp.js(STATUS)
-            check_text(f"{path}: status line filled from the state", st["ok"], st["value"],
-                       "not 'connecting to the gateway', not 'not reachable'")
+            check_text(f"{path}: status line written from the state, trouble only", st["ok"], st["value"],
+                       "written from a state; empty at the level ok, the gateway's text at warning or error")
             pr = await cdp.js(probe)
             check_text(f"{path}: main panel filled ({what})", pr["ok"], pr["value"], "filled from the gateway")
             if path == "/":

@@ -965,6 +965,30 @@ static void check_platform() {
     if (sd) yyjson_doc_free(sd);
 }
 
+// The status every page shows while the input has breaks names no page's part (interfaces.md, Section 8.3); the counts
+// go to the state's status_detail, which the pages put in the status's tooltip.
+static void check_status_detail() {
+    check_str("breaks text: none", gw_input_breaks_text(0, 0, 0, 0, 0), "");
+    check_str("breaks text: one gap event", gw_input_breaks_text(1, 0, 0, 0, 0), "1 gap event");
+    check_str("breaks text: all kinds", gw_input_breaks_text(3, 2, 1, 1, 4),
+              "3 gap events, 2 discontinuities, 1 repeated packet, 1 time mismatch, 4 refused packets; "
+              "discontinuities and time mismatches beyond one per stream session");
+    gw_set_status("running, with breaks in the input", "warning", gw_input_breaks_text(0, 0, 2, 0, 0));
+    std::string text = gw_state_message();
+    yyjson_doc* sd = yyjson_read(text.data(), text.size(), 0);
+    yyjson_val* root = sd ? yyjson_doc_get_root(sd) : nullptr;
+    check_str("state.status with breaks", root ? Str(root, "status") : "", "running, with breaks in the input");
+    check_str("state.level with breaks", root ? Str(root, "level") : "", "warning");
+    check_str("state.status_detail with breaks", root ? Str(root, "status_detail") : "", "2 repeated packets");
+    if (sd) yyjson_doc_free(sd);
+    gw_set_status("running", "ok");
+    text = gw_state_message();
+    sd = yyjson_read(text.data(), text.size(), 0);
+    root = sd ? yyjson_doc_get_root(sd) : nullptr;
+    check_str("state.status_detail cleared with the breaks", root ? Str(root, "status_detail") : "?", "");
+    if (sd) yyjson_doc_free(sd);
+}
+
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
@@ -972,6 +996,7 @@ int main() {
     check_measure();
     check_result_publication();
     check_platform();
+    check_status_detail();
     check_gateway();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);

@@ -1,10 +1,11 @@
-// Runs the Sweeps page's script (web/plot.js, web/units.js, web/fra_math.js, then web/sweeps.js) in Node against a
-// stand-in for the document parsed from sweeps.html, the canvas, the local storage and the WebSocket, feeds it the
-// gateway's messages (state, sweep_reply, sweep_status, sweep_result), operates its controls, and checks the messages
-// it sends (interfaces.md, Section 26.3), the curves it draws (one per inner sweep, a dash pattern per series), the
-// axes, the readings beside the plots, the units of a stand-in calibration, the CSV, the header's link and the Plots
-// dialog, which is not modal. The results fed are computed here from the device of framework_plan.md, Section 33.2,
-// y = 0.5 x - 0.2 x^3. No browser, gateway or engine is used; drawing calls are recorded, not rendered.
+// Runs the Sweeps page's script (web/plot.js, web/units.js, web/fra_math.js, web/sweeps.js, then the status line of
+// web/header.js) in Node against a stand-in for the document parsed from sweeps.html, the canvas, the local storage and
+// the WebSocket, feeds it the gateway's messages (state, sweep_reply, sweep_status, sweep_result), operates its
+// controls, and checks the messages it sends (interfaces.md, Section 26.3), the curves it draws (one per inner sweep, a
+// dash pattern per series), the axes, the readings beside the plots, the units of a stand-in calibration, the CSV, the
+// header's link and status line ("sweeping" only while the sweeper runs) and the Plots dialog, which is not modal. The
+// results fed are computed here from the device of framework_plan.md, Section 33.2, y = 0.5 x - 0.2 x^3. No browser,
+// gateway or engine is used; drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/sweeps_page_check.js
 "use strict";
@@ -203,6 +204,11 @@ function parseInto(root, html) {
 const pageHtml = fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8");
 const scripts = ["plot.js", "units.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 const sweepsJs = scripts[3][1];
+// The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
+// header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
+const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
+const statusPart = "(() => { const $ = id => document.getElementById(id);\n" + headerJs.slice(
+    headerJs.indexOf("    // ---- the status line"), headerJs.indexOf("    // ---- the current page")) + "})();";
 
 function openPage(store) {
     const body = new El("body");
@@ -240,6 +246,7 @@ function openPage(store) {
     };
     vm.createContext(sandbox);
     for (const [f, text] of scripts) vm.runInContext(text, sandbox, {filename: f});
+    vm.runInContext(statusPart, sandbox, {filename: "header.js, the status line"});
     page.deliver = m => page.socket.onmessage({data: JSON.stringify(m)});
     page.ev = expr => vm.runInContext(expr, sandbox);
     page.last = type => page.sent.filter(m => m.type === type).at(-1);
@@ -623,6 +630,36 @@ yes("SWP-17: warning cleared when sweep completes, its two lines kept",
     !R.byId("sw-warning").hidden && R.byId("sw-warning").text === "");
 yes("SWP-6: the warning line reserves two lines in the markup (msg-line-2)",
     /id="sw-warning" class="[^"]*\bmsg-line-2\b/.test(fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8")));
+
+// The header's status line (interfaces.md, Section 8.3; ui_audit.md, SWP-1): the gateway's warnings and errors only,
+// "sweeping" while the gateway's sweeper runs (state.sweep.running), not whenever the input stream runs.
+console.log("the header's status line");
+const S = openPage({});
+const line = S.byId("status");
+yes(`before the first state: the page's first text stays ("${line.textContent}")`,
+    line.textContent === "connecting to the gateway");
+S.socket.onopen();
+yes("connected, no state yet: still connecting", line.textContent === "connecting to the gateway");
+S.deliver(state({}));
+yes("the input stream runs, no sweep: the status is empty (not 'running')",
+    line.textContent === "" && line.className === "");
+const runningSweep = {running: true, run: 2, phase: "measuring", done: 3, total: 62, slot: "tone0"};
+S.deliver(state({sweep: runningSweep}));
+yes(`a sweep runs: "${line.textContent}", in the accent colour`,
+    line.textContent === "sweeping" && line.className === "accent-text");
+S.deliver(state({sweep: runningSweep, status: "running, with breaks in the input", level: "warning",
+                 status_detail: "1 gap event"}));
+yes(`and the input has breaks: "${line.textContent}", in the caution colour, the counts in the title`,
+    line.textContent === "sweeping · running, with breaks in the input" && line.className === "status-warning" &&
+    line.title === "sweeping · running, with breaks in the input (1 gap event)");
+S.deliver(state({sweep: {running: false, run: 2, phase: "complete", done: 62, total: 62, slot: null}}));
+yes("the sweep ended, all well: empty", line.textContent === "" && line.className === "");
+S.deliver(state({fra_phase: "measuring", tone: {on: true}}));
+yes("an FRA run or a tone elsewhere: nothing here", line.textContent === "");
+S.socket.readyState = 3;
+S.socket.onclose();
+yes(`the connection lost: "${line.textContent}", in the error colour`,
+    line.textContent === "the gateway is not reachable; retrying" && line.className === "status-error");
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : `${passed} of ${passed} checks pass`);
 process.exit(failed.length ? 1 : 0);

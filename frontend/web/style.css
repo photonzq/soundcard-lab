@@ -185,10 +185,13 @@ h2 {
     color: var(--text2);
 }
 
+/* The header in two rows whose height never follows what they show (interfaces.md, Section 8.3): row 1 the title, the
+   links, the output icon and Stop output, which wraps whole items only when the window is too narrow for it; row 2
+   (.header-line, below) the status, both clipping badges and the Stop reply, each in room of its own. */
 header {
     display: flex;
     align-items: baseline;
-    flex-wrap: wrap;  /* a long status and all indicators wrap as whole items, not word by word (usability review 4.3) */
+    flex-wrap: wrap;
     gap: 2px 12px;
     padding: 6px 8px 4px 8px;
 }
@@ -467,7 +470,6 @@ details > .form {
     gap: 6px;
 }
 
-.fra-header { flex-wrap: wrap; }
 .fra-outputs label { white-space: nowrap; margin-right: 6px; }  /* the stimulus outputs' tick boxes */
 .fra-settings { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .fra-settings .form { grid-template-columns: 1fr 145px; }
@@ -542,12 +544,19 @@ a {
     color: var(--accent-dark2);
 }
 
-/* The header shared by the pages (header.js): the links after the status, the current page as plain text; Stop
-   output and the indicators at the right end. */
+/* The header shared by the pages (header.js). Row 1: the links after the title, the current page as plain text; the
+   output indicator and Stop output at the right end. */
 .page-links { display: flex; gap: 12px; }
 .page-links a[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: none; }
 .header-end { margin-left: auto; display: flex; align-items: baseline; gap: 12px; }
-.clip-badge { font-weight: 600; }
+/* Row 2, a line of fixed height. The status takes the room the others leave, on one line cut with an ellipsis (its
+   title holds the full text); the clipping badges keep their room while off (visibility, never display); the Stop
+   reply has a slot of fixed width at the right end, under Stop output, also cut with an ellipsis. */
+.header-line { flex: 1 0 100%; display: flex; align-items: center; gap: 12px; height: 20px; min-width: 0; }
+.header-line > #status { flex: 1 1 0; min-width: 0; height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clip-badge { flex: none; font-weight: 600; white-space: nowrap; }
+.clip-badge.off { visibility: hidden; }
+.header-line > .stop-message { flex: none; width: 16em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 /* The output indicator beside Stop output (interfaces.md, Section 8.3): a speaker glyph of the Windows icon font, in
    the success colour while anything sends output (status-ok), the text colour while the output is open and silent,
    and the disabled text colour without an output stream or a gateway. */

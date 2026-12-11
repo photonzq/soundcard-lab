@@ -115,9 +115,7 @@ function send(obj) {
         ws.send(JSON.stringify(obj));
         return true;
     }
-    const st = $("status");
-    st.textContent = "the gateway is not reachable; the last change was not sent";
-    st.className = "status-error";
+    globalThis.ScmHeader?.notSent();  // not dropped in silence: the change did not reach the gateway (header.js)
     return false;
 }
 
@@ -460,9 +458,7 @@ function onUpdate(source) {
 
 function showState(m) {
     lastState = m;
-    const st = $("status");
-    st.textContent = m.status;
-    st.className = "status-" + m.level;
+    globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     // the engine's reply to the interval or the reset; a refusal in the error colour (usability review 2.4)
     const msg = m.meters_message || "";
     $("mt-msg").textContent = msg;
@@ -595,9 +591,7 @@ function connect() {
         else if (m.type === "readout") { lastReadout = m; lastReadoutAt = Date.now(); onUpdate("readout"); }
     };
     ws.onclose = () => {
-        const st = $("status");
-        st.textContent = "the gateway is not reachable; retrying";
-        st.className = "status-error";
+        globalThis.ScmHeader?.retrying();
         setTimeout(connect, 1000);
     };
 }

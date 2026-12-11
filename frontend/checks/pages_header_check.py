@@ -1,11 +1,19 @@
 """The shared header on the pages (notes/framework/interfaces.md, Section 8.3): loads /, /generator, /lockin, /fra,
 /sweeps, /impedance, /meters, /files, /filters and /calibration in a headless Microsoft Edge against the engine and the
 gateway (page_render_check.py's start-up, with its run() replaced), and checks on each page that the ten links are
-there with the page's own marked, that Stop output sits to their right, that the header's indicators exist, and that
-no JavaScript error occurs; saves a screenshot of each page.
+there with the page's own marked, that Stop output sits to their right, that the header's indicators exist, that the
+header has the same outline on every page (row 1 the title, the links, the output icon and Stop output; row 2 the
+status, both clipping badges and the Stop reply), and that no JavaScript error occurs; saves a screenshot of each page.
+
+It also checks that no message moves anything (ui_audit.md, the user's decision on the header): on each page it
+records the header's height, the top of `main`, the rectangles of Stop output, the output icon, the links and the
+row-2 slots, then writes the longest status through ScmHeader (a page state and an error text far wider than the
+slot), shows both clipping badges and a long Stop reply, measures again in the same script, and requires every value
+unchanged within 0.5 px, the status and the reply cut by their slots, and their full texts in their titles; then it
+puts the header back as it was. A second screenshot of each page, taken right after, shows the header filled.
 With --silent the engine opens no output and nothing is played (the FRA page then waits for the audio streams).
 
-    python frontend/checks/pages_header_check.py --silent [--port 8767] [--cdp-port 9333] [--out DIR]"""
+    python frontend/checks/pages_header_check.py --silent [--port 8767] [--cdp-port 9333] [--out DIR] [--width 1280]"""
 import asyncio
 import json
 import sys
@@ -19,6 +27,84 @@ from aiohttp import ClientSession  # noqa: E402
 PAGES = [("/", "Scope and spectrum"), ("/generator", "Generator"), ("/lockin", "Lock-in"), ("/fra", "FRA"),
          ("/sweeps", "Sweeps"), ("/impedance", "Impedance"), ("/meters", "Meters"), ("/files", "Files"),
          ("/filters", "Filters"), ("/calibration", "Calibration")]
+
+# The header's outline: each element's tag and id (or, without an id, its first class) by depth, the links inside the
+# nav left out (checked by their texts). Classes that follow the state (the status colours, "off") are not part of it.
+OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span#hdr-output", "    button.stop-engine",
+           "  div.header-line", "    span#status", "    span#hdr-clip-in", "    span#hdr-clip-out",
+           "    span.stop-message"]
+OUTLINE_JS = """(() => {
+  const out = [];
+  const walk = (el, depth) => {
+    if (el.tagName === 'A') return;
+    out.push('  '.repeat(depth) + el.tagName.toLowerCase() +
+             (el.id ? '#' + el.id : el.classList.length ? '.' + el.classList[0] : ''));
+    for (const c of el.children) walk(c, depth + 1);
+  };
+  walk(document.querySelector('header'), 0);
+  return JSON.stringify(out);
+})()"""
+
+# The layout before and after every slot of row 2 is filled, measured in one script so that no state message comes
+# between; what the header showed is returned, for RESTORE_JS.
+LAYOUT_JS = """(() => {
+  const rect = el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
+  const header = document.querySelector('header'), main = document.querySelector('main');
+  const stop = document.querySelector('.stop-engine'), icon = document.getElementById('hdr-output');
+  const nav = document.querySelector('.page-links'), line = document.getElementById('status');
+  const cin = document.getElementById('hdr-clip-in'), cout = document.getElementById('hdr-clip-out');
+  const reply = document.querySelector('.stop-message');
+  const measure = () => ({header: header.getBoundingClientRect().height, main: main.getBoundingClientRect().top,
+                          stop: rect(stop), icon: rect(icon), nav: rect(nav), status: rect(line), clipIn: rect(cin),
+                          clipOut: rect(cout), reply: rect(reply)});
+  const before = measure();
+  const kept = {last: window.ScmHeader.last, text: line.textContent, cls: line.className, title: line.title,
+                reply: reply.textContent, replyTitle: reply.title, cin: cin.className, cout: cout.className};
+  const LONG = ('no engine running (the directory mapping could not be opened: the engine is not running or runs ' +
+                'as another user; start the engine first) ').repeat(4).trim();
+  const REPLY = '12:00:00: a generator request was not understood (ValueError: invalid literal for int() with ' +
+                'base 10: abc)';
+  window.ScmHeader.status(LONG, 'error', 'measuring', 'a detail of the status');
+  cin.classList.remove('off');
+  cout.classList.remove('off');
+  reply.textContent = REPLY;
+  reply.title = REPLY;
+  const after = measure();
+  const filled = {statusText: line.textContent, statusTitle: line.title, statusCut: line.scrollWidth > line.clientWidth,
+                  replyCut: reply.scrollWidth > reply.clientWidth, replyTitle: reply.title === REPLY,
+                  badges: getComputedStyle(cin).visibility + ' ' + getComputedStyle(cout).visibility,
+                  row2BelowRow1: rect(line)[1] >= rect(stop)[1] + rect(stop)[3] - 0.5};
+  return JSON.stringify({before, after, filled, kept});
+})()"""
+
+# Puts the header back as LAYOUT_JS found it: the status through ScmHeader as last written, the reply and the badges.
+RESTORE_JS = """((k) => {
+  const line = document.getElementById('status'), reply = document.querySelector('.stop-message');
+  const L = k.last;
+  if (L && L.fromState) window.ScmHeader.gateway({status: L.text, level: L.level, status_detail: L.detail}, L.pageState);
+  else if (L) window.ScmHeader.status(L.text, L.level, L.pageState, L.detail);
+  else { line.textContent = k.text; line.className = k.cls; line.title = k.title; }
+  reply.textContent = k.reply;
+  reply.title = k.replyTitle;
+  document.getElementById('hdr-clip-in').className = k.cin;
+  document.getElementById('hdr-clip-out').className = k.cout;
+  return true;
+})"""
+
+
+def largest_change(before, after):
+    """The largest change of any measured value between the two layouts (px), and the value's name."""
+    worst, name = 0.0, "none"
+    for key, b in before.items():
+        pairs = list(zip(b, after[key])) if isinstance(b, list) else [(b, after[key])]
+        for i, (x, y) in enumerate(pairs):
+            if abs(x - y) > worst:
+                worst, name = abs(x - y), f"{key}[{i}]" if isinstance(b, list) else key
+    return worst, name
+
+
+def shot_name(path, suffix=""):
+    return f"header{path.replace('/', '_') if path != '/' else '_main'}{suffix}.png"
 
 # The fonts the browser draws (interfaces.md, Section 9; ui_audit.md, "A fallback for the Windows fonts"): on Windows
 # a Segoe font, installed, for the text and the icons; elsewhere Selawik, served from fonts/ as "SCM Text" (the
@@ -72,6 +158,7 @@ async def run(args, out):
         await cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=args.height,
                        deviceScaleFactor=1, mobile=False)
         await prc.wait_for_page(http, f"http://127.0.0.1:{args.port}/")  # the gateway listens before any page is asked for
+        outlines = {}
         for path, name in PAGES:
             n_err = len(cdp.errors)
             await cdp.call("Page.navigate", url=f"http://127.0.0.1:{args.port}{path}")
@@ -84,9 +171,34 @@ async def run(args, out):
                 " badges: ['hdr-output', 'hdr-clip-in', 'hdr-clip-out'].every(i => !!document.getElementById(i))})"))
             prc.check(f"{path}: ten links, '{name}' marked, Stop at the right, indicators present",
                       len(h["links"]) == 10 and h["current"] == name and h["stopRight"] and h["badges"], json.dumps(h))
+            outline = json.loads(await cdp.js(OUTLINE_JS))
+            outlines[path] = outline
+            prc.check(f"{path}: the header's outline (two rows, the slots in order)", outline == OUTLINE,
+                      " | ".join(outline))
+            await cdp.shot(out / shot_name(path))
+            # Every slot of row 2 filled at once: nothing else may move (ui_audit.md, the header's decision).
+            lay = json.loads(await cdp.js(LAYOUT_JS))
+            worst, what = largest_change(lay["before"], lay["after"])
+            prc.check(f"{path}: the longest status, both badges and a Stop reply move nothing (largest change "
+                      f"{worst:.2f} px, at {what}; tolerance 0.5 px)", worst <= 0.5,
+                      f"header {lay['before']['header']:.1f} px high, main at {lay['before']['main']:.1f} px, "
+                      f"Stop output at {lay['before']['stop']}")
+            f = lay["filled"]
+            prc.check(f"{path}: the status cut by its slot, its full text in the title, row 2 below row 1",
+                      f["statusCut"] and f["statusTitle"].startswith(f["statusText"]) and f["row2BelowRow1"],
+                      f"cut {f['statusCut']}, row 2 below row 1 {f['row2BelowRow1']}")
+            prc.check(f"{path}: the Stop reply cut by its slot, its full text in the title",
+                      f["replyCut"] and f["replyTitle"], f"cut {f['replyCut']}, title {f['replyTitle']}")
+            prc.check(f"{path}: both badges shown while filled (visibility)", f["badges"] == "visible visible",
+                      f["badges"])
+            # a picture only: the next state message or the header's one-second refresh may already have written over
+            # a slot when it is taken
+            await cdp.shot(out / shot_name(path, "_filled"))
+            await cdp.js(f"{RESTORE_JS}({json.dumps(lay['kept'])})")
             prc.check(f"{path}: no JavaScript errors", len(cdp.errors) == n_err, "; ".join(cdp.errors[n_err:n_err + 3]))
             await platform_fonts_check(cdp, path)
-            await cdp.shot(out / f"header{path.replace('/', '_') if path != '/' else '_main'}.png")
+        distinct = len({json.dumps(o) for o in outlines.values()})
+        prc.check("all ten headers have the same outline", distinct == 1, f"{distinct} different outlines")
         task.cancel()
 
 

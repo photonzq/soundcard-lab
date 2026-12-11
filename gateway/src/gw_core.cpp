@@ -59,12 +59,31 @@ void gw_log(const char* fmt, ...) {
     std::fflush(stdout);
 }
 
-void gw_set_status(const std::string& text, const std::string& level) {
+void gw_set_status(const std::string& text, const std::string& level, const std::string& detail) {
+    G->status_detail = detail;  // a new count alone goes with the next state message, at most a second later
     if (text == G->status && level == G->level) return;
     G->status = text;
     G->level = level;
     G->state_dirty = true;
     gw_log("status (%s): %s", level.c_str(), text.c_str());
+}
+
+std::string gw_input_breaks_text(uint64_t gap_events, uint64_t discontinuities, uint64_t repeated_packets,
+                                 uint64_t time_mismatches, uint64_t refused_packets) {
+    std::string out;
+    const auto count = [&out](uint64_t n, const char* one, const char* many) {
+        if (n == 0) return;
+        if (!out.empty()) out += ", ";
+        out += std::to_string(n) + " " + (n == 1 ? one : many);
+    };
+    count(gap_events, "gap event", "gap events");
+    count(discontinuities, "discontinuity", "discontinuities");
+    count(repeated_packets, "repeated packet", "repeated packets");
+    count(time_mismatches, "time mismatch", "time mismatches");
+    count(refused_packets, "refused packet", "refused packets");
+    if (discontinuities != 0 || time_mismatches != 0)
+        out += "; discontinuities and time mismatches beyond one per stream session";
+    return out;
 }
 
 void gw_lock() { G->mu.lock(); }
@@ -369,10 +388,14 @@ static void check_stream() {
     if (extra_tm < 0) extra_tm = 0;
     uint64_t warn = s.gap_events + static_cast<uint64_t>(extra_disc) + s.repeated_packets +
                     static_cast<uint64_t>(extra_tm) + s.refused_packets;
+    // The pages show the status only at "warning" or "error" (interfaces.md, Section 8.3), every page alike, so the
+    // text names no part of one page; the counts go to status_detail, which the pages put in the status's tooltip.
     if (std::strcmp(state, "running") != 0)
         gw_set_status(std::string("input stream ") + state, "warning");
     else if (warn)
-        gw_set_status("running, with breaks in the input (see the counters)", "warning");
+        gw_set_status("running, with breaks in the input", "warning",
+                      gw_input_breaks_text(s.gap_events, static_cast<uint64_t>(extra_disc), s.repeated_packets,
+                                           static_cast<uint64_t>(extra_tm), s.refused_packets));
     else
         gw_set_status("running", "ok");
 }
@@ -514,6 +537,7 @@ static std::string state_message() {
 #endif
     jset_str(d, m, "status", G->status);
     jset_str(d, m, "level", G->level);
+    jset_str(d, m, "status_detail", G->status_detail);
     jset_bool(d, m, "running", G->running);
     jset_null(d, m, "engine");
     jset_null(d, m, "input");

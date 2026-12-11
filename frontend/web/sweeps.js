@@ -10,7 +10,6 @@
 // sent them.
 
 const $ = id => document.getElementById(id);
-const endpoint = $("status");
 // style.css, Section 9: one colour per inner sweep
 const COLORS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
 const DASHES = [[], [6, 4], [2, 3], [8, 3, 2, 3]];  // a quantity's series: solid, dashed, dotted, dash-dot
@@ -201,13 +200,9 @@ function showState() {
     $("sw-export").disabled = !shown()?.points?.length;
     $("sw-progress").max = status.total || 1;
     $("sw-progress").value = status.done || 0;
-    if (!socket || socket.readyState !== WebSocket.OPEN || !deviceState) {
-        endpoint.className = "status-error";
-        endpoint.textContent = "the gateway is not reachable; retrying";
-    } else {
-        endpoint.className = "status-" + (deviceState.level || "ok");
-        endpoint.textContent = deviceState.status || "";
-    }
+    // the header's status line: the gateway's warnings and errors, after "sweeping" while the gateway's sweeper runs
+    // (header.js); before the first state it says it is connecting
+    globalThis.ScmHeader?.connection(socket, deviceState, deviceState?.sweep?.running ? "sweeping" : "");
     const dev = $("sw-devices");
     if (available) {
         const rates = ins.rate !== outs.rate;
