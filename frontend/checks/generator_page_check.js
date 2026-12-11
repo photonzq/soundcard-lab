@@ -885,9 +885,13 @@ fire(elements["pv-trig"], "change");
 check("on output 2 (K = 1) the same 0.25 FS shows as 0.25 V and is sent unchanged (1 = yes)",
       elements["pv-level"].value === "0.25" && last("preview").level === 0.25 ? 1 : 0, 1, 0);
 deliver(JSON.stringify(Object.assign(JSON.parse(unitState(2, 1)), {calibration: calOut(2, 1, false)})));
-check("a Windows volume unlike the calibration's: units.js's warning after the list shows (1 = yes)",
-      elements.units.next && !elements.units.next.hidden && /volume/.test(elements.units.next.textContent) ? 1 : 0, 1, 0);
+check("a Windows volume unlike the calibration's: the warning shows on its reserved line, its text as title (1 = yes)",
+      !elements["units-warn"].hidden && /volume/.test(elements["units-warn"].textContent) &&
+      elements["units-warn"].title === elements["units-warn"].textContent ? 1 : 0, 1, 0);
+check("and nothing is inserted after the Units list (GEN-21) (1 = none)", elements.units.next ? 0 : 1, 1, 0);
 choose("fs");
+check("full scale again: the warning's line is emptied but kept (1 = yes)",
+      !elements["units-warn"].hidden && elements["units-warn"].textContent === "" ? 1 : 0, 1, 0);
 tctx.texts.length = 0;
 deliver(frame(5, 2, 240, 0, -24 / 48000, 1 / 48000, new Float32Array(480)));
 check("back in full scale: the plot in FS and the trigger level 0.25 FS again (1 = yes)",

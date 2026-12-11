@@ -556,7 +556,9 @@ a {
 .header-line > #status { flex: 1 1 0; min-width: 0; height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .clip-badge { flex: none; font-weight: 600; white-space: nowrap; }
 .clip-badge.off { visibility: hidden; }
-.header-line > .stop-message { flex: none; width: 16em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+/* The Stop reply: 40em of its 12 px type, giving way down to 16em in a narrow window, never to its text; one line
+   tall also when empty, cut with an ellipsis, its full text in its title (header.js). */
+.header-line > .stop-message { flex: 0 1 40em; min-width: 16em; height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 /* The output indicator beside Stop output (interfaces.md, Section 8.3): a speaker glyph of the Windows icon font, in
    the success colour while anything sends output (status-ok), the text colour while the output is open and silent,
    and the disabled text colour without an output stream or a gateway. */
@@ -574,6 +576,7 @@ main.generator > .diagram-panel {
     flex: none;
     max-width: 60%;  /* the whole diagram at 1280 px, without scrolling */
     overflow: auto;
+    scrollbar-gutter: stable;  /* the vertical scrollbar's room always kept; generator.js adds it to the width */
 }
 
 .diagram {

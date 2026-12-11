@@ -110,7 +110,7 @@ def shot_name(path, suffix=""):
 # a Segoe font, installed, for the text and the icons; elsewhere Selawik, served from fonts/ as "SCM Text" (the
 # protocol names a downloaded font by its own family name, so "Selawik"), and "SCM Icons", also from fonts/. Read with
 # the DevTools protocol's CSS.getPlatformFontsForNode, which lists the fonts that drew a node's own text.
-FONT_PROBES = (("header h1", "text"), (".form label", "text"), ("#hdr-output", "icons"), ("button.info", "icons"))
+FONT_PROBES = (("header h1", "text"), ("main h2, main label", "text"), ("#hdr-output", "icons"), ("button.info", "icons"))
 
 
 async def platform_fonts_check(cdp, path):
