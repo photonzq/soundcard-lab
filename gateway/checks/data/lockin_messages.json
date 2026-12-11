@@ -3166,7 +3166,7 @@
      }
     ],
     "rate": 250.0,
-    "message": "statistics: busy",
+    "message": "statistics: refused: busy",
     "means": 1,
     "means_applied": 1,
     "messages": {
@@ -3174,7 +3174,7 @@
      "pll": "",
      "fast": "",
      "ctl": "",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -3416,7 +3416,7 @@
      }
     ],
     "rate": 1.0,
-    "message": "statistics: busy",
+    "message": "statistics: refused: busy",
     "means": 1,
     "means_applied": 1,
     "messages": {
@@ -3424,7 +3424,7 @@
      "pll": "",
      "fast": "",
      "ctl": "",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -3692,7 +3692,7 @@
      "pll": "PLL 2: ok",
      "fast": "",
      "ctl": "",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -3964,7 +3964,7 @@
      "pll": "PLL 1: refused: bandwidth too wide",
      "fast": "",
      "ctl": "",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -4220,7 +4220,7 @@
      "pll": "PLL 2: ok",
      "fast": "",
      "ctl": "",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -4493,7 +4493,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ENBW 0.2500 Hz, settles in 1.50 s",
      "ctl": "",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -4765,7 +4765,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 1: refused: tau must be positive",
      "ctl": "",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -5021,7 +5021,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -5298,7 +5298,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: ok",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -5573,7 +5573,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: refused: no fast demodulator; the settings in force stay",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -5828,7 +5828,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: ok",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -6138,7 +6138,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: ok",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -6387,7 +6387,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: ok",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -6649,7 +6649,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: ok",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -6921,7 +6921,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: ok",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -7176,7 +7176,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: ok",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -7433,7 +7433,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: ok",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [
@@ -7728,7 +7728,7 @@
      "pll": "PLL 2: ok",
      "fast": "fast demodulator 2: ok",
      "ctl": "controller: ok",
-     "stats": "statistics: busy"
+     "stats": "statistics: refused: busy"
     },
     "stats_window": 7.0,
     "fast": [

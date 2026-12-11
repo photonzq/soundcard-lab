@@ -178,12 +178,16 @@ class Plot {
     }
 
     // Data that stopped coming: a line at the top of the plot area in the error colour over the last picture
-    // (usability review 3.1; the same as plot.js).
-    stale(text) {
+    // (usability review 3.1; the same as plot.js). Of several texts, the first whose box fits the canvas, so that a
+    // small canvas takes a shorter one rather than cutting it at its edges (ui_audit.md, LCK-21), the last otherwise;
+    // the box centred over the plot area, or moved towards the canvas's middle as far as it needs to stay inside.
+    stale(...texts) {
         const c = this.ctx;
         c.font = FONT;
-        const tm = c.measureText(text), w = (tm && tm.width ? tm.width : 7 * text.length) + 12;
-        const x = this.m.l + this.pw / 2;
+        const width = t => { const tm = c.measureText(t); return (tm && tm.width ? tm.width : 7 * t.length) + 12; };
+        const text = texts.find(t => width(t) <= this.w - 4) ?? texts[texts.length - 1];
+        const w = width(text);
+        const x = Math.min(Math.max(this.m.l + this.pw / 2, w / 2 + 2), this.w - w / 2 - 2);
         c.fillStyle = cssVar("--plot");
         c.fillRect(x - w / 2, this.m.t + 2, w, 18);
         c.fillStyle = cssVar("--error");
@@ -384,6 +388,32 @@ function setField(el, v) {
     if (typeof Event === "function" && el.dispatchEvent) el.dispatchEvent(new Event("change"));
 }
 
+// A text cut with an ellipsis to fit `width` pixels in the canvas's present font, as measured there (as sweeps.js has
+// it; ui_audit.md, LCK-21).
+function fitText(ctx, text, width) {
+    const fits = t => ctx.measureText(t).width <= width;
+    if (fits(text)) return text;
+    let lo = 0, hi = text.length;  // the longest start of the text that fits with the ellipsis
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (fits(text.slice(0, mid).trimEnd() + "…")) lo = mid; else hi = mid - 1;
+    }
+    return lo ? text.slice(0, lo).trimEnd() + "…" : "";
+}
+
+// The left margin a plot needs for its y labels (ui_audit.md, LCK-21): the widest label as the canvas measures it in
+// the plots' font, the 6 px between a label and the axis and 4 px to the canvas's edge; at least the 60 px the plots
+// have always had, so that a plot whose labels fit stays as it was.
+function labelMargin(ctx, labels, least = 60) {
+    ctx.font = FONT;
+    let widest = 0;
+    for (const text of labels) widest = Math.max(widest, ctx.measureText(text).width || 0);
+    return Math.max(least, Math.ceil(widest) + 10);
+}
+
+// Numbers as a list in words: "3", "3 and 5", "3, 5 and 6".
+const andList = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+
 // HTML (numbers in fixed-width boxes) as a node to append to a line built from text and status tags.
 function htmlSpan(html) {
     const sp = document.createElement("span");
@@ -416,16 +446,26 @@ const strip = new Plot($("li-strip"), 14);
 const polar = new Plot($("li-polar"), 14);
 const phasor = new Plot($("li-phasor"), 8);
 phasor.m = {l: 8, r: 8, t: 8, b: 8};
+const EMPTY_PLOT = "no lock-in output yet";  // the one text of the three plots while they have nothing (LCK-32)
 
 // ---- messages -------------------------------------------------------------------------------------------------------
 
-// Returns whether the message went to the gateway, so that a form says "not applied" until its change was sent.
-function send(obj) {
+// Returns whether the message went to the gateway, so that a form says "not applied" until its change was sent. A
+// change that could not be sent is said on the reply line `line` of the panel that sent it, as the Files and
+// Calibration pages say it, and held there until that panel's next request (ui_audit.md, LCK-28), and in the header's
+// status line (header.js), where "…; retrying" soon follows.
+const NOT_SENT = "the gateway is not reachable; the last change was not sent";
+function send(obj, line) {
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(obj));
+        if (line) delete notes[line];  // the panel's next request: its line follows the gateway again
         return true;
     }
     globalThis.ScmHeader?.notSent();  // not dropped in silence: the change did not reach the gateway (header.js)
+    if (line) {
+        notes[line] = {text: NOT_SENT, at: Date.now(), held: true};
+        showNote(line);
+    }
     return false;
 }
 
@@ -443,6 +483,8 @@ function staleReason() {
 
 const clock = t => new Date(t).toTimeString().slice(0, 8);
 const staleText = () => `no data since ${clock(staleSince)}: ${staleWhy}`;
+// the stale line for a plot, then shorter ones for a canvas too small for it (Plot.stale; ui_audit.md, LCK-21)
+const staleTexts = () => [staleText(), `no data since ${clock(staleSince)}`, "no data"];
 
 // While no data come, the readout and statistics tables, the PLL lines and the fast demodulators' and controller's
 // lines keep their rows, with "-" for every value and the state "no data" (its title says since when and why), so that
@@ -489,7 +531,7 @@ function sendDemod(action, extra) {
     if (action === "set" && !fieldNote("li-msg", badFields(DEMOD_FIELDS))) return false;
     const m = {type: "lockin", action: action, index: demodIndex(), means: parseInt($("li-means").value, 10)};
     if (!badFields(["li-rate"]).length) m.rate = num("li-rate", 100);
-    return send(Object.assign(m, extra || {}));
+    return send(Object.assign(m, extra || {}), "li-msg");
 }
 
 // ---- settings shown -------------------------------------------------------------------------------------------------
@@ -563,11 +605,14 @@ function loadDemod(j, fresh) {
         follow("li-freq", e.ref_hz); follow("li-harm", 1);
         follow("li-poles", e.poles > 0 ? e.poles : 0);
         if (e.poles > 0) follow("li-tau", e.tau);
-        $("li-msg").textContent = `Demodulator ${j + 1} was set before this gateway started. Its reference frequency ` +
-            `(${g(e.ref_hz, 8)} Hz, shown as harmonic 1), filter and time constant come from the engine; its input, ` +
-            "reference kind, harmonic and phase are not known here. Check them before Set.";
-        $("li-msg").title = $("li-msg").textContent;
-        $("li-msg").className = "small";
+        // that it was set before this gateway started, and that its input and reference are not known here, its row
+        // of the table says (describe); this line says only what the form holds (ui_audit.md, LCK-14)
+        if (!noteHeld("li-msg")) {
+            $("li-msg").textContent = `The form shows the engine's reference frequency (${g(e.ref_hz, 8)} Hz, as ` +
+                "harmonic 1), filter and time constant; check the input, reference kind, harmonic and phase before Set.";
+            $("li-msg").title = $("li-msg").textContent;
+            $("li-msg").className = "small";
+        }
     } else {
         follow("li-freq", d.freq_hz); follow("li-harm", d.harmonic); follow("li-poles", d.poles); follow("li-tau", d.tau);
     }
@@ -827,7 +872,7 @@ function tableRow(cells, j) {
 // The time span is also the engine's statistics window: a change goes to the gateway, and the gateway's value (set
 // from any page) is shown here unless the field is being edited.
 function sendStatsWindow() {
-    send({type: "lockin", action: "stats", window: Math.max(1, num("li-span", 30))});
+    send({type: "lockin", action: "stats", window: Math.max(1, num("li-span", 30))}, "li-stats-msg");
 }
 
 function showState(m) {
@@ -874,15 +919,19 @@ function badFields(ids) {
     }).map(label);
 }
 
-// A page note in a panel's reply line, kept for 8 s against the gateway's replies, which showReplies writes there.
+// A page note in a panel's reply line, kept for 8 s against the gateway's replies, which showReplies writes there; a
+// change not sent (send) is kept until the panel's next request.
 const notes = {};
-const noteHeld = id => Boolean(notes[id] && Date.now() - notes[id].at < 8000);
-function fieldNote(id, bad) {
-    if (!bad.length) { delete notes[id]; return true; }
-    notes[id] = {text: `Enter a valid value for: ${bad.join(", ")}.`, at: Date.now()};
+const noteHeld = id => Boolean(notes[id] && (notes[id].held || Date.now() - notes[id].at < 8000));
+function showNote(id) {
     $(id).textContent = notes[id].text;
     $(id).title = notes[id].text;
     $(id).className = "small status-error";
+}
+function fieldNote(id, bad) {
+    if (!bad.length) { delete notes[id]; return true; }
+    notes[id] = {text: `Enter a valid value for: ${bad.join(", ")}.`, at: Date.now()};
+    showNote(id);
     return false;
 }
 
@@ -893,8 +942,10 @@ function fieldNote(id, bad) {
 // Only refusals are shown: the plain confirmations ("demodulator 1: ENBW …", "PLL 1: PLL started", "controller:
 // controller set", "statistics: statistics started again") are not (interfaces.md, Section 8.3; ui_audit.md, LCK-2),
 // and only the replies to this page's own requests and the gateway's own (replies.js; LCK-3): the Impedance page's spot
-// mode sets demodulators 7 and 8, and their replies stay on that page.
-const isRefusal = t => /refused|out of range|no lock-in|no such|no output|not |failed|unknown/i.test(t || "");
+// mode sets demodulators 7 and 8, and their replies stay on that page. The gateway marks every refusal "refused: "
+// (lockin.cpp), the statistics' too, but not "statistics: no lock-in", a window it keeps for when a demodulator runs, so
+// that is the one test (LCK-8).
+const isRefusal = t => /\brefused: /.test(t || "");
 function reply(id, text, hint) {
     if (noteHeld(id)) return;  // the page's own note about a field stays a while
     const bad = isRefusal(text);
@@ -906,18 +957,21 @@ function reply(id, text, hint) {
 function showReplies() {
     const msgs = cfg.messages || {};
     const own = key => (msgs[key] && ScmReplies.mine(lastState, `lockin.messages.${key}`) ? msgs[key] : "");
+    // a panel's reply only under the number it names, the one selected (LCK-3): the gateway's replies begin with it
+    const named = (key, prefix) => (own(key).startsWith(prefix) ? own(key) : "");
     const j = demodIndex();
-    // the demodulator's reply only under the demodulator it names, the one selected (LCK-3)
-    const demod = own("demod");
-    if (!engineOnly(j)) reply("li-msg", demod.startsWith(`demodulator ${j + 1}:`) ? demod : "");
-    reply("li-p-msg", own("pll"));
-    reply("li-f-msg", own("fast"));
-    reply("li-c-msg", own("ctl"));  // the engine's refusal names the setting at fault
-    $("li-stats-msg").textContent = isRefusal(own("stats")) ? own("stats") : "";
+    if (!engineOnly(j)) reply("li-msg", named("demod", `demodulator ${j + 1}:`));
+    reply("li-p-msg", named("pll", `PLL ${pllIndex() + 1}:`));
+    reply("li-f-msg", named("fast", `fast demodulator ${fbIndex() + 1}:`));
+    reply("li-c-msg", own("ctl"));  // one controller; the engine's refusal names the setting at fault
+    reply("li-stats-msg", own("stats"));  // a refused statistics request, under the statistics table (LCK-8)
+    // the selected demodulator's filter as last set, a row of the form after its time constant, "-" while the
+    // demodulator is off (LCK-4); written only when it changes
     const d = cfg.demods[j];
-    $("li-filter-info").textContent = d.on && d.enbw > 0 ?
-        `As set: ENBW ${fixedText(d.enbw, 4)} Hz, settles to 99 % in ${fixedText(d.settle_s, 2)} s` : "";
-    $("li-filter-info").title = $("li-filter-info").textContent;
+    const info = d.on && d.enbw > 0 ?
+        `As set: ENBW ${fixedText(d.enbw, 4)} Hz, settles to 99 % in ${fixedText(d.settle_s, 2)} s` : "As set: -";
+    if ($("li-filter-info").textContent !== info) $("li-filter-info").textContent = info;
+    $("li-filter-info").title = info;
 }
 
 // The offset: value in frames and milliseconds, where it came from, and whether it belongs to the present streams.
@@ -957,14 +1011,15 @@ function showDelta() {
         stat.append(`; peak ${g(delta.ratio, 3)} times the next, quality ${g(delta.quality, 3)}`);
     stat.hidden = state === "not set";  // the summary already says "not set"
     // the loop through the interface (plan Eqs. 41 and 42): what a feedback loop through this output could follow
-    // the values in view, what the loop is made of in the information bubble
+    // the values in view, in the Feedback box's wording (loopText; LCK-16), what the loop is made of and what the
+    // crossover is in the information bubble
     const loop = delta.loop_ms != null;
-    $("li-d-loop").textContent = loop ? `Loop through the interface about ${delta.loop_ms.toFixed(1)} ms: a feedback ` +
-        `loop could follow about ${g(delta.crossover_hz, 2)} Hz at a 45° margin.` : "";
+    $("li-d-loop").textContent = loop ? loopText() : "";
     $("li-d-loop-about").textContent = loop ? `The loop is the output queue (${delta.queue_ms.toFixed(1)} ms), the ` +
-        `time beyond the time stamps (${delta.outside_ms.toFixed(1)} ms) and the gateway's polls (4 ms).` : "";
+        `time beyond the time stamps (${delta.outside_ms.toFixed(1)} ms) and the gateway's polls (4 ms). The ` +
+        "crossover is the highest frequency a feedback loop with this delay can follow at a 45° phase margin." : "";
     $("li-d-loop-about-i").hidden = !loop;
-    if (!noteHeld("li-d-msg")) {  // the page's own note about a field of Measure or Set stays a while (fieldNote)
+    if (!noteHeld("li-d-msg")) {  // the page's own note about Measure or Set stays a while (fieldNote, send)
         // the reply to this page's own Measure or Set, a refusal or a failure only (ui_audit.md, LCK-2): the plain
         // "offset set by hand: …", "measuring: a noise burst plays" (the state says "measuring") and "measured …
         // frames (… ms); … ms beyond the time stamps" (the summary gives the value) are not shown (delta.cpp)
@@ -1022,20 +1077,20 @@ function showSnapshot(m) {
     showFeedbackSnapshot(m);
     showReadouts(m);
     if (!holding) showStats(m);  // Hold freezes the statistics with the plots (usability review 6.8)
-    // (1) the gateway's settings against the engine: demodulators the engine runs that the gateway does not know, and
-    // ones the gateway thinks are on that the engine does not run (the engine was restarted)
-    const unknown = [], gone = [];
-    for (let j = 0; j < LI_DEMODS; j++) {
-        if (engineOnly(j)) unknown.push(j + 1);
-        else if (cfg && cfg.demods[j].on && !m.demods[j].enabled) gone.push(j + 1);
+    // (1) the gateway's settings against the engine (ui_audit.md, LCK-14): the demodulators the gateway thinks are on
+    // that the engine does not run (the engine was restarted), said once, on a reserved line under the table, written
+    // only when it changes; a demodulator the engine runs that was set before this gateway started says so in its own
+    // row (describe), not here
+    const gone = [];
+    for (let j = 0; j < LI_DEMODS; j++) if (cfg && cfg.demods[j].on && !m.demods[j].enabled) gone.push(j + 1);
+    const many = gone.length > 1;
+    const sync = gone.length ? `Demodulator${many ? "s" : ""} ${andList(gone)} ${many ? "are" : "is"} on in the ` +
+        `gateway's settings but not running in the engine (it may have been restarted): Set ${many ? "them" : "it"} ` +
+        "again." : "";
+    if ($("li-sync").textContent !== sync) {
+        $("li-sync").textContent = sync;
+        $("li-sync").title = sync;
     }
-    const sync = [];
-    if (unknown.length) sync.push(`Demodulator${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")} run in the engine ` +
-        "but were set before this gateway started: their input and reference are not known here; check them before Set.");
-    if (gone.length) sync.push(`Demodulator${gone.length > 1 ? "s" : ""} ${gone.join(", ")} are on in the gateway's ` +
-        "settings but not running in the engine (it may have been restarted): Set them again.");
-    $("li-sync").textContent = sync.join(" ");
-    $("li-sync").hidden = sync.length === 0;
     showPlls(m);
     // the strip chart and the X-Y plot show only the demodulators that are on, with their factors: a change of either
     // redraws all three plots, also while they are held (a new factor comes with the snapshot, up to 0.1 s after the
@@ -1158,9 +1213,10 @@ function enabled() {
 function drawStrip() {
     const P = strip, show = $("li-quantity").value, nh = chart.n, on = enabled();
     refreshStripX(); refreshStripY();
-    P.begin();
     if (nh < 2 || !on.length) {
-        P.message("no lock-in output yet");
+        P.m.l = 60;
+        P.begin();
+        P.message(EMPTY_PLOT);
         P.frame("s", "");
         stripInfo(0);
         return;
@@ -1190,13 +1246,18 @@ function drawStrip() {
         stripAuto = {ymin: r.ymin, ymax: r.ymax, key};
         lo = r.ymin; hi = r.ymax;
     }
-    const X = s => (s - t0) / (t1 - t0) * P.pw, Y = y => (hi - y) / (hi - lo) * P.ph;
-    const sx = niceStep(t1 - t0, 6);
-    for (let s = Math.ceil((t0 - t1) / sx) * sx; s <= 0; s += sx) P.gridX(X(t1 + s), fmt(s, sx));
     const sy = show === "theta" ? 45 : stripScale !== "auto" ? niceStep(hi - lo, 5) : (hi - lo) / 5;
     // in V or Pa the axis's numbers and its unit take the SI prefix of its range (axisScale); θ stays in degrees
     const ps = show === "theta" ? 1 : axisScale(on, Math.max(Math.abs(lo), Math.abs(hi)));
-    for (const [y, label] of ticks(lo, hi, sy, ps)) P.gridY(Y(y), label);
+    const yTicks = ticks(lo, hi, sy, ps);
+    // the left margin from the widest y label as measured, so that "0.0001005" is not cut at the canvas's edge (LCK-21);
+    // set before the plot area is drawn, since its width follows from it
+    P.m.l = labelMargin(P.ctx, yTicks.map(([, label]) => label));
+    P.begin();
+    const X = s => (s - t0) / (t1 - t0) * P.pw, Y = y => (hi - y) / (hi - lo) * P.ph;
+    const sx = niceStep(t1 - t0, 6);
+    for (let s = Math.ceil((t0 - t1) / sx) * sx; s <= 0; s += sx) P.gridX(X(t1 + s), fmt(s, sx));
+    for (const [y, label] of yTicks) P.gridY(Y(y), label);
     P.clip();
     const c = P.ctx;
     // Each demodulator in its own colour, whatever else is on (usability review 6.7); with X and Y shown, Y is dashed.
@@ -1226,7 +1287,7 @@ function drawStrip() {
     });
     P.frame("s (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on, ps));
     if (holding) P.held();
-    if (staleSince) P.stale(staleText());
+    if (staleSince) P.stale(...staleTexts());
     stripInfo(nh);
 }
 
@@ -1278,9 +1339,14 @@ function trailAlpha(age, persist, fade) {
 }
 
 function drawPolar() {
-    const P = polar, nh = chart.n, on = enabled();
-    const sq = square(P), c = P.ctx;
-    if (nh < 2 || !on.length) { squareMessage(P, sq, "no output yet"); squareFrame(P, sq); return; }
+    const P = polar, nh = chart.n, on = enabled(), c = P.ctx;
+    P.m.l = 60;
+    if (nh < 2 || !on.length) {
+        const sq = square(P);
+        squareMessage(P, sq, EMPTY_PLOT);
+        squareFrame(P, sq);
+        return;
+    }
     const persist = num("li-persist", 10), fade = $("li-fade").value, tNow = histT(nh - 1);
     const i0 = persist > 0 ? histFirstAt(tNow - persist) : 0;
     // X and Y in the units of each demodulator's factor in force, as in the strip chart (interfaces.md, Section 22.6)
@@ -1291,14 +1357,20 @@ function drawPolar() {
     let r = 0;
     for (let i = i0; i < nh; i++)
         for (const j of on) r = Math.max(r, Math.abs(xAt(i, j)), Math.abs(yAt(i, j)));
-    const div = sq.side < 260 ? 2 : 4;  // fewer labels on a narrow plot, so that they do not touch
+    // fewer labels on a narrow plot, so that they do not touch: by the square's side with the least margin, which the
+    // labels widen by a few pixels at most
+    const div = Math.min(P.pw, P.ph) < 260 ? 2 : 4;
     polarAuto = niceRange(-(r || 1e-6), r || 1e-6, div, polarAuto);
     r = polarAuto.ymax;
-    const X = x => sq.ox + (x + r) / (2 * r) * sq.side, Y = y => sq.oy + (r - y) / (2 * r) * sq.side;
     // both axes in the SI prefix of the range when it is in V or Pa (axisScale), as the scales are equal
     const s = 2 * r / div, ps = axisScale(on, r);
+    const grid = ticks(-r, r, s, ps);
+    // the left margin from the widest label as measured (LCK-21), before the square is placed in it
+    P.m.l = labelMargin(c, grid.map(([, lab]) => lab));
+    const sq = square(P);
+    const X = x => sq.ox + (x + r) / (2 * r) * sq.side, Y = y => sq.oy + (r - y) / (2 * r) * sq.side;
     c.lineWidth = 1;
-    for (const [q, lab] of ticks(-r, r, s, ps)) {
+    for (const [q, lab] of grid) {
         const px = Math.round(X(q)) + 0.5, py = Math.round(Y(q)) + 0.5;
         c.strokeStyle = cssVar(Math.abs(q) < s / 1e6 ? "--frame" : "--grid");
         c.beginPath(); c.moveTo(px, sq.oy); c.lineTo(px, sq.oy + sq.side); c.stroke();
@@ -1338,10 +1410,12 @@ function drawPolar() {
     c.restore();
     squareFrame(P, sq);
     c.fillStyle = cssVar("--text2"); c.textBaseline = "top";
-    c.textAlign = "left"; c.fillText(`Y (${plotUnit(on, ps)})`, sq.ox, Math.max(2, sq.oy - 18));
+    // the unit cut to the canvas's width where several units share the axis (LCK-21)
+    c.textAlign = "left";
+    c.fillText(fitText(c, `Y (${plotUnit(on, ps)})`, P.w - sq.ox - 2), sq.ox, Math.max(2, sq.oy - 18));
     c.textAlign = "right"; c.fillText("X", sq.ox + sq.side, sq.oy + sq.side + 18);
     if (holding) P.held();
-    if (staleSince) P.stale(staleText());
+    if (staleSince) P.stale(...staleTexts());
 }
 
 // The phasors R∠θ of the demodulators that are on, from the newest snapshot, on circles of constant R and spokes
@@ -1349,13 +1423,18 @@ function drawPolar() {
 function drawPhasor() {
     const P = phasor, c = P.ctx, on = enabled();
     const sq = square(P);
-    const cx = sq.ox + sq.side / 2, cy = sq.oy + sq.side / 2, rad = Math.max(10, sq.side / 2 - 22);  // room for the angles
+    const cx = sq.ox + sq.side / 2, cy = sq.oy + sq.side / 2;
+    // room for the angles outside the circle, from their widths as measured, so that "180°" and "0°" stay inside the
+    // canvas (LCK-21): 22 px as before where they fit
+    const tw = t => c.measureText(t).width || 0;
+    const rad = Math.max(10, Math.min(sq.side / 2 - 22, cx - 6 - tw("180°"), P.w - 6 - tw("0°") - cx, cy - 18,
+                                      P.h - cy - 18));
     if (!on.length) {  // nothing to show: the outer circle and the note, no scale for nothing (usability review 4.8)
         c.lineWidth = 1;
         c.strokeStyle = cssVar("--frame");
         c.beginPath(); c.arc(cx, cy, rad, 0, 2 * Math.PI); c.stroke();
-        squareMessage(P, sq, "no demodulator on");
-        if (staleSince) P.stale(staleText());
+        squareMessage(P, sq, EMPTY_PLOT);
+        if (staleSince) P.stale(...staleTexts());
         return;
     }
     // R and theta in the units of each demodulator's factor (interfaces.md, Section 22.6)
@@ -1408,8 +1487,10 @@ function drawPhasor() {
     });
     c.lineWidth = 1;
     c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "top";
-    c.fillText(`R (${plotUnit(on, ps)})`, sq.ox + sq.side, sq.oy + 4);
-    if (staleSince) P.stale(staleText());
+    // the unit at the top right, cut where it would reach the "90°" above the circle (LCK-21)
+    const unitRoom = sq.ox + sq.side - (cx + tw("90°") / 2 + 6);
+    c.fillText(fitText(c, `R (${plotUnit(on, ps)})`, unitRoom), sq.ox + sq.side, sq.oy + 4);
+    if (staleSince) P.stale(...staleTexts());
 }
 
 // The plots to draw in the next animation frame: new lock-in frames mark the strip chart and the X-Y plot, a snapshot
@@ -1464,7 +1545,7 @@ for (let j = 0; j < LI_DEMODS; j++) {
 }
 for (let p = 0; p < LI_PLLS; p++) $("li-pll").add(new Option(`${p + 1}`, `${p}`));
 $("li-demod").addEventListener("change", () => { loadDemod(demodIndex(), true); if (cfg) showReplies(); });
-$("li-pll").addEventListener("change", () => loadPll(pllIndex(), true));
+$("li-pll").addEventListener("change", () => { loadPll(pllIndex(), true); if (cfg) showReplies(); });
 ["li-input", "li-ref", "li-poles"].forEach(id => $(id).addEventListener("change", fields));
 for (const id of ["li-rate", "li-means"]) {
     $(id).addEventListener("input", () => { $(id).dataset.touched = "1"; showPending("demod"); });
@@ -1490,10 +1571,10 @@ $("li-pset").addEventListener("click", () => {
     const sent = send({type: "lockin", action: "pll_set", index: pllIndex(),
         settings: {channel: parseInt($("li-pch").value, 10) - 1, f_start: num("li-pf", 1000),
                    bandwidth: num("li-pbw", 10), lock_limit: num("li-plock", 0.05),
-                   min_amplitude: num("li-pmin", 1e-4)}});
+                   min_amplitude: num("li-pmin", 1e-4)}}, "li-p-msg");
     if (sent) clearEdits("pll");
 });
-$("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_off", index: pllIndex()}));
+$("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_off", index: pllIndex()}, "li-p-msg"));
 // ---- feedback (interfaces.md, Section 16.6) ---------------------------------------------------------------------------
 
 let fbLoaded = -1, ctlLoaded = false;
@@ -1570,18 +1651,41 @@ function showFeedbackState() {
     loadCtl();
     feedbackSummary();
     const loop = delta && delta.loop_ms != null;  // the values in view, where the crossover comes from in the bubble
-    $("li-fb-loop").textContent = loop ?
-        `Loop about ${delta.loop_ms.toFixed(1)} ms, crossover about ${g(delta.crossover_hz, 2)} Hz.` :
-        "Loop: measure the offset first.";
+    $("li-fb-loop").textContent = loop ? loopText() : "Loop: measure the offset first.";
     $("li-fb-loop-about").textContent = loop ? "From the last measurement of the output-to-input offset: the loop " +
         "through the interface, and the crossover, the highest frequency a loop with this delay can follow at a 45° " +
         "phase margin (Eq. 42 of the plan)." : "";
     $("li-fb-loop-about-i").hidden = !loop;
 }
 
+// The loop through the interface and the crossover it allows, in one wording on the offset's line and in the Feedback
+// box (ui_audit.md, LCK-16): from the last measurement of the offset (delta.loop_ms, delta.crossover_hz).
+const loopText = () => `Loop about ${delta.loop_ms.toFixed(1)} ms, crossover about ${g(delta.crossover_hz, 2)} Hz.`;
+
+// The fast demodulators and the controller that the gateway's settings have on but the engine does not run (after an
+// engine restart): on a reserved line of their own under the Feedback box, in the caution colour, written only when it
+// changes (ui_audit.md, LCK-10); empty while no snapshot or no data come. c: the snapshot's controller, or null.
+function feedbackSync(c) {
+    let text = "";
+    if (c && snap && snap.fast) {
+        const fast = cfg.fast.map((f, j) => (f.on && snap.fast[j] && !snap.fast[j].enabled ? j + 1 : 0)).filter(x => x);
+        const names = [];
+        if (fast.length) names.push(`Fast demodulator${fast.length > 1 ? "s" : ""} ${andList(fast)}`);
+        if (cfg.ctl.on && !c.on) names.push(names.length ? "the controller" : "The controller");
+        const many = fast.length > 1 || names.length > 1;
+        if (names.length) text = `${names.join(" and ")} ${many ? "are" : "is"} set on in the gateway but not running ` +
+            `in the engine (restarted?): Set ${many ? "them" : "it"} again.`;
+    }
+    const e = $("li-fb-sync");
+    if (e.textContent !== text) {
+        e.textContent = text;
+        e.title = text;
+    }
+}
+
 // The folded box's summary from what the engine reports (the snapshot), so that it never claims a controller acts
 // that is held, without a tone, or not running at all (usability review 3.2); a disagreement between the gateway's
-// settings and the engine (after an engine restart) is said in the caution colour.
+// settings and the engine (after an engine restart) is said on a line of its own (feedbackSync).
 function feedbackSummary() {
     const sum = $("li-fb-sum");
     sum.textContent = "";
@@ -1595,11 +1699,13 @@ function feedbackSummary() {
     if (staleSince) {
         add(staleText(), "status-error");
         sum.title = sum.textContent;
+        feedbackSync(null);
         return;
     }
     if (!snap || !snap.fast || !snap.ctl) {
         add("no engine report yet");
         sum.title = sum.textContent;
+        feedbackSync(null);
         return;
     }
     const fast = snap.fast.map((f, j) => f.enabled ? `${j + 1} ${f.valid ? "valid" : "settling"}` : null).filter(x => x);
@@ -1614,9 +1720,8 @@ function feedbackSummary() {
         add(what);
         add(txt, cls);
     }
-    const gone = (cfg.ctl.on && !c.on) || cfg.fast.some((f, j) => f.on && !snap.fast[j].enabled);
-    if (gone) add("; set on in the gateway but not running in the engine (restarted?): Set again", "status-warning");
     sum.title = sum.textContent;
+    feedbackSync(c);
 }
 
 function showFeedbackSnapshot(m) {
@@ -1678,7 +1783,7 @@ function ctlRead(c, cr) {
                 `${c.actuator} ${fsci(v(c.output / as))} ${ACT_UNITS[c.actuator]}`));
 }
 
-$("li-f-n").addEventListener("change", () => loadFast(fbIndex(), true));
+$("li-f-n").addEventListener("change", () => { loadFast(fbIndex(), true); if (cfg) showReplies(); });
 ["li-f-ref", "li-c-q", "li-c-act"].forEach(id => $(id).addEventListener("change", fbFields));
 $("li-c-act").addEventListener("change", actuatorLimits);  // limits of the new actuator, not the old one's numbers
 // One handler per Set, as for the demodulator: check the fields, send, then clear the note.
@@ -1689,10 +1794,10 @@ $("li-f-set").addEventListener("click", () => {
         input: Math.max(0, Math.round(num("li-f-in", 1)) - 1), ref: $("li-f-ref").value,
         tone: Math.max(0, Math.round(num("li-f-tone", 1)) - 1), freq_hz: num("li-f-freq", 1000),
         harmonic: Math.max(1, Math.round(num("li-f-harm", 1))), phase_deg: num("li-f-phase", 0),
-        poles: parseInt($("li-f-poles").value, 10), tau: num("li-f-tau", 0.005)}});
+        poles: parseInt($("li-f-poles").value, 10), tau: num("li-f-tau", 0.005)}}, "li-f-msg");
     if (sent) clearEdits("fast");
 });
-$("li-f-off").addEventListener("click", () => send({type: "lockin", action: "fast_off", index: fbIndex()}));
+$("li-f-off").addEventListener("click", () => send({type: "lockin", action: "fast_off", index: fbIndex()}, "li-f-msg"));
 $("li-c-set").addEventListener("click", () => {
     if (!fieldNote("li-c-msg", badFields(["li-c-tone", "li-c-sp", "li-c-kp", "li-c-ki", "li-c-min", "li-c-max",
                                           "li-c-slew"]))) return;
@@ -1708,20 +1813,22 @@ function sendCtl() {
         demod: parseInt($("li-c-demod").value, 10), quantity: q, actuator: a,
         tone: Math.max(0, Math.round(num("li-c-tone", 1)) - 1), setpoint: num("li-c-sp", 0.01),
         kp: gainToEngine(num("li-c-kp", 0), q, a), ki: gainToEngine(num("li-c-ki", 1), q, a),
-        out_min: num("li-c-min", 0) * as, out_max: num("li-c-max", 0.5) * as, slew: num("li-c-slew", 0) * as}});
+        out_min: num("li-c-min", 0) * as, out_max: num("li-c-max", 0.5) * as, slew: num("li-c-slew", 0) * as}},
+        "li-c-msg");
 }
-$("li-c-off").addEventListener("click", () => send({type: "lockin", action: "ctl_off"}));
+$("li-c-off").addEventListener("click", () => send({type: "lockin", action: "ctl_off"}, "li-c-msg"));
 
 // The offset's Measure and Set check their fields first, as every Set does; a field left empty is named on the
 // offset's reply line, which keeps the note against the gateway's next state message for a while (showDelta).
 $("li-d-measure").addEventListener("click", () => {
     if (!fieldNote("li-d-msg", badFields(["li-d-level", "li-d-sec", "li-d-in"]))) return;
     send({type: "delta", action: "measure", level_db: num("li-d-level", -20), seconds: num("li-d-sec", 0.5),
-          outputs: parseInt($("li-d-out").value, 10), input: Math.max(0, Math.round(num("li-d-in", 1)) - 1)});
+          outputs: parseInt($("li-d-out").value, 10), input: Math.max(0, Math.round(num("li-d-in", 1)) - 1)},
+         "li-d-msg");
 });
 $("li-d-set").addEventListener("click", () => {
     if (!fieldNote("li-d-msg", badFields(["li-d-frames"]))) return;
-    send({type: "delta", action: "set", frames: num("li-d-frames", NaN)});
+    send({type: "delta", action: "set", frames: num("li-d-frames", NaN)}, "li-d-msg");
 });
 $("li-hist").addEventListener("change", () => {
     const h = Math.min(3600, Math.max(10, num("li-hist", 600)));
@@ -1738,7 +1845,7 @@ $("li-hold").addEventListener("click", () => {
 $("li-clear").addEventListener("click", () => {
     histClear();
     stripAuto = polarAuto = null;  // the axes start afresh with the new history
-    send({type: "lockin", action: "stats", reset: true});  // and the engine's statistics
+    send({type: "lockin", action: "stats", reset: true}, "li-stats-msg");  // and the engine's statistics
     requestDraw();
 });
 // The y scale's box: the scale as the axis draws it, with the axis's SI prefix (axisScale) and its unit without "rms",
