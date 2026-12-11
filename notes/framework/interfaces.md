@@ -813,7 +813,8 @@ moved to the right of the trigger-time line when its label would cross it, and a
 brings it to the pointer; a drag keeps the level within the visible range.
 
 The plots of `plot.js` (main page, generator, FRA, meters) draw the y unit above the plot area at the axis, as the
-lock-in page does, with a top margin of 22 px, so that a wide top tick label such as "0.010" cannot touch it.
+lock-in page does, with a top margin of 18 px (20 px on the lock-in page), so that a wide top tick label such as "0.010"
+cannot touch it.
 
 Checks: `frontend/checks/header_check.js` (header.js in Node with stand-ins: the marked link, the indicators, the
 clipping hold with the badges switched by their class, the Stop reply and its title cleared, a folding box kept, the
@@ -1233,7 +1234,7 @@ panels show settings, values and messages and a description is read only when wa
    | Lock-in | Output-to-input offset | The cross-correlation, quality and the peak ratio |
    | Lock-in | Fast demodulator, Controller, PLL | The fast filters, the controller's law, the PLL's loop, phase error, amplitude and lock |
    | FRA | Magnitude, Phase, Group delay | Single-channel $H$, $H_1$, $H_2$, the alignment delay, normalization, smoothing, the phase, the group delay |
-   | FRA | Coherence, Distortion, Distortion and Gain against level | γ², HD and THD of the stepped sine, the level sweep's figures |
+   | FRA | Coherence, Distortion | γ², HD and THD of the stepped sine (the level sweep's figures are on the Sweeps page, Section 26.4) |
    | FRA | Impulse response, Impulse gate | The regularized division, time zero, the gate and its spectrum |
    | Impedance | Fixture, Representation, At the cursor | $Z$ from $H_m$, the input type as a stand-in, the series and parallel values, $Q$, $D$, γ² and the flags |
    | Meters | Beside Reset Leq and holds | The weightings, the time weightings, $L_\mathrm{eq}$, Max, the interval readings and their dBFS |
@@ -1573,7 +1574,7 @@ cue when `wav=1` is given. A `fra` message with action `gate` takes the run ID, 
 the optional peak phase origin and a request revision. The gateway transforms that window off its event loop and
 returns `fra_gate` to the requesting socket. The other subscribers can choose their own gates without another
 hardware acquisition. The gateway keeps the newest gated response for snapshots and the Files page (`fra_gated`), and
-forgets it when a new impulse arrives. The broadband cross-spectral estimator in `xspectrum.h` is available to later modes. The page's loop margins, group delay and level sweep are in Section 21.
+forgets it when a new impulse arrives. The broadband cross-spectral estimator in `xspectrum.h` is available to later modes. The page's loop margins and group delay are in Section 21; its level sweep has moved to the Sweeps page (Section 26).
 
 ### 13.1 The impedance page
 
@@ -2906,12 +2907,12 @@ the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds
 trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`,
 `ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`,
 `r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps
-behind information icons (Section 9.3). Two more readers of the raw input are corrected: a gated response of the swept
+behind information icons (Section 9.3). One more reader of the raw input is corrected: a gated response of the swept
 measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results
-are (`equaliser_corrected` marks it), and the level sweep reads each block through the input's equaliser, from a
-pre-roll of up to 0.2 s taken out of the settling time, so that its level and harmonics are those of the compensated
-input; clipping is still judged on the raw samples. The FRA page finds the loop margins on the gain in V/V once both
-factors are known, a loop gain being a ratio of voltages.
+are (`equaliser_corrected` marks it). The level sweep that read each block through the input's equaliser has moved from
+the frequency-response page to the Sweeps page, whose sweeper measures the raw or the filtered input, as chosen (Section
+26.3). The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of
+voltages.
 
 Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 
