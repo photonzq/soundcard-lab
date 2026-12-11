@@ -206,7 +206,10 @@ All eight items are fixed and were looked at in renders at 1280 × 720 and 1600 
   at 1280 × 720 the dBFS axis now reads 0, -40, -80, -120, -160.
 - **4.2:** a plot heading stays on one line, with an ellipsis for a long cursor readout. A resize sends the scope's
   settings only when its width changes.
-- **4.3:** the header wraps whole items.
+- **4.3:** the header wraps whole items. Replaced by the user's decision on the audit (`ui_audit.md`, decision 2): two
+  rows, row 1 the title, the links, the output icon and Stop output, row 2 reserved slots for the status, both clipping
+  badges and the Stop reply; the status shows warnings and errors only, and a page's own state ("sweeping",
+  "measuring"); `interfaces.md` Section 8.3.
 - **4.4:** recording and snapshot names are not broken.
 - **4.5:** sentences and text columns are in the system font, and numbers stay monospaced in their boxes and number
   cells.
