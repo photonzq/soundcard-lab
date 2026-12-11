@@ -1155,21 +1155,31 @@ function streamText(s, title) {
 
 // Windows' processing of a shared-mode input (interfaces.md Section 17). The panel is shown only while an input is
 // open; the warning and its ways out only while Windows still applies an effect to the stream (Section 9.1).
-let procProblem = null;  // whether the panel last showed a problem; it opens or folds itself when this changes
+// Whether the panel last showed a problem; it opens or folds itself when this changes. It starts as no problem, so
+// that the first state leaves the panel as header.js restored it unless an effect is on (Section 17.3, item 6).
+let procProblem = false;
+
+// On Linux (interfaces.md, Section 27) the input has no raw or Windows-processed shared mode: shared mode is PipeWire's
+// PCM "default" and takes no other device, and a card opens only in exclusive mode (Section 27.3). The gateway names
+// its platform in the state's `platform`.
+const onLinux = m => !!(m && m.platform === "linux");
+const isCard = d => !!d && (d.rate === 0 || String(d.id).startsWith("hw:"));
 
 function showProcessing(m) {
     const s = m.input, p = s ? s.processing : null;
     $("in-panel").hidden = !s;
     if (!s) return;
-    const exclusive = s.share_mode === "exclusive";
+    const exclusive = s.share_mode === "exclusive", linux = onLinux(m);
     let line;
-    if (exclusive) line = "Exclusive mode: Windows does not process this input.";
+    if (linux) line = exclusive ? "Exclusive mode: the engine opens the card directly, without PipeWire."
+                                : "Shared mode through PipeWire.";
+    else if (exclusive) line = "Exclusive mode: Windows does not process this input.";
     else if (!p) line = "Shared mode; the gateway does not report Windows' processing.";
     else if (p.raw_active) line = "Shared mode, raw: Windows' processing is bypassed.";
     else line = "Shared mode with Windows' processing" + (p.raw_supported ? " (the device also offers a raw input)."
                                                                       : " (the device offers no raw input).");
-    if (p && !exclusive && p.effects_known && !p.effects_on.length) line += " No effect is on.";
-    if (p && !exclusive && !p.effects_known) line += " Windows does not list this stream's effects.";
+    if (!linux && p && !exclusive && p.effects_known && !p.effects_on.length) line += " No effect is on.";
+    if (!linux && p && !exclusive && !p.effects_known) line += " Windows does not list this stream's effects.";
     $("proc-line").textContent = line;
     const on = p && !exclusive ? p.effects_on : [];
     $("proc-warning").hidden = !on.length;
@@ -1238,9 +1248,50 @@ function showFilter(m) {
     for (const el of document.querySelectorAll(".filtered-mark")) el.hidden = !f.active;
 }
 
+// The Mode lists' words on Linux, where shared mode goes through PipeWire, exclusive mode opens a card, and the input
+// has no raw choice (interfaces.md, Section 27); on Windows the lists keep the words of index.html.
+const LINUX_MODES = {
+    "in-mode": {default: ["Shared (PipeWire)", "Shared with other programs through PipeWire's default input"],
+                exclusive: ["Exclusive (the card)", "This program alone uses the card, which it opens directly"]},
+    "out-mode": {shared: ["Shared (PipeWire)", "Shared with other programs through PipeWire's default output"],
+                 exclusive: ["Exclusive (the card)", "This program alone uses the card, which it opens directly"]}};
+let modesLinux = false;  // whether the Mode lists carry Linux's words
+function wordModes(linux) {
+    if (linux === modesLinux) return;
+    for (const id of Object.keys(LINUX_MODES)) for (const o of $(id).options) {
+        if (o.windowsWords === undefined) o.windowsWords = [o.text, o.title];
+        [o.text, o.title] = (linux && LINUX_MODES[id][o.value]) || o.windowsWords;
+        if (o.value === "raw") o.hidden = linux;
+    }
+    modesLinux = linux;
+}
+
+// The device a mode is sent with on Linux: PipeWire's "default" for shared mode; for exclusive mode the card selected
+// in the list, else the first card that accepts a format in exclusive mode. (On Windows an empty device keeps the one
+// in use; on Linux that would send the card with shared mode, or "default" with exclusive mode, which the engine
+// refuses.)
+function linuxDevice(list, select, exclusive) {
+    if (!exclusive) {
+        const d = list.find(x => !isCard(x));
+        return d ? d.id : "default";
+    }
+    const chosen = list.find(x => x.id === select.value);
+    if (isCard(chosen)) return chosen.id;
+    const card = list.find(x => isCard(x) && x.exclusive) || list.find(isCard);
+    return card ? card.id : "";
+}
+
+// Whether a device of the list (by its identifier) is a card, which opens only in exclusive mode on Linux.
+function cardId(list, id) {
+    const d = list.find(x => x.id === id);
+    return d ? isCard(d) : String(id).startsWith("hw:");
+}
+
 function showDevices(m) {
     const dv = m.devices || {inputs: [], outputs: []};
+    const linux = onLinux(m);
     showFilter(m);
+    wordModes(linux);
     if (m.input) {
         const used = fillDevices($("in-device"), dv.inputs, "input");
         const p = m.input.processing;
@@ -1249,10 +1300,13 @@ function showDevices(m) {
         // the stream's rate, channels and format, as the Output panel gives them (interfaces.md, Section 17.6)
         $("in-line").textContent = `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}, ` +
             `${m.input.share_mode} mode.`;
-        // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a format.
+        // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a format,
+        // on Linux where a card of the list does.
+        const exclusiveOk = linux ? m.input.share_mode === "exclusive" || dv.inputs.some(d => isCard(d) && d.exclusive)
+                                  : !(used && !used.exclusive);
         for (const o of $("in-mode").options) {
             if (o.value === "raw") o.disabled = !!(p && !p.raw_supported && m.input.share_mode !== "exclusive");
-            if (o.value === "exclusive") o.disabled = !!(used && !used.exclusive);
+            if (o.value === "exclusive") o.disabled = !exclusiveOk;
         }
     }
     const out = m.output;
@@ -1260,7 +1314,9 @@ function showDevices(m) {
     if (out) {
         const used = fillDevices($("out-device"), dv.outputs, "output");
         if (document.activeElement !== $("out-mode")) $("out-mode").value = out.share_mode;
-        for (const o of $("out-mode").options) if (o.value === "exclusive") o.disabled = !!(used && !used.exclusive);
+        const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
+                                  : !(used && !used.exclusive);
+        for (const o of $("out-mode").options) if (o.value === "exclusive") o.disabled = !exclusiveOk;
         $("out-line").textContent = `${out.rate} Hz, ${out.channels} channels, ${out.format}, ${out.share_mode} mode.`;
         $("out-summary").textContent = shortName(out.device) + " \u2014 " + out.share_mode;
         $("out-summary").title = out.device;  // the full endpoint name (usability review 4.7)
@@ -1269,8 +1325,10 @@ function showDevices(m) {
     }
 }
 
-// Reopening the output makes the generator again: a playing tone or source stops, so the page asks first.
-function sendOutput() {
+// Reopening the output makes the generator again: a playing tone or source stops, so the page asks first. `how` is
+// "mode" or "device", the list the user changed: on Linux a card goes in exclusive mode and PipeWire's default in
+// shared mode (interfaces.md, Section 27.3).
+function sendOutput(how) {
     const playing = state && ((state.tone && state.tone.on) || (state.sources || []).some(x => x.on || x.playing));
     if (playing && !confirm("Changing the output stops the tone and the signal sources. Change it?")) {
         // back to the output in use at once: the dropdowns are not refilled while they have focus, so let go of it
@@ -1278,7 +1336,13 @@ function sendOutput() {
         showDevices(state);
         return;
     }
-    send({type: "output", mode: $("out-mode").value, device: $("out-device").value});
+    let mode = $("out-mode").value, device = $("out-device").value;
+    if (onLinux(state)) {
+        const list = state.devices ? state.devices.outputs : [];
+        if (how === "device") mode = cardId(list, device) ? "exclusive" : "shared";
+        else device = linuxDevice(list, $("out-device"), mode === "exclusive");
+    }
+    send({type: "output", mode, device});
 }
 
 // Reopening the input (a new device or mode) restarts the spectrum's average and empties the spectrogram, so the page
@@ -1297,7 +1361,12 @@ function reopenInput(action, device) {
 }
 
 function sendInput(action) {
-    if (action === "raw" || action === "default" || action === "exclusive") return reopenInput(action);
+    if (action === "raw" || action === "default" || action === "exclusive") {
+        if (!onLinux(state)) return reopenInput(action);
+        // on Linux each mode with a device it takes (Section 27.3)
+        return reopenInput(action, linuxDevice(state.devices ? state.devices.inputs : [], $("in-device"),
+                                               action === "exclusive"));
+    }
     if (action === "sysfx_off") {
         const dev = state && state.input ? state.input.device : "this device";
         if (!confirm(`Switch off Windows' audio enhancements for ${dev}?\n\nThis changes a Windows setting that ` +
@@ -1842,9 +1911,15 @@ for (const [id, action] of [["proc-raw", "raw"], ["proc-exclusive", "exclusive"]
                             ["proc-sysfx", "sysfx_off"], ["proc-restore", "sysfx_restore"]])
     $(id).addEventListener("click", () => sendInput(action));
 $("in-mode").addEventListener("change", () => sendInput($("in-mode").value));
-$("in-device").addEventListener("change", () => reopenInput($("in-mode").value, $("in-device").value));
-$("out-mode").addEventListener("change", sendOutput);
-$("out-device").addEventListener("change", sendOutput);
+// A device chosen goes with the mode in use; on Linux a card with exclusive mode and PipeWire's default with shared
+// mode, the only pairs the engine takes there (interfaces.md, Section 27.3).
+$("in-device").addEventListener("change", () => {
+    const id = $("in-device").value;
+    if (!onLinux(state)) return reopenInput($("in-mode").value, id);
+    reopenInput(cardId(state.devices ? state.devices.inputs : [], id) ? "exclusive" : "default", id);
+});
+$("out-mode").addEventListener("change", () => sendOutput("mode"));
+$("out-device").addEventListener("change", () => sendOutput("device"));
 // Refresh the device list: the page notes the list's count of refreshes and says what the new list holds once it comes.
 let refreshAsked = null, refreshNote = null;
 $("in-filters").addEventListener("click", () => window.open("/filters", "scm-filters"));  // Section 20.5

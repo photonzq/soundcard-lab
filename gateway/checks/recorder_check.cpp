@@ -3,12 +3,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <thread>
 
 #include "civetweb.h"
 #include "gw.h"
 #include "modules.h"
 #include "record_files.h"
+#include "record_web.h"
 #include "recorder_core.h"
 
 #ifndef _WIN32
@@ -130,20 +132,47 @@ void message(const std::string& json, const char* kind = "record") {
     msg_free(&m);
 }
 
-RecordJson state() {
+// The state's record, with the gateway's lock held by the caller.
+RecordJson state_locked() {
     auto* d = yyjson_mut_doc_new(nullptr);
     auto* root = yyjson_mut_obj(d);
-    gw_lock();
     record_state(d, root);
-    gw_unlock();
     auto* copy = yyjson_mut_val_imut_copy(yyjson_mut_obj_get(root, "record"), nullptr);
     yyjson_mut_doc_free(d);
     return RecordJson(copy, yyjson_doc_free);
 }
 
+RecordJson state() {
+    gw_lock();
+    auto out = state_locked();
+    gw_unlock();
+    return out;
+}
+
+// A record message and the state right after it, before an export the message starts can answer.
+RecordJson message_and_state(const std::string& json) {
+    Msg m;
+    if (!msg_parse(json.data(), json.size(), &m)) {
+        check("message parsed", false);
+        return RecordJson(nullptr, yyjson_doc_free);
+    }
+    gw_lock();
+    record_handle("record", &m);
+    auto out = state_locked();
+    gw_unlock();
+    msg_free(&m);
+    return out;
+}
+
 std::string str(yyjson_val* object, const char* key) {
     const auto* s = yyjson_get_str(yyjson_obj_get(object, key));
     return s ? s : "";
+}
+
+bool write_bytes(const std::string& path, const std::string& bytes) {
+    std::ofstream out(fs_path(path), std::ios::binary);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    return static_cast<bool>(out);
 }
 
 struct Reply {
@@ -273,6 +302,27 @@ int main(int argc, char** argv) {
     const auto auto_wav = path_join(dir, "automatic_filtered.wav");
     check("both streams recorded and automatically exported",
           pump_until([&] { return path_is_file(auto_wav) && path_is_file(path_join(dir, "automatic_output.wav")); }));
+    // The exports answer on a line of their own (ui_audit.md, FIL-2): the start and stop slot keeps the recorder's
+    // reply, and the export's text names the recording's stream and the format, not the sidecar.
+    const auto exporting = [&dir](const char* name) {
+        gw_lock();
+        const bool busy = record_busy(dir, name);
+        gw_unlock();
+        return busy;
+    };
+    check("the automatic exports end", pump_until([&] { return !exporting("automatic"); }));
+    {
+        const auto st = state();
+        auto* rec = yyjson_doc_get_root(st.get());
+        const auto said = str(rec, "message"), exported = str(rec, "export_message");
+        std::printf("     message: %s\n     export_message: %s (%s)\n", said.c_str(), exported.c_str(),
+                    str(rec, "export_level").c_str());
+        check("the start and stop reply is the recorder's, not an export's",
+              said.find("automatic") != said.npos && !said.starts_with("Wrote") && !said.starts_with("Exporting"));
+        check("the export line says which WAV was written, without the sidecar's .json",
+              exported.starts_with("Wrote automatic_") && exported.find(".wav (WAV, ") != exported.npos &&
+              exported.find(".json") == exported.npos && str(rec, "export_level") == "ok");
+    }
     const auto side = rec_read_json(path_join(dir, "automatic_filtered.json"));
     auto* root = yyjson_doc_get_root(side.get());
     check("filtered stream records the pre-roll and the exact limit",
@@ -300,6 +350,51 @@ int main(int argc, char** argv) {
     const auto hdf5 = get(port, "/api/h5/automatic_filtered.json");
     check("HDF5 endpoint follows build capability", rec_hdf5_available()
         ? hdf5.status == 200 && hdf5.body.starts_with("\x89HDF\r\n\x1a\n") : hdf5.status == 501);
+
+    // Two exports at once (FIL-2): "broken" fails at once (its samples file is missing), "slow" (32 MB of samples)
+    // succeeds well after it. The failure stays on the export line; the start and stop slot is left alone.
+    const auto sidecar = [](const char* name, uint64_t frames) {
+        return std::string("{\"phase\": \"ended\", \"started_utc\": \"\", \"stream\": {\"direction\": \"input\", "
+                           "\"device\": \"synthetic silence\"}, \"sample_rate\": 1000, \"channels\": 2, \"files\": "
+                           "{\"samples\": \"") + name + "_input.f32\"}, \"frames\": " + std::to_string(frames) +
+               ", \"frames_missed\": 0, \"ended\": \"complete\", \"error\": null}";
+    };
+    const uint64_t slow_frames = uint64_t{1} << 22;
+    check("stand-in sidecars written",
+          write_bytes(path_join(dir, "slow_input.f32"), std::string(slow_frames * 8, '\0')) &&
+          write_bytes(path_join(dir, "slow_input.json"), sidecar("slow", slow_frames)) &&
+          write_bytes(path_join(dir, "broken_input.json"), sidecar("broken", 200)));
+    const auto before = str(yyjson_doc_get_root(state().get()), "message");
+    {
+        const auto st = message_and_state("{\"action\":\"export\",\"file\":\"slow_input.json\"}");
+        const auto line = str(yyjson_doc_get_root(st.get()), "export_message");
+        std::printf("     export_message: %s\n", line.c_str());
+        check("an export's start names the recording's stream and the format", line == "Exporting slow_input to WAV.");
+    }
+    message("{\"action\":\"export\",\"file\":\"broken_input.json\"}");
+    check("both exports end", pump_until([&] { return !exporting("slow") && !exporting("broken"); }));
+    {
+        const auto st = state();
+        auto* rec = yyjson_doc_get_root(st.get());
+        const auto line = str(rec, "export_message");
+        std::printf("     export_message: %s (%s)\n", line.c_str(), str(rec, "export_level").c_str());
+        check("the slow export wrote its WAV", path_is_file(path_join(dir, "slow_input.wav")));
+        check("the failure stays on the export line after the other export's success",
+              line.starts_with("Export of broken_input to WAV failed: ") && line.find("Wrote") == line.npos &&
+              line.find("broken_input.json") == line.npos && str(rec, "export_level") == "error");
+        check("the start and stop reply is unchanged by the exports", str(rec, "message") == before);
+    }
+    {
+        const auto st = message_and_state("{\"action\":\"export\",\"file\":\"automatic_output.json\"}");
+        auto* rec = yyjson_doc_get_root(st.get());
+        check("the next export replaces the error with its own line",
+              str(rec, "export_message") == "Exporting automatic_output to WAV." && str(rec, "export_level") == "ok");
+    }
+    check("that export ends", pump_until([&] { return !exporting("automatic"); }));
+    check("and says what it wrote", str(yyjson_doc_get_root(state().get()), "export_message")
+                                        .starts_with("Wrote automatic_output.wav (WAV, "));
+    for (const char* f : {"slow_input.f32", "slow_input.json", "slow_input.wav", "broken_input.json"})
+        path_unlink(path_join(dir, f));
 
     message("{\"streams\":\"input\",\"seconds\":null,\"pre\":0,\"limit_gb\":null,\"export\":\"none\","
             "\"action\":\"start\",\"name\":\"manual\"}");
