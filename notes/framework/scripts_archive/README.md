@@ -452,3 +452,4 @@ vert`, so the row is one line again. | Historical |
 | `ui_fixes/label_widths_var.py` | The same widths in Segoe UI Variable at weight 400 and optical size 14. | Printed |
 | `ui_fixes/edit_snapshots_ref.py` | The frozen `gateway/checks/data/files_snapshots.json`: the snapshot replies "Took NAME (…), saved to FOLDER." made "Took NAME (N results), saved." by hand-approved text replacement (FIL-5), each replacement printed. | Historical |
 | `ui_fixes/units_list_widths.py` | Text widths of labels in Segoe UI at 14 and 12 px (PIL), used for the fixed widths of the Files, Filters, Calibration and Impedance fixes and the Units list (SHR-4). Arguments: the 14 px labels and the 12 px labels, each separated by vertical bars. | Printed |
+| `ui_fixes/page_names.py` | Each page's `<h1>` heading and `<title>` set to its link's name (`../ui_audit.md`, SHR-16, the user's choice). Argument: the `frontend/web` folder. | Historical |

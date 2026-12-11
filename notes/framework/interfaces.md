@@ -690,7 +690,8 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    Calibration, in that order, each opening in a window of its own (`target` `scm-main`, `scm-generator`, `scm-lockin`,
    `scm-fra`, `scm-sweeps`, `scm-impedance`, `scm-meters`, `scm-files`, `scm-filters`, `scm-calibration`); a new page
    copies this header and loads `header.js` last. The page's own link is marked `aria-current="page"` and drawn as plain
-   text.
+   text. Each page's heading and window title are its link's name ("Scope and spectrum", "Generator", "Lock-in", "FRA",
+   "Sweeps", "Impedance", "Meters", "Files", "Filters", "Calibration").
 2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows for 5 s at the
    right end of row 2, under the button, in a slot 40em wide at its 12 px type, which gives way down to 16em in a narrow
    window but never follows its text, one line tall also when empty, cut with an ellipsis, with the full text as its
