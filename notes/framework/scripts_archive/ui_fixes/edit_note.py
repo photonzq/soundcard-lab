@@ -6,7 +6,8 @@ in exactly one paragraph, list item or table row, once; otherwise nothing is wri
 item keeps its continuation indent. A triple inserts the paragraph, wrapped, after the block that holds the anchor, with
 a blank line before it (a paragraph that starts with "| " is inserted as one table row, without the blank line). A
 ["literal", old, new] triple replaces old exactly, once in the note, and wraps nothing (for indented table rows and long
-unwrapped lines).
+unwrapped lines). An ["after-item", anchor, item] triple inserts a list item ("- …" or "N. …"), wrapped with its
+continuation indent, right after the list item that holds the anchor, without a blank line.
 
     python notes/framework/scripts_archive/ui_fixes/edit_note.py <note.md> <edits.json>
 """
@@ -45,7 +46,8 @@ def main():
                 sys.exit(f"not found once, nothing written: {edit[1][:70]}")
             lines = text.replace(edit[1], edit[2]).split(eol)
             continue
-        after = len(edit) == 3 and edit[0] == "after"
+        after_item = len(edit) == 3 and edit[0] == "after-item"
+        after = len(edit) == 3 and edit[0] in ("after", "after-item")
         old, new = (edit[1], edit[2]) if after else edit
         pat = re.compile(r"\s+".join(re.escape(w) for w in old.split()))
         hits = []
@@ -61,6 +63,13 @@ def main():
         if len(hits) != 1 or hits[0][4] != 1:
             sys.exit(f"not found once, nothing written: {old[:70]}")
         s, e, indent, joined, _ = hits[0]
+        if after_item:
+            m = ITEM.match(new)
+            if not m:
+                sys.exit(f"not a list item: {new[:70]}")
+            lines[e:e] = textwrap.wrap(new, width=120, subsequent_indent=" " * len(m.group(0)), break_long_words=False,
+                                       break_on_hyphens=False)
+            continue
         if after:
             if new.startswith("| "):
                 lines[e:e] = [new]

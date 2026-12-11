@@ -1,12 +1,18 @@
-// Runs the impedance page's script (web/plot.js, web/impedance_equations.js and web/impedance.js) in Node against a
-// stand-in for the browser's document, canvas and WebSocket, feeds it the gateway's messages (state with its
-// impedance field, impedance_status and impedance_spot), and checks what the page shows and allows: Cancel only for
-// this page's own sweep, every Measure greyed while another page's run holds the engine, the progress bar only for
+// Runs the impedance page's script (web/plot.js, web/impedance_equations.js, web/impedance.js and web/save.js) in Node
+// against a stand-in for the browser's document, canvas, WebSocket and fetch, feeds it the gateway's messages (state
+// with its impedance field, impedance_status and impedance_spot), and checks what the page shows and allows: Cancel only
+// for this page's own sweep, every Measure greyed while another page's run holds the engine, the progress bar only for
 // this page's runs, a calibration step whose frequencies are missing (an imported set) shown without stopping the
 // page, the spot heading keeping its class that cuts it with an ellipsis, with the full text as its title, the steps'
 // status in three lines (IMP-14), a skipped step named so in the definitions (IMP-29), Snapshot without a sweep (IMP-36),
-// the cursor readout's default (IMP-18), and numbers beyond the SI prefixes and times of day in 24 hours (IMP-33). No
-// browser, gateway or engine is used; drawing calls are recorded, not rendered.
+// the cursor readout's default (IMP-18), and numbers beyond the SI prefixes and times of day in 24 hours (IMP-33). Then
+// each panel's reply (interfaces.md, Section 13.1; ui_audit.md, IMP-2): on its own reserved line (the Sweep panel's,
+// the Calibration panel's, the sets', the spot's) or in its step's row, only this page's own (replies by origin), only
+// a refusal or a warning by the gateway's level, never in another panel; the progress on a line of its own, so that a
+// warning of other signals stays (IMP-3); the device's other settings with the result and the skipped-steps line kept
+// in its room (IMP-15); the Snapshot reply through save.js, not overwritten (IMP-5); a file that cannot be imported
+// named until the next action on the sets panel (IMP-6). No browser, gateway or engine is used; drawing calls are
+// recorded, not rendered.
 //
 //     node frontend/checks/impedance_page_check.js
 "use strict";
@@ -98,7 +104,9 @@ function attrsOf(text) {
 for (const m of html.matchAll(/<(\w+)\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {
     const a = attrsOf(m[2]);
     const props = {tagName: m[1], className: typeof a.class === "string" ? a.class : "", hidden: a.hidden !== undefined,
-                   disabled: a.disabled !== undefined, title: typeof a.title === "string" ? a.title : ""};
+                   disabled: a.disabled !== undefined, title: typeof a.title === "string" ? a.title : "", attrs: a};
+    const vis = typeof a.style === "string" && /visibility:\s*hidden/.test(a.style);
+    if (vis) props.style = {visibility: "hidden"};
     if (m[1] === "input" && a.type === "checkbox") props.checked = a.checked !== undefined;
     else if (typeof a.value === "string") props.value = a.value;
     if (typeof a.max === "string") props.max = Number(a.max);
@@ -123,6 +131,15 @@ FakeSocket.OPEN = 1;
 const intervals = [];
 const selected = {};
 function Option(text, value) { return {text, value, isOption: true}; }
+// The elements of impedance.html that carry an attribute, for a selector "[name]" (save.js finds the Snapshot button
+// and its line so).
+const byAttr = sel => {
+    const name = (sel.match(/^\[([\w-]+)\]$/) || [])[1];
+    return name ? Object.values(elements).filter(e => e.attrs && e.attrs[name] !== undefined) : null;
+};
+// The gateway's answer to POST /api/snapshot (files.cpp, files_snapshot_route), and the requests the page made.
+let snapshotAnswer = {message: "", level: "ok"};
+const fetched = [];
 const sandbox = {
     console,
     window: {devicePixelRatio: 1},
@@ -130,8 +147,9 @@ const sandbox = {
     document: {
         getElementById: id => elements[id] || element(id),
         createElement: tag => element("", {tagName: tag}),
-        querySelector: sel => selected[sel] || (selected[sel] = element("", {})),
-        querySelectorAll: () => [],
+        querySelector: sel => (byAttr(sel) ? byAttr(sel)[0] || null :
+            selected[sel] || (selected[sel] = element("", {}))),
+        querySelectorAll: sel => byAttr(sel) || [],
         documentElement: {},
         activeElement: null,
     },
@@ -143,9 +161,14 @@ const sandbox = {
     WebSocket: FakeSocket,
     Option,
     confirm: () => true,
+    fetch: async (url, opts) => {
+        fetched.push(`${(opts && opts.method) || "GET"} ${url}`);
+        return {json: async () => snapshotAnswer};
+    },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "replies.js", "impedance_equations.js", "impedance.js"])
+// in the order impedance.html loads them (header.js's status line below)
+for (const f of ["plot.js", "replies.js", "impedance_equations.js", "impedance.js", "save.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status and its own state (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads
@@ -165,12 +188,14 @@ function deliver(m) {
 
 // ---- the gateway's messages ----------------------------------------------------------------------------------------
 // The state as the gateway sends it, with the impedance field of gateway/src/impedance.cpp (impedance_state): two
-// running streams of one rate and two inputs, and the FRA's phase as last polled.
+// running streams of one rate and two inputs, and the FRA's phase as last polled. `said` gives panels' replies as
+// {panel: [text, level]} (device, thru, open, short, load, calibration, sets and spot), `replies` the state's tags.
 const stream = dir => ({direction: dir, device: "test device", state: "running", rate: 48000, channels: 2});
 const step = (extra = {}) => Object.assign({measured: false, skipped: false, measured_at: null, points: 0, f_lo: null,
                                             f_hi: null, check: "", differs: [], found: ""}, extra);
-function stateMsg({phase = "idle", pending = null, steps = {}, message = "", spotOn = false} = {}) {
-    return {type: "state", status: "running", level: "ok", engine: {pid: 1}, fra_available: true, fra_phase: phase,
+const PANELS = ["device", "thru", "open", "short", "load", "calibration", "sets"];
+function stateMsg({phase = "idle", pending = null, steps = {}, said = {}, spotOn = false, replies} = {}) {
+    const s = {type: "state", status: "running", level: "ok", engine: {pid: 1}, fra_available: true, fra_phase: phase,
         input: stream("input"), output: stream("output"),
         impedance: {
             cfg: {mode: "series", u1: 0, u2: 1, input_type: "line", outputs: 1, dbfs: -20, low_hz: 20, high_hz: 20000,
@@ -179,10 +204,17 @@ function stateMsg({phase = "idle", pending = null, steps = {}, message = "", spo
                   skip: {thru: false, open: false, short: false, load: false}, interp: "linear", spot_hz: 1000,
                   spot_tau: 0.1, set_name: "", set_comment: ""},
             steps: Object.assign({thru: step(), open: step(), short: step(), load: step()}, steps),
-            used: [], pending, device: null, spot: {on: spotOn, message: "", demods: [7, 8]}, sets: [], message,
-            level: "ok", input_types: {mic: 3000, line: 60000, instrument: 1e6},
+            used: [], pending, device: null,
+            spot: {on: spotOn, message: said.spot ? said.spot[0] : "", level: said.spot ? said.spot[1] : "ok",
+                   demods: [7, 8]},
+            sets: [],
+            messages: Object.fromEntries(PANELS.map(p => [p, said[p] ? said[p][0] : ""])),
+            levels: Object.fromEntries(PANELS.map(p => [p, said[p] ? said[p][1] : "ok"])),
+            message: "", level: "ok", input_types: {mic: 3000, line: 60000, instrument: 1e6},
             limits: {ratio_low: 0.01, ratio_high: 100, coherence: 0.9},
         }};
+    if (replies !== undefined) s.replies = replies;
+    return s;
 }
 const STEPS = ["thru", "open", "short", "load"];
 const stepsDisabled = () => STEPS.filter(s => elements["imp-measure-" + s].disabled).length;
@@ -200,9 +232,13 @@ check("the FRA page's run measuring: Measure device greyed (1 = yes)", $("measur
 check("the FRA page's run measuring: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
 checkText("the FRA page's run measuring: the page's message", $("message").textContent,
           "The FRA page's measurement holds the engine.");
-deliver(stateMsg({phase: "measuring", message: "The thru is in (run 5)."}));
+deliver(stateMsg({phase: "measuring", said: {device: ["The device's sweep is in (run 5).", "ok"]}}));
 checkText("the FRA page's run measuring after an earlier ok message: the page still says FRA holds the engine",
           $("message").textContent, "The FRA page's measurement holds the engine.");
+deliver(stateMsg({phase: "measuring", said: {device: ["The FRA page's measurement holds the engine.", "error"]}}));
+check("the FRA page's run measuring, this page's Measure device refused: the refusal, in the error colour (1 = yes)",
+      $("message").textContent === "The FRA page's measurement holds the engine." &&
+      $("message").classList.contains("status-error") ? 1 : 0, 1, 0);
 deliver(stateMsg({phase: "aligning"}));
 check("the FRA page's run aligning: Cancel greyed (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
 checkText("the FRA page's run aligning: the header shows no state of this page's", pageState(), "");
@@ -211,7 +247,7 @@ deliver(stateMsg({phase: "analyzing"}));
 check("the FRA page's impulse run analyzing: Cancel greyed (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
 check("the FRA page's impulse run analyzing: Measure device greyed (1 = yes)", $("measure").disabled ? 1 : 0, 1, 0);
 check("the FRA page's impulse run analyzing: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
-deliver(stateMsg({phase: "measuring", pending: "thru", message: "Measuring the thru: 21 steps."}));
+deliver(stateMsg({phase: "measuring", pending: "thru", said: {thru: ["Measuring the thru: 21 steps.", "ok"]}}));
 check("this page's thru measuring: Cancel usable (0 = not greyed)", $("cancel").disabled ? 1 : 0, 0, 0);
 checkText("this page's thru measuring: the header's status line says measuring", pageState(), "measuring");
 checkText("and the line shows it while nothing is wrong", elements.status.textContent, "measuring");
@@ -305,60 +341,139 @@ deliver(stateMsg());
 check("IMP-9: a line input hides it by visibility, its room kept (1 = yes)",
       $("phantom").style.visibility === "hidden" && !$("phantom").hidden ? 1 : 0, 1, 0);
 
-// ---- replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, IMP-4, IMP-17, IMP-37) --------
-// The gateway's reply shows only when the state's replies name this page's connection or do not tag it (the gateway's own), and
-// only a refusal (error colour) or a warning (caution colour); the spot's line only the lock-in's refusal.
-console.log("replies by origin and kind");
+// ---- each panel's reply (interfaces.md, Sections 8.3 and 13.1; ui_audit.md, decision 4, IMP-2, IMP-4, IMP-17) -------
+// A panel's reply shows on its own line or in its step's row only when the state's replies name this page's connection
+// for its path or do not tag it (the gateway's own), only a refusal (level error, the error colour) or a warning (level
+// warning, the caution colour) by the gateway's level whatever its words, and never in another panel.
+console.log("each panel's reply: by origin, by level, in its own panel (IMP-2, IMP-4, IMP-17)");
+const LINES = {device: "message", calibration: "cal-message", sets: "sets-message", spot: "spot-message"};
+const RESERVED = {device: "msg-line-2", calibration: "msg-line", sets: "msg-line-2", spot: "msg-line"};
+const pathOf = panel => panel === "spot" ? "impedance.spot.message" : "impedance.messages." + panel;
+// a step's row: its three lines as [class, text]
+const rowLines = s => [...elements["imp-status-" + s].innerHTML.matchAll(/<div class="([^"]*)">([^<]*)<\/div>/g)]
+    .map(m => [m[1], m[2]]);
+// every panel's line and every step's third line that shows text, other than the panel named
+const elsewhere = panel => Object.entries(LINES).filter(([p, id]) => p !== panel && $(id).textContent).map(([p]) => p)
+    .concat(STEPS.filter(s => s !== panel && rowLines(s)[2][1]));
 {
     deliver({type: "page", id: 11});
     check("the page message is taken: this page is connection 11", vm.runInContext("ScmReplies.page", sandbox), 11, 0);
-    const said = (message, level, replies, spot) => {
-        const s = stateMsg({message});
-        s.impedance.level = level;
-        if (spot !== undefined) s.impedance.spot.message = spot;
-        if (replies !== undefined) s.replies = replies;
-        deliver(s);
-        return {text: $("message").textContent, cls: $("message").className, spot: $("spot-message").textContent,
-                spotCls: $("spot-message").className};
-    };
     const REF = "The sweep was refused: FRA needs input and output";
-    let r = said(REF, "error", {"impedance.message": 3});
-    checkText("a refusal of page 3's request: not shown", r.text, "");
-    r = said(REF, "error", {"impedance.message": 11});
-    checkText("the same refusal of this page's request: shown", r.text, REF);
-    check("  in the error colour (1 = yes)", /status-error/.test(r.cls) ? 1 : 0, 1, 0);
-    r = said(REF, "error", {"impedance.message": 2});
-    checkText("a reply to a request made before this page connected (an older connection, 2): not shown (IMP-4)", r.text, "");
-    r = said(REF, "error", {});
-    checkText("a reply without a tag in a tagging state, the gateway's own: shown", r.text, REF);
-    r = said(REF, "error", {"impedance.message": -2});
-    checkText("a reply tagged -2, a request over an HTTP route: not shown", r.text, "");
-    r = said(REF, "error");
-    checkText("a state without replies: shown as before", r.text, REF);
-    for (const plain of ["The thru is in (run 12).", "Spot measurement started.", "Saved the calibration set bench.",
-                         "Measuring the device: 21 steps.", "Cancellation requested."]) {
-        r = said(plain, "ok", {"impedance.message": 11});
-        checkText(`this page's plain '${plain}': not shown (IMP-17)`, r.text, "");
+    for (const [panel, id] of Object.entries(LINES)) {
+        const el = $(id), path = pathOf(panel);
+        const show = (text, level, replies) => { deliver(stateMsg({said: {[panel]: [text, level]}, replies})); return el; };
+        checkText(`${panel}: a refusal of page 3's request: not shown`, show(REF, "error", {[path]: 3}).textContent, "");
+        show(REF, "error", {[path]: 11});
+        checkText(`${panel}: the same refusal of this page's request: shown on its line`, el.textContent, REF);
+        check(`${panel}:   in the error colour, its room kept (${RESERVED[panel]}), the full text as its title (1 = yes)`,
+              el.classList.contains("status-error") && el.classList.contains(RESERVED[panel]) && el.title === REF ? 1 : 0,
+              1, 0);
+        checkText(`${panel}:   and in no other panel`, elsewhere(panel).join(", "), "");
+        checkText(`${panel}: a reply to an older connection's request (2): not shown (IMP-4)`,
+                  show(REF, "error", {[path]: 2}).textContent, "");
+        checkText(`${panel}: a reply without a tag in a tagging state, the gateway's own: shown`,
+                  show(REF, "error", {}).textContent, REF);
+        checkText(`${panel}: a reply tagged -2, a request over an HTTP route: not shown`,
+                  show(REF, "error", {[path]: -2}).textContent, "");
+        checkText(`${panel}: a state without replies: shown`, show(REF, "error").textContent, REF);
+        checkText(`${panel}: this page's plain confirmation at the level ok: not shown (IMP-17)`,
+                  show("Done (run 12).", "ok", {[path]: 11}).textContent, "");
+        checkText(`${panel}: words that sound like a warning at the level ok: not shown (the level decides)`,
+                  show("3 points had too little signal; other sources are active.", "ok", {[path]: 11}).textContent, "");
+        show("Something to note.", "warning", {[path]: 11});
+        check(`${panel}: a reply at the level warning: shown in the caution colour (1 = yes)`,
+              el.textContent === "Something to note." && el.classList.contains("status-warning") &&
+              !el.classList.contains("status-error") ? 1 : 0, 1, 0);
     }
-    const WARN = "The device's sweep is in (run 12); 3 points had too little signal.";
-    r = said(WARN, "ok", {"impedance.message": 11});
-    checkText("this page's device sweep with points of too little signal: shown", r.text, WARN);
-    check("  in the caution colour (1 = yes)", /status-warning/.test(r.cls) ? 1 : 0, 1, 0);
-    const SHARED = "Measuring the device: 21 steps. Other sources are active on the driven output (output 1: tone 1). The " +
-        "response contains them: check the Generator page.";
-    r = said(SHARED, "ok", {"impedance.message": 11});
-    check("a sweep started while other sources play on its outputs: a warning (1 = yes)",
-          r.text === SHARED && /status-warning/.test(r.cls) ? 1 : 0, 1, 0);
-    const DESC = "Demodulators 8 and 7 of the lock-in measure U2/U1 at 1000 Hz; the tone plays on the outputs chosen.";
-    r = said("", "ok", {"impedance.spot.message": 11}, DESC);
-    checkText("the spot's description, a plain confirmation: not on the spot's line (IMP-17)", r.spot, "");
-    const SREF = "demodulator 8: refused: no lock-in or no such demod";
-    r = said("The lock-in refused the spot measurement: " + SREF, "error",
-             {"impedance.message": 11, "impedance.spot.message": 11}, SREF);
-    checkText("this page's refused spot start: the lock-in's refusal on the spot's line", r.spot, SREF);
-    check("  in the error colour (1 = yes)", /status-error/.test(r.spotCls) ? 1 : 0, 1, 0);
-    r = said("", "ok", {"impedance.spot.message": 3}, SREF);
-    checkText("the same spot refusal of page 3's request: not shown", r.spot, "");
+    // a step's reply in its own row, its third line, with its full text leading the warnings in the title
+    for (const s of STEPS) {
+        const path = pathOf(s);
+        deliver(stateMsg({said: {[s]: [REF, "error"]}, replies: {[path]: 3}}));
+        checkText(`${s}: a refusal of page 3's request: not in its row`, rowLines(s)[2][1], "");
+        deliver(stateMsg({said: {[s]: [REF, "error"]}, replies: {[path]: 11}}));
+        const lines = rowLines(s);
+        check(`${s}: this page's refusal: three lines still, the third the refusal in the error colour (1 = yes)`,
+              lines.length === 3 && lines[2][1] === REF && /status-error/.test(lines[2][0]) ? 1 : 0, 1, 0);
+        check(`${s}:   the refusal in the row's title (1 = yes)`,
+              elements["imp-status-" + s].title.split("\n").includes(REF) ? 1 : 0, 1, 0);
+        checkText(`${s}:   and in no other panel`, elsewhere(s).join(", "), "");
+        deliver(stateMsg({said: {[s]: ["The " + s + " is in (run 12).", "ok"]}, replies: {[path]: 11}}));
+        checkText(`${s}: this page's plain confirmation: not in its row (IMP-17)`, rowLines(s)[2][1], "");
+    }
+    // a measured step with its own warning (the first warning) gives the third line back once its reply is plain
+    deliver(stateMsg({steps: {thru: step({measured: true, points: 21, check: "the thru's gain lies far from 1"})},
+                      said: {thru: [REF, "error"]}, replies: {[pathOf("thru")]: 11}}));
+    checkText("thru: this page's refusal takes the third line from the step's first warning", rowLines("thru")[2][1], REF);
+    deliver(stateMsg({steps: {thru: step({measured: true, points: 21, check: "the thru's gain lies far from 1"})},
+                      said: {thru: ["The thru is in (run 13).", "ok"]}, replies: {[pathOf("thru")]: 11}}));
+    checkText("thru: with a plain reply the third line is the step's first warning again", rowLines("thru")[2][1],
+              "the thru's gain lies far from 1");
+    deliver(stateMsg());
+}
+
+// ---- IMP-3: the progress on a line of its own, the warning of other signals kept ------------------------------------
+console.log("the progress and a warning of other signals on the driven outputs (IMP-3)");
+{
+    const OTHER = "Other sources are active on the driven output (output 1: tone 1). The response contains them: check " +
+        "the Generator page.";
+    deliver(stateMsg({phase: "measuring", pending: "device", said: {device: [OTHER, "warning"]},
+                      replies: {"impedance.messages.device": 11}}));
+    deliver({type: "impedance_status", run: 9, phase: "aligning", done: 0, total: 21, message: "ok", role: "device"});
+    checkText("this page's device sweep aligning: the progress line", $("progress-text").textContent,
+              "Starting the device's sweep…");
+    deliver({type: "impedance_status", run: 9, phase: "measuring", done: 3, total: 21, message: "ok", role: "device"});
+    checkText("this page's device sweep, 3 of 21 steps: the progress line", $("progress-text").textContent,
+              "Measuring the device: 3 of 21 steps.");
+    deliver({type: "impedance_status", run: 9, phase: "measuring", done: 4, total: 21, message: "ok", role: "device"});
+    check("4 of 21 steps: the warning still on the Sweep panel's line, in the caution colour (1 = yes)",
+          $("message").textContent === OTHER && $("message").classList.contains("status-warning") ? 1 : 0, 1, 0);
+    checkText("  and the progress beside it, on its own line", $("progress-text").textContent,
+              "Measuring the device: 4 of 21 steps.");
+    deliver({type: "impedance_status", run: 9, phase: "complete", done: 21, total: 21, message: "ok", role: "device"});
+    checkText("the run complete: the progress line empty", $("progress-text").textContent, "");
+    deliver(stateMsg({phase: "measuring", pending: "open", said: {open: [OTHER, "warning"]},
+                      replies: {"impedance.messages.open": 11}}));
+    deliver({type: "impedance_status", run: 10, phase: "measuring", done: 7, total: 21, message: "ok", role: "open"});
+    checkText("this page's open sweep, 7 of 21 steps: the progress line", $("progress-text").textContent,
+              "Measuring the open: 7 of 21 steps.");
+    check("  the warning in the open's row, its third line, in the caution colour (1 = yes)",
+          rowLines("open")[2][1] === OTHER && /status-warning/.test(rowLines("open")[2][0]) ? 1 : 0, 1, 0);
+    checkText("  and not on the Sweep panel's line", $("message").textContent, "");
+    deliver(stateMsg({phase: "measuring"}));
+    deliver({type: "impedance_status", run: 11, phase: "measuring", done: 5, total: 21, message: "ok", role: null});
+    checkText("the FRA page's run: no progress text here", $("progress-text").textContent, "");
+    deliver({type: "impedance_status", run: 11, phase: "complete", done: 21, total: 21, message: "ok", role: null});
+    deliver(stateMsg());
+}
+
+// ---- IMP-15: the device's other settings with the result; the skipped-steps line keeps its room ---------------------
+console.log("the device's other settings and the skipped-steps line (IMP-15)");
+{
+    const sweepAt = html.indexOf("<h2>Sweep</h2>");
+    const sweepPanel = html.slice(sweepAt, html.indexOf("</section>", sweepAt));
+    check("the device's other settings sit in the Sweep panel (1 = yes)",
+          sweepPanel.includes('id="imp-device-differs"') ? 1 : 0, 1, 0);
+    const st = stateMsg();
+    st.impedance.device = {measured_at: now, run: 3, differs: ["the sample rate was 44100"]};
+    deliver(st);
+    const dd = $("device-differs");
+    checkText("a device's sweep with other settings: the line", dd.textContent,
+              "The device's sweep was measured with other settings: the sample rate was 44100.");
+    check("  shown, in the caution colour, on its reserved line, the full text as title (1 = yes)",
+          dd.style.visibility === "" && !dd.hidden && dd.classList.contains("status-warning") &&
+          dd.classList.contains("msg-line") && dd.title === dd.textContent ? 1 : 0, 1, 0);
+    deliver(stateMsg());
+    check("without other settings: empty, hidden by its visibility, its room kept (1 = yes)",
+          dd.textContent === "" && dd.style.visibility === "hidden" && !dd.hidden ? 1 : 0, 1, 0);
+    const wl = $("warn-line");
+    check("steps not used: the skipped-steps line shown (1 = yes)",
+          wl.style.visibility === "" && !wl.hidden && /^Not used: thru, open, short, load/.test($("warn-text").textContent)
+              ? 1 : 0, 1, 0);
+    const all = stateMsg();
+    all.impedance.used = ["thru", "open", "short", "load"];
+    deliver(all);
+    check("every step used: the line hidden by its visibility, its room kept (1 = yes)",
+          wl.style.visibility === "hidden" && !wl.hidden && wl.classList.contains("msg-line") ? 1 : 0, 1, 0);
     deliver(stateMsg());
 }
 // ---- IMP-14, IMP-29, IMP-36: the steps' status lines, the definitions of a skipped step, Snapshot -------------------
@@ -422,5 +537,64 @@ checkText("IMP-33: a step measured over a day and a half ago: the date and time,
 check("IMP-33: no locale-dependent time in impedance.js (toLocale...; count)",
       (fs.readFileSync(path.join(WEB, "impedance.js"), "utf8").match(/toLocale\w*String/g) || []).length, 0, 0);
 
-console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
-process.exitCode = failed.length ? 1 : 0;
+// ---- IMP-5, IMP-6: the Snapshot reply through save.js; a file that cannot be imported ------------------------------
+// Both wait for the page's promises (save.js's fetch, the file's text), so they run last.
+const settle = () => new Promise(resolve => setImmediate(resolve));
+(async () => {
+    console.log("the Snapshot reply through save.js (IMP-5)");
+    const page = fs.readFileSync(path.join(WEB, "impedance.html"), "utf8");
+    const scripts = [...page.matchAll(/<script src="\/static\/([\w.]+)"><\/script>/g)].map(m => m[1]);
+    const at = name => scripts.indexOf(name);
+    check("impedance.html loads save.js after impedance.js and before header.js (1 = yes)",
+          at("save.js") > at("impedance.js") && at("save.js") < at("header.js") ? 1 : 0, 1, 0);
+    check("impedance.js no longer posts the snapshot itself (count of /api/snapshot)",
+          (fs.readFileSync(path.join(WEB, "impedance.js"), "utf8").match(/\/api\/snapshot/g) || []).length, 0, 0);
+    const snapMsg = elements["imp-snapshot-msg"];
+    check("the Snapshot button and its line are the ones save.js finds (1 = yes)",
+          sandbox.document.querySelector("[data-snapshot]") === $("snapshot") &&
+          sandbox.document.querySelector("[data-snapshot-msg]") === snapMsg ? 1 : 0, 1, 0);
+    snapshotAnswer = {message: "No result to keep yet.", level: "error"};
+    fetched.length = 0;
+    $("snapshot").click();
+    await settle();
+    checkText("Snapshot: one POST /api/snapshot", fetched.join("; "), "POST /api/snapshot");
+    checkText("Snapshot refused: the reply on its own line", snapMsg.textContent, "No result to keep yet.");
+    check("  in the error colour (1 = yes)", snapMsg.classList.contains("status-error") ? 1 : 0, 1, 0);
+    deliver(stateMsg({said: {device: ["The sweep was refused: no engine", "error"]}}));
+    deliver({type: "impedance_status", run: 12, phase: "measuring", done: 2, total: 21, message: "ok", role: "device"});
+    deliver(stateMsg({phase: "measuring", pending: "device"}));
+    checkText("after a state, a status and a refusal of Measure device: the Snapshot reply kept", snapMsg.textContent,
+              "No result to keep yet.");
+    check("  and not on the Sweep panel's line (1 = yes)", $("message").textContent.includes("No result") ? 0 : 1, 1, 0);
+    deliver({type: "impedance_status", run: 12, phase: "complete", done: 21, total: 21, message: "ok", role: "device"});
+    deliver(stateMsg());
+    snapshotAnswer = {message: "Took snapshot 3.", level: "ok"};
+    $("snapshot").click();
+    await settle();
+    check("Snapshot taken: its reply, not in the error colour (1 = yes)",
+          snapMsg.textContent === "Took snapshot 3." && !snapMsg.classList.contains("status-error") ? 1 : 0, 1, 0);
+
+    console.log("a file that cannot be imported (IMP-6)");
+    const sets = $("sets-message");
+    $("set-file").files = [{name: "bench.json", text: async () => "{not json"}];
+    $("set-file").dispatch("change");
+    await settle();
+    check(`a file that is not JSON: named on the sets' line, in the error colour ("${sets.textContent}"; 1 = yes)`,
+          sets.textContent.startsWith("The file could not be read as a calibration set: ") &&
+          sets.classList.contains("status-error") && sets.title === sets.textContent ? 1 : 0, 1, 0);
+    const failure = sets.textContent;
+    for (let k = 0; k < 3; k++) deliver(stateMsg());
+    for (const fn of intervals) fn();
+    checkText("after three states and the 5-s refresh: still there", sets.textContent, failure);
+    deliver(stateMsg({said: {sets: ["set_load: no such set", "error"]}, replies: {"impedance.messages.sets": 11}}));
+    checkText("an older refusal of the sets in the state: the newer failure stays", sets.textContent, failure);
+    checkText("the set's description line keeps its own text", $("set-info").textContent, "No set saved yet.");
+    $("set-save").click();
+    checkText("the next action on the panel (Save set): the failure gone, the gateway's reply shown",
+              sets.textContent, "set_load: no such set");
+    deliver(stateMsg({said: {sets: ["Saved the calibration set bench.", "ok"]}, replies: {"impedance.messages.sets": 11}}));
+    checkText("the save's plain confirmation: the line empty", sets.textContent, "");
+
+    console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+    process.exitCode = failed.length ? 1 : 0;
+})();
