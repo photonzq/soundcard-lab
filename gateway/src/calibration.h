@@ -38,6 +38,17 @@ std::string cal_name();
 bool cal_fra_correct(std::vector<std::vector<double>>* rows, int response, int ref, bool filtered);
 void cal_gate_correct(FraGateResult* gr, const FraImpulse& imp);
 
+// The stream's volume settings against the file's (interfaces.md, Section 22.4): each direction apart, so that a page
+// that converts only inputs (or only outputs) warns only of that direction's volume, and both together. A message is
+// empty while its direction agrees; it begins "Windows' volume differs from the calibration's: " on Windows and "The
+// system volume differs from the calibration's: " elsewhere.
+struct CalVolumeStatus {
+    bool input_ok = true, output_ok = true;
+    std::string input_message, output_message;
+    std::string message;  // both directions, as cal_volume_status gives it
+};
+void cal_volume_parts(CalVolumeStatus* out);
+// Both directions: true while neither differs; the message names each that does.
 bool cal_volume_status(std::string* message);
 // The channels of the file's input or output entries, in the file's order, and the calibration frequency (the exports'
 // record of the calibration, calexport.info).
@@ -72,3 +83,5 @@ struct CalTestEnv {
 void calibration_set_folder_for_check(const std::string& folder);
 void calibration_set_send_hook(void (*hook)(int target, int page, const std::string& text));
 void calibration_set_test_env(const CalTestEnv* env);
+// A stand-in for whether the Sweeps page's sweep plays tone 0 (null: the sweeper's sweep_uses_tone0).
+void calibration_set_sweep_hook_for_check(bool (*uses_tone0)());

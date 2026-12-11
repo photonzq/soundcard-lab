@@ -202,7 +202,32 @@ fieldIn(out0, 1).value = "0.5303";
 buttonIn(out0, "Set K").fire("click");
 m = last();
 check("set_output sends the DMM's reading", m.action === "set_output" ? m.v_dmm : NaN, 0.5303, 0);
-check("set_output sends the tone's peak, 10^(-10/20)", m.a_fs, 10 ** (-10 / 20), 1e-15);
+// The level typed is not the one that played when the engine held the tone at its level limit (ui_audit CAL-16): Set K
+// sends no level, and the gateway takes the peak the tone plays at on that output.
+check("set_output sends no tone level, the gateway takes the one played (1 = no a_fs)", "a_fs" in m ? 0 : 1, 1, 0);
+fieldIn(out0, 0).value = "-3";
+buttonIn(out0, "Set K").fire("click");
+check("a level typed after Tone on is not sent with Set K (1 = no a_fs)",
+      last().action === "set_output" && !("a_fs" in last()) ? 1 : 0, 1, 0);
+fieldIn(out0, 0).value = "";
+let sentBefore = page.sent.length;
+buttonIn(out0, "Tone on").fire("click");
+check("an empty level: Tone on sends nothing (count)", page.sent.length - sentBefore, 0, 0);
+check("and the page names the field, as a refusal (1 = yes)",
+      /^refused here: enter output 1's tone level, -60 to 0 dBFS peak$/.test(getById("cal-message").textContent) &&
+      /status-error/.test(getById("cal-message").className) ? 1 : 0, 1, 0);
+deliver(state(CAL));
+check("the page's refusal stays through a state message (1 = yes)",
+      /^refused here/.test(getById("cal-message").textContent) ? 1 : 0, 1, 0);
+fieldIn(out0, 0).value = "5";
+buttonIn(out0, "Tone on").fire("click");
+check("a level above 0 dBFS: Tone on sends nothing (count)", page.sent.length - sentBefore, 0, 0);
+fieldIn(out0, 0).value = "-10";
+buttonIn(out0, "Tone on").fire("click");
+check("a valid level is sent again", last().action === "tone" ? last().dbfs : NaN, -10, 0);
+deliver(state(CAL));
+check("the next request clears the page's refusal: the gateway's reply shows (1 = yes)",
+      getById("cal-message").textContent === CAL.message ? 1 : 0, 1, 0);
 
 console.log("4. The inputs: the reading, the factor, the sound pressure");
 const in1 = rowsOf("cal-inputs")[1];
@@ -212,9 +237,21 @@ check("read input 2 at the calibration frequency", m.action === "read" && m.inpu
 fieldIn(in1, 0).value = "0.2";
 buttonIn(in1, "Set K").fire("click");
 check("set_input sends the DMM's reading", last().action === "set_input" ? last().v_dmm : NaN, 0.2, 0);
+// The last reading goes with a factor or an offset only when it is that input's (ui_audit CAL-17); the state's reading
+// is of input 2.
+check("set_input on input 2 sends input 2's reading (x_rms_fs)", last().x_rms_fs, 0.1678, 0);
 const setButtons = [...in1.walk()].filter(e => e.tagName === "BUTTON" && e.textContent === "Set");
 setButtons[0].fire("click");
 check("set_spl sends the calibrator's level (94 by default)", last().action === "set_spl" ? last().l_cal_db : NaN, 94, 0);
+check("set_spl on input 2 sends input 2's reading (level_dbfs)", last().level_dbfs, -12.5, 0);
+const in0 = rowsOf("cal-inputs")[0];
+fieldIn(in0, 0).value = "0.2";
+buttonIn(in0, "Set K").fire("click");
+check("set_input on input 1 sends no reading, the last being input 2's (1 = none)",
+      last().action === "set_input" && last().input === 0 && !("x_rms_fs" in last()) ? 1 : 0, 1, 0);
+[...in0.walk()].filter(e => e.tagName === "BUTTON" && e.textContent === "Set")[0].fire("click");
+check("set_spl on input 1 sends no reading (1 = none)",
+      last().action === "set_spl" && last().input === 0 && !("level_dbfs" in last()) ? 1 : 0, 1, 0);
 fieldIn(in1, 2).value = "12.5";
 setButtons[1].fire("click");
 check("set_sensitivity in V/Pa from mV/Pa", last().action === "set_sensitivity" ? last().s_v_per_pa : NaN, 0.0125, 1e-15);
@@ -277,6 +314,136 @@ deliver({type: "calibration_view", fs: 48000, inputs: [{channel: 0, f, target_db
 check("the plot names input 1", /input 1/.test(getById("cal-plot-info").textContent) ? 1 : 0, 1, 0);
 deliver({type: "calibration_view", fs: 48000, inputs: []});
 check("no curve: the plot's note is empty", getById("cal-plot-info").textContent === "" ? 1 : 0, 1, 0);
+
+// ui_audit CAL-18: a state message comes at least once a second, and a field the user changed was put back before
+// it was sent, so that Save could write under the old name.
+console.log("9. A changed field keeps the user's value until it is sent and the state carries it");
+for (let i = 0; i < 3; i++) deliver(state(CAL));  // the values sent above settle (a sent value waits three states)
+const typeInto = (el, value) => { page.active = el; el.value = value; el.fire("input"); page.active = null; };
+const nameEl = getById("cal-name");
+check("the name follows the state before an edit", nameEl.value === "bench" ? 1 : 0, 1, 0);
+typeInto(nameEl, "bench 2");
+deliver(state(CAL));
+deliver(state(CAL));
+check("a name typed and left keeps through two state messages (1 = kept)", nameEl.value === "bench 2" ? 1 : 0, 1, 0);
+getById("cal-save").fire("click");
+check("Save sends the typed name, not the state's", last().op === "save" && last().name === "bench 2" ? 1 : 0, 1, 0);
+deliver(state(CAL));  // a state sent before the gateway took the request
+check("a state still carrying the old name does not put it back (1 = kept)", nameEl.value === "bench 2" ? 1 : 0, 1, 0);
+deliver(state(Object.assign({}, CAL, {name: "bench 2"})));
+deliver(state(Object.assign({}, CAL, {name: "loaded elsewhere"})));
+check("once the state carried it, the name follows the gateway again",
+      nameEl.value === "loaded elsewhere" ? 1 : 0, 1, 0);
+const noteEl = getById("cal-note"), instEl = getById("cal-instruments");
+typeInto(noteEl, "typed note");
+typeInto(instEl, "DMM, calibrator");
+deliver(state(CAL));
+check("a note and instruments typed keep through a state message (1 = kept)",
+      noteEl.value === "typed note" && instEl.value === "DMM, calibrator" ? 1 : 0, 1, 0);
+typeInto(noteEl, "line in");  // the user puts the gateway's value back
+deliver(state(CAL));
+deliver(state(Object.assign({}, CAL, {note: "changed elsewhere"})));
+check("a field put back to the gateway's value follows it again", noteEl.value === "changed elsewhere" ? 1 : 0, 1, 0);
+const fcalEl = getById("cal-fcal");
+typeInto(fcalEl, "500");
+deliver(state(CAL));
+check("a calibration frequency typed keeps through a state message", Number(fcalEl.value), 500, 0);
+fcalEl.fire("change");
+check("and is sent as a setting", last().op === "settings" ? last().f_cal_hz : NaN, 500, 0);
+deliver(state(Object.assign({}, CAL, {f_cal_hz: 500})));
+deliver(state(CAL));
+check("carried, the frequency follows the gateway again (1000)", Number(fcalEl.value), 1000, 0);
+const ruleEl = getById("cal-rule-0"), limEl = getById("cal-limit-0");
+ruleEl.value = "taper";
+ruleEl.fire("change");
+typeInto(limEl, "3");
+deliver(state(CAL));
+check("a rule chosen and a limit typed keep through a state message (1 = kept)",
+      ruleEl.value === "taper" && limEl.value === "3" ? 1 : 0, 1, 0);
+buttonIn(rowsOf("cal-curves")[0], "Apply").fire("click");
+check("Apply sends the chosen rule and limit (1 = taper, 3 dB)",
+      last().range_rule === "taper" && last().boost_limit_db === 3 ? 1 : 0, 1, 0);
+deliver(state(CAL));
+deliver(state(CAL));
+check("two states that do not carry them: the values sent stay (1 = kept)",
+      ruleEl.value === "taper" && limEl.value === "3" ? 1 : 0, 1, 0);
+deliver(state(CAL));
+check("at the third, values the gateway did not take give way to its own (1 = hold, 6 dB)",
+      ruleEl.value === "hold" && Number(limEl.value) === 6 ? 1 : 0, 1, 0);
+const tolEl = getById("cal-comp-tol");
+typeInto(tolEl, "0.05");
+deliver(state(CAL));
+check("a tolerance typed keeps through a state message", Number(tolEl.value), 0.05, 0);
+const comp = tol => Object.assign({}, CAL, {compensation: {on: true, tolerance_db: tol, loaded: [0]}});
+getById("cal-comp-apply").fire("click");
+check("Apply sends it", last().action === "compensation" ? last().tolerance_db : NaN, 0.05, 0);
+deliver(state(comp(0.05)));
+deliver(state(comp(0.2)));
+check("carried, the tolerance follows the gateway again (0.2)", Number(tolEl.value), 0.2, 0);
+typeInto(nameEl, "unsaved name");
+getById("cal-files").value = "old";
+getById("cal-load").fire("click");
+deliver(state(Object.assign({}, CAL, {name: "old"})));
+check("Load: the loaded file's name replaces one typed and not saved", nameEl.value === "old" ? 1 : 0, 1, 0);
+
+// ui_audit MTR-6, MAIN-9, CAL-4: the gateway sends each direction's volume apart, and a page warns only of the
+// directions it converts (units.js, run here as the other pages load it).
+console.log("10. units.js on the other pages: the volume warning names only the directions a page converts");
+const UNITS = fs.readFileSync(path.join(WEB, "units.js"), "utf8") + "\n;CalUnits;";
+function unitsPage(kinds) {
+    const U = vm.runInContext(UNITS, vm.createContext({
+        document: {createElement: tag => new El(tag)}, location: {pathname: "/a-page"},
+        localStorage: {getItem: () => "dbv", setItem() {}}, Option: sandbox.Option}));
+    const sel = new El("select");
+    U.attach(sel, {kinds});
+    return {U, warn: sel.sibling};
+}
+const LEAD = "Windows' volume differs from the calibration's: ";
+const IN_PART = "input +3.00 dB (calibrated at +0.00 dB)", OUT_PART = "output -10.00 dB (calibrated at -6.00 dB)";
+const volCal = (inOk, outOk, lead = LEAD) => ({name: "bench", outputs: [{channel: 0, k_v_per_fs: 1.5}],
+    inputs: [{channel: 0, k_v_per_fs: 2.0, fs_spl_db: null}], volume_ok: inOk && outOk,
+    volume_message: inOk && outOk ? "" : lead + [inOk ? "" : IN_PART, outOk ? "" : OUT_PART].filter(Boolean).join("; "),
+    volume_input_ok: inOk, volume_input_message: inOk ? "" : lead + IN_PART,
+    volume_output_ok: outOk, volume_output_message: outOk ? "" : lead + OUT_PART});
+const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
+{
+    const p = unitsPage(["input"]);
+    p.U.update({calibration: volCal(true, false)});
+    check("an input-only page in volts (Meters, main page), the output's volume moved: no warning (1 = hidden)",
+          p.U.system() === "dbv" && shown(p.warn) === "(hidden)" ? 1 : 0, 1, 0);
+    check("and its exports' note names no volume (1 = none)", /volume/.test(p.U.describe()) ? 0 : 1, 1, 0);
+    p.U.update({calibration: volCal(false, true)});
+    check("the same page, the input's volume moved: the input's warning (1 = yes)",
+          shown(p.warn) === LEAD + IN_PART + "." ? 1 : 0, 1, 0);
+    p.U.update({calibration: volCal(false, true, "The system volume differs from the calibration's: ")});
+    check("off Windows the warning says the system volume, and the note puts it after a semicolon (1 = yes)",
+          shown(p.warn).startsWith("The system volume differs") &&
+          p.U.describe().endsWith("; the system volume differs from the calibration's: " + IN_PART) ? 1 : 0, 1, 0);
+    p.U.update({calibration: {name: "bench", outputs: [], inputs: [{channel: 0, k_v_per_fs: 2.0, fs_spl_db: null}],
+                              volume_ok: false, volume_message: LEAD + OUT_PART}});
+    check("from a gateway without the parts, the warning of both as before (1 = shown)",
+          shown(p.warn) === LEAD + OUT_PART + "." ? 1 : 0, 1, 0);
+}
+{
+    const p = unitsPage(["output"]);
+    p.U.update({calibration: volCal(true, false)});
+    check("an output-only page (Generator), the output's volume moved: the output's warning (1 = yes)",
+          shown(p.warn) === LEAD + OUT_PART + "." ? 1 : 0, 1, 0);
+    p.U.update({calibration: volCal(false, true)});
+    check("the same page, only the input's volume moved: no warning (1 = hidden)", shown(p.warn) === "(hidden)" ? 1 : 0,
+          1, 0);
+}
+{
+    const p = unitsPage(["input", "output"]);
+    p.U.update({calibration: volCal(true, false)});
+    check("a page of both (FRA, Sweeps), the output's volume moved: the output's warning (1 = yes)",
+          shown(p.warn) === LEAD + OUT_PART + "." ? 1 : 0, 1, 0);
+    p.U.update({calibration: volCal(false, false)});
+    check("the same page, both moved: one warning naming both (1 = yes)",
+          shown(p.warn) === LEAD + IN_PART + "; " + OUT_PART + "." ? 1 : 0, 1, 0);
+    p.U.update({calibration: volCal(true, true)});
+    check("the same page, neither moved: no warning (1 = hidden)", shown(p.warn) === "(hidden)" ? 1 : 0, 1, 0);
+}
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

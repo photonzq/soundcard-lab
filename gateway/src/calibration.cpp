@@ -191,6 +191,7 @@ bool g_routes_registered = false;
 std::string g_check_folder;
 void (*g_send_hook)(int target, int page, const std::string& text) = nullptr;
 const CalTestEnv* g_test_env = nullptr;
+bool (*g_sweep_uses_tone0)() = nullptr;  // a check's stand-in for sweep_uses_tone0 (null: the sweeper's)
 
 // ---- helpers --------------------------------------------------------------------------------------------------------
 
@@ -1194,6 +1195,34 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
     return false;
 }
 
+// The peak in FS at which tone 1 (the engine's tone 0) plays on output ch, as the engine applied it: a tone held at the
+// level limit plays below the level the page asked for, so the level typed on the page is not the one the DMM read
+// (ui_audit CAL-16). False, with the reason, while the tone does not play on that output.
+bool tone_peak_on_output(int ch, double* a, std::string* err) {
+    const GenTone* t = gen_tone_data(0);
+    const std::string out = "output " + std::to_string(ch + 1);
+    const bool plays = t && t->on && ch >= 0 && ch < 63 && (t->channels == 0 || ((t->channels >> ch) & 1) != 0);
+    if (!plays) {
+        *err = "the tone does not play on " + out + "; play it there and read the DMM first";
+        return false;
+    }
+    if (!std::isfinite(t->applied_dbfs)) {
+        *err = "the level the tone plays at on " + out + " is not known; play it again";
+        return false;
+    }
+    *a = std::pow(10.0, t->applied_dbfs / 20.0);
+    return true;
+}
+
+// The last reading, when it is of input ch: a reading of another input does not set this input's factor or offset
+// (ui_audit CAL-17). False, with "read input n first", otherwise.
+bool reading_of(int ch, std::string* err) {
+    if (g_reading.valid && g_reading.input == ch) return true;
+    *err = "read input " + std::to_string(ch + 1) + " first";
+    if (g_reading.valid) *err += "; the last reading is of input " + std::to_string(g_reading.input + 1);
+    return false;
+}
+
 bool do_action(const std::string& action, const Msg* m, std::string* say_out, std::string* err) {
     if (action == "tone") {
         int out_ch = 0;
@@ -1203,9 +1232,10 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         }
         yyjson_val* onv = mget(m, "on");
         const bool on = !(onv && yyjson_is_false(onv));
-        if (sweep_uses_tone0()) {
-            *say_out = "the sweep on the Sweeps page is using the tone";
-            return true;
+        // While a sweep plays tone 0 the Calibration page's tone is refused (interfaces.md, Section 26.3).
+        if (g_sweep_uses_tone0 ? g_sweep_uses_tone0() : sweep_uses_tone0()) {
+            *err = "the sweep on the Sweeps page is using the tone";
+            return false;
         }
         yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
         yyjson_mut_val* o = yyjson_mut_obj(d);
@@ -1252,11 +1282,13 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
     if (action == "set_output") {
         int out_ch = 0;
         double v = 0.0, a = 0.0;
-        if (!parse_json_int(mget(m, "output"), &out_ch) || !parse_json_num(mget(m, "v_dmm"), &v) ||
-            !parse_json_num(mget(m, "a_fs"), &a)) {
-            *err = "output, v_dmm and a_fs required";
+        if (!parse_json_int(mget(m, "output"), &out_ch) || !parse_json_num(mget(m, "v_dmm"), &v)) {
+            *err = "output and v_dmm required";
             return false;
         }
+        // The tone's peak a: the one given, or else the level tone 1 plays at on that output as the engine applied it.
+        const bool from_tone = !parse_json_num(mget(m, "a_fs"), &a);
+        if (from_tone && !tone_peak_on_output(out_ch, &a, err)) return false;
         if (!(v > 0.0 && a > 0.0 && a <= 1.0)) {
             *err = "the DMM's reading must be above 0 and the tone's peak in 0 to 1 FS";
             return false;
@@ -1268,6 +1300,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         e.has_date = true;
         e.date = stamp_measurement();
         *say_out = "output " + std::to_string(e.channel + 1) + ": K = " + fmt_g(e.k_v_per_fs, 6) + " V/FS";
+        if (from_tone) *say_out += ", from the tone's peak of " + fmt_f(20.0 * std::log10(a), 2) + " dBFS";
         return true;
     }
 
@@ -1280,7 +1313,8 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         }
         double x = 0.0;
         if (!parse_json_num(mget(m, "x_rms_fs"), &x) || x == 0.0) {
-            x = g_reading.valid ? g_reading.x_rms_fs : 0.0;
+            if (!reading_of(ch, err)) return false;
+            x = g_reading.x_rms_fs;
         }
         if (!(v > 0.0 && x > 0.0)) {
             *err = "needs the DMM's reading and a reading of the tone on the input";
@@ -1305,7 +1339,8 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         }
         double lv = kNaN;
         if (!parse_json_num(mget(m, "level_dbfs"), &lv)) {
-            if (g_reading.valid) lv = g_reading.level_dbfs;
+            if (!reading_of(ch, err)) return false;
+            lv = g_reading.level_dbfs;
         }
         if (!std::isfinite(lv)) {
             *err = "needs a reading of the calibrator on the input";
@@ -1777,31 +1812,40 @@ void cal_gate_correct(FraGateResult* gr, const FraImpulse& imp) {
     gr->equaliser_corrected = true;
 }
 
-bool cal_volume_status(std::string* message) {
+void cal_volume_parts(CalVolumeStatus* out) {
     CalVolRec now_in, now_out;
     CalDevRec din, dout;
     read_live_slots(&now_in, &now_out, &din, &dout);
-    std::vector<std::string> diffs;
-    auto cmp = [&](const char* kind, const CalVolRec& then_v, const CalVolRec& now_v) {
-        if (!then_v.present || !now_v.present) return;
-        if (std::fabs(then_v.db - now_v.db) > 0.01 || then_v.mute != now_v.mute) {
-            char buf[160];
-            std::snprintf(buf, sizeof(buf), "%s %+.2f dB%s (calibrated at %+.2f dB%s)", kind, now_v.db,
-                          now_v.mute ? " muted" : "", then_v.db, then_v.mute ? " muted" : "");
-            diffs.push_back(buf);
-        }
+    // On Windows the volume is the endpoint's; on Linux it is ALSA's mixer or PipeWire's control (Section 27.4).
+#ifdef _WIN32
+    const char* const lead = "Windows' volume differs from the calibration's: ";
+#else
+    const char* const lead = "The system volume differs from the calibration's: ";
+#endif
+    // One direction: empty when it agrees with the file's or either side is unknown.
+    auto diff = [](const char* kind, const CalVolRec& then_v, const CalVolRec& now_v) -> std::string {
+        if (!then_v.present || !now_v.present) return "";
+        if (!(std::fabs(then_v.db - now_v.db) > 0.01 || then_v.mute != now_v.mute)) return "";
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "%s %+.2f dB%s (calibrated at %+.2f dB%s)", kind, now_v.db,
+                      now_v.mute ? " muted" : "", then_v.db, then_v.mute ? " muted" : "");
+        return buf;
     };
-    cmp("input", g_cal.vol_in, now_in);
-    cmp("output", g_cal.vol_out, now_out);
-    if (diffs.empty()) {
-        if (message) message->clear();
-        return true;
-    }
-    if (message) {
-        *message = "Windows' volume differs from the calibration's: ";
-        for (size_t i = 0; i < diffs.size(); ++i) *message += (i ? "; " : "") + diffs[i];
-    }
-    return false;
+    const std::string din_s = diff("input", g_cal.vol_in, now_in);
+    const std::string dout_s = diff("output", g_cal.vol_out, now_out);
+    out->input_ok = din_s.empty();
+    out->output_ok = dout_s.empty();
+    out->input_message = din_s.empty() ? "" : lead + din_s;
+    out->output_message = dout_s.empty() ? "" : lead + dout_s;
+    out->message = (din_s.empty() && dout_s.empty()) ? "" :
+                   lead + din_s + (!din_s.empty() && !dout_s.empty() ? "; " : "") + dout_s;
+}
+
+bool cal_volume_status(std::string* message) {
+    CalVolumeStatus v;
+    cal_volume_parts(&v);
+    if (message) *message = v.message;
+    return v.input_ok && v.output_ok;
 }
 
 bool cal_csv_part(const std::string& part, std::string* out) {
@@ -1854,6 +1898,7 @@ bool cal_csv_part(const std::string& part, std::string* out) {
 void calibration_set_folder_for_check(const std::string& folder) { g_check_folder = folder; }
 void calibration_set_send_hook(void (*hook)(int target, int page, const std::string& text)) { g_send_hook = hook; }
 void calibration_set_test_env(const CalTestEnv* env) { g_test_env = env; }
+void calibration_set_sweep_hook_for_check(bool (*uses_tone0)()) { g_sweep_uses_tone0 = uses_tone0; }
 
 // ---- modules.h ------------------------------------------------------------------------------------------------------
 
@@ -1880,8 +1925,8 @@ void calibration_views_added(int page, unsigned added) {
 }
 
 void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    std::string vmsg;
-    const bool vok = cal_volume_status(&vmsg);
+    CalVolumeStatus vol;
+    cal_volume_parts(&vol);
 
     yyjson_mut_val* o = yyjson_mut_obj(d);
     jset_str(d, o, "name", g_cal.name);
@@ -1954,8 +1999,14 @@ void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, comp, "loaded", jloaded);
     jset_val(d, o, "compensation", comp);
 
-    jset_bool(d, o, "volume_ok", vok);
-    jset_str(d, o, "volume_message", vmsg);
+    // Both directions (kept for the pages and exports that read them), then each apart (units.js warns only of the
+    // directions a page converts).
+    jset_bool(d, o, "volume_ok", vol.input_ok && vol.output_ok);
+    jset_str(d, o, "volume_message", vol.message);
+    jset_bool(d, o, "volume_input_ok", vol.input_ok);
+    jset_str(d, o, "volume_input_message", vol.input_message);
+    jset_bool(d, o, "volume_output_ok", vol.output_ok);
+    jset_str(d, o, "volume_output_message", vol.output_message);
     jset_val(d, o, "volume", vol_rec_json(d, g_cal.vol_in, g_cal.vol_out));
     jset_val(d, o, "devices", dev_rec_json(d, g_cal.dev_in, g_cal.dev_out));
     jset_str(d, o, "message", g_message);
