@@ -114,13 +114,13 @@
                 <label class="small f-oneline f-wide" title="The same filter on every channel"><input type="checkbox" id="f-same" checked> The same filter on every channel</label>
                 <label for="f-channel">Channel</label>
                 <select id="f-channel" disabled></select>
-                <label for="f-preset">Preset</label>
+                <label for="f-preset">Preset<button type="button" class="info" id="f-preset-about-i" data-info="f-preset-about" aria-label="Information" hidden>&#xE946;</button><span id="f-preset-about" class="info-pop" popover="manual"></span></label>
                 <select id="f-preset"><option value="">(choose)</option></select>
             </div>
             <div class="buttons">
                 <button type="button" id="f-apply">Apply</button>
                 <button type="button" id="f-revert">Revert</button>
-                <button type="button" id="f-off">All off</button>
+                <button type="button" id="f-off" title="Acts at once: switches the filter off without Apply">Switch off</button>
             </div>
             <p id="f-diff" class="small status-warning msg-line-2" style="visibility: hidden" title="The settings differ from the applied filter: Apply starts every average again.">The settings differ from the applied filter: Apply starts every average again.</p>
             <p id="f-msg" class="small"></p>

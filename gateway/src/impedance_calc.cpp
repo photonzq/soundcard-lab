@@ -581,16 +581,24 @@ std::string imp_swap_check(bool series, const CVec& h_open, const CVec& h_short)
     if (!(std::isfinite(ho) && std::isfinite(hs))) return "the open or the short has no values";
     if (series && hs >= ho)
         return "the short reads |H| = " + pyfmt("%.3g", hs) + " and the open " + pyfmt("%.3g", ho) +
-               ": in the series mode the short must read the smaller. Input 1 and input 2 are swapped, or the fixture "
+               ": in the series mode the short must read the smaller. U1 and U2 are swapped, or the fixture "
                "is wired for the shunt mode.";
     if (!series && hs <= ho)
         return "the short reads |H| = " + pyfmt("%.3g", hs) + " and the open " + pyfmt("%.3g", ho) +
-               ": in the shunt mode the open must read the smaller. Input 1 and input 2 are swapped, or the fixture "
+               ": in the shunt mode the open must read the smaller. U1 and U2 are swapped, or the fixture "
                "is wired for the series mode.";
     return "";
 }
 
 // ---- Section 5.7: the checks of each step's parameter -----------------------------------------------------------------------
+
+// An input type by its name in the page's list, not its key (ui_audit.md, IMP-25).
+static std::string input_type_name(const std::string& key) {
+    if (key == "mic") return "Mic";
+    if (key == "line") return "Line";
+    if (key == "instrument") return "Instrument";
+    return key;
+}
 
 void imp_step_checks(bool series, const ImpResult& result, const ImpElement& r_spec, const std::string& input_type,
                      const bool measured[IMP_STEPS], std::string out[IMP_STEPS]) {
@@ -614,9 +622,10 @@ void imp_step_checks(bool series, const ImpResult& result, const ImpElement& r_s
         double r_found = g > 0 ? 1 / g : kInf;
         double k = kImpChecks.y_sh_factor;
         if (!(r_in2 / k <= r_found && r_found <= r_in2 * k))
-            out[IMP_OPEN] = "the open finds input 2's resistance at " + imp_ohm_text(r_found) +
+            out[IMP_OPEN] = "the open finds the resistance of U2's input at " + imp_ohm_text(r_found) +
                             ", not within a factor " + pyfmt("%g", k) + " of the " + imp_ohm_text(r_in2) +
-                            " stated for the " + input_type + " input: check the input type and the wiring";
+                            " stated for the type " + input_type_name(input_type) +
+                            ": check the input type and the wiring";
     }
     if (measured[IMP_SHORT]) {
         RVec a(n);

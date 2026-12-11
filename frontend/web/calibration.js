@@ -203,6 +203,18 @@ function noStream(body, text, columns) {
     body.append(tr);
 }
 
+// Whether tone 1 plays on output c: it is on and the output is among its channels (none: every output).
+function tonePlaysOn(tone, c) {
+    return Boolean(tone?.on) && (!tone.channels || ((tone.channels / 2 ** c) % 2 >= 1));
+}
+// The outputs other than c that tone 1 plays on, for the question before it moves: "output 2", "outputs 2 and 3", or
+// "another output" where its channels name none of the stream's.
+function tonePlaysWhere(tone, c) {
+    const n = state?.output?.channels ?? 0, outs = [];
+    for (let j = 0; j < n; j++) if (j !== c && tonePlaysOn(tone, j)) outs.push(String(j + 1));
+    return !outs.length ? "another output" : `output${outs.length > 1 ? "s" : ""} ${andList(outs)}`;
+}
+
 function buildOutputs(n) {
     const body = $("outputs");
     body.replaceChildren();
@@ -212,17 +224,32 @@ function buildOutputs(n) {
         cell(tr, String(c + 1));
         const lvl = input("number", {min: -60, max: 0, step: "any", value: -10, id: `cal-out-lvl-${c}`});
         cell(tr, lvl);
+        // One button per row, "Start tone" or "Stop tone" from the state (ui_audit.md, CAL-11), as on the main page.
+        // Stop stops tone 1 wherever it plays and leaves its outputs as they were (the gateway gets no channels with
+        // it); Start moves tone 1 to this output, asking first while it plays on another.
         const td = cell(tr);
-        td.append(button("Tone on", () => {
+        const toggle = button("Start tone", () => {
+            const tone = state?.tone;
+            if (tonePlaysOn(tone, c)) {
+                send({action: "tone", output: c, on: false});
+                return;
+            }
             const dbfs = fieldValue(lvl);
             if (dbfs === null) {
                 refuseHere("outputs", `enter output ${c + 1}'s tone level, -60 to 0 dBFS peak`);
                 return;
             }
             const freq = fcalChecked("outputs");
-            if (freq !== null) send({action: "tone", output: c, on: true, freq_hz: freq, dbfs});
-        }), " ", button("Off", () => send({action: "tone", output: c, on: false})), " ",
-        span(`cal-out-tone-${c}`, "cal-cell-tone"));
+            if (freq === null) return;
+            if (tone?.on) {
+                const where = tonePlaysWhere(tone, c);
+                if (!confirm(`Tone 1 plays on ${where}. Move it to output ${c + 1}?`)) return;
+            }
+            send({action: "tone", output: c, on: true, freq_hz: freq, dbfs});
+        });
+        toggle.id = `cal-out-btn-${c}`;
+        toggle.className = "cal-tone-btn";
+        td.append(toggle, " ", span(`cal-out-tone-${c}`, "cal-cell-tone"));
         const v = input("number", {min: 0, step: "any", id: `cal-out-v-${c}`});
         cell(tr, v);
         // No level is sent: the gateway takes the peak the tone plays at on this output as the engine applied it (a
@@ -317,14 +344,15 @@ function buildInputs(n) {
             markSent(rule);
             markSent(lim, limit);
         }));
-        cell(tr, button("Remove", () => {
+        // Removing an item is "×" with a title that names it (ui_audit.md, SHR-18).
+        cell(tr, button("\u00D7", () => {
             // only work that no file holds is asked about (ui_audit.md, CAL-24)
             if (unsaved() && !confirm(`Remove input ${c + 1}'s curve? The calibration has changes that no file holds, ` +
                                       "so the curve could not be loaded back.")) return;
             if (!send({action: "curve_settings", input: c, clear: true})) return;
             forget(rule);
             forget(lim);
-        }));
+        }, `Remove input ${c + 1}'s curve`));
         // the curve as the gateway serves it (GET /calibration/curve-<input>.csv; ui_audit.md, CAL-14), its room kept
         // while the input has no curve
         const csv = document.createElement("a");
@@ -368,11 +396,16 @@ function render() {
         const k = e?.k_v_per_fs;
         put(document.getElementById(`cal-out-k-${c}`), fk(k));
         put(document.getElementById(`cal-out-fs-${c}`), k == null ? "-" : fdb(20 * Math.log10(k / Math.SQRT2)) + "V");
-        const plays = Boolean(tone?.on) && (!tone.channels || ((tone.channels / 2 ** c) % 2 >= 1));
-        put(document.getElementById(`cal-out-tone-${c}`), plays ? "playing" : "off",
-            plays ? `Tone 1 plays on output ${c + 1}` + (Number.isFinite(tone.applied_dbfs) ?
-                `, at ${tone.applied_dbfs.toFixed(2)} dBFS peak as the engine applied it` : "") :
-                `Tone 1 does not play on output ${c + 1}`);
+        const plays = tonePlaysOn(tone, c);
+        const said = plays ? `Tone 1 plays on output ${c + 1}` + (Number.isFinite(tone.applied_dbfs) ?
+            `, at ${tone.applied_dbfs.toFixed(2)} dBFS peak as the engine applied it` : "") :
+            `Tone 1 does not play on output ${c + 1}`;
+        put(document.getElementById(`cal-out-tone-${c}`), plays ? "playing" : "off", said);
+        // the row's one button from the state (CAL-11), the level played in its title
+        put(document.getElementById(`cal-out-btn-${c}`), plays ? "Stop tone" : "Start tone",
+            plays ? `${said}. Stops tone 1 wherever it plays; its outputs stay as they are.` :
+                `Plays tone 1 on output ${c + 1} at the calibration frequency and the level typed` +
+                (tone?.on ? ", moving it from where it plays after a question" : ""));
     }
     for (let c = 0; c < nIn; c++) {
         const e = cal.inputs.find(x => x.channel === c);

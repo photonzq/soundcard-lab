@@ -4,6 +4,9 @@
 .imp-main progress { display: block; width: 100%; margin-top: 8px; }
 .imp-main .imp-save { margin-top: 6px; }
 .imp-rep-pick { white-space: nowrap; flex: none; }
+/* "Stimulus peak (dBFS)", the FRA page's word (ui_audit.md, IMP-27): about 129 px in the label column's 131 px, so it
+   stays on one line, cut with an ellipsis where a wider fallback font needs more, its text as its title. */
+#imp-level-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #imp-devices {
     min-height: 32px;
     display: -webkit-box;

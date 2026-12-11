@@ -43,12 +43,13 @@ static const int kSetVersion = 1;
 static const char* const kInterfaceKeys[] = {"sample_rate", "input_device", "u1", "u2", "input_type"};
 static const char* const kFixtureKeys[] = {"sample_rate", "input_device", "u1", "u2", "input_type", "mode", "r"};
 
+// A setting's name in the page's words (ui_audit.md, IMP-25): U1 and U2 name the roles, "input n" a channel.
 static const char* key_name(const std::string& k) {
     if (k == "sample_rate") return "the sample rate";
     if (k == "input_device") return "the input device";
-    if (k == "u1") return "the input used as U1";
-    if (k == "u2") return "the input used as U2";
-    if (k == "input_type") return "input 2's type";
+    if (k == "u1") return "U1";
+    if (k == "u2") return "U2";
+    if (k == "input_type") return "U2's type";
     if (k == "mode") return "the mode";
     return "R";
 }
@@ -568,6 +569,23 @@ static std::string settings_now_text() {
     return s;
 }
 
+// A setting's value as the page words it (ui_audit.md, IMP-25): the sample rate with its unit ("44100 Hz"), U1's and
+// U2's channel numbered from 1 ("U1 was input 1"), the input type by its name in the page's list ("Mic"), a missing
+// value as "unknown".
+static std::string setting_text(const std::string& k, yyjson_val* v) {
+    if (v == nullptr || yyjson_is_null(v)) return "unknown";
+    if (k == "sample_rate" && yyjson_is_num(v)) return pyfmt("%g", yyjson_get_num(v)) + " Hz";
+    if ((k == "u1" || k == "u2") && yyjson_is_num(v)) return "input " + std::to_string(py_int(yyjson_get_num(v)) + 1);
+    if (k == "input_type" && yyjson_is_str(v)) {
+        const std::string t = py_str(v);
+        if (t == "mic") return "Mic";
+        if (t == "line") return "Line";
+        if (t == "instrument") return "Instrument";
+        return t;
+    }
+    return py_str(v);
+}
+
 // The differences of a step's settings from the present ones, as the page lists them.
 static void differs(int step, const std::string& settings, yyjson_mut_doc* d, yyjson_mut_val* out) {
     std::string now = settings_now_text();
@@ -588,7 +606,7 @@ static void differs(int step, const std::string& settings, yyjson_mut_doc* d, yy
             if (a_none || b_none || spec_text(spec_of(av)) != spec_text(spec_of(bv)))
                 line = "R was " + (vtruth(av) ? spec_text(spec_of(av)) : std::string("unknown"));
         } else if (!py_eq(av, bv)) {
-            line = std::string(key_name(k)) + " was " + py_str(av);
+            line = std::string(key_name(k)) + " was " + setting_text(k, av);
         }
         if (!line.empty()) yyjson_mut_arr_add_strncpy(d, out, line.data(), line.size());
     }
@@ -608,7 +626,7 @@ static void device_differs(yyjson_mut_doc* d, yyjson_mut_val* out) {
     for (const char* k : keys) {
         yyjson_val* av = oget(a, k);
         if (py_eq(av, oget(b, k))) continue;
-        std::string line = std::string(key_name(k)) + " was " + py_str(av);
+        std::string line = std::string(key_name(k)) + " was " + setting_text(k, av);
         yyjson_mut_arr_add_strncpy(d, out, line.data(), line.size());
     }
     if (da) yyjson_doc_free(da);
@@ -1332,7 +1350,7 @@ static std::string val_text(yyjson_val* v) {  // a value of a read document as J
 static bool apply_set(yyjson_val* d, bool keep_thru) {
     if (!yyjson_is_obj(d) || !vstr_is(oget(d, "format"), kSetFormat) ||
         py_int(vnum(oget(d, "version"), 0.0)) > kSetVersion)
-        return fail("not a calibration set of this program");
+        return fail("not a fixture calibration set of this program");
     settings_apply(oget(d, "cfg"));
     yyjson_val* steps = oget(d, "steps");
     for (int s = 0; s < IMP_STEPS; ++s) {
@@ -1404,7 +1422,7 @@ static bool set_delete(const std::string& name) {
 
 static bool set_import(yyjson_val* data, std::string name) {
     if (data == nullptr || !yyjson_is_obj(data) || !vstr_is(oget(data, "format"), kSetFormat))
-        return fail("the file is not a calibration set of this program");
+        return fail("the file is not a fixture calibration set of this program");
     if (name.empty()) {
         yyjson_val* n = oget(data, "name");
         name = n == nullptr ? "" : py_str(n);
@@ -1455,7 +1473,7 @@ static std::vector<std::string> header_lines() {
     std::string used = join(a.used, ", "), skipped = join(a.skipped, ", ");
     return {"impedance sweep, run " + std::to_string(g_device_run) + ", measured " +
                 local_time(g_device_t, "%Y-%m-%dT%H:%M:%S"),
-            "mode: " + c.mode + "; R: " + spec_text(c.r) + "; load standard: " + spec_text(c.std_) + "; input 2: " +
+            "mode: " + c.mode + "; R: " + spec_text(c.r) + "; load standard: " + spec_text(c.std_) + "; U2's type: " +
                 c.input_type + "; U1 input " + std::to_string(c.u1 + 1) + ", U2 input " + std::to_string(c.u2 + 1),
             "calibration set: " + (c.set_name.empty() ? std::string("(not saved)") : c.set_name) + "; steps used: " +
                 (used.empty() ? std::string("none") : used) + "; skipped: " +
