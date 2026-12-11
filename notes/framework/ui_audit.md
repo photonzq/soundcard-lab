@@ -34,18 +34,18 @@ message lines; each fix merged since adds its line to the finding, and the count
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 20 | 1 | 2 |
+| Sweeps | 20 | 2 | 1 |
 | Filters | 20 | 1 | 1 |
 | Calibration | 25 | 0 | 1 |
 | Meters | 26 | 1 | 1 |
 | Files and Record | 30 | 0 | 0 |
 | Lock-in | 33 | 1 | 1 |
-| Generator | 22 | 0 | 3 |
-| FRA | 19 | 0 | 1 |
-| Impedance | 34 | 2 | 2 |
-| Main | 17 | 1 | 2 |
-| Shared parts | 15 | 3 | 3 |
-| All | 261 | 10 | 17 |
+| Generator | 22 | 1 | 2 |
+| FRA | 20 | 0 | 0 |
+| Impedance | 35 | 2 | 1 |
+| Main | 18 | 1 | 1 |
+| Shared parts | 16 | 3 | 2 |
+| All | 265 | 12 | 11 |
 
 ## The header's status, on every page
 
@@ -181,6 +181,10 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
   8.3); lower-case "tone", "raw", "input 2" in the result line; an en dash for missing values (Section 9 asks for "-");
   clipping named three ways; "ohm" from the gateway where the page writes "Ω"; the "other sources" warning worded unlike
   the FRA's; the device line's "No input stream running." unlike the FRA's.
+  **Partly fixed** in f0de6d0, eea1406. "Start level, peak (dBFS)" and "Stop level, peak (dBFS)"; the result line
+  capitalised; "clipping" only; "Ω" from the gateway; "-" for missing values; the device line as the FRA's. Open: the
+  "other sources" warning is still worded unlike the FRA's (wiring.cpp against generator.cpp), with the lower-case
+  source names of GEN-23.
 - **SWP-22.** Run stays enabled when the rates differ, and the gateway then refuses; the FRA page disables its Run then
   (`fra.js:255-258`). Fix: include the rate check.
   **Fixed** in d9df225.
@@ -945,6 +949,10 @@ gateway never does while a source plays: the reason this fault went unseen).
   **Fixed** in 3e4dfe2. "Output stream counters", with the counts above zero.
 - **GEN-23.** Names: "FRA excitation" here, "Stimulus outputs" on the FRA page; the gateway's "tone 1"/"source 5" beside the
   rows' "Tone generator"/"Source 5"; "Out 1" in the readout table, "Output 1" elsewhere.
+  **Partly fixed** in f0de6d0. "FRA stimulus" for the row; the FRA's notes name the rows ("the tone generator", "Tone
+  2", "Source 5"); "Output 1" in the readout table. Open: the gateway's warnings and the row's list of shared outputs
+  (state field fra_out.shared) still name "tone 1" and "source 5" (generator.cpp, sweeper.cpp), which changes the
+  reference data gen_messages.json.
 - **GEN-24 (Linux, to check).** The MathML bubbles need a math font on Linux.
 - **GEN-25.** `generator_render_check.py` defines `TOP` twice and repeats the sum-strip check.
   **Fixed** in 72eba46. The duplicate `TOP` and sum-strip check are gone; the check passes (render run of 11 Dec).
@@ -1022,6 +1030,8 @@ dialogs.
 - **FRA-17.** Names: "Input 1 / generator" and "Gain is relative to the generator." (Section 8.3 reserves "generator" for
   the tone generator); "measured input" against the label "Response input"; "Stimulus" here, "FRA excitation" on the
   generator page (documented); U+2212 in "Unstable at −180°" (interfaces Section 21.1 spells it so: the user's call).
+  **Fixed** in f0de6d0, eea1406. "Input 1 / stimulus", "Gain is relative to the stimulus.", "Unstable at -180°";
+  "response input" in the H1 legend; the Generator's row is "FRA stimulus".
 - **FRA-18.** The disconnection said three times on one page; the unit repeated after each estimator in the magnitude readout.
   **Fixed** in 2d8dad9. Only the header says the gateway is not reachable; the unit once after the values.
 - **FRA-19.** Validation messages stay after the field is fixed; after a disconnection during which the engine restarted,
@@ -1121,6 +1131,8 @@ wider bound for Noto Sans).
   **Fixed** in 4bb9a35.
 - **IMP-27.** Wording differs from the FRA page ("Drive peak (dBFS)" against "Stimulus peak (dBFS)", and others); "Measuring
   the Thru" capitalised.
+  **Fixed** in 4bb9a35. "Stimulus outputs" and "Stimulus peak (dBFS)" as on the FRA page; the progress line writes
+  "the thru".
 - **IMP-28.** Error texts show protocol names and Python error strings ("set_save: …", "settings: math domain error", "[Errno
   2] No such file or directory: '<full path>'", which cannot wrap); empty fields are sent as 0 and clamped silently.
   **Partly fixed** in b8f9eca. Plain error texts; empty fields are still sent as 0.
@@ -1256,6 +1268,9 @@ by itself when an effect appears (17.3 item 6); stale data announced in the plot
 - **MAIN-19.** Names: "Blackman-Harris (4 terms)", "Blackman-Harris" and "Blackman-Harris, 7 terms" for one window across
   panels and pages; the input mode named three ways; "-20.0 dBFS" without peak or rms; "segments" against "FFT frames"; no
   separator in "…dBFS Source 1: …".
+  **Fixed** in f0de6d0, eea1406. "Blackman-Harris, 4 terms" and "Blackman-Harris, 7 terms" everywhere; "FFT frames";
+  "dBFS peak"; the modes "Exclusive", "Shared" and "Shared, raw", the Generator's device line included; " · " between
+  joined summaries.
 - **MAIN-20, a bug and smaller faults.** The Input panel folds itself at every load: `procProblem` starts as `null`
   (`app.js:1158`), so the first state folds the panel that `header.js` has just restored as open, against 17.3 item 6 (fix:
   start it as `false`); the Input and Output panels with their device lists disappear when there is no stream, so an
@@ -1390,6 +1405,8 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   sent").
 - **SHR-18.** Remove and Close look three ways ("×", the word "Remove", the ChromeClose glyph); "Settings…" against the
   Setting glyph.
+  **Fixed** in f0de6d0. "×" titled "Remove …" removes an item (meter panels, trend traces, filter blocks, response
+  curves); the Close glyph closes only plot panels; "Settings…" as text.
 - **SHR-19.** "(see the counters)" on every page points to counters only the main page shows.
   **Fixed** in 8ee957d. "running, with breaks in the input"; the counts are in the status line's title.
 - **SHR-20.** The notes lag the code: interfaces 8.3 lists six pages; the plot's top margin is 22 px in 8.3 and 18 px in
@@ -1406,6 +1423,11 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
 The findings below change what the pages call things or how a control works, which the user decides (usability review,
 Section 6: one name for one thing; a button names what it acts on). Each row gives today's text and a proposal; nothing
 here is built until the user chooses.
+
+The user took the proposals, to be corrected later where they dislike one: SHR-16 in ece5c1d; LCK-26, IMP-25, IMP-26,
+IMP-34, FLT-13, FLT-17 and CAL-11 in 4bb9a35; GEN-23, FRA-17, MAIN-19, SWP-21 and SHR-18 in f0de6d0 and eea1406, with
+the contract in c2d2bc5; IMP-27 in 4bb9a35. FLT-13 names no instrument; FLT-17 took "Switch off"; CAL-12 is moot. The
+rows that read "Keep, or …" are kept as they are (LCK-32 and CAL-26, MTR-24 and MAIN-15, GEN-7, SWP-20).
 
 | Finding | Today | Proposal |
 |---|---|---|
