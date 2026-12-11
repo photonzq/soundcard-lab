@@ -662,9 +662,10 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    copies this header and loads `header.js` last. The page's own link is marked `aria-current="page"` and drawn as plain
    text.
 2. **Stop output** at the right end, posting to `/stop` (the out-of-band stop). The gateway's reply shows for 5 s at the
-   right end of row 2, under the button, in a slot of fixed width (16em of its 12 px type) cut with an ellipsis, with
-   the full text as its title; a page request the gateway could not read (usability review 2.8) shows there too, and a
-   Stop without a gateway says "The gateway is not reachable."
+   right end of row 2, under the button, in a slot 40em wide at its 12 px type, which gives way down to 16em in a narrow
+   window but never follows its text, one line tall also when empty, cut with an ellipsis, with the full text as its
+   title; a page request the gateway could not read (usability review 2.8) shows there too, and a Stop without a gateway
+   says "The gateway is not reachable."
 3. **Indicators** before it. Right beside it, always shown, an icon of whether anything sends output, which the user
    asked for: the speaker glyph of the Windows icon font (U+E767) in the success colour while a tone, a source or a
    frequency-response sweep plays (the state's `tone.on` and `tones[k].on`, the sources' `on` or `playing`, and
@@ -2867,7 +2868,28 @@ multiplied by $K_\mathrm{in} H_\mathrm{eq}(h f_r)$, the factor that the lock-in 
 them with $a = \sqrt{2}\, V/K_\mathrm{out}$; and the frequency-response page's gain in V/V (plan, Eq. 82) and the level
 sweep's axes in dBu. Exports carry both units and the calibration's name.
 
-As built: `frontend/web/units.js` holds each page's choice (full scale; volts with levels in dBV or dBu; sound pressure in dB SPL and Pa) in the browser's storage under `scm-ui:<page>:units`, offers only what the calibration in force allows, converts with `factor` (FS to V or Pa) and `offset` (dBFS to dBV, dBu or dB SPL), and shows the volume warning of the kinds the page attached (`CalUnits.attach(select, {kinds, warn})`) in the page's own reserved line `warn`, one line cut with ellipsis and its full text as the title, which keeps its room while empty so that the warning moves nothing (the main page, Sweeps and FRA: a line across the form's grid under the Units list, class `units-line`; Lock-in: the line under the readout table; Meters: a cell of the status strip under the toolbar; a page that passes no line, as the Generator still does, gets a span after the list): a page that converts only inputs (main page, Meters, Lock-in) warns only of the input's volume, the Generator only of the output's, the FRA and Sweeps pages of either, with the text of both when both differ; from a gateway without the split fields, the combined warning; a channel without what the choice needs stays in full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the gateway has not set (one on since before the gateway started, whose input it does not know), and the snapshot carries the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`, `ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`, `r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps behind information icons (Section 9.3). Two more readers of the raw input are corrected: a gated response of the swept measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results are (`equaliser_corrected` marks it), and the level sweep reads each block through the input's equaliser, from a pre-roll of up to 0.2 s taken out of the settling time, so that its level and harmonics are those of the compensated input; clipping is still judged on the raw samples. The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of voltages.
+As built: `frontend/web/units.js` holds each page's choice (full scale; volts with levels in dBV or dBu; sound pressure
+in dB SPL and Pa) in the browser's storage under `scm-ui:<page>:units`, offers only what the calibration in force
+allows, converts with `factor` (FS to V or Pa) and `offset` (dBFS to dBV, dBu or dB SPL), and shows the volume warning
+of the kinds the page attached (`CalUnits.attach(select, {kinds, warn})`) in the page's own reserved line `warn`, one
+line cut with ellipsis and its full text as the title, which keeps its room while empty so that the warning moves
+nothing (the main page, Sweeps and FRA: a line across the form's grid under the Units list, class `units-line`; Lock-in:
+the line under the readout table; Meters: a cell of the status strip under the toolbar; the Generator: a line under its
+Units line; a page that passes no line gets a span after the list): a page that converts only inputs (main page, Meters,
+Lock-in) warns only of the input's volume, the Generator only of the output's, the FRA and Sweeps pages of either, with
+the text of both when both differ; from a gateway without the split fields, the combined warning; a channel without what
+the choice needs stays in full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the
+gateway has not set (one on since before the gateway started, whose input it does not know), and the snapshot carries
+the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported
+trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`,
+`ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`,
+`r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps
+behind information icons (Section 9.3). Two more readers of the raw input are corrected: a gated response of the swept
+measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results
+are (`equaliser_corrected` marks it), and the level sweep reads each block through the input's equaliser, from a
+pre-roll of up to 0.2 s taken out of the settling time, so that its level and harmonics are those of the compensated
+input; clipping is still judged on the raw samples. The FRA page finds the loop margins on the gain in V/V once both
+factors are known, a loop gain being a ratio of voltages.
 
 Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 

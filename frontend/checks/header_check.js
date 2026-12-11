@@ -304,8 +304,8 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     check("style.css: the status takes the room left, one line with an ellipsis (1 = yes)",
           ["flex: 1 1 0", "min-width: 0", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis"]
               .every(d => rule(".header-line > #status").includes(d)) ? 1 : 0, 1, 0);
-    check("style.css: the Stop reply in a slot of fixed width with an ellipsis (1 = yes)",
-          ["flex: none", "width: 16em", "text-overflow: ellipsis"]
+    check("style.css: the Stop reply in a slot of 40em giving way to 16em, one line tall, with an ellipsis (1 = yes)",
+          ["flex: 0 1 40em", "min-width: 16em", "height: 16px", "text-overflow: ellipsis"]
               .every(d => rule(".header-line > .stop-message").includes(d)) ? 1 : 0, 1, 0);
     check("style.css: no .fra-header rule left (count)", (css.match(/\.fra-header\b/g) || []).length, 0, 0);
     // One wording for a lost connection (ui_audit.md, SHR-17): the pages' scripts and markup say "not reachable"

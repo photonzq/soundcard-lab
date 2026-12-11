@@ -505,7 +505,15 @@ function buildDiagram(C, list, refit = true) {
     // Fix the diagram panel's width to the diagram's geometry so long status lines in #diag-state never widen it
     // and squeeze the preview plots beside it (ui_audit.md, GEN-1).
     const dp = $("diagram-panel");
-    if (dp) dp.style.width = geo.W + "px";
+    if (dp) {
+        dp.style.width = geo.W + "px";
+        // the panel's vertical scrollbar (its gutter always kept, style.css) takes its room from that width: it is
+        // added, so that the diagram never gets a horizontal scrollbar
+        const cs = typeof getComputedStyle === "function" ? getComputedStyle(dp) : null;
+        const bar = dp.offsetWidth - dp.clientWidth -
+            (cs ? (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0) : 0);
+        if (bar > 0) dp.style.width = geo.W + bar + "px";
+    }
     svg = svgEl("svg", {width: geo.W, height: geo.H, "aria-hidden": "true"}, d);
     rows = [];
     for (const i of list) {
@@ -1743,7 +1751,7 @@ if (typeof sessionStorage !== "undefined") {
 }
 
 // Units: offered from the outputs' factors only, as an output has no sound pressure (units.js, Section 22.6).
-CalUnits.attach($("units"), {kinds: ["output"]});
+CalUnits.attach($("units"), {kinds: ["output"], warn: $("units-warn")});
 CalUnits.onChange(unitsChanged);
 
 kindFields();
