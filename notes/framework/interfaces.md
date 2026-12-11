@@ -962,7 +962,7 @@ colour has a source:
 | Generator page: blocks of the diagram | background `#FFFFFF`, outline `#29000000` | As the plot background and the plot frame above [U1] |
 | Generator page: wires and buses that carry nothing | `#29000000`, 1 px | WinUI light theme, `ControlStrokeColorSecondary` [U1], as the plot frame |
 | Generator page: wires and buses of what plays | the user's accent, dark shade 1 (`--accent-dark1`), 2 px | The accent fill colour above [U1], [U2] |
-| Window controls of the plot panels | The browser's own buttons showing the caption glyphs ChromeMinimize U+E921, ChromeMaximize U+E922, ChromeRestore U+E923 and ChromeClose U+E8BB of the Windows icon font, `"Segoe Fluent Icons", "Segoe MDL2 Assets"`, at 10 px; no colour of their own | Microsoft, Segoe Fluent Icons font [U9] |
+| Window controls of the plot panels | The browser's own buttons showing the caption glyphs ChromeMinimize U+E921, ChromeMaximize U+E922, ChromeRestore U+E923 and ChromeClose U+E8BB of the Windows icon font, `"Segoe Fluent Icons", "Segoe MDL2 Assets", "SCM Icons"` (`--icons`), at 10 px; no colour of their own | Microsoft, Segoe Fluent Icons font [U9]; Fluent UI System Icons [U12] |
 | Spectrogram colour maps | `viridis` (default), `magma`, `inferno`, `cividis`: 256 RGB entries each | Copied unchanged from matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` [U8], into `frontend/web/colormaps.js` by `frontend/tools/make_colormaps.py`; each value v (0 to 1) is shown as round(255 v). viridis, magma and inferno by N. J. Smith and S. van der Walt (viridis also E. Firing), released under CC0 [U6]; cividis by J. R. Nuñez, C. R. Anderton and R. S. Renslow, derived from viridis, released under CC0 [U7] |
 
 On this computer the accent read at start-up is `#0078D4`, with dark shades `#0067C0` and `#003E92`. Colours with
@@ -974,9 +974,27 @@ the top of `frontend/web/style.css`, and the accent variables `--accent`, `--acc
 Type sizes follow the Windows type ramp [U5]: text 14/20 epx (size/line height), small 12/16 for captions and axis
 labels, text semibold 14/20 for panel titles, display semibold 20/28 for the page title.
 
-The page uses the Windows system font: Segoe UI Variable is the system font of Windows [U5], so the font list is
-`"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`. Controls are the browser's own (buttons, fields, lists,
-check boxes), with the accent colour given to them through the CSS `accent-color` property and no other decoration.
+The page uses the Windows system font: Segoe UI Variable is the system font of Windows [U5], so the font list is `"Segoe
+UI Variable Text", "Segoe UI", "SCM Text", system-ui, sans-serif`, the variable `--sans` of `style.css`, which the
+Impedance page's schematic also takes. "SCM Text" is Selawik, Microsoft's open replacement for Segoe UI [U11], for
+systems without the Segoe fonts: the release's WOFF2 files of the regular, semibold and bold weights, unchanged, in
+`frontend/web/fonts/` with the licence beside them. Its `unicode-range` is Selawik's character map, all of which Segoe
+UI and Segoe UI Variable hold, so Windows never fetches it, and `font-display: block` keeps the text from being drawn
+first in another font. Over the text the ten pages show at first (10 611 characters, 528 labels), against Segoe UI
+Variable at optical size 14 with tabular figures and its kerning (Selawik has none), Selawik's regular is 0.32 % wider,
+its bold 0.25 % and its semibold 1.71 %, which is therefore drawn at 98.31 % (`size-adjust`); one label in twenty is
+still wider by 1.3 % (regular) or 1.1 % (semibold) or more, at most 4.8 %. Selawik's digits are tabular without a `tnum`
+feature. The metric overrides give it Segoe UI's ascent and descent, 2210 and 514 units of 2048 (Selawik's own are 2027
+and 431), and no line gap. Characters outside Selawik's map, among them the Greek letters and U+2212, come from the
+system's font. The figures come from `scripts_archive/ui_fixes/font_widths.py`. The icon glyphs take `"Segoe Fluent
+Icons", "Segoe MDL2 Assets", "SCM Icons"` (`--icons`): "SCM Icons" (`fonts/scm-icons.woff2`) holds the nine code points
+the pages use, each with the outline of a Fluent UI System Icons icon [U12] in the 16 px regular style: Info U+E946
+(`info`), Mute U+E74F (`speaker_mute`), Volume U+E767 (`speaker_2`), Microphone U+E720 (`mic`), ChromeMinimize U+E921
+(`line_horizontal_1`), ChromeMaximize U+E922 (`square`), ChromeRestore U+E923 (`square_multiple`), ChromeClose U+E8BB
+(`dismiss`) and Setting U+E713 (`settings`), with the Segoe icon fonts' metrics (2048 units per em, every advance 2048,
+ascent 2048, descent 0), built by `frontend/tools/make_icon_font.py`; its `unicode-range` is those nine. The gateway
+serves `fonts/` with `Cache-Control: max-age=86400`. Controls are the browser's own (buttons, fields, lists, check
+boxes), with the accent colour given to them through the CSS `accent-color` property and no other decoration.
 
 Every displayed value and all text inside the plots use a fixed-width font, on every page, so that digits keep their
 places as the values change: `"Cascadia Mono", Consolas, monospace` (Cascadia Mono is the monospaced font that
@@ -1117,9 +1135,9 @@ The user asked for the pages' descriptive text to sit behind an information icon
 panels show settings, values and messages and a description is read only when wanted.
 
 1. **The icon.** A button showing the Info glyph (U+E946) of the Windows icon font, Segoe Fluent Icons or Segoe MDL2
-   Assets, as the plot panels' window buttons do, but without the button's frame: about 14 px square, in the
-   secondary text colour and the accent colour under the pointer, with the keyboard focus ring kept. It sits after the
-   panel title, the folded box's summary or the line it explains.
+   Assets (or SCM Icons where neither is installed), as the plot panels' window buttons do, but without the button's
+   frame: about 14 px square, in the secondary text colour and the accent colour under the pointer, with the keyboard
+   focus ring kept. It sits after the panel title, the folded box's summary or the line it explains.
 2. **The bubble.** The browser's own popover element (`popover="manual"`), with its default frame and colours, in the
    small text of the type ramp, at most 340 px wide, placed below the icon, or above it where the window ends, and kept
    inside the window. It shows while the pointer rests on the icon or on the bubble, and while the icon has the
@@ -4039,6 +4057,17 @@ directly, and verify the microphone route and combined gain readback after switc
   commit `43873f24f230a3825ce324b708fd7f32acdfd5ea` (MIT licence): in the `Light` dictionary, `HyperlinkButtonForeground`
   is `AccentTextFillColorPrimaryBrush` (line 20).
   https://github.com/microsoft/microsoft-ui-xaml/blob/43873f24f230a3825ce324b708fd7f32acdfd5ea/controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml
+- [U11] Microsoft, Selawik 1.01: the release's `selawk.woff2`, `selawksb.woff2` and `selawkb.woff2`
+  (`Selawik_Release.zip`, tag 1.01, published 2015-12-08), shipped unchanged, and `LICENSE.txt` at commit
+  `89362e84731d1f5777fa078fd4d5ebbd339e4378`: SIL Open Font License 1.1, copyright 2015 Microsoft Corporation, with
+  Reserved Font Name Selawik.
+  https://github.com/microsoft/Selawik/releases/tag/1.01
+  https://github.com/microsoft/Selawik/blob/89362e84731d1f5777fa078fd4d5ebbd339e4378/LICENSE.txt
+- [U12] Microsoft, Fluent UI System Icons: `assets/Info/SVG/ic_fluent_info_16_regular.svg` and the files of the same
+  style of `Speaker Mute`, `Speaker 2`, `Mic`, `Line Horizontal 1`, `Square`, `Square Multiple`, `Dismiss` and
+  `Settings`, and `LICENSE` (MIT, copyright 2020 Microsoft Corporation), at commit
+  `e4d15eae757a9b04c9b22186c0b1806f7a7134cc` (the repository has no releases).
+  https://github.com/microsoft/fluentui-system-icons/tree/e4d15eae757a9b04c9b22186c0b1806f7a7134cc/assets
 - [X1] E. Rubiola, F. Vernotte, "The cross-spectrum experimental method", arXiv:1003.0113v1 (2010): Section 3
   (Eqs. (10) and (11)), Section 3.1 (5 dB per tenfold averaging), Section 3.2 (the hardware limit set by correlated
   noise), Section 6.2.1 (the magnitude estimator for uncorrelated noise), Section 6.6 (the real part with negative
