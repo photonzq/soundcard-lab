@@ -514,6 +514,9 @@ details > .form {
 .fra-phase-mode input { vertical-align: middle; margin: 0 4px 0 0; }
 .fra-phase-controls { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; flex: none; }
 .fra-phase-controls .fra-phase-mode { margin-left: 0; }
+/* The impulse gate's labels on one line (ui_audit.md, FRA-15): its fields hold a few digits, so they take 100 px rather
+   than the side column's 150 px, which leaves room for "Phase relative to peak" and "Taper per edge (ms)". */
+#fra-gate-form .form { grid-template-columns: 1fr 100px; }
 @media (max-width: 720px) {
     .fra-main { display: block; }
     .fra-main aside { width: auto; margin-bottom: 12px; }
@@ -898,12 +901,16 @@ dialog.gf-dialog .form {
     -webkit-line-clamp: 2;
     overflow: hidden;
 }
-#li-p-msg, #li-f-msg, #li-c-msg, #li-d-msg, #li-filter-info {
+#li-p-msg, #li-f-msg, #li-c-msg, #li-d-msg, #li-filter-info, #li-stats-msg {
     min-height: 16px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* The selected demodulator's filter as set (LCK-4): a row of the form right after its time constant, across both
+   columns. The statistics' refusal (LCK-8): a reserved line under the statistics table, not in the chart's heading. */
+#li-filter-info { grid-column: 1 / -1; margin: 0; }
+#li-stats-msg { flex: none; }
 /* "not applied: press Set" (ui_audit.md, LCK-5): in the PLL's, the fast demodulator's and the controller's button rows
    it takes the rest of the row, never a line of its own, cut with an ellipsis; the demodulator's row is full, so its
    note has a reserved line under the buttons (#li-pending, .msg-line). The full text is the title. */

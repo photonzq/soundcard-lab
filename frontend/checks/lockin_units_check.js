@@ -17,7 +17,11 @@
 // and the lines and tables that hold still (ui_audit.md): the note's place (LCK-5), the rows kept with "-" while no data
 // come (LCK-7), the points' count in the Save CSV link's title (LCK-9), the states of the controller, the fast
 // demodulators and the PLLs apart from their numbers (LCK-11 to LCK-13), the statistics' heading (LCK-15), the output
-// rate (LCK-23) and the history line written only when it changes (LCK-34).
+// rate (LCK-23) and the history line written only when it changes (LCK-34); and the PLL's and the fast demodulator's
+// replies under the number selected (LCK-3), the filter as set in the form (LCK-4), the statistics' refusals by their
+// mark on a line of their own (LCK-8), the Feedback box's and the demodulators' disagreement with the engine on lines of
+// their own (LCK-10, LCK-14), the loop in one wording (LCK-16), the offset's failures (LCK-17), canvas text from measured
+// widths (LCK-21), a change not sent said on the panel's line (LCK-28) and one text for the empty plots (LCK-32).
 //
 //     node frontend/checks/lockin_units_check.js
 "use strict";
@@ -821,6 +825,262 @@ page("cfg.history_kept = 1300; cfg.history_capped = true; showHistory()");
 checkText("LCK-34: the history fills: the line written again, without the note", text("li-hist-info"),
           "room for 60000 frames, 1300 kept so far");
 checkText("LCK-34: the frame limit's note on its own line", text("li-hist-cap"), "Shortened by the gateway's frame limit.");
+
+// ---- the findings fixed with this section (ui_audit.md, LCK-3, 4, 8, 10, 14, 16, 17, 21, 28, 32) -------------------
+console.log("the page run whole: replies under the number selected (LCK-3), the filter's row (LCK-4), statistics (LCK-8)," +
+            " sync lines (LCK-10, LCK-14), the loop (LCK-16), the offset (LCK-17), canvas text (LCK-21, LCK-32), not sent" +
+            " (LCK-28)");
+{
+    page("for (const k of Object.keys(notes)) delete notes[k]; staleSince = null; engineSeen = true");
+    const deliverL = m => page("ws").onmessage({data: JSON.stringify(m)});
+    const demodRow = on => ({on, input: "single", a: 0, b: 1, ref: "oscillator", ref_index: 0, freq_hz: 1000, harmonic: 1,
+                             phase_deg: 0, poles: 4, tau: 0.1, periods: 1, ratio_to: -1, enbw: on ? 0.625 : 0,
+                             settle_s: on ? 1 : 0});
+    const demodsOn = js => Array.from({length: 8}, (_, j) => demodRow(js.includes(j)));
+    const fastRow = on => ({on, input: 0, ref: "oscillator", tone: 0, freq_hz: 1000, harmonic: 1, phase_deg: 0, poles: 1,
+                            tau: 0.005});
+    const lcfg2 = (over = {}) => Object.assign({rate: 100, means: 2, stats_window: 30, messages: {}, demods: demodsOn([0]),
+        plls: [0, 1].map(() => ({on: false, channel: 0, f_start: 1000, bandwidth: 10, lock_limit: 0.05, min_amplitude: 1e-4})),
+        fast: [fastRow(false), fastRow(false)],
+        ctl: {on: false, demod: 0, quantity: "r", actuator: "amplitude", tone: 0, setpoint: 0.01, kp: 0, ki: 1, out_min: 0,
+              out_max: 0.5, slew: 0}}, over);
+    const deltaRec = (over = {}) => Object.assign({frames: 1234.5, source: "measured", stale: false, measuring: false,
+        rate: 48000, ratio: 5, quality: 0.9, message: "", level_db: -20, seconds: 1, input: 0, loop_ms: 12.34,
+        crossover_hz: 14.2, queue_ms: 8.1, outside_ms: 0.24}, over);
+    const stateM = (lockin, replies = {}, delta = deltaRec()) => deliverL({type: "state", status: "running", level: "ok",
+        engine: {pid: 1}, lockin, delta, output: {channels: 2}, replies});
+    const kids = id => pageEls[id].childNodes.map(n => n.textContent || n.data || "").join("");
+
+    // LCK-3: the PLL's and the fast demodulator's replies under the number selected, as the demodulator's
+    chooseIn("li-pll", "0");
+    chooseIn("li-f-n", "0");
+    const PLL2 = "PLL 2: refused: no lock-in, or no such PLL", FAST2 = "fast demodulator 2: refused: tau out of range";
+    stateM(lcfg2({messages: {pll: PLL2, fast: FAST2}}), {"lockin.messages.pll": 2, "lockin.messages.fast": 2});
+    checkText("LCK-3: PLL 2's refusal while PLL 1 is selected: not under PLL 1", text("li-p-msg"), "");
+    checkText("LCK-3: fast demodulator 2's refusal while 1 is selected: not under 1", text("li-f-msg"), "");
+    chooseIn("li-pll", "1");
+    checkText("LCK-3: PLL 2 chosen: its refusal shown", text("li-p-msg"), PLL2);
+    chooseIn("li-f-n", "1");
+    checkText("LCK-3: fast demodulator 2 chosen: its refusal shown", text("li-f-msg"), FAST2);
+    chooseIn("li-pll", "0");
+    chooseIn("li-f-n", "0");
+    checkText("LCK-3: back to PLL 1: not shown", text("li-p-msg"), "");
+
+    // LCK-4: the filter as set, a row of the form after the time constant, "-" while the demodulator is off
+    const fi = pageHtml.indexOf('id="li-filter-info"'), formOpen = pageHtml.lastIndexOf('<div class="form">', fi);
+    check("LCK-4: the filter as set is a row of the form, after Time constant (s) and before Periods averaged (1 = yes)",
+          pageHtml.indexOf('id="li-tau"') < fi && fi < pageHtml.indexOf('for="li-periods"') &&
+          formOpen > pageHtml.lastIndexOf("</div>", fi) ? 1 : 0, 1, 0);
+    check("LCK-4: the row spans both columns of the form (1 = yes)",
+          /#li-filter-info \{ grid-column: 1 \/ -1;/.test(styleCss) ? 1 : 0, 1, 0);
+    chooseIn("li-demod", "0");
+    stateM(lcfg2());
+    checkText("LCK-4: demodulator 1, on: its filter as set", text("li-filter-info"),
+              "As set: ENBW 0.6250 Hz, settles to 99 % in 1.00 s");
+    chooseIn("li-demod", "1");
+    checkText("LCK-4: demodulator 2, off: '-'", text("li-filter-info"), "As set: -");
+    chooseIn("li-demod", "0");
+
+    // LCK-8: "statistics: no lock-in" is a window the gateway keeps, not a refusal; a refusal is marked "refused: "
+    stateM(lcfg2({messages: {stats: "statistics: no lock-in"}}), {"lockin.messages.stats": 2});
+    checkText("LCK-8: 'statistics: no lock-in', a request the gateway took: not shown", text("li-stats-msg"), "");
+    const SREF = "statistics: refused: statistics window out of range";
+    stateM(lcfg2({messages: {stats: SREF}}), {"lockin.messages.stats": 2});
+    checkText("LCK-8: a refused statistics request: shown", text("li-stats-msg"), SREF);
+    check("  in the error colour (1 = yes)", /status-error/.test(pageEls["li-stats-msg"].className) ? 1 : 0, 1, 0);
+    stateM(lcfg2({messages: {demod: "demodulator 1: ENBW 0.6250 Hz, settles in 1.00 s, output rate 100.0 Sa/s; " +
+                                    "not locked yet"}}), {"lockin.messages.demod": 2});
+    checkText("LCK-8: a reply with 'not ' but no 'refused: ' is no refusal: not shown", text("li-msg"), "");
+    const chartHead = pageHtml.slice(pageHtml.indexOf("<h2>Strip chart</h2>"), pageHtml.indexOf('<canvas id="li-strip">'));
+    check("LCK-8: the statistics' line is not in the strip chart's heading but under the statistics table (1 = yes)",
+          !/li-stats-msg/.test(chartHead) && pageHtml.indexOf('id="li-stats-msg"') > pageHtml.indexOf('id="li-stats"') ?
+          1 : 0, 1, 0);
+    check("LCK-8: its line's room reserved (min-height in style.css; 1 = yes)",
+          /#li-stats-msg \{\s*min-height: 16px;/.test(styleCss) ? 1 : 0, 1, 0);
+    stateM(lcfg2());
+
+    // LCK-14: the sync line: said once, on a reserved line, singular and plural right
+    stateM(lcfg2({demods: demodsOn([0, 2])}));
+    snapshotIn(liveSnap());
+    checkText("LCK-14: one demodulator on in the gateway, not running in the engine: singular", text("li-sync"),
+              "Demodulator 3 is on in the gateway's settings but not running in the engine (it may have been restarted): " +
+              "Set it again.");
+    check("LCK-14: its full text as its title, on a reserved line never hidden by the attribute (1 = yes)",
+          pageEls["li-sync"].title === text("li-sync") && !pageEls["li-sync"].hidden &&
+          /<p id="li-sync" class="[^"]*\bmsg-line\b[^"]*">/.test(pageHtml) && !/id="li-sync"[^>]*\bhidden\b/.test(pageHtml) ?
+          1 : 0, 1, 0);
+    stateM(lcfg2({demods: demodsOn([0, 2, 4])}));
+    snapshotIn(liveSnap());
+    checkText("LCK-14: two: plural", text("li-sync"),
+              "Demodulators 3 and 5 are on in the gateway's settings but not running in the engine (it may have been " +
+              "restarted): Set them again.");
+    stateM(lcfg2());
+    const s2 = liveSnap();
+    s2.demods[1] = Object.assign({}, s2.demods[0]);  // demodulator 2 runs in the engine; the gateway has it off
+    snapshotIn(s2);
+    checkText("LCK-14: a demodulator set before this gateway started: not on the sync line", text("li-sync"), "");
+    checkText("LCK-14: said in its row's Input, reference cell", (cellsOf("li-read")[1] || [])[9],
+              "set before this gateway started: input and reference not known here");
+    chooseIn("li-demod", "1");
+    check(`LCK-14: its form's note says what the form holds, not again that it was set before ("${text("li-msg")}"; 1 = yes)`,
+          text("li-msg") === "The form shows the engine's reference frequency (1000.0000 Hz, as harmonic 1), filter and " +
+          "time constant; check the input, reference kind, harmonic and phase before Set." ? 1 : 0, 1, 0);
+    chooseIn("li-demod", "0");
+    snapshotIn(liveSnap());
+
+    // LCK-10: the Feedback box's disagreement with the engine on a line of its own, not in the summary
+    const fbOn = lcfg2({fast: [fastRow(true), fastRow(false)], ctl: Object.assign({}, lcfg2().ctl, {on: true})});
+    stateM(fbOn);
+    snapshotIn(liveSnap({fast: [{enabled: false}, {enabled: false}], ctl: Object.assign({}, liveSnap().ctl, {on: false})}));
+    checkText("LCK-10: the disagreement on a line of its own", text("li-fb-sync"),
+              "Fast demodulator 1 and the controller are set on in the gateway but not running in the engine " +
+              "(restarted?): Set them again.");
+    check("LCK-10: the folded summary does not carry it (1 = yes)", !/not running/.test(kids("li-fb-sum")) ? 1 : 0, 1, 0);
+    snapshotIn(liveSnap({ctl: Object.assign({}, liveSnap().ctl, {on: false})}));
+    checkText("LCK-10: the controller alone: singular", text("li-fb-sync"),
+              "The controller is set on in the gateway but not running in the engine (restarted?): Set it again.");
+    check("LCK-10: on a reserved line after the Feedback box, never hidden by the attribute (1 = yes)",
+          /<\/details>\s*<p id="li-fb-sync" class="[^"]*\bmsg-line-2\b[^"]*">/.test(pageHtml) &&
+          !pageEls["li-fb-sync"].hidden ? 1 : 0, 1, 0);
+    noData();
+    checkText("LCK-10: no data: the line empty", text("li-fb-sync"), "");
+    page("engineSeen = true; staleSince = null");
+    stateM(lcfg2());
+    snapshotIn(liveSnap());
+    checkText("LCK-10: all agree: the line empty", text("li-fb-sync"), "");
+
+    // LCK-16: one wording for the loop, on the offset's line and in the Feedback box
+    stateM(lcfg2(), {}, deltaRec());
+    checkText("LCK-16: the offset's loop line", text("li-d-loop"), "Loop about 12.3 ms, crossover about 14 Hz.");
+    checkText("LCK-16: the Feedback box's loop line, the same wording", text("li-fb-loop"), text("li-d-loop"));
+    check("LCK-16: the offset's bubble gives the loop's parts and what the crossover is (1 = yes)",
+          /^The loop is the output queue \(8\.1 ms\).*The crossover is the highest frequency/.test(text("li-d-loop-about")) ?
+          1 : 0, 1, 0);
+
+    // LCK-17: the offset's failures in the error colour; "measured …" not kept as current once the streams reopen
+    for (const fail of ["measurement failed: the input stream In could not be opened",
+                        "not accepted: the peak is 1.20 times the next, below 2, at 1234.500 frames"]) {
+        stateM(lcfg2(), {"delta.message": 2}, deltaRec({message: fail}));
+        check(`LCK-17: the offset's failure "${fail.slice(0, 22)}…" shown, in the error colour (1 = yes)`,
+              text("li-d-msg") === fail && /status-error/.test(pageEls["li-d-msg"].className) ? 1 : 0, 1, 0);
+    }
+    stateM(lcfg2(), {"delta.message": 2}, deltaRec({stale: true,
+        message: "measured 1234.500 frames (25.719 ms); 0.5 ms beyond the time stamps"}));
+    checkText("LCK-17: the streams reopened: 'measured …' not shown as current", text("li-d-msg"), "");
+    check("LCK-17: the offset's state says it is stale, in the error colour (1 = yes)",
+          pageEls["li-d-stat"].childNodes.some(n => /^stale: the streams were reopened$/.test(n.textContent || "") &&
+                                               n.className === "status-error") ? 1 : 0, 1, 0);
+
+    // LCK-21 and LCK-32: canvas text from measured widths, on canvases that record what they draw
+    const recCtx = () => {
+        const texts = [];
+        return new Proxy({texts}, {
+            get(t, k) {
+                if (k in t) return t[k];
+                if (k === "measureText") return s => ({width: 7 * String(s).length});
+                if (k === "fillText") return (s, x, y) => { texts.push({s: String(s), x, y, align: t.textAlign}); };
+                return () => {};
+            },
+            set(t, k, v) { t[k] = v; return true; },
+        });
+    };
+    const drawOn = (plot, size, draw) => {
+        const ctx = recCtx();
+        pageSandbox.__ctx = ctx;
+        page(`${plot}.ctx = __ctx; ${size ? `${plot}.w = ${size}; ${plot}.h = ${size};` : ""} ${draw}()`);
+        return ctx.texts;
+    };
+    // demodulator 1: X between 4.0e-5 and 4.1e-5 FS rms, Y 0, over 50 frames
+    pageEls["li-quantity"].value = "r";
+    page(`holding = false; stripAuto = polarAuto = phasorAuto = null; (() => {
+        const ch = 16, n = 50, buf = new ArrayBuffer(32 + 4 * ch * n), dv = new DataView(buf);
+        dv.setUint32(0, 4, true); dv.setUint32(4, ch, true); dv.setUint32(8, n, true);
+        dv.setFloat64(16, 100, true); dv.setFloat64(24, 0.01, true);
+        const d = new Float32Array(buf, 32, ch * n);
+        for (let k = 0; k < n; k++) d[k] = 4e-5 + 1e-6 * (k % 2);
+        histClear(); addFrames(buf); })()`);
+    const yLabels = (texts, x) => texts.filter(t => t.align === "right" && Math.abs(t.x - x) < 1e-9).map(t => t.s);
+    let texts = drawOn("strip", 0, "drawStrip");
+    let ml = page("strip.m.l"), labs = yLabels(texts, ml - 6), widest = Math.max(0, ...labs.map(s => s.length));
+    check(`LCK-21: the strip chart's left margin from its widest y label ("${labs.join(", ")}"), 7 px a character + 10 (px)`,
+          ml, Math.max(60, 7 * widest + 10), 0);
+    check("LCK-21: that label's left edge inside the canvas (px from the edge, at least 4)",
+          Math.min(4, ml - 6 - 7 * widest), 4, 0);
+    check("LCK-21: labels that long need more than the old 60 px (1 = yes)", 7 * widest + 10 > 60 ? 1 : 0, 1, 0);
+    texts = drawOn("polar", 220, "drawPolar");
+    ml = page("polar.m.l");
+    const sqx = page("polar.m.l + (polar.pw - Math.min(polar.pw, polar.ph)) / 2");
+    labs = yLabels(texts, sqx - 6);
+    widest = Math.max(0, ...labs.map(s => s.length));
+    check(`LCK-21: the X-Y plot's labels ("${labs.join(", ")}") inside the 220 px canvas (px from the edge, at least 4)`,
+          Math.min(4, sqx - 6 - 7 * widest), 4, 0);
+    // the stale line: a shorter text on the 220 px canvases, the whole one on the strip chart
+    page("staleSince = Date.now(); staleWhy = 'the gateway is not reachable'");
+    texts = drawOn("polar", 220, "drawPolar");
+    check(`LCK-21: no data, X-Y plot of 220 px: the shorter stale text ("${texts.filter(t => /^no data/.test(t.s))
+          .map(t => t.s).join("|")}"; 1 = yes)`,
+          texts.some(t => /^no data since \d\d:\d\d:\d\d$/.test(t.s)) && !texts.some(t => /reachable/.test(t.s)) ? 1 : 0, 1, 0);
+    const box = texts.find(t => /^no data since/.test(t.s)), half = box ? (7 * box.s.length + 12) / 2 : 999;
+    check("LCK-21: its box inside the 220 px canvas, moved towards the middle as needed (px outside)",
+          box ? Math.max(0, half - box.x, box.x + half - 220) : 99, 0, 0);
+    texts = drawOn("phasor", 220, "drawPhasor");
+    check("LCK-21: no data, phasors of 220 px: the shorter stale text (1 = yes)",
+          texts.some(t => /^no data since \d\d:\d\d:\d\d$/.test(t.s)) && !texts.some(t => /reachable/.test(t.s)) ? 1 : 0, 1, 0);
+    texts = drawOn("strip", 0, "drawStrip");
+    check("LCK-21: no data, the strip chart of 600 px: the whole stale text (1 = yes)",
+          texts.some(t => t.s === page("staleText()")) ? 1 : 0, 1, 0);
+    page("staleSince = null; staleWhy = ''");
+    // the phasors on 220 px with two units on the axis: the angles inside the canvas, the unit cut short of "90°"
+    page(`CalUnits.update({calibration: ${JSON.stringify(BENCH)}})`);
+    chooseIn("li-units", "dbv");
+    page(`cfg = Object.assign(${JSON.stringify(lcfg2())}, ${JSON.stringify(pageCfg([0, 1]))});
+          snap = Object.assign(${JSON.stringify(liveSnap())}, {demods: ${JSON.stringify(pageSnap([0, 1]).demods.map(d =>
+          Object.assign(d, {r: 0.01, phase: 0.3})))}})`);
+    texts = drawOn("phasor", 220, "drawPhasor");
+    const at = s => texts.find(t => t.s === s);
+    const a180 = at("180°");
+    check("LCK-21: the phasors' \"180°\" inside the 220 px canvas (px from the edge, at least 0)",
+          a180 ? Math.min(0, a180.x - 7 * 4) : -99, 0, 0);
+    const rText = texts.find(t => /^R \(/.test(t.s)), a90 = at("90°");
+    check(`LCK-21: the phasors' unit ("${rText && rText.s}") cut short of "90°" (px of overlap)`,
+          rText && a90 ? Math.max(0, (a90.x + 7 * 3 / 2) - (rText.x - 7 * rText.s.length)) : 99, 0, 0);
+    check("LCK-21: cut with an ellipsis, as two units do not fit (1 = yes)", rText && /…$/.test(rText.s) ? 1 : 0, 1, 0);
+    chooseIn("li-units", "fs");
+    // LCK-32: one text on the three plots while nothing is on
+    page(`snap = Object.assign(${JSON.stringify(liveSnap())}, {demods: ${JSON.stringify(liveSnap().demods.map(d =>
+          Object.assign(d, {enabled: false})))}}); histClear()`);
+    const empty = ["strip:drawStrip", "polar:drawPolar", "phasor:drawPhasor"].map(pd => {
+        const [plot, draw] = pd.split(":");
+        return drawOn(plot, 0, draw).filter(t => /output|demodulator on/.test(t.s)).map(t => t.s).join("|");
+    });
+    checkText("LCK-32: the three plots' text while they have nothing, one wording", empty.join(" / "),
+              "no lock-in output yet / no lock-in output yet / no lock-in output yet");
+    snapshotIn(liveSnap());
+
+    // LCK-28: a change not sent is said on the panel's own reply line, until that panel sends again
+    page("ws").readyState = 3;
+    sentNow();
+    pageEls["li-poff"].click();
+    const NOT_SENT = "the gateway is not reachable; the last change was not sent";
+    checkText("LCK-28: PLL Stop while the gateway is not reachable: said on the PLL's reply line", text("li-p-msg"), NOT_SENT);
+    check("  in the error colour, nothing sent (1 = yes)",
+          /status-error/.test(pageEls["li-p-msg"].className) && sentNow().length === 0 ? 1 : 0, 1, 0);
+    pageEls["li-clear"].click();
+    checkText("LCK-28: Clear not sent: said under the statistics table", text("li-stats-msg"), NOT_SENT);
+    typeIn("li-d-frames", 1000);
+    pageEls["li-d-set"].click();
+    checkText("LCK-28: the offset's Set not sent: said on its line", text("li-d-msg"), NOT_SENT);
+    page("ws").readyState = 1;
+    stateM(lcfg2());
+    checkText("LCK-28: the next state message keeps the PLL's note (no request of that panel since)", text("li-p-msg"),
+              NOT_SENT);
+    checkText("LCK-28: and the offset's", text("li-d-msg"), NOT_SENT);
+    pageEls["li-poff"].click();
+    checkText("LCK-28: PLL Stop sent again", sentText(sentNow()), "lockin pll_off");
+    stateM(lcfg2({messages: {pll: "PLL 1: PLL stopped"}}), {"lockin.messages.pll": 2});
+    checkText("LCK-28: the PLL's line follows the gateway again (a plain confirmation: empty)", text("li-p-msg"), "");
+    checkText("LCK-28: the statistics' line keeps its note until Clear or the span is sent", text("li-stats-msg"), NOT_SENT);
+}
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;
