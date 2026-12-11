@@ -34,18 +34,18 @@ message lines; each fix merged since adds its line to the finding, and the count
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 6 | 6 | 11 |
-| Filters | 6 | 5 | 11 |
-| Calibration | 5 | 8 | 13 |
-| Meters | 7 | 7 | 14 |
-| Files and Record | 5 | 4 | 21 |
-| Lock-in | 10 | 4 | 21 |
-| Generator | 11 | 6 | 8 |
-| FRA | 9 | 3 | 8 |
-| Impedance | 12 | 6 | 20 |
-| Main | 3 | 5 | 12 |
-| Shared parts | 5 | 3 | 13 |
-| All | 79 | 57 | 152 |
+| Sweeps | 7 | 6 | 10 |
+| Filters | 7 | 5 | 10 |
+| Calibration | 6 | 8 | 12 |
+| Meters | 8 | 7 | 13 |
+| Files and Record | 6 | 4 | 20 |
+| Lock-in | 11 | 4 | 20 |
+| Generator | 12 | 6 | 7 |
+| FRA | 10 | 3 | 7 |
+| Impedance | 13 | 6 | 19 |
+| Main | 4 | 5 | 11 |
+| Shared parts | 8 | 3 | 10 |
+| All | 92 | 57 | 139 |
 
 ## The header's status, on every page
 
@@ -143,6 +143,8 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
 - **SWP-13 (Linux).** 18 information icons (`&#xE946;` at `sweeps.html:53, 58, 72, 94, 103, 110, 116, 131, 150, 165,
   169, 173, 177, 181, 185, 189, 193, 199`) and the output icon (`&#xE74F;`, U+E767 from `header.js:80`) have no font on
   Linux. Shared fix (see the shared audit).
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **SWP-14.** The Units select (145 px column) cuts its options ("Full scale (dBFS, FS)", "Sound pressure (dB SPL, Pa)")
   on Windows already, more in Noto Sans, and its title does not give the chosen option. Fix: a wider row or Units in the
   result bar; the option's text as the title.
@@ -247,6 +249,8 @@ The page has no dialogs; Escape closes the information bubbles (rule 5 met).
   are unchanged.
 - **FLT-10 (Linux).** The information icons (`filters.html:71, 83, 94`) and the output icon (`filters.html:40`) have no
   font on Linux. Shared fix.
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **FLT-11.** The Impulse and Step plot headings carry explanations ("h[n] × fs in 1/s, against time; samples along the
   top"), `nowrap`, about 520 px in Noto Sans, so the plots column scrolls sideways in a window below about 880 px. Fix:
   the titles "Impulse response" and "Step response" with the captions behind information icons.
@@ -344,6 +348,8 @@ plan Section 37 (the volume warning kept on Linux).
   **Fixed** in 8bf6301.
 - **CAL-5 (Linux).** Seven information icons (`calibration.html:45, 52, 59, 66, 72, 103, 107`) and the output icon have no
   font on Linux. Shared fix.
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **CAL-6.** Fixed widths: the placeholder "DMM, calibrator, microphone" is cut in its 150 px field (also in Segoe UI);
   the Compensation row breaks onto three lines (the tolerance field has the default width); `#cal-files` grows with the
   longest name, and its rule is in `style.css` twice (650, 652). Fix: full width or a shorter placeholder;
@@ -504,6 +510,8 @@ meters' refusals in the toolbar; this keeps them there.
   (`&#xE8BB;`), which become identical boxes, each chip's Remove, the output icon. The Segoe caption glyphs for the meters
   were decided (usability review 9): keep them on Windows, fall back elsewhere.
   `usability_interactions_check.py:229-230` passes on Linux despite the missing glyph (it tests only the font family name).
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **MTR-18.** The Units choice has no information icon here, unlike the main, generator, lock-in, FRA and sweeps pages.
 - **MTR-19.** The info line repeats the channel and interval lists ("2 input channels; interval 100 ms", and "1000 ms"
   where the list says "1 s"); only the Leq duration is new. Fix: "Leq and Max (Fast) over 12.3 s".
@@ -581,6 +589,8 @@ while it does not exist (5.5), sizes in MB with one decimal and the running valu
 - **FIL-14.** The CSV links' names differ from the other pages and carry explanations ("Output trace (generator page)",
   "Lock-in history (X and Y over time)"). Fix: the pages' own names, details in the bubble or titles.
 - **FIL-15 (Linux).** Missing icon glyphs: the output icon and two information icons.
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **FIL-16.** The running list's stream line ("input: 2.0 s, 3 missed, queue 0.25 s") wraps on Linux, possibly between a
   label and its box; the 7-character seconds box overflows past 27.8 h; "3 missed" lacks its unit; a recorder error is
   appended grey. Fix: no-wrap groups, h/min/s in a wider box, "missed frames", the error on its own line in red.
@@ -674,6 +684,8 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
 - **LCK-17.** Offset failures ("measurement failed: …", "not accepted: …") are grey; "measured …" stays after the streams
   reopen while the status says stale.
 - **LCK-18 (Linux).** Thirteen icon glyphs are missing (twelve information icons and the output icon).
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **LCK-19 (Linux, not verified).** The MathML bubbles may need a math font on Linux (Windows has Cambria Math). Fix:
   `math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", math }` and a math font on
   the machine; to be looked at in a render.
@@ -804,6 +816,8 @@ gateway never does while a source plays: the reason this fault went unseen).
   clientWidth`, which the ellipsis now hides from it.
 - **GEN-9 (Linux).** Missing icon glyphs: 18 information icons in the HTML and four in the filter editor (`genfilter.js:66`),
   the speaker and microphone symbols of the diagram, the output icon.
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **GEN-10.** The source and tone dialogs take the width of their widest unwrapped line, `#d-state` included ("Off" to
   "Playing: Square, 1 kHz, -20.0 dBFS (source set)"), so the label column and Start/Close move; `#d-pstate`'s six live
   numbers (about 100 characters, not in boxes) change the width at every state while a pass-through plays. Fix:
@@ -906,6 +920,8 @@ dialogs.
   before the fetch), so the column re-lays out twice. Fix: keep the old until the new arrive.
 - **FRA-13 (header).** The header's `#status` has no reserved room.
 - **FRA-14 (Linux).** Twelve information icons and the output icon have no font.
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **FRA-15.** Lists cut in the 145 px column with no title ("Sound pressure (dB SPL, Pa)", "Full scale (dBFS, FS)",
   "Periodic speech-shaped noise", "Periodic white noise"); labels wrapping in the label column ("Phase relative to
   peak", "Taper per edge (ms)"); 8-character y labels ("-0.00005") cut at the 60 px margin of the impulse plot.
@@ -982,6 +998,8 @@ wider bound for Noto Sans).
   Fix: Cancel only for this page's own run; the steps' buttons disabled while another run holds the engine.
   **Fixed** in 4e29412.
 - **IMP-21 (Linux).** Ten information icons and the output icon have no font.
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **IMP-22.** Closed selects clip their text ("Instrument (1 MΩ stated)" also on Windows); long set names, no title. Fix: "Mic
   (3 kΩ)", "Line (60 kΩ)", "Instrument (1 MΩ)".
 - **IMP-23 (Linux).** The MathML equation and symbols need a math font with a MATH table (stretchy brackets, underbraces);
@@ -1088,6 +1106,8 @@ by itself when an effect appears (17.3 item 6); stale data announced in the plot
   question stays decided; its form is the user's call.
 - **MAIN-16 (Linux).** Missing icon glyphs: the output indicator, each plot's three window buttons (`&#xE921;`, `&#xE922;`,
   `&#xE8BB;`, which become three identical boxes), nine information icons, the GLYPH table in `app.js:1748`.
+  **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
+  render on Linux.
 - **MAIN-17 (Linux).** Fixed boxes: (a) the Scope buttons row ("Stop scope", "Single trace", "Clear persistence") does not wrap
   and is about 316 of 306 px in Noto Sans, so the side column scrolls sideways (`.buttons { flex-wrap: wrap }` as
   `.proc-buttons`); (b) the 150 px lists cut many options even on Windows ("Exponential, time constant in FFT frames",
@@ -1205,11 +1225,18 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   connection), the page shows it under the panel that sent it, in plain words. Against usability review 2.8: the user's
   decision.
 - **SHR-7.** Without Segoe UI the text has no fallback of its widths (above).
+  **Fixed** in 31a6b95. Selawik as "SCM Text" after the Segoe fonts, its widths measured; not yet seen in a render on
+  Linux.
 - **SHR-8.** The icon glyphs have no fallback, and four icon stacks end without a generic family (above).
+  **Fixed** in 31a6b95. "SCM Icons" after the Segoe icon fonts in every icon stack (`--icons`); not yet seen in a
+  render on Linux.
 - **SHR-9.** Windows 10 and 11 set "1" at different widths; `tabular-nums` makes them equal (measured).
   **Fixed** in d9df225.
 - **SHR-10.** The Impedance schematic's text uses `"Segoe UI", sans-serif` of its own (`impedance.css:14`).
+  **Fixed** in 31a6b95.
 - **SHR-11.** No `math` font rule for Linux.
+  **Open.** No rule added: MathML's own style sheet already sets `math { font-family: math }`; a shipped math font
+  (with a MATH table) is the user's call.
 - **SHR-12.** The monospace font differs on Linux (optional fix above).
 - **SHR-13.** One Escape closes both an information bubble and the dialog under it (generator, Sweeps): `header.js` listens in
   the bubbling phase without `preventDefault`. Fix: listen in the capture phase and prevent the event when a bubble closes.
