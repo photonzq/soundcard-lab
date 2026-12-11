@@ -16,7 +16,7 @@ MAGIC_STREAM = b"SCMSTR01"
 MAGIC_DIRECTORY = b"SCMDIR01"
 MAGIC_COMMAND = b"SCMCMD01"
 MAGIC_RESULTS = b"SCMRES01"
-LAYOUT_VERSION = 6  # control and stream mappings (kLayoutVersion)
+LAYOUT_VERSION = 7  # control and stream mappings (kLayoutVersion)
 DIRECTORY_VERSION = 1
 COMMAND_VERSION = 2
 RESULTS_VERSION = 3  # the results mapping (kResultsLayoutVersion); 3 added slot 8, harmonics, and 48 meter columns
@@ -50,7 +50,8 @@ STREAM_STATUS = _struct([
 STATE_FIELDS = _struct([
     ("stream_count", "<u4", 0), ("last_error", "<i4", 4), ("last_error_text", "S128", 8),
     ("results_mapping", "S64", 136), ("streams", (STREAM_STATUS, (MAX_STREAMS,)), 200),
-    ("devices_mapping", "S64", 5704)], 5768)
+    ("devices_mapping", "S64", 5704),
+    ("input_controls_mapping", "S64", 5768)], 5832)
 STATE_RECORD_SEQ = 0
 STATE_RECORD_FIELDS = 8
 
@@ -200,6 +201,9 @@ CMD_INPUT_REOPEN, CMD_SYSFX_DISABLE, CMD_SYSFX_RESTORE = 60, 61, 62  # Windows' 
 CMD_DEVICES_REFRESH, CMD_OUTPUT_REOPEN = 63, 64  # the devices (Section 17.6)
 CMD_FRA_START, CMD_FRA_CANCEL, CMD_FRA_STATUS, CMD_FRA_SWEEP_START = 70, 71, 72, 73
 CMD_RESUME = 74
+# The input's controls (interfaces.md, Section 28).
+CMD_INPUT_CONTROLS_REFRESH, CMD_INPUT_CONTROL_SET, CMD_INPUT_ROUTE_SET, CMD_INPUT_CHANNELS_SET = 67, 68, 69, 75
+CHANNEL_MAPS = {"LR": 0, "LL": 1, "RR": 2, "RL": 3}
 OUTPUT_SHARED, OUTPUT_EXCLUSIVE = 0, 2  # iargs[0] of CMD_OUTPUT_REOPEN
 INPUT_SHARED_RAW, INPUT_SHARED_DEFAULT, INPUT_EXCLUSIVE = 0, 1, 2  # iargs[0] of CMD_INPUT_REOPEN
 # The effect bits of the stream status (EffectBit in wasapi_stream.h): bit k is the k-th AUDIO_EFFECT_TYPE of ksmedia.h.
@@ -247,7 +251,7 @@ EXTRA_OFFSETS = {  # fields kept as offsets rather than dtype fields (atomic wor
     ("CommandRecord", "seq"): RECORD_SEQ, ("CommandRecord", "status"): RECORD_STATUS,
     ("ResultSlotControl", "published"): SLOT_PUBLISHED, ("DeviceListHeader", "seq"): DEVICE_LIST_SEQ,
 }
-SIZES = {"StateRecord": 5776, "RingCounts": 128, "ResultSlotControl": 64}
+SIZES = {"StateRecord": 5840, "RingCounts": 128, "ResultSlotControl": 64}
 CONSTANTS = {"layout_version": LAYOUT_VERSION, "directory_version": DIRECTORY_VERSION,
              "command_version": COMMAND_VERSION, "max_streams": MAX_STREAMS, "sample_type_float32": SAMPLE_TYPE_FLOAT32,
              "results_version": RESULTS_VERSION, "max_result_slots": MAX_RESULT_SLOTS,
