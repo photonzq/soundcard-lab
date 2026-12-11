@@ -604,5 +604,22 @@ R.deliver(resultMsg({run: 1}));
 check("  its result replaces the earlier gateway's run 3: the run shown", R.ev("shown().run"), 1, 0);
 yes("  and once it ends: Run enabled, Cancel disabled", !R.byId("sw-start").disabled && R.byId("sw-cancel").disabled);
 
+// SWP-22: Run disabled when input and output sample rates differ.
+R.deliver(state({input: {state: "running", device: "In", rate: 48000, channels: 2},
+                 output: {state: "running", device: "Out", rate: 44100, channels: 2}}));
+yes("SWP-22: differing sample rates disable Run", R.byId("sw-start").disabled);
+
+// SWP-23: restored "filtered" input resets to "raw" when no input filter is active.
+R.byId("sw-input").value = "filtered";
+R.deliver(state({filter: {active: false}}));
+yes("SWP-23: disabled filtered option resets input select to raw", R.byId("sw-input").value === "raw");
+
+// SWP-17: #sw-warning clears once the sweep leaves measuring.
+R.deliver({type: "sweep_reply", action: "start", ok: true, run: 2, total: 10, message: "Started.",
+           warning: "Other sources play on output 1."});
+yes("SWP-17: warning shown while measuring", !R.byId("sw-warning").hidden && R.byId("sw-warning").text !== "");
+R.deliver({type: "sweep_status", run: 2, phase: "complete", done: 10, total: 10, message: "Sweep complete."});
+yes("SWP-17: warning cleared when sweep completes", R.byId("sw-warning").hidden && R.byId("sw-warning").text === "");
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : `${passed} of ${passed} checks pass`);
 process.exit(failed.length ? 1 : 0);

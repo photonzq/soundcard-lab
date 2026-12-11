@@ -63,7 +63,7 @@ const GenFilter = (() => {
 
     // An information icon and its bubble (Section 9.3), given their behaviour by header.js.
     function infoIcon(id, text, parent) {
-        const b = node("button", {type: "button", className: "info", id: id + "-i", textContent: ""}, parent);
+        const b = node("button", {type: "button", className: "info", id: id + "-i", textContent: "\uE946"}, parent);
         b.dataset.info = id;
         b.setAttribute("aria-label", "Information");
         const p = node("span", {className: "info-pop", id, textContent: text}, parent);
@@ -395,6 +395,7 @@ const GenFilter = (() => {
         init(o) { if (o && o.send) sendFn = o.send; },
         update, view, open, close, summary, box, short: FilterBlocks.short,
         isOpen: () => dlg.open,
+        openSlot: () => (dlg.open ? slot : null),
         dialog: dlg,
         // for the checks: the slot open, the blocks being edited and the previews asked for
         debug: () => ({slot, blocks: blocks(), previews, view: view_, pzMode, pzDrawn}),

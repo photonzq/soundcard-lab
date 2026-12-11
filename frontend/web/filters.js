@@ -24,7 +24,13 @@ let ws = null, state = null, view = null, ready = false, timer = 0, drag = null,
 let viewsReceived = 0;  // plot messages so far (for the checks)
 
 function send(obj) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+        return true;
+    }
+    ownMsg = "the gateway is not reachable; the last change was not sent";
+    showMsg();
+    return false;
 }
 
 // ---- the settings in the form -----------------------------------------------------------------------------------------
@@ -168,8 +174,8 @@ function showState(m) {
     const eng = Object.values(f.engine || {});
     let e = "";
     if (eng.some(c => c.other_rate)) e = "Set for another sample rate: off until the gateway designs it again.";
-    else if (eng.some(c => c.set && !c.settled)) e = "Settling after the last change.";
-    else if (eng.some(c => c.set)) e = "Running in the engine; the lock-in reads the unfiltered input.";
+    else if (f.active && eng.some(c => c.set && !c.settled)) e = "Settling after the last change.";
+    else if (f.active && eng.some(c => c.set)) e = "Running in the engine; the lock-in reads the unfiltered input.";
     $("f-engine").textContent = e;
     showMsg();
     showDiff();
@@ -440,6 +446,7 @@ for (const key of ["mag", "phase", "gd"]) {
             const fs = view ? view.fs : 48000;
             const f = Math.min(Math.max(hoverF, lim.min_corner_hz), lim.max_corner_fs * fs);
             $(`f-${drag}-corner`).value = String(+f.toPrecision(4));
+            $("f-preset").value = "";
             schedulePreview();
         }
         draw();
@@ -469,10 +476,11 @@ for (const side of SIDES) {
 }
 $("f-same").addEventListener("change", () => {
     $("f-channel").disabled = $("f-same").checked;
+    $("f-preset").value = "";
     setForm(appliedCfg());
     schedulePreview();
 });
-$("f-channel").addEventListener("change", () => { setForm(appliedCfg()); schedulePreview(); });
+$("f-channel").addEventListener("change", () => { $("f-preset").value = ""; setForm(appliedCfg()); schedulePreview(); });
 $("f-preset").addEventListener("change", () => {
     const k = $("f-preset").value;
     const ps = state && state.filter && state.filter.preset_settings[k];
@@ -490,7 +498,7 @@ $("f-wrap").addEventListener("change", draw);
 $("f-apply").addEventListener("click", () => {
     if (cornersOk()) send({type: "filter", action: "apply", time: timeWanted(), ...settings()});
 });
-$("f-revert").addEventListener("click", () => { setForm(appliedCfg()); schedulePreview(); });
+$("f-revert").addEventListener("click", () => { $("f-preset").value = ""; setForm(appliedCfg()); schedulePreview(); });
 $("f-off").addEventListener("click", () => {
     const ch = channels();
     send({type: "filter", action: "off", time: timeWanted(), ...(ch ? {channels: ch} : {}),

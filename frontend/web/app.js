@@ -451,6 +451,8 @@ function updateSpecInfo() {
         $("spec-info").textContent = `bin width ${bin.toFixed(3)} Hz` + trig;
     } else if (trig) {
         $("spec-info").textContent = "triggered";
+    } else {
+        $("spec-info").textContent = "";
     }
 }
 
@@ -1795,7 +1797,7 @@ $("ybottom").addEventListener("change", requestDraw);
 ["nfft", "window", "overlap", "avg-count", "avg-seconds", "cross", "cross-a", "cross-b"].forEach(id =>
     $(id).addEventListener("change", () => sendSpectrum()));
 $("avg").addEventListener("change", () => { averagingInputs(); sendSpectrum(); });
-$("avg-restart").addEventListener("click", () => sendSpectrum({action: "restart"}));
+$("avg-restart").addEventListener("click", () => { sendSpectrum({action: "restart"}); crossFields(); });
 $("avg-hold").addEventListener("click", () => sendSpectrum({action: lastHold ? "continue" : "stop"}));
 ["cross", "cross-a", "cross-b"].forEach(id => $(id).addEventListener("change", () => crossFields()));
 $("rta-on").addEventListener("change", () => { rtaFields(); requestDraw(); });

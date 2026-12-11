@@ -72,7 +72,12 @@ const feeds = (reading, source) => {
 // A reading is "live", "held" (its source still answers but does not change: the main page's spectrum average held or
 // complete, or its scope stopped) or "stale" (the gateway connection lost, or nothing from its source for a while). A
 // stale value shows as "-", a held one with "held", and the trend takes points only from live readings.
-let lastMetersAt = 0, lastReadoutAt = 0, staleSince = null;
+let lastMetersAt = 0, lastReadoutAt = 0, staleSince = null, lastState = null;
+
+function staleText() {
+    const why = !ws || ws.readyState !== WebSocket.OPEN ? "the gateway is not reachable" : "nothing from the engine";
+    return `no data since ${new Date(staleSince).toTimeString().slice(0, 8)}: ${why}`;
+}
 
 function sourceState(src) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return "stale";
@@ -90,18 +95,29 @@ function sourceState(src) {
 // Once a second: the panels again (a value that stopped coming becomes "-"), and the toolbar's note.
 function checkStale() {
     panels.forEach(render);
+    const was = staleSince;
     const stale = sourceState("meters") === "stale";
     if (stale && !staleSince) staleSince = lastMetersAt || Date.now();
     if (!stale) staleSince = null;
     if (staleSince) {
-        const why = !ws || ws.readyState !== WebSocket.OPEN ? "the gateway is not reachable" : "nothing from the engine";
-        $("mt-info").textContent = `no data since ${new Date(staleSince).toTimeString().slice(0, 8)}: ${why}`;
+        $("mt-info").textContent = staleText();
         $("mt-info").className = "small status-error";
+    }
+    if (staleSince !== was) {
+        showHarmonics();
+        scheduleTrend();
     }
 }
 
 function send(obj) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+        return true;
+    }
+    const st = $("status");
+    st.textContent = "the gateway is not reachable; the last change was not sent";
+    st.className = "status-error";
+    return false;
 }
 
 function save() {
@@ -442,6 +458,7 @@ function onUpdate(source) {
 }
 
 function showState(m) {
+    lastState = m;
     const st = $("status");
     st.textContent = m.status;
     st.className = "status-" + m.level;
@@ -456,6 +473,7 @@ function showState(m) {
     // the harmonic readings' refusal by the engine, if any (Section 26.6)
     const hm = (m.meters_harmonics && m.meters_harmonics.message) || "";
     if ($("mt-harm-msg").textContent !== hm) $("mt-harm-msg").textContent = hm;
+    showHarmonics();
     // the calibration in force: units.js offers what it allows and calls unitsChanged when the units shown change
     CalUnits.update(m);
 }
@@ -520,14 +538,20 @@ function showHarmonics() {
         showIn(table, "<tr><td>This engine gives no harmonic readings.</td></tr>");
         return;
     }
+    const offInEngine = Boolean(lastState && lastState.meters_harmonics && lastState.meters_harmonics.on === false);
     const tone = `tone ${parseInt($("mt-harm-tone").value, 10) + 1}`;
     let html = "<tr><th>Channel</th><th class=\"num\">f (Hz)</th><th class=\"num\">Fundamental</th>" +
         "<th class=\"num\">Phase (°)</th><th class=\"num\">THD (dB)</th><th class=\"num\">THD (%)</th>" +
         "<th class=\"num\">2nd</th><th class=\"num\">3rd</th><th class=\"num\">4th</th><th class=\"num\">5th (dBc)</th></tr>";
     chans.forEach((c, ch) => {
+        if (staleSince) {
+            html += `<tr><td>Ch ${ch + 1}</td>${'<td class="num">-</td>'.repeat(9)}</tr>`;
+            return;
+        }
         const h = c.harmonics;
         if (!h || !h.reading) {
-            html += `<tr><td>Ch ${ch + 1}</td><td colspan="9">no reading (${tone} off or changing)</td></tr>`;
+            const why = offInEngine ? "off in the engine" : `no reading (${tone} off or changing)`;
+            html += `<tr><td>Ch ${ch + 1}</td><td colspan="9">${why}</td></tr>`;
             return;
         }
         const off = CalUnits.offset(ch, "input");
@@ -767,6 +791,7 @@ function drawTrend() {
     P.unclip();
     if (!trend.traces.length) P.message("No traces: choose a channel and a reading above, then Add trace");
     else if (scales.every(s => !s)) P.message("Waiting for values");
+    if (staleSince) P.stale(staleText());
 }
 
 // Every trace's values, one row per value in time order: the time in UTC, the seconds from the first value, the
@@ -832,8 +857,7 @@ $("mt-interval").addEventListener("change", () => {
 $("mt-reset").addEventListener("click", () => {
     if (!confirm("Reset the Leq and the max and min holds in the engine, and clear every panel's history line " +
                  "(of all readings, also those the engine does not reset)?")) return;
-    send({type: "meters", action: "reset"});
-    panels.forEach(p => { p.hist = []; });
+    if (send({type: "meters", action: "reset"})) panels.forEach(p => { p.hist = []; });
 });
 $("mt-default").addEventListener("click", () => {
     if (!confirm(`Replace the ${panels.length} panels on this page, with their settings and history lines, by the ` +

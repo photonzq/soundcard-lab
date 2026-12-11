@@ -911,5 +911,24 @@ check("a reloaded page keeps the setting: ticked, tone 3, Hann, and sends it (1 
       H2.byId("mt-harm-on").checked && H2.byId("mt-harm-tone").value === "2" && H2.byId("mt-harm-window").value === "hann" &&
       JSON.stringify(H2.sent.find(m => m.harmonics).harmonics) === '{"on":true,"tone":2,"window":"hann"}' ? 1 : 0, 1, 0);
 
+// MTR-15: off in the engine vs stale harmonic table; MTR-20: Reset while disconnected keeps history.
+H.deliver(metersMsg({harmonics: NOREAD}, {harmonics: NOREAD}));
+H.deliver({type: "state", status: "engine running", level: "ok",
+           meters_harmonics: {on: false, tone: 2, window: "hann", active: false, message: ""}});
+check("MTR-15: harmonics off in engine says so (1 = yes)",
+      rowsOf()[1][1] === "off in the engine" ? 1 : 0, 1, 0);
+H.deliver(metersMsg({harmonics: HARM}, {harmonics: HARM}));
+H.deliver({type: "state", status: "engine running", level: "ok",
+           meters_harmonics: {on: true, tone: 2, window: "hann", active: true, message: ""}});
+H.socket.readyState = 3;
+H.ev("checkStale()");
+check("MTR-15: stale harmonic table shows '-' cells (1 = yes)",
+      rowsOf()[1].slice(1).every(v => v === "-") ? 1 : 0, 1, 0);
+H.ev("panels[0].hist = [1, 2, 3]");
+H.byId("mt-reset").fire("click");
+check("MTR-20: Reset while disconnected keeps panel history (count)", H.ev("panels[0].hist.length"), 3, 0);
+check("MTR-20: disconnected send updates #status (1 = yes)",
+      H.byId("status").textContent === "the gateway is not reachable; the last change was not sent" ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

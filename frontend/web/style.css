@@ -33,6 +33,7 @@ html, body {
 body {
     background: var(--page);
     color: var(--text);
+    font-variant-numeric: tabular-nums;
     font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     font-size: 14px;
     line-height: 20px;
@@ -283,6 +284,7 @@ button.info:focus-visible {
 .info-math math[display="block"] { margin: 6px 0; font-size: 14px; }
 
 .info-pop {
+    display: none;
     position: fixed;
     inset: auto;
     margin: 0;
@@ -294,6 +296,7 @@ button.info:focus-visible {
     white-space: normal;
     text-align: left;
 }
+.info-pop:popover-open { display: block; }
 
 .panel.minimized {
     flex: none;
@@ -646,8 +649,6 @@ dialog.gf-dialog .form {
     overflow: hidden;
     text-overflow: ellipsis;
 }
-
-#cal-files { min-width: 10em; }  /* the Calibration page's saved files: not a sliver while the list is empty */
 
 #cal-files { min-width: 10em; }  /* the Calibration page's saved files: not a sliver while the list is empty */
 

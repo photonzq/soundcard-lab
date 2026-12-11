@@ -178,5 +178,23 @@ typeCorner("highpass", "19845")();
 check("at 44.1 kHz a corner of 19845 Hz, 0.45 times the rate, is sent (1 = yes)",
       last("preview").highpass.corner_hz === 19845 && msg().textContent.startsWith("refused:") ? 1 : 0, 1, 0);
 
+// FLT-7: engine slot set by Calibration equaliser alone (filter.active === false) does not say "Running in the engine".
+const eqOnly = stateMsg("");
+eqOnly.filter.active = false;
+eqOnly.filter.engine = {"0": {set: true, settled: true, other_rate: false}};
+deliver(eqOnly);
+check("FLT-7: equaliser-only slot leaves #f-engine empty (1 = empty)", elements["f-engine"].textContent === "" ? 1 : 0, 1, 0);
+
+// FLT-16: Revert clears the Preset selection.
+elements["f-preset"].value = "audio";
+fire("f-revert", "click");
+check("FLT-16: Revert clears Preset select (1 = empty)", elements["f-preset"].value === "" ? 1 : 0, 1, 0);
+
+// FLT-15: Apply while disconnected reports not sent.
+run("ws").readyState = 3;
+fire("f-apply", "click");
+check("FLT-15: Apply while disconnected says not sent (1 = yes)",
+      msg().textContent === "the gateway is not reachable; the last change was not sent" ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

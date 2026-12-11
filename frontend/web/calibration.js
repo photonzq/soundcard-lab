@@ -15,7 +15,10 @@ let pageNote = "";
 
 // True when the request went to the gateway.
 function send(m) {
-    if (socket?.readyState !== WebSocket.OPEN) return false;
+    if (socket?.readyState !== WebSocket.OPEN) {
+        refuseHere("the gateway is not reachable; the last change was not sent");
+        return false;
+    }
     pageNote = "";
     socket.send(JSON.stringify({type: "calibration", ...m}));
     return true;

@@ -711,6 +711,8 @@ function showFilterBox(i) {
 function closeGoneDialogs() {
     if ($("src-dialog").open && editing !== null && !rows[editing + 1]) $("src-dialog").close();
     if ($("tone-dialog").open && !rows[toneIndex === 0 ? 0 : SOURCES + toneIndex]) $("tone-dialog").close();
+    const gfs = typeof GenFilter === "object" && GenFilter.openSlot ? GenFilter.openSlot() : null;
+    if (gfs !== null && !rows.some((r, i) => r && slotOf(i) === gfs)) GenFilter.close();
 }
 
 function toggleRow(i, cb) {
@@ -1042,10 +1044,12 @@ function openDialog(i) {
         for (const id of ["t-lock-bin", "t-lock-lab"]) $(id).hidden = toneIndex !== 0;
         for (const id of ["t-kind", "t-kind-lab"]) $(id).hidden = toneIndex === 0;
         $("t-kind").value = "sine";
+        $("t-msg").textContent = "";
         sentDialog();
         followTone();
     } else {
         editing = i - 1;
+        $("d-msg").textContent = "";
         loadSource(editing, true);
         $("d-title").textContent = rowName(i);
     }
