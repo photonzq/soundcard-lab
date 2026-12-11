@@ -892,8 +892,8 @@ function fieldNote(id, bad) {
 // constant: the ENBW and the settling time to 99 %.
 // Only refusals are shown: the plain confirmations ("demodulator 1: ENBW …", "PLL 1: PLL started", "controller:
 // controller set", "statistics: statistics started again") are not (interfaces.md, Section 8.3; ui_audit.md, LCK-2),
-// and only the replies to this page's own requests (replies.js; LCK-3): the Impedance page's spot mode sets
-// demodulators 7 and 8, and their replies stay on that page.
+// and only the replies to this page's own requests and the gateway's own (replies.js; LCK-3): the Impedance page's spot
+// mode sets demodulators 7 and 8, and their replies stay on that page.
 const isRefusal = t => /refused|out of range|no lock-in|no such|no output|not |failed|unknown/i.test(t || "");
 function reply(id, text, hint) {
     if (noteHeld(id)) return;  // the page's own note about a field stays a while

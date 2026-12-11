@@ -306,7 +306,7 @@ check("IMP-9: a line input hides it by visibility, its room kept (1 = yes)",
       $("phantom").style.visibility === "hidden" && !$("phantom").hidden ? 1 : 0, 1, 0);
 
 // ---- replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, IMP-4, IMP-17, IMP-37) --------
-// The gateway's reply shows only when the state's replies name this page's connection (or the state has none), and
+// The gateway's reply shows only when the state's replies name this page's connection or do not tag it (the gateway's own), and
 // only a refusal (error colour) or a warning (caution colour); the spot's line only the lock-in's refusal.
 console.log("replies by origin and kind");
 {
@@ -327,8 +327,12 @@ console.log("replies by origin and kind");
     r = said(REF, "error", {"impedance.message": 11});
     checkText("the same refusal of this page's request: shown", r.text, REF);
     check("  in the error colour (1 = yes)", /status-error/.test(r.cls) ? 1 : 0, 1, 0);
+    r = said(REF, "error", {"impedance.message": 2});
+    checkText("a reply to a request made before this page connected (an older connection, 2): not shown (IMP-4)", r.text, "");
     r = said(REF, "error", {});
-    checkText("no tag in a tagging state (a reply made before this page connected): not shown (IMP-4)", r.text, "");
+    checkText("a reply without a tag in a tagging state, the gateway's own: shown", r.text, REF);
+    r = said(REF, "error", {"impedance.message": -2});
+    checkText("a reply tagged -2, a request over an HTTP route: not shown", r.text, "");
     r = said(REF, "error");
     checkText("a state without replies: shown as before", r.text, REF);
     for (const plain of ["The thru is in (run 12).", "Spot measurement started.", "Saved the calibration set bench.",

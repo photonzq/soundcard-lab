@@ -10,7 +10,10 @@ static thread_local int t_origin = 0;
 
 int gw_origin() { return t_origin; }
 
-GwOrigin::GwOrigin(int page) : saved(t_origin) { t_origin = page > 0 ? page : 0; }
+GwOrigin::GwOrigin(int page) : saved(t_origin) { t_origin = page > 0 || page == kGwRouteOrigin ? page : 0; }
+
+// A tag that names a page, or the route's (reply.h); 0 and other values name none.
+static bool tagged(int page) { return page > 0 || page == kGwRouteOrigin; }
 
 GwOrigin::~GwOrigin() { t_origin = saved; }
 
@@ -26,7 +29,7 @@ GwReply& GwReply::operator+=(const std::string& s) { return *this = text + s; }
 
 void GwReply::set(const std::string& s, int from_page) {
     text = s;
-    page = text.empty() || from_page < 0 ? 0 : from_page;
+    page = text.empty() || !tagged(from_page) ? 0 : from_page;
 }
 
 // The tags by path, with the text each was given (as the state message writes it), so that a tag whose reply was
@@ -39,8 +42,8 @@ struct ReplyTag {
 static std::map<std::string, ReplyTag> g_tags;
 
 void gw_reply_tag(const std::string& path, const std::string& text, int page) {
-    if (page < 0) page = t_origin;
-    if (text.empty() || page <= 0) {
+    if (page == -1) page = t_origin;
+    if (text.empty() || !tagged(page)) {
         g_tags.erase(path);
         return;
     }

@@ -85,8 +85,8 @@ function optsSummary(f) {
     return `Saving: ${f.autosave ? "at once" : "when asked"}, as ${names || "CSV"}`;
 }
 
-// The Snapshots panel's reply line: the gateway's reply to this page's own request (replies.js; interfaces.md, Section
-// 8.3; ui_audit.md, FIL-11), a refusal only: one at the level "error" (files.cpp: "Nothing to take: no trace has
+// The Snapshots panel's reply line: the gateway's reply to this page's own request or its own (replies.js;
+// interfaces.md, Section 8.3; ui_audit.md, FIL-11), a refusal only: one at the level "error" (files.cpp: "Nothing to take: no trace has
 // arrived yet.", a save's or a deletion's failure), or "That snapshot is no longer in the history.", which Discard
 // gives at the level "ok". The plain confirmations ("Took snap-… (…), saved to ….", "Saved 3 snapshots.", "Discarded.",
 // "Deleted snapshot ….", "Deleted recording … (… files).") are not shown (FIL-12).

@@ -132,8 +132,9 @@ function replyKind(text) {
     return null;
 }
 
-// A reply stored in the state, when it answers this page's own request (replies.js; interfaces.md, Section 8.3), or
-// "": a reply to another page's request, or one made before this page connected, is not shown here.
+// A reply stored in the state, when it answers this page's own request or the gateway made it on its own (replies.js;
+// interfaces.md, Section 8.3), or "": a reply to another page's request, or to one made before this page connected, is
+// not shown here.
 const own = (m, path, text) => (text && m && ScmReplies.mine(m, path) ? text : "");
 // The path of a row's reply in the state: the tone generator's, a source's or tone 2 to 4's.
 const replyPath = i => i === 0 ? "tone.message" : i <= SOURCES ? `sources.${i - 1}.message` : `tones.${xk(i) - 1}.message`;

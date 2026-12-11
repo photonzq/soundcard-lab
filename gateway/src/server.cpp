@@ -296,8 +296,11 @@ static int static_handler(mg_connection* conn, void*) {
     return 200;
 }
 
+// An HTTP route answers its own request: a reply it stores for the state is tagged as the route's, which no page shows
+// (reply.h, kGwRouteOrigin; interfaces.md, Section 8.3).
 static int route_dispatch(mg_connection* conn, void* cbdata) {
     RouteHandler h = reinterpret_cast<RouteHandler>(cbdata);
+    GwOrigin origin(kGwRouteOrigin);
     return h(conn, nullptr);
 }
 

@@ -818,8 +818,9 @@ function showReply(id, text) {
     el.className = "small msg-line " + (refused ? "status-error" : "status-warning");
 }
 
-// A reply stored in the state, when it answers this page's own request (replies.js; interfaces.md, Section 8.3), or
-// "": a reply to another page's request, or one made before this page connected, is not shown here.
+// A reply stored in the state, when it answers this page's own request or the gateway made it on its own (replies.js;
+// interfaces.md, Section 8.3), or "": a reply to another page's request, or to one made before this page connected, is
+// not shown here.
 const own = (m, path, text) => (text && ScmReplies.mine(m, path) ? text : "");
 
 // What a tone's or a source's reply is: "error" for a refusal, "warning" for one taken with a reservation (held at the

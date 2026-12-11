@@ -1271,16 +1271,19 @@ deliver(stL({on: true, lock_fft_bin: true, fft_bin: 21, freq_hz: 984.375, channe
 check("a tone locked to a bin: 'Playing, bin 21: 984.375 Hz' (1 = yes)",
       elements["t-state"].textContent === "Playing, bin 21: 984.375 Hz" ? 1 : 0, 1, 0);
 // ---- replies by origin (interfaces.md, Section 8.3; ui_audit.md, decision 4, SHR-6, MAIN-8, MAIN-10) ----------------
-// A reply stored in the state shows only when the state's replies name this page's connection, or when the state has
-// no replies; a request of this page's that the gateway could not understand goes on the refusals line.
+// A reply stored in the state shows when the state's replies name this page's connection, do not tag it (the
+// gateway's own) or are absent, never when they tag it for another page or -2 (an HTTP route); a request of this
+// page's that the gateway could not understand goes on the refusals line.
 console.log("replies by origin");
 {
     deliver(JSON.stringify({type: "page", id: 6}));
     check("the page message is taken: this page is connection 6", run("ScmReplies.page"), 6, 0);
-    const ro = (replies, over) => {
+    // In a tagging state source 4's refusal (srcL) answers page 9's request unless a case tags it otherwise, so that the
+    // refusals line holds only the reply a case is about; untagged replies are the gateway's own and shown everywhere.
+    const ro = (replies, over, quiet = true) => {
         const s = JSON.parse(stateMsg(stream("output", 2), srcL, {on: false, channels: 1}));
         Object.assign(s, over || {});
-        if (replies !== undefined) s.replies = replies;
+        if (replies !== undefined) s.replies = Object.assign(quiet ? {"sources.3.message": 9} : {}, replies);
         deliver(JSON.stringify(s));
     };
     const refusals = () => elements["diag-refusals"].textContent;
@@ -1290,9 +1293,11 @@ console.log("replies by origin");
     ro({"sources.3.message": 6});
     check("the same refusal of this page's request: 'Source 4: refused: 1 to 4 tones.' (1 = yes)",
           refusals() === "Source 4: refused: 1 to 4 tones." ? 1 : 0, 1, 0);
-    ro({});
-    check("a reply without a tag in a tagging state (made by the gateway on its own): not shown (1 = empty)",
-          refusals() === "" ? 1 : 0, 1, 0);
+    ro({}, undefined, false);
+    check("a reply without a tag in a tagging state, the gateway's own: shown, as on every page (1 = yes)",
+          refusals() === "Source 4: refused: 1 to 4 tones." ? 1 : 0, 1, 0);
+    ro({"sources.3.message": -2});
+    check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", refusals() === "" ? 1 : 0, 1, 0);
     const xt = f => [{on: false, freq_hz: 2000, dbfs: -20, channels: 1, applied_dbfs: null, message: ""},
                      {on: false, freq_hz: 3000, dbfs: -20, channels: 1, applied_dbfs: null, message: f},
                      {on: false, freq_hz: 4000, dbfs: -20, channels: 1, applied_dbfs: null, message: ""}];

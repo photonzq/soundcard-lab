@@ -840,8 +840,9 @@ check("its full text is the line's title (1 = yes)",
 check("the band field follows the gateway's value (Hz)", parseFloat(elements["m-fhi"].value), 15000, 0);
 
 // ---- replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, MAIN-8, MAIN-10, MAIN-13) ----
-// A reply stored in the state shows only when the state's replies name this page's connection (or the state has no
-// replies), and only a refusal (error colour) or a warning (caution colour), never a plain confirmation.
+// A reply stored in the state shows only when the state's replies name this page's connection, do not tag it (the
+// gateway's own) or are absent, and only a refusal (error colour) or a warning (caution colour), never a plain
+// confirmation.
 {  // a block of its own: its names stay here
 console.log("replies by origin and kind");
 deliver(JSON.stringify({type: "page", id: 5}));
@@ -871,8 +872,11 @@ check("the same refusal answering this page's request: shown, error colour (1 = 
       line("scope-msg").text.startsWith("refused") && line("scope-msg").error ? 1 : 0, 1, 0);
 st.replies = {};
 deliver(JSON.stringify(st));
-check("a tagging gateway's reply without a tag (made on its own): not shown (1 = empty)",
-      line("scope-msg").text === "" ? 1 : 0, 1, 0);
+check("a tagging gateway's reply without a tag, the gateway's own: shown, as on every page (1 = yes)",
+      line("scope-msg").text.startsWith("refused") && line("scope-msg").error ? 1 : 0, 1, 0);
+st.replies = {"scope.message": -2};
+deliver(JSON.stringify(st));
+check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", line("scope-msg").text === "" ? 1 : 0, 1, 0);
 delete st.replies;
 deliver(JSON.stringify(st));
 check("a state without replies: shown as before (1 = yes)", line("scope-msg").text.startsWith("refused") ? 1 : 0, 1, 0);

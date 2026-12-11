@@ -32,14 +32,17 @@ function refuseHere(text) {
 // generator.cpp): "error" for a refusal, which starts with "refused", or one of the tone's refusals, which come without
 // it; "warning" for a reply taken with a reservation: the input clipped during a reading, the tone held at the level
 // limit, a curve file's sensitivity line used or its Sens Factor kept but not used, a compensation that an input's
-// filter could not take; null for a plain confirmation ("output 1: K = 1.5 V/FS", "tone on", "saved bench", "settings
+// filter could not take, and the gateway's own failure to design an input's equaliser again at a new sample rate
+// (calibration.cpp, cal_refresh_for_rate: "input 1: the input filter leaves no room for the equaliser", "no sections
+// left for the equaliser", "invalid curve or sample rate"); null for a plain confirmation ("output 1: K = 1.5 V/FS", "tone on", "saved bench", "settings
 // kept (save to write the file)", "input 1: curve settings applied"), which is not shown (interfaces.md, Section 8.3;
 // ui_audit.md, CAL-7, CAL-8).
 function calReplyKind(text) {
     const t = text || "";
     if (!t) return null;
     if (/^refused|^no engine$|^frequency or level is not a number$|the change was not made/.test(t)) return "error";
-    if (/the input clipped|level limit|kept but not used|valid at the gain|leaves no room/.test(t)) return "warning";
+    if (/the input clipped|level limit|kept but not used|valid at the gain|leaves no room|no sections left|invalid curve/.test(t))
+        return "warning";
     // the compensation's reply with an input's filter problem after "; " (calibration.cpp, reload_all_filters)
     if (/^compensation (on|off)/.test(t) && /; .*(sections|refused|must|cannot|not stable|needs|no step-invariant)/.test(t))
         return "warning";

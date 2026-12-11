@@ -279,7 +279,7 @@ check('"kept; the input is not stereo": a warning, in the caution colour (1 yes)
 ic.message = "The channels were set to RR.";
 show(ic);
 check('the plain "The channels were set to RR.": not shown (1 yes)', yes(E["ic-reply"].textContent === ""), 1, 0);
-// Replies by origin (replies.js): the reply shows only when the state's replies name this page's connection.
+// Replies by origin (replies.js): the reply shows only when the state's replies name this page's connection or do not tag it (the gateway's own).
 vm.runInContext('ScmReplies.hello({type: "page", id: 4})', sandbox);
 check("the page message is taken: connection 4", vm.runInContext("ScmReplies.page", sandbox), 4, 0);
 const showTagged = (msg, page) => sandbox.showInputControls({input_controls: Object.assign({}, ic, {message: msg}),
@@ -289,7 +289,9 @@ check("a refusal of page 8's request: not shown here (1 yes)", yes(E["ic-reply"]
 showTagged(REF, 4);
 check("the same refusal of this page's request: shown (1 yes)", yes(E["ic-reply"].textContent === REF), 1, 0);
 showTagged(REF);
-check("a reply without a tag in a tagging state: not shown (1 yes)", yes(E["ic-reply"].textContent === ""), 1, 0);
+check("a reply without a tag in a tagging state, the gateway's own: shown (1 yes)", yes(E["ic-reply"].textContent === REF), 1, 0);
+showTagged(REF, -2);
+check("a reply tagged -2, a request over an HTTP route: not shown (1 yes)", yes(E["ic-reply"].textContent === ""), 1, 0);
 ic.message = REF;
 show(ic);
 check("a state without replies: shown as before (1 yes)", yes(E["ic-reply"].textContent === REF), 1, 0);

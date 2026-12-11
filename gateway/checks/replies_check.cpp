@@ -402,6 +402,14 @@ static void check_tags() {
     expect("the same request from page 5, the same text", "tone.message", "ok", 5);
     direct(gen_tone_message, R"({"on":true})");
     expect("the same reply made without a request", "tone.message", "ok", -1);
+    {
+        const GwOrigin route(kGwRouteOrigin);  // as the server runs an HTTP route (server.cpp, route_dispatch)
+        direct(gen_tone_message, R"({"on":true})");
+    }
+    expect("the same reply stored while an HTTP route runs: the route's tag, which names no page", "tone.message", "ok",
+           kGwRouteOrigin);
+    direct(gen_tone_message, R"({"on":true})");
+    expect("and made without a request again: no tag", "tone.message", "ok", -1);
     refuse(CMD_TONE_SET, "level above the limit");
     request(3, tone_on);
     expect("a refusal from page 3", "tone.message", "refused: level above the limit", 3);

@@ -338,7 +338,9 @@ rs = recSaid(FAILED, {"record.message": 21});
 check("the same failure of this panel's request: shown, error colour (1 = yes)",
       rs.text === FAILED.message && rs.cls.includes("status-error") ? 1 : 0, 1, 0);
 rs = recSaid(FAILED, {});
-check("no tag in a tagging state: not shown (1 = empty)", rs.text === "" ? 1 : 0, 1, 0);
+check("no tag in a tagging state, the gateway's own: shown (1 = yes)", rs.text === FAILED.message ? 1 : 0, 1, 0);
+rs = recSaid(FAILED, {"record.message": -2});
+check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", rs.text === "" ? 1 : 0, 1, 0);
 rs = recSaid(FAILED);
 check("a state without replies: shown as before (1 = yes)", rs.text === FAILED.message ? 1 : 0, 1, 0);
 rs = recSaid({message: "Asked recorder 4242 to stop.", level: "ok"}, {"record.message": 21});

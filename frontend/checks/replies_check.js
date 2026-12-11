@@ -1,7 +1,9 @@
 // Checks web/replies.js, the pages' shared rule of replies by origin (interfaces.md, Section 8.3; ui_audit.md, decision
 // 4), in Node: ScmReplies.hello takes the gateway's page message; ScmReplies.mine(state, path) says whether a reply
-// stored in a state message answers this page's connection: yes for a state without replies, yes when its replies name
-// this connection's number for the reply's path, no otherwise and no before the page message; a panel with a
+// stored in a state message is shown on this page: yes for a state without replies, yes for a reply whose path the
+// replies do not tag (the gateway's own, shown on every page that shows its panel), yes when they name this
+// connection's number for the path; no for a reply tagged with another page's number or with -2 (a request that came
+// over an HTTP route, which names no page), and no for a tagged reply before the page message; a panel with a
 // connection of its own (ScmReplies.connection) keeps a number of its own. Then, from the markup and the scripts of the
 // ten pages: each page loads replies.js once, before its own scripts and before header.js; every page script takes its
 // connection's page message; header.js takes none. No browser, gateway or engine is used.
@@ -33,15 +35,20 @@ check("before the page message: its number is null (1 = yes)", yes(R.page === nu
 check("before the page message: a state without replies is shown (1 = mine)", yes(R.mine(untagged, "tone.message")), 1, 0);
 check("before the page message: a tagged reply is not this page's (0 = not mine)", yes(R.mine(tagged("tone.message", 3),
       "tone.message")), 0, 0);
+check("before the page message: an untagged reply of a tagging state, the gateway's own, is shown (1 = mine)",
+      yes(R.mine({type: "state", replies: {}}, "tone.message")), 1, 0);
 R.hello({type: "page", id: 3});
 check("the page message {type: page, id: 3}: this connection's number", R.page, 3, 0);
 check("a reply tagged 3 for its path is mine (1 = mine)", yes(R.mine(tagged("tone.message", 3), "tone.message")), 1, 0);
 check("a reply tagged 4, another page's, is not (0)", yes(R.mine(tagged("tone.message", 4), "tone.message")), 0, 0);
-check("a tag for another path does not count (0)", yes(R.mine(tagged("sources.2.message", 3), "tone.message")), 0, 0);
+check("a tag for another path does not tag this one: the reply is the gateway's own, shown (1)",
+      yes(R.mine(tagged("sources.2.message", 4), "tone.message")), 1, 0);
 check("a list element's path, its index from 0 (1 = mine)",
       yes(R.mine(tagged("sources.2.message", 3), "sources.2.message")), 1, 0);
-check("a tagging state without a tag for the path, a reply the gateway made on its own (0)",
-      yes(R.mine({type: "state", replies: {}}, "tone.message")), 0, 0);
+check("a tagging state without a tag for the path, a reply the gateway made on its own: shown (1)",
+      yes(R.mine({type: "state", replies: {}}, "tone.message")), 1, 0);
+check("a reply tagged -2, a request over an HTTP route (the Snapshot button's POST /api/snapshot): not shown (0)",
+      yes(R.mine(tagged("files.message", -2), "files.message")), 0, 0);
 check("a state without replies, a gateway that does not tag: shown as before (1 = mine)",
       yes(R.mine(untagged, "tone.message")), 1, 0);
 check("replies null, read as absent (1 = mine)", yes(R.mine({type: "state", replies: null}, "tone.message")), 1, 0);

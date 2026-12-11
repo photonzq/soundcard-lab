@@ -407,8 +407,9 @@ deliver(state(Object.assign({}, CAL, {name: "old"})));
 check("Load: the loaded file's name replaces one typed and not saved", nameEl.value === "old" ? 1 : 0, 1, 0);
 
 // Replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, CAL-7, CAL-8, CAL-20): the page
-// shows the gateway's reply only when the state's replies name this page's connection, or when the state has no
-// replies; and only a refusal (error colour) or a warning (caution colour), never a plain confirmation.
+// shows the gateway's reply only when the state's replies name this page's connection, do not tag it (the
+// gateway's own) or are absent, never one tagged for another page or -2 (an HTTP route); and only a refusal (error
+// colour) or a warning (caution colour), never a plain confirmation.
 console.log("9b. Replies by origin and kind");
 buttonIn(rowsOf("cal-outputs")[0], "Off").fire("click");  // a request sent: the page's own refusal goes
 deliver({type: "page", id: 7});
@@ -427,7 +428,13 @@ r = replyLine(REFUSED, {"calibration.message": 7});
 check("the same refusal answering this page's request: shown, in the error colour (1 = yes)",
       r.text === REFUSED && r.error ? 1 : 0, 1, 0);
 r = replyLine(REFUSED, {"tone.message": 7});
-check("a reply the gateway made on its own (no tag for its path): not shown (1 = empty)", r.text === "" ? 1 : 0, 1, 0);
+check("a reply the gateway made on its own (no tag for its path): shown, as on every page with the panel (1 = yes)",
+      r.text === REFUSED && r.error ? 1 : 0, 1, 0);
+r = replyLine(REFUSED, {"calibration.message": -2});
+check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", r.text === "" ? 1 : 0, 1, 0);
+r = replyLine("no sections left for the equaliser", {});
+check("the gateway's own equaliser failure at a new rate (no tag): a warning (1 = yes)",
+      r.text === "no sections left for the equaliser" && r.warning ? 1 : 0, 1, 0);
 r = replyLine(REFUSED);
 check("a state without replies (a gateway that does not tag): shown as before (1 = yes)",
       r.text === REFUSED && r.error ? 1 : 0, 1, 0);

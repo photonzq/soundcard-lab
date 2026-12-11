@@ -649,7 +649,7 @@ page(`engineSeen = true; checkStale(); document.getElementById("li-chart-info").
 checkText("strip heading count cleared when no points / no demodulator on", text("li-chart-info"), "");
 
 // ---- replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, LCK-2, LCK-3) -------------
-// A panel's reply shows only when the state's replies name this page's connection (or the state has none), and only
+// A panel's reply shows only when the state's replies name this page's connection or do not tag it (the gateway's own), and only
 // a refusal; the demodulator's reply only under the demodulator it names, the one selected.
 console.log("the page run whole: replies by origin and kind");
 {
@@ -683,7 +683,9 @@ console.log("the page run whole: replies by origin and kind");
     stateL({demod: REF1}, {"lockin.messages.demod": 7});
     checkText("the same refusal of page 7's request (the Impedance page's spot): not shown (LCK-3)", text("li-msg"), "");
     stateL({demod: REF1}, {});
-    checkText("no tag in a tagging state: not shown", text("li-msg"), "");
+    checkText("no tag in a tagging state, the gateway's own: shown", text("li-msg"), REF1);
+    stateL({demod: REF1}, {"lockin.messages.demod": -2});
+    checkText("a reply tagged -2, a request over an HTTP route: not shown", text("li-msg"), "");
     stateL({demod: REF1});
     checkText("a state without replies: shown as before", text("li-msg"), REF1);
     stateL({demod: "demodulator 8: refused: no lock-in or no such demod"}, {"lockin.messages.demod": 2});

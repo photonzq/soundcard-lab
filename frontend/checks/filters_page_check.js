@@ -211,8 +211,9 @@ check("FLT-3: the same settings hide it by visibility, its room kept (1 = yes)",
 
 // Replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, FLT-4, FLT-5, FLT-6, SHR-6): the reply
 // line shows the gateway's refusal of this page's own Apply or All off, and a request of this page's that the gateway
-// could not understand, each only when the state's replies name this page's connection (or the state has none); the
-// plain confirmations "applied: …" and "no filter" are not shown.
+// could not understand, each when the state's replies name this page's connection or do not tag it at all (the
+// gateway's own, such as a reload at a new rate; or a state without replies), never one tagged for another page or for
+// an HTTP route (-2); the plain confirmations "applied: …" and "no filter" are not shown.
 console.log("replies by origin and kind");
 run("ws").readyState = 1;
 deliver({type: "page", id: 4});
@@ -241,8 +242,10 @@ fr = flt("refused: no input filter", {"filter.message": 9});
 check("a refusal of the Calibration page's compensation (page 9): not shown here (1 = empty; FLT-6)", fr.text === "" ? 1 : 0,
       1, 0);
 fr = flt("refused: no input filter", {});
-check("no tag in a tagging state (a reload of the filters at a new rate): not shown (1 = empty)", fr.text === "" ? 1 : 0,
-      1, 0);
+check("no tag in a tagging state (the gateway's own, a reload of the filters at a new rate): shown (1 = yes)",
+      fr.text === "refused: no input filter" && fr.error ? 1 : 0, 1, 0);
+fr = flt("refused: no input filter", {"filter.message": -2});
+check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", fr.text === "" ? 1 : 0, 1, 0);
 fr = flt("refused: no input filter");
 check("a state without replies: shown as before (1 = yes)", fr.text === "refused: no input filter" ? 1 : 0, 1, 0);
 const REQ = "12:00:00: a filter request was not understood (ValueError: invalid literal for int() with base 10: 'x')";

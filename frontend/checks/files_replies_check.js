@@ -1,7 +1,8 @@
 // Runs the Files page's script (web/replies.js and web/files.js, as files.html loads them) in Node against stand-ins for
 // the browser's document, fetch and WebSocket, feeds it state messages with the field `files`, and checks the Snapshots
-// panel's reply line (interfaces.md, Section 8.3; ui_audit.md, decision 4, FIL-11, FIL-12): the gateway's reply to this
-// page's own request only, a refusal only, in the error colour, its line kept. The Record panel's replies (record.js)
+// panel's reply line (interfaces.md, Section 8.3; ui_audit.md, decision 4, FIL-11, FIL-12): a reply tagged for this
+// page's connection or not tagged at all (the gateway's own), never one tagged for another page or for an HTTP route
+// (-2: another page's Snapshot button), and a refusal only, in the error colour, its line kept. The Record panel's replies (record.js)
 // are checked in record_page_check.js. No browser, gateway or engine is used.
 //
 //     node frontend/checks/files_replies_check.js
@@ -74,9 +75,12 @@ const NOTHING = "Nothing to take: no trace has arrived yet.";
 deliver(filesState(NOTHING, "error", {"files.message": 3}));
 check("a Snapshot refused on page 3: not shown here, its line kept (1 = yes; FIL-11)",
       yes(line().text === "" && line().kept), 1, 0);
+deliver(filesState(NOTHING, "error", {"files.message": -2}));
+check("a Snapshot of another page through the HTTP route (tagged -2): not shown here (1 = yes; FIL-11)",
+      yes(line().text === "" && line().kept), 1, 0);
 deliver(filesState(NOTHING, "error", {}));
-check("a reply without a tag in a tagging state (a Snapshot of another page through the HTTP route): not shown (1 = yes)",
-      yes(line().text === ""), 1, 0);
+check("a reply without a tag in a tagging state, the gateway's own: shown (1 = yes)",
+      yes(line().text === NOTHING && /status-error/.test(line().cls)), 1, 0);
 deliver(filesState(NOTHING, "error", {"files.message": 6}));
 check("the same refusal of this page's Take a snapshot: shown, in the error colour (1 = yes)",
       yes(line().text === NOTHING && /status-error/.test(line().cls)), 1, 0);

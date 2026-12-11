@@ -103,8 +103,8 @@ server's sends to pages (`send_all`, `send_view`, `send_page`) never block.
 
 ## Replies by origin
 
-A page shows a reply only when it answers that page's own request (`interfaces.md`, Section 8.3). The gateway's side is
-`src/reply.h`:
+A reply to a page's request is shown only on that page; a reply the gateway makes on its own is shown on every page that
+shows its panel (`interfaces.md`, Section 8.3). The gateway's side is `src/reply.h`:
 
 - The server tells each page connection its number first, `{"type": "page", "id": N}`: `ws_ready` (`server.cpp`) queues
   it before the page joins the pages, so that no state message or trace sent meanwhile can come before it.
@@ -112,8 +112,10 @@ A page shows a reply only when it answers that page's own request (`interfaces.m
   (`gw_core.cpp`) sets it for a page's message, and a message the gateway makes itself while it handles one (page 0)
   keeps the request's; `gw_spawn` gives a task the origin of the code that spawned it; `GwOrigin` sets it for the code
   that continues a run a page started (the impedance service's sweep, `g_pending_page`; a recording's exports,
-  `Job::page`). The main loop, the routes and the engine's own events have none. Since the origin belongs to the thread,
-  a request that waits in `gw_cmd` keeps its own, and the threads that run meanwhile keep theirs.
+  `Job::page`). The main loop and the engine's own events have none, so their replies have no tag; an HTTP route runs
+  with `kGwRouteOrigin` (`route_dispatch`, `server.cpp`), a tag that names no page, since the route's own answer carries
+  its reply. Since the origin belongs to the thread, a request that waits in `gw_cmd` keeps its own, and the threads
+  that run meanwhile keep theirs.
 - A reply a part keeps in a variable is a `GwReply`: assigning text tags it with the origin, the same text again
   included, and empty text has no tag. The part's `*_state` writes it with `jset_reply(d, obj, key, reply, path)`,
   where path is the field's place in the state message (`sources.2.message`).

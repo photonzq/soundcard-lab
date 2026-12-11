@@ -995,7 +995,10 @@ console.log("replies by origin and kind");
     check("the same refusal of this page's request: shown, error colour (1 = yes)",
           e.textContent === "reset refused: no lock-in" && /status-error/.test(e.className) ? 1 : 0, 1, 0);
     e = st("reset refused: no lock-in", {});
-    check("no tag in a tagging state: not shown (1 = empty)", e.textContent === "" ? 1 : 0, 1, 0);
+    check("no tag in a tagging state, the gateway's own: shown (1 = yes)",
+          e.textContent === "reset refused: no lock-in" ? 1 : 0, 1, 0);
+    e = st("reset refused: no lock-in", {meters_message: -2});
+    check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", e.textContent === "" ? 1 : 0, 1, 0);
     e = st("reset refused: no lock-in");
     check("a state without replies: shown as before (1 = yes)", e.textContent === "reset refused: no lock-in" ? 1 : 0, 1, 0);
     e = st("Leq and holds started again", {meters_message: 12});
@@ -1008,9 +1011,16 @@ console.log("replies by origin and kind");
     R.deliver(metersMsg());
     e = st("interval refused: no meters", {meters_message: 12});
     check("once meters arrive again, the 'no meters' refusal goes (1 = empty; MTR-2)", e.textContent === "" ? 1 : 0, 1, 0);
-    st("", {}, "harmonics refused: no meters");
-    check("the harmonics' refusal without a tag in a tagging state: not shown (1 = empty)",
+    st("", {"meters_harmonics.message": 4}, "harmonics refused: no meters");
+    check("the harmonics' refusal of page 4's request: not shown (1 = empty)",
           R.byId("mt-harm-msg").textContent === "" ? 1 : 0, 1, 0);
+    st("", {}, "harmonics refused: no meters");
+    check("the harmonics' refusal without a tag in a tagging state (a new engine without meters): shown (1 = yes)",
+          R.byId("mt-harm-msg").textContent === "harmonics refused: no meters" ? 1 : 0, 1, 0);
+    clock += 1;
+    R.deliver(metersMsg());
+    st("", {}, "harmonics refused: no meters");
+    check("  and gone once meters arrive again (1 = empty; MTR-2)", R.byId("mt-harm-msg").textContent === "" ? 1 : 0, 1, 0);
     clock += 1;
     st("", {"meters_harmonics.message": 12}, "harmonics refused: meters are off (code 80)");
     check("the harmonics' refusal of this page's request: shown (1 = yes)",

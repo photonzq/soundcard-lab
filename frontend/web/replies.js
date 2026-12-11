@@ -3,9 +3,11 @@
 // with the number of the connection whose request the reply answers: the state's `replies`, an object whose keys are
 // the replies' paths and whose values are those numbers. A path names a field from the state's root by its keys joined
 // by dots, an element of a list by its index from 0: "tone.message", "sources.2.message", "lockin.messages.demod",
-// "request_message". A page shows a stored reply only when `replies` names its own number for that path, so that a
-// page just opened, reloaded or opened in a second window shows none of the replies made before; a state without
-// `replies` (a gateway that does not tag, or a check's stand-in state) is shown as before.
+// "request_message". A reply that `replies` tags is shown only on the page whose number it names, so that a page just
+// opened, reloaded or opened in a second window shows none of the replies to requests made before; a reply it does not
+// tag is the gateway's own (a source that ended, a filter that could not be loaded at a new rate) and is shown on every
+// page that shows its panel, as is every reply of a state without `replies` (a gateway that does not tag, or a check's
+// stand-in state). A reply to a request that came over an HTTP route is tagged with a number that names no page.
 //
 // Loaded before the page's own script. The page's script gives the `page` message of its connection to
 // ScmReplies.hello and asks ScmReplies.mine(state, path) before it shows a reply. A panel with a connection of its own
@@ -21,12 +23,13 @@
             // the gateway's {"type": "page", "id": N}: this connection is number N (a connection made again gets a
             // new number, and its new page message replaces the old one)
             hello(m) { id = m && typeof m.id === "number" ? m.id : null; },
-            // whether the reply at `path` of a state message is this connection's own: true when the state has no
-            // `replies` (absent or null), or when `replies` names this connection's number for the path; false
-            // otherwise, also before the page message
+            // whether the reply at `path` of a state message is to be shown here: true when the state has no
+            // `replies` (absent or null) or `replies` does not tag the path (the gateway's own reply), or when it names
+            // this connection's number for the path; false for a reply tagged with another number, also before the
+            // page message
             mine(state, path) {
                 const tags = state ? state.replies : undefined;
-                if (tags === undefined || tags === null) return true;
+                if (tags === undefined || tags === null || !Object.prototype.hasOwnProperty.call(tags, path)) return true;
                 return id !== null && tags[path] === id;
             },
             // this connection's number, or null before its page message

@@ -401,7 +401,7 @@ GF.update(state);
 yes("a refusal from the gateway in the error colour", byId("gf-msg").className === "small status-error" &&
     byId("gf-msg").textContent === "refused: a streaming source plays");
 // The slot's reply (interfaces.md, Section 8.3; ui_audit.md, decision 4, GEN-19): a refusal or a warning only, and
-// only when the state's replies name this page's connection (or the state has none).
+// only when the state's replies name this page's connection or do not tag it (the gateway's own), never one tagged for another page or -2.
 const gfSaid = (text, replies) => {
     state.generator.filter_messages.tone1 = text;
     if (replies === undefined) delete state.replies; else state.replies = replies;
@@ -429,8 +429,12 @@ gs = gfSaid(REF, {"generator.filter_messages.tone1": 8});
 yes("a refusal of page 8's request: not shown", gs.text === "");
 gs = gfSaid(REF, {"generator.filter_messages.tone1": 3});
 yes("the same refusal of this page's request: shown, error colour", gs.text === REF && gs.cls === "small status-error");
-gs = gfSaid(REF, {"generator.filter_messages.source2": 3});
-yes("a tag of another slot's path does not show this slot's reply", gs.text === "");
+gs = gfSaid(REF, {"generator.filter_messages.source2": 8});
+yes("another slot's tag leaves this slot's reply untagged, the gateway's own: shown", gs.text === REF);
+gs = gfSaid(REF, {});
+yes("a reply without a tag in a tagging state (a reload at a new rate): shown", gs.text === REF);
+gs = gfSaid(REF, {"generator.filter_messages.tone1": -2});
+yes("a reply tagged -2, a request over an HTTP route: not shown", gs.text === "");
 gs = gfSaid(REF);
 yes("a state without replies: shown as before", gs.text === REF);
 

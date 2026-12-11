@@ -157,8 +157,8 @@
     // recorder …"), which is not shown (interfaces.md, Section 8.3; ui_audit.md, FIL-12).
     const recKind = (t, level) => !t ? null : level === "error" ? "error" : / ended: /.test(t) ? "warning" : null;
 
-    // The reply line: the gateway's reply to this panel's own request when it is a refusal or a warning, or the
-    // page's own refusal, which stays until the gateway's reply changes or the user presses Record again.
+    // The reply line: the gateway's reply to this panel's own request (or its own) when it is a refusal or a warning,
+    // or the page's own refusal, which stays until the gateway's reply changes or the user presses Record again.
     let ownMsg = null;
     function showMsg() {
         const msg = $r("rec-msg"), gateway = rstate ? rstate.message || "" : "";

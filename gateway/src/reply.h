@@ -19,7 +19,11 @@
 
 #include "json.h"
 
-// The page connection whose request the running code answers, 0 for none.
+// The page connection whose request the running code answers, 0 for none (the gateway's own replies, which every page
+// that shows their panel shows), or kGwRouteOrigin for a request that came without a page connection, over an HTTP
+// route: the route's own answer carries its reply, so the reply it stores is tagged with this number, which names no
+// page, and no page shows it.
+constexpr int kGwRouteOrigin = -2;
 int gw_origin();
 
 // The origin for a block of code, put back at its end: the core's handling of a page message, and a run's continuation
@@ -50,7 +54,7 @@ struct GwReply {
 
 // A reply kept in the store, tagged where it is stored: path is the reply's field in the state message (its keys from
 // the root joined by dots, a list's element by its index from 0), text the text stored; page -1 takes gw_origin().
-// Empty text or page 0 removes the tag.
+// Empty text or page 0 removes the tag; kGwRouteOrigin keeps it.
 void gw_reply_tag(const std::string& path, const std::string& text, int page = -1);
 
 // The state message's field obj[key] of a reply kept as a GwReply, with its tag under path.
