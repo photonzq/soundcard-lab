@@ -290,9 +290,10 @@ function showState() {
     if (available) {
         const inputMode = ins.processing.mode === "exclusive" ? "exclusive" :
             ins.processing.raw_active ? "shared raw" : "shared processed";
-        devices.textContent = (external ? "" : outs.device + " → ") + ins.device + " (" + inputMode + "), " +
-            (incompatible ? `rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz` : `${ins.rate} Hz`);
-        devices.className = "small" + (incompatible ? " status-warning" : "");
+        // the devices, with their rate while they share one; the mismatch is on the warning line above Run (FRA-8)
+        devices.textContent = (external ? "" : outs.device + " → ") + ins.device + " (" + inputMode + ")" +
+            (incompatible ? "" : `, ${ins.rate} Hz`);
+        devices.className = "small";
     } else {
         const inRun = ins?.state === "running", outRun = external || outs?.state === "running";
         const missing = deviceState?.engine && !deviceState.fra_available ? "This engine offers no FRA." :
@@ -304,18 +305,52 @@ function showState() {
         devices.className = "small status-error";
     }
     devices.title = devices.textContent;
-    // what the reference is: in the setup title's information bubble; a missing channel stays in view
-    el("reference-warn").textContent = insufficient ? "Two capture channels are required." : "";
-    el("reference-warn").title = el("reference-warn").textContent;
+    // The reasons Run is disabled, on one reserved line above it (ui_audit.md, FRA-10, FRA-8): too few capture channels
+    // for two inputs, in the error colour, and the rates' mismatch, in the caution colour, which the device line no
+    // longer carries. Written only when it changes.
+    const warn = el("reference-warn");
+    const reasons = [insufficient ? "Two capture channels are required." : "",
+                     incompatible ? `Rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` : ""];
+    const warnText = reasons.filter(Boolean).join(" ");
+    if (warn.textContent !== warnText) warn.textContent = warnText;
+    warn.title = warnText;
+    warn.className = "small " + (insufficient ? "status-error" : "status-warning");
+    // what the reference is: in the setup title's information bubble, written only when its text changes, so that a
+    // pinned bubble keeps a selection in it (FRA-19); a missing channel stays in view
     el("reference-help-i").hidden = insufficient;
-    el("reference-help").textContent = insufficient ? "" :
+    const helpText = insufficient ? "" :
         external ? "Trigger on the " + (paired ? "recorded reference" : "response input") +
             ". Positive levels trigger on a rising crossing, negative levels on a falling crossing." :
         paired ? "Route the stimulus to the reference input and the DUT output to the response input." :
             swept ? "The generated waveform provides the reference. Time zero follows the stream clocks." :
             el("normalize").checked ? "The measured 1 kHz point is set to 0 dB and 0°." :
                 "Gain is relative to the generator. Phase is relative to the measured alignment delay.";
+    if (el("reference-help").textContent !== helpText) el("reference-help").textContent = helpText;
     syncLevelFields();  // after the outputs and the method: the fields' unit depends on both
+    fieldCheck();  // a new list of inputs can settle a field problem said before
+}
+
+// The fields Run checks itself before it sends (the browser checks each field's bounds), with the problem's kind, or
+// null. A problem said on the message line goes once the fields no longer give it (ui_audit.md, FRA-19).
+function fieldProblem() {
+    const get = name => Number(el(name).value);
+    const ref = mode.value === "pair" ? get("reference") : -1;
+    if (ref === get("response")) return {key: "inputs", text: "Choose different reference and response inputs."};
+    if (get("low") >= get("high")) return {key: "range", text: "Stop frequency must be above start frequency."};
+    return null;
+}
+
+let fieldError = null;  // the field problem on the message line, as fieldProblem gave it
+function fieldCheck() {
+    if (!fieldError) return;
+    const p = fieldProblem();
+    if (message.textContent !== fieldError.text) fieldError = null;  // the line says something else now
+    else if (!p || p.key !== fieldError.key) {
+        message.textContent = "";
+        message.title = "";
+        message.className = "small";
+        fieldError = null;
+    }
 }
 
 function showStatus(next) {
@@ -484,13 +519,18 @@ function drawImpulse() {
     const step = niceStep(Math.max(1e-10 * k, high - low), 4);
     low = Math.floor((low - step * 0.1) / step) * step;
     high = Math.ceil((high + step * 0.1) / step) * step;
+    // the y labels, and the left margin from the widest as the canvas measures it, so that none is cut at the canvas's
+    // edge (ui_audit.md, FRA-15); first, since the plot area's width follows from it
+    const yLabels = [];
+    for (let v = low; v <= high + step / 100; v += step) yLabels.push([v, fmt(v, step)]);
+    p.m.l = labelMargin(p.ctx, yLabels.map(([, text]) => text));
     const y = value => p.ph * (high - value) / (high - low);  // a value in the units shown
     const ys = sample => y(k * sample);                         // a stored sample, in full scale
     const dt = niceStep((to - from) * scale, p.pw < 360 ? 5 : 9);
     p.begin();
     for (let t = Math.ceil(from * scale / dt) * dt; t <= to * scale; t += dt)
         p.gridX(x(t / scale), fmt(t, dt));
-    for (let v = low; v <= high + step / 100; v += step) p.gridY(y(v), fmt(v, step));
+    for (const [v, text] of yLabels) p.gridY(y(v), text);
     p.clip();
     const c = p.ctx;
     c.fillStyle = cssVar("--accent-dark1");
@@ -531,6 +571,16 @@ function drawImpulse() {
     el("impulse-info").title = el("impulse-info").textContent;
     el("zoom").textContent = fullImpulse ? "Fit gate" : "Full record";
     el("zoom").title = fullImpulse ? "Shows the gate with 10 ms either side" : "Shows the whole impulse recording";
+}
+
+// The left margin a plot needs for its y labels (ui_audit.md, FRA-15): the widest label as the canvas measures it in the
+// plots' font, the 6 px between a label and the axis and 4 px to the canvas's edge; at least `least`, the 60 px of the
+// plots of plot.js, so that a plot whose labels fit lines up with the others.
+function labelMargin(ctx, labels, least = 60) {
+    ctx.font = FONT;
+    let widest = 0;
+    for (const text of labels) widest = Math.max(widest, ctx.measureText(text).width || 0);
+    return Math.max(least, Math.ceil(widest) + 10);
 }
 
 function unwrapPhase(values, anchor) {
@@ -957,15 +1007,19 @@ el("excitation").addEventListener("change", showState);
 // Run is a plain button: Enter in a field must not start a measurement, which plays the stimulus. The form only
 // checks the fields' ranges, and a submission of it (Enter, where the browser allows one) does nothing.
 form.addEventListener("submit", event => event.preventDefault());
+for (const name of ["mode", "response", "reference", "low", "high"])  // FRA-19
+    for (const type of ["input", "change"]) el(name).addEventListener(type, fieldCheck);
 start.addEventListener("click", () => {
     if (!form.reportValidity()) return;
     if (start.disabled || socket.readyState !== WebSocket.OPEN) return;
     const get = name => Number(el(name).value);
     const ref = mode.value === "pair" ? get("reference") : -1;
-    if (ref === get("response") || get("low") >= get("high")) {
-        message.textContent = ref === get("response") ? "Choose different reference and response inputs." :
-            "Stop frequency must be above start frequency.";
+    const problem = fieldProblem();
+    if (problem) {
+        message.textContent = problem.text;
+        message.title = problem.text;
         message.className = "small status-error";
+        fieldError = problem;  // until the fields no longer give it (fieldCheck)
         return;
     }
     pending = true;

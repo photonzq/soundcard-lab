@@ -615,7 +615,9 @@ void lockin_message(const Msg* m) {
         const bool reset = mbool(m, "reset", false);
         LockinArgs a = lockin_stats_command(window, reset);
         CmdResult r = send(CMD_LOCKIN_STATS, 0, &a);
-        if (cmd_ok(&r) || reply_of(r) == "no lock-in") {  // with no demodulator running the setting is kept
+        // with no demodulator running ("no lock-in") the setting is kept for when one runs: taken, not refused
+        const bool kept = cmd_ok(&r) || reply_of(r) == "no lock-in";
+        if (kept) {
             if (window > 0) {
                 jset_num(G->store.doc, cfg(), "stats_window", window);
                 for (int i = 0; i < kLockinDemods; ++i) {
@@ -624,7 +626,9 @@ void lockin_message(const Msg* m) {
                 }
             }
         }
-        say("stats", "statistics: " + reply_of(r));
+        // a refusal marked "refused: " as the panels' are, so that the page tells it by that mark alone (interfaces.md,
+        // Section 8.3; ui_audit.md, LCK-8)
+        say("stats", "statistics: " + (kept ? reply_of(r) : "refused: " + reply_of(r)));
     } else if ((act == "set" || act == "off" || act == "autophase" || act == "reset") && j >= 0 && j < kLockinDemods) {
         if (act == "set") {
             yyjson_mut_val* nd = merged(td, cfg_rec("demods", j), st);

@@ -53,7 +53,7 @@
                 </table>
             </div>
             <p id="li-units-warn" class="small msg-line status-warning"></p>
-            <p id="li-sync" class="small status-warning" hidden></p>
+            <p id="li-sync" class="small status-warning msg-line"></p>
             <div id="li-pll-read" class="small value"></div>
         </div>
         <div style="flex: 1; min-height: 0; display: flex; gap: 6px">
@@ -63,8 +63,7 @@
                         <button id="li-x-dn" title="Shorter time span: the next of 1, 2, 5 times a power of ten" aria-label="Shorter time span">&minus;</button><input id="li-span" type="number" min="1" step="any" value="30" style="width: 5em"><button id="li-x-up" title="Longer time span: the next of 1, 2, 5 times a power of ten" aria-label="Longer time span">+</button></span>
                     <span class="scale small" title="The y axis: -v to v for X and Y, 0 to v for R, in the unit above the plot; theta is always -180 to 180 degrees"><span>y</span>
                         <button id="li-y-dn" title="Smaller y range: the next of 1, 2, 5 times a power of ten" aria-label="Smaller y range">&minus;</button><span id="li-y-val" class="fw" style="width: 9ch">Auto</span><button id="li-y-up" title="Larger y range: the next of 1, 2, 5 times a power of ten" aria-label="Larger y range">+</button><button id="li-y-auto" title="The y range follows the data">Auto</button></span>
-                    <button id="li-clear" title="Empties the history of the strip chart and the X-Y plot and starts the engine's statistics again; the gateway's history for Save CSV is kept">Clear</button>
-                    <span id="li-stats-msg" class="small status-error"></span></div>
+                    <button id="li-clear" title="Empties the history of the strip chart and the X-Y plot and starts the engine's statistics again; the gateway's history for Save CSV is kept">Clear</button></div>
                 <canvas id="li-strip"></canvas>
                 <div style="flex: none; overflow-x: auto">
                     <table class="counters li-stats-table">
@@ -77,6 +76,7 @@
                         <tbody id="li-stats"></tbody>
                     </table>
                 </div>
+                <p id="li-stats-msg" class="small status-error"></p>
             </div>
             <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px">
                 <div class="panel" style="flex: none; display: flex; flex-direction: column">
@@ -129,12 +129,12 @@
                 </select>
                 <label for="li-tau">Time constant (s)</label>
                 <input id="li-tau" type="number" min="0" step="any" value="0.1">
+                <p id="li-filter-info" class="small">As set: -</p>
                 <label for="li-periods">Periods averaged</label>
                 <input id="li-periods" type="number" min="1" step="1" value="1">
                 <label for="li-ratio">Ratio to</label>
                 <select id="li-ratio"><option value="-1">none</option></select>
             </div>
-            <p id="li-filter-info" class="small"></p>
             <div class="buttons"><button id="li-set" title="Sends these settings to the selected demodulator and switches it on">Set</button><button id="li-off" title="Switches the selected demodulator off">Off</button>
                 <button id="li-auto" title="Sets the phase offset to the mean phase over the statistics window, so that θ reads about 0 and Y about 0 in full-scale units; in volts or pascals θ then reads the phase of the input's equaliser at that frequency, 0 without one">Auto phase</button><button id="li-reset" title="Starts the selected demodulator's filters again from zero; its settings stay">Restart</button></div>
             <p id="li-pending" class="small status-warning msg-line"></p>
@@ -239,6 +239,7 @@
                 <div id="li-c-read" class="small value"></div>
                 <p id="li-c-msg" class="small"></p>
             </details>
+            <p id="li-fb-sync" class="small status-warning msg-line-2"></p>
         </div>
         <div class="panel">
             <h2>PLL<button type="button" class="info" id="li-pll-help-i" data-info="li-pll-help" aria-label="Information">&#xE946;</button><span id="li-pll-help" class="info-pop info-math" popover="manual">The PLL locks an oscillator to the cosine of its reference input. Its phase detector forms <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi><mo>&#x0003D;</mo><mi>r</mi><mspace width="0.167em" /><msup><mi>e</mi><mrow><mo>&#x02212;</mo><mi>i</mi><mi>&#x003B8;</mi></mrow></msup></mrow></math> from the reference sample <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>r</mi></mrow></math> and the oscillator's phase <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003B8;</mi></mrow></math>, filters it with two first-order sections at <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>f</mi><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">d</mi></mrow></msub><mo>&#x0003D;</mo><mo>min</mo><mo stretchy="false">&#x00028;</mo><mn>10</mn><msub><mi>B</mi><mi>L</mi></msub><mo>&#x0002C;</mo><msub><mi>f</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msub><mo>&#x0002F;</mo><mn>5</mn><mo stretchy="false">&#x00029;</mo></mrow></math>, and takes the angle <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>e</mi><mo>&#x0003D;</mo><mrow><mi mathvariant="normal">a</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">g</mi></mrow><mspace width="0.167em" /><mi>p</mi></mrow></math>. A proportional-integral loop with damping <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003B6;</mi><mo>&#x0003D;</mo><mn>1</mn><mo>&#x0002F;</mo><msqrt><mrow><mn>2</mn></mrow></msqrt></mrow></math> and natural frequency <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x003C9;</mi><mi>n</mi></msub><mo>&#x0003D;</mo><mn>2</mn><msub><mi>B</mi><mi>L</mi></msub><mo>&#x0002F;</mo><mo stretchy="false">&#x00028;</mo><mi>&#x003B6;</mi><mo>&#x0002B;</mo><mn>1</mn><mo>&#x0002F;</mo><mo stretchy="false">&#x00028;</mo><mn>4</mn><mi>&#x003B6;</mi><mo stretchy="false">&#x00029;</mo><mo stretchy="false">&#x00029;</mo><mo>&#x02248;</mo><mn>1.886</mn><mspace width="0.167em" /><msub><mi>B</mi><mi>L</mi></msub></mrow></math> (rad/s) has the loop bandwidth <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>B</mi><mi>L</mi></msub></mrow></math>, its one-sided noise bandwidth. Shown: the frequency from the loop's integrator; the phase error <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msqrt><mrow><mi>&#x027E8;</mi><msup><mi>e</mi><mn>2</mn></msup><mi>&#x027E9;</mi></mrow></msqrt></mrow></math>, averaged with a time constant of <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>1</mn><mo>&#x0002F;</mo><msub><mi>B</mi><mi>L</mi></msub></mrow></math>; the amplitude <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msqrt><mrow><mn>2</mn></mrow></msqrt><mspace width="0.167em" /><mo stretchy="false">&#x0007C;</mo><mi>p</mi><mo stretchy="false">&#x0007C;</mo></mrow></math> (FS rms). Locked: the phase error below the lock limit and the amplitude at least the minimum amplitude, without a break for <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>2</mn><mo>&#x0002F;</mo><msub><mi>B</mi><mi>L</mi></msub></mrow></math> seconds; any frame that fails clears it. With start frequency 0 the frequency is first found from zero crossings.</span></h2>
