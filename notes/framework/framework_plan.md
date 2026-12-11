@@ -344,6 +344,8 @@ records, takes $16\,384 \times 32\ \mathrm{B} = 512$ KiB.
 | 6 | `POSITION_CORRECTED` | Engine | The device position was off by no more than $g_\mathrm{tol}$ and was taken as jitter; the packet follows on |
 | 7 | `REPEAT_DROPPED` | Engine | A repeat of the previous packet was dropped; the record covers no frames |
 | 8 | `TIME_MISMATCH` | Engine | A packet whose position advance the time stamps cannot support was dropped as stale (Section 4); the record covers no frames, and the frames the device lost follow as a gap |
+| 9 | `FILTER_BREAK` | Engine | Filtered input starts a new piece when a filter changes or settles |
+| 10–12 | Channel map code | Engine | Stereo input and filtered blocks carry 1–4 for LR, LL, RR and RL. Zero means the record carries no map |
 
 **Counts across processes.** The counts are `std::atomic<uint64_t>` objects placed in the mapping. The engine checks at
 compile time that `std::atomic<uint64_t>::is_always_lock_free` holds [C2]. The C++ standard recommends that lock-free
@@ -6724,8 +6726,11 @@ are two. The engine maps the stream's channels to In 1 and In 2 before anything 
 now, left on both, right on both, or swapped. Everything after it, the scope, the meters, the recorder, the lock-in
 and the frequency response, sees In 1 and In 2 as mapped (Figure 100). The mapping is kept across input reopens
 during the engine run. The first packet after a mapping change starts a new analysis piece. Streams with a
-channel count other than two keep their device order. The recording contains the mapped samples, with the
-mapping choice in the live input settings. Adding that choice to the recording sidecar remains open.
+channel count other than two keep their device order. The capture thread stores the map it applied in each
+stereo block record, and the filtered stream copies that metadata. The recording sidecar reports the map at
+its first frame in `channel_map` and lists the known spans in `channel_map_segments` when it finishes.
+This covers pre-roll and changes during recording. The recorder leaves spans with unavailable block metadata
+unlabelled. See [the recording sidecar contract](interfaces.md#155-the-recorder-process-and-what-it-offers-the-gateway-and-the-page).
 Figure 101 illustrates the separate display-only proposal.
 
 ![Figure 100](figures/framework_input_map.png)
@@ -6751,8 +6756,9 @@ refused that request.
 On Windows, the Surface microphone was reopened by endpoint identifier in exclusive mode. Its +16.25 dB
 hardware-backed endpoint level was read back as unknown kind. A software-only Windows endpoint and a switch
 between two available Linux microphones remain hardware checks. The engine regression checks cover all four
-stereo mappings against published samples, and the frontend check verifies the dialog and its messages
-against a stand-in gateway state.
+stereo mappings against published samples. The recorder checks verify sidecar maps for pre-roll, changes
+within a recording, and filtered capture. The frontend check verifies the dialog and its messages against
+a stand-in gateway state.
 
 ## References
 

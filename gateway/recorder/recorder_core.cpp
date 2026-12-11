@@ -25,6 +25,10 @@ bool rec_init(StreamRecorder* r, StreamViews* v, const std::string& base, int64_
     r->stop_index = stop_index;
     r->doc = yyjson_mut_doc_new(nullptr);
     r->info = info ? yyjson_mut_val_mut_copy(r->doc, info) : yyjson_mut_obj(r->doc);
+    const char* direction = yyjson_mut_get_str(yyjson_mut_obj_get(r->info, "direction"));
+    r->track_channel_map = r->channels == 2 && direction != nullptr && std::strcmp(direction, "input") == 0;
+    r->initial_channel_map = CHMAP_COUNT;
+    r->channel_map_segments.clear();
     r->frame_bytes = static_cast<uint64_t>(r->channels) * 4;
     const double queue_frames = queue_seconds * r->rate;
     if (!r->rate || !r->frame_bytes || !std::isfinite(queue_frames) || queue_frames < 0 ||
@@ -82,6 +86,27 @@ static void event_obj(yyjson_mut_doc* d, yyjson_mut_val* arr, const EventData& e
     yyjson_mut_obj_add_uint(d, o, "arg1", e.arg1);
 }
 
+static void write_channel_maps(yyjson_mut_doc* d, yyjson_mut_val* sidecar, const StreamRecorder& r, bool ended) {
+    if (!r.track_channel_map) return;
+    const uint64_t first = static_cast<uint64_t>(r.first_index);
+    uint32_t initial = r.initial_channel_map;
+    if (ended) {
+        const uint64_t end = first + r.written_frames;
+        initial = CHMAP_COUNT;
+        yyjson_mut_val* segments = yyjson_mut_obj_add_arr(d, sidecar, "channel_map_segments");
+        for (const auto& segment : r.channel_map_segments) {
+            if (segment.first_index >= end) break;
+            if (segment.first_index == first) initial = segment.map;
+            yyjson_mut_val* item = yyjson_mut_arr_add_obj(d, segments);
+            yyjson_mut_obj_add_uint(d, item, "first_index", segment.first_index);
+            yyjson_mut_obj_add_uint(d, item, "frames", std::min(segment.end_index, end) - segment.first_index);
+            yyjson_mut_obj_add_str(d, item, "map", kChannelMapNames[segment.map]);
+        }
+    }
+    if (initial < CHMAP_COUNT) yyjson_mut_obj_add_str(d, sidecar, "channel_map", kChannelMapNames[initial]);
+    else yyjson_mut_obj_add_null(d, sidecar, "channel_map");
+}
+
 static bool write_sidecar(StreamRecorder* r, const char* phase, std::string* err) {
     yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val* s = yyjson_mut_obj(d);
@@ -98,7 +123,9 @@ static bool write_sidecar(StreamRecorder* r, const char* phase, std::string* err
     yyjson_mut_obj_add_strcpy(d, files, "samples", path_name(rec_path(r, ".f32")).c_str());
     yyjson_mut_obj_add_strcpy(d, files, "blocks", path_name(rec_path(r, ".blocks")).c_str());
     yyjson_mut_obj_add_str(d, s, "block_record", kBlockRecord);
-    if (std::strcmp(phase, "ended") == 0) {
+    const bool ended = std::strcmp(phase, "ended") == 0;
+    write_channel_maps(d, s, *r, ended);
+    if (ended) {
         std::lock_guard<std::mutex> lock(r->mu);
         if (r->ended.empty()) yyjson_mut_obj_add_null(d, s, "ended");
         else yyjson_mut_obj_add_strcpy(d, s, "ended", r->ended.c_str());
@@ -150,6 +177,24 @@ static std::string write_error_text(int e) {
     return buf;
 }
 
+static void track_written_blocks(StreamRecorder* r, const std::string& data) {
+    if (!r->track_channel_map) return;
+    auto& segments = r->channel_map_segments;
+    for (size_t i = 0; i < data.size(); i += sizeof(BlockRecord)) {
+        BlockRecord block;
+        std::memcpy(&block, data.data() + i, sizeof(block));
+        const uint32_t map = block_channel_map(block.flags);
+        const uint64_t first = std::max(block.first_index, static_cast<uint64_t>(r->first_index));
+        const uint64_t end = block.first_index + block.frames;
+        if (map == CHMAP_COUNT || first >= end) continue;
+        if (!segments.empty() && segments.back().end_index == first && segments.back().map == map) {
+            segments.back().end_index = end;
+        } else {
+            segments.push_back({first, end, map});
+        }
+    }
+}
+
 static void write_loop(StreamRecorder* r) {
     if (r->gate != nullptr)  // checks: a disk that stalls before the files are opened
         while (!r->gate->load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -171,6 +216,7 @@ static void write_loop(StreamRecorder* r) {
             err = write_error_text(errno);
             failed = true;
         }
+        if (!failed && it.kind == REC_BLOCKS) track_written_blocks(r, it.data);
         std::lock_guard<std::mutex> lock(r->mu);
         if (!failed && it.kind == REC_FRAMES) r->written_frames += it.data.size() / r->frame_bytes;
         r->queued_bytes -= static_cast<int64_t>(it.data.size());
@@ -260,6 +306,19 @@ static void copy_blocks(StreamRecorder* r) {
     if (!out.empty()) put(r, REC_BLOCKS, std::move(out));
 }
 
+static uint32_t map_at_start(StreamRecorder* r) {
+    const uint64_t first = static_cast<uint64_t>(r->first_index);
+    if (first >= r->v->ring.counts->write_count.load(std::memory_order_acquire)) return CHMAP_COUNT;
+    bool complete;
+    const auto count = blocks_copy_since(&r->v->blocks, first, r->reader.recs, r->reader.recs_cap, &complete);
+    for (uint64_t i = 0; i < count; ++i) {
+        const BlockRecord& block = r->reader.recs[i];
+        if (block.first_index <= first && first - block.first_index < block.frames)
+            return block_channel_map(block.flags);
+    }
+    return CHMAP_COUNT;
+}
+
 static std::FILE* create_new(const std::string& path) {
 #ifdef _WIN32
     return _wfopen(fs_path(path).c_str(), L"wbx");
@@ -291,6 +350,7 @@ bool rec_start(StreamRecorder* r, std::string* err) {
     }
     r->started_utc = utc_time_text("%Y-%m-%dT%H:%M:%SZ");
     r->block_seq = first_block_seq(r);
+    if (r->track_channel_map) r->initial_channel_map = map_at_start(r);
     if (!write_sidecar(r, "recording", err)) {
         std::fclose(r->samples);
         std::fclose(r->blocks);
@@ -309,11 +369,15 @@ bool rec_ended(StreamRecorder* r) {
 }
 
 bool rec_poll(StreamRecorder* r) {
+    const int64_t poll_start = r->next_index;
     while (!r->has_stop || r->next_index < r->stop_index) {
         {
             std::lock_guard<std::mutex> lock(r->mu);
             if (!r->ended.empty()) return false;
-            if (r->queued_bytes > r->queue_limit) return true;  // the ring holds frames while the writer catches up
+            if (r->queued_bytes > r->queue_limit) {
+                if (r->next_index == poll_start) return true;  // let the disk catch up without queuing more blocks
+                break;  // queue the metadata for the samples already copied, even if Stop comes before the next poll
+            }
         }
         uint64_t nmax = r->max_frames;
         if (r->has_stop) nmax = std::min(nmax, static_cast<uint64_t>(r->stop_index - r->next_index));

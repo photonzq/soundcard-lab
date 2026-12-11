@@ -56,9 +56,9 @@ struct Silence {
         return map.create(name, stream_layout(capacity, 2, blocks).total_bytes) &&
                stream_init(map.shm.base, map.shm.bytes, 1, 1000, 2, capacity, largest, blocks, &views);
     }
-    void publish() {
+    void publish(uint32_t channel_map = CHMAP_COUNT) {
         const uint64_t first = ring_write_count(&views.ring);
-        const BlockRecord packet{first, first, first * 10000, largest, BLK_SILENT};
+        const BlockRecord packet{first, first, first * 10000, largest, BLK_SILENT | block_channel_map_flags(channel_map)};
         blocks_append(&views.blocks, &packet);
         ring_write_zeros(&views.ring, largest);
     }
@@ -112,9 +112,9 @@ struct StandIn {
         return true;
     }
     void publish() {
-        input.publish();
+        input.publish(CHMAP_RL);
         output.publish();
-        filtered.publish();
+        filtered.publish(CHMAP_RL);
         ctl.hdr->heartbeat.fetch_add(1, std::memory_order_relaxed);
     }
 };
@@ -193,6 +193,78 @@ Reply get(int port, const char* uri) {
     return out;
 }
 
+void exercise_channel_maps(const std::string& folder) {
+    Silence capture;
+    if (!capture.create(name_prefix() + "-rec-maps-" + std::to_string(own_process_id()))) {
+        check("channel map stream created", false);
+        return;
+    }
+    capture.publish(CHMAP_RR);
+    capture.publish(CHMAP_RR);
+    StreamRecorder r{};
+    const auto base = path_join(folder, "channel_map_input");
+    std::string error;
+    auto* d = yyjson_mut_doc_new(nullptr);
+    auto* info = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, info, "direction", "input");
+    const bool initialized = rec_init(&r, &capture.views, base, 5, true, 45, 1, info, 10);
+    yyjson_mut_doc_free(d);
+    if (!initialized || !rec_start(&r, &error)) {
+        check("channel map recorder started", false);
+        rec_free(&r);
+        return;
+    }
+    {
+        const auto started = rec_read_json(base + ".json");
+        check("initial sidecar uses the map at the first pre-roll frame",
+              str(yyjson_doc_get_root(started.get()), "channel_map") == "RR");
+    }
+    capture.publish(CHMAP_LL);
+    capture.publish();
+    capture.publish(CHMAP_RL);
+    capture.publish(CHMAP_LR);
+    check("bounded recording finalizes", !rec_poll(&r));
+    rec_wait(&r);
+    const auto finished = rec_read_json(base + ".json");
+    auto* side = yyjson_doc_get_root(finished.get());
+    check("final sidecar keeps the pre-roll map after later changes", str(side, "channel_map") == "RR");
+    auto* segments = yyjson_obj_get(side, "channel_map_segments");
+    const auto segment_is = [segments](size_t i, uint64_t first, uint64_t frames, const char* map) {
+        auto* s = yyjson_arr_get(segments, i);
+        return yyjson_is_obj(s) && yyjson_get_uint(yyjson_obj_get(s, "first_index")) == first &&
+               yyjson_get_uint(yyjson_obj_get(s, "frames")) == frames && str(s, "map") == map;
+    };
+    check("channel maps coalesce adjacent packets and clip to the recorded span",
+          yyjson_arr_size(segments) == 3 && segment_is(0, 5, 15, "RR") && segment_is(1, 20, 10, "LL") &&
+              segment_is(2, 40, 5, "RL"));
+    rec_free(&r);
+
+    StreamRecorder stopped{};
+    const auto stopped_base = path_join(folder, "channel_map_stopped_input");
+    std::atomic<bool> resume{false};
+    d = yyjson_mut_doc_new(nullptr);
+    info = yyjson_mut_obj(d);
+    yyjson_mut_obj_add_str(d, info, "direction", "input");
+    const bool stopped_init = rec_init(&stopped, &capture.views, stopped_base, 20, false, 0, 0.01, info, 10);
+    yyjson_mut_doc_free(d);
+    stopped.gate = &resume;
+    if (!stopped_init || !rec_start(&stopped, &error)) {
+        check("stalled channel map recorder started", false);
+        rec_free(&stopped);
+        return;
+    }
+    check("the queue goes full after two packets", rec_poll(&stopped) && stopped.next_index == 40);
+    rec_finish(&stopped, "stopped");
+    resume.store(true);
+    rec_wait(&stopped);
+    const auto stopped_doc = rec_read_json(stopped_base + ".json");
+    auto* stopped_side = yyjson_doc_get_root(stopped_doc.get());
+    check("Stop after a stalled poll keeps the map of frames already queued",
+          str(stopped_side, "channel_map") == "LL" &&
+              yyjson_arr_size(yyjson_obj_get(stopped_side, "channel_map_segments")) == 1);
+    rec_free(&stopped);
+}
+
 void exercise_overrun(const std::string& folder) {
     Silence silent;
     if (!silent.create(name_prefix() + "-rec-overrun-" + std::to_string(own_process_id()))) {
@@ -252,6 +324,7 @@ int main(int argc, char** argv) {
     setenv("XDG_RUNTIME_DIR", temp.c_str(), 1);  // the recorder's status folder (record_files.h)
 #endif
     exercise_overrun(folder_text);
+    exercise_channel_maps(folder_text);
 
     StandIn engine;
     if (!engine.init(name_prefix() + "-rec-check-" + std::to_string(own_process_id()))) {
@@ -328,6 +401,13 @@ int main(int argc, char** argv) {
     check("filtered stream records the pre-roll and the exact limit",
           str(root, "ended") == "complete" && yyjson_get_uint(yyjson_obj_get(root, "frames")) == 200 &&
           yyjson_get_num(yyjson_obj_get(yyjson_obj_get(root, "stream"), "pre_seconds")) == 0.05);
+    auto* filtered_map = yyjson_obj_get(root, "channel_map_segments");
+    check("gateway recording includes the filtered input's map",
+          str(root, "channel_map") == "RL" && yyjson_arr_size(filtered_map) == 1 &&
+              yyjson_get_uint(yyjson_obj_get(yyjson_arr_get_first(filtered_map), "frames")) == 200);
+    const auto output_side = rec_read_json(path_join(dir, "automatic_output.json"));
+    check("output sidecar omits the capture channel map",
+          yyjson_obj_get(yyjson_doc_get_root(output_side.get()), "channel_map") == nullptr);
     std::string raw;
     check("automatic recording contains only zeros",
           read_file(path_join(dir, "automatic_filtered.f32"), &raw) && raw == std::string(200 * 8, '\0'));

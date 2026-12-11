@@ -9,6 +9,17 @@
 
 typedef float sample_t;
 
+// The input's channel mapping: In 1 and In 2 taken from the stream's channels (plan Section 37.9, decision 10).
+enum ChannelMap : uint32_t {
+    CHMAP_LR = 0,  // In 1 left, In 2 right, as the device gives them
+    CHMAP_LL = 1,  // left on both
+    CHMAP_RR = 2,  // right on both
+    CHMAP_RL = 3,  // swapped
+    CHMAP_COUNT = 4,
+};
+
+inline constexpr const char* kChannelMapNames[CHMAP_COUNT] = {"LR", "LL", "RR", "RL"};
+
 // Formats a device can deliver. FMT_I24_IN_32 is 24 valid bits in a 32-bit word, in its most significant bits.
 enum SampleFormat : uint32_t {
     FMT_UNKNOWN = 0,

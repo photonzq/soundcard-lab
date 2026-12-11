@@ -225,6 +225,7 @@ static void channel_map_checks() {
         const float* frame = ring_frame(&ring, map);
         check("left in the public ring", frame[0], expected[map][0], 0);
         check("right in the public ring", frame[1], expected[map][1], 0);
+        check("the block record carries the map used for these samples", block_channel_map(records[map].flags), map, 0);
         check("first packet after changing the mapping marks a break",
               (records[map].flags & BLK_DISCONTINUITY) != 0, map != CHMAP_LR, 0);
     }

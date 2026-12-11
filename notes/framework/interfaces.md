@@ -1716,6 +1716,19 @@ records of the span, as in Section 2) and `.json` (the sidecar: `phase` `recordi
 `events` as the dictionaries of the engine's events, and `error`). `recorder.exe --export SIDECAR [--format
 auto|wav|rf64] [--out OUT]` writes a WAV or RF64 file of the samples beside them.
 
+For a stereo input or filtered recording, `channel_map` gives the map at `first_index` as `"LR"`, `"LL"`,
+`"RR"`, or `"RL"`. It is `null` when the mapping for that frame is unavailable. This includes the initial
+sidecar for a recording that begins at the write head before its first packet is published. The final
+sidecar includes `channel_map_segments`, a list of known spans with `first_index` (absolute engine index),
+`frames`, and `map`. Adjacent spans with the same map are combined, and segments are clipped to the
+recorded span. Missing or untagged block records leave holes in that list. The separate `missed` field
+continues to mark frames replaced with zeros by the recorder. The fields apply only to stereo input
+and filtered streams.
+
+For stereo capture, bits 10–12 of a block's `flags` encode the map. Code 0 means unavailable. Codes 1–4
+mean LR, LL, RR, and RL, respectively. These bits carry through to the filtered block log. The block record
+size and discontinuity flags retain their existing meaning.
+
 **Its status.** Once a second, `DIR/NAME.status.json`, and `PID.json` in the folder `soundcard-recorder` under
 `%LOCALAPPDATA%`, hold `pid`, `name`, `dir` and, for each stream, `file`, `frames`, `next_index`, `frames_missed`,
 `queue_seconds`, `ended` (null while recording, otherwise one of `complete`, `stopped`, `engine stopped`,

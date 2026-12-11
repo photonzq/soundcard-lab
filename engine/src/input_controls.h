@@ -14,6 +14,7 @@
 #include <cstring>
 #include <limits>
 
+#include "sample.h"
 #include "seqlock.h"
 
 constexpr char kInputControlsMagic[8] = {'S', 'C', 'M', 'I', 'N', 'C', '0', '1'};
@@ -43,15 +44,6 @@ enum ControlsMode : uint32_t {
     CTL_MODE_CARD = 1,      // a card opened directly (exclusive): the engine writes the mixer
     CTL_MODE_PIPEWIRE = 2,  // PipeWire's shared input: the engine sets PipeWire's volume, the card's mixer is read
     CTL_MODE_ENDPOINT = 3,  // Windows: the endpoint's level
-};
-
-// The input's channel mapping: In 1 and In 2 taken from the stream's channels (plan Section 37.9, decision 10).
-enum ChannelMap : uint32_t {
-    CHMAP_LR = 0,  // In 1 left, In 2 right, as the device gives them
-    CHMAP_LL = 1,  // left on both
-    CHMAP_RR = 2,  // right on both
-    CHMAP_RL = 3,  // swapped
-    CHMAP_COUNT = 4,
 };
 
 // The status of an outside source the engine reads (feedback rule: name the tool, the failure and the fix).

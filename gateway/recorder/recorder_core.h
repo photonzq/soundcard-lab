@@ -36,6 +36,12 @@ struct RecItem {
     std::string data;
 };
 
+struct RecordedChannelMap {
+    uint64_t first_index;
+    uint64_t end_index;  // exclusive
+    uint32_t map;
+};
+
 struct StreamRecorder {
     StreamViews* v;
     uint32_t rate, channels;
@@ -55,6 +61,9 @@ struct StreamRecorder {
     std::vector<EventData> events;
     uint64_t block_seq;  // the next block record to copy
     uint64_t blocks_lost;
+    bool track_channel_map;
+    uint32_t initial_channel_map;
+    std::vector<RecordedChannelMap> channel_map_segments;  // built by the writer from the blocks it writes
 
     std::mutex mu;  // the queue, the counts the writer changes, the end and the error
     std::condition_variable cv;

@@ -93,9 +93,9 @@ static void start_session(Ingest* in, uint64_t p, uint64_t w, uint64_t qpc) {
 static void map_channels(sample_t* f, uint64_t frames, uint32_t map) {
     for (uint64_t i = 0; i < frames; ++i, f += 2) {
         const sample_t l = f[0], r = f[1];
-        if (map == 1) f[1] = l;
-        else if (map == 2) f[0] = r;
-        else if (map == 3) f[0] = r, f[1] = l;
+        if (map == CHMAP_LL) f[1] = l;
+        else if (map == CHMAP_RR) f[0] = r;
+        else if (map == CHMAP_RL) f[0] = r, f[1] = l;
     }
 }
 
@@ -269,6 +269,7 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
         rec.qpc_100ns = 0;
         rec.frames = static_cast<uint32_t>(gap < 0xFFFFFFFFu ? gap : 0xFFFFFFFFu);
         rec.flags = BLK_GAP | session_flag | (in->refusal_pending ? BLK_AFTER_REFUSAL : 0u);
+        if (in->channels == 2) rec.flags |= block_channel_map_flags(in->applied_channel_map);
         session_flag = 0;
         blocks_append(in->blocks, &rec);  // published before the zeros, so readers find it with them
         write_frames(in, nullptr, gap, 0);
@@ -289,6 +290,7 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
     const uint32_t map_break = map != in->applied_channel_map ? BLK_DISCONTINUITY : 0u;
     in->applied_channel_map = map;
     rec.flags = flags | session_flag | map_break;
+    if (in->channels == 2) rec.flags |= block_channel_map_flags(map);
     blocks_append(in->blocks, &rec);
     write_frames(in, (flags & BLK_SILENT) ? nullptr : static_cast<const uint8_t*>(data), frames, map);
 

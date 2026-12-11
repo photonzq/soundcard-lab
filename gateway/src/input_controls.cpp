@@ -118,7 +118,6 @@ static const char* mode_text(uint32_t v) {
     }
 }
 
-static const char* const map_names[CHMAP_COUNT] = {"LR", "LL", "RR", "RL"};
 
 static const char* kind_text(uint32_t v) {
     return v == KIND_ANALOG ? "analog" : v == KIND_DIGITAL ? "digital" : "unknown";
@@ -182,7 +181,7 @@ void incontrols_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_str(d, o, "mode", mode_text(h->mode));
     jset_str(d, o, "card", field_text(input_card_text(base), 64));
     jset_str(d, o, "microphone", field_text(input_microphone_text(base), 96));
-    jset_str(d, o, "channel_map", h->channel_map < CHMAP_COUNT ? map_names[h->channel_map] : "LR");
+    jset_str(d, o, "channel_map", h->channel_map < CHMAP_COUNT ? kChannelMapNames[h->channel_map] : "LR");
     jset_num_or_null(d, o, "base_volume", h->base_volume);
     jset_num_or_null(d, o, "route_volume", h->route_volume);
     jset_int(d, o, "updates", static_cast<int64_t>(h->updates));
@@ -363,15 +362,15 @@ static void do_channels(const Msg* m) {
     int map = -1;
     if (yyjson_is_str(mv))
         for (int k = 0; k < static_cast<int>(CHMAP_COUNT); ++k)
-            if (std::strcmp(yyjson_get_str(mv), map_names[k]) == 0) map = k;
+            if (std::strcmp(yyjson_get_str(mv), kChannelMapNames[k]) == 0) map = k;
     if (map < 0) {
         g_message = "The channels were not set: the field map must be \"LR\", \"LL\", \"RR\" or \"RL\", not " +
                     value_text(mv) + ".";
         return;
     }
     const CmdResult r = gw_cmd(CMD_INPUT_CHANNELS_SET, 0, {}, {static_cast<int64_t>(map)});
-    g_message = outcome(std::string("Setting the channels to ") + map_names[map], CMD_INPUT_CHANNELS_SET, r,
-                        std::string("The channels were set to ") + map_names[map] + ".");
+    g_message = outcome(std::string("Setting the channels to ") + kChannelMapNames[map], CMD_INPUT_CHANNELS_SET, r,
+                        std::string("The channels were set to ") + kChannelMapNames[map] + ".");
 }
 
 bool incontrols_handle(const char* kind, const Msg* m) {
