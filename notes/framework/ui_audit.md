@@ -1,0 +1,1052 @@
+# Audit of the pages: status lines, messages, fonts
+
+The user found the generator page's status line squeezing into the preview plot, a note of the FRA's on the generator
+page, the FRA and the sweeper shown as running whenever the generators play, block texts clipped, and text too wide
+for its boxes on Linux. The user's rule since then: a status message never makes another element move, unless the page
+is really out of room; each kind of message has its own reserved line; a message appears only on the page it concerns
+(memory of the decisions: `usability_review.md` and this file). One reader audited each page and the shared parts
+against those rules and the earlier ones (terse pages with explanations behind information icons, non-modal dialogs,
+names and units). The audits read the code; nothing was rendered, and the widths are estimates from average character
+widths (Segoe UI about 6 px a character at 12 px, Noto Sans about 6.5 px). Every finding below is open until the user
+decides it.
+
+## The user's decisions on the audit
+
+1. **Order.** First the faults that give wrong results or act on the wrong run, then the shared rules (reserved message
+   lines, the header, the fonts, number boxes), then page by page with those rules.
+2. **The header.** Two permanent rows: row 1 the title, the links, the output icon and Stop output; row 2 reserved slots
+   for the status, both clipping badges and the Stop reply. The status shows only warnings and errors (empty while all
+   is well), and a page may add its own state there ("sweeping", "measuring"). This replaces usability review 4.3 (the
+   header wrapping whole items).
+3. **The fonts.** Ship Selawik (Microsoft, SIL Open Font License 1.1) after the Segoe fonts in the text stack, and a small
+   icon font with the Segoe code points built from Microsoft's Fluent UI System Icons (MIT), after the Segoe icon fonts;
+   Windows never loads either. Selawik's widths are measured before it is used.
+4. **Replies and messages.** A page shows only refusals and warnings, never plain confirmations (as interfaces Section 8.3
+   already says), under the panel that sent the request, and only on the page that sent it: the gateway tags each reply
+   with its origin, and the frozen reference data that hold the texts are edited by hand.
+
+## The header's status, on every page
+
+Every page has `#status` right after its title, and it shows the gateway's status of the input stream:
+`gw_core.cpp:370-375` sets "running" (or "running, with breaks in the input (see the counters)", or "input stream
+<state>"), and each page writes it with no word of its own. The header therefore reads "FRA running" or "Sweeps
+running" while no measurement runs, whenever the input stream runs. This is the fault the user reported for the FRA
+and the sweeper; their own flags are right (`state.sweep.running`, `sweeper.cpp:1251`; `gen_fra_playing()`,
+`generator.cpp:337`, true only while the FRA aligns or measures). Checked at the source.
+
+Options, for the user to decide: (a) the gateway names the stream ("input stream running"; "input stream running, with
+breaks (counters on Scope and spectrum)"); (b) the pages leave `#status` empty while the level is "ok" and show only
+warnings and errors; (c) a page shows its own state ("sweeping" only while `state.sweep.running`, "measuring" only
+while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Checks that read `#status`:
+`all_pages_render_check.py:91-92` (needs it non-empty), `lockin_page_render_check.py:73` (waits for "running"),
+`sweeps_page_check.js` (its stand-in state at line 259).
+
+## Sweeps page (sweeps.html, sweeps.js)
+
+### Status, message and readout elements
+
+| Element | Where | Written by | Room reserved? | What moves when it changes |
+|---|---|---|---|---|
+| `#status` | Header, after the h1 "Sweeps" | `sweeps.js:201-207`; "connecting to the gateway" at `sweeps.html:29` | No | The links shift; a long text wraps the header and moves all of `main` |
+| `#sw-devices` | Setup panel, under its title | `sweeps.js:208-219` | No | 1 line ("Waiting for the audio streams.") to 2-3 lines of device names plus ", rates differ: ..."; the form below moves |
+| `#sw-fstart-lab` | Form label | `sweeps.js:180-181` | No | "Upper tone, start (Hz)" wraps in Noto Sans; the rows below move |
+| `#sw-stops-sum` | Summary of the stop rules | `sweeps.js:159-166` | No | Wraps to 2 lines as rules are ticked |
+| `.units-warning` | Row under Units (`sweeps.js:706`) | `units.js:109-113` | No (shown or hidden) | Steps line, buttons, progress, messages |
+| `#sw-steps` | Above Run | `sweeps.js:147-157` | No | Empty, 1 or 2 lines while typing; buttons, progress and messages move |
+| `#sw-progress` | Under the buttons | `sweeps.js:199-200` | Yes | Nothing |
+| `#sw-message` | Under the progress bar | `say()`, `sweeps.js:556-560` (called at 572, 593, 594, 633, 643) | No | 0 to 3 lines; `#sw-warning` jumps |
+| `#sw-warning` | Last line of the setup panel | `sweeps.js:595-596` | No | The panel's height |
+| `#sw-result-info` | Result bar above the plots | `sweeps.js:443-450` | No | Wraps to 1-3 lines, the count changes each step; the key and every plot move |
+| `#sw-keys` | Under the result bar | `sweeps.js:425-442`, rebuilt at every `draw()` | One line (`min-height: 16px`) | A chip is added for each new inner sweep; when it wraps, the plots move mid-run |
+| `#sw-p-*-cursor` | Plot heads | `sweeps.js:336, 349, 413-418` | Yes (one line, ellipsis) | Nothing; cut text has no title |
+| Canvas messages | Centre of each plot | `sweeps.js:335, 348` | Not measured against the width | Long text is clipped at the canvas edges |
+| `#sw-readings` | Right column | `sweeps.js:454-493` | No | That column only |
+
+### Findings
+
+- **SWP-1, the reported fault.** "Sweeps running" in the header is the input stream's status (above), not the
+  sweeper's. The page's other uses of the sweeper's state are right: `header.js:104` (the output icon's tooltip names
+  "sweep" while `state.sweep.running`), `sweeps.js:612-613`, `sweeps.js:29`. "(see the counters)" names counters that
+  are on Scope and spectrum, not here.
+- **SWP-2.** The page's "measuring" state is latched by `state.sweep.running` (`sweeps.js:612-613`) and never released
+  by it; after a gateway restart `onStatus` drops every status with an older run number (`sweeps.js:563`;
+  `sweeper.cpp:1238` resets `run` to 0), so Run stays disabled and Cancel answers "No sweep is running." in red while
+  the page looks busy, until a reload. Fix: take `state.sweep` as the authority (not running: take its phase and run;
+  a lower run number: the gateway restarted). Checks: add both cases to `sweeps_page_check.js` (near 563-571).
+- **SWP-3.** The header's status has no fixed room (`style.css:128-134`). Fix, in the shared CSS:
+  `header > #status { flex: 0 1 20em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }`
+  with the full text as its title.
+- **SWP-4.** `#sw-devices` grows from one line to three and appends a second kind of message (", rates differ: output
+  44100 Hz, input 48000 Hz"); while disconnected it repeats the header ("The gateway is not reachable."). Fix: one line
+  with ellipsis and the names in the title; when the rates differ, only "Rates differ: output 44100 Hz, input 48000 Hz"
+  in the caution colour; empty while the header says the gateway is unreachable. Checks: `sweeps_page_check.js:334`.
+- **SWP-5.** `#sw-steps` is empty when invalid and wraps when long ("100 levels × 20 frequencies: 2000 steps, about
+  28.0 min" is wider than the 306 px column). Fix: `min-height: 16px`, one line with ellipsis and a title, "-" when
+  invalid, or the shorter "2000 steps (100 × 20), about 28.0 min". Checks: `sweeps_page_check.js:335-336, 362-363`.
+- **SWP-6.** `#sw-message` and `#sw-warning` have no reserved room; long refusals ("Step 31 (0 dBFS at 1000 Hz) would put
+  1.414 V rms on the output, above the limit of 1 V rms.") wrap to 2-3 lines and move the warning. Fix: a fixed two-line
+  room each, clamped, with the full text as the title; possibly both directly under the buttons. Checks:
+  `sweeps_page_check.js:353, 398, 404, 421-422`.
+- **SWP-7.** Plain confirmations repeat the progress ("Starting the sweep…", "Sweep of 31 steps started.", "Sweep
+  started.", "Measured 1 steps." … "Sweep complete."; `sweeps.js:572, 593, 594, 643`, `sweeper.cpp:984, 1045, 1058, 1196,
+  1290`), against interfaces Section 8.3; "Measured 1 steps." is also wrong. Fix: show only refusals, failures, warnings
+  and end messages that add something; the count as "12 of 31 steps" in number boxes beside the progress bar, as the FRA
+  page does (`fra.js:306-307`). The gateway's texts are frozen reference data (`sweep_calc.json` lines 1561, 1601, 1641,
+  1967): the user's call.
+- **SWP-8.** `#sw-result-info` ("Sweep 1 · tone · input 2, reference 1 (raw) · 62 of 62 steps · complete", about 435 px)
+  wraps to 2-3 lines in the 662 px column beside the tools, and moves the key and the plots as the count grows. Fix:
+  `flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis` with a title, and
+  `.sweep-tools { flex: none }`.
+- **SWP-9.** The colour key grows during a run (a chip per new inner sweep) and carries a warning ("12 steps not drawn:
+  the axis did not rise"); it is rebuilt at every pointer move. Fix: build every chip at the start from the settings,
+  give the note its own slot, rebuild the key only when it changes. Checks: `sweeps_page_check.js:447-448, 517-518`.
+- **SWP-10.** The stop rules' summary wraps to two lines ("Stop rules: clipping, THD+N > -20 dB, gain −3 dB, 1 V rms,
+  0.1 W into 32 Ω") and uses U+2212 before a number (Section 9 asks for a hyphen-minus). Fix: one line with ellipsis and
+  a title; "gain -3 dB".
+- **SWP-11.** The units' volume warning appears as a whole row and moves the steps line, buttons and messages. Fix: a
+  reserved line, or a caution mark on the Units select with the text as its title.
+- **SWP-12.** The canvas repeats the gateway's message in every plot (e.g. "The stimulus was refused at -60 dBFS, 1000
+  Hz: …"), unmeasured, so it runs past the edges; the empty page says the same thing five times ("Run a sweep to display
+  its curves.", "No sweep yet" three times, "None yet."). Fix: short fixed plot texts ("No points", "No reference
+  input"), the gateway's text only in `#sw-message`, ellipsis by `measureText`. Checks: `sweeps_page_check.js:483, 499`.
+- **SWP-13 (Linux).** 18 information icons (`&#xE946;` at `sweeps.html:53, 58, 72, 94, 103, 110, 116, 131, 150, 165,
+  169, 173, 177, 181, 185, 189, 193, 199`) and the output icon (`&#xE74F;`, U+E767 from `header.js:80`) have no font on
+  Linux. Shared fix (see the shared audit).
+- **SWP-14.** The Units select (145 px column) cuts its options ("Full scale (dBFS, FS)", "Sound pressure (dB SPL, Pa)")
+  on Windows already, more in Noto Sans, and its title does not give the chosen option. Fix: a wider row or Units in the
+  result bar; the option's text as the title.
+- **SWP-15 (Linux).** `.sweep-tools` is `nowrap` and can exceed the result bar in Noto Sans; the labels "Upper tone,
+  start (Hz)" and "Lower tone, start (Hz)" wrap in the 153 px label column. Fix: as SWP-8, and shorter labels ("Upper
+  tone, from (Hz)"). Checks: `sweeps_page_check.js:385, 388`.
+- **SWP-16.** The cursor readout repeats the curve's name ("1 kHz · -38.0 dBFS, 1 kHz: -38.02 dBFS") and is cut without
+  a title. Fix: leave out what the curve's name says; the full text as the title. Checks: `sweeps_page_check.js:558-559`.
+- **SWP-17.** Stale messages: `#sw-warning` keeps "Other sources play on the stimulus outputs …" after the sweep; red
+  field errors stay after the fields are corrected. Fix: clear the warning when the status leaves "measuring"; clear a
+  field error once it no longer applies.
+- **SWP-18.** Two counts disagree: the progress bar counts steps passed (skipped by stop rules included), the result line
+  only steps measured ("40 of 62 steps · complete" under a full bar). Fix: one count ("40 measured, 22 skipped by stop
+  rules").
+- **SWP-19.** The stop rules and Units lie outside the disabled `#sw-settings` fieldset and stay editable during a sweep.
+  Fix: disable them while measuring.
+- **SWP-20.** Curve colours repeat after six inner sweeps. Suggestion: a second cue (a point marker) per cycle; the
+  user's call.
+- **SWP-21.** Names and units: "Start level (dBFS)" does not say peak (the FRA page says "Stimulus peak (dBFS)"; Section
+  8.3); lower-case "tone", "raw", "input 2" in the result line; an en dash for missing values (Section 9 asks for "-");
+  clipping named three ways; "ohm" from the gateway where the page writes "Ω"; the "other sources" warning worded unlike
+  the FRA's; the device line's "No input stream running." unlike the FRA's.
+- **SWP-22.** Run stays enabled when the rates differ, and the gateway then refuses; the FRA page disables its Run then
+  (`fra.js:255-258`). Fix: include the rate check.
+- **SWP-23.** Smaller faults: a restored "Filtered" input stays selected while its option is disabled (`sweeps.js:220-221`);
+  Save CSV during a sweep writes the partial points without saying so (`sweeps.js:198, 544-553`); one Escape closes both
+  a pinned bubble and the Plots dialog. The Plots dialog is non-modal and closes by Close and Escape (rule met).
+
+## Filters page (filters.html, filters.js)
+
+### Status, message and readout elements
+
+| Element | Where | Written by | Room reserved? | What moves when it changes |
+|---|---|---|---|---|
+| `#status` | Header, after the h1 | `filters.js:112-114, 157-160` | No | As on every page (above) |
+| `#f-cursor` | Magnitude plot heading | `filters.js:376-384` | Yes (one line, ellipsis) | Nothing outside; its own parts shift as numbers change width; no title |
+| `#f-applied` | Input filter panel | `filters.js:126` | No | 1 line ("Applied: no filter") to 3 lines; every panel below moves |
+| `#f-engine` | Input filter panel | `filters.js:127-132` | No | Empty, 1 or 2 lines; every panel below moves |
+| `#f-diff` | Channels and presets panel | `filters.js:142` (`hidden`) | No | About 2 lines appear and go; `#f-msg` and the Readouts panel jump |
+| `#f-msg` | Under `#f-diff` | `filters.js:133-134` | No | 0 to 3 lines; the Readouts panel moves |
+| `#f-readouts` | Readouts panel | `filters.js:358-374` | No | 1 to 10 rows, values wrap; a scrollbar can appear |
+| `#f-preset` options | Preset select (150 px) | `filters.js:104` | Fixed width | Text cut, no title |
+
+The page has no dialogs; Escape closes the information bubbles (rule 5 met).
+
+### Findings
+
+- **FLT-1.** `#f-applied` rewraps from 1 to 3 lines at every Apply, All off or channel change ("Applied: high-pass 20 Hz
+  (Butterworth, order 4); low-pass 20 kHz (Butterworth, order 8)"), moving every panel below by 16 to 32 px. Fix: two
+  fixed lines, one per side ("High-pass: 20 Hz, Butterworth, order 4"; "Low-pass: off"), each one line with ellipsis and
+  a title; and `scrollbar-gutter: stable` on `aside` (shared CSS), so that a scrollbar appearing does not rewrap the
+  column. Checks: `all_pages_render_check.py:81-83` needs the prefix "Applied: ".
+- **FLT-2.** `#f-engine` changes twice after each Apply (empty, "Settling after the last change.", then "Running in the
+  engine; the lock-in reads the unfiltered input.", two lines), repeating `#f-applied` and the page's bubble; the warning
+  "Set for another sample rate: off until the gateway designs it again." is drawn in plain grey. Fix: one reserved line,
+  empty in the steady state, "Settling" while settling, the other-rate text in the caution colour.
+- **FLT-3.** `#f-diff` ("The settings differ from the applied filter: Apply starts every average again.") is toggled with
+  `hidden`, so `#f-msg` and the Readouts jump by about 36 px. Fix: keep its room (`visibility`), one line "Not applied:
+  press Apply" (as the lock-in's "not applied: press Set"), the rest behind an information icon. Plan Section 27.7
+  decided the line states both facts; the user to confirm the change.
+- **FLT-4.** `#f-msg` shows the plain confirmation "applied: high-pass … ; settles in 0.192 s" (three lines), the third
+  copy of the summary, against interfaces Section 8.3. Fix: show only refusals and warnings, in a reserved two-line box.
+- **FLT-5.** The reply's colour is guessed from words (`/refused|must|cannot|no /`, `filters.js:134`): "no filter" (All
+  off's reply) shows in the error colour, while real refusals ("the design is not stable", "more sections than the
+  engine holds", "the Gaussian FIR needs a corner of at least 201 Hz at this rate (255 taps)", "input 1: the filter and
+  the equaliser need more than 16 sections") show in grey; `genfilter.js:194` uses another regex for the same purpose.
+  Fix in the page: with FLT-4, every shown reply is a refusal. Alternative in the gateway: prefix failures "refused: "
+  as Section 8.3 does for the other replies (frozen `filter_messages.json` and `filter_check.cpp` part 5 would change).
+- **FLT-6.** `filter.message` is one global value that is never cleared: the Calibration page's compensation makes this
+  page say "applied: compensation, 3 biquads" though nothing was done here; switching it off leaves that text; a reload
+  or a second window shows an old reply; a refusal stays after the settings are fixed. Fix in the page: show only the
+  reply to this page's own Apply or All off, cleared at the next edit and at load. Alternative: the gateway answers the
+  requesting page only.
+- **FLT-7.** `#f-engine` says "Running in the engine …" when only the Calibration page's equaliser is loaded (the slot's
+  `set` flag), beside "Applied: no filter". Fix: take the state from `f.active` and the channel's settings; name the
+  equaliser at most in the title of `#f-applied` (interfaces Section 22.2 keeps the page's analysis to the high-pass and
+  low-pass).
+- **FLT-8.** The readouts add and drop rows (the "Applied" block exists only after an Apply; "Being edited" duplicates it
+  when nothing is edited; a problem collapses five rows into one red row of up to four lines), rewrap about ten times a
+  second while a corner is dragged, use proportional digits against Section 9, and write "–" for a missing value. Fix:
+  a fixed table with the columns "Applied" and "Being edited" and six rows (noise bandwidth, settling to 80 dB, gain at
+  each corner, low-pass overshoot and rise time) in fixed formats, "-" where there is no value, and the edited settings'
+  problem in a reserved two-line line under it (plan Section 27.7 puts the reason "in their place"; the user to
+  confirm). Checks: `input_filter_end_to_end_check.py:207-208` needs "Noise bandwidth".
+- **FLT-9.** The cursor readout's numbers change format and width as the pointer moves (`hz()` switches between "999.9
+  Hz" and "1.234 kHz"), have no title when cut, say "edited" where the legend says "being edited", and sit in the
+  Magnitude heading also while the Phase or Group delay plot is hovered, which can be scrolled out of view. Fix: Hz with
+  one decimal (Section 9's rule for the spectrum cursor), fixed boxes for dB, degrees and delay, a title, "being edited".
+- **FLT-10 (Linux).** The information icons (`filters.html:71, 83, 94`) and the output icon (`filters.html:40`) have no
+  font on Linux. Shared fix.
+- **FLT-11.** The Impulse and Step plot headings carry explanations ("h[n] × fs in 1/s, against time; samples along the
+  top"), `nowrap`, about 520 px in Noto Sans, so the plots column scrolls sideways in a window below about 880 px. Fix:
+  the titles "Impulse response" and "Step response" with the captions behind information icons.
+- **FLT-12.** Fixed widths in the side column: the 150 px Preset select cuts its labels with no title; "Corner, −3 dB
+  (Hz)" fills the 148 px label column and wraps when a scrollbar appears; "The same filter on every channel" takes two or
+  three lines. Fix: the selected option as the select's title, `scrollbar-gutter: stable`, the short preset labels of
+  FLT-13.
+- **FLT-13.** The preset labels carry explanations and start in lower case ("ac coupling at 1 Hz, first order (the corner
+  of HP's analysers)", "ac coupling at 4.1 Hz, second order (like the APx515's)", "audio band, 20 Hz to 20 kHz
+  (fourth- and eighth-order Butterworth)", `input_filter.cpp:1297-1302`). Fix: "AC coupling, 1 Hz", "AC coupling, 4.1
+  Hz", "Audio band, 20 Hz to 20 kHz", with the reasons behind an information icon. The labels name two commercial
+  instruments; whether they should appear in the interface is the user's call.
+- **FLT-14.** An empty corner field is sent as `null`, and the gateway silently keeps its default (20 Hz or 20 kHz): the
+  page draws and applies a corner the user did not type, against Section 8.3. Fix: check every enabled corner (empty,
+  below 0.1 Hz, above 0.45 times the rate) and name it instead of sending.
+- **FLT-15.** Apply and All off do nothing without a word while the gateway is unreachable; other pages say "the gateway
+  is not reachable; the last change was not sent" (`app.js:746`, `generator.js:67`, `lockin.js:426`). Fix: the same.
+- **FLT-16.** The Preset select keeps naming a preset the settings no longer match (a corner drag, Revert, a channel
+  change). Fix: one `edited()` helper that resets it on every path.
+- **FLT-17.** "All off" acts at once unlike every other control, switches off only the selected channel despite its
+  name, and leaves the form showing both sides on. Fix: "Switch off" (and "Switch off Input n"), with a title saying it
+  acts now; or untick both sides and leave it to Apply. The user's call (plan Section 27.7).
+- **FLT-18.** With a channel selected, `#f-applied` says "Applied: different on each channel" while the readouts show
+  that channel's filter. Fix: "Input n: …".
+- **FLT-19.** The high-pass's type descriptions describe a low-pass step ("16 % at order 8"); the Gaussian FIR's order
+  select is disabled but keeps a number (Section 9.1 hides unused fields; hiding moves the corner row, by the user's own
+  action). Fix: descriptions per side; hiding or keeping the order is the user's call.
+- **FLT-20.** The group delay's unit reads "log10 of the delay in s" while its ticks read "1 ms", "100 µs". Fix: no unit,
+  or "s, log scale".
+- **FLT-21.** `#status`, `#f-applied`, `#f-engine` and `#f-msg` are rewritten at every state message, so a selection in
+  them is lost (usability review 7). Fix: `setText`.
+- **FLT-22 (header).** `#status` changes width and says "(see the counters)" about counters not on this page; a filter
+  request the gateway did not understand is reported in the header's `.stop-message` on every page (usability review
+  2.8 decided that; it conflicts with the rule that a message belongs to its page).
+
+No offline check covers `filters.js` (`page_logic_check.js` has no Filters section); the checks that read the page are
+`all_pages_render_check.py:81-83`, `input_filter_end_to_end_check.py:207-213`, `info_icons_check.js`,
+`header_check.js:88`, `pages_header_check.py:21`. Gateway text changes (FLT-5, FLT-6, FLT-13) need
+`gateway/checks/filter_check.cpp` part 5 and the frozen `filter_messages.json`.
+
+## Calibration page (calibration.html, calibration.js; replies from gateway/src/calibration.cpp)
+
+The page does not load `units.js`. Decisions that bind it: interfaces Sections 8.3, 9, 9.1.3, 9.3, 22.4-22.5, 26.3 and
+plan Section 37 (the volume warning kept on Linux).
+
+### Status, message and readout elements
+
+| Element | Where | Written by | Room reserved? | What moves when it changes |
+|---|---|---|---|---|
+| `#status` | Header | `calibration.js:135-141` | No | As on every page |
+| `#cal-out-k-<c>` | Outputs table, last column | `calibration.js:157-162` | No (auto width, `nowrap`) | The table widens ("–" to "1.50000 V/FS, full scale +0.51 dBV") |
+| `#cal-in-read-<c>` | Inputs table, column 3 | `calibration.js:85, 168-170` | No | At the first Read, the eight columns to its right move about 130 px; the table outgrows the plots column |
+| `#cal-in-k-<c>` | Inputs table, column 6 | `calibration.js:166-167` | No | At the first Set K, columns 7-11 move about 165 px |
+| `#cal-in-spl-<c>` | Inputs table, last column | `calibration.js:171-172` | No | The table widens |
+| `#cal-curve-<c>` | Curves table, column 2 | `calibration.js:106, 174-181` | No (a title only) | Loading or removing a curve moves the controls to its right about 230 px |
+| `#cal-plot-info` | Plot heading | `calibration.js:213, 247` | Partly (one line, no ellipsis) | Runs past the panel edge with many inputs |
+| `#cal-volume` | "Windows volume" panel | `calibration.js:193-200` | No | 1 line to about 4 when the warning is appended; Compensation and `#cal-message` jump, up to once a second |
+| `#cal-comp-info` | Compensation panel | `calibration.js:188-192` | No | `#cal-message` moves down at the first state |
+| `#cal-message` | Last item of the side column | `calibration.js:201-202`; `calibration.cpp:1984-1988, 1622` | No | Nothing (last); wraps to 2-4 lines far from the tables where the actions are |
+| `#cal-files` | File panel | `calibration.js:149-156` | `min-width: 10em` only | A long name widens it past the column; Load and Delete wrap |
+
+### Findings
+
+- **CAL-1.** The Inputs table's readouts push the columns to their right: after Read the DMM field the user is about to
+  type into jumps about 130 px ("–" becomes "-12.500 dBFS, 0.167800 FS rms"), after Set K the calibrator and
+  sensitivity fields jump about 165 px; the table grows from about 890 px to 1190 px against about 924 px of column at
+  1280 px, so a scrollbar appears and the last column leaves the view; in Noto Sans the empty table already overflows.
+  The readouts are proportional text against Section 9. Fix: split the table as Section 22.5 specifies (Inputs: Read,
+  Reading, DMM, Set K, Factor; a "Sound pressure" panel: calibrator, sensitivity, full-scale sine); each readout in a
+  fixed box with the rest in the cell's title; headers allowed to wrap. Checks: `calibration_page_check.js:169-174,
+  215-220`; `all_pages_render_check.py:84-87`.
+- **CAL-2.** The Curves table's summary ("none" to "loopback, 20–20k Hz, 6 biquads, ±0.050 dB") moves the file chooser,
+  rule, boost limit, Apply and Remove about 230 px, just when the user reaches for Apply; the table then overflows. Fix:
+  a fixed-width curve cell with ellipsis (it has a title), a shorter summary, and a "From file…" button in place of the
+  native chooser. Checks: `calibration_page_check.js:175-180`; no check loads a curve file.
+- **CAL-3.** The volume warning is appended into the volume line ("Input: +16.25 dB; Output: -11.56 dB, muted. Windows'
+  volume differs from the calibration's: input +16.25 dB (calibrated at +0.00 dB); …"), four lines that come and go up
+  to once a second, repeating the values. Fix: two fixed lines, the present volume, and "Calibrated at: input +0.00 dB;
+  output -11.56 dB, muted" always shown (Section 22.5) and in the caution colour when they differ. Checks:
+  `calibration_page_check.js:185-187, 271`.
+- **CAL-4 (Linux).** Visible text names Windows ("Windows volume", "Windows' volume and mute of each stream…", and the
+  gateway's "Windows' volume differs from the calibration's: ", `calibration.cpp:1801`, also shown on every page through
+  `units.js:112, 175`), while on Linux the volume is ALSA's mixer or PipeWire's. Fix: "Volume settings"; "The system
+  volume differs from the calibration's: …", or the wording per system. Checks: `gateway/checks/calibration_check.cpp:503`
+  and stand-in texts in several page checks.
+- **CAL-5 (Linux).** Seven information icons (`calibration.html:45, 52, 59, 66, 72, 103, 107`) and the output icon have no
+  font on Linux. Shared fix.
+- **CAL-6.** Fixed widths: the placeholder "DMM, calibrator, microphone" is cut in its 150 px field (also in Segoe UI);
+  the Compensation row breaks onto three lines (the tolerance field has the default width); `#cal-files` grows with the
+  longest name, and its rule is in `style.css` twice (650, 652). Fix: full width or a shorter placeholder;
+  `#cal-comp-tol { width: 6em }`; `#cal-files { max-width: 100%; flex: 1 1 0 }` with the name as its title.
+- **CAL-7.** Every reply goes to one line at the bottom of the side column, outside any panel, including plain
+  confirmations that repeat a table cell ("output 1: K = 1.5 V/FS", "tone set", "saved bench", "settings kept (save to
+  write the file)" sent at every frequency change) and long explanations ("…; its Sens Factor is kept but not used (it
+  holds for its own USB microphone's input volume)"), against Section 8.3 (the reply under the panel that caused it, no
+  plain confirmations). Fix: the gateway names the action and channel of each reply; the page puts it in a reserved
+  line under that panel and shows only refusals and warnings.
+- **CAL-8.** Warnings show in the confirmation grey: "held at the level limit", "the sweep on the Sweeps page is using
+  the tone" (returned as a success though interfaces Section 26.3 says the tone is refused then), "; the input clipped",
+  the rate-change design failures, ", clipped" in the reading cell. Fix: the sweep case refused; a level with each reply
+  (or the page's classification as `app.js:811-818`); "clipped" in the error colour.
+- **CAL-9.** The compensation line repeats the tick box ("Off.") and can be wrong ("On, but no input has a curve." while
+  an input has a curve whose equaliser did not load); "Loaded on input 1, 2." Fix: a reserved line, empty while off,
+  "Loaded on inputs 1 and 2", and "Input 2: curve, no equaliser loaded" in the caution colour with the reason as title.
+- **CAL-10.** The plot's legend ("input 1, input 2" in grey) is not a colour key though the traces use the channel colours
+  (usability review 6.4 and 6.7). Fix: coloured keys as on the other pages, one line.
+- **CAL-11.** "Tone on" and "Off" are two buttons that undo each other (the main page uses one, "Start tone"/"Stop tone",
+  Section 9.1.3); no row shows whether the tone plays there; "Tone on" takes over the generator's tone 1 silently; "Off"
+  on any row stops tone 1 wherever it plays and moves its output to that row (the page sends `channels` with Off). Fix:
+  one button per row from `state.tone`, the played level in its title, a question before moving tone 1, Off sent
+  without `channels`.
+- **CAL-12.** Each input row has "Set K", "Set" and "Set", and "Apply" is in two panels. Fix: "Set from calibrator",
+  "Set from sensitivity" (or headers of the split table that say it).
+- **CAL-13.** Internal names and characters: an en dash for missing values (Section 9 asks for "-"); the curve kinds "mic",
+  "csv", "loopback" as keys; "20–20k Hz"; "full scale +0.51 dBV" beside a column "Full-scale sine"; any file name with
+  "mic" in it labelled a microphone file.
+- **CAL-14.** "Export CSV:" where the other pages say "Save CSV" (usability review 6.6); the import row has no label; "sound
+  pressure" and "Sound-pressure offsets" name one thing two ways; the curves' CSV the gateway serves has no link.
+- **CAL-15.** A compensation, curve or file action rewrites the Filters page's reply to "applied: …" (`calibration.cpp:833-835`
+  through `input_filter.cpp:1039`). Fix: reload the filters without touching their message.
+- **CAL-16, a wrong result.** Output "Set K" uses the level typed in the field, not the level that played
+  (`calibration.js:70-71` sends `a_fs = 10^(typed/20)`): the engine holds a tone at its level limit, -6 dBFS by default
+  (`engine_main.cpp:189`), so a tone typed at -3 dBFS plays at -6 dBFS, the warning shows grey at the far end of the
+  page, and K_out comes out 3 dB, a factor of 1.41, too small with no notice; the same if the field is edited after
+  Tone on; an empty field becomes 0 dBFS. Checked at the source. Fix: use the tone's applied level when it plays on that
+  output (or let the gateway take it), refuse when the tone does not play there, show the held level in the row.
+- **CAL-17, a wrong result.** Input "Set K" and the calibrator's "Set" use the last reading of any input
+  (`calibration.cpp:1282-1284, 1307-1309`, no test of the reading's input): read input 1, type a DMM value in input 2's
+  row, and input 2's K is computed from input 1's reading. Checked at the source. Fix: refuse with "read input 2 first",
+  or send the reading only when it is that input's.
+- **CAL-18, lost input.** Typed text is replaced by the next state message before it is sent (`calibration.js:146-148,
+  183-185, 189-190`; a state at least once a second): a name typed then left reverts, and Save writes under the old name,
+  overwriting that file; a note or instrument list is lost; a rule chosen then left reverts and Apply sends the old one.
+  Fix: a per-field "changed, not sent" flag (Section 8.3), with a reserved "not applied: press Save/Apply" line as on the
+  lock-in page.
+- **CAL-19.** Fields are not checked before sending (an empty or zero frequency silently becomes 1000 Hz; min and max not
+  enforced), and the refusals name JSON keys ("refused: output, v_dmm and a_fs required", "refused: dbfs", "refused:
+  negative shift count"). Fix: check on the page and say what is wrong next to the button in the labels' words.
+- **CAL-20.** A reply never clears: one from hours ago shows as current when the page is opened. Fix: show only replies to
+  this page's own requests since it opened.
+- **CAL-21.** While disconnected, clicks are dropped without a word. Fix: "the gateway is not reachable; the last change
+  was not sent", as the other pages.
+- **CAL-22.** Values are rewritten at every state, so a selected factor cannot be copied (usability review 7). Fix:
+  `setText`/`showIn`.
+- **CAL-23 (Linux).** "No streams." shows when the streams are open but their volume is unreadable (a card element without
+  dB, interfaces Section 27.4); PipeWire's slider at zero shows "-360.00 dB". Fix: "not readable" per stream, "slider
+  at 0" below about -120 dB.
+- **CAL-24.** New, Load and Remove throw unsaved work away without asking; nothing shows unsaved changes; Delete's question
+  does not say the file is removed; Load and Delete do nothing silently with an empty list. Fix: an unsaved flag in the
+  state, a question only then, Load and Delete disabled with no files.
+- **CAL-25.** Without a stream the tables show only headers; the devices a calibration was made with are never shown, so
+  a factor from one interface is applied to another without a word. Fix: a "No input stream." row; "Made with: <input>,
+  <output>, 48 kHz" in the file panel.
+- **CAL-26.** Two bubbles cite the plan ("(plan, Eq. 77)", "(plan, Eq. 79)"). The user's call.
+
+Rule 5: no dialogs; Escape closes the bubbles; Delete's `confirm()` is the decided cross-page pattern. Units: every
+field and readout has its unit.
+
+## Meters page (meters.html, meters.js)
+
+The toolbar is one wrapping flex row of about 20 items, about 2000 px wide by estimate, so it fills two rows at 1280
+and 1600 px; every status span inside it or at its end moves the row's break point and can add a row, which moves the
+harmonic table, the panel grid and the trend. No check measures the page's layout. The panel numbers hold still (fixed
+boxes by unit, "-" in the same box, the SI prefix does not change the box); panel titles truncate with a title; the
+page has no `<dialog>`.
+
+Proposed common fix for MTR-1 to MTR-5: a status strip under the toolbar, inside the toolbar panel, two lines of 16 px
+in a three-column grid, each kind of message in its own cell with ellipsis and the full text as title (`#mt-info`,
+`#mt-msg`, `#mt-harm-msg`, the units warning moved into its slot, the snapshot reply). Usability review 2.4 keeps the
+meters' refusals in the toolbar; this keeps them there.
+
+- **MTR-1.** `#mt-info` ("2 input channels; interval 100 ms; Leq over 12.3 s") gains "; a channel reached full scale" or
+  "; a break in the data" for one interval and loses it at the next, so the toolbar can rewrap at the interval rate
+  during intermittent clipping; the stale text replaces it at another width; the clipping note duplicates the header's
+  badge. Fix: its strip cell; drop the clipping note; the break in its own cell held 5 s. Checks:
+  `meters_page_check.js:344-345, 442-445`; `all_pages_render_check.py:75-77`; a layout check to add to
+  `meters_page_render_check.py`.
+- **MTR-2.** `#mt-msg` shows "Leq and holds started again" after every Reset, a plain confirmation (Section 8.3) that the
+  gateway clears only on a successful interval change; "interval refused: no meters" stays red after a new engine
+  brings meters back. Fix: show only refusals; clear the "no meters" refusal when meters arrive.
+- **MTR-3.** The Snapshot reply ("Took snap-… (fra, fra_gated, fra_impulse, lockin, meters, …), saved to <path>.") lists
+  every trace key and the path, wraps onto one to three toolbar lines and never clears (`save.js:9-21`). Fix: a strip
+  cell with ellipsis, the title set, an ok reply cleared after 5 s as Stop output's.
+- **MTR-4.** "harmonics refused: no meters" grows in the middle of the toolbar and pushes what follows; one engine reply
+  shows a command code ("harmonics refused: meters are off (code 80)"). Fix: a strip cell or a fixed slot.
+- **MTR-5.** The units warning ("Windows' volume differs from the calibration's: …", over 100 characters) is inserted as
+  a flex item right after the Units list (`units.js:123-127`) and reflows the toolbar. Interfaces Section 22.6 puts it
+  "beside the choice": a fixed slot there with ellipsis keeps that.
+- **MTR-6.** The units warning reports the output's volume on an input-only page ("… output -10.00 dB (calibrated at
+  -6.00 dB)"; `volume_ok` combines both). Fix: the gateway sends the input and output parts apart; `units.js` shows only
+  the kinds attached.
+- **MTR-7.** The Units list widens by about 40 px when a calibration adds "Sound pressure (dB SPL, Pa)". Fix: a fixed
+  width in em.
+- **MTR-8.** Labels and their lists ("Add", "Update every", "Units") and the Reset button and its information icon are
+  separate flex items and can be split across rows. Fix: wrap each pair in an inline-flex span, as `.harm-tools`.
+- **MTR-9.** A panel's value and unit spill past the panel: "Ch 1 · Peak frequency" needs about 222 px against 196 px of
+  content when the main page's average is held (" held" is appended to the unit), also 4 decimals in dBFS, "mPa"/"µPa"
+  at 4 decimals, dB SPL at 2 decimals on Linux. Fix: "held" in a reserved slot in the panel's head; the number fitted
+  to the panel by a container query. Checks: `meters_page_check.js:553-558, 630-631`; an overflow check to add.
+- **MTR-10.** A trend message ("The plot has two axes, in dBFS and Hz; remove the traces of one first.", about 400 px)
+  wraps the tools row and the canvas loses about 28 px; "Saved meters-trend-….csv." is a plain confirmation that never
+  clears. Fix: its own fixed line; no "Saved" (or cleared after 5 s).
+- **MTR-11.** A chip whose unit has no axis reads "Ch 1 · Peak frequency (Hz; not drawn, the plot has two axes)" and
+  wraps the chip list to a second row, shrinking the plot. Fix: a disabled-colour chip with the reason as its title; a
+  reserved list height.
+- **MTR-12.** The right axis's unit overlaps its top tick label by 3 to 4 px ("dBFS" next to "-20.0"). Fix: draw it with
+  the bottom baseline above the plot, as the left unit.
+- **MTR-13.** Long tick labels are cut by the fixed 60 px margins ("1000.005" on a peak-frequency axis). Fix: margins
+  from the measured labels.
+- **MTR-14.** The trend does not say when its data stopped, though Section 8.3 says the plots say "no data since …" and
+  `Plot.stale` exists. Fix: draw it.
+- **MTR-15.** The harmonic table keeps the last readings as live when the data stop, and says "no reading (tone 1 off or
+  changing)" when the engine's harmonic meters are off, contradicting the toolbar's refusal. Fix: "-" cells while stale;
+  "off in the engine" when off.
+- **MTR-16.** The harmonic table's height jumps between a one-row message and a header plus a row per channel; the headers
+  "2nd", "3rd", "4th", "5th (dBc)" give the unit on the last only. Fix: always header plus rows with the message in the
+  rows; the unit on each or over the four.
+- **MTR-17 (Linux).** Missing icon glyphs: the two information icons, each panel's Settings (`&#xE713;`) and Close
+  (`&#xE8BB;`), which become identical boxes, each chip's Remove, the output icon. The Segoe caption glyphs for the meters
+  were decided (usability review 9): keep them on Windows, fall back elsewhere.
+  `usability_interactions_check.py:229-230` passes on Linux despite the missing glyph (it tests only the font family name).
+- **MTR-18.** The Units choice has no information icon here, unlike the main, generator, lock-in, FRA and sweeps pages.
+- **MTR-19.** The info line repeats the channel and interval lists ("2 input channels; interval 100 ms", and "1000 ms"
+  where the list says "1 s"); only the Leq duration is new. Fix: "Leq and Max (Fast) over 12.3 s".
+- **MTR-20.** A Reset while the gateway is unreachable is lost, yet every history line is cleared (also when the gateway
+  refuses it); other pages say the change was not sent. Fix: as they do; clear the lines only when sent.
+- **MTR-21.** Before the first meters message the page says nothing (the stale clock starts at 0). Fix: start it at connect.
+- **MTR-22.** The Reset question names "the max and min holds", which the page does not show (it shows "Peak hold" and
+  "Max (Fast)").
+- **MTR-23.** The trend's Clear question says "Save CSV keeps the values first" while the closer toolbar Save CSV saves
+  only the newest interval. Fix: "the trend's Save CSV".
+- **MTR-24.** The three questions use the modal `confirm()`, which freezes the panels and the trend while open and stamps
+  the queued messages at one time (a vertical cluster in the trend). Asking first was decided (usability review 5.1); a
+  non-modal question is for the user to decide, for every page.
+- **MTR-25 (header).** `#status` changes width; `.stop-message` shows other pages' bad requests (usability review 2.8).
+- **MTR-26.** `#mt-info` is rewritten with `innerHTML` ten times a second, so its Leq seconds cannot be copied. Fix: `showIn`.
+- **MTR-27.** The trend tools' lists for a sound level read bare "A" and "Fast" (the panel settings label them "Weighting"
+  and "Time"); the panel's "Digits" sets decimals.
+- **MTR-28.** Readings from the main page (peak frequency, THD, THD+N, SNR, crossing frequency) show "-" with no reason.
+  Fix: the reason as the number's title.
+
+## Files page and the Record panel (files.html, files.js, record.js)
+
+Only `files.html` loads `record.js` (its finished-recordings list is hidden here but rebuilt every second). Decided and
+kept: names in the folder tables never broken (usability review 4.4), Discard and Delete ask first (5.2), the WAV link
+while it does not exist (5.5), sizes in MB with one decimal and the running values in fixed boxes (interfaces Section 9).
+
+- **FIL-1.** `#rec-msg` has no room of its own: "Starting rec-… (process 4242)." becomes "Recording rec-… (process 4242)
+  to C:\Users\<user>\soundcard-recordings." (2-3 lines), refusals take four ("rec-x would need about 2.00 GB with its
+  export, and the folder's disk has 1.50 GB free. …"), and each change moves the running list, the Snapshots panel and
+  the CSV panel by 16 to 64 px. Fix: two reserved lines, clamped, the full text as title.
+- **FIL-2.** The start/stop replies and the automatic exports share one slot: two parallel exports replace each other's
+  lines, so "Export of rec-…_input.json failed: …" can be overwritten within milliseconds by "Wrote rec-…_output.wav …";
+  the text names the sidecar `.json`. Fix: the gateway keeps the export replies apart (`record.export_message`, its own
+  reserved line); an export error stays until the next action.
+- **FIL-3.** `#rec-est` (empty, then 2-5 lines, rewritten every second, a live free-space number outside a box) sits above
+  Record, so the button moves. Fix: two fixed lines, "Size: 1.00 GB, 43 min 3 s (387 kB/s)" and "Free: 120.00 GB, about
+  86.1 h" (or, in the caution colour, "Does not fit: needs 2.00 GB with the HDF5 file, 1.50 GB free"), the rules behind
+  an information icon. Checks: `record_page_check.js:116, 122, 126`.
+- **FIL-4.** `#rec-sum` grows at load ("…, to C:\Users\<user>\soundcard-recordings", the gateway always sends the folder)
+  and with each setting, up to four lines; the folder repeats the Data folder heading. Fix: name the folder only when it
+  differs from the default; one line with ellipsis and title.
+- **FIL-5.** The snapshot reply lists every trace key and the full path (4-5 lines) and pushes the list about 80 px at
+  every press. Fix: two reserved lines; the gateway's text "Took snap-… (11 results), saved." (frozen
+  `files_snapshots.json` would change).
+- **FIL-6.** `#files-msg` and the WAV progress ("Exporting rec-… to WAV in the data folder: 17 s so far; the download
+  starts when the export is done.") appear above the Recordings heading and move both tables under the pointer, inside
+  the scrolling panel. Fix: the progress in the row in place of the link (fixed boxes); one reserved line for the
+  folder's replies; heading and line kept out of the scroll.
+- **FIL-7.** Table columns change width as a running recording's size gains a digit, and when its " recording" mark or the
+  Delete button comes or goes. Fix: fixed Size and action columns; no mark (the Streams cell says "recording"); a
+  disabled Delete with the title "Stop the recording first".
+- **FIL-8.** Snapshot rows carry a second line of internal keys and shrink after Save (two buttons give way to "saved").
+  Fix: "11 results" with the names in the title; a fixed row height.
+- **FIL-9.** `#dir` (the folder path) has no ellipsis or title and pushes Refresh past the panel edge (sooner in Noto Sans).
+- **FIL-10.** Delete in the right-hand tables answers in the Snapshots panel on the left. Fix: the gateway sends the
+  folder's replies apart; the page shows them on `#files-msg`'s line. Checks: `files_live_check.py:583-595`.
+- **FIL-11.** A Snapshot failure on another page ("Nothing to take: no trace has arrived yet.") shows in red here too.
+- **FIL-12.** Plain confirmations stay for hours ("Recording … to …", "Asked recorder 4242 to stop.", "Saved 3 snapshots.",
+  "Discarded.", "Deleted snapshot …"). Fix: errors until the next action, ok replies hidden after 5 s; the name field
+  cleared from the state, not from the text "Starting NAME ".
+- **FIL-13.** Explanations in options and labels ("Nothing more (32-bit float samples and sidecar)", "WAV, 32-bit float
+  (RF64 past 4 GB)", "HDF5 (samples, block records, sidecar)", "Name (empty: date and time)"), cut in the 150 px column
+  with no title, and no information icon on the panel. Fix: "Nothing more", "WAV", "HDF5", "Name" with a placeholder, a
+  title per select, an icon for the panel.
+- **FIL-14.** The CSV links' names differ from the other pages and carry explanations ("Output trace (generator page)",
+  "Lock-in history (X and Y over time)"). Fix: the pages' own names, details in the bubble or titles.
+- **FIL-15 (Linux).** Missing icon glyphs: the output icon and two information icons.
+- **FIL-16.** The running list's stream line ("input: 2.0 s, 3 missed, queue 0.25 s") wraps on Linux, possibly between a
+  label and its box; the 7-character seconds box overflows past 27.8 h; "3 missed" lacks its unit; a recorder error is
+  appended grey. Fix: no-wrap groups, h/min/s in a wider box, "missed frames", the error on its own line in red.
+- **FIL-17 (Linux).** The folder field takes "~/rec" literally (a folder named "~" under the gateway's working folder) and
+  relative paths too, and shows no default. Fix: the default as placeholder; the gateway refuses a path that is not
+  absolute or expands "~/".
+- **FIL-18.** The snapshot list, CSV links and running list are rebuilt with `innerHTML` every second and the tables every
+  3 s: focus is lost, a click straddling a rebuild does nothing, selections vanish. Fix: rebuild only when the text differs.
+- **FIL-19.** The Record form follows the gateway only once (an emptied folder, a clamped pre-roll, HDF5 refused, another
+  window's change leave the page's own value). Fix: follow the state for fields not focused and not edited.
+- **FIL-20.** An invalid number silently becomes a default: "A set time" with an empty or zero length starts a recording
+  until stopped; an empty limit means none; an invalid pre-roll becomes 0. Fix: check on Record, name the field, send
+  nothing.
+- **FIL-21.** "Start in the past" accepts up to 3600 s while the recorder reaches back at most about 10.6 s at 48 kHz, and
+  the summary says otherwise.
+- **FIL-22.** The WAV note never shows its per cent (the listing measures the final file, not the temporary one), can count
+  forever after a failed export, and a second click starts a second export.
+- **FIL-23.** The HDF5 export has no progress note.
+- **FIL-24.** Clicks while the gateway is unreachable get no answer, and the running list keeps its last values as live;
+  one condition has two wordings.
+- **FIL-25.** The action cells are in the monospaced font (class `num`).
+- **FIL-26.** "Zip of the raw files" holds every file (WAV, HDF5, log included); two headings read "Snapshots" (memory and
+  folder). Fix: "Zip"; "Saved snapshots".
+- **FIL-27.** The "Filtered input" options show without an input filter (interfaces Section 9.1).
+- **FIL-28.** Durations round badly: "1 min 60 s" for 119.6 s, "60.0 s" for 59.96 s.
+- **FIL-29.** The saving summary says "as CSV and HDF5" before the first state, then corrects itself without HDF5.
+- **FIL-30.** Warnings ("12 frames missed", "write error", "stream reopened", "engine stopped") are grey.
+
+Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two check files assume Windows paths:
+`record_page_check.js` ("D:\rec", "C:\x") and the frozen `gateway/checks/data/files_snapshots.json` ("<DATA>\\snapshots").
+
+## Lock-in page (lockin.html, lockin.js)
+
+- **LCK-1.** The side column's five reply lines (`li-msg`, `li-f-msg`, `li-c-msg`, `li-p-msg`, `li-d-msg`) take as many
+  lines as their text: a Set adds "demodulator 1: ENBW 1.2345 Hz, settles in 0.46 s, output rate 100.0 Sa/s" (2 lines),
+  a demodulator set before the gateway started adds a note of about 5 lines, an offset failure 3-4 lines; each pushes
+  every panel below. Fix: one class, one reserved line with ellipsis and the full text as title; shorter texts.
+- **LCK-2.** Plain confirmations are shown ("demodulator 1: demodulator off", "PLL 1: PLL started", "controller:
+  controller set", "measured 1234.500 frames (25.719 ms); …"), some repeating the line above (`#li-filter-info`) against
+  Section 8.3. Fix: show only refusals and reservations. Checks: `lockin_page_render_check.py:95-97` (asserts "ENBW" in
+  `li-msg`; move it to `#li-filter-info`).
+- **LCK-3.** Replies caused elsewhere appear here: the Impedance page's spot mode sets demodulators 7 and 8, and the
+  Demodulator panel shows "demodulator 8: ENBW …"; a refused offset typed on the main page shows in the offset box; with
+  demodulator 4 selected the line reads "demodulator 1: …"; a reload shows an old reply. Fix: the reply with its index,
+  connection and time; or the page shows only replies after its own request and for the selected number.
+- **LCK-4.** `#li-filter-info` ("As set: ENBW 1.2345 Hz, settles to 99 % in 0.46 s", about 300 px in 306 px) wraps for
+  larger values and always in Noto Sans, and goes away for a demodulator that is off. Fix: a form row after "Time constant
+  (s)", "-" while off (usability review 2.2 wants it beside the time constant).
+- **LCK-5.** "not applied: press Set" wraps in the four-button row (about 76 px left for about 125 px), so the first
+  keystroke moves everything below by about 6 px (22 px in Noto Sans). Fix: one line with ellipsis in the row.
+- **LCK-6.** The readout and statistics tables re-flow at every snapshot: after Auto phase, Y and θ flip sign ("1.2345e-05"
+  against "-1.2345e-05"), dB crosses -10, a PLL's reference crosses 1000, the State cell changes word; in an automatic
+  table at full width every column boundary moves. Interfaces Section 9 claims fixed formats keep the columns still; they
+  do not (no sign padding). Fix: a `<colgroup>` with em widths for the fixed columns, the input/reference column taking
+  the rest with ellipsis.
+- **LCK-7.** When data stop, all rows become one red row "no data since …", `#li-pll-read` repeats the sentence with no PLL
+  on, and the statistics table keeps only its header (against usability review 4.8); on reconnection the plot row resizes
+  twice. Fix: keep the rows with "-" and State "no data".
+- **LCK-8.** "statistics: no lock-in" appears in red in the strip-chart heading when the span changes or Clear is pressed
+  while the engine's live processing is not ready, though the gateway accepted the request; it stays after the input
+  returns, pushes the heading's controls left and at 1280 px overflows onto the X-Y panel. The page's refusal test
+  (`lockin.js:859`) matches any "no lock-in" or "not ". Fix: test only "refused:"; a statistics refusal on a reserved line
+  under the statistics table.
+- **LCK-9.** The strip-chart heading is full at 1280 px (about 650 of 685 px): "  12345 points" shows only as an ellipsis,
+  with no title, nothing in Noto Sans. Fix: drop the count or move it into the Save CSV link's title.
+- **LCK-10.** The Feedback summary appends several kinds of message and wraps over 3-4 lines, changing at up to 10 Hz as the
+  controller goes between "acting" and "at a limit", moving the PLL and Plots panels. Fix: one line with ellipsis and title,
+  the decided state words (usability review 3.2) kept; the gateway/engine disagreement on its own reserved line.
+- **LCK-11.** The controller line starts with a state tag of varying width ("acting; measured …", "held: no valid fast
+  output; …"), which moves the boxed numbers and rewraps the 3 lines. Fix: the state on its own line.
+- **LCK-12.** The fast demodulators' lines (about 750 px each) wrap at points that depend on the tag; "FS rms" three times.
+- **LCK-13.** The PLL's "locked"/"not locked" tag moves every number after it by 4 characters, and flickers near the limit.
+  Fix: a fixed-width tag or the tag at the end; "locked for -" always shown.
+- **LCK-14.** The sync and units warnings share one paragraph with no reserved room; the sync message is said three times
+  (here, in the table cell, in `#li-msg`) and its singular grammar breaks ("Demodulator 3 are on … Set them again").
+  Fix: the per-demodulator state in its row; the volume warning on a reserved line (Section 22.6 "beside the choice").
+- **LCK-15.** The statistics header cell carries an explanation over 2-4 lines ("Unit; engine statistics over 30 s, or since
+  Clear or Set if that is shorter; …"). Fix: "Unit (30 s)", the rest in the bubble.
+- **LCK-16.** The offset box's summary ("Output-to-input offset: 1234.500 frames = 25.719 ms") goes to two lines once set;
+  the loop line restates the Feedback box's in other words. Fix: one line with ellipsis; one wording.
+- **LCK-17.** Offset failures ("measurement failed: …", "not accepted: …") are grey; "measured …" stays after the streams
+  reopen while the status says stale.
+- **LCK-18 (Linux).** Thirteen icon glyphs are missing (twelve information icons and the output icon).
+- **LCK-19 (Linux, not verified).** The MathML bubbles may need a math font on Linux (Windows has Cambria Math). Fix:
+  `math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", math }` and a math font on
+  the machine; to be looked at in a render.
+- **LCK-20.** Select texts are cut in the 150 px column ("one-period mean and one section" also on Windows, "4 poles
+  (24 dB/oct)", "Exponential with age", "Sound pressure (dB SPL, Pa)"). Fix: the selected text as each select's title.
+- **LCK-21.** Canvas text is clipped: y labels such as "0.0001005" at the 60 px margin; the stale line ("no data since …:
+  the gateway is not reachable", about 375 px) on the 220 px X-Y and phasor canvases; "R (mV rms (1, 2), FS rms (3))" over
+  "90°". Fix: margins from measured labels; shorter texts when they do not fit.
+- **LCK-22, a units error.** With volts chosen, the y-scale box shows a base-unit number ("±0.002") under an axis in "mV rms"
+  with labels -2 to 2: read as ±0.002 mV it is 1000 times off, and the control's title says the value is "in the unit
+  above the plot". Fix: the value with its prefix and unit ("±2 mV").
+- **LCK-23.** "output rate 100.000 Sa/s" pads to six significant digits (Section 9 gives one decimal) and moves the Save CSV
+  link when it appears.
+- **LCK-24.** Labels change height with the selection ("Tone (1: the tone generator)" two lines, "PLL number" one), moving
+  every row below by 20 px. Fix: a minimum height.
+- **LCK-25, wrong behaviour.** Restart restarts every demodulator and breaks every PLL's lock (the engine ignores the
+  target: `engine_main.cpp:1770-1772`, `engine/src/lockin.cpp:404-409`), while its title says "Starts the selected
+  demodulator's filters again" and the reply says "demodulator 1: filters started again". Checked at the source. Fix:
+  honour the target in the engine, or label it "Restart all filters" and send -1 (interfaces Section 16.4 allows -1 for all).
+- **LCK-26.** Four "Set" and three "Off" buttons, two of each in the Feedback box; the PLL's "Stop" beside the header's
+  "Stop output". A button names what it acts on (Section 8.3, usability review 6.6); the labels are the user's to decide.
+- **LCK-27, a bug.** For the fast demodulator and the controller, the listener that clears "not applied: press Set" runs
+  before the one that checks the fields, so an invalid Set clears the note though nothing was sent, and a valid Set after
+  a refusal keeps it; the PLL's Start sends defaults for empty fields (1000 Hz, 10 Hz, …) without the "Enter a valid value
+  for: …" note (usability review 2.8); the offset's Measure and Set and the output rate are not checked. Fix: one handler
+  per button that checks, sends, then clears.
+- **LCK-28.** "the last change was not sent" goes to the header's status, where "…; retrying" overwrites it within a second.
+  Fix: on the panel's reply line.
+- **LCK-29.** During "no data since …" the folded Feedback summary still says "acting" in green; after Clear, or with every
+  demodulator off, the strip heading keeps the old count.
+- **LCK-30.** The reference-number field allows 1 to 8 for tones and PLLs alike; tones 5 to 8 and PLLs 3 to 8 come back as
+  engine refusals.
+- **LCK-31.** The output rate and the means apply only at the next Set but show no "not applied" mark, and once touched never
+  follow the gateway again.
+- **LCK-32.** Wording: doubled names ("PLL 1: PLL started"), three empty-plot texts, "(Eq. 42 of the plan)" in a bubble,
+  "(see the counters)" in the header.
+- **LCK-33.** The engine-only note can inherit the error colour of an earlier refusal.
+- **LCK-34.** The history line grows by "(shortened by the gateway's frame limit)" and is rewritten every second.
+- **LCK-35 (header).** A long status or the clipping badges wrap the header at 1280 px, moving the page down.
+
+Two passages of `interfaces.md` lag the page: Section 9.3 item 3 quotes an older loop text, and Section 9 claims the fixed
+formats keep the table columns still (LCK-6 shows they do not).
+
+## The FRA shown as running whenever a generator plays (the user's report, generator and FRA pages)
+
+The gateway's `gen_fra_shared(mask)` (`gateway/src/generator.cpp:428-450`) lists every tone and source that is on or
+playing on the FRA's outputs, whatever the FRA's phase, and `fra_out_json` sends it as `fra_out.shared` in every state
+message. The pages test only that the list is not empty. So with no measurement, a tone on output 1 (the FRA's default
+output) makes the FRA page say "Other sources are active on the driven output 1 (tone 1). The response contains them:
+check the Generator page.", the generator's line under the diagram end with "Other sources are active on the FRA's
+driven output 1 (tone 1): the response contains them.", the FRA excitation row read "Plays while a measurement runs on
+output 1 · shared with tone 1 on output 1" and the tone's row "… · shares output 1 with the FRA excitation", all in the
+caution colour, all worded as for a measurement in progress. Checked at the source. The pages' own playing flag is
+right (`fra_out.playing` = `gen_fra_playing()`, aligning or measuring).
+
+A second fault, checked at the source: the gateway reads the FRA's status only while some page shows the FRA or the
+impedance view (`fra.cpp:375`, `fra_tick`). Closing the FRA page during a run freezes the phase at aligning or
+measuring: the generator row keeps "Playing the measurement's excitation" with its box ticked, the header's output
+icon keeps "Sending output: …, FRA", the filter editor stays locked, the Impedance page says the FRA holds the engine
+and Sweeps refuses, until an FRA or impedance page opens again.
+
+Fixes proposed: the generator page drops the FRA note under the diagram (the user's decision) and shows the rows'
+sharing texts only while the measurement plays (or not at all, the user's call); the FRA page words its note by the
+playing flag ("Output 1 also plays tone 1: the response contains it." while playing, "…: a run's response would
+contain it." before); the gateway polls the FRA also while its phase is aligning, measuring or analyzing. Checks:
+`generator_page_check.js:429-444` (expects the note; flip it) and `:477-481` (sends `shared: {}` after a run, which the
+gateway never does while a source plays: the reason this fault went unseen).
+
+## Generator page (generator.html, generator.js, genfilter.js, filterblocks.js, polezero.js)
+
+- **GEN-1, the user's fault (b).** The diagram panel is `flex: none` with no width, so its width is its widest unwrapped
+  line; `#diag-state` joins four kinds of message (what plays, the page's refusal note, the FRA note, the engine's
+  refusals and warnings). A long line widens the panel up to its 60 % cap and the preview column loses as much (at 1600
+  px from about 950 to about 630 px, both canvases resized); past the cap it wraps and moves the Output stream box. Fix:
+  the panel's width from the diagram's geometry (`$("diagram-panel").style.width = geo.W + "px"`), and three lines that
+  are always there and always one line tall with ellipsis and the full text as title: what plays, refusals (error
+  colour), warnings such as "Tone generator: held at the level limit." (caution colour). Whether "Playing: …" stays
+  (the diagram shows what plays) is the user's call. Checks: `generator_page_check.js:259, 402-413, 443-444, 479-481,
+  960-962`.
+- **GEN-2, the user's fault (a).** The FRA note on the generator page; see the section above. Interfaces Section 8.5
+  (lines 812-815) prescribes the note on this page and needs the new wording.
+- **GEN-3.** The page's refusal note ("Source 3 keeps at least one output; its On box switches it off.") stays until the
+  next routing click, possibly for good, in grey though it is a refusal.
+- **GEN-4, block texts cut (the user's report).** Each row's summary has 212 × 16 px (about 35 characters in Segoe UI, 31
+  in Noto Sans); cut on Windows already: "Square, 1 kHz, -17.0 dBV, 400 mV p-p, 200 mV rms" (48), "Pink noise, -27.0 dBV,
+  44.72 mV rms · output 2 has no factor" (60), "Pass-through of input 1 (filtered), 0.0 dB" (42), "Sine, 1517.578 Hz (bin 259),
+  -20.0 dBFS" (40), "Sweep, 20 Hz to 20 kHz in 2 s, -12.0 dBFS" (41), "Periodic white noise, 20 Hz to 20 kHz, -20.0 dBFS"
+  (50), "Maximum-length sequence, order 16, -20.0 dBFS" (45), "Playing the measurement's excitation on output 1"
+  (48), any summary with bursts, phase, units note or FRA suffix. The warnings are appended last, so the ellipsis cuts
+  exactly the warning and leaves the caution colour without a visible reason.
+- **GEN-5 (Linux).** Row heads overflow in Noto Sans ("Tone generator" plus "Settings…" about 220 px against 212):
+  `.block { overflow: hidden }` cuts "Settings…" or the remove button. Very likely the 4 overflowing blocks the render
+  check counted.
+- **GEN-6.** Filter boxes: "High-pass 20 Hz, peaking 1 kHz +6 dB" (interfaces Section 25.5's own example) is cut, and
+  "(not loaded)" at the end of line 2 is cut; the earlier-session box has an empty title and an explanation as visible
+  text.
+- **GEN-7.** The sum strip's clipped count grows left digit by digit and moves Σ and the limiter curve by half a digit
+  each time; proportional digits; "no output" reaches about 10-15 px into the device box. A fixed box would make the
+  strip wider than the buses with two outputs, against interfaces Section 8.1 (the user's call).
+- **GEN-8.** The output device's second line ("48000 Hz, 2 channels, float32, shared, buffer 480 frames, running", about
+  360-400 px of 410) is cut at higher rates or exclusive mode, has no title, and has the state last.
+- **Recommended fix for the block texts (rejecting content-sized blocks, whose sizes would change with almost every state
+  message and move the buses under the pointer):** a fixed geometry per build from what does not change with state: the
+  block width from the widest measured head once per build (230 to 300 px), the name cut before any button; two
+  reserved summary lines per row (`G.bh` 54 to 70 px, `G.row` 62 to 78 px), line 1 what plays, line 2 how much, each
+  with ellipsis and the full text as title; the warnings out of the summary onto the warning line under the diagram (the
+  row keeps the caution colour to point at it); shorter phrases where the diagram already says it ("Filtered, 0.0 dB";
+  the FRA row "Idle"/"Measuring"). Cost: 16 px per row (13 rows: about 916 to 1124 px; the usual 3-5 rows: about 500
+  px). Checks: `generator_page_check.js` (summary texts and geometry on 230, 54, 62), `generator_render_check.py:263,
+  275-276, 286-301`; the overflow check should also count `.block-text` and `.filter-text` whose `scrollWidth >
+  clientWidth`, which the ellipsis now hides from it.
+- **GEN-9 (Linux).** Missing icon glyphs: 18 information icons in the HTML and four in the filter editor (`genfilter.js:66`),
+  the speaker and microphone symbols of the diagram, the output icon.
+- **GEN-10.** The source and tone dialogs take the width of their widest unwrapped line, `#d-state` included ("Off" to
+  "Playing: Square, 1 kHz, -20.0 dBFS (source set)"), so the label column and Start/Close move; `#d-pstate`'s six live
+  numbers (about 100 characters, not in boxes) change the width at every state while a pass-through plays. Fix:
+  `dialog.floating p { contain: inline-size }`, two clamped lines for the state, reserved message lines, boxed numbers.
+- **GEN-11.** A dialog can run off the bottom of a 720 px window when a kind with more fields, Bursts or the pass-through
+  box opens (no max-height, top clamped only at opening).
+- **GEN-12.** The dialogs' state lines repeat the row's summary and append plain confirmations ("(source set)", "Off (tone
+  off)"), against Section 8.3.
+- **GEN-13.** Dialog messages carry over to the next row's dialog ("Enter a valid value for: …" from Source 2 in Source 3's).
+- **GEN-14.** Escape closes a dialog together with an open information bubble inside it (the filter editor checks; these
+  do not).
+- **GEN-15.** The preview's readout table is emptied when data go stale and refilled later (about 160 px), and the note and
+  snapshot lines start at 0 px: both plots jump by about 80 px (or 10 px). Fix: rows built once with "-", a fixed table
+  layout, reserved lines.
+- **GEN-16.** `#pf-info` has no ellipsis; the headings' readouts have no titles and keep "triggered" and "bin width …" when
+  stale.
+- **GEN-17.** The preview settings' lists cut their selected text in 150 px ("Blackman-Harris, 7 terms", the default; "None
+  (latest FFT frame)", also a default), no title; to confirm in a render.
+- **GEN-18.** The filter editor's status lines (`gf-applied`, `gf-design`, `gf-problems`, `gf-pz-list`, `gf-note`, `gf-msg`)
+  appear, wrap and change height while typing, moving the field being typed in and the buttons.
+- **GEN-19.** The filter editor shows plain confirmations ("applied: …", "off", "loaded for 48000 Hz: …") that repeat
+  "Applied: …".
+- **GEN-20.** The filter editor stays open for a removed row (applying there brings the row back), and can sit over the
+  settings dialog.
+- **GEN-21.** The units warning sits inline on the Units line and would wrap it once GEN-1 fixes the panel width.
+- **GEN-22.** The Output stream summary repeats the diagram's device lines.
+- **GEN-23.** Names: "FRA excitation" here, "Stimulus outputs" on the FRA page; the gateway's "tone 1"/"source 5" beside the
+  rows' "Tone generator"/"Source 5"; "Out 1" in the readout table, "Output 1" elsewhere.
+- **GEN-24 (Linux, to check).** The MathML bubbles need a math font on Linux.
+- **GEN-25.** `generator_render_check.py` defines `TOP` twice and repeats the sum-strip check.
+
+## FRA page (fra.html, fra.js, fra_math.js)
+
+No check runs `fra.js`; most fixes need a new page check. The level sweep is now on the Sweeps page; the page has no
+dialogs.
+
+- **FRA-1, the user's report.** See the section above. The other places that show the FRA as busy are right: `measuring()`
+  from the page's own status, the output icon's tooltip, the generator's playing flag, the filter editor's lock, the
+  Impedance page's "The FRA page's measurement holds the engine.", the sweeper's refusal. The header's "running" beside
+  "Frequency response" is the input stream's status (top of this file).
+- **FRA-2.** The shared-output note (about 112 characters, three lines) has no reserved room and moves the gate panel by
+  about 52 px; it is also appended to the start message ("Waiting for the alignment signa Other sources are active …",
+  four lines collapsing to one a quarter-second later); three wordings for one warning; "output" stays singular for
+  several; the pass-through rows appear as "source 7" and "source 8" though the generator calls them "Input 1" and
+  "Input 2"; the "Generator page" link is recreated at every message, so a click can be lost. Interfaces Section 8.5 puts
+  the note here with the link (kept). Fix: one reserved line with ellipsis, static markup for the link, the short
+  wording of the section above, no second copy in the start message.
+- **FRA-3.** `#fra-message` has no reserved room (0 to 4 lines) and appends kinds: " N points had insufficient signal." in
+  grey (and "1 points"), the output warning; "Cancellation requested." is a plain confirmation; "Measurement complete."
+  repeats the result bar. Fix: two clamped lines with title; the points warning in the result bar in the caution colour.
+- **FRA-4.** The engine's FRA texts are cut at 31 characters (`char reply[32]`, `command_ring.h:138`), so the page shows
+  "Waiting for the alignment signa", "Processing the impulse response", "Could not find the alignment si", "The input
+  clipped. Reduce the s", "The 1 kHz normalization point w", "FRA needs matching input and ou", "Choose 2 to 127
+  points, 10 to 2", with no title. Interfaces Section 8.3 requires replies written to fit, the full text on the console.
+  Fix: texts of at most 31 characters ("Aligning output and input.", "No alignment signal found.", "Input clipped: lower
+  the level.", "Input and output rates differ."); the page keys its step counter on the phase, not on the exact text.
+- **FRA-5.** The result bar is a wrapping flex row: an impulse run's text (about 600 px), the margins (about 400 px) and
+  "(the least of 3 gain and 2 phase crossings)" (interfaces Section 21.1's wording) re-flow it into 2-3 lines at 1280 px,
+  moving and resizing every plot. Fix: a two-row grid, each text one line with ellipsis and title.
+- **FRA-6.** The stimulus level is printed unformatted ("Output 1 at -28.572899295555 dBFS (-30.00 dBV)"). Fix: two decimals.
+- **FRA-7.** The FRA's cursor readouts lack `.cursor-readout` (the one-line rule, usability review 4.2): in the Phase
+  heading three `margin-left: auto` labels share the free space, so Loop margins, Group delay and Wrap jump when the
+  pointer enters a plot; a heading wider than its panel adds a horizontal scrollbar to the plots column while the
+  pointer is in a plot (Distortion about 820-870 px). Fix: `cursor-readout` on the five readouts, the phase controls in
+  one group.
+- **FRA-8.** The device line takes 1 to 3 lines, appends the rate mismatch and turns the names caution-coloured, has no
+  title. Fix: two clamped lines with title; the mismatch on the warning line of FRA-10.
+- **FRA-9.** The filtered-input note moves the buttons by about 36 px, describes the last result received rather than the
+  one shown, and never shows for the impulse methods (their messages carry `filter_corrected`, not `filtered`). Fix:
+  " · filtered input" in the result text from the result shown.
+- **FRA-10.** "Two capture channels are required." inserts a line above Run (interfaces Section 9.3 item 3 keeps it in
+  view). Fix: one reserved warning line for the reasons Run is disabled (this, the rate mismatch).
+- **FRA-11.** The units warning is inserted into the form grid (shared `units.js`).
+- **FRA-12.** The impulse plot and the gate panel vanish and come back at every new impulse (the old samples are dropped
+  before the fetch), so the column re-lays out twice. Fix: keep the old until the new arrive.
+- **FRA-13 (header).** The header's `#status` has no reserved room.
+- **FRA-14 (Linux).** Twelve information icons and the output icon have no font.
+- **FRA-15.** Lists cut in the 145 px column with no title ("Sound pressure (dB SPL, Pa)", "Full scale (dBFS, FS)",
+  "Periodic speech-shaped noise", "Periodic white noise"); labels wrapping in the label column ("Phase relative to
+  peak", "Taper per edge (ms)"); 8-character y labels ("-0.00005") cut at the 60 px margin of the impulse plot.
+- **FRA-16.** "Peak 12.34 ms" and "Gate 55.00 ms, resolution 1/T about 18.2 Hz" are live numbers outside boxes.
+- **FRA-17.** Names: "Input 1 / generator" and "Gain is relative to the generator." (Section 8.3 reserves "generator" for
+  the tone generator); "measured input" against the label "Response input"; "Stimulus" here, "FRA excitation" on the
+  generator page (documented); U+2212 in "Unstable at −180°" (interfaces Section 21.1 spells it so: the user's call).
+- **FRA-18.** The disconnection said three times on one page; the unit repeated after each estimator in the magnitude readout.
+- **FRA-19.** Validation messages stay after the field is fixed; after a disconnection during which the engine restarted,
+  the old engine's result stays as current (Save WAV then fetches a run that no longer exists); the setup bubble is
+  rewritten at every state.
+- **FRA-20.** `interfaces.md` still lists a level sweep on this page in Sections 9.3 item 5, 13 and 22.6.
+
+## Impedance page (impedance.html, impedance.js, impedance.css)
+
+`usability_review.md` has no impedance section. The audit measured text widths with PIL in Segoe UI and DejaVu Sans (a
+wider bound for Noto Sans).
+
+- **IMP-1.** `#imp-message` under the Sweep panel has no reserved room (0 to 4 lines; "Measuring the device: 31 steps.
+  Other sources are active on the driven output (output 1: source 2). The response contains them: check the Generator
+  page." is 817 px, three lines) and moves the Save buttons and the Spot panel.
+- **IMP-2.** One gateway message (`g_message`) carries the sweep's, the steps', the spot's and the calibration sets'
+  replies, all under the Sweep panel in the left column, while the sets and step buttons are in the right column; a
+  refused step shows nothing in its own row (interfaces Section 8.3: under the panel that caused it). Fix: a topic with
+  each message; the page shows each in its panel. The reference data `impedance_service.json` are frozen and need hand
+  edits.
+- **IMP-3.** The warning about other sources on the driven outputs is overwritten within a moment by the progress text
+  ("Measuring the Thru: 3 of 31 steps."), so it is gone for the rest of the run; it uses the FRA's wording.
+- **IMP-4.** Gateway messages never clear, and a stale one ("The device's sweep is in (run 12).") takes precedence over "The
+  FRA page's measurement holds the engine.", so the user no longer learns why Measure device is greyed.
+- **IMP-5.** The Snapshot reply is overwritten within a second and its error is grey; the page does not use `save.js` as
+  every other page does.
+- **IMP-6.** A failed import is reported for less than a second (`showSets` rewrites the line).
+- **IMP-7.** The device line has no fixed height and no title; "Open the input and the output from Scope and spectrum." is
+  306.4 px in 306 px, two lines by a fraction of a pixel.
+- **IMP-8.** "Input U2's type (unused)" (151 px in a 148 px column) wraps whenever a step becomes used or unused. Fix: "U2's
+  type (unused)".
+- **IMP-9.** The phantom-power warning (540 px, two lines) appears for Mic and moves the R table. Fix: one line "Phantom
+  power (48 V) must be off on both inputs." reserved with `visibility`, the reason in the bubble.
+- **IMP-10.** The result bar wraps to 2-3 lines and changes with every result or ticked step, so the five plots jump.
+- **IMP-11, a bug.** `impedance.js:704` replaces the spot heading's classes and drops the `shrink` the HTML gives it, so from
+  the first spot reading its text (394 px) pushes Span and Save CSV sideways and out of the panel at 1280 px.
+- **IMP-12.** The table at the cursor goes from one row to four on hover, its cells do not wrap (about 490-670 px against
+  448 px), a horizontal scrollbar appears, the columns jitter, and the flag names are in the monospaced font. Fix: the
+  full table always with "-", three pairs per row, flags on their own row.
+- **IMP-13.** The symbol definitions' value column goes from 0 to about 142 px when the pointer is on a plot, so the
+  descriptions rewrap and everything below moves; the icon after "where (values at …)" moves at every pointer move.
+- **IMP-14.** The calibration steps' status lines vary from 1 to 6 lines per step; the age ("12 s ago" to "1.2 h ago")
+  changes a line's width every 5 s and its wrap on Linux; check lines take about three lines. Fix: three fixed lines per
+  step (state, parameter found, first warning with all in the title).
+- **IMP-15.** The skipped-steps warning and "The device's sweep was measured with other settings: …" appear and disappear,
+  and the second concerns the result but sits in the Calibration panel.
+- **IMP-16.** The spot table's columns jitter up to ten times a second; `innerHTML` loses selections.
+- **IMP-17.** The spot message repeats the Spot bubble and stays after Stop ("… the tone plays on the outputs chosen."); plain
+  confirmations ("Spot measurement started.", "The thru is in (run 12).", "Saved the calibration set X.").
+- **IMP-18.** The cursor readout's default text "dashed: uncorrected, Eq. (1) or (2)" names equations the page does not number.
+- **IMP-19.** The progress bar fills during the FRA page's runs (it takes every `impedance_status`) and stays full after a run.
+- **IMP-20, acting on another page's run.** Cancel is enabled whenever any FRA run is aligning or measuring, so it cancels the
+  FRA page's measurement; the steps' Measure buttons stay enabled while the FRA page runs, and the gateway's `measure()`
+  does not check the FRA's phase, so a step's Measure probably replaces the other page's run (not verified by running).
+  Fix: Cancel only for this page's own run; the steps' buttons disabled while another run holds the engine.
+- **IMP-21 (Linux).** Ten information icons and the output icon have no font.
+- **IMP-22.** Closed selects clip their text ("Instrument (1 MΩ stated)" also on Windows); long set names, no title. Fix: "Mic
+  (3 kΩ)", "Line (60 kΩ)", "Instrument (1 MΩ)".
+- **IMP-23 (Linux).** The MathML equation and symbols need a math font with a MATH table (stretchy brackets, underbraces);
+  the greyed terms use a fixed `#A0A0A0` instead of the palette's disabled colour.
+- **IMP-25.** "Input 1" and "input 2" are used for U1 and U2 in definitions, warnings and gateway texts ("Input 1 and input 2
+  are swapped"), which is wrong when U2 is on channel 1; "the input used as U1 was 0" (numbered from 0), "the sample rate
+  was 44100" (no unit), "input 2's type was mic" (a key).
+- **IMP-26.** Two "Save CSV", two "Export", generic "Start" and "Stop" for the spot.
+- **IMP-27.** Wording differs from the FRA page ("Drive peak (dBFS)" against "Stimulus peak (dBFS)", and others); "Measuring
+  the Thru" capitalised.
+- **IMP-28.** Error texts show protocol names and Python error strings ("set_save: …", "settings: math domain error", "[Errno
+  2] No such file or directory: '<full path>'", which cannot wrap); empty fields are sent as 0 and clamped silently.
+- **IMP-29.** A measured but skipped step is called "not measured" in the definitions.
+- **IMP-30.** Spot flags are never named without a device sweep (the names come with the sweep's result).
+- **IMP-31.** After Stop or a disconnection the spot panel keeps its last values as live; the cursor readouts keep old text
+  after a result with no frequencies.
+- **IMP-32.** Values at the cursor vanish on leaving the plot and cannot be copied (a click to pin the cursor is a suggestion).
+- **IMP-33.** `si()` gives "1.0000e+6 GΩ" above about 1e14; the times depend on the browser's locale ("10:15:23 AM").
+- **IMP-34.** "Calibration" and "Calibration sets" here are not the Calibration page ("Fixture calibration" would separate them).
+- **IMP-35, a crash.** `hz(st.f_lo)` throws for an imported set whose frequencies are all null, which stops the page updating.
+- **IMP-36.** Snapshot is greyed without a device sweep, unlike every other page.
+- **IMP-37 (other pages).** A refused spot start copies `lockin.message`, which can be an unrelated confirmation; the spot's
+  demodulator 7 and 8 replies land on the lock-in page; every Measure here sets the FRA's output mask, so the generator page
+  shows the FRA note for an impedance run.
+- **IMP-38.** Live regions rewritten every second even when unchanged (screen readers re-announce; selections lost).
+- **IMP-39.** No check covers `impedance.js`; `impedance_plan.md` 9.1 names two checks that no longer exist.
+
+## Main page (index.html, app.js)
+
+Decided and kept: the plot headings on one line with the cursor readout cut (usability review 4.2, interfaces Section 9);
+the run state, averaging progress and tone state as hidden lines feeding their summaries (9.1); the Input panel opening
+by itself when an effect appears (17.3 item 6); stale data announced in the plots (3.1); `request_message` in the header
+(2.8); one Measurements row per reported harmonic up to the setting (review 9); a question before reopening the input
+(5.3); the volume warning beside the Units choice (22.6); the persistence count in the scope heading (24.5).
+
+- **MAIN-1.** A long status wraps the header ("running, with breaks in the input (see the counters)", "the engine has no
+  input stream", "the gateway is not reachable; the last change was not sent"; on Linux possibly even "running"): the
+  main area drops about 22 px, all three plots get shorter, and the scope's persistence picture starts again (the plot
+  height is part of its key, `app.js:353`), so it is lost just when the breaks warning makes it worth having. Fix: the
+  status its own room with ellipsis and title; to be safe on Linux, a header of two fixed rows (title, links, Stop
+  output; status, badges, Stop reply). Shared CSS.
+- **MAIN-2.** "Stopping output…" to the right of the button moves Stop output and the icon left right after the click, again
+  at the reply and back after 5 s; the clipping badges and `request_message` widen the header and wrap it. Fix: fixed
+  slots toggled with `visibility`. Checks: `header_check.js`, `pages_header_check.py`.
+- **MAIN-3.** The scope heading's line flips between "triggered" and "waiting for a trigger" five times a second in Auto mode
+  near the trigger level, moving the cursor readout beside it by about 70 px; it carries three kinds (run state, a
+  missed-frames warning that never clears and that Reset counters does not reset, the persistence count), and its long
+  form pushes the Auto and window buttons past the panel edge, adding a horizontal scrollbar that shortens the plots and
+  restarts persistence. Fix: a fixed run-state slot, the count in its own fixed box (kept in the heading, 24.5), the
+  missed frames to `#scope-msg` in the caution colour. Checks: `persistence_render_check.py:120-121`.
+- **MAIN-4.** The side column's reply and note lines have no reserved room: `#spec-msg` above the Spectrum form pushes the
+  list just changed down; `#proc-reply` and `#out-reply` append "Device list refreshed: N inputs, M outputs." for 6 s, so
+  the panels move twice; the snapshot reply runs to several lines and never clears; `#scope-msg`, `#persist-msg`,
+  `#m-msg`, `#tone-msg`, `#src-msg`, `#src-state`, `#counters-msg` likewise. Fix: a reserved one-line class with
+  ellipsis and title; `#spec-msg` below its form; the refresh note on its own line. Checks: `page_logic_check.js:729-736`.
+- **MAIN-5.** Summary lines wrap and unwrap: `#sum-scope` ("10 ms, Auto · single: waiting for a trigger", about 310 of 306 px)
+  wraps on Single trace and moves the button under the pointer; `#sum-display` wraps on choosing volts with the log axis;
+  `#sum-tone` goes from "Off" to two lines on Start tone; `#sum-spectrum` wraps at large FFT sizes; `#avg-sum` and
+  `#cross-sum` (14 px, numbers as plain text) move their second line and icon as digits change. Fix: one line with
+  ellipsis and title on the panels' summaries; the icons after the group name or the numbers in boxes.
+- **MAIN-6.** The readout tables change height with the signal: the number of "Harmonic k (dBc)" rows follows the highest
+  harmonic reported, so with noise only and averaging off it changes at almost every readout, five times a second;
+  dynamic-range, intermodulation, multitone and crosstalk rows come and go; stale data empty both tables; `#peaks`
+  shrinks; the Engine panel lists only non-zero counters. Each change moves the panels below. Fix: harmonic rows 2 to H+1
+  always, "-" where none; a group of rows kept once shown; "-" in the cells when stale; every counter listed. Checks:
+  `page_logic_check.js:361-367`.
+- **MAIN-7.** Buttons whose label toggles ("Hold plots"/"Resume plots", "Stop scope"/"Run scope") push their neighbours.
+  Fix: each as wide as its longer label.
+- **MAIN-8.** "output counters reset at hh:mm:ss" from the Generator page shows under this page's Reset counters, which resets
+  the input (the gateway keeps one `counters_message`).
+- **MAIN-9.** The volume warning concerns the output on a page that converts only the input ("… output -3.00 dB (calibrated at
+  +0.00 dB)"), sits in the 150 px Units cell where it grows the row by 5 to 7 lines, and says "Windows' volume" on Linux.
+  Fix: one flag and text per direction; a line of its own under Units with ellipsis; "the system volume" on Linux.
+- **MAIN-10.** A refusal of the Generator page's request shows in this page's tone and source summaries (one `tone.message`
+  for every page).
+- **MAIN-11.** Three messages vanish within a second: "refused here: enter a valid value for Trigger level (FS)" is hidden by
+  the next state and the gateway's value is put back in the field, so the note and the entry both disappear; "Tick at
+  least one output." for a source goes into `#src-state`, rewritten by the next state; "the gateway is not reachable; the
+  last change was not sent" is replaced by "…; retrying" about once a second.
+- **MAIN-12.** Texts that never clear: while the gateway is unreachable, the folded tone and source summaries keep "Playing
+  1000 Hz at -20.0 dBFS …" in the accent colour and "2 playing" (against 3.1); the snapshot reply; `#counters-msg`; the
+  missed frames; "The tone keeps at least one output; Stop switches it off." in grey; the spectrum heading's "1/3 octave
+  bands" or "triggered" after the setting changes (`updateSpecInfo` has no else branch).
+- **MAIN-13.** Plain confirmations shown against Section 8.3: "Playing 1000 Hz at -20.0 dBFS (tone set)", "Off (tone off)",
+  "Source 1: square, -20.0 dBFS Source 1: source set.", "No source plays. Source 1: source off." (never hidden),
+  "input shared, raw" kept for good; refusals such as "reopen failed; input as before" in the same grey.
+- **MAIN-14.** Lines that explain or repeat: `#cross-info` (four lines of explanation the bubble already gives), the snapshot
+  reply's trace list and folder, `#m-source`'s band repeating the summary, "Accent colour from the fallback value", "shared
+  mode." at the end of `#in-line`.
+- **MAIN-15.** Four questions use the modal `confirm()` (output, input reopen, enhancements off, closing the spectrogram): the
+  plots freeze while it is open, and the gateway may drop a page that stops reading for 5 s (likely, not tested). The
+  question stays decided; its form is the user's call.
+- **MAIN-16 (Linux).** Missing icon glyphs: the output indicator, each plot's three window buttons (`&#xE921;`, `&#xE922;`,
+  `&#xE8BB;`, which become three identical boxes), nine information icons, the GLYPH table in `app.js:1748`.
+- **MAIN-17 (Linux).** Fixed boxes: (a) the Scope buttons row ("Stop scope", "Single trace", "Clear persistence") does not wrap
+  and is about 316 of 306 px in Noto Sans, so the side column scrolls sideways (`.buttons { flex-wrap: wrap }` as
+  `.proc-buttons`); (b) the 150 px lists cut many options even on Windows ("Exponential, time constant in FFT frames",
+  "Linear, number of FFT frames", "Blackman-Harris (7 terms)", "Shared, Windows’ processing", "Square, triangle or sawtooth",
+  "Tone 1 (the tone generator)", "Sound pressure (dB SPL, Pa)", "Waterfall (time down)", "Real part (preferred)"), only the
+  device lists have titles (4.7); (c) the plot headings' text does not shrink, and the spectrum cursor readout with two
+  channels and the cross-spectrum (about 78 characters) is cut on Linux at 1280 px; (d) y labels such as "-0.00004" are cut
+  at the 60 px margin; (e) the equation bubbles need a math font on Linux, to be looked at.
+- **MAIN-18 (Linux).** The Input and Output panels speak of Windows: with `raw_supported`, `raw_active` and `effects_known`
+  false on Linux (interfaces Section 27.4) the panel says "Shared mode with Windows' processing (the device offers no raw
+  input). Windows does not list this stream's effects." and the Mode list selects "Shared, Windows’ processing"; the device
+  in use is PipeWire's "Default input", which has no exclusive formats, so Exclusive is disabled, and choosing a card sends
+  the current shared mode with the card's identifier, which the engine refuses (27.3), answered in grey "reopen failed;
+  input as before" (from the code; not tried). Fix: the gateway names the platform; the page words its line and list from
+  it ("Shared (PipeWire)", "Exclusive (the card)") and hides raw on Linux; a card is sent in exclusive mode and the
+  Exclusive option follows the device selected in the list. Checks: `page_logic_check.js:422-480` with Linux-shaped states.
+- **MAIN-19.** Names: "Blackman-Harris (4 terms)", "Blackman-Harris" and "Blackman-Harris, 7 terms" for one window across
+  panels and pages; the input mode named three ways; "-20.0 dBFS" without peak or rms; "segments" against "FFT frames"; no
+  separator in "…dBFS Source 1: …".
+- **MAIN-20, a bug and smaller faults.** The Input panel folds itself at every load: `procProblem` starts as `null`
+  (`app.js:1158`), so the first state folds the panel that `header.js` has just restored as open, against 17.3 item 6 (fix:
+  start it as `false`); the Input and Output panels with their device lists disappear when there is no stream, so an
+  engine without an input offers no way to choose one here; the "filtered" marks shift the headings; `#scope-y-val` (9
+  characters) holds "±0.002 V or FS" and runs over its "+" button; `#cross-sum` keeps the old figure after Restart; the
+  notes disagree on the plot's top margin (22 px in 8.3, 18 px in 9.2 and `plot.js:33`); `#status` starts in red with
+  "connecting to the gateway".
+
+## Shared parts: the header, the stylesheet, plot.js, units.js, save.js, and the fonts
+
+### A fallback for the Windows fonts
+
+The reader measured advance widths with fontTools over the text the ten pages show at first (13 631 characters, 609
+distinct labels of four or more characters), against Segoe UI Variable at weight 400 and optical size 14 (what Chrome
+on Windows 11 draws at 14 px), kerning ignored (usually under about 1 %):
+
+| Font | Width against Windows 11 | size-adjust to match | One label in twenty still wider by, at most |
+|---|---|---|---|
+| Segoe UI (Windows 10) | 1.005 | 99.7 % | 3.5 % (max 10.8 %) |
+| Arial = Liberation Sans, Arimo | 1.024 | 97.7 % | 7.5 % (max 17.1 %) |
+| Tahoma | 1.020 | 98.0 % | 6.4 % (max 17.3 %) |
+| Ubuntu (2011 design) | 1.026 | 97.5 % | 4.2 % (max 12.2 %) |
+| DejaVu Sans | 1.153 | 86.8 % | 4.8 % (max 13.8 %) |
+| Calibri = Carlito | 0.922 | 108.5 % | 3.6 % (max 12.6 %) |
+| Noto Sans (what the Linux machine draws) | about 1.06, an estimate from Open Sans's widths, not measured | about 94 % | not measured |
+
+Windows 10 and 11 differ only in the digit "1": Segoe UI Variable's default "1" is proportional (0.378 em), Segoe UI's
+tabular (0.539 em); with `font-variant-numeric: tabular-nums` the two are equal on every label (largest ratio 1.0000).
+So "Segoe UI's widths" means Segoe UI Variable's with tabular figures, and `tabular-nums` on `body` is part of any fix
+(it also keeps digits still in sentences).
+
+Chrome on Linux accepts a fontconfig substitute for a named family only if its name matches or it is on a short list of
+metric-compatible pairs (Arial and Liberation Sans, Calibri and Carlito, …); Segoe UI is not on it, so the pages fall
+through to `system-ui` and `sans-serif`, the fontconfig default, probably Noto Sans (reasoning from Chromium's matching,
+to be confirmed in the browser). A fallback placed after "Segoe UI" and before `system-ui` is therefore reached.
+
+- **Text, option 1 (recommended by the reader): ship Selawik.** Microsoft's own fallback for Segoe UI under the SIL Open
+  Font License 1.1, described by Microsoft as metrically compatible with Segoe UI (to be measured). Three weights as
+  WOFF2 in `frontend/web/fonts/` with the licence text, an `@font-face` family "SCM Text" after "Segoe UI" in the stack,
+  `font-display: block` (no swap shift), a `unicode-range` from its character map so that Windows never fetches it.
+  Optional gateway changes: the `font/woff2` MIME type and caching for `fonts/`. Needs the font downloaded (the user's
+  permission).
+- **Text, option 2: resize the local fonts.** `@font-face` families over `local()` Noto Sans, Liberation Sans and DejaVu Sans
+  with the `size-adjust` of the table. No new files; one label in twenty still 4-8 % wider than on Windows, up to 17 %;
+  DejaVu's glyphs shrink visibly; Noto Sans's value must be measured first.
+- **Monospace (optional).** The `ch`-sized boxes follow their font; fixed-px places (plot headings, meter panels, canvases)
+  do not: DejaVu Sans Mono's "0" is 2.8 % wider than Cascadia Mono's, Ubuntu Mono's 14.7 % narrower. Cascadia Mono (OFL
+  1.1) can be shipped the same way; the canvases redraw once it has loaded (guarded for the Node checks).
+- **Icons.** Nine private-use code points are used (U+E946 Info on 96 buttons, U+E74F and U+E767 for the output, U+E720
+  microphone, U+E921/E922/E923 window buttons, U+E8BB close, U+E713 settings); both Segoe icon fonts hold all nine, with
+  every glyph advancing 1 em. Recommended: a small "SCM Icons" font with the same code points and metrics, built by a
+  script (`frontend/tools/make_icon_font.py`) from Microsoft's Fluent UI System Icons (MIT licence), placed after the
+  Segoe fonts in every icon stack with a `unicode-range` of the nine; no HTML or JS change, the checks comparing glyph
+  text keep passing, Windows never fetches it, and it also keeps a Nerd Font's unrelated logos (U+E700-E8EF) from taking
+  over. Alternatives: inline SVG (about 115 markup edits and three checks rewritten), or plain-text fallbacks behind a
+  font-detection class (works, looks worse). Needs the icons downloaded (the user's permission).
+- **Math.** The 28 MathML bubbles and the Impedance page's equation need a font with an OpenType MATH table (Cambria Math on
+  Windows). First `fc-list ':lang=und-zmth' family` on the Linux machine; then either that font in a `math` rule, or a
+  shipped STIX Two Math or Noto Sans Math (OFL 1.1).
+- **Still to measure:** Selawik's widths, tabular "1", vertical metrics, character map and file names; what Chrome on Linux
+  draws now and after the change (CDP `CSS.getPlatformFontsForNode`, worth a check in `pages_header_check.py`); that
+  Windows fetches no font file; `generator_render_check.py` on both systems; `fc-match sans-serif`, `fc-match monospace` and
+  the private-use and math font lists on the Linux machine.
+
+### Findings
+
+- **SHR-1.** The header is one wrapping flex row, so its number of lines follows the status text, the clipping badges and
+  the Stop reply (measured in Segoe UI at 1280 px, room 1264 px: main page with "running" 1161 px, with both badges 1347
+  px, with "running, with breaks in the input (see the counters)" 1427 px, with "the gateway is not reachable; the last
+  change was not sent" 1471 px; in DejaVu Sans even "running" needs 1336 px). With every slot reserved one line would need
+  about 1490 px, so a second line is unavoidable at 1280 px. Fix: make it permanent: row 1 the title, the links, the output
+  icon and Stop output (about 1100 px on the main page); row 2 the status (taking the room left, ellipsis, title), the two
+  badges in reserved room (`visibility`), the Stop reply in a fixed slot. It still wraps in a narrow window, which then
+  depends on the window width only. This changes usability review 4.3 ("the header wraps whole items"): the user's
+  decision. The extra 22 px leaves the main page at 1280 × 720 with 652 px for 564 px of plots (arithmetic).
+- **SHR-2.** The Stop reply appears right of the button in a right-aligned group, so Stop output, the icon and the badges
+  jump left by 96 to 155 px and back after 5 s; a second click lands on the icon or the message.
+- **SHR-3.** The Calibration page's header puts the output icon before the badges, unlike the other nine pages.
+- **SHR-4.** The units warning (`units.js`) becomes a third item in the `.form` grids, shifting every later label and field
+  by one cell (on the lock-in page "Strip chart shows" moves into the field column), wraps the generator's paragraph and the
+  meters' toolbar, names Windows' volume on Linux, and the Units select widens when "Sound pressure (dB SPL, Pa)" is added.
+  Fix: each page passes a reserved element; `visibility` and a title; a fixed select width; "the system volume" on Linux.
+- **SHR-5.** The snapshot reply has no room, never clears, and lists every trace and the folder. Fix: one reserved line with
+  title; the visible text "Took snap-20261210-162038."; whether it clears after 5 s is the user's call.
+- **SHR-6.** A request one page sent and the gateway could not read is shown on every page (usability review 2.8 decided
+  that), in the Stop reply's slot, in grey, again at every page load however old, and in Python's words ("(ValueError:
+  invalid literal for int() with base 10: 'abc')"). Fix: the gateway answers the sending page alone (it knows the
+  connection), the page shows it under the panel that sent it, in plain words. Against usability review 2.8: the user's
+  decision.
+- **SHR-7.** Without Segoe UI the text has no fallback of its widths (above).
+- **SHR-8.** The icon glyphs have no fallback, and four icon stacks end without a generic family (above).
+- **SHR-9.** Windows 10 and 11 set "1" at different widths; `tabular-nums` makes them equal (measured).
+- **SHR-10.** The Impedance schematic's text uses `"Segoe UI", sans-serif` of its own (`impedance.css:14`).
+- **SHR-11.** No `math` font rule for Linux.
+- **SHR-12.** The monospace font differs on Linux (optional fix above).
+- **SHR-13.** One Escape closes both an information bubble and the dialog under it (generator, Sweeps): `header.js` listens in
+  the bubbling phase without `preventDefault`. Fix: listen in the capture phase and prevent the event when a bubble closes.
+- **SHR-14.** Browsers without the Popover API (Firefox before 125, Safari before 17) show every bubble's text inline. Fix:
+  `.info-pop { display: none } .info-pop:popover-open { display: block }`, and the text as the icon's title there.
+- **SHR-15.** `genfilter.js:66` holds the raw private-use character instead of `""`.
+- **SHR-16.** Page names differ between links, headings and window titles ("Filters" opens "Sound card input filter", "FRA"
+  opens "Frequency response"; "Sound card" prefixes on four headings); the main page's long heading is a large part of
+  SHR-1's width.
+- **SHR-17.** A lost connection is worded four ways ("Could not reach the gateway.", "No connection to the gateway", "The
+  gateway is not reachable.", "the gateway is not reachable; retrying").
+- **SHR-18.** Remove and Close look three ways ("×", the word "Remove", the ChromeClose glyph); "Settings…" against the
+  Setting glyph.
+- **SHR-19.** "(see the counters)" on every page points to counters only the main page shows.
+- **SHR-20.** The notes lag the code: interfaces 8.3 lists six pages; the plot's top margin is 22 px in 8.3 and 18 px in
+  9.2 and `plot.js`; the minimum plot height is given as about 180, 200 and 170 px plus padding.
+- **SHR-21.** `#cal-files` twice in `style.css`; `.fra-header { flex-wrap: wrap }` left from before 4.3; page-only rules in the
+  shared stylesheet.
