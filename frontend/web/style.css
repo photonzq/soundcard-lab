@@ -744,6 +744,21 @@ table.li-read-table td:nth-child(10), table.li-read-table th:nth-child(10) {
 }
 table.li-read-table td:nth-child(11) { white-space: nowrap; }
 
+/* Calibration, Filters, and Files reserved message lines. */
+#cal-message, #cal-volume, #f-applied, #f-engine, #f-msg, #rec-est, #rec-msg, #files-msg {
+    min-height: 32px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+#cal-comp-info, #rec-export-msg, #snap-msg {
+    min-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .filter-box .none {
     color: var(--text-disabled);
 }

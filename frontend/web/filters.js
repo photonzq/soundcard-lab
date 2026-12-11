@@ -102,7 +102,8 @@ function cornerProblems() {
 // The reply line: the page's own refusal, or else the gateway's last reply.
 function showMsg() {
     const text = ownMsg || (state && state.filter && state.filter.message) || "";
-    $("f-msg").textContent = text;
+    setText($("f-msg"), text);
+    $("f-msg").title = text;
     $("f-msg").className = "small" + (ownMsg || /refused|must|cannot|no /.test(text) ? " status-error" : "");
 }
 
@@ -170,13 +171,16 @@ function showState(m) {
         if (keep && +keep < nch) sel.value = keep;
     }
     const f = m.filter;
-    $("f-applied").textContent = "Applied: " + f.summary;
+    const appliedText = "Applied: " + f.summary;
+    setText($("f-applied"), appliedText);
+    $("f-applied").title = appliedText;
     const eng = Object.values(f.engine || {});
     let e = "";
     if (eng.some(c => c.other_rate)) e = "Set for another sample rate: off until the gateway designs it again.";
     else if (f.active && eng.some(c => c.set && !c.settled)) e = "Settling after the last change.";
     else if (f.active && eng.some(c => c.set)) e = "Running in the engine; the lock-in reads the unfiltered input.";
-    $("f-engine").textContent = e;
+    setText($("f-engine"), e);
+    $("f-engine").title = e;
     showMsg();
     showDiff();
 }
@@ -428,6 +432,7 @@ function readouts() {
         cur = parts.length ? `${hz(hoverF)}: ${parts.join("; ")}` : "";
     }
     setText($("f-cursor"), cur);
+    $("f-cursor").title = cur;
 }
 
 // ---- the cursors: hover readout, and dragging a corner -------------------------------------------------------------------
@@ -483,6 +488,7 @@ $("f-same").addEventListener("change", () => {
 $("f-channel").addEventListener("change", () => { $("f-preset").value = ""; setForm(appliedCfg()); schedulePreview(); });
 $("f-preset").addEventListener("change", () => {
     const k = $("f-preset").value;
+    $("f-preset").title = (state && state.filter && state.filter.presets && state.filter.presets[k]) || "";
     const ps = state && state.filter && state.filter.preset_settings[k];
     if (!ps) return;
     for (const side of SIDES) {

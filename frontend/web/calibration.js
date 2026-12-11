@@ -32,6 +32,7 @@ function refuseHere(text) {
 function showMessage() {
     const text = pageNote || state?.calibration?.message || "";
     $("message").textContent = text;
+    $("message").title = text;
     $("message").className = "small" + (/^refused/.test(text) ? " status-error" : "");
 }
 
@@ -119,10 +120,10 @@ function button(text, onclick, title) {
     return b;
 }
 
-function span(id) {
+function span(id, cls = "") {
     const s = document.createElement("span");
     s.id = id;
-    s.className = "small value";
+    s.className = "small value" + (cls ? " " + cls : "");
     return s;
 }
 
@@ -153,7 +154,7 @@ function buildOutputs(n) {
         // No level is sent: the gateway takes the peak the tone plays at on this output as the engine applied it (a
         // tone held at the level limit plays below the level typed), and refuses while the tone does not play there.
         cell(tr, button("Set K", () => send({action: "set_output", output: c, v_dmm: num(v.value)})));
-        cell(tr, span(`cal-out-k-${c}`));
+        cell(tr, span(`cal-out-k-${c}`, "cal-cell-k"));
         body.append(tr);
     }
 }
@@ -166,12 +167,12 @@ function buildInputs(n) {
         cell(tr, String(c + 1));
         cell(tr, button("Read", () => send({action: "read", input: c, freq_hz: fcal(), seconds: 1}),
                         "Measures the tone at the calibration frequency on this input"));
-        cell(tr, span(`cal-in-read-${c}`));
+        cell(tr, span(`cal-in-read-${c}`, "cal-cell-read"));
         const v = input("number", {min: 0, step: "any", id: `cal-in-v-${c}`});
         cell(tr, v);
         cell(tr, button("Set K", () => send({action: "set_input", input: c, v_dmm: num(v.value),
                                              ...readingOf(c, "x_rms_fs")})));
-        cell(tr, span(`cal-in-k-${c}`));
+        cell(tr, span(`cal-in-k-${c}`, "cal-cell-k"));
         const lc = input("number", {min: 40, max: 140, step: "any", value: 94, id: `cal-in-lcal-${c}`});
         cell(tr, lc);
         cell(tr, button("Set", () => send({action: "set_spl", input: c, l_cal_db: num(lc.value),
@@ -181,7 +182,7 @@ function buildInputs(n) {
         cell(tr, s);
         cell(tr, button("Set", () => send({action: "set_sensitivity", input: c, s_v_per_pa: num(s.value) / 1000}),
                         "Needs the input's factor K"));
-        cell(tr, span(`cal-in-spl-${c}`));
+        cell(tr, span(`cal-in-spl-${c}`, "cal-cell-spl"));
         body.append(tr);
     }
     const curves = $("curves");
@@ -189,7 +190,7 @@ function buildInputs(n) {
     for (let c = 0; c < n; c++) {
         const tr = document.createElement("tr");
         cell(tr, String(c + 1));
-        cell(tr, span(`cal-curve-${c}`));
+        cell(tr, span(`cal-curve-${c}`, "cal-cell-curve"));
         cell(tr, button("From FRA", () => send({action: "curve_from_fra", input: c}),
                         "The latest single-channel FRA result, measured through a loopback cable"));
         const file = input("file", {accept: ".csv,.txt,.cal,.frd"});
@@ -252,17 +253,23 @@ function render() {
     for (let c = 0; c < nOut; c++) {
         const e = cal.outputs.find(x => x.channel === c);
         const k = e?.k_v_per_fs;
-        document.getElementById(`cal-out-k-${c}`).textContent = k == null ? "–" :
+        const okEl = document.getElementById(`cal-out-k-${c}`);
+        okEl.textContent = k == null ? "–" :
             fk(k) + ", full scale " + fdb(20 * Math.log10(k / Math.SQRT2)) + "V";
+        okEl.title = okEl.textContent;
     }
     for (let c = 0; c < nIn; c++) {
         const e = cal.inputs.find(x => x.channel === c);
         const k = e?.k_v_per_fs;
-        document.getElementById(`cal-in-k-${c}`).textContent = k == null ? "–" :
+        const ikEl = document.getElementById(`cal-in-k-${c}`);
+        ikEl.textContent = k == null ? "–" :
             fk(k) + ", full scale " + fdb(20 * Math.log10(k / Math.SQRT2)) + "V";
+        ikEl.title = ikEl.textContent;
         const r = cal.reading?.input === c ? cal.reading : null;
-        document.getElementById(`cal-in-read-${c}`).textContent = r ?
+        const irEl = document.getElementById(`cal-in-read-${c}`);
+        irEl.textContent = r ?
             `${r.level_dbfs.toFixed(3)} dBFS, ${r.x_rms_fs.toPrecision(6)} FS rms` + (r.clipped ? ", clipped" : "") : "–";
+        irEl.title = irEl.textContent;
         document.getElementById(`cal-in-spl-${c}`).textContent = e?.fs_spl_db == null ? "–" :
             e.fs_spl_db.toFixed(2) + " dB SPL";
         const cv = e?.curve;
@@ -284,6 +291,7 @@ function render() {
     follow($("comp-tol"), comp.tolerance_db);
     $("comp-info").textContent = comp.on ? (comp.loaded.length ? "Loaded on input " +
         comp.loaded.map(c => c + 1).join(", ") + "." : "On, but no input has a curve.") : "Off.";
+    $("comp-info").title = $("comp-info").textContent;
     const vol = [];
     for (const [kind, s] of [["Input", m.input], ["Output", m.output]]) {
         const v = s?.volume;
@@ -291,6 +299,7 @@ function render() {
     }
     $("volume").textContent = (vol.length ? vol.join("; ") + "." : "No streams.") +
         (cal.volume_ok ? "" : " " + cal.volume_message + ".");
+    $("volume").title = $("volume").textContent;
     $("volume").className = "small" + (cal.volume_ok ? "" : " status-warning");
     showMessage();
 }

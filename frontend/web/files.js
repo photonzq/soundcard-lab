@@ -55,8 +55,10 @@ function showFiles(f) {
     $("snap-h5").hidden = $("snap-h5-label").hidden = !f.hdf5;  // HDF5 only where the gateway has h5py
     optsSynced = true;
     $("snap-opts-sum").textContent = optsSummary(f);
+    $("snap-opts-sum").title = $("snap-opts-sum").textContent;
     const msg = $("snap-msg");
     msg.textContent = f.message || "";
+    msg.title = msg.textContent;
     msg.className = "small" + (f.level === "error" ? " status-error" : "");
     const LINE = 'style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px"';
     $("snap-list").innerHTML = f.items.map(s => {
@@ -110,12 +112,14 @@ function showExports() {
         `Exporting ${e.name} to WAV in the data folder: ` +
         (typeof done[side] === "number" ? `${Math.floor(100 * done[side])} % written, ` : "") +
         `${Math.round((now - e.at) / 1000)} s so far; the download starts when the export is done.`).join(" ");
+    $("files-msg").title = $("files-msg").textContent;
     $("files-msg").dataset.wav = "1";
 }
 
 function showListing(d) {
     listing = d;
     $("dir").textContent = d.dir;
+    $("dir").title = d.dir;
     const recs = d.recordings.map(r => {
         const streams = r.streams.map(s => {
             const ended = s.phase === "ended";
