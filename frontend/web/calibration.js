@@ -32,8 +32,11 @@ function send(m) {
         refuseHere(panel, "the gateway is not reachable; the last change was not sent");
         return false;
     }
-    delete pageNotes[panel];
     socket.send(JSON.stringify({type: "calibration", ...m}));
+    if (panel in pageNotes) {  // the panel's own refusal goes with its next request
+        delete pageNotes[panel];
+        showMessages();
+    }
     return true;
 }
 
@@ -119,7 +122,21 @@ function fieldValue(el) {
     return v;
 }
 
-const num = v => (v === "" || v === null || v === undefined ? null : Number(v));
+// The page checks a field before it sends it (interfaces.md, Section 8.3; ui_audit.md, CAL-19): an empty field, one
+// that is not a number or one outside its range is named on the line of the panel whose control was used, in the
+// labels' words, and nothing is sent. Each returns the value, or null after refusing.
+function checked(panel, el, ok, says) {
+    const text = String(el.value).trim(), v = text === "" ? NaN : Number(text);
+    if (Number.isFinite(v) && ok(v)) return v;
+    refuseHere(panel, says);
+    return null;
+}
+const above0 = v => v > 0;
+const within = (lo, hi) => v => v >= lo && v <= hi;
+// The calibration frequency, which the tone, the reading and the file's actions take: 20 to 20000 Hz.
+function fcalChecked(panel) {
+    return checked(panel, $("fcal"), within(20, 20000), "enter the calibration frequency, 20 to 20000 Hz");
+}
 // A missing value is "-" (interfaces.md, Section 9; ui_audit.md, CAL-13).
 const fk = k => (k == null ? "-" : k.toPrecision(6) + " V/FS");
 const fdb = (v, d = 2) => (v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(d) + " dB");
@@ -175,14 +192,21 @@ function span(id, cls = "") {
     return s;
 }
 
-function fcal() {
-    return Number($("fcal").value) || 1000;
-}
 
 // The rows are built once per channel count, so that typed values survive the state messages.
+// A table without a stream says so in a row of its own rather than showing its headers alone (ui_audit.md, CAL-25).
+function noStream(body, text, columns) {
+    const tr = document.createElement("tr");
+    const td = cell(tr, text);
+    td.colSpan = columns;
+    td.className = "small";
+    body.append(tr);
+}
+
 function buildOutputs(n) {
     const body = $("outputs");
     body.replaceChildren();
+    if (!n) noStream(body, "No output stream.", 7);
     for (let c = 0; c < n; c++) {
         const tr = document.createElement("tr");
         cell(tr, String(c + 1));
@@ -195,14 +219,20 @@ function buildOutputs(n) {
                 refuseHere("outputs", `enter output ${c + 1}'s tone level, -60 to 0 dBFS peak`);
                 return;
             }
-            send({action: "tone", output: c, on: true, freq_hz: fcal(), dbfs});
-        }), " ", button("Off", () => send({action: "tone", output: c, on: false})));
+            const freq = fcalChecked("outputs");
+            if (freq !== null) send({action: "tone", output: c, on: true, freq_hz: freq, dbfs});
+        }), " ", button("Off", () => send({action: "tone", output: c, on: false})), " ",
+        span(`cal-out-tone-${c}`, "cal-cell-tone"));
         const v = input("number", {min: 0, step: "any", id: `cal-out-v-${c}`});
         cell(tr, v);
         // No level is sent: the gateway takes the peak the tone plays at on this output as the engine applied it (a
         // tone held at the level limit plays below the level typed), and refuses while the tone does not play there.
-        cell(tr, button("Set K", () => send({action: "set_output", output: c, v_dmm: num(v.value)})));
+        cell(tr, button("Set K", () => {
+            const vdmm = checked("outputs", v, above0, `enter output ${c + 1}'s DMM reading, above 0 V rms`);
+            if (vdmm !== null) send({action: "set_output", output: c, v_dmm: vdmm});
+        }));
         cell(tr, span(`cal-out-k-${c}`, "cal-cell-k"));
+        cell(tr, span(`cal-out-fs-${c}`, "cal-cell-fs"));
         body.append(tr);
     }
 }
@@ -210,34 +240,51 @@ function buildOutputs(n) {
 function buildInputs(n) {
     const body = $("inputs");
     body.replaceChildren();
+    if (!n) noStream(body, "No input stream.", 7);
     for (let c = 0; c < n; c++) {
         const tr = document.createElement("tr");
         cell(tr, String(c + 1));
-        cell(tr, button("Read", () => send({action: "read", input: c, freq_hz: fcal(), seconds: 1}),
-                        "Measures the tone at the calibration frequency on this input"));
+        cell(tr, button("Read", () => {
+            const freq = fcalChecked("inputs");
+            if (freq !== null) send({action: "read", input: c, freq_hz: freq, seconds: 1});
+        }, "Measures the tone at the calibration frequency on this input"));
         cell(tr, span(`cal-in-read-${c}`, "cal-cell-read"));
         const v = input("number", {min: 0, step: "any", id: `cal-in-v-${c}`});
         cell(tr, v);
-        cell(tr, button("Set K", () => send({action: "set_input", input: c, v_dmm: num(v.value),
-                                             ...readingOf(c, "x_rms_fs")})));
+        cell(tr, button("Set K", () => {
+            const vdmm = checked("inputs", v, above0, `enter input ${c + 1}'s DMM reading, above 0 V rms`);
+            if (vdmm !== null) send({action: "set_input", input: c, v_dmm: vdmm, ...readingOf(c, "x_rms_fs")});
+        }));
         cell(tr, span(`cal-in-k-${c}`, "cal-cell-k"));
+        cell(tr, span(`cal-in-fs-${c}`, "cal-cell-fs"));
+        body.append(tr);
+    }
+    // The sound pressure, a panel of its own (interfaces.md, Section 22.5; ui_audit.md, CAL-1): the calibrator's level
+    // with the input's last reading (taken in the Inputs panel), or the microphone's sensitivity, giving L_FS.
+    const spl = $("spl");
+    spl.replaceChildren();
+    if (!n) noStream(spl, "No input stream.", 6);
+    for (let c = 0; c < n; c++) {
+        const tr = document.createElement("tr");
+        cell(tr, String(c + 1));
         const lc = input("number", {min: 40, max: 140, step: "any", value: 94, id: `cal-in-lcal-${c}`});
         cell(tr, lc);
-        cell(tr, button("Set", () => send({action: "set_spl", input: c, l_cal_db: num(lc.value),
-                                           ...readingOf(c, "level_dbfs")}),
-                        "Uses this input's last reading, taken with the microphone in the calibrator"));
+        cell(tr, button("Set", () => {
+            const lcal = checked("spl", lc, within(40, 140), `enter input ${c + 1}'s calibrator level, 40 to 140 dB SPL`);
+            if (lcal !== null) send({action: "set_spl", input: c, l_cal_db: lcal, ...readingOf(c, "level_dbfs")});
+        }, "Uses this input's last reading (Read in the Inputs panel), taken with the microphone in the calibrator"));
         const s = input("number", {min: 0, step: "any", id: `cal-in-s-${c}`});
         cell(tr, s);
-        // an empty field is sent as null, so that the gateway asks for the sensitivity rather than refusing a 0
         cell(tr, button("Set", () => {
-            const mv = num(s.value);
-            send({action: "set_sensitivity", input: c, s_v_per_pa: mv === null ? null : mv / 1000});
+            const mv = checked("spl", s, above0, `enter input ${c + 1}'s microphone sensitivity, above 0 mV/Pa`);
+            if (mv !== null) send({action: "set_sensitivity", input: c, s_v_per_pa: mv / 1000});
         }, "Needs the input's factor K"));
         cell(tr, span(`cal-in-spl-${c}`, "cal-cell-spl"));
-        body.append(tr);
+        spl.append(tr);
     }
     const curves = $("curves");
     curves.replaceChildren();
+    if (!n) noStream(curves, "No input stream.", 9);
     for (let c = 0; c < n; c++) {
         const tr = document.createElement("tr");
         cell(tr, String(c + 1));
@@ -262,16 +309,31 @@ function buildInputs(n) {
         lim.addEventListener("input", () => markEdited(lim));
         cell(tr, lim);
         cell(tr, button("Apply", () => {
-            const limit = lim.value === "" ? null : Number(lim.value);
+            // an empty limit is none; a limit typed is 0 to 30 dB
+            const limit = String(lim.value).trim() === "" ? null :
+                checked("curves", lim, within(0, 30), `input ${c + 1}'s boost limit: empty for none, or 0 to 30 dB`);
+            if (limit === null && String(lim.value).trim() !== "") return;
             if (!send({action: "curve_settings", input: c, range_rule: rule.value, boost_limit_db: limit})) return;
             markSent(rule);
             markSent(lim, limit);
         }));
         cell(tr, button("Remove", () => {
+            // only work that no file holds is asked about (ui_audit.md, CAL-24)
+            if (unsaved() && !confirm(`Remove input ${c + 1}'s curve? The calibration has changes that no file holds, ` +
+                                      "so the curve could not be loaded back.")) return;
             if (!send({action: "curve_settings", input: c, clear: true})) return;
             forget(rule);
             forget(lim);
         }));
+        // the curve as the gateway serves it (GET /calibration/curve-<input>.csv; ui_audit.md, CAL-14), its room kept
+        // while the input has no curve
+        const csv = document.createElement("a");
+        csv.href = `/calibration/curve-${c}.csv`;
+        csv.textContent = "Save CSV";
+        csv.id = `cal-curve-csv-${c}`;
+        csv.className = "small cal-csv-off";
+        csv.setAttribute("download", "");
+        cell(tr, csv);
         curves.append(tr);
     }
 }
@@ -287,7 +349,8 @@ function render() {
     if (!cal) return;
     for (const id of ["name", "note", "instruments"]) follow($(id), cal[id] || "");
     follow($("fcal"), cal.f_cal_hz);
-    // The list is made again only when it changes, so that a list the user has open is not closed under them.
+    // The list is made again only when it changes, so that a list the user has open is not closed under them. Its title
+    // is the file chosen, which a narrow list may cut (ui_audit.md, CAL-6); Load and Delete wait for a file (CAL-24).
     const files = $("files"), keep = files.value;
     if (files.dataset.names !== cal.files.join("\n")) {
         files.dataset.names = cal.files.join("\n");
@@ -295,32 +358,44 @@ function render() {
         if (cal.files.includes(keep)) files.value = keep;
         else if (cal.files.includes(cal.name)) files.value = cal.name;
     }
+    filesTitle();
+    $("load").disabled = $("delete").disabled = !cal.files.length;
+    // The tone's state on each output row (ui_audit.md, CAL-11): tone 1 plays there when it is on and the output is
+    // among its channels (none: every output), at the level the engine applied, which the title gives.
+    const tone = m.tone;
     for (let c = 0; c < nOut; c++) {
         const e = cal.outputs.find(x => x.channel === c);
         const k = e?.k_v_per_fs;
-        put(document.getElementById(`cal-out-k-${c}`),
-            k == null ? "-" : fk(k) + ", full scale " + fdb(20 * Math.log10(k / Math.SQRT2)) + "V");
+        put(document.getElementById(`cal-out-k-${c}`), fk(k));
+        put(document.getElementById(`cal-out-fs-${c}`), k == null ? "-" : fdb(20 * Math.log10(k / Math.SQRT2)) + "V");
+        const plays = Boolean(tone?.on) && (!tone.channels || ((tone.channels / 2 ** c) % 2 >= 1));
+        put(document.getElementById(`cal-out-tone-${c}`), plays ? "playing" : "off",
+            plays ? `Tone 1 plays on output ${c + 1}` + (Number.isFinite(tone.applied_dbfs) ?
+                `, at ${tone.applied_dbfs.toFixed(2)} dBFS peak as the engine applied it` : "") :
+                `Tone 1 does not play on output ${c + 1}`);
     }
     for (let c = 0; c < nIn; c++) {
         const e = cal.inputs.find(x => x.channel === c);
         const k = e?.k_v_per_fs;
-        put(document.getElementById(`cal-in-k-${c}`),
-            k == null ? "-" : fk(k) + ", full scale " + fdb(20 * Math.log10(k / Math.SQRT2)) + "V");
+        put(document.getElementById(`cal-in-k-${c}`), fk(k));
+        put(document.getElementById(`cal-in-fs-${c}`), k == null ? "-" : fdb(20 * Math.log10(k / Math.SQRT2)) + "V");
         const r = cal.reading?.input === c ? cal.reading : null;
         const readEl = document.getElementById(`cal-in-read-${c}`);
-        put(readEl, r ?
-            `${r.level_dbfs.toFixed(3)} dBFS, ${r.x_rms_fs.toPrecision(6)} FS rms` + (r.clipped ? ", clipped" : "") : "-");
+        // the level in its cell, the rms in FS and the frequency in the title (CAL-1)
+        put(readEl, r ? `${r.level_dbfs.toFixed(3)} dBFS` + (r.clipped ? ", clipped" : "") : "-",
+            r ? `${r.level_dbfs.toFixed(3)} dBFS, ${r.x_rms_fs.toPrecision(6)} FS rms` +
+                (Number.isFinite(r.freq_hz) ? ` at ${r.freq_hz.toFixed(2)} Hz` : "") + (r.clipped ? ", clipped" : "") : "-");
         // a reading of an input that clipped in the caution colour, as its reply (ui_audit.md, CAL-8)
         readEl.className = "small value cal-cell-read" + (r?.clipped ? " status-warning" : "");
         put(document.getElementById(`cal-in-spl-${c}`), e?.fs_spl_db == null ? "-" : e.fs_spl_db.toFixed(2) + " dB SPL");
         const cv = e?.curve;
-        // Short in the table; the whole description in the cell's tooltip.
-        put(document.getElementById(`cal-curve-${c}`), !cv ? "none" :
-            `${curveKind(cv.source)}, ${fhz(cv.f_lo)} to ${fhz(cv.f_hi)}` +
-            (cv.biquads ? `, ${cv.biquads} biquads, ±${cv.max_error_db.toFixed(3)} dB` : ""),
+        // The curve's kind and range in its cell of fixed width, the whole description in its tooltip (CAL-2).
+        put(document.getElementById(`cal-curve-${c}`), !cv ? "none" : `${curveKind(cv.source)}, ${fhz(cv.f_lo)} to ${fhz(cv.f_hi)}`,
             !cv ? "" : `${curveKind(cv.source)}${cv.file ? " (" + cv.file + ")" : ""}: ${cv.points} points from ` +
             `${Math.round(cv.f_lo)} Hz to ${Math.round(cv.f_hi)} Hz` + (cv.biquads ? `; its equaliser has ${cv.biquads} ` +
-            `biquads, within ${cv.max_error_db.toFixed(3)} dB of the target over the curve's range` : ""));
+            `biquads, within ${cv.max_error_db.toFixed(3)} dB of the target over the curve's range` : "; no equaliser"));
+        const csv = document.getElementById(`cal-curve-csv-${c}`);
+        if (csv) csv.className = "small" + (cv ? "" : " cal-csv-off");
         if (cv) {
             follow(document.getElementById(`cal-rule-${c}`), cv.range_rule || "taper");
             follow(document.getElementById(`cal-limit-${c}`), cv.boost_limit_db);
@@ -329,8 +404,8 @@ function render() {
     const comp = cal.compensation;
     if (document.activeElement !== $("comp-on")) $("comp-on").checked = !!comp.on;
     follow($("comp-tol"), comp.tolerance_db);
-    put($("comp-info"), comp.on ? (comp.loaded.length ? "Loaded on input " +
-        comp.loaded.map(c => c + 1).join(", ") + "." : "On, but no input has a curve.") : "Off.");
+    showCompensation(cal);
+    showFile(cal);
     // Each open stream's volume (interfaces.md, Sections 22.1 and 27.4): "not readable" where the system gives no level
     // in dB (a card's mixer element without dB), "slider at 0" where the level is below -120 dB (PipeWire's control at
     // zero reads -360 dB); "No streams." only without a stream (ui_audit.md, CAL-23).
@@ -342,10 +417,74 @@ function render() {
         else vol.push(`${kind}: ${v.db < -120 ? "slider at 0" : (v.db >= 0 ? "+" : "") + v.db.toFixed(2) + " dB"}` +
                       (v.mute ? ", muted" : ""));
     }
-    put($("volume"), (vol.length ? vol.join("; ") + "." : "No streams.") +
-        (cal.volume_ok ? "" : " " + cal.volume_message + "."));
-    $("volume").className = "small" + (cal.volume_ok ? "" : " status-warning");
+    put($("volume"), vol.length ? vol.join("; ") + "." : "No streams.");
+    // What the calibration was made at, always shown, in the caution colour while the present settings differ, and the
+    // gateway's warning on a reserved line of its own (ui_audit.md, CAL-3).
+    const at = [];
+    for (const [kind, v] of [["input", cal.volume?.input], ["output", cal.volume?.output]]) {
+        if (v && Number.isFinite(v.db)) at.push(`${kind} ${(v.db >= 0 ? "+" : "") + v.db.toFixed(2)} dB${v.mute ? ", muted" : ""}`);
+    }
+    put($("volume-cal"), "Calibrated at: " + (at.length ? at.join("; ") : "-"));
+    $("volume-cal").className = "small msg-line" + (cal.volume_ok === false ? " status-warning" : "");
+    const warning = cal.volume_ok === false && cal.volume_message ? cal.volume_message + "." : "";
+    put($("volume-warn"), warning);
+    $("volume-warn").className = "small msg-line" + (warning ? " status-warning" : "");
     showMessages();
+}
+
+// The compensation's line, one line (ui_audit.md, CAL-9): empty while it is off; the inputs whose equaliser is loaded,
+// "Loaded on inputs 1 and 2"; and in the caution colour each input with a curve but no equaliser loaded, the reason as
+// its title (the compensation's last reply, which names what went wrong); "On, but no input has a curve." otherwise.
+const andList = xs => (xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs.at(-1));
+function showCompensation(cal) {
+    const el = $("comp-info"), comp = cal.compensation;
+    const loaded = comp.loaded || [];
+    const missing = comp.on ? cal.inputs.filter(e => e.curve && !loaded.includes(e.channel)).map(e => e.channel) : [];
+    const reply = cal.messages?.compensation?.text || "";
+    const parts = [];
+    if (comp.on && loaded.length)
+        parts.push({text: `Loaded on input${loaded.length > 1 ? "s" : ""} ${andList(loaded.map(c => String(c + 1)))}`});
+    for (const c of missing) parts.push({text: `Input ${c + 1}: curve, no equaliser loaded`, warn: true,
+                                         title: reply || `Input ${c + 1} has a curve, but its equaliser is not loaded; ` +
+                                                         "Apply designs and loads it again"});
+    if (comp.on && !parts.length) parts.push({text: "On, but no input has a curve."});
+    const sig = JSON.stringify(parts);
+    if (el.dataset.parts !== sig) {
+        el.dataset.parts = sig;
+        el.replaceChildren(...parts.flatMap((p, i) => {
+            const node = p.warn ? document.createElement("span") : null;
+            if (node) {
+                node.className = "status-warning";
+                node.textContent = p.text;
+                node.title = p.title;
+            }
+            return [...(i ? ["; "] : []), node || p.text];
+        }));
+    }
+    const title = parts.map(p => p.text + (p.title ? ` (${p.title})` : "")).join("; ");
+    if (el.title !== title) el.title = title;
+}
+
+// The file panel: the unsaved flag (ui_audit.md, CAL-24) and the devices the calibration was made with (CAL-25).
+// Unsaved work is the gateway's calibration.unsaved, a change no file holds yet, or a name, note or instrument list
+// typed here and not saved.
+function unsaved() {
+    return Boolean(state?.calibration?.unsaved) || FILE_FIELDS.some(id => $(id).dataset.edited);
+}
+function showFile(cal) {
+    const cls = "small status-warning" + (unsaved() ? "" : " slot-hidden");  // its room kept while hidden
+    if ($("unsaved").className !== cls) $("unsaved").className = cls;
+    const d = cal.devices || {}, rate = r => (Number.isFinite(r) && r > 0 ? `${+(r / 1000).toPrecision(4)} kHz` : "");
+    const names = [d.input?.name, d.output?.name].filter(Boolean);
+    const rates = [...new Set([d.input?.rate, d.output?.rate].filter(r => Number.isFinite(r) && r > 0))];
+    const made = !names.length ? "Made with: -" : rates.length === 1 ? `Made with: ${names.join(", ")}, ${rate(rates[0])}` :
+        `Made with: ` + [["input", d.input], ["output", d.output]].filter(([, x]) => x?.name)
+            .map(([, x]) => x.name + (rate(x.rate) ? ` (${rate(x.rate)})` : "")).join(", ");
+    put($("made"), made);
+}
+function filesTitle() {
+    const files = $("files"), t = files.value || "No calibration saved yet";
+    if (files.title !== t) files.title = t;
 }
 
 function drawPlot() {
@@ -434,31 +573,48 @@ function connect() {
 }
 
 const FILE_FIELDS = ["name", "note", "instruments"];
-for (const id of [...FILE_FIELDS, "fcal", "comp-tol"]) $(id).addEventListener("input", () => markEdited($(id)));
+for (const id of [...FILE_FIELDS, "fcal", "comp-tol"]) $(id).addEventListener("input", () => {
+    markEdited($(id));
+    if (state?.calibration) showFile(state.calibration);  // typed and not saved: the unsaved flag (CAL-24)
+});
+// What a New or a Load throws away, for its question: asked only while there is unsaved work (CAL-24).
+const unsavedName = () => (state?.calibration?.name ? `the calibration ${state.calibration.name}` : "this calibration");
 $("new").addEventListener("click", () => {
-    if (!send({action: "file", op: "new", f_cal_hz: fcal()})) return;
+    const freq = fcalChecked("file");
+    if (freq === null) return;
+    if (unsaved() && !confirm(`Start a new calibration? The changes in ${unsavedName()} that no file holds are lost.`))
+        return;
+    if (!send({action: "file", op: "new", f_cal_hz: freq})) return;
     FILE_FIELDS.forEach(id => forget($(id)));  // a new calibration's empty name, note and instruments replace them
-    markSent($("fcal"), fcal());
+    markSent($("fcal"), freq);
 });
 $("save").addEventListener("click", () => {
+    const freq = fcalChecked("file");
+    if (freq === null) return;
     const m = {action: "file", op: "save", name: $("name").value.trim(), note: $("note").value,
-               instruments: $("instruments").value, f_cal_hz: fcal()};
+               instruments: $("instruments").value, f_cal_hz: freq};
     if (!send(m)) return;
     for (const id of FILE_FIELDS) markSent($(id), m[id]);
     markSent($("fcal"), m.f_cal_hz);
 });
 $("load").addEventListener("click", () => {
-    if (!$("files").value) return;
-    if (!send({action: "file", op: "load", name: $("files").value})) return;
+    const n = $("files").value;
+    if (!n) return;
+    if (unsaved() && !confirm(`Load the calibration ${n}? The changes in ${unsavedName()} that no file holds are lost.`))
+        return;
+    if (!send({action: "file", op: "load", name: n})) return;
     [...FILE_FIELDS, "fcal"].forEach(id => forget($(id)));  // the loaded file's values replace them
 });
 $("delete").addEventListener("click", () => {
     const n = $("files").value;
-    if (n && confirm(`Delete the calibration ${n}?`)) send({action: "file", op: "delete", name: n});
+    if (n && confirm(`Delete the calibration ${n}? Its file in the data folder is removed.`))
+        send({action: "file", op: "delete", name: n});
 });
+$("files").addEventListener("change", filesTitle);
 $("fcal").addEventListener("change", () => {
-    if (!send({action: "file", op: "settings", f_cal_hz: fcal()})) return;
-    markSent($("fcal"), fcal());
+    const freq = fcalChecked("file");
+    if (freq === null || !send({action: "file", op: "settings", f_cal_hz: freq})) return;
+    markSent($("fcal"), freq);
 });
 $("import-file").addEventListener("change", async () => {
     const f = $("import-file").files[0];
@@ -467,8 +623,8 @@ $("import-file").addEventListener("change", async () => {
     $("import-file").value = "";
 });
 $("comp-apply").addEventListener("click", () => {
-    const tolerance = Number($("comp-tol").value);
-    if (!send({action: "compensation", on: $("comp-on").checked, tolerance_db: tolerance})) return;
+    const tolerance = checked("compensation", $("comp-tol"), within(0.005, 3), "enter the tolerance, 0.005 to 3 dB");
+    if (tolerance === null || !send({action: "compensation", on: $("comp-on").checked, tolerance_db: tolerance})) return;
     markSent($("comp-tol"), tolerance);
 });
 $("comp-on").addEventListener("change", () => send({action: "compensation", on: $("comp-on").checked}));

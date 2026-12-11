@@ -810,6 +810,9 @@ static std::map<int, FilterCfg> g_applied;
 static std::map<int, std::shared_ptr<const FilterDesign>> g_design;
 static double g_fs = 0.0;
 static GwReply g_message;  // the reply to the last apply or off, or a reload's (reply.h)
+// Its level (ui_audit.md, FLT-5): "ok" for a load that worked on every channel ("applied: ...", "no filter"), "error"
+// when a channel's filter could not be designed or loaded; the page colours the reply by it, not by its words.
+static std::string g_level = "ok";
 static std::map<int, std::shared_ptr<FilterRequest>> g_views;  // per page (-1: every page), the request waiting
 static uint64_t g_plots_serial = 0;  // the applied design last analysed: its serial, rate, time responses, plots
 static double g_plots_fs = 0.0;
@@ -912,6 +915,10 @@ static void forget_channel(int c) {
     g_applied.erase(c);
     g_design.erase(c);
 }
+
+// Whether one channel's (or one group's) text of filter_apply is a problem: neither a load that worked ("applied: ...")
+// nor "no filter".
+static bool is_problem(const std::string& p) { return !p.empty() && p.compare(0, 7, "applied") != 0 && p != "no filter"; }
 
 static std::string join(const std::vector<std::string>& v) {
     std::string s;
@@ -1043,13 +1050,16 @@ std::string filter_reload_all(bool keep_message) {
         // a problem is a channel's text that is neither a load that worked ("applied") nor "no filter": judged per
         // channel, since a group's joined text such as "no filter; applied: compensation, 6 biquads" is neither
         for (const std::string& p : parts)
-            if (!p.empty() && p.compare(0, 7, "applied") != 0 && p != "no filter") problems.push_back(p);
+            if (is_problem(p)) problems.push_back(p);
     }
     // what went wrong in this reload alone, for the Calibration page's reply (a load that worked says "applied")
     g_problems = problems;
     G->state_dirty = true;
     if (keep_message) return join(said);
-    if (!said.empty()) g_message = join(said);
+    if (!said.empty()) {
+        g_message = join(said);
+        g_level = problems.empty() ? "ok" : "error";
+    }
     return g_message;
 }
 
@@ -1199,7 +1209,10 @@ bool filter_handle(const char* kind, const Msg* m) {
         return true;
     }
     if (action == "apply" || action == "off") {
-        g_message = filter_apply(action == "apply" ? &req.cfg : nullptr, channels_of(req));
+        std::vector<std::string> parts;  // each channel's text where an equaliser loads them one at a time
+        g_message = filter_apply(action == "apply" ? &req.cfg : nullptr, channels_of(req), &parts);
+        if (parts.empty()) parts.push_back(g_message.text);
+        g_level = std::any_of(parts.begin(), parts.end(), is_problem) ? "error" : "ok";
         G->state_dirty = true;
         send_filter_view(req, -1);
     } else if (action == "preview") {  // a task of its own, so that the page's next request can replace a waiting one
@@ -1268,6 +1281,7 @@ void filter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
                                                                                      : "different on each channel");
     jset_num(d, f, "fs", g_fs);
     jset_reply(d, f, "message", g_message, "filter.message");
+    jset_str(d, f, "level", g_level);
     yyjson_mut_val* eng = yyjson_mut_obj(d);
     for (const auto& kv : g_slot) {
         const SlotRow& s = kv.second;

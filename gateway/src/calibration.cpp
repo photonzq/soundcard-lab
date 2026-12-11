@@ -183,6 +183,10 @@ const char* const kCurveKeys[] = {"source", "file", "points", "range_rule", "boo
                                   "sens_factor_db", "sos", "max_error_db", "fs", nullptr};
 
 CalFile g_cal;
+// Whether the calibration in force holds changes that no file has (ui_audit.md, CAL-24): a factor, an offset, a curve,
+// the compensation, an import or the calibration frequency set since the last New, Save or Load (or since the start,
+// which loads the file in force); the Calibration page asks before New, Load or Remove throws such work away.
+bool g_unsaved = false;
 GwReply g_message;  // the last reply of any panel, tagged with its page (reply.h): the state's calibration.message
 CalReading g_reading;
 
@@ -2050,6 +2054,7 @@ void calibration_init() {
     g_reading = CalReading{};
     g_eq.clear();
     load_current_file();
+    g_unsaved = false;
     if (!g_routes_registered) {
         g_routes_registered = true;
         server_route("/calibration$", r_cal_page);
@@ -2075,6 +2080,7 @@ void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_str(d, o, "note", g_cal.note);
     jset_num(d, o, "f_cal_hz", g_cal.f_cal_hz);
     jset_str(d, o, "instruments", g_cal.instruments);
+    jset_bool(d, o, "unsaved", g_unsaved);
 
     yyjson_mut_val* jfiles = yyjson_mut_arr(d);
     for (const std::string& fn : list_cal_files()) yyjson_mut_arr_append(jfiles, yyjson_mut_strcpy(d, fn.c_str()));
@@ -2203,6 +2209,13 @@ bool calibration_handle(const char* kind, const Msg* m) {
         if (ans.warning) level = "warning";
     }
     g_message = say_out;  // the last reply of any panel (calibration.message), also of an action no panel sends
+    if (level != std::string("error")) {  // what changed the calibration in force, or wrote or replaced it (CAL-24)
+        const std::string op = action == "file" ? mstr(m, "op", "") : "";
+        if (op == "new" || op == "save" || op == "load") g_unsaved = false;
+        else if (op == "delete") g_unsaved = g_unsaved || mstr(m, "name", "") == g_cal.name;
+        else if (action != "tone" && action != "read" && action != "file") g_unsaved = true;
+        else if (op == "settings") g_unsaved = true;
+    }
     panel_say(panel_of(action), say_out, level, ans.channel);
     G->state_dirty = true;
     if (action == "curve_from_fra" || action == "curve_csv" || action == "curve_settings" ||

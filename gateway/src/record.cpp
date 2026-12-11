@@ -56,7 +56,7 @@ struct Job {
 Settings g_settings;
 std::map<uint32_t, Job> g_exports;
 std::set<std::string> g_starting;
-std::set<std::string> g_exporting;
+std::map<std::string, std::string> g_exporting;  // the sidecars being exported (their paths), with "wav" or "h5"
 Json g_running{nullptr, yyjson_doc_free}, g_finished{nullptr, yyjson_doc_free};
 // The replies, each tagged with the page whose request it answers (reply.h; interfaces.md, Section 8.3).
 GwReply g_message;
@@ -70,6 +70,32 @@ bool g_scanning = false;
 std::string trim(const std::string& s) {
     const auto first = s.find_first_not_of(" \t\r\n");
     return first == s.npos ? "" : s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+// The folder a Record panel's field names (ui_audit.md, FIL-17): empty for the default folder, "~" or "~/..." (also
+// "~\..." on Windows) in the home folder; false for a path that is not absolute after that, which the gateway refuses.
+bool record_folder_from(const std::string& field, std::string* out) {
+    std::string folder = trim(field);
+    if (folder.empty()) folder = recorder_default_dir();
+    else if (folder == "~") folder = home_dir();
+    else if (folder.starts_with("~/") || folder.starts_with("~\\")) {
+        const auto rest = folder.find_first_not_of("/\\", 2);
+        folder = rest == folder.npos ? home_dir() : path_join(home_dir(), folder.substr(rest));
+    }
+    if (!fs_path(folder).is_absolute()) return false;
+    *out = folder;
+    return true;
+}
+
+// How far back a start in the past reaches (interfaces.md, Section 15.5; recorder_main.cpp): the ring's slack less the
+// tenth of a second the recorder keeps, (C - K)/f_s - 0.1 s, from the stream the gateway has open (the input, or the
+// filtered input); none without one (ui_audit.md, FIL-21).
+std::optional<double> pre_reach() {
+    const StreamMap* s = G->stream;
+    if (s == nullptr || s->v.hdr == nullptr || s->rate == 0) return std::nullopt;
+    const double slack = static_cast<double>(s->v.hdr->capacity_frames) -
+                         static_cast<double>(s->v.hdr->largest_write_frames) - static_cast<double>(s->rate / 10);
+    return std::max(slack, 0.0) / static_cast<double>(s->rate);
 }
 
 void say(const std::string& text, bool error = false) {
@@ -438,7 +464,7 @@ void export_sidecar(const std::string& folder, const std::string& file, const st
     const auto p = path_join(folder, file);
     if (g_exporting.contains(p)) return;
     if (g_exporting.empty()) export_clear();  // a new set of exports
-    g_exporting.insert(p);
+    g_exporting.emplace(p, fmt == "h5" ? "h5" : "wav");
     const std::string label = export_label(file), kind = export_kind(fmt);
     export_say("Exporting " + label + " to " + kind + ".");
     gw_spawn([p, file, fmt, label, kind] {
@@ -528,16 +554,25 @@ bool record_handle(const char* kind, const Msg* m) {
         field = v > 0 ? std::optional(v) : std::nullopt;
     }
     g_settings.pre = std::clamp(mnum(m, "pre", g_settings.pre), 0.0, 3600.0);
-    const auto folder = trim(mstr(m, "dir", ""));
-    if (!folder.empty() && folder != g_settings.dir) {
-        g_settings.dir = folder;
-        g_next_scan = 0;
+    // The folder (ui_audit.md, FIL-17): an empty field is the default folder, "~/" stands for the home folder, and a
+    // path that is still not absolute is refused, since it would resolve against the gateway's working folder.
+    bool folder_refused = false;
+    if (mhas(m, "dir")) {
+        std::string folder;
+        if (!record_folder_from(mstr(m, "dir", ""), &folder)) {
+            say("The folder must be a full path, such as " + recorder_default_dir() + ", or begin with ~/.", true);
+            folder_refused = true;
+        } else if (folder != g_settings.dir) {
+            g_settings.dir = folder;
+            g_next_scan = 0;
+        }
     }
     const auto format = mstr(m, "export", "");
     if (format == "none" || format == "wav" || (format == "h5" && rec_hdf5_available())) g_settings.format = format;
     const auto action = mstr(m, "action", "");
     // The user's next action ends the line of the last set of exports, once none runs (an export starts a new set).
     if ((action == "start" || action == "stop" || action == "forget") && g_exporting.empty()) export_clear();
+    if (action == "start" && folder_refused) return true;  // the refusal stays; nothing starts in another folder
     if (action == "start") start_recording(trim(mstr(m, "name", "")));
     else if (action == "stop" || action == "forget") {
         int64_t pid = 0;
@@ -632,6 +667,7 @@ void record_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_reply(d, record, "export_message", g_export_message, "record.export_message");
     jset_str(d, record, "export_level", g_export_level);
     jset_str(d, record, "default_dir", recorder_default_dir());
+    number(d, record, "pre_max_s", pre_reach());
     jset_bool(d, record, "hdf5", rec_hdf5_available());
     const Estimate e = estimate(g_settings);
     auto* est = yyjson_mut_obj_add_obj(d, record, "estimate");
@@ -662,3 +698,5 @@ bool record_busy(const std::string& folder, const std::string& name) {
         if (g_exporting.contains(path_join(folder, name + "_" + stream + ".json"))) return true;
     return false;
 }
+
+std::map<std::string, std::string> record_exports_now() { return g_exporting; }

@@ -54,9 +54,9 @@
                 <select id="imp-u2"></select>
                 <label for="imp-input-type" id="imp-input-type-label">Input U2's type</label>
                 <select id="imp-input-type">
-                    <option value="mic">Mic (3 kΩ stated)</option>
-                    <option value="line">Line (60 kΩ stated)</option>
-                    <option value="instrument">Instrument (1 MΩ stated)</option>
+                    <option value="mic">Mic (3 kΩ)</option>
+                    <option value="line">Line (60 kΩ)</option>
+                    <option value="instrument">Instrument (1 MΩ)</option>
                 </select>
                 <span>Outputs</span>
                 <span id="imp-outputs" class="fra-outputs"></span>
@@ -222,7 +222,7 @@
                 </select>
             </div>
             <div class="imp-eq" id="imp-equation"></div>
-            <div class="small imp-defs-head"><span id="imp-defs-at">where (values at the cursor)</span><button type="button" class="info" id="imp-defs-help-i" data-info="imp-defs-help" aria-label="Information" hidden>&#xE946;</button><div id="imp-defs-help" class="info-pop" popover="manual"></div></div>
+            <div class="small imp-defs-head">where<button type="button" class="info" id="imp-defs-help-i" data-info="imp-defs-help" aria-label="Information" hidden>&#xE946;</button><div id="imp-defs-help" class="info-pop" popover="manual"></div> <span id="imp-defs-at">(values at the cursor)</span></div>
             <table id="imp-defs" class="imp-defs"></table>
             <div class="small msg-line" id="imp-warn-line" style="visibility: hidden"><span id="imp-warn-text" class="status-warning"></span><button type="button" class="info" id="imp-warn-help-i" data-info="imp-warn-help" aria-label="Information">&#xE946;</button><div id="imp-warn-help" class="info-pop" popover="manual"><ul id="imp-warnings" class="imp-warnings"></ul></div></div>
             <p id="imp-cal-message" class="small msg-line" role="status"></p>

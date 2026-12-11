@@ -10,7 +10,13 @@
 /* Layout only: the plots' heights (notes/framework/interfaces.md, Section 20.5). */
 .filter-plots .plot { min-height: 170px; }
 .filter-plots .plot.tall { min-height: 260px; }
-.filter-readouts { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
+/* The readouts: a fixed table, a row per quantity and a column each for the applied filter and the one being edited
+   (ui_audit.md, FLT-8). A label or a tick box that must stay on one line is cut with an ellipsis (FLT-12). */
+.filter-readouts { table-layout: fixed; }
+.filter-readouts th:first-child { width: 42%; }
+.filter-readouts td:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-oneline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.form > .f-wide { grid-column: 1 / -1; }
 .legend-line { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--ch1); vertical-align: middle;
     margin-right: 4px; }
 .legend-line.preview { border-top: 2px dashed var(--ch2); }
@@ -52,11 +58,11 @@
             <canvas id="f-mag"></canvas>
         </div>
         <div class="panel plot" id="f-phase-panel">
-            <div class="plot-head"><h2>Phase</h2><label class="small"><input type="checkbox" id="f-wrap" data-persist> Wrapped to &plusmn;180&deg;</label></div>
+            <div class="plot-head"><h2>Phase</h2><label class="small"><input type="checkbox" id="f-wrap" data-persist> Wrapped to &plusmn;180&deg;</label><span id="f-cursor-phase" class="small cursor-readout"></span></div>
             <canvas id="f-phase"></canvas>
         </div>
         <div class="panel plot" id="f-gd-panel" hidden>
-            <div class="plot-head"><h2>Group delay</h2></div>
+            <div class="plot-head"><h2>Group delay</h2><span id="f-cursor-gd" class="small cursor-readout"></span></div>
             <canvas id="f-gd"></canvas>
         </div>
         <div class="panel plot" id="f-imp-panel">
@@ -72,7 +78,7 @@
         <div class="panel">
             <h2>Input filter<button type="button" class="info" id="f-about-i" data-info="f-about" aria-label="Information">&#xE946;</button><span id="f-about" class="info-pop" popover="manual">A filter you set in software, applied by the engine to the input before the scope, the spectrum, the spectrogram and the meters. It is not the converter's own decimation filter, which is fixed in the chip and shapes the response near half the sample rate. The lock-in always reads the unfiltered input; the FRA and the recorder do unless asked otherwise.</span></h2>
             <p id="f-applied" class="small value">no filter</p>
-            <p id="f-engine" class="small"></p>
+            <p id="f-engine" class="small msg-line"></p>
             <div class="small show-boxes">Show
                 <label><input type="checkbox" id="f-show-gd" data-persist> Group delay</label>
                 <label><input type="checkbox" id="f-show-impulse" data-persist checked> Impulse</label>
@@ -86,7 +92,7 @@
                 <select id="f-highpass-type"></select>
                 <label for="f-highpass-order">Order</label>
                 <select id="f-highpass-order"></select>
-                <label for="f-highpass-corner">Corner, &minus;3 dB (Hz)</label>
+                <label for="f-highpass-corner" class="f-oneline" title="Corner, &minus;3 dB (Hz)">Corner, &minus;3 dB (Hz)</label>
                 <input type="number" id="f-highpass-corner" min="0.1" step="any" value="20">
             </div>
         </div>
@@ -97,15 +103,14 @@
                 <select id="f-lowpass-type"></select>
                 <label for="f-lowpass-order">Order</label>
                 <select id="f-lowpass-order"></select>
-                <label for="f-lowpass-corner">Corner, &minus;3 dB (Hz)</label>
+                <label for="f-lowpass-corner" class="f-oneline" title="Corner, &minus;3 dB (Hz)">Corner, &minus;3 dB (Hz)</label>
                 <input type="number" id="f-lowpass-corner" min="0.1" step="any" value="20000">
             </div>
         </div>
         <div class="panel">
             <h2>Channels and presets</h2>
             <div class="form">
-                <label for="f-same">Channels</label>
-                <label class="small"><input type="checkbox" id="f-same" checked> The same filter on every channel</label>
+                <label class="small f-oneline f-wide" title="The same filter on every channel"><input type="checkbox" id="f-same" checked> The same filter on every channel</label>
                 <label for="f-channel">Channel</label>
                 <select id="f-channel" disabled></select>
                 <label for="f-preset">Preset</label>
@@ -121,7 +126,16 @@
         </div>
         <div class="panel">
             <h2>Readouts</h2>
-            <div class="filter-readouts small" id="f-readouts"></div>
+            <table class="counters small filter-readouts" id="f-readouts">
+                <tr><th></th><th class="num" id="f-ro-applied">Applied</th><th class="num" id="f-ro-edited">Being edited</th></tr>
+                <tr><td title="Noise bandwidth">Noise bandwidth</td><td class="num" id="f-ro-enbw-a">-</td><td class="num" id="f-ro-enbw-e">-</td></tr>
+                <tr><td title="Settles (80 dB)">Settles (80 dB)</td><td class="num" id="f-ro-settle-a">-</td><td class="num" id="f-ro-settle-e">-</td></tr>
+                <tr><td title="Gain at the high-pass corner">At the high-pass corner</td><td class="num" id="f-ro-hp-a">-</td><td class="num" id="f-ro-hp-e">-</td></tr>
+                <tr><td title="Gain at the low-pass corner">At the low-pass corner</td><td class="num" id="f-ro-lp-a">-</td><td class="num" id="f-ro-lp-e">-</td></tr>
+                <tr><td title="The low-pass step's overshoot">Low-pass overshoot</td><td class="num" id="f-ro-over-a">-</td><td class="num" id="f-ro-over-e">-</td></tr>
+                <tr><td title="The low-pass step's rise, 10 to 90 %">Low-pass rise, 10 to 90 %</td><td class="num" id="f-ro-rise-a">-</td><td class="num" id="f-ro-rise-e">-</td></tr>
+            </table>
+            <p id="f-problem" class="small msg-line-2 status-error"></p>
         </div>
     </aside>
 </main>

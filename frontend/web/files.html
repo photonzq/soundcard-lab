@@ -55,19 +55,21 @@
             <div class="buttons" style="margin-top: 8px"><button id="snap-save-all" hidden>Save all unsaved</button></div>
         </div>
         <div class="panel">
-            <h2>Current results as CSV<button type="button" class="info" id="csv-about-i" data-info="csv-about" aria-label="Information">&#xE946;</button><span id="csv-about" class="info-pop" popover="manual">Each link downloads that result as it is now, with its settings in the first lines.</span></h2>
+            <h2>Current results as CSV<button type="button" class="info" id="csv-about-i" data-info="csv-about" aria-label="Information">&#xE946;</button><span id="csv-about" class="info-pop" popover="manual">Each link downloads that result as it is now, with its settings in the first lines. The links are grouped by the page that shows each result, named as that page names it; a link's tooltip says what it holds.</span></h2>
             <div id="trace-links" class="small"></div>
         </div>
     </aside>
     <section class="plots">
-        <div class="panel" style="flex: 1; min-height: 0; overflow: auto">
+        <div class="panel" style="flex: 1; min-height: 0; display: flex; flex-direction: column">
             <div class="plot-head"><h2>Data folder</h2><span id="dir" class="small shrink"></span>
                 <span style="margin-left: auto"><button id="refresh">Refresh</button></span></div>
             <p id="files-msg" class="small"></p>
-            <h2 style="margin-top: 12px">Recordings</h2>
-            <table class="counters" id="rec-files"></table>
-            <h2 style="margin-top: 16px">Saved snapshots</h2>
-            <table class="counters" id="snap-files"></table>
+            <div id="files-tables" style="flex: 1; min-height: 0; overflow: auto">
+                <h2 style="margin-top: 12px">Recordings</h2>
+                <table class="counters" id="rec-files"></table>
+                <h2 style="margin-top: 16px">Saved snapshots</h2>
+                <table class="counters" id="snap-files"></table>
+            </div>
         </div>
     </section>
 </main>

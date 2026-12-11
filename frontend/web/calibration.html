@@ -11,11 +11,20 @@
 .cal-tables { overflow-x: auto; }
 .cal-table { border-collapse: collapse; }
 .cal-table th, .cal-table td { padding: 2px 6px; text-align: left; vertical-align: middle; white-space: nowrap; }
+.cal-table th { white-space: normal; }  /* the headers may wrap; the cells keep their widths (ui_audit.md, CAL-1) */
 .cal-table input[type=number] { width: 7em; }
 .cal-row { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 3px 0; }
-.cal-cell-read, .cal-cell-k { display: inline-block; min-width: 18em; max-width: 24em; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
-.cal-cell-spl { display: inline-block; min-width: 8em; vertical-align: middle; }
-.cal-cell-curve { display: inline-block; min-width: 16em; max-width: 24em; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+/* Each readout in a cell of fixed width, cut with an ellipsis, its whole text in its title (CAL-1, CAL-2), so that a
+   value that comes or changes moves no column. */
+.cal-cell-read, .cal-cell-k, .cal-cell-fs, .cal-cell-spl, .cal-cell-curve, .cal-cell-tone {
+    display: inline-block; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.cal-cell-read { width: 11em; }
+.cal-cell-k { width: 7em; }
+.cal-cell-fs { width: 5.5em; }
+.cal-cell-spl { width: 7.5em; }
+.cal-cell-curve { width: 17em; }
+.cal-cell-tone { width: 4.5em; }
+.cal-csv-off { visibility: hidden; }  /* a curve's Save CSV keeps its room while the input has no curve */
 </style>
 </head>
 <body>
@@ -47,26 +56,33 @@
 <main>
     <section class="plots">
         <section class="panel">
-            <h2>Outputs<button type="button" class="info" id="cal-out-about-i" data-info="cal-out-about" aria-label="Information">&#xE946;</button><span id="cal-out-about" class="info-pop" popover="manual">Play the tone at the calibration frequency, read its rms voltage with the DMM at the output's connector, type it and press Set K. The factor is K = √2 V / a, a being the tone's peak in FS (plan, Eq. 77). Choose a level in the DMM's best range.</span></h2>
+            <h2>Outputs<button type="button" class="info" id="cal-out-about-i" data-info="cal-out-about" aria-label="Information">&#xE946;</button><span id="cal-out-about" class="info-pop" popover="manual">Play the tone at the calibration frequency, read its rms voltage with the DMM at the output's connector, type it and press Set K. The factor is K = √2 V / a, a being the tone's peak in FS (plan, Eq. 77). Choose a level in the DMM's best range. Beside the buttons, whether tone 1 plays on that output now. Full-scale sine is the rms level in dBV at the connector of a sine of full scale, from K.</span></h2>
             <div class="cal-tables"><table class="cal-table">
-                <thead><tr><th>Output</th><th>Tone (dBFS peak)</th><th></th><th>DMM (V rms)</th><th></th><th>Factor</th></tr></thead>
+                <thead><tr><th>Output</th><th>Tone (dBFS peak)</th><th></th><th>DMM (V rms)</th><th></th><th>Factor</th><th>Full-scale sine</th></tr></thead>
                 <tbody id="cal-outputs"></tbody>
             </table></div>
             <p id="cal-outputs-msg" class="small msg-line" role="status"></p>
         </section>
         <section class="panel">
-            <h2>Inputs<button type="button" class="info" id="cal-in-about-i" data-info="cal-in-about" aria-label="Information">&#xE946;</button><span id="cal-in-about" class="info-pop" popover="manual">Volts: feed the input a tone (from an output already calibrated, for one), press Read, measure the same tone with the DMM across the input, type it and press Set K: K = V / x_rms. Sound pressure: with the microphone in the calibrator press Read, then Set beside the calibrator's level, giving L_FS = L_cal minus the reading in dBFS; or give the microphone's sensitivity, which needs the input's K. Full-scale sine is the level in dB SPL that a full-scale sine stands for (plan, Eq. 79).</span></h2>
+            <h2>Inputs<button type="button" class="info" id="cal-in-about-i" data-info="cal-in-about" aria-label="Information">&#xE946;</button><span id="cal-in-about" class="info-pop" popover="manual">Feed the input a tone (from an output already calibrated, for one), press Read, measure the same tone with the DMM across the input, type it and press Set K: K = V / x_rms. The reading's level in dBFS is in its cell, its rms in FS in the cell's tooltip. Full-scale sine is the rms level in dBV at the input of a sine that reads full scale, from K.</span></h2>
             <div class="cal-tables"><table class="cal-table">
-                <thead><tr><th>Input</th><th></th><th>Reading</th><th>DMM (V rms)</th><th></th><th>Factor</th><th>Calibrator (dB SPL)</th><th></th><th>Sensitivity (mV/Pa)</th><th></th><th>Full-scale sine</th></tr></thead>
+                <thead><tr><th>Input</th><th></th><th>Reading</th><th>DMM (V rms)</th><th></th><th>Factor</th><th>Full-scale sine</th></tr></thead>
                 <tbody id="cal-inputs"></tbody>
             </table></div>
             <p id="cal-inputs-msg" class="small msg-line" role="status"></p>
+        </section>
+        <section class="panel">
+            <h2>Sound pressure<button type="button" class="info" id="cal-spl-about-i" data-info="cal-spl-about" aria-label="Information">&#xE946;</button><span id="cal-spl-about" class="info-pop" popover="manual">With the microphone in the calibrator, press Read in the Inputs panel, then Set beside the calibrator's level, giving L_FS = L_cal minus the reading in dBFS; or give the microphone's sensitivity, which needs the input's K. Full-scale sine is the level in dB SPL that a full-scale sine stands for (plan, Eq. 79).</span></h2>
+            <div class="cal-tables"><table class="cal-table">
+                <thead><tr><th>Input</th><th>Calibrator (dB SPL)</th><th></th><th>Sensitivity (mV/Pa)</th><th></th><th>Full-scale sine</th></tr></thead>
+                <tbody id="cal-spl"></tbody>
+            </table></div>
             <p id="cal-spl-msg" class="small msg-line" role="status"></p>
         </section>
         <section class="panel">
-            <h2>Response curves<button type="button" class="info" id="cal-curve-about-i" data-info="cal-curve-about" aria-label="Information">&#xE946;</button><span id="cal-curve-about" class="info-pop" popover="manual">A curve is the device's response, which the equaliser removes, normalised to 0 dB at the calibration frequency. From FRA takes the latest single-channel FRA result, measured through a loopback cable; a file is a CSV of frequency, dB and optionally phase, or a microphone's correction file in REW's format, whose sensitivity line sets the full-scale level. Outside the curve's range the correction tapers to 0 dB over a third of an octave or holds the edge value; a boost limit caps the gain the equaliser may add.</span></h2>
+            <h2>Response curves<button type="button" class="info" id="cal-curve-about-i" data-info="cal-curve-about" aria-label="Information">&#xE946;</button><span id="cal-curve-about" class="info-pop" popover="manual">A curve is the device's response, which the equaliser removes, normalised to 0 dB at the calibration frequency. From FRA takes the latest single-channel FRA result, measured through a loopback cable; a file is a CSV of frequency, dB and optionally phase, or a microphone's correction file in REW's format, whose sensitivity line sets the full-scale level. Outside the curve's range the correction tapers to 0 dB over a third of an octave or holds the edge value; a boost limit caps the gain the equaliser may add. Save CSV downloads an input's curve as the gateway holds it.</span></h2>
             <div class="cal-tables"><table class="cal-table">
-                <thead><tr><th>Input</th><th>Curve</th><th></th><th></th><th>Outside its range</th><th>Boost limit (dB)</th><th></th><th></th></tr></thead>
+                <thead><tr><th>Input</th><th>Curve</th><th></th><th></th><th>Outside its range</th><th>Boost limit (dB)</th><th></th><th></th><th></th></tr></thead>
                 <tbody id="cal-curves"></tbody>
             </table></div>
             <p id="cal-curves-msg" class="small msg-line" role="status"></p>
@@ -78,41 +94,45 @@
     </section>
     <aside>
         <section class="panel">
-            <h2>Calibration file<button type="button" class="info" id="cal-file-about-i" data-info="cal-file-about" aria-label="Information">&#xE946;</button><span id="cal-file-about" class="info-pop" popover="manual">A calibration holds for one state of the interface: one setting of its gains, knobs and modes. Save writes it to the data folder's calibration folder; Load puts a saved one in force. Its factors and offsets hold at the calibration frequency, where the curves are normalised to 0 dB. Each part exports and imports as CSV.</span></h2>
+            <h2>Calibration file<button type="button" class="info" id="cal-file-about-i" data-info="cal-file-about" aria-label="Information">&#xE946;</button><span id="cal-file-about" class="info-pop" popover="manual">A calibration holds for one state of the interface: one setting of its gains, knobs and modes. Save writes it to the data folder's calibration folder; Load puts a saved one in force. Its factors and offsets hold at the calibration frequency, where the curves are normalised to 0 dB. Each part exports and imports as CSV. Made with names the input, the output and the sample rate of the calibration's latest measurement. New, Load and a curve's Remove ask first while the calibration in force has changes that no file holds.</span></h2>
             <div class="form">
                 <label for="cal-name">Name</label>
                 <input id="cal-name" type="text" maxlength="60">
                 <label for="cal-fcal">Calibration frequency (Hz)</label>
                 <input id="cal-fcal" type="number" min="20" max="20000" step="any" value="1000">
                 <label for="cal-instruments">Instruments</label>
-                <input id="cal-instruments" type="text" maxlength="200" placeholder="DMM, calibrator, microphone">
+                <input id="cal-instruments" type="text" maxlength="200" placeholder="DMM, calibrator, mic">
                 <label for="cal-note">Note</label>
                 <input id="cal-note" type="text" maxlength="200">
             </div>
             <div class="buttons">
                 <button id="cal-new" type="button">New</button>
                 <button id="cal-save" type="button" class="button-primary">Save</button>
+                <span id="cal-unsaved" class="small status-warning slot-hidden" style="align-self: center" title="The calibration in force has changes that no file holds">not saved: press Save</span>
             </div>
             <div class="cal-row">
                 <select id="cal-files" aria-label="Saved calibrations"></select>
                 <button id="cal-load" type="button">Load</button>
                 <button id="cal-delete" type="button">Delete</button>
             </div>
+            <p id="cal-made" class="small msg-line">Made with: -</p>
             <p class="small">Save CSV: <a href="/calibration/outputs.csv">outputs</a>, <a href="/calibration/inputs.csv">inputs</a>,
                 <a href="/calibration/spl.csv">sound pressure</a></p>
             <div class="cal-row">
                 <label for="cal-import-part" class="small">Import CSV</label>
                 <select id="cal-import-part">
                     <option value="factors">Factors (V/FS)</option>
-                    <option value="spl">Sound-pressure offsets</option>
+                    <option value="spl">Sound pressure (dB SPL)</option>
                 </select>
                 <input id="cal-import-file" type="file" accept=".csv,.txt">
             </div>
             <p id="cal-file-msg" class="small msg-line-2" role="status"></p>
         </section>
         <section class="panel">
-            <h2>Volume settings<button type="button" class="info" id="cal-vol-about-i" data-info="cal-vol-about" aria-label="Information">&#xE946;</button><span id="cal-vol-about" class="info-pop" popover="manual">The system's volume and mute of each stream: on Windows the endpoint's volume, on Linux the sound card's mixer or PipeWire's control. A calibration records them when made; when they differ, readings in physical units are off by the difference, and the pages warn.</span></h2>
-            <p id="cal-volume" class="small">No streams.</p>
+            <h2>Volume settings<button type="button" class="info" id="cal-vol-about-i" data-info="cal-vol-about" aria-label="Information">&#xE946;</button><span id="cal-vol-about" class="info-pop" popover="manual">The system's volume and mute of each stream: on Windows the endpoint's volume, on Linux the sound card's mixer or PipeWire's control. A calibration records them when made (Calibrated at); when they differ, readings in physical units are off by the difference, and the pages warn.</span></h2>
+            <p id="cal-volume" class="small msg-line">No streams.</p>
+            <p id="cal-volume-cal" class="small msg-line">Calibrated at: -</p>
+            <p id="cal-volume-warn" class="small msg-line status-warning" role="status"></p>
         </section>
         <section class="panel">
             <h2>Compensation<button type="button" class="info" id="cal-comp-about-i" data-info="cal-comp-about" aria-label="Information">&#xE946;</button><span id="cal-comp-about" class="info-pop" popover="manual">The engine runs each input's equaliser, peaking and shelving biquads chosen by least squares, in the input filter's stage after the high-pass and low-pass, so the scope, spectra and meters see the compensated input; the gateway corrects the lock-in and the FRA on the raw input. Biquads are added until the largest error over the curve's range is within the tolerance, up to 16 sections with the input filter's.</span></h2>

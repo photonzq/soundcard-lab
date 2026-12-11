@@ -777,19 +777,17 @@ void take_snapshot() {
         say("Nothing to take: no trace has arrived yet.", "error");
         return;
     }
-    std::vector<std::string> keys;
-    for (const auto& kt : item->snap.traces) keys.push_back(kt.first);
-    std::sort(keys.begin(), keys.end());
-    std::string text = "Took " + item->snap.name + " (";
-    for (size_t i = 0; i < keys.size(); ++i) text += (i ? ", " : "") + keys[i];
-    text += ")";
+    // A short reply (ui_audit.md, FIL-5): the snapshot's name and how many results it holds, and whether it was saved;
+    // the traces' names are in the Snapshots panel's list and the folder in the data folder's heading.
+    const size_t n = item->snap.traces.size();
+    std::string text = "Took " + item->snap.name + " (" + std::to_string(n) + (n == 1 ? " result)" : " results)");
     if (g_history.autosave) {
         std::string dir, error;
         if (!history_save(&g_history, folder(), item, &dir, &error)) {
             say(error, "error");
             return;
         }
-        text += ", saved to " + dir;
+        text += ", saved";
     }
     say(text + ".");
 }

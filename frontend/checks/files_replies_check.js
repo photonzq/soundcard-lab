@@ -88,7 +88,7 @@ check("the same refusal of this page's Take a snapshot: shown, in the error colo
       yes(line().text === NOTHING && /status-error/.test(line().cls)), 1, 0);
 deliver(filesState(NOTHING, "error"));
 check("a state without replies: shown as before (1 = yes)", yes(line().text === NOTHING), 1, 0);
-for (const plain of ["Took snap-20261211-120000 (scope, spectrum), saved to D:\\data\\snapshots\\snap-20261211-120000.",
+for (const plain of ["Took snap-20261211-120000 (2 results), saved.", "Took snap-20261211-120001 (2 results).",
                      "Saved 3 snapshots.", "Discarded.", "Deleted snapshot snap-1.", "Deleted recording rec-a (4 files)."]) {
     deliver(filesState(plain, "ok", {"files.message": 6}));
     check(`this page's plain '${plain}': not shown (1 = yes; FIL-12)`, yes(line().text === "" && !/status-/.test(line().cls)),
@@ -139,11 +139,12 @@ const MISSING = "No snapshot snap-9 in the data folder.";
 deliver(bothState(SNAP_OWN, MISSING, "error", {"files.message": 6, "files.folder_message": 6}));
 check("this page's deletion of a missing snapshot: shown on the folder's line (1 = yes)",
       yes(folder().text === MISSING && line().text === GONE), 1, 0);
-// the user's next action in the folder, an export link followed, ends the refusal there: the export's note shows
-elements["rec-files"].fire("click", {target: {dataset: {wav: "rec-a_input.json", name: "rec-a"}}});
-check(`an export link followed after it: the export's note in place of the refusal ("${folder().text}") (1 = yes)`,
-      yes(folder().text.startsWith("Exporting rec-a to WAV in the data folder:") && !/status-error/.test(folder().cls)),
-      1, 0);
+// the user's next action in the folder, an export link followed, ends the refusal there; the export's progress is in
+// its recording's row, not on this line (ui_audit.md, FIL-6)
+elements["rec-files"].fire("click", {target: {dataset: {export: "wav", side: "rec-a_input.json", name: "rec-a",
+                                                        stream: "input"}}});
+check(`an export link followed after it: the refusal gone, the line empty ("${folder().text}") (1 = yes)`,
+      yes(folder().text === "" && !/status-error/.test(folder().cls)), 1, 0);
 deliver(bothState(SNAP_OWN, MISSING, "error", {"files.message": 6, "files.folder_message": 6}));
 check("  the same refusal in the next state stays hidden (1 = yes)", yes(!folder().text.startsWith("No snapshot")), 1, 0);
 const nSent = sent.length;

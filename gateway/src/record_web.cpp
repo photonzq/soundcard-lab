@@ -30,17 +30,46 @@ GwReply g_folder_message;
 bool g_error = false;
 std::set<std::string> g_pending_deletes;
 RecordWebSnapshots g_snapshots = nullptr;
+// The exports the WAV and HDF5 links run now (ui_audit.md, FIL-22): "SIDECAR|wav" or "SIDECAR|h5", SIDECAR the
+// folder joined with the sidecar's name, as record.cpp keys its own; a second request for one that runs is refused.
+std::set<std::string> g_route_exports;
 
 std::string text(yyjson_val* v, const char* key) {
     const char* s = yyjson_get_str(yyjson_obj_get(v, key));
     return s ? s : "";
 }
 
-Folder scan(const std::string& folder) {
+// An export's temporary file (rec_export_temp: OUT.PID.SERIAL.tmp, OUT a recording's .wav or .h5): the name of the file
+// it becomes, or "" for any other name.
+std::string temp_target(const std::string& file) {
+    if (!file.ends_with(".tmp")) return "";
+    std::string base = file.substr(0, file.size() - 4);
+    for (int k = 0; k < 2; ++k) {  // the serial, then the process ID
+        const auto dot = base.rfind('.');
+        if (dot == base.npos || dot + 1 == base.size() ||
+            base.find_first_not_of("0123456789", dot + 1) != base.npos) return "";
+        base.resize(dot);
+    }
+    std::string name, stream, ext;
+    return rec_file_parts(base, &name, &stream, &ext) && (ext == ".wav" || ext == ".h5") ? base : "";
+}
+
+// The recordings of the folder by name; with temps, also the exports' temporary files by the file each becomes, with
+// their lengths, which the listing reads as the share written so far (they are not the recording's files).
+Folder scan(const std::string& folder, std::map<std::string, uint64_t>* temps = nullptr) {
     Folder out;
     std::error_code ec;
     for (fs::directory_iterator it(fs_path(folder), ec), end; !ec && it != end; it.increment(ec)) {
         std::string file = fs_text(it->path().filename()), name, stream, ext;
+        if (temps != nullptr) {
+            const auto target = temp_target(file);
+            std::error_code error;
+            if (!target.empty() && it->is_regular_file(error) && !error) {
+                const auto bytes = it->file_size(error);
+                if (!error) (*temps)[target] = std::max((*temps)[target], static_cast<uint64_t>(bytes));
+                continue;
+            }
+        }
         if (!rec_file_parts(file, &name, &stream, &ext)) continue;
         std::error_code error;
         if (it->is_symlink(error) || !it->is_regular_file(error) || error) continue;
@@ -72,8 +101,12 @@ std::set<std::string> running_names(const std::string& folder) {
     return out;
 }
 
+// The exports running now, of the Record panel (record.cpp) and of the links: "SIDECAR|wav" and "SIDECAR|h5".
+using Running = std::set<std::string>;
+
 void export_info(yyjson_mut_doc* d, yyjson_mut_val* stream, const File& sidecar, yyjson_val* side,
-                 const std::vector<File>& files) {
+                 const std::vector<File>& files, const std::map<std::string, uint64_t>& temps,
+                 const std::string& folder, const Running& running) {
     const auto raw = text(yyjson_obj_get(side, "files"), "samples");
     const auto stem = path_stem(raw);
     const File* samples = nullptr;
@@ -87,10 +120,24 @@ void export_info(yyjson_mut_doc* d, yyjson_mut_val* stream, const File& sidecar,
     const bool ready = wav && samples && wav->size >= samples->size + 58;
     jset_bool(d, stream, "wav", ready);
     jset_bool(d, stream, "h5", h5 != nullptr);
-    // the fraction written while the export runs: the WAV's length over the samples', at most 1 (datafiles.listing)
-    if (wav && samples && samples->size)
-        jset_num(d, stream, "wav_done", std::min(static_cast<double>(wav->size) / static_cast<double>(samples->size), 1.0));
-    else jset_null(d, stream, "wav_done");
+    // Whether an export of the stream to WAV or to HDF5 runs in the gateway now, and the share written so far
+    // (ui_audit.md, FIL-22, FIL-23): an export writes a temporary file and renames it when it is complete, so while it
+    // runs the share is its temporary file's length over the samples' (the HDF5 file's also holds the block records),
+    // at most 1; a finished file reads 1; null with neither.
+    const auto key = path_join(folder, sidecar.file);
+    jset_bool(d, stream, "wav_exporting", running.contains(key + "|wav"));
+    jset_bool(d, stream, "h5_exporting", running.contains(key + "|h5"));
+    const auto share = [&](const char* name, const File* done, const char* ext) {
+        const auto temp = temps.find(stem + ext);
+        if (samples == nullptr || samples->size == 0 || (done == nullptr && temp == temps.end())) {
+            jset_null(d, stream, name);
+            return;
+        }
+        const double part = static_cast<double>(temp != temps.end() ? temp->second : 0) / static_cast<double>(samples->size);
+        jset_num(d, stream, name, done != nullptr ? 1.0 : std::min(part, 1.0));
+    };
+    share("wav_done", wav, ".wav");
+    share("h5_done", h5, ".h5");
 }
 
 int listing(mg_connection* conn, void*) {
@@ -100,9 +147,12 @@ int listing(mg_connection* conn, void*) {
     }
     gw_lock();
     const auto folder = record_folder();
+    Running exports = g_route_exports;  // the exports running now, the links' and the Record panel's
+    for (const auto& [sidecar, kind] : record_exports_now()) exports.insert(sidecar + "|" + kind);
     gw_unlock();
     const auto running = running_names(folder);
-    const auto data = scan(folder);
+    std::map<std::string, uint64_t> temps;
+    const auto data = scan(folder, &temps);
     std::vector<std::pair<fs::file_time_type, std::string>> order;
     for (const auto& [name, files] : data) {
         const auto newest = std::max_element(files.begin(), files.end(),
@@ -151,7 +201,7 @@ int listing(mg_connection* conn, void*) {
                 auto* frames = yyjson_obj_get(side, "frames");
                 if (yyjson_is_num(frames) && rate > 0) jset_num(d, item, "seconds", yyjson_get_num(frames) / rate);
                 else jset_null(d, item, "seconds");
-                export_info(d, item, f, side, files);
+                export_info(d, item, f, side, files, temps, folder, exports);
             }
         }
         yyjson_mut_obj_add_uint(d, row, "bytes", bytes);
@@ -240,8 +290,25 @@ int download_route(mg_connection* conn, void*) {
         return 404;
     }
     if (!current_export(out, source)) {
+        // One export of a stream to a format at a time (ui_audit.md, FIL-22): a second request while one runs, from
+        // a link or the Record panel, is refused; the first one's download follows when it is done.
+        const std::string side_key = path_join(folder, file), key = side_key + (h5 ? "|h5" : "|wav");
+        gw_lock();
+        const auto panel = record_exports_now();
+        const auto own = panel.find(side_key);
+        const bool busy = g_route_exports.contains(key) || (own != panel.end() && own->second == (h5 ? "h5" : "wav"));
+        if (!busy) g_route_exports.insert(key);
+        gw_unlock();
+        if (busy) {
+            http_send(conn, 409, "text/plain",
+                      std::string("this stream's export to ") + (h5 ? "HDF5" : "WAV") + " is already running");
+            return 409;
+        }
         RecExport e;
         const bool ok = h5 ? rec_export_hdf5(source, out, &e) : rec_export(source, out, "auto", &e);
+        gw_lock();
+        g_route_exports.erase(key);
+        gw_unlock();
         if (!ok) {
             http_send(conn, 500, "text/plain", e.error);
             return 500;
@@ -263,7 +330,11 @@ bool record_web_delete(const Msg* m) {
     if (!mstr_is(m, "action", "delete_recording")) return false;
     const auto folder = record_folder(), name = mstr(m, "name", "");
     const auto id = path_join(folder, name);
-    if (!rec_valid_name(name) || record_busy(folder, name) || !g_pending_deletes.insert(id).second) {
+    // (a recording that a link exports is busy too: its files are being read)
+    const bool exported = std::any_of(g_route_exports.begin(), g_route_exports.end(), [&](const std::string& key) {
+        return key.starts_with(path_join(folder, name + "_"));
+    });
+    if (!rec_valid_name(name) || record_busy(folder, name) || exported || !g_pending_deletes.insert(id).second) {
         record_web_folder_say("Choose a finished recording that is available to delete.", true);
         return true;
     }

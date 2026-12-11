@@ -662,7 +662,7 @@ static std::string without_panels(yyjson_val* imp) {
 // The panel whose reply an event of the reference makes, or -1 when it makes none (interfaces.md, Section 13.1):
 //   measure: the step's row or the device's (the Sweep panel), the Sweep panel also for a role that is neither;
 //   cancel: the Sweep panel; clear: the step's or the device's; settings: the Calibration panel's line, when it failed
-//   (the reference's reply starts "settings: "); set_save, set_load, set_delete, set_import: the sets; spot_start and
+//   (the reference's reply starts "The correction could not be computed: ", ui_audit.md, IMP-28); set_save, set_load, set_delete, set_import: the sets; spot_start and
 //   spot_stop: the spot; a stepped sine's result, or its failed or cancelled end, that ends the sweep pending before it
 //   (pending before, none after): the step's or the device's; hello, the lock-in's snapshots and the spot mode the
 //   check switches: none.
@@ -683,7 +683,8 @@ static int panel_of_event(yyjson_val* e, const std::string& pending_before) {
     if (act == "cancel") return panel_index("device");
     if (act == "clear") return role_p;
     if (act == "settings")
-        return vstring(get(state, "message")).rfind("settings: ", 0) == 0 ? panel_index("calibration") : -1;
+        return vstring(get(state, "message")).rfind("The correction could not be computed: ", 0) == 0
+                   ? panel_index("calibration") : -1;
     if (act == "set_save" || act == "set_load" || act == "set_delete" || act == "set_import")
         return panel_index("sets");
     if (act == "spot_start" || act == "spot_stop") return kSpotPanel;
@@ -1004,6 +1005,10 @@ static void run_in_progress() {
 static const char* const kWarning =
     "Other sources are active on the driven output (output 1: source 2). The response contains them: check the "
     "Generator page.";
+// IMP-3: the warning in the impedance page's own words, with the generator's list of outputs and sources
+static const char* const kOwnWarning =
+    "Other sources play on the outputs that drive the fixture (output 1: source 2), so the impedance measured includes "
+    "them: see the Generator page.";
 static bool g_warn_now = false;
 static std::string warning_stand_in(uint32_t) { return g_warn_now ? kWarning : ""; }
 
@@ -1063,15 +1068,16 @@ static void panel_tags() {
     send_from(5, R"({"type":"impedance","action":"settings","u1":0,"u2":1})");
     expect_reply("a setting taken makes no reply: the thru's row kept", "thru", refused, "error", 5);
 
-    // IMP-3: the warning of other signals on the driven outputs, alone in the step's row, at the level warning
+    // IMP-3: the warning of other signals on the driven outputs, alone in the step's row, at the level warning, in the
+    // impedance page's words (the hook gives the FRA's)
     g_warn_now = true;
     send_from(3, R"({"type":"impedance","action":"measure","role":"open"})");
     g_warn_now = false;
     const int open_run = g_run_no;
     expect_reply("the open's sweep started from page 3 while other sources play: the warning in its row", "open",
-                 kWarning, "warning", 3);
+                 kOwnWarning, "warning", 3);
     check_text("and the last reply keeps the whole text", state_field("message"),
-               std::string("Measuring the open: 21 steps. ") + kWarning);
+               std::string("Measuring the open: 21 steps. ") + kOwnWarning);
     check_text("at the level warning", state_field("level"), "warning");
     {
         const GwOrigin other(7);  // the poll that reads the end runs while page 7's request is handled
@@ -1117,21 +1123,23 @@ static void panel_tags() {
     expect_reply("the thru's result, for page 3 that started it", "thru",
                  "The thru is in (run " + std::to_string(thru_run) + ").", "ok", 3);
     send_from(5, R"({"type":"impedance","action":"settings","interp":"linear"})");
-    expect_reply("a setting from page 5 whose correction fails: the Calibration panel's line", "calibration",
-                 "settings: math domain error", "error", 5);
+    expect_reply("a setting from page 5 whose correction fails: the Calibration panel's line, in the page's words "
+                 "(IMP-28)", "calibration", "The correction could not be computed: the thru's ratio is 0; measure the thru again", "error", 5);
     expect_reply("the thru's row kept", "thru", "The thru is in (run " + std::to_string(thru_run) + ").", "ok", 3);
     send_from(5, R"({"type":"impedance","action":"clear","role":"thru"})");
     expect_reply("the thru cleared from page 5: its row", "thru", "The thru reading was cleared.", "ok", 5);
 
     // the calibration sets
     send_from(3, R"({"type":"impedance","action":"set_delete","name":"no such set"})");
-    expect_reply("a set that is not there deleted, from page 3", "sets", "*", "error", 3);
+    expect_reply("a set that is not there deleted, from page 3: named, no path (IMP-28)", "sets",
+                 "The set was not deleted: there is no saved set no such set", "error", 3);
     send_from(5, R"({"type":"impedance","action":"set_save","name":"../bad","comment":""})");
     expect_reply("a set saved with a name not allowed, from page 5", "sets",
-                 "set_save: a name of letters, digits, spaces, dots, dashes and underscores, up to 60 characters",
+                 "The set was not saved: a name of letters, digits, spaces, dots, dashes and underscores, up to 60 "
+                 "characters",
                  "error", 5);
-    expect_reply("the sets' reply leaves the Calibration panel's alone", "calibration", "settings: math domain error",
-                 "error", 5);
+    expect_reply("the sets' reply leaves the Calibration panel's alone", "calibration",
+                 "The correction could not be computed: the thru's ratio is 0; measure the thru again", "error", 5);
 
     // the spot: no engine, so the tone does not start
     send_from(3, R"({"type":"impedance","action":"spot_start"})");

@@ -49,6 +49,9 @@
 .imp-defs td:nth-child(3) { min-width: 9em; }
 .imp-defs .imp-from { white-space: nowrap; }
 .imp-defs tr.imp-skipped td { color: var(--text-disabled); }
+/* The equation's greyed terms (impedance_equations.js writes them with mathcolor="#A0A0A0") in the palette's disabled
+   text colour (ui_audit.md, IMP-23); an author rule outranks the presentational attribute. */
+.imp-eq [mathcolor="#A0A0A0" i] { color: var(--text-disabled); }
 .imp-defs tr.imp-skipped td .status-warning { color: var(--warning); }
 .imp-warnings { margin: 4px 0; padding-left: 18px; font-size: 12px; line-height: 16px; color: var(--warning); }
 .imp-warnings li { margin-bottom: 3px; }
@@ -65,6 +68,8 @@
 .imp-spot { flex: none; display: flex; flex-direction: column; }
 .imp-spot table { align-self: flex-start; }
 .imp-spot canvas { flex: none; height: 130px; margin-top: 4px; }
+/* The spot's values after Stop: the last reading, in the disabled text colour, not shown as live (IMP-31). */
+.imp-readout.imp-stale td { color: var(--text-disabled); }
 
 @media (max-width: 1100px) {
     .imp-main { display: block; overflow-y: auto; }
