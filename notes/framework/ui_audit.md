@@ -40,12 +40,12 @@ message lines; each fix merged since adds its line to the finding, and the count
 | Meters | 8 | 8 | 12 |
 | Files and Record | 6 | 4 | 20 |
 | Lock-in | 12 | 5 | 18 |
-| Generator | 12 | 6 | 7 |
+| Generator | 14 | 5 | 6 |
 | FRA | 11 | 3 | 6 |
 | Impedance | 13 | 6 | 19 |
 | Main | 6 | 5 | 9 |
 | Shared parts | 12 | 3 | 6 |
-| All | 103 | 59 | 126 |
+| All | 105 | 58 | 125 |
 
 ## The header's status, on every page
 
@@ -862,12 +862,13 @@ gateway never does while a source plays: the reason this fault went unseen).
   settings dialog.
   **Partly fixed** in d9df225. The editor can still sit over the settings dialog.
 - **GEN-21.** The units warning sits inline on the Units line and would wrap it once GEN-1 fixes the panel width.
+  **Fixed** in 58875a9. The warning has its own reserved line under the Units line.
 - **GEN-22.** The Output stream summary repeats the diagram's device lines.
 - **GEN-23.** Names: "FRA excitation" here, "Stimulus outputs" on the FRA page; the gateway's "tone 1"/"source 5" beside the
   rows' "Tone generator"/"Source 5"; "Out 1" in the readout table, "Output 1" elsewhere.
 - **GEN-24 (Linux, to check).** The MathML bubbles need a math font on Linux.
 - **GEN-25.** `generator_render_check.py` defines `TOP` twice and repeats the sum-strip check.
-  **Partly fixed** in 72eba46. The duplicate `TOP` and sum-strip check are gone; the check has not been run since.
+  **Fixed** in 72eba46. The duplicate `TOP` and sum-strip check are gone; the check passes (render run of 11 Dec).
 
 ## FRA page (fra.html, fra.js, fra_math.js)
 
@@ -1230,8 +1231,8 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   by one cell (on the lock-in page "Strip chart shows" moves into the field column), wraps the generator's paragraph and the
   meters' toolbar, names Windows' volume on Linux, and the Units select widens when "Sound pressure (dB SPL, Pa)" is added.
   Fix: each page passes a reserved element; `visibility` and a title; a fixed select width; "the system volume" on Linux.
-  **Partly fixed** in 8bf6301, 0432049. Each page passes a reserved line except the Generator, and the Units list has
-  no fixed width yet.
+  **Partly fixed** in 8bf6301, 0432049, 58875a9. Every page passes a reserved line; the Units list has no fixed width
+  yet.
 - **SHR-5.** The snapshot reply has no room, never clears, and lists every trace and the folder. Fix: one reserved line with
   title; the visible text "Took snap-20261210-162038."; whether it clears after 5 s is the user's call.
   **Partly fixed** in e35f8c1, 4840a72. The reply has no title, is still long and is never cleared.
