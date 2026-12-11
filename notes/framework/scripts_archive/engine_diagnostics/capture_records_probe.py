@@ -6,6 +6,7 @@ runs.
 
     python capture_records_probe.py [--seconds 1.5] [--records 40] [-- engine options]"""
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -16,23 +17,32 @@ sys.path.insert(0, str(ROOT / "frontend"))
 from scm_client.engine import Engine  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 
+ENGINE = "engine.exe" if os.name == "nt" else "engine"
+
+
+def engine_running():
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {ENGINE}"], capture_output=True, text=True).stdout
+        return ENGINE in out
+    return subprocess.run(["pgrep", "-x", "-u", str(os.getuid()), ENGINE], capture_output=True).returncode == 0
+
+
 FLAGS = {1: "disc", 2: "silent", 4: "ts-err", 8: "gap", 16: "after-refusal", 32: "session", 64: "pos-corr",
          128: "repeat", 256: "time-mismatch", 512: "filter-break"}
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--engine-dir", required=True, help="folder of engine.exe")
+    ap.add_argument("--engine-dir", required=True, help="folder of the engine program")
     ap.add_argument("--seconds", type=float, default=1.5)
     ap.add_argument("--records", type=int, default=40)
     ap.add_argument("rest", nargs="*", help="engine options (default: --event --buffer-ms 10)")
     args = ap.parse_args()
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq engine.exe"], capture_output=True, text=True).stdout
-    if "engine.exe" in out:
+    if engine_running():
         print("another engine runs; not starting")
         return 2
     opts = args.rest or ["--event", "--buffer-ms", "10"]
-    eng = subprocess.Popen([str(Path(args.engine_dir) / "engine.exe")] + opts, stdout=subprocess.DEVNULL,
+    eng = subprocess.Popen([str(Path(args.engine_dir) / ENGINE)] + opts, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL)
     e = None
     try:

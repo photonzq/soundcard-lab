@@ -1,8 +1,9 @@
 """Atomic loads, stores, fetch-and-add and compare-and-swap on shared memory, through the engine's helper library
-(shm_access.dll, notes/framework/interfaces.md, Section 7), which Python cannot do on its own.
+(shm_access.dll on Windows, libshm_access.so on Linux; notes/framework/interfaces.md, Section 7), which Python cannot
+do on its own.
 
 The library is looked for in the folder named by the environment variable SCM_ENGINE_BIN, then in the engine's build
-trees under %LOCALAPPDATA%\\soundcard-engine-build."""
+trees: %LOCALAPPDATA%\\soundcard-engine-build on Windows, ~/soundcard-engine-build on Linux."""
 import ctypes
 import os
 from pathlib import Path
@@ -10,13 +11,21 @@ from pathlib import Path
 _lib = None
 
 
+LIBRARY = "shm_access.dll" if os.name == "nt" else "libshm_access.so"
+
+
 def _candidates():
     env = os.environ.get("SCM_ENGINE_BIN")
     if env:
-        yield Path(env) / "shm_access.dll"
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
-    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
-        yield root / name / "shm_access.dll"
+        yield Path(env) / LIBRARY
+    if os.name == "nt":
+        root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
+        presets = ("msvc-release", "msvc-debug", "msvc-asan")
+    else:
+        root = Path.home() / "soundcard-engine-build"
+        presets = ("linux-release", "linux-debug", "linux-tsan")
+    for name in presets:
+        yield root / name / LIBRARY
 
 
 def library():
@@ -44,7 +53,7 @@ def library():
                 raise RuntimeError(f"{path}: unexpected helper library version")
             _lib = lib
             return lib
-    raise FileNotFoundError("shm_access.dll not found; build the engine or set SCM_ENGINE_BIN")
+    raise FileNotFoundError(f"{LIBRARY} not found; build the engine or set SCM_ENGINE_BIN")
 
 
 def load_u64(address):

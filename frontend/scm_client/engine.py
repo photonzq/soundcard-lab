@@ -11,7 +11,8 @@ from . import atomics
 from . import layout as L
 from .shm import Mapping
 
-DIRECTORY_NAME = "Local\\scm-engine"
+# The directory mapping's fixed name (interfaces.md, Sections 3 and 27.1).
+DIRECTORY_NAME = "Local\\scm-engine" if os.name == "nt" else f"/scm-{os.getuid()}-engine"
 
 
 class EngineGone(Exception):

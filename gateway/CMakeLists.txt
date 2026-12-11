@@ -31,6 +31,8 @@ list(REMOVE_ITEM GATEWAY_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 set(ENGINE_SHARED "${ENGINE_SRC}/fft.cpp")
 if(WIN32)
     list(APPEND ENGINE_SHARED "${ENGINE_SRC}/shm_win.cpp")
+else()
+    list(APPEND ENGINE_SHARED "${ENGINE_SRC}/shm_posix.cpp")  # objects in /dev/shm (interfaces.md, Section 27.1)
 endif()
 
 # Everything but main(), so that the checks link the same code.

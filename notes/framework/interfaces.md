@@ -3773,8 +3773,13 @@ message saying so (Section 37.1 of the plan).
 - `--host <address>` sets the address the gateway listens on, 127.0.0.1 by default. With `0.0.0.0` it listens on every
   network interface, and every device on that network can open the pages and control the instrument: the gateway asks
   for no password.
-- The recorder runs as a child process started with `fork` and `exec`; `SIGTERM` is its stop, in place of the named
-  event `Local\scm-rec-stop-<pid>`, and it closes its files as it does on that event.
+- The recorder runs as a child process started with `posix_spawn` (a `fork` and `exec`) from the gateway's own folder,
+  in a session of its own, its output in `NAME.log`. `SIGTERM` is its stop, in place of the named event
+  `Local\scm-rec-stop-<pid>`, and it closes its files as it does on that event. The gateway and `recorder --stop PID`
+  send it only to a process that has `PID.json` in the status folder and whose program is the recorder.
+- The status folder of Section 15.5 is `soundcard-recorder` in the user's runtime folder `$XDG_RUNTIME_DIR`
+  (`/run/user/<uid>`), or in `~/.local/state` where that is not set.
+- `SIGINT` and `SIGTERM` stop the gateway as Ctrl+C does on Windows.
 - The data folder defaults to `soundcard-recordings` in the user's home, as on Windows.
 - The page's accent colour is the fallback of Section 9, since Linux has no system accent to read.
 

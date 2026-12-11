@@ -1,6 +1,8 @@
 """Named shared-memory mappings of the engine, opened read-write by name, with NumPy views and raw addresses for the
-atomic operations of atomics.py."""
+atomic operations of atomics.py. On Windows a mapping is a named file mapping (Local\\scm-...); on Linux a POSIX
+shared-memory object in /dev/shm (/scm-<uid>-..., interfaces.md, Section 27.1), which a client never removes."""
 import ctypes
+import os
 from multiprocessing import shared_memory
 
 import numpy as np
@@ -22,7 +24,8 @@ class Mapping:
         self.name = name
         # create=False attaches to an existing mapping and fails if there is none; track=False keeps Python's
         # resource tracker away from a mapping that belongs to the engine.
-        self._shm = _SharedMemory(name=name, create=False, track=False)
+        # On POSIX, SharedMemory adds the leading slash itself.
+        self._shm = _SharedMemory(name=name if os.name == "nt" else name.lstrip("/"), create=False, track=False)
         self.buf = self._shm.buf
         self.size = self._shm.size
         self._anchor = ctypes.c_char.from_buffer(self.buf)

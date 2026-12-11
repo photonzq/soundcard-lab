@@ -24,7 +24,10 @@ static const char kSep = '\\';
 #else
 #include <signal.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+#include <thread>
 static const char kSep = '/';
 #endif
 
@@ -716,7 +719,11 @@ std::string home_dir() {
 
 std::string recorder_registry() {
     std::string base;
+#ifdef _WIN32
     if (!env_text("LOCALAPPDATA", &base)) base = py_path(home_dir());
+#else
+    if (!env_text("XDG_RUNTIME_DIR", &base) || base.empty()) base = path_join(path_join(home_dir(), ".local"), "state");
+#endif
     return path_join(base, "soundcard-recorder");
 }
 
@@ -797,12 +804,31 @@ static std::wstring stop_event_name(int64_t pid) {
 }
 #endif
 
+#ifndef _WIN32
+// Linux: the handles of the stop and of a child process, told apart by their kind.
+namespace {
+struct PosixHandle {
+    int kind;  // 1: the recorder's stop, 2: a child process
+    pid_t pid;
+    bool ended;
+    uint32_t code;
+};
+std::atomic<bool> g_term{false};
+void on_term(int) { g_term.store(true); }  // a lock-free atomic store is safe in a signal handler
+}  // namespace
+#endif
+
 void* rec_stop_event_create(uint32_t pid) {
 #ifdef _WIN32
     return CreateEventW(nullptr, TRUE, FALSE, stop_event_name(pid).c_str());
 #else
     (void)pid;
-    return nullptr;  // no named events: the recorder stops by its stop file or Ctrl+C
+    struct sigaction sa = {};
+    sa.sa_handler = on_term;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;
+    if (sigaction(SIGTERM, &sa, nullptr) != 0) return nullptr;
+    return new PosixHandle{1, 0, false, 0};
 #endif
 }
 
@@ -810,8 +836,7 @@ bool rec_stop_event_signalled(void* h) {
 #ifdef _WIN32
     return h != nullptr && WaitForSingleObject(static_cast<HANDLE>(h), 0) == WAIT_OBJECT_0;
 #else
-    (void)h;
-    return false;
+    return h != nullptr && g_term.load();
 #endif
 }
 
@@ -823,7 +848,48 @@ bool rec_stop_event_set(int64_t pid) {
     CloseHandle(h);
     return true;
 #else
+    // Only a recorder takes the stop: its status file names it, and its program is the recorder. SIGTERM to any other
+    // process of the user's would end it.
+    if (pid <= 0 || pid > INT32_MAX || !path_is_file(path_join(recorder_registry(), std::to_string(pid) + ".json")))
+        return false;
+    char comm_path[48], comm[32] = "";
+    std::snprintf(comm_path, sizeof(comm_path), "/proc/%lld/comm", static_cast<long long>(pid));
+    if (FILE* f = std::fopen(comm_path, "r")) {
+        if (std::fgets(comm, sizeof(comm), f) == nullptr) comm[0] = 0;
+        std::fclose(f);
+    }
+    if (std::strncmp(comm, "recorder", 8) != 0) return false;
+    return kill(static_cast<pid_t>(pid), SIGTERM) == 0;
+#endif
+}
+
+void* rec_child_handle(int64_t pid) {
+#ifdef _WIN32
     (void)pid;
+    return nullptr;
+#else
+    return new PosixHandle{2, static_cast<pid_t>(pid), false, 0};
+#endif
+}
+
+bool rec_child_running(void* h, uint32_t* code) {
+#ifdef _WIN32
+    (void)h;
+    (void)code;
+    return false;
+#else
+    PosixHandle* p = static_cast<PosixHandle*>(h);
+    if (p == nullptr || p->kind != 2) return false;
+    if (!p->ended) {
+        int status = 0;
+        const pid_t r = waitpid(p->pid, &status, WNOHANG);
+        if (r == 0) return true;
+        p->ended = true;
+        p->code = r == p->pid && WIFEXITED(status) ? static_cast<uint32_t>(WEXITSTATUS(status))
+                  : r == p->pid && WIFSIGNALED(status) ? 128u + static_cast<uint32_t>(WTERMSIG(status))
+                                                       : 1u;
+    }
+    *code = p->code;
     return false;
 #endif
 }
@@ -832,7 +898,17 @@ void rec_handle_close(void* h) {
 #ifdef _WIN32
     if (h != nullptr) CloseHandle(static_cast<HANDLE>(h));
 #else
-    (void)h;
+    PosixHandle* p = static_cast<PosixHandle*>(h);
+    if (p == nullptr) return;
+    if (p->kind == 2 && !p->ended) {
+        const pid_t pid = p->pid;
+        std::thread([pid] {
+            int status = 0;
+            while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+            }
+        }).detach();
+    }
+    delete p;
 #endif
 }
 

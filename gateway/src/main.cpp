@@ -16,6 +16,28 @@ static BOOL WINAPI on_console(DWORD) {
     gw_unlock();
     return TRUE;
 }
+#else
+#include <csignal>
+#include <pthread.h>
+#include <signal.h>
+#include <thread>
+// SIGINT and SIGTERM are blocked in every thread and taken by a thread of their own, which may lock the gateway's
+// state as a signal handler may not. SIGPIPE, from a page that went away while the server wrote to it, is ignored.
+static void stop_on_signals() {
+    std::signal(SIGPIPE, SIG_IGN);
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGINT);
+    sigaddset(&set, SIGTERM);
+    pthread_sigmask(SIG_BLOCK, &set, nullptr);
+    std::thread([set] {
+        int sig = 0;
+        sigwait(&set, &sig);
+        gw_lock();
+        G->quit = true;
+        gw_unlock();
+    }).detach();
+}
 #endif
 
 #ifndef GATEWAY_DEFAULT_WEB
@@ -38,6 +60,9 @@ int main(int argc, char** argv) {
             return a == "--help" || a == "-h" ? 0 : 2;
         }
     }
+#ifndef _WIN32
+    stop_on_signals();  // before the server starts its threads, which inherit the mask
+#endif
     gw_init(fps);
     char err[160];
     if (!server_start(host.c_str(), port, web.c_str(), err, sizeof(err))) {

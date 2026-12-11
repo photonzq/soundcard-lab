@@ -15,7 +15,7 @@ cmake --build --preset msvc-release --target diagnostics
 | `meters_checks` | Checks the meter bank: weighting filters, levels, time weighting, Leq, holds and breaks, and the harmonic readings |
 | `pass_checks` | Checks the pass-through and the control outputs: a software loopback in memory (the offset, the exact copy, gaps, breaks, a late capture, a latency set or refused, a drifting clock), the hand-over of the input, the control values |
 | `platform_checks` | Checks the platform layer: the names' prefix, the clocks, whether a process runs, UTF-8 and wide strings, the shared memory (create, open, a name that exists refused, the name removed at close); on Linux also the directory's kind of mapping, the removal of stale objects and the stop signals |
-| `capture_records_probe.py` | Starts the engine in a mode (default exclusive, event-driven, 10 ms) and prints the input's first block records with the position advance and the elapsed time from record to record: how the time rule saw them. Python; nothing is played |
+| `capture_records_probe.py` | On Windows and Linux: starts the engine in a mode (default exclusive, event-driven, 10 ms) and prints the input's first block records with the position advance and the elapsed time from record to record: how the time rule saw them. Python; nothing is played |
 | `filter_feed_tool` | Runs the engine's ingest with its input filter on packets from a script and an input file, and writes the filtered ring and its block records, for `input_filter_check.py` |
 | `layout_dump` | Prints the compiled shared-memory layouts for client checks |
 | `device_lister` | Lists WASAPI endpoints and probes their supported formats and buffers |

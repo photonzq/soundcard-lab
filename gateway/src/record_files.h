@@ -73,7 +73,9 @@ bool replace_file(const std::string& src, const std::string& dst, std::string* e
 
 // ---- the recorder's folders, stop event and process -------------------------------------------------------------------
 
-// The status folder (record.py, REGISTRY): soundcard-recorder in %LOCALAPPDATA%, or in the home folder without it.
+// The status folder (record.py, REGISTRY): soundcard-recorder in %LOCALAPPDATA% on Windows, or in the home folder
+// without it; on Linux in the user's runtime folder $XDG_RUNTIME_DIR (/run/user/<uid>, emptied at logout), or in
+// ~/.local/state without it.
 std::string recorder_registry();
 // The default folder of the recordings (record.py and recordings.py): soundcard-recordings in the home folder.
 std::string recorder_default_dir();
@@ -81,11 +83,17 @@ std::string home_dir();
 uint32_t own_process_id();
 // Whether a process with this number runs (recordings.py, process_alive).
 bool process_alive(int64_t pid);
-// The named event Local\scm-rec-stop-PID (record.py, stop_event): created by the recorder (manual reset), set by
-// `--stop PID` and by the gateway. rec_stop_event_set returns false when no recorder of that process takes a stop.
+// The recorder's stop (record.py, stop_event): on Windows the named event Local\scm-rec-stop-PID, created by the
+// recorder (manual reset) and set by `--stop PID` and by the gateway; on Linux SIGTERM, which the recorder catches,
+// sent only to a process that registered as a recorder in the status folder (interfaces.md, Section 27.5).
+// rec_stop_event_set returns false when no recorder of that process takes a stop.
 void* rec_stop_event_create(uint32_t pid);
 bool rec_stop_event_signalled(void* h);
 bool rec_stop_event_set(int64_t pid);
+// Closes a stop handle or a recorder's process handle. On Linux a recorder that has not ended yet is waited for by a
+// thread of its own, so that it leaves no zombie.
+void* rec_child_handle(int64_t pid);           // Linux: the handle of a child process started by the gateway
+bool rec_child_running(void* h, uint32_t* code);  // Linux: false once it ended, with its exit code
 void rec_handle_close(void* h);
 // time.strftime(fmt) in local time, and in UTC (time.gmtime()).
 std::string local_time_text(const char* fmt);

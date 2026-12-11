@@ -11,11 +11,24 @@
 #include "record_files.h"
 #include "recorder_core.h"
 
-#ifdef _WIN32
+#ifndef _WIN32
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
 namespace {
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 int failures = 0;
+
+// The prefix of the mappings' names (interfaces.md, Sections 3 and 27.1).
+std::string name_prefix() {
+#ifdef _WIN32
+    return "Local\\scm";
+#else
+    return "/scm-" + std::to_string(getuid());
+#endif
+}
 
 void check(const char* label, bool ok) {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", label);
@@ -74,7 +87,18 @@ struct StandIn {
         }
         state_write(ctl.state, &state);
         // Creating the fixed mapping fails if a real engine owns it. Its contents are never replaced.
-        if (!directory.create("Local\\scm-engine", kDirectoryBytes)) return false;
+        const std::string dir_name = name_prefix() + "-engine";
+#ifndef _WIN32
+        // On Linux the directory's name outlives its engine (shm.h): remove it when that engine no longer runs.
+        SharedMapping old{};
+        char why[160];
+        if (shm_open_existing(&old, dir_name.c_str(), why, sizeof(why))) {
+            const bool live = process_alive(static_cast<const EngineDirectory*>(old.base)->engine_pid);
+            shm_close(&old);
+            if (!live) shm_unlink(dir_name.c_str());
+        }
+#endif
+        if (!directory.create(dir_name, kDirectoryBytes)) return false;
         auto* d = new (directory.shm.base) EngineDirectory();
         seq_write_begin(&d->sequence);
         std::memcpy(d->magic, kMagicDirectory, sizeof(d->magic));
@@ -142,7 +166,7 @@ Reply get(int port, const char* uri) {
 
 void exercise_overrun(const std::string& folder) {
     Silence silent;
-    if (!silent.create("Local\\scm-rec-overrun-" + std::to_string(own_process_id()))) {
+    if (!silent.create(name_prefix() + "-rec-overrun-" + std::to_string(own_process_id()))) {
         check("overrun stream created", false);
         return;
     }
@@ -190,14 +214,18 @@ int main(int argc, char** argv) {
     const bool made = fs::create_directory(temp, ec);
     check("temporary directory created", made);
     if (!made) return 1;
-    const auto folder = temp / L"recording space \u00e9";
+    const auto folder = temp / fs_path("recording space \xc3\xa9");
     const auto folder_text = fs_text(folder);
     fs::create_directory(folder, ec);
+#ifdef _WIN32
     _wputenv_s(L"LOCALAPPDATA", temp.c_str());
+#else
+    setenv("XDG_RUNTIME_DIR", temp.c_str(), 1);  // the recorder's status folder (record_files.h)
+#endif
     exercise_overrun(folder_text);
 
     StandIn engine;
-    if (!engine.init("Local\\scm-rec-check-" + std::to_string(own_process_id()))) {
+    if (!engine.init(name_prefix() + "-rec-check-" + std::to_string(own_process_id()))) {
         check("synthetic engine created (requires the directory to be free)", false);
         fs::remove_all(temp, ec);
         return 1;
@@ -319,9 +347,3 @@ int main(int argc, char** argv) {
     std::printf("%d failed\n", failures);
     return failures != 0;
 }
-#else
-int main() {
-    std::printf("The recorder process check requires the Windows shared-memory transport.\n");
-    return 0;
-}
-#endif

@@ -16,6 +16,12 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <unistd.h>
+extern char** environ;
 #endif
 
 namespace {
@@ -315,9 +321,64 @@ uint32_t start_process(const Job& job, const Settings& cfg, const Estimate& est,
     *process = child.hProcess;
     return child.dwProcessId;
 #else
-    (void)process;
-    *error = "The recorder requires the Windows engine.";
-    return 0;
+    // The recorder beside the gateway's own program, its output into NAME.log (a new file), no input, in a session of
+    // its own so that the gateway's Ctrl+C does not reach it, with the default signal mask and dispositions.
+    char self[4096];
+    const ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
+    if (len <= 0) {
+        *error = "The gateway executable's folder could not be found.";
+        return 0;
+    }
+    self[len] = 0;
+    const auto executable = fs::path(self).parent_path() / "recorder";
+    const auto log_path = fs_path(path_join(job.folder, job.name + ".log"));
+    const int log = open(log_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (log < 0) {
+        const int code = errno;
+        *error = code == EEXIST ? "A recording named " + job.name + " is already in " + job.folder + "."
+                                : "The recorder's log could not be opened: " + py_oserror(code, fs_text(log_path));
+        return 0;
+    }
+    const int input = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    // name=value for strings, so that a path or recording name beginning with a hyphen stays a value.
+    std::vector<std::string> args = {executable.string(), "--streams=" + cfg.streams, "--dir=" + job.folder,
+                                     "--name=" + job.name, "--pre", py_format_g(cfg.pre, 6)};
+    if (est.seconds) {
+        args.push_back("--seconds");
+        args.push_back(py_format_g(*est.seconds, 6));
+    }
+    std::vector<char*> argv;
+    for (auto& a : args) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    posix_spawn_file_actions_t files;
+    posix_spawn_file_actions_init(&files);
+    if (input >= 0) posix_spawn_file_actions_adddup2(&files, input, 0);
+    posix_spawn_file_actions_adddup2(&files, log, 1);
+    posix_spawn_file_actions_adddup2(&files, log, 2);
+    posix_spawnattr_t attr;
+    posix_spawnattr_init(&attr);
+    sigset_t none, defaults;
+    sigemptyset(&none);
+    sigemptyset(&defaults);
+    sigaddset(&defaults, SIGPIPE);
+    sigaddset(&defaults, SIGINT);
+    sigaddset(&defaults, SIGTERM);
+    posix_spawnattr_setsigmask(&attr, &none);
+    posix_spawnattr_setsigdefault(&attr, &defaults);
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+    pid_t pid = 0;
+    const int failure = posix_spawn(&pid, executable.c_str(), &files, &attr, argv.data(), environ);
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&files);
+    if (input >= 0) close(input);
+    close(log);
+    if (failure != 0) {
+        path_unlink(fs_text(log_path));
+        *error = "The recorder did not start: " + py_oserror(failure, fs_text(executable));
+        return 0;
+    }
+    *process = rec_child_handle(pid);
+    return static_cast<uint32_t>(pid);
 #endif
 }
 
@@ -328,9 +389,7 @@ bool child_running(void* process, uint32_t* code) {
     *code = result;
     return WaitForSingleObject(static_cast<HANDLE>(process), 0) == WAIT_TIMEOUT;
 #else
-    (void)process;
-    (void)code;
-    return false;
+    return rec_child_running(process, code);
 #endif
 }
 

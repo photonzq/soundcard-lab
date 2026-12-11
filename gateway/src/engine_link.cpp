@@ -16,9 +16,17 @@ static uint32_t own_pid() { return static_cast<uint32_t>(GetCurrentProcessId());
 static uint32_t own_pid() { return static_cast<uint32_t>(getpid()); }
 #endif
 
-// The directory mapping's fixed name: the engine's name prefix (engine_host.h, kNamePrefix) and "-engine", as
-// engine_dir_name() writes it.
-static const char* kDirectoryName = "Local\\scm-engine";
+// The directory mapping's fixed name: the engine's name prefix (platform.h, plat_name_prefix) and "-engine", as
+// engine_dir_name() writes it: Local\scm-engine on Windows, /scm-<uid>-engine on Linux (interfaces.md, Section 27.1).
+static const char* directory_name() {
+#ifdef _WIN32
+    return "Local\\scm-engine";
+#else
+    static char name[48];
+    if (name[0] == 0) std::snprintf(name, sizeof(name), "/scm-%u-engine", static_cast<unsigned>(getuid()));
+    return name;
+#endif
+}
 
 double mono_seconds() {
     using namespace std::chrono;
@@ -49,7 +57,7 @@ EngineLink* engine_connect(const char* client_name, char* err, size_t errlen) {
     e->client = -1;
     e->beat_stop.store(false);
     char why[160];
-    if (!shm_open_existing(&e->dir, kDirectoryName, why, sizeof(why))) {
+    if (!shm_open_existing(&e->dir, directory_name(), why, sizeof(why))) {
         std::snprintf(err, errlen, "no engine directory");
         delete e;
         return nullptr;
