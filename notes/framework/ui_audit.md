@@ -28,24 +28,24 @@ open (the counts are in the section after the decisions).
 
 ## Where the fixes stand
 
-The status below was read from the code on main at 4840a72 (nothing rendered), after the bug fixes and the reserved
-message lines; the header, the fonts, the generator's blocks and the replies by origin (the decisions above) were still
-to come. The audit has 288 findings; IMP-24 was never used.
+The first status was read from the code on main at 4840a72 (nothing rendered), after the bug fixes and the reserved
+message lines; each fix merged since adds its line to the finding, and the counts are taken again from those lines
+(`scripts_archive/ui_fixes/mark_audit_fixes.py`). The audit has 288 findings; IMP-24 was never used.
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 4 | 7 | 12 |
+| Sweeps | 5 | 7 | 11 |
 | Filters | 5 | 5 | 12 |
 | Calibration | 5 | 8 | 13 |
-| Meters | 6 | 7 | 15 |
+| Meters | 7 | 7 | 14 |
 | Files and Record | 5 | 4 | 21 |
-| Lock-in | 10 | 3 | 22 |
+| Lock-in | 10 | 4 | 21 |
 | Generator | 4 | 7 | 14 |
-| FRA | 6 | 5 | 9 |
+| FRA | 7 | 5 | 8 |
 | Impedance | 11 | 6 | 21 |
-| Main | 2 | 6 | 12 |
+| Main | 3 | 5 | 12 |
 | Shared parts | 5 | 3 | 13 |
-| All | 63 | 61 | 164 |
+| All | 67 | 61 | 160 |
 
 ## The header's status, on every page
 
@@ -134,6 +134,7 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
   **Partly fixed** in f6aa968. The summary is one line with a title; "gain −" still uses U+2212.
 - **SWP-11.** The units' volume warning appears as a whole row and moves the steps line, buttons and messages. Fix: a
   reserved line, or a caution mark on the Units select with the text as its title.
+  **Fixed** in 0432049. The warning has its own reserved line under the Units list.
 - **SWP-12.** The canvas repeats the gateway's message in every plot (e.g. "The stimulus was refused at -60 dBFS, 1000
   Hz: …"), unmeasured, so it runs past the edges; the empty page says the same thing five times ("Run a sweep to display
   its curves.", "No sweep yet" three times, "None yet."). Fix: short fixed plot texts ("No points", "No reference
@@ -456,6 +457,8 @@ meters' refusals in the toolbar; this keeps them there.
 - **MTR-5.** The units warning ("Windows' volume differs from the calibration's: …", over 100 characters) is inserted as
   a flex item right after the Units list (`units.js:123-127`) and reflows the toolbar. Interfaces Section 22.6 puts it
   "beside the choice": a fixed slot there with ellipsis keeps that.
+  **Fixed** in 0432049. The warning is a cell of the status strip under the toolbar, cut with ellipsis, its text in
+  the title.
 - **MTR-6.** The units warning reports the output's volume on an input-only page ("… output -10.00 dB (calibrated at
   -6.00 dB)"; `volume_ok` combines both). Fix: the gateway sends the input and output parts apart; `units.js` shows only
   the kinds attached.
@@ -658,6 +661,8 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
 - **LCK-14.** The sync and units warnings share one paragraph with no reserved room; the sync message is said three times
   (here, in the table cell, in `#li-msg`) and its singular grammar breaks ("Demodulator 3 are on … Set them again").
   Fix: the per-demodulator state in its row; the volume warning on a reserved line (Section 22.6 "beside the choice").
+  **Partly fixed** in 0432049. The volume warning has its reserved line under the readouts; the sync message still has
+  no reserved room and is said three times.
 - **LCK-15.** The statistics header cell carries an explanation over 2-4 lines ("Unit; engine statistics over 30 s, or since
   Clear or Set if that is shorter; …"). Fix: "Unit (30 s)", the rest in the bubble.
 - **LCK-16.** The offset box's summary ("Output-to-input offset: 1234.500 frames = 25.719 ms") goes to two lines once set;
@@ -884,6 +889,7 @@ dialogs.
   view). Fix: one reserved warning line for the reasons Run is disabled (this, the rate mismatch).
   **Fixed** in f6aa968. The rate mismatch is not on this line.
 - **FRA-11.** The units warning is inserted into the form grid (shared `units.js`).
+  **Fixed** in 0432049.
 - **FRA-12.** The impulse plot and the gate panel vanish and come back at every new impulse (the old samples are dropped
   before the fetch), so the column re-lays out twice. Fix: keep the old until the new arrive.
 - **FRA-13 (header).** The header's `#status` has no reserved room.
@@ -1045,7 +1051,7 @@ by itself when an effect appears (17.3 item 6); stale data announced in the plot
 - **MAIN-9.** The volume warning concerns the output on a page that converts only the input ("… output -3.00 dB (calibrated at
   +0.00 dB)"), sits in the 150 px Units cell where it grows the row by 5 to 7 lines, and says "Windows' volume" on Linux.
   Fix: one flag and text per direction; a line of its own under Units with ellipsis; "the system volume" on Linux.
-  **Partly fixed** in 8bf6301. The warning still sits inline in the 150 px Units cell.
+  **Fixed** in 8bf6301, 0432049.
 - **MAIN-10.** A refusal of the Generator page's request shows in this page's tone and source summaries (one `tone.message`
   for every page).
 - **MAIN-11.** Three messages vanish within a second: "refused here: enter a valid value for Trigger level (FS)" is hidden by
@@ -1174,8 +1180,8 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   by one cell (on the lock-in page "Strip chart shows" moves into the field column), wraps the generator's paragraph and the
   meters' toolbar, names Windows' volume on Linux, and the Units select widens when "Sound pressure (dB SPL, Pa)" is added.
   Fix: each page passes a reserved element; `visibility` and a title; a fixed select width; "the system volume" on Linux.
-  **Partly fixed** in 8bf6301. The warning is still a third grid item, with no reserved element and no fixed width for
-  the list.
+  **Partly fixed** in 8bf6301, 0432049. Each page passes a reserved line except the Generator, and the Units list has
+  no fixed width yet.
 - **SHR-5.** The snapshot reply has no room, never clears, and lists every trace and the folder. Fix: one reserved line with
   title; the visible text "Took snap-20261210-162038."; whether it clears after 5 s is the user's call.
   **Partly fixed** in e35f8c1, 4840a72. The reply has no title, is still long and is never cleared.
