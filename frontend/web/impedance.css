@@ -3,7 +3,20 @@
 .imp-main aside.imp-cal { width: 470px; }
 .imp-main progress { display: block; width: 100%; margin-top: 8px; }
 .imp-main .imp-save { margin-top: 6px; }
-.imp-rep-pick { white-space: nowrap; }
+.imp-rep-pick { white-space: nowrap; flex: none; }
+#imp-devices, #imp-message {
+    min-height: 32px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+#imp-spot-message, #imp-set-info {
+    min-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
 .imp-entries { border-collapse: collapse; margin: 2px 0; }
 .imp-entries td { padding: 2px 6px 2px 0; vertical-align: middle; }
@@ -26,7 +39,7 @@
 .imp-defs caption { text-align: left; padding-bottom: 2px; }
 .imp-defs td { padding: 1px 8px 1px 0; vertical-align: top; }
 .imp-defs td.imp-sym { text-align: right; font-size: 15px; white-space: nowrap; }
-.imp-defs td.imp-val { font-family: var(--mono); white-space: nowrap; }
+.imp-defs td.imp-val { font-family: var(--mono); white-space: nowrap; min-width: 11em; }
 .imp-defs td:nth-child(3) { min-width: 9em; }
 .imp-defs .imp-from { white-space: nowrap; }
 .imp-defs tr.imp-skipped td { color: var(--text-disabled); }
@@ -34,9 +47,15 @@
 .imp-warnings { margin: 4px 0; padding-left: 18px; font-size: 12px; line-height: 16px; color: var(--warning); }
 .imp-warnings li { margin-bottom: 3px; }
 
-.imp-readout { border-collapse: collapse; font-size: 12px; line-height: 16px; width: auto; }
+.imp-readout { border-collapse: collapse; font-size: 12px; line-height: 16px; width: auto; table-layout: fixed; }
 .imp-readout td { padding: 1px 10px 1px 0; white-space: nowrap; }
 .imp-readout td.num { font-family: var(--mono); text-align: right; }
+#imp-cursor-table { width: 100%; }
+#imp-cursor-table td:nth-child(odd) { width: 5.5em; }
+#imp-cursor-table td.imp-flags-cell { overflow: hidden; text-overflow: ellipsis; }
+#imp-spot-table col.imp-sc-name { width: 5em; }
+#imp-spot-table col.imp-sc-val { width: 11ch; }
+#imp-spot-table col.imp-sc-extra { width: 12ch; }
 .imp-spot { flex: none; display: flex; flex-direction: column; }
 .imp-spot table { align-self: flex-start; }
 .imp-spot canvas { flex: none; height: 130px; margin-top: 4px; }

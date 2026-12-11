@@ -460,6 +460,10 @@ function buildDiagram(C, list) {
     d.textContent = "";
     d.style.width = geo.W + "px";
     d.style.height = geo.H + "px";
+    // Fix the diagram panel's width to the diagram's geometry so long status lines in #diag-state never widen it
+    // and squeeze the preview plots beside it (ui_audit.md, GEN-1).
+    const dp = $("diagram-panel");
+    if (dp) dp.style.width = geo.W + "px";
     svg = svgEl("svg", {width: geo.W, height: geo.H, "aria-hidden": "true"}, d);
     rows = [];
     for (const i of list) {
@@ -711,6 +715,8 @@ function showFilterBox(i) {
 function closeGoneDialogs() {
     if ($("src-dialog").open && editing !== null && !rows[editing + 1]) $("src-dialog").close();
     if ($("tone-dialog").open && !rows[toneIndex === 0 ? 0 : SOURCES + toneIndex]) $("tone-dialog").close();
+    const gfs = typeof GenFilter === "object" && GenFilter.openSlot ? GenFilter.openSlot() : null;
+    if (gfs !== null && !rows.some((r, i) => r && slotOf(i) === gfs)) GenFilter.close();
 }
 
 function toggleRow(i, cb) {
@@ -745,8 +751,10 @@ function showDiagram(m) {
         buildDiagram(C, list);
         closeGoneDialogs();
     }
-    // The outputs the excitation shares with signals that play, and who plays there (the gateway's fra_out.shared).
-    const shared = (m.fra_out && m.fra_out.shared) || {};
+    // The outputs the excitation shares with signals that play, and who plays there (the gateway's fra_out.shared),
+    // shown on the rows only while the measurement plays: the gateway lists them whatever the FRA's phase, and before
+    // a run the FRA page says what a run's response would contain.
+    const shared = (m.fra_out && m.fra_out.playing && m.fra_out.shared) || {};
     const sharing = new Map();  // signal name -> the shared outputs
     for (const [out, names] of Object.entries(shared))
         for (const n of names) sharing.set(n, (sharing.get(n) || []).concat(out));
@@ -782,6 +790,7 @@ function showDiagram(m) {
         outLines[0].title = o.device;
         outLines[1].textContent = `${o.rate} Hz, ${o.channels} channels, ${o.format}, ${o.share_mode}, ` +
                                   `buffer ${o.buffer_frames} frames, ${o.state}`;
+        outLines[1].title = outLines[1].textContent;
     } else {
         sumLines[0].textContent = "no output";
         sumLines[0].className = "small sum-clipped";
@@ -803,23 +812,18 @@ function showDiagram(m) {
         .map(([who, text]) => [who, text, replyKind(text)]).filter(([, , kind]) => kind);
     const line = $("diag-state");
     line.textContent = (note ? note + " " : "") + (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.");
-    if (Object.keys(shared).length) {  // the measurement's outputs carry other signals: its response contains them
-        const sp = document.createElement("span");
-        sp.className = "status-warning";
-        sp.textContent = " Other sources are active on the FRA's driven output " +
-            Object.entries(shared).map(([o, n]) => `${o} (${n.join(", ")})`).join(", ") +
-            ": the response contains them.";
-        line.append(sp);
-    }
     for (const [who, text, kind] of replies) {
         const sp = document.createElement("span");
         sp.className = kind === "error" ? "status-error" : "status-warning";
         sp.textContent = ` ${who}: ${text}.`;
         line.append(sp);
     }
+    line.title = line.textContent;
     if (m.output) {
         $("out-sum").textContent = `Output stream: ${m.output.device}, ${m.output.state}`;
+        $("out-sum").title = $("out-sum").textContent;
         $("out-counters-msg").textContent = m.counters_message || "";
+        $("out-counters-msg").title = $("out-counters-msg").textContent;
         const c = m.output.counters;
         // the readouts through showIn (plot.js): a selection in them stays while values arrive (usability review 7)
         showIn($("out-table"), Object.keys(c).map(k =>
@@ -827,6 +831,7 @@ function showDiagram(m) {
             `<tr><td>measured rate (Hz)</td><td class="num">${m.output.measured_rate_hz.toFixed(2)}</td></tr>`);
     } else {
         $("out-sum").textContent = "Output stream: none";
+        $("out-sum").title = $("out-sum").textContent;
         $("out-table").innerHTML = "";
     }
 }
@@ -1048,10 +1053,12 @@ function openDialog(i) {
         for (const id of ["t-lock-bin", "t-lock-lab"]) $(id).hidden = toneIndex !== 0;
         for (const id of ["t-kind", "t-kind-lab"]) $(id).hidden = toneIndex === 0;
         $("t-kind").value = "sine";
+        $("t-msg").textContent = "";
         sentDialog();
         followTone();
     } else {
         editing = i - 1;
+        $("d-msg").textContent = "";
         loadSource(editing, true);
         $("d-title").textContent = rowName(i);
     }
@@ -1223,6 +1230,7 @@ function previewFields() {
          (tc.key === "FS" ? `${cell(level, 2)} FS` : voltText(tc.show(level)))) +
         `; FFT ${$("pv-nfft").value}, ${WINDOW_NAMES[$("pv-window").value]}, ` +
         (avg > 0 ? `exponential average of ${avg}` : "no average");
+    $("pv-sum").title = $("pv-sum").textContent;
 }
 
 // The trigger level goes to the gateway in FS whatever the units shown (Section 22.6).
@@ -1406,25 +1414,30 @@ function readoutPrefix(ch, pu) {
 function showOutReadout(m) {
     lastReadout = m;
     const ch = m.channels || [], pu = previewUnits(), pre = readoutPrefix(ch, pu);
+    const cols = ch.length ? ch : Array.from({length: Math.max(1, pu.C)}, () => ({}));
     const lin = (v, c) => times(v, pu.k(c) / pre.scale);  // a value in FS in the rows' unit, V with its prefix or FS
-    const head = "<tr><th></th>" + ch.map((_, c) =>
+    const head = "<tr><th></th>" + cols.map((_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Out ${c + 1}</th>`).join("") + "</tr>";
-    const row = (name, f) => `<tr><td>${name}</td>` + ch.map((x, c) => `<td class="num">${f(x, c)}</td>`).join("") +
+    const row = (name, f) => `<tr><td>${name}</td>` + cols.map((x, c) => `<td class="num">${f(x, c)}</td>`).join("") +
         "</tr>";
-    showIn($("pv-table"), ch.length ? head +
+    showIn($("pv-table"), head +
         row(`RMS (${pu.unit})`, (x, c) => cell(plus(x.rms_dbfs, pu.off(c)), 2)) +
         row(`Peak (${pre.unit})`, (x, c) => cell(lin(x.peak, c), pre.dec)) +
         row("Crest factor", x => cell(x.crest, 3)) +
         row(`DC (${pre.unit})`, (x, c) => cell(lin(x.mean, c), pre.dec + 1)) +
         row("Frequency (Hz)", x => cell(x.freq_hz, 2)) + row("Largest tone (Hz)", x => cell(x.tone_hz, 2)) +
-        row(`Largest tone (${pu.unit})`, (x, c) => cell(plus(x.tone_dbfs, pu.off(c)), 2)) : "");
+        row(`Largest tone (${pu.unit})`, (x, c) => cell(plus(x.tone_dbfs, pu.off(c)), 2)));
     showIn($("pv-meas-note"), ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output.` : "");
     $("pv-meas-about-i").hidden = !ch.length;  // what the largest tone is: in the information bubble
     let ti = $("pv-trig").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
     if (m.missed_frames) ti += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
     showIn($("pt-info"), ti);
-    if (m.bin_hz) showIn($("pf-info"), `bin width ${m.bin_hz.toFixed(3)} Hz, ${fnum(m.segments, 6, 0, false)} FFT ` +
-        "frames averaged");
+    $("pt-info").title = ti;
+    if (m.bin_hz) {
+        const fi = `bin width ${m.bin_hz.toFixed(3)} Hz, ${fnum(m.segments, 6, 0, false)} FFT frames averaged`;
+        showIn($("pf-info"), fi);
+        $("pf-info").title = fi;
+    }
 }
 
 // ---- messages ------------------------------------------------------------------------------------------------------
@@ -1626,5 +1639,6 @@ kindFields();
 toneUnitLabels();
 previewUnitTexts();
 previewFields();
+showOutReadout({channels: []});
 buildDiagram(0, [0, FRA_ROW]);
 connect();

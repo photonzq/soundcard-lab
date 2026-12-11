@@ -14,7 +14,7 @@
 .sweep-keys { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 0 4px; min-height: 16px; }
 .trace-chip { display: inline-flex; align-items: center; gap: 6px; }
 .trace-chip .swatch { display: inline-block; width: 16px; height: 3px; }
-.sweep-tools { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.sweep-tools { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; flex: none; }
 .sweep-tools input { width: 70px; }
 .stop-rules .form { grid-template-columns: 1fr 90px; }
 .stop-rules label input[type="checkbox"] { margin: 0 4px 0 0; vertical-align: middle; }
@@ -112,7 +112,7 @@
                     </div>
                 </fieldset>
                 <details id="sw-stops-box" class="stop-rules">
-                    <summary id="sw-stops-sum">Stop rules</summary>
+                    <summary id="sw-stops-sum" class="summary-line">Stop rules</summary>
                     <p class="small">Clipping at 0.999 FS always<button type="button" class="info" id="sw-stops-help-i" data-info="sw-stops-help" aria-label="Information">&#xE946;</button><span id="sw-stops-help" class="info-pop" popover="manual">An inner sweep ends at the first step whose response input reaches 0.999 FS, whose THD+N exceeds the limit, or whose gain lies more than the limit below the median gain of the earlier steps with an SNR above 40 dB (in a sweep of level, from the fourth such step). The output limits act at the generator's outputs, with the output's calibration K: V rms = K times the stimulus's rms in FS, and P = V rms squared over the load. Every step is checked against them before the sweep starts, and a sweep with a step beyond them is refused, naming the step.</span></p>
                     <div class="form">
                         <label for="sw-stop-thdn"><input id="sw-stop-thdn-on" type="checkbox" data-persist aria-label="Use the THD+N limit">THD+N above (dB)</label>

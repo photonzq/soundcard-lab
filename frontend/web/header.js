@@ -161,7 +161,11 @@
     }
     for (const btn of document.querySelectorAll("button.info")) {
         const pop = $(btn.dataset.info);
-        if (!pop || typeof pop.showPopover !== "function") continue;
+        if (!pop) continue;
+        if (typeof pop.showPopover !== "function") {
+            btn.title = pop.textContent.trim();  // fallback for browsers without the Popover API
+            continue;
+        }
         btn.setAttribute("aria-describedby", pop.id);
         btn.addEventListener("mouseenter", () => { if (!pinned) showInfo(btn, pop); });
         btn.addEventListener("mouseleave", hideLater);
@@ -183,6 +187,13 @@
             if (!openPop || openPop.contains(t) || (t.closest && t.closest("button.info"))) return;
             hideInfo();
         });
-        document.addEventListener("keydown", ev => { if (ev.key === "Escape" && openPop) hideInfo(); });
+        // Capture phase: an Escape that closes an open bubble does not also close a dialog underneath it.
+        document.addEventListener("keydown", ev => {
+            if (ev.key === "Escape" && openPop) {
+                hideInfo();
+                if (typeof ev.preventDefault === "function") ev.preventDefault();
+                if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+            }
+        }, true);
     }
 })();

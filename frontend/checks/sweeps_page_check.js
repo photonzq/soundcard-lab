@@ -570,5 +570,56 @@ Q.deliver(resultMsg({run: 4, phase: "measuring", points: points.slice(0, 7), rea
 check("the result so far is drawn: points", Q.ev("shown().points.length"), 7, 0);
 yes("the readings wait for the end", /When the sweep ends/.test(Q.byId("sw-readings").text));
 
+console.log("the state says whether a sweep runs (ui_audit.md, SWP-2)");
+// The sweep ended and the page did not hear its last status: the state's sweep says it no longer runs.
+Q.deliver(state({sweep: {running: false, run: 4, phase: "complete", done: 62, total: 62, slot: null}}));
+yes("a sweep that ended without its last status reaching the page: Run enabled, Cancel disabled",
+    !Q.byId("sw-start").disabled && Q.byId("sw-cancel").disabled);
+check("  the progress follows the state: steps done", Q.byId("sw-progress").value, 62, 0);
+// The gateway restarts during a sweep: its sweeper counts runs from 0 again (sweeper.cpp, sweep_init).
+const R = openPage({});
+R.socket.onopen();
+R.deliver(state({sweep: {running: true, run: 4, phase: "measuring", done: 7, total: 62, slot: "tone0"}}));
+R.deliver(resultMsg({run: 3}));  // the result of the sweep before, on show
+R.socket.onclose();               // the gateway stops
+R.timers.at(-1)();                // the page connects again
+R.socket.onopen();
+R.deliver(state({sweep: {running: false, run: 0, phase: "idle", done: 0, total: 0, slot: null}}));
+yes("after a gateway restart (run 0, nothing runs): Run enabled, Cancel disabled",
+    !R.byId("sw-start").disabled && R.byId("sw-cancel").disabled);
+check("  the earlier gateway's result stays on show: its run", R.ev("shown().run"), 3, 0);
+R.deliver(state({sweep: {running: true, run: 1, phase: "measuring", done: 0, total: 62, slot: "tone0"}}));
+yes("the new gateway's sweep 1 runs: Run disabled, Cancel enabled", R.byId("sw-start").disabled &&
+    !R.byId("sw-cancel").disabled);
+R.deliver({type: "sweep_status", run: 1, phase: "measuring", done: 1, total: 62, message: "Measuring step 1.", point: points[0]});
+check("  its status is taken, not dropped as older than run 4: steps done", R.byId("sw-progress").value, 1, 0);
+check("  its points are drawn: the run shown", R.ev("shown().run"), 1, 0);
+// A state message mid-sweep while the earlier gateway's result (run 3, earlier=true) is still held must not
+// re-trigger the restart branch and wipe status.message or live.
+R.deliver(state({sweep: {running: true, run: 1, phase: "measuring", done: 1, total: 62, slot: "tone0"}}));
+check("  a later state mid-sweep keeps live points (not re-reset by earlier run 3)", R.ev("shown().run"), 1, 0);
+check("  and keeps the sweep's status message (1 = kept)", R.ev('status.message === "Measuring step 1."') ? 1 : 0, 1, 0);
+R.deliver({type: "sweep_status", run: 1, phase: "complete", done: 62, total: 62, message: "Sweep complete."});
+R.deliver(resultMsg({run: 1}));
+check("  its result replaces the earlier gateway's run 3: the run shown", R.ev("shown().run"), 1, 0);
+yes("  and once it ends: Run enabled, Cancel disabled", !R.byId("sw-start").disabled && R.byId("sw-cancel").disabled);
+
+// SWP-22: Run disabled when input and output sample rates differ.
+R.deliver(state({input: {state: "running", device: "In", rate: 48000, channels: 2},
+                 output: {state: "running", device: "Out", rate: 44100, channels: 2}}));
+yes("SWP-22: differing sample rates disable Run", R.byId("sw-start").disabled);
+
+// SWP-23: restored "filtered" input resets to "raw" when no input filter is active.
+R.byId("sw-input").value = "filtered";
+R.deliver(state({filter: {active: false}}));
+yes("SWP-23: disabled filtered option resets input select to raw", R.byId("sw-input").value === "raw");
+
+// SWP-17: #sw-warning clears once the sweep leaves measuring.
+R.deliver({type: "sweep_reply", action: "start", ok: true, run: 2, total: 10, message: "Started.",
+           warning: "Other sources play on output 1."});
+yes("SWP-17: warning shown while measuring", !R.byId("sw-warning").hidden && R.byId("sw-warning").text !== "");
+R.deliver({type: "sweep_status", run: 2, phase: "complete", done: 10, total: 10, message: "Sweep complete."});
+yes("SWP-17: warning cleared when sweep completes", R.byId("sw-warning").hidden && R.byId("sw-warning").text === "");
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : `${passed} of ${passed} checks pass`);
 process.exit(failed.length ? 1 : 0);

@@ -106,8 +106,11 @@ check("pinned: a click inside the bubble keeps it (1 open)", a.open ? 1 : 0, 1, 
 doc("pointerdown", {target: elsewhere});
 check("pinned: a click elsewhere closes it (0 closed)", a.open ? 1 : 0, 0, 0);
 A.fire("click");
-doc("keydown", {key: "Escape"});
+const escEv = {key: "Escape", prevented: false, stopped: false,
+    preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }};
+doc("keydown", escEv);
 check("pinned: Escape closes it (0 closed)", a.open ? 1 : 0, 0, 0);
+check("Escape closing a bubble stops propagation and prevents default (1 yes)", escEv.prevented && escEv.stopped ? 1 : 0, 1, 0);
 A.fire("click");
 doc("pointerdown", {target: A});
 A.fire("click");

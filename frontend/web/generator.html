@@ -39,7 +39,7 @@
         <div id="row-add-box" class="row-add"><button type="button" id="row-add">Add</button><button type="button" class="info" id="row-add-full-i" data-info="row-add-full" aria-label="Information" hidden>&#xE946;</button><span id="row-add-full" class="info-pop" popover="manual">Every tone slot (Tone 2 to 4) and every source slot not kept for an input (Source 1 to 6) has a row. Remove a row with its × button to add another.</span></div>
         <p id="diag-state" class="small value"></p>
         <details id="out-box">
-            <summary id="out-sum">Output stream: none</summary>
+            <summary id="out-sum" class="summary-line">Output stream: none</summary>
             <table class="counters" id="out-table"></table>
             <div class="buttons"><button id="out-counters-reset" title="Sets the output stream's counts (packets, underruns, frames skipped, clipped samples) back to zero; the engine zeroes them at the next block it renders">Reset counters</button></div>
             <p id="out-counters-msg" class="small"></p>
@@ -51,12 +51,12 @@
             <canvas id="ptime"></canvas>
         </div>
         <div class="panel plot">
-            <div class="plot-head"><h2>Output spectrum</h2><span id="pf-info" class="small value"></span><a class="small" style="margin-left: auto" href="/api/trace/out_spectrum.csv" download title="The output spectrum shown, with the settings">Save CSV</a></div>
+            <div class="plot-head"><h2>Output spectrum</h2><span id="pf-info" class="small value shrink"></span><a class="small" style="margin-left: auto" href="/api/trace/out_spectrum.csv" download title="The output spectrum shown, with the settings">Save CSV</a></div>
             <canvas id="pfreq"></canvas>
         </div>
         <div class="panel">
             <details id="pv-box">
-                <summary id="pv-sum">Preview settings</summary>
+                <summary id="pv-sum" class="summary-line">Preview settings</summary>
                 <div class="form">
                     <label for="pv-span">Time span</label>
                     <select id="pv-span">
@@ -136,7 +136,7 @@
             </details>
             <div class="buttons" style="margin-top: 8px"><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
             <p class="small" data-snapshot-msg></p>
-            <p class="small"><span id="pv-meas-note"></span><button type="button" class="info" id="pv-meas-about-i" data-info="pv-meas-about" aria-label="Information" hidden>&#xE946;</button><span id="pv-meas-about" class="info-pop" popover="manual">The largest tone is the strongest line of the spectrum above 10 Hz, in dBFS of a sine's peak.</span></p>
+            <p class="small msg-slot"><span id="pv-meas-note"></span><button type="button" class="info" id="pv-meas-about-i" data-info="pv-meas-about" aria-label="Information" hidden>&#xE946;</button><span id="pv-meas-about" class="info-pop" popover="manual">The largest tone is the strongest line of the spectrum above 10 Hz, in dBFS of a sine's peak.</span></p>
             <table class="counters" id="pv-table"></table>
         </div>
     </section>

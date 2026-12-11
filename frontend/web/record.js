@@ -17,7 +17,7 @@
     root.innerHTML = `
         <h2>Record</h2>
         <details id="rec-box">
-            <summary id="rec-sum">Recording: input, until stopped</summary>
+            <summary id="rec-sum" class="summary-line">Recording: input, until stopped</summary>
             <div class="form">
                 <label for="rec-streams">Streams</label>
                 <select id="rec-streams">
@@ -62,7 +62,7 @@
         <p id="rec-export-msg" class="small"></p>
         <div id="rec-running"></div>
         <details id="rec-done-box">
-            <summary id="rec-done-sum">Finished recordings: none</summary>
+            <summary id="rec-done-sum" class="summary-line">Finished recordings: none</summary>
             <div id="rec-done"></div>
         </details>`;
 
@@ -113,6 +113,7 @@
         const msg = $r("rec-msg"), gateway = rstate ? rstate.message || "" : "";
         if (ownMsg && gateway !== ownMsg.over) ownMsg = null;
         msg.textContent = ownMsg ? ownMsg.text : gateway;
+        msg.title = msg.textContent;
         msg.className = "small" + (ownMsg || (rstate && rstate.level === "error") ? " status-error" : "");
     }
     function refuse(text) {
@@ -143,6 +144,7 @@
         if (s.pre > 0) t += `, from ${s.pre} s before the start`;
         if (s.dir) t += `, to ${s.dir}`;
         $r("rec-sum").textContent = t;
+        $r("rec-sum").title = t;
     }
 
     // A recording's line: its name and its button, side by side (layout only), then a small line per stream.
@@ -173,6 +175,7 @@
     function showFinished(list, dir) {
         $r("rec-done-sum").textContent = list.length ?
             `Finished recordings: the newest ${list.length} in ${dir}` : `Finished recordings: none in ${dir}`;
+        $r("rec-done-sum").title = $r("rec-done-sum").textContent;
         $r("rec-done").innerHTML = list.map(f => {
             let act;
             if (f.exporting) act = `<span class="small">exporting</span>`;
@@ -188,7 +191,7 @@
     // What a recording started now would take, from the gateway's estimate (interfaces.md, Section 15.5).
     function showEstimate(rec) {
         const e = rec.estimate, out = $r("rec-est");
-        if (!e) { out.textContent = ""; return; }
+        if (!e) { out.textContent = ""; out.title = ""; return; }
         let t;
         if (!e.bytes_per_s) {
             t = "Size: not known until every stream chosen is open in the engine";  // the sentence ends below
@@ -205,6 +208,7 @@
             if (e.free_seconds) t += `, room for about ${dur(e.free_seconds)}`;
         }
         out.textContent = t + ".";
+        out.title = out.textContent;
         const tooBig = e.bytes && e.free_bytes !== null && e.bytes * (rec.settings.export !== "none" ? 2 : 1) > e.free_bytes;
         out.className = "small" + (tooBig ? " status-warning" : "");
     }
@@ -230,6 +234,7 @@
         // the exports' replies on their own line, apart from the start and stop replies (interfaces.md, Section 15.5)
         const exp = $r("rec-export-msg");
         exp.textContent = rec.export_message || "";
+        exp.title = exp.textContent;
         exp.className = "small" + (rec.export_level === "error" ? " status-error" : "");
         showEstimate(rec);
         showRunning(rec.running, rec.starting || []);

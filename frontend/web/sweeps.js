@@ -147,12 +147,13 @@ function startMessage() {
 function stepsLine() {
     const nl = levelCount(), nf = freqCount();
     const line = $("sw-steps");
-    if (nl === null || nf === null) { line.textContent = ""; return; }
+    if (nl === null || nf === null) { line.textContent = ""; line.title = ""; return; }
     const n = nl * nf;
     const s = n * (num("sw-settle") + num("sw-dwell") + 40) / 1000;
     const t = s < 90 ? `${Math.round(s)} s` : `${(s / 60).toFixed(1)} min`;
     line.textContent = `${nl} level${nl > 1 ? "s" : ""} × ${nf} frequenc${nf > 1 ? "ies" : "y"}: ${n} steps, ` +
         `about ${t}`;
+    line.title = line.textContent;
     line.className = "small value" + (n > MAX_STEPS ? " status-error" : "");
 }
 
@@ -163,6 +164,7 @@ function stopsSummary() {
     if ($("sw-stop-vrms-on").checked) parts.push(`${$("sw-stop-vrms").value} V rms`);
     if ($("sw-stop-w-on").checked) parts.push(`${$("sw-stop-w").value} W into ${$("sw-stop-load").value} Ω`);
     $("sw-stops-sum").textContent = "Stop rules: clipping" + (parts.length ? ", " + parts.join(", ") : "");
+    $("sw-stops-sum").title = $("sw-stops-sum").textContent;
 }
 
 function showFields() {
@@ -191,9 +193,10 @@ function showState() {
     channelOptions($("sw-reference"), ins?.channels ?? 0, true);
     outputBoxes(Math.min(outs?.channels ?? 0, 32));
     const available = Boolean(deviceState?.engine && ins?.state === "running" && outs?.state === "running");
+    const rates = available && ins.rate !== outs.rate;
     const active = measuring();
     $("sw-settings").disabled = active || pending;
-    $("sw-start").disabled = !available || active || pending;
+    $("sw-start").disabled = !available || rates || active || pending;
     $("sw-cancel").disabled = !active || pending;
     $("sw-export").disabled = !shown()?.points?.length;
     $("sw-progress").max = status.total || 1;
@@ -217,13 +220,18 @@ function showState() {
                 "No output stream running.";
         dev.className = "small status-error";
     }
+    dev.title = dev.textContent;
     const filt = [...$("sw-input").options].find(o => o.value === "filtered");
-    if (filt) filt.disabled = !(deviceState?.filter && deviceState.filter.active);
+    if (filt) {
+        filt.disabled = !(deviceState?.filter && deviceState.filter.active);
+        if (filt.disabled && $("sw-input").value === "filtered") $("sw-input").value = "raw";
+    }
     showFields();
 }
 
 // ---- what is shown --------------------------------------------------------------------------------------------------
-const shown = () => (live && (!result || live.run > result.run) ? live : result);
+// A result marked `earlier` is of a gateway that has since restarted (followSweep): any sweep of the new one is newer.
+const shown = () => (live && (!result || result.earlier || live.run > result.run) ? live : result);
 
 // The units of a sweep's levels and gain (Section 22.6): the generator's level at its first output, the received level
 // at the response input, the reference level at the reference input, each in dBFS where the calibration lacks K.
@@ -415,7 +423,8 @@ function draw() {
                 `${Q.unit(u)}${extra}` +
                 (q.clipped ? ", clipped" : "") + (q.break ? ", a break in the input" : "") +
                 (q.stopped_by ? `, stopped (${STOP_WORDS[q.stopped_by]})` : "");
-        } else item.readout.textContent = "";
+            item.readout.title = item.readout.textContent;
+        } else { item.readout.textContent = ""; item.readout.title = ""; }
         p.unclip();
         p.frame(ax.unit, Q.unit(u));
     }
@@ -441,18 +450,19 @@ function showKeys(r, u, curves, folded) {
         keys.append(note);
     }
     const info = $("sw-result-info");
-    if (!r) { info.textContent = "Run a sweep to display its curves."; return; }
+    if (!r) { info.textContent = "Run a sweep to display its curves."; info.title = info.textContent; return; }
     const s = r.settings || {};
     const stim = {tone: "tone", smpte: "SMPTE", din: "DIN", aes17: "AES17", ccif: "CCIF"}[s.stimulus] || s.stimulus;
     info.textContent = `Sweep ${r.run} · ${stim} · input ${(s.response ?? 0) + 1}` +
         (s.reference !== null && s.reference !== undefined ? `, reference ${s.reference + 1}` : "") +
         ` (${s.input || "raw"}) · ${r.points.length} of ${r.total ?? r.points.length} steps` +
         (r.phase && r.phase !== "measuring" ? ` · ${r.phase}` : "");
+    info.title = info.textContent;
 }
 
 // The readings of each inner sweep (Section 26.3), in the units chosen.
 function showReadings() {
-    const r = result && (!live || result.run >= live.run) ? result : null;
+    const r = result && (!live || (!result.earlier && result.run >= live.run)) ? result : null;
     const box = $("sw-readings");
     if (!r || !r.readings || !r.readings.length) {
         showIn(box, `<p>${live ? "When the sweep ends." : "None yet."}</p>`);
@@ -556,13 +566,18 @@ function exportCsv() {
 function say(text, kind) {
     const m = $("sw-message");
     m.textContent = text || "";
+    m.title = m.textContent;
     m.className = "small" + (kind ? " " + kind : "");
 }
 
 function onStatus(m) {
     if (m.run < status.run) return;
     status = {run: m.run, phase: m.phase, done: m.done, total: m.total, message: m.message};
-    if (m.phase !== "measuring") pending = false;  // a sweep that ended needs no reply to a cancel any more
+    if (m.phase !== "measuring") {
+        pending = false;  // a sweep that ended needs no reply to a cancel any more
+        $("sw-warning").textContent = "";
+        $("sw-warning").hidden = true;
+    }
     if (m.point) {
         if (!live || live.run !== m.run) live = {run: m.run, settings: lastStart?.run === m.run ? lastStart.settings :
             live?.settings || {}, points: [], total: m.total, phase: "measuring", message: ""};
@@ -573,10 +588,43 @@ function onStatus(m) {
     redraw();
 }
 
+// The state's sweep is the authority on whether a sweep runs (ui_audit.md, SWP-2). The page may miss a sweep's last
+// status (while it reconnects), and a gateway that restarted counts its runs from 0 again (sweeper.cpp, sweep_init),
+// so that every status of its sweeps would look older than the run the page knows. Returns true when what is shown
+// changed.
+function followSweep(sw) {
+    if (!sw || typeof sw.run !== "number") return false;
+    // A result marked `earlier` belongs to a previous gateway and must not keep re-triggering the restart branch.
+    const known = Math.max(status.run, result && !result.earlier ? result.run : 0, live ? live.run : 0);
+    if (sw.run < known) {  // the gateway restarted: its runs start again, the page's run is gone
+        status = {run: sw.run, phase: sw.running ? "measuring" : sw.phase, done: sw.done, total: sw.total, message: ""};
+        if (!sw.running) {
+            pending = false;
+            $("sw-warning").textContent = "";
+            $("sw-warning").hidden = true;
+        }
+        if (live && live.run > sw.run) live = null;
+        if (result && result.run > sw.run) result.earlier = true;  // on show until a sweep of this gateway ends
+        lastStart = null;
+        return true;
+    }
+    if (sw.run < status.run) return false;
+    if (sw.running && status.phase !== "measuring")  // a sweep that runs while this page opened
+        status = {run: sw.run, phase: "measuring", done: sw.done, total: sw.total, message: ""};
+    else if (!sw.running && status.phase === "measuring") {  // it ended, and its last status did not reach the page
+        pending = false;
+        $("sw-warning").textContent = "";
+        $("sw-warning").hidden = true;
+        status = {run: sw.run, phase: sw.phase === "measuring" ? "idle" : sw.phase, done: sw.done, total: sw.total,
+                  message: status.message};
+    }
+    return false;
+}
+
 function onResult(m) {
     if (m.phase === "measuring") {  // a sweep that runs while this page opened
         if (!live || live.run <= m.run) live = {...m, settings: m.settings};
-    } else if (!result || m.run >= result.run) {
+    } else if (!result || result.earlier || m.run >= result.run) {
         result = m;
         if (live && live.run <= m.run) live = null;
     }
@@ -609,9 +657,8 @@ function connect() {
         if (m.type === "state") {
             deviceState = m;
             CalUnits.update(m);  // the calibration in force; a change of what it allows redraws at once
-            if (m.sweep && m.sweep.running && m.sweep.run >= status.run && status.phase !== "measuring")
-                status = {run: m.sweep.run, phase: "measuring", done: m.sweep.done, total: m.sweep.total, message: ""};
-            showState();
+            if (followSweep(m.sweep)) redraw();
+            else showState();
         } else if (m.type === "sweep_status") onStatus(m);
         else if (m.type === "sweep_result") onResult(m);
         else if (m.type === "sweep_reply") onReply(m);

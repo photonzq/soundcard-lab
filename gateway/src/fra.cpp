@@ -370,16 +370,21 @@ void fra_views_added(int page, unsigned added) {
     }
 }
 
+// The status is read while a page shows the FRA or the impedance view, and while a run aligns, measures or analyzes
+// whatever the pages show: the generator's playing flag, the output icon, the filter editor's lock, the impedance
+// page and the sweeper follow the phase read here, which would otherwise stay at that of a run whose page was closed.
 void fra_tick(double t) {
     if (t < g_next_poll || g_polling) return;
-    if (!(view_wanted(V_FRA) || view_wanted(V_IMPEDANCE))) return;
+    const bool running = g_phase == "aligning" || g_phase == "measuring" || g_phase == "analyzing";
+    if (!(running || view_wanted(V_FRA) || view_wanted(V_IMPEDANCE))) return;
     if (!fra_slot_available()) return;
     g_next_poll = t + 0.25;
     spawn_poll_fra();
 }
 
 void fra_stop_output() {
-    if (!g_polling && view_wanted(V_FRA) && fra_slot_available()) spawn_poll_fra();
+    const bool running = g_phase == "aligning" || g_phase == "measuring" || g_phase == "analyzing";
+    if (!g_polling && (running || view_wanted(V_FRA) || view_wanted(V_IMPEDANCE)) && fra_slot_available()) spawn_poll_fra();
 }
 
 bool fra_handle(const char* kind, const Msg* m) {

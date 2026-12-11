@@ -1,0 +1,266 @@
+// Runs the FRA page's script (web/plot.js, web/units.js, web/fra_math.js and web/fra.js) in Node against a stand-in
+// for the browser's document, canvas and WebSocket, feeds it the gateway's messages (state, fra_status, fra_result,
+// fra_reply, fra_gate), and checks:
+// - shared-output wording by fra_out.playing (idle vs playing, plural outputs, multiple signals, hidden in external mode),
+// - stepped-sine progress keyed on the phase rather than the engine's exact wording, and no duplicate warning from fra_reply,
+// - stimulus level formatted to 2 decimals (FRA-6),
+// - filtered-input note driven by the displayed result for both stepped (`filtered`) and impulse (`filter_corrected`) (FRA-9),
+// - stale results cleared when the engine restarts during a gateway disconnection (FRA-19).
+//
+//     node frontend/checks/fra_page_check.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const WEB = path.join(__dirname, "..", "web");
+const failed = [];
+function check(name, value, reference, tolerance) {
+    const err = Math.abs(value - reference), ok = err <= tolerance;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
+}
+function checkText(name, value, reference) {
+    const ok = value === reference;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value "${value}", reference "${reference}"`);
+}
+
+function mockContext() {
+    return new Proxy({}, {
+        get(t, k) {
+            if (k in t) return t[k];
+            if (k === "measureText") return text => ({width: 7 * String(text).length});
+            return () => {};
+        },
+        set(t, k, v) { t[k] = v; return true; },
+    });
+}
+
+const elements = {};
+const allElements = [];
+function element(id, props = {}) {
+    const el = {
+        id, tagName: (props.tagName || "div").toLowerCase(), value: "", checked: false, hidden: false, disabled: false,
+        title: "", className: "", style: {}, dataset: {}, options: [], children: [], offsetParent: {}, max: 1,
+        selectedIndex: 0, attrs: {}, listeners: {},
+        addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+        dispatch(type, ev = {}) { for (const fn of this.listeners[type] || []) fn(Object.assign({target: this}, ev)); },
+        replaceChildren(...kids) {
+            this.children = kids;
+            this._text = undefined;
+            if (this.tagName === "select") {
+                this.options = kids.filter(k => k && k.isOption);
+                if (this.options.length && !this.options.some(o => o.value === this.value)) this.value = this.options[0].value;
+            }
+        },
+        append(...kids) { this.children.push(...kids); this._text = undefined; },
+        after(n) { this.nextElementSibling = n; },
+        get childElementCount() { return this.children.filter(k => typeof k === "object").length; },
+        hasAttribute(a) { return a in this.attrs; },
+        getAttribute(a) { return a in this.attrs ? String(this.attrs[a]) : null; },
+        setAttribute(a, v) { this.attrs[a] = String(v); },
+        removeAttribute(a) { delete this.attrs[a]; },
+        matches(sel) { return sel.split(",").map(s => s.trim()).includes(this.tagName); },
+        querySelector(sel) {
+            const m = /^option\[value="([^"]*)"\]$/.exec(sel);
+            if (m) return this.options.find(o => o.value === m[1]) || {textContent: ""};
+            return null;
+        },
+        querySelectorAll(sel) {
+            const out = [], walk = e => {
+                for (const k of e.children || []) if (typeof k === "object") {
+                    if (k.tagName === sel) out.push(k);
+                    walk(k);
+                }
+            };
+            walk(this);
+            return out;
+        },
+        getContext() { return this.ctx || (this.ctx = mockContext()); },
+        getBoundingClientRect: () => ({left: 0, top: 0, width: 600, height: 240}),
+        reportValidity: () => true,
+        click() { this.dispatch("click"); },
+    };
+    el.classList = {
+        list: () => el.className.split(/\s+/).filter(Boolean),
+        add(...c) { el.className = [...new Set([...this.list(), ...c])].join(" "); },
+        remove(...c) { el.className = this.list().filter(x => !c.includes(x)).join(" "); },
+        toggle(c, on) { const want = on === undefined ? !this.contains(c) : Boolean(on); if (want) this.add(c); else this.remove(c); return want; },
+        contains(c) { return this.list().includes(c); },
+    };
+    Object.defineProperty(el, "textContent", {
+        get() {
+            if (this._text !== undefined) return this._text;
+            return this.children.map(k => (typeof k === "string" ? k : k.textContent || "")).join("");
+        },
+        set(v) { this._text = String(v); this.children = []; },
+    });
+    Object.defineProperty(el, "innerHTML", {
+        get() { return this._html || ""; },
+        set(v) { this._html = String(v); this.textContent = String(v).replace(/<[^>]*>/g, ""); },
+    });
+    Object.assign(el, props);
+    if (id) elements[id] = el;
+    allElements.push(el);
+    return el;
+}
+
+const html = fs.readFileSync(path.join(WEB, "fra.html"), "utf8");
+function attrsOf(text) {
+    const a = {};
+    for (const m of text.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) a[m[1]] = m[2] === undefined ? true : m[2];
+    return a;
+}
+for (const m of html.matchAll(/<(\w+)\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {
+    const a = attrsOf(m[2]);
+    const props = {tagName: m[1], className: typeof a.class === "string" ? a.class : "", hidden: a.hidden !== undefined,
+                   disabled: a.disabled !== undefined, title: typeof a.title === "string" ? a.title : "", attrs: a};
+    if (m[1] === "input" && a.type === "checkbox") props.checked = a.checked !== undefined;
+    else if (typeof a.value === "string") props.value = a.value;
+    if (typeof a.max === "string") props.max = Number(a.max);
+    element(a.id, props);
+}
+for (const m of html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
+    const a = attrsOf(m[1]);
+    const opts = [...m[2].matchAll(/<option value="([^"]*)"( selected)?>([^<]*)/g)].map(o => ({
+        value: o[1], textContent: o[3], text: o[3], isOption: true, selected: Boolean(o[2]),
+    }));
+    const sel = opts.find(o => o.selected) || opts[0];
+    Object.assign(elements[a.id], {options: opts, value: sel ? sel.value : ""});
+}
+
+const sockets = [], timers = [];
+class FakeSocket {
+    constructor() { this.readyState = 1; this.sent = []; this.listeners = {}; sockets.push(this); }
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+    send(m) { this.sent.push(JSON.parse(m)); }
+    fire(type, ev = {}) { for (const fn of this.listeners[type] || []) fn(ev); }
+}
+FakeSocket.OPEN = 1;
+function Option(text, value) { return {text, textContent: text, value, isOption: true}; }
+const store = {};
+const sandbox = {
+    console,
+    window: {devicePixelRatio: 1},
+    location: {host: "127.0.0.1:8765", pathname: "/fra", protocol: "http:"},
+    localStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }},
+    document: {
+        getElementById: id => elements[id] || element(id),
+        createElement: tag => element("", {tagName: tag}),
+        querySelector: () => null,
+        querySelectorAll: sel => {
+            const want = sel.split(",").map(s => s.trim().replace(/^\[|\]$/g, ""));
+            return allElements.filter(e => want.some(w => e.hasAttribute(w)));
+        },
+        documentElement: {},
+        activeElement: null,
+    },
+    getComputedStyle: () => ({getPropertyValue: name => name}),
+    ResizeObserver: class { observe() {} },
+    requestAnimationFrame: cb => cb(),
+    setTimeout: fn => { timers.push(fn); return timers.length; },
+    WebSocket: FakeSocket,
+    Option,
+    fetch: async () => ({ok: false}),
+};
+vm.createContext(sandbox);
+for (const f of ["plot.js", "units.js", "fra_math.js", "fra.js"])
+    vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+const $ = name => elements["fra-" + name];
+const deliver = m => sockets[sockets.length - 1].fire("message", {data: JSON.stringify(m)});
+sockets[sockets.length - 1].fire("open");
+
+const stream = dir => ({direction: dir, device: "test device", state: "running", rate: 48000, channels: 2,
+                        processing: {mode: "shared", raw_active: true}});
+const stateMsg = ({pid = 100, phase = "idle", playing = false, shared = {}, filtered = false} = {}) => ({
+    type: "state", status: "running", level: "ok", engine: pid ? {pid} : null, fra_available: true, fra_phase: phase,
+    input: stream("input"), output: stream("output"), filter: {active: filtered},
+    fra_out: {outputs: 1, playing, shared},
+});
+
+// ---- FRA-1 / shared-output note wording -------------------------------------------------------------------------------
+console.log("shared-output note wording (FRA-1)");
+deliver(stateMsg({playing: false, shared: {"1": ["tone 1"]}}));
+check("idle with tone 1 on output 1: note visible (0 = not hidden)", $("shared").hidden ? 1 : 0, 0, 0);
+checkText("idle with tone 1 on output 1: worded as conditional", $("shared").textContent,
+          "Output 1 also plays tone 1: a run's response would contain it. Generator page");
+deliver(stateMsg({phase: "measuring", playing: true, shared: {"1": ["tone 1"]}}));
+checkText("measuring with tone 1 on output 1: worded as active", $("shared").textContent,
+          "Output 1 also plays tone 1: the response contains it. Generator page");
+deliver(stateMsg({phase: "measuring", playing: true, shared: {"1": ["source 5"], "2": ["source 5"]}}));
+checkText("two outputs sharing source 5: grouped plural clause", $("shared").textContent,
+          "Outputs 1 and 2 also play source 5: the response contains it. Generator page");
+deliver(stateMsg({playing: false, shared: {"1": ["tone 1", "source 5"]}}));
+checkText("two signals on output 1: plural pronoun", $("shared").textContent,
+          "Output 1 also plays tone 1 and source 5: a run's response would contain them. Generator page");
+$("method").value = "impulse";
+$("excitation").value = "6";
+deliver(stateMsg({playing: false, shared: {"1": ["tone 1"]}}));
+check("external trigger mode: shared-output note hidden (1 = hidden)", $("shared").hidden ? 1 : 0, 1, 0);
+$("method").value = "stepped";
+$("excitation").value = "0";
+deliver(stateMsg({playing: false, shared: {}}));
+check("no shared signals: note hidden (1 = hidden)", $("shared").hidden ? 1 : 0, 1, 0);
+
+// ---- FRA-4: stepped progress keyed on phase, no duplicate warning in fra_reply ---------------------------------------
+console.log("stepped progress and fra_reply (FRA-4)");
+deliver({type: "fra_reply", action: "start", ok: true, run: 1, total: 20, message: "Aligning output and input.",
+         warning: "Other sources are active on the driven output (output 1: tone 1)."});
+checkText("fra_reply start: message does not append duplicate shared warning", $("message").textContent,
+          "Aligning output and input.");
+deliver({type: "fra_status", run: 1, phase: "measuring", done: 7, total: 20, message: "Arbitrary text."});
+checkText("stepped measuring: step counter keyed on phase, not exact text", $("message").textContent,
+          "Measured 7 of 20 steps.");
+deliver({type: "fra_status", run: 1, phase: "complete", done: 20, total: 20, message: "Measurement complete."});
+
+// ---- FRA-6 & FRA-9: level formatting and filtered-input note ---------------------------------------------------------
+console.log("level formatting (FRA-6) and filtered-input note (FRA-9)");
+const steppedRes = {
+    type: "fra_result", run: 1, method: "stepped", output: 0, response: 0, reference: -1, normalized: false,
+    level_dbfs: -28.572899295555, settle_ms: 70, dwell_ms: 240, sample_rate: 48000, filtered: true,
+    rows: [[100, 1000], [0, 0], [0, 0], [null, null], [null, null], [null, null], [-80, -80], [-85, -85], [-90, -90], [-95, -95]],
+};
+deliver(steppedRes);
+check("FRA-6: stimulus level formatted to 2 decimals (1 = yes)",
+      $("result-info").textContent.includes("-28.57 dBFS") && !$("result-info").textContent.includes("-28.57289") ? 1 : 0, 1, 0);
+check("FRA-9: filtered stepped result shows filtered-note (0 = not hidden)", $("filtered-note").hidden ? 1 : 0, 0, 0);
+// Switch to impulse tab (no impulse result yet): filtered-note must hide instead of describing the stepped result.
+$("method").value = "impulse";
+$("method").dispatch("change");
+check("FRA-9: switching to empty impulse tab hides filtered-note (1 = hidden)", $("filtered-note").hidden ? 1 : 0, 1, 0);
+// A gated impulse result carries filter_corrected: true (gateway fra_calc.cpp).
+vm.runInContext(`gatedResult = {run: 2, method: "impulse", excitation: 0, sweep_s: 2, at_peak: false, output: 0,
+    response: 0, reference: -1, level_dbfs: -20.1234, sample_rate: 48000, filter_corrected: true,
+    rows: [[100, 1000], [0, 0], [0, 0], [null, null], [null, null], [null, null]]}; displayResult()`, sandbox);
+check("FRA-9: impulse result with filter_corrected shows filtered-note (0 = not hidden)", $("filtered-note").hidden ? 1 : 0, 0, 0);
+check("FRA-6: impulse stimulus level formatted to 2 decimals (1 = yes)",
+      $("result-info").textContent.includes("-20.12 dBFS") ? 1 : 0, 1, 0);
+
+// ---- FRA-19: engine restart across a disconnection clears old results ------------------------------------------------
+console.log("engine restart across disconnection (FRA-19)");
+$("method").value = "stepped";
+$("method").dispatch("change");
+check("before disconnect: stepped result is shown (1 = run 1)",
+      vm.runInContext("steppedResult ? steppedResult.run : 0", sandbox), 1, 0);
+sockets[sockets.length - 1].fire("close");
+timers.at(-1)();  // reconnect
+sockets[sockets.length - 1].fire("open");
+// Same engine PID after reconnect: results stay.
+deliver(stateMsg({pid: 100}));
+check("reconnect to same engine PID: stepped result kept (1 = run 1)",
+      vm.runInContext("steppedResult ? steppedResult.run : 0", sandbox), 1, 0);
+// Disconnect again and reconnect to a new engine PID: old results must clear.
+sockets[sockets.length - 1].fire("close");
+timers.at(-1)();
+sockets[sockets.length - 1].fire("open");
+deliver(stateMsg({pid: 200}));
+check("reconnect to new engine PID: stepped result cleared (1 = null)",
+      vm.runInContext("steppedResult === null ? 1 : 0", sandbox), 1, 0);
+check("reconnect to new engine PID: gated result cleared (1 = null)",
+      vm.runInContext("gatedResult === null ? 1 : 0", sandbox), 1, 0);
+checkText("reconnect to new engine PID: result-info reset", $("result-info").textContent,
+          "Run a measurement to display its response.");
+
+console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+process.exitCode = failed.length ? 1 : 0;

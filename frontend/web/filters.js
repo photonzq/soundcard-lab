@@ -24,7 +24,13 @@ let ws = null, state = null, view = null, ready = false, timer = 0, drag = null,
 let viewsReceived = 0;  // plot messages so far (for the checks)
 
 function send(obj) {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(obj));
+        return true;
+    }
+    ownMsg = "the gateway is not reachable; the last change was not sent";
+    showMsg();
+    return false;
 }
 
 // ---- the settings in the form -----------------------------------------------------------------------------------------
@@ -96,7 +102,8 @@ function cornerProblems() {
 // The reply line: the page's own refusal, or else the gateway's last reply.
 function showMsg() {
     const text = ownMsg || (state && state.filter && state.filter.message) || "";
-    $("f-msg").textContent = text;
+    setText($("f-msg"), text);
+    $("f-msg").title = text;
     $("f-msg").className = "small" + (ownMsg || /refused|must|cannot|no /.test(text) ? " status-error" : "");
 }
 
@@ -164,13 +171,16 @@ function showState(m) {
         if (keep && +keep < nch) sel.value = keep;
     }
     const f = m.filter;
-    $("f-applied").textContent = "Applied: " + f.summary;
+    const appliedText = "Applied: " + f.summary;
+    setText($("f-applied"), appliedText);
+    $("f-applied").title = appliedText;
     const eng = Object.values(f.engine || {});
     let e = "";
     if (eng.some(c => c.other_rate)) e = "Set for another sample rate: off until the gateway designs it again.";
-    else if (eng.some(c => c.set && !c.settled)) e = "Settling after the last change.";
-    else if (eng.some(c => c.set)) e = "Running in the engine; the lock-in reads the unfiltered input.";
-    $("f-engine").textContent = e;
+    else if (f.active && eng.some(c => c.set && !c.settled)) e = "Settling after the last change.";
+    else if (f.active && eng.some(c => c.set)) e = "Running in the engine; the lock-in reads the unfiltered input.";
+    setText($("f-engine"), e);
+    $("f-engine").title = e;
     showMsg();
     showDiff();
 }
@@ -422,6 +432,7 @@ function readouts() {
         cur = parts.length ? `${hz(hoverF)}: ${parts.join("; ")}` : "";
     }
     setText($("f-cursor"), cur);
+    $("f-cursor").title = cur;
 }
 
 // ---- the cursors: hover readout, and dragging a corner -------------------------------------------------------------------
@@ -440,6 +451,7 @@ for (const key of ["mag", "phase", "gd"]) {
             const fs = view ? view.fs : 48000;
             const f = Math.min(Math.max(hoverF, lim.min_corner_hz), lim.max_corner_fs * fs);
             $(`f-${drag}-corner`).value = String(+f.toPrecision(4));
+            $("f-preset").value = "";
             schedulePreview();
         }
         draw();
@@ -469,12 +481,14 @@ for (const side of SIDES) {
 }
 $("f-same").addEventListener("change", () => {
     $("f-channel").disabled = $("f-same").checked;
+    $("f-preset").value = "";
     setForm(appliedCfg());
     schedulePreview();
 });
-$("f-channel").addEventListener("change", () => { setForm(appliedCfg()); schedulePreview(); });
+$("f-channel").addEventListener("change", () => { $("f-preset").value = ""; setForm(appliedCfg()); schedulePreview(); });
 $("f-preset").addEventListener("change", () => {
     const k = $("f-preset").value;
+    $("f-preset").title = (state && state.filter && state.filter.presets && state.filter.presets[k]) || "";
     const ps = state && state.filter && state.filter.preset_settings[k];
     if (!ps) return;
     for (const side of SIDES) {
@@ -490,7 +504,7 @@ $("f-wrap").addEventListener("change", draw);
 $("f-apply").addEventListener("click", () => {
     if (cornersOk()) send({type: "filter", action: "apply", time: timeWanted(), ...settings()});
 });
-$("f-revert").addEventListener("click", () => { setForm(appliedCfg()); schedulePreview(); });
+$("f-revert").addEventListener("click", () => { $("f-preset").value = ""; setForm(appliedCfg()); schedulePreview(); });
 $("f-off").addEventListener("click", () => {
     const ch = channels();
     send({type: "filter", action: "off", time: timeWanted(), ...(ch ? {channels: ch} : {}),
