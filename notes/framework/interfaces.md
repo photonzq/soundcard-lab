@@ -3704,6 +3704,62 @@ no reading across a change of the tone; no work while off (the readings stay zer
 code 82's refusals. `frontend/checks/meters_page_check.js`: the setting, the rows, "no reading". The gateway's on and
 off with pages opening and closing, through a stand-in for the engine.
 
+## 27. The engine and the gateway on Linux
+
+What the earlier sections say about Windows' names, clocks and devices, on Linux (framework_plan.md, Section 37).
+
+### 27.1 The names of the mappings
+
+On Linux a mapping is a POSIX shared-memory object, which `shm_open` creates in `/dev/shm` and `mmap` maps with
+`MAP_SHARED`. Its name is the Windows name with `/scm-<uid>` in place of `Local\scm`, where `<uid>` is the user's
+numeric id (`getuid`): the directory mapping is `/scm-<uid>-engine` (Section 3), the control mapping
+`/scm-<uid>-ctl-<pid>-<start>`, a stream `/scm-<uid>-str-<pid>-<start>-<slot>`, and so on (`kNamePrefix` in
+`engine_host.h`). Windows' `Local\` names are private to a login session; `/dev/shm` is shared by all users, so the
+user's id keeps each user's engine apart. The engine creates the objects with mode 0600, for the owner alone, and
+removes them with `shm_unlink` when it stops.
+
+A client opens a mapping with `shm_open(name, O_RDWR, 0)` and takes its length from `fstat`; from Python it opens the
+file `/dev/shm/<name without the leading slash>` and maps it with `mmap.mmap(fd, length)`. The rules of Section 2 hold
+unchanged, and so does the directory's record (Section 3).
+
+### 27.2 Clocks
+
+The times that the earlier sections give in units of 100 ns from the performance counter (`qpc_100ns` in block records
+and events, the packets' time stamps) are times of `CLOCK_MONOTONIC` in units of 100 ns on Linux. The engine's start,
+`engine_start_utc_100ns`, stays UTC in units of 100 ns since 1601, from `CLOCK_REALTIME`.
+
+### 27.3 Endpoint identifiers
+
+An endpoint's identifier (Section 17.6, the device list's `id`; the `text` of codes 60 and 64) is an ALSA PCM name:
+`hw:CARD=<card>,DEV=<device>` for a PCM device of a card, `<card>` the card's id as `/proc/asound/cards` gives it (for
+example `PCH`), opened directly in exclusive mode; and `default`, PipeWire's default sink or source, in shared mode.
+The device list holds each card's PCM devices per direction, with `exclusive_formats` the formats its hardware accepts
+and `mix_rate` and `mix_channels` zero, and PipeWire's default once per direction, with PipeWire's rate and channels.
+Shared mode takes `default` only; a card's identifier with shared mode is refused.
+
+### 27.4 The stream status and the commands that do not apply
+
+- `share_mode` is 0 for a card opened directly and 1 for PipeWire's PCM; `wait_mode` 0 waits on the PCM's
+  descriptors (`poll`), 1 sleeps the poll interval.
+- `raw_supported`, `raw_active`, the effects fields and `processing_mode` are zero, and `sysfx_value` is −1: Linux
+  applies no system effects to a PCM.
+- The volume fields (Section 22.1) come from ALSA's mixer: for a card, its mixer's `Master` (or `PCM`) element for
+  playback and `Capture` for capture, with `volume_hardware` 1; for PipeWire's PCM, PipeWire's control plugin, with
+  `volume_hardware` 0. `volume_db` is the mixer's level in dB and `volume_scalar` the control's value over its range.
+- Codes 61 and 62 (`SYSFX_DISABLE`, `SYSFX_RESTORE`) are refused; code 60's processing choice 1 is the same as 0.
+- The capture and render threads run with `SCHED_FIFO` at the priority `--rt-priority` (80 by default) when the user's
+  limit allows it, and at normal priority otherwise; the engine prints which at start.
+
+### 27.5 The gateway
+
+- `--host <address>` sets the address the gateway listens on, 127.0.0.1 by default. With `0.0.0.0` it listens on every
+  network interface, and every device on that network can open the pages and control the instrument: the gateway asks
+  for no password.
+- The recorder runs as a child process started with `fork` and `exec`; `SIGTERM` is its stop, in place of the named
+  event `Local\scm-rec-stop-<pid>`, and it closes its files as it does on that event.
+- The data folder defaults to `soundcard-recordings` in the user's home, as on Windows.
+- The page's accent colour is the fallback of Section 9, since Linux has no system accent to read.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme

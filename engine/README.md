@@ -69,6 +69,64 @@ The preset `msvc-asan` builds the same targets with AddressSanitizer; its progra
 AddressSanitizer runtime DLL on the path, which the developer window provides. Visual Studio can also open this folder
 directly and offers the presets in its toolbar.
 
+## Setting up a Linux machine
+
+The engine and the gateway build on Linux with gcc, CMake and Ninja (framework_plan.md, Section 37). These steps set up
+an Ubuntu 24.04 machine; other distributions name the packages alike.
+
+1. **Packages.** CMake, Ninja, git and pkg-config build the programs; the ALSA headers are those of the audio layer, the
+   D-Bus headers those of the optional real-time service, and the HDF5 headers those of the gateway's HDF5 export.
+
+   ```bash
+   sudo apt update
+   sudo apt install -y cmake ninja-build git pkg-config libasound2-dev libdbus-1-dev libhdf5-dev
+   ```
+
+2. **Real-time priority.** The capture and render threads ask for real-time priority (`SCHED_FIFO`), which Linux gives
+   only to users allowed it. Add the user to the `audio` group and let the group raise threads to priority 95 and lock
+   memory:
+
+   ```bash
+   sudo usermod -aG audio "$USER"
+   printf '@audio - rtprio 95\n@audio - memlock unlimited\n' | sudo tee /etc/security/limits.d/95-audio-rt.conf
+   ```
+
+   The limit applies from the next login (a new SSH session counts). Check it there: `ulimit -r` prints 95 and
+   `id -nG` lists `audio`. Without it the engine runs at normal priority and says so.
+
+3. **A build folder on another drive (optional).** The presets build into `~/soundcard-engine-build` and
+   `~/soundcard-gateway-build`. On a machine whose system drive is small, make them links to a folder on a larger drive,
+   for example a USB drive formatted as btrfs with compression, which holds build trees in about half the space:
+
+   ```bash
+   sudo apt install -y btrfs-progs
+   lsblk -o NAME,SIZE,MODEL                     # find the drive, here /dev/sdb with one partition /dev/sdb1
+   udisksctl unmount -b /dev/sdb1               # if the desktop mounted it
+   sudo mkfs.btrfs -f -L artifacts /dev/sdb1    # erases the drive
+   sudo mkdir -p /mnt/artifacts
+   echo "UUID=$(sudo blkid -s UUID -o value /dev/sdb1) /mnt/artifacts btrfs noatime,compress=zstd:1,nofail,x-systemd.device-timeout=10s 0 0" | sudo tee -a /etc/fstab
+   sudo systemctl daemon-reload && sudo mount /mnt/artifacts && sudo chown "$USER": /mnt/artifacts
+   mkdir -p /mnt/artifacts/scm/engine-build /mnt/artifacts/scm/gateway-build
+   ln -s /mnt/artifacts/scm/engine-build ~/soundcard-engine-build
+   ln -s /mnt/artifacts/scm/gateway-build ~/soundcard-gateway-build
+   ```
+
+   `nofail` lets the machine start without the drive. To give the drive up, unmount it, delete its line from
+   `/etc/fstab` and run `sudo systemctl daemon-reload`.
+
+## Building and checking on Linux
+
+From this folder, configure and build with the Linux presets, then run the check programs:
+
+```bash
+cmake --preset linux-release
+cmake --build --preset linux-release --target diagnostics
+cd ~/soundcard-engine-build/linux-release && ./core_checks && ./command_checks && ./dsp_checks && ./meters_checks && ./pass_checks
+```
+
+The preset `linux-debug` builds without optimisation and `linux-tsan` with ThreadSanitizer. The engine program itself
+builds on Linux once its ALSA layer is in place (framework_plan.md, Section 37).
+
 ## Running
 
 Build any archived tools you need before running them.
