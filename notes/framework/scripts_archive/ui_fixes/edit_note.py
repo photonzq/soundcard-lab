@@ -1,8 +1,10 @@
 """Replaces texts in a markdown note and wraps each changed paragraph or list item again at 120 characters.
 
-The edits are a JSON file: a list of [old, new] pairs. Each old text is matched with any run of white space between its
-words (so a line break in the note does not matter) and must occur in exactly one paragraph, list item or table row,
-once; otherwise nothing is written. A table row stays one line; a list item keeps its continuation indent.
+The edits are a JSON file: a list of [old, new] pairs, or ["after", anchor, paragraph] triples. Each old text (or anchor)
+is matched with any run of white space between its words (so a line break in the note does not matter) and must occur
+in exactly one paragraph, list item or table row, once; otherwise nothing is written. A table row stays one line; a list
+item keeps its continuation indent. A triple inserts the paragraph, wrapped, after the block that holds the anchor, with
+a blank line before it (a paragraph that starts with "| " is inserted as one table row, without the blank line).
 
     python notes/framework/scripts_archive/ui_fixes/edit_note.py <note.md> <edits.json>
 """
@@ -34,7 +36,9 @@ def main():
         src = f.read()
     eol = "\r\n" if "\r\n" in src else "\n"
     lines = src.split(eol)
-    for old, new in edits:
+    for edit in edits:
+        after = len(edit) == 3 and edit[0] == "after"
+        old, new = (edit[1], edit[2]) if after else edit
         pat = re.compile(r"\s+".join(re.escape(w) for w in old.split()))
         hits = []
         for i in range(len(lines)):
@@ -49,6 +53,12 @@ def main():
         if len(hits) != 1 or hits[0][4] != 1:
             sys.exit(f"not found once, nothing written: {old[:70]}")
         s, e, indent, joined, _ = hits[0]
+        if after:
+            if new.startswith("| "):
+                lines[e:e] = [new]
+            else:
+                lines[e:e] = [""] + textwrap.wrap(new, width=120, break_long_words=False, break_on_hyphens=False)
+            continue
         text = pat.sub(lambda m: new, joined)
         if lines[s].startswith("|"):
             lines[s:e] = [text]
