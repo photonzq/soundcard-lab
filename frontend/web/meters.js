@@ -101,6 +101,7 @@ function checkStale() {
     if (!stale) staleSince = null;
     if (staleSince) {
         $("mt-info").textContent = staleText();
+        $("mt-info").title = $("mt-info").textContent;
         $("mt-info").className = "small status-error";
     }
     if (staleSince !== was) {
@@ -465,6 +466,7 @@ function showState(m) {
     // the engine's reply to the interval or the reset; a refusal in the error colour (usability review 2.4)
     const msg = m.meters_message || "";
     $("mt-msg").textContent = msg;
+    $("mt-msg").title = msg;
     $("mt-msg").className = "small" + (/refused/.test(msg) ? " status-error" : "");
     // the interval in force, also after a refusal or a change from another Meters page
     const sel = $("mt-interval"), v = m.meters_interval != null ? String(m.meters_interval) : null;
@@ -472,7 +474,7 @@ function showState(m) {
         sel.value = v;
     // the harmonic readings' refusal by the engine, if any (Section 26.6)
     const hm = (m.meters_harmonics && m.meters_harmonics.message) || "";
-    if ($("mt-harm-msg").textContent !== hm) $("mt-harm-msg").textContent = hm;
+    if ($("mt-harm-msg").textContent !== hm) { $("mt-harm-msg").textContent = hm; $("mt-harm-msg").title = hm; }
     showHarmonics();
     // the calibration in force: units.js offers what it allows and calls unitsChanged when the units shown change
     CalUnits.update(m);
@@ -504,9 +506,10 @@ function showMeters(m) {
         fillTrendUnits();  // the new trace's channel may have changed, and with it the units it is named in
     }
     const c = m.channels.find(x => x.clipped);
-    $("mt-info").innerHTML = `${channels} input channel${channels === 1 ? "" : "s"}; interval ` +
+    showIn($("mt-info"), `${channels} input channel${channels === 1 ? "" : "s"}; interval ` +
         `${(m.interval_s * 1000).toFixed(0)} ms; Leq over ${fnum(m.channels.length ? m.channels[0].leq_seconds : 0, 5, 1, false)} s` +
-        (c ? "; a channel reached full scale" : "") + (m.channels.some(x => x.break) ? "; a break in the data" : "");
+        (c ? "; a channel reached full scale" : "") + (m.channels.some(x => x.break) ? "; a break in the data" : ""));
+    $("mt-info").title = $("mt-info").textContent;
     onUpdate("meters");
     showHarmonics();
 }
@@ -642,6 +645,7 @@ function removeTrace(id) {
 
 function trendSay(text) {
     $("mt-tr-info").textContent = text;
+    $("mt-tr-info").title = text;
 }
 
 // The unit of channel `ch`'s reading kept as `u`, as the trend names it on an axis, in a list and in a file.
@@ -774,9 +778,9 @@ function drawTrend() {
         c.textAlign = "left";
         c.textBaseline = "middle";
         for (const v of ticks(scales[1])) c.fillText(tickText(scales[1], v), P.m.l + P.pw + 6, P.m.t + scales[1].Y(v));
-        c.textBaseline = "top";
+        c.textBaseline = "bottom";
         c.textAlign = "right";
-        c.fillText(scales[1].unit, P.w - 4, P.m.t);
+        c.fillText(scales[1].unit, P.m.l + P.pw, P.m.t - 5);
     }
     P.clip();
     for (const tr of trend.traces) {

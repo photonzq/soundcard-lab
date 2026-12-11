@@ -147,7 +147,12 @@ header {
 .proc-warning p, .proc-changed p { color: var(--warning); margin: 0.3em 0 0.6em; }
 .proc-buttons { flex-wrap: wrap; }
 /* Folding panels: the title and a one-line summary of what is in force. */
-#proc-fold > summary, #out-fold > summary, .panel-fold > summary { cursor: default; }
+#proc-fold > summary, #out-fold > summary, .panel-fold > summary {
+    cursor: default;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 #proc-fold > summary h2, #out-fold > summary h2, .panel-fold > summary h2 { display: inline; }
 /* The cursor readouts beside a plot's title: figures in columns of equal width, so that they do not jitter. */
 .cursor-readout { font-variant-numeric: tabular-nums; }
@@ -196,6 +201,7 @@ aside {
 }
 .slot-hidden { visibility: hidden; }
 .msg-slot, [data-snapshot-msg] { min-height: 16px; }
+.msg-slot > p { margin: 0; }
 .summary-line {
     white-space: nowrap;
     overflow: hidden;
@@ -758,6 +764,20 @@ table.li-read-table td:nth-child(11) { white-space: nowrap; }
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* Main page reserved reply lines and fixed-width toggle buttons. */
+#m-msg, #tone-msg, #src-msg, #counters-msg, #proc-reply, #out-reply,
+#scope-msg, #persist-msg, #spec-msg {
+    min-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#run, #li-hold { min-width: 9.5em; }
+#scope-run { min-width: 7.5em; }
+#avg-hold { min-width: 9.5em; }
+#tone-toggle { min-width: 7em; }
+#src-start { min-width: 9.5em; }
 
 .filter-box .none {
     color: var(--text-disabled);

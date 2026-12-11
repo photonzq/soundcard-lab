@@ -816,6 +816,7 @@ function showReply(id, text) {
     const warned = !refused && /;|not play|does not/i.test(t) && !/^[^;]*set; cross-spectrum (set|off)$/.test(t);
     el.hidden = !(refused || warned);
     el.textContent = refused || warned ? t : "";
+    el.title = el.textContent;
     el.className = "small " + (refused ? "status-error" : "status-warning");
 }
 
@@ -951,6 +952,7 @@ function badFields(ids) {
 
 function fieldNote(id, bad) {
     $(id).textContent = bad.length ? `Enter a valid value for: ${bad.join(", ")}.` : "";
+    $(id).title = $(id).textContent;
     $(id).className = "small" + (bad.length ? " status-error" : "");
     return bad.length === 0;
 }
@@ -1204,6 +1206,7 @@ function showProcessing(m) {
     }
     const note = refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "";
     $("proc-reply").textContent = (m.input_message || "") + note;
+    $("proc-reply").title = $("proc-reply").textContent;
     // Folded to one line while nothing needs the user; open by itself when an effect appears or the setting is
     // changed. Between those changes the user's own opening or folding stands.
     const problem = on.length > 0 || !!(p && p.sysfx_changed);
@@ -1324,6 +1327,7 @@ function showDevices(m) {
         $("out-summary").title = out.device;  // the full endpoint name (usability review 4.7)
         $("out-reply").textContent = (m.output_message || "") +
             (refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "");
+        $("out-reply").title = $("out-reply").textContent;
     }
 }
 
@@ -1413,6 +1417,8 @@ function showSummaries(m) {
     $("sum-sources").className = "small" + (playing ? " accent-text" : "");
     $("sum-engine").textContent = m.status;
     $("sum-events").textContent = m.events && m.events.length ? `latest: ${m.events[m.events.length - 1].name}` : "none";
+    for (const id of ["sum-display", "sum-scope", "sum-spectrum", "sum-spectrogram", "sum-measure", "sum-tone",
+                      "sum-sources", "sum-engine", "sum-events"]) $(id).title = $(id).textContent;
 }
 
 function showState(m) {
@@ -1515,6 +1521,7 @@ function showState(m) {
     e += `<div>Accent colour from ${m.accent_source === "UISettings" ? "Windows settings" : "the fallback value"}</div>`;
     showIn($("engine"), e);
     $("counters-msg").textContent = m.counters_message || "";
+    $("counters-msg").title = $("counters-msg").textContent;
     showProcessing(m);
     showDevices(m);
     showSummaries(m);
