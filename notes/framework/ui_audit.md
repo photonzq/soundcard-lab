@@ -34,18 +34,18 @@ message lines; each fix merged since adds its line to the finding, and the count
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 20 | 2 | 1 |
+| Sweeps | 21 | 1 | 1 |
 | Filters | 20 | 1 | 1 |
 | Calibration | 25 | 0 | 1 |
 | Meters | 26 | 1 | 1 |
 | Files and Record | 30 | 0 | 0 |
 | Lock-in | 33 | 1 | 1 |
-| Generator | 22 | 1 | 2 |
+| Generator | 23 | 0 | 2 |
 | FRA | 20 | 0 | 0 |
 | Impedance | 35 | 2 | 1 |
 | Main | 18 | 1 | 1 |
 | Shared parts | 16 | 3 | 2 |
-| All | 265 | 12 | 11 |
+| All | 267 | 10 | 11 |
 
 ## The header's status, on every page
 
@@ -181,10 +181,10 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
   8.3); lower-case "tone", "raw", "input 2" in the result line; an en dash for missing values (Section 9 asks for "-");
   clipping named three ways; "ohm" from the gateway where the page writes "Ω"; the "other sources" warning worded unlike
   the FRA's; the device line's "No input stream running." unlike the FRA's.
-  **Partly fixed** in f0de6d0, eea1406. "Start level, peak (dBFS)" and "Stop level, peak (dBFS)"; the result line
-  capitalised; "clipping" only; "Ω" from the gateway; "-" for missing values; the device line as the FRA's. Open: the
-  "other sources" warning is still worded unlike the FRA's (wiring.cpp against generator.cpp), with the lower-case
-  source names of GEN-23.
+  **Fixed** in f0de6d0, eea1406, 231b46a. "Start level, peak (dBFS)" and "Stop level, peak (dBFS)"; the result line
+  capitalised; "clipping" only; "Ω" from the gateway; "-" for missing values; the device line as the FRA's; the
+  warning of other signals worded as the FRA page's note ("Output 1 also plays the tone generator: the response
+  contains it."), as are the FRA's and, with its own ending, the Impedance page's.
 - **SWP-22.** Run stays enabled when the rates differ, and the gateway then refuses; the FRA page disables its Run then
   (`fra.js:255-258`). Fix: include the rate check.
   **Fixed** in d9df225.
@@ -949,10 +949,9 @@ gateway never does while a source plays: the reason this fault went unseen).
   **Fixed** in 3e4dfe2. "Output stream counters", with the counts above zero.
 - **GEN-23.** Names: "FRA excitation" here, "Stimulus outputs" on the FRA page; the gateway's "tone 1"/"source 5" beside the
   rows' "Tone generator"/"Source 5"; "Out 1" in the readout table, "Output 1" elsewhere.
-  **Partly fixed** in f0de6d0. "FRA stimulus" for the row; the FRA's notes name the rows ("the tone generator", "Tone
-  2", "Source 5"); "Output 1" in the readout table. Open: the gateway's warnings and the row's list of shared outputs
-  (state field fra_out.shared) still name "tone 1" and "source 5" (generator.cpp, sweeper.cpp), which changes the
-  reference data gen_messages.json.
+  **Fixed** in f0de6d0, 231b46a. "FRA stimulus" for the row; the FRA's notes name the rows ("the tone generator",
+  "Tone 2", "Source 5"); "Output 1" in the readout table; the gateway's warnings name the signals by the rows' names
+  too (gen_slot_label), while the state field fra_out.shared keeps the slots' own names for the pages to translate.
 - **GEN-24 (Linux, to check).** The MathML bubbles need a math font on Linux.
 - **GEN-25.** `generator_render_check.py` defines `TOP` twice and repeats the sum-strip check.
   **Fixed** in 72eba46. The duplicate `TOP` and sum-strip check are gone; the check passes (render run of 11 Dec).
@@ -1426,8 +1425,9 @@ here is built until the user chooses.
 
 The user took the proposals, to be corrected later where they dislike one: SHR-16 in ece5c1d; LCK-26, IMP-25, IMP-26,
 IMP-34, FLT-13, FLT-17 and CAL-11 in 4bb9a35; GEN-23, FRA-17, MAIN-19, SWP-21 and SHR-18 in f0de6d0 and eea1406, with
-the contract in c2d2bc5; IMP-27 in 4bb9a35. FLT-13 names no instrument; FLT-17 took "Switch off"; CAL-12 is moot. The
-rows that read "Keep, or …" are kept as they are (LCK-32 and CAL-26, MTR-24 and MAIN-15, GEN-7, SWP-20).
+the contract in c2d2bc5, and the gateway's warnings for GEN-23 and SWP-21 in 231b46a; IMP-27 in 4bb9a35. FLT-13 names no
+instrument; FLT-17 took "Switch off"; CAL-12 is moot. The rows that read "Keep, or …" are kept as they are (LCK-32 and
+CAL-26, MTR-24 and MAIN-15, GEN-7, SWP-20).
 
 | Finding | Today | Proposal |
 |---|---|---|
