@@ -3,11 +3,15 @@
 // demodulator. Each check prints its value, the reference, the error and the tolerance, as in core_checks.cpp. No audio
 // device is needed.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <new>
+#include <string>
+#include <thread>
 #include <vector>
 
 #include "demod.h"
@@ -3164,6 +3168,169 @@ static void check_fra_generator_filter() {
     std::free(F);
 }
 
+// ---- the FRA's replies --------------------------------------------------------------------------------------------
+// A stream in heap memory, laid out as the engine lays one out in a mapping (core_checks.cpp's TestStream).
+struct HeapStream {
+    void* mem = nullptr;
+    StreamViews v = {};
+    explicit HeapStream(uint32_t rate, uint64_t capacity = uint64_t{1} << 17, uint32_t channels = 2) {
+        const StreamLayout L = stream_layout(capacity, channels, 256);
+        mem = ::operator new(static_cast<size_t>(L.total_bytes), std::align_val_t(4096));
+        std::memset(mem, 0, static_cast<size_t>(L.total_bytes));
+        stream_init(mem, L.total_bytes, 1, rate, channels, capacity, 480, 256, &v);
+    }
+    ~HeapStream() { ::operator delete(mem, std::align_val_t(4096)); }
+    HeapStream(const HeapStream&) = delete;
+    HeapStream& operator=(const HeapStream&) = delete;
+};
+
+// A text the FRA gives the gateway as a command's reply: it fits the reply's 31 characters (CommandRecord.reply,
+// interfaces.md, Section 8.3) and is the one that names the cause.
+static void check_fra_text(const char* what, const char* text, const char* expected) {
+    const std::string shown = text != nullptr ? text : "(no refusal)";
+    check((std::string(what) + ": \"" + shown + "\" fits a reply (1 = at most 31 characters)").c_str(),
+          text != nullptr && std::strlen(text) <= 31 ? 1.0 : 0.0, 1.0, 0.0);
+    check((std::string(what) + ": names its cause (1 = \"" + expected + "\")").c_str(),
+          text != nullptr && std::strcmp(text, expected) == 0 ? 1.0 : 0.0, 1.0, 0.0);
+}
+
+// The FRA's refusals at the start (fra_start, fra_start_external) and a run's failure, each split by its cause and
+// short enough for the reply, so that the FRA page shows them whole (ui_audit.md, FRA-4).
+static void check_fra_replies() {
+    std::printf("FRA replies: each fits the 31 characters of a reply and names its cause\n");
+    HeapStream in(kFs), out(kFs), in44(44100), small(kFs, uint64_t{1} << 12), mid(kFs, uint64_t{1} << 16);
+    HeapStream in1800(1800), out1800(1800);
+    OutputCounters counters{};
+    GenCommandQueue* q = new GenCommandQueue;
+    gen_commands_init(q, 0);
+    const uint64_t search = 24000;
+    // a stepped sine on output 1, response input 1, no reference input: valid as it is
+    const FraSettings stepped = {100.0, 10000.0, -20.0, 0.07, 0.24, 20, 0, 0, -1, true, false, 0.0, 0.0, 0u, 0u, 0.0, 1u};
+    // a logarithmic sweep of 2 s with a tail of 1 s
+    FraSettings swept = stepped;
+    swept.swept = true;
+    swept.normalize = false;
+    swept.sweep_s = 2.0;
+    swept.tail_s = 1.0;
+    swept.points = 1;
+    const auto start = [&](const FraSettings& cfg, const StreamViews& input, const StreamViews& output,
+                           uint32_t rate = kFs, double limit = 1.0, uint64_t frames = 24000) {
+        Generator* g = new Generator;
+        gen_init(g, output.ring.channels, rate);
+        FraRun run;
+        StreamViews i = input, o = output;
+        const char* why = fra_start(run, cfg, *g, *q, i, o, counters, limit, frames, nullptr);
+        gen_free(g);
+        delete g;
+        return why;
+    };
+    struct Case {
+        const char* what;
+        FraSettings cfg;
+        const char* expected;
+    };
+    FraSettings c;
+    std::vector<Case> cases;
+    const auto add = [&](const char* what, const FraSettings& cfg, const char* expected) {
+        cases.push_back({what, cfg, expected});
+    };
+    c = stepped; c.low_hz = 5.0; add("start at 5 Hz", c, "Start: 10 Hz or more.");
+    c = stepped; c.high_hz = 50.0; add("stop below the start", c, "Stop must be above start.");
+    c = stepped; c.high_hz = 30000.0; add("stop at 30 kHz, 48 kHz rate", c, "Stop must be below Nyquist.");
+    c = stepped; c.level_dbfs = -80.0; add("stimulus peak -80 dBFS", c, "Stimulus: -75 dBFS or more.");
+    c = stepped; c.level_dbfs = 3.0; add("stimulus peak +3 dBFS", c, "Stimulus above the level limit.");
+    c = stepped; c.output_mask = 4u; add("output 3 of 2", c, "Invalid stimulus outputs.");
+    c = stepped; c.response = 5; add("response input 6 of 2", c, "No such response input.");
+    c = stepped; c.reference = 5; add("reference input 6 of 2", c, "No such reference input.");
+    c = stepped; c.reference = 0; add("reference input = response input", c, "Choose two different inputs.");
+    c = stepped; c.points = 1; add("1 point", c, "Points: 2 to 127.");
+    c = stepped; c.points = 128; add("128 points", c, "Points: 2 to 127.");
+    c = stepped; c.settle_s = 0.005; add("settle 5 ms", c, "Settle: 10 to 2000 ms.");
+    c = stepped; c.dwell_s = 3.0; add("dwell 3 s", c, "Minimum dwell: 50 to 2000 ms.");
+    c = stepped; c.low_hz = 100.0; c.high_hz = 100.0001; c.points = 100;
+    add("100 points between 100 and 100.0001 Hz", c, "Too many points for the range.");
+    c = swept; c.tail_s = 6.0; add("sweep: tail 6 s", c, "Decay tail: 0.05 to 5 s.");
+    c = swept; c.high_hz = 105.0; add("sweep: 100 to 105 Hz", c, "Stop must be 10 Hz above start.");
+    c = swept; c.excitation = 7; add("sweep: excitation 7", c, "Unknown excitation.");
+    c = swept; c.excitation = 4; c.order = 9; add("MLS of order 9", c, "Sequence order: 10 to 17.");
+    c = swept; c.excitation = 4; c.order = 12; c.points = 9; add("MLS played 9 times", c, "Periods played: 1 to 8.");
+    c = swept; c.sweep_s = 0.1; add("sweep of 0.1 s", c, "Sweep: 0.25 to 8 s.");
+    c = swept; c.excitation = 4; c.order = 17; c.points = 8;
+    add("MLS of order 17 played 8 times", c, "Sweep too long at this rate.");
+    for (const Case& k : cases) check_fra_text(k.what, start(k.cfg, in.v, out.v), k.expected);
+    check_fra_text("input at 44.1 kHz, output at 48 kHz", start(stepped, in44.v, out.v), "Input and output rates differ.");
+    check_fra_text("search of 400000 frames and a tail of 3 s",
+                   [&] { FraSettings t = swept; t.tail_s = 3.0; return start(t, in.v, out.v, kFs, 1.0, 400000); }(),
+                   "Tail too long at this rate.");
+    check_fra_text("sweep of 2 s into an input ring of 65536 frames", start(swept, mid.v, out.v),
+                   "Sweep too long for the buffers.");
+    check_fra_text("stepped sine with an input ring of 4096 frames", start(stepped, small.v, out.v),
+                   "Buffers too short to align.");
+    {
+        FraSettings t = stepped;
+        t.low_hz = 10.0;  // 16 periods of 10 Hz: a dwell of 1.6 s, 76800 frames
+        check_fra_text("dwell of 1.6 s with an input ring of 65536 frames", start(t, mid.v, out.v),
+                       "Dwell too long for the buffers.");
+    }
+    {
+        FraSettings t = stepped;
+        t.high_hz = 800.0;
+        check_fra_text("normalized at 1 kHz at a rate of 1800 Hz", start(t, in1800.v, out1800.v, 1800),
+                       "Rate too low to normalize.");
+    }
+
+    // The external trigger (fra_start_external).
+    FraSettings ext = swept;
+    ext.excitation = 6;
+    ext.sweep_s = 5.0;  // the timeout
+    ext.trigger_level = 0.1;
+    const auto external = [&](const FraSettings& cfg, const StreamViews& input) {
+        FraRun run;
+        StreamViews i = input;
+        return fra_start_external(run, cfg, i);
+    };
+    c = ext; c.sweep_s = 0.1; check_fra_text("external: timeout 0.1 s", external(c, in.v), "Trigger timeout: 0.25 to 60 s.");
+    c = ext; c.tail_s = 0.01; check_fra_text("external: tail 10 ms", external(c, in.v), "Decay tail: 0.05 to 5 s.");
+    c = ext; c.trigger_level = 0.0; check_fra_text("external: trigger level 0", external(c, in.v),
+                                                    "Trigger level: 1e-5 to 1 FS.");
+    c = ext; c.low_hz = 5.0; check_fra_text("external: start at 5 Hz", external(c, in.v), "Start: 10 Hz or more.");
+    c = ext; c.high_hz = 105.0; check_fra_text("external: 100 to 105 Hz", external(c, in.v),
+                                                "Stop must be 10 Hz above start.");
+    c = ext; c.high_hz = 30000.0; check_fra_text("external: stop at 30 kHz", external(c, in.v),
+                                                  "Stop must be below Nyquist.");
+    c = ext; c.response = 5; check_fra_text("external: response input 6 of 2", external(c, in.v),
+                                             "No such response input.");
+    c = ext; c.reference = 5; check_fra_text("external: reference input 6 of 2", external(c, in.v),
+                                              "No such reference input.");
+    c = ext; c.reference = 0; check_fra_text("external: reference input = response input", external(c, in.v),
+                                              "Choose two different inputs.");
+    c = ext; c.tail_s = 2.0; check_fra_text("external: tail of 2 s into an input ring of 65536 frames", external(c, mid.v),
+                                             "Tail too long for the buffers.");
+
+    // A run that fails: the generator refuses the excitation (its start frame UINT64_MAX), and the run ends with
+    // the text the gateway reads with the status.
+    {
+        Generator* g = new Generator;
+        gen_init(g, 2, kFs);
+        FraRun run;
+        StreamViews i = in.v, o = out.v;
+        const char* why = fra_start(run, stepped, *g, *q, i, o, counters, 1.0, search, nullptr);
+        check("a valid stepped sine starts (1 = no refusal)", why == nullptr ? 1.0 : 0.0, 1.0, 0.0);
+        if (why == nullptr) {
+            q->fra_start.store(UINT64_MAX, std::memory_order_relaxed);
+            q->fra_ticket.store(run.id, std::memory_order_release);
+            for (int k = 0; k < 300 && fra_active(run); ++k) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            fra_poll(run, q, nullptr);
+            check("  the generator refused it: the run failed (1 = yes)",
+                  run.state.load() == FRA_FAILED ? 1.0 : 0.0, 1.0, 0.0);
+            check_fra_text("  the run's end", run.message, "The generator could not start.");
+        }
+        gen_free(g);
+        delete g;
+    }
+    delete q;
+}
+
 int main() {
     std::printf("checks of the engine's signal generation and processing\n");
     check_waves();
@@ -3190,6 +3357,7 @@ int main() {
     check_gen_filter_streaming();
     check_gen_filter_changes();
     check_fra_generator_filter();
+    check_fra_replies();
     std::printf("%d checks, %d failed\n", g_checks, g_failures);
     std::printf("%s\n", g_failures ? "SOME CHECKS FAILED" : "all checks passed");
     return g_failures ? 1 : 0;

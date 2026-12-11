@@ -671,8 +671,9 @@ The choice between the full record and the gate view, and the phase wrap, are ke
 
 The gateway's state field `fra_phase` is the frequency-response run's phase as last read (`idle`, `aligning`,
 `measuring`, `analyzing`, `complete`, `cancelled` or `failed`), set in `_poll_fra` from the status it reads, with
-a state message on a change. The gateway reads the status only while a page shows the frequency response, which
-is where a sweep is started.
+a state message on a change. The gateway reads the status while a page shows the frequency response or the impedance
+view, and also while `fra_phase` is `aligning`, `measuring` or `analyzing`, so that a run whose page was closed is
+still followed to its end.
 
 Every page answers the user where the user acted (usability review, Section 2). An engine's or the gateway's reply is
 shown under the panel whose button or field caused it: a refusal in the error colour, a reply taken with a reservation
@@ -810,11 +811,12 @@ number; tone 1 (the engine's tone 0) is the main page's tone.
 
 **Pages.** The generator page has thirteen rows: tone 1, the eight sources, tones 2 to 4 and "FRA excitation". The
 excitation's On box shows whether the measurement plays and cannot be switched; its button opens the FRA page; its
-crossings set the outputs. A row whose signal shares an output with the excitation, and the excitation's own row, say so
-in the caution colour, and the line under the diagram says "Other sources are active on the FRA's driven output N
-(names): the response contains them." The other rows stay usable during a measurement. The FRA page has a tick box per
-output ("Stimulus outputs", at least one ticked) and the same warning under its message, with a link to the generator
-page.
+crossings set the outputs. While the measurement plays (`fra_out.playing`), a row whose signal shares an output with
+the excitation, and the excitation's own row, say so in the caution colour; the line under the diagram carries no FRA
+note (the FRA page has it), and when no measurement plays the rows say nothing of the FRA. The other rows stay usable
+during a measurement. The FRA page has a tick box per output ("Stimulus outputs", at least one ticked) and the shared
+outputs note under its message, worded by `fra_out.playing` ("Output 1 also plays tone 1: the response contains it."
+while playing, "…: a run's response would contain it." before), with a link to the generator page.
 
 **Limits.** A signal on another output can still reach the response input through the room (speakers to a microphone)
 or through crosstalk, which no rule in the engine sees; the coherence of a two-channel measurement shows it, a
@@ -1398,7 +1400,7 @@ and keeps the preceding completed result.
 |---|---|
 | 70, start | `args`: start and stop frequency (Hz), level (dBFS), settle and minimum dwell (s), normalize (0 or 1). `iargs`: logarithmic point count, zero-based output, response and reference channels (reference −1 uses the generator). Returns run ID and actual step count. |
 | 71, cancel | Requests cancellation of the active run. |
-| 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. |
+| 72, status | Returns run ID, state (0 idle, 1 aligning, 2 measuring, 3 complete, 4 cancelled, 5 failed, 6 analyzing), completed and total stages or steps. The reply gives the current status or failure message. Every FRA refusal and status reply fits the 31 characters of `CommandRecord.reply` and names one cause; refused starts print the full request to the engine console. |
 | 73, impulse response | `args`: lower and upper frequency (Hz), peak level (dBFS), sweep length or external-trigger timeout (s), decay tail (s), signed trigger level (FS), excitation code, sequence order. `iargs`: number of periods, then the three channel selectors used by command 70. |
 
 The `fra` slot of kind 3 stores ten float32 rows (`kFraRows`): frequency (Hz), gain (dB), wrapped phase (degrees),
@@ -3506,6 +3508,8 @@ sweep. The CSV holds one row per point and the readings after the points.
 **As built (gateway).** `SweepService` in `frontend/scm_client/sweeper.py` is the gateway's `sweeps`; pages ask
 for the view `sweep`, and the state message carries `sweep` (`running`, `run`, `phase`, `done`, `total` and `slot`,
 `tone0` or `source7` while a sweep plays there), which the shared header's output indicator names as "sweep". The
+Sweeps page takes `state.sweep` as the authority on whether a sweep runs (releasing a missed end and resetting its run
+tracking when a restarted gateway starts counting from 0 again). The
 levels run from the start up to the stop in the step given (one level when start and stop are equal), from $-140$ to
 0 dBFS; the frequencies are spaced evenly on a logarithmic axis with both ends included,
 $n = \max(2, \lceil p \log_{10}(f_2/f_1) \rceil + 1)$ of them for $p$ points per decade. One frequency makes a

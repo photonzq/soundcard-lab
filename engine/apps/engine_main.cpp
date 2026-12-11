@@ -134,6 +134,22 @@ static const char* fra_state_name(FraRunState st) {
     }
 }
 
+// The FRA's texts in the replies to FRA_START, FRA_SWEEP_START and FRA_STATUS: a reply holds at most 31 characters
+// (CommandRecord.reply; interfaces.md, Section 8.3), which the build checks here; fra_run.cpp checks its own.
+static constexpr char kFraWaitTrigger[] = "Waiting for external trigger.";
+static constexpr char kFraWaitExcitation[] = "Waiting for excitation.";
+static constexpr char kFraAligning[] = "Aligning output and input.";
+static constexpr char kFraRecording[] = "Recording the response.";
+static constexpr char kFraStepping[] = "Measuring stepped sine.";
+static constexpr char kFraAnalyzing[] = "Computing the impulse response.";
+static_assert(sizeof(kFraWaitTrigger) <= sizeof(CommandRecord::reply) &&
+                  sizeof(kFraWaitExcitation) <= sizeof(CommandRecord::reply) &&
+                  sizeof(kFraAligning) <= sizeof(CommandRecord::reply) &&
+                  sizeof(kFraRecording) <= sizeof(CommandRecord::reply) &&
+                  sizeof(kFraStepping) <= sizeof(CommandRecord::reply) &&
+                  sizeof(kFraAnalyzing) <= sizeof(CommandRecord::reply),
+              "an FRA reply holds at most 31 characters");
+
 constexpr uint32_t kScopePoints = 8192;   // values per channel of a scope result (the gateway asks for 2 per pixel)
 constexpr uint32_t kMaxNfft = 262144;     // longest spectrum segment
 constexpr double kAutoTimeoutS = 0.25;    // auto trigger: an untriggered trace after this long without a trigger
@@ -2132,14 +2148,36 @@ int main(int argc, char** argv) {
                 }
                 if (!why) fra.filtered_input = use_filtered;
                 if (why) {
+                    // The reply names the cause in 31 characters; the console has what was asked and the streams.
+                    if (external)
+                        DETAIL("requested: external trigger, %g to %g Hz, timeout %g s, tail %g s, trigger level %g FS",
+                               cfg.low_hz, cfg.high_hz, cfg.sweep_s, cfg.tail_s, cfg.trigger_level);
+                    else if (swept)
+                        DETAIL("requested: excitation %u, %g to %g Hz, %g dBFS, sweep %g s, tail %g s, order %u, "
+                               "%lld periods", excitation, cfg.low_hz, cfg.high_hz, cfg.level_dbfs, cfg.sweep_s,
+                               cfg.tail_s, order, static_cast<long long>(cfg.points));
+                    else
+                        DETAIL("requested: stepped sine, %g to %g Hz, %g dBFS, %lld points, settle %g s, dwell %g s%s",
+                               cfg.low_hz, cfg.high_hz, cfg.level_dbfs, static_cast<long long>(cfg.points),
+                               cfg.settle_s, cfg.dwell_s, cfg.normalize && cfg.reference < 0 ? ", normalized at 1 kHz" : "");
+                    DETAIL("output %lld, outputs mask 0x%x, response input %lld, reference input %lld; level limit "
+                           "%.2f dBFS", static_cast<long long>(cfg.output), cfg.output_mask,
+                           static_cast<long long>(cfg.response), static_cast<long long>(cfg.reference),
+                           20.0 * std::log10(limit));
+                    DETAIL("input stream %u Hz, %u channels, ring %llu frames", fra_in.hdr->sample_rate,
+                           fra_in.ring.channels, static_cast<unsigned long long>(fra_in.ring.capacity));
+                    if (rslot >= 0) {
+                        const StreamViews& ov = host.slots[rslot].views;
+                        DETAIL("output stream %u Hz, %u channels, ring %llu frames", ov.hdr->sample_rate,
+                               ov.ring.channels, static_cast<unsigned long long>(ov.ring.capacity));
+                    }
                     fail(r, &status, 3, why);
                     break;
                 }
                 fra_owner = static_cast<int>(r->client);
                 r->results[0] = static_cast<double>(fra.id);
                 r->results[1] = fra.total;
-                reply(r, 0, external ? "Waiting for external trigger." :
-                            swept ? "Waiting for excitation." : "Waiting for the alignment signal.");
+                reply(r, 0, external ? kFraWaitTrigger : swept ? kFraWaitExcitation : kFraAligning);
                 break;
             }
             case CMD_FRA_CANCEL:
@@ -2162,10 +2200,9 @@ int main(int argc, char** argv) {
                 const bool external = fra.impulse_info.excitation == 6;
                 const bool swept = external || fra.impulse_info.sweep_s > 0;
                 const char* message = phase == FRA_ALIGNING
-                    ? (external ? "Waiting for external trigger." :
-                       swept ? "Waiting for excitation." : "Waiting for the alignment signal.")
-                    : phase == FRA_MEASURING ? (swept ? "Recording the response." : "Measuring stepped sine.")
-                    : phase == FRA_ANALYZING ? "Processing the impulse response." : fra.message;
+                    ? (external ? kFraWaitTrigger : swept ? kFraWaitExcitation : kFraAligning)
+                    : phase == FRA_MEASURING ? (swept ? kFraRecording : kFraStepping)
+                    : phase == FRA_ANALYZING ? kFraAnalyzing : fra.message;
                 reply(r, 0, message);
                 break;
             }

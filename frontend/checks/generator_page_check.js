@@ -440,8 +440,9 @@ check("source 5's block warns that it shares output 1 with the FRA (1 = yes)",
       /shares output 1 with the FRA excitation/.test(textsF[5].textContent) && /status-warning/.test(textsF[5].className) ? 1 : 0,
       1, 0);
 check("the FRA row names what shares its output (1 = yes)", /shared with source 5 on output 1/.test(textsF[12].textContent) ? 1 : 0, 1, 0);
-check("the line under the diagram warns of other sources on the driven output (1 = yes)",
-      /Other sources are active on the FRA's driven output 1/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+// The user's decision (ui_audit.md, the FRA shown as running): no FRA note under the diagram, the FRA page has it.
+check("the line under the diagram carries no FRA note while the measurement plays (1 = yes)",
+      !/Other sources|driven output|response contains/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
 let nF = sent.length;
 juncF[25].checked = true;
 fire(juncF[25], "change");
@@ -473,12 +474,34 @@ fire(elements["t-phase"], "change");
 mF = sent[sent.length - 1];
 check("tone 2's dialog sends its phase with its number (1 = yes)",
       sent.length === nF + 1 && mF.type === "tone" && mF.index === 1 && mF.phase_deg === 45 ? 1 : 0, 1, 0);
+// After the measurement the gateway still lists source 5 on output 1 (fra_out.shared follows what plays, whatever the
+// FRA's phase): the rows say nothing of the FRA while it does not play (the user's report, ui_audit.md).
 fraState.fra_phase = "complete";
-fraState.fra_out = {outputs: 1, playing: false, shared: {}};
+fraState.fra_out = {outputs: 1, playing: false, shared: {"1": ["source 5"]}};
 deliver(JSON.stringify(fraState));
-check("after the measurement, no warning and the line says what plays (1 = yes)",
+const textsC = descendants(d).filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
+check("after the measurement, the line says what plays and has no FRA note (1 = yes)",
       /Playing|Nothing plays/.test(elements["diag-state"].textContent) &&
-      !/Other sources are active/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+      !/Other sources|driven output|response contains/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+check("after the measurement, source 5's block has no FRA text and no caution colour (1 = yes)",
+      !/FRA/.test(textsC[5].textContent) && !/status-warning/.test(textsC[5].className) ? 1 : 0, 1, 0);
+check("after the measurement, the FRA row names no shared signal and has no caution colour (1 = yes)",
+      !/shared with/.test(textsC[12].textContent) && !/status-warning/.test(textsC[12].className) ? 1 : 0, 1, 0);
+// No measurement at all (phase idle) and the tone generator on output 1, the FRA's default output.
+fraState.fra_phase = "idle";
+fraState.tone = Object.assign({}, fraState.tone, {on: true, channels: 1});
+fraState.fra_out = {outputs: 1, playing: false, shared: {"1": ["tone 1", "source 5"]}};
+deliver(JSON.stringify(fraState));
+const textsI = descendants(d).filter(e => typeof e.className === "string" && e.className.startsWith("small block-text"));
+check("no measurement: the tone generator's block says nothing of the FRA (1 = yes)",
+      !/FRA/.test(textsI[0].textContent) && !/status-warning/.test(textsI[0].className) ? 1 : 0, 1, 0);
+check("no measurement: the FRA row reads 'Plays while a measurement runs on output 1' (1 = yes)",
+      textsI[12].textContent === "Plays while a measurement runs on output 1" ? 1 : 0, 1, 0);
+check("no measurement: no FRA note under the diagram (1 = yes)",
+      !/Other sources|driven output|response contains/.test(elements["diag-state"].textContent) ? 1 : 0, 1, 0);
+fraState.tone = Object.assign({}, fraState.tone, {on: false, channels: 0});
+fraState.fra_out = {outputs: 1, playing: false, shared: {"1": ["source 5"]}};
+deliver(JSON.stringify(fraState));
 
 // ---- physical units (interfaces.md, Section 22.6) ----------------------------------------------------------------------
 // A stand-in calibration: output 1 has K = 2 V/FS, output 2 none. A sine of peak a FS on output 1 is 2a/sqrt 2 V rms,
