@@ -371,8 +371,9 @@ aside {
     gap: 4px;
 }
 
-/* The same glyphs on single buttons outside a caption (a trend trace's Remove on the Meters page). */
-.caption button, button.caption-glyph {
+/* The caption glyphs on the plot panels' window buttons; an item's removal is a "×" in the text font (ui_audit.md,
+   SHR-18). */
+.caption button {
     font-family: var(--icons);
     font-size: 10px;
     line-height: 16px;

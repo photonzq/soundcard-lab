@@ -200,18 +200,21 @@ const sharedText = () => $("shared-text").textContent + " Generator page";
 // ---- FRA-1 / shared-output note wording -------------------------------------------------------------------------------
 console.log("shared-output note wording (FRA-1)");
 deliver(stateMsg({playing: false, shared: {"1": ["tone 1"]}}));
-check("idle with tone 1 on output 1: note visible (0 = not hidden)", shown("shared") ? 0 : 1, 0, 0);
-checkText("idle with tone 1 on output 1: worded as conditional", sharedText(),
-          "Output 1 also plays tone 1: a run's response would contain it. Generator page");
+check("idle with the tone generator on output 1: note visible (0 = not hidden)", shown("shared") ? 0 : 1, 0, 0);
+checkText("idle with the tone generator on output 1: worded as conditional, by the row's name (GEN-23)", sharedText(),
+          "Output 1 also plays the tone generator: a run's response would contain it. Generator page");
 deliver(stateMsg({phase: "measuring", playing: true, shared: {"1": ["tone 1"]}}));
-checkText("measuring with tone 1 on output 1: worded as active", sharedText(),
-          "Output 1 also plays tone 1: the response contains it. Generator page");
+checkText("measuring with the tone generator on output 1: worded as active", sharedText(),
+          "Output 1 also plays the tone generator: the response contains it. Generator page");
 deliver(stateMsg({phase: "measuring", playing: true, shared: {"1": ["source 5"], "2": ["source 5"]}}));
-checkText("two outputs sharing source 5: grouped plural clause", sharedText(),
-          "Outputs 1 and 2 also play source 5: the response contains it. Generator page");
+checkText("two outputs sharing Source 5: grouped plural clause", sharedText(),
+          "Outputs 1 and 2 also play Source 5: the response contains it. Generator page");
 deliver(stateMsg({playing: false, shared: {"1": ["tone 1", "source 5"]}}));
 checkText("two signals on output 1: plural pronoun", sharedText(),
-          "Output 1 also plays tone 1 and source 5: a run's response would contain them. Generator page");
+          "Output 1 also plays the tone generator and Source 5: a run's response would contain them. Generator page");
+deliver(stateMsg({playing: false, shared: {"2": ["tone 3"]}}));
+checkText("the gateway's tone 3 is the Generator page's Tone 3 (GEN-23)", sharedText(),
+          "Output 2 also plays Tone 3: a run's response would contain it. Generator page");
 $("method").value = "impulse";
 $("excitation").value = "6";
 deliver(stateMsg({playing: false, shared: {"1": ["tone 1"]}}));
@@ -225,10 +228,10 @@ check("no shared signals: note hidden, its room kept and its text empty (1 = hid
 // The pass-through rows by the generator's names (Input 1 and Input 2 are the slots generator.inputs names).
 deliver(stateMsg({playing: true, phase: "measuring", shared: {"1": ["source 7", "source 3"]},
                   inputs: ["source6", "source7"]}));
-checkText("a pass-through row is named by its input, other sources keep their number", $("shared-text").textContent,
-          "Output 1 also plays input 1 and source 3: the response contains them.");
+checkText("a pass-through row is named by its input, other sources by their row's name", $("shared-text").textContent,
+          "Output 1 also plays input 1 and Source 3: the response contains them.");
 check("the note's title holds the text and the link's name (1 = yes)",
-      $("shared").title === "Output 1 also plays input 1 and source 3: the response contains them. Generator page" ?
+      $("shared").title === "Output 1 also plays input 1 and Source 3: the response contains them. Generator page" ?
       1 : 0, 1, 0);
 deliver(stateMsg({playing: false, shared: {}}));
 
@@ -254,6 +257,9 @@ deliver(steppedRes);
 check("FRA-6: stimulus level formatted to 2 decimals (1 = yes)",
       $("result-info").textContent.includes("-28.57 dBFS") && !$("result-info").textContent.includes("-28.57289") ? 1 : 0, 1, 0);
 check("FRA-9: filtered stepped result shows filtered-note (0 = not hidden)", shown("filtered-note") ? 0 : 1, 0, 0);
+check("FRA-17: a single-input result is relative to the stimulus, the word generator not used (1 = yes)",
+      $("result-info").textContent.includes("Input 1 / stimulus") && !$("result-info").textContent.includes("generator") ?
+      1 : 0, 1, 0);
 // Switch to impulse tab (no impulse result yet): filtered-note must hide instead of describing the stepped result.
 $("method").value = "impulse";
 $("method").dispatch("change");
@@ -434,6 +440,8 @@ console.log("the rates' mismatch on the warning line (FRA-8), field problems and
     $("normalize").checked = !$("normalize").checked;
     $("normalize").dispatch("change");
     check("FRA-19: a setting that changes its text: written (1 = yes)", help.children.includes(marker) ? 0 : 1, 1, 0);
+    checkText("FRA-17: not normalized, the gain is relative to the stimulus", help.textContent,
+              "Gain is relative to the stimulus. Phase is relative to the measured alignment delay.");
     $("normalize").checked = !$("normalize").checked;
     $("normalize").dispatch("change");
 

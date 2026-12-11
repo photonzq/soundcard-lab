@@ -57,7 +57,7 @@ static bool g_bits_known = false;
 static uint32_t g_bits = 0;
 static std::map<int, PendingView> g_views;
 // The rows of the Generator page's diagram (interfaces.md, Section 25.5): the slots the user added, in order. The tone
-// generator and the FRA excitation are always shown; so is every slot that plays or has a filter.
+// generator and the FRA stimulus are always shown; so is every slot that plays or has a filter.
 static std::vector<std::string> g_added;
 static int g_tasks = 0;
 static bool g_record = false;
@@ -505,7 +505,7 @@ bool genfilter_slot_filtered(const std::string& slot) {
 
 // The rows shown, as slot names: the inputs' rows (the page draws those its input stream has, and any that plays), the
 // tone generator, the rows added in their order, every other slot that plays or has a filter (so that nothing plays
-// unseen), and the FRA excitation last.
+// unseen), and the FRA stimulus last.
 static std::vector<std::string> gen_rows() {
     std::vector<std::string> inputs = input_slots();
     std::vector<std::string> shown = inputs;
@@ -664,7 +664,7 @@ static RowReply gen_add(yyjson_mut_doc* d) {
 static RowReply gen_remove(yyjson_mut_doc* d, yyjson_val* sv) {
     std::string slot;
     if (!is_slot_value(sv, &slot) || slot == "tone0" || slot == "fra")
-        return RowReply{false, false, nullptr, value_or_null(d, sv), "the tone generator and the FRA excitation stay"};
+        return RowReply{false, false, nullptr, value_or_null(d, sv), "the tone generator and the FRA stimulus stay"};
     if (contains(input_slots(), slot))
         return RowReply{false, false, nullptr, value_or_null(d, sv), "an input's row stays; its On box switches it off"};
     bool stopped = gen_stop(slot);

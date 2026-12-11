@@ -24,7 +24,7 @@ function icDb(v) {
 // for the others.
 function icSetting(c, mode) {
     if (c.kind === "digital") {
-        if (c.place === "endpoint" && !c.in_path) return "bypassed in exclusive mode";
+        if (c.place === "endpoint" && !c.in_path) return "bypassed in Exclusive mode";  // the mode's name (MAIN-19)
         if (c.set_by_engine && Number.isFinite(c.value_db) && Math.abs(c.value_db) < 0.05) return "kept at 0 dB";
         if (c.set_by_engine) return "nearest available step";
         return "0 dB not confirmed";

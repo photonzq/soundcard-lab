@@ -1213,11 +1213,17 @@ function startSource() {
 const SOURCE_NAMES = {wave: ["square", "triangle", "sawtooth"], white: "white noise", pink: "pink noise", sweep: "sweep",
                       periodic: "periodic noise", multitone: "multitone", mls: "maximum-length sequence", dc: "DC"};
 
+// A source's level says whether it is a peak or an rms (interfaces.md, Section 8.3; ui_audit.md, MAIN-19), as the
+// source's level field does (sourceLevelLabel, plot.js): "-20.0 dBFS peak", "dBFS rms" for the noises, and the peak
+// of each tone for a multitone.
+const sourceLevelWords = kind => RMS_KINDS.includes(kind) ? "dBFS rms" : kind === "multitone" ? "dBFS peak per tone" :
+    "dBFS peak";
+
 function sourceText(s, k) {
     let name = SOURCE_NAMES[s.kind];
     if (Array.isArray(name)) name = name[s.sub] || name[0];
     let t = `Source ${k + 1}: ${name}`;
-    if (s.applied_db !== null) t += `, ${s.applied_db.toFixed(1)} dBFS`;
+    if (s.applied_db !== null) t += `, ${s.applied_db.toFixed(1)} ${sourceLevelWords(s.kind)}`;
     if (s.kind === "multitone" && s.info) t += `, crest factor ${s.info.toFixed(2)}`;
     if (s.kind === "sweep" && s.info) t += `, ${s.info.toFixed(3)} s`;
     if (s.burst_period > 0) t += `, bursts of ${s.burst_on} s every ${s.burst_period} s`;
@@ -1285,10 +1291,19 @@ function setOutputs(n) {
     }
 }
 
+// A stream's mode by the names of the Mode lists (ui_audit.md, MAIN-19): "Exclusive", "Shared", and "Shared, raw" for
+// an input whose Windows processing is bypassed (`raw` false for the output, whose list has no raw choice).
+function modeName(s, raw = true) {
+    if (!s) return "";
+    if (s.share_mode === "exclusive") return "Exclusive";
+    return raw && s.processing && s.processing.raw_active ? "Shared, raw" : "Shared";
+}
+
 function streamText(s, title) {
     if (!s) return `<div>${title}: none</div>`;
-    return `<div>${title}: ${esc(s.device)}<br>${s.rate} Hz, ${s.channels} channels, ${s.format}, ${s.share_mode}, ` +
-           `${s.wait_mode}-driven, buffer ${s.buffer_frames} frames, measured ${fnum(s.measured_rate_hz, 6, 2, false)} Hz, ` +
+    return `<div>${title}: ${esc(s.device)}<br>${s.rate} Hz, ${s.channels} channels, ${s.format}; ` +
+           `mode: ${modeName(s, title === "Input")}; ${s.wait_mode}-driven, buffer ${s.buffer_frames} frames, ` +
+           `measured ${fnum(s.measured_rate_hz, 6, 2, false)} Hz, ` +
            `${s.state}</div>`;
 }
 
@@ -1334,13 +1349,14 @@ function showProcessing(m) {
     }
     const exclusive = s.share_mode === "exclusive", linux = onLinux(m);
     let line;
-    if (linux) line = exclusive ? "Exclusive mode: the engine opens the card directly, without PipeWire."
-                                : "Shared mode through PipeWire.";
-    else if (exclusive) line = "Exclusive mode: Windows does not process this input.";
-    else if (!p) line = "Shared mode; the gateway does not report Windows' processing.";
-    else if (p.raw_active) line = "Shared mode, raw: Windows' processing is bypassed.";
-    else line = "Shared mode with Windows' processing" + (p.raw_supported ? " (the device also offers a raw input)."
-                                                                      : " (the device offers no raw input).");
+    // the mode by the name of the Mode list, then what it means here (ui_audit.md, MAIN-19)
+    if (linux) line = exclusive ? "Mode: Exclusive. The engine opens the card directly, without PipeWire."
+                                : "Mode: Shared. The input goes through PipeWire.";
+    else if (exclusive) line = "Mode: Exclusive. Windows does not process the input.";  // 286 px of 289: one line
+    else if (!p) line = "Mode: Shared. The gateway does not report Windows' processing.";
+    else if (p.raw_active) line = "Mode: Shared, raw. Windows' processing is bypassed.";
+    else line = "Mode: Shared. Windows processes this input" +
+        (p.raw_supported ? "; the device also offers Shared, raw." : "; the device does not offer Shared, raw.");
     if (!linux && p && !exclusive && p.effects_known && !p.effects_on.length) line += " No effect is on.";
     if (!linux && p && !exclusive && !p.effects_known) line += " Windows does not list this stream's effects.";
     $("proc-line").textContent = line;
@@ -1368,8 +1384,9 @@ function showProcessing(m) {
         sum.textContent = on.length ? on.join(", ") + " on" : "Windows setting changed";
         sum.className = "small status-warning";
     } else {
-        sum.textContent = shortName(s.device) + " — " + (exclusive ? "exclusive" : (p && p.raw_active ? "shared, raw"
-                          : (p && p.effects_known ? "shared, no effect on" : "shared")));
+        // the mode by the name of the Mode list, and "no effect on" after a separator (ui_audit.md, MAIN-19)
+        sum.textContent = shortName(s.device) + " — " + modeName(s) +
+            (!exclusive && p && !p.raw_active && p.effects_known ? " \u00b7 no effect on" : "");
         sum.className = "small";
     }
     sum.title = s.device;  // the full endpoint name (usability review 4.7)
@@ -1405,13 +1422,14 @@ function showFilter(m) {
     for (const el of document.querySelectorAll(".filtered-mark")) el.classList.toggle("slot-hidden", !f.active);
 }
 
-// The Mode lists' words on Linux, where shared mode goes through PipeWire, exclusive mode opens a card, and the input
-// has no raw choice (interfaces.md, Section 27); on Windows the lists keep the words of index.html.
+// The Mode lists' titles on Linux, where shared mode goes through PipeWire, exclusive mode opens a card, and the input
+// has no raw choice (interfaces.md, Section 27); the choices keep the one set of names, "Shared" and "Exclusive"
+// (ui_audit.md, MAIN-19), and on Windows the lists keep the words of index.html.
 const LINUX_MODES = {
-    "in-mode": {default: ["Shared (PipeWire)", "Shared with other programs through PipeWire's default input"],
-                exclusive: ["Exclusive (the card)", "This program alone uses the card, which it opens directly"]},
-    "out-mode": {shared: ["Shared (PipeWire)", "Shared with other programs through PipeWire's default output"],
-                 exclusive: ["Exclusive (the card)", "This program alone uses the card, which it opens directly"]}};
+    "in-mode": {default: ["Shared", "Shared with other programs through PipeWire's default input"],
+                exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"]},
+    "out-mode": {shared: ["Shared", "Shared with other programs through PipeWire's default output"],
+                 exclusive: ["Exclusive", "This program alone uses the card, which it opens directly"]}};
 let modesLinux = false;  // whether the Mode lists carry Linux's words
 function wordModes(linux) {
     if (linux === modesLinux) return;
@@ -1481,8 +1499,9 @@ function showDevices(m) {
         const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
                                   : !(used && !used.exclusive);
         for (const o of $("out-mode").options) if (o.value === "exclusive") o.disabled = !exclusiveOk;
-        $("out-line").textContent = `${out.rate} Hz, ${out.channels} channels, ${out.format}, ${out.share_mode} mode.`;
-        $("out-summary").textContent = shortName(out.device) + " \u2014 " + out.share_mode;
+        $("out-line").textContent =
+            `${out.rate} Hz, ${out.channels} channels, ${out.format}. Mode: ${modeName(out, false)}.`;
+        $("out-summary").textContent = shortName(out.device) + " \u2014 " + modeName(out, false);
         $("out-summary").title = out.device;  // the full endpoint name (usability review 4.7)
     }
 }
@@ -1560,7 +1579,8 @@ function showSummaries(m) {
         (m.running === false ? ", held" : "");
     $("sum-scope").textContent = `${optText("span")}, ${optText("tmode")}` +
         ($("scope-state").textContent ? " · " + $("scope-state").textContent.replace(/^Scope /, "") : "");
-    $("sum-spectrum").textContent = `${optText("nfft")} points, ${optText("window")}`;
+    // a separator before the window, whose name holds a comma ("Blackman-Harris, 7 terms"; ui_audit.md, MAIN-19)
+    $("sum-spectrum").textContent = `${optText("nfft")} points \u00b7 ${optText("window")}`;
     $("sum-spectrogram").textContent = `${optText("sg-nfft")} points, ${optText("sg-history")}`;
     $("sum-measure").textContent = m.measure ? `${m.measure.f_lo} to ${m.measure.f_hi} Hz` : "";
     $("sum-tone").textContent = $("tone-state").textContent;
@@ -1645,11 +1665,12 @@ function showState(m) {
     followSource(k, !sourcesFollowed);
     sourcesFollowed = true;
     const lines = m.sources.map((s, i) => (s.on || s.playing) ? sourceText(s, i) : null).filter(x => x);
-    let ss = lines.length ? lines.join("; ") : "No source plays.";
-    // the chosen source's reply: this page's own, a refusal or a warning only (ui_audit.md, MAIN-10, MAIN-13)
+    // what plays, empty when nothing does: the summary says "none playing"; the line keeps its room (MAIN-4)
+    let ss = lines.join("; ");
+    // the chosen source's reply: this page's own, a refusal or a warning only (ui_audit.md, MAIN-10, MAIN-13), after
+    // what plays and a separator (MAIN-19)
     const sr = genReply(m, `sources.${k}.message`, m.sources[k].message);
-    if (sr.kind) ss += ` Source ${k + 1}: ${sr.text}.`;
-    if (ss === "No source plays.") ss = "";  // the summary says "none playing"; the line keeps its room (MAIN-4)
+    if (sr.kind) ss = (ss || "No source plays") + ` \u00b7 Source ${k + 1}: ${sr.text}.`;
     $("src-state").textContent = ss;
     $("src-state").title = ss;
     $("src-state").className = "small value msg-line-2" + (sr.kind ? " status-" + sr.kind : "");
@@ -1661,7 +1682,7 @@ function showState(m) {
     $("scope-run").textContent = m.scope.run_state === "running" ? "Stop scope" : "Run scope";
     const t = m.tone;
     const freqLabel = (t.lock_fft_bin && t.fft_bin != null) ? `${t.freq_hz.toFixed(3)} Hz (bin ${t.fft_bin})` : `${t.freq_hz} Hz`;
-    let ts = t.on ? `Playing ${freqLabel} at ${t.applied_dbfs !== null ? t.applied_dbfs.toFixed(1) : t.dbfs} dBFS`
+    let ts = t.on ? `Playing ${freqLabel} at ${t.applied_dbfs !== null ? t.applied_dbfs.toFixed(1) : t.dbfs} dBFS peak`
                   : (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${t.freq_hz.toFixed(3)} Hz)` : "Off");
     // the tone's reply: this page's own, a refusal or a warning only, in its colour (ui_audit.md, MAIN-10, MAIN-13)
     const tr = genReply(m, "tone.message", t.message);

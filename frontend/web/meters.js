@@ -337,13 +337,14 @@ function addPanel(p, store = true) {
     const el = document.createElement("div");
     el.className = "panel meter";
     el.dataset.id = panel.id;
-    // Only the head moves the panel, so that the value below can be selected and copied (usability review 7); the
-    // buttons show the caption glyphs of the Windows icon font as the plot panels do (Settings E713, Close E8BB).
+    // Only the head moves the panel, so that the value below can be selected and copied (usability review 7). Its
+    // buttons: "Settings…" as text, and "×" with the title "Remove …" for removing the panel, as an item is removed
+    // on every page; the Close glyph is only for closing a plot panel (ui_audit.md, SHR-18).
     el.innerHTML = `
         <div class="meter-head" draggable="true" title="Drag the head to move the panel">
             <span class="meter-title small"></span>
             <span class="meter-held small status-warning slot-hidden">held</span>
-            <span class="caption"><button type="button" class="meter-set" title="Settings" aria-label="Settings">&#xE713;</button><button type="button" class="meter-close" title="Close" aria-label="Close">&#xE8BB;</button></span>
+            <span class="meter-buttons"><button type="button" class="meter-set" title="Settings">Settings…</button><button type="button" class="meter-close" title="Remove" aria-label="Remove">×</button></span>
         </div>
         <div class="meter-value"><span class="num">-</span><span class="unit small"></span></div>
         <canvas hidden></canvas>
@@ -421,6 +422,9 @@ function fillSettings(p) {
     el.querySelectorAll("[data-level]").forEach(e => { e.hidden = p.reading !== "level"; });
     el.querySelector(".meter-title").textContent = title(p);
     el.querySelector(".meter-title").title = longTitle(p);
+    const rm = el.querySelector(".meter-close");  // "Remove" and what it removes (SHR-18)
+    rm.title = `Remove ${title(p)}`;
+    rm.setAttribute("aria-label", rm.title);
     el.querySelector(".meter-value .unit").textContent = p.unit === "ratio" ? "" : shownUnit(p.unit, p.ch, p.reading);
     el.querySelector("canvas").hidden = !p.history;
 }
@@ -751,7 +755,7 @@ function renderTraceList() {
             (drawn ? "" : `. Not drawn: the plot has two axes, in ${axes[0]} and ${axes[1]}`);
         return `<span class="trace-chip${drawn ? "" : " not-drawn"}" title="${tip}"><span class="swatch" ` +
             `style="background: var(${t.color})"></span>${title(t)} (${u})<button type="button" ` +
-            `data-remove="${t.id}" title="Remove" aria-label="Remove ${title(t)}" class="caption-glyph">&#xE8BB;</button></span>`;
+            `data-remove="${t.id}" title="Remove ${title(t)}" aria-label="Remove ${title(t)}" class="trace-remove">×</button></span>`;
     }).join("");
     const n = trend.traces.length;
     $("mt-tr-sum").textContent = n ? `Trend plot: ${n} trace${n === 1 ? "" : "s"}, the last ${SPANS[trend.span]}`

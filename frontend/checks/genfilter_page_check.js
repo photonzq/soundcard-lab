@@ -400,7 +400,7 @@ yes("the gateway's plain confirmation 'applied: …' is not shown, its line kept
 // (the low shelf was removed and the notch bypassed above)
 let bx = GF.box("tone1");
 yes(`the filter box: the active blocks in short ('${bx.lines[0].text}')`, bx.lines[0].text ===
-    "High-pass 20 Hz, peaking 1 kHz −4 dB, low-pass 10 kHz, high shelf 10 kHz −6 dB, third-octave equaliser, " +
+    "High-pass 20 Hz, peaking 1 kHz -4 dB, low-pass 10 kHz, high shelf 10 kHz -6 dB, third-octave equaliser, " +
     "FIR from 3 points" && bx.lines[0].cls === "" && bx.title === state.generator.filters.tone1.summary);
 yes(`  then sections, taps and delay ('${bx.lines[1].text}')`, bx.lines[1].text === "9 sections, 1023 taps, 10.7 ms" &&
     bx.lines[1].cls === "");
@@ -491,7 +491,7 @@ gs = gfSaid(REF);
 yes("a state without replies: shown as before", gs.text === REF);
 
 // ---- closing, other slots, the FRA ------------------------------------------------------------------------------------
-console.log("closing, other slots and the FRA's excitation");
+console.log("closing, other slots and the FRA's stimulus");
 let ev = keydown("Escape");
 yes("Escape shuts the editor and is taken (the page's own Escape leaves its dialogs)", !dlg.open && ev.defaultPrevented);
 ev = keydown("Escape");
@@ -510,9 +510,10 @@ byId("gf-close").fire("click");
 yes("Close shuts it", !dlg.open);
 state.fra_phase = "measuring";
 GF.update(state);
-GF.open("fra", "FRA excitation", anchor);
-yes("the FRA's slot while a measurement runs: Apply and Off disabled, said in view", byId("gf-apply").disabled &&
-    byId("gf-off").disabled && byId("gf-note").textContent.startsWith("The measurement runs"));
+GF.open("fra", "FRA stimulus", anchor);
+yes("the FRA's slot while a measurement runs: Apply and Off disabled, said in view, of its stimulus (GEN-23)",
+    byId("gf-apply").disabled && byId("gf-off").disabled &&
+    byId("gf-note").textContent === "The measurement runs: the filter of its stimulus cannot change until it ends.");
 yes("its previews name slot fra", lastOf("preview").slot === "fra");
 state.fra_phase = "complete";
 GF.update(state);
