@@ -1799,8 +1799,13 @@ int main(int argc, char** argv) {
                 LockinBank* k = live_lockin(&live);
                 const int32_t j = static_cast<int32_t>(r->target);
                 if (r->code == CMD_LOCKIN_RESET) {
-                    lockin_restart(k, k->next_index);
-                    reply(r, 0, "filters started again");
+                    // the target's filters only, or with -1 every filter and every PLL's lock (interfaces.md, 16.4)
+                    const char* said = lockin_reset_command(k, j, k->next_index);
+                    if (!said) {
+                        fail(r, &status, 2, "no such demodulator");
+                        break;
+                    }
+                    reply(r, 0, said);
                 } else if (j < 0 || j >= static_cast<int32_t>(kMaxDemods) || !k->d[j].enabled) {
                     fail(r, &status, 2, "no such demodulator");
                     break;

@@ -11,6 +11,11 @@ const endpoint = document.getElementById("status");
 let socket, deviceState, imp = null, result = null, cursor = null, spot = null;
 let status = {run: 0, phase: "idle", done: 0, total: 0, role: null};
 const SUPPRESSION = 8;     // the flag bit of a representation's value made unreliable by a large Q or D
+// The flag bits of interfaces.md, Section 13.1 (the gateway's kImpFlagNames), used by spot readings even before a
+// device sweep has sent result.flag_names.
+const FLAG_NAMES = {1: "ratio", 2: "no signal", 4: "coherence", 8: "suppression", 16: "strong compensation",
+    32: "near a standard", 64: "input loading", 128: "band edge", 256: "outside the calibration",
+    512: "negative resistance"};
 const strip = [];          // the spot mode's readings of the last hour: [time (s), the spot message]
 const KEEP_S = 3600;       // the readings kept for the strip chart and its CSV
 const stripSpan = () => Number($("strip-span").value) || 120;  // the strip chart's span (s)
@@ -38,13 +43,19 @@ function quantity(key, v) {
     if (key === "q" || key === "d") return Number.isFinite(v) ? v.toPrecision(5) : "-";
     return si(v, UNITS[key]);
 }
+// The age of a time stamp (s since 1970); "" without one. A set imported from a file can carry anything in its place.
 function ago(t) {
-    if (!t) return "";
+    if (!Number.isFinite(t) || !t) return "";
     const s = Date.now() / 1000 - t;
     return s < 90 ? Math.max(0, Math.round(s)) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" :
         s < 129600 ? (s / 3600).toFixed(1) + " h ago" : new Date(t * 1000).toLocaleString();
 }
-function hz(f) { return f >= 1000 ? (f / 1000).toPrecision(4) + " kHz" : f.toPrecision(4) + " Hz"; }
+// A frequency, "-" for a missing one (null in the gateway's messages: a step of an imported set whose frequencies are
+// all missing has f_lo and f_hi null, a spot reading without a tone may have no frequency).
+function hz(f) {
+    if (!Number.isFinite(f)) return "-";
+    return f >= 1000 ? (f / 1000).toPrecision(4) + " kHz" : f.toPrecision(4) + " Hz";
+}
 
 // ---- the fixture's controls ---------------------------------------------------------------------------------------
 
@@ -159,7 +170,10 @@ function stepStatus(s, st) {
     const pending = imp.pending === s;
     if (pending) parts.push(`<div>measuring…</div>`);
     if (st.measured) {
-        parts.push(`<div>measured ${ago(st.measured_at)}, ${st.points} points, ${hz(st.f_lo)} to ${hz(st.f_hi)}</div>`);
+        // an imported set may lack the time or the frequencies: what is missing is left out, not written as null
+        const when = ago(st.measured_at), range = Number.isFinite(st.f_lo) && Number.isFinite(st.f_hi) ?
+            `, ${hz(st.f_lo)} to ${hz(st.f_hi)}` : "";
+        parts.push(`<div>measured${when ? " " + when : ""}, ${Number(st.points) || 0} points${range}</div>`);
         if (st.found && !st.skipped) parts.push(`<div>${st.found}</div>`);
         if (st.check && !st.skipped) parts.push(`<div class="status-warning">${st.check}</div>`);
         if (st.differs.length) parts.push(`<div class="status-warning">measured with other settings: ${st.differs.join("; ")}</div>`);
@@ -182,7 +196,7 @@ function showCalibration() {
         eq.innerHTML = IMPEDANCE_MATH.equations[mode][mask];
         eq.dataset.key = mode + mask;
     }
-    const busy = !engineReady() || imp.pending !== null || imp.spot.on;
+    const busy = !engineReady() || imp.pending !== null || imp.spot.on || fraBusy();  // or another run holds the engine
     for (const s of STEPS) {
         const st = imp.steps[s];
         const box = $("use-" + s);
@@ -271,8 +285,11 @@ function showSets() {
         else if (names.includes(imp.cfg.set_name)) list.value = imp.cfg.set_name;
     }
     const chosen = imp.sets.find(s => s.name === list.value);
-    $("set-info").textContent = chosen ? `${chosen.mode} mode, ${chosen.steps.join(", ") || "no step"}, saved ` +
-        `${ago(chosen.saved_at)}${chosen.comment ? ": " + chosen.comment : ""}` :
+    // a set's file may lack its mode or its time (the gateway passes them on as null): left out, not written as null
+    const saved = chosen ? ago(chosen.saved_at) : "";
+    $("set-info").textContent = chosen ? `${chosen.mode ? chosen.mode + " mode, " : ""}` +
+        `${(chosen.steps || []).join(", ") || "no step"}${saved ? ", saved " + saved : ""}` +
+        `${chosen.comment ? ": " + chosen.comment : ""}` :
         imp.sets.length ? "" : "No set saved yet.";
     for (const id of ["set-load", "set-export", "set-delete"]) $(id).disabled = !chosen;
     if (!focused($("set-name")) && !$("set-name").value) $("set-name").value = imp.cfg.set_name || "";
@@ -320,6 +337,14 @@ function engineReady() {
                    outs?.state === "running" && ins.rate === outs.rate && (ins.channels ?? 0) >= 2);
 }
 
+// A frequency-response run holds the engine, by the FRA's phase as the gateway last read it (interfaces.md, Section
+// 8.3): this page's own sweep or one of the FRA page's, the impulse response's analysis included. The engine runs one
+// at a time, so no Measure starts another; Cancel acts only on this page's own sweep (imp.pending).
+function fraBusy() {
+    const ph = deviceState?.fra_phase;
+    return ph === "aligning" || ph === "measuring" || ph === "analyzing";
+}
+
 $("measure").addEventListener("click", () => {
     send({action: "measure", role: "device"});
     $("message").textContent = "Starting the device's sweep…";
@@ -339,9 +364,12 @@ $("snapshot").addEventListener("click", async () => {
 
 function showStatus(m) {
     status = m;
-    const p = $("progress");
-    p.max = m.total || 1;
-    p.value = m.done || 0;
+    // the bar shows this page's own active sweeps only (the gateway names their step in role); the FRA page's runs,
+    // with role null, and a terminal status (complete, cancelled, failed) leave it empty
+    const p = $("progress"), active = m.phase === "aligning" || m.phase === "measuring" || m.phase === "analyzing";
+    const own = Boolean(m.role) && active;
+    p.max = own && m.total > 0 ? m.total : 1;
+    p.value = own ? m.done || 0 : 0;
     if (m.role && m.phase === "measuring")
         $("message").innerHTML = "Measuring the " + STEP_NAMES[m.role] + ": " + fnum(m.done, 3, 0, false) + " of " +
             fnum(m.total, 3, 0, false) + " steps.";
@@ -396,15 +424,16 @@ function showState() {
                              ["dwell", "dwell_ms"], ["spot-f", "spot_hz"], ["spot-tau", "spot_tau"]])
         setVal($(id), c[key]);
     setVal($("interp"), c.interp);
-    const otherRun = deviceState?.fra_phase === "aligning" || deviceState?.fra_phase === "measuring";
+    const running = fraBusy(), otherRun = running && imp.pending === null;
     const ready = engineReady();
-    $("measure").disabled = !ready || imp.pending !== null || imp.spot.on || otherRun;
-    $("cancel").disabled = !ready || !otherRun;
-    $("spot-start").disabled = !ready || imp.spot.on || imp.pending !== null || otherRun;
+    $("measure").disabled = !ready || imp.pending !== null || imp.spot.on || running;
+    $("cancel").disabled = !ready || imp.pending === null;  // this page's own sweep only, never the FRA page's
+    $("spot-start").disabled = !ready || imp.spot.on || imp.pending !== null || running;
     $("spot-stop").disabled = !imp.spot.on;
     const msg = $("message");
     if (!(status.role && status.phase === "measuring")) {
-        msg.textContent = imp.message || (otherRun && imp.pending === null ? "The FRA page's measurement holds the engine." : "");
+        msg.textContent = otherRun && imp.level !== "error" ?
+            "The FRA page's measurement holds the engine." : (imp.message || "");
         msg.className = "small" + (imp.level === "error" ? " status-error" : "");
     }
     $("spot-message").textContent = imp.spot.message || "";
@@ -534,6 +563,7 @@ function redraw() {
         if (!has) {
             p.frame(name === "nyquist" ? "Re Z (Ω)" : "Hz", name === "nyquist" ? "Im Z (Ω)" : units[name]);
             p.message("No measurement yet");
+            $(name + "-cursor").textContent = "";
             continue;
         }
         const f = result.f;
@@ -696,12 +726,17 @@ function showSpot(m) {
         rows.push(`<tr><td>${NAMES[k]}</td><td class="num">${quantity(k, m.now[k])}</td>` +
                   `<td class="num">${quantity(k, m.mean[k])}</td><td class="num">${extra}</td></tr>`);
     }
-    const names = Object.entries(result?.flag_names || {}).filter(([bit]) => m.flags & Number(bit)).map(([, n]) => n);
+    const names = Object.entries(result?.flag_names || FLAG_NAMES).filter(([bit]) => m.flags & Number(bit)).map(([, n]) => n);
     $("spot-table").innerHTML = rows.join("");
     const state = m.ref_missing ? "no tone" : m.overload ? "input overload" : m.settled ? "settled" : "settling";
-    $("spot-info").textContent = `${hz(m.freq_hz)}, ${state}, mean over ${m.window_s} s` +
+    // the heading keeps the classes impedance.html gives it (shrink cuts it with an ellipsis instead of pushing Span and
+    // Save CSV aside); the full text is its title
+    const info = $("spot-info"), bad = m.overload || m.ref_missing;
+    info.textContent = `${hz(m.freq_hz)}, ${state}, mean over ${m.window_s} s` +
         (names.length ? `, flags: ${names.join(", ")}` : "");
-    $("spot-info").className = "small value" + (m.overload || m.ref_missing ? " status-error" : !m.settled ? " status-warning" : "");
+    info.title = info.textContent;
+    info.classList.toggle("status-error", Boolean(bad));
+    info.classList.toggle("status-warning", !bad && !m.settled);
     $("spot-panel").hidden = false;
     drawStrip();
 }

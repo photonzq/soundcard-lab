@@ -29,6 +29,7 @@ if (typeof matchMedia === "function")
 const FONT = '12px "Cascadia Mono", Consolas, monospace';  // values and plot text in a fixed-width font (style.css)
 const KIND_LOCKIN = 4;
 const LI_DEMODS = 8, LI_PLLS = 2, LI_MAX_FRAMES = 100000;
+const LI_TONES = 4;  // generator tones a demodulator can follow, 1 to 4 (the engine's kMaxTones, gen_commands.h)
 const COLOURS = ["--ch1", "--ch2", "--ch3", "--ch4", "--cross", "--marker"];
 const INPUT_TEXT = {single: "", difference: "-"};
 
@@ -417,14 +418,16 @@ phasor.m = {l: 8, r: 8, t: 8, b: 8};
 
 // ---- messages -------------------------------------------------------------------------------------------------------
 
+// Returns whether the message went to the gateway, so that a form says "not applied" until its change was sent.
 function send(obj) {
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(obj));
-        return;
+        return true;
     }
     const st = $("status");  // not dropped in silence: the change did not reach the gateway
     st.textContent = "the gateway is not reachable; the last change was not sent";
     st.className = "status-error";
+    return false;
 }
 
 // ---- data that stopped coming (usability review 3.1) ------------------------------------------------------------
@@ -454,10 +457,12 @@ function checkStale() {
         for (const id of ["li-pll-read", "li-f-read", "li-c-read"]) $(id).textContent = "";
         $("li-stats").textContent = "";
         $("li-pll-read").textContent = staleText();
+        if (cfg && cfg.fast) feedbackSummary();
         requestDraw();
     } else if (!why && staleSince) {
         staleSince = null;
         staleWhy = "";
+        if (cfg && cfg.fast) feedbackSummary();
         requestDraw();
     }
 }
@@ -474,11 +479,15 @@ function settings() {
             periods: Math.max(1, Math.round(num("li-periods", 1))), ratio_to: parseInt($("li-ratio").value, 10)};
 }
 
+// A Set sends the demodulator's fields and the bank's output rate: each is checked first, and one left empty or
+// outside its bounds is named instead of sent as a default (interfaces.md, Section 8.3). The gateway keeps the rate for
+// the next Set; Off, Auto phase and Restart pass it on only when the field holds a valid one. Returns whether it sent.
+const DEMOD_FIELDS = ["li-a", "li-b", "li-refn", "li-freq", "li-harm", "li-phase", "li-tau", "li-periods", "li-rate"];
 function sendDemod(action, extra) {
-    if (action === "set" && !fieldNote("li-msg", badFields(["li-a", "li-b", "li-refn", "li-freq", "li-harm", "li-phase",
-                                                             "li-tau", "li-periods"]))) return;
-    send(Object.assign({type: "lockin", action: action, index: demodIndex(), rate: num("li-rate", 100),
-                        means: parseInt($("li-means").value, 10)}, extra || {}));
+    if (action === "set" && !fieldNote("li-msg", badFields(DEMOD_FIELDS))) return false;
+    const m = {type: "lockin", action: action, index: demodIndex(), means: parseInt($("li-means").value, 10)};
+    if (!badFields(["li-rate"]).length) m.rate = num("li-rate", 100);
+    return send(Object.assign(m, extra || {}));
 }
 
 // ---- settings shown -------------------------------------------------------------------------------------------------
@@ -511,7 +520,8 @@ function clearEdits(form) {
 
 function showPending(form) {
     const f = FORMS[form];
-    $(f.pending).textContent = f.fields.some(id => $(id).dataset.edited) ? "not applied: press Set" : "";
+    const bank = form === "demod" && ($("li-rate").dataset.touched || $("li-means").dataset.touched);
+    $(f.pending).textContent = bank || f.fields.some(id => $(id).dataset.edited) ? "not applied: press Set" : "";
 }
 
 for (const [form, f] of Object.entries(FORMS))
@@ -549,6 +559,7 @@ function loadDemod(j, fresh) {
         $("li-msg").textContent = `Demodulator ${j + 1} was set before this gateway started. Its reference frequency ` +
             `(${g(e.ref_hz, 8)} Hz, shown as harmonic 1), filter and time constant come from the engine; its input, ` +
             "reference kind, harmonic and phase are not known here. Check them before Set.";
+        $("li-msg").className = "small";
     } else {
         follow("li-freq", d.freq_hz); follow("li-harm", d.harmonic); follow("li-poles", d.poles); follow("li-tau", d.tau);
     }
@@ -572,7 +583,12 @@ function fields() {
     $("li-b").disabled = !diff;
     $("li-freq").disabled = ref !== "oscillator";
     $("li-refn").disabled = ref === "oscillator";
-    $("li-refn-label").textContent = ref === "pll" ? "PLL number" : "Tone (1: the tone generator)";
+    // the number's bounds are the engine's: tones 1 to 4, PLLs 1 and 2, so that Set names a number beyond them
+    const pll = ref === "pll";
+    $("li-refn").max = String(pll ? LI_PLLS : LI_TONES);
+    $("li-refn-label").textContent = pll ? "PLL number" : "Tone (1: the tone generator)";
+    $("li-refn-label").title = pll ? `PLL 1 or ${LI_PLLS}, started in the PLL panel` :
+        `Tone 1 is the tone generator of the main and generator pages; tones 2 to ${LI_TONES} are set on the generator page`;
     $("li-tau").disabled = sync;
     $("li-periods").disabled = !sync;
 }
@@ -813,8 +829,9 @@ function showState(m) {
     loadPll(pllIndex(), pllLoaded !== pllIndex());
     markOn();
     for (const form of Object.keys(FORMS)) showPending(form);
-    if (!$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
-    if (!$("li-means").dataset.touched && cfg.means) $("li-means").value = String(cfg.means);
+    if (document.activeElement !== $("li-rate") && !$("li-rate").dataset.touched) $("li-rate").value = cfg.rate;
+    if (document.activeElement !== $("li-means") && !$("li-means").dataset.touched && cfg.means)
+        $("li-means").value = String(cfg.means);
     if (cfg.stats_window && document.activeElement !== $("li-span") && num("li-span", 30) !== cfg.stats_window) {
         $("li-span").value = cfg.stats_window;
         requestDraw();
@@ -844,6 +861,7 @@ function badFields(ids) {
 
 // A page note in a panel's reply line, kept for 8 s against the gateway's replies, which showReplies writes there.
 const notes = {};
+const noteHeld = id => Boolean(notes[id] && Date.now() - notes[id].at < 8000);
 function fieldNote(id, bad) {
     if (!bad.length) { delete notes[id]; return true; }
     notes[id] = {text: `Enter a valid value for: ${bad.join(", ")}.`, at: Date.now()};
@@ -858,7 +876,7 @@ function fieldNote(id, bad) {
 // constant: the ENBW and the settling time to 99 %.
 const isRefusal = t => /refused|out of range|no lock-in|no such|no output|not |failed|unknown/i.test(t || "");
 function reply(id, text, hint) {
-    if (notes[id] && Date.now() - notes[id].at < 8000) return;  // the page's own note about a field stays a while
+    if (noteHeld(id)) return;  // the page's own note about a field stays a while
     const bad = isRefusal(text);
     $(id).textContent = (text || "") + (bad && hint ? ` (${hint})` : "");
     $(id).className = "small" + (bad ? " status-error" : "");
@@ -920,7 +938,10 @@ function showDelta() {
     $("li-d-loop-about").textContent = loop ? `The loop is the output queue (${delta.queue_ms.toFixed(1)} ms), the ` +
         `time beyond the time stamps (${delta.outside_ms.toFixed(1)} ms) and the gateway's polls (4 ms).` : "";
     $("li-d-loop-about-i").hidden = !loop;
-    $("li-d-msg").textContent = delta.message || "";
+    if (!noteHeld("li-d-msg")) {  // the page's own note about a field of Measure or Set stays a while (fieldNote)
+        $("li-d-msg").textContent = delta.message || "";
+        $("li-d-msg").className = "small";
+    }
     for (const [id, key] of [["li-d-level", "level_db"], ["li-d-sec", "seconds"]])
         if (document.activeElement !== $(id) && delta[key] != null) $(id).value = delta[key];
     if (document.activeElement !== $("li-d-in") && delta.input != null) $("li-d-in").value = delta.input + 1;
@@ -1069,7 +1090,12 @@ function drawStrip() {
     const P = strip, show = $("li-quantity").value, nh = chart.n, on = enabled();
     refreshStripX(); refreshStripY();
     P.begin();
-    if (nh < 2 || !on.length) { P.message("no lock-in output yet"); P.frame("s", ""); return; }
+    if (nh < 2 || !on.length) {
+        P.message("no lock-in output yet");
+        P.frame("s", "");
+        $("li-chart-info").textContent = holding ? "held" : "";
+        return;
+    }
     const lines = [];  // [demodulator, 0: X / R / theta, 1: Y]
     for (const j of on) { lines.push([j, 0]); if (show === "xy") lines.push([j, 1]); }
     // the history is in FS rms (or a ratio); each frame is shown in the units of its demodulator's factor in force
@@ -1361,22 +1387,34 @@ for (let j = 0; j < LI_DEMODS; j++) {
 for (let p = 0; p < LI_PLLS; p++) $("li-pll").add(new Option(`${p + 1}`, `${p}`));
 $("li-demod").addEventListener("change", () => { loadDemod(demodIndex(), true); if (cfg) showReplies(); });
 $("li-pll").addEventListener("change", () => loadPll(pllIndex(), true));
-$("li-pset").addEventListener("click", () => clearEdits("pll"));
 ["li-input", "li-ref", "li-poles"].forEach(id => $(id).addEventListener("change", fields));
-$("li-rate").addEventListener("change", () => { $("li-rate").dataset.touched = "1"; });
-$("li-means").addEventListener("change", () => { $("li-means").dataset.touched = "1"; });
+for (const id of ["li-rate", "li-means"]) {
+    $(id).addEventListener("input", () => { $(id).dataset.touched = "1"; showPending("demod"); });
+    $(id).addEventListener("change", () => { $(id).dataset.touched = "1"; showPending("demod"); });
+    $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("li-set").click(); } });
+}
+// Each panel's Set (the PLL's Start) has one handler that checks the panel's fields, sends, and only then clears the
+// panel's "not applied: press Set" (usability review 2.8): a field left empty or out of bounds is named on the panel's
+// reply line and nothing is sent, so the note stays; once sent, a refusal comes back on that line.
 $("li-set").addEventListener("click", () => {
-    if (!fieldNote("li-msg", badFields(["li-a", "li-b", "li-refn", "li-freq", "li-harm", "li-phase", "li-tau",
-                                        "li-periods"]))) return;
-    sendDemod("set", {settings: settings()});
-    clearEdits("demod");
+    if (sendDemod("set", {settings: settings()})) {
+        delete $("li-rate").dataset.touched;
+        delete $("li-means").dataset.touched;
+        clearEdits("demod");
+    }
 });
 $("li-off").addEventListener("click", () => sendDemod("off"));
 $("li-auto").addEventListener("click", () => sendDemod("autophase"));
+// Restart: the selected demodulator's filters only (command 53 with its number); the others and the PLLs run on
 $("li-reset").addEventListener("click", () => sendDemod("reset"));
-$("li-pset").addEventListener("click", () => send({type: "lockin", action: "pll_set", index: pllIndex(),
-    settings: {channel: parseInt($("li-pch").value, 10) - 1, f_start: num("li-pf", 1000), bandwidth: num("li-pbw", 10),
-               lock_limit: num("li-plock", 0.05), min_amplitude: num("li-pmin", 1e-4)}}));
+$("li-pset").addEventListener("click", () => {
+    if (!fieldNote("li-p-msg", badFields(FORMS.pll.fields))) return;
+    const sent = send({type: "lockin", action: "pll_set", index: pllIndex(),
+        settings: {channel: parseInt($("li-pch").value, 10) - 1, f_start: num("li-pf", 1000),
+                   bandwidth: num("li-pbw", 10), lock_limit: num("li-plock", 0.05),
+                   min_amplitude: num("li-pmin", 1e-4)}});
+    if (sent) clearEdits("pll");
+});
 $("li-poff").addEventListener("click", () => send({type: "lockin", action: "pll_off", index: pllIndex()}));
 // ---- feedback (interfaces.md, Section 16.6) ---------------------------------------------------------------------------
 
@@ -1476,6 +1514,10 @@ function feedbackSummary() {
         sum.append(sp);
     };
     add("Feedback: ");
+    if (staleSince) {
+        add(staleText(), "status-error");
+        return;
+    }
     if (!snap || !snap.fast || !snap.ctl) {
         add("no engine report yet");
         return;
@@ -1539,37 +1581,50 @@ function ctlRead(c, cr) {
 }
 
 $("li-f-n").addEventListener("change", () => loadFast(fbIndex(), true));
-$("li-f-set").addEventListener("click", () => { if (!$("li-f-msg").className.includes("status-error")) clearEdits("fast"); });
-$("li-c-set").addEventListener("click", () => { if (!$("li-c-msg").className.includes("status-error")) clearEdits("ctl"); });
 ["li-f-ref", "li-c-q", "li-c-act"].forEach(id => $(id).addEventListener("change", fbFields));
 $("li-c-act").addEventListener("change", actuatorLimits);  // limits of the new actuator, not the old one's numbers
-$("li-f-set").addEventListener("click", () => fieldNote("li-f-msg", badFields(["li-f-in", "li-f-tone", "li-f-freq",
-    "li-f-harm", "li-f-phase", "li-f-tau"])) && send({type: "lockin", action: "fast_set", index: fbIndex(), settings: {
-    input: Math.max(0, Math.round(num("li-f-in", 1)) - 1), ref: $("li-f-ref").value,
-    tone: Math.max(0, Math.round(num("li-f-tone", 1)) - 1), freq_hz: num("li-f-freq", 1000),
-    harmonic: Math.max(1, Math.round(num("li-f-harm", 1))), phase_deg: num("li-f-phase", 0),
-    poles: parseInt($("li-f-poles").value, 10), tau: num("li-f-tau", 0.005)}}));
+// One handler per Set, as for the demodulator: check the fields, send, then clear the note.
+$("li-f-set").addEventListener("click", () => {
+    if (!fieldNote("li-f-msg", badFields(["li-f-in", "li-f-tone", "li-f-freq", "li-f-harm", "li-f-phase", "li-f-tau"])))
+        return;
+    const sent = send({type: "lockin", action: "fast_set", index: fbIndex(), settings: {
+        input: Math.max(0, Math.round(num("li-f-in", 1)) - 1), ref: $("li-f-ref").value,
+        tone: Math.max(0, Math.round(num("li-f-tone", 1)) - 1), freq_hz: num("li-f-freq", 1000),
+        harmonic: Math.max(1, Math.round(num("li-f-harm", 1))), phase_deg: num("li-f-phase", 0),
+        poles: parseInt($("li-f-poles").value, 10), tau: num("li-f-tau", 0.005)}});
+    if (sent) clearEdits("fast");
+});
 $("li-f-off").addEventListener("click", () => send({type: "lockin", action: "fast_off", index: fbIndex()}));
-$("li-c-set").addEventListener("click", () => fieldNote("li-c-msg", badFields(["li-c-tone", "li-c-sp", "li-c-kp", "li-c-ki",
-    "li-c-min", "li-c-max", "li-c-slew"])) && sendCtl());
+$("li-c-set").addEventListener("click", () => {
+    if (!fieldNote("li-c-msg", badFields(["li-c-tone", "li-c-sp", "li-c-kp", "li-c-ki", "li-c-min", "li-c-max",
+                                          "li-c-slew"]))) return;
+    if (sendCtl()) clearEdits("ctl");
+});
 
 // The controller's settings in the gateway's units: the setpoint as shown (degrees for θ), the gains, limits and slew
-// converted from the page's degrees to the engine's radians where the quantity or the actuator is a phase.
+// converted from the page's degrees to the engine's radians where the quantity or the actuator is a phase. Returns
+// whether it sent.
 function sendCtl() {
     const q = $("li-c-q").value, a = $("li-c-act").value, as = actScale(a);
-    send({type: "lockin", action: "ctl_set", settings: {
+    return send({type: "lockin", action: "ctl_set", settings: {
         demod: parseInt($("li-c-demod").value, 10), quantity: q, actuator: a,
         tone: Math.max(0, Math.round(num("li-c-tone", 1)) - 1), setpoint: num("li-c-sp", 0.01),
         kp: gainToEngine(num("li-c-kp", 0), q, a), ki: gainToEngine(num("li-c-ki", 1), q, a),
         out_min: num("li-c-min", 0) * as, out_max: num("li-c-max", 0.5) * as, slew: num("li-c-slew", 0) * as}});
-    return true;
 }
 $("li-c-off").addEventListener("click", () => send({type: "lockin", action: "ctl_off"}));
 
-$("li-d-measure").addEventListener("click", () => send({type: "delta", action: "measure",
-    level_db: num("li-d-level", -20), seconds: num("li-d-sec", 0.5), outputs: parseInt($("li-d-out").value, 10),
-    input: Math.max(0, Math.round(num("li-d-in", 1)) - 1)}));
-$("li-d-set").addEventListener("click", () => send({type: "delta", action: "set", frames: num("li-d-frames", NaN)}));
+// The offset's Measure and Set check their fields first, as every Set does; a field left empty is named on the
+// offset's reply line, which keeps the note against the gateway's next state message for a while (showDelta).
+$("li-d-measure").addEventListener("click", () => {
+    if (!fieldNote("li-d-msg", badFields(["li-d-level", "li-d-sec", "li-d-in"]))) return;
+    send({type: "delta", action: "measure", level_db: num("li-d-level", -20), seconds: num("li-d-sec", 0.5),
+          outputs: parseInt($("li-d-out").value, 10), input: Math.max(0, Math.round(num("li-d-in", 1)) - 1)});
+});
+$("li-d-set").addEventListener("click", () => {
+    if (!fieldNote("li-d-msg", badFields(["li-d-frames"]))) return;
+    send({type: "delta", action: "set", frames: num("li-d-frames", NaN)});
+});
 $("li-hist").addEventListener("change", () => {
     const h = Math.min(3600, Math.max(10, num("li-hist", 600)));
     $("li-hist").value = h;
@@ -1588,14 +1643,28 @@ $("li-clear").addEventListener("click", () => {
     send({type: "lockin", action: "stats", reset: true});  // and the engine's statistics
     requestDraw();
 });
+// The y scale's box: the scale as the axis draws it, with the axis's SI prefix (axisScale) and its unit without "rms",
+// "±2 mV" for X and Y and "2 mV" for R (0 to the value), so that the number reads in the unit above the plot. An axis
+// shared by several units, or by ratios alone, takes no prefix: the box then gives the number alone, in the base units
+// of the axis's labels. With no demodulator on, the unit is the one the scale was set in (stripScaleIn). The box has
+// one width in lockin.html, enough for every value of STRIP_SCALES in FS, V and Pa ("±0.005 FS").
+function stripScaleText(v) {
+    if (v === "auto") return "Auto";
+    const on = enabled(), units = [...new Set(on.map(j => demodUnits(j).linear))];
+    const unit = on.length ? (units.length === 1 ? units[0] : null) : stripScaleIn;
+    const scale = on.length ? axisScale(on, v) : CalUnits.prefix(v, stripScaleIn).scale;
+    const n = v / scale, t = n >= 1e-3 ? String(Number(n.toPrecision(3))) : n.toExponential(0);
+    const name = unit === null || unit === "ratio" ? "" : " " + CalUnits.prefix(v, unit, scale).unit.replace(/ rms$/, "");
+    return ($("li-quantity").value === "r" ? "" : "±") + t + name;
+}
+
 // The strip chart's scale controls in its heading: "-" and "+" beside the time span field, which step it through 1-2-5
 // values (and so the window of the engine's statistics, as typing does), and the y scale with Auto.
 refreshStripX = scaleControl("li-x", {values: () => STRIP_SPANS, get: () => num("li-span", 30),
     set: v => setField($("li-span"), v)});
 refreshStripY = scaleControl("li-y", {values: () => STRIP_SCALES, get: () => stripScale,
     set: v => { stripScale = v; stripScaleIn = CalUnits.SYSTEMS[CalUnits.system()].linear; requestDraw("strip"); },
-    text: v => v === "auto" ? "Auto" : ($("li-quantity").value === "r" ? "" : "±") +
-        (v >= 1e-3 ? String(v) : v.toExponential(0)),
+    text: stripScaleText,
     auto: () => stripAuto ? Math.max(Math.abs(stripAuto.ymin), Math.abs(stripAuto.ymax)) : null,
     fixed: () => $("li-quantity").value === "theta", fixedText: "±180°"});
 ["li-quantity", "li-span", "li-persist", "li-fade"].forEach(id => $(id).addEventListener("change", requestDraw));

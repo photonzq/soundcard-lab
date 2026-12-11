@@ -10,6 +10,8 @@
 //      and the functions of impedance.h, with a stand-in for the engine's commands (gw_set_command_hook); after each,
 //      the impedance field of the state message, the latest impedance_result, impedance_status and impedance_spot
 //      messages and the commands sent, and at some points the CSV, the ZMA, the Files-page trace and the current set.
+//   3. A run in progress is not replaced: with the FRA's phase stood in for, a Measure while a run aligns, measures or
+//      is analyzed sends no command and names whose run holds the engine; once the run is over it starts the sweep.
 //
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; at the end the number
 // that failed. The program exits 1 if any failed. It does not start the engine.
@@ -25,6 +27,8 @@
 #include <vector>
 
 #include "defaults.h"
+#include "fra.h"
+#include "generator.h"
 #include "gw.h"
 #include "impedance.h"
 #include "impedance_calc.h"
@@ -754,6 +758,93 @@ static void service(yyjson_val* root) {
     std::filesystem::remove_all(tmp, ec);
 }
 
+// ---- 3. A run in progress is never replaced ---------------------------------------------------------------------------
+// The engine runs one frequency-response run at a time. While the FRA's phase as last polled (the hook impedance.h
+// names) says a run is aligning, measuring or analyzing, a step's or the device's Measure sends no command and says
+// why: the FRA page's measurement, or this page's own sweep. The phase is stood in for here.
+static const char* g_phase_now = "idle";
+static const char* phase_stand_in() { return g_phase_now; }
+
+static std::string state_field(const char* key) {  // the state message's impedance.<key>, as text ("null" for null)
+    std::string state = gw_state_message();
+    yyjson_doc* sd = yyjson_read(state.data(), state.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    yyjson_val* v = sd ? get(get(yyjson_doc_get_root(sd), "impedance"), key) : nullptr;
+    std::string out = v == nullptr ? "(none)" : yyjson_is_null(v) ? "null" : yyjson_is_str(v) ? yyjson_get_str(v) : "?";
+    if (sd) yyjson_doc_free(sd);
+    return out;
+}
+
+static void run_in_progress() {
+    std::printf("--- 3. A run in progress is not replaced\n");
+    impedance_set_hooks(ImpedanceHooks{phase_stand_in, nullptr});
+    gw_set_command_hook(command_hook);
+    struct Case {
+        const char* phase;    // the FRA's phase as last polled
+        const char* role;     // the step measured
+        size_t commands;      // the engine commands it sends
+        const char* message;  // the page's message after it
+        const char* pending;  // the step pending after it
+    };
+    const Case cases[] = {
+        {"measuring", "thru", 0, "The FRA page's measurement holds the engine.", "null"},
+        {"aligning", "device", 0, "The FRA page's measurement holds the engine.", "null"},
+        {"analyzing", "open", 0, "The FRA page's measurement holds the engine.", "null"},
+        {"complete", "thru", 1, "Measuring the thru: 21 steps.", "thru"},
+        {"measuring", "open", 0, "A sweep is running: wait for it or cancel it first.", "thru"},
+    };
+    auto send_imp = [](const std::string& body) {
+        Msg m;
+        if (msg_parse(body.data(), body.size(), &m)) {
+            m.page = 1;
+            gw_handle("impedance", &m);
+            msg_free(&m);
+        }
+    };
+    int thru_run = 0;
+    for (const Case& c : cases) {
+        g_phase_now = c.phase;
+        const size_t first = g_sent.size();
+        send_imp(std::string("{\"type\":\"impedance\",\"action\":\"measure\",\"role\":\"") + c.role + "\"}");
+        if (c.commands > 0) thru_run = g_run_no;
+        const std::string nm = std::string("FRA phase ") + c.phase + ", Measure " + c.role;
+        check_int(nm + ": engine commands sent", static_cast<int64_t>(g_sent.size() - first),
+                  static_cast<int64_t>(c.commands));
+        check_text(nm + ": the page's message", state_field("message"), c.message);
+        check_text(nm + ": the step pending", state_field("pending"), c.pending);
+    }
+    // Cancel and spot_start while the FRA page's run holds the engine (g_pending is cleared first by cancelling thru):
+    g_phase_now = "measuring";
+    {
+        const size_t first = g_sent.size();
+        send_imp("{\"type\":\"impedance\",\"action\":\"cancel\"}");
+        check_int("this page's thru measuring, Cancel: engine commands sent",
+                  static_cast<int64_t>(g_sent.size() - first), 1);
+    }
+    impedance_on_fra_status("{\"run\":" + std::to_string(thru_run) +
+                            ",\"phase\":\"cancelled\",\"done\":0,\"total\":21,\"message\":\"cancelled\"}");
+    check_text("after thru cancelled: pending cleared", state_field("pending"), "null");
+    for (const char* ph : {"aligning", "measuring", "analyzing"}) {
+        g_phase_now = ph;
+        const size_t first = g_sent.size();
+        send_imp("{\"type\":\"impedance\",\"action\":\"cancel\"}");
+        const std::string nm = std::string("FRA phase ") + ph + ", other run, Cancel";
+        check_int(nm + ": engine commands sent", static_cast<int64_t>(g_sent.size() - first), 0);
+        check_text(nm + ": the page's message", state_field("message"), "The FRA page's measurement holds the engine.");
+    }
+    {
+        g_phase_now = "analyzing";
+        const size_t first = g_sent.size();
+        send_imp("{\"type\":\"impedance\",\"action\":\"spot_start\"}");
+        check_int("FRA phase analyzing, spot_start: engine commands sent",
+                  static_cast<int64_t>(g_sent.size() - first), 0);
+        check_text("FRA phase analyzing, spot_start: the page's message", state_field("message"),
+                   "The FRA page's measurement holds the engine.");
+    }
+    g_phase_now = "idle";
+    gw_set_command_hook(nullptr);
+    impedance_set_hooks(ImpedanceHooks{fra_phase, gen_fra_warning});  // as gw_init wired them (wiring.cpp)
+}
+
 static bool load(const char* name, std::string* text, yyjson_doc** doc) {
     std::string path = std::string(GATEWAY_SOURCE_DIR) + "/checks/data/" + name;
     std::ifstream in(path, std::ios::binary);
@@ -777,6 +868,7 @@ int main() {
     gw_init(30.0);
     gw_lock();
     service(yyjson_doc_get_root(d2));
+    run_in_progress();
     gw_unlock();
     yyjson_doc_free(d1);
     yyjson_doc_free(d2);
