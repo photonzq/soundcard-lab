@@ -10,6 +10,7 @@ const progress = el("progress");
 const message = el("message");
 const endpoint = document.getElementById("status");
 let socket, deviceState, result, cursor = null;
+let lastEnginePid = null;  // kept across disconnects so an engine restart while offline still clears old results
 let steppedResult, gatedResult, impulse, impulseSamples, gateRevision = 0;
 // The impulse plot shows the full record or the gate (the Zoom button); the choice is kept across reloads.
 const fullKey = "scm-ui:/fra:full-impulse";
@@ -211,20 +212,33 @@ function outputMask() {
     return mask >>> 0;
 }
 
-// Other sources on a driven output: allowed, and said, since the response then contains them.
+// Other signals on a driven output: allowed, and said, since the response then contains them. The gateway lists them
+// whatever the FRA's phase (fra_out.shared), so the note is worded by whether the measurement plays (fra_out.playing):
+// "Output 1 also plays tone 1: the response contains it." while it plays, "...: a run's response would contain it."
+// before; outputs that carry the same signals share one clause ("Outputs 1 and 2 also play source 5").
 function showShared() {
-    const shared = deviceState?.fra_out?.shared ?? {};
+    const fo = deviceState?.fra_out;
+    const entries = Object.entries(fo?.shared ?? {});
     const note = el("shared");
-    const entries = Object.entries(shared);
     note.hidden = externalMode() || entries.length === 0;
     if (note.hidden) return;
-    note.replaceChildren("Other sources are active on the driven output " +
-        entries.map(([o, n]) => `${o} (${n.join(", ")})`).join(", ") + ". The response contains them: check the ");
+    const groups = [];
+    for (const [out, names] of entries) {
+        const g = groups.find(x => x.names.join("\n") === names.join("\n"));
+        if (g) g.outs.push(out);
+        else groups.push({names, outs: [out]});
+    }
+    const list = xs => xs.length === 1 ? xs[0] : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1];
+    const clauses = groups.map((g, i) => (i ? "o" : "O") + "utput" + (g.outs.length > 1 ? "s " : " ") + list(g.outs) +
+        (g.outs.length > 1 ? " also play " : " also plays ") + list(g.names));
+    const it = new Set(entries.flatMap(([, names]) => names)).size > 1 ? "them" : "it";
+    note.replaceChildren(clauses.join("; ") +
+        (fo.playing ? `: the response contains ${it}. ` : `: a run's response would contain ${it}. `));
     const a = document.createElement("a");
     a.href = "/generator";
     a.target = "scm-generator";
     a.textContent = "Generator page";
-    note.append(a, ".");
+    note.append(a);
 }
 
 function showState() {
@@ -302,8 +316,10 @@ function showStatus(next) {
     if (next.run < status.run) return;
     status = next;
     const missing = result?.run === next.run ? result.rows[1].filter(value => value === null).length : 0;
-    // the step counts in fixed-width boxes (interfaces.md, Section 9); the gateway's own messages stay text
-    if (next.phase === "measuring" && next.message === "Measuring stepped sine.")
+    // the step counts of a stepped run in fixed-width boxes (interfaces.md, Section 9), keyed on the phase and the
+    // method, not on the engine's words; the impulse methods count phases, not steps, and their messages stay text.
+    // The method cannot change during a run: the settings are disabled while it measures.
+    if (next.phase === "measuring" && !impulseMode())
         message.innerHTML = "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps.";
     else message.textContent = (next.message || "") + (missing ? " " + missing + " points had insufficient signal." : "");
     message.className = "small" + (next.phase === "failed" ? " status-error" : "");
@@ -311,7 +327,6 @@ function showStatus(next) {
 }
 
 function showResult(data) {
-    el("filtered-note").hidden = !data.filtered;
     if (data.method === "impulse") gatedResult = data;
     else steppedResult = data;
     displayResult();
@@ -321,6 +336,7 @@ function showResult(data) {
 function displayResult() {
     const swept = impulseMode();
     const data = result = swept ? gatedResult : steppedResult;
+    el("filtered-note").hidden = !(data && (data.filtered || data.filter_corrected));
     const dual = !!data && data.reference >= 0 && !swept;
     const hasDistortion = !!data && !swept && data.rows.length >= 10 &&
         data.rows[6].some(Number.isFinite);
@@ -340,9 +356,10 @@ function displayResult() {
         const duration = swept ? excitation + (external ? "" : " · " + data.sweep_s.toFixed(2) + " s") + " · " +
             (data.at_peak ? "peak phase reference" : reference) : data.dwell_ms.toFixed(0) + " ms/point";
         const sine = !swept || data.excitation === 0 || data.excitation === 1;  // a level of a sine converts (Eq. 76)
+        const levelStr = Number.isFinite(data.level_dbfs) ? data.level_dbfs.toFixed(2) : data.level_dbfs;
         el("result-info").textContent = "Run " + data.run + " · " + (external && data.reference < 0 ?
             "Input " + (data.response + 1) : input) + (external ? " · " : " · Output " + (data.output + 1) +
-            " at " + data.level_dbfs + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "") + " · ") +
+            " at " + levelStr + " dBFS" + (sine ? outputLevelText(data.level_dbfs, data.output) : "") + " · ") +
             duration + gainNote(gainScale(data));
     } else el("result-info").textContent = "Run a measurement to display its response.";
     showUnitsNote(unitsNote(gainScale(data), data));
@@ -778,13 +795,15 @@ function connect() {
             const fb = el("filtered");  // the filtered input is offered while a filter is set (Section 20.4)
             fb.disabled = !(m.filter && m.filter.active);
             if (fb.disabled) fb.checked = false;
-            if (deviceState?.engine?.pid !== m.engine?.pid) {
+            const pid = m.engine?.pid ?? null;
+            if (pid !== null && lastEnginePid !== null && pid !== lastEnginePid) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
-                if (deviceState) {
-                    impulse = impulseSamples = gatedResult = steppedResult = null;
-                    displayResult();
-                }
+                impulse = impulseSamples = gatedResult = steppedResult = null;
+                displayResult();
+            } else if (pid === null && deviceState?.engine?.pid != null) {
+                status = {run: 0, phase: "idle", done: 0, total: 0};
             }
+            if (pid !== null) lastEnginePid = pid;
             deviceState = m;
             // the calibration in force (Section 22.4); when it or the units it allows change, the page redraws at once
             CalUnits.update(m);
@@ -801,9 +820,9 @@ function connect() {
         }
         else if (m.type === "fra_reply") {
             pending = false;
+            // the reply's warning of other signals on the driven outputs is the note under the message (showShared)
             if (m.ok && m.action === "start" && m.run > status.run)
-                showStatus({run: m.run, phase: "aligning", done: 0, total: m.total,
-                            message: m.message + (m.warning ? " " + m.warning : "")});
+                showStatus({run: m.run, phase: "aligning", done: 0, total: m.total, message: m.message});
             else if (m.ok && m.action === "cancel") {
                 message.textContent = m.message;
                 message.className = "small";

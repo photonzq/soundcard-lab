@@ -745,8 +745,10 @@ function showDiagram(m) {
         buildDiagram(C, list);
         closeGoneDialogs();
     }
-    // The outputs the excitation shares with signals that play, and who plays there (the gateway's fra_out.shared).
-    const shared = (m.fra_out && m.fra_out.shared) || {};
+    // The outputs the excitation shares with signals that play, and who plays there (the gateway's fra_out.shared),
+    // shown on the rows only while the measurement plays: the gateway lists them whatever the FRA's phase, and before
+    // a run the FRA page says what a run's response would contain.
+    const shared = (m.fra_out && m.fra_out.playing && m.fra_out.shared) || {};
     const sharing = new Map();  // signal name -> the shared outputs
     for (const [out, names] of Object.entries(shared))
         for (const n of names) sharing.set(n, (sharing.get(n) || []).concat(out));
@@ -803,14 +805,6 @@ function showDiagram(m) {
         .map(([who, text]) => [who, text, replyKind(text)]).filter(([, , kind]) => kind);
     const line = $("diag-state");
     line.textContent = (note ? note + " " : "") + (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.");
-    if (Object.keys(shared).length) {  // the measurement's outputs carry other signals: its response contains them
-        const sp = document.createElement("span");
-        sp.className = "status-warning";
-        sp.textContent = " Other sources are active on the FRA's driven output " +
-            Object.entries(shared).map(([o, n]) => `${o} (${n.join(", ")})`).join(", ") +
-            ": the response contains them.";
-        line.append(sp);
-    }
     for (const [who, text, kind] of replies) {
         const sp = document.createElement("span");
         sp.className = kind === "error" ? "status-error" : "status-warning";

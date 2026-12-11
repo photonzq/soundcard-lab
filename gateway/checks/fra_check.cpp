@@ -3,6 +3,7 @@
 //
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; exits 1 if any failed.
 // Does not start the engine.
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -10,6 +11,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "defaults.h"
@@ -174,6 +176,20 @@ static void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& 
 }
 
 static void send_hook(int target, int, const std::string& text) { g_sent.push_back({target, text}); }
+
+// The status polls among the commands sent.
+static size_t status_polls() {
+    size_t n = 0;
+    for (const SentCmd& c : g_cmds) n += c.code == CMD_FRA_STATUS ? 1 : 0;
+    return n;
+}
+
+// Let a poll that fra_tick started (a task, which takes the lock) run to its end.
+static void let_tasks_run() {
+    gw_unlock();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    gw_lock();
+}
 static bool fake_sweep_running() { return g_fake_sweep_running; }
 
 static void handle_json(const std::string& text) {
@@ -381,6 +397,46 @@ int main() {
     check_bool("poll: fra_result populated", !fra_result_json().empty(), true);
     check_bool("poll: fra_impulse populated", fra_impulse() != nullptr && fra_impulse()->run == 7, true);
     check_num("poll: sent 3 messages (result, impulse, status)", static_cast<double>(g_sent.size()), 3.0, 0.0);
+
+    // The main loop's tick reads the FRA's status while a page shows the FRA or the impedance view, and also while
+    // the phase last read is aligning, measuring or analyzing, so that a run whose page was closed is still followed
+    // to its end (ui_audit.md, the FRA shown as running whenever a generator plays). No page is open in this check.
+    {
+        static ResultsMap rm;  // the engine's results mapping, with the FRA's slot
+        ResultsSlot fslot = {};
+        fslot.name = "fra";
+        rm.slots.push_back(fslot);
+        ResultsMap* const saved = G->results;
+        G->results = &rm;
+        double t = 1000.0;
+        for (const auto& running : {std::pair<double, const char*>{1.0, "aligning"}, {2.0, "measuring"},
+                                    {6.0, "analyzing"}}) {
+            g_fake_status[1] = running.first;
+            fra_poll_once_for_check();  // the phase as a page's poll read it
+            const std::string name = std::string("tick while ") + running.second + ", no page shows the FRA";
+            check_str(name + ": the phase read before", fra_phase(), running.second);
+            g_fake_status[1] = 3.0;  // the run completes while no page shows the FRA
+            g_cmds.clear();
+            fra_tick(t += 1.0);
+            let_tasks_run();
+            check_num(name + ": status polls", static_cast<double>(status_polls()), 1.0, 0.0);
+            check_str(name + ": the phase follows to complete", fra_phase(), "complete");
+        }
+        g_cmds.clear();
+        fra_tick(t += 1.0);
+        let_tasks_run();
+        check_num("tick after the run completed, no page shows the FRA: status polls", static_cast<double>(status_polls()),
+                  0.0, 0.0);
+        g_fake_status[1] = 0.0;
+        fra_poll_once_for_check();
+        g_cmds.clear();
+        fra_tick(t += 1.0);
+        let_tasks_run();
+        check_num("tick while idle, no page shows the FRA: status polls", static_cast<double>(status_polls()), 0.0, 0.0);
+        g_fake_status[1] = 3.0;
+        fra_poll_once_for_check();
+        G->results = saved;
+    }
 
     // Gate message via fra_handle.
     g_sent.clear();
