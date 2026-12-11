@@ -121,8 +121,19 @@ const GenFilter = (() => {
     // ---- the gateway's view of the slots -----------------------------------------------------------------------------
     const filters = () => (state && state.generator && state.generator.filters) || {};
     const applied = s => filters()[s] || null;
-    const reply = s => (state && state.generator && state.generator.filter_messages &&
-                        state.generator.filter_messages[s]) || "";
+    // A slot's reply, when it answers this page's own request (replies.js; interfaces.md, Section 8.3), else "".
+    const reply = s => {
+        const t = (state && state.generator && state.generator.filter_messages &&
+                   state.generator.filter_messages[s]) || "";
+        return t && ScmReplies.mine(state, `generator.filter_messages.${s}`) ? t : "";
+    };
+    // What a slot's reply is (the gateway's genfilter.cpp, gf_apply, gf_off and gf_reload_all): "error" for a refusal
+    // ("refused: …", "… ; the previous filter stays", "not loaded at 44100 Hz: …", "not loaded: …"), "warning" for one
+    // taken with a reservation (kept until the engine has an output stream; a band left out at the rate), null for a
+    // plain confirmation ("applied: …", "off", "loaded for 48000 Hz: …", "every block bypassed: plays unfiltered"),
+    // which is not shown (ui_audit.md, GEN-19).
+    const replyKind = t => !t ? null : /refused|not loaded|cannot|no engine/i.test(t) ? "error" :
+        /^kept;|left out/.test(t) ? "warning" : null;
     const blocks = () => (slot !== null && edits[slot]) || [];
 
     // The applied filter of a slot in one line, for the editor: its summary, or "none", and a warning when the engine
@@ -192,9 +203,10 @@ const GenFilter = (() => {
         const a = applied(slot), t = summary(slot);
         setText(appliedEl, `Applied: ${t.text}`);
         appliedEl.className = "small value" + (t.warn ? " status-warning" : "");
-        const r = reply(slot);
-        setText(msgEl, r);
-        msgEl.className = "small" + (/refused|not loaded|cannot|no engine/i.test(r) ? " status-error" : "");
+        const r = reply(slot), kind = replyKind(r);
+        setText(msgEl, kind ? r : "");
+        msgEl.title = kind ? r : "";
+        msgEl.className = "small" + (kind ? " status-" + kind : "");
         const notes = [];
         if (running()) notes.push("The measurement runs: its excitation's filter cannot change until it ends.");
         else if (canon(blocks()) !== canon(a ? a.blocks : [])) notes.push("Not applied.");

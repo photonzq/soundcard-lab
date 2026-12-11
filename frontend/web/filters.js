@@ -99,12 +99,27 @@ function cornerProblems() {
     return out.join("; ");
 }
 
-// The reply line: the page's own refusal, or else the gateway's last reply.
+// Whether the gateway's reply to Apply or All off is a refusal (input_filter.cpp: filter_apply, load_channel and the
+// design's problems: "no engine or no input", "refused: …", "switching off refused: …", "a section was refused: …",
+// "the low-pass corner must lie above the high-pass corner", "the Gaussian FIR needs a corner of at least 201 Hz at
+// this rate (255 taps)", "the high-pass cannot be designed", "no step-invariant Bessel low-pass …", "more sections than
+// the engine holds", "the design is not stable", "input 1: the filter and the equaliser need more than 16 sections").
+// Its plain confirmations, "applied: …" and "no filter", alone or one per input, are not shown (interfaces.md, Section
+// 8.3; ui_audit.md, FLT-4, FLT-5).
+const FILTER_REFUSED = /refused|must|cannot|no engine|more than|more sections|not stable|needs a corner|no step-invariant/;
+const filterRefused = t => !!t && (!/^(applied: |no filter$)/.test(t) || FILTER_REFUSED.test(t));
+
+// The reply line, in the error colour: the page's own refusal; or else a request of this page's that the gateway could
+// not understand (ui_audit.md, SHR-6) and the gateway's refusal of this page's own Apply or All off (FLT-6), each only
+// when the state's replies name this page (replies.js).
 function showMsg() {
-    const text = ownMsg || (state && state.filter && state.filter.message) || "";
+    const own = (t, path) => (t && ScmReplies.mine(state, path) ? t : "");
+    const request = own(state && state.request_message, "request_message");
+    const reply = own(state && state.filter && state.filter.message, "filter.message");
+    const text = ownMsg || [request, filterRefused(reply) ? reply : ""].filter(Boolean).join(" ");
     setText($("f-msg"), text);
     $("f-msg").title = text;
-    $("f-msg").className = "small" + (ownMsg || /refused|must|cannot|no /.test(text) ? " status-error" : "");
+    $("f-msg").className = "small" + (text ? " status-error" : "");
 }
 
 // Whether the corners may be sent; if not, the reply line names them.
@@ -213,7 +228,8 @@ function connect() {
     ws.onmessage = ev => {
         if (typeof ev.data !== "string") return;
         const m = JSON.parse(ev.data);
-        if (m.type === "state") showState(m);
+        if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
+        else if (m.type === "state") showState(m);
         else if (m.type === "filter_view") { view = m; viewsReceived++; showDiff(); draw(); }
     };
     ws.onclose = () => {

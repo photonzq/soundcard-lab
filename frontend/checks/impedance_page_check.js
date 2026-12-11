@@ -145,7 +145,7 @@ const sandbox = {
     confirm: () => true,
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "impedance_equations.js", "impedance.js"])
+for (const f of ["plot.js", "replies.js", "impedance_equations.js", "impedance.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status and its own state (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads
@@ -305,6 +305,62 @@ deliver(stateMsg());
 check("IMP-9: a line input hides it by visibility, its room kept (1 = yes)",
       $("phantom").style.visibility === "hidden" && !$("phantom").hidden ? 1 : 0, 1, 0);
 
+// ---- replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, IMP-4, IMP-17, IMP-37) --------
+// The gateway's reply shows only when the state's replies name this page's connection or do not tag it (the gateway's own), and
+// only a refusal (error colour) or a warning (caution colour); the spot's line only the lock-in's refusal.
+console.log("replies by origin and kind");
+{
+    deliver({type: "page", id: 11});
+    check("the page message is taken: this page is connection 11", vm.runInContext("ScmReplies.page", sandbox), 11, 0);
+    const said = (message, level, replies, spot) => {
+        const s = stateMsg({message});
+        s.impedance.level = level;
+        if (spot !== undefined) s.impedance.spot.message = spot;
+        if (replies !== undefined) s.replies = replies;
+        deliver(s);
+        return {text: $("message").textContent, cls: $("message").className, spot: $("spot-message").textContent,
+                spotCls: $("spot-message").className};
+    };
+    const REF = "The sweep was refused: FRA needs input and output";
+    let r = said(REF, "error", {"impedance.message": 3});
+    checkText("a refusal of page 3's request: not shown", r.text, "");
+    r = said(REF, "error", {"impedance.message": 11});
+    checkText("the same refusal of this page's request: shown", r.text, REF);
+    check("  in the error colour (1 = yes)", /status-error/.test(r.cls) ? 1 : 0, 1, 0);
+    r = said(REF, "error", {"impedance.message": 2});
+    checkText("a reply to a request made before this page connected (an older connection, 2): not shown (IMP-4)", r.text, "");
+    r = said(REF, "error", {});
+    checkText("a reply without a tag in a tagging state, the gateway's own: shown", r.text, REF);
+    r = said(REF, "error", {"impedance.message": -2});
+    checkText("a reply tagged -2, a request over an HTTP route: not shown", r.text, "");
+    r = said(REF, "error");
+    checkText("a state without replies: shown as before", r.text, REF);
+    for (const plain of ["The thru is in (run 12).", "Spot measurement started.", "Saved the calibration set bench.",
+                         "Measuring the device: 21 steps.", "Cancellation requested."]) {
+        r = said(plain, "ok", {"impedance.message": 11});
+        checkText(`this page's plain '${plain}': not shown (IMP-17)`, r.text, "");
+    }
+    const WARN = "The device's sweep is in (run 12); 3 points had too little signal.";
+    r = said(WARN, "ok", {"impedance.message": 11});
+    checkText("this page's device sweep with points of too little signal: shown", r.text, WARN);
+    check("  in the caution colour (1 = yes)", /status-warning/.test(r.cls) ? 1 : 0, 1, 0);
+    const SHARED = "Measuring the device: 21 steps. Other sources are active on the driven output (output 1: tone 1). The " +
+        "response contains them: check the Generator page.";
+    r = said(SHARED, "ok", {"impedance.message": 11});
+    check("a sweep started while other sources play on its outputs: a warning (1 = yes)",
+          r.text === SHARED && /status-warning/.test(r.cls) ? 1 : 0, 1, 0);
+    const DESC = "Demodulators 8 and 7 of the lock-in measure U2/U1 at 1000 Hz; the tone plays on the outputs chosen.";
+    r = said("", "ok", {"impedance.spot.message": 11}, DESC);
+    checkText("the spot's description, a plain confirmation: not on the spot's line (IMP-17)", r.spot, "");
+    const SREF = "demodulator 8: refused: no lock-in or no such demod";
+    r = said("The lock-in refused the spot measurement: " + SREF, "error",
+             {"impedance.message": 11, "impedance.spot.message": 11}, SREF);
+    checkText("this page's refused spot start: the lock-in's refusal on the spot's line", r.spot, SREF);
+    check("  in the error colour (1 = yes)", /status-error/.test(r.spotCls) ? 1 : 0, 1, 0);
+    r = said("", "ok", {"impedance.spot.message": 3}, SREF);
+    checkText("the same spot refusal of page 3's request: not shown", r.spot, "");
+    deliver(stateMsg());
+}
 // ---- IMP-14, IMP-29, IMP-36: the steps' status lines, the definitions of a skipped step, Snapshot -------------------
 console.log("the calibration steps' status, the definitions, Snapshot (IMP-14, IMP-29, IMP-36)");
 const stepState = stateMsg({steps: {

@@ -85,7 +85,17 @@ function optsSummary(f) {
     return `Saving: ${f.autosave ? "at once" : "when asked"}, as ${names || "CSV"}`;
 }
 
-function showFiles(f) {
+// The Snapshots panel's reply line: the gateway's reply to this page's own request or its own (replies.js;
+// interfaces.md, Section 8.3; ui_audit.md, FIL-11), a refusal only: one at the level "error" (files.cpp: "Nothing to take: no trace has
+// arrived yet.", a save's or a deletion's failure), or "That snapshot is no longer in the history.", which Discard
+// gives at the level "ok". The plain confirmations ("Took snap-… (…), saved to ….", "Saved 3 snapshots.", "Discarded.",
+// "Deleted snapshot ….", "Deleted recording … (… files).") are not shown (FIL-12).
+function filesReply(m, f) {
+    const t = f.message && ScmReplies.mine(m, "files.message") ? f.message : "";
+    return t && (f.level === "error" || /no longer in the history/.test(t)) ? t : "";
+}
+
+function showFiles(f, m) {
     fstate = f;
     // the boxes show what the gateway saves at every state (usability review 3.4): a change made on another page, or the
     // gateway's falling back to CSV when both are unticked, shows here; a box the user is on keeps its tick
@@ -98,9 +108,9 @@ function showFiles(f) {
     $("snap-opts-sum").textContent = optsSummary(f);
     $("snap-opts-sum").title = $("snap-opts-sum").textContent;
     const msg = $("snap-msg");
-    msg.textContent = f.message || "";
+    msg.textContent = filesReply(m, f);
     msg.title = msg.textContent;
-    msg.className = "small" + (f.level === "error" ? " status-error" : "");
+    msg.className = "small" + (msg.textContent ? " status-error" : "");
     const LINE = 'style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px"';
     rebuild($("snap-list"), f.items.map(s => {
         const act = s.saved ? `<span class="small">saved</span>` :
@@ -243,9 +253,10 @@ function connect() {
     ws.onmessage = ev => {
         if (typeof ev.data !== "string") return;
         const m = JSON.parse(ev.data);
+        if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
         if (m.type !== "state") return;
         globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only
-        if (m.files) showFiles(m.files);
+        if (m.files) showFiles(m.files, m);
     };
     ws.onclose = () => {
         globalThis.ScmHeader?.retrying();

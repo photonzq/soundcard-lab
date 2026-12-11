@@ -706,7 +706,13 @@ int main() {
 
     // The texts the other parts would give, as the reference gives them to the Python service.
     const std::string readout = str(get(inputs, "readout")), fra_result = str(get(inputs, "fra_result")),
-                      fra_gated = str(get(inputs, "fra_gated")), state = str(get(sn, "state_text"));
+                      fra_gated = str(get(inputs, "fra_gated"));
+    // The state as the gateway now sends it, with the replies' origins (interfaces.md, Section 8.3), which a snapshot
+    // leaves out: the snapshots below must still match the reference, which has none.
+    std::string state = str(get(sn, "state_text"));
+    const size_t close = state.rfind('}');
+    check_int("the reference's state text is an object", close != std::string::npos ? 1 : 0, 1);
+    if (close != std::string::npos) state.insert(close, ",\"replies\":{\"tone.message\":3}");
     files_set_check_texts({&readout, &fra_result, &fra_gated, &state});
     g_t0 = num(get(sn, "t0"));
     files_set_clock_for_check(fixed_clock);

@@ -91,7 +91,7 @@ const sandbox = {
     Date: {now: () => clock},
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "filterblocks.js", "polezero.js", "genfilter.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "replies.js", "filterblocks.js", "polezero.js", "genfilter.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 run("GenFilter").init({send: m => sent.push(JSON.parse(JSON.stringify(m)))});
 const GF = run("GenFilter");
@@ -343,7 +343,8 @@ yes("the gateway's copy of the blocks just applied leaves the block list as it i
 yes("the applied line shows the state's summary", byId("gf-applied").textContent ===
     "Applied: high-pass 20 Hz (Butterworth, order 6); …");
 yes("'Not applied.' goes once the blocks are the applied ones", byId("gf-note").hidden);
-yes("the gateway's reply shown", byId("gf-msg").textContent.startsWith("applied: high-pass"));
+yes("the gateway's plain confirmation 'applied: …' is not shown, its line kept (ui_audit.md, GEN-19)",
+    byId("gf-msg").textContent === "" && !byId("gf-msg").hidden);
 // the row's filter box (Section 25.5): the applied blocks in short, then the sections, taps and delay
 // (the low shelf was removed and the notch bypassed above)
 let bx = GF.box("tone1");
@@ -397,7 +398,45 @@ m = lastOf("off");
 yes("Off sends genfilter off for tone1", m && m.slot === "tone1");
 state.generator.filter_messages.tone1 = "refused: a streaming source plays";
 GF.update(state);
-yes("a refusal from the gateway in the error colour", byId("gf-msg").className === "small status-error");
+yes("a refusal from the gateway in the error colour", byId("gf-msg").className === "small status-error" &&
+    byId("gf-msg").textContent === "refused: a streaming source plays");
+// The slot's reply (interfaces.md, Section 8.3; ui_audit.md, decision 4, GEN-19): a refusal or a warning only, and
+// only when the state's replies name this page's connection or do not tag it (the gateway's own), never one tagged for another page or -2.
+const gfSaid = (text, replies) => {
+    state.generator.filter_messages.tone1 = text;
+    if (replies === undefined) delete state.replies; else state.replies = replies;
+    GF.update(state);
+    const e = byId("gf-msg");
+    return {text: e.textContent, cls: e.className};
+};
+let gs = gfSaid("kept; loaded when the engine has an output stream");
+yes("'kept; loaded when the engine has an output stream': a warning, in the caution colour",
+    gs.text.startsWith("kept;") && gs.cls === "small status-warning");
+const LEFT = "applied: third-octave equaliser; block 1 (Graphic equaliser): the band at 20 kHz lies at or above 0.45 " +
+    "times the sample rate and is left out";
+gs = gfSaid(LEFT);
+yes("'applied: …' with a band left out: a warning", gs.text === LEFT && gs.cls === "small status-warning");
+for (const plain of ["off", "loaded for 48000 Hz: notch 50 Hz, Q 5", "every block bypassed: plays unfiltered"]) {
+    gs = gfSaid(plain);
+    yes(`the plain '${plain}' is not shown`, gs.text === "" && gs.cls === "small");
+}
+gs = gfSaid("not loaded at 44100 Hz: the design is not stable");
+yes("'not loaded at 44100 Hz: …' after a new rate: a refusal", gs.cls === "small status-error");
+run('ScmReplies.hello({type: "page", id: 3})');
+check("the page message is taken: connection 3", run("ScmReplies.page"), 3, 0);
+const REF = "refused: a streaming source plays";
+gs = gfSaid(REF, {"generator.filter_messages.tone1": 8});
+yes("a refusal of page 8's request: not shown", gs.text === "");
+gs = gfSaid(REF, {"generator.filter_messages.tone1": 3});
+yes("the same refusal of this page's request: shown, error colour", gs.text === REF && gs.cls === "small status-error");
+gs = gfSaid(REF, {"generator.filter_messages.source2": 8});
+yes("another slot's tag leaves this slot's reply untagged, the gateway's own: shown", gs.text === REF);
+gs = gfSaid(REF, {});
+yes("a reply without a tag in a tagging state (a reload at a new rate): shown", gs.text === REF);
+gs = gfSaid(REF, {"generator.filter_messages.tone1": -2});
+yes("a reply tagged -2, a request over an HTTP route: not shown", gs.text === "");
+gs = gfSaid(REF);
+yes("a state without replies: shown as before", gs.text === REF);
 
 // ---- closing, other slots, the FRA ------------------------------------------------------------------------------------
 console.log("closing, other slots and the FRA's excitation");

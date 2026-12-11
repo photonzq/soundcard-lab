@@ -142,7 +142,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["colormaps.js", "plot.js", "units.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["colormaps.js", "plot.js", "replies.js", "units.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const fire = id => (listeners[id] || []).forEach(fn => fn());
@@ -787,8 +787,13 @@ check("Reset counters sends a counters reset for the input (1 = yes)",
       cr && cr.action === "reset" && cr.streams === "input" ? 1 : 0, 1, 0);
 deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)),
                                      {counters_message: "input counters reset at 12:00:00"})));
-check("the gateway's reply shows under the button (1 = yes)",
-      elements["counters-msg"].textContent === "input counters reset at 12:00:00" ? 1 : 0, 1, 0);
+check("the plain confirmation \"input counters reset at 12:00:00\" is not shown, its line kept (1 = empty)",
+      elements["counters-msg"].textContent === "" && !elements["counters-msg"].hidden ? 1 : 0, 1, 0);
+deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)),
+                                     {counters_message: "input counters: no such stream open"})));
+check("the engine's refusal shows under the button, in the error colour (1 = yes)",
+      elements["counters-msg"].textContent === "input counters: no such stream open" &&
+      /status-error/.test(elements["counters-msg"].className) ? 1 : 0, 1, 0);
 
 // ---- the tone and source fields follow the gateway's state (usability review 1.6) ------------------------------------
 const followed = JSON.parse(JSON.stringify(baseState));
@@ -833,6 +838,120 @@ check("a cross-spectrum refusal shows under the Spectrum panel (1 = shown)",
 check("its full text is the line's title (1 = yes)",
       elements["spec-msg"].title === elements["spec-msg"].textContent ? 1 : 0, 1, 0);
 check("the band field follows the gateway's value (Hz)", parseFloat(elements["m-fhi"].value), 15000, 0);
+
+// ---- replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, MAIN-8, MAIN-10, MAIN-13) ----
+// A reply stored in the state shows only when the state's replies name this page's connection, do not tag it (the
+// gateway's own) or are absent, and only a refusal (error colour) or a warning (caution colour), never a plain
+// confirmation.
+{  // a block of its own: its names stay here
+console.log("replies by origin and kind");
+deliver(JSON.stringify({type: "page", id: 5}));
+check("the page message is taken: this page is connection 5", run("ScmReplies.page"), 5, 0);
+const tagged = (fields, replies) => {
+    const s = Object.assign(JSON.parse(JSON.stringify(baseState)), fields);
+    if (replies !== undefined) s.replies = replies;
+    return s;
+};
+const withMsg = (path, text) => {  // the base state with one reply set at a path of one or two keys
+    const s = JSON.parse(JSON.stringify(baseState)), keys = path.split(".");
+    let o = s;
+    for (const k of keys.slice(0, -1)) o = o[k];
+    o[keys[keys.length - 1]] = text;
+    return s;
+};
+const line = id => ({text: elements[id].textContent, error: /status-error/.test(elements[id].className),
+                     warning: /status-warning/.test(elements[id].className), kept: !elements[id].hidden});
+let st = withMsg("scope.message", "refused: trigger channel not in input");
+st.replies = {"scope.message": 9};
+deliver(JSON.stringify(st));
+check("a scope refusal that answers page 9's request: not shown, its line kept (1 = empty)",
+      line("scope-msg").text === "" && line("scope-msg").kept ? 1 : 0, 1, 0);
+st.replies = {"scope.message": 5};
+deliver(JSON.stringify(st));
+check("the same refusal answering this page's request: shown, error colour (1 = yes)",
+      line("scope-msg").text.startsWith("refused") && line("scope-msg").error ? 1 : 0, 1, 0);
+st.replies = {};
+deliver(JSON.stringify(st));
+check("a tagging gateway's reply without a tag, the gateway's own: shown, as on every page (1 = yes)",
+      line("scope-msg").text.startsWith("refused") && line("scope-msg").error ? 1 : 0, 1, 0);
+st.replies = {"scope.message": -2};
+deliver(JSON.stringify(st));
+check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", line("scope-msg").text === "" ? 1 : 0, 1, 0);
+delete st.replies;
+deliver(JSON.stringify(st));
+check("a state without replies: shown as before (1 = yes)", line("scope-msg").text.startsWith("refused") ? 1 : 0, 1, 0);
+// the tone: the Generator page's refusal does not show here (MAIN-10); this page's plain confirmation does not (MAIN-13)
+st = withMsg("tone.message", "refused: no output stream");
+st.replies = {"tone.message": 9};
+deliver(JSON.stringify(st));
+check("a tone refusal of page 9's request: not in the tone's line or its summary (1 = yes)",
+      !elements["tone-state"].innerHTML.includes("refused") && !elements["sum-tone"].textContent.includes("refused") ? 1 : 0, 1, 0);
+st.replies = {"tone.message": 5};
+deliver(JSON.stringify(st));
+check("this page's tone refusal: in the summary, in the error colour (1 = yes)",
+      elements["sum-tone"].textContent.includes("(refused: no output stream)") &&
+      /status-error/.test(elements["sum-tone"].className) ? 1 : 0, 1, 0);
+st.tone.message = "tone set";
+deliver(JSON.stringify(st));
+check("this page's plain confirmation \"tone set\": not shown (1 = the summary reads Off alone)",
+      elements["sum-tone"].textContent === "Off" && !/status-/.test(elements["sum-tone"].className) ? 1 : 0, 1, 0);
+st.tone.message = "held at the level limit";
+deliver(JSON.stringify(st));
+check("this page's warning \"held at the level limit\": shown in the caution colour (1 = yes)",
+      elements["sum-tone"].textContent.includes("(held at the level limit)") &&
+      /status-warning/.test(elements["sum-tone"].className) ? 1 : 0, 1, 0);
+// the chosen source's reply
+const kSrc = parseInt(elements["src-slot"].value, 10);
+st = JSON.parse(JSON.stringify(baseState));
+st.sources[kSrc].message = "refused: output queue full";
+st.replies = {[`sources.${kSrc}.message`]: 9};
+deliver(JSON.stringify(st));
+check("a source refusal of page 9's request: not in the sources' line (1 = yes)",
+      !line("src-state").text.includes("refused") ? 1 : 0, 1, 0);
+st.replies = {[`sources.${kSrc}.message`]: 5};
+deliver(JSON.stringify(st));
+check("this page's source refusal: in the sources' line, error colour (1 = yes)",
+      line("src-state").text.includes(`Source ${kSrc + 1}: refused: output queue full.`) && line("src-state").error ? 1 : 0,
+      1, 0);
+st.sources[kSrc].message = "source set";
+deliver(JSON.stringify(st));
+check("this page's \"source set\": not shown (1 = yes)", !line("src-state").text.includes("source set") ? 1 : 0, 1, 0);
+st.sources[kSrc].message = "bursts kept; they start with the source";
+deliver(JSON.stringify(st));
+check("this page's \"bursts kept; …\": a warning in the caution colour (1 = yes)",
+      line("src-state").text.includes("bursts kept") && line("src-state").warning ? 1 : 0, 1, 0);
+// Reset counters: the Generator page's reset does not show under this page's button (MAIN-8)
+deliver(JSON.stringify(tagged({counters_message: "output counters: no such stream open"}, {counters_message: 9})));
+check("the Generator page's counters refusal: not under this page's Reset counters (1 = empty)",
+      line("counters-msg").text === "" ? 1 : 0, 1, 0);
+deliver(JSON.stringify(tagged({counters_message: "input counters: no such stream open"}, {counters_message: 5})));
+check("this page's counters refusal: shown, error colour (1 = yes)",
+      line("counters-msg").text === "input counters: no such stream open" && line("counters-msg").error ? 1 : 0, 1, 0);
+// the Input and Output panels' replies (the page's own note of a refreshed device list may follow them)
+const inReply = (text, page) => {
+    deliver(JSON.stringify(tagged({input_message: text}, page === undefined ? undefined : {input_message: page})));
+    return line("proc-reply");
+};
+check("this page's plain \"input shared, raw\": not shown (1 = yes)",
+      !inReply("input shared, raw", 5).text.includes("input shared") ? 1 : 0, 1, 0);
+let ir = inReply("reopen failed; input as before", 5);
+check("this page's \"reopen failed; input as before\": shown, error colour (1 = yes)",
+      ir.text.startsWith("reopen failed; input as before") && ir.error ? 1 : 0, 1, 0);
+check("the same reply to page 9's request: not shown (1 = yes)",
+      !inReply("reopen failed; input as before", 9).text.includes("reopen failed") ? 1 : 0, 1, 0);
+ir = inReply("no effect on device; undone", 5);
+check("this page's \"no effect on device; undone\": a warning (1 = yes)", ir.text.startsWith("no effect") && ir.warning ? 1 : 0, 1, 0);
+ir = inReply("reopening the input", 5);
+check("\"reopening the input\" while the engine works: shown, no colour (1 = yes)",
+      ir.text.startsWith("reopening the input") && !ir.error && !ir.warning ? 1 : 0, 1, 0);
+deliver(JSON.stringify(tagged({output_message: "output exclusive"}, {output_message: 5})));
+check("this page's plain \"output exclusive\": not shown (1 = yes)",
+      !line("out-reply").text.includes("output exclusive") ? 1 : 0, 1, 0);
+deliver(JSON.stringify(tagged({output_message: "reopen failed; output as before"}, {output_message: 5})));
+check("this page's \"reopen failed; output as before\": shown, error colour (1 = yes)",
+      line("out-reply").text.startsWith("reopen failed; output as before") && line("out-reply").error ? 1 : 0, 1, 0);
+deliver(JSON.stringify(baseState));
+}
 // ---- empty fields are named, not sent (usability review 2.8) -------------------------------------------------------
 const nTone = sent.filter(m => m.type === "tone").length;
 deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)), {})));

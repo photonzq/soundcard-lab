@@ -990,7 +990,8 @@ static void set_opt_int(yyjson_mut_doc* d, yyjson_mut_val* o, const char* key, d
         jset_null(d, o, key);
 }
 
-static yyjson_mut_val* tone_json(yyjson_mut_doc* d, const GenTone& t, bool first) {
+// path: the tone's place in the state message, for the tag of its reply (reply.h).
+static yyjson_mut_val* tone_json(yyjson_mut_doc* d, const GenTone& t, bool first, const std::string& path) {
     yyjson_mut_val* o = yyjson_mut_obj(d);
     jset_bool(d, o, "on", t.on);
     set_opt(d, o, "freq_hz", t.freq_hz);
@@ -1005,12 +1006,12 @@ static yyjson_mut_val* tone_json(yyjson_mut_doc* d, const GenTone& t, bool first
     set_opt(d, o, "dbfs", t.dbfs);
     jset_int(d, o, "channels", t.channels);
     set_opt(d, o, "applied_dbfs", t.applied_dbfs);
-    jset_str(d, o, "message", t.message);
+    jset_reply(d, o, "message", t.message, path + ".message");
     set_opt(d, o, "phase_deg", t.phase_deg);
     return o;
 }
 
-static yyjson_mut_val* source_json(yyjson_mut_doc* d, const GenSource& s, bool playing) {
+static yyjson_mut_val* source_json(yyjson_mut_doc* d, const GenSource& s, bool playing, const std::string& path) {
     yyjson_mut_val* o = yyjson_mut_obj(d);
     jset_str(d, o, "kind", s.kind);
     jset_int(d, o, "sub", s.sub);
@@ -1046,7 +1047,7 @@ static yyjson_mut_val* source_json(yyjson_mut_doc* d, const GenSource& s, bool p
     set_opt(d, o, "burst_on", s.burst_on);
     set_opt(d, o, "applied_db", s.applied_db);
     set_opt(d, o, "info", s.info);
-    jset_str(d, o, "message", s.message);
+    jset_reply(d, o, "message", s.message, path + ".message");
     jset_bool(d, o, "playing", playing);
     return o;
 }
@@ -1059,7 +1060,7 @@ static yyjson_mut_val* pass_json(yyjson_mut_doc* d) {
     set_opt(d, o, "margin_ms", p.margin_ms);
     set_opt(d, o, "latency_ms", p.latency_ms);
     set_opt(d, o, "gain_limit_db", p.gain_limit_db);
-    jset_str(d, o, "message", p.message);
+    jset_reply(d, o, "message", p.message, "passthrough.message");
     jset_str(d, o, "state", p.state);
     set_opt_int(d, o, "L", p.L);
     set_opt(d, o, "D", p.D);
@@ -1105,13 +1106,15 @@ static yyjson_mut_val* fra_out_json(yyjson_mut_doc* d) {
 }
 
 void gen_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    jset_val(d, m, "tone", tone_json(d, g_tone, true));
+    jset_val(d, m, "tone", tone_json(d, g_tone, true, "tone"));
     yyjson_mut_val* tl = yyjson_mut_arr(d);
-    for (const GenTone& t : g_tones) yyjson_mut_arr_append(tl, tone_json(d, t, false));
+    for (int k = 0; k < 3; ++k)
+        yyjson_mut_arr_append(tl, tone_json(d, g_tones[k], false, "tones." + std::to_string(k)));
     jset_val(d, m, "tones", tl);
     yyjson_mut_val* sl = yyjson_mut_arr(d);
     for (int k = 0; k < kGenSourceSlots; ++k)
-        yyjson_mut_arr_append(sl, source_json(d, g_sources[k], (g_source_playing >> k & 1) != 0));
+        yyjson_mut_arr_append(sl, source_json(d, g_sources[k], (g_source_playing >> k & 1) != 0,
+                                              "sources." + std::to_string(k)));
     jset_val(d, m, "sources", sl);
     jset_val(d, m, "passthrough", pass_json(d));
     jset_val(d, m, "fra_out", fra_out_json(d));

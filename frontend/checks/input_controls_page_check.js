@@ -113,6 +113,7 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 vm.runInContext("const $ = id => document.getElementById(id);\n" + escSrc, sandbox);
+vm.runInContext(fs.readFileSync(path.join(WEB, "replies.js"), "utf8"), sandbox, {filename: "replies.js"});  // as index.html
 vm.runInContext(src, sandbox, {filename: "inputcontrols.js"});
 const E = elements;
 const show = ic => sandbox.showInputControls({input_controls: ic});
@@ -255,13 +256,47 @@ check("the channels list is not set while it has the focus (1 = still LR)", yes(
 sandbox.document.activeElement = null;
 show(ic);
 check("and set once it has not (1 = RR)", yes(E["ic-channels"].value === "RR"), 1, 0);
-ic.message = "set";
+// The dialog's reply (interfaces.md, Section 8.3; ui_audit.md, decision 4): only a refusal, in the error colour, or a
+// warning, in the caution colour; a plain confirmation such as "control set" leaves the line empty, its room kept.
+ic.message = "control set";
 show(ic);
-check('the reply "set" shown, without a warning (1 yes)',
-      yes(E["ic-reply"].textContent === "set" && !/status-warning/.test(E["ic-reply"].className)), 1, 0);
+check('the plain confirmation "control set" is not shown, the line kept (1 yes)',
+      yes(E["ic-reply"].textContent === "" && kept("ic-reply")), 1, 0);
 ic.message = "not set, see the status";
 show(ic);
-check("a refusal shown as a warning (1 yes)", yes(/status-warning/.test(E["ic-reply"].className)), 1, 0);
+check("a refusal shown, in the error colour (1 yes)",
+      yes(E["ic-reply"].textContent === "not set, see the status" && /status-error/.test(E["ic-reply"].className)), 1, 0);
+const REF = 'Setting control 1 (Mic Boost) to 30 dB was refused: the control cannot be set in this mode (the engine\'s ' +
+    'reply: "not writable in this mode").';
+ic.message = REF;
+show(ic);
+check("the gateway's refusal of a gain: shown, error colour (1 yes)",
+      yes(E["ic-reply"].textContent === REF && /status-error/.test(E["ic-reply"].className)), 1, 0);
+ic.message = "kept; the input is not stereo";
+show(ic);
+check('"kept; the input is not stereo": a warning, in the caution colour (1 yes)',
+      yes(E["ic-reply"].textContent === ic.message && /status-warning/.test(E["ic-reply"].className)), 1, 0);
+ic.message = "The channels were set to RR.";
+show(ic);
+check('the plain "The channels were set to RR.": not shown (1 yes)', yes(E["ic-reply"].textContent === ""), 1, 0);
+// Replies by origin (replies.js): the reply shows only when the state's replies name this page's connection or do not tag it (the gateway's own).
+vm.runInContext('ScmReplies.hello({type: "page", id: 4})', sandbox);
+check("the page message is taken: connection 4", vm.runInContext("ScmReplies.page", sandbox), 4, 0);
+const showTagged = (msg, page) => sandbox.showInputControls({input_controls: Object.assign({}, ic, {message: msg}),
+    replies: page === undefined ? {} : {"input_controls.message": page}});
+showTagged(REF, 8);
+check("a refusal of page 8's request: not shown here (1 yes)", yes(E["ic-reply"].textContent === "" && kept("ic-reply")), 1, 0);
+showTagged(REF, 4);
+check("the same refusal of this page's request: shown (1 yes)", yes(E["ic-reply"].textContent === REF), 1, 0);
+showTagged(REF);
+check("a reply without a tag in a tagging state, the gateway's own: shown (1 yes)", yes(E["ic-reply"].textContent === REF), 1, 0);
+showTagged(REF, -2);
+check("a reply tagged -2, a request over an HTTP route: not shown (1 yes)", yes(E["ic-reply"].textContent === ""), 1, 0);
+ic.message = REF;
+show(ic);
+check("a state without replies: shown as before (1 yes)", yes(E["ic-reply"].textContent === REF), 1, 0);
+ic.message = "";
+show(ic);
 
 // shut by Escape and by Close
 keydown({key: "Escape", defaultPrevented: true});

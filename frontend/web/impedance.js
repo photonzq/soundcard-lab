@@ -413,6 +413,23 @@ function showStatus(m) {
     showState();
 }
 
+// The gateway's reply stored in impedance.message, when it answers this page's own request (replies.js;
+// interfaces.md, Section 8.3; ui_audit.md, IMP-4), else "".
+const impReply = () => (imp && imp.message && deviceState && ScmReplies.mine(deviceState, "impedance.message") ?
+    imp.message : "");
+
+// What a reply of the impedance service is (impedance.cpp, say with its level): "error" for one at the level "error";
+// "warning" for one taken with a reservation (a sweep started while other sources play on the driven outputs, a
+// device's sweep with points of too little signal); null for a plain confirmation ("Measuring the device: 31 steps.",
+// "The thru is in (run 12).", "Spot measurement started.", "Saved the calibration set X.", "Cancellation requested."),
+// which is not shown (ui_audit.md, IMP-17).
+function impReplyKind(text, level) {
+    if (!text) return null;
+    if (level === "error") return "error";
+    if (level === "warning" || /too little signal|Other sources are active/.test(text)) return "warning";
+    return null;
+}
+
 function showState() {
     const ins = deviceState?.input, outs = deviceState?.output;
     // the header's status line: the gateway's warnings and errors only (header.js), with "measuring" in front while
@@ -467,13 +484,19 @@ function showState() {
     $("spot-stop").disabled = !imp.spot.on;
     const msg = $("message");
     if (!(status.role && status.phase === "measuring")) {
-        msg.textContent = otherRun && imp.level !== "error" ?
-            "The FRA page's measurement holds the engine." : (imp.message || "");
+        const said = impReply(), kind = impReplyKind(said, imp.level), fraHolds = otherRun && kind !== "error";
+        msg.textContent = fraHolds ? "The FRA page's measurement holds the engine." : kind ? said : "";
         msg.title = msg.textContent;
-        msg.className = "small" + (imp.level === "error" ? " status-error" : "");
+        msg.className = "small" + (!fraHolds && kind ? " status-" + kind : "");
     }
-    $("spot-message").textContent = imp.spot.message || "";
-    $("spot-message").title = $("spot-message").textContent;
+    // the spot's line: the lock-in's refusal of this page's spot start only; its description ("Demodulators 8 and 7
+    // of the lock-in measure U2/U1 at …; the tone plays on the outputs chosen.") repeats the Spot bubble (IMP-17)
+    const spotSaid = imp.spot.message && deviceState && ScmReplies.mine(deviceState, "impedance.spot.message") ?
+        imp.spot.message : "";
+    const spotShown = /refused|out of range|no lock-in|no such|not |failed|unknown/i.test(spotSaid) ? spotSaid : "";
+    $("spot-message").textContent = spotShown;
+    $("spot-message").title = spotShown;
+    $("spot-message").className = "small" + (spotShown ? " status-error" : "");
     $("spot-panel").hidden = !imp.spot.on && !spot;
     const has = Boolean(result?.f?.length);
     // Snapshot takes every result the gateway has, as on every other page: the gateway refuses it only when it has none
@@ -822,7 +845,8 @@ function connect() {
     socket.addEventListener("message", event => {
         if (typeof event.data !== "string") return;
         const m = JSON.parse(event.data);
-        if (m.type === "state") {
+        if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
+        else if (m.type === "state") {
             deviceState = m;
             imp = m.impedance || null;
             showState();

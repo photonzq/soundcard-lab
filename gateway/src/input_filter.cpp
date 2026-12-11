@@ -809,7 +809,7 @@ struct SlotRow {
 static std::map<int, FilterCfg> g_applied;
 static std::map<int, std::shared_ptr<const FilterDesign>> g_design;
 static double g_fs = 0.0;
-static std::string g_message;
+static GwReply g_message;  // the reply to the last apply or off, or a reload's (reply.h)
 static std::map<int, std::shared_ptr<FilterRequest>> g_views;  // per page (-1: every page), the request waiting
 static uint64_t g_plots_serial = 0;  // the applied design last analysed: its serial, rate, time responses, plots
 static double g_plots_fs = 0.0;
@@ -1144,7 +1144,7 @@ std::string filter_view_text(const FilterRequest& req) {
 
 // _send_filter_view: the requests of one page coalesced: while its plots are computed, a newer request replaces the
 // waiting one, and only the newest is computed next, so that plots arrive in order and keep up with a drag. key: the
-// page, or -1 for every page that shows the "filter" view.
+// page (0, a request no page sent: none), or -1 for every page that shows the "filter" view.
 static void send_filter_view(const FilterRequest& req, int key) {
     auto it = g_views.find(key);
     if (it != g_views.end()) {
@@ -1193,7 +1193,9 @@ bool filter_handle(const char* kind, const Msg* m) {
         G->state_dirty = true;
         send_filter_view(req, -1);
     } else if (action == "preview") {  // a task of its own, so that the page's next request can replace a waiting one
-        const int key = m->page > 0 ? m->page : -1;
+        // the preview answers the page that asked alone (interfaces.md, Section 8.3); a request no page sent has no one
+        // to answer
+        const int key = m->page > 0 ? m->page : 0;
         gw_spawn([req, key]() { send_filter_view(req, key); });
     }
     return true;
@@ -1255,7 +1257,7 @@ void filter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_str(d, f, "summary", summaries.empty() ? "no filter" : summaries.size() == 1 ? *summaries.begin()
                                                                                      : "different on each channel");
     jset_num(d, f, "fs", g_fs);
-    jset_str(d, f, "message", g_message);
+    jset_reply(d, f, "message", g_message, "filter.message");
     yyjson_mut_val* eng = yyjson_mut_obj(d);
     for (const auto& kv : g_slot) {
         const SlotRow& s = kv.second;

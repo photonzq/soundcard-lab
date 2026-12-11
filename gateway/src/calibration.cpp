@@ -183,7 +183,7 @@ const char* const kCurveKeys[] = {"source", "file", "points", "range_rule", "boo
                                   "sens_factor_db", "sos", "max_error_db", "fs", nullptr};
 
 CalFile g_cal;
-std::string g_message;
+GwReply g_message;  // the reply to the page's last request, tagged with its page (reply.h)
 CalReading g_reading;
 std::map<int, CalEqEntry> g_eq;
 bool g_routes_registered = false;
@@ -1263,7 +1263,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             msg_free(&tm);
         }
         const GenTone* t0 = gen_tone_data(0);
-        *say_out = (t0 && !t0->message.empty()) ? t0->message : (on ? "tone on" : "tone off");
+        *say_out = (t0 && !t0->message.empty()) ? t0->message.text : (on ? "tone on" : "tone off");
         return true;
     }
 
@@ -2009,7 +2009,7 @@ void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_str(d, o, "volume_output_message", vol.output_message);
     jset_val(d, o, "volume", vol_rec_json(d, g_cal.vol_in, g_cal.vol_out));
     jset_val(d, o, "devices", dev_rec_json(d, g_cal.dev_in, g_cal.dev_out));
-    jset_str(d, o, "message", g_message);
+    jset_reply(d, o, "message", g_message, "calibration.message");
 
     if (!g_reading.valid) {
         jset_null(d, o, "reading");

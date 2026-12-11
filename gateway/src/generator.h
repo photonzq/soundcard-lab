@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "json.h"
+#include "reply.h"
 
 // The source slots (gateway.py, SOURCE_SLOTS) and the inputs' rows of the Generator page (interfaces.md, Section 25.5):
 // the last source slots are kept for the pass-through of inputs 1 and 2, one each, and neither Add nor the offset
@@ -30,7 +31,7 @@ struct GenTone {
     double dbfs;
     int64_t channels;
     double applied_dbfs;
-    std::string message;
+    GwReply message;  // tagged with the page whose request it answers (reply.h)
     double phase_deg;  // the phase at output frame 0 (interfaces.md, Section 8.6)
 };
 
@@ -52,14 +53,15 @@ struct GenSource {
     double burst_period, burst_on;
     double applied_db;
     double info;
-    std::string message;
+    GwReply message;
 };
 
 // The pass-through's settings as the engine starts with them (interfaces.md, Section 23.2), and its status. NaN in the
 // status numbers stands for None.
 struct GenPass {
     double margin_ms, latency_ms, gain_limit_db;
-    std::string message, state;
+    GwReply message;
+    std::string state;
     double L, D, latency_now_ms;
     int64_t missing;
     double least, headroom_ms, headroom_min_ms, drift;

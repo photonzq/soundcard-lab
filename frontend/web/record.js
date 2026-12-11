@@ -144,15 +144,29 @@
         return out.join("; ");
     }
 
-    // The reply line: the gateway's last reply, or the page's own refusal, which stays until the gateway's reply
-    // changes or the user presses Record again.
+    // The panel keeps a connection of its own, so its replies are those of that connection (replies.js): a reply to
+    // another page's or another panel's request, or one made before the panel connected, is not shown here.
+    const replies = ScmReplies.connection();
+    let rmsg = null;  // the state message that brought rstate
+    const own = path => replies.mine(rmsg, path);
+
+    // What a reply of the recorder is (record.cpp, say and the start's and stop's replies): "error" at the level
+    // "error" (a bad name, a recording already starting, a recorder that did not register or record, a stop that
+    // found no recorder); "warning" for a recording that ended at once without an error ("… ended: …"); null for a
+    // plain confirmation ("Starting ….", "Recording … to ….", "Asked recorder … to stop.", "Forgot the status of
+    // recorder …"), which is not shown (interfaces.md, Section 8.3; ui_audit.md, FIL-12).
+    const recKind = (t, level) => !t ? null : level === "error" ? "error" : / ended: /.test(t) ? "warning" : null;
+
+    // The reply line: the gateway's reply to this panel's own request (or its own) when it is a refusal or a warning,
+    // or the page's own refusal, which stays until the gateway's reply changes or the user presses Record again.
     let ownMsg = null;
     function showMsg() {
         const msg = $r("rec-msg"), gateway = rstate ? rstate.message || "" : "";
         if (ownMsg && gateway !== ownMsg.over) ownMsg = null;
-        msg.textContent = ownMsg ? ownMsg.text : gateway;
+        const kind = ownMsg ? "error" : own("record.message") ? recKind(gateway, rstate && rstate.level) : null;
+        msg.textContent = ownMsg ? ownMsg.text : kind ? gateway : "";
         msg.title = msg.textContent;
-        msg.className = "small" + (ownMsg || (rstate && rstate.level === "error") ? " status-error" : "");
+        msg.className = "small" + (kind ? " status-" + kind : "");
     }
     function refuse(text) {
         ownMsg = {text, over: rstate ? rstate.message || "" : ""};
@@ -281,11 +295,14 @@
             fields();
         }
         showMsg();
-        // the exports' replies on their own line, apart from the start and stop replies (interfaces.md, Section 15.5)
+        // the exports' replies on their own line, apart from the start and stop replies (interfaces.md, Section 15.5):
+        // this panel's own, refusals and failures only ("Export of … failed: …", "Choose a finished recording in …");
+        // "Exporting … to WAV." (the list says "exporting") and "Wrote …" are plain confirmations, not shown
         const exp = $r("rec-export-msg");
-        exp.textContent = rec.export_message || "";
+        exp.textContent = rec.export_message && rec.export_level === "error" && own("record.export_message") ?
+            rec.export_message : "";
         exp.title = exp.textContent;
-        exp.className = "small" + (rec.export_level === "error" ? " status-error" : "");
+        exp.className = "small" + (exp.textContent ? " status-error" : "");
         showEstimate(rec);
         showRunning(rec.running, rec.starting || []);
         showFinished(rec.finished, rec.settings.dir);
@@ -308,7 +325,9 @@
         sock.onmessage = ev => {
             if (typeof ev.data !== "string") return;
             const m = JSON.parse(ev.data);
+            if (m.type === "page") replies.hello(m);  // this panel's connection's number (replies.js)
             if (m.type === "state" && m.record) {
+                rmsg = m;
                 showRecord(m.record);
                 if (startedName && (m.record.message || "").startsWith(`Starting ${startedName} `)) {
                     if (document.activeElement !== $r("rec-name")) $r("rec-name").value = "";

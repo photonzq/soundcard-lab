@@ -440,7 +440,7 @@ const pageSandbox = {
     Option: function (text, value) { return {text, value}; },
 };
 vm.createContext(pageSandbox);
-for (const f of ["units.js", "lockin.js"])
+for (const f of ["units.js", "replies.js", "lockin.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), pageSandbox, {filename: f});
 const page = code => vm.runInContext(code, pageSandbox);
 page("ws").onopen();
@@ -648,6 +648,66 @@ page(`engineSeen = true; checkStale(); document.getElementById("li-chart-info").
       histClear(); drawStrip()`);
 checkText("strip heading count cleared when no points / no demodulator on", text("li-chart-info"), "");
 
+// ---- replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, LCK-2, LCK-3) -------------
+// A panel's reply shows only when the state's replies name this page's connection or do not tag it (the gateway's own), and only
+// a refusal; the demodulator's reply only under the demodulator it names, the one selected.
+console.log("the page run whole: replies by origin and kind");
+{
+    page("snap = null; for (const k of Object.keys(notes)) delete notes[k];");
+    const deliverL = m => page("ws").onmessage({data: JSON.stringify(m)});
+    deliverL({type: "page", id: 2});
+    check("the page message is taken: this page is connection 2", page("ScmReplies.page"), 2, 0);
+    const demod = {on: false, input: "single", a: 0, b: 1, ref: "oscillator", ref_index: 0, freq_hz: 1000, harmonic: 1,
+                   phase_deg: 0, poles: 4, tau: 0.1, periods: 1, ratio_to: -1, enbw: 0, settle_s: 0};
+    const lcfg = messages => ({rate: 100, means: 2, stats_window: 30, messages,
+        demods: Array.from({length: 8}, () => Object.assign({}, demod)),
+        plls: Array.from({length: 2}, () => ({on: false, channel: 0, f_start: 1000, bandwidth: 10, lock_limit: 0.05,
+                                              min_amplitude: 1e-4})),
+        fast: Array.from({length: 2}, () => ({on: false, input: 0, ref: "oscillator", tone: 0, freq_hz: 1000, harmonic: 1,
+                                              phase_deg: 0, poles: 1, tau: 0.005})),
+        ctl: {on: false, demod: 0, quantity: "r", actuator: "amplitude", tone: 0, setpoint: 0.01, kp: 0, ki: 1, out_min: 0,
+              out_max: 0.5, slew: 0}});
+    const delta = message => ({frames: 1234.5, source: "measured", stale: false, measuring: false, rate: 48000,
+                               ratio: 5, quality: 0.9, message, level_db: -20, seconds: 1, input: 0});
+    const stateL = (messages, replies, deltaMsg) => {
+        const s = {type: "state", status: "running", level: "ok", engine: {pid: 1}, lockin: lcfg(messages),
+                   delta: delta(deltaMsg || ""), output: {channels: 2}};
+        if (replies !== undefined) s.replies = replies;
+        deliverL(s);
+    };
+    chooseIn("li-demod", "0");
+    const REF1 = "demodulator 1: refused: demodulator settings out of range; the settings in force stay";
+    stateL({demod: REF1}, {"lockin.messages.demod": 2});
+    checkText("this page's refusal for demodulator 1, selected: under the Demodulator panel", text("li-msg"), REF1);
+    check("  in the error colour (1 = yes)", /status-error/.test(pageEls["li-msg"].className) ? 1 : 0, 1, 0);
+    stateL({demod: REF1}, {"lockin.messages.demod": 7});
+    checkText("the same refusal of page 7's request (the Impedance page's spot): not shown (LCK-3)", text("li-msg"), "");
+    stateL({demod: REF1}, {});
+    checkText("no tag in a tagging state, the gateway's own: shown", text("li-msg"), REF1);
+    stateL({demod: REF1}, {"lockin.messages.demod": -2});
+    checkText("a reply tagged -2, a request over an HTTP route: not shown", text("li-msg"), "");
+    stateL({demod: REF1});
+    checkText("a state without replies: shown as before", text("li-msg"), REF1);
+    stateL({demod: "demodulator 8: refused: no lock-in or no such demod"}, {"lockin.messages.demod": 2});
+    checkText("this page's refusal for demodulator 8 while 1 is selected: not under demodulator 1 (LCK-3)",
+              text("li-msg"), "");
+    stateL({demod: "demodulator 1: ENBW 1.2345 Hz, settles in 0.46 s, output rate 100.0 Sa/s"}, {"lockin.messages.demod": 2});
+    checkText("this page's plain confirmation 'demodulator 1: ENBW …': not shown (LCK-2)", text("li-msg"), "");
+    stateL({pll: "PLL 1: PLL started"}, {"lockin.messages.pll": 2});
+    checkText("this page's plain 'PLL 1: PLL started': not shown (LCK-2)", text("li-p-msg"), "");
+    stateL({pll: "PLL 1: refused: no lock-in, or no such PLL"}, {"lockin.messages.pll": 2});
+    checkText("this page's PLL refusal: shown", text("li-p-msg"), "PLL 1: refused: no lock-in, or no such PLL");
+    stateL({ctl: "controller: controller set"}, {"lockin.messages.ctl": 2});
+    checkText("this page's plain 'controller: controller set': not shown (LCK-2)", text("li-c-msg"), "");
+    stateL({}, {"delta.message": 2}, "measured 1234.500 frames (25.719 ms); 0.5 ms beyond the time stamps");
+    checkText("this page's plain 'measured … frames (… ms); …': not shown (LCK-2)", text("li-d-msg"), "");
+    const DREF = "the burst's frames were not found in both rings";
+    stateL({}, {"delta.message": 2}, DREF);
+    checkText("this page's failed measurement of the offset: shown", text("li-d-msg"), DREF);
+    check("  in the error colour (1 = yes)", /status-error/.test(pageEls["li-d-msg"].className) ? 1 : 0, 1, 0);
+    stateL({}, {"delta.message": 5}, DREF);
+    checkText("the same failure of the main page's request (page 5): not shown", text("li-d-msg"), "");
+}
 // ---- lines and tables that hold still (ui_audit.md, LCK-5, 7, 9, 11, 12, 13, 15, 23, 34) ---------------------------
 console.log("the page run whole: lines and tables that hold still (LCK-5, 7, 9, 11, 12, 13, 15, 23, 34)");
 const styleCss = fs.readFileSync(path.join(WEB, "style.css"), "utf8");

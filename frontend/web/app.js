@@ -818,6 +818,63 @@ function showReply(id, text) {
     el.className = "small msg-line " + (refused ? "status-error" : "status-warning");
 }
 
+// A reply stored in the state, when it answers this page's own request or the gateway made it on its own (replies.js;
+// interfaces.md, Section 8.3), or "": a reply to another page's request, or to one made before this page connected, is
+// not shown here.
+const own = (m, path, text) => (text && ScmReplies.mine(m, path) ? text : "");
+
+// What a tone's or a source's reply is: "error" for a refusal, "warning" for one taken with a reservation (held at the
+// level limit, bursts kept for the source's start, a sweep that ended), null for a plain confirmation such as "tone
+// set" or "source off", which is not shown (ui_audit.md, MAIN-13). The texts are the gateway's (generator.cpp: "no
+// engine", "frequency or level is not a number", "in use by the sweep on the Sweeps page; the change was not made",
+// the bursts' replies, "ended") and the engine's ("tone set", "held at the level limit", "refused: …"); the words are
+// the generator page's (replyKind in generator.js).
+function genReplyKind(text) {
+    const t = text || "";
+    if (!t) return null;
+    if (/refused|out of range|no engine|not a number|not made|using the output|using output|failed|no output|full|no such/i.test(t))
+        return "error";
+    if (/level limit|bursts kept|continuously|ended|not play/i.test(t)) return "warning";
+    return null;
+}
+
+// The tone's or a source's reply as this page shows it: this page's own, a refusal or a warning, with its kind for the
+// colour; {text: "", kind: null} otherwise.
+function genReply(m, path, text) {
+    const t = own(m, path, text), kind = genReplyKind(t);
+    return kind ? {text: t, kind} : {text: "", kind: null};
+}
+
+// The reply to Reset counters (generator.cpp, counters_message): the engine's refusal ("input counters: …") in the
+// error colour; the plain "input counters reset at hh:mm:ss" is not shown (ui_audit.md, MAIN-8).
+const countersRefusal = t => (/^(input|output|input and output) counters: /.test(t || "") ? t : "");
+
+// What the reply to an input or output request is (generator.cpp, input_message and output_message; the engine's
+// replies to codes 60 to 62 and 64): "error" for a refusal or a failure ("no engine", "reopen failed; input as before",
+// "switching the enhancements off needs your consent", "write refused", "status 3"), "warning" for "no effect on device;
+// undone", "" for "reopening the input" while the engine reopens it (usability review 5.3), and null for a plain
+// confirmation ("input shared, raw", "output exclusive", "enhancements off", "enhancements restored", "Windows' sound
+// settings opened on the engine's computer"), which is not shown.
+function streamReplyKind(text) {
+    const t = text || "";
+    if (!t) return null;
+    if (/^(input (exclusive|shared, default|shared, raw)|output (exclusive|shared)|enhancements (off|restored)|Windows' sound settings opened)/.test(t))
+        return null;
+    if (t === "reopening the input") return "";
+    if (/undone$/.test(t)) return "warning";
+    return "error";
+}
+
+// A reply line of the Input or the Output panel: the reply when it is this page's own and says something, then the
+// page's own note; coloured by the reply's kind.
+function streamReply(id, m, path, note) {
+    const t = own(m, path, m[path]), kind = streamReplyKind(t);
+    const el = $(id);
+    el.textContent = (kind !== null ? t : "") + note;
+    el.title = el.textContent;
+    el.className = "small" + (kind ? " status-" + kind : "");
+}
+
 // The scope's, the spectrum's and the band's fields follow the gateway's values whenever they are not being edited,
 // so that a value the gateway clamped or another window changed shows here; the trigger level waits while it is
 // dragged.
@@ -1203,8 +1260,7 @@ function showProcessing(m) {
         refreshAsked = null;
     }
     const note = refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "";
-    $("proc-reply").textContent = (m.input_message || "") + note;
-    $("proc-reply").title = $("proc-reply").textContent;
+    streamReply("proc-reply", m, "input_message", note);
     // Folded to one line while nothing needs the user; open by itself when an effect appears or the setting is
     // changed. Between those changes the user's own opening or folding stands.
     const problem = on.length > 0 || !!(p && p.sysfx_changed);
@@ -1323,9 +1379,8 @@ function showDevices(m) {
         $("out-line").textContent = `${out.rate} Hz, ${out.channels} channels, ${out.format}, ${out.share_mode} mode.`;
         $("out-summary").textContent = shortName(out.device) + " \u2014 " + out.share_mode;
         $("out-summary").title = out.device;  // the full endpoint name (usability review 4.7)
-        $("out-reply").textContent = (m.output_message || "") +
-            (refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "");
-        $("out-reply").title = $("out-reply").textContent;
+        streamReply("out-reply", m, "output_message",
+                    refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "");
     }
 }
 
@@ -1409,7 +1464,7 @@ function showSummaries(m) {
     // A status line that only repeats its box's summary is hidden (the scope's run state and the averaging progress
     // are hidden in the page itself and feed their summaries); one that says more stays.
     $("tone-state").hidden = true;
-    $("sum-tone").className = "small" + (m.tone && m.tone.on ? " accent-text" : "");
+    $("sum-tone").className = $("tone-state").className;  // the accent colour while it plays, or its reply's colour
     const playing = (m.sources || []).filter(x => x.on || x.playing).length;
     $("sum-sources").textContent = playing ? `${playing} playing` : "none playing";
     $("sum-sources").className = "small" + (playing ? " accent-text" : "");
@@ -1462,9 +1517,9 @@ function showState(m) {
         $("run").textContent = HOLD_TEXT[m.running !== false];
         requestDraw();  // the plots' "held" mark
     }
-    showReply("scope-msg", m.scope.message);
-    showReply("persist-msg", m.persist && m.persist.on ? m.persist.message : "");
-    showReply("spec-msg", m.spectrum.message);
+    showReply("scope-msg", own(m, "scope.message", m.scope.message));
+    showReply("persist-msg", m.persist && m.persist.on ? own(m, "persist.message", m.persist.message) : "");
+    showReply("spec-msg", own(m, "spectrum.message", m.spectrum.message));
     const nin = m.input ? m.input.channels : 0;
     setOptions($("tchan"), nin, i => "Channel " + (i + 1));
     setOptions($("sg-chan"), nin, i => "Channel " + (i + 1));
@@ -1486,8 +1541,12 @@ function showState(m) {
     sourcesFollowed = true;
     const lines = m.sources.map((s, i) => (s.on || s.playing) ? sourceText(s, i) : null).filter(x => x);
     let ss = lines.length ? lines.join("; ") : "No source plays.";
-    if (m.sources[k].message) ss += ` Source ${k + 1}: ${m.sources[k].message}.`;
+    // the chosen source's reply: this page's own, a refusal or a warning only (ui_audit.md, MAIN-10, MAIN-13)
+    const sr = genReply(m, `sources.${k}.message`, m.sources[k].message);
+    if (sr.kind) ss += ` Source ${k + 1}: ${sr.text}.`;
     $("src-state").textContent = ss;
+    $("src-state").title = ss;
+    $("src-state").className = "small value" + (sr.kind ? " status-" + sr.kind : "");
     $("src-state").hidden = ss === "No source plays.";  // the summary says "none playing"
     const cur = m.sources[k];
     $("src-start").textContent = `${cur.on || cur.playing ? "Stop" : "Start"} source ${k + 1}`;
@@ -1499,9 +1558,11 @@ function showState(m) {
     const freqLabel = (t.lock_fft_bin && t.fft_bin != null) ? `${t.freq_hz.toFixed(3)} Hz (bin ${t.fft_bin})` : `${t.freq_hz} Hz`;
     let ts = t.on ? `Playing ${freqLabel} at ${t.applied_dbfs !== null ? t.applied_dbfs.toFixed(1) : t.dbfs} dBFS`
                   : (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${t.freq_hz.toFixed(3)} Hz)` : "Off");
-    if (t.message) ts += ` (${esc(t.message)})`;
+    // the tone's reply: this page's own, a refusal or a warning only, in its colour (ui_audit.md, MAIN-10, MAIN-13)
+    const tr = genReply(m, "tone.message", t.message);
+    if (tr.kind) ts += ` (${esc(tr.text)})`;
     showIn($("tone-state"), ts);
-    $("tone-state").className = t.on ? "small accent-text" : "small";
+    $("tone-state").className = "small" + (tr.kind ? " status-" + tr.kind : t.on ? " accent-text" : "");
     $("tone-toggle").textContent = t.on ? "Stop tone" : "Start tone";
     let e = "";
     if (m.engine) e += `<div>Engine process ${m.engine.pid}; scope and spectrum computed by ` +
@@ -1516,8 +1577,9 @@ function showState(m) {
     if (m.last_error) e += `<div class="status-error">${esc(m.last_error)}</div>`;
     e += `<div>Accent colour from ${m.accent_source === "UISettings" ? "Windows settings" : "the fallback value"}</div>`;
     showIn($("engine"), e);
-    $("counters-msg").textContent = m.counters_message || "";
+    $("counters-msg").textContent = countersRefusal(own(m, "counters_message", m.counters_message));
     $("counters-msg").title = $("counters-msg").textContent;
+    $("counters-msg").className = "small status-error";
     showProcessing(m);
     showDevices(m);
     // the input's gains and microphone (inputcontrols.js, loaded after this file; Section 28.7)
@@ -1743,7 +1805,8 @@ function connect() {
     ws.onmessage = ev => {
         if (typeof ev.data === "string") {
             const m = JSON.parse(ev.data);
-            if (m.type === "state") showState(m);
+            if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
+            else if (m.type === "state") showState(m);
             else if (m.type === "readout") showReadout(m);
         } else {
             const f = parseFrame(ev.data);

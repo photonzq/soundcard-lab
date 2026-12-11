@@ -50,6 +50,7 @@ struct Estimate {
 
 struct Job {
     std::string name, folder, format;
+    int page;  // the page whose request started the recording: its exports' replies answer that page (reply.h)
 };
 
 Settings g_settings;
@@ -57,8 +58,11 @@ std::map<uint32_t, Job> g_exports;
 std::set<std::string> g_starting;
 std::set<std::string> g_exporting;
 Json g_running{nullptr, yyjson_doc_free}, g_finished{nullptr, yyjson_doc_free};
-std::string g_message, g_level = "ok", g_listed_folder;
-std::string g_export_message, g_export_level = "ok";
+// The replies, each tagged with the page whose request it answers (reply.h; interfaces.md, Section 8.3).
+GwReply g_message;
+std::string g_level = "ok", g_listed_folder;
+GwReply g_export_message;
+std::string g_export_level = "ok";
 std::optional<uint64_t> g_free_bytes;
 double g_next_scan = 0;
 bool g_scanning = false;
@@ -86,7 +90,8 @@ void export_clear() {
 
 void export_say(const std::string& text, bool error = false) {
     if (g_export_level == "error" && !error) return;
-    g_export_message = g_export_level == "error" && !g_export_message.empty() ? g_export_message + " " + text : text;
+    const bool add = g_export_level == "error" && !g_export_message.empty();
+    g_export_message = add ? g_export_message.text + " " + text : text;
     g_export_level = error ? "error" : "ok";
     g_next_scan = 0;
     G->state_dirty = true;
@@ -465,7 +470,7 @@ void start_recording(std::string name) {
     }
     const Settings cfg = g_settings;
     const Estimate est = estimate(cfg);
-    const Job job{name, cfg.dir, cfg.format};
+    const Job job{name, cfg.dir, cfg.format, gw_origin()};
     gw_spawn([job, cfg, est] {
         gw_unlock();
         std::string error;
@@ -589,6 +594,7 @@ void record_tick(double t) {
         }
         for (const auto& [pid, sides] : due) {
             const auto& job = watched.at(pid);
+            const GwOrigin origin(job.page);  // the exports continue the recording the page started
             g_exports.erase(pid);
             for (const auto& file : sides) export_sidecar(job.folder, file, job.format == "wav" ? "auto" : job.format);
         }
@@ -621,9 +627,9 @@ void record_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     for (const auto& name : g_starting) yyjson_mut_arr_add_strcpy(d, starting, name.c_str());
     auto* exports = yyjson_mut_obj_add_obj(d, record, "exports");
     for (const auto& [pid, job] : g_exports) jset_str(d, exports, std::to_string(pid).c_str(), job.format);
-    jset_str(d, record, "message", g_message);
+    jset_reply(d, record, "message", g_message, "record.message");
     jset_str(d, record, "level", g_level);
-    jset_str(d, record, "export_message", g_export_message);
+    jset_reply(d, record, "export_message", g_export_message, "record.export_message");
     jset_str(d, record, "export_level", g_export_level);
     jset_str(d, record, "default_dir", recorder_default_dir());
     jset_bool(d, record, "hdf5", rec_hdf5_available());

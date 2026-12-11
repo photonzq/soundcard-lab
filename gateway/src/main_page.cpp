@@ -209,13 +209,19 @@ static void forget(const char* slot) {
 
 static CmdResult send_cmd(const MainCmd& c) { return gw_cmd_v(c.code, 0, c.args, c.iargs, "", 2.0); }
 
+// The engine's reply to the settings of the scope, the persistence or the spectrum, kept in their settings' field
+// "message" and tagged with the page whose request it answers (reply.h; interfaces.md, Section 8.3).
+static void say(const char* name, const std::string& text) {
+    jset_str(SD(), S(name), "message", text);
+    gw_reply_tag(std::string(name) + ".message", text);
+}
+
 // Send the persistence settings to the engine (code 39), which clears the picture: one command per distinct level
 // range among the channels, the last one carrying the new tag, so that only a picture of the complete settings goes to
 // the pages.
 static void persist_set() {
     if (G->results == nullptr || !has_slot("persist")) {
-        yyjson_mut_val* c = S("persist");
-        jset_str(SD(), c, "message", jbool(c, "on", false) ? "persistence needs the engine" : "");
+        say("persist", jbool(S("persist"), "on", false) ? "persistence needs the engine" : "");
         G->state_dirty = true;
         return;
     }
@@ -224,8 +230,7 @@ static void persist_set() {
     std::vector<MainCmd> cmds = main_persist_commands(S("persist"), g_persist_ranges, tag);
     if (cmds[0].iargs[2] == 0) {  // off
         CmdResult r = send_cmd(cmds[0]);
-        yyjson_mut_val* c = S("persist");
-        jset_str(SD(), c, "message", jbool(c, "on", false) ? gw_said(r) : "");
+        say("persist", jbool(S("persist"), "on", false) ? gw_said(r) : "");
         G->state_dirty = true;
         return;
     }
@@ -239,8 +244,8 @@ static void persist_set() {
         r = send_cmd(cmds[i]);
         if (!cmd_ok(&r)) break;
     }
+    say("persist", gw_said(r));
     yyjson_mut_val* c = S("persist");
-    jset_str(SD(), c, "message", gw_said(r));
     jset_int(SD(), c, "records", 0);
     jset_int(SD(), c, "skipped", 0);
     jset_int(SD(), c, "dropped", 0);
@@ -251,7 +256,7 @@ static void scope_set() {
     const std::string mode = main_scope_mode(S("scope"), g_scope_state);
     CmdResult r = send_cmd(main_scope_command(S("scope"), mode.c_str()));
     forget("scope");
-    jset_str(SD(), S("scope"), "message", gw_said(r));
+    say("scope", gw_said(r));
     G->state_dirty = true;
     if (jbool(S("persist"), "on", false)) persist_set();  // new scope settings start the picture again (Section 24.4)
 }
@@ -266,9 +271,8 @@ static void spectrum_set() {
         msg += "; " + (cmd_ok(&r2) ? std::string(r2.reply) : "cross-spectrum " + gw_said(r2));
     }
     forget("spectrum");
-    yyjson_mut_val* c = S("spectrum");
-    jset_bool(SD(), c, "hold", false);
-    jset_str(SD(), c, "message", msg);
+    jset_bool(SD(), S("spectrum"), "hold", false);
+    say("spectrum", msg);
     G->state_dirty = true;
 }
 

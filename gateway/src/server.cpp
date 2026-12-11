@@ -161,6 +161,9 @@ static void ws_ready(mg_connection* conn, void*) {
     {
         std::lock_guard<std::mutex> lock(g_pages_mu);
         p->id = g_next_page++;
+        // The page's number first (interfaces.md, Section 8): queued before the page joins the pages, so that no state
+        // message or trace sent meanwhile can come before it.
+        put(p, gw_page_id_message(p->id), false);
         g_pages.push_back(p);
     }
     mg_set_user_connection_data(conn, p);
@@ -293,8 +296,11 @@ static int static_handler(mg_connection* conn, void*) {
     return 200;
 }
 
+// An HTTP route answers its own request: a reply it stores for the state is tagged as the route's, which no page shows
+// (reply.h, kGwRouteOrigin; interfaces.md, Section 8.3).
 static int route_dispatch(mg_connection* conn, void* cbdata) {
     RouteHandler h = reinterpret_cast<RouteHandler>(cbdata);
+    GwOrigin origin(kGwRouteOrigin);
     return h(conn, nullptr);
 }
 

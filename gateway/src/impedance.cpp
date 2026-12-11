@@ -102,13 +102,15 @@ static bool g_pending;
 static int64_t g_pending_run;
 static std::string g_pending_role, g_pending_settings;
 static int64_t g_pending_u1, g_pending_u2;
+static int g_pending_page;  // the page whose request started it: the replies at its end answer that page (reply.h)
 static std::string g_result;  // the corrected sweep as sent to the page (JSON text), "" for none
 static bool g_has_arrays;
 static ResultArrays g_arrays;  // its arrays, for the files
 static bool g_spot_on, g_spot_tone_was_on;
-static std::string g_spot_message;
+static GwReply g_spot_message;  // replies tagged with the page whose request they answer (reply.h)
 static std::string g_spot_last, g_last_status;  // "" for none
-static std::string g_message, g_level;
+static GwReply g_message;
+static std::string g_level;
 static std::string g_sets;  // the calibration sets as listed (JSON text of an array)
 static bool g_sets_listed;
 static std::string g_err;  // the text of the error that stopped a handler (the Python code's exception)
@@ -949,6 +951,7 @@ static bool measure(yyjson_val* role_v) {
         g_pending_settings = settings_now_text();
         g_pending_u1 = g_cfg.u1;
         g_pending_u2 = g_cfg.u2;
+        g_pending_page = gw_origin();
         gw_message("{\"type\":\"fra_outputs\",\"mask\":" + std::to_string(mask) + "}");
         std::string warning = g_hooks.fra_warning ? g_hooks.fra_warning(mask) : std::string();
         std::string what = role == "device" ? "the device" : "the " + role;
@@ -978,6 +981,7 @@ void impedance_on_fra_status(const std::string& status_json) {
     yyjson_doc_free(rd);
     if (same_run && (vstr_is(phase, "failed") || vstr_is(phase, "cancelled"))) {
         g_pending = false;
+        const GwOrigin origin(g_pending_page);  // the run's end answers the page that started it
         yyjson_val* msg = oget(st, "message");
         std::string ph = yyjson_get_str(phase);
         say("The " + p_role + " sweep " + ph + ": " + (msg ? py_str(msg) : std::string()),
@@ -1012,6 +1016,7 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
                              int64_t response) {
     if (!g_pending || run != g_pending_run) return;
     g_pending = false;
+    const GwOrigin origin(g_pending_page);  // the run's result answers the page that started it
     if (reference != g_pending_u1 || response != g_pending_u2) {
         say("The result's inputs are not the ones asked for; it was not used.", "error");
         return;
@@ -1125,7 +1130,7 @@ static void spot_start() {
         yyjson_mut_val* msg = jget(jget(li, "messages"), "demod");
         if (msg == nullptr) msg = jget(li, "message");
         g_spot_message = msg != nullptr && yyjson_mut_is_str(msg) ? yyjson_mut_get_str(msg) : "";
-        say("The lock-in refused the spot measurement: " + g_spot_message, "error");
+        say("The lock-in refused the spot measurement: " + g_spot_message.text, "error");
         spot_stop(true);
     }
 }
@@ -1557,6 +1562,7 @@ void impedance_init() {
     g_device_run = 0;
     g_pending = false;
     g_pending_run = 0;
+    g_pending_page = 0;
     g_result.clear();
     g_has_arrays = false;
     g_arrays = ResultArrays();
@@ -1677,13 +1683,13 @@ void impedance_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     }
     yyjson_mut_val* spot = yyjson_mut_obj(d);
     jset_bool(d, spot, "on", g_spot_on);
-    jset_str(d, spot, "message", g_spot_message);
+    jset_reply(d, spot, "message", g_spot_message, "impedance.spot.message");
     yyjson_mut_val* dm = yyjson_mut_arr(d);
     for (int j : kSpotDemods) yyjson_mut_arr_add_int(d, dm, j + 1);
     jset_val(d, spot, "demods", dm);
     jset_val(d, o, "spot", spot);
     jset_val(d, o, "sets", jparse(d, g_sets));
-    jset_str(d, o, "message", g_message);
+    jset_reply(d, o, "message", g_message, "impedance.message");
     jset_str(d, o, "level", g_level);
     yyjson_mut_val* types = yyjson_mut_obj(d);
     for (int i = 0; i < IMP_INPUT_TYPES; ++i) jset_num(d, types, kImpInputTypes[i], kImpInputOhm[i]);

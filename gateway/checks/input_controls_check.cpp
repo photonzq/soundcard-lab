@@ -8,7 +8,8 @@
 //      when the name goes away, for a mapping of another layout and when the engine is lost.
 //   2. The page's messages through gw_handle, with a stand-in for the engine's commands (gw_set_command_hook): the
 //      commands sent with their arguments, the replies shown for done, refused and unanswered commands, and the
-//      refusals of missing or out-of-range fields, for which nothing is sent.
+//      refusals of missing or out-of-range fields, for which nothing is sent; the reply's tag in the state's replies
+//      (Section 8.3): the page whose request it answers, also for the same text again, and none without a page.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -387,6 +388,25 @@ static void step(const std::string& text, const std::string& sent_ref, const std
     check_text("message " + text + ": reply", state_reply(), reply_ref);
 }
 
+// The reply's tag in the state's replies (interfaces.md, Section 8.3): the page whose request it answers, -1 for none.
+static void tag_step(int page, const std::string& text, double tag_ref) {
+    Msg m;
+    if (!msg_parse(text.data(), text.size(), &m)) {
+        report(false, "message " + text, "not JSON", "JSON", 1, 0);
+        return;
+    }
+    m.page = page;
+    gw_handle(mstr(&m, "type", "").c_str(), &m);
+    msg_free(&m);
+    State s = read_state();
+    yyjson_val* r = s.doc ? yyjson_obj_get(yyjson_doc_get_root(s.doc), "replies") : nullptr;
+    yyjson_val* v = r ? yyjson_obj_get(r, "input_controls.message") : nullptr;
+    const double tag = v && yyjson_is_int(v) ? static_cast<double>(yyjson_get_sint(v)) : -1.0;
+    yyjson_doc_free(s.doc);
+    check_num("message " + text + " from page " + std::to_string(page) + ": replies[\"input_controls.message\"]", tag,
+              tag_ref, 0);
+}
+
 static void message_checks() {
     std::printf("-- 2. The page's messages through a stand-in for the engine (texts and arguments exact)\n");
     gw_set_command_hook(stand_in);
@@ -493,6 +513,11 @@ static void message_checks() {
          "The channels were not set: the field map must be \"LR\", \"LL\", \"RR\" or \"RL\", not \"LX\".");
     step("{\"type\":\"input_controls\",\"action\":\"channels\",\"map\":1}", "nothing",
          "The channels were not set: the field map must be \"LR\", \"LL\", \"RR\" or \"RL\", not 1.");
+    // the reply's tag: page 3's request, the same reply to page 5's, and a request of no page
+    answer(CS_DONE, 0, "", 0);
+    tag_step(3, "{\"type\":\"input_controls\",\"action\":\"refresh\"}", 3);
+    tag_step(5, "{\"type\":\"input_controls\",\"action\":\"refresh\"}", 5);
+    tag_step(0, "{\"type\":\"input_controls\",\"action\":\"refresh\"}", -1);
     gw_set_command_hook(nullptr);
 }
 

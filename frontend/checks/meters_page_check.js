@@ -190,7 +190,7 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "meters.html"), "utf8");
-const scripts = ["plot.js", "units.js", "meters.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const scripts = ["plot.js", "replies.js", "units.js", "meters.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
 const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
@@ -301,8 +301,8 @@ check("the toolbar has Snapshot and Save CSV of the meters, and save.js loads be
       pageHtml.includes('href="/api/trace/meters.csv" download') &&
       pageHtml.indexOf("/static/save.js") > pageHtml.indexOf("/static/meters.js") &&
       pageHtml.indexOf("/static/save.js") < pageHtml.indexOf("/static/header.js") ? 1 : 0, 1, 0);
-check("units.js loads right after plot.js, before meters.js (1 = yes)",
-      /<script src="\/static\/plot\.js"><\/script>\s*<script src="\/static\/units\.js"><\/script>\s*<script src="\/static\/meters\.js">/
+check("plot.js, replies.js, units.js, then meters.js (1 = yes)",
+      /<script src="\/static\/plot\.js"><\/script>\s*<script src="\/static\/replies\.js"><\/script>\s*<script src="\/static\/units\.js"><\/script>\s*<script src="\/static\/meters\.js">/
           .test(pageHtml) ? 1 : 0, 1, 0);
 check("the toolbar has a list of units with the label Units (1 = yes)",
       A.byId("mt-units") && A.byId("mt-units").parentNode.querySelectorAll("label").some(l => l.textContent === "Units")
@@ -973,6 +973,59 @@ check("MTR-20: Reset while disconnected keeps panel history (count)", H.ev("pane
 check("MTR-20: disconnected send updates #status (1 = yes)",
       H.byId("status").textContent === "the gateway is not reachable; the last change was not sent" ? 1 : 0, 1, 0);
 
+// ---- replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, MTR-2) -------------------------
+// The toolbar shows the gateway's reply to this page's own interval, reset or harmonics request only, and only a
+// refusal; a refusal for want of meters goes once meters arrive again.
+console.log("replies by origin and kind");
+{
+    const R = openPage({});
+    R.socket.onopen();
+    R.deliver({type: "page", id: 12});
+    check("the page message is taken: this page is connection 12", R.ev("ScmReplies.page"), 12, 0);
+    const st = (meters_message, replies, harm) => {
+        const s = {type: "state", status: "engine running", level: "ok", meters_message, meters_interval: 0.1};
+        if (harm !== undefined) s.meters_harmonics = {on: true, tone: 2, window: "hann", active: false, message: harm};
+        if (replies !== undefined) s.replies = replies;
+        R.deliver(s);
+        return R.byId("mt-msg");
+    };
+    let e = st("reset refused: no lock-in", {meters_message: 4});
+    check("a refusal of page 4's request: not shown, its slot kept (1 = empty)", e.textContent === "" && !e.hidden ? 1 : 0, 1, 0);
+    e = st("reset refused: no lock-in", {meters_message: 12});
+    check("the same refusal of this page's request: shown, error colour (1 = yes)",
+          e.textContent === "reset refused: no lock-in" && /status-error/.test(e.className) ? 1 : 0, 1, 0);
+    e = st("reset refused: no lock-in", {});
+    check("no tag in a tagging state, the gateway's own: shown (1 = yes)",
+          e.textContent === "reset refused: no lock-in" ? 1 : 0, 1, 0);
+    e = st("reset refused: no lock-in", {meters_message: -2});
+    check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", e.textContent === "" ? 1 : 0, 1, 0);
+    e = st("reset refused: no lock-in");
+    check("a state without replies: shown as before (1 = yes)", e.textContent === "reset refused: no lock-in" ? 1 : 0, 1, 0);
+    e = st("Leq and holds started again", {meters_message: 12});
+    check("this page's plain 'Leq and holds started again': not shown (1 = empty; MTR-2)", e.textContent === "" ? 1 : 0, 1, 0);
+    clock += 1;
+    e = st("interval refused: no meters", {meters_message: 12});
+    check("'interval refused: no meters' of this page's request: shown (1 = yes)",
+          e.textContent === "interval refused: no meters" ? 1 : 0, 1, 0);
+    clock += 1;
+    R.deliver(metersMsg());
+    e = st("interval refused: no meters", {meters_message: 12});
+    check("once meters arrive again, the 'no meters' refusal goes (1 = empty; MTR-2)", e.textContent === "" ? 1 : 0, 1, 0);
+    st("", {"meters_harmonics.message": 4}, "harmonics refused: no meters");
+    check("the harmonics' refusal of page 4's request: not shown (1 = empty)",
+          R.byId("mt-harm-msg").textContent === "" ? 1 : 0, 1, 0);
+    st("", {}, "harmonics refused: no meters");
+    check("the harmonics' refusal without a tag in a tagging state (a new engine without meters): shown (1 = yes)",
+          R.byId("mt-harm-msg").textContent === "harmonics refused: no meters" ? 1 : 0, 1, 0);
+    clock += 1;
+    R.deliver(metersMsg());
+    st("", {}, "harmonics refused: no meters");
+    check("  and gone once meters arrive again (1 = empty; MTR-2)", R.byId("mt-harm-msg").textContent === "" ? 1 : 0, 1, 0);
+    clock += 1;
+    st("", {"meters_harmonics.message": 12}, "harmonics refused: meters are off (code 80)");
+    check("the harmonics' refusal of this page's request: shown (1 = yes)",
+          R.byId("mt-harm-msg").textContent === "harmonics refused: meters are off (code 80)" ? 1 : 0, 1, 0);
+}
 // MTR-18: the Units choice has an information icon, as on the other pages with units.
 console.log("the units' information icon, the stale clock from the connection, the readout's reasons");
 const unitsLabel = A.byId("mt-units").parentNode.querySelectorAll("label").find(l => l.textContent === "Units");

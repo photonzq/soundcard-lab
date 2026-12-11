@@ -73,7 +73,7 @@ const sandbox = {
     sessionStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }},
 };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(WEB, "record.js"), "utf8"), sandbox, {filename: "record.js"});
+for (const f of ["replies.js", "record.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const $ = id => elements[id];
 const last = () => sent[sent.length - 1];
 const deliver = m => socket.onmessage({data: JSON.stringify(m)});
@@ -224,13 +224,12 @@ deliver(stateMsg({message: "Recording take-1 (process 4242) to D:\\rec.",
 check("an export's failure shows on its own line in the error colour (1 = yes)",
       expLine().textContent === "Export of rec-a_input to WAV failed: disk full" &&
       expLine().className.includes("status-error") ? 1 : 0, 1, 0);
-check("  and the start reply keeps its line, not in the error colour (1 = yes)",
-      $("rec-msg").textContent === "Recording take-1 (process 4242) to D:\\rec." &&
-      !$("rec-msg").className.includes("status-error") ? 1 : 0, 1, 0);
+check("  and the start reply's plain confirmation 'Recording take-1 … to D:\\rec.' is not shown, its line kept (1 = yes)",
+      $("rec-msg").textContent === "" && !$("rec-msg").hidden && !$("rec-msg").className.includes("status-error") ?
+      1 : 0, 1, 0);
 deliver(stateMsg({export_message: "Wrote rec-a_input.wav (WAV, 4800 frames).", export_level: "ok"}));
-check("an export's success shows on that line in the text colour (1 = yes)",
-      expLine().textContent === "Wrote rec-a_input.wav (WAV, 4800 frames)." &&
-      !expLine().className.includes("status-error") ? 1 : 0, 1, 0);
+check("an export's success, a plain confirmation, leaves that line empty (1 = yes; ui_audit.md, FIL-12)",
+      expLine().textContent === "" && !expLine().className.includes("status-error") ? 1 : 0, 1, 0);
 check("the panel puts the export line right after the reply line (1 = yes)",
       root.innerHTML.indexOf('id="rec-export-msg"') > root.innerHTML.indexOf('id="rec-msg"') &&
       root.innerHTML.indexOf('id="rec-export-msg"') < root.innerHTML.indexOf('id="rec-running"') ? 1 : 0, 1, 0);
@@ -319,6 +318,44 @@ deliver(stateMsg({message: "take-3 did not record: no engine", level: "error"}))
 check("an error reply is shown in the error colour (1 = yes)",
       $("rec-msg").className.includes("status-error") && $("rec-msg").textContent.includes("no engine") ? 1 : 0, 1, 0);
 check("the fields are not overwritten by later states (1 = the set time kept)", $("rec-length").value === "time" ? 1 : 0, 1, 0);
+
+// Replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, FIL-12): the panel keeps a
+// connection of its own, and shows the replies tagged with that connection's number, refusals and warnings only.
+console.log("replies by origin and kind");
+deliver({type: "page", id: 21});
+check("the page message is taken by the panel's own tracker (its number 21; the page's own stays unset) (1 = yes)",
+      vm.runInContext("ScmReplies.page", sandbox) === null ? 1 : 0, 1, 0);
+const recSaid = (over, replies) => {
+    const s = stateMsg(over);
+    if (replies !== undefined) s.replies = replies;
+    deliver(s);
+    return {text: $("rec-msg").textContent, cls: $("rec-msg").className, exp: expLine().textContent};
+};
+const FAILED = {message: "take-3 did not record: no engine", level: "error"};
+let rs = recSaid(FAILED, {"record.message": 5});
+check("a failure of another page's (or panel's) request, number 5: not shown (1 = empty)", rs.text === "" ? 1 : 0, 1, 0);
+rs = recSaid(FAILED, {"record.message": 21});
+check("the same failure of this panel's request: shown, error colour (1 = yes)",
+      rs.text === FAILED.message && rs.cls.includes("status-error") ? 1 : 0, 1, 0);
+rs = recSaid(FAILED, {});
+check("no tag in a tagging state, the gateway's own: shown (1 = yes)", rs.text === FAILED.message ? 1 : 0, 1, 0);
+rs = recSaid(FAILED, {"record.message": -2});
+check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", rs.text === "" ? 1 : 0, 1, 0);
+rs = recSaid(FAILED);
+check("a state without replies: shown as before (1 = yes)", rs.text === FAILED.message ? 1 : 0, 1, 0);
+rs = recSaid({message: "Asked recorder 4242 to stop.", level: "ok"}, {"record.message": 21});
+check("this panel's plain 'Asked recorder 4242 to stop.': not shown (1 = empty)", rs.text === "" ? 1 : 0, 1, 0);
+rs = recSaid({message: "take-4 ended: no output", level: "ok"}, {"record.message": 21});
+check("'take-4 ended: no output' at the level ok: a warning, caution colour (1 = yes)",
+      rs.text === "take-4 ended: no output" && rs.cls.includes("status-warning") ? 1 : 0, 1, 0);
+const EXPF = {export_message: "Export of rec-a_input to WAV failed: disk full", export_level: "error"};
+rs = recSaid(EXPF, {"record.export_message": 5});
+check("an export's failure of number 5's request: not shown (1 = empty)", rs.exp === "" ? 1 : 0, 1, 0);
+rs = recSaid(EXPF, {"record.export_message": 21});
+check("an export's failure of this panel's request: shown (1 = yes)", rs.exp === EXPF.export_message ? 1 : 0, 1, 0);
+rs = recSaid({export_message: "Exporting rec-a_input to WAV.", export_level: "ok"}, {"record.export_message": 21});
+check("this panel's plain 'Exporting … to WAV.': not shown (1 = empty)", rs.exp === "" ? 1 : 0, 1, 0);
+deliver(stateMsg());
 $("rec-box").open = true;
 $("rec-box").fire("toggle");
 check("the settings box's open state is kept for the session (1 = stored)", store["open:rec-box"] === "1" ? 1 : 0, 1, 0);
