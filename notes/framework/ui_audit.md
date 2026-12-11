@@ -34,18 +34,18 @@ message lines; each fix merged since adds its line to the finding, and the count
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 7 | 6 | 10 |
-| Filters | 7 | 5 | 10 |
+| Sweeps | 9 | 6 | 8 |
+| Filters | 8 | 5 | 9 |
 | Calibration | 6 | 8 | 12 |
-| Meters | 8 | 7 | 13 |
+| Meters | 8 | 8 | 12 |
 | Files and Record | 6 | 4 | 20 |
-| Lock-in | 11 | 4 | 20 |
+| Lock-in | 12 | 5 | 18 |
 | Generator | 12 | 6 | 7 |
-| FRA | 10 | 3 | 7 |
+| FRA | 11 | 3 | 6 |
 | Impedance | 13 | 6 | 19 |
-| Main | 4 | 5 | 11 |
-| Shared parts | 8 | 3 | 10 |
-| All | 92 | 57 | 139 |
+| Main | 6 | 5 | 9 |
+| Shared parts | 12 | 3 | 6 |
+| All | 103 | 59 | 126 |
 
 ## The header's status, on every page
 
@@ -90,6 +90,7 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
   sweeper's. The page's other uses of the sweeper's state are right: `header.js:104` (the output icon's tooltip names
   "sweep" while `state.sweep.running`), `sweeps.js:612-613`, `sweeps.js:29`. "(see the counters)" names counters that
   are on Scope and spectrum, not here.
+  **Fixed** in 8ee957d. The status shows trouble only, and "sweeping" while the sweeper runs.
 - **SWP-2.** The page's "measuring" state is latched by `state.sweep.running` (`sweeps.js:612-613`) and never released
   by it; after a gateway restart `onStatus` drops every status with an older run number (`sweeps.js:563`;
   `sweeper.cpp:1238` resets `run` to 0), so Run stays disabled and Cancel answers "No sweep is running." in red while
@@ -99,6 +100,7 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
 - **SWP-3.** The header's status has no fixed room (`style.css:128-134`). Fix, in the shared CSS:
   `header > #status { flex: 0 1 20em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }`
   with the full text as its title.
+  **Fixed** in 8ee957d.
 - **SWP-4.** `#sw-devices` grows from one line to three and appends a second kind of message (", rates differ: output
   44100 Hz, input 48000 Hz"); while disconnected it repeats the header ("The gateway is not reachable."). Fix: one line
   with ellipsis and the names in the title; when the rates differ, only "Rates differ: output 44100 Hz, input 48000 Hz"
@@ -286,10 +288,12 @@ The page has no dialogs; Escape closes the information bubbles (rule 5 met).
   or "s, log scale".
 - **FLT-21.** `#status`, `#f-applied`, `#f-engine` and `#f-msg` are rewritten at every state message, so a selection in
   them is lost (usability review 7). Fix: `setText`.
-  **Partly fixed** in b12d41c. `#status` is still rewritten at every state.
+  **Fixed** in b12d41c, 8ee957d. The status line is written only when its text, colour or title changes.
 - **FLT-22 (header).** `#status` changes width and says "(see the counters)" about counters not on this page; a filter
   request the gateway did not understand is reported in the header's `.stop-message` on every page (usability review
   2.8 decided that; it conflicts with the rule that a message belongs to its page).
+  **Partly fixed** in 8ee957d. The status has its room and no "(see the counters)"; a request the gateway could not
+  read still shows in the Stop reply's slot on every page (SHR-6).
 
 No offline check covers `filters.js` (`page_logic_check.js` has no Filters section); the checks that read the page are
 `all_pages_render_check.py:81-83`, `input_filter_end_to_end_check.py:207-213`, `info_icons_check.js`,
@@ -527,6 +531,8 @@ meters' refusals in the toolbar; this keeps them there.
   the queued messages at one time (a vertical cluster in the trend). Asking first was decided (usability review 5.1); a
   non-modal question is for the user to decide, for every page.
 - **MTR-25 (header).** `#status` changes width; `.stop-message` shows other pages' bad requests (usability review 2.8).
+  **Partly fixed** in 8ee957d. The status has its room; other pages' bad requests still show in the Stop reply's slot
+  (SHR-6).
 - **MTR-26.** `#mt-info` is rewritten with `innerHTML` ten times a second, so its Leq seconds cannot be copied. Fix: `showIn`.
   **Fixed** in 4840a72.
 - **MTR-27.** The trend tools' lists for a sound level read bare "A" and "Fast" (the panel settings label them "Weighting"
@@ -729,10 +735,13 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   **Fixed** in 4e29412.
 - **LCK-32.** Wording: doubled names ("PLL 1: PLL started"), three empty-plot texts, "(Eq. 42 of the plan)" in a bubble,
   "(see the counters)" in the header.
+  **Partly fixed** in 8ee957d. "(see the counters)" is gone; the doubled names, the empty-plot texts and the plan's
+  equation number in a bubble remain.
 - **LCK-33.** The engine-only note can inherit the error colour of an earlier refusal.
   **Fixed** in 4e29412.
 - **LCK-34.** The history line grows by "(shortened by the gateway's frame limit)" and is rewritten every second.
 - **LCK-35 (header).** A long status or the clipping badges wrap the header at 1280 px, moving the page down.
+  **Fixed** in 8ee957d.
 
 Two passages of `interfaces.md` lag the page: Section 9.3 item 3 quotes an older loop text, and Section 9 claims the fixed
 formats keep the table columns still (LCK-6 shows they do not).
@@ -919,6 +928,7 @@ dialogs.
 - **FRA-12.** The impulse plot and the gate panel vanish and come back at every new impulse (the old samples are dropped
   before the fetch), so the column re-lays out twice. Fix: keep the old until the new arrive.
 - **FRA-13 (header).** The header's `#status` has no reserved room.
+  **Fixed** in 8ee957d.
 - **FRA-14 (Linux).** Twelve information icons and the output icon have no font.
   **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
   render on Linux.
@@ -1047,9 +1057,11 @@ by itself when an effect appears (17.3 item 6); stale data announced in the plot
   height is part of its key, `app.js:353`), so it is lost just when the breaks warning makes it worth having. Fix: the
   status its own room with ellipsis and title; to be safe on Linux, a header of two fixed rows (title, links, Stop
   output; status, badges, Stop reply). Shared CSS.
+  **Fixed** in 8ee957d.
 - **MAIN-2.** "Stopping output…" to the right of the button moves Stop output and the icon left right after the click, again
   at the reply and back after 5 s; the clipping badges and `request_message` widen the header and wrap it. Fix: fixed
   slots toggled with `visibility`. Checks: `header_check.js`, `pages_header_check.py`.
+  **Fixed** in 8ee957d.
 - **MAIN-3.** The scope heading's line flips between "triggered" and "waiting for a trigger" five times a second in Auto mode
   near the trigger level, moving the cursor readout beside it by about 70 px; it carries three kinds (run state, a
   missed-frames warning that never clears and that Reset counters does not reset, the persistence count), and its long
@@ -1206,8 +1218,12 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   badges in reserved room (`visibility`), the Stop reply in a fixed slot. It still wraps in a narrow window, which then
   depends on the window width only. This changes usability review 4.3 ("the header wraps whole items"): the user's
   decision. The extra 22 px leaves the main page at 1280 × 720 with 652 px for 564 px of plots (arithmetic).
+  **Fixed** in 8ee957d. Two rows on every page; row 2 holds the status, both badges and the Stop reply in rooms of
+  their own.
 - **SHR-2.** The Stop reply appears right of the button in a right-aligned group, so Stop output, the icon and the badges
   jump left by 96 to 155 px and back after 5 s; a second click lands on the icon or the message.
+  **Fixed** in 8ee957d. The Stop reply has a fixed slot at the right end of row 2, so Stop output and the icon never
+  move.
 - **SHR-3.** The Calibration page's header puts the output icon before the badges, unlike the other nine pages.
   **Fixed** in d9df225.
 - **SHR-4.** The units warning (`units.js`) becomes a third item in the `.form` grids, shifting every later label and field
@@ -1251,12 +1267,15 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   SHR-1's width.
 - **SHR-17.** A lost connection is worded four ways ("Could not reach the gateway.", "No connection to the gateway", "The
   gateway is not reachable.", "the gateway is not reachable; retrying").
+  **Fixed** in 8ee957d. One wording: "The gateway is not reachable" ("…; retrying", "…; the last change was not
+  sent").
 - **SHR-18.** Remove and Close look three ways ("×", the word "Remove", the ChromeClose glyph); "Settings…" against the
   Setting glyph.
 - **SHR-19.** "(see the counters)" on every page points to counters only the main page shows.
+  **Fixed** in 8ee957d. "running, with breaks in the input"; the counts are in the status line's title.
 - **SHR-20.** The notes lag the code: interfaces 8.3 lists six pages; the plot's top margin is 22 px in 8.3 and 18 px in
   9.2 and `plot.js`; the minimum plot height is given as about 180, 200 and 170 px plus padding.
 - **SHR-21.** `#cal-files` twice in `style.css`; `.fra-header { flex-wrap: wrap }` left from before 4.3; page-only rules in the
   shared stylesheet.
-  **Partly fixed** in d9df225. `.fra-header { flex-wrap: wrap }` remains, and more page-only rules were added to
+  **Partly fixed** in d9df225, 8ee957d. The duplicate rule and `.fra-header` are gone; page-only rules are still in
   `style.css`.
