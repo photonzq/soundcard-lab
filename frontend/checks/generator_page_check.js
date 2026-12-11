@@ -253,7 +253,7 @@ check("the FRA stimulus, the gateway sending no fra_out, reads 'Set on the FRA p
       lineOf(texts, 12).join("|") === "Set on the FRA page|" ? 1 : 0, 1, 0);
 check("the output device's state first, then its format (1 = yes, the title the same)",
       texts[26].textContent === "test device" && texts[27].textContent ===
-      "Running · 48000 Hz, 2 channels, float32, shared, buffer 480 frames" && texts[27].title === texts[27].textContent ?
+      "Running · 48000 Hz, 2 channels, float32, Shared, buffer 480 frames" && texts[27].title === texts[27].textContent ?
       1 : 0, 1, 0);
 // The geometry before any layout is measured (the stand-in has none): blocks 230 px wide and 70 px high, rows 78 px
 // apart from the first row's top at 66 px, the filter boxes 20 px right of the blocks.

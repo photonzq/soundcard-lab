@@ -244,7 +244,7 @@ function showState() {
         dev.className = "small";
     } else {
         dev.textContent = !deviceState || !socket || socket.readyState !== WebSocket.OPEN ? "" :
-            !deviceState.engine ? "No engine." : ins?.state !== "running" ? "No input stream running." :
+            !deviceState.engine ? "No engine." : ins?.state !== "running" ? "No input stream running: open it from Scope and spectrum." :
                 "No output stream running.";
         dev.className = "small status-error";
     }
@@ -298,7 +298,7 @@ function curveName(r, outer, u) {
 }
 
 function fmtHz(f) {
-    if (f === null || f === undefined || !Number.isFinite(f)) return "–";
+    if (f === null || f === undefined || !Number.isFinite(f)) return "-";
     return f >= 1000 ? `${Number((f / 1000).toPrecision(4))} kHz` : `${Number(f.toPrecision(4))} Hz`;
 }
 
@@ -556,8 +556,8 @@ function showReadings() {
         return;
     }
     const u = unitsOf(r);
-    const lv = (v, a) => (v === null || v === undefined ? "–" : `${(v + a.db).toFixed(2)} ${a.unit}`);
-    const db = (v, unit = "dB") => (v === null || v === undefined ? "–" : `${v.toFixed(2)} ${unit}`);
+    const lv = (v, a) => (v === null || v === undefined ? "-" : `${(v + a.db).toFixed(2)} ${a.unit}`);
+    const db = (v, unit = "dB") => (v === null || v === undefined ? "-" : `${v.toFixed(2)} ${unit}`);
     let html = "";
     // one short value per row, so that a block fits the panel: a reading with a second value (the received level at
     // the compression point, the percentage and the place of the least THD+N) continues on an indented row

@@ -917,7 +917,7 @@ function showDiagram(m) {
         const st = String(o.state || "");
         lineText(outLines[0], o.device);
         lineText(outLines[1], `${st ? st[0].toUpperCase() + st.slice(1) + " · " : ""}${o.rate} Hz, ${o.channels} ` +
-                              `channels, ${o.format}, ${o.share_mode}, buffer ${o.buffer_frames} frames`);
+                              `channels, ${o.format}, ${o.share_mode === "exclusive" ? "Exclusive" : "Shared"}, buffer ${o.buffer_frames} frames`);
     } else {
         sumLines[0].textContent = "no output";
         sumLines[0].className = "small sum-clipped";

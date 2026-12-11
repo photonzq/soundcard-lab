@@ -414,7 +414,7 @@ check("FLT-9: the pointer gone: every heading's readout empty (1 = yes)",
 
 // FLT-12: the corner labels and the same-filter tick box on one line each (cut with an ellipsis, the text as title).
 check("FLT-12: the corner labels are one line, with their titles (1 = yes)",
-      (html.match(/<label for="f-(high|low)pass-corner" class="f-oneline" title="Corner, &minus;3 dB \(Hz\)">/g) || []).length === 2
+      (html.match(/<label for="f-(high|low)pass-corner" class="f-oneline" title="Corner, -3 dB \(Hz\)">/g) || []).length === 2
           ? 1 : 0, 1, 0);
 check("FLT-12: the same-filter tick box on one line across the form (1 = yes)",
       /<label class="small f-oneline f-wide" title="The same filter on every channel"><input type="checkbox" id="f-same" checked> The same filter on every channel<\/label>/
