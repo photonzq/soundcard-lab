@@ -21,17 +21,34 @@ const stripSpan = () => Number($("strip-span").value) || 120;  // the strip char
 
 // ---- numbers -------------------------------------------------------------------------------------------------------
 
-const PREFIXES = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"],
-                  [1e-15, "f"]];
+const PREFIXES = [[1e12, "T"], [1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"],
+                  [1e-12, "p"], [1e-15, "f"]];
 function prefixFor(a) {
     if (!(a > 0) || !Number.isFinite(a)) return [1, ""];
     return PREFIXES.find(([s]) => a >= s * 0.9995) || PREFIXES.at(-1);
 }
-// A value with an SI prefix and `digits` significant digits; "-" when there is none.
+// A value with an SI prefix and `digits` significant digits; "-" when there is none. Beyond the prefixes (1000 T and
+// more, under 1 f) the exponent takes the prefix's place, in the format of interfaces.md, Section 9 ("1.0000e+15 Ω"),
+// rather than a mantissa that toPrecision would write with an exponent of its own ("1.0000e+6 GΩ"; ui_audit.md, IMP-33).
 function si(v, unit, digits = 5) {
     if (v === null || v === undefined || !Number.isFinite(v)) return "-";
-    const [s, p] = prefixFor(Math.abs(v));
+    const a = Math.abs(v);
+    if (a >= 1e15 * 0.9995 || (a > 0 && a < 1e-15 * 0.9995)) {
+        const [m, e] = v.toExponential(digits - 1).split("e");
+        return `${m}e${e[0]}${e.slice(1).padStart(2, "0")} ${unit}`;
+    }
+    const [s, p] = prefixFor(a);
     return (v / s).toPrecision(digits) + " " + p + unit;
+}
+// Times of day in 24 hours, hh:mm:ss, and dates as yyyy-mm-dd, whatever the browser's language (IMP-33).
+const two = n => String(n).padStart(2, "0");
+function clock(t) {
+    const d = new Date(t * 1000);
+    return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+}
+function dateTime(t) {
+    const d = new Date(t * 1000);
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${clock(t)}`;
 }
 const UNITS = {abs: "Ω", phase_deg: "°", rs: "Ω", xs: "Ω", cs: "F", ls: "H", gp: "S", bp: "S", cp: "F", lp: "H",
                rp: "Ω", q: "", d: ""};
@@ -47,7 +64,7 @@ function ago(t) {
     if (!Number.isFinite(t) || !t) return "";
     const s = Date.now() / 1000 - t;
     return s < 90 ? Math.max(0, Math.round(s)) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" :
-        s < 129600 ? (s / 3600).toFixed(1) + " h ago" : new Date(t * 1000).toLocaleString();
+        s < 129600 ? (s / 3600).toFixed(1) + " h ago" : dateTime(t);
 }
 // A frequency, "-" for a missing one (null in the gateway's messages: a step of an imported set whose frequencies are
 // all missing has f_lo and f_hi null, a spot reading without a tone may have no frequency).
@@ -158,7 +175,8 @@ function buildSteps() {
     for (const s of STEPS) {
         const tr = document.createElement("tr");
         tr.innerHTML = `<td class="imp-step-name"><label><input type="checkbox" id="imp-use-${s}"> ${STEP_NAMES[s]}</label></td>` +
-            `<td><div class="small">${IMPEDANCE_MATH.how[s]}</div><div class="imp-step-status" id="imp-status-${s}"></div></td>` +
+            `<td class="imp-step-body"><div class="small">${IMPEDANCE_MATH.how[s]}</div>` +
+            `<div class="imp-step-status" id="imp-status-${s}"></div></td>` +
             `<td><button type="button" id="imp-measure-${s}">Measure</button></td>`;
         table.append(tr);
         $("use-" + s).addEventListener("change", e => settings({skip: {[s]: !e.target.checked}}));
@@ -169,24 +187,33 @@ function buildSteps() {
     }
 }
 
+const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// A step's status in three lines of fixed room (ui_audit.md, IMP-14): its state (measuring, when it was measured with
+// its points and range, skipped or not measured), the parameter it found, and its first warning, each one line cut
+// with an ellipsis; every line and every warning in full in the status's title. So a step never takes more or fewer
+// lines, and the age, which changes every 5 s, never rewraps it.
 function stepStatus(s, st) {
-    const parts = [];
     const pending = imp.pending === s;
-    if (pending) parts.push(`<div>measuring…</div>`);
+    let measured = "";
     if (st.measured) {
         // an imported set may lack the time or the frequencies: what is missing is left out, not written as null
         const when = ago(st.measured_at), range = Number.isFinite(st.f_lo) && Number.isFinite(st.f_hi) ?
             `, ${hz(st.f_lo)} to ${hz(st.f_hi)}` : "";
-        parts.push(`<div>measured${when ? " " + when : ""}, ${Number(st.points) || 0} points${range}</div>`);
-        if (st.found && !st.skipped) parts.push(`<div>${st.found}</div>`);
-        if (st.check && !st.skipped) parts.push(`<div class="status-warning">${st.check}</div>`);
-        if (st.differs.length) parts.push(`<div class="status-warning">measured with other settings: ${st.differs.join("; ")}</div>`);
-        if (st.skipped) parts.push(`<div class="status-warning">skipped: the reading is kept but not used</div>`);
-    } else if (!pending) {
-        parts.push(st.skipped ? `<div class="status-warning">skipped</div>` :
-            `<div class="status-warning">not measured</div>`);  // the stand-in rule is in the Calibration bubble
+        measured = `measured${when ? " " + when : ""}, ${Number(st.points) || 0} points${range}`;
     }
-    return parts.join("");
+    // the stand-in rule of a step not measured is in the Calibration bubble
+    const state = pending ? "measuring…" : measured || (st.skipped ? "skipped" : "not measured");
+    const found = st.measured && st.found && !st.skipped ? st.found : "";
+    const warnings = [];
+    if (st.measured) {
+        if (st.check && !st.skipped) warnings.push(st.check);
+        if (st.differs.length) warnings.push(`measured with other settings: ${st.differs.join("; ")}`);
+        if (st.skipped) warnings.push("skipped: the reading is kept but not used");
+    }
+    const line = (text, warn) => `<div class="imp-step-line${warn ? " status-warning" : ""}">${esc(text)}</div>`;
+    return {html: line(state, !pending && !st.measured) + line(found, false) + line(warnings[0] || "", true),
+            title: [pending && measured ? `measuring…; ${measured}` : state, found, ...warnings].filter(Boolean).join("\n")};
 }
 
 function showCalibration() {
@@ -205,9 +232,10 @@ function showCalibration() {
         const st = imp.steps[s];
         const box = $("use-" + s);
         if (!focused(box)) box.checked = !st.skipped;
-        const html = stepStatus(s, st);
+        const {html, title} = stepStatus(s, st);
         const el = $("status-" + s);
         if (el.innerHTML !== html) el.innerHTML = html;
+        if (el.title !== title) el.title = title;
         $("measure-" + s).disabled = busy;
     }
     showDefinitions(mode, used);
@@ -264,7 +292,9 @@ function showDefinitions(mode, used) {
     $("defs-help-i").hidden = false;
     const rows = IMPEDANCE_MATH.defs[mode].map(d => {
         const skipped = d.step && !used.includes(d.step);
-        const tail = d.step ? (skipped ? `<span class="status-warning">not measured: ${d.standin}</span>` :
+        // a step not used is either skipped (measured or not) or not measured yet (ui_audit.md, IMP-29)
+        const why = skipped && imp?.steps?.[d.step]?.skipped ? "skipped" : "not measured";
+        const tail = d.step ? (skipped ? `<span class="status-warning">${why}${d.standin ? ": " + d.standin : ""}</span>` :
             `<span class="imp-from">from the ${d.step}</span>`) : "";
         const value = cursor !== null ? paramText(d.value, cursor) : "";
         return `<tr${skipped ? ' class="imp-skipped"' : ""}><td class="imp-sym">${d.sym}</td><td>${shortWhat(d.what)}</td>` +
@@ -446,7 +476,9 @@ function showState() {
     $("spot-message").title = $("spot-message").textContent;
     $("spot-panel").hidden = !imp.spot.on && !spot;
     const has = Boolean(result?.f?.length);
-    $("csv").disabled = $("zma").disabled = $("snapshot").disabled = !has;
+    // Snapshot takes every result the gateway has, as on every other page: the gateway refuses it only when it has none
+    // at all (files.cpp, take_snapshot), so it does not wait for a device sweep (ui_audit.md, IMP-36)
+    $("csv").disabled = $("zma").disabled = !has;
     showCalibration();
     showSets();
 }
@@ -590,7 +622,7 @@ function redraw() {
         p.unclip();
         const key = name === "abs" ? "abs" : name === "phase" ? "phase_deg" : name === "primary" ? k1 : k2;
         $(name + "-cursor").textContent = cursor !== null ? hz(f[cursor]) + ": " + quantity(key, result.rep[key][cursor]) +
-            (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : (raw ? "dashed: uncorrected, Eq. (1) or (2)" : "");
+            (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : (raw ? "dashed: uncorrected" : "");
         $(name + "-cursor").title = $(name + "-cursor").textContent;
     }
     showCursorTable();
@@ -687,7 +719,7 @@ function showResult(m) {
     if (result && cursor !== null && cursor >= result.f.length) cursor = null;
     const info = $("result-info");
     if (result) {
-        const t = new Date(result.measured_at * 1000).toLocaleTimeString();
+        const t = clock(result.measured_at);
         info.textContent = `Run ${result.run} at ${t} · ${result.mode} mode · R ${si(result.r.ohm, "Ω", 4)} · corrected with ` +
             (result.used.length ? result.used.join(", ") : "no step") +
             (result.skipped.length ? ` · not used: ${result.skipped.join(", ")}` : "") +
