@@ -63,9 +63,7 @@ function send(obj) {
         ws.send(JSON.stringify(obj));
         return;
     }
-    const st = $("status");  // not dropped in silence: the change did not reach the gateway
-    st.textContent = "the gateway is not reachable; the last change was not sent";
-    st.className = "status-error";
+    globalThis.ScmHeader?.notSent();  // not dropped in silence: the change did not reach the gateway (header.js)
 }
 
 // ---- data that stopped coming (usability review 3.1) ------------------------------------------------------------
@@ -1456,9 +1454,7 @@ function showState(m) {
     // the calibration first, so that this message is shown in its units; a change of the units it allows redraws the
     // page through unitsChanged, which this function then repeats for the rest of the message
     CalUnits.update(m);
-    const st = $("status");
-    st.textContent = m.status;
-    st.className = "status-" + m.level;
+    globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     GenFilter.update(m);  // the generator filters applied (Section 25.5), which the diagram's filter boxes show
     showDiagram(m);
     setTriggerOptions(m.output ? m.output.channels : 0);
@@ -1533,9 +1529,7 @@ function connect() {
         }
     };
     ws.onclose = () => {
-        const st = $("status");
-        st.textContent = "the gateway is not reachable; retrying";
-        st.className = "status-error";
+        globalThis.ScmHeader?.retrying();
         setTimeout(connect, 1000);
     };
 }

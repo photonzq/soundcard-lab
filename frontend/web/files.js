@@ -197,14 +197,11 @@ function connect() {
         if (typeof ev.data !== "string") return;
         const m = JSON.parse(ev.data);
         if (m.type !== "state") return;
-        const st = $("status");
-        st.textContent = m.status;
-        st.className = "status-" + m.level;
+        globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only
         if (m.files) showFiles(m.files);
     };
     ws.onclose = () => {
-        $("status").textContent = "the gateway is not reachable; retrying";
-        $("status").className = "status-error";
+        globalThis.ScmHeader?.retrying();
         setTimeout(connect, 1000);
     };
 }

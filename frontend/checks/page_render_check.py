@@ -189,8 +189,13 @@ async def run(args, out):
                 raise TimeoutError("no state with an input stream reached the page")
             await asyncio.sleep(0.2)
         await asyncio.sleep(2.5)
-        status = await cdp.js("document.getElementById('status').textContent")
-        check("status shown", bool(status), status)
+        # The header's status line shows trouble only (interfaces.md, Section 8.3): empty while the gateway's level is
+        # "ok", the gateway's text at "warning" or "error".
+        st = json.loads(await cdp.js(
+            "JSON.stringify({shown: document.getElementById('status').textContent, status: state.status,"
+            " level: state.level})"))
+        want = st["status"] if st["level"] in ("warning", "error") else ""
+        check("status line: the gateway's status at warning or error, empty at ok", st["shown"] == want, json.dumps(st))
         await cdp.shot(out / "1_start.png")
         # The Input and Output panels (Section 17.6): the device dropdowns hold the engine's list, the endpoint in use
         # selected. Both panels are opened for a screenshot and folded again.

@@ -5,7 +5,6 @@
 // field and the message `calibration_view` come back.
 
 const $ = id => document.getElementById("cal-" + id);
-const endpoint = document.getElementById("status");
 let socket, state = null, view = null;
 let builtIn = -1, builtOut = -1;
 const plot = new Plot($("plot"), 18, () => drawPlot(), {boxedAxes: true});
@@ -227,15 +226,9 @@ function buildInputs(n) {
 
 function render() {
     const m = state;
+    globalThis.ScmHeader?.connection(socket, m);  // the header's status line: the gateway's warnings and errors only
     if (!m) return;
     const cal = m.calibration;
-    if (socket?.readyState !== WebSocket.OPEN) {
-        endpoint.className = "status-error";
-        endpoint.textContent = "the gateway is not reachable; retrying";
-    } else {
-        endpoint.className = "status-" + (m.level || "ok");
-        endpoint.textContent = m.status || "";
-    }
     const nOut = m.output?.channels ?? 0, nIn = m.input?.channels ?? 0;
     if (nOut !== builtOut) { buildOutputs(nOut); builtOut = nOut; }
     if (nIn !== builtIn) { buildInputs(nIn); builtIn = nIn; }

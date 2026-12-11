@@ -7,7 +7,6 @@
 const $ = name => document.getElementById("imp-" + name);
 const STEPS = ["thru", "open", "short", "load"];
 const STEP_NAMES = {thru: "Thru", open: "Open", short: "Short", load: "Load", device: "device"};
-const endpoint = document.getElementById("status");
 let socket, deviceState, imp = null, result = null, cursor = null, spot = null;
 let status = {run: 0, phase: "idle", done: 0, total: 0, role: null};
 const SUPPRESSION = 8;     // the flag bit of a representation's value made unreliable by a large Q or D
@@ -359,7 +358,7 @@ $("snapshot").addEventListener("click", async () => {
         const j = await r.json().catch(() => ({}));
         $("message").textContent = j.message || "Snapshot taken: see the Files page.";
     } catch {
-        $("message").textContent = "Could not reach the gateway.";
+        $("message").textContent = "The gateway is not reachable.";
     }
 });
 
@@ -381,13 +380,9 @@ function showStatus(m) {
 
 function showState() {
     const ins = deviceState?.input, outs = deviceState?.output;
-    if (socket?.readyState !== WebSocket.OPEN || !deviceState) {
-        endpoint.className = "status-error";
-        endpoint.textContent = "the gateway is not reachable; retrying";
-    } else {
-        endpoint.className = "status-" + (deviceState.level || "ok");
-        endpoint.textContent = deviceState.status || "";
-    }
+    // the header's status line: the gateway's warnings and errors only (header.js); before the first state it says it
+    // is connecting
+    globalThis.ScmHeader?.connection(socket, deviceState);
     const dev = $("devices");
     if (engineReady()) {
         dev.textContent = outs.device + " → " + ins.device + ", " + ins.rate + " Hz";

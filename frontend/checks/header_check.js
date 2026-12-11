@@ -1,7 +1,11 @@
 // Runs the shared header's script (web/header.js) in Node against a stand-in for the page's document, the WebSocket,
 // fetch, the timers and localStorage, feeds it state messages, and checks the page links, the output indicator, the
-// clipping badges with their hold time, the Stop message clearing itself, and a folding box remembered. No browser is
-// used.
+// clipping badges with their hold time (switched by the class "off", which keeps their room), the Stop reply with its
+// title clearing itself, a folding box remembered, and the status line that the pages write through ScmHeader: empty
+// at the level "ok", the text at "warning" and "error" with the gateway's detail in the title, a page's own state
+// ("sweeping", "measuring") alone in the accent colour or before a trouble, the lost connection in one wording. Then,
+// from the markup of the ten pages: the same two-row header on each, its slots in the same order, and the links. No
+// browser is used.
 //
 //     node frontend/checks/header_check.js
 "use strict";
@@ -20,16 +24,31 @@ function check(name, value, reference, tolerance) {
 function node(props) {
     const listeners = {};
     return Object.assign({
-        hidden: false, textContent: "", title: "", attrs: {},
+        hidden: false, textContent: "", title: "", className: "", attrs: {},
         setAttribute(k, v) { this.attrs[k] = v; },
         addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
         fire(t, ev) { for (const fn of listeners[t] || []) fn(ev || {}); },
         dispatchEvent(ev) { this.fire(ev.type, ev); },
+        get classList() {
+            const el = this, list = () => el.className.split(/\s+/).filter(Boolean);
+            return {
+                contains: c => list().includes(c),
+                toggle: (c, on) => {
+                    const has = list().includes(c), want = on === undefined ? !has : Boolean(on);
+                    if (want && !has) el.className = [...list(), c].join(" ");
+                    if (!want && has) el.className = list().filter(x => x !== c).join(" ");
+                    return want;
+                },
+            };
+        },
     }, props);
 }
 const links = ["/", "/generator", "/lockin", "/fra"].map(h => node({href: h}));
-const ids = {"hdr-output": node({hidden: true}), "hdr-clip-in": node({hidden: true}), "hdr-clip-out": node({hidden: true})};
+const badge = () => node({className: "small status-error clip-badge off"});  // as in the pages' markup
+const ids = {"hdr-output": node({}), "hdr-clip-in": badge(), "hdr-clip-out": badge(),
+             "status": node({textContent: "connecting to the gateway", className: "status-error"})};
 const stopButton = node({}), stopMessage = node({});
+const off = id => ids[id].classList.contains("off") && !ids[id].hidden;  // off by its class, never by hidden
 const fold = node({id: "fold-tone", open: false});
 const store = {};
 let clock = 0;
@@ -40,7 +59,7 @@ class FakeSocket {
     send(m) { this.sent.push(JSON.parse(m)); }
 }
 const sandbox = {
-    console, JSON, Math, String, Number, URL, Event: class { constructor(t) { this.type = t; } },
+    console, JSON, Math, String, Number, Boolean, URL, Event: class { constructor(t) { this.type = t; } },
     location: {pathname: "/generator", host: "127.0.0.1:8765", href: "http://127.0.0.1:8765/generator"},
     document: {
         getElementById: id => ids[id] || null,
@@ -89,7 +108,7 @@ const SPEAKER = "\uE767", MUTE = "\uE74F";
 check("nothing plays, output open: the mute glyph in the text colour (1 = yes)",
       icon.textContent === MUTE && icon.className === "output-icon" && !icon.hidden ? 1 : 0, 1, 0);
 check(`  its tooltip ("${icon.title}") (1 = says nothing is sending)`, icon.title.includes("nothing is sending") ? 1 : 0, 1, 0);
-check("no clipping: no input badge (1 = hidden)", ids["hdr-clip-in"].hidden ? 1 : 0, 1, 0);
+check("no clipping: input badge off by its class, its room kept (1 = yes)", off("hdr-clip-in") ? 1 : 0, 1, 0);
 deliver(state({tone: {on: true}, sources: [{on: true}, {playing: true}, {}]}));
 check("tone and two sources: the speaker glyph in the success colour (1 = yes)",
       icon.textContent === SPEAKER && icon.className === "output-icon status-ok" ? 1 : 0, 1, 0);
@@ -110,14 +129,26 @@ check("no output stream: the mute glyph greyed (1 = yes)",
 deliver(state({}));
 advance(1000);
 deliver(state({input: stream(12)}));
-check("input clipped samples rise: badge shown (1 = yes)", ids["hdr-clip-in"].hidden ? 0 : 1, 1, 0);
-check("output not clipping: no output badge (1 = hidden)", ids["hdr-clip-out"].hidden ? 1 : 0, 1, 0);
+check("input clipped samples rise: badge shown (1 = yes)",
+      !ids["hdr-clip-in"].classList.contains("off") && !ids["hdr-clip-in"].hidden ? 1 : 0, 1, 0);
+check(`  its tooltip ("${ids["hdr-clip-in"].title}") gives the count (1 = yes)`,
+      ids["hdr-clip-in"].title.startsWith("12 clipped samples") ? 1 : 0, 1, 0);
+check("output not clipping: output badge off (1 = yes)", off("hdr-clip-out") ? 1 : 0, 1, 0);
 advance(4000);
-check("4 s later: badge still held (1 = shown)", ids["hdr-clip-in"].hidden ? 0 : 1, 1, 0);
+check("4 s later: badge still held (1 = shown)", ids["hdr-clip-in"].classList.contains("off") ? 0 : 1, 1, 0);
 advance(2000);
-check("6 s later, no new clipping: badge gone (1 = hidden)", ids["hdr-clip-in"].hidden ? 1 : 0, 1, 0);
+check("6 s later, no new clipping: badge off (1 = yes)", off("hdr-clip-in") ? 1 : 0, 1, 0);
 deliver(state({input: stream(3)}));  // a reopened stream counts from zero again: not a rise
-check("count falls (stream reopened): no badge (1 = hidden)", ids["hdr-clip-in"].hidden ? 1 : 0, 1, 0);
+check("count falls (stream reopened): badge off (1 = yes)", off("hdr-clip-in") ? 1 : 0, 1, 0);
+deliver(state({output: stream(5)}));
+deliver(state({output: stream(9)}));
+check("output clipped samples rise: output badge shown (1 = yes)", ids["hdr-clip-out"].classList.contains("off") ? 0 : 1,
+      1, 0);
+check("  its class list otherwise as in the markup (1 = yes)",
+      ids["hdr-clip-out"].className === "small status-error clip-badge" ? 1 : 0, 1, 0);
+deliver(state({input: null, output: null}));
+check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ? 1 : 0) + (off("hdr-clip-out") ? 1 : 0),
+      2, 0);
 
 (async () => {
     stopButton.fire("click");
@@ -125,11 +156,90 @@ check("count falls (stream reopened): no badge (1 = hidden)", ids["hdr-clip-in"]
     await new Promise(r => process.nextTick(r));
     check(`Stop output: the engine's reply shown ("${stopMessage.textContent}") (1 = yes)`,
           stopMessage.textContent === "Output stopped." ? 1 : 0, 1, 0);
+    check("  with the full text as its title, for a reply cut by its slot (1 = yes)",
+          stopMessage.title === "Output stopped." ? 1 : 0, 1, 0);
     advance(5100);
-    check("the reply cleared after 5 s (1 = yes)", stopMessage.textContent === "" ? 1 : 0, 1, 0);
+    check("the reply and its title cleared after 5 s (1 = yes)",
+          stopMessage.textContent === "" && stopMessage.title === "" ? 1 : 0, 1, 0);
+    sandbox.fetch = async () => { throw new TypeError("Failed to fetch"); };
+    stopButton.fire("click");
+    for (let k = 0; k < 4; k++) await new Promise(r => setImmediate(r));
+    check(`Stop output without a gateway: "${stopMessage.textContent}" (1 = says it is not reachable)`,
+          stopMessage.textContent === "The gateway is not reachable." ? 1 : 0, 1, 0);
+    advance(5100);
+    deliver({type: "state", tone: {on: false}, sources: [], fra_phase: "idle", input: stream(0), output: stream(0),
+             request_message: "12:00:00: a generator request was not understood (ValueError: bad number)"});
+    check("a request the gateway could not read: in the Stop reply's slot, with its title (1 = yes)",
+          stopMessage.textContent.includes("not understood") && stopMessage.title === stopMessage.textContent ? 1 : 0,
+          1, 0);
     fold.open = false;
     fold.fire("toggle");
     check("folding a box is remembered (1 = yes)", store["scm-ui:/generator:fold-tone"] === "0" ? 1 : 0, 1, 0);
+
+    // ---- the status line, written by the pages through ScmHeader (interfaces.md, Section 8.3) ----------------------
+    console.log("the status line");
+    const H = sandbox.ScmHeader, line = ids.status;
+    const shows = (text, cls, title) => line.textContent === text && line.className === cls &&
+        line.title === (title === undefined ? text : title) ? 1 : 0;
+    check("before any call: the page's first text stays (1 = 'connecting to the gateway')",
+          shows("connecting to the gateway", "status-error", "") && H.last === null ? 1 : 0, 1, 0);
+    H.connection({readyState: 0}, null, "");
+    check("socket still connecting: the line is left as it is (1 = yes)", line.textContent === "connecting to the gateway" ?
+          1 : 0, 1, 0);
+    H.connection({readyState: 1}, null, "");
+    check("socket open, no state yet: the line is left as it is (1 = yes)",
+          line.textContent === "connecting to the gateway" ? 1 : 0, 1, 0);
+    const gw = (status, level, detail) => ({type: "state", status, level, status_detail: detail || ""});
+    H.gateway(gw("running", "ok"));
+    check("the gateway's 'running' at the level ok: empty, no colour, no title (1 = yes)", shows("", "", ""), 1, 0);
+    check("  the call is kept for the checks (1 = level ok, from a state)",
+          H.last.level === "ok" && H.last.text === "running" && H.last.fromState ? 1 : 0, 1, 0);
+    H.gateway(gw("engine found", "ok"));
+    check("any text at the level ok stays hidden (1 = yes)", shows("", ""), 1, 0);
+    H.gateway(gw("running, with breaks in the input", "warning", "3 gap events, 1 repeated packet"));
+    check("a warning: its text in the caution colour, the detail in the title (1 = yes)",
+          shows("running, with breaks in the input", "status-warning",
+                "running, with breaks in the input (3 gap events, 1 repeated packet)"), 1, 0);
+    H.gateway(gw("no engine running (no directory mapping)", "error"));
+    check("an error: its text in the error colour, the same title (1 = yes)",
+          shows("no engine running (no directory mapping)", "status-error"), 1, 0);
+    H.gateway(gw("running", "ok"));
+    check("all well again: empty (1 = yes)", shows("", ""), 1, 0);
+    H.gateway(gw("running", "ok"), "sweeping");
+    check("a page's own state while all is well: alone, in the accent colour (1 = 'sweeping')",
+          shows("sweeping", "accent-text"), 1, 0);
+    H.connection({readyState: 1}, gw("running", "ok"), "measuring");
+    check("the same through connection() on the FRA page (1 = 'measuring')", shows("measuring", "accent-text"), 1, 0);
+    H.gateway(gw("running, with breaks in the input", "warning", "2 gap events"), "sweeping");
+    check("a page's state and a warning: both, in the caution colour (1 = yes)",
+          shows("sweeping · running, with breaks in the input", "status-warning",
+                "sweeping · running, with breaks in the input (2 gap events)"), 1, 0);
+    H.gateway(gw("input stream open", "warning"), "");
+    check("the page's state ended, the warning stays alone (1 = yes)", shows("input stream open", "status-warning"), 1, 0);
+    H.retrying();
+    check(`the page's socket lost: "${line.textContent}" (1 = the one wording, in the error colour)`,
+          shows("the gateway is not reachable; retrying", "status-error") && !H.last.fromState ? 1 : 0, 1, 0);
+    H.gateway(gw("running", "ok"));
+    H.notSent();
+    check(`a change made without a connection: "${line.textContent}" (1 = yes)`,
+          shows("the gateway is not reachable; the last change was not sent", "status-error"), 1, 0);
+    H.connection({readyState: 3}, gw("running", "ok"), "sweeping");
+    check("connection() with a closed socket: retrying, whatever the old state (1 = yes)",
+          shows("the gateway is not reachable; retrying", "status-error"), 1, 0);
+    H.connection({readyState: 0}, null, "");
+    check("then a new socket still connecting: retrying stays (1 = yes)",
+          line.textContent === "the gateway is not reachable; retrying" ? 1 : 0, 1, 0);
+    H.status("a page's own warning", "warning");
+    check("status(text, level): any text at a level (1 = yes)", shows("a page's own warning", "status-warning"), 1, 0);
+    const long = "the engine stopped (its heartbeat stopped) ".repeat(8).trim();
+    H.gateway(gw(long, "error"));
+    check("a long text: the whole of it, for the slot's ellipsis, and the same title (1 = yes)",
+          shows(long, "status-error"), 1, 0);
+    // the output icon's tooltip when the header's own socket closes, in the same wording
+    ws.onclose();
+    check(`the header's socket lost: the icon's tooltip "${icon.title}" (1 = says not reachable)`,
+          icon.title === "The gateway is not reachable" && icon.className === "output-icon output-none" ? 1 : 0, 1, 0);
+    check("  and both badges off (count of badges off)", (off("hdr-clip-in") ? 1 : 0) + (off("hdr-clip-out") ? 1 : 0), 2, 0);
 
     // Every page's header holds the same links in the same order, Sweeps after FRA (interfaces.md, Sections 8.3 and
     // 26.4), each opening in its own named window.
@@ -151,6 +261,58 @@ check("count falls (stream reopened): no badge (1 = hidden)", ids["hdr-clip-in"]
     }
     check("the pages with the shared header (sweeps.html among them)", pages.filter(p =>
         fs.readFileSync(path.join(WEB, p), "utf8").includes('class="page-links"')).length, 10, 0);
+
+    // The same two rows on every page, each slot in the same place (interfaces.md, Section 8.3): row 1 the title, the
+    // links, the output icon and Stop output; row 2 the status, both badges (off by their class) and the Stop reply.
+    // The outline lists each element's tag, id and classes by depth; the links inside the nav are checked above.
+    console.log("the header's two rows on every page");
+    const OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span#hdr-output.output-icon.output-none",
+                     "    button.stop-engine", "  div.header-line", "    span#status.status-error",
+                     "    span#hdr-clip-in.small.status-error.clip-badge.off",
+                     "    span#hdr-clip-out.small.status-error.clip-badge.off", "    span.stop-message.small"];
+    for (const page of pages) {
+        const html = fs.readFileSync(path.join(WEB, page), "utf8");
+        const hd = /<header\b[^>]*>[\s\S]*?<\/header>/.exec(html);
+        const outline = [], hiddenTags = [];
+        let depth = 0, inLink = false;
+        for (const m of (hd ? hd[0] : "").matchAll(/<(\/?)(\w+)([^>]*)>/g)) {
+            const [, close, tag, rest] = m;
+            if (tag === "a") { inLink = !close; continue; }
+            if (inLink) continue;
+            if (close) { depth--; continue; }
+            const id = /\bid="([^"]*)"/.exec(rest), cls = /\bclass="([^"]*)"/.exec(rest);
+            outline.push("  ".repeat(depth) + tag + (id ? "#" + id[1] : "") +
+                         (cls ? "." + cls[1].trim().split(/\s+/).join(".") : ""));
+            if (/\shidden\b/.test(rest)) hiddenTags.push(tag + (id ? "#" + id[1] : ""));
+            depth++;
+        }
+        const same = JSON.stringify(outline) === JSON.stringify(OUTLINE);
+        check(`${page}: the header's outline as on every page (1 = yes${same ? "" : "; got " + outline.join(" | ")})`,
+              same ? 1 : 0, 1, 0);
+        check(`${page}: elements of the header hidden by the attribute (count; ${hiddenTags.join(", ") || "none"})`,
+              hiddenTags.length, 0, 0);
+    }
+    // The stylesheet keeps each slot's room: the badges off by visibility, row 2 of fixed height, the status cut with
+    // an ellipsis, the Stop reply in a slot of fixed width; no rule of the FRA's old wrapping header.
+    const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+    const rule = sel => { const m = new RegExp("(?:^|\\n)" + sel.replace(/[.#>]/g, c => "\\" + c) + "\\s*\\{([^}]*)\\}")
+        .exec(css); return m ? m[1] : ""; };
+    check("style.css: .clip-badge.off hides by visibility, keeping its room (1 = yes)",
+          /visibility:\s*hidden/.test(rule(".clip-badge.off")) && !/display/.test(rule(".clip-badge.off")) ? 1 : 0, 1, 0);
+    check("style.css: .header-line is a row of its own, 20 px high (1 = yes)",
+          /flex:\s*1 0 100%/.test(rule(".header-line")) && /height:\s*20px/.test(rule(".header-line")) ? 1 : 0, 1, 0);
+    check("style.css: the status takes the room left, one line with an ellipsis (1 = yes)",
+          ["flex: 1 1 0", "min-width: 0", "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis"]
+              .every(d => rule(".header-line > #status").includes(d)) ? 1 : 0, 1, 0);
+    check("style.css: the Stop reply in a slot of fixed width with an ellipsis (1 = yes)",
+          ["flex: none", "width: 16em", "text-overflow: ellipsis"]
+              .every(d => rule(".header-line > .stop-message").includes(d)) ? 1 : 0, 1, 0);
+    check("style.css: no .fra-header rule left (count)", (css.match(/\.fra-header\b/g) || []).length, 0, 0);
+    // One wording for a lost connection (ui_audit.md, SHR-17): the pages' scripts and markup say "not reachable"
+    const OLD = /Could not reach the gateway|No connection to the gateway/g;
+    const oldWords = fs.readdirSync(WEB).filter(f => /\.(js|html)$/.test(f))
+        .flatMap(f => (fs.readFileSync(path.join(WEB, f), "utf8").match(OLD) || []).map(w => `${f}: ${w}`));
+    check(`older wordings of a lost connection in web/ (count; ${oldWords.join("; ") || "none"})`, oldWords.length, 0, 0);
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exit(failed.length ? 1 : 0);
 })();

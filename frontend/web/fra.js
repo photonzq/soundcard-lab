@@ -8,7 +8,6 @@ const start = el("start");
 const cancel = el("cancel");
 const progress = el("progress");
 const message = el("message");
-const endpoint = document.getElementById("status");
 let socket, deviceState, result, cursor = null;
 let lastEnginePid = null;  // kept across disconnects so an engine restart while offline still clears old results
 let steppedResult, gatedResult, impulse, impulseSamples, gateRevision = 0;
@@ -274,15 +273,10 @@ function showState() {
     cancel.disabled = !available || !active || pending;
     progress.max = status.total || 1;
     progress.value = status.done;
-    // The header gives the gateway's status as on every page (warnings such as breaks in the input included); the
-    // setup panel says what the FRA has, or what it lacks (usability review 2.7).
-    if (socket?.readyState !== WebSocket.OPEN || !deviceState) {
-        endpoint.className = "status-error";
-        endpoint.textContent = "the gateway is not reachable; retrying";
-    } else {
-        endpoint.className = "status-" + (deviceState.level || "ok");
-        endpoint.textContent = deviceState.status || "";
-    }
+    // The header's status line gives the gateway's warnings and errors as on every page (breaks in the input among
+    // them), after "measuring" while this page's run aligns, measures or analyzes (header.js); the setup panel says
+    // what the FRA has, or what it lacks (usability review 2.7). Before the first state it says it is connecting.
+    globalThis.ScmHeader?.connection(socket, deviceState, active ? "measuring" : "");
     const devices = el("devices");
     if (available) {
         const inputMode = ins.processing.mode === "exclusive" ? "exclusive" :

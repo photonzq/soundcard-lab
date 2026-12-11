@@ -157,9 +157,7 @@ function setup(m) {
 
 function showState(m) {
     state = m;
-    const st = $("status");
-    st.textContent = m.status;
-    st.className = "status-" + m.level;
+    globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     if (!m.filter) return;
     if (!ready) setup(m);
     const nch = m.input ? m.input.channels : 0;
@@ -205,9 +203,7 @@ function connect() {
         else if (m.type === "filter_view") { view = m; viewsReceived++; showDiff(); draw(); }
     };
     ws.onclose = () => {
-        const st = $("status");
-        st.textContent = "the gateway is not reachable; retrying";
-        st.className = "status-error";
+        globalThis.ScmHeader?.retrying();
         setTimeout(connect, 1000);
     };
 }

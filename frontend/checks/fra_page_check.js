@@ -5,7 +5,9 @@
 // - stepped-sine progress keyed on the phase rather than the engine's exact wording, and no duplicate warning from fra_reply,
 // - stimulus level formatted to 2 decimals (FRA-6),
 // - filtered-input note driven by the displayed result for both stepped (`filtered`) and impulse (`filter_corrected`) (FRA-9),
-// - stale results cleared when the engine restarts during a gateway disconnection (FRA-19).
+// - stale results cleared when the engine restarts during a gateway disconnection (FRA-19),
+// - the header's status line: empty while all is well, "measuring" while this page's run aligns, measures or
+//   analyzes, the gateway's warnings after it, the lost connection in one wording (interfaces.md, Section 8.3).
 //
 //     node frontend/checks/fra_page_check.js
 "use strict";
@@ -167,6 +169,12 @@ const sandbox = {
 vm.createContext(sandbox);
 for (const f of ["plot.js", "units.js", "fra_math.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+// The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
+// header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
+const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
+vm.runInContext("(() => { const $ = id => document.getElementById(id);\n" + headerJs.slice(
+    headerJs.indexOf("    // ---- the status line"), headerJs.indexOf("    // ---- the current page")) + "})();",
+    sandbox, {filename: "header.js, the status line"});
 const $ = name => elements["fra-" + name];
 const deliver = m => sockets[sockets.length - 1].fire("message", {data: JSON.stringify(m)});
 sockets[sockets.length - 1].fire("open");
@@ -261,6 +269,33 @@ check("reconnect to new engine PID: gated result cleared (1 = null)",
       vm.runInContext("gatedResult === null ? 1 : 0", sandbox), 1, 0);
 checkText("reconnect to new engine PID: result-info reset", $("result-info").textContent,
           "Run a measurement to display its response.");
+
+// ---- the header's status line (interfaces.md, Section 8.3; ui_audit.md, FRA-1) --------------------------------------
+// The gateway's warnings and errors only, after "measuring" while this page's run aligns, measures or analyzes; the
+// input stream running is not shown, so the header no longer reads "FRA running" while nothing is measured.
+console.log("the header's status line (FRA-1)");
+const line = elements.status;
+checkText("idle, the input stream running: the status is empty", line.textContent + "|" + line.className, "|");
+deliver({type: "fra_reply", action: "start", ok: true, run: 5, total: 20, message: "Aligning output and input."});
+checkText("the run aligns: 'measuring' in the accent colour", line.textContent + "|" + line.className,
+          "measuring|accent-text");
+deliver({type: "fra_status", run: 5, phase: "measuring", done: 3, total: 20, message: ""});
+checkText("the run measures: 'measuring'", line.textContent, "measuring");
+deliver(Object.assign(stateMsg({pid: 200, phase: "measuring", playing: true}),
+                      {status: "running, with breaks in the input", level: "warning", status_detail: "2 gap events"}));
+checkText("and the input has breaks: both, in the caution colour",
+          line.textContent + "|" + line.className, "measuring · running, with breaks in the input|status-warning");
+checkText("  the counts in the title", line.title, "measuring · running, with breaks in the input (2 gap events)");
+deliver({type: "fra_status", run: 5, phase: "complete", done: 20, total: 20, message: "Measurement complete."});
+deliver(stateMsg({pid: 200}));
+checkText("the run complete, all well: empty", line.textContent + "|" + line.className, "|");
+deliver(stateMsg({pid: 200, phase: "measuring", playing: true}));
+checkText("the state's fra_phase alone, without an fra_status: nothing here (the page's own run decides)",
+          line.textContent, "");
+sockets[sockets.length - 1].readyState = 3;
+sockets[sockets.length - 1].fire("close");
+checkText("the connection lost: the one wording, in the error colour", line.textContent + "|" + line.className,
+          "the gateway is not reachable; retrying|status-error");
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

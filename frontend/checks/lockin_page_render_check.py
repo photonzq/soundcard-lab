@@ -68,15 +68,19 @@ async def run(args, out):
             await asyncio.sleep(0.2)
         print(f"page {url} (answered after {time.monotonic() - t_wait:.1f} s)")
         await cdp.call("Page.navigate", url=url)
+        # The input stream runs once the gateway's status, which the page passes to the header's status line, starts
+        # with "running" ("running", or "running, with breaks in the input"). The line itself shows trouble only (empty
+        # at the level "ok"; interfaces.md, Section 8.3), so the status is read from the header's last call.
+        gateway_status = ("(window.ScmHeader && window.ScmHeader.last && window.ScmHeader.last.fromState ?"
+                          " window.ScmHeader.last.text : '')")
         t0 = time.monotonic()
-        while not await cdp.js("document.getElementById('li-msg') !== null && "
-                               "document.getElementById('status').textContent.startsWith('running')"):
+        while not await cdp.js(f"document.getElementById('li-msg') !== null && {gateway_status}.startsWith('running')"):
             if time.monotonic() - t0 > 20:
-                st = await cdp.js("location.href + ' | ' + document.title + ' | ' + "
-                                  "(document.getElementById('status') || {}).textContent")
+                st = await cdp.js(f"location.href + ' | ' + document.title + ' | ' + {gateway_status}")
                 raise TimeoutError(f"the page did not report a running engine: {st!r}; errors {cdp.errors}")
             await asyncio.sleep(0.3)
-        print("  status:", await cdp.js("document.getElementById('status').textContent"))
+        print("  the gateway's status:", await cdp.js(gateway_status),
+              "| the header shows:", repr(await cdp.js("document.getElementById('status').textContent")))
         tone = None
         if not args.silent:
             tone = await http.ws_connect(f"http://127.0.0.1:{args.port}/ws")

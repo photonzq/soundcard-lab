@@ -10,7 +10,6 @@
 <body>
 <header>
     <h1>Sound card scope and spectrum</h1>
-    <span id="status" class="status-error">connecting to the gateway</span>
     <nav class="page-links" aria-label="Pages">
         <a href="/" target="scm-main">Scope and spectrum</a>
         <a id="to-generator" href="/generator" target="scm-generator">Generator</a>
@@ -24,10 +23,13 @@
         <a href="/calibration" target="scm-calibration">Calibration</a>
     </nav>
     <div class="header-end">
-        <span id="hdr-clip-in" class="small status-error clip-badge" role="status" hidden>Input clipping</span>
-        <span id="hdr-clip-out" class="small status-error clip-badge" role="status" hidden>Output clipping</span>
-        <span id="hdr-output" class="output-icon output-none" role="status" title="No connection to the gateway" aria-label="No connection to the gateway">&#xE74F;</span>
+        <span id="hdr-output" class="output-icon output-none" role="status" title="Connecting to the gateway" aria-label="Connecting to the gateway">&#xE74F;</span>
         <button type="button" class="stop-engine">Stop output</button>
+    </div>
+    <div class="header-line">
+        <span id="status" class="status-error" title="connecting to the gateway">connecting to the gateway</span>
+        <span id="hdr-clip-in" class="small status-error clip-badge off" role="status">Input clipping</span>
+        <span id="hdr-clip-out" class="small status-error clip-badge off" role="status">Output clipping</span>
         <span class="stop-message small" role="status"></span>
     </div>
 </header>

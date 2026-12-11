@@ -744,9 +744,7 @@ function send(obj) {
         ws.send(JSON.stringify(obj));
         return;
     }
-    const st = $("status");  // not dropped in silence: the change did not reach the gateway
-    st.textContent = "the gateway is not reachable; the last change was not sent";
-    st.className = "status-error";
+    globalThis.ScmHeader?.notSent();  // not dropped in silence: the change did not reach the gateway (header.js)
 }
 
 // ---- data that stopped coming (usability review 3.1) ------------------------------------------------------------
@@ -1424,9 +1422,7 @@ function showSummaries(m) {
 function showState(m) {
     state = m;
     CalUnits.update(m);  // the calibration in force; a change redraws (unitsChanged)
-    const st = $("status");
-    st.textContent = m.status;
-    st.className = "status-" + m.level;
+    globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     showOffset(m);
     if (!synced) {
         $("span").value = String(m.scope.span);
@@ -1757,9 +1753,7 @@ function connect() {
         }
     };
     ws.onclose = () => {
-        const st = $("status");
-        st.textContent = "the gateway is not reachable; retrying";
-        st.className = "status-error";
+        globalThis.ScmHeader?.retrying();
         setTimeout(connect, 1000);
     };
 }
