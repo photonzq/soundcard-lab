@@ -173,35 +173,50 @@ sockets[sockets.length - 1].fire("open");
 
 const stream = dir => ({direction: dir, device: "test device", state: "running", rate: 48000, channels: 2,
                         processing: {mode: "shared", raw_active: true}});
-const stateMsg = ({pid = 100, phase = "idle", playing = false, shared = {}, filtered = false} = {}) => ({
+const stateMsg = ({pid = 100, phase = "idle", playing = false, shared = {}, filtered = false, inputs = null} = {}) => ({
     type: "state", status: "running", level: "ok", engine: pid ? {pid} : null, fra_available: true, fra_phase: phase,
     input: stream("input"), output: stream("output"), filter: {active: filtered},
-    fra_out: {outputs: 1, playing, shared},
+    fra_out: {outputs: 1, playing, shared}, ...(inputs ? {generator: {inputs}} : {}),
 });
+// A reserved line is shown by its visibility and keeps its room when hidden (ui_audit.md, FRA-2, FRA-9).
+const shown = id => !$(id).hidden && $(id).style.visibility !== "hidden";
+// The shared-output note: its text, and the static link to the Generator page after it.
+const sharedText = () => $("shared-text").textContent + " Generator page";
 
 // ---- FRA-1 / shared-output note wording -------------------------------------------------------------------------------
 console.log("shared-output note wording (FRA-1)");
 deliver(stateMsg({playing: false, shared: {"1": ["tone 1"]}}));
-check("idle with tone 1 on output 1: note visible (0 = not hidden)", $("shared").hidden ? 1 : 0, 0, 0);
-checkText("idle with tone 1 on output 1: worded as conditional", $("shared").textContent,
+check("idle with tone 1 on output 1: note visible (0 = not hidden)", shown("shared") ? 0 : 1, 0, 0);
+checkText("idle with tone 1 on output 1: worded as conditional", sharedText(),
           "Output 1 also plays tone 1: a run's response would contain it. Generator page");
 deliver(stateMsg({phase: "measuring", playing: true, shared: {"1": ["tone 1"]}}));
-checkText("measuring with tone 1 on output 1: worded as active", $("shared").textContent,
+checkText("measuring with tone 1 on output 1: worded as active", sharedText(),
           "Output 1 also plays tone 1: the response contains it. Generator page");
 deliver(stateMsg({phase: "measuring", playing: true, shared: {"1": ["source 5"], "2": ["source 5"]}}));
-checkText("two outputs sharing source 5: grouped plural clause", $("shared").textContent,
+checkText("two outputs sharing source 5: grouped plural clause", sharedText(),
           "Outputs 1 and 2 also play source 5: the response contains it. Generator page");
 deliver(stateMsg({playing: false, shared: {"1": ["tone 1", "source 5"]}}));
-checkText("two signals on output 1: plural pronoun", $("shared").textContent,
+checkText("two signals on output 1: plural pronoun", sharedText(),
           "Output 1 also plays tone 1 and source 5: a run's response would contain them. Generator page");
 $("method").value = "impulse";
 $("excitation").value = "6";
 deliver(stateMsg({playing: false, shared: {"1": ["tone 1"]}}));
-check("external trigger mode: shared-output note hidden (1 = hidden)", $("shared").hidden ? 1 : 0, 1, 0);
+check("external trigger mode: shared-output note hidden, its room kept (1 = hidden)",
+      !shown("shared") && !$("shared").hidden ? 1 : 0, 1, 0);
 $("method").value = "stepped";
 $("excitation").value = "0";
 deliver(stateMsg({playing: false, shared: {}}));
-check("no shared signals: note hidden (1 = hidden)", $("shared").hidden ? 1 : 0, 1, 0);
+check("no shared signals: note hidden, its room kept and its text empty (1 = hidden)",
+      !shown("shared") && !$("shared").hidden && $("shared-text").textContent === "" ? 1 : 0, 1, 0);
+// The pass-through rows by the generator's names (Input 1 and Input 2 are the slots generator.inputs names).
+deliver(stateMsg({playing: true, phase: "measuring", shared: {"1": ["source 7", "source 3"]},
+                  inputs: ["source6", "source7"]}));
+checkText("a pass-through row is named by its input, other sources keep their number", $("shared-text").textContent,
+          "Output 1 also plays input 1 and source 3: the response contains them.");
+check("the note's title holds the text and the link's name (1 = yes)",
+      $("shared").title === "Output 1 also plays input 1 and source 3: the response contains them. Generator page" ?
+      1 : 0, 1, 0);
+deliver(stateMsg({playing: false, shared: {}}));
 
 // ---- FRA-4: stepped progress keyed on phase, no duplicate warning in fra_reply ---------------------------------------
 console.log("stepped progress and fra_reply (FRA-4)");
@@ -224,16 +239,17 @@ const steppedRes = {
 deliver(steppedRes);
 check("FRA-6: stimulus level formatted to 2 decimals (1 = yes)",
       $("result-info").textContent.includes("-28.57 dBFS") && !$("result-info").textContent.includes("-28.57289") ? 1 : 0, 1, 0);
-check("FRA-9: filtered stepped result shows filtered-note (0 = not hidden)", $("filtered-note").hidden ? 1 : 0, 0, 0);
+check("FRA-9: filtered stepped result shows filtered-note (0 = not hidden)", shown("filtered-note") ? 0 : 1, 0, 0);
 // Switch to impulse tab (no impulse result yet): filtered-note must hide instead of describing the stepped result.
 $("method").value = "impulse";
 $("method").dispatch("change");
-check("FRA-9: switching to empty impulse tab hides filtered-note (1 = hidden)", $("filtered-note").hidden ? 1 : 0, 1, 0);
+check("FRA-9: switching to empty impulse tab hides filtered-note, its room kept (1 = hidden)",
+      !shown("filtered-note") && !$("filtered-note").hidden ? 1 : 0, 1, 0);
 // A gated impulse result carries filter_corrected: true (gateway fra_calc.cpp).
 vm.runInContext(`gatedResult = {run: 2, method: "impulse", excitation: 0, sweep_s: 2, at_peak: false, output: 0,
     response: 0, reference: -1, level_dbfs: -20.1234, sample_rate: 48000, filter_corrected: true,
     rows: [[100, 1000], [0, 0], [0, 0], [null, null], [null, null], [null, null]]}; displayResult()`, sandbox);
-check("FRA-9: impulse result with filter_corrected shows filtered-note (0 = not hidden)", $("filtered-note").hidden ? 1 : 0, 0, 0);
+check("FRA-9: impulse result with filter_corrected shows filtered-note (0 = not hidden)", shown("filtered-note") ? 0 : 1, 0, 0);
 check("FRA-6: impulse stimulus level formatted to 2 decimals (1 = yes)",
       $("result-info").textContent.includes("-20.12 dBFS") ? 1 : 0, 1, 0);
 

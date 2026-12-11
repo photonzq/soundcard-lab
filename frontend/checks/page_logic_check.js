@@ -818,13 +818,20 @@ replied.measure.f_hi = 15000;
 deliver(JSON.stringify(replied));
 check("a scope refusal shows under the Scope panel (1 = shown, error colour)",
       !elements["scope-msg"].hidden && /status-error/.test(elements["scope-msg"].className) ? 1 : 0, 1, 0);
-check("a plain spectrum confirmation stays hidden (1 = hidden)", elements["spec-msg"].hidden ? 1 : 0, 1, 0);
+check("a plain spectrum confirmation is not shown, its line kept empty (1 = empty, not hidden)",
+      elements["spec-msg"].textContent === "" && !elements["spec-msg"].hidden ? 1 : 0, 1, 0);
+check("the reply lines keep one reserved line (1 = msg-line on scope-msg and spec-msg)",
+      /\bmsg-line\b/.test(elements["scope-msg"].className) && /\bmsg-line\b/.test(elements["spec-msg"].className) ?
+      1 : 0, 1, 0);
 replied.scope.message = "scope set; trigger tone silent";
 replied.spectrum.message = "spectrum set; cross-spectrum refused: cross pair: the same channel";
 deliver(JSON.stringify(replied));
 check("a scope warning shows in the caution colour (1 = yes)",
       !elements["scope-msg"].hidden && /status-warning/.test(elements["scope-msg"].className) ? 1 : 0, 1, 0);
-check("a cross-spectrum refusal shows under the Spectrum panel (1 = shown)", elements["spec-msg"].hidden ? 0 : 1, 1, 0);
+check("a cross-spectrum refusal shows under the Spectrum panel (1 = shown)",
+      elements["spec-msg"].textContent.includes("refused") && !elements["spec-msg"].hidden ? 1 : 0, 1, 0);
+check("its full text is the line's title (1 = yes)",
+      elements["spec-msg"].title === elements["spec-msg"].textContent ? 1 : 0, 1, 0);
 check("the band field follows the gateway's value (Hz)", parseFloat(elements["m-fhi"].value), 15000, 0);
 // ---- empty fields are named, not sent (usability review 2.8) -------------------------------------------------------
 const nTone = sent.filter(m => m.type === "tone").length;

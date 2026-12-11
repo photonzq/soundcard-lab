@@ -281,5 +281,15 @@ deliver({type: "impedance_result", f: []});
 checkText("empty result clears |Z| cursor readout", $("abs-cursor").textContent, "");
 checkText("empty result clears Nyquist cursor readout", $("nyquist-cursor").textContent, "");
 
+// IMP-9: the phantom-power line keeps its one line of room for the other input types (visibility, not hidden).
+const micState = stateMsg();
+micState.impedance.cfg.input_type = "mic";
+deliver(micState);
+check("IMP-9: a microphone input shows the phantom-power line (1 = shown)",
+      $("phantom").style.visibility === "" && !$("phantom").hidden ? 1 : 0, 1, 0);
+deliver(stateMsg());
+check("IMP-9: a line input hides it by visibility, its room kept (1 = yes)",
+      $("phantom").style.visibility === "hidden" && !$("phantom").hidden ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

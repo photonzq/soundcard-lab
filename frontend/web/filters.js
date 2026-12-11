@@ -189,7 +189,8 @@ function showDiff() {
     const a = view && view.applied ? view.applied.cfg : appliedCfg();
     const p = view && view.preview ? view.preview.cfg : null;
     const norm = c => JSON.stringify(SIDES.map(s => c && c[s] && c[s].on ? [c[s].type, c[s].order, +c[s].corner_hz] : null));
-    $("f-diff").hidden = !p || norm(a) === norm(p);
+    // the line keeps its room while the settings match (visibility, not hidden), so that nothing below it moves
+    $("f-diff").style.visibility = !p || norm(a) === norm(p) ? "hidden" : "";
 }
 
 function connect() {

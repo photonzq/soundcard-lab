@@ -219,27 +219,36 @@ function outputMask() {
 function showShared() {
     const fo = deviceState?.fra_out;
     const entries = Object.entries(fo?.shared ?? {});
-    const note = el("shared");
-    note.hidden = externalMode() || entries.length === 0;
-    if (note.hidden) return;
+    const note = el("shared"), text = el("shared-text");
+    // the line keeps its room while there is nothing to say (visibility), so that the gate panel below never moves
+    const none = externalMode() || entries.length === 0;
+    note.style.visibility = none ? "hidden" : "";
+    if (none) {
+        setText(text, "");
+        note.title = "";
+        return;
+    }
+    // the pass-through rows by the generator's names for them (Input 1, Input 2), not the gateway's slot names
+    const inputs = deviceState?.generator?.inputs ?? [];
+    const named = n => {
+        const m = /^source (\d+)$/.exec(n);
+        const c = m ? inputs.indexOf(`source${Number(m[1]) - 1}`) : -1;
+        return c >= 0 ? `input ${c + 1}` : n;
+    };
     const groups = [];
     for (const [out, names] of entries) {
-        const g = groups.find(x => x.names.join("\n") === names.join("\n"));
+        const nn = names.map(named);
+        const g = groups.find(x => x.names.join("\n") === nn.join("\n"));
         if (g) g.outs.push(out);
-        else groups.push({names, outs: [out]});
+        else groups.push({names: nn, outs: [out]});
     }
     const list = xs => xs.length === 1 ? xs[0] : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1];
     const clauses = groups.map((g, i) => (i ? "o" : "O") + "utput" + (g.outs.length > 1 ? "s " : " ") + list(g.outs) +
         (g.outs.length > 1 ? " also play " : " also plays ") + list(g.names));
     const it = new Set(entries.flatMap(([, names]) => names)).size > 1 ? "them" : "it";
-    note.replaceChildren(clauses.join("; ") +
-        (fo.playing ? `: the response contains ${it}. ` : `: a run's response would contain ${it}. `));
-    const a = document.createElement("a");
-    a.href = "/generator";
-    a.target = "scm-generator";
-    a.textContent = "Generator page";
-    note.append(a);
-    note.title = note.textContent;
+    setText(text, clauses.join("; ") +
+        (fo.playing ? `: the response contains ${it}.` : `: a run's response would contain ${it}.`));
+    note.title = text.textContent + " Generator page";
 }
 
 function showState() {
@@ -339,7 +348,8 @@ function showResult(data) {
 function displayResult() {
     const swept = impulseMode();
     const data = result = swept ? gatedResult : steppedResult;
-    el("filtered-note").hidden = !(data && (data.filtered || data.filter_corrected));
+    // the note keeps its room when it does not apply (visibility), so that the buttons below never move
+    el("filtered-note").style.visibility = data && (data.filtered || data.filter_corrected) ? "" : "hidden";
     const dual = !!data && data.reference >= 0 && !swept;
     const hasDistortion = !!data && !swept && data.rows.length >= 10 &&
         data.rows[6].some(Number.isFinite);

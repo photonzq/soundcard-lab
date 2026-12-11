@@ -252,14 +252,14 @@
                 <button id="scope-run">Stop scope</button><button id="scope-single" title="Takes one triggered trace and stops">Single trace</button><button id="persist-clear" data-pers="on" title="Starts the persistence picture again">Clear persistence</button>
             </div>
             <p id="scope-state" class="small value" hidden></p>
-            <p id="scope-msg" class="small" hidden></p>
-            <p id="persist-msg" class="small" hidden></p>
+            <p id="scope-msg" class="small msg-line"></p>
+            <p id="persist-msg" class="small msg-line"></p>
             </details>
         </div>
         <div class="panel">
             <details class="panel-fold" id="fold-spectrum" open>
             <summary><h2>Spectrum</h2> <span id="sum-spectrum" class="small"></span></summary>
-            <div class="msg-slot"><p id="spec-msg" class="small" hidden></p></div>
+            <div class="msg-slot"><p id="spec-msg" class="small msg-line"></p></div>
             <div class="form">
                 <label for="nfft">FFT length</label>
                 <select id="nfft">

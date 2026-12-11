@@ -563,6 +563,14 @@ function exportCsv() {
 }
 
 // ---- the gateway's messages -----------------------------------------------------------------------------------------
+// The warning line under the message (#sw-warning): two lines reserved whether or not it has text, cut there, its
+// full text as its title, so that a warning coming or going moves nothing.
+function showWarning(t) {
+    const e = $("sw-warning");
+    e.textContent = t;
+    e.title = t;
+}
+
 function say(text, kind) {
     const m = $("sw-message");
     m.textContent = text || "";
@@ -575,8 +583,7 @@ function onStatus(m) {
     status = {run: m.run, phase: m.phase, done: m.done, total: m.total, message: m.message};
     if (m.phase !== "measuring") {
         pending = false;  // a sweep that ended needs no reply to a cancel any more
-        $("sw-warning").textContent = "";
-        $("sw-warning").hidden = true;
+        showWarning("");
     }
     if (m.point) {
         if (!live || live.run !== m.run) live = {run: m.run, settings: lastStart?.run === m.run ? lastStart.settings :
@@ -600,8 +607,7 @@ function followSweep(sw) {
         status = {run: sw.run, phase: sw.running ? "measuring" : sw.phase, done: sw.done, total: sw.total, message: ""};
         if (!sw.running) {
             pending = false;
-            $("sw-warning").textContent = "";
-            $("sw-warning").hidden = true;
+            showWarning("");
         }
         if (live && live.run > sw.run) live = null;
         if (result && result.run > sw.run) result.earlier = true;  // on show until a sweep of this gateway ends
@@ -613,8 +619,7 @@ function followSweep(sw) {
         status = {run: sw.run, phase: "measuring", done: sw.done, total: sw.total, message: ""};
     else if (!sw.running && status.phase === "measuring") {  // it ended, and its last status did not reach the page
         pending = false;
-        $("sw-warning").textContent = "";
-        $("sw-warning").hidden = true;
+        showWarning("");
         status = {run: sw.run, phase: sw.phase === "measuring" ? "idle" : sw.phase, done: sw.done, total: sw.total,
                   message: status.message};
     }
@@ -640,8 +645,7 @@ function onReply(m) {
                 phase: "measuring", message: ""};
         say(m.message, "");
     } else say(m.message, m.ok ? "" : "status-error");
-    $("sw-warning").textContent = m.warning || "";
-    $("sw-warning").hidden = !m.warning;
+    showWarning(m.warning || "");
     redraw();
 }
 
