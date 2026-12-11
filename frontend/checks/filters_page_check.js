@@ -3,7 +3,9 @@
 // and checks the messages it sends: that a corner of a side that is on is checked before a preview or Apply is sent
 // (interfaces.md, Section 8.3; ui_audit.md, FLT-14), an empty corner or one outside 0.1 Hz to 0.45 times the sample rate
 // being named with its range on the reply line instead of being sent as null, which the gateway would replace with
-// its default corner. No browser, gateway or engine is used.
+// its default corner. Also: the line of the filter in force for the channel chosen (FLT-18), the group delay's unit
+// (FLT-20) and the Impulse and Step headings with their captions behind information icons (FLT-11). No browser,
+// gateway or engine is used.
 //
 //     node frontend/checks/filters_page_check.js
 "use strict";
@@ -206,6 +208,56 @@ check("FLT-3: settings unlike the applied filter show the line (1 = shown)",
 deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA}, preview: {cfg: cfgA}});
 check("FLT-3: the same settings hide it by visibility, its room kept (1 = yes)",
       elements["f-diff"].style.visibility === "hidden" && !elements["f-diff"].hidden ? 1 : 0, 1, 0);
+
+// FLT-18: with one channel chosen, the line of the filter in force names that channel's filter, as the readouts do.
+run("ws").readyState = 1;
+const perChannel = stateMsg("");
+perChannel.filter.active = true;
+perChannel.filter.summary = "different on each channel";
+perChannel.filter.channels = {"0": {summary: "high-pass 20 Hz (Butterworth, order 4)",
+                                    cfg: {highpass: side(true, 20), lowpass: side(false, 20000)}}};
+deliver(perChannel);
+const applied = () => elements["f-applied"].textContent;
+check(`FLT-18: the same filter on every channel: the gateway's summary ("${applied()}") (1 = yes)`,
+      applied() === "Applied: different on each channel" ? 1 : 0, 1, 0);
+elements["f-same"].checked = false;
+fire("f-same", "change");
+check(`FLT-18: input 1 chosen: its own filter ("${applied()}") (1 = yes)`,
+      applied() === "Input 1: high-pass 20 Hz (Butterworth, order 4)" && elements["f-applied"].title === applied()
+          ? 1 : 0, 1, 0);
+elements["f-channel"].value = "1";
+fire("f-channel", "change");
+check(`FLT-18: input 2 chosen, which has none: ("${applied()}") (1 = 'Input 2: no filter')`,
+      applied() === "Input 2: no filter" ? 1 : 0, 1, 0);
+deliver(perChannel);
+check("FLT-18: the next state message keeps the chosen channel's line (1 = yes)", applied() === "Input 2: no filter" ? 1 : 0,
+      1, 0);
+elements["f-same"].checked = true;
+fire("f-same", "change");
+check("FLT-18: back to the same filter on every channel: 'Applied: …' again (1 = yes)",
+      applied() === "Applied: different on each channel" ? 1 : 0, 1, 0);
+
+// FLT-20: the group delay's axis is logarithmic and its ticks read in s, ms and µs: its unit says "s, log scale".
+const gdTexts = [];
+elements["f-gd"].getContext().fillText = text => gdTexts.push(String(text));
+elements["f-show-gd"].checked = true;
+fire("f-show-gd", "change");
+check(`FLT-20: the group delay's unit (${gdTexts.filter(t => /s/.test(t) && !/^[\d.]+ ?[mµ]?s$/.test(t)).join(" | ")}) ` +
+      "(1 = 's, log scale', no 'log10')", gdTexts.includes("s, log scale") && !gdTexts.some(t => /log10/.test(t)) ? 1 : 0,
+      1, 0);
+
+// FLT-11: the Impulse and Step plots' headings are their titles alone; the captions sit behind information icons.
+const head = id => (new RegExp(`<div class="panel plot" id="${id}">\\s*<div class="plot-head">([\\s\\S]*?)</div>`)
+    .exec(html) || [])[1] || "";
+for (const [id, title, bubble] of [["f-imp-panel", "Impulse response", "f-imp-about"],
+                                   ["f-step-panel", "Step response", "f-step-about"]]) {
+    const h = head(id);
+    check(`FLT-11: ${title}: the heading holds its title and an information icon, no caption (1 = yes)`,
+          h.startsWith(`<h2>${title}<button type="button" class="info" id="${bubble}-i" data-info="${bubble}"`) &&
+          !/<span class="small">/.test(h) ? 1 : 0, 1, 0);
+    check(`FLT-11: ${title}: its bubble says what the plot shows, samples along the top (1 = yes)`,
+          new RegExp(`id="${bubble}" class="info-pop" popover="manual">[^]*?samples along the top`).test(h) ? 1 : 0, 1, 0);
+}
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

@@ -93,8 +93,30 @@ function fieldValue(el) {
 }
 
 const num = v => (v === "" || v === null || v === undefined ? null : Number(v));
-const fk = k => (k == null ? "–" : k.toPrecision(6) + " V/FS");
-const fdb = (v, d = 2) => (v == null ? "–" : (v >= 0 ? "+" : "") + v.toFixed(d) + " dB");
+// A missing value is "-" (interfaces.md, Section 9; ui_audit.md, CAL-13).
+const fk = k => (k == null ? "-" : k.toPrecision(6) + " V/FS");
+const fdb = (v, d = 2) => (v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(d) + " dB");
+// A frequency as the pages write a range, "20 Hz to 20 kHz".
+const fhz = f => (f >= 1000 ? +(f / 1000).toPrecision(3) + " kHz" : +f.toPrecision(3) + " Hz");
+// The kinds of curve by name, not by the gateway's keys (ui_audit.md, CAL-13).
+const CURVE_KINDS = {mic: "Microphone file", csv: "CSV file", loopback: "FRA loopback"};
+const curveKind = s => CURVE_KINDS[s] || s;
+
+// Values written only where their text changed, so that one selected to be copied (a factor, a reading) stays
+// selected through the state messages (usability review 7; ui_audit.md, CAL-22). setText is plot.js's.
+function put(el, text, title = text) {
+    setText(el, text);
+    if (el.title !== title) el.title = title;
+}
+
+// A microphone's correction file, as the gateway reads one (calibration_calc.cpp, cal_read_curve): a line that is not
+// a row of numbers and gives "Sens Factor" or "Sensitivity" in dB. The kind only labels the curve; the gateway reads
+// such a line in any file.
+function micFile(name, text) {
+    if (/\.cal$/i.test(name)) return true;
+    return String(text).split(/\r?\n/).some(line => !/^\s*[-+]?(\d|\.\d)/.test(line) &&
+        /(sens\s*factor|sensitivity)\s*[:=]?\s*[-+]?\d+([.,]\d+)?\s*db/i.test(line));
+}
 
 function cell(tr, child) {
     const td = document.createElement("td");
@@ -196,8 +218,8 @@ function buildInputs(n) {
         file.addEventListener("change", async () => {
             const f = file.files[0];
             if (!f) return;
-            send({action: "curve_csv", input: c, source: /\.cal$|mic/i.test(f.name) ? "mic" : "csv", file: f.name,
-                  text: await f.text()});
+            const text = await f.text();
+            send({action: "curve_csv", input: c, source: micFile(f.name, text) ? "mic" : "csv", file: f.name, text});
             file.value = "";
         });
         cell(tr, file);
@@ -246,34 +268,26 @@ function render() {
     for (let c = 0; c < nOut; c++) {
         const e = cal.outputs.find(x => x.channel === c);
         const k = e?.k_v_per_fs;
-        const okEl = document.getElementById(`cal-out-k-${c}`);
-        okEl.textContent = k == null ? "–" :
-            fk(k) + ", full scale " + fdb(20 * Math.log10(k / Math.SQRT2)) + "V";
-        okEl.title = okEl.textContent;
+        put(document.getElementById(`cal-out-k-${c}`),
+            k == null ? "-" : fk(k) + ", full scale " + fdb(20 * Math.log10(k / Math.SQRT2)) + "V");
     }
     for (let c = 0; c < nIn; c++) {
         const e = cal.inputs.find(x => x.channel === c);
         const k = e?.k_v_per_fs;
-        const ikEl = document.getElementById(`cal-in-k-${c}`);
-        ikEl.textContent = k == null ? "–" :
-            fk(k) + ", full scale " + fdb(20 * Math.log10(k / Math.SQRT2)) + "V";
-        ikEl.title = ikEl.textContent;
+        put(document.getElementById(`cal-in-k-${c}`),
+            k == null ? "-" : fk(k) + ", full scale " + fdb(20 * Math.log10(k / Math.SQRT2)) + "V");
         const r = cal.reading?.input === c ? cal.reading : null;
-        const irEl = document.getElementById(`cal-in-read-${c}`);
-        irEl.textContent = r ?
-            `${r.level_dbfs.toFixed(3)} dBFS, ${r.x_rms_fs.toPrecision(6)} FS rms` + (r.clipped ? ", clipped" : "") : "–";
-        irEl.title = irEl.textContent;
-        document.getElementById(`cal-in-spl-${c}`).textContent = e?.fs_spl_db == null ? "–" :
-            e.fs_spl_db.toFixed(2) + " dB SPL";
+        put(document.getElementById(`cal-in-read-${c}`), r ?
+            `${r.level_dbfs.toFixed(3)} dBFS, ${r.x_rms_fs.toPrecision(6)} FS rms` + (r.clipped ? ", clipped" : "") : "-");
+        put(document.getElementById(`cal-in-spl-${c}`), e?.fs_spl_db == null ? "-" : e.fs_spl_db.toFixed(2) + " dB SPL");
         const cv = e?.curve;
         // Short in the table; the whole description in the cell's tooltip.
-        const hz = f => (f >= 1000 ? +(f / 1000).toPrecision(3) + "k" : String(Math.round(f)));
-        const curveCell = document.getElementById(`cal-curve-${c}`);
-        curveCell.textContent = !cv ? "none" : `${cv.source}, ${hz(cv.f_lo)}–${hz(cv.f_hi)} Hz` +
-            (cv.biquads ? `, ${cv.biquads} biquads, ±${cv.max_error_db.toFixed(3)} dB` : "");
-        curveCell.title = !cv ? "" : `${cv.source}${cv.file ? " (" + cv.file + ")" : ""}: ${cv.points} points from ` +
+        put(document.getElementById(`cal-curve-${c}`), !cv ? "none" :
+            `${curveKind(cv.source)}, ${fhz(cv.f_lo)} to ${fhz(cv.f_hi)}` +
+            (cv.biquads ? `, ${cv.biquads} biquads, ±${cv.max_error_db.toFixed(3)} dB` : ""),
+            !cv ? "" : `${curveKind(cv.source)}${cv.file ? " (" + cv.file + ")" : ""}: ${cv.points} points from ` +
             `${Math.round(cv.f_lo)} Hz to ${Math.round(cv.f_hi)} Hz` + (cv.biquads ? `; its equaliser has ${cv.biquads} ` +
-            `biquads, within ${cv.max_error_db.toFixed(3)} dB of the target over the curve's range` : "");
+            `biquads, within ${cv.max_error_db.toFixed(3)} dB of the target over the curve's range` : ""));
         if (cv) {
             follow(document.getElementById(`cal-rule-${c}`), cv.range_rule || "taper");
             follow(document.getElementById(`cal-limit-${c}`), cv.boost_limit_db);
@@ -282,17 +296,21 @@ function render() {
     const comp = cal.compensation;
     if (document.activeElement !== $("comp-on")) $("comp-on").checked = !!comp.on;
     follow($("comp-tol"), comp.tolerance_db);
-    $("comp-info").textContent = comp.on ? (comp.loaded.length ? "Loaded on input " +
-        comp.loaded.map(c => c + 1).join(", ") + "." : "On, but no input has a curve.") : "Off.";
-    $("comp-info").title = $("comp-info").textContent;
+    put($("comp-info"), comp.on ? (comp.loaded.length ? "Loaded on input " +
+        comp.loaded.map(c => c + 1).join(", ") + "." : "On, but no input has a curve.") : "Off.");
+    // Each open stream's volume (interfaces.md, Sections 22.1 and 27.4): "not readable" where the system gives no level
+    // in dB (a card's mixer element without dB), "slider at 0" where the level is below -120 dB (PipeWire's control at
+    // zero reads -360 dB); "No streams." only without a stream (ui_audit.md, CAL-23).
     const vol = [];
     for (const [kind, s] of [["Input", m.input], ["Output", m.output]]) {
-        const v = s?.volume;
-        if (v?.known) vol.push(`${kind}: ${v.db >= 0 ? "+" : ""}${v.db.toFixed(2)} dB${v.mute ? ", muted" : ""}`);
+        if (!s) continue;
+        const v = s.volume;
+        if (!v?.known || !Number.isFinite(v.db)) vol.push(`${kind}: not readable`);
+        else vol.push(`${kind}: ${v.db < -120 ? "slider at 0" : (v.db >= 0 ? "+" : "") + v.db.toFixed(2) + " dB"}` +
+                      (v.mute ? ", muted" : ""));
     }
-    $("volume").textContent = (vol.length ? vol.join("; ") + "." : "No streams.") +
-        (cal.volume_ok ? "" : " " + cal.volume_message + ".");
-    $("volume").title = $("volume").textContent;
+    put($("volume"), (vol.length ? vol.join("; ") + "." : "No streams.") +
+        (cal.volume_ok ? "" : " " + cal.volume_message + "."));
     $("volume").className = "small" + (cal.volume_ok ? "" : " status-warning");
     showMessage();
 }
@@ -305,7 +323,7 @@ function drawPlot() {
     if (!inputs.length) {
         p.frame("Hz", "dB");
         p.message("No curve yet");
-        $("plot-info").textContent = "";
+        plotKeys([]);
         return;
     }
     const f = inputs[0].f;
@@ -339,7 +357,23 @@ function drawPlot() {
     c.setLineDash([]);
     p.unclip();
     p.frame("Hz", "dB");
-    $("plot-info").textContent = inputs.map(i => "input " + (i.channel + 1)).join(", ");
+    plotKeys(inputs.map(i => i.channel));
+}
+
+// The plot's key: each input's name in the colour of its traces, on one line beside the title, cut with an ellipsis
+// where the heading is too narrow, the names in its title (usability review 6.4; ui_audit.md, CAL-10). Made again
+// only when the inputs drawn change.
+function plotKeys(channels) {
+    const info = $("plot-info"), sig = channels.join(",");
+    if (info.dataset.keys === sig) return;
+    info.dataset.keys = sig;
+    info.replaceChildren(...channels.flatMap((ch, n) => {
+        const key = document.createElement("span");
+        key.className = "trace-key-" + (ch % TRACES.length + 1);  // the colours TRACES of plot.js, as drawn
+        key.textContent = "input " + (ch + 1);
+        return n ? [" ", key] : [key];
+    }));
+    info.title = channels.map(ch => "input " + (ch + 1)).join(", ");
 }
 
 function connect() {

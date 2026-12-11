@@ -198,6 +198,11 @@ header {
 
 /* The Files page's names (recordings, snapshots) are never broken at their hyphens (usability review 4.4). */
 #rec-files td:first-child, #snap-files td:first-child { white-space: nowrap; }
+/* The Files page's tables keep their columns while a recording grows (ui_audit.md, FIL-7): the Size column at least
+   eleven characters of the monospaced font ("12345.6 MB"), the action cells (Zip, Delete) in the text font, on one
+   line, at the right. */
+#rec-files td.num, #snap-files td.num { width: 11ch; }
+#rec-files td.act, #snap-files td.act { text-align: right; white-space: nowrap; }
 
 .status-ok { color: var(--ok); }
 .status-warning { color: var(--warning); }

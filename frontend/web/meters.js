@@ -429,10 +429,33 @@ function drawHistory(p) {
     g.stroke();
 }
 
+// Why a reading taken from the main page's measurements (Section 18 of interfaces.md: peak frequency, frequency, THD,
+// THD+N, SNR) shows "-", for its number's title (ui_audit.md, MTR-28); "" while it has a value, and for the engine's
+// readings, whose loss the status strip states.
+function missingWhy(p) {
+    const r = READINGS[p.reading];
+    if (r.src !== "spectrum" && r.src !== "waveform") return "";
+    if (!ws || ws.readyState === 0) return "Connecting to the gateway";  // 0: the socket is still connecting
+    if (ws.readyState !== WebSocket.OPEN) return "The gateway is not reachable";
+    if (!lastReadout) return "No measurement has come from the gateway yet";
+    if (sourceState(r.src) === "stale")
+        return `No measurement from the gateway since ${new Date(lastReadoutAt).toTimeString().slice(0, 8)}`;
+    const m = lastReadout.measurements;
+    const list = m ? (r.src === "spectrum" ? m.spectrum : m.waveform) : null;
+    if (!list || !list.length)
+        return `The main page's measurements hold no ${r.src === "spectrum" ? "spectrum" : "trace of the input"}`;
+    if (p.ch >= list.length) return `The main page's measurements hold no channel ${p.ch + 1}`;
+    if (!list[p.ch]) return `Channel ${p.ch + 1}: the main page's measurement band holds too few bins, or no signal`;
+    const what = r.label.replace(/^[A-Z][a-z]/, s => s.toLowerCase());  // "peak frequency", "THD"
+    return `The main page's measurements give no ${what} for channel ${p.ch + 1}`;
+}
+
 function render(p) {
     const v = valueOf(p), shown = shownUnit(p.unit, p.ch, p.reading), pre = panelPrefix(p, v, shown);
-    showIn(p.el.querySelector(".meter-value .num"),  // a selection stays (review 7)
-           valueBox(v === null ? null : v / pre.scale, shown, p.digits));
+    const num = p.el.querySelector(".meter-value .num");
+    showIn(num, valueBox(v === null ? null : v / pre.scale, shown, p.digits));  // a selection stays (review 7)
+    const why = v === null ? missingWhy(p) : "";
+    if (num.title !== why) num.title = why;
     const held = v !== null && sourceState(READINGS[p.reading].src) === "held";
     const unit = p.el.querySelector(".meter-value .unit");
     setText(unit, (p.unit === "ratio" ? "" : pre.unit) + (held ? " held" : ""));
@@ -579,6 +602,9 @@ function refillChannels() {
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
     ws.onopen = () => {
+        // the stale clock starts at the first connection, so that a page to which no meters message ever comes says
+        // so after a few intervals instead of nothing (ui_audit.md, MTR-21)
+        if (!lastMetersAt) lastMetersAt = Date.now();
         send({type: "views", scope: false, spectrum: false, spectrogram: false, meters: true});
         send({type: "meters", interval_s: parseFloat($("mt-interval").value)});
         send({type: "meters", harmonics: harmSetting()});  // the setting kept in this browser (Section 26.6)
@@ -853,7 +879,7 @@ $("mt-interval").addEventListener("change", () => {
 });
 // The three buttons that throw something away ask first and name what is lost (usability review 5.1).
 $("mt-reset").addEventListener("click", () => {
-    if (!confirm("Reset the Leq and the max and min holds in the engine, and clear every panel's history line " +
+    if (!confirm("Reset Leq, Max (Fast) and the peak hold in the engine, and clear every panel's history line " +
                  "(of all readings, also those the engine does not reset)?")) return;
     if (send({type: "meters", action: "reset"})) panels.forEach(p => { p.hist = []; });
 });
@@ -888,8 +914,8 @@ $("mt-tr-span").addEventListener("change", () => {
 });
 $("mt-tr-clear").addEventListener("click", () => {
     const n = trend.traces.reduce((s, t) => s + t.ts.length, 0);
-    if (n && !confirm(`Clear the ${n} values of the trend? The traces stay and collect again; Save CSV keeps the ` +
-                      "values first.")) return;
+    if (n && !confirm(`Clear the ${n} values of the trend? The traces stay and collect again; the trend's Save CSV ` +
+                      "keeps the values first.")) return;
     trend.traces.forEach(t => { t.ts = []; t.vs = []; });
     trendSay("");
     scheduleTrend();

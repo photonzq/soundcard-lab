@@ -4,8 +4,9 @@
 // title clearing itself, a folding box remembered, and the status line that the pages write through ScmHeader: empty
 // at the level "ok", the text at "warning" and "error" with the gateway's detail in the title, a page's own state
 // ("sweeping", "measuring") alone in the accent colour or before a trouble, the lost connection in one wording. Then,
-// from the markup of the ten pages: the same two-row header on each, its slots in the same order, and the links. No
-// browser is used.
+// from the markup of the ten pages: the same two-row header on each, its slots in the same order, and the links. Last,
+// the lists' titles: every list shows its selected text as its title unless the page set one itself. No browser is
+// used.
 //
 //     node frontend/checks/header_check.js
 "use strict";
@@ -313,6 +314,99 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     const oldWords = fs.readdirSync(WEB).filter(f => /\.(js|html)$/.test(f))
         .flatMap(f => (fs.readFileSync(path.join(WEB, f), "utf8").match(OLD) || []).map(w => `${f}: ${w}`));
     check(`older wordings of a lost connection in web/ (count; ${oldWords.join("; ") || "none"})`, oldWords.length, 0, 0);
+
+    // ---- the titles of the lists (ui_audit.md, SWP-14, FRA-15, LCK-20, GEN-17, IMP-22, FIL-13) ----------------------
+    // header.js run whole once more, in a document holding three lists: one whose title the page set itself (as
+    // units.js does), two without. Every list without a title of the page's shows its selected option's text as its
+    // title: at once for the user's choice (a change event, caught in the capture phase), within a second for a value
+    // a script set; a title the page sets later is left alone until the page empties it again.
+    console.log("the titles of the lists");
+    const list = (texts, selected, title) => node({tagName: "SELECT", title: title || "", dataset: {}, multiple: false,
+        selectedIndex: selected, options: texts.map(t => ({text: t, label: t}))});
+    const lists = {
+        units: list(["Full scale (dBFS, FS)", "Volts (dBV, V)"], 0, "Calibration bench"),
+        preset: list(["(choose)", "Audio band, 20 Hz to 20 kHz"], 0),
+        win: list(["Blackman-Harris, 7 terms", "Hann"], 0),
+        empty: list([], -1),
+    };
+    const docListeners = [], timers2 = [];
+    let clock2 = 0;
+    const ids2 = {};
+    const sandbox2 = {
+        console, JSON, Math, String, Number, Boolean, URL, Array, Event: sandbox.Event,
+        location: sandbox.location, window: {}, Date: {now: () => clock2},
+        document: {
+            getElementById: id => (ids2[id] = ids2[id] || node({})),
+            querySelector: () => node({}),
+            querySelectorAll: sel => (sel === "select" ? Object.values(lists) : []),
+            addEventListener: (type, fn, capture) => docListeners.push({type, fn, capture: capture === true}),
+        },
+        setTimeout: (fn, ms) => { timers2.push({at: clock2 + ms, fn, every: 0}); return timers2.length; },
+        clearTimeout: id => { if (timers2[id - 1]) timers2[id - 1].fn = null; },
+        setInterval: (fn, ms) => { timers2.push({at: clock2 + ms, fn, every: ms}); return timers2.length; },
+        WebSocket: FakeSocket,
+        fetch: sandbox.fetch,
+    };
+    const advance2 = ms => {
+        const end = clock2 + ms;
+        for (;;) {
+            const due = timers2.filter(t => t.fn && t.at <= end).sort((a, b) => a.at - b.at)[0];
+            if (!due) break;
+            clock2 = due.at;
+            const fn = due.fn;
+            if (due.every) due.at += due.every; else due.fn = null;
+            fn();
+        }
+        clock2 = end;
+    };
+    const userPicks = (sel, i) => {
+        sel.selectedIndex = i;
+        for (const l of docListeners.filter(x => x.type === "change")) l.fn({target: sel});
+    };
+    vm.createContext(sandbox2);
+    vm.runInContext(fs.readFileSync(path.join(WEB, "header.js"), "utf8"), sandbox2, {filename: "header.js"});
+    check(`a list without a title shows its selected text as its title ("${lists.win.title}") (1 = yes)`,
+          lists.win.title === "Blackman-Harris, 7 terms" && lists.preset.title === "(choose)" ? 1 : 0, 1, 0);
+    check("  and is marked as titled by the header (data-auto-title) (1 = yes)",
+          lists.win.dataset.autoTitle === "Blackman-Harris, 7 terms" ? 1 : 0, 1, 0);
+    check(`a title the page set itself is kept ("${lists.units.title}") (1 = yes)`,
+          lists.units.title === "Calibration bench" && lists.units.dataset.autoTitle === undefined ? 1 : 0, 1, 0);
+    check("a list with no option: an empty title (1 = yes)", lists.empty.title === "" ? 1 : 0, 1, 0);
+    check("one change listener on the document, in the capture phase (count)",
+          docListeners.filter(l => l.type === "change" && l.capture).length, 1, 0);
+    userPicks(lists.win, 1);
+    check(`the user picks Hann: the title follows at once ("${lists.win.title}") (1 = yes)`,
+          lists.win.title === "Hann" ? 1 : 0, 1, 0);
+    userPicks(lists.units, 1);
+    check("  a change on the list with the page's own title leaves that title (1 = yes)",
+          lists.units.title === "Calibration bench" ? 1 : 0, 1, 0);
+    lists.preset.selectedIndex = 1;  // a value set by a script: no change event
+    check("a value set by a script: the old title until the next pass (1 = yes)",
+          lists.preset.title === "(choose)" ? 1 : 0, 1, 0);
+    advance2(1000);
+    check(`  and its text within a second ("${lists.preset.title}") (1 = yes)`,
+          lists.preset.title === "Audio band, 20 Hz to 20 kHz" ? 1 : 0, 1, 0);
+    lists.win.title = "The window of the preview";  // the page sets a title of its own later
+    userPicks(lists.win, 0);
+    advance2(1000);
+    check("a title the page set later is not overwritten, at a change or the next pass (1 = yes)",
+          lists.win.title === "The window of the preview" ? 1 : 0, 1, 0);
+    check("  and the header's mark is dropped (1 = yes)", lists.win.dataset.autoTitle === undefined ? 1 : 0, 1, 0);
+    lists.win.title = "";  // the page empties it again
+    advance2(1000);
+    check("a title the page empties again is the selected text once more (1 = yes)",
+          lists.win.title === "Blackman-Harris, 7 terms" ? 1 : 0, 1, 0);
+    let threw = "";
+    try { for (const l of docListeners.filter(x => x.type === "change")) l.fn({target: {tagName: "INPUT"}}); }
+    catch (e) { threw = String(e); }
+    check(`a change of a field that is not a list is ignored (1 = yes${threw ? "; " + threw : ""})`, threw ? 0 : 1, 1, 0);
+    // other checks run parts of header.js cut at its section heads: the lists' part sits outside those parts
+    const hsrc = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
+    const at = s => hsrc.indexOf("    // ---- " + s);
+    check("header.js: the lists' part after the current page's, before the information icons' (1 = yes)",
+          at("the titles of the lists") > at("the current page") &&
+          at("the titles of the lists") < at("information icons") ? 1 : 0, 1, 0);
+
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exit(failed.length ? 1 : 0);
 })();
