@@ -128,8 +128,19 @@ double lockin_set_rate(LockinBank* k, double rate);
 // demodulator's filter again, as a change of the rate does through the command; the same K changes nothing.
 bool lockin_set_means(LockinBank* k, uint32_t K);
 inline double lockin_rate(const LockinBank* k) { return k->fs / k->D; }
-// Start every filter again (a break in the capture stream, or a reset) at capture index `index`.
+// Start every filter again (a break in the capture stream, or a reset of all) at capture index `index`, and break
+// every PLL's lock so that it finds its phase again (pll_break).
 void lockin_restart(LockinBank* k, uint64_t index);
+// Start demodulator j's filter again at capture index `index`: its sections or synchronous mean, its means before each
+// output, its statistics and its overload hold, as a Set does. The other demodulators run on, and so does every PLL,
+// the one that j follows included: a PLL is the reference of every demodulator set to it, not a part of j's filter.
+// Returns false, changing nothing, when j is not a demodulator that is on.
+bool lockin_restart_demod(LockinBank* k, uint32_t j, uint64_t index);
+// Command 53 (LOCKIN_RESET; interfaces.md, Section 16.4) at capture index `index`: target -1 starts every filter again
+// and breaks every PLL's lock (lockin_restart), target 0 to 7 that demodulator's filter only (lockin_restart_demod).
+// Returns the reply, which says what was started again, or null for a target that is neither -1 nor a demodulator
+// that is on.
+const char* lockin_reset_command(LockinBank* k, int32_t target, uint64_t index);
 // Process frames first .. first + n - 1 (interleaved, `channels` per frame) that follow on from the previous call (a
 // jump in `first` restarts the filters); store up to max_out outputs in out and return how many.
 uint32_t lockin_feed(LockinBank* k, const float* frames, uint64_t first, uint64_t n, LockinOutput* out, uint32_t max_out);
