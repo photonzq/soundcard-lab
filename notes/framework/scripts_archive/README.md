@@ -158,6 +158,7 @@ to edit as their argument.
 | `generator_pulse_pp.py` | `frontend/web/generator.js`, `generator.html` and `checks/generator_page_check.js`: a square or pulse shows and takes its volts as peak to peak, 2 K a, by the user's decision. | Historical |
 | `edit_docs_pulse_pp.py` | `../framework_plan.md` (Section 29.8, Table 57), `../interfaces.md` Section 22.6 and `frontend/README.md`: the pulse's peak to peak. | Historical |
 | `edit_docs_linux_plan.py` | `../framework_plan.md` Section 37 (the Linux port: designs, times on ALSA, Eqs. 118 and 119, the platform layer, the gateway, the checks, Table 77), `../interfaces.md` Section 27 (names, clocks, identifiers and commands on Linux) and `engine/README.md` (setting up a Linux machine, building on it). | Historical |
+| `edit_readme_linux_setup.py` | `engine/README.md`: the setup of a Linux machine made generic, with the commands for Ubuntu and Debian, Fedora, Arch and openSUSE, real-time priority through the audio group, and a build drive named by placeholders. | Historical |
 vert` put back as `
 vert`, so the row is one line again. | Historical |
 | `patch_cursors.py` | `frontend/web/app.js`: the cursor readouts of the scope, spectrum and spectrogram in fixed-width boxes, frequencies always in hertz, fields separated by commas. Argument: the file. The page's other fixed-width readouts, the stand-in DOMs of the page checks and the trigger fields were short snippets run once, not kept. | Historical |
