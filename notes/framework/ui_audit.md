@@ -38,14 +38,14 @@ message lines; each fix merged since adds its line to the finding, and the count
 | Filters | 13 | 5 | 4 |
 | Calibration | 10 | 10 | 6 |
 | Meters | 14 | 8 | 6 |
-| Files and Record | 14 | 6 | 10 |
+| Files and Record | 17 | 5 | 8 |
 | Lock-in | 23 | 6 | 6 |
 | Generator | 16 | 5 | 4 |
 | FRA | 16 | 3 | 1 |
 | Impedance | 19 | 7 | 12 |
 | Main | 9 | 5 | 6 |
 | Shared parts | 14 | 3 | 4 |
-| All | 162 | 65 | 61 |
+| All | 165 | 64 | 59 |
 
 ## The header's status, on every page
 
@@ -616,13 +616,14 @@ while it does not exist (5.5), sizes in MB with one decimal and the running valu
   **Fixed** in b12d41c.
 - **FIL-10.** Delete in the right-hand tables answers in the Snapshots panel on the left. Fix: the gateway sends the
   folder's replies apart; the page shows them on `#files-msg`'s line. Checks: `files_live_check.py:583-595`.
+  **Fixed** in e2dc060. The folder's replies travel in files.folder_message and show on #files-msg beside the tables.
 - **FIL-11.** A Snapshot failure on another page ("Nothing to take: no trace has arrived yet.") shows in red here too.
   **Fixed** in d2eaf2d.
 - **FIL-12.** Plain confirmations stay for hours ("Recording … to …", "Asked recorder 4242 to stop.", "Saved 3 snapshots.",
   "Discarded.", "Deleted snapshot …"). Fix: errors until the next action, ok replies hidden after 5 s; the name field
   cleared from the state, not from the text "Starting NAME ".
-  **Partly fixed** in d2eaf2d. The plain confirmations are hidden; the name field is still cleared from the reply's
-  text.
+  **Fixed** in d2eaf2d, e2dc060. Plain confirmations hidden; the name field cleared once the state shows the recording
+  started.
 - **FIL-13.** Explanations in options and labels ("Nothing more (32-bit float samples and sidecar)", "WAV, 32-bit float
   (RF64 past 4 GB)", "HDF5 (samples, block records, sidecar)", "Name (empty: date and time)"), cut in the 150 px column
   with no title, and no information icon on the panel. Fix: "Nothing more", "WAV", "HDF5", "Name" with a placeholder, a
@@ -656,6 +657,8 @@ while it does not exist (5.5), sizes in MB with one decimal and the running valu
 - **FIL-23.** The HDF5 export has no progress note.
 - **FIL-24.** Clicks while the gateway is unreachable get no answer, and the running list keeps its last values as live;
   one condition has two wordings.
+  **Fixed** in e2dc060. A click while unreachable says "the gateway is not reachable; the last change was not sent" on
+  the panel's line; the running list shows "-" with since when.
 - **FIL-25.** The action cells are in the monospaced font (class `num`).
   **Fixed** in 80e9c7c.
 - **FIL-26.** "Zip of the raw files" holds every file (WAV, HDF5, log included); two headings read "Snapshots" (memory and
