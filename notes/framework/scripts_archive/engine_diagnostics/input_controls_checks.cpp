@@ -17,6 +17,7 @@
 
 #include "codec_parse.h"
 #include "input_controls.h"
+#include "ingest.h"
 #include "pw_parse.h"
 #include "tool_run.h"
 
@@ -157,6 +158,23 @@ static void pw_checks() {
     check("base volume in dB", 20.0 * std::log10(p.base_volume), -66.0, 0.01);
     check("route volume", p.route_volume, 1.0, 1e-12);
 
+    std::string linked = text;
+    linked.replace(linked.find("default.audio.source"), std::strlen("default.audio.source"), "unused.desktop.source");
+    linked.insert(linked.rfind(']'), R"json(,
+      {"id":80,"type":"PipeWire:Interface:Client","info":{"props":{"application.process.id":"4321"}}},
+      {"id":81,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Stream/Input/Audio","client.id":80}}},
+      {"type":"PipeWire:Interface:Link","info":{"state":"active","output-node-id":48,"input-node-id":81}},
+      {"type":"PipeWire:Interface:Link","info":{"state":"active","output-node-id":48,"input-node-id":81}}
+    )json");
+    check("the actual source is found with no default-source metadata",
+          pw_parse(linked.data(), linked.size(), &p, problem, sizeof(problem), 4321), 1, 0);
+    check("linked source ID", p.node_id, 48, 0);
+    check("software volume at unity", p.soft_unity, 1, 0);
+    linked.insert(linked.rfind(']'),
+                  R"json(,{"type":"PipeWire:Interface:Link","info":{"state":"active","output-node-id":49,"input-node-id":81}})json");
+    check("a capture graph with multiple different sources is refused",
+          pw_parse(linked.data(), linked.size(), &p, problem, sizeof(problem), 4321), 0, 0);
+
     std::printf("pw-dump outputs the engine cannot use\n");
     struct Bad {
         const char* text;
@@ -181,6 +199,36 @@ static void pw_checks() {
         check("refused", ok ? 1 : 0, 0, 0);
         check_has("its phrase", why, b.phrase);
     }
+}
+
+static void channel_map_checks() {
+    std::printf("capture channel mapping before publication\n");
+    RingCounts counts{};
+    float data[16]{};
+    Ring ring{};
+    ring_view(&ring, &counts, data, 8, 2);
+    ring_reset(&ring, 0);
+    std::atomic<uint64_t> block_count{0};
+    BlockRecord records[8]{};
+    BlockRing blocks{};
+    blocks_view(&blocks, records, &block_count, 8);
+    Ingest in;
+    if (!ingest_init(&in, &ring, &blocks, nullptr, FMT_F32, 2, 48000, 2, 0)) {
+        ++g_failures;
+        return;
+    }
+    const float pair[] = {0.125f, 0.5f};
+    const float expected[][2] = {{0.125f, 0.5f}, {0.125f, 0.125f}, {0.5f, 0.5f}, {0.5f, 0.125f}};
+    for (uint32_t map = CHMAP_LR; map < CHMAP_COUNT; ++map) {
+        in.channel_map.store(map, std::memory_order_relaxed);
+        check("packet accepted", ingest_packet(&in, pair, 1, map, 0, 0), INGEST_WRITTEN, 0);
+        const float* frame = ring_frame(&ring, map);
+        check("left in the public ring", frame[0], expected[map][0], 0);
+        check("right in the public ring", frame[1], expected[map][1], 0);
+        check("first packet after changing the mapping marks a break",
+              (records[map].flags & BLK_DISCONTINUITY) != 0, map != CHMAP_LR, 0);
+    }
+    ingest_free(&in);
 }
 
 static void message_checks() {
@@ -290,6 +338,7 @@ static void run_checks() {
 int main() {
     codec_checks();
     pw_checks();
+    channel_map_checks();
     message_checks();
 #ifdef SCM_HAVE_TOOL_RUN
     run_checks();

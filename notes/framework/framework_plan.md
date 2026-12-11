@@ -6618,7 +6618,7 @@ belongs at 0 dB. A card's mixer does not say which kind a control is in general;
 configuration (its connection, `Digital` or not) and the node a control sits on tell it. The control and the display of
 the input's gain in the pages are planned from this finding.
 
-### 37.9 The input's gains and the choice of microphone (planned)
+### 37.9 The input's gains and the choice of microphone
 
 Every level the program reports is the signal after the input's gains, so a gain the program neither sees nor sets
 makes each reading doubtful: on the test machine $+66$ dB stood in the input unseen (Section 37.8). This section plans
@@ -6643,9 +6643,10 @@ channels, without logging in to the machine.
    the route's base volume, the routes that are available, and the choice among them.
 8. A control whose kind the engine cannot tell is left as found, shown as of unknown kind with its value, and offered
    like an analog one.
-9. On Windows the endpoint's level (interfaces, Section 22.1), which can add gain ($+16.25$ dB at a slider position of
-   0.875 on the Windows computer) and whose kind Windows does not state, is shown and offered in the same dialog;
-   the program never changes it on its own.
+9. On Windows the endpoint's level (interfaces, Section 22.1) is shown in the same dialog. If Windows reports a
+   software-only level, shared capture sets it to 0 dB. Hardware-backed levels can add gain ($+16.25$ dB on the
+   Windows test computer). Their position relative to the ADC is unspecified, so they are offered as unknown and
+   changed only on request.
 10. The channel mapping applies to everything that reads the input: the scope, the meters, the recorder, the lock-in
     and the frequency response's reference and measured channels.
 
@@ -6666,7 +6667,7 @@ step size and its value. On an HD-Audio card it reads each control's kind from t
 The microphone in use comes from the card's jack controls (`Mic Jack` and the like), and in shared mode from PipeWire's
 route in use. On the test machine this gives `Internal Mic Boost` digital, `Mic Boost` analog, and `Capture` digital
 with the front microphones and unknown with the headset (Section 37.8). On Windows the engine reads the endpoint's
-level as now (interfaces, Section 22.1), of unknown kind, and sets it only when the page asks.
+level and uses the reported hardware support to identify the software-only case.
 
 **What the engine sets.** When it opens an input, and again when the page asks, the engine puts every digital control
 at its step nearest 0 dB and leaves the analog and unknown ones as it found them; the page sets an analog control to
@@ -6732,9 +6733,9 @@ the mixer at 0 dB; reopened in shared mode, then PipeWire's volume read back at 
 and read back; the channel mapping seen on a tone in one channel. In a headless browser: the dialog drawn, its kinds
 and values matching the engine's list.
 
-**Still open.** Which tool output the engine reads for each item (`pw-dump`'s JSON for the routes and the base
-volume, `wpctl` for setting the volume, or PipeWire's `pw-cli` for the route), settled when it is built and checked
-on the test machine.
+**Tools used.** The engine resolves its capture source and reads the active route from `pw-dump`, selects routes
+with `pw-cli`, and sets volume with `wpctl`. It checks the resulting mixer and software gain readbacks before
+accepting a gain change. See interfaces Section 28 for the commands and state.
 
 ## References
 

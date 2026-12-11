@@ -1,11 +1,12 @@
 // The input's controls on Linux (interfaces.md, Section 28; plan Section 37.9): the capture controls of the card's
 // ALSA mixer, their kinds from the codec's description, the microphone in use from the card's jacks, and, for
-// PipeWire's shared input, PipeWire's source, routes and volume through its tools pw-dump and pw-cli.
+// PipeWire's shared input, the linked source, routes and volume through pw-dump, pw-cli and wpctl.
 //
 // Every outside source has a status entry whose message tells the user what failed, what the program did instead and
 // how to fix it (tool_run.h); nothing here stops the input.
 #include <alsa/asoundlib.h>
 #include <poll.h>
+#include <unistd.h>
 
 #include <cerrno>
 
@@ -52,7 +53,8 @@ Ctx g;
 void set_status(int which, int code, const char* tool, const char* message) {
     InputSourceStatus* s = &g.status[which];
     s->code = code;
-    std::snprintf(s->tool, sizeof(s->tool), "%s", tool != nullptr ? tool : "");
+    if (tool != s->tool)
+        std::snprintf(s->tool, sizeof(s->tool), "%.55s", tool != nullptr ? tool : "");
     std::snprintf(s->message, sizeof(s->message), "%s", message != nullptr ? message : "");
 }
 
@@ -94,7 +96,7 @@ int run_pw_dump() {
     ToolOutcome o;
     tool_run("pw-dump", nullptr, kToolTimeoutMs, kDumpMax, &out, &o);
     char problem[200] = "";
-    if (o.status == SRC_OK && !pw_parse(out.data(), out.size(), &g.pw, problem, sizeof(problem))) {
+    if (o.status == SRC_OK && !pw_parse(out.data(), out.size(), &g.pw, problem, sizeof(problem), static_cast<int>(getpid()))) {
         o.status = SRC_BAD_OUTPUT;
         std::snprintf(o.detail, sizeof(o.detail), "%s", problem);
     }
@@ -119,31 +121,25 @@ int run_pw_dump() {
     return cards == 1 ? first : -1;
 }
 
-// Run pw-cli with arguments; true when it ran and ended well (its effect is checked by reading back).
-bool run_pw_cli(const char* const* args, const char* what) {
+// A zero exit status only says that the tool accepted the request. Verify the result from a fresh dump.
+bool run_pw_tool(const char* tool, const char* const* args, const char* what) {
     std::string out;
     ToolOutcome o;
-    tool_run("pw-cli", args, kToolTimeoutMs, 1u << 20, &out, &o);
+    tool_run(tool, args, kToolTimeoutMs, 1u << 20, &out, &o);
     if (o.status == SRC_OK) return true;
     char consequence[200];
     std::snprintf(consequence, sizeof(consequence), "%s was not done", what);
-    tool_message(&g.status[kSourcePipeWire], kPwOwner, "pw-cli", &o, consequence, kPwFix);
+    tool_message(&g.status[kSourcePipeWire], kPwOwner, tool, &o, consequence, kPwFix);
     return false;
 }
 
 bool pw_set_volume(double linear, const char* what) {
-    char id[16], value[160];
+    char id[16], value[32];
     std::snprintf(id, sizeof(id), "%d", g.pw.node_id);
-    std::string v = "{ channelVolumes: [ ";
-    for (int c = 0; c < g.pw.channels; ++c) {
-        char one[32];
-        std::snprintf(one, sizeof(one), "%s%.9g", c > 0 ? ", " : "", linear);
-        v += one;
-    }
-    v += " ] }";
-    std::snprintf(value, sizeof(value), "%s", v.c_str());
-    const char* args[] = {"set-param", id, "Props", value, nullptr};
-    return run_pw_cli(args, what);
+    // wpctl uses a cubic user scale. The route's channelVolumes and volumeBase are linear amplitude ratios.
+    std::snprintf(value, sizeof(value), "%.9g", std::cbrt(linear));
+    const char* args[] = {"set-volume", id, value, nullptr};
+    return run_pw_tool("wpctl", args, what);
 }
 
 // ---- the card ----------------------------------------------------------------------------------------------------
@@ -247,7 +243,7 @@ bool in_path_of(const char* element) {
         codec_kind(&g.codecs[k], element, &node, where, sizeof(where));
         if (node >= 0) return codec_in_path(&g.codecs[k], element, g.pin_in_use);
     }
-    return g.ncodecs == 0;  // no description: every control is taken to act on the input
+    return true;  // a capture control the codec does not describe may still act on the input
 }
 
 // The microphone in use from the card's jack controls: a jack that is plugged in, otherwise the internal microphone
@@ -363,9 +359,9 @@ void read_elem(snd_mixer_elem_t* el, bool common, bool writable, InputControlRec
     r->min_db = static_cast<double>(dmin) / 100.0;
     r->max_db = static_cast<double>(dmax) / 100.0;
     r->value_db = static_cast<double>(cdb) / 100.0;
-    r->writable = (writable && r->db_known) ? 1u : 0u;
     int node = -1;
     r->kind = kind_of(r->name, &node, r->where, sizeof(r->where));
+    r->writable = writable && r->db_known && r->kind != KIND_DIGITAL;
     r->node = node;
     r->in_path = in_path_of(r->name) ? 1u : 0u;
 }
@@ -404,44 +400,53 @@ int set_elem_db(const char* name, double db) {
     return common ? snd_mixer_selem_set_playback_dB_all(el, cdb, 0) : snd_mixer_selem_set_capture_dB_all(el, cdb, 0);
 }
 
-double half_step(const InputControlRecord& r) {
-    if (r.step_count < 2) return 0.25;
-    double h = 1e9;
-    for (int i = 1; i < r.step_count; ++i) h = std::fmin(h, std::fabs(r.step_db[i] - r.step_db[i - 1]));
-    return h / 2.0 + 1e-6;
-}
-
-// The position nearest 0 dB of a record (its dB), or 0 without positions.
-double nearest_zero(const InputControlRecord& r) {
-    if (r.step_count <= 0) return 0.0;
+double nearest_db(const InputControlRecord& r, double db) {
+    if (r.step_count <= 0) return std::fmax(r.min_db, std::fmin(r.max_db, db));
     int best = 0;
     for (int i = 1; i < r.step_count; ++i)
-        if (std::fabs(r.step_db[i]) < std::fabs(r.step_db[best])) best = i;
+        if (std::fabs(r.step_db[i] - db) < std::fabs(r.step_db[best] - db)) best = i;
     return r.step_db[best];
 }
 
-void zero_card_digital() {
-    char failed[200] = "";
+// The level column shows the left channel. Enforcing a digital setting requires checking all capture channels.
+bool element_at_db(const char* name, double db) {
+    snd_mixer_elem_t* el = find_elem(name);
+    bool common;
+    if (el == nullptr || !capture_like(el, &common)) return false;
+    bool any = false;
+    for (int i = 0; i <= SND_MIXER_SCHN_LAST; ++i) {
+        const auto ch = static_cast<snd_mixer_selem_channel_id_t>(i);
+        if (!snd_mixer_selem_has_capture_channel(el, ch)) continue;
+        any = true;
+        long cdb = 0;
+        const int rc = common ? snd_mixer_selem_get_playback_dB(el, ch, &cdb)
+                              : snd_mixer_selem_get_capture_dB(el, ch, &cdb);
+        if (rc < 0 || std::fabs(cdb / 100.0 - db) > 0.01) return false;
+    }
+    return any;
+}
+
+const char* check_digital(bool shared) {
+    const char* off = shared && g.pw_ok && !g.pw.soft_unity ? "PipeWire software volume" : nullptr;
     for (int i = 0; i < g.n; ++i) {
         InputControlRecord& r = g.recs[i];
-        if (r.kind != KIND_DIGITAL || !r.writable) continue;
-        const double target = nearest_zero(r);
-        if (std::fabs(r.value_db - target) < 1e-6) {
-            r.set_by_engine = 1;
-            continue;
-        }
-        const int rc = set_elem_db(r.name, target);
-        if (rc < 0 && failed[0] == 0) std::snprintf(failed, sizeof(failed), "%s (ALSA: %s)", r.name, snd_strerror(rc));
-        if (rc >= 0) r.set_by_engine = 1;
+        if (r.place != PLACE_CARD || r.kind != KIND_DIGITAL) continue;
+        const double target = nearest_db(r, 0.0);
+        r.set_by_engine = r.db_known && element_at_db(r.name, target);
+        if ((!shared || r.in_path) && (!r.set_by_engine || std::fabs(target) > 0.01) && off == nullptr)
+            off = r.name;
     }
-    if (failed[0] != 0) {
-        char msg[448];
-        std::snprintf(msg, sizeof(msg),
-                      "The card's mixer refused to put the digital gain %s at 0 dB, so that gain stays as it was and "
-                      "the input's level includes it.",
-                      failed);
-        set_status(kSourceMixer, SRC_NOT_APPLIED, g.status[kSourceMixer].tool, msg);
+    return off;
+}
+
+void zero_card_digital() {
+    for (int i = 0; i < g.n; ++i) {
+        const InputControlRecord& r = g.recs[i];
+        if (r.kind != KIND_DIGITAL || !r.db_known) continue;
+        const double target = nearest_db(r, 0.0);
+        if (!element_at_db(r.name, target)) set_elem_db(r.name, target);
     }
+    list_card_controls(true);
 }
 
 // The record of PipeWire's volume, after the card's controls.
@@ -457,7 +462,7 @@ void add_pipewire_record() {
     std::snprintf(r.where, sizeof(r.where), "PipeWire's route volume over its base volume");
     const double base = g.pw.base_volume, vol = g.pw.route_volume;
     const bool base_ok = g.pw_ok && std::isfinite(base) && base > 0.0;
-    r.writable = base_ok ? 1u : 0u;
+    r.writable = base_ok && g.pw.active >= 0 && g.pw.node_id >= 0 && g.mixer != nullptr;
     if (base_ok) {
         r.max_db = 20.0 * std::log10(1.0 / base);
         r.min_db = r.max_db - 100.0 > -40.0 ? r.max_db - 100.0 : -40.0;
@@ -477,44 +482,45 @@ double analog_kept() {
     return sum;
 }
 
-// PipeWire's shared input: its volume put at the card's 0 dB point for the digital gains, the analog and unknown gains
-// on the path kept (interfaces.md, Section 28.2); then read back.
-void zero_pipewire_digital(int card) {
-    if (!g.pw_ok || !std::isfinite(g.pw.base_volume) || g.pw.base_volume <= 0.0) return;
-    const double kept = analog_kept();
-    double target = g.pw.base_volume * std::pow(10.0, kept / 20.0);
-    if (target > 1.0) target = 1.0;
-    const double now = g.pw.route_volume;
-    if (std::isfinite(now) && now > 0.0 && std::fabs(20.0 * std::log10(now / target)) < 0.05) {
-        for (int i = 0; i < g.n; ++i)
-            if (g.recs[i].kind == KIND_DIGITAL && g.recs[i].in_path) g.recs[i].set_by_engine = 1;
-        return;
+void read_card(int card, bool shared) {
+    g.card_text[0] = g.mic_text[0] = 0;
+    g.n = 0;
+    if (card < 0) {
+        close_mixer();
+        if (shared) set_status(kSourceMixer, SRC_NOT_USED, "", "");
+        set_status(kSourceCodec, SRC_NOT_USED, "", "");
+    } else {
+        std::snprintf(g.card_text, sizeof(g.card_text), "hw:%d", card);
+        read_codecs(card);
+        // An inserted jack can differ from the route PipeWire chose. Use the active converter for shared capture.
+        g.pin_in_use = -1;
+        if (!shared || !g.pw_ok) read_jacks(card);
+        if (open_mixer(card)) list_card_controls(!shared);
     }
-    if (!pw_set_volume(target, "putting PipeWire's volume at the card's 0 dB point")) return;
+    if (shared) {
+        if (g.pw_ok && g.pw.active >= 0)
+            std::snprintf(g.mic_text, sizeof(g.mic_text), "%s", g.pw.routes[g.pw.active].description);
+        add_pipewire_record();
+    }
+}
+
+bool pw_volume_matches(double target) {
+    const double vol = g.pw.route_volume;
+    return g.pw_ok && std::isfinite(vol) && vol > 0.0 && std::fabs(20.0 * std::log10(vol / target)) < 0.5;
+}
+
+// Set the neutral route gain plus the existing non-digital gain. PipeWire chooses how to distribute it.
+void zero_pipewire_digital() {
+    if (!g.pw_ok || g.pw.active < 0 || !std::isfinite(g.pw.base_volume) || g.pw.base_volume <= 0.0 ||
+        g.pw.node_id < 0) return;
+    const double target = std::fmin(1.0, g.pw.base_volume * std::pow(10.0, analog_kept() / 20.0));
+    if (pw_volume_matches(target) && check_digital(true) == nullptr) return;
+    if (!pw_set_volume(target, "putting PipeWire's input gains at unity")) return;
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    run_pw_dump();
-    list_card_controls(false);
-    add_pipewire_record();
-    char off[200] = "";
-    for (int i = 0; i < g.n; ++i) {
-        InputControlRecord& r = g.recs[i];
-        if (r.place != PLACE_CARD || r.kind != KIND_DIGITAL || !r.in_path || !r.db_known) continue;
-        if (std::fabs(r.value_db - nearest_zero(r)) > half_step(r)) {
-            if (off[0] == 0) std::snprintf(off, sizeof(off), "%s reads %+.2f dB", r.name, r.value_db);
-        } else {
-            r.set_by_engine = 1;
-        }
-    }
-    if (off[0] != 0) {
-        char msg[448];
-        std::snprintf(msg, sizeof(msg),
-                      "PipeWire's volume was set to %.6g, the card's 0 dB point with %+.1f dB of analog gain kept, but "
-                      "%s: PipeWire split the gain among the card's controls otherwise. Set the PipeWire volume in this "
-                      "dialog, or open the card directly (exclusive mode) to set each control.",
-                      target, kept, off);
-        set_status(kSourcePipeWire, SRC_NOT_APPLIED, "pw-cli", msg);
-    }
-    (void)card;
+    read_card(run_pw_dump(), true);
+    if (g.pw_ok && !pw_volume_matches(target))
+        set_status(kSourcePipeWire, SRC_NOT_APPLIED, "wpctl",
+                   "PipeWire did not read back the requested input volume. Refresh to retry or use exclusive mode.");
 }
 
 void publish(void* base, uint32_t channel_map) {
@@ -562,11 +568,19 @@ void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bo
         return;
     }
     const bool shared = std::strcmp(in->mixer_name, "default") == 0;
+    const int previous_card = g.card;
+    const int previous_pin = g.pin_in_use;
     g.mode = shared ? CTL_MODE_PIPEWIRE : CTL_MODE_CARD;
     int card = -1;
     if (shared) {
-        if (full || !g.pw_run) card = run_pw_dump();
-        else card = g.pw_ok ? g.pw.card : g.card;
+        if (full || !g.pw_run) {
+            const int old_node = g.pw_ok ? g.pw.node_id : -1;
+            const int old_route = g.pw_ok && g.pw.active >= 0 ? g.pw.routes[g.pw.active].index : -1;
+            card = run_pw_dump();
+            if (g.pw_ok && g.pw.active >= 0 &&
+                (g.pw.node_id != old_node || g.pw.routes[g.pw.active].index != old_route))
+                zero_digital = true;
+        } else card = g.pw_ok ? g.pw.card : g.card;
     } else {
         set_status(kSourcePipeWire, SRC_NOT_USED, "", "");
         g.pw_ok = false;
@@ -580,39 +594,22 @@ void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bo
             set_status(kSourceMixer, SRC_FAILED, in->mixer_name, msg);
         }
     }
-    if (card < 0) {
-        close_mixer();
-        g.n = 0;
-        g.card_text[0] = 0;
-        if (shared) set_status(kSourceMixer, SRC_NOT_USED, "", "");
-        set_status(kSourceCodec, SRC_NOT_USED, "", "");
-        if (shared && g.pw_ok && g.pw.active >= 0)
-            std::snprintf(g.mic_text, sizeof(g.mic_text), "%s", g.pw.routes[g.pw.active].description);
-        if (shared) add_pipewire_record();
-        publish(base, channel_map);
-        return;
+    read_card(card, shared);
+    // In exclusive mode the driver handles jack selection even while the stream is open.
+    if (!shared && (g.card != previous_card || g.pin_in_use != previous_pin)) zero_digital = true;
+    if (zero_digital) {
+        if (shared) zero_pipewire_digital();
+        else if (g.mixer != nullptr) zero_card_digital();
     }
-    std::snprintf(g.card_text, sizeof(g.card_text), "hw:%d", card);
-    read_codecs(card);
-    read_jacks(card);
-    if (shared && g.pw_ok && g.pw.active >= 0)
-        std::snprintf(g.mic_text, sizeof(g.mic_text), "%s", g.pw.routes[g.pw.active].description);
-    if (open_mixer(card)) {
-        list_card_controls(!shared);
-        if (shared) add_pipewire_record();
-        if (zero_digital && !shared) {
-            zero_card_digital();
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            list_card_controls(true);
-            for (int i = 0; i < g.n; ++i)
-                if (g.recs[i].kind == KIND_DIGITAL && std::fabs(g.recs[i].value_db - nearest_zero(g.recs[i])) < 1e-6)
-                    g.recs[i].set_by_engine = 1;
-        } else if (zero_digital && shared) {
-            zero_pipewire_digital(card);
-        }
-    } else {
-        g.n = 0;
-        if (shared) add_pipewire_record();
+    const char* off = check_digital(shared);
+    if (off != nullptr) {
+        char msg[448];
+        std::snprintf(msg, sizeof(msg),
+                      "%s could not be confirmed at 0 dB on all capture channels. "
+                      "Refresh to retry%s.", off, shared ? ", or open the card directly in exclusive mode" : "");
+        set_status(kSourceMixer, SRC_NOT_APPLIED, g.status[kSourceMixer].tool, msg);
+    } else if (g.status[kSourceMixer].code == SRC_NOT_APPLIED) {
+        set_status(kSourceMixer, SRC_OK, g.status[kSourceMixer].tool, "");
     }
     publish(base, channel_map);
 }
@@ -629,37 +626,59 @@ int input_control_set(void* base, AudioStream* in, uint32_t channel_map, int ind
         return 2;
     }
     const InputControlRecord r = g.recs[index];
-    if (!r.writable) {
+    if (!r.writable || r.kind == KIND_DIGITAL) {
         std::snprintf(reply, n, "not writable in this mode");
         return 3;
     }
     if (r.place == PLACE_PIPEWIRE) {
-        double target = g.pw.base_volume * std::pow(10.0, db / 20.0);
-        if (target > 1.0) target = 1.0;
+        // The UI displays rounded dB values, so accept the rounded endpoints of the displayed range.
+        if (db < r.min_db - 0.05 || db > r.max_db + 0.05) {
+            std::snprintf(reply, n, "gain outside the range");
+            return 2;
+        }
+        const double previous = g.pw.route_volume;
+        const int node = g.pw.node_id;
+        const int route = g.pw.routes[g.pw.active].index;
+        const double target = std::fmin(1.0, g.pw.base_volume * std::pow(10.0, db / 20.0));
         if (!pw_set_volume(target, "setting PipeWire's volume")) {
             input_controls_update(base, in, channel_map, false, false);
             std::snprintf(reply, n, "not set; see the status");
             return 4;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
-        input_controls_update(base, in, channel_map, true, false);
-        for (int i = 0; i < g.n; ++i)
-            if (g.recs[i].place == PLACE_PIPEWIRE && g.recs[i].db_known) *readback = g.recs[i].value_db;
-        if (!std::isfinite(*readback) || std::fabs(*readback - db) > 0.5) {
+        // Keep the tentative gain out of shared memory until it has passed readback or been rolled back.
+        read_card(run_pw_dump(), true);
+        const bool same_route = g.pw_ok && g.pw.node_id == node && g.pw.active >= 0 &&
+                                g.pw.routes[g.pw.active].index == route;
+        const char* off = check_digital(true);
+        if (!same_route || !pw_volume_matches(target) || off != nullptr || g.mixer == nullptr) {
+            const std::string problem = off != nullptr ? std::string(off) + " was away from 0 dB." :
+                                                        "The requested route gain could not be confirmed.";
+            const bool restored = same_route && std::isfinite(previous) && previous > 0.0 &&
+                                  pw_set_volume(previous, "restoring the previous input gain");
+            if (restored) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(150));
+                read_card(run_pw_dump(), true);
+                check_digital(true);
+            }
             char msg[448];
             std::snprintf(msg, sizeof(msg),
-                          "PipeWire's volume was asked for %+.1f dB of the card's gain but reads %s afterwards; "
-                          "PipeWire may hold the volume elsewhere (another program, or its saved settings).",
-                          db, std::isfinite(*readback) ? "otherwise" : "nothing");
-            set_status(kSourcePipeWire, SRC_NOT_APPLIED, "pw-cli", msg);
+                          "%s %s Open the card in exclusive mode to adjust its hardware gains independently.",
+                          problem.c_str(), restored && pw_volume_matches(previous) ? "The previous gain was restored."
+                                                                                   : "Check the current gain.");
+            set_status(kSourcePipeWire, SRC_NOT_APPLIED, "wpctl", msg);
             publish(base, channel_map);
             std::snprintf(reply, n, "not set; see the status");
             return 4;
         }
+        for (int i = 0; i < g.n; ++i)
+            if (g.recs[i].place == PLACE_PIPEWIRE && g.recs[i].db_known) *readback = g.recs[i].value_db;
+        publish(base, channel_map);
         std::snprintf(reply, n, "control set");
         return 0;
     }
-    const int rc = set_elem_db(r.name, db);
+    const double target = nearest_db(r, db);
+    const int rc = set_elem_db(r.name, target);
     if (rc < 0) {
         char msg[448];
         std::snprintf(msg, sizeof(msg), "The card's mixer refused the setting of %s to %+.1f dB (ALSA: %s).", r.name,
@@ -673,6 +692,13 @@ int input_control_set(void* base, AudioStream* in, uint32_t channel_map, int ind
     input_controls_update(base, in, channel_map, false, false);
     for (int i = 0; i < g.n; ++i)
         if (std::strcmp(g.recs[i].name, r.name) == 0 && g.recs[i].db_known) *readback = g.recs[i].value_db;
+    if (!std::isfinite(*readback) || !element_at_db(r.name, target)) {
+        set_status(kSourceMixer, SRC_NOT_APPLIED, g.status[kSourceMixer].tool,
+                   "The mixer did not read back the requested gain on all capture channels. Refresh to check it.");
+        publish(base, channel_map);
+        std::snprintf(reply, n, "not set; see the status");
+        return 4;
+    }
     std::snprintf(reply, n, "control set");
     return 0;
 }
@@ -689,8 +715,8 @@ int input_route_set(void* base, AudioStream* in, uint32_t channel_map, const cha
     const PwRoute* route = nullptr;
     for (int k = 0; k < g.pw.nroutes; ++k)
         if (std::strcmp(g.pw.routes[k].name, name) == 0) route = &g.pw.routes[k];
-    if (route == nullptr) {
-        std::snprintf(reply, n, "no such microphone");
+    if (route == nullptr || route->available == 0 || route->index < 0 || route->device < 0) {
+        std::snprintf(reply, n, "%s", route == nullptr ? "no such microphone" : "microphone unavailable");
         return 2;
     }
     char dev[16], value[96];
@@ -699,7 +725,7 @@ int input_route_set(void* base, AudioStream* in, uint32_t channel_map, const cha
     const char* args[] = {"set-param", dev, "Route", value, nullptr};
     char what[160];
     std::snprintf(what, sizeof(what), "choosing the microphone %s", route->description);
-    if (!run_pw_cli(args, what)) {
+    if (!run_pw_tool("pw-cli", args, what)) {
         publish(base, channel_map);
         std::snprintf(reply, n, "not set; see the status");
         return 4;

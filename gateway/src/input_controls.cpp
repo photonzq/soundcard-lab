@@ -238,8 +238,8 @@ static std::string result_meaning(uint32_t code, int rc) {
     switch (rc) {
         case 1: return "the engine has no input";
         case 2:
-            return code == CMD_INPUT_CONTROL_SET ? "the input has no control of that index"
-                   : code == CMD_INPUT_ROUTE_SET ? "the input's device has no microphone of that name"
+            return code == CMD_INPUT_CONTROL_SET ? "the control index or gain is outside the available range"
+                   : code == CMD_INPUT_ROUTE_SET ? "the microphone is unavailable or no longer listed"
                                                  : "there is no such control or microphone";
         case 3:
             return code == CMD_INPUT_CONTROL_SET ? "the control cannot be set in this mode"
@@ -396,6 +396,8 @@ bool incontrols_handle(const char* kind, const Msg* m) {
     else
         g_message = "The request was not sent: the field action must be \"refresh\", \"set\", \"route\" or "
                     "\"channels\", not " + value_text(a) + ".";
+    // The engine publishes the readback before replying. Send that copy with the command result.
+    incontrols_check();
     G->state_dirty = true;
     return true;
 }

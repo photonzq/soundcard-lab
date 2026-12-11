@@ -13,6 +13,7 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
     in->fast = nullptr;
     in->filter = nullptr;
     in->channel_map.store(0, std::memory_order_relaxed);
+    in->applied_channel_map = 0;
     in->blocks = blocks;
     in->events = events;
     in->stream_id = 0;
@@ -100,10 +101,9 @@ static void map_channels(sample_t* f, uint64_t frames, uint32_t map) {
 
 // Write n frames at the current index. src is in device format, or null for gap/silent zeros. Publish each piece of
 // at most K frames before starting the next. A piece may cross the storage boundary and use two conversion spans.
-static void write_frames(Ingest* in, const uint8_t* src, uint64_t n) {
+static void write_frames(Ingest* in, const uint8_t* src, uint64_t n, uint32_t map) {
     Ring* r = in->ring;
     const uint64_t frame_bytes = uint64_t{format_bytes(in->format)} * in->channels;
-    const uint32_t map = in->channels == 2 ? in->channel_map.load(std::memory_order_relaxed) : 0u;
     uint64_t w = ring_write_count(r);
     while (n > 0) {
         uint64_t piece = n < in->largest_write ? n : in->largest_write;
@@ -271,7 +271,7 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
         rec.flags = BLK_GAP | session_flag | (in->refusal_pending ? BLK_AFTER_REFUSAL : 0u);
         session_flag = 0;
         blocks_append(in->blocks, &rec);  // published before the zeros, so readers find it with them
-        write_frames(in, nullptr, gap);
+        write_frames(in, nullptr, gap, 0);
         bump(&in->counters.gap_events);
         bump(&in->counters.gap_frames, gap);
         event_write(in->events, in->stream_id, EV_GAP, w, qpc_100ns, in->session, gap, in->refusal_pending ? 1 : 0, nullptr);
@@ -284,9 +284,13 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
     rec.device_position = device_position;
     rec.qpc_100ns = qpc_100ns;
     rec.frames = frames;
-    rec.flags = flags | session_flag;
+    const uint32_t map = in->channels == 2 ? in->channel_map.load(std::memory_order_relaxed) : 0u;
+    // Adjacent samples from different physical channels must start a new analysis piece.
+    const uint32_t map_break = map != in->applied_channel_map ? BLK_DISCONTINUITY : 0u;
+    in->applied_channel_map = map;
+    rec.flags = flags | session_flag | map_break;
     blocks_append(in->blocks, &rec);
-    write_frames(in, (flags & BLK_SILENT) ? nullptr : static_cast<const uint8_t*>(data), frames);
+    write_frames(in, (flags & BLK_SILENT) ? nullptr : static_cast<const uint8_t*>(data), frames, map);
 
     bump(&in->counters.packets);
     bump(&in->counters.frames, frames);

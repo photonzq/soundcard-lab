@@ -304,7 +304,8 @@ E["ic-open"].fire("click");
 R = rows();
 check('row 1: the card\'s analog control, not writable in shared mode: "set by PipeWire" (1 yes)',
       yes(R[1][3].text === "set by PipeWire" && !selectIn(R[1][3])), 1, 0);
-check('row 2: the digital one "kept at 0 dB" (1 yes)', yes(R[2][3].text === "kept at 0 dB"), 1, 0);
+check('row 2: a digital control away from unity reports "0 dB not confirmed" (1 yes)',
+      yes(R[2][3].text === "0 dB not confirmed"), 1, 0);
 const in2 = inputIn(R[3][3]);
 check("row 3: PipeWire's volume, unknown, writable, no steps: a number field without min or max, value 6 (1 yes)",
       yes(!!in2 && in2.type === "number" && in2.min === undefined && in2.max === undefined && in2.value === "6" && !!buttonIn(R[3][3])), 1, 0);

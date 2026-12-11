@@ -407,7 +407,7 @@ static void message_checks() {
          "\"not writable\").");
     answer(CS_FAILED, 2, "", NAN);
     step("{\"type\":\"input_controls\",\"action\":\"set\",\"index\":15,\"db\":0}", "68 args [0] iargs [15] text \"\"",
-         "Setting control 15 to 0 dB was refused: the input has no control of that index.");
+         "Setting control 15 to 0 dB was refused: the control index or gain is outside the available range.");
     answer(CS_FAILED, 4, "not set", NAN);
     step("{\"type\":\"input_controls\",\"action\":\"set\",\"index\":2,\"db\":3}", "68 args [3] iargs [2] text \"\"",
          "Setting control 2 (PipeWire volume) to 3 dB was refused: it did not take; the status of the outside sources "
@@ -423,7 +423,7 @@ static void message_checks() {
     answer(CS_FAILED, 2, "", 0);
     step("{\"type\":\"input_controls\",\"action\":\"route\",\"name\":\"analog-input-line\"}",
          "69 args [] iargs [] text \"analog-input-line\"",
-         "Choosing the microphone \"analog-input-line\" was refused: the input's device has no microphone of that name.");
+         "Choosing the microphone \"analog-input-line\" was refused: the microphone is unavailable or no longer listed.");
     // a name of 63 bytes in UTF-8 is sent whole
     const std::string n63 = std::string(61, 'a') + "\xc3\xa9";
     answer(CS_DONE, 0, "route set", 0);

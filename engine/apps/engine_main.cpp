@@ -677,7 +677,7 @@ int main(int argc, char** argv) {
                       static_cast<unsigned long long>(host.start_utc_100ns));
         if (shm_create(&ic_map, ic_name, input_controls_bytes(), err, sizeof(err))) {
             input_controls_init(ic_map.base);
-            std::snprintf(host.state.input_controls_mapping, sizeof(host.state.input_controls_mapping), "%s", ic_name);
+            std::snprintf(host.state.input_controls_mapping, sizeof(host.state.input_controls_mapping), "%.63s", ic_name);
         } else {
             std::printf("input controls mapping: %s\n", err);
         }
@@ -2071,7 +2071,7 @@ int main(int argc, char** argv) {
                     fail(r, &status, 1, "no input");
                     break;
                 }
-                controls_update(true, false);
+                controls_update(true, true);
                 const InputControlsHeader* h = static_cast<const InputControlsHeader*>(ic_map.base);
                 r->results[0] = h->count;
                 r->results[1] = h->route_count;
@@ -2081,6 +2081,10 @@ int main(int argc, char** argv) {
             case CMD_INPUT_CONTROL_SET: {
                 if (ic_map.base == nullptr || in.slot < 0) {
                     fail(r, &status, 1, "no input");
+                    break;
+                }
+                if (r->iargs[0] < 0 || r->iargs[0] >= kMaxInputControls) {
+                    fail(r, &status, 2, "no such control");
                     break;
                 }
                 if (!std::isfinite(r->args[0])) {
@@ -2451,7 +2455,7 @@ int main(int argc, char** argv) {
             bool tools_fine = true;
             if (ic_map.base != nullptr) {
                 const int32_t pw = input_statuses(ic_map.base)[kSourcePipeWire].code;
-                tools_fine = pw == SRC_OK || pw == SRC_NOT_USED || pw == SRC_NOT_APPLIED;
+                tools_fine = pw == SRC_OK || pw == SRC_NOT_USED || pw == SRC_NOT_APPLIED || pw == SRC_BAD_OUTPUT;
             }
             controls_update(++controls_ticks % 5 == 0 && tools_fine, false);
             if (in.slot >= 0)

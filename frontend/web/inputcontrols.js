@@ -22,7 +22,12 @@ function icDb(v) {
 // The setting cell of one control: a choice of positions or a number for a writable analog or unknown control, words
 // for the others.
 function icSetting(c, mode) {
-    if (c.kind === "digital") return "kept at 0 dB";
+    if (c.kind === "digital") {
+        if (c.place === "endpoint" && !c.in_path) return "bypassed in exclusive mode";
+        if (c.set_by_engine && Number.isFinite(c.value_db) && Math.abs(c.value_db) < 0.05) return "kept at 0 dB";
+        if (c.set_by_engine) return "nearest available step";
+        return "0 dB not confirmed";
+    }
     if (!c.writable) return c.place === "card" && mode === "pipewire" ? "set by PipeWire" : "—";
     const name = esc(c.name);
     if (c.steps && c.steps.length) {

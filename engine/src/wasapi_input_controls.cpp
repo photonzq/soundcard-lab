@@ -1,6 +1,6 @@
 // The input's controls on Windows (interfaces.md, Section 28.2): one control, the capture endpoint's level
-// (IAudioEndpointVolume), of unknown kind, since Windows says only whether the level is set in hardware. The program
-// shows it and sets it when the page asks; it never changes it on its own (plan Section 37.9, decision 9).
+// (IAudioEndpointVolume). Windows identifies its software fallback. A hardware-backed level remains of unknown
+// kind because being implemented by the device does not locate the control relative to the ADC.
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -66,8 +66,14 @@ void read_level(WasapiStream* s) {
         set_status(kSourceMixer, SRC_FAILED, "IAudioEndpointVolume", msg);
         return;
     }
+    DWORD support = 0;
+    if (SUCCEEDED(vol->QueryHardwareSupport(&support)) && !(support & ENDPOINT_HARDWARE_SUPPORT_VOLUME)) {
+        r.kind = KIND_DIGITAL;
+        r.in_path = s->share == SHARE_SHARED;  // WASAPI exclusive bypasses the system software volume.
+        std::snprintf(r.where, sizeof(r.where), "Windows software endpoint volume");
+    }
     r.db_known = 1;
-    r.writable = 1;
+    r.writable = r.kind != KIND_DIGITAL;
     r.min_db = lo;
     r.max_db = hi;
     r.value_db = db;
@@ -87,7 +93,16 @@ void read_level(WasapiStream* s) {
     g_n = 1;
 }
 
-void publish(void* base, uint32_t channel_map) {
+double nearest_level(double target) {
+    target = std::fmax(g_rec.min_db, std::fmin(g_rec.max_db, target));
+    if (g_rec.step_count == 0) return target;
+    int best = 0;
+    for (int i = 1; i < g_rec.step_count; ++i)
+        if (std::fabs(g_rec.step_db[i] - target) < std::fabs(g_rec.step_db[best] - target)) best = i;
+    return g_rec.step_db[best];
+}
+
+void publish(void* base, uint32_t channel_map, const char* microphone) {
     InputControlsHeader* h = static_cast<InputControlsHeader*>(base);
     seq_write_begin(&h->seq);
     h->count = static_cast<uint32_t>(g_n);
@@ -98,7 +113,7 @@ void publish(void* base, uint32_t channel_map) {
     h->route_volume = std::numeric_limits<double>::quiet_NaN();
     std::memcpy(input_statuses(base), g_status, sizeof(g_status));
     std::snprintf(input_card_text(base), 64, "%s", "");
-    std::snprintf(input_microphone_text(base), 96, "%s", "");
+    std::snprintf(input_microphone_text(base), 96, "%s", microphone);
     if (g_n > 0) std::memcpy(input_control_records(base), &g_rec, sizeof(g_rec));
     h->updates += 1;
     seq_write_end(&h->seq);
@@ -106,7 +121,7 @@ void publish(void* base, uint32_t channel_map) {
 
 }  // namespace
 
-void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bool, bool) {
+void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bool, bool zero_digital) {
     if (base == nullptr) return;
     if (in == nullptr || in->device == nullptr) {
         g_mode = CTL_MODE_NONE;
@@ -115,16 +130,21 @@ void input_controls_update(void* base, AudioStream* in, uint32_t channel_map, bo
     } else {
         g_mode = CTL_MODE_ENDPOINT;
         read_level(in);
-        std::snprintf(g_status[kSourceMixer].tool, sizeof(g_status[kSourceMixer].tool), "IAudioEndpointVolume");
+        if (g_n > 0 && g_rec.kind == KIND_DIGITAL && g_rec.in_path) {
+            const double target = nearest_level(0.0);
+            if (zero_digital && std::fabs(g_rec.value_db - target) > 0.025) {
+                IAudioEndpointVolume* vol = volume_of(in);
+                if (vol != nullptr && SUCCEEDED(vol->SetMasterVolumeLevel(static_cast<float>(target), nullptr)))
+                    read_level(in);
+            }
+            g_rec.set_by_engine = g_n > 0 && std::fabs(g_rec.value_db - target) <= 0.025;
+            if (!g_rec.set_by_engine || std::fabs(target) > 0.025)
+                set_status(kSourceMixer, SRC_NOT_APPLIED, "IAudioEndpointVolume",
+                           "Windows' software input gain could not be confirmed at 0 dB. "
+                           "Refresh the controls to retry, or use exclusive mode to bypass this gain.");
+        }
     }
-    // The microphone in use is the endpoint itself: its friendly name.
-    publish(base, channel_map);
-    if (in != nullptr && in->device != nullptr) {
-        InputControlsHeader* h = static_cast<InputControlsHeader*>(base);
-        seq_write_begin(&h->seq);
-        std::snprintf(input_microphone_text(base), 96, "%s", in->name);
-        seq_write_end(&h->seq);
-    }
+    publish(base, channel_map, g_mode == CTL_MODE_ENDPOINT ? in->name : "");
 }
 
 int input_control_set(void* base, AudioStream* in, uint32_t channel_map, int index, double db, double* readback,
@@ -138,28 +158,31 @@ int input_control_set(void* base, AudioStream* in, uint32_t channel_map, int ind
         std::snprintf(reply, n, "no such control");
         return 2;
     }
-    IAudioEndpointVolume* vol = volume_of(in);
-    double target = db;
-    if (target < g_rec.min_db) target = g_rec.min_db;
-    if (target > g_rec.max_db) target = g_rec.max_db;
-    if (g_rec.step_count > 0) {
-        int best = 0;
-        for (int i = 1; i < g_rec.step_count; ++i)
-            if (std::fabs(g_rec.step_db[i] - target) < std::fabs(g_rec.step_db[best] - target)) best = i;
-        target = g_rec.step_db[best];
+    if (!g_rec.writable) {
+        std::snprintf(reply, n, "not writable in this mode");
+        return 3;
     }
+    IAudioEndpointVolume* vol = volume_of(in);
+    const double target = nearest_level(db);
     const HRESULT hr = vol != nullptr ? vol->SetMasterVolumeLevel(static_cast<float>(target), nullptr) : E_POINTER;
     if (FAILED(hr)) {
         char msg[448];
         std::snprintf(msg, sizeof(msg), "Windows refused to set this input's level to %+.1f dB (error 0x%08lx).",
                       target, static_cast<unsigned long>(hr));
         set_status(kSourceMixer, SRC_NOT_APPLIED, "IAudioEndpointVolume", msg);
-        publish(base, channel_map);
+        publish(base, channel_map, in->name);
         std::snprintf(reply, n, "not set; see the status");
         return 4;
     }
     input_controls_update(base, in, channel_map, false, false);
     if (g_n > 0) *readback = g_rec.value_db;
+    if (!std::isfinite(*readback) || std::fabs(*readback - target) > 0.1) {
+        set_status(kSourceMixer, SRC_NOT_APPLIED, "IAudioEndpointVolume",
+                   "Windows did not read back the requested endpoint level. Refresh to check the value.");
+        publish(base, channel_map, in->name);
+        std::snprintf(reply, n, "not set; see the status");
+        return 4;
+    }
     std::snprintf(reply, n, "control set");
     return 0;
 }

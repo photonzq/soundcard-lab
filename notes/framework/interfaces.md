@@ -3840,7 +3840,7 @@ The source codes are 0 not used, 1 ok, 2 missing, 3 timeout, 4 failed, 5 output 
 ### 28.2 What the engine lists and sets
 
 The engine reads the controls after the input's capture starts (at start-up and after every reopen, code 60), on
-code 67, and the values alone once a second with the volume fields (Section 22.1).
+code 67 (which reapplies the digital-gain policy), and periodically with the volume fields (Section 22.1).
 
 - **A card opened directly (Linux, exclusive).** Every element of the card's mixer that acts on capture: a capture
   volume, or a common volume with capture channels, as the boosts have. Its range and positions come from ALSA's dB
@@ -3852,23 +3852,26 @@ code 67, and the values alone once a second with the volume fields (Section 22.1
   the driver moves the recording to the converter of the microphone in use and carries the control across. The
   microphone in use is the one whose jack control (`Mic Jack`, `Headset Mic Jack`, and the like) is on, or the
   internal one. On opening, the engine puts every digital control at its position nearest 0 dB (`set_by_engine` 1)
-  and leaves the analog and unknown ones as it found them.
-- **PipeWire's shared input (Linux, shared).** The card's controls of the source's card (`api.alsa.pcm.card`), as
-  above but not writable, since PipeWire sets them; one more control, "PipeWire volume", place 2, kind unknown,
-  writable, whose value is the card's gain that PipeWire's route volume gives, $20 \log_{10}(v / v_0)$ for the route
-  volume $v$ and the base volume $v_0$; and the routes of the source's device as microphones. On opening, the engine
-  sets the route volume to $v_0 \cdot 10^{G/20}$, where $G$ is the sum of the analog and unknown controls on the path in
-  use, so that the digital ones come to 0 dB, and reads the mixer back; a digital control still off 0 dB by more
-  than half a position is reported as not applied (code 6), with the values.
-- **Windows.** One control, "Endpoint level", place 1, kind unknown, writable, from `IAudioEndpointVolume`
-  (`GetVolumeRange`, `GetMasterVolumeLevel`); the engine never changes it on its own.
+  and leaves the analog and unknown ones as it found them. Digital settings are read back on every capture channel.
+- **PipeWire's shared input (Linux, shared).** The engine resolves the source linked to its own capture stream,
+  reads that card's ALSA controls, and lists the source device's available microphone routes. PipeWire owns the
+  individual mixer controls. The dialog offers their combined route gain through "PipeWire volume" (place 2),
+  $20 \log_{10}(v / v_0)$ for route volume $v$ and base volume $v_0$. At open, route change or refresh the engine
+  targets $v_0 \cdot 10^{G/20}$, where $G$ is the sum of analog and unknown gains on the path. It verifies the
+  resulting digital settings using the ALSA readback and any software volumes reported by PipeWire. A requested
+  gain that cannot be verified or moves a known digital gain away from unity is refused. The engine attempts to
+  restore the previous gain on the same route. Exclusive mode offers independent control of the card's analog gain.
+- **Windows.** The device selector chooses a capture endpoint. Its level is read using `IAudioEndpointVolume`.
+  If Windows reports software-only volume, the engine sets it to unity in shared mode. Exclusive mode bypasses it.
+  Hardware-backed or unclassified endpoint levels are of unknown kind and change only on explicit request.
 
 ### 28.3 Outside sources and what the user is told
 
 Every outside source has its status entry; a failure never stops the input, and its message says what failed, what
 the program did instead and how to fix it, in full sentences, never a bare "failed".
 
-- **PipeWire's tools**, `pw-dump` and `pw-cli`, run as separate processes, found on the `PATH`, each with 3 s to
+- **PipeWire and WirePlumber tools**, `pw-dump` for readback, `pw-cli` for route selection and `wpctl` for volume,
+  run as separate processes found on the `PATH`, each with 3 s to
   answer. Missing: "PipeWire's tool pw-dump was not found on this computer's PATH, so the program shows the card's
   gains but cannot set PipeWire's volume or choose the microphone. Install PipeWire's tools: the package pipewire-bin
   on Ubuntu and Debian, pipewire-utils on Fedora, pipewire on Arch, pipewire-tools on openSUSE." A time-out: the tool
@@ -3889,6 +3892,7 @@ control or microphone; 3 the control is not writable in this mode (68) or the in
 see the status. Code 68 takes the position nearest `args[0]` (a card's control), or sets the endpoint's level, or
 PipeWire's route volume to $v_0 \cdot 10^{\texttt{args[0]}/20}$, and reads the value back into `results[0]`. Code 69
 sets PipeWire's route of that name on the source's device (`pw-cli set-param <device> Route`), then lists again.
+Code 68 converts the linear PipeWire route volume to WirePlumber's cubic user scale before calling `wpctl set-volume`.
 
 ### 28.5 The channel mapping
 
@@ -3896,7 +3900,8 @@ Code 75 sets which of the stream's channels become In 1 and In 2: 0 left and rig
 both, 2 right on both, 3 swapped. The capture thread applies it as it converts a packet into the input ring
 (`ingest.cpp`), so that everything reading the input, the scope, the spectrum, the meters, the recorder, the lock-in
 and the frequency response, sees In 1 and In 2 as mapped. It holds for the engine's run, across reopens, and is the
-header's `channel_map`. A one-channel input keeps its channel; the code is then accepted and has no effect.
+header's `channel_map`. The first packet with a different mapping starts a new analysis piece. Inputs with a
+  channel count other than two keep the device's channel order.
 
 ### 28.6 The gateway
 
@@ -3925,7 +3930,7 @@ a button `#ic-open`, "Gain and microphone…", which opens the non-modal dialog 
 it). The dialog holds an information icon explaining the kinds; one line for each outside source whose status is not
 ok or not used (`#ic-src-pipewire`, `#ic-src-codec`, `#ic-src-mixer`, each with its room kept so that nothing moves); a
 table `#ic-table` of the controls (name, kind, value, and a choice of positions or a number for a writable analog or
-unknown control; "kept at 0 dB" for a digital one); the microphone `#ic-route` (a choice among the available routes in
+unknown control; the confirmed unity or nearest-step status for a digital one); the microphone `#ic-route` (a choice among the available routes in
 shared mode, the microphone in use as text otherwise); the channels `#ic-channels`; the reply `#ic-reply`; and the
 buttons `#ic-refresh` and `#ic-close`. The fold's summary adds the total gain.
 
@@ -3935,11 +3940,10 @@ buttons `#ic-refresh` and `#ic-close`. The fold's summary adds the total gain.
 read into kinds, routes and volumes; the messages for each source status; on Linux, a missing tool, a tool ending with
 an error, a tool that does not answer, and output that is not JSON, each with its message. `input_controls_check`
 (gateway): the state's `input_controls` from a mapping written by the check, and the page's messages turned into
-commands, refusals included. `input_controls_page_check.js`: the dialog's rows, choices and source lines from a
-stand-in state, and the messages its controls send. On the Linux test machine, `input_controls_live_check.py`: the
-input reopened exclusively and the digital controls read back at 0 dB from the mixer; reopened shared and PipeWire's
-volume read back at the base volume; an analog position set and read back; the channels swapped on a tone in one
-channel.
+commands, refusals included. `input_controls_page_check.js` checks the dialog's rows, choices and messages. The
+engine checks include resolving the linked PipeWire source and comparing the four capture channel maps against the
+published samples. Hardware checks read back the digital controls and an analog position with the ALSA card opened
+directly, and verify the microphone route and combined gain readback after switching to shared capture.
 
 ## References
 

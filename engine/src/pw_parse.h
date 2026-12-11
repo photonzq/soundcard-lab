@@ -25,11 +25,12 @@ struct PwInfo {
     int channels;           // channels of the node's volume
     double base_volume;     // the active input route's volumeBase, NaN when not stated
     double route_volume;    // its channelVolumes[0], NaN when not stated
+    bool soft_unity;        // all reported software volumes are 0 dB
     PwRoute routes[kMaxInputRoutes];
     int nroutes;
     int active;             // the index into routes of the route in use, -1 when none
 };
 
-// Read a dump. Returns true when the default source, its device and its routes were found; otherwise false with
-// `problem` saying, in a phrase that completes "pw-dump's output ...", what was missing.
-bool pw_parse(const char* json, size_t len, PwInfo* out, char* problem, size_t pn);
+// With capture_pid, resolve the source linked to that process' capture stream. A zero PID reads the default
+// source for offline inspection. On failure, problem says what the dump was missing.
+bool pw_parse(const char* json, size_t len, PwInfo* out, char* problem, size_t pn, int capture_pid = 0);
