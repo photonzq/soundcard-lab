@@ -10,8 +10,16 @@
 //      and the functions of impedance.h, with a stand-in for the engine's commands (gw_set_command_hook); after each,
 //      the impedance field of the state message, the latest impedance_result, impedance_status and impedance_spot
 //      messages and the commands sent, and at some points the CSV, the ZMA, the Files-page trace and the current set.
+//      The Python service kept one reply (message and level), which the reference holds and the gateway keeps as the
+//      last reply of any panel; the replies of the page's panels (impedance.messages and impedance.levels, the spot's
+//      spot.message and spot.level; interfaces.md, Section 13.1) are left out of that comparison and checked after each
+//      event against the panel the event's request belongs to (panel_of_event below).
 //   3. A run in progress is not replaced: with the FRA's phase stood in for, a Measure while a run aligns, measures or
-//      is analyzed sends no command and names whose run holds the engine; once the run is over it starts the sweep.
+//      is analyzed sends no command and names whose run holds the engine, in the row or panel of the step asked for;
+//      once the run is over it starts the sweep.
+//   4. Each panel's reply, with its level, is tagged with the page whose request it answers, a sweep's end with the
+//      page that started it, and leaves the other panels' replies alone; a warning of other signals on the driven
+//      outputs stays in its panel while the last reply keeps the whole text.
 //
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; at the end the number
 // that failed. The program exits 1 if any failed. It does not start the engine.
@@ -611,6 +619,77 @@ static void command_hook(uint32_t code, uint32_t target, const std::vector<doubl
 
 static double fixed_clock() { return g_t0; }
 
+// ---- the panels' replies ----------------------------------------------------------------------------------------------
+// The page's panels, by the keys of impedance.messages and impedance.levels, and the spot's, kept in spot.message and
+// spot.level.
+static const char* const kPanels[] = {"device", "thru", "open", "short", "load", "calibration", "sets", "spot"};
+constexpr int kPanelCount = 8;
+constexpr int kSpotPanel = 7;
+
+static int panel_index(const std::string& key) {
+    for (int p = 0; p < kPanelCount; ++p)
+        if (key == kPanels[p]) return p;
+    return -1;
+}
+
+// A panel's reply in the state's impedance field: its text and its level ("(absent)" when the field is missing).
+static void panel_reply(yyjson_val* imp, int p, std::string* text, std::string* level) {
+    yyjson_val* t = p == kSpotPanel ? get(get(imp, "spot"), "message") : get(get(imp, "messages"), kPanels[p]);
+    yyjson_val* l = p == kSpotPanel ? get(get(imp, "spot"), "level") : get(get(imp, "levels"), kPanels[p]);
+    *text = t && yyjson_is_str(t) ? yyjson_get_str(t) : "(absent)";
+    *level = l && yyjson_is_str(l) ? yyjson_get_str(l) : "(absent)";
+}
+
+// The impedance field without the panels' replies, which the Python service did not have (messages, levels,
+// spot.message and spot.level), as JSON text.
+static std::string without_panels(yyjson_val* imp) {
+    yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* v = yyjson_val_mut_copy(d, imp);
+    if (yyjson_mut_is_obj(v)) {
+        yyjson_mut_obj_remove_key(v, "messages");
+        yyjson_mut_obj_remove_key(v, "levels");
+        yyjson_mut_val* spot = yyjson_mut_obj_get(v, "spot");
+        if (yyjson_mut_is_obj(spot)) {
+            yyjson_mut_obj_remove_key(spot, "message");
+            yyjson_mut_obj_remove_key(spot, "level");
+        }
+    }
+    std::string s = json_text(d, v);
+    yyjson_mut_doc_free(d);
+    return s;
+}
+
+// The panel whose reply an event of the reference makes, or -1 when it makes none (interfaces.md, Section 13.1):
+//   measure: the step's row or the device's (the Sweep panel), the Sweep panel also for a role that is neither;
+//   cancel: the Sweep panel; clear: the step's or the device's; settings: the Calibration panel's line, when it failed
+//   (the reference's reply starts "settings: "); set_save, set_load, set_delete, set_import: the sets; spot_start and
+//   spot_stop: the spot; a stepped sine's result, or its failed or cancelled end, that ends the sweep pending before it
+//   (pending before, none after): the step's or the device's; hello, the lock-in's snapshots and the spot mode the
+//   check switches: none.
+static int panel_of_event(yyjson_val* e, const std::string& pending_before) {
+    const std::string kind = vstring(get(e, "kind"));
+    yyjson_val* state = get(e, "state");
+    if (kind == "fra_result" || kind == "fra_status") {
+        yyjson_val* after = get(state, "pending");
+        const bool ended = !pending_before.empty() && (after == nullptr || yyjson_is_null(after));
+        return ended ? panel_index(pending_before) : -1;
+    }
+    if (kind != "msg") return -1;
+    yyjson_val* m = get(e, "msg");
+    const std::string act = vstring(get(m, "action")), role = vstring(get(m, "role"));
+    const int role_p = role == "device" || role == "thru" || role == "open" || role == "short" || role == "load"
+                           ? panel_index(role) : -1;
+    if (act == "measure") return role_p >= 0 ? role_p : panel_index("device");
+    if (act == "cancel") return panel_index("device");
+    if (act == "clear") return role_p;
+    if (act == "settings")
+        return vstring(get(state, "message")).rfind("settings: ", 0) == 0 ? panel_index("calibration") : -1;
+    if (act == "set_save" || act == "set_load" || act == "set_delete" || act == "set_import")
+        return panel_index("sets");
+    if (act == "spot_start" || act == "spot_stop") return kSpotPanel;
+    return -1;
+}
+
 static void service(yyjson_val* root) {
     const double tol = 1e-9;
     std::printf("--- 2. The service (impedanceweb.py) on the same messages\n");
@@ -628,6 +707,10 @@ static void service(yyjson_val* root) {
     store_default("lockin", "lockin");
     std::string last_result;
     yyjson_val* last_result_ref = nullptr;
+    // each panel's reply as the events so far have made it: the reference's message and level of the event that made it
+    std::string want_text[kPanelCount], want_level[kPanelCount];
+    for (int p = 0; p < kPanelCount; ++p) want_level[p] = "ok";
+    std::string pending_before;  // the step or the device pending before the event, "" for none (the reference's)
     yyjson_val* e;
     size_t i, n;
     yyjson_arr_foreach(get(root, "events"), i, n, e) {
@@ -667,20 +750,64 @@ static void service(yyjson_val* root) {
         std::string state = gw_state_message();
         // The reason a tone did not start is the generator part's message (its check covers it): with the generator
         // merged and no engine it reads "no engine", as the Python gateway's own _tone writes, where the Python
-        // check's stand-in gateway left it empty. Only the impedance part's own wording is compared here.
+        // check's stand-in gateway left it empty. Only the impedance part's own wording is compared here, in every
+        // field that carries it (the spot's reply and the last reply).
         {
             const std::string lead = "The tone did not start: ";
             yyjson_val* ref_msg = get(get(e, "state"), "message");
-            size_t at = state.find("\"message\":\"" + lead);
-            if (at != std::string::npos && yyjson_is_str(ref_msg) &&
-                std::string(yyjson_get_str(ref_msg)).rfind(lead, 0) == 0) {
-                size_t from = at + 11 + lead.size(), to = state.find('"', from);
-                state.replace(from, to - from, std::string(yyjson_get_str(ref_msg)).substr(lead.size()));
+            if (yyjson_is_str(ref_msg) && std::string(yyjson_get_str(ref_msg)).rfind(lead, 0) == 0) {
+                const std::string ref_reason = std::string(yyjson_get_str(ref_msg)).substr(lead.size());
+                for (size_t at = state.find("\"message\":\"" + lead); at != std::string::npos;
+                     at = state.find("\"message\":\"" + lead, at + 1)) {
+                    size_t from = at + 11 + lead.size(), to = state.find('"', from);
+                    state.replace(from, to - from, ref_reason);
+                }
             }
         }
         yyjson_doc* sd = yyjson_read(state.data(), state.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
-        check_json(nm + ": state.impedance", sd ? get(yyjson_doc_get_root(sd), "impedance") : nullptr,
-                   get(e, "state"), tol);
+        yyjson_val* imp = sd ? get(yyjson_doc_get_root(sd), "impedance") : nullptr;
+        {
+            // the fields the Python service had: everything but the panels' replies, on both sides
+            const std::string ref_text = without_panels(get(e, "state"));
+            yyjson_doc* rd = yyjson_read(ref_text.data(), ref_text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+            check_json_text(nm + ": state.impedance", imp ? without_panels(imp) : "null",
+                            rd ? yyjson_doc_get_root(rd) : nullptr, tol);
+            if (rd) yyjson_doc_free(rd);
+        }
+        {
+            // the panels' replies: the reference's reply in the panel of the event's request, the others kept
+            const int said = panel_of_event(e, pending_before);
+            yyjson_val* ref_state = get(e, "state");
+            if (said >= 0) {
+                want_text[said] = vstring(get(ref_state, "message"));
+                want_level[said] = vstring(get(ref_state, "level"));
+            }
+            yyjson_val* pend = get(ref_state, "pending");
+            pending_before = pend && yyjson_is_str(pend) ? yyjson_get_str(pend) : "";
+            // compared up to a missing file's path, and a tone's refusal up to its reason (the generator part's, as
+            // above), which the spot's reply keeps after the last reply has moved on
+            auto comparable = [](const std::string& t) {
+                const std::string lead = "The tone did not start: ";
+                return t.rfind(lead, 0) == 0 ? lead : path_free(t);
+            };
+            std::string value, reference;
+            bool same = true;
+            for (int p = 0; p < kPanelCount && same; ++p) {
+                std::string text, level;
+                panel_reply(imp, p, &text, &level);
+                same = comparable(text) == comparable(want_text[p]) && level == want_level[p];
+                if (!same) {
+                    value = std::string(kPanels[p]) + " \"" + clip(text, 60) + "\" (" + level + ")";
+                    reference = std::string(kPanels[p]) + " \"" + clip(want_text[p], 60) + "\" (" + want_level[p] + ")";
+                }
+            }
+            if (same) {
+                value = reference = said < 0 ? std::string("no panel's reply made; every panel kept")
+                                             : std::string(kPanels[said]) + " \"" + clip(want_text[said], 60) + "\" (" +
+                                                   want_level[said] + "), the others kept";
+            }
+            report(same, nm + ": each panel's reply and level", value, reference, same ? 0.0 : 1.0, 0);
+        }
         if (sd) yyjson_doc_free(sd);
         // the latest impedance_result ("same": unchanged since the event before)
         std::string result = impedance_result_text();
@@ -765,14 +892,29 @@ static void service(yyjson_val* root) {
 static const char* g_phase_now = "idle";
 static const char* phase_stand_in() { return g_phase_now; }
 
-static std::string state_field(const char* key) {  // the state message's impedance.<key>, as text ("null" for null)
+// A field of the state message by its path from the root, its keys joined by dots ("impedance.messages.thru"), as
+// text: "null" for null, "(none)" when it is missing, a number as its digits.
+static std::string state_path(const std::string& path) {
     std::string state = gw_state_message();
     yyjson_doc* sd = yyjson_read(state.data(), state.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
-    yyjson_val* v = sd ? get(get(yyjson_doc_get_root(sd), "impedance"), key) : nullptr;
-    std::string out = v == nullptr ? "(none)" : yyjson_is_null(v) ? "null" : yyjson_is_str(v) ? yyjson_get_str(v) : "?";
+    yyjson_val* v = sd ? yyjson_doc_get_root(sd) : nullptr;
+    for (size_t start = 0; v != nullptr;) {
+        const size_t dot = path.find('.', start);
+        const std::string key = path.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+        v = yyjson_is_obj(v) ? yyjson_obj_getn(v, key.data(), key.size()) : nullptr;
+        if (dot == std::string::npos) break;
+        start = dot + 1;
+    }
+    std::string out = v == nullptr        ? "(none)"
+                      : yyjson_is_null(v) ? "null"
+                      : yyjson_is_str(v)  ? yyjson_get_str(v)
+                      : yyjson_is_int(v)  ? std::to_string(yyjson_get_sint(v))
+                                          : "?";
     if (sd) yyjson_doc_free(sd);
     return out;
 }
+
+static std::string state_field(const char* key) { return state_path(std::string("impedance.") + key); }
 
 static void run_in_progress() {
     std::printf("--- 3. A run in progress is not replaced\n");
@@ -811,6 +953,10 @@ static void run_in_progress() {
                   static_cast<int64_t>(c.commands));
         check_text(nm + ": the page's message", state_field("message"), c.message);
         check_text(nm + ": the step pending", state_field("pending"), c.pending);
+        // the reply in the row or panel of the step asked for, at its level
+        const std::string key = std::string("messages.") + c.role, level = std::string("levels.") + c.role;
+        check_text(nm + ": impedance." + key, state_field(key.c_str()), c.message);
+        check_text(nm + ": impedance." + level, state_field(level.c_str()), c.commands > 0 ? "ok" : "error");
     }
     // Cancel and spot_start while the FRA page's run holds the engine (g_pending is cleared first by cancelling thru):
     g_phase_now = "measuring";
@@ -830,6 +976,9 @@ static void run_in_progress() {
         const std::string nm = std::string("FRA phase ") + ph + ", other run, Cancel";
         check_int(nm + ": engine commands sent", static_cast<int64_t>(g_sent.size() - first), 0);
         check_text(nm + ": the page's message", state_field("message"), "The FRA page's measurement holds the engine.");
+        check_text(nm + ": in the Sweep panel, impedance.messages.device", state_field("messages.device"),
+                   "The FRA page's measurement holds the engine.");
+        check_text(nm + ": impedance.levels.device", state_field("levels.device"), "error");
     }
     {
         g_phase_now = "analyzing";
@@ -839,8 +988,168 @@ static void run_in_progress() {
                   static_cast<int64_t>(g_sent.size() - first), 0);
         check_text("FRA phase analyzing, spot_start: the page's message", state_field("message"),
                    "The FRA page's measurement holds the engine.");
+        check_text("FRA phase analyzing, spot_start: in the spot's panel, impedance.spot.message",
+                   state_field("spot.message"), "The FRA page's measurement holds the engine.");
+        check_text("FRA phase analyzing, spot_start: impedance.spot.level", state_field("spot.level"), "error");
     }
     g_phase_now = "idle";
+    gw_set_command_hook(nullptr);
+    impedance_set_hooks(ImpedanceHooks{fra_phase, gen_fra_warning});  // as gw_init wired them (wiring.cpp)
+}
+
+// ---- 4. Each panel's reply, its level and its tag -------------------------------------------------------------------
+// interfaces.md, Sections 8.3 and 13.1; ui_audit.md, IMP-2 and IMP-3. Requests from pages 3 and 5 (the core tags what
+// it stores while it handles a page's request with that page's number); a sweep's end read while another page's
+// request is handled (page 7) still answers the page that started the sweep.
+static const char* const kWarning =
+    "Other sources are active on the driven output (output 1: source 2). The response contains them: check the "
+    "Generator page.";
+static bool g_warn_now = false;
+static std::string warning_stand_in(uint32_t) { return g_warn_now ? kWarning : ""; }
+
+static long long tag_of(const std::string& path) {  // the state's replies[path], -1 when it names none
+    std::string state = gw_state_message();
+    yyjson_doc* sd = yyjson_read(state.data(), state.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+    yyjson_val* r = sd ? get(yyjson_doc_get_root(sd), "replies") : nullptr;
+    yyjson_val* v = r ? yyjson_obj_getn(r, path.data(), path.size()) : nullptr;
+    long long out = v && yyjson_is_int(v) ? static_cast<long long>(yyjson_get_sint(v)) : -1;
+    if (sd) yyjson_doc_free(sd);
+    return out;
+}
+
+// The reply at a panel's path (impedance.messages.<panel> or impedance.spot.message): its text ("*" any text that is
+// not empty), its level and its tag (-1: none).
+static void expect_reply(const std::string& name, const std::string& panel, const std::string& text,
+                         const std::string& level, long long tag) {
+    const bool spot = panel == "spot";
+    const std::string path = spot ? "impedance.spot.message" : "impedance.messages." + panel;
+    const std::string level_path = spot ? "impedance.spot.level" : "impedance.levels." + panel;
+    const std::string got = state_path(path);
+    if (text == "*")
+        report(!got.empty() && got != "(none)", name + ": " + path, "\"" + clip(got) + "\"", "a reply", 0.0, 0);
+    else
+        check_text(name + ": " + path, got, text);
+    check_text(name + ": " + level_path, state_path(level_path), level);
+    check_int(name + ": replies[\"" + path + "\"]", tag_of(path), tag);
+}
+
+static void panel_tags() {
+    std::printf("--- 4. Each panel's reply, its level and its tag\n");
+    impedance_set_hooks(ImpedanceHooks{phase_stand_in, warning_stand_in});
+    gw_set_command_hook(command_hook);
+    g_phase_now = "idle";
+    auto send_from = [](int page, const std::string& body) {
+        Msg m;
+        if (msg_parse(body.data(), body.size(), &m)) {
+            m.page = page;
+            gw_handle("impedance", &m);
+            msg_free(&m);
+        }
+    };
+    const std::string refused = "U1 and U2 must be different inputs.";
+    send_from(3, R"({"type":"impedance","action":"settings","u1":0,"u2":0})");
+    send_from(3, R"({"type":"impedance","action":"measure","role":"device"})");
+    expect_reply("Measure device refused, from page 3", "device", refused, "error", 3);
+    check_int("Measure device refused, from page 3: replies[\"impedance.message\"], the last reply",
+              tag_of("impedance.message"), 3);
+    send_from(5, R"({"type":"impedance","action":"measure","role":"thru"})");
+    expect_reply("the thru's Measure refused, from page 5: in the thru's row", "thru", refused, "error", 5);
+    expect_reply("the thru's Measure refused, from page 5: the Sweep panel's reply kept", "device", refused, "error",
+                 3);
+    send_from(5, R"({"type":"impedance","action":"measure","role":"short"})");
+    expect_reply("the short's Measure refused, from page 5: in the short's row", "short", refused, "error", 5);
+    send_from(3, R"({"type":"impedance","action":"measure","role":"load"})");
+    expect_reply("the load's Measure refused, from page 3: in the load's row", "load", refused, "error", 3);
+    send_from(5, R"({"type":"impedance","action":"settings","u1":0,"u2":1})");
+    expect_reply("a setting taken makes no reply: the thru's row kept", "thru", refused, "error", 5);
+
+    // IMP-3: the warning of other signals on the driven outputs, alone in the step's row, at the level warning
+    g_warn_now = true;
+    send_from(3, R"({"type":"impedance","action":"measure","role":"open"})");
+    g_warn_now = false;
+    const int open_run = g_run_no;
+    expect_reply("the open's sweep started from page 3 while other sources play: the warning in its row", "open",
+                 kWarning, "warning", 3);
+    check_text("and the last reply keeps the whole text", state_field("message"),
+               std::string("Measuring the open: 21 steps. ") + kWarning);
+    check_text("at the level warning", state_field("level"), "warning");
+    {
+        const GwOrigin other(7);  // the poll that reads the end runs while page 7's request is handled
+        impedance_on_fra_status("{\"run\":" + std::to_string(open_run) +
+                                ",\"phase\":\"failed\",\"done\":0,\"total\":21,\"message\":\"no signal\"}");
+    }
+    expect_reply("the open's sweep failed: in its row, for page 3 that started it", "open",
+                 "The open sweep failed: no signal", "error", 3);
+    expect_reply("the open's end leaves the thru's row alone", "thru", refused, "error", 5);
+
+    // the device's sweep from page 5; its result, with a point of too little signal, a warning
+    send_from(5, R"({"type":"impedance","action":"measure","role":"device"})");
+    const int device_run = g_run_no;
+    expect_reply("Measure device from page 5: a plain confirmation", "device", "Measuring the device: 21 steps.", "ok",
+                 5);
+    {
+        const GwOrigin other(7);
+        std::vector<RVec> rows(10, RVec{kNaN, kNaN, kNaN});
+        rows[0] = {100.0, 1000.0, 10000.0};
+        rows[1] = {-6.0, kNaN, -6.0};
+        rows[2] = {0.0, 0.0, 0.0};
+        rows[5] = {1.0, 1.0, 1.0};
+        impedance_on_fra_result(device_run, rows, 0, 1);
+    }
+    expect_reply("the device's result with a point of too little signal: a warning, for page 5", "device",
+                 "The device's sweep is in (run " + std::to_string(device_run) + "); 1 points had too little signal.",
+                 "warning", 5);
+    expect_reply("the device's result leaves the open's row alone", "open", "The open sweep failed: no signal", "error",
+                 3);
+
+    // the Calibration panel's line: a setting whose correction cannot be computed (a thru that reads 0 at 1 kHz)
+    send_from(3, R"({"type":"impedance","action":"measure","role":"thru"})");
+    const int thru_run = g_run_no;
+    {
+        const GwOrigin other(7);
+        std::vector<RVec> rows(10, RVec{kNaN, kNaN, kNaN});
+        rows[0] = {100.0, 1000.0, 10000.0};
+        rows[1] = {-INFINITY, -INFINITY, -INFINITY};
+        rows[2] = {0.0, 0.0, 0.0};
+        rows[5] = {1.0, 1.0, 1.0};
+        impedance_on_fra_result(thru_run, rows, 0, 1);
+    }
+    expect_reply("the thru's result, for page 3 that started it", "thru",
+                 "The thru is in (run " + std::to_string(thru_run) + ").", "ok", 3);
+    send_from(5, R"({"type":"impedance","action":"settings","interp":"linear"})");
+    expect_reply("a setting from page 5 whose correction fails: the Calibration panel's line", "calibration",
+                 "settings: math domain error", "error", 5);
+    expect_reply("the thru's row kept", "thru", "The thru is in (run " + std::to_string(thru_run) + ").", "ok", 3);
+    send_from(5, R"({"type":"impedance","action":"clear","role":"thru"})");
+    expect_reply("the thru cleared from page 5: its row", "thru", "The thru reading was cleared.", "ok", 5);
+
+    // the calibration sets
+    send_from(3, R"({"type":"impedance","action":"set_delete","name":"no such set"})");
+    expect_reply("a set that is not there deleted, from page 3", "sets", "*", "error", 3);
+    send_from(5, R"({"type":"impedance","action":"set_save","name":"../bad","comment":""})");
+    expect_reply("a set saved with a name not allowed, from page 5", "sets",
+                 "set_save: a name of letters, digits, spaces, dots, dashes and underscores, up to 60 characters",
+                 "error", 5);
+    expect_reply("the sets' reply leaves the Calibration panel's alone", "calibration", "settings: math domain error",
+                 "error", 5);
+
+    // the spot: no engine, so the tone does not start
+    send_from(3, R"({"type":"impedance","action":"spot_start"})");
+    expect_reply("the spot started from page 3, refused", "spot", "*", "error", 3);
+    check_int("the refusal names the tone (1 = yes)",
+              state_path("impedance.spot.message").rfind("The tone did not start: ", 0) == 0, 1);
+    send_from(5, R"({"type":"impedance","action":"spot_stop"})");
+    expect_reply("the spot stopped from page 5", "spot", "Spot measurement stopped.", "ok", 5);
+    expect_reply("the spot's reply leaves the Sweep panel's alone", "device",
+                 "The device's sweep is in (run " + std::to_string(device_run) + "); 1 points had too little signal.",
+                 "warning", 5);
+
+    // Cancel is in the Sweep panel
+    send_from(3, R"({"type":"impedance","action":"cancel"})");
+    expect_reply("Cancel from page 3: the engine's reply in the Sweep panel", "device", "ok", "ok", 3);
+    send_from(3, R"({"type":"impedance","action":"clear","role":"device"})");
+    expect_reply("the device's sweep cleared from page 3", "device", "The device's sweep was cleared.", "ok", 3);
+
     gw_set_command_hook(nullptr);
     impedance_set_hooks(ImpedanceHooks{fra_phase, gen_fra_warning});  // as gw_init wired them (wiring.cpp)
 }
@@ -869,6 +1178,7 @@ int main() {
     gw_lock();
     service(yyjson_doc_get_root(d2));
     run_in_progress();
+    panel_tags();
     gw_unlock();
     yyjson_doc_free(d1);
     yyjson_doc_free(d2);

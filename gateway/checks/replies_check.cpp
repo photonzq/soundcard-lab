@@ -10,8 +10,9 @@
 //      handled is tagged 3; the same text from page 5 is tagged 5; a reply cleared to empty leaves replies; a reply the
 //      gateway makes without a request has no tag, also when it repeats a tagged text. For the tone, a tone of the
 //      rows, a source, the pass-through, the input and output requests, request_message, the lock-in, the input
-//      filter, a generator filter, the calibration, the meters, the persistence and the scope, the Files page and a
-//      recording's deletion (one path), the recorder and the offset. (The input's controls are in the state only with
+//      filter, a generator filter, the calibration, the meters, the persistence and the scope, the Files page's two
+//      lines (the Snapshots panel's, and the data folder's for the deletions of a recording or a snapshot), the
+//      recorder and the offset. (The input's controls are in the state only with
 //      the engine's mapping of them, which input_controls_check builds; their reply is a GwReply like the others.)
 //   3. Runs and tasks: the replies at the end of an impedance sweep answer the page that started it, whatever thread
 //      reads the end; the offset's measurement, a task the request spawned, answers the page that asked; the replies of
@@ -132,6 +133,14 @@ static void expect(const std::string& name, const std::string& path, const std::
     else
         check_text(name + ": " + path, got, text);
     check_int(name + ": replies[\"" + path + "\"]", tag_of(s, path), tag);
+    state_free(&s);
+}
+
+// A field of the state message now that is not a reply (a reply's level): its text, with no tag of its own.
+static void expect_field(const std::string& name, const std::string& path, const std::string& text) {
+    State s = state_now();
+    check_text(name + ": " + path, text_of(s, path), text);
+    check_int(name + ": replies[\"" + path + "\"], none for a level", tag_of(s, path), -1);
     state_free(&s);
 }
 
@@ -585,14 +594,23 @@ static void check_tags() {
     request(3, R"({"type":"persist","on":false})");
     expect("persistence off from page 3: no reply", "persist.message", "", -1);
 
-    // the Files page and a recording's deletion (one path), the recorder
+    // the Files page: the Snapshots panel's line and the data folder's (the deletions, ui_audit.md FIL-10), each
+    // tagged on its own; then the recorder
     request(3, R"({"type":"files","action":"save","id":987654})");
     expect("Files page request from page 3", "files.message", "That snapshot is no longer in the history.", 3);
     request(5, R"({"type":"files","action":"delete_recording","name":"../no"})");
-    expect("a deletion from page 5", "files.message", "Choose a finished recording that is available to delete.", 5);
+    expect("a recording's deletion from page 5", "files.folder_message",
+           "Choose a finished recording that is available to delete.", 5);
+    expect("a recording's deletion from page 5: its level", "files.folder_level", "error", -1);
+    expect("  the Snapshots panel's line untouched", "files.message", "That snapshot is no longer in the history.", 3);
     request(3, R"({"type":"files","action":"save","id":987654})");
     expect("the Files page's reply again from page 3", "files.message", "That snapshot is no longer in the history.",
            3);
+    expect("  the folder's line untouched", "files.folder_message",
+           "Choose a finished recording that is available to delete.", 5);
+    request(7, R"({"type":"files","action":"delete_snapshot","name":"../no"})");
+    expect("a snapshot's deletion from page 7", "files.folder_message", "No snapshot ../no in the data folder.", 7);
+    expect("  the Snapshots panel's line untouched", "files.message", "That snapshot is no longer in the history.", 3);
     request(3, R"({"type":"record","action":"stop","pid":0})");
     expect("recorder request from page 3", "record.message", "The recorder process ID is invalid.", 3);
 
@@ -603,15 +621,34 @@ static void check_tags() {
     for (int k = 0; k < 2000 && jbool(store_obj(&G->store, "delta"), "measuring", false); ++k) unlocked_sleep_ms(1);
     expect("the measurement's end, from its task", "delta.message", "no engine", 3);
 
-    // the impedance service: refusals, a sweep and its end, the spot mode
+    // the impedance service: each panel's reply with its level (impedance.messages.<panel> and
+    // impedance.levels.<panel>, the spot's impedance.spot.message and impedance.spot.level; interfaces.md, Section
+    // 13.1), the last reply of any panel (impedance.message), refusals, a sweep and its end, a step's result, the spot
+    // mode
+    const std::string uu = "U1 and U2 must be different inputs.";
     request(3, R"({"type":"impedance","action":"settings","u1":0,"u2":0})");
     request(3, R"({"type":"impedance","action":"measure","role":"device"})");
-    expect("impedance sweep refused, from page 3", "impedance.message", "U1 and U2 must be different inputs.", 3);
+    expect("impedance sweep refused, from page 3", "impedance.message", uu, 3);
+    expect("impedance sweep refused, from page 3: the Sweep panel's reply", "impedance.messages.device", uu, 3);
+    expect_field("impedance sweep refused, from page 3", "impedance.levels.device", "error");
     request(5, R"({"type":"impedance","action":"measure","role":"device"})");
-    expect("the same from page 5", "impedance.message", "U1 and U2 must be different inputs.", 5);
+    expect("the same from page 5", "impedance.message", uu, 5);
+    expect("the same from page 5", "impedance.messages.device", uu, 5);
+    const char* const steps[] = {"thru", "open", "short", "load"};
+    for (int k = 0; k < 4; ++k) {
+        const int page = k % 2 ? 3 : 5;
+        const std::string s = steps[k];
+        request(page, R"({"type":"impedance","action":"measure","role":")" + s + "\"}");
+        const std::string nm = "the " + s + "'s Measure refused, from page " + std::to_string(page) + ": its row";
+        expect(nm, "impedance.messages." + s, uu, page);
+        expect_field(nm, "impedance.levels." + s, "error");
+    }
+    expect("the steps' refusals leave the Sweep panel's reply", "impedance.messages.device", uu, 5);
     request(3, R"({"type":"impedance","action":"settings","u1":0,"u2":1})");
     request(3, R"({"type":"impedance","action":"measure","role":"device"})");
     expect("impedance sweep started from page 3", "impedance.message", "Measuring the device: 10 steps.", 3);
+    expect("impedance sweep started from page 3", "impedance.messages.device", "Measuring the device: 10 steps.", 3);
+    expect_field("impedance sweep started from page 3", "impedance.levels.device", "ok");
     {
         const GwOrigin other(7);  // the poll that reads the end runs for another page's request, or for none
         impedance_on_fra_status(
@@ -619,15 +656,48 @@ static void check_tags() {
     }
     expect("the sweep's end answers the page that started it", "impedance.message",
            "The device sweep cancelled: cancelled", 3);
+    expect("the sweep's end answers the page that started it", "impedance.messages.device",
+           "The device sweep cancelled: cancelled", 3);
+    // a step's sweep from page 5, its result read while page 7's request is handled: a thru that reads 0 at every
+    // frequency, so that a setting's correction then fails (the Calibration panel's reply)
+    request(5, R"({"type":"impedance","action":"measure","role":"thru"})");
+    expect("the thru's sweep started from page 5", "impedance.messages.thru", "Measuring the thru: 10 steps.", 5);
+    {
+        const GwOrigin other(7);
+        std::vector<std::vector<double>> rows(10, std::vector<double>{NAN, NAN});
+        rows[0] = {100.0, 10000.0};
+        rows[1] = {-INFINITY, -INFINITY};
+        rows[2] = {0.0, 0.0};
+        impedance_on_fra_result(41, rows, 0, 1);
+    }
+    expect("the thru's result answers the page that started it", "impedance.messages.thru", "The thru is in (run 41).",
+           5);
+    expect_field("the thru's result", "impedance.levels.thru", "ok");
+    expect("the thru's result leaves the open's row", "impedance.messages.open", uu, 3);
+    request(3, R"({"type":"impedance","action":"settings","interp":"linear"})");
+    expect("a setting from page 3 whose correction fails: the Calibration panel's reply",
+           "impedance.messages.calibration", "settings: math domain error", 3);
+    expect_field("a setting from page 3 whose correction fails", "impedance.levels.calibration", "error");
+    request(5, R"({"type":"impedance","action":"clear","role":"thru"})");
+    expect("the thru cleared from page 5", "impedance.messages.thru", "The thru reading was cleared.", 5);
+    expect("the thru cleared from page 5: the Calibration panel's reply kept", "impedance.messages.calibration",
+           "settings: math domain error", 3);
+    request(5, R"({"type":"impedance","action":"set_save","name":"../no","comment":""})");
+    expect("a set's name refused, from page 5: the sets' reply", "impedance.messages.sets",
+           "set_save: a name of letters, digits, spaces, dots, dashes and underscores, up to 60 characters", 5);
+    expect_field("a set's name refused, from page 5", "impedance.levels.sets", "error");
     request(3, R"({"type":"impedance","action":"spot_start"})");
     expect("spot mode started from page 3", "impedance.message", "Spot measurement started.", 3);
-    expect("spot mode started from page 3", "impedance.spot.message", "*", 3);
+    expect("spot mode started from page 3: the spot's reply", "impedance.spot.message", "Spot measurement started.", 3);
+    expect_field("spot mode started from page 3", "impedance.spot.level", "ok");
     expect("the tone the spot mode started for page 3", "tone.message", "ok", 3);
     expect("the demodulator the spot mode set for page 3", "lockin.messages.demod", "*", 3);
     request(5, R"({"type":"impedance","action":"spot_stop"})");
     expect("spot mode stopped from page 5", "impedance.message", "Spot measurement stopped.", 5);
+    expect("spot mode stopped from page 5: the spot's reply", "impedance.spot.message", "Spot measurement stopped.", 5);
     expect("the tone the spot mode stopped for page 5", "tone.message", "ok", 5);
-    expect("the spot's own line keeps page 3's tag", "impedance.spot.message", "*", 3);
+    expect("the spot's replies leave the sets' reply", "impedance.messages.sets",
+           "set_save: a name of letters, digits, spaces, dots, dashes and underscores, up to 60 characters", 5);
 
     // the origin a task keeps
     std::atomic<int> seen{-1};
