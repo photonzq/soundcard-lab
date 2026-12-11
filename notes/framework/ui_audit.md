@@ -1370,3 +1370,30 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   shared stylesheet.
   **Partly fixed** in d9df225, 8ee957d. The duplicate rule and `.fra-header` are gone; page-only rules are still in
   `style.css`.
+
+## Names and labels for the user to decide
+
+The findings below change what the pages call things or how a control works, which the user decides (usability review,
+Section 6: one name for one thing; a button names what it acts on). Each row gives today's text and a proposal; nothing
+here is built until the user chooses.
+
+| Finding | Today | Proposal |
+|---|---|---|
+| SHR-16 | Headings and window titles "Sound card scope and spectrum", "Sound card lock-in", "Sound card meters", "Sound card input filter", "Frequency response"; window title "Sound card generator", "Sound card files" | Each page's heading and window title as its link: "Scope and spectrum", "Generator", "Lock-in", "FRA", "Sweeps", "Impedance", "Meters", "Files", "Filters", "Calibration" |
+| GEN-23, FRA-17, IMP-27, SWP-21 | The signal a measurement plays: "FRA excitation" (Generator), "Stimulus" (FRA), "Drive peak (dBFS)" (Impedance), "Start level (dBFS)" (Sweeps, peak not said) | "Stimulus" everywhere: "FRA stimulus" for the Generator's row, "Stimulus peak (dBFS)" on Impedance, "Start level, peak (dBFS)" on Sweeps |
+| FRA-17 | "Input 1 / generator", "Gain is relative to the generator." ("generator" names the tone generator elsewhere) | "Input 1 / stimulus", "Gain is relative to the stimulus." |
+| GEN-23 | The FRA's notes name "tone 1", "source 5"; the Generator's rows say "Tone generator", "Source 5"; the readout table "Out 1" | The rows' names in the notes ("the tone generator", "Source 5"); "Output 1" in the table |
+| MAIN-19 | One window named "Blackman-Harris (4 terms)", "Blackman-Harris" and "Blackman-Harris, 7 terms"; "segments" against "FFT frames"; "-20.0 dBFS" without peak or rms; the input mode named three ways | "Blackman-Harris, 4 terms" and "Blackman-Harris, 7 terms" everywhere; "FFT frames"; "-20.0 dBFS peak"; one set of mode names ("Exclusive", "Shared", "Shared, raw") |
+| SWP-21 | Lower-case "tone", "raw", "input 2" in the result line; clipping named three ways; "ohm" from the gateway | Capitalised as labels ("Tone", "Raw", "Input 2"); "Clipping" only; "Ω" |
+| IMP-25 | "Input 1" and "input 2" for U1 and U2 in definitions, warnings and gateway texts; "the input used as U1 was 0"; "44100" without unit; "mic" | "U1" and "U2" where the role is meant, "input n" only for a channel; "U1 was input 1"; "44100 Hz"; "Mic" |
+| IMP-34 | "Calibration", "Calibration sets" on the Impedance page, which are not the Calibration page | "Fixture calibration", "Fixture calibration sets" |
+| CAL-12, LCK-26, IMP-26 | Buttons named only by their verb: four "Set" and three "Off" (Lock-in), "Stop" for the PLL beside the header's "Stop output", two "Save CSV" and two "Export" and "Start"/"Stop" (Impedance), "Set K", "Set", "Set" in one Calibration row | The verb and its object: "Set demodulator", "Demodulator off", "Start PLL", "Stop PLL", "Set controller", "Controller off"; "Save result CSV", "Save spot CSV", "Export set", "Start spot", "Stop spot"; "Set from calibrator", "Set from sensitivity" (moot if the Sound pressure panel is split off, CAL-1) |
+| SHR-18 | Remove and Close drawn three ways: "×", the word "Remove", the Close glyph; "Settings…" against the Setting glyph | "×" with a title "Remove …" for removing an item; the Close glyph only for closing a plot panel; "Settings…" as text everywhere |
+| FLT-13 | Presets "ac coupling at 1 Hz, first order (the corner of HP's analysers)", "ac coupling at 4.1 Hz, second order (like the APx515's)", "audio band, 20 Hz to 20 kHz (fourth- and eighth-order Butterworth)" (gateway texts) | "AC coupling, 1 Hz", "AC coupling, 4.1 Hz", "Audio band, 20 Hz to 20 kHz", the reasons behind an information icon; whether the two instruments are named there at all is the user's call |
+| FLT-17 | "All off" acts at once, unlike every other control, and switches off only the selected channel | "Switch off" ("Switch off input n" with a channel chosen), titled "Acts at once"; or untick both sides and leave it to Apply |
+| CAL-11 | "Tone on" and "Off" per output row; Off on any row stops tone 1 wherever it plays and moves it to that row | One button per row, "Start tone"/"Stop tone" from the state as on the main page, a question before tone 1 moves from another output, Off sent without moving it |
+| LCK-32, CAL-26 | Bubbles cite the plan ("(Eq. 42 of the plan)", "(plan, Eq. 77)", "(plan, Eq. 79)") | Keep, or drop the plan's equation numbers from the pages |
+| FRA-17 | U+2212 in "Unstable at −180°" (interfaces Section 21.1 spells it so; Section 9 asks for a hyphen-minus) | "Unstable at -180°" |
+| MTR-24, MAIN-15 | Modal `confirm()` questions (Meters' Reset, Default panels and trend Clear; the main page's output, input reopen, enhancements off, closing the spectrogram) | Keep, or a non-modal question in the page beside the button |
+| GEN-7 | The sum strip's clipped count grows by a digit and moves Σ and the limiter curve | Keep, or a fixed box for six digits, which widens the strip past the buses with two outputs |
+| SWP-20 | Curve colours repeat after six inner sweeps | Keep, or a point marker per cycle of six |
