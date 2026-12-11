@@ -702,11 +702,12 @@ main page stops claiming that the tone or a source plays. On the Meters page a r
 measurements says "held" while that page's spectrum average is held or complete or its scope stopped, and the trend
 takes no point from a held or stale reading. A change made while the gateway is unreachable is said not to be sent.
 The forms that set what the gateway stores follow its settings at every state message, keeping a field the user is
-editing or has changed but not sent: on the Lock-in page the demodulator, PLL, fast-demodulator and controller forms,
+editing or has changed but not sent: on the Lock-in page the demodulator, PLL, fast-demodulator and controller forms
+(and the bank's output rate and means, which apply at the next Set),
 which say "not applied: press Set" while such edits are pending, mark the numbers that are on ("3 (on)") and take
 Enter as Set; on the generator page the open source and tone dialogs; on the Files page the snapshot format boxes.
 The Lock-in page's folded Feedback summary is built from the engine's snapshot (acting, held, at a limit, no tone, not
-started, off) and warns when the gateway's settings and the engine disagree. While a frequency-response sweep owns
+started, off), shows the stale note when data stop coming, and warns when the gateway's settings and the engine disagree. While a frequency-response sweep owns
 the output, the generator's diagram says so and its On boxes wait.
 
 The engine's refusals name the setting at fault, for example "time constant must be above 0", "channel A not in the
@@ -1058,7 +1059,9 @@ the frequency response, the X-Y plot and the meters' trend keep their own axes.
 4. **The lock-in strip chart.** The x buttons sit on either side of the Time span field and step it from 1 s to 10 000 s;
    a step changes the window of the engine's statistics as typing does (Section 8.4). The y scale is the page's own
    setting: Auto, or a value v for which the axis spans −v to v for X and Y and 0 to v for R, in the unit above the
-   plot (FS rms or ratio), from 10⁻⁹ to 10; a trace beyond it is cut at the frame. θ keeps −180° to 180° and greys the
+   plot (FS, V or Pa, or ratio), from 10⁻⁹ to 10; a trace beyond it is cut at the frame. Its box shows the value with
+   the axis's SI prefix and unit ("±2 mV" for X and Y, "2 mV" for R, "±0.002 FS" in full scale, or the number alone when
+   an axis mixes units or shows ratios). θ keeps −180° to 180° and greys the
    y control. The y scale is not stored; a reloaded page starts at Auto.
 5. **Code.** `steps125`, `scaleStep` and `scaleControl` are in `plot.js`, with a copy in `lockin.js`, which does not load
    it. A control's parts are elements with the ids `<name>-dn`, `<name>-val`, `<name>-up` and `<name>-auto`.
@@ -1470,9 +1473,12 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
 - **Sweeps.** Each calibration step (thru, open, short, load) and the device is a two-channel stepped sine, command 70,
   with $U_1$ as the reference, $U_2$ as the response and normalization off, so that $H_1 = U_2/U_1$. The gateway polls
   the `fra` slot while a page shows the `fra` or the `impedance` view, and takes a result whose run it started from the
-  impedance page. A step is stored with the settings it was measured with: the sample rate, the input device, $U_1$,
+  impedance page. While any frequency-response run holds the engine (`fra_phase` is `aligning`, `measuring` or
+  `analyzing`), the gateway refuses `measure`, `spot_start`, and (for another page's run) `cancel` without replacing or
+  cancelling it; the page greys Measure device, the steps' Measure buttons and Spot Start, enables Cancel only for its
+  own pending run, and drives the progress bar only from its own active run (`role` non-null and active phase). A step is stored with the settings it was measured with: the sample rate, the input device, $U_1$,
   $U_2$, input 2's type, the mode and $R$. The page marks a step whose settings differ from the present ones; it is
-  kept and used. An open or a short whose $|H|$ is on the wrong side of the other's (the plan's Section 5.6) is
+  kept and used (an imported step whose timestamps or frequency bounds are `null` omits them). An open or a short whose $|H|$ is on the wrong side of the other's (the plan's Section 5.6) is
   refused with the reason.
 - **The correction.** A step is used when it is measured and not skipped; the stand-ins of the plan's Table 3 take the
   place of the others, and the page shows the equation (Eq. 28 or 29) with their terms greyed. The 32 equations, the
@@ -1880,7 +1886,7 @@ the header fields that only scopes and spectra use stay zero.
 | 50 | `LOCKIN_SET` | demodulator 0 to 7 | `iargs[0]` = input mode (0 one channel, 1 difference) + 256 × channel $a$ + 65536 × channel $b$; `iargs[1]` = reference (0 generator tone, 1 fixed oscillator, 2 PLL) + 256 × tone or PLL number; `iargs[2]` = harmonic + 256 × poles (0 synchronous mean) + 65536 × periods of the synchronous mean; `iargs[3]` ratio demodulator (−1 none); `args[0]` oscillator frequency (Hz), `args[1]` phase offset (rad), `args[2]` $\tau$ (s), `args[3]` the bank's output rate asked for (Hz), `args[4]` statistics window (s), `args[5]` the bank's number of means $K$ before each output (1 or 2; 0 keeps it; any other value is refused, "means must be 1 or 2"; Section 16.7) | `results[0]` equivalent noise bandwidth (Hz), `results[1]` settling to 99 % (s), `results[2]` the bank's output rate (Hz), `results[3]` decimation factor $D$ | Sets the demodulator (`lockin_set_demod`, with the tone's `ToneState` for a generator reference) and starts its filter again; a change of $K$ (`lockin_set_means`) starts every demodulator's filter again first; if the bank's rate changed, the engine creates a new lock-in stream (`host_create_lockin_stream`, `live_lockin_stream`) |
 | 51 | `LOCKIN_OFF` | demodulator | none | none | Removes it from the bank |
 | 52 | `LOCKIN_AUTOPHASE` | demodulator | none | `results[0]` the new phase offset (rad) | Sets the phase offset to the mean phase over the statistics window |
-| 53 | `LOCKIN_RESET` | demodulator, or −1 for all | none | none | Starts the filters again |
+| 53 | `LOCKIN_RESET` | demodulator 0 to 7, or −1 for all | none | none | For 0 to 7, starts that demodulator's filter and statistics again without disturbing the other demodulators or any PLL's lock ("filters started again"); for −1, starts every enabled demodulator's filter again and breaks every PLL's lock ("all filters and PLLs restarted"); an off or out-of-range target is refused ("no such demodulator") |
 | 65 | `LOCKIN_STATS` | 0 (all demodulators) | `args[0]` statistics window (s; 0 keeps it); `iargs[0]` bit 0: start the statistics again | none | Sets every demodulator's statistics window (`lockin_set_stats`), keeping the newest outputs that fit the new window, and empties the statistics on request; the filters keep running. A demodulator set again after a stream reopens keeps the window |
 | 54 | `PLL_SET` | PLL 0 or 1 | `iargs[0]` input channel; `args[0]` starting frequency (Hz; 0: from the zero crossings), `args[1]` loop noise bandwidth (Hz), `args[2]` lock limit of the phase error rms (rad), `args[3]` smallest reference amplitude (FS rms) | `results[0]` starting frequency used (Hz) | Starts the loop |
 | 55 | `PLL_OFF` | PLL | none | none | Stops the loop; demodulators that use it report the reference missing |

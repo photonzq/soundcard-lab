@@ -9,6 +9,12 @@
 // readoutValues, statsValues, axisScale, ticks and the functions they use) are cut from web/lockin.js. No browser,
 // gateway or engine is used.
 //
+// At the end the page is run whole (units.js and lockin.js, with stand-in elements read from lockin.html and a
+// stand-in WebSocket that keeps what the page sends): the strip chart's y scale written with its SI prefix and unit,
+// as the axis is, in a box wide enough for every value of its list; the reference number's bounds, tones 1 to 4 and
+// PLLs 1 and 2 as the engine has them; and each panel's Set, Start, Measure and Restart, which check their fields
+// before they send, then clear "not applied: press Set", and name a field left empty instead of sending a default.
+//
 //     node frontend/checks/lockin_units_check.js
 "use strict";
 const fs = require("fs");
@@ -296,6 +302,346 @@ check("full scale: axis reaching 0.002 FS, scale 1", axisScale([0], 2e-3), 1, 0)
 checkText("full scale: axis unit", plotUnit([0], axisScale([0], 2e-3)), "FS rms");
 checkText("full scale: tick labels", ticks(-2e-3, 2e-3, 1e-3, axisScale([0], 2e-3)).map(t => t[1]).join(","),
           "-0.002,-0.001,0.000,0.001,0.002");
+
+// ---- the page run whole -----------------------------------------------------------------------------------------------
+// Stand-in elements for every tag with an id in lockin.html, with its type, value, bounds and classes, the options of
+// its lists and the labels of its fields (badFields names a field by its label). A number field's checkValidity
+// applies min, max and step as a browser does. Listeners are kept per element and event type, so that a click runs
+// every listener the page gave the button, in the order it gave them.
+const pageHtml = fs.readFileSync(path.join(WEB, "lockin.html"), "utf8");
+const pageEls = {}, pageLabels = {};
+function tagAttrs(text) {
+    const a = {};
+    for (const m of text.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) a[m[1]] = m[2] === undefined ? true : m[2];
+    return a;
+}
+const textNode = s => ({nodeType: 3, nodeName: "#text", data: String(s), cloneNode() { return this; }});
+const node = n => (typeof n === "object" && n !== null ? n : textNode(n));
+function canvasContext() {
+    return new Proxy({}, {
+        get(t, k) {
+            if (k in t) return t[k];
+            if (k === "measureText") return s => ({width: 7 * String(s).length});
+            return () => {};
+        },
+        set(t, k, v) { t[k] = v; return true; },
+    });
+}
+function pageElement(tag, a = {}) {
+    const str = k => (typeof a[k] === "string" ? a[k] : "");
+    const el = {
+        tagName: tag.toUpperCase(), nodeName: tag.toUpperCase(), nodeType: 1, id: str("id"), type: str("type"),
+        value: str("value"), min: str("min"), max: str("max"), step: str("step"), className: str("class"),
+        title: str("title"), disabled: a.disabled !== undefined, hidden: a.hidden !== undefined, textContent: "",
+        dataset: {}, style: {}, options: [], childNodes: [], attributes: [], parentElement: {hidden: false},
+        listeners: {},
+        addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+        dispatch(type, ev = {}) {
+            for (const fn of this.listeners[type] || []) fn(Object.assign({target: this, key: "", preventDefault() {}}, ev));
+        },
+        click() { this.dispatch("click"); },
+        add(o) { this.options.push(o); if (this.options.length === 1 && this.value === "") this.value = o.value; },
+        replaceChildren(...k) {
+            this.childNodes = k.map(node);
+            if (this.tagName === "SELECT") {
+                this.options = k;
+                if (k.length && !k.some(o => o.value === this.value)) this.value = k[0].value;
+            }
+        },
+        append(...k) { this.childNodes.push(...k.map(node)); },
+        appendChild(k) { this.childNodes.push(node(k)); return k; },
+        replaceChild(n, o) { const i = this.childNodes.indexOf(o); if (i >= 0) this.childNodes[i] = n; },
+        after() {}, cloneNode() { return this; }, contains: () => false,
+        setAttribute() {}, getAttribute: () => null, removeAttribute() {}, hasAttribute: () => false,
+        getContext() { return this.ctx || (this.ctx = canvasContext()); },
+        getBoundingClientRect: () => ({left: 0, top: 0, width: 600, height: 300}),
+        checkValidity() {
+            if (this.type !== "number" || String(this.value).trim() === "") return true;
+            const v = Number(this.value), lo = String(this.min) === "" ? NaN : Number(this.min);
+            if (!Number.isFinite(v)) return false;
+            if (Number.isFinite(lo) && v < lo) return false;
+            if (String(this.max) !== "" && v > Number(this.max)) return false;
+            if (String(this.step) !== "" && this.step !== "any") {
+                const k = (v - (Number.isFinite(lo) ? lo : 0)) / Number(this.step);
+                if (Math.abs(k - Math.round(k)) > 1e-9) return false;
+            }
+            return true;
+        },
+    };
+    el.classList = {
+        list: () => el.className.split(/\s+/).filter(Boolean),
+        add(...c) { el.className = [...new Set([...this.list(), ...c])].join(" "); },
+        remove(...c) { el.className = this.list().filter(x => !c.includes(x)).join(" "); },
+        toggle(c, on) { const want = on === undefined ? !this.contains(c) : Boolean(on); if (want) this.add(c); else this.remove(c); return want; },
+        contains(c) { return this.list().includes(c); },
+    };
+    Object.defineProperty(el, "textContent", {
+        get() { return this._text !== undefined ? this._text : this.childNodes.map(n => n.textContent || n.data || "").join(""); },
+        set(v) { this._text = String(v); this.childNodes = []; },
+    });
+    Object.defineProperty(el, "innerHTML", {
+        get() { return this._html || ""; },
+        set(v) { this._html = String(v); this.textContent = String(v).replace(/<[^>]*>/g, ""); },
+    });
+    if (el.id) pageEls[el.id] = el;
+    return el;
+}
+for (const m of pageHtml.matchAll(/<(\w+)\b([^>]*\bid="[\w-]+"[^>]*)>/g)) pageElement(m[1], tagAttrs(m[2]));
+for (const m of pageHtml.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
+    const el = pageEls[tagAttrs(m[1]).id];
+    el.options = [...m[2].matchAll(/<option value="([^"]*)"( selected)?>([^<]*)/g)]
+        .map(o => ({value: o[1], text: o[3], selected: Boolean(o[2])}));
+    el.value = (el.options.find(o => o.selected) || el.options[0] || {value: ""}).value;
+}
+for (const m of pageHtml.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label>/g)) {
+    const a = tagAttrs(m[1]);
+    if (typeof a.for !== "string") continue;
+    const el = a.id ? pageEls[a.id] : pageElement("label", a);
+    el.textContent = m[2].replace(/<[^>]*>/g, "");
+    pageLabels[a.for] = el;
+}
+const pageSent = [], pageFrames = [], pageSockets = [];
+class PageSocket {
+    constructor() { this.readyState = 1; pageSockets.push(this); }
+    send(m) { pageSent.push(JSON.parse(m)); }
+}
+PageSocket.OPEN = 1;
+const pageStore = {};
+const pageSandbox = {
+    console,
+    window: {devicePixelRatio: 1},
+    location: {host: "127.0.0.1:8765", pathname: "/lockin"},
+    localStorage: {getItem: k => (k in pageStore ? pageStore[k] : null), setItem: (k, v) => { pageStore[k] = String(v); }},
+    document: {
+        getElementById: id => pageEls[id] || null,
+        createElement: tag => {
+            const e = pageElement(tag);
+            if (tag === "template") e.content = pageElement("div");
+            return e;
+        },
+        querySelector: sel => {
+            const m = /^label\[for="([\w-]+)"\]$/.exec(sel);
+            return m ? pageLabels[m[1]] || null : null;
+        },
+        documentElement: {},
+        activeElement: null,
+    },
+    getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
+    ResizeObserver: class { observe() {} },
+    requestAnimationFrame: cb => { pageFrames.push(cb); },
+    setInterval: () => 0,
+    setTimeout: () => 0,
+    WebSocket: PageSocket,
+    Option: function (text, value) { return {text, value}; },
+};
+vm.createContext(pageSandbox);
+for (const f of ["units.js", "lockin.js"])
+    vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), pageSandbox, {filename: f});
+const page = code => vm.runInContext(code, pageSandbox);
+page("ws").onopen();
+pageSent.length = 0;
+const sentNow = () => pageSent.splice(0);
+const sentText = list => list.map(m => `${m.type} ${m.action}`).join("; ") || "nothing";
+function typeIn(id, v) {  // a value typed into a field: its input and change events
+    const el = pageEls[id];
+    el.value = String(v);
+    el.dispatch("input");
+    el.dispatch("change");
+}
+function chooseIn(id, v) {
+    pageEls[id].value = String(v);
+    pageEls[id].dispatch("change");
+}
+const text = id => pageEls[id].textContent;
+
+// ---- the strip chart's y scale: its prefix and unit (LCK-22) ---------------------------------------------------------
+console.log("the page run whole: the strip chart's y scale in the unit above the plot (dBV chosen)");
+page(`CalUnits.update({calibration: ${JSON.stringify(BENCH)}})`);
+chooseIn("li-units", "dbv");
+// demodulator 1 on input 1 with K = 2.5 V/FS; demodulator 2 on input 3, no factor in the snapshot (FS rms)
+const pageCfg = on => ({demods: Array.from({length: 8}, (_, j) => ({on: on.includes(j), input: "single", a: j === 1 ? 2 : 0,
+                                                                    b: 1, ratio_to: -1}))});
+const pageSnap = on => ({demods: Array.from({length: 8}, (_, j) => ({enabled: on.includes(j), cal: j === 0 ? [K, 0] : null}))});
+const yBox = (v, quantity, on = [0]) => {
+    pageEls["li-quantity"].value = quantity;
+    return page(`cfg = ${JSON.stringify(pageCfg(on))}; snap = ${JSON.stringify(pageSnap(on))};
+                 stripScale = ${JSON.stringify(v)}; refreshStripY(); document.getElementById("li-y-val").textContent`);
+};
+checkText("X and Y, 2 mV: the box", yBox(0.002, "xy"), "±2 mV");
+checkText("X and Y, 2 mV: the axis's unit above the plot", page("plotUnit(enabled(), axisScale(enabled(), 0.002))"),
+          "mV rms");
+checkText("R, 2 mV: the box (0 to the value)", yBox(0.002, "r"), "2 mV");
+checkText("X and Y, 0.5 mV: the box", yBox(5e-4, "xy"), "±500 µV");
+checkText("X and Y, 1 V: the box", yBox(1, "xy"), "±1 V");
+checkText("X and Y, 2 mV, with demodulator 2 in FS rms on the same axis: the box in the axis's base units",
+          yBox(0.002, "xy", [0, 1]), "±0.002");
+checkText("Auto: the box", yBox("auto", "xy"), "Auto");
+checkText("θ: the fixed scale", yBox(0.002, "theta"), "±180°");
+page("snap = null");
+chooseIn("li-units", "spl");
+checkText("sound pressure chosen, 0.5 Pa: the box", yBox(0.5, "xy"), "±500 mPa");
+checkText("sound pressure chosen, 0.5 Pa: the axis's unit above the plot",
+          page("plotUnit(enabled(), axisScale(enabled(), 0.5))"), "mPa rms");
+page("snap = null");
+chooseIn("li-units", "fs");
+checkText("full scale chosen, 2 mFS: the box, no prefix", yBox(0.002, "xy"), "±0.002 FS");
+checkText("full scale chosen, 0.5 mFS: the box", yBox(5e-4, "xy"), "±5e-4 FS");
+// every value of the list, in each unit and for both quantities, fits the box, whose width stays fixed
+const boxCh = Number(/id="li-y-val"[^>]*width:\s*([\d.]+)ch/.exec(pageHtml)[1]);
+let longest = "";
+for (const sys of ["fs", "dbv", "spl"]) {
+    page("snap = null");
+    chooseIn("li-units", sys);
+    for (const v of page("STRIP_SCALES"))
+        for (const q of ["r", "xy"]) {
+            const t = yBox(v, q);
+            if (t.length > longest.length) longest = t;
+        }
+}
+check(`the longest text of the list ("${longest}") fits the box of ${boxCh} characters (characters over)`,
+      Math.max(0, longest.length - boxCh), 0, 0);
+page("snap = null; cfg = null; stripScale = 'auto'");
+chooseIn("li-units", "fs");
+
+// ---- the reference number's bounds (LCK-30) -----------------------------------------------------------------------------
+console.log("the page run whole: the reference number");
+const engineTones = Number(/kMaxTones = (\d+)/.exec(fs.readFileSync(path.join(__dirname, "..", "..", "engine", "src",
+                                                                             "gen_commands.h"), "utf8"))[1]);
+const enginePlls = Number(/kMaxPlls = (\d+)/.exec(fs.readFileSync(path.join(__dirname, "..", "..", "engine", "src",
+                                                                           "lockin.h"), "utf8"))[1]);
+chooseIn("li-ref", "generator");
+check(`a generator tone: the field's max is the engine's number of tones (${engineTones})`, Number(pageEls["li-refn"].max),
+      engineTones, 0);
+check("a generator tone: the label's title names tones 1 to 4 (1 = yes)",
+      /tones 2 to 4/.test(pageLabels["li-refn"].title) ? 1 : 0, 1, 0);
+chooseIn("li-ref", "pll");
+check(`a PLL: the field's max is the engine's number of PLLs (${enginePlls})`, Number(pageEls["li-refn"].max), enginePlls, 0);
+checkText("a PLL: the label", pageLabels["li-refn"].textContent, "PLL number");
+check("a PLL: the label's title names PLLs 1 and 2 (1 = yes)", /PLL 1 or 2/.test(pageLabels["li-refn"].title) ? 1 : 0, 1, 0);
+typeIn("li-refn", 3);
+sentNow();
+pageEls["li-set"].click();
+checkText("PLL 3: Set sends nothing", sentText(sentNow()), "nothing");
+checkText("PLL 3: the note names the field", text("li-msg"), "Enter a valid value for: PLL number.");
+chooseIn("li-ref", "generator");
+typeIn("li-refn", 5);
+pageEls["li-set"].click();
+checkText("tone 5: Set sends nothing", sentText(sentNow()), "nothing");
+checkText("tone 5: the note names the field", text("li-msg"), "Enter a valid value for: Tone (1: the tone generator).");
+typeIn("li-refn", 4);
+pageEls["li-set"].click();
+let sent = sentNow();
+checkText("tone 4: Set sends the demodulator's set", sentText(sent), "lockin set");
+check("tone 4: the reference index sent (tone 4 is index 3)", sent.length ? sent[0].settings.ref_index : -1, 3, 0);
+checkText("tone 4: the demodulator's form no longer says not applied", text("li-pending"), "");
+
+// ---- each panel checks, sends, then clears (LCK-27); Restart's target (LCK-25) ----------------------------------------
+console.log("the page run whole: the panels' buttons check their fields, send, then clear the note");
+const NOT_APPLIED = "not applied: press Set";
+const forms = [
+    {name: "fast demodulator", set: "li-f-set", pending: "li-f-pending", msg: "li-f-msg", field: "li-f-tau", good: 0.01,
+     action: "fast_set"},
+    {name: "controller", set: "li-c-set", pending: "li-c-pending", msg: "li-c-msg", field: "li-c-kp", good: 0.5,
+     action: "ctl_set"},
+    {name: "PLL", set: "li-pset", pending: "li-p-pending", msg: "li-p-msg", field: "li-pbw", good: 20, action: "pll_set"},
+];
+for (const f of forms) {
+    typeIn(f.field, "");
+    checkText(`${f.name}: an edited field says so`, text(f.pending), NOT_APPLIED);
+    sentNow();
+    pageEls[f.set].click();
+    checkText(`${f.name}, a field left empty: the button sends nothing (no default in its place)`, sentText(sentNow()),
+              "nothing");
+    checkText(`${f.name}, a field left empty: the note stays, nothing was applied`, text(f.pending), NOT_APPLIED);
+    check(`${f.name}, a field left empty: the reply line names it ("${text(f.msg)}"; 1 = yes)`,
+          text(f.msg) === `Enter a valid value for: ${pageLabels[f.field].textContent.trim()}.` ? 1 : 0, 1, 0);
+    // the gateway's refusal of an earlier Set, in the error colour on the reply line, as showReplies writes it
+    pageEls[f.msg].textContent = `${f.name} 1: refused: an earlier setting`;
+    pageEls[f.msg].className = "small status-error";
+    typeIn(f.field, f.good);
+    pageEls[f.set].click();
+    sent = sentNow();
+    checkText(`${f.name}, valid after a refusal: the button sends`, sentText(sent), `lockin ${f.action}`);
+    checkText(`${f.name}, valid after a refusal: the note goes`, text(f.pending), "");
+}
+check("PLL: the loop bandwidth typed is sent (Hz)", sent.length ? sent[0].settings.bandwidth : NaN, 20, 0);
+
+console.log("the page run whole: the output rate, Restart and the offset");
+typeIn("li-tau", 0.2);
+typeIn("li-rate", "");
+pageEls["li-set"].click();
+checkText("rate left empty: Set sends nothing", sentText(sentNow()), "nothing");
+checkText("rate left empty: the note names the rate", text("li-msg"), "Enter a valid value for: Rate asked for (Sa/s).");
+checkText("rate left empty: the demodulator's form still says not applied", text("li-pending"), NOT_APPLIED);
+chooseIn("li-demod", "2");
+pageEls["li-reset"].click();
+sent = sentNow();
+checkText("Restart: sends the reset", sentText(sent), "lockin reset");
+check("Restart: the selected demodulator's index (demodulator 3)", sent.length ? sent[0].index : -1, 2, 0);
+check("Restart with the rate left empty: no rate in the message (1 = none)", sent.length && !("rate" in sent[0]) ? 1 : 0,
+      1, 0);
+typeIn("li-rate", 200);
+pageEls["li-reset"].click();
+sent = sentNow();
+check("Restart with a rate: the rate in the message (Sa/s)", sent.length ? sent[0].rate : NaN, 200, 0);
+typeIn("li-d-sec", "");
+pageEls["li-d-measure"].click();
+checkText("offset Measure, burst length left empty: sends nothing", sentText(sentNow()), "nothing");
+checkText("offset Measure, burst length left empty: the note", text("li-d-msg"),
+          "Enter a valid value for: Burst length (s).");
+// the gateway's next state with its offset (no message): the page's own note stays a while
+page(`delta = {frames: 0, rate: 48000, source: "none", measuring: false, stale: false, message: "", level_db: -20,
+               seconds: null, input: null}; showDelta()`);
+checkText("offset Measure: the note stays over the next state message", text("li-d-msg"),
+          "Enter a valid value for: Burst length (s).");
+typeIn("li-d-sec", 0.5);
+pageEls["li-d-measure"].click();
+sent = sentNow();
+checkText("offset Measure, valid: sends the measurement", sentText(sent), "delta measure");
+check("offset Measure, valid: the burst length sent (s)", sent.length ? sent[0].seconds : NaN, 0.5, 0);
+typeIn("li-d-frames", "");
+pageEls["li-d-set"].click();
+checkText("offset Set, frames left empty: sends nothing", sentText(sentNow()), "nothing");
+checkText("offset Set, frames left empty: the note", text("li-d-msg"), "Enter a valid value for: Set by hand (frames).");
+typeIn("li-d-frames", 1234.5);
+pageEls["li-d-set"].click();
+sent = sentNow();
+checkText("offset Set, valid: sends the offset", sentText(sent), "delta set");
+check("offset Set, valid: the frames sent", sent.length ? sent[0].frames : NaN, 1234.5, 0);
+
+// ---- LCK-31: output rate and means show "not applied" until Set, then follow the gateway again ---------------------
+console.log("the page run whole: output rate and means pending state (LCK-31) and stale feedback / clear (LCK-29)");
+chooseIn("li-demod", "0");
+typeIn("li-rate", 250);
+checkText("editing output rate shows not applied", text("li-pending"), NOT_APPLIED);
+pageEls["li-set"].click();
+sent = sentNow();
+checkText("Set after rate edit sends demodulator set", sentText(sent), "lockin set");
+checkText("Set clears pending note including rate", text("li-pending"), "");
+check("rate touched flag cleared after Set (1 = cleared)", pageEls["li-rate"].dataset.touched ? 0 : 1, 1, 0);
+
+// ---- LCK-29: stale data stops Feedback summary claiming "acting"; Clear / all off empties strip count --------------
+page(`cfg = {rate: 100, means: 2, stats_window: 30,
+             demods: Array.from({length: 8}, () => ({on: false, input: "single", a: 0, b: 1, ref: "oscillator",
+                 ref_index: 0, freq_hz: 1000, harmonic: 1, phase_deg: 0, poles: 4, tau: 0.1, periods: 1, ratio_to: -1})),
+             plls: Array.from({length: 2}, () => ({on: false, channel: 0, f_start: 1000, bandwidth: 10, lock_limit: 0.05, min_amplitude: 1e-4})),
+             fast: [{on: true, input: 0, ref: "oscillator", tone: 0, freq_hz: 1000, harmonic: 1, phase_deg: 0, poles: 1, tau: 0.005},
+                    {on: false, input: 0, ref: "oscillator", tone: 0, freq_hz: 1000, harmonic: 1, phase_deg: 0, poles: 1, tau: 0.005}],
+             ctl: {on: true, demod: 0, quantity: "r", actuator: "amplitude", tone: 0, setpoint: 0.01, kp: 0, ki: 1, out_min: 0, out_max: 0.5, slew: 0}};
+      snap = {demods: Array.from({length: 8}, () => ({enabled: false})),
+              plls: [{enabled: false}, {enabled: false}],
+              fast: [{enabled: true, valid: true}, {enabled: false, valid: false}],
+              ctl: {on: true, quantity: "r", actuator: "amplitude", outside: false, no_tone: false, held: false, limited: false}};
+      staleSince = null; feedbackSummary()`);
+check("live Feedback summary says acting (1 = yes)",
+      pageEls["li-fb-sum"].childNodes.some(n => /acting/.test(n.textContent || "")) ? 1 : 0, 1, 0);
+page(`engineSeen = false; checkStale()`);
+check("stale Feedback summary no longer says acting (1 = yes)",
+      pageEls["li-fb-sum"].childNodes.some(n => /no data since/.test(n.textContent || "")) &&
+      !pageEls["li-fb-sum"].childNodes.some(n => /acting/.test(n.textContent || "")) ? 1 : 0, 1, 0);
+page(`engineSeen = true; checkStale(); document.getElementById("li-chart-info").textContent = "500 points";
+      histClear(); drawStrip()`);
+checkText("strip heading count cleared when no points / no demodulator on", text("li-chart-info"), "");
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

@@ -899,6 +899,11 @@ static void gw_message(const std::string& text) {  // a page message handled by 
 
 static const char* fra_phase() { return g_hooks.fra_phase ? g_hooks.fra_phase() : "idle"; }
 
+static bool fra_busy() {
+    const std::string ph = fra_phase();
+    return ph == "aligning" || ph == "measuring" || ph == "analyzing";
+}
+
 static bool measure(yyjson_val* role_v) {
     std::string role = role_v != nullptr && yyjson_is_str(role_v) ? yyjson_get_str(role_v) : "";
     bool known = false;
@@ -906,6 +911,13 @@ static bool measure(yyjson_val* role_v) {
     if (!known) return fail("no such step");
     if (g_spot_on) {
         say("Stop the spot measurement first: it plays the tone on the fixture.", "error");
+        return true;
+    }
+    // One frequency-response run at a time: a run in progress by the FRA's phase as last polled (the impulse
+    // response's analysis included) is not replaced, whether the FRA page started it or this page did.
+    if (fra_busy()) {
+        say(g_pending ? "A sweep is running: wait for it or cancel it first." :
+                        "The FRA page's measurement holds the engine.", "error");
         return true;
     }
     if (g_cfg.u1 == g_cfg.u2) {
@@ -1074,9 +1086,9 @@ static void spot_stop(bool quiet) {
 }
 
 static void spot_start() {
-    std::string ph = fra_phase();
-    if (g_pending || ph == "aligning" || ph == "measuring") {
-        say("A sweep is running: wait for it or cancel it first.", "error");
+    if (g_pending || fra_busy()) {
+        say(g_pending ? "A sweep is running: wait for it or cancel it first." :
+                        "The FRA page's measurement holds the engine.", "error");
         return;
     }
     if (g_cfg.u1 == g_cfg.u2) {
@@ -1098,8 +1110,9 @@ static void spot_start() {
     };
     gw_message("{\"type\":\"lockin\",\"action\":\"set\",\"index\":" + std::to_string(j_u1) + ",\"settings\":{" +
                base() + ",\"a\":" + std::to_string(g_cfg.u1) + ",\"ratio_to\":-1}}");
-    gw_message("{\"type\":\"lockin\",\"action\":\"set\",\"index\":" + std::to_string(j_h) + ",\"settings\":{" + base() +
-               ",\"a\":" + std::to_string(g_cfg.u2) + ",\"ratio_to\":" + std::to_string(j_u1) + "}}");
+    if (demod_on(j_u1))
+        gw_message("{\"type\":\"lockin\",\"action\":\"set\",\"index\":" + std::to_string(j_h) + ",\"settings\":{" +
+                   base() + ",\"a\":" + std::to_string(g_cfg.u2) + ",\"ratio_to\":" + std::to_string(j_u1) + "}}");
     if (demod_on(j_h) && demod_on(j_u1)) {
         g_spot_on = true;
         g_spot_message = "Demodulators " + std::to_string(j_h + 1) + " and " + std::to_string(j_u1 + 1) +
@@ -1108,7 +1121,9 @@ static void spot_start() {
         g_spot_last.clear();
         say("Spot measurement started.");
     } else {
-        yyjson_mut_val* msg = jget(jget(G->store.root, "lockin"), "message");
+        yyjson_mut_val* li = jget(G->store.root, "lockin");
+        yyjson_mut_val* msg = jget(jget(li, "messages"), "demod");
+        if (msg == nullptr) msg = jget(li, "message");
         g_spot_message = msg != nullptr && yyjson_mut_is_str(msg) ? yyjson_mut_get_str(msg) : "";
         say("The lock-in refused the spot measurement: " + g_spot_message, "error");
         spot_stop(true);
@@ -1576,8 +1591,12 @@ bool impedance_handle(const char* kind, const Msg* m) {
     } else if (act == "measure") {
         ok = measure(mget(m, "role"));
     } else if (act == "cancel") {
-        CmdResult r = gw_cmd(CMD_FRA_CANCEL);
-        say(r.reply, cmd_ok(&r) ? "ok" : "error");
+        if (!g_pending && fra_busy()) {
+            say("The FRA page's measurement holds the engine.", "error");
+        } else {
+            CmdResult r = gw_cmd(CMD_FRA_CANCEL);
+            say(r.reply, cmd_ok(&r) ? "ok" : "error");
+        }
     } else if (act == "clear") {
         yyjson_val* rv = mget(m, "role");
         std::string role = rv != nullptr && yyjson_is_str(rv) ? yyjson_get_str(rv) : "";

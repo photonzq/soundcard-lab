@@ -1665,6 +1665,100 @@ static void check_lockin_stats() {
     lockin_free(&k);
 }
 
+// Command 53 (LOCKIN_RESET, interfaces.md, Section 16.4) through lockin_reset_command, as the engine executes it: a
+// target 0 to 7 starts only that demodulator's filter again (its statistics with it); the other demodulator keeps its
+// filter and statistics, and the PLL keeps its lock, also when the demodulator started again is the one that follows
+// it. A target that is off or out of range is refused and changes nothing; -1 starts every filter again and breaks the
+// PLL's lock, as a break in the capture stream does. Demodulator 1 follows a PLL on input 2, a reference 50 ppm above
+// 1 kHz, and measures input 1, 0.7 rad ahead of it (as in check_lockin); demodulator 2 has a fixed oscillator on input 1.
+static void check_lockin_restart() {
+    std::printf("lock-in: restart of one demodulator or of all (command 53)\n");
+    const double fs = kFs, fr = 1000.0 * (1.0 + 50e-6);
+    const uint64_t n = 14 * kFs;
+    std::vector<float> x(2 * n);
+    for (uint64_t i = 0; i < n; ++i) {
+        const double psi = 2.0 * kPiD * fr * static_cast<double>(i) / fs;
+        x[2 * i] = static_cast<float>(0.1 * std::cos(psi + 0.7));
+        x[2 * i + 1] = static_cast<float>(0.5 * std::cos(psi));
+    }
+    LockinBank k;
+    lockin_init(&k, fs, 2);
+    PllConfig pc = {1, 0.0, 10.0, 0.01, 0.01};
+    lockin_set_pll(&k, 0, &pc);
+    DemodConfig c = demod_defaults();
+    c.ref = REF_PLL;
+    c.pll = 0;
+    c.tau = 0.02;
+    lockin_set_demod(&k, 0, &c, nullptr, nullptr);
+    DemodConfig o = demod_defaults();
+    o.ref = REF_OSCILLATOR;
+    o.freq = fr;
+    o.tau = 0.02;
+    lockin_set_demod(&k, 1, &o, nullptr, nullptr);
+    lockin_set_rate(&k, 100.0);
+    uint64_t next = 0;
+    LockinOutput last = {};
+    auto feed = [&](double seconds) {  // the next `seconds` of the signal, in blocks of 480 frames
+        const uint64_t end = std::min<uint64_t>(n, next + static_cast<uint64_t>(seconds * fs));
+        std::vector<LockinOutput> out(500);
+        for (; next < end; next += 480) {
+            const uint64_t m = std::min<uint64_t>(480, end - next);
+            const uint32_t got = lockin_feed(&k, x.data() + 2 * next, next, m, out.data(), 500);
+            if (got) last = out[got - 1];
+        }
+    };
+    feed(12.0);
+    const Pll* p = &k.pll[0];
+    check("before: the PLL locked (1 = yes)", p->locked, 1, 0);
+    check("before: demodulator 1 settled (1 = yes)", lockin_settled(&k, 0), 1, 0);
+    check("before: demodulator 2 settled (1 = yes)", lockin_settled(&k, 1), 1, 0);
+    const uint32_t held1 = k.d[0].hcount;
+
+    const char* said = lockin_reset_command(&k, 1, k.next_index);
+    check("target 1 (demodulator 2): accepted (1 = yes)", said != nullptr, 1, 0);
+    check("target 1: the reply says its filters started again (1 = yes)",
+          said != nullptr && std::strcmp(said, "filters started again") == 0, 1, 0);
+    check("target 1: the reply fits CommandRecord::reply[32] (1 = fits)",
+          said != nullptr && std::strlen(said) < 32, 1, 0);
+    check("target 1: demodulator 2 starts again (outputs held)", k.d[1].hcount, 0, 0);
+    check("target 1: demodulator 2 settling again (1 = settled)", lockin_settled(&k, 1), 0, 0);
+    check("target 1: demodulator 1 keeps its statistics (outputs held)", k.d[0].hcount, held1, 0);
+    check("target 1: demodulator 1 still settled (1 = yes)", lockin_settled(&k, 0), 1, 0);
+    check("target 1: the PLL keeps its lock (1 = locked)", p->locked, 1, 0);
+    check("target 1: the PLL keeps its reference's history (1 = kept)", p->have_prev, 1, 0);
+
+    said = lockin_reset_command(&k, 0, k.next_index);
+    check("target 0 (demodulator 1, on the PLL): accepted (1 = yes)", said != nullptr, 1, 0);
+    check("target 0: demodulator 1 starts again (outputs held)", k.d[0].hcount, 0, 0);
+    check("target 0: the PLL it follows keeps its lock (1 = locked)", p->locked, 1, 0);
+    check("target 0: the PLL keeps its reference's history (1 = kept)", p->have_prev, 1, 0);
+    feed(1.0);
+    check("1 s after target 0: demodulator 1 settled again (1 = yes)", lockin_settled(&k, 0), 1, 0);
+    check("1 s after target 0: its phase against the reference, the PLL's lock intact (rad)",
+          std::atan2(last.xy[1], last.xy[0]), 0.7, 1e-3);
+    check("1 s after target 0: its R (FS rms)", std::hypot(last.xy[0], last.xy[1]), 0.1 / std::sqrt(2.0), 1e-5);
+
+    const uint32_t held1b = k.d[0].hcount, held2b = k.d[1].hcount;
+    check("target 5, a demodulator that is off: refused (1 = refused)", lockin_reset_command(&k, 5, k.next_index) == nullptr,
+          1, 0);
+    check("target 8, beyond the bank: refused (1 = refused)", lockin_reset_command(&k, 8, k.next_index) == nullptr, 1, 0);
+    check("target -2: refused (1 = refused)", lockin_reset_command(&k, -2, k.next_index) == nullptr, 1, 0);
+    check("refused targets: demodulator 1 untouched (outputs held)", k.d[0].hcount, held1b, 0);
+    check("refused targets: demodulator 2 untouched (outputs held)", k.d[1].hcount, held2b, 0);
+    check("refused targets: the PLL keeps its lock (1 = locked)", p->locked, 1, 0);
+
+    said = lockin_reset_command(&k, -1, k.next_index);
+    check("target -1 (all): accepted (1 = yes)", said != nullptr, 1, 0);
+    check("target -1: the reply names all filters and PLLs (1 = yes)",
+          said != nullptr && std::strcmp(said, "all filters and PLLs restarted") == 0, 1, 0);
+    check("target -1: the reply fits CommandRecord::reply[32] (1 = fits)",
+          said != nullptr && std::strlen(said) < 32, 1, 0);
+    check("target -1: demodulator 1 starts again (outputs held)", k.d[0].hcount, 0, 0);
+    check("target -1: demodulator 2 starts again (outputs held)", k.d[1].hcount, 0, 0);
+    check("target -1: the PLL's lock is broken, it finds its phase again (1 = locked)", p->locked, 0, 0);
+    lockin_free(&k);
+}
+
 static void check_feedback() {
     std::printf("fast demodulators and the controller\n");
     const double A = 0.5, phi = 0.7;
@@ -3179,6 +3273,7 @@ int main() {
     check_spectrum_requests();
     check_lockin();
     check_lockin_stats();
+    check_lockin_restart();
     check_feedback();
     check_stats_kept();
     check_overload_hold();

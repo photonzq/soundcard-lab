@@ -1,0 +1,285 @@
+// Runs the impedance page's script (web/plot.js, web/impedance_equations.js and web/impedance.js) in Node against a
+// stand-in for the browser's document, canvas and WebSocket, feeds it the gateway's messages (state with its
+// impedance field, impedance_status and impedance_spot), and checks what the page shows and allows: Cancel only for
+// this page's own sweep, every Measure greyed while another page's run holds the engine, the progress bar only for
+// this page's runs, a calibration step whose frequencies are missing (an imported set) shown without stopping the
+// page, and the spot heading keeping its class that cuts it with an ellipsis, with the full text as its title. No
+// browser, gateway or engine is used; drawing calls are recorded, not rendered.
+//
+//     node frontend/checks/impedance_page_check.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const WEB = path.join(__dirname, "..", "web");
+const failed = [];
+function check(name, value, reference, tolerance) {
+    const err = Math.abs(value - reference), ok = err <= tolerance;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value ${value}, reference ${reference}, error ${err}, tolerance ${tolerance}`);
+}
+function checkText(name, value, reference) {
+    const ok = value === reference;
+    if (!ok) failed.push(name);
+    console.log(`  ${ok ? "ok  " : "FAIL"} ${name}: value "${value}", reference "${reference}"`);
+}
+
+// ---- stand-ins ----------------------------------------------------------------------------------------------------
+function mockContext() {
+    return new Proxy({}, {
+        get(t, k) {
+            if (k in t) return t[k];
+            if (k === "measureText") return text => ({width: 7 * String(text).length});
+            return () => {};
+        },
+        set(t, k, v) { t[k] = v; return true; },
+    });
+}
+
+// An element: value, state, text, classes (classList kept in step with className), children for the few the page
+// builds (the outputs' boxes, the calibration steps' rows), listeners by event type.
+const elements = {};
+function element(id, props = {}) {
+    const el = {id, tagName: props.tagName || "", value: "", checked: false, textContent: "", title: "", hidden: false,
+        disabled: false, style: {}, dataset: {}, options: [], children: [], offsetParent: {}, max: 1, listeners: {},
+        className: "",
+        addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+        dispatch(type, ev = {}) { for (const fn of this.listeners[type] || []) fn(Object.assign({target: this}, ev)); },
+        replaceChildren(...kids) {
+            this.children = kids;
+            this.options = kids.filter(k => k && k.isOption);
+            if (this.options.length && !this.options.some(o => o.value === this.value)) this.value = this.options[0].value;
+        },
+        append(...kids) { this.children.push(...kids); },
+        get childElementCount() { return this.children.filter(k => typeof k === "object").length; },
+        querySelectorAll(sel) {
+            const out = [], walk = e => { for (const k of e.children || []) if (typeof k === "object") {
+                if (k.tagName === sel) out.push(k);
+                walk(k);
+            } };
+            walk(this);
+            return out;
+        },
+        getContext() { return this.ctx || (this.ctx = mockContext()); },
+        getBoundingClientRect: () => ({left: 0, top: 0, width: 600, height: 240}),
+        setAttribute() {}, click() { this.dispatch("click"); },
+    };
+    el.classList = {
+        list: () => el.className.split(/\s+/).filter(Boolean),
+        add(...c) { el.className = [...new Set([...this.list(), ...c])].join(" "); },
+        remove(...c) { el.className = this.list().filter(x => !c.includes(x)).join(" "); },
+        toggle(c, on) {
+            const want = on === undefined ? !this.contains(c) : Boolean(on);
+            if (want) this.add(c); else this.remove(c);
+            return want;
+        },
+        contains(c) { return this.list().includes(c); },
+    };
+    Object.defineProperty(el, "innerHTML", {
+        get() { return this._html || ""; },
+        set(v) { this._html = String(v); this.textContent = String(v).replace(/<[^>]*>/g, ""); },
+    });
+    Object.assign(el, props);
+    if (id) elements[id] = el;
+    return el;
+}
+
+// Element defaults from impedance.html: the classes, value and state of every tag with an id, the selected option of
+// every list.
+const html = fs.readFileSync(path.join(WEB, "impedance.html"), "utf8");
+function attrsOf(text) {
+    const a = {};
+    for (const m of text.matchAll(/([\w-]+)(?:="([^"]*)")?/g)) a[m[1]] = m[2] === undefined ? true : m[2];
+    return a;
+}
+for (const m of html.matchAll(/<(\w+)\b([^>]*\bid="[\w-]+"[^>]*)>/g)) {
+    const a = attrsOf(m[2]);
+    const props = {tagName: m[1], className: typeof a.class === "string" ? a.class : "", hidden: a.hidden !== undefined,
+                   disabled: a.disabled !== undefined, title: typeof a.title === "string" ? a.title : ""};
+    if (m[1] === "input" && a.type === "checkbox") props.checked = a.checked !== undefined;
+    else if (typeof a.value === "string") props.value = a.value;
+    if (typeof a.max === "string") props.max = Number(a.max);
+    element(a.id, props);
+}
+for (const m of html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/g)) {
+    const a = attrsOf(m[1]);
+    const opts = [...m[2].matchAll(/<option value="([^"]*)"( selected)?/g)].map(o => ({value: o[1], isOption: true,
+                                                                                    selected: Boolean(o[2])}));
+    const sel = opts.find(o => o.selected) || opts[0];
+    Object.assign(elements[a.id], {options: opts, value: sel ? sel.value : ""});
+}
+
+const sockets = [];
+class FakeSocket {
+    constructor() { this.readyState = 1; this.sent = []; this.listeners = {}; sockets.push(this); }
+    addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+    send(m) { this.sent.push(JSON.parse(m)); }
+    fire(type, ev = {}) { for (const fn of this.listeners[type] || []) fn(ev); }
+}
+FakeSocket.OPEN = 1;
+const intervals = [];
+const selected = {};
+function Option(text, value) { return {text, value, isOption: true}; }
+const sandbox = {
+    console,
+    window: {devicePixelRatio: 1},
+    location: {host: "127.0.0.1:8765", pathname: "/impedance", protocol: "http:"},
+    document: {
+        getElementById: id => elements[id] || element(id),
+        createElement: tag => element("", {tagName: tag}),
+        querySelector: sel => selected[sel] || (selected[sel] = element("", {})),
+        querySelectorAll: () => [],
+        documentElement: {},
+        activeElement: null,
+    },
+    getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
+    ResizeObserver: class { observe() {} },
+    requestAnimationFrame: cb => cb(),
+    setTimeout: () => {},
+    setInterval: fn => { intervals.push(fn); return intervals.length; },
+    WebSocket: FakeSocket,
+    Option,
+    confirm: () => true,
+};
+vm.createContext(sandbox);
+for (const f of ["plot.js", "impedance_equations.js", "impedance.js"])
+    vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+const $ = name => elements["imp-" + name];
+const socket = sockets[sockets.length - 1];
+socket.fire("open");
+// A message from the gateway; an exception thrown by the page's handler is returned (null when there is none).
+function deliver(m) {
+    try { socket.fire("message", {data: JSON.stringify(m)}); return null; } catch (e) { return e; }
+}
+
+// ---- the gateway's messages ----------------------------------------------------------------------------------------
+// The state as the gateway sends it, with the impedance field of gateway/src/impedance.cpp (impedance_state): two
+// running streams of one rate and two inputs, and the FRA's phase as last polled.
+const stream = dir => ({direction: dir, device: "test device", state: "running", rate: 48000, channels: 2});
+const step = (extra = {}) => Object.assign({measured: false, skipped: false, measured_at: null, points: 0, f_lo: null,
+                                            f_hi: null, check: "", differs: [], found: ""}, extra);
+function stateMsg({phase = "idle", pending = null, steps = {}, message = "", spotOn = false} = {}) {
+    return {type: "state", status: "running", level: "ok", engine: {pid: 1}, fra_available: true, fra_phase: phase,
+        input: stream("input"), output: stream("output"),
+        impedance: {
+            cfg: {mode: "series", u1: 0, u2: 1, input_type: "line", outputs: 1, dbfs: -20, low_hz: 20, high_hz: 20000,
+                  points: 21, settle_ms: 70, dwell_ms: 240, r: {ohm: 100, extra: "c", c_pf: 0, l_nh: 0},
+                  std: {ohm: 1000, extra: "c", c_pf: 0.5, l_nh: 0},
+                  skip: {thru: false, open: false, short: false, load: false}, interp: "linear", spot_hz: 1000,
+                  spot_tau: 0.1, set_name: "", set_comment: ""},
+            steps: Object.assign({thru: step(), open: step(), short: step(), load: step()}, steps),
+            used: [], pending, device: null, spot: {on: spotOn, message: "", demods: [7, 8]}, sets: [], message,
+            level: "ok", input_types: {mic: 3000, line: 60000, instrument: 1e6},
+            limits: {ratio_low: 0.01, ratio_high: 100, coherence: 0.9},
+        }};
+}
+const STEPS = ["thru", "open", "short", "load"];
+const stepsDisabled = () => STEPS.filter(s => elements["imp-measure-" + s].disabled).length;
+
+// ---- IMP-20: Cancel and Measure while a sweep runs -------------------------------------------------------------------
+console.log("a sweep that holds the engine (IMP-20)");
+let err = deliver(stateMsg());
+check("idle: the state is shown without an exception (1 = none)", err ? 0 : 1, 1, 0);
+check("idle: Cancel greyed (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
+check("idle: Measure device usable (0 = not greyed)", $("measure").disabled ? 1 : 0, 0, 0);
+check("idle: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 0, 0);
+deliver(stateMsg({phase: "measuring"}));
+check("the FRA page's run measuring: Cancel greyed, it is not this page's run (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
+check("the FRA page's run measuring: Measure device greyed (1 = yes)", $("measure").disabled ? 1 : 0, 1, 0);
+check("the FRA page's run measuring: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
+checkText("the FRA page's run measuring: the page's message", $("message").textContent,
+          "The FRA page's measurement holds the engine.");
+deliver(stateMsg({phase: "measuring", message: "The thru is in (run 5)."}));
+checkText("the FRA page's run measuring after an earlier ok message: the page still says FRA holds the engine",
+          $("message").textContent, "The FRA page's measurement holds the engine.");
+deliver(stateMsg({phase: "aligning"}));
+check("the FRA page's run aligning: Cancel greyed (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
+check("the FRA page's run aligning: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
+deliver(stateMsg({phase: "analyzing"}));
+check("the FRA page's impulse run analyzing: Cancel greyed (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
+check("the FRA page's impulse run analyzing: Measure device greyed (1 = yes)", $("measure").disabled ? 1 : 0, 1, 0);
+check("the FRA page's impulse run analyzing: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
+deliver(stateMsg({phase: "measuring", pending: "thru", message: "Measuring the thru: 21 steps."}));
+check("this page's thru measuring: Cancel usable (0 = not greyed)", $("cancel").disabled ? 1 : 0, 0, 0);
+check("this page's thru measuring: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
+socket.sent.length = 0;
+$("cancel").click();
+checkText("this page's run: Cancel sends the page's cancel", socket.sent.map(m => `${m.type} ${m.action}`).join("; "),
+          "impedance cancel");
+deliver(stateMsg({phase: "complete"}));
+check("the run complete: Cancel greyed again (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
+check("the run complete: the steps' Measure buttons usable (count of 4 greyed)", stepsDisabled(), 0, 0);
+
+// ---- IMP-19: the progress bar ---------------------------------------------------------------------------------------
+console.log("the progress bar (IMP-19)");
+deliver({type: "impedance_status", run: 7, phase: "measuring", done: 10, total: 21, message: "ok", role: null});
+check("the FRA page's run, 10 of 21 steps: the bar stays empty (value)", $("progress").value, 0, 0);
+deliver({type: "impedance_status", run: 8, phase: "measuring", done: 3, total: 21, message: "ok", role: "thru"});
+check("this page's thru, 3 of 21 steps: value", $("progress").value, 3, 0);
+check("this page's thru, 3 of 21 steps: max", $("progress").max, 21, 0);
+deliver({type: "impedance_status", run: 8, phase: "cancelled", done: 10, total: 21, message: "cancelled", role: "thru"});
+check("this page's run cancelled (with role still set): the bar empty again (value)", $("progress").value, 0, 0);
+deliver({type: "impedance_status", run: 8, phase: "complete", done: 21, total: 21, message: "ok", role: "thru"});
+check("this page's run complete (with role still set): the bar empty again (value)", $("progress").value, 0, 0);
+deliver({type: "impedance_status", run: 8, phase: "complete", done: 21, total: 21, message: "ok", role: null});
+check("after the run (no role): the bar empty again (value)", $("progress").value, 0, 0);
+
+// ---- IMP-35: a step without frequencies -------------------------------------------------------------------------------
+console.log("an imported step whose frequencies are all missing (IMP-35)");
+const now = Date.now() / 1000;
+elements["imp-set-info"].textContent = "";
+err = deliver(stateMsg({steps: {thru: step({measured: true, measured_at: now - 12, points: 21})}}));
+check(`the state is shown without an exception (1 = none${err ? "; " + err.message : ""})`, err ? 0 : 1, 1, 0);
+const thruText = elements["imp-status-thru"].textContent;
+check(`the thru's status starts "measured 12 s ago, 21 points", with no "null" or "NaN" ("${thruText}"; 1 = yes)`,
+      thruText.startsWith("measured 12 s ago, 21 points") && !/null|NaN|undefined/.test(thruText) ? 1 : 0, 1, 0);
+checkText("the page went on to the sets after the steps (their line)", elements["imp-set-info"].textContent,
+          "No set saved yet.");
+err = null;
+for (const fn of intervals) try { fn(); } catch (e) { err = e; }
+check("the steps' ages every 5 s run without an exception (1 = none)", err ? 0 : 1, 1, 0);
+err = deliver(stateMsg({steps: {open: step({measured: true, measured_at: now - 30, points: 21, f_lo: 20, f_hi: 20000})}}));
+const openText = elements["imp-status-open"].textContent;
+check(`a step with its frequencies: the range is shown ("${openText}"; 1 = 20.00 Hz to 20.00 kHz)`,
+      !err && openText.includes("20.00 Hz to 20.00 kHz") ? 1 : 0, 1, 0);
+
+// ---- IMP-11: the spot heading -----------------------------------------------------------------------------------------
+console.log("the spot reading's heading (IMP-11)");
+deliver(stateMsg({spotOn: true}));
+const spot = (extra = {}) => Object.assign({type: "impedance_spot", time: now, freq_hz: 1000, settled: true,
+    overload: false, ref_missing: false, window_s: 30, flags: 0, spread_ohm: 0.01,
+    now: {abs: 100, phase_deg: 1, rs: 100, xs: 1, cs: 1e-6, ls: 1e-3, gp: 0.01, bp: 1e-4, cp: 1e-9, lp: 1, rp: 100,
+          q: 0.01, d: 100},
+    mean: {abs: 100, phase_deg: 1, rs: 100, xs: 1, cs: 1e-6, ls: 1e-3, gp: 0.01, bp: 1e-4, cp: 1e-9, lp: 1, rp: 100,
+           q: 0.01, d: 100}}, extra);
+err = deliver(spot());
+const info = $("spot-info");
+check("settled: no exception (1 = none)", err ? 0 : 1, 1, 0);
+check(`settled: the heading keeps shrink, small and value ("${info.className}"; 1 = yes)`,
+      ["shrink", "small", "value"].every(c => info.classList.contains(c)) ? 1 : 0, 1, 0);
+checkText("settled: the full text as the heading's title", info.title, info.textContent);
+deliver(spot({settled: false}));
+check(`settling: shrink kept and the caution colour ("${info.className}"; 1 = yes)`,
+      info.classList.contains("shrink") && info.classList.contains("status-warning") &&
+      !info.classList.contains("status-error") ? 1 : 0, 1, 0);
+deliver(spot({overload: true}));
+check(`overload: shrink kept and the error colour, not the caution colour ("${info.className}"; 1 = yes)`,
+      info.classList.contains("shrink") && info.classList.contains("status-error") &&
+      !info.classList.contains("status-warning") ? 1 : 0, 1, 0);
+checkText("overload: the title follows the text", info.title, info.textContent);
+err = deliver(spot({freq_hz: null, ref_missing: true}));
+check(`a reading without a frequency: no exception (1 = none${err ? "; " + err.message : ""})`, err ? 0 : 1, 1, 0);
+// IMP-30: spot flags are named even before any device sweep has provided result.flag_names
+deliver(spot({flags: 1 | 64}));
+check(`spot flags named without a device sweep ("${info.textContent}"; 1 = yes)`,
+      info.textContent.includes("flags: ratio, input loading") ? 1 : 0, 1, 0);
+// IMP-31: a result with no frequencies clears old cursor readouts
+$("abs-cursor").textContent = "1.000 kHz: 100.00 Ω";
+$("nyquist-cursor").textContent = "1.000 kHz: 100.00 Ω, 0.0000 Ω j";
+deliver({type: "impedance_result", f: []});
+checkText("empty result clears |Z| cursor readout", $("abs-cursor").textContent, "");
+checkText("empty result clears Nyquist cursor readout", $("nyquist-cursor").textContent, "");
+
+console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
+process.exitCode = failed.length ? 1 : 0;

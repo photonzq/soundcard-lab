@@ -408,6 +408,22 @@ void lockin_restart(LockinBank* k, uint64_t index) {
         if (k->pll_on[p]) pll_break(&k->pll[p]);
 }
 
+bool lockin_restart_demod(LockinBank* k, uint32_t j, uint64_t index) {
+    if (j >= kMaxDemods || !k->d[j].enabled) return false;
+    reset_demod(&k->d[j], index);  // no PLL is broken: it is the reference of every demodulator set to it
+    return true;
+}
+
+const char* lockin_reset_command(LockinBank* k, int32_t target, uint64_t index) {
+    if (target == -1) {
+        lockin_restart(k, index);
+        return "all filters and PLLs restarted";  // fits CommandRecord::reply[32] (interfaces.md, Section 8.3)
+    }
+    // the gateway's reply names the demodulator ("demodulator 3: filters started again")
+    if (target < 0 || !lockin_restart_demod(k, static_cast<uint32_t>(target), index)) return nullptr;
+    return "filters started again";
+}
+
 // The 64-bit reference phase of demodulator d at capture index n, before the harmonic and the offset.
 static bool reference_phase(const LockinBank* k, const Demodulator* d, uint64_t n, uint64_t* P) {
     const DemodConfig* c = &d->cfg;

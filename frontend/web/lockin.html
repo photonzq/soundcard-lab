@@ -54,7 +54,7 @@
                     <span class="scale small"><label for="li-span" title="The strip chart's time span, and the window of the engine's statistics below it">Time span (s)</label>
                         <button id="li-x-dn" title="Shorter time span: the next of 1, 2, 5 times a power of ten" aria-label="Shorter time span">&minus;</button><input id="li-span" type="number" min="1" step="any" value="30" style="width: 5em"><button id="li-x-up" title="Longer time span: the next of 1, 2, 5 times a power of ten" aria-label="Longer time span">+</button></span>
                     <span class="scale small" title="The y axis: -v to v for X and Y, 0 to v for R, in the unit above the plot; theta is always -180 to 180 degrees"><span>y</span>
-                        <button id="li-y-dn" title="Smaller y range: the next of 1, 2, 5 times a power of ten" aria-label="Smaller y range">&minus;</button><span id="li-y-val" class="fw" style="width: 7ch">Auto</span><button id="li-y-up" title="Larger y range: the next of 1, 2, 5 times a power of ten" aria-label="Larger y range">+</button><button id="li-y-auto" title="The y range follows the data">Auto</button></span>
+                        <button id="li-y-dn" title="Smaller y range: the next of 1, 2, 5 times a power of ten" aria-label="Smaller y range">&minus;</button><span id="li-y-val" class="fw" style="width: 9ch">Auto</span><button id="li-y-up" title="Larger y range: the next of 1, 2, 5 times a power of ten" aria-label="Larger y range">+</button><button id="li-y-auto" title="The y range follows the data">Auto</button></span>
                     <button id="li-clear" title="Empties the history of the strip chart and the X-Y plot and starts the engine's statistics again; the gateway's history for Save CSV is kept">Clear</button>
                     <span id="li-stats-msg" class="small status-error"></span></div>
                 <canvas id="li-strip"></canvas>
@@ -100,7 +100,7 @@
                     <option value="pll">PLL</option>
                 </select>
                 <label for="li-refn" id="li-refn-label" title="Tone 1 is the tone generator of the main and generator pages; tones 2 to 4 are set on the generator page">Tone (1: the tone generator)</label>
-                <input id="li-refn" type="number" min="1" max="8" step="1" value="1">
+                <input id="li-refn" type="number" min="1" max="4" step="1" value="1">
                 <label for="li-freq">Frequency (Hz)</label>
                 <input id="li-freq" type="number" min="0" step="any" value="1000">
                 <label for="li-harm" title="Demodulates at this multiple of the reference frequency, for example 2 for the second harmonic of a tone">Harmonic</label>
