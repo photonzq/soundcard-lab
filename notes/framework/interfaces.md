@@ -639,12 +639,12 @@ The HTTP routes, all answering 404 for a name that is not there:
 
 | Route | Answer |
 |---|---|
-| `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`, `wav`, true when the WAV export exists, is newer than the sidecar and is at least the samples' length plus its 58-byte header, and `wav_done`, the WAV's length over the samples' while it is written, or null), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
+| `GET /api/files` | The data folder: `dir`, `recordings` (newest first: `name`, `files` with `file` and `bytes`, `bytes`, `running`, `streams` with `stream`, `sidecar`, `phase`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `device`, `started_utc`, `wav`, true when the WAV export exists, is newer than the sidecar and is at least the samples' length plus its 58-byte header, `wav_exporting` and `h5_exporting`, true while the gateway exports the stream to WAV or HDF5 (a link's export or the Record panel's); `wav_done` and `h5_done`, the share of the samples' length that the export's temporary file (OUT.PID.SERIAL.tmp, renamed when complete) holds while it runs, 1 once the file is written, or null), `snapshots` (`name`, `time_utc`, `files`, `traces`), `hdf5` |
 | `GET /api/trace/KEY.csv` | The current result KEY (`scope`, `spectrum`, `measurements`, `out_scope`, `out_spectrum`, `fra`, the stepped-sine result with ten named columns (`frequency_hz`, then `h1_db`, `h1_phase_deg`, `h2_db`, `h2_phase_deg`, `coherence` with a reference input, `relative_gain_db`, `relative_phase_deg` when normalized or `gain_db`, `phase_deg` otherwise, and `thd_dbc`, `hd2_dbc`, `hd3_dbc`, `hd4_dbc`, the names of the FRA page's Export CSV), `fra_impulse`, the impulse of the newest swept measurement, `fra_gated`, the newest gated response a page asked for, `lockin`, the lock-in's newest snapshot, `lockin_stream`, its history, or `meters`, the meters' newest interval) as CSV, as a download; the plots' Save CSV links |
 | `GET /api/download/PATH` | A file of the data folder, `PATH` being its name or `snapshots/NAME/FILE` |
 | `GET /api/zip/recording/NAME`, `GET /api/zip/snapshot/NAME` | A zip of a recording's files or of a snapshot's folder, stored without compression and written while it is sent, so a large recording is neither held in memory nor copied on disk |
-| `GET /api/h5/NAME_STREAM.json` | A finished recording's stream as HDF5 (Section 15.5), exported beside the recording first if it has not been |
-| `GET /api/wav/NAME_STREAM.json` | A finished recording's stream as WAV (RF64 past 4 GB), exported beside the recording first if it has not been |
+| `GET /api/h5/NAME_STREAM.json` | A finished recording's stream as HDF5 (Section 15.5), exported beside the recording first if it has not been; a second request while an export of the same stream to that format runs is answered 409 |
+| `GET /api/wav/NAME_STREAM.json` | A finished recording's stream as WAV (RF64 past 4 GB), exported beside the recording first if it has not been; a second request while an export of the same stream to that format runs is answered 409 |
 | `POST /api/snapshot` | Takes a snapshot, as the `files` message's `snapshot` |
 
 Delete asks first in the page and removes the files from the disk; a recording that runs is not deleted. Its Delete
@@ -660,15 +660,21 @@ replies to this page's own requests or the gateway's own, and only refusals (the
 snapshot is no longer in the history.", which comes at the level `ok`), cut with an ellipsis, the full text as its
 title. The folder's line shows, first to last: the page's note of a Delete that could not be sent; the gateway's refusal
 of this page's deletion, until the page's next Delete or an export link followed; while the listing cannot be read, "no
-data since hh:mm:ss: the gateway is not reachable" with the time of the last listing; and the progress of the WAV
-exports the page started. A click while the gateway is unreachable asks nothing, sends nothing and says "the gateway is
-not reachable; the last change was not sent" on the line of the panel clicked, until that panel's next request goes out.
-Checks also: `frontend/checks/files_page_check.js` (with the lost connection), `files_replies_check.js` (both reply
-lines by origin) and `record_page_check.js`; `gateway/checks/files_check.cpp`, `recorder_check.cpp` and
-`replies_check.cpp` check the folder's line, its level and its tag. Checks: `frontend/checks/files_check.py` (the routes
-with aiohttp's test server and a gateway whose loop is not started, synthetic results and a stand-in recording: the CSVs
-against the signals, a snapshot's CSV and HDF5 files, the zips read back, the WAV, names that would leave the folder,
-Delete).
+data since hh:mm:ss: the gateway is not reachable" with the time of the last listing; and an export this page asked for
+that ended without its file ("The export of NAME's STREAM to WAV ended without its file."), until the next action in the
+folder. An export's progress stands in its recording's row in place of its link ("WAV 42 %", "HDF5 42 %", the share in a
+box three characters wide); a second click while it runs sends nothing. The folder's heading and line sit above the
+tables' scrolling box. A snapshot's row is one row 26 px high: its name, "N results" with the traces' names as title,
+and Save and Discard or "saved"; the gateway's reply to a snapshot reads "Took NAME (N results), saved." ("Took NAME (N
+results)." without saving). The CSV links are grouped by the page that shows each result, under that page's link name,
+each named as that page names it with what it holds in its title. A click while the gateway is unreachable asks nothing,
+sends nothing and says "the gateway is not reachable; the last change was not sent" on the line of the panel clicked,
+until that panel's next request goes out. Checks also: `frontend/checks/files_page_check.js` (with the lost connection),
+`files_replies_check.js` (both reply lines by origin) and `record_page_check.js`; `gateway/checks/files_check.cpp`,
+`recorder_check.cpp` and `replies_check.cpp` check the folder's line, its level and its tag. Checks:
+`frontend/checks/files_check.py` (the routes with aiohttp's test server and a gateway whose loop is not started,
+synthetic results and a stand-in recording: the CSVs against the signals, a snapshot's CSV and HDF5 files, the zips read
+back, the WAV, names that would leave the folder, Delete).
 
 WAV downloads, a recording's stream and an impulse response alike, are sent as `audio/wav`.
 
@@ -868,17 +874,17 @@ PLL, fast-demodulator and controller forms (and the bank's output rate and means
 say "not applied: press Set" while such edits are pending (one line, cut with an ellipsis, the full text as its title:
 in the rest of the PLL's, the fast demodulator's and the controller's button rows, and on a reserved line under the
 demodulator's buttons, whose row is full), mark the numbers that are on ("3 (on)") and take Enter as Set; on the
-generator page the open source and tone dialogs; on the Files page the snapshot format boxes. The Lock-in page's folded
-Feedback summary is built from the engine's snapshot (acting, held, at a limit, no tone, not started, off), shows the
-stale note when data stop coming; a reserved two-line line under the Feedback box names the fast demodulators and the
-controller that are set on in the gateway but not running in the engine. Demodulators that are on in the gateway's
-settings but not running in the engine are named once, on a reserved line under the readout table ("Demodulator 3 is on
-in the gateway's settings but not running in the engine (it may have been restarted): Set it again."); one the engine
-runs that was set before this gateway started says so in its own row only. The selected demodulator's ENBW and settling
-time are a row of its form right after Time constant (s), "As set: ENBW 1.2345 Hz, settles to 99 % in 0.46 s", or "As
-set: -" while it is off; the offset box and the Feedback box give the loop in one wording ("Loop about 12.3 ms,
-crossover about 14 Hz."). While a frequency-response sweep owns the output, the generator's diagram says so and its On
-boxes wait.
+generator page the open source and tone dialogs; on the Files page the snapshot format boxes and the Record panel's
+form. The Lock-in page's folded Feedback summary is built from the engine's snapshot (acting, held, at a limit, no tone,
+not started, off), shows the stale note when data stop coming; a reserved two-line line under the Feedback box names the
+fast demodulators and the controller that are set on in the gateway but not running in the engine. Demodulators that are
+on in the gateway's settings but not running in the engine are named once, on a reserved line under the readout table
+("Demodulator 3 is on in the gateway's settings but not running in the engine (it may have been restarted): Set it
+again."); one the engine runs that was set before this gateway started says so in its own row only. The selected
+demodulator's ENBW and settling time are a row of its form right after Time constant (s), "As set: ENBW 1.2345 Hz,
+settles to 99 % in 0.46 s", or "As set: -" while it is off; the offset box and the Feedback box give the loop in one
+wording ("Loop about 12.3 ms, crossover about 14 Hz."). While a frequency-response sweep owns the output, the
+generator's diagram says so and its On boxes wait.
 
 The engine's refusals name the setting at fault, for example "time constant must be above 0", "channel A not in the
 input", "amplitude limits: 0 to 1 FS", "overlap out of range" or, for a source, "1 to 4 tones". A reply holds at most 31
@@ -1726,8 +1732,13 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   line of its row, only its own (Section 8.3) and only at the level `warning` or `error`. The progress of its own sweep
   ("Measuring the thru: 3 of 21 steps.") has a line of its own under the progress bar; the settings the device's sweep
   was measured with that differ from the present ones are on a reserved line in the Sweep panel; the skipped-steps line
-  keeps its room; a file the page cannot read as a set is named on the sets' line until the next action on that panel.
-  Checks: `gateway/checks/impedance_check.cpp` (Sections 2 to 4), `gateway/checks/replies_check.cpp`,
+  keeps its room; a file the page cannot read as a set is named on the sets' line until the next action on that panel. A
+  sweep's warning of other sources reads "Other sources play on the outputs that drive the fixture (WHERE), so the
+  impedance measured includes them: see the Generator page." A refusal begins with what was not done ("The correction
+  could not be computed: ", "Not measured: ", "The set was not saved/loaded/deleted/imported: ") and names a file
+  without its folder. The spot panel's values after Stop stay in the disabled colour under "stopped; the last reading
+  came at …", and read "-" under "no data since …" while the gateway is lost or no reading has come for 3 s. Checks:
+  `gateway/checks/impedance_check.cpp` (Sections 2 to 4), `gateway/checks/replies_check.cpp`,
   `frontend/checks/impedance_page_check.js`.
 - **The correction.** A step is used when it is measured and not skipped; the stand-ins of the plan's Table 3 take the
   place of the others, and the page shows the equation (Eq. 28 or 29) with their terms greyed. The 32 equations, the
@@ -2067,7 +2078,19 @@ Section 8:
 
 Record checks the number fields shown before it sends anything: an empty or out-of-range field is named on the reply
 line ("Length (s): a number of at least 0.1", "Stop at (GB): a number of at least 0.001", "Start in the past (s): a
-number from 0 to 3600"), and neither a start nor a setting is sent.
+number from 0 to 10.6"), and neither a start nor a setting is sent. The folder field shows the default folder as its
+placeholder and is empty while that folder is in force; an empty field is the default folder, "~" and "~/…" the home
+folder, and a folder still not absolute is refused ("The folder must be a full path, such as …, or begin with ~/.") with
+the folder kept, a Record with it starting nothing. The state's `record.pre_max_s` is how far back a start reaches, (C −
+K − f_s/10)/f_s of the stream the gateway has open, null without one; the field takes 0 to that, rounded down to a tenth
+(3600 s while not known), and the summary reads ", from R s before the start, as far as the ring reaches" for a setting
+beyond it. The summary names the folder only when it is not the default. The estimate is two one-line rows, "Size: 1.00
+GB, 43 min 3 s (387 kB/s)" (or "… per hour") and "Free: 120.00 GB, about 86.1 h" (numbers in boxes) or, in the caution
+colour, "Does not fit: needs 2.00 GB with the HDF5 file, 1.50 GB free"; the rules are in the panel's information bubble,
+and the export options read "Nothing more", "WAV", "HDF5". A running stream's line is "input: 2.0 s, 3 missed frames,
+queue 0.25 s" in groups that never break inside, the length in h, min and s in a box twelve characters wide, the
+recorder's error on a line of its own in the error colour. The form follows the gateway's settings for a field not
+focused and not changed, a sent value waiting up to three states.
 
 The panel keeps its own WebSocket and reads only `state`, so any page can hold it. The gateway listens on 127.0.0.1
 only (Section 8); the page's settings reach `record.py` as separate arguments, never through a shell. A start at a
@@ -2861,14 +2884,16 @@ computed, a newer request from the same page replaces the waiting one. `apply` d
 and 91), `off` sends code 92. The FRA page's start message has `filtered` (true: measure on the filtered input).
 
 **Gateway to page**: the state message's field `filter`: `active`, `summary`, `channels` (per channel `summary` and
-`cfg`), `fs` (the rate of the applied design), `message` (the last reply), `engine` (per channel, from the filter slot:
-`set`, `settled`, `other_rate`, `start`, `settled_index`, `settle_s`, `sections`, `parallel`, `taps`), `mapping` (the
-filtered stream's name), `fra_filtered`, `types`, `side_types`, `presets`, `preset_settings` and `limits`. And the
-message `filter_view`, to the page that asked or, after an apply or off, to every page that shows the `filter` view:
-`fs`, `channel`, `applied` and `preview`, each with `cfg`, `summary`, (preview) `problems` and `plots`: `f`, `mag_db`,
-`phase_deg` (unwrapped, within $\pm 180°$ at the passband reference `f_ref`), `group_delay_s`, `enbw_hz`, `settle_s`,
-`gain_at_corner_db`, `impulse_t_s` and `impulse_per_s` ($h[n] f_s$), `step_t_s` and `step`, `time_frames`, and for a
-low-pass `lowpass_overshoot_pct` and `lowpass_rise_s` (of the low-pass alone). The FRA result message has `filtered`.
+`cfg`), `fs` (the rate of the applied design), `message` (the last reply), `level` (`ok` when every channel loaded,
+"applied: …" or "no filter"; `error` when a channel's filter could not be designed or loaded, also in a reload at a new
+rate; the Filters page colours its reply by it), `engine` (per channel, from the filter slot: `set`, `settled`,
+`other_rate`, `start`, `settled_index`, `settle_s`, `sections`, `parallel`, `taps`), `mapping` (the filtered stream's
+name), `fra_filtered`, `types`, `side_types`, `presets`, `preset_settings` and `limits`. And the message `filter_view`,
+to the page that asked or, after an apply or off, to every page that shows the `filter` view: `fs`, `channel`, `applied`
+and `preview`, each with `cfg`, `summary`, (preview) `problems` and `plots`: `f`, `mag_db`, `phase_deg` (unwrapped,
+within $\pm 180°$ at the passband reference `f_ref`), `group_delay_s`, `enbw_hz`, `settle_s`, `gain_at_corner_db`,
+`impulse_t_s` and `impulse_per_s` ($h[n] f_s$), `step_t_s` and `step`, `time_frames`, and for a low-pass
+`lowpass_overshoot_pct` and `lowpass_rise_s` (of the low-pass alone). The FRA result message has `filtered`.
 
 **The pages**: `/filters` is `frontend/web/filters.html` and `filters.js`, with the shared header (Section 8.3), whose
 links now include it. The main page's Input panel has a button Filters… that opens it in the window named `scm-filters`,
@@ -2878,7 +2903,13 @@ is set. The lock-in page states that the lock-in reads the unfiltered input. The
 (`filter.active`), and the one the settings hold while it is chosen (Section 9.1). The Filters page's line of the filter
 in force reads "Applied: …" (the `summary`) while the same filter is edited for every channel, and "Input n: …" (that
 channel's `summary`, or "no filter") while one channel is chosen; the group delay's unit reads "s, log scale"; the
-Impulse and Step plots' captions sit behind information icons.
+Impulse and Step plots' captions sit behind information icons. The engine's line is one line: empty while the filter
+runs as applied, "Settling after the last change.", and a filter set for another rate in the caution colour. The
+readouts are a table of six rows (Noise bandwidth, Settles (80 dB), At the high-pass corner, At the low-pass corner,
+Low-pass overshoot, Low-pass rise, 10 to 90 %) with a column for the applied filter and one for the filter being edited,
+each heading titled with its summary: Hz with 1 decimal, ms with 3, dB with 2, % with 2, "-" for none; the edited
+filter's problem on two reserved lines under it. The cursor's readout is in the heading of the plot under the pointer:
+Hz with 1 decimal, then "applied" and "being edited" with dB, degrees and ms in boxes.
 
 ## 21. Loop margins and group delay on the FRA page
 
@@ -3024,7 +3055,9 @@ change of the calibration (the compensation, a curve, a new or loaded file) the 
 equaliser again without rewriting the Filters page's reply (`filter.message`), since the request was not the Filters
 page's; what went wrong in that reload, judged per input, follows the action's reply after "; " and makes it a warning.
 
-**Gateway to page**: the state message's field `calibration`: `name`, `note`, `f_cal_hz`, `files` (the names in the
+**Gateway to page**: the state message's field `calibration`: `name`, `note`, `f_cal_hz`, `unsaved` (true while the
+calibration in force holds a change no file holds: a factor, an offset, a curve, the compensation, an import or the
+calibration frequency; New, Save and Load clear it; deleting the file in force sets it), `files` (the names in the
 folder), `outputs` and `inputs` (per channel $K$ and, for inputs, $L_\mathrm{FS}$ and the curve's summary: points,
 range, rule, limit, the equaliser's biquads and largest error), `compensation` (`on`, `tolerance_db`, `loaded`),
 `volume_ok` (false when a volume setting differs from the file's), `volume_message`, and each direction apart:
@@ -3057,13 +3090,24 @@ dBFS peak"), and Set K and Set send an input's reading only when the last readin
 
 Under each panel that sends requests a reserved line shows that panel's reply (Section 22.4) when the gateway's level
 makes it a refusal (error colour) or a warning (caution colour), only on the page that sent the request or for the
-gateway's own reply (Section 8.3); a plain confirmation is not shown. The sound pressure's controls share the Inputs
-panel's table, and its reply has the second line under that panel. The lines in the wide column are one line
+gateway's own reply (Section 8.3); a plain confirmation is not shown. The sound pressure is a panel of its own
+(calibrator, sensitivity, full-scale sine), its reply on the line under it. The lines in the wide column are one line
 (`.msg-line`), those of the Calibration file and Compensation panels two (`.msg-line-2`), each cut with an ellipsis with
 its full text as title and keeping its room when empty; there is no reply line at the bottom of the side column. A
 refusal the page gives itself ("refused here: …") goes to the line of the panel whose control was used until that panel
-sends its next request. A reading of an input that clipped shows ", clipped" in the caution colour, and an empty
-sensitivity field is sent as null.
+sends its next request. A reading of an input that clipped shows ", clipped" in the caution colour, and every field is
+checked before sending (DMM above 0 V rms, calibrator 40 to 140 dB SPL, sensitivity above 0 mV/Pa, boost limit empty or
+0 to 30 dB, tolerance 0.005 to 3 dB, calibration frequency 20 to 20000 Hz), a field at fault named "refused here: …" on
+the panel's line. Each output row says "playing" or "off" for tone 1 beside its buttons. The factor reads "1.50000 V/FS"
+and a "Full-scale sine" column "+0.51 dBV"; readout cells have fixed widths, the reading's cell its level with the rms
+in its title, a curve's cell its kind and range with the rest in its title, and each curve has a Save CSV of
+`/calibration/curve-<input>.csv`. The volume panel shows the present volume, "Calibrated at: …" always (caution colour
+while they differ) and the warning, one line each. The compensation line is empty while off, "Loaded on inputs 1 and 2",
+and "Input n: curve, no equaliser loaded" in the caution colour. The file panel shows "not saved: press Save" while
+`unsaved` or a file field is typed and not saved, asks before New, Load and a curve's Remove only then, says in Delete's
+question that the file is removed, disables Load and Delete without files, and shows "Made with: <input>, <output>, 48
+kHz" from `devices`. A table without a stream says "No input stream." or "No output stream.". The import option reads
+"Sound pressure (dB SPL)".
 
 Missing values read "-". A curve's kind reads "Microphone file", "CSV file" or "FRA loopback", its range "20 Hz to 20
 kHz". A curve file is sent as `mic` when its name ends in `.cal` or it holds a sensitivity line as the gateway reads one
@@ -3085,28 +3129,28 @@ multiplied by $K_\mathrm{in} H_\mathrm{eq}(h f_r)$, the factor that the lock-in 
 them with $a = \sqrt{2}\, V/K_\mathrm{out}$; and the frequency-response page's gain in V/V (plan, Eq. 82) and the level
 sweep's axes in dBu. Exports carry both units and the calibration's name.
 
-As built: `frontend/web/units.js` holds each page's choice (full scale; volts with levels in dBV or dBu; sound pressure
-in dB SPL and Pa) in the browser's storage under `scm-ui:<page>:units`, offers only what the calibration in force
-allows, converts with `factor` (FS to V or Pa) and `offset` (dBFS to dBV, dBu or dB SPL), and shows the volume warning
-of the kinds the page attached (`CalUnits.attach(select, {kinds, warn})`) in the page's own reserved line `warn`, one
-line cut with ellipsis and its full text as the title, which keeps its room while empty so that the warning moves
-nothing (the main page, Sweeps and FRA: a line across the form's grid under the Units list, class `units-line`; Lock-in:
-the line under the readout table; Meters: a cell of the status strip under the toolbar; the Generator: a line under its
-Units line; a page that passes no line gets a span after the list): a page that converts only inputs (main page, Meters,
-Lock-in) warns only of the input's volume, the Generator only of the output's, the FRA and Sweeps pages of either, with
-the text of both when both differ; from a gateway without the split fields, the combined warning; a channel without what
-the choice needs stays in full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the
-gateway has not set (one on since before the gateway started, whose input it does not know), and the snapshot carries
-the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported
-trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`,
-`ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`,
-`r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps
-behind information icons (Section 9.3). One more reader of the raw input is corrected: a gated response of the swept
-measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results
-are (`equaliser_corrected` marks it). The level sweep that read each block through the input's equaliser has moved from
-the frequency-response page to the Sweeps page, whose sweeper measures the raw or the filtered input, as chosen (Section
-26.3). The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of
-voltages.
+As built: `frontend/web/units.js` fixes the Units list's width at 15em, at most its container's, and holds each page's
+choice (full scale; volts with levels in dBV or dBu; sound pressure in dB SPL and Pa) in the browser's storage under
+`scm-ui:<page>:units`, offers only what the calibration in force allows, converts with `factor` (FS to V or Pa) and
+`offset` (dBFS to dBV, dBu or dB SPL), and shows the volume warning of the kinds the page attached
+(`CalUnits.attach(select, {kinds, warn})`) in the page's own reserved line `warn`, one line cut with ellipsis and its
+full text as the title, which keeps its room while empty so that the warning moves nothing (the main page, Sweeps and
+FRA: a line across the form's grid under the Units list, class `units-line`; Lock-in: the line under the readout table;
+Meters: a cell of the status strip under the toolbar; the Generator: a line under its Units line; a page that passes no
+line gets a span after the list): a page that converts only inputs (main page, Meters, Lock-in) warns only of the
+input's volume, the Generator only of the output's, the FRA and Sweeps pages of either, with the text of both when both
+differ; from a gateway without the split fields, the combined warning; a channel without what the choice needs stays in
+full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the gateway has not set (one on
+since before the gateway started, whose input it does not know), and the snapshot carries the calibration's name as
+`calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported trace's info and, beside the
+full-scale values, columns or rows in physical units named by their unit (`ch1_V`, `ch1_Pa`, `ch1_dBV`, `ch1_dBu`,
+`ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`, `r_v`, `phase_v_rad`, `X1_V`); a
+channel without the factor gets empty values. The Calibration page explains its steps behind information icons (Section
+9.3). One more reader of the raw input is corrected: a gated response of the swept measurement's impulse is multiplied
+by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results are (`equaliser_corrected` marks it).
+The level sweep that read each block through the input's equaliser has moved from the frequency-response page to the
+Sweeps page, whose sweeper measures the raw or the filtered input, as chosen (Section 26.3). The FRA page finds the loop
+margins on the gain in V/V once both factors are known, a loop gain being a ratio of voltages.
 
 Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 
