@@ -215,8 +215,12 @@ echo 'options snd-hda-intel model=alc283-headset' | sudo tee /etc/modprobe.d/hea
 sudo reboot
 ```
 
-After the restart, the check above lists a headset microphone as well, and the engine's input then offers both
-microphones. To undo the fix, delete the file and restart:
+After the restart, the check above lists the headset microphone as well; on the NUC7i7BNH it lists
+`Internal Mic=0x12` and `Mic=0x19`. The driver then switches between the two microphones as the headset is plugged in
+or out, and PipeWire shows them as the input routes "Microphone" and "Internal Microphone". The codec's description in
+`/proc` still prints the BIOS's value for the pin, because the driver keeps its own declaration apart; that one is in
+`/sys/class/sound/hwC0D0/driver_pin_configs`. Where `dmesg` needs `sudo`, `journalctl -k -b | grep -A12 'autoconfig
+for'` shows the same lines. To undo the fix, delete the file and restart:
 
 ```bash
 sudo rm /etc/modprobe.d/headset-mic.conf && sudo reboot

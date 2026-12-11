@@ -6560,7 +6560,7 @@ build folder on a larger drive, and the build and check commands.
 | The recorder's status folder | `$XDG_RUNTIME_DIR/soundcard-recorder`, else `~/.local/state/soundcard-recorder`. As built first | Emptied at the user's last logout, as the status files name processes that run |
 | | `~/soundcard-recorder` | Visible in the home folder; status files of ended recorders stay until removed |
 
-### 37.8 The test machine's input: a digital microphone at +66 dB
+### 37.8 The test machine's input and its gains at +66 dB
 
 On the Linux test machine the input clipped at ordinary levels with a headset in the jack, which looked like a gain
 far too high. The engine's conversion is not the cause: a card's 32-bit samples with 24 valid bits are scaled by
@@ -6589,11 +6589,110 @@ jack's mode for later NUCs that have the same omission, the NUC 8 Rugged and the
 board; the HD-Audio driver's `alc283-headset` model declares a headset microphone pin on this codec [LX4], set by the
 module option `snd-hda-intel model=alc283-headset` and a restart. That is a change of the system, the user's to make.
 
+**After the driver option.** With `model=alc283-headset` set and the machine restarted, the driver's own pin table
+(`/sys/class/sound/hwC0D0/driver_pin_configs`) declares pin 0x19 as `0x04a110f0`, an external microphone jack; the
+codec's description in `/proc` still prints the BIOS value for the pin, because the driver does not write its
+declaration back into the codec. The driver's setup now lists two inputs, `Internal Mic=0x12` and `Mic=0x19`, and the
+controls are named after them:
+
+| Control | Node | What it is | Kind | Read |
+|---|---|---|---|---|
+| `Internal Mic Boost` | 0x12, the front digital microphones' pin | the pin's input amplifier on a digital stream | digital | 0 of 3, 0 dB |
+| `Mic Boost` | 0x19, the headset microphone's pin | the pin's input amplifier, ahead of the converter | analog | 3 of 3, $+36$ dB |
+| `Capture` | 0x11, the converter of the digital microphones | the converter's input amplifier | digital on this path | 63 of 63, $+30$ dB |
+
+The headset's path runs from pin 0x19 through the mixer 0x23 (its input from 0x19 unmuted) to the converter 0x08,
+whose input amplifier holds the same value as 0x11's, 0x3f: the driver moves the recording to the converter of the
+microphone in use and carries `Capture` across. Whether a converter's input amplifier acts before or after the
+conversion the HD-Audio specification leaves to the codec, so on the headset's path the kind of `Capture` is not known.
+With the headset plugged in, `Mic Jack` is on, and PipeWire's input routes are `analog-input-mic` ("Microphone",
+available, in use) and `analog-input-internal-mic` ("Internal Microphone", not available): the driver and PipeWire
+switch between the microphones by the jack's detection. The route in use reports `volumeBase` 0.000501, which is
+$20 \log_{10}(0.000501) = -66.0$ dB: PipeWire's 100 % is again $+66$ dB in all, $+36$ dB of it analog, and its volume
+0.000501 puts both controls at 0 dB. Whether the headset's microphone gives a signal with this headset's wiring (CTIA or
+OMTP), and at what level, has not been measured yet.
+
 **What it means for a control in the program.** A gain worth using is an analog one ahead of the converter, such as the
 boost of an analog microphone pin; a gain after it, or any gain on a digital microphone, only scales the samples and
 belongs at 0 dB. A card's mixer does not say which kind a control is in general; on an HD-Audio codec the pin's default
 configuration (its connection, `Digital` or not) and the node a control sits on tell it. The control and the display of
 the input's gain in the pages are planned from this finding.
+
+### 37.9 The input's gains and the choice of microphone (planned)
+
+Every level the program reports is the signal after the input's gains, so a gain the program neither sees nor sets
+makes each reading doubtful: on the test machine $+66$ dB stood in the input unseen (Section 37.8). This section plans
+how the program shows the input's gains, sets them, and lets a user at a distance choose the microphone and the
+channels, without logging in to the machine.
+
+**Decided by the user.**
+
+1. A digital gain stays at 0 dB: it scales the samples and their noise alike and spends the headroom. An analog gain
+   ahead of the converter is real gain, and the program uses it and offers it.
+2. In shared mode the program sets PipeWire's input volume to the point where the card stands at 0 dB (the route's
+   base volume, `volumeBase`), so that PipeWire keeps it; in exclusive mode it writes the card's mixer directly.
+3. When the program closes the input it leaves the gains as it set them.
+4. The controls go in a new dialog, non-modal (opened with `show()`), from a button in the Input fold of the side
+   panel; the fold's summary shows the microphone in use and the input's total gain.
+5. Declaring a missing microphone pin is a step of setting up the machine, once (`engine/README.md`, Linux setup step
+   4), not a control of the program: it needs root and a restart.
+
+**What the engine reads.** For a card opened directly, the engine lists the mixer's elements that act on capture (a
+capture volume, or a volume with capture channels, as the boosts have), with each one's range in steps and in dB, its
+step size and its value. On an HD-Audio card it reads each control's kind from the codec's description
+(`/proc/asound/card<n>/codec#<m>`), where each control is listed under the node it acts on:
+
+| Node of the control | Kind |
+|---|---|
+| a pin whose default configuration says `Conn = Digital` | digital |
+| a pin with an analog connection (`1/8`, `Other Analog`, and the like) | analog |
+| a mixer or selector whose inputs are analog pins only | analog |
+| a converter (`Audio Input`) whose every input leads to digital pins | digital |
+| a converter with an analog input | unknown: the HD-Audio specification leaves it to the codec whether the converter's input amplifier acts before or after the conversion |
+| any control of a card that is not HD-Audio (a USB device, for instance) | unknown |
+
+The microphone in use comes from the card's jack controls (`Mic Jack` and the like), and in shared mode from PipeWire's
+route in use. On the test machine this gives `Internal Mic Boost` digital, `Mic Boost` analog, and `Capture` digital
+with the front microphones and unknown with the headset (Section 37.8).
+
+**What the engine sets.** When it opens an input, and again when the page asks, the engine puts every digital control
+at its step nearest 0 dB and leaves the analog and unknown ones as it found them; the page sets an analog control to
+one of its steps. In shared mode PipeWire's volume moves its route's controls together and splits a total among them
+by its own rule, so the program sets the total (0 dB at the base volume, more with an analog boost) and shows the
+split as it reads it back from the mixer.
+
+**The choice of microphone.** In shared mode it is a choice among PipeWire's input routes that are available (on the
+test machine "Microphone" and "Internal Microphone"). In exclusive mode the driver itself switches by the jack's
+detection, and the dialog shows which microphone it uses; a choice there would need the driver's automatic switch
+turned off, a setting of the machine.
+
+**The choice of channels.** A headset's microphone is one channel on a two-channel stream, and the front microphones
+are two. The engine maps the stream's channels to In 1 and In 2 before anything else reads them: left and right as
+now, left on both, right on both, or swapped. Everything after it, the scope, the meters, the recorder and the
+frequency response, sees In 1 and In 2 as mapped, and a recording's settings name the mapping.
+
+**The commands and the contract.** The codes 66 to 69 are free, next to the device codes 60 to 65: the input's
+controls listed again, a control set to a step, the microphone chosen, and the channels mapped. The list goes into a
+mapping of its own, like the device list (Section 17.6 of the interfaces), and the contract gains its section when the
+design is settled.
+
+**Checks.** On the Linux test machine: the input reopened in exclusive mode, then each digital control read back from
+the mixer at 0 dB; reopened in shared mode, then PipeWire's volume read back at the base volume; an analog step set
+and read back; the channel mapping seen on a tone in one channel. In a headless browser: the dialog drawn, its kinds
+and values matching the engine's list.
+
+**Open, for the user to decide.**
+
+1. How the engine reaches PipeWire, for the route's base volume, the routes and their choice: by PipeWire's own tools
+   run as a separate process (`pw-dump` and `wpctl`, installed with PipeWire), by linking PipeWire's library (a new
+   dependency beside ALSA, Section 37.1), or by working the base volume out from the card's mixer (no PipeWire
+   interface, but it guesses PipeWire's rule).
+2. A control of unknown kind: left as found and offered like an analog one, or treated as digital and put at 0 dB.
+3. Windows: the endpoint's level can add gain too, $+16.25$ dB at a slider position of 0.875 on the Windows computer
+   (interfaces, Section 22.1), and Windows says only whether the level is set in hardware, not whether it is analog.
+   Whether the program shows it only, offers it, or puts it at 0 dB.
+4. Whether the channel mapping applies to everything, the frequency response's reference and measured channels
+   included, or to the scope and the meters only.
 
 ## References
 
