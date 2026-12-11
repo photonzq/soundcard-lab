@@ -100,12 +100,15 @@
                 <button id="imp-cancel" type="button" disabled>Cancel</button>
             </div>
             <progress id="imp-progress" max="1" value="0" aria-label="Sweep progress"></progress>
-            <p id="imp-message" class="small" role="status" aria-live="polite"></p>
+            <p id="imp-progress-text" class="small msg-line"></p>
+            <p id="imp-message" class="small msg-line-2" role="status" aria-live="polite"></p>
+            <p id="imp-device-differs" class="small status-warning msg-line" style="visibility: hidden"></p>
             <div class="buttons imp-save">
                 <button id="imp-csv" type="button" disabled title="The corrected sweep with every representation and the flags">Save CSV</button>
                 <button id="imp-zma" type="button" disabled title="Frequency, |Z| and phase, for loudspeaker programs">Save ZMA</button>
-                <button id="imp-snapshot" type="button" title="Takes a snapshot of every result on the Files page">Snapshot</button>
+                <button id="imp-snapshot" type="button" data-snapshot title="Takes a snapshot of every result on the Files page">Snapshot</button>
             </div>
+            <p id="imp-snapshot-msg" class="small" data-snapshot-msg role="status"></p>
         </section>
         <section class="panel">
             <h2>Spot frequency<button type="button" class="info" id="imp-spot-help-i" data-info="imp-spot-help" aria-label="Information">&#xE946;</button><span id="imp-spot-help" class="info-pop" popover="manual">A tone on the outputs chosen and two lock-in demodulators, 7 on U2 with its ratio to 8 on U1, give the ratio U2/U1 continuously; it is corrected like a sweep point, with the steps interpolated at the spot frequency. The spread is the statistics window's standard deviation of the ratio, carried to Z to first order. The lock-in page shows demodulators 7 and 8 while this runs.</span></h2>
@@ -133,7 +136,7 @@
                 <button id="imp-spot-start" type="button" title="Plays the tone on the outputs chosen">Start</button>
                 <button id="imp-spot-stop" type="button" disabled>Stop</button>
             </div>
-            <p id="imp-spot-message" class="small" role="status"></p>
+            <p id="imp-spot-message" class="small msg-line" role="status"></p>
         </section>
     </aside>
     <section class="plots imp-plots" aria-label="Results">
@@ -221,8 +224,8 @@
             <div class="imp-eq" id="imp-equation"></div>
             <div class="small imp-defs-head"><span id="imp-defs-at">where (values at the cursor)</span><button type="button" class="info" id="imp-defs-help-i" data-info="imp-defs-help" aria-label="Information" hidden>&#xE946;</button><div id="imp-defs-help" class="info-pop" popover="manual"></div></div>
             <table id="imp-defs" class="imp-defs"></table>
-            <div class="small" id="imp-warn-line" hidden><span id="imp-warn-text" class="status-warning"></span><button type="button" class="info" id="imp-warn-help-i" data-info="imp-warn-help" aria-label="Information" hidden>&#xE946;</button><div id="imp-warn-help" class="info-pop" popover="manual"><ul id="imp-warnings" class="imp-warnings"></ul></div></div>
-            <p class="small status-warning" id="imp-device-differs" hidden></p>
+            <div class="small msg-line" id="imp-warn-line" style="visibility: hidden"><span id="imp-warn-text" class="status-warning"></span><button type="button" class="info" id="imp-warn-help-i" data-info="imp-warn-help" aria-label="Information">&#xE946;</button><div id="imp-warn-help" class="info-pop" popover="manual"><ul id="imp-warnings" class="imp-warnings"></ul></div></div>
+            <p id="imp-cal-message" class="small msg-line" role="status"></p>
         </section>
         <section class="panel">
             <h2>Calibration sets<button type="button" class="info" id="imp-sets-help-i" data-info="imp-sets-help" aria-label="Information">&#xE946;</button><span id="imp-sets-help" class="info-pop" popover="manual">A set holds the steps' readings with the settings each was measured with, the mode, R and the load standard as entered. It is kept in the data folder's impedance_sets folder. Loading a set restores them and marks each setting that differs from the present one; keeping the present thru loads the fixture's steps only, since the thru belongs to the interface.</span></h2>
@@ -250,6 +253,7 @@
                 <input id="imp-set-file" type="file" accept=".json,application/json" hidden>
             </div>
             <p id="imp-set-info" class="small"></p>
+            <p id="imp-sets-message" class="small msg-line-2" role="status"></p>
         </section>
     </aside>
 </main>
@@ -257,6 +261,7 @@
 <script src="/static/replies.js"></script>
 <script src="/static/impedance_equations.js"></script>
 <script src="/static/impedance.js"></script>
+<script src="/static/save.js"></script>
 <script src="/static/header.js"></script>
 </body>
 </html>

@@ -107,8 +107,19 @@ static std::string g_result;  // the corrected sweep as sent to the page (JSON t
 static bool g_has_arrays;
 static ResultArrays g_arrays;  // its arrays, for the files
 static bool g_spot_on, g_spot_tone_was_on;
-static GwReply g_spot_message;  // replies tagged with the page whose request they answer (reply.h)
 static std::string g_spot_last, g_last_status;  // "" for none
+// The replies kept for the state message, one per panel of the page that sends requests (interfaces.md, Section 13.1;
+// ui_audit.md, IMP-2), each with its level (ok, warning or error), so that the page shows each under the panel whose
+// button or field caused it and need not tell a refusal or a warning from its words: the Sweep panel's (Measure device,
+// Cancel), each calibration step's row (its Measure and its sweep's end), the Calibration panel's own line (the
+// replies to settings), the calibration sets' panel, and the spot mode's, kept in spot.message. The last reply of any
+// panel stays in message and level, as before. Each is a GwReply tagged with the page whose request it answers, the
+// end of a sweep with the page that started it (reply.h).
+enum ImpPanel { PN_DEVICE, PN_THRU, PN_OPEN, PN_SHORT, PN_LOAD, PN_CALIBRATION, PN_SETS, PN_SPOT, PN_COUNT };
+static const char* const kPanelKeys[PN_COUNT] = {"device", "thru", "open", "short", "load", "calibration", "sets",
+                                                 "spot"};
+static GwReply g_replies[PN_COUNT];
+static std::string g_levels[PN_COUNT];
 static GwReply g_message;
 static std::string g_level;
 static std::string g_sets;  // the calibration sets as listed (JSON text of an array)
@@ -130,7 +141,10 @@ static bool fail(const std::string& text) {
     return false;
 }
 
-static void say(const std::string& text, const char* level = "ok") {
+// A reply of a panel, with its level; it is also the last reply of any panel (message and level).
+static void say(ImpPanel panel, const std::string& text, const char* level = "ok") {
+    g_replies[panel] = text;
+    g_levels[panel] = level;
     g_message = text;
     g_level = level;
     G->state_dirty = true;
@@ -142,6 +156,13 @@ static int step_index(const std::string& s) {
     for (int i = 0; i < IMP_STEPS; ++i)
         if (s == kImpSteps[i]) return i;
     return -1;
+}
+
+// The panel of a role: the device's (the Sweep panel) or a step's row; `other` for any other text.
+static ImpPanel role_panel(const std::string& role, ImpPanel other) {
+    if (role == "device") return PN_DEVICE;
+    const int i = step_index(role);
+    return i >= 0 ? static_cast<ImpPanel>(PN_THRU + i) : other;
 }
 
 static std::string join(const std::vector<std::string>& v, const char* sep) {
@@ -911,23 +932,24 @@ static bool measure(yyjson_val* role_v) {
     bool known = false;
     for (const char* r : kRoles) known = known || role == r;
     if (!known) return fail("no such step");
+    const ImpPanel panel = role_panel(role, PN_DEVICE);  // the reply goes to the row or panel of the step asked for
     if (g_spot_on) {
-        say("Stop the spot measurement first: it plays the tone on the fixture.", "error");
+        say(panel, "Stop the spot measurement first: it plays the tone on the fixture.", "error");
         return true;
     }
     // One frequency-response run at a time: a run in progress by the FRA's phase as last polled (the impulse
     // response's analysis included) is not replaced, whether the FRA page started it or this page did.
     if (fra_busy()) {
-        say(g_pending ? "A sweep is running: wait for it or cancel it first." :
-                        "The FRA page's measurement holds the engine.", "error");
+        say(panel, g_pending ? "A sweep is running: wait for it or cancel it first." :
+                               "The FRA page's measurement holds the engine.", "error");
         return true;
     }
     if (g_cfg.u1 == g_cfg.u2) {
-        say("U1 and U2 must be different inputs.", "error");
+        say(panel, "U1 and U2 must be different inputs.", "error");
         return true;
     }
     if (g_cfg.low_hz >= g_cfg.high_hz) {
-        say("The stop frequency must be above the start frequency.", "error");
+        say(panel, "The stop frequency must be above the start frequency.", "error");
         return true;
     }
     uint32_t mask = static_cast<uint32_t>(g_cfg.outputs & 0xFFFFFFFFll);
@@ -955,10 +977,19 @@ static bool measure(yyjson_val* role_v) {
         gw_message("{\"type\":\"fra_outputs\",\"mask\":" + std::to_string(mask) + "}");
         std::string warning = g_hooks.fra_warning ? g_hooks.fra_warning(mask) : std::string();
         std::string what = role == "device" ? "the device" : "the " + role;
-        say("Measuring " + what + ": " + std::to_string(static_cast<int64_t>(r.results[1])) + " steps." +
-            (warning.empty() ? "" : " " + warning));
+        const std::string started =
+            "Measuring " + what + ": " + std::to_string(static_cast<int64_t>(r.results[1])) + " steps.";
+        if (warning.empty()) {
+            say(panel, started);
+        } else {
+            // Other signals on the driven outputs (ui_audit.md, IMP-3): the panel keeps the warning alone, at the level
+            // warning, so that it is what the step's row or the Sweep panel shows for the whole run, apart from the
+            // page's own progress text; the last reply keeps the whole text, as before.
+            say(panel, warning, "warning");
+            g_message = started + " " + warning;
+        }
     } else {
-        say(std::string("The sweep was refused: ") + r.reply, "error");
+        say(panel, std::string("The sweep was refused: ") + r.reply, "error");
     }
     return true;
 }
@@ -984,7 +1015,8 @@ void impedance_on_fra_status(const std::string& status_json) {
         const GwOrigin origin(g_pending_page);  // the run's end answers the page that started it
         yyjson_val* msg = oget(st, "message");
         std::string ph = yyjson_get_str(phase);
-        say("The " + p_role + " sweep " + ph + ": " + (msg ? py_str(msg) : std::string()),
+        say(role_panel(p_role, PN_DEVICE),  // the row or panel of the step it measured
+            "The " + p_role + " sweep " + ph + ": " + (msg ? py_str(msg) : std::string()),
             ph == "failed" ? "error" : "ok");
     }
     // dict(status, type="impedance_status", role=...): the status's fields in their order, the type replaced
@@ -1017,8 +1049,9 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
     if (!g_pending || run != g_pending_run) return;
     g_pending = false;
     const GwOrigin origin(g_pending_page);  // the run's result answers the page that started it
+    const ImpPanel panel = role_panel(g_pending_role, PN_DEVICE);  // and goes to the row or panel of its step
     if (reference != g_pending_u1 || response != g_pending_u2) {
-        say("The result's inputs are not the ones asked for; it was not used.", "error");
+        say(panel, "The result's inputs are not the ones asked for; it was not used.", "error");
         return;
     }
     Reading reading;
@@ -1036,8 +1069,11 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
         int64_t missing = 0;
         for (const Cx& h : reading.h)
             if (!cfinite(h)) ++missing;
-        say("The device's sweep is in (run " + std::to_string(run) + ")" +
-            (missing ? "; " + std::to_string(missing) + " points had too little signal." : std::string(".")));
+        // points without a value: a warning (the page shows it), not a plain confirmation
+        say(panel,
+            "The device's sweep is in (run " + std::to_string(run) + ")" +
+                (missing ? "; " + std::to_string(missing) + " points had too little signal." : std::string(".")),
+            missing ? "warning" : "ok");
     } else {
         int i = step_index(role);
         int other = role == "open" ? IMP_SHORT : role == "short" ? IMP_OPEN : -1;
@@ -1051,7 +1087,7 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
                 const CVec& hs = role == "open" ? g_steps[IMP_SHORT].h : reading.h;
                 std::string reason = imp_swap_check(is_series(), ho, hs);
                 if (!reason.empty()) {  // Section 5.6: refused, with the reason
-                    say("The " + role + " was refused: " + reason, "error");
+                    say(panel, "The " + role + " was refused: " + reason, "error");
                     recompute();
                     return;
                 }
@@ -1060,7 +1096,7 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
         g_steps[i] = reading;
         g_has[i] = true;
         g_cfg.skip[i] = false;
-        say("The " + role + " is in (run " + std::to_string(run) + ").");
+        say(panel, "The " + role + " is in (run " + std::to_string(run) + ").");
     }
     recompute();
 }
@@ -1078,7 +1114,6 @@ static std::string tone_text(const char* key) {  // a field of the tone's settin
     const GenTone* t = gen_tone_data(0);  // the generator part keeps the tone (generator.h)
     if (t == nullptr) return "";
     if (std::strcmp(key, "message") == 0) return t->message;
-    if (std::strcmp(key, "freq_hz") == 0) return pyfmt("%.6g", t->freq_hz);
     return "";
 }
 
@@ -1087,24 +1122,24 @@ static void spot_stop(bool quiet) {
         if (demod_on(j)) gw_message("{\"type\":\"lockin\",\"action\":\"off\",\"index\":" + std::to_string(j) + "}");
     if (gen_tone_on() && !g_spot_tone_was_on) gw_message("{\"type\":\"tone\",\"on\":false}");
     g_spot_on = false;
-    if (!quiet) say("Spot measurement stopped.");
+    if (!quiet) say(PN_SPOT, "Spot measurement stopped.");
 }
 
 static void spot_start() {
     if (g_pending || fra_busy()) {
-        say(g_pending ? "A sweep is running: wait for it or cancel it first." :
-                        "The FRA page's measurement holds the engine.", "error");
+        say(PN_SPOT, g_pending ? "A sweep is running: wait for it or cancel it first." :
+                                 "The FRA page's measurement holds the engine.", "error");
         return;
     }
     if (g_cfg.u1 == g_cfg.u2) {
-        say("U1 and U2 must be different inputs.", "error");
+        say(PN_SPOT, "U1 and U2 must be different inputs.", "error");
         return;
     }
     g_spot_tone_was_on = gen_tone_on();
     gw_message("{\"type\":\"tone\",\"freq_hz\":" + num_json(g_cfg.spot_hz) + ",\"dbfs\":" + num_json(g_cfg.dbfs) +
                ",\"channels\":" + std::to_string(g_cfg.outputs) + ",\"lock_fft_bin\":false,\"on\":true}");
     if (!gen_tone_on()) {
-        say("The tone did not start: " + tone_text("message"), "error");
+        say(PN_SPOT, "The tone did not start: " + tone_text("message"), "error");
         return;
     }
     int j_h = kSpotDemods[0], j_u1 = kSpotDemods[1];
@@ -1119,18 +1154,17 @@ static void spot_start() {
         gw_message("{\"type\":\"lockin\",\"action\":\"set\",\"index\":" + std::to_string(j_h) + ",\"settings\":{" +
                    base() + ",\"a\":" + std::to_string(g_cfg.u2) + ",\"ratio_to\":" + std::to_string(j_u1) + "}}");
     if (demod_on(j_h) && demod_on(j_u1)) {
+        // Which demodulators measure, on which tone, is in the Spot panel's bubble; the spot's reply is the plain
+        // confirmation (ui_audit.md, IMP-17).
         g_spot_on = true;
-        g_spot_message = "Demodulators " + std::to_string(j_h + 1) + " and " + std::to_string(j_u1 + 1) +
-                         " of the lock-in measure U2/U1 at " + tone_text("freq_hz") +
-                         " Hz; the tone plays on the outputs chosen.";
         g_spot_last.clear();
-        say("Spot measurement started.");
+        say(PN_SPOT, "Spot measurement started.");
     } else {
         yyjson_mut_val* li = jget(G->store.root, "lockin");
         yyjson_mut_val* msg = jget(jget(li, "messages"), "demod");
         if (msg == nullptr) msg = jget(li, "message");
-        g_spot_message = msg != nullptr && yyjson_mut_is_str(msg) ? yyjson_mut_get_str(msg) : "";
-        say("The lock-in refused the spot measurement: " + g_spot_message.text, "error");
+        const std::string refusal = msg != nullptr && yyjson_mut_is_str(msg) ? yyjson_mut_get_str(msg) : "";
+        say(PN_SPOT, "The lock-in refused the spot measurement: " + refusal, "error");
         spot_stop(true);
     }
 }
@@ -1235,7 +1269,7 @@ static bool set_save(const std::string& name, const std::string& comment) {
     g_cfg.set_name = name;
     g_cfg.set_comment = comment;
     list_sets();
-    say("Saved the calibration set " + name + ".");
+    say(PN_SETS, "Saved the calibration set " + name + ".");
     return true;
 }
 
@@ -1329,8 +1363,8 @@ static bool set_load(const std::string& name, bool keep_thru) {
         g_cfg.set_name = name;
         yyjson_val* c = oget(d, "comment");
         g_cfg.set_comment = c == nullptr ? "" : py_str(c);
-        say("Loaded the calibration set " + name + (keep_thru ? ", keeping the present thru." : ".") +
-            " Settings that differ from the present ones are marked at each step.");
+        say(PN_SETS, "Loaded the calibration set " + name + (keep_thru ? ", keeping the present thru." : ".") +
+                         " Settings that differ from the present ones are marked at each step.");
     }
     yyjson_doc_free(doc);
     return ok;
@@ -1347,7 +1381,7 @@ static bool set_delete(const std::string& name) {
 #endif
     if (!std::filesystem::remove(fs_path(path), ec)) return fail(missing + path + "'");
     list_sets();
-    say("Deleted the calibration set " + name + ".");
+    say(PN_SETS, "Deleted the calibration set " + name + ".");
     return true;
 }
 
@@ -1376,7 +1410,7 @@ static bool set_import(yyjson_val* data, std::string name) {
     yyjson_mut_doc_free(d);
     if (!write_text(path, text)) return false;
     list_sets();
-    say("Imported the calibration set as " + name + "; load it to use it.");
+    say(PN_SETS, "Imported the calibration set as " + name + "; load it to use it.");
     return true;
 }
 
@@ -1567,9 +1601,12 @@ void impedance_init() {
     g_has_arrays = false;
     g_arrays = ResultArrays();
     g_spot_on = g_spot_tone_was_on = false;
-    g_spot_message.clear();
     g_spot_last.clear();
     g_last_status.clear();
+    for (int p = 0; p < PN_COUNT; ++p) {
+        g_replies[p].clear();
+        g_levels[p] = "ok";
+    }
     g_message = "";
     g_level = "ok";
     g_sets = "[]";
@@ -1589,6 +1626,19 @@ bool impedance_handle(const char* kind, const Msg* m) {
         yyjson_val* v = mget(m, key);
         return v == nullptr ? std::string() : py_str(v);
     };
+    auto role_of = [&]() {  // the message's role, "" when it is not text
+        yyjson_val* rv = mget(m, "role");
+        return rv != nullptr && yyjson_is_str(rv) ? std::string(yyjson_get_str(rv)) : std::string();
+    };
+    // The panel a refusal of the handler goes to: the step's or the device's for measure and clear (the Sweep panel for
+    // a role that is none of them), the sets' for the sets, the spot's for the spot, otherwise the Calibration panel's
+    // line, whose correction a setting could not be applied to.
+    ImpPanel fail_panel = PN_CALIBRATION;
+    if (act == "measure") fail_panel = role_panel(role_of(), PN_DEVICE);
+    else if (act == "clear") fail_panel = role_panel(role_of(), PN_CALIBRATION);
+    else if (act.rfind("set_", 0) == 0) fail_panel = PN_SETS;
+    else if (act.rfind("spot_", 0) == 0) fail_panel = PN_SPOT;
+    else if (act == "cancel") fail_panel = PN_DEVICE;
     bool ok = true;
     g_err.clear();
     if (act == "settings") {
@@ -1596,25 +1646,24 @@ bool impedance_handle(const char* kind, const Msg* m) {
         ok = recompute();
     } else if (act == "measure") {
         ok = measure(mget(m, "role"));
-    } else if (act == "cancel") {
+    } else if (act == "cancel") {  // Cancel is in the Sweep panel, whichever sweep of this page it cancels
         if (!g_pending && fra_busy()) {
-            say("The FRA page's measurement holds the engine.", "error");
+            say(PN_DEVICE, "The FRA page's measurement holds the engine.", "error");
         } else {
             CmdResult r = gw_cmd(CMD_FRA_CANCEL);
-            say(r.reply, cmd_ok(&r) ? "ok" : "error");
+            say(PN_DEVICE, r.reply, cmd_ok(&r) ? "ok" : "error");
         }
     } else if (act == "clear") {
-        yyjson_val* rv = mget(m, "role");
-        std::string role = rv != nullptr && yyjson_is_str(rv) ? yyjson_get_str(rv) : "";
+        std::string role = role_of();
         int i = step_index(role);
         if (i >= 0) {
             g_has[i] = false;
             g_steps[i] = Reading();
-            say("The " + role + " reading was cleared.");
+            say(role_panel(role, PN_CALIBRATION), "The " + role + " reading was cleared.");
         } else if (role == "device") {
             g_has_device = false;
             g_device = Reading();
-            say("The device's sweep was cleared.");
+            say(PN_DEVICE, "The device's sweep was cleared.");
         }
         ok = recompute();
     } else if (act == "spot_start") {
@@ -1634,7 +1683,7 @@ bool impedance_handle(const char* kind, const Msg* m) {
     } else if (act == "hello") {
         send_result(m->page);
     }
-    if (!ok) say(act + ": " + g_err, "error");
+    if (!ok) say(fail_panel, act + ": " + g_err, "error");
     G->state_dirty = true;
     return true;
 }
@@ -1683,12 +1732,22 @@ void impedance_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     }
     yyjson_mut_val* spot = yyjson_mut_obj(d);
     jset_bool(d, spot, "on", g_spot_on);
-    jset_reply(d, spot, "message", g_spot_message, "impedance.spot.message");
+    jset_reply(d, spot, "message", g_replies[PN_SPOT], "impedance.spot.message");
+    jset_str(d, spot, "level", g_levels[PN_SPOT]);
     yyjson_mut_val* dm = yyjson_mut_arr(d);
     for (int j : kSpotDemods) yyjson_mut_arr_add_int(d, dm, j + 1);
     jset_val(d, spot, "demods", dm);
     jset_val(d, o, "spot", spot);
     jset_val(d, o, "sets", jparse(d, g_sets));
+    // each panel's reply under impedance.messages.<panel>, its level under impedance.levels.<panel>
+    yyjson_mut_val* msgs = yyjson_mut_obj(d);
+    yyjson_mut_val* levels = yyjson_mut_obj(d);
+    for (int p = 0; p < PN_SPOT; ++p) {
+        jset_reply(d, msgs, kPanelKeys[p], g_replies[p], std::string("impedance.messages.") + kPanelKeys[p]);
+        jset_str(d, levels, kPanelKeys[p], g_levels[p]);
+    }
+    jset_val(d, o, "messages", msgs);
+    jset_val(d, o, "levels", levels);
     jset_reply(d, o, "message", g_message, "impedance.message");
     jset_str(d, o, "level", g_level);
     yyjson_mut_val* types = yyjson_mut_obj(d);

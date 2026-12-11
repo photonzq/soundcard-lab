@@ -4,14 +4,17 @@
 .imp-main progress { display: block; width: 100%; margin-top: 8px; }
 .imp-main .imp-save { margin-top: 6px; }
 .imp-rep-pick { white-space: nowrap; flex: none; }
-#imp-devices, #imp-message {
+#imp-devices {
     min-height: 32px;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
 }
-#imp-spot-message, #imp-set-info {
+/* The set's description, and the Snapshot reply that save.js writes (it sets the class, so the line is kept by its id;
+   style.css reserves its height): one line, cut with an ellipsis. The panels' reply lines are .msg-line and .msg-line-2
+   of style.css (interfaces.md, Section 8.3). */
+#imp-set-info, #imp-snapshot-msg {
     min-height: 16px;
     white-space: nowrap;
     overflow: hidden;

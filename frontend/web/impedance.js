@@ -180,10 +180,7 @@ function buildSteps() {
             `<td><button type="button" id="imp-measure-${s}">Measure</button></td>`;
         table.append(tr);
         $("use-" + s).addEventListener("change", e => settings({skip: {[s]: !e.target.checked}}));
-        $("measure-" + s).addEventListener("click", () => {
-            send({action: "measure", role: s});
-            $("message").textContent = "Starting the " + s + "…";
-        });
+        $("measure-" + s).addEventListener("click", () => send({action: "measure", role: s}));
     }
 }
 
@@ -192,7 +189,9 @@ const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(
 // A step's status in three lines of fixed room (ui_audit.md, IMP-14): its state (measuring, when it was measured with
 // its points and range, skipped or not measured), the parameter it found, and its first warning, each one line cut
 // with an ellipsis; every line and every warning in full in the status's title. So a step never takes more or fewer
-// lines, and the age, which changes every 5 s, never rewraps it.
+// lines, and the age, which changes every 5 s, never rewraps it. The gateway's reply to this page's request for the
+// step (its Measure refused, its sweep failed or refused, a warning at its start: impedance.messages.<step>, IMP-2)
+// takes the third line while it is shown, in its level's colour, and leads the warnings in the title.
 function stepStatus(s, st) {
     const pending = imp.pending === s;
     let measured = "";
@@ -211,9 +210,12 @@ function stepStatus(s, st) {
         if (st.differs.length) warnings.push(`measured with other settings: ${st.differs.join("; ")}`);
         if (st.skipped) warnings.push("skipped: the reading is kept but not used");
     }
-    const line = (text, warn) => `<div class="imp-step-line${warn ? " status-warning" : ""}">${esc(text)}</div>`;
-    return {html: line(state, !pending && !st.measured) + line(found, false) + line(warnings[0] || "", true),
-            title: [pending && measured ? `measuring…; ${measured}` : state, found, ...warnings].filter(Boolean).join("\n")};
+    const reply = panelReply(s);
+    const line = (text, kind) => `<div class="imp-step-line${kind ? " status-" + kind : ""}">${esc(text)}</div>`;
+    return {html: line(state, !pending && !st.measured ? "warning" : null) + line(found, null) +
+                  (reply ? line(reply.text, reply.kind) : line(warnings[0] || "", "warning")),
+            title: [pending && measured ? `measuring…; ${measured}` : state, found, reply?.text, ...warnings]
+                .filter(Boolean).join("\n")};
 }
 
 function showCalibration() {
@@ -247,11 +249,12 @@ function showCalibration() {
     if ($("warnings").innerHTML !== html) $("warnings").innerHTML = html;
     const line = notUsed.length ? `Not used: ${notUsed.join(", ")}; their errors stay in the result.` : "";
     if ($("warn-text").textContent !== line) $("warn-text").textContent = line;
-    $("warn-line").hidden = $("warn-help-i").hidden = !notUsed.length;
-    const differs = imp.device?.differs?.length ?
-        `The device's sweep was measured with other settings: ${imp.device.differs.join("; ")}.` : "";
-    if ($("device-differs").textContent !== differs) $("device-differs").textContent = differs;
-    $("device-differs").hidden = !differs;
+    // the line keeps its room while every step is used (ui_audit.md, IMP-15): hidden by its visibility only
+    $("warn-line").style.visibility = notUsed.length ? "" : "hidden";
+    $("warn-line").title = line;
+    // the Calibration panel's own reply line: a setting whose correction could not be computed
+    const said = panelReply("calibration");
+    showLine($("cal-message"), said?.text || "", said?.kind, "small msg-line");
 }
 
 // The value of a parameter at the cursor (Section 8.1): H_thru as gain and phase, R' as magnitude and phase, Y as a
@@ -328,7 +331,18 @@ function showSets() {
     $("set-info").title = $("set-info").textContent;
     for (const id of ["set-load", "set-export", "set-delete"]) $(id).disabled = !chosen;
     if (!focused($("set-name")) && !$("set-name").value) $("set-name").value = imp.cfg.set_name || "";
+    showSetsMessage();
 }
+// The sets panel's reply line, under its buttons: the page's own refusal of a file to import, which stays until the
+// next action on the panel (ui_audit.md, IMP-6), else the gateway's reply to this page's save, load, delete or import
+// when it is a refusal or a warning.
+let setsLocal = "";
+function showSetsMessage() {
+    const said = setsLocal ? {text: setsLocal, kind: "error"} : panelReply("sets");
+    showLine($("sets-message"), said?.text || "", said?.kind, "small msg-line-2");
+}
+for (const id of ["set-save", "set-export-current", "set-load", "set-export", "set-delete", "set-import"])
+    $(id).addEventListener("click", () => { setsLocal = ""; showSetsMessage(); });
 $("set-list").addEventListener("change", showSets);
 $("set-save").addEventListener("click", () => send({action: "set_save", name: $("set-name").value.trim(),
                                                     comment: $("set-comment").value}));
@@ -353,7 +367,8 @@ $("set-file").addEventListener("change", async () => {
             .slice(0, 60);
         send({action: "set_import", data, name});
     } catch (e) {
-        $("set-info").textContent = "The file could not be read as a calibration set: " + e.message;
+        setsLocal = "The file could not be read as a calibration set: " + e.message;
+        showSetsMessage();
     }
 });
 
@@ -380,22 +395,12 @@ function fraBusy() {
     return ph === "aligning" || ph === "measuring" || ph === "analyzing";
 }
 
-$("measure").addEventListener("click", () => {
-    send({action: "measure", role: "device"});
-    $("message").textContent = "Starting the device's sweep…";
-});
+$("measure").addEventListener("click", () => send({action: "measure", role: "device"}));
 $("cancel").addEventListener("click", () => send({action: "cancel"}));
 $("csv").addEventListener("click", () => download("/impedance/result.csv"));
 $("zma").addEventListener("click", () => download("/impedance/result.zma"));
-$("snapshot").addEventListener("click", async () => {
-    try {
-        const r = await fetch("/api/snapshot", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"});
-        const j = await r.json().catch(() => ({}));
-        $("message").textContent = j.message || "Snapshot taken: see the Files page.";
-    } catch {
-        $("message").textContent = "The gateway is not reachable.";
-    }
-});
+// Snapshot goes through save.js, as on every other page: its reply on the line marked data-snapshot-msg, which no
+// other reply writes (ui_audit.md, IMP-5).
 
 function showStatus(m) {
     status = m;
@@ -405,29 +410,50 @@ function showStatus(m) {
     const own = Boolean(m.role) && active;
     p.max = own && m.total > 0 ? m.total : 1;
     p.value = own ? m.done || 0 : 0;
-    if (m.role && m.phase === "measuring") {
-        $("message").innerHTML = "Measuring the " + STEP_NAMES[m.role] + ": " + fnum(m.done, 3, 0, false) + " of " +
-            fnum(m.total, 3, 0, false) + " steps.";
-        $("message").title = $("message").textContent;
-    }
     showState();
 }
 
-// The gateway's reply stored in impedance.message, when it answers this page's own request (replies.js;
-// interfaces.md, Section 8.3; ui_audit.md, IMP-4), else "".
-const impReply = () => (imp && imp.message && deviceState && ScmReplies.mine(deviceState, "impedance.message") ?
-    imp.message : "");
+// The progress of this page's own sweep, on a line of its own under the bar (ui_audit.md, IMP-3): never on a reply's
+// line, so that a warning there (other signals on the driven outputs) stays for the whole run. The counts are in
+// fixed-width boxes (fnum, plot.js), so that the text does not shift as they change; the plain text is the title.
+function showProgress() {
+    const s = status, active = s.phase === "aligning" || s.phase === "measuring" || s.phase === "analyzing";
+    const role = deviceState && s.role && active ? esc(s.role) : null;
+    const html = !role ? "" : s.phase === "measuring" ?
+        `Measuring the ${role}: ${fnum(s.done, 3, 0, false)} of ${fnum(s.total, 3, 0, false)} steps.` :
+        role === "device" ? "Starting the device's sweep…" : `Starting the ${role}…`;
+    const el = $("progress-text");
+    if (el.dataset.html !== html) {
+        el.innerHTML = html;
+        el.dataset.html = html;
+        el.title = el.textContent;
+    }
+}
 
-// What a reply of the impedance service is (impedance.cpp, say with its level): "error" for one at the level "error";
-// "warning" for one taken with a reservation (a sweep started while other sources play on the driven outputs, a
-// device's sweep with points of too little signal); null for a plain confirmation ("Measuring the device: 31 steps.",
-// "The thru is in (run 12).", "Spot measurement started.", "Saved the calibration set X.", "Cancellation requested."),
-// which is not shown (ui_audit.md, IMP-17).
-function impReplyKind(text, level) {
-    if (!text) return null;
-    if (level === "error") return "error";
-    if (level === "warning" || /too little signal|Other sources are active/.test(text)) return "warning";
-    return null;
+// The gateway's reply of one panel (interfaces.md, Section 13.1; ui_audit.md, IMP-2): its text and level at
+// impedance.messages.<key> and impedance.levels.<key> (the Sweep panel's device, a step's row thru, open, short or
+// load, the Calibration panel's calibration, the sets' sets), the spot's at impedance.spot.message and
+// impedance.spot.level. It is shown only when it answers this page's own request or is the gateway's own (replies.js;
+// Section 8.3; IMP-4), and only a refusal (level error) or a warning (level warning: other signals on the driven
+// outputs, points of too little signal); a plain confirmation at the level ok ("The thru is in (run 12).", "Spot
+// measurement started.", "Saved the calibration set X.") is not (IMP-17). Returns {text, kind} or null.
+function panelReply(key) {
+    if (!imp || !deviceState) return null;
+    const spot = key === "spot";
+    const text = spot ? imp.spot?.message : imp.messages?.[key];
+    const level = spot ? imp.spot?.level : imp.levels?.[key];
+    const path = spot ? "impedance.spot.message" : "impedance.messages." + key;
+    if (!text || !ScmReplies.mine(deviceState, path)) return null;
+    return level === "error" || level === "warning" ? {text, kind: level} : null;
+}
+
+// A reserved line (interfaces.md, Section 8.3): its text, cut by its class, with the full text as its title, in the
+// colour of kind ("error" or "warning"; none for plain text); written only where it changed.
+function showLine(el, text, kind, base) {
+    if (el.textContent !== text) el.textContent = text;
+    if (el.title !== text) el.title = text;
+    const cls = base + (kind ? " status-" + kind : "");
+    if (el.className !== cls) el.className = cls;
 }
 
 function showState() {
@@ -482,21 +508,21 @@ function showState() {
     $("cancel").disabled = !ready || imp.pending === null;  // this page's own sweep only, never the FRA page's
     $("spot-start").disabled = !ready || imp.spot.on || imp.pending !== null || running;
     $("spot-stop").disabled = !imp.spot.on;
-    const msg = $("message");
-    if (!(status.role && status.phase === "measuring")) {
-        const said = impReply(), kind = impReplyKind(said, imp.level), fraHolds = otherRun && kind !== "error";
-        msg.textContent = fraHolds ? "The FRA page's measurement holds the engine." : kind ? said : "";
-        msg.title = msg.textContent;
-        msg.className = "small" + (!fraHolds && kind ? " status-" + kind : "");
-    }
-    // the spot's line: the lock-in's refusal of this page's spot start only; its description ("Demodulators 8 and 7
-    // of the lock-in measure U2/U1 at …; the tone plays on the outputs chosen.") repeats the Spot bubble (IMP-17)
-    const spotSaid = imp.spot.message && deviceState && ScmReplies.mine(deviceState, "impedance.spot.message") ?
-        imp.spot.message : "";
-    const spotShown = /refused|out of range|no lock-in|no such|not |failed|unknown/i.test(spotSaid) ? spotSaid : "";
-    $("spot-message").textContent = spotShown;
-    $("spot-message").title = spotShown;
-    $("spot-message").className = "small" + (spotShown ? " status-error" : "");
+    // The Sweep panel's reply line (Measure device, Cancel, the device's sweep): while another page's run holds the
+    // engine and this page has no refusal to show, why Measure device is greyed (IMP-4).
+    const said = panelReply("device"), fraHolds = otherRun && said?.kind !== "error";
+    showLine($("message"), fraHolds ? "The FRA page's measurement holds the engine." : said?.text || "",
+             fraHolds ? null : said?.kind, "small msg-line-2");
+    showProgress();
+    // The settings the device's sweep was measured with that differ from the present ones: with the result, in the
+    // Sweep panel, on a line that keeps its room (IMP-15).
+    const differs = imp.device?.differs?.length ?
+        `The device's sweep was measured with other settings: ${imp.device.differs.join("; ")}.` : "";
+    showLine($("device-differs"), differs, "warning", "small msg-line");
+    $("device-differs").style.visibility = differs ? "" : "hidden";
+    // the spot's line: its own reply (start, stop) when it is a refusal or a warning
+    const spotSaid = panelReply("spot");
+    showLine($("spot-message"), spotSaid?.text || "", spotSaid?.kind, "small msg-line");
     $("spot-panel").hidden = !imp.spot.on && !spot;
     const has = Boolean(result?.f?.length);
     // Snapshot takes every result the gateway has, as on every other page: the gateway refuses it only when it has none
