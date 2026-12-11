@@ -1,0 +1,35 @@
+// PipeWire's state as its tool pw-dump prints it (JSON), read for the input's controls (interfaces.md, Section 28.2):
+// the default audio source, its node and card, its device's input routes (the microphones), the route in use with
+// its base volume and volume. Portable, so that the checks run anywhere from a saved dump.
+#pragma once
+
+#include <cstddef>
+
+#include "input_controls.h"
+
+struct PwRoute {
+    char name[96];
+    char description[96];
+    int available;  // 0 no, 1 yes, 2 unknown
+    int index;
+    int device;     // the card profile device the route is for
+    bool active;
+};
+
+struct PwInfo {
+    int node_id;            // the default source's node (for pw-cli)
+    char node_name[128];
+    int card;               // api.alsa.pcm.card, -1 when not stated
+    int device_id;          // the node's device object
+    int profile_device;     // card.profile.device
+    int channels;           // channels of the node's volume
+    double base_volume;     // the active input route's volumeBase, NaN when not stated
+    double route_volume;    // its channelVolumes[0], NaN when not stated
+    PwRoute routes[kMaxInputRoutes];
+    int nroutes;
+    int active;             // the index into routes of the route in use, -1 when none
+};
+
+// Read a dump. Returns true when the default source, its device and its routes were found; otherwise false with
+// `problem` saying, in a phrase that completes "pw-dump's output ...", what was missing.
+bool pw_parse(const char* json, size_t len, PwInfo* out, char* problem, size_t pn);

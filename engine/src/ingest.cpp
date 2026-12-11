@@ -12,6 +12,7 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
     in->ring = ring;
     in->fast = nullptr;
     in->filter = nullptr;
+    in->channel_map.store(0, std::memory_order_relaxed);
     in->blocks = blocks;
     in->events = events;
     in->stream_id = 0;
@@ -87,11 +88,22 @@ static void start_session(Ingest* in, uint64_t p, uint64_t w, uint64_t qpc) {
     event_write(in->events, in->stream_id, EV_SESSION_START, w, qpc, in->session, p, 0, nullptr);
 }
 
+// The channel mapping of a two-channel piece, in place: 1 left on both, 2 right on both, 3 swapped.
+static void map_channels(sample_t* f, uint64_t frames, uint32_t map) {
+    for (uint64_t i = 0; i < frames; ++i, f += 2) {
+        const sample_t l = f[0], r = f[1];
+        if (map == 1) f[1] = l;
+        else if (map == 2) f[0] = r;
+        else if (map == 3) f[0] = r, f[1] = l;
+    }
+}
+
 // Write n frames at the current index. src is in device format, or null for gap/silent zeros. Publish each piece of
 // at most K frames before starting the next. A piece may cross the storage boundary and use two conversion spans.
 static void write_frames(Ingest* in, const uint8_t* src, uint64_t n) {
     Ring* r = in->ring;
     const uint64_t frame_bytes = uint64_t{format_bytes(in->format)} * in->channels;
+    const uint32_t map = in->channels == 2 ? in->channel_map.load(std::memory_order_relaxed) : 0u;
     uint64_t w = ring_write_count(r);
     while (n > 0) {
         uint64_t piece = n < in->largest_write ? n : in->largest_write;
@@ -101,9 +113,10 @@ static void write_frames(Ingest* in, const uint8_t* src, uint64_t n) {
             uint64_t contiguous = ring_contiguous(r, w + done);
             if (span > contiguous) span = contiguous;
             sample_t* dst = ring_frame(r, w + done);
-            if (src != nullptr)
+            if (src != nullptr) {
                 convert_to_samples(in->format, src, dst, span * in->channels);
-            else
+                if (map != 0) map_channels(dst, span, map);
+            } else
                 std::memset(dst, 0, static_cast<size_t>(span * in->channels) * sizeof(sample_t));
             if (src != nullptr) src += span * frame_bytes;
             done += span;

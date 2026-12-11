@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(soundcard_engine LANGUAGES CXX)
+project(soundcard_engine LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -72,8 +72,17 @@ add_library(engine_core STATIC
     src/meters.cpp
     src/passthrough.cpp
     src/persistence.cpp
-    src/input_filter.cpp)
+    src/input_filter.cpp
+    src/codec_parse.cpp
+    src/pw_parse.cpp
+    src/tool_message.cpp)
 target_include_directories(engine_core PUBLIC src)
+# yyjson (MIT licence), the gateway's copy (gateway/third_party/yyjson): reads PipeWire's pw-dump output for the
+# input's controls (interfaces.md, Section 28).
+set(SCM_YYJSON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../gateway/third_party/yyjson)
+add_library(engine_yyjson STATIC ${SCM_YYJSON_DIR}/yyjson.c)
+target_include_directories(engine_yyjson SYSTEM PUBLIC ${SCM_YYJSON_DIR})
+target_link_libraries(engine_core PUBLIC engine_yyjson)
 # pocketfft (BSD-3), vendored at a fixed upstream commit; see third_party/pocketfft/README.md.
 target_include_directories(engine_core SYSTEM PUBLIC third_party/pocketfft)
 target_link_libraries(engine_core PUBLIC Threads::Threads)
@@ -95,6 +104,7 @@ if(WIN32)
         src/wasapi_devices.cpp
         src/wasapi_stream.cpp
         src/wasapi_sysfx.cpp
+        src/wasapi_input_controls.cpp
         src/device_list.cpp)
     target_link_libraries(engine_win PUBLIC engine_platform ole32 avrt shell32)
 
@@ -110,6 +120,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         src/alsa_devices.cpp
         src/alsa_stream.cpp
         src/sysfx_none.cpp
+        src/alsa_input_controls.cpp
+        src/tool_run_posix.cpp
         src/device_list.cpp)
     target_link_libraries(engine_linux PUBLIC engine_platform PkgConfig::ALSA)
 

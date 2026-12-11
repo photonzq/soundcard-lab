@@ -538,6 +538,42 @@ dialog .form {
     margin-top: 12px;
 }
 
+/* The main page's dialog of the input's controls (inputcontrols.js; interfaces.md, Section 28.7): layout only. The
+   outside sources' lines share a box of fixed height, five lines, that scrolls when their messages need more, and the
+   reply keeps its line, so that a message appearing or going moves nothing. */
+dialog.ic-dialog {
+    width: 600px;
+    max-width: calc(100vw - 16px);
+    box-sizing: border-box;
+}
+
+.ic-sources {
+    height: 80px;
+    overflow-y: auto;
+    margin-bottom: 6px;
+}
+
+.ic-sources p {
+    min-height: 16px;
+    margin: 0 0 2px 0;
+}
+
+#ic-table {
+    margin-bottom: 8px;
+}
+
+#ic-table td {
+    padding-bottom: 2px;
+}
+
+#ic-table .ic-num {
+    width: 6em;
+}
+
+.ic-reply {
+    min-height: 16px;
+}
+
 /* The filter editor of a generator slot (genfilter.js; interfaces.md, Section 25.5): layout only. It floats like the
    generator's dialogs and scrolls when its blocks do not fit the window. */
 dialog.gf-dialog {

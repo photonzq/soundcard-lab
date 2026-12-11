@@ -86,6 +86,13 @@ void filter_engine_setup();
 void filter_results_closed();  // a new mapping counts its results from 0
 bool filter_has_name();  // the engine has a filtered stream
 
+// ---- the input's controls: gains, kinds, microphones, channel mapping (input_controls.cpp) -------------------------------
+void incontrols_init();
+bool incontrols_handle(const char* kind, const Msg* m);  // input_controls
+void incontrols_check();  // every quarter second: the mapping named in the state record, opened and copied
+void incontrols_state(yyjson_mut_doc* d, yyjson_mut_val* m);
+void incontrols_engine_lost();
+
 // ---- the generator filters and the rows (genfilter.cpp) -------------------------------------------------------------------
 void genfilter_init();
 bool genfilter_handle(const char* kind, const Msg* m);  // genfilter, generator_rows

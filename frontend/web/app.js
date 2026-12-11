@@ -1446,6 +1446,8 @@ function showState(m) {
     $("counters-msg").textContent = m.counters_message || "";
     showProcessing(m);
     showDevices(m);
+    // the input's gains and microphone (inputcontrols.js, loaded after this file; Section 28.7)
+    if (typeof showInputControls === "function") showInputControls(m);
     showSummaries(m);
     showIn($("events"), m.events.length ? m.events.slice().reverse().map(ev =>
         `<div>${ev.number}: ${esc(ev.name)}, stream ${ev.stream}, index ${ev.index}` +

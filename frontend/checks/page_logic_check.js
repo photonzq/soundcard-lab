@@ -1,4 +1,4 @@
-// Runs the page's script (web/colormaps.js and web/app.js) in Node against a stand-in for the browser's document,
+// Runs the page's script (web/colormaps.js, web/app.js and web/inputcontrols.js) in Node against a stand-in for the browser's document,
 // canvas and WebSocket, feeds it the gateway's messages (state, readout, scope, spectrum, spectrogram rows), and checks
 // that nothing fails and that the spectrogram paints the colours of its colour map. No browser is used; drawing calls
 // are recorded, not rendered.
@@ -130,6 +130,7 @@ const sandbox = {
         },
         querySelector: sel => selected[sel] || (selected[sel] = element("query " + sel)),
         documentElement: {},
+        addEventListener() {},  // inputcontrols.js: Escape shuts its dialog
     },
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
     ResizeObserver: class { observe() {} },
@@ -141,7 +142,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["colormaps.js", "plot.js", "units.js", "app.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["colormaps.js", "plot.js", "units.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const fire = id => (listeners[id] || []).forEach(fn => fn());
@@ -149,7 +150,8 @@ const fire = id => (listeners[id] || []).forEach(fn => fn());
 // The page's own elements: every id the script looks up must exist in index.html (the stand-in above creates any
 // element asked for, so a missing one would otherwise only show in a browser, as an error at load).
 const pageIds = new Set([...html.matchAll(/id="([\w-]+)"/g)].map(m => m[1]));
-const scriptIds = new Set([...fs.readFileSync(path.join(WEB, "app.js"), "utf8").matchAll(/\$\("([\w-]+)"\)/g)].map(m => m[1]));
+const scriptIds = new Set(["app.js", "inputcontrols.js"].flatMap(f =>
+    [...fs.readFileSync(path.join(WEB, f), "utf8").matchAll(/\$\("([\w-]+)"\)/g)].map(m => m[1])));
 const missingIds = [...scriptIds].filter(id => !pageIds.has(id));
 check(`ids the script uses that the page lacks${missingIds.length ? " (" + missingIds.join(", ") + ")" : ""}`,
       missingIds.length, 0, 0);

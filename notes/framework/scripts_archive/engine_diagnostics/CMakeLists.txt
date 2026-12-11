@@ -16,8 +16,16 @@ add_engine_diagnostic(pass_checks engine_core)
 add_engine_diagnostic(filter_feed_tool engine_core)
 add_engine_diagnostic(platform_checks engine_platform)
 add_engine_diagnostic(layout_dump engine_platform)
+# The input's controls (interfaces.md, Section 28.8): the parsers against the Linux test machine's saved data, the
+# messages, and on POSIX the running of outside tools.
+add_engine_diagnostic(input_controls_checks engine_core)
+target_compile_definitions(input_controls_checks PRIVATE SCM_DIAG_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+if(NOT WIN32)
+    target_sources(input_controls_checks PRIVATE ${PROJECT_SOURCE_DIR}/src/tool_run_posix.cpp)
+    target_compile_definitions(input_controls_checks PRIVATE SCM_HAVE_TOOL_RUN=1)
+endif()
 add_custom_target(diagnostics DEPENDS core_checks command_checks dsp_checks meters_checks pass_checks filter_feed_tool
-                  platform_checks layout_dump)
+                  platform_checks layout_dump input_controls_checks)
 
 if(WIN32)
     add_engine_diagnostic(device_lister engine_win)
