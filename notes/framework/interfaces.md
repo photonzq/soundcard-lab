@@ -456,7 +456,7 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 
 | `type` | When | Fields |
 |---|---|---|
-| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `status_detail` (text, usually empty: what the status sums up, at present the counts of the breaks in the input; the pages put it in the status line's tooltip), `platform` (`windows` or `linux`: the platform the gateway was built for; the main page words its Input and Output panels from it, Section 27.5), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, the frequency played, `requested_freq_hz`, the frequency asked for, `lock_fft_bin`, `fft_bin`, the bin played while locked or null, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `delta` (the offset record: `frames`, `source` (`none`, `measured` or `hand`), `in_key` and `out_key` (the input's and the output's stream mapping name, generation and session when it was set), `stale` (true when either stream's key has changed since, so the offset belongs to other streams), `set_at` (seconds since 1970), `quality`, `ratio` (the peak over the next) and `coarse` (frames) of the last measurement, with `queue_ms` (the median output queue from the output ring's block records), `outside_ms` (fine minus coarse offset), `loop_ms` (their sum plus 4 ms for the two polls, framework_plan.md Eq. 41) and `crossover_hz` (Eq. 42 at a 45° margin), `measuring`, `message`, `rate` (Hz), and the measurement's settings `level_db`, `seconds`, `outputs` and `input`), `input_message` (the engine's reply to the page's last `input` request; "reopening the input" while a reopening waits for the engine), `output_message` (to the last `output` request), `counters_message` (the last reset of the streams' counters, with its time, or the engine's refusal), `request_message` (the last page request the gateway could not understand, with its time; only the page that sent it shows it, under the panel that sent it), `meters_message` and `meters_interval` (the `meters` row), `replies` (the origin of the stored replies, Section 8.3: an object whose keys are the replies' paths in this message and whose values are the number of the page connection whose request the reply answers; a reply the gateway made on its own has no key), `impedance` (Section 13.1: `cfg`, the settings of the `impedance` message with `set_name` and `set_comment`; `steps`, per step `measured`, `skipped`, `measured_at`, `points`, `f_lo`, `f_hi`, `found` (its parameter at 1 kHz), `check` (why it lies outside its expected size, or empty), `differs` (the settings it was measured with that differ from the present ones); `used` (the steps in the correction); `pending` (the role of the sweep running, or null); `device` (`measured_at`, `run`, `differs`); `spot` (`on`, `message` and `level`: the spot mode's reply to Start and Stop and its level, `demods`); `sets` (`name`, `comment`, `saved_at`, `mode`, `steps`); `messages` and `levels` (per panel of the page, `device`, `thru`, `open`, `short`, `load`, `calibration` and `sets`, its last reply and that reply's level, `ok`, `warning` or `error`, `ok` while empty; Section 13.1); `message`, `level` (the last reply of any panel, kept for older clients); `input_types` and `limits`), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
+| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `status_detail` (text, usually empty: what the status sums up, at present the counts of the breaks in the input; the pages put it in the status line's tooltip), `platform` (`windows` or `linux`: the platform the gateway was built for; the main page words its Input and Output panels from it, Section 27.5), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, the frequency played, `requested_freq_hz`, the frequency asked for, `lock_fft_bin`, `fft_bin`, the bin played while locked or null, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `delta` (the offset record: `frames`, `source` (`none`, `measured` or `hand`), `in_key` and `out_key` (the input's and the output's stream mapping name, generation and session when it was set), `stale` (true when either stream's key has changed since, so the offset belongs to other streams), `set_at` (seconds since 1970), `quality`, `ratio` (the peak over the next) and `coarse` (frames) of the last measurement, with `queue_ms` (the median output queue from the output ring's block records), `outside_ms` (fine minus coarse offset), `loop_ms` (their sum plus 4 ms for the two polls, framework_plan.md Eq. 41) and `crossover_hz` (Eq. 42 at a 45° margin), `measuring`, `message`, `rate` (Hz), and the measurement's settings `level_db`, `seconds`, `outputs` and `input`), `input_message` (the engine's reply to the page's last `input` request; "reopening the input" while a reopening waits for the engine), `output_message` (to the last `output` request), `counters_message` (the last reset of the streams' counters, with its time, or the engine's refusal), `request_message` (the last page request the gateway could not understand, with its time; only the page that sent it shows it, under the panel that sent it), `meters_message` and `meters_interval` (the `meters` row), `replies` (the origin of the stored replies, Section 8.3: an object whose keys are the replies' paths in this message and whose values are the number of the page connection whose request the reply answers; a reply the gateway made on its own has no key), `impedance` (Section 13.1: `cfg`, the settings of the `impedance` message with `set_name` and `set_comment`; `steps`, per step `measured`, `skipped`, `measured_at`, `points`, `f_lo`, `f_hi`, `found` (its parameter at 1 kHz), `check` (why it lies outside its expected size, or empty), `differs` (the settings it was measured with that differ from the present ones); `used` (the steps in the correction); `pending` (the role of the sweep running, or null); `device` (`measured_at`, `run`, `differs`); `spot` (`on`, `message` and `level`: the spot mode's reply to Start and Stop and its level, `demods`); `sets` (`name`, `comment`, `saved_at`, `mode`, `steps`); `messages` and `levels` (per panel of the page, `device`, `thru`, `open`, `short`, `load`, `calibration` and `sets`, its last reply and that reply's level, `ok`, `warning` or `error`, `ok` while empty; Section 13.1); `message`, `level` (the last reply of any panel, kept for older clients); `input_types` and `limits`), `calibration` (Section 22.4: the calibration in force, its volume settings against the streams', the last reading, and each panel's reply in `messages`), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
 | `page` | once, to each page connection as it opens, before anything else the gateway sends it, its first `state` and the latest traces included | `id`: the connection's number, which `replies` in the state names (Section 8.3); a page that connects again gets a new number |
 | `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `history_s`, `history_frames` (the frames the history holds at the stream's rate, 0 before it is known), `history_kept` (the frames kept so far), `history_capped` (true when the frame cap shortens the history), `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply), `messages` (the last reply per panel: `demod`, `pll`, `fast`, `ctl` and `stats`, which the page shows each in its own panel) and, in each demodulator record, `enbw` and `settle_s` of its last accepted `set`. The gateway stores a setting only when the engine accepts it; a refused one leaves the settings in force and its reply says so |
 | `impedance_result` | after a sweep of the device, a change of a setting or of a step, and to a page that newly shows the `impedance` view | `run`, `measured_at`, `mode`, `r`, `std`, `used`, `skipped`, `set_name`, `f`, `z_re`, `z_im` (the corrected impedance), `raw_re`, `raw_im` (Eq. 1 or 2 of impedance_plan.md with $R$ as entered), `h_re`, `h_im` (the measured ratio), `coherence`, `flags` (bits, `flag_names` names them), `rep` (the quantities of the plan's Eq. 27: `abs`, `phase_deg`, `rs`, `xs`, `cs`, `ls`, `gp`, `bp`, `cp`, `lp`, `rp`, `q`, `d`), `params` (real and imaginary parts of `r_eff`, `y`, `z_l`, `h_thru` per frequency); `f` is empty without a sweep |
@@ -750,15 +750,16 @@ still followed to its end.
 Every page answers the user where the user acted (usability review, Section 2). An engine's or the gateway's reply is
 shown under the panel whose button or field caused it: a refusal in the error colour, a reply taken with a reservation
 (a tone held at the level limit, a trigger tone that does not play, bursts kept for a source's start) in the caution
-colour; plain confirmations such as "scope set" are not shown. Before sending, a page checks its number fields and
-names an empty field or one outside its min and max next to the button instead of sending nothing or a default. The
-fields that the gateway also stores (the scope's, the spectrum's, the band's, the tone's and the sources' settings on
-the main page) follow the gateway's values whenever they are not being edited, so that a value the gateway clamped or
-another window changed shows, and a click never sends an old value back. On the Calibration page the file's name, note,
-instruments and calibration frequency, each curve's rule and boost limit, and the tolerance keep the user's value from
-the first edit until it is sent and a state message carries it (or the user puts the gateway's value back); a sent value
-that the state does not carry within three state messages gives way to the gateway's; New and Load drop the edits of the
-file's fields.
+colour; plain confirmations such as "scope set" are not shown. Where the gateway gives a reply's level (`ok`, `warning`
+or `error`), as the Impedance and Calibration pages' replies have it (Sections 13.1 and 22.4), the page takes the colour
+from the level, never from the words. Before sending, a page checks its number fields and names an empty field or one
+outside its min and max next to the button instead of sending nothing or a default. The fields that the gateway also
+stores (the scope's, the spectrum's, the band's, the tone's and the sources' settings on the main page) follow the
+gateway's values whenever they are not being edited, so that a value the gateway clamped or another window changed
+shows, and a click never sends an old value back. On the Calibration page the file's name, note, instruments and
+calibration frequency, each curve's rule and boost limit, and the tolerance keep the user's value from the first edit
+until it is sent and a state message carries it (or the user puts the gateway's value back); a sent value that the state
+does not carry within three state messages gives way to the gateway's; New and Load drop the edits of the file's fields.
 
 **Replies by origin** (the user's decision on the UI audit, `ui_audit.md`, decision 4, and the user's rule for the
 gateway's own replies). A reply to a page's request is shown only on the page that sent the request, under the panel
@@ -768,34 +769,36 @@ number once, in a `page` message, as the connection opens, and it tags every rep
 number of the connection whose request it answers, in the state's `replies`: an object whose keys are the replies' paths
 and whose values are those numbers. A path names a field from the state's root by its keys joined by dots, an element of
 a list by its index from 0: `tone.message`, `sources.2.message`, `tones.0.message`, `lockin.messages.demod`,
-`impedance.messages.thru`, `impedance.spot.message`, `generator.filter_messages.source3`, `files.folder_message`,
-`request_message`. The tag is set where the reply is made: while the gateway handles a page's request, every reply it
-stores takes that page's number, also a reply that repeats the text already stored; a reply that continues a run a page
-started (an FRA, impedance or sweep run, a recording, a calibration step) takes the number of the page that started it;
-a reply to a request that came over an HTTP route (the Snapshot button's POST `/api/snapshot`) is tagged -2
-(`kGwRouteOrigin`), a number that names no page, since the route's own answer carries it; a reply the gateway makes on
-its own (a source that ended, a filter, equaliser or generator filter that could not be loaded again at a new rate, a
-stream that reopened, an engine that restarted) has no tag. A part with several panels keeps a reply per panel, each at
-a path of its own, and where the page has to tell a refusal or a warning from a confirmation, the reply's level beside
-it (`impedance.levels.thru`, `impedance.spot.level`), which has no tag of its own; the page decides by the level, never
-by the words. A reply cleared to empty loses its tag. Replies the gateway sends in a message of their own (`fra_reply`
-and `fra_gate`, `sweep_reply`, the impedance service's `impedance_result` to `hello`, the generator filters'
-`generator_rows_reply` and `genfilter_view`, the input filter's `filter_view` of a preview) go to the requesting
-connection alone, and a request that no page sent goes to no page. The calibration answers in the state
-(`calibration.message`); its `calibration_view` is the view's data and goes to every page that shows the view. A
-snapshot keeps the state without `replies`, whose page numbers mean nothing in a saved file. A page shows a stored reply
-when `replies` names its own number for that path, when `replies` has no key for the path (the gateway's own reply), or
-when the state has no `replies` or has `replies` null (a gateway that does not tag); it does not show a reply that
-`replies` tags with another number, -2 among them. So a page that was just opened, reloaded or opened in a second window
-shows none of the replies to requests made before, and every page shows the gateway's own. The pages share the rule
-through `ScmReplies` (`replies.js`, loaded before the page's scripts): `ScmReplies.hello(m)` takes the `page` message of
-the page's own connection, `ScmReplies.mine(state, path)` says whether a stored reply is shown on the page, and
-`ScmReplies.page` is the page's number, null before its `page` message. A panel that keeps a connection of its own (the
-Record panel, `record.js`) takes a tracker of its own from `ScmReplies.connection()`, with the same members, and gives
-it that connection's `page` message. The shared header keeps a connection of its own too; it takes no `page` message and
-shows no stored reply. In particular it no longer shows `request_message`: the page that sent the request shows it under
-the panel that sent it, in the error colour (the Generator page on the refusals line under the diagram, the Filters page
-on its reply line; the main page's requests cannot fail to be understood).
+`impedance.messages.thru`, `impedance.spot.message`, `calibration.messages.outputs.text`,
+`generator.filter_messages.source3`, `files.folder_message`, `request_message`. The tag is set where the reply is made:
+while the gateway handles a page's request, every reply it stores takes that page's number, also a reply that repeats
+the text already stored; a reply that continues a run a page started (an FRA, impedance or sweep run, a recording, a
+calibration step) takes the number of the page that started it; a reply to a request that came over an HTTP route (the
+Snapshot button's POST `/api/snapshot`) is tagged -2 (`kGwRouteOrigin`), a number that names no page, since the route's
+own answer carries it; a reply the gateway makes on its own (a source that ended, a filter, equaliser or generator
+filter that could not be loaded again at a new rate, a stream that reopened, an engine that restarted) has no tag. A
+part with several panels keeps a reply per panel, each at a path of its own, and where the page has to tell a refusal or
+a warning from a confirmation, the reply's level beside it (`impedance.levels.thru`, `impedance.spot.level`), which has
+no tag of its own; the page decides by the level, never by the words. A reply cleared to empty loses its tag. Replies
+the gateway sends in a message of their own (`fra_reply` and `fra_gate`, `sweep_reply`, the impedance service's
+`impedance_result` to `hello`, the generator filters' `generator_rows_reply` and `genfilter_view`, the input filter's
+`filter_view` of a preview) go to the requesting connection alone, and a request that no page sent goes to no page. The
+calibration answers in the state, each panel of the Calibration page under its own path
+(`calibration.messages.<panel>.text`, Section 22.4), and `calibration.message` repeats the last reply of any panel under
+its own tag; its `calibration_view` is the view's data and goes to every page that shows the view. A snapshot keeps the
+state without `replies`, whose page numbers mean nothing in a saved file. A page shows a stored reply when `replies`
+names its own number for that path, when `replies` has no key for the path (the gateway's own reply), or when the state
+has no `replies` or has `replies` null (a gateway that does not tag); it does not show a reply that `replies` tags with
+another number, -2 among them. So a page that was just opened, reloaded or opened in a second window shows none of the
+replies to requests made before, and every page shows the gateway's own. The pages share the rule through `ScmReplies`
+(`replies.js`, loaded before the page's scripts): `ScmReplies.hello(m)` takes the `page` message of the page's own
+connection, `ScmReplies.mine(state, path)` says whether a stored reply is shown on the page, and `ScmReplies.page` is
+the page's number, null before its `page` message. A panel that keeps a connection of its own (the Record panel,
+`record.js`) takes a tracker of its own from `ScmReplies.connection()`, with the same members, and gives it that
+connection's `page` message. The shared header keeps a connection of its own too; it takes no `page` message and shows
+no stored reply. In particular it no longer shows `request_message`: the page that sent the request shows it under the
+panel that sent it, in the error colour (the Generator page on the refusals line under the diagram, the Filters page on
+its reply line; the main page's requests cannot fail to be understood).
 
 A message line keeps its room on every page (the user's rule: a message never moves another element unless the page is
 really out of room). A status, reply or warning line is always in the layout, one or two lines tall (`.msg-line` and
@@ -2950,6 +2953,17 @@ download them.
 | `import_csv` | `part`, `text` | Reads factors or SPL offsets |
 | `file` | `op` (`new`, `save`, `load`, `delete`), `name`, `note`, `f_cal_hz`, `instruments` | Keeps the calibration files |
 
+Each action belongs to a panel of the Calibration page and is answered in that panel's reply: `tone` and `set_output` in
+`outputs`, `read` and `set_input` in `inputs`, `set_spl` and `set_sensitivity` in `spl`, `curve_from_fra`, `curve_csv`
+and `curve_settings` in `curves`, `compensation` in `compensation`, `file` and `import_csv` in `file`; an action no
+panel sends is answered in `message` alone. A refusal begins "refused: " and names what is wrong in the page's words,
+not the request's keys ("output n: enter the DMM's reading in V rms", "input n: enter the calibrator's level in dB SPL",
+"choose a saved calibration"), and a reply about one input or output names it. A tone the engine holds at its level
+limit is answered "output n: held at the level limit, -6.02 dBFS peak", told from the level the engine applied. After a
+change of the calibration (the compensation, a curve, a new or loaded file) the gateway loads every input's filter and
+equaliser again without rewriting the Filters page's reply (`filter.message`), since the request was not the Filters
+page's; what went wrong in that reload, judged per input, follows the action's reply after "; " and makes it a warning.
+
 **Gateway to page**: the state message's field `calibration`: `name`, `note`, `f_cal_hz`, `files` (the names in the
 folder), `outputs` and `inputs` (per channel $K$ and, for inputs, $L_\mathrm{FS}$ and the curve's summary: points,
 range, rule, limit, the equaliser's biquads and largest error), `compensation` (`on`, `tolerance_db`, `loaded`),
@@ -2957,8 +2971,16 @@ range, rule, limit, the equaliser's biquads and largest error), `compensation` (
 `volume_input_ok`, `volume_input_message`, `volume_output_ok`, `volume_output_message` (`volume_ok` and `volume_message`
 cover both). A message begins "Windows' volume differs from the calibration's: " on Windows and "The system volume
 differs from the calibration's: " elsewhere, then "input +3.00 dB (calibrated at +0.00 dB)", "output -10.00 dB
-(calibrated at -6.00 dB)" or both joined by "; ". Then `message` (the reply to the last request) and `reading` (the last `read`). And the message `calibration_view` to the Calibration page: per input with
-a curve, `f`, the target in dB and the equaliser's realised response in dB.
+(calibrated at -6.00 dB)" or both joined by "; ". Then `messages`, one reply per panel (`file`, `outputs`, `inputs`,
+`spl`, `curves`, `compensation`), each `{text, level, channel}`: `text` the reply (empty for none), tagged by
+`calibration.messages.<panel>.text` (Section 8.3); `level` `ok` for a plain confirmation, `warning` for one taken with a
+reservation (a tone held at the level limit, a reading of an input that clipped, a curve file's sensitivity line used or
+its Sens Factor kept but not used, a reload of the input filters in which something went wrong, an equaliser that could
+not be designed again at a new rate), `error` for a refusal; `channel` the input or output concerned, from 0, or null. A
+request leaves the other panels' replies as they were. An equaliser that cannot be designed again at a new rate is the
+gateway's own reply, without a tag, a warning in `compensation`. `message` repeats the last reply of any panel, also of
+an action no panel sends; and `reading` (the last `read`). And the message `calibration_view` to the Calibration page:
+per input with a curve, `f`, the target in dB and the equaliser's realised response in dB.
 
 ### 22.5 The Calibration page
 
@@ -2972,6 +2994,16 @@ the equaliser); the compensation (on or off, the tolerance); and the volume sett
 warning (the panel "Volume settings"). The output's Set K sends no level: the gateway takes the level the tone plays at.
 Tone on names an empty or out-of-range level instead of sending it ("refused here: enter output n's tone level, -60 to 0
 dBFS peak"), and Set K and Set send an input's reading only when the last reading is of that input.
+
+Under each panel that sends requests a reserved line shows that panel's reply (Section 22.4) when the gateway's level
+makes it a refusal (error colour) or a warning (caution colour), only on the page that sent the request or for the
+gateway's own reply (Section 8.3); a plain confirmation is not shown. The sound pressure's controls share the Inputs
+panel's table, and its reply has the second line under that panel. The lines in the wide column are one line
+(`.msg-line`), those of the Calibration file and Compensation panels two (`.msg-line-2`), each cut with an ellipsis with
+its full text as title and keeping its room when empty; there is no reply line at the bottom of the side column. A
+refusal the page gives itself ("refused here: …") goes to the line of the panel whose control was used until that panel
+sends its next request. A reading of an input that clipped shows ", clipped" in the caution colour, and an empty
+sensitivity field is sent as null.
 
 Missing values read "-". A curve's kind reads "Microphone file", "CSV file" or "FRA loopback", its range "20 Hz to 20
 kHz". A curve file is sent as `mic` when its name ends in `.cal` or it holds a sensitivity line as the gateway reads one

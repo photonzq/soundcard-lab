@@ -786,6 +786,38 @@ static void message_checks(yyjson_val* ref) {
         check_json(name + ": state field filter", state_field(&keep, "filter"), get(e, "state"), false, 1e-12);
         yyjson_doc_free(keep);
     }
+    // ui_audit CAL-15: the calibration's reload (keep_message) loads the filters again and says what it loaded, but
+    // leaves the Filters page's reply (filter.message) as it was; the gateway's own reload (a new rate or engine)
+    // still writes it
+    {
+        auto page_request = [](const char* json) {
+            Msg m;
+            msg_parse(json, std::strlen(json), &m);
+            m.page = 2;
+            gw_handle(mstr(&m, "type", "").c_str(), &m);
+            msg_free(&m);
+        };
+        auto filter_message = []() {
+            yyjson_doc* k = nullptr;
+            const std::string s = str(get(state_field(&k, "filter"), "message"));
+            yyjson_doc_free(k);
+            return s;
+        };
+        page_request(R"({"type":"filter","action":"apply","channels":[0],"time":false,)"
+                     R"("lowpass":{"on":true,"type":"butterworth","order":2,"corner_hz":1000}})");
+        page_request(R"({"type":"filter","action":"apply","channels":[0],"time":false,"highpass":{"on":true,"order":12}})");
+        const std::string before = filter_message();
+        check_text("CAL-15: the Filters page's reply before the calibration's reload", before,
+                   "the high-pass order must be 1 to 8");
+        const std::string quiet = filter_reload_all(true);
+        check_text("CAL-15: the calibration's reload says what it loaded (its beginning)", quiet.substr(0, 25),
+                   "applied: low-pass 1 kHz (");
+        check_text("CAL-15: the calibration's reload leaves filter.message", filter_message(), before);
+        const std::string own = filter_reload_all();
+        check_text("CAL-15: the gateway's own reload still writes filter.message", filter_message(), own);
+        check_text("CAL-15: and says the same as the calibration's", own, quiet);
+        page_request(R"({"type":"filter","action":"off","time":false})");
+    }
     // the API the FRA uses: the ratio of the responses of channels 0 and 1 as applied, and the correction of channel 0
     {
         const double f[3] = {50.0, 1000.0, 10000.0};

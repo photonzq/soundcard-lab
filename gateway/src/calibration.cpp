@@ -183,8 +183,58 @@ const char* const kCurveKeys[] = {"source", "file", "points", "range_rule", "boo
                                   "sens_factor_db", "sos", "max_error_db", "fs", nullptr};
 
 CalFile g_cal;
-GwReply g_message;  // the reply to the page's last request, tagged with its page (reply.h)
+GwReply g_message;  // the last reply of any panel, tagged with its page (reply.h): the state's calibration.message
 CalReading g_reading;
+
+// The panels of the Calibration page that send requests, each with a reply of its own under it (interfaces.md,
+// Sections 8.3 and 22.4; ui_audit CAL-7): the file (with the CSV imports), the outputs, the inputs, the sound pressure,
+// the curves and the compensation. The state's calibration.messages.<panel> carries the text (tagged by the path
+// calibration.messages.<panel>.text), its level (ok, warning or error), so that the page need not read the words, and
+// the input or output it concerns.
+enum CalPanel { CP_NONE = -1, CP_FILE, CP_OUTPUTS, CP_INPUTS, CP_SPL, CP_CURVES, CP_COMPENSATION, CP_COUNT };
+const char* const kPanelKeys[CP_COUNT] = {"file", "outputs", "inputs", "spl", "curves", "compensation"};
+
+struct CalPanelReply {
+    GwReply text;
+    const char* level = "ok";
+    int channel = -1;  // the input or output the reply concerns, from 0; -1 for none
+};
+CalPanelReply g_panels[CP_COUNT];
+
+// The panel whose request an action is; CP_NONE for an action the page does not send.
+CalPanel panel_of(const std::string& action) {
+    if (action == "tone" || action == "set_output") return CP_OUTPUTS;
+    if (action == "read" || action == "set_input") return CP_INPUTS;
+    if (action == "set_spl" || action == "set_sensitivity") return CP_SPL;
+    if (action == "curve_from_fra" || action == "curve_csv" || action == "curve_settings") return CP_CURVES;
+    if (action == "compensation") return CP_COMPENSATION;
+    if (action == "file" || action == "import_csv") return CP_FILE;
+    return CP_NONE;
+}
+
+// A panel's reply: tagged with the page whose request it answers, or with none when the gateway makes it on its own
+// (own: an equaliser that could not be designed again at a new rate; interfaces.md, Section 8.3).
+void panel_say(CalPanel p, const std::string& text, const char* level, int channel, bool own = false) {
+    if (p == CP_NONE) return;
+    CalPanelReply& r = g_panels[p];
+    if (own) r.text.set(text, 0);
+    else r.text = text;
+    r.level = text.empty() ? "ok" : level;
+    r.channel = text.empty() ? -1 : channel;
+}
+
+// What a request's reply says besides its text: the input or output it concerns (-1: none) and whether it was taken
+// with a reservation (the level "warning").
+struct CalAnswer {
+    int channel = -1;
+    bool warning = false;
+};
+
+// The input filters loaded again during the request being handled, and what went wrong in that reload: the reply of a
+// curve's or a file's action adds it, as the compensation's does (the Filters page's reply stays as it was, CAL-15).
+// Per thread, since an equaliser's fit releases the lock and another request may be handled meanwhile.
+thread_local bool g_reloaded = false;
+thread_local std::string g_reload_problems;
 std::map<int, CalEqEntry> g_eq;
 bool g_routes_registered = false;
 
@@ -581,12 +631,12 @@ bool parse_cal_file_json(const std::string& text, CalFile* out, std::string* err
     yyjson_val* jins = yyjson_obj_get(root, "inputs");
     if (!jouts || !yyjson_is_arr(jouts)) {
         yyjson_doc_free(doc);
-        if (err) *err = "outputs must be a list";
+        if (err) *err = "the file has no list of outputs";
         return false;
     }
     if (!jins || !yyjson_is_arr(jins)) {
         yyjson_doc_free(doc);
-        if (err) *err = "inputs must be a list";
+        if (err) *err = "the file has no list of inputs";
         return false;
     }
 
@@ -830,15 +880,20 @@ std::vector<int> stale_eq_channels() {
     return out;
 }
 
+// Every input channel's filter and equaliser loaded again, for a change of the calibration: the Filters page's reply
+// (filter.message) stays as it was, since the request was not the Filters page's (ui_audit CAL-15); what went wrong is
+// kept for this request's reply (g_reload_problems).
 std::string reload_all_filters() {
     filter_clear_problems();
-    filter_reload_all();
+    filter_reload_all(true);
     const auto& probs = filter_problems();
     std::string pstr;
     for (size_t i = 0; i < probs.size(); ++i) {
         if (i) pstr += "; ";
         pstr += probs[i];
     }
+    g_reloaded = true;
+    g_reload_problems = pstr;
     if (!g_cal.comp_on) {
         return std::string("compensation off") + (pstr.empty() ? "" : ("; " + pstr));
     }
@@ -885,7 +940,7 @@ bool design_channel(int ch, bool reload, std::string* err) {
     const bool ok = cal_design_equaliser(pts, fs_now, f_cal, rule, blim, tol, left, 160, &des, &derr);
     gw_lock();
     if (!ok) {
-        if (err) *err = derr;
+        if (err) *err = "input " + std::to_string(ch + 1) + ": " + derr;  // the reply names the input
         return false;
     }
 
@@ -977,7 +1032,7 @@ bool do_read(int ch, double freq, double seconds, std::string* say_out, std::str
         return false;
     }
     if (ch < 0 || static_cast<uint32_t>(ch) >= nch) {
-        *err = "no such input";
+        *err = "there is no input " + std::to_string(ch + 1);
         return false;
     }
     const double dur = std::min(std::max(seconds, 0.2), 5.0);
@@ -993,7 +1048,7 @@ bool do_read(int ch, double freq, double seconds, std::string* say_out, std::str
         if (end >= n) ok_copy = stream_copy_range(G->stream, end - n, end, &x);
     }
     if (!ok_copy || x.size() < static_cast<size_t>(n * nch)) {
-        *err = "the input's frames were not available";
+        *err = "the frames of input " + std::to_string(ch + 1) + " were not available";
         return false;
     }
 
@@ -1134,7 +1189,7 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
     if (op == "load") {
         yyjson_val* nv = mget(m, "name");
         if (!nv || !yyjson_is_str(nv)) {
-            *err = "name";
+            *err = "choose a saved calibration";
             return false;
         }
         const std::string name = yyjson_get_str(nv);
@@ -1169,7 +1224,7 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
     if (op == "delete") {
         yyjson_val* nv = mget(m, "name");
         if (!nv || !yyjson_is_str(nv)) {
-            *err = "name";
+            *err = "choose a saved calibration";
             return false;
         }
         const std::string name = yyjson_get_str(nv);
@@ -1191,7 +1246,7 @@ bool do_file(const Msg* m, std::string* say_out, std::string* err) {
         *say_out = "settings kept (save to write the file)";
         return true;
     }
-    *err = "op must be new, save, load, delete or settings";
+    *err = "the file operation must be new, save, load, delete or settings";
     return false;
 }
 
@@ -1223,13 +1278,25 @@ bool reading_of(int ch, std::string* err) {
     return false;
 }
 
-bool do_action(const std::string& action, const Msg* m, std::string* say_out, std::string* err) {
+// The refusals name what is wrong in the words of the page, not the keys of the request (ui_audit CAL-19), and the
+// replies of a panel with a row per input or output name that input or output; ans gets the one the request concerns
+// and whether the reply is a warning.
+const char* const kNoOutput = "the output is missing or not a whole number";
+const char* const kNoInput = "the input is missing or not a whole number";
+
+bool do_action(const std::string& action, const Msg* m, std::string* say_out, std::string* err, CalAnswer* ans) {
     if (action == "tone") {
         int out_ch = 0;
-        if (!parse_json_int(mget(m, "output"), &out_ch) || out_ch < 0 || out_ch > 31) {  // 1 << out_ch below
-            *err = out_ch < 0 ? "negative shift count" : "output";
+        if (!parse_json_int(mget(m, "output"), &out_ch)) {
+            *err = kNoOutput;
             return false;
         }
+        if (out_ch < 0 || out_ch > 31) {  // 1 << out_ch below
+            *err = "the output must be one of 1 to 32";
+            return false;
+        }
+        ans->channel = out_ch;
+        const std::string out = "output " + std::to_string(out_ch + 1);
         yyjson_val* onv = mget(m, "on");
         const bool on = !(onv && yyjson_is_false(onv));
         // While a sweep plays tone 0 the Calibration page's tone is refused (interfaces.md, Section 26.3).
@@ -1241,14 +1308,14 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         yyjson_mut_val* o = yyjson_mut_obj(d);
         jset_bool(d, o, "on", on);
         jset_int(d, o, "channels", static_cast<int64_t>(1ull << out_ch));
+        double dbfs = 0.0;
         if (on) {
             double fhz = g_cal.f_cal_hz;
             double tmp = 0.0;
             if (parse_json_num(mget(m, "freq_hz"), &tmp) && tmp != 0.0) fhz = tmp;
-            double dbfs = 0.0;
             if (!parse_json_num(mget(m, "dbfs"), &dbfs)) {
                 yyjson_mut_doc_free(d);
-                *err = "dbfs";
+                *err = out + ": the tone's level is not a number";
                 return false;
             }
             jset_num(d, o, "freq_hz", fhz);
@@ -1256,6 +1323,8 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         }
         const std::string tjson = json_text(d, o);
         yyjson_mut_doc_free(d);
+        const GenTone* before = gen_tone_data(0);
+        const bool was_on = before && before->on;
         Msg tm = {};
         if (msg_parse(tjson.data(), tjson.size(), &tm)) {
             tm.page = m->page;
@@ -1263,34 +1332,67 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             msg_free(&tm);
         }
         const GenTone* t0 = gen_tone_data(0);
-        *say_out = (t0 && !t0->message.empty()) ? t0->message.text : (on ? "tone on" : "tone off");
+        // Off for a tone that does not play changes nothing, and the tone's reply is then an older one.
+        if (!on && !was_on) {
+            *say_out = "tone off";
+            return true;
+        }
+        const std::string said = t0 ? t0->message.text : "";
+        // The tone's refusals (generator.cpp, gen_tone_message and tone_send): the engine's, which gw_said marks
+        // "refused: ", and the gateway's own, which come without it.
+        if (said.compare(0, 9, "refused: ") == 0) {
+            *err = said.substr(9);
+            return false;
+        }
+        if (said == "no engine" || said == "frequency or level is not a number" ||
+            said.find("the change was not made") != std::string::npos) {
+            *err = said;
+            return false;
+        }
+        // A tone the engine held at its level limit plays below the level asked for (ui_audit CAL-8, CAL-16): a
+        // warning that names the level it plays at, told from the level the engine applied, not from its words.
+        if (on && t0 && std::isfinite(t0->applied_dbfs) && t0->applied_dbfs < dbfs - 0.005) {
+            ans->warning = true;
+            *say_out = out + ": held at the level limit, " + fmt_f(t0->applied_dbfs, 2) + " dBFS peak";
+            return true;
+        }
+        *say_out = !said.empty() ? said : (on ? "tone on" : "tone off");
         return true;
     }
 
     if (action == "read") {
         int ch = 0;
         if (!parse_json_int(mget(m, "input"), &ch)) {
-            *err = "input";
+            *err = kNoInput;
             return false;
         }
+        ans->channel = ch;
         double freq = g_cal.f_cal_hz, secs = 1.0, tmp = 0.0;
         if (parse_json_num(mget(m, "freq_hz"), &tmp) && tmp != 0.0) freq = tmp;
         if (parse_json_num(mget(m, "seconds"), &tmp) && tmp != 0.0) secs = tmp;
-        return do_read(ch, freq, secs, say_out, err);
+        if (!do_read(ch, freq, secs, say_out, err)) return false;
+        ans->warning = g_reading.clipped;  // "; the input clipped"
+        return true;
     }
 
     if (action == "set_output") {
         int out_ch = 0;
         double v = 0.0, a = 0.0;
-        if (!parse_json_int(mget(m, "output"), &out_ch) || !parse_json_num(mget(m, "v_dmm"), &v)) {
-            *err = "output and v_dmm required";
+        if (!parse_json_int(mget(m, "output"), &out_ch)) {
+            *err = kNoOutput;
+            return false;
+        }
+        ans->channel = out_ch;
+        const std::string out = "output " + std::to_string(out_ch + 1);
+        if (!parse_json_num(mget(m, "v_dmm"), &v)) {
+            *err = out + ": enter the DMM's reading in V rms";
             return false;
         }
         // The tone's peak a: the one given, or else the level tone 1 plays at on that output as the engine applied it.
         const bool from_tone = !parse_json_num(mget(m, "a_fs"), &a);
         if (from_tone && !tone_peak_on_output(out_ch, &a, err)) return false;
         if (!(v > 0.0 && a > 0.0 && a <= 1.0)) {
-            *err = "the DMM's reading must be above 0 and the tone's peak in 0 to 1 FS";
+            *err = out + ": the DMM's reading must be above 0 and the tone's peak in 0 to 1 FS";
             return false;
         }
         CalOutputEntry& e = ensure_output(out_ch);
@@ -1307,8 +1409,14 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
     if (action == "set_input") {
         int ch = 0;
         double v = 0.0;
-        if (!parse_json_int(mget(m, "input"), &ch) || !parse_json_num(mget(m, "v_dmm"), &v)) {
-            *err = "input and v_dmm required";
+        if (!parse_json_int(mget(m, "input"), &ch)) {
+            *err = kNoInput;
+            return false;
+        }
+        ans->channel = ch;
+        const std::string in = "input " + std::to_string(ch + 1);
+        if (!parse_json_num(mget(m, "v_dmm"), &v)) {
+            *err = in + ": enter the DMM's reading in V rms";
             return false;
         }
         double x = 0.0;
@@ -1317,7 +1425,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             x = g_reading.x_rms_fs;
         }
         if (!(v > 0.0 && x > 0.0)) {
-            *err = "needs the DMM's reading and a reading of the tone on the input";
+            *err = in + ": the DMM's reading and the tone's reading must be above 0";
             return false;
         }
         CalInputEntry& e = ensure_input(ch);
@@ -1333,8 +1441,14 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
     if (action == "set_spl") {
         int ch = 0;
         double l_cal = 0.0;
-        if (!parse_json_int(mget(m, "input"), &ch) || !parse_json_num(mget(m, "l_cal_db"), &l_cal)) {
-            *err = "input and l_cal_db required";
+        if (!parse_json_int(mget(m, "input"), &ch)) {
+            *err = kNoInput;
+            return false;
+        }
+        ans->channel = ch;
+        const std::string in = "input " + std::to_string(ch + 1);
+        if (!parse_json_num(mget(m, "l_cal_db"), &l_cal)) {
+            *err = in + ": enter the calibrator's level in dB SPL";
             return false;
         }
         double lv = kNaN;
@@ -1343,7 +1457,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             lv = g_reading.level_dbfs;
         }
         if (!std::isfinite(lv)) {
-            *err = "needs a reading of the calibrator on the input";
+            *err = in + ": needs a reading of the calibrator";
             return false;
         }
         CalInputEntry& e = ensure_input(ch);
@@ -1359,13 +1473,23 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
     if (action == "set_sensitivity") {
         int ch = 0;
         double s = 0.0;
-        if (!parse_json_int(mget(m, "input"), &ch) || !parse_json_num(mget(m, "s_v_per_pa"), &s)) {
-            *err = "input and s_v_per_pa required";
+        if (!parse_json_int(mget(m, "input"), &ch)) {
+            *err = kNoInput;
+            return false;
+        }
+        ans->channel = ch;
+        const std::string in = "input " + std::to_string(ch + 1);
+        if (!parse_json_num(mget(m, "s_v_per_pa"), &s)) {
+            *err = in + ": enter the microphone's sensitivity in mV/Pa";
+            return false;
+        }
+        if (!(s > 0.0)) {
+            *err = in + ": the sensitivity must be above 0";
             return false;
         }
         double k = 0.0;
-        if (!(s > 0.0 && cal_k("input", ch, &k) && k > 0.0)) {
-            *err = "needs the sensitivity and the input's factor K";
+        if (!(cal_k("input", ch, &k) && k > 0.0)) {
+            *err = in + ": needs the input's factor K first";
             return false;
         }
         CalInputEntry& e = ensure_input(ch);
@@ -1380,25 +1504,31 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
     if (action == "curve_from_fra") {
         int ch = 0;
         if (!parse_json_int(mget(m, "input"), &ch)) {
-            *err = "input";
+            *err = kNoInput;
             return false;
         }
+        ans->channel = ch;
         return do_curve_from_fra(ch, say_out, err);
     }
 
     if (action == "curve_csv") {
         int ch = 0;
         if (!parse_json_int(mget(m, "input"), &ch)) {
-            *err = "input";
+            *err = kNoInput;
             return false;
         }
+        ans->channel = ch;
+        const std::string in = "input " + std::to_string(ch + 1);
         yyjson_val* tv = mget(m, "text");
         if (!tv || !yyjson_is_str(tv)) {
-            *err = "text";
+            *err = in + ": no curve file was sent";
             return false;
         }
         CalCurveRead got;
-        if (!cal_read_curve(yyjson_get_str(tv), &got, err)) return false;
+        if (!cal_read_curve(yyjson_get_str(tv), &got, err)) {
+            *err = in + ": " + *err;
+            return false;
+        }
         CalInputEntry& e = ensure_input(ch);
         const std::string old_rule = e.has_curve ? e.curve.range_rule : "taper";
         const double old_blim = e.has_curve ? e.curve.boost_limit_db : kNaN;
@@ -1424,15 +1554,17 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         if (!design_channel(ch, true, err)) return false;
         *say_out = "input " + std::to_string(ch + 1) + ": curve of " + std::to_string(got.points.size()) +
                    " points read" + extra;
+        ans->warning = !extra.empty();  // the sensitivity line used, or the Sens Factor kept but not used
         return true;
     }
 
     if (action == "curve_settings") {
         int ch = 0;
         if (!parse_json_int(mget(m, "input"), &ch)) {
-            *err = "input";
+            *err = kNoInput;
             return false;
         }
+        ans->channel = ch;
         CalInputEntry& e = ensure_input(ch);
         if (mbool(m, "clear", false)) {
             e.has_curve = false;
@@ -1443,7 +1575,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             return true;
         }
         if (!e.has_curve) {
-            *err = "the input has no curve";
+            *err = "input " + std::to_string(ch + 1) + " has no curve";
             return false;
         }
         const std::string rr = mstr(m, "range_rule", "");
@@ -1476,10 +1608,12 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             for (const auto& e : g_cal.inputs)
                 if (e.has_curve) chs.push_back(e.channel);
             for (int ch : chs) {
+                ans->channel = ch;  // a refusal concerns the input whose equaliser could not be designed
                 if (!design_channel(ch, false, err)) return false;
             }
+            ans->channel = -1;
         }
-        *say_out = reload_all_filters();
+        *say_out = reload_all_filters();  // with what went wrong in the reload, after "; "
         return true;
     }
 
@@ -1487,7 +1621,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         const std::string part = mstr(m, "part", "");
         yyjson_val* tv = mget(m, "text");
         if (!tv || !yyjson_is_str(tv)) {
-            *err = "text";
+            *err = "no CSV file was sent";
             return false;
         }
         const std::string text = yyjson_get_str(tv);
@@ -1523,7 +1657,7 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
             *say_out = "sound-pressure offsets imported";
             return true;
         }
-        *err = "part must be factors or spl";
+        *err = "the import must be of factors or sound-pressure offsets";
         return false;
     }
 
@@ -1651,10 +1785,15 @@ void cal_eq_rows(int ch, std::vector<FilterRow>* out) {
 }
 
 void cal_refresh_for_rate() {
+    // An equaliser that cannot be designed again at a new rate is the gateway's own reply, with no tag (interfaces.md,
+    // Section 8.3): the compensation panel's, a warning, since the compensation stays on without that input's.
     if (!g_cal.comp_on || current_fs() <= 0.0) return;
     for (int ch : stale_eq_channels()) {
         std::string err;
-        if (!design_channel(ch, false, &err)) g_message = err;
+        if (!design_channel(ch, false, &err)) {
+            g_message.set(err, 0);
+            panel_say(CP_COMPENSATION, err, "warning", ch, true);
+        }
     }
 }
 
@@ -1905,6 +2044,9 @@ void calibration_set_sweep_hook_for_check(bool (*uses_tone0)()) { g_sweep_uses_t
 void calibration_init() {
     g_cal = make_new_file();
     g_message.clear();
+    for (CalPanelReply& r : g_panels) r = CalPanelReply{};
+    g_reloaded = false;
+    g_reload_problems.clear();
     g_reading = CalReading{};
     g_eq.clear();
     load_current_file();
@@ -2010,6 +2152,18 @@ void calibration_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, o, "volume", vol_rec_json(d, g_cal.vol_in, g_cal.vol_out));
     jset_val(d, o, "devices", dev_rec_json(d, g_cal.dev_in, g_cal.dev_out));
     jset_reply(d, o, "message", g_message, "calibration.message");
+    // Each panel's reply (interfaces.md, Section 22.4): {text, level, channel}, the text tagged under its own path.
+    yyjson_mut_val* msgs = yyjson_mut_obj(d);
+    for (int p = 0; p < CP_COUNT; ++p) {
+        const CalPanelReply& r = g_panels[p];
+        yyjson_mut_val* ro = yyjson_mut_obj(d);
+        jset_reply(d, ro, "text", r.text, std::string("calibration.messages.") + kPanelKeys[p] + ".text");
+        jset_str(d, ro, "level", r.text.empty() ? "ok" : r.level);
+        if (r.channel >= 0 && !r.text.empty()) jset_int(d, ro, "channel", r.channel);
+        else jset_null(d, ro, "channel");
+        jset_val(d, msgs, kPanelKeys[p], ro);
+    }
+    jset_val(d, o, "messages", msgs);
 
     if (!g_reading.valid) {
         jset_null(d, o, "reading");
@@ -2033,10 +2187,23 @@ bool calibration_handle(const char* kind, const Msg* m) {
     if (std::strcmp(kind, "calibration") != 0) return false;
     const std::string action = mstr(m, "action", "");
     std::string say_out, err;
-    if (!do_action(action, m, &say_out, &err)) {
+    CalAnswer ans;
+    g_reloaded = false;
+    g_reload_problems.clear();
+    const char* level = "ok";
+    if (!do_action(action, m, &say_out, &err, &ans)) {
         say_out = "refused: " + err;
+        level = "error";
+    } else {
+        // what went wrong when the input filters were loaded again (the compensation's reply has it already)
+        if (g_reloaded && !g_reload_problems.empty()) {
+            if (action != "compensation") say_out += "; " + g_reload_problems;
+            ans.warning = true;
+        }
+        if (ans.warning) level = "warning";
     }
-    g_message = say_out;
+    g_message = say_out;  // the last reply of any panel (calibration.message), also of an action no panel sends
+    panel_say(panel_of(action), say_out, level, ans.channel);
     G->state_dirty = true;
     if (action == "curve_from_fra" || action == "curve_csv" || action == "curve_settings" ||
         action == "compensation" || action == "file") {

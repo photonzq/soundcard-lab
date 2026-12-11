@@ -52,6 +52,7 @@
                 <thead><tr><th>Output</th><th>Tone (dBFS peak)</th><th></th><th>DMM (V rms)</th><th></th><th>Factor</th></tr></thead>
                 <tbody id="cal-outputs"></tbody>
             </table></div>
+            <p id="cal-outputs-msg" class="small msg-line" role="status"></p>
         </section>
         <section class="panel">
             <h2>Inputs<button type="button" class="info" id="cal-in-about-i" data-info="cal-in-about" aria-label="Information">&#xE946;</button><span id="cal-in-about" class="info-pop" popover="manual">Volts: feed the input a tone (from an output already calibrated, for one), press Read, measure the same tone with the DMM across the input, type it and press Set K: K = V / x_rms. Sound pressure: with the microphone in the calibrator press Read, then Set beside the calibrator's level, giving L_FS = L_cal minus the reading in dBFS; or give the microphone's sensitivity, which needs the input's K. Full-scale sine is the level in dB SPL that a full-scale sine stands for (plan, Eq. 79).</span></h2>
@@ -59,6 +60,8 @@
                 <thead><tr><th>Input</th><th></th><th>Reading</th><th>DMM (V rms)</th><th></th><th>Factor</th><th>Calibrator (dB SPL)</th><th></th><th>Sensitivity (mV/Pa)</th><th></th><th>Full-scale sine</th></tr></thead>
                 <tbody id="cal-inputs"></tbody>
             </table></div>
+            <p id="cal-inputs-msg" class="small msg-line" role="status"></p>
+            <p id="cal-spl-msg" class="small msg-line" role="status"></p>
         </section>
         <section class="panel">
             <h2>Response curves<button type="button" class="info" id="cal-curve-about-i" data-info="cal-curve-about" aria-label="Information">&#xE946;</button><span id="cal-curve-about" class="info-pop" popover="manual">A curve is the device's response, which the equaliser removes, normalised to 0 dB at the calibration frequency. From FRA takes the latest single-channel FRA result, measured through a loopback cable; a file is a CSV of frequency, dB and optionally phase, or a microphone's correction file in REW's format, whose sensitivity line sets the full-scale level. Outside the curve's range the correction tapers to 0 dB over a third of an octave or holds the edge value; a boost limit caps the gain the equaliser may add.</span></h2>
@@ -66,6 +69,7 @@
                 <thead><tr><th>Input</th><th>Curve</th><th></th><th></th><th>Outside its range</th><th>Boost limit (dB)</th><th></th><th></th></tr></thead>
                 <tbody id="cal-curves"></tbody>
             </table></div>
+            <p id="cal-curves-msg" class="small msg-line" role="status"></p>
         </section>
         <section class="panel plot">
             <div class="plot-head"><h2>Target and equaliser<button type="button" class="info" id="cal-plot-about-i" data-info="cal-plot-about" aria-label="Information">&#xE946;</button><span id="cal-plot-about" class="info-pop" popover="manual">Per input with a curve: dashed, the target (the inverted curve with its range rule and limit); solid, the equaliser's response. Its error is counted over the curve's range only.</span></h2><span id="cal-plot-info" class="small shrink"></span></div>
@@ -104,6 +108,7 @@
                 </select>
                 <input id="cal-import-file" type="file" accept=".csv,.txt">
             </div>
+            <p id="cal-file-msg" class="small msg-line-2" role="status"></p>
         </section>
         <section class="panel">
             <h2>Volume settings<button type="button" class="info" id="cal-vol-about-i" data-info="cal-vol-about" aria-label="Information">&#xE946;</button><span id="cal-vol-about" class="info-pop" popover="manual">The system's volume and mute of each stream: on Windows the endpoint's volume, on Linux the sound card's mixer or PipeWire's control. A calibration records them when made; when they differ, readings in physical units are off by the difference, and the pages warn.</span></h2>
@@ -117,8 +122,8 @@
                 <button id="cal-comp-apply" type="button">Apply</button>
             </div>
             <p id="cal-comp-info" class="small"></p>
+            <p id="cal-compensation-msg" class="small msg-line-2" role="status"></p>
         </section>
-        <p id="cal-message" class="small" role="status" aria-live="polite"></p>
     </aside>
 </main>
 <script src="/static/plot.js"></script>

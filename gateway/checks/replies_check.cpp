@@ -171,6 +171,17 @@ static void direct(void (*fn)(const Msg*), const std::string& json) {
     msg_free(&m);
 }
 
+// The calibration's handler, for direct: a request the gateway handles on its own.
+static void calibration_message(const Msg* m) { calibration_handle("calibration", m); }
+
+// A field of the state message now, as text (a number or null as JSON); the caller holds the lock.
+static std::string text_of_now(const std::string& path) {
+    State s = state_now();
+    const std::string t = text_of(s, path);
+    state_free(&s);
+    return t;
+}
+
 static void unlocked_sleep_ms(int ms) {
     gw_unlock();
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
@@ -496,11 +507,73 @@ static void check_tags() {
     expect("generator filter off from page 5", "generator.filter_messages.source3", "off", 5);
     expect("generator filter off: the filter is gone", "generator.filters.source3.message", "(absent)", -1);
 
-    // the calibration
+    // the calibration: the last reply (calibration.message) and each panel's (calibration.messages.<panel>.text, with
+    // its level and channel), tagged with the page whose request it answers; a request of one panel leaves the other
+    // panels' replies and tags; the gateway's own reply has no tag (interfaces.md, Section 22.4; ui_audit CAL-7)
     request(3, R"({"type":"calibration","action":"read","input":0})");
     expect("calibration reading from page 3", "calibration.message", "refused: no input stream", 3);
+    expect("calibration reading from page 3", "calibration.messages.inputs.text", "refused: no input stream", 3);
+    check_text("calibration reading from page 3: its level", text_of_now("calibration.messages.inputs.level"), "error");
+    check_text("calibration reading from page 3: its channel", text_of_now("calibration.messages.inputs.channel"), "0");
     request(5, R"({"type":"calibration","action":"read","input":0})");
     expect("the same from page 5", "calibration.message", "refused: no input stream", 5);
+    expect("the same from page 5", "calibration.messages.inputs.text", "refused: no input stream", 5);
+    struct CalPanelCase {
+        int page;
+        const char* request;
+        const char* panel;
+        const char* text;
+    };
+    const CalPanelCase cal_panels[] = {
+        {3, R"({"type":"calibration","action":"set_output","output":0})", "outputs",
+         "refused: output 1: enter the DMM's reading in V rms"},
+        {5, R"({"type":"calibration","action":"set_spl","input":0,"l_cal_db":94})", "spl",
+         "refused: read input 1 first"},
+        {3, R"({"type":"calibration","action":"curve_csv","input":1})", "curves",
+         "refused: input 2: no curve file was sent"},
+        {5, R"({"type":"calibration","action":"compensation","tolerance_db":10})", "compensation",
+         "refused: the tolerance must be 0.005 to 3 dB"},
+        {3, R"({"type":"calibration","action":"file","op":"load"})", "file", "refused: choose a saved calibration"},
+    };
+    for (const CalPanelCase& c : cal_panels) {
+        request(c.page, c.request);
+        const std::string path = std::string("calibration.messages.") + c.panel;
+        expect(std::string("the calibration's ") + c.panel + " panel from page " + std::to_string(c.page),
+               path + ".text", c.text, c.page);
+        check_text(path + ": its level", text_of_now(path + ".level"), "error");
+        expect("and the last reply", "calibration.message", c.text, c.page);
+    }
+    expect("the inputs panel keeps page 5's reply and tag", "calibration.messages.inputs.text",
+           "refused: no input stream", 5);
+    expect("the outputs panel keeps page 3's reply and tag", "calibration.messages.outputs.text",
+           "refused: output 1: enter the DMM's reading in V rms", 3);
+    direct(calibration_message, R"({"type":"calibration","action":"file","op":"load"})");
+    expect("the file panel's reply made without a request: no tag", "calibration.messages.file.text",
+           "refused: choose a saved calibration", -1);
+    request(5, R"({"type":"calibration","action":"file","op":"load"})");
+    expect("the same from page 5", "calibration.messages.file.text", "refused: choose a saved calibration", 5);
+
+    // CAL-15: the calibration's reload of the input filters leaves the Filters page's reply and its tag as they were
+    {
+        static StreamMap cal_stream;  // an input stream for the reload (its rate and channels only)
+        cal_stream.rate = 48000;
+        cal_stream.channels = 2;
+        cal_stream.name = "scm-str-cal-check";
+        G->stream = &cal_stream;
+        request(3, R"({"type":"filter","action":"apply","channels":[0],"lowpass":{"on":true,"type":"butterworth",)"
+                   R"("order":2,"corner_hz":1000}})");
+        expect("a filter applied from page 3", "filter.message", "*", 3);
+        request(3, R"({"type":"filter","action":"apply","channels":[0],"highpass":{"on":true,"order":12}})");
+        expect("a filter refused from page 3", "filter.message", "the high-pass order must be 1 to 8", 3);
+        request(5, R"({"type":"calibration","action":"compensation","on":false})");
+        expect("the compensation off from page 5", "calibration.messages.compensation.text", "compensation off", 5);
+        check_text("the compensation off from page 5: its level",
+                   text_of_now("calibration.messages.compensation.level"), "ok");
+        expect("CAL-15: page 5's compensation, which loaded input 1's filter again, leaves the Filters page's reply",
+               "filter.message", "the high-pass order must be 1 to 8", 3);
+        request(3, R"({"type":"filter","action":"off"})");
+        G->stream = nullptr;
+    }
 
     // the meters: a refused interval, then one taken (the reply cleared)
     refuse(CMD_METERS_SET, "too short");

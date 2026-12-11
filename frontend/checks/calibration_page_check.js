@@ -1,8 +1,9 @@
 // Runs the Calibration page's script (web/plot.js, then web/calibration.js) in Node against a stand-in for the document,
 // the canvas, the local storage and the WebSocket (interfaces.md, Section 22.5), feeds it the gateway's state and
 // calibration_view messages, operates its controls and checks what each panel shows and what the page sends: the
-// tone, the reading, the factors, the sound pressure, the curves and their settings, the compensation, the file and
-// the Windows volume warning. No browser and no gateway are used.
+// tone, the reading, the factors, the sound pressure, the curves and their settings, the compensation, the file, the
+// Windows volume warning, and each panel's reply line (the gateway's calibration.messages by origin and level). No
+// browser and no gateway are used.
 //
 //     node frontend/checks/calibration_page_check.js
 "use strict";
@@ -143,6 +144,10 @@ function state(cal, extra = {}) {
                           input: {channels: 2, volume: {known: true, db: 16.25, mute: false}},
                           output: {channels: 2, volume: {known: true, db: -11.56, mute: true}}, calibration: cal}, extra);
 }
+// The gateway's reply per panel (interfaces.md, Section 22.4): {text, level, channel}, empty where the panel has none.
+const PANELS = ["file", "outputs", "inputs", "spl", "curves", "compensation"];
+const NO_REPLY = {text: "", level: "ok", channel: null};
+const msgs = (over = {}) => Object.assign(Object.fromEntries(PANELS.map(p => [p, NO_REPLY])), over);
 const CAL = {
     name: "bench", note: "line in", f_cal_hz: 1000, instruments: "DMM", files: ["bench", "old"],
     outputs: [{channel: 0, k_v_per_fs: 1.5, date: "2026-12-09"}],
@@ -151,12 +156,41 @@ const CAL = {
                       boost_limit_db: 6, biquads: 9, max_error_db: 0.071, fs: 48000}}],
     compensation: {on: true, tolerance_db: 0.1, loaded: [0]},
     volume_ok: false, volume_message: "Windows' volume differs from the calibration's: input +16.25 dB",
-    message: "input 1: curve of 10 points read", reading: {input: 1, level_dbfs: -12.5, x_rms_fs: 0.1678, clipped: false},
+    message: "input 1: curve of 10 points read",
+    messages: msgs({curves: {text: "input 1: curve of 10 points read", level: "ok", channel: 0}}),
+    reading: {input: 1, level_dbfs: -12.5, x_rms_fs: 0.1678, clipped: false},
 };
+// A panel's reply line as the page shows it.
+const line = p => {
+    const e = getById(`cal-${p}-msg`);
+    return {text: e.textContent, title: e.title, error: /status-error/.test(e.className),
+            warning: /status-warning/.test(e.className), kept: !e.hidden, cls: e.className};
+};
+const allEmpty = () => PANELS.every(p => line(p).text === "" && line(p).kept);
 
 console.log("1. Opening: the page asks for the calibration view");
 page.socket.emit("open");
 check("first message is views with calibration true", page.sent[0]?.type === "views" && page.sent[0]?.calibration === true ? 1 : 0, 1, 0);
+// ui_audit.md, CAL-7: each panel that sends requests has its reply on a reserved line under it, the last element of the
+// panel (the sound pressure's under the Inputs panel, whose table holds its controls); the line at the bottom of the
+// side column is gone. One line in the wide column, two in the side column (style.css, .msg-line and .msg-line-2).
+{
+    const sectionOf = h2 => (html.split(/<section\b/).find(s => s.includes("<h2>" + h2)) || "").replace(/\r\n/g, "\n");
+    const lineTag = (p, cls) => `<p id="cal-${p}-msg" class="small ${cls}" role="status"></p>`;
+    for (const [h2, ids, cls] of [["Outputs", ["outputs"], "msg-line"], ["Inputs", ["inputs", "spl"], "msg-line"],
+                                  ["Response curves", ["curves"], "msg-line"],
+                                  ["Calibration file", ["file"], "msg-line-2"],
+                                  ["Compensation", ["compensation"], "msg-line-2"]]) {
+        const sec = sectionOf(h2), end = sec.indexOf("</section>");
+        const tail = ids.map(p => lineTag(p, cls)).join("\n            ");
+        check(`CAL-7: the ${h2} panel ends with its reply line${ids.length > 1 ? "s" : ""} (${ids.join(", ")}, ` +
+              `${cls}) (1 = yes)`, end > 0 && sec.slice(0, end).trimEnd().endsWith(tail) ? 1 : 0, 1, 0);
+    }
+    check("CAL-7: the reply line at the bottom of the side column is gone (1 = gone)",
+          html.includes('id="cal-message"') ? 0 : 1, 1, 0);
+    check("each reply line in the layout, never hidden by the attribute (count of reply lines with hidden)",
+          PANELS.filter(p => !line(p).kept).length, 0, 0);
+}
 // The explanations sit behind information icons (interfaces.md, Section 9.3), not in paragraphs on the page.
 check("an information icon in each of the seven panels' headings",
       [...html.matchAll(/<h2>[^<]*<button type="button" class="info" id="cal-[\w-]+-about-i"/g)].length, 7, 0);
@@ -195,8 +229,8 @@ check("the warning in the warning colour", /status-warning/.test(getById("cal-vo
 check("the volume line names the input's level", /Input: \+16\.25 dB/.test(getById("cal-volume").textContent) ? 1 : 0, 1, 0);
 check("the files listed", getById("cal-files").options.length, 2, 0);
 check("the file's name in its field", getById("cal-name").value === "bench" ? 1 : 0, 1, 0);
-check("a plain confirmation (\"input 1: curve of 10 points read\") is not shown, the line kept (1 = empty, not hidden)",
-      getById("cal-message").textContent === "" && !getById("cal-message").hidden ? 1 : 0, 1, 0);
+check("the curves panel's plain confirmation (\"input 1: curve of 10 points read\", level ok) is not shown; every " +
+      "reply line empty and kept (1 = yes)", allEmpty() ? 1 : 0, 1, 0);
 
 console.log("3. The outputs: the tone and the factor");
 const out0 = rowsOf("cal-outputs")[0];
@@ -222,22 +256,24 @@ fieldIn(out0, 0).value = "";
 let sentBefore = page.sent.length;
 buttonIn(out0, "Tone on").fire("click");
 check("an empty level: Tone on sends nothing (count)", page.sent.length - sentBefore, 0, 0);
-check("and the page names the field, as a refusal (1 = yes)",
-      /^refused here: enter output 1's tone level, -60 to 0 dBFS peak$/.test(getById("cal-message").textContent) &&
-      /status-error/.test(getById("cal-message").className) ? 1 : 0, 1, 0);
+check("and the page names the field under the Outputs panel, as a refusal (1 = yes)",
+      /^refused here: enter output 1's tone level, -60 to 0 dBFS peak$/.test(line("outputs").text) &&
+      line("outputs").error ? 1 : 0, 1, 0);
+check("no other panel's line shows it (1 = yes)",
+      PANELS.every(p => p === "outputs" || line(p).text === "") ? 1 : 0, 1, 0);
 deliver(state(CAL));
 check("the page's refusal stays through a state message (1 = yes)",
-      /^refused here/.test(getById("cal-message").textContent) ? 1 : 0, 1, 0);
+      /^refused here/.test(line("outputs").text) ? 1 : 0, 1, 0);
 fieldIn(out0, 0).value = "5";
 buttonIn(out0, "Tone on").fire("click");
 check("a level above 0 dBFS: Tone on sends nothing (count)", page.sent.length - sentBefore, 0, 0);
 fieldIn(out0, 0).value = "-10";
 buttonIn(out0, "Tone on").fire("click");
 check("a valid level is sent again", last().action === "tone" ? last().dbfs : NaN, -10, 0);
-deliver(state(Object.assign({}, CAL, {message: "held at the level limit"})));
-check("the next request clears the page's refusal: the gateway's warning shows, in the caution colour (1 = yes)",
-      getById("cal-message").textContent === "held at the level limit" &&
-      /status-warning/.test(getById("cal-message").className) ? 1 : 0, 1, 0);
+const HELD = "output 1: held at the level limit, -6.02 dBFS peak";
+deliver(state(Object.assign({}, CAL, {messages: msgs({outputs: {text: HELD, level: "warning", channel: 0}})})));
+check("CAL-8: the next request clears the page's refusal: the gateway's warning shows under the Outputs panel, in " +
+      "the caution colour (1 = yes)", line("outputs").text === HELD && line("outputs").warning ? 1 : 0, 1, 0);
 
 console.log("4. The inputs: the reading, the factor, the sound pressure");
 const in1 = rowsOf("cal-inputs")[1];
@@ -265,6 +301,10 @@ check("set_spl on input 1 sends no reading (1 = none)",
 fieldIn(in1, 2).value = "12.5";
 setButtons[1].fire("click");
 check("set_sensitivity in V/Pa from mV/Pa", last().action === "set_sensitivity" ? last().s_v_per_pa : NaN, 0.0125, 1e-15);
+fieldIn(in1, 2).value = "";
+setButtons[1].fire("click");
+check("set_sensitivity with an empty field sends null, so that the gateway asks for the value (1 = null)",
+      last().action === "set_sensitivity" && last().s_v_per_pa === null ? 1 : 0, 1, 0);
 
 console.log("5. The curves: from the FRA, settings, removal");
 const c0 = rowsOf("cal-curves")[0];
@@ -406,54 +446,115 @@ getById("cal-load").fire("click");
 deliver(state(Object.assign({}, CAL, {name: "old"})));
 check("Load: the loaded file's name replaces one typed and not saved", nameEl.value === "old" ? 1 : 0, 1, 0);
 
-// Replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, CAL-7, CAL-8, CAL-20): the page
-// shows the gateway's reply only when the state's replies name this page's connection, do not tag it (the
-// gateway's own) or are absent, never one tagged for another page or -2 (an HTTP route); and only a refusal (error
-// colour) or a warning (caution colour), never a plain confirmation.
-console.log("9b. Replies by origin and kind");
-buttonIn(rowsOf("cal-outputs")[0], "Off").fire("click");  // a request sent: the page's own refusal goes
+// Replies by origin and level, each under its own panel (interfaces.md, Sections 8.3 and 22.4; ui_audit.md, decision
+// 4, CAL-7, CAL-8, CAL-20): a panel's line shows the gateway's reply at calibration.messages.<panel> only when the
+// state's replies name this page's connection for its path (calibration.messages.<panel>.text), do not tag it (the
+// gateway's own) or are absent, never one tagged for another page or -2 (an HTTP route); and only when the gateway's
+// level makes it a refusal (error colour) or a warning (caution colour), never a plain confirmation (level ok). The
+// page reads the level, not the words.
+console.log("9b. Replies by origin and level, each under its own panel");
+buttonIn(rowsOf("cal-outputs")[0], "Off").fire("click");  // a request sent: the outputs panel's own refusal goes
 deliver({type: "page", id: 7});
 check("the page message is taken: this page is connection 7", vm.runInContext("ScmReplies.page", sandbox), 7, 0);
-const replyLine = (message, replies) => {
-    deliver(state(Object.assign({}, CAL, {message}), replies === undefined ? {} : {replies}));
-    const e = getById("cal-message");
-    return {text: e.textContent, error: /status-error/.test(e.className), warning: /status-warning/.test(e.className),
-            kept: !e.hidden};
+const PATH = p => `calibration.messages.${p}.text`;
+const withReply = (p, reply, replies) =>
+    state(Object.assign({}, CAL, {messages: msgs({[p]: reply})}), replies === undefined ? {} : {replies});
+const REFUSALS = {
+    file: "refused: choose a saved calibration", outputs: "refused: output 1: enter the DMM's reading in V rms",
+    inputs: "refused: there is no input 3", spl: "refused: read input 1 first",
+    curves: "refused: input 2 has no curve", compensation: "refused: the tolerance must be 0.005 to 3 dB",
 };
-const REFUSED = "refused: read input 1 first";
-let r = replyLine(REFUSED, {"calibration.message": 3});
-check("a refusal that answers page 3's request is not shown here (1 = empty, its line kept)",
-      r.text === "" && r.kept ? 1 : 0, 1, 0);
-r = replyLine(REFUSED, {"calibration.message": 7});
-check("the same refusal answering this page's request: shown, in the error colour (1 = yes)",
-      r.text === REFUSED && r.error ? 1 : 0, 1, 0);
-r = replyLine(REFUSED, {"tone.message": 7});
-check("a reply the gateway made on its own (no tag for its path): shown, as on every page with the panel (1 = yes)",
-      r.text === REFUSED && r.error ? 1 : 0, 1, 0);
-r = replyLine(REFUSED, {"calibration.message": -2});
-check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", r.text === "" ? 1 : 0, 1, 0);
-r = replyLine("no sections left for the equaliser", {});
-check("the gateway's own equaliser failure at a new rate (no tag): a warning (1 = yes)",
-      r.text === "no sections left for the equaliser" && r.warning ? 1 : 0, 1, 0);
-r = replyLine(REFUSED);
+const CLASS = {file: "msg-line-2", outputs: "msg-line", inputs: "msg-line", spl: "msg-line", curves: "msg-line",
+               compensation: "msg-line-2"};
+let r;
+for (const p of PANELS) {
+    const refusal = {text: REFUSALS[p], level: "error", channel: null};
+    deliver(withReply(p, refusal, {[PATH(p)]: 3}));
+    r = line(p);
+    check(`${p}: a refusal answering page 3's request is not shown here (1 = empty, its line kept)`,
+          r.text === "" && r.kept ? 1 : 0, 1, 0);
+    deliver(withReply(p, refusal, {[PATH(p)]: 7}));
+    r = line(p);
+    check(`${p}: the same answering this page's request: shown under its panel in the error colour, its full text as ` +
+          `title, on its ${CLASS[p]} (1 = yes)`,
+          r.text === REFUSALS[p] && r.title === REFUSALS[p] && r.error && !r.warning &&
+          r.cls.split(" ").includes(CLASS[p]) ? 1 : 0, 1, 0);
+    check(`${p}: no other panel's line shows it (1 = yes)`,
+          PANELS.every(q => q === p || line(q).text === "") ? 1 : 0, 1, 0);
+    deliver(withReply(p, refusal, {[PATH(p)]: -2}));
+    check(`${p}: a reply tagged -2, a request over an HTTP route: not shown (1 = empty)`, line(p).text === "" ? 1 : 0,
+          1, 0);
+    deliver(withReply(p, refusal, {"tone.message": 7}));
+    check(`${p}: a reply the gateway made on its own (no tag for its path): shown, as on every page with the panel ` +
+          "(1 = yes)", line(p).text === REFUSALS[p] && line(p).error ? 1 : 0, 1, 0);
+    deliver(withReply(p, refusal, {"calibration.message": 7, [PATH(p)]: 3}));
+    check(`${p}: the last reply's tag (calibration.message) does not decide a panel's line (1 = empty)`,
+          line(p).text === "" ? 1 : 0, 1, 0);
+    deliver(withReply(p, {text: "refused: words of a refusal", level: "ok", channel: 0}, {[PATH(p)]: 7}));
+    check(`${p}: a reply at the level ok is not shown, whatever its words (1 = empty, its line kept)`,
+          line(p).text === "" && line(p).kept ? 1 : 0, 1, 0);
+    deliver(withReply(p, {text: "a reply with a reservation", level: "warning", channel: 0}, {[PATH(p)]: 7}));
+    check(`${p}: a reply at the level warning: shown in the caution colour, whatever its words (1 = yes)`,
+          line(p).text === "a reply with a reservation" && line(p).warning && !line(p).error ? 1 : 0, 1, 0);
+}
+deliver(withReply("inputs", {text: REFUSALS.inputs, level: "error", channel: 2}));
 check("a state without replies (a gateway that does not tag): shown as before (1 = yes)",
-      r.text === REFUSED && r.error ? 1 : 0, 1, 0);
-r = replyLine("output 1: K = 1.5 V/FS", {"calibration.message": 7});
-check("this page's plain confirmation \"output 1: K = 1.5 V/FS\": not shown (1 = empty, its line kept)",
-      r.text === "" && r.kept ? 1 : 0, 1, 0);
+      line("inputs").text === REFUSALS.inputs && line("inputs").error ? 1 : 0, 1, 0);
+deliver(state(Object.assign({}, CAL, {message: REFUSALS.spl, messages: msgs()}), {replies: {"calibration.message": 7}}));
+check("the last reply alone (calibration.message) shows on no line (1 = every line empty)", allEmpty() ? 1 : 0, 1, 0);
+// The gateway's own texts at their levels (calibration.cpp): plain confirmations hidden, warnings in the caution colour
 const CLIPPED = "input 2: -0.100 dBFS at 1000.00 Hz, rms 0.69 FS; the input clipped";
-r = replyLine(CLIPPED, {"calibration.message": 7});
-check("this page's reading with the input clipped: a warning, in the caution colour (1 = yes)",
-      r.text === CLIPPED && r.warning ? 1 : 0, 1, 0);
-const COMP = "compensation on: input 1, 9 biquads, \u00b10.071 dB; input 1: the filter and the equaliser need more than 16 sections";
-r = replyLine(COMP, {"calibration.message": 7});
-check("the compensation with an input's filter problem: a warning (1 = yes)", r.text === COMP && r.warning ? 1 : 0, 1, 0);
-r = replyLine("compensation on: input 1, 9 biquads, \u00b10.071 dB", {"calibration.message": 7});
-check("the compensation without a problem: a plain confirmation, not shown (1 = empty)", r.text === "" ? 1 : 0, 1, 0);
-r = replyLine("no engine", {"calibration.message": 7});
-check("the tone's refusal that comes without \"refused\" (\"no engine\"): shown in the error colour (1 = yes)",
-      r.text === "no engine" && r.error ? 1 : 0, 1, 0);
+const SENS = "input 1: curve of 10 points read; its Sens Factor is kept but not used (it holds for its own USB " +
+             "microphone's input volume)";
+const COMP = "compensation on: input 1, 9 biquads, \u00b10.071 dB; refused: not stable";
+const OWN_EQ = "input 1: invalid curve or sample rate";
+for (const [p, text, level, shown, what] of [
+    ["outputs", "output 1: K = 1.5 V/FS", "ok", false, "a factor set"],
+    ["outputs", "tone set", "ok", false, "the tone on"],
+    ["outputs", HELD, "warning", true, "the tone held at the level limit (CAL-8)"],
+    ["inputs", CLIPPED, "warning", true, "a reading of an input that clipped (CAL-8)"],
+    ["spl", "input 1: a full-scale sine is 120.00 dB SPL", "ok", false, "an offset set"],
+    ["curves", SENS, "warning", true, "a microphone file's Sens Factor kept but not used"],
+    ["file", "settings kept (save to write the file)", "ok", false, "the calibration frequency kept"],
+    ["compensation", COMP, "warning", true, "the compensation with a filter the engine refused"],
+    ["compensation", "compensation on: input 1, 9 biquads, \u00b10.071 dB", "ok", false, "the compensation on"]]) {
+    deliver(withReply(p, {text, level, channel: 0}, {[PATH(p)]: 7}));
+    check(`${p}: ${what}: ${shown ? "shown in the caution colour" : "not shown"} (1 = yes)`,
+          (shown ? line(p).text === text && line(p).warning : line(p).text === "") ? 1 : 0, 1, 0);
+}
+deliver(withReply("compensation", {text: OWN_EQ, level: "warning", channel: 0}, {}));
+check("the gateway's own equaliser failure at a new rate (no tag), under the Compensation panel: a warning (1 = yes)",
+      line("compensation").text === OWN_EQ && line("compensation").warning ? 1 : 0, 1, 0);
+// CAL-8: the reading's own cell says "clipped" in the caution colour too
+deliver(state(Object.assign({}, CAL, {reading: {input: 1, level_dbfs: -0.1, x_rms_fs: 0.69, clipped: true}})));
+check("CAL-8: the reading cell of an input that clipped, in the caution colour (1 = yes)",
+      /, clipped$/.test(getById("cal-in-read-1").textContent) &&
+      /status-warning/.test(getById("cal-in-read-1").className) ? 1 : 0, 1, 0);
 deliver(state(CAL));
+check("a reading that did not clip: the cell in the text colour (1 = yes)",
+      /status-warning/.test(getById("cal-in-read-1").className) ? 0 : 1, 1, 0);
+// A request the page could not send is refused under the panel that sent it, and the next request from that panel
+// clears it (interfaces.md, Section 8.3: where the user acted)
+page.socket.readyState = 3;
+fieldIn(rowsOf("cal-inputs")[0], 0).value = "0.2";
+buttonIn(rowsOf("cal-inputs")[0], "Set K").fire("click");
+check("not reachable: Set K's refusal under the Inputs panel, in the error colour (1 = yes)",
+      line("inputs").text === "refused here: the gateway is not reachable; the last change was not sent" &&
+      line("inputs").error ? 1 : 0, 1, 0);
+check("not reachable: no other panel's line shows it (1 = yes)",
+      PANELS.every(p => p === "inputs" || line(p).text === "") ? 1 : 0, 1, 0);
+getById("cal-comp-apply").fire("click");
+check("not reachable: Apply's refusal under the Compensation panel, the Inputs panel's kept (1 = yes)",
+      /^refused here: the gateway is not reachable/.test(line("compensation").text) &&
+      /^refused here: the gateway is not reachable/.test(line("inputs").text) ? 1 : 0, 1, 0);
+page.socket.readyState = 1;
+buttonIn(rowsOf("cal-inputs")[0], "Set K").fire("click");
+deliver(state(CAL));
+check("sent again: the Inputs panel's refusal goes, the Compensation panel's stays until its own next request " +
+      "(1 = yes)", line("inputs").text === "" && /^refused here/.test(line("compensation").text) ? 1 : 0, 1, 0);
+getById("cal-comp-apply").fire("click");
+deliver(state(CAL));
+check("and goes with it (1 = every line empty)", allEmpty() ? 1 : 0, 1, 0);
 
 // ui_audit MTR-6, MAIN-9, CAL-4: the gateway sends each direction's volume apart, and a page warns only of the
 // directions it converts (units.js, run here as the other pages load it).
