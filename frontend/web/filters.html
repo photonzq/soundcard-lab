@@ -11,10 +11,11 @@
 .filter-plots .plot { min-height: 170px; }
 .filter-plots .plot.tall { min-height: 260px; }
 /* The readouts: a fixed table, a row per quantity and a column each for the applied filter and the one being edited
-   (ui_audit.md, FLT-8). A label or a tick box that must stay on one line is cut with an ellipsis (FLT-12). */
+   (ui_audit.md, FLT-8). A label or a tick box that must stay on one line is cut with an ellipsis (FLT-12); the
+   readouts' row names wrap. */
 .filter-readouts { table-layout: fixed; }
 .filter-readouts th:first-child { width: 42%; }
-.filter-readouts td:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filter-readouts td:first-child { white-space: normal; }  /* fixed names: wrapping moves nothing */
 .f-oneline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .form > .f-wide { grid-column: 1 / -1; }
 .legend-line { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--ch1); vertical-align: middle;

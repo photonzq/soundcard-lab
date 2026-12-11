@@ -74,9 +74,9 @@ PAGES = [
     ("05_sweeps", "/sweeps", "Sweeps", "#sw-devices: the setup panel's device line", devices_probe("sw-devices")),
     ("06_impedance", "/impedance", "Impedance", "#imp-devices: the setup panel's device line",
      devices_probe("imp-devices")),
-    ("07_meters", "/meters", "Meters", "#mt-info: the meters' channels and interval, from the meters messages",
+    ("07_meters", "/meters", "Meters", "#mt-info: the time Leq and Max (Fast) have run, from the meters messages",
      "(() => { const t = document.getElementById('mt-info').textContent.trim();"
-     " return {ok: /^\\d+ input channels?; interval \\d+ ms/.test(t), value: t}; })()"),
+     " return {ok: /^Leq and Max \\(Fast\\) over \\d+(\\.\\d+)? s$/.test(t), value: t}; })()"),
     ("08_files", "/files", "Files", "#trace-links: the trace downloads the state offers",
      "(() => { const e = document.getElementById('trace-links'); const t = e.textContent.trim();"
      " return {ok: t !== '', value: e.querySelectorAll('a').length + ' links; ' + t.replace(/\\s+/g, ' ')}; })()"),
