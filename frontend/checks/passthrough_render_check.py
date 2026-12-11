@@ -20,6 +20,7 @@ from aiohttp import ClientSession, web
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generator_render_check as G  # noqa: E402
 from page_render_check import EDGE, Cdp, free_port, stop_edge  # noqa: E402
+from scm_client import programs  # noqa: E402
 
 FAILED = []
 BASE_STATE = G.state_message  # the stand-in's own state, before it is replaced
@@ -140,7 +141,7 @@ def main():
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
     print(f"screenshots in {out}")
     args.cdp_port = free_port(args.cdp_port)
-    edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
+    edge = subprocess.Popen([str(EDGE), *programs.BROWSER_FLAGS, "--headless=new", "--disable-gpu", "--no-first-run",
                              "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                              f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
                              f"--window-size={args.width},{args.height}", "about:blank"],

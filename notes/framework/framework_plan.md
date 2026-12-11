@@ -6487,6 +6487,35 @@ frame is lost, and the times agree; the latency of event-driven capture is what 
 Making these three compare as the system writes (the separator, the line end and the error text taken from the
 system, numbers compared within a unit in the last place) is the open step of the checks on Linux.
 
+The Python checks find their programs and folders through one module, `scm_client/programs.py`: the engine, its
+tools and the gateway in the preset build folders of each system, the recorder's status folder, and the headless
+browser, Edge on Windows and Chrome or Chromium on Linux (`scripts_archive/linux_port/edit_checks_posix.py`).
+`input_processing_check.py`, which checks Windows' processing of the input, says on Linux that there is nothing to
+check. `layout_dump` builds on both systems, and `layout_check.py` finds the Python layouts equal to the ones gcc
+compiles on the Linux machine, 237 comparisons and no difference, as to MSVC's.
+
+The first run of all 35 Python checks on the Linux machine (`run_checks_linux.sh`, both streams shared through
+PipeWire, the headset on the jack) ended with 15 passing and 20 failing:
+
+- Passing: the processing, calibration, delta, impedance and input-filter design checks, which need no engine; the
+  counters' reset, the FRA run in parallel, the generator and its filters, the input filter end to end, the
+  pass-through, the phase coherence and the volume, live; the layout; and the input processing, with nothing to
+  check.
+- Ten fail where they look for the tone at the input, which needs the loopback this machine lacks: calibration, delta
+  and feedback end to end, the engine's results, the FRA, the lock-in end to end, the meters, the sweeper, the tone's
+  bin lock, and the end-to-end check. The headset's microphone picks the tone up from its earpiece, at a gain of
+  +16.8 dB at 1 kHz in the sweep, which then stopped because the input clipped; the end-to-end check stopped where a
+  trigger at 0.99 of full scale, meant never to be reached, did not report itself armed within 3 s, most likely
+  because the clipping input reached it. Both are to be run again with a quiet input or a loopback cable.
+- Nine render checks timed out on their first navigation. Chrome on Linux asks the desktop's keyring over D-Bus for
+  the key of its cookie store before its first request; in an SSH session the keyring is locked, so every request
+  waited, while a `data:` page, which needs no cookies, loaded at once. With `--password-store=basic` the page loads
+  at once; the checks now start Chrome with it on Linux (`programs.BROWSER_FLAGS`), and the render checks are to be
+  run again.
+- `files_live_check.py` counted the data folder and its `snapshots` folder as left by the run: they did not exist
+  before on this machine, the gateway made them, and Delete rightly leaves them. They are still removed when empty,
+  but only the run's own files count now.
+
 ### 37.6 Setting up a Linux machine
 
 `engine/README.md` lists the steps: the packages to install, the `audio` group and its limit for real-time priority, a
@@ -6514,6 +6543,15 @@ build folder on a larger drive, and the build and check commands.
 | | Off on Linux | The volume fields stay unknown |
 | Shared mode's device | PipeWire's default sink and source only. As built first | The desktop's sound settings choose the device |
 | | Any PipeWire node, by name | Needs PipeWire's node names, from its own interface or the device reservation of Section 37.1 |
+| The event-driven buffer | A period of `--buffer-ms` (10 ms by default), four periods for an input and three for an output, kept full. As built first | 30 ms of output queued at the default; a late wake-up of up to two periods is absorbed |
+| | Two periods | The least latency; one late wake-up is an underrun or an overrun |
+| | Eight periods | More slack for a busy machine; 80 ms of output queued at the default |
+| The timer-driven buffer | `--buffer-ms` (200 ms by default), a period of a quarter of it and at most 10 ms, polled every `--poll-ms` (2 ms). As built first, as on WASAPI | The same settings mean the same on both systems |
+| | A period of the whole buffer | Fewer interrupts; the position moves in coarser steps on some cards |
+| The rate when none is asked for | 48 kHz, PipeWire's default clock rate, for a card and for the shared PCM. As built first | A card opened exclusively runs at 48 kHz unless the stream asks for another rate |
+| | The card's highest rate | The most bandwidth by default; more data and other filters |
+| The recorder's status folder | `$XDG_RUNTIME_DIR/soundcard-recorder`, else `~/.local/state/soundcard-recorder`. As built first | Emptied at the user's last logout, as the status files name processes that run |
+| | `~/soundcard-recorder` | Visible in the home folder; status files of ended recorders stay until removed |
 
 ## References
 

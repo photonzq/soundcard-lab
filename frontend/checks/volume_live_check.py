@@ -12,6 +12,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import page_render_check as prc  # noqa: E402
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 
@@ -26,7 +27,7 @@ def check(name, ok, detail=""):
 
 def main():
     bindir = Path(sys.argv[1]) if len(sys.argv) > 1 else prc.engine_bin()
-    eng = subprocess.Popen([str(bindir / "engine.exe"), "--capture-shared", "--render-shared"],
+    eng = subprocess.Popen([str(bindir / programs.ENGINE), "--capture-shared", "--render-shared"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     try:
         t0 = time.monotonic()

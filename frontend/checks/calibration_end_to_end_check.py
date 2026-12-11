@@ -41,6 +41,7 @@ from scipy import signal
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from scm_client import programs  # noqa: E402
 from scm_client import calibration as C  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone, StreamMapping, _text  # noqa: E402
@@ -306,9 +307,9 @@ def main():
     bindir = prc.engine_bin()
     out = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="scm-calibration-"))
     out.mkdir(parents=True, exist_ok=True)
-    print(f"engine {bindir / 'engine.exe'}; logs and screenshots in {out}")
+    print(f"engine {bindir / programs.ENGINE}; logs and screenshots in {out}")
     elog, glog = open(out / "engine.txt", "w"), open(out / "gateway.txt", "w")
-    eng = subprocess.Popen([str(bindir / "engine.exe"), "--capture-shared", "--render-shared"], stdout=elog,
+    eng = subprocess.Popen([str(bindir / programs.ENGINE), "--capture-shared", "--render-shared"], stdout=elog,
                            stderr=subprocess.STDOUT)
     gw = edge = None
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-"))
@@ -330,7 +331,7 @@ def main():
                               stderr=subprocess.STDOUT, env=dict(os.environ))
         if args.page:
             args.cdp_port = prc.free_port(args.cdp_port)
-            edge = subprocess.Popen([str(prc.EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
+            edge = subprocess.Popen([str(prc.EDGE), *programs.BROWSER_FLAGS, "--headless=new", "--disable-gpu", "--no-first-run",
                                      "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                                      f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
                                      "--window-size=1500,1000", "about:blank"],

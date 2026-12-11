@@ -29,12 +29,12 @@ from aiohttp import ClientError, ClientSession, WSMsgType
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 from gateway_cmd import gateway_command  # noqa: E402
 
-EDGE = Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Microsoft" / "Edge" / "Application" / \
-    "msedge.exe"
+EDGE = programs.browser()  # Edge on Windows, Chrome or Chromium on Linux
 FAILED = []
 
 
@@ -47,14 +47,7 @@ def check(name, ok, detail=""):
 
 
 def engine_bin():
-    env = os.environ.get("SCM_ENGINE_BIN")
-    if env:
-        return Path(env)
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
-    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
-        if (root / name / "engine.exe").is_file():
-            return root / name
-    raise FileNotFoundError("engine.exe not found")
+    return programs.engine_dir()
 
 
 class Cdp:
@@ -143,7 +136,7 @@ def stop_edge(profile):
     key = str(profile).lower()
     for p in psutil.process_iter(["name", "cmdline"]):
         try:
-            if (p.info["name"] or "").lower() == "msedge.exe" and key in " ".join(p.info["cmdline"] or []).lower():
+            if (p.info["name"] or "").lower() in programs.BROWSER_PROCESSES and key in " ".join(p.info["cmdline"] or []).lower():
                 p.kill()
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             pass
@@ -364,11 +357,11 @@ def main():
     bindir = engine_bin()
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
     logs = Path(tempfile.mkdtemp(prefix="scm-page-logs-"))
-    print(f"engine {bindir / 'engine.exe'}; screenshots in {out}")
+    print(f"engine {bindir / programs.ENGINE}; screenshots in {out}")
     eargs = ["--capture-shared", "--no-render"] if args.silent else ["--capture-shared", "--render-shared"]
     eargs += ["--processing", args.processing]
     elog, glog = open(logs / "engine.txt", "w"), open(logs / "gateway.txt", "w")
-    eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)
+    eng = subprocess.Popen([str(bindir / programs.ENGINE)] + eargs, stdout=elog, stderr=subprocess.STDOUT)
     gw = edge = None
     try:
         t0 = time.monotonic()
@@ -383,7 +376,7 @@ def main():
         gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
         args.cdp_port = free_port(args.cdp_port)
-        edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
+        edge = subprocess.Popen([str(EDGE), *programs.BROWSER_FLAGS, "--headless=new", "--disable-gpu", "--no-first-run",
                                  "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                                  f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
                                  f"--window-size={args.width},{args.height}", "about:blank"],

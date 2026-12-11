@@ -36,6 +36,7 @@ from aiohttp import ClientSession, WSMsgType
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 from gateway_cmd import gateway_command  # noqa: E402
@@ -50,14 +51,7 @@ def check_true(name, ok, detail=""):
 
 
 def engine_bin():
-    env = os.environ.get("SCM_ENGINE_BIN")
-    if env:
-        return Path(env)
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
-    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
-        if (root / name / "engine.exe").is_file():
-            return root / name
-    raise FileNotFoundError("engine.exe not found; set SCM_ENGINE_BIN to the build directory")
+    return programs.engine_dir()
 
 
 class Page:
@@ -256,15 +250,19 @@ def main():
     ap.add_argument("--output", action="store_true", help="also open a shared output and reopen it by identifier")
     ap.add_argument("--sysfx", action="store_true", help="also switch Windows' enhancements off and back (consent)")
     args = ap.parse_args()
+    if os.name != "nt":
+        print("Windows' processing of the input: Linux applies none (interfaces.md, Section 27.4); nothing "
+              "to check")
+        return 0
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-proc-"))
-    print(f"engine {bindir / 'engine.exe'}; logs in {logdir}")
+    print(f"engine {bindir / programs.ENGINE}; logs in {logdir}")
     elog = open(logdir / "engine.txt", "w")
     glog = open(logdir / "gateway.txt", "w")
     eargs = ["--capture-shared", "--processing", "default"] + (["--render-shared"] if args.output else ["--no-render"])
     if args.capture_device is not None:
         eargs += ["--capture-device", str(args.capture_device)]
-    eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)
+    eng = subprocess.Popen([str(bindir / programs.ENGINE)] + eargs, stdout=elog, stderr=subprocess.STDOUT)
     gw = None
     try:
         t0 = time.monotonic()

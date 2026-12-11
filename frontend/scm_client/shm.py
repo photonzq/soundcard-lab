@@ -25,7 +25,14 @@ class Mapping:
         # create=False attaches to an existing mapping and fails if there is none; track=False keeps Python's
         # resource tracker away from a mapping that belongs to the engine.
         # On POSIX, SharedMemory adds the leading slash itself.
-        self._shm = _SharedMemory(name=name if os.name == "nt" else name.lstrip("/"), create=False, track=False)
+        local = name if os.name == "nt" else name.lstrip("/")
+        try:
+            self._shm = _SharedMemory(name=local, create=False, track=False)
+        except TypeError:  # Python before 3.13 has no track argument and registers every attached mapping
+            self._shm = _SharedMemory(name=local, create=False)
+            if os.name != "nt":  # with the resource tracker, which would remove the engine's object at exit
+                from multiprocessing import resource_tracker
+                resource_tracker.unregister(self._shm._name, "shared_memory")
         self.buf = self._shm.buf
         self.size = self._shm.size
         self._anchor = ctypes.c_char.from_buffer(self.buf)

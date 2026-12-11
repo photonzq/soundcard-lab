@@ -29,6 +29,7 @@ from aiohttp import ClientSession, WSMsgType
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 from gateway_cmd import gateway_command  # noqa: E402
@@ -55,14 +56,7 @@ def check_at_least(name, value, minimum):
 
 
 def engine_bin():
-    env = os.environ.get("SCM_ENGINE_BIN")
-    if env:
-        return Path(env)
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
-    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
-        if (root / name / "engine.exe").is_file():
-            return root / name
-    raise FileNotFoundError("engine.exe not found")
+    return programs.engine_dir()
 
 
 class Page:
@@ -341,12 +335,12 @@ def main():
     args = ap.parse_args()
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-e2e-"))
-    print(f"engine {bindir / 'engine.exe'}; logs in {logdir}")
+    print(f"engine {bindir / programs.ENGINE}; logs in {logdir}")
     elog = open(logdir / "engine.txt", "w")
     glog = open(logdir / "gateway.txt", "w")
     cap = [] if args.exclusive_input else ["--capture-shared"]
     eargs = cap + (["--no-render"] if args.silent else ["--render-shared"])
-    eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog, stderr=subprocess.STDOUT)
+    eng = subprocess.Popen([str(bindir / programs.ENGINE)] + eargs, stdout=elog, stderr=subprocess.STDOUT)
     gw = None
     try:
         t0 = time.monotonic()

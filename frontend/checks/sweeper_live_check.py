@@ -15,7 +15,7 @@ device's own figures.
 Each check prints its value, the reference, the error and the tolerance. Sound plays for about 15 seconds, at
 -10 dBFS at most.
 
-    python frontend/checks/sweeper_live_check.py [--port 8791]          (SCM_ENGINE_BIN: the folder of engine.exe)"""
+    python frontend/checks/sweeper_live_check.py [--port 8791]          (SCM_ENGINE_BIN: the folder of the engine program)"""
 import argparse
 import asyncio
 import json
@@ -33,6 +33,7 @@ from aiohttp import ClientSession, WSMsgType
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client import meters as M  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
@@ -53,21 +54,11 @@ def check(name, value, reference, tolerance):
 
 
 def engine_bin():
-    """The folder of engine.exe: SCM_ENGINE_BIN, else the engine's preset builds, as the other live checks find it."""
-    env = os.environ.get("SCM_ENGINE_BIN")
-    if env:
-        return Path(env)
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
-    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
-        if (root / name / "engine.exe").is_file():
-            return root / name
-    raise FileNotFoundError("engine.exe not found: build the engine with its presets or set SCM_ENGINE_BIN")
+    return programs.engine_dir()
 
 
 def engines_running():
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq engine.exe", "/FO", "CSV", "/NH"], capture_output=True,
-                         text=True).stdout
-    return out.count("engine.exe")
+    return programs.engines_running()
 
 
 def slots(eng):
@@ -221,9 +212,9 @@ def main():
         return 2
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-sweeper-live-"))
-    print(f"engine {bindir / 'engine.exe'}; logs in {logdir}")
+    print(f"engine {bindir / programs.ENGINE}; logs in {logdir}")
     elog, glog = open(logdir / "engine.txt", "w"), open(logdir / "gateway.txt", "w")
-    eng_p = subprocess.Popen([str(bindir / "engine.exe"), "--capture-shared", "--render-shared"], stdout=elog,
+    eng_p = subprocess.Popen([str(bindir / programs.ENGINE), "--capture-shared", "--render-shared"], stdout=elog,
                              stderr=subprocess.STDOUT)
     gw = None
     try:

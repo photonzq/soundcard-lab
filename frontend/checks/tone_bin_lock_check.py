@@ -23,6 +23,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from end_to_end_check import engine_bin  # noqa: E402
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 from gateway_cmd import gateway_command  # noqa: E402
@@ -167,7 +168,7 @@ def main():
     except (EngineGone, FileNotFoundError, ValueError, OSError):
         pass
     logs = Path(tempfile.mkdtemp(prefix="scm-binlock-"))
-    eng = subprocess.Popen([str(ENGINE / "engine.exe"), "--capture-shared", "--render-shared"],
+    eng = subprocess.Popen([str(ENGINE / programs.ENGINE), "--capture-shared", "--render-shared"],
                            stdout=open(logs / "engine.txt", "w"), stderr=subprocess.STDOUT)
     gw = None
     try:

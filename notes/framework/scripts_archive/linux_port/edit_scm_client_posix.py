@@ -70,3 +70,8 @@ edit("atomics.py",
      '    raise FileNotFoundError("shm_access.dll not found; build the engine or set SCM_ENGINE_BIN")\n',
      '    raise FileNotFoundError(f"{LIBRARY} not found; build the engine or set SCM_ENGINE_BIN")\n')
 print("ok")
+
+# Added later: shm.py falls back, on Python before 3.13 (no `track` argument), to attaching and then unregistering the
+# mapping from multiprocessing's resource tracker, which would otherwise remove the engine's object at exit. And
+# engine/README.md says the checks ran with Python 3.14 and the distribution's 3.12 is untried (edit_readme_linux_build.py
+# wrote the section).

@@ -29,6 +29,7 @@ import page_render_check as PR  # noqa: E402  (its DevTools client, Edge's path 
 
 FRONTEND = CHECKS.parent
 sys.path.insert(0, str(FRONTEND))
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 from gateway_cmd import gateway_command  # noqa: E402
@@ -183,9 +184,9 @@ def main():
     bindir = PR.engine_bin()
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
     logs = Path(tempfile.mkdtemp(prefix="scm-persist-logs-"))
-    print(f"engine {bindir / 'engine.exe'}; screenshots in {out}")
+    print(f"engine {bindir / programs.ENGINE}; screenshots in {out}")
     elog, glog = open(logs / "engine.txt", "w"), open(logs / "gateway.txt", "w")
-    eng = subprocess.Popen([str(bindir / "engine.exe"), "--capture-shared", "--render-shared", "--processing", "raw"],
+    eng = subprocess.Popen([str(bindir / programs.ENGINE), "--capture-shared", "--render-shared", "--processing", "raw"],
                            stdout=elog, stderr=subprocess.STDOUT)
     gw = edge = None
     try:
@@ -201,7 +202,7 @@ def main():
         gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog,
                               stderr=subprocess.STDOUT)
         args.cdp_port = PR.free_port(args.cdp_port)
-        edge = subprocess.Popen([str(PR.EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
+        edge = subprocess.Popen([str(PR.EDGE), *programs.BROWSER_FLAGS, "--headless=new", "--disable-gpu", "--no-first-run",
                                  "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                                  f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
                                  f"--window-size={args.width},{args.height}", "about:blank"],

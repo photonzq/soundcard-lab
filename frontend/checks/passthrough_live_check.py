@@ -30,6 +30,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from end_to_end_check import FAILED, check, engine_bin  # noqa: E402
+from scm_client import programs  # noqa: E402
 from scm_client import delta as DL  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine  # noqa: E402
@@ -37,8 +38,7 @@ from scm_client.reader import copy_range  # noqa: E402
 
 
 def engine_running():
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq engine.exe"], capture_output=True, text=True).stdout
-    return "engine.exe" in out
+    return programs.engines_running() > 0
 
 
 def slots(e):
@@ -72,7 +72,7 @@ def main():
     mode = {"shared": ["--capture-shared", "--render-shared"],
             "exclusive-event": ["--event", "--buffer-ms", str(args.buffer_ms)],
             "exclusive-timer": ["--timer", "--buffer-ms", str(args.buffer_ms)]}[args.mode]
-    eng = subprocess.Popen([str(bindir / "engine.exe")] + mode, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    eng = subprocess.Popen([str(bindir / programs.ENGINE)] + mode, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     e = None
     try:
         t0 = time.monotonic()

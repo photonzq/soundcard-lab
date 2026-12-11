@@ -2,7 +2,7 @@
 the layout_dump diagnostic prints from the compiled headers. Each comparison is printed with the engine's value; the
 script ends with the number of mismatches and exits with 1 if there are any.
 
-    python frontend/checks/layout_check.py [path to layout_dump.exe]"""
+    python frontend/checks/layout_check.py [path to layout_dump]"""
 import json
 import os
 import subprocess
@@ -10,21 +10,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 
 
 def find_dump():
     if len(sys.argv) > 1:
         return Path(sys.argv[1])
-    env = os.environ.get("SCM_ENGINE_BIN")
-    if env:
-        return Path(env) / "layout_dump.exe"
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
-    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
-        p = root / name / "layout_dump.exe"
-        if p.is_file():
-            return p
-    raise FileNotFoundError("layout_dump.exe not found; build the engine or pass its path")
+    return programs.engine_tool("layout_dump")
 
 
 def main():

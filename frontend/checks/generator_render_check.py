@@ -28,6 +28,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from page_render_check import EDGE, Cdp, free_port, stop_edge  # noqa: E402
+from scm_client import programs  # noqa: E402
 from processing_checks import FakeStream  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client import reader as R  # noqa: E402
@@ -352,7 +353,7 @@ def main():
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
     print(f"screenshots in {out}")
     args.cdp_port = free_port(args.cdp_port)
-    edge = subprocess.Popen([str(EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
+    edge = subprocess.Popen([str(EDGE), *programs.BROWSER_FLAGS, "--headless=new", "--disable-gpu", "--no-first-run",
                              "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                              f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
                              f"--window-size={args.width},{args.height}", "about:blank"],

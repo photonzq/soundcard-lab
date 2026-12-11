@@ -45,6 +45,7 @@ from aiohttp import ClientSession, WSMsgType
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 from gateway_cmd import gateway_command, gateway_name  # noqa: E402
@@ -93,14 +94,7 @@ def check_yes(name, cond, detail=""):
 
 
 def engine_bin():
-    env = os.environ.get("SCM_ENGINE_BIN")
-    if env:
-        return Path(env)
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
-    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
-        if (root / name / "engine.exe").is_file():
-            return root / name
-    raise FileNotFoundError("engine.exe not found")
+    return programs.engine_dir()
 
 
 def tree(folder):
@@ -120,7 +114,7 @@ def tree(folder):
 
 def registry_names():
     """The names of the recordings that the recorder's status folder lists as running (interfaces.md, Section 15.5)."""
-    reg = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-recorder"
+    reg = programs.recorder_registry()
     names = set()
     for p in reg.glob("*.json") if reg.is_dir() else []:
         try:
@@ -665,7 +659,7 @@ def main():
     args = ap.parse_args()
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-files-"))
-    print(f"engine {bindir / 'engine.exe'}; gateway {gateway_name()}; logs in {logdir}")
+    print(f"engine {bindir / programs.ENGINE}; gateway {gateway_name()}; logs in {logdir}")
     run_state = Run(time.strftime("files-live-check-%Y%m%d-%H%M%S"))
     # The data folder as it was before the run (the default folder, which both gateways use; Section 15.5).
     run_state.folder = Path.home() / "soundcard-recordings"
@@ -674,7 +668,7 @@ def main():
     default_folder = run_state.folder
     elog = open(logdir / "engine.txt", "w")
     glog = open(logdir / "gateway.txt", "w")
-    eng = subprocess.Popen([str(bindir / "engine.exe"), "--capture-shared", "--render-shared"], stdout=elog,
+    eng = subprocess.Popen([str(bindir / programs.ENGINE), "--capture-shared", "--render-shared"], stdout=elog,
                            stderr=subprocess.STDOUT)
     gw = None
     try:
@@ -721,8 +715,11 @@ def main():
         print("the data folder after the run")
         if run_state.folder == default_folder:
             removed = cleanup(run_state, before, existed)
+            # The data folder and its snapshots folder, made by the gateway when they did not exist, stay after
+            # Delete by design; they are removed when empty but are not files the run left.
+            left = [r for r in removed if r not in (".", "snapshots")]
             check("cleanup: files and folders of this run left after Delete, removed by the check (count)",
-                  len(removed), 0, 0)
+                  len(left), 0, 0)
             if removed:
                 print(f"  removed: {removed}")
             after = tree(run_state.folder)

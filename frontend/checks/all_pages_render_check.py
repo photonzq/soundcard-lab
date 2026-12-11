@@ -33,6 +33,7 @@ from aiohttp import ClientError, ClientSession
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import page_render_check as prc  # noqa: E402
+from scm_client import programs  # noqa: E402
 from gateway_cmd import gateway_command, gateway_name  # noqa: E402
 
 FAILED = []
@@ -291,9 +292,9 @@ def main():
         pass
     profile = Path(tempfile.mkdtemp(prefix="scm-edge-profile-"))
     logs = Path(tempfile.mkdtemp(prefix="scm-all-pages-logs-"))
-    print(f"engine {bindir / 'engine.exe'}; gateway: {gateway_name()}")
+    print(f"engine {bindir / programs.ENGINE}; gateway: {gateway_name()}")
     elog, glog = open(logs / "engine.txt", "w"), open(logs / "gateway.txt", "w")
-    eng = subprocess.Popen([str(bindir / "engine.exe"), "--capture-shared", "--render-shared"], stdout=elog,
+    eng = subprocess.Popen([str(bindir / programs.ENGINE), "--capture-shared", "--render-shared"], stdout=elog,
                            stderr=subprocess.STDOUT)
     gw = edge = None
     try:
@@ -308,7 +309,7 @@ def main():
                 time.sleep(0.2)
         gw = subprocess.Popen(gateway_command() + ["--port", str(args.port)], stdout=glog, stderr=subprocess.STDOUT)
         args.cdp_port = prc.free_port(args.cdp_port)
-        edge = subprocess.Popen([str(prc.EDGE), "--headless=new", "--disable-gpu", "--no-first-run",
+        edge = subprocess.Popen([str(prc.EDGE), *programs.BROWSER_FLAGS, "--headless=new", "--disable-gpu", "--no-first-run",
                                  "--no-default-browser-check", "--disable-extensions", "--mute-audio",
                                  f"--remote-debugging-port={args.cdp_port}", f"--user-data-dir={profile}",
                                  f"--window-size={args.width},{args.height}", "about:blank"],

@@ -23,6 +23,9 @@ cmake --build --preset msvc-release
 The build gives `gateway.exe`, `recorder.exe` beside it, and the check programs. `start.ps1` in the repository's root
 starts the engine and the gateway from these folders (`frontend/README.md`, "Building and starting").
 
+On Linux the presets `linux-release` and `linux-debug` build `gateway`, `recorder` and the check programs into
+`~/soundcard-gateway-build/<preset>` (`engine/README.md`, "The gateway on Linux"; framework_plan.md, Section 37.4).
+
 ## Where the Python modules went
 
 *The retired Python gateway's modules and the files of `gateway/src` that port them.*

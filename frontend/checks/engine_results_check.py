@@ -18,6 +18,7 @@ import numpy as np
 
 FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client import measure  # noqa: E402
 from scm_client.engine import Engine, EngineGone, StreamMapping  # noqa: E402
@@ -50,14 +51,7 @@ def check_at_least(name, value, minimum):
 
 
 def engine_bin():
-    env = os.environ.get("SCM_ENGINE_BIN")
-    if env:
-        return Path(env)
-    root = Path(os.environ.get("LOCALAPPDATA", "")) / "soundcard-engine-build"
-    for name in ("msvc-release", "msvc-debug", "msvc-asan"):
-        if (root / name / "engine.exe").is_file():
-            return root / name
-    raise FileNotFoundError("engine.exe not found")
+    return programs.engine_dir()
 
 
 class Rig:
@@ -274,10 +268,10 @@ def main():
         GAIN = min(10 ** (float(sys.argv[sys.argv.index("--gain-db") + 1]) / 20), 4.5)
     bindir = engine_bin()
     logdir = Path(tempfile.mkdtemp(prefix="scm-results-"))
-    print(f"engine {bindir / 'engine.exe'}; logs in {logdir}")
+    print(f"engine {bindir / programs.ENGINE}; logs in {logdir}")
     elog = open(logdir / "engine.txt", "w")
     eargs = ["--capture-shared", "--no-render"] if silent else ["--capture-shared", "--render-shared"]
-    eng = subprocess.Popen([str(bindir / "engine.exe")] + eargs, stdout=elog,
+    eng = subprocess.Popen([str(bindir / programs.ENGINE)] + eargs, stdout=elog,
                            stderr=subprocess.STDOUT)
     e = None
     try:

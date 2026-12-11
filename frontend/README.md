@@ -62,10 +62,16 @@ the engine by itself and keeps looking if the engine starts later or restarts.
 & "$env:LOCALAPPDATA\soundcard-gateway-build\msvc-release\gateway.exe"
 ```
 
-The gateway listens on 127.0.0.1 only; `--port` changes the port and `--web` the folder of the pages (by default this
-folder's `web`). `recorder.exe` must stay beside `gateway.exe`. The checks find both programs in the same build folders,
-or in the folders the environment variables `SCM_ENGINE_BIN` (the engine's) and `SCM_GATEWAY_BIN` (the gateway's
-program or folder) name.
+The gateway listens on 127.0.0.1 by default; `--host` sets another address (`0.0.0.0`: every network interface, with
+no password), `--port` the port and `--web` the folder of the pages (by default this folder's `web`). `recorder.exe`
+must stay beside `gateway.exe`. The checks find both programs in the same build folders, or in the folders the
+environment variables `SCM_ENGINE_BIN` (the engine's) and `SCM_GATEWAY_BIN` (the gateway's program or folder) name
+(`scm_client/programs.py`).
+
+On Linux the programs are `engine`, `gateway` and `recorder`, built with the presets `linux-release` and
+`linux-debug` into `~/soundcard-engine-build` and `~/soundcard-gateway-build`, and the render checks use a headless
+Google Chrome or Chromium; `engine/README.md` ("Setting up a Linux machine" and "Building and checking on Linux")
+has the commands.
 
 ## Frequency response
 

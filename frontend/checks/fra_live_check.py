@@ -47,6 +47,7 @@ FRONTEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(FRONTEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from end_to_end_check import FAILED, check, check_at_least, engine_bin  # noqa: E402
+from scm_client import programs  # noqa: E402
 from scm_client import layout as L  # noqa: E402
 from scm_client.engine import Engine, EngineGone  # noqa: E402
 from gateway_cmd import gateway_command, gateway_name  # noqa: E402
@@ -589,10 +590,10 @@ def main():
     except (EngineGone, FileNotFoundError, ValueError, OSError):
         pass
     logdir = Path(tempfile.mkdtemp(prefix="scm-fra-live-"))
-    print(f"engine {bindir / 'engine.exe'}; logs in {logdir}")
+    print(f"engine {bindir / programs.ENGINE}; logs in {logdir}")
     elog = open(logdir / "engine.txt", "w")
     glog = open(logdir / "gateway.txt", "w")
-    eng = subprocess.Popen([str(bindir / "engine.exe"), "--capture-shared", "--render-shared"], stdout=elog,
+    eng = subprocess.Popen([str(bindir / programs.ENGINE), "--capture-shared", "--render-shared"], stdout=elog,
                            stderr=subprocess.STDOUT)
     gw = None
     try:
