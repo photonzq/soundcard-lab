@@ -410,6 +410,35 @@ const table = elements["pv-table"].innerHTML;
 check("the readout table has a column per output and the rms of output 1 (1 = yes)",
       table.includes("Out 1") && table.includes("Out 2") && table.includes("-20.00") ? 1 : 0, 1, 0);
 check("the time plot's line says triggered (1 = yes)", elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
+check("the spectrum's line gives the bin width (1 = yes)", /^bin width 5\.859 Hz/.test(elements["pf-info"].textContent) ? 1 : 0,
+      1, 0);
+{
+    // GEN-15, GEN-16: the data stop (the connection lost): the table keeps its rows and columns with "-" in every
+    // cell, and the headings drop "triggered" and the bin width, which described the last data
+    const rowsOfTable = h => (h.match(/<tr>/g) || []).length;
+    const numCells = h => [...h.matchAll(/<td class="num">([^<]*)<\/td>/g)].map(m => m[1]);
+    run("ws").readyState = 3;
+    run("checkStale()");
+    const st = elements["pv-table"].innerHTML;
+    check(`GEN-15: stale, the table keeps its rows (rows; ${rowsOfTable(table)} before)`, rowsOfTable(st), rowsOfTable(table), 0);
+    check("GEN-15: and its columns, every cell '-' (1 = yes)",
+          numCells(st).length === numCells(table).length && numCells(st).every(t => t === "-") &&
+          st.includes("Out 1") && st.includes("Out 2") ? 1 : 0, 1, 0);
+    check(`GEN-16: the time plot's heading drops "triggered" ("${elements["pt-info"].textContent}"; 1 = empty)`,
+          elements["pt-info"].textContent === "" ? 1 : 0, 1, 0);
+    check(`GEN-16: the spectrum's heading drops the bin width ("${elements["pf-info"].textContent}"; 1 = empty)`,
+          elements["pf-info"].textContent === "" && elements["pf-info"].title === "" ? 1 : 0, 1, 0);
+    check("the note says since when (1 = yes)", /^no data since \d\d:\d\d:\d\d: the gateway is not reachable$/
+          .test(elements["pv-meas-note"].textContent) ? 1 : 0, 1, 0);
+    run("ws").readyState = 1;
+    run("checkStale()");
+    deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true, segments: 8, missed_frames: 0,
+        bin_hz: 48000 / 8192, enbw_bins: 2.0, channels: [{rms_dbfs: -20.0, peak: 0.1, crest: Math.SQRT2, mean: 0,
+        freq_hz: 1000, tone_hz: 1000, tone_dbfs: -20}, {rms_dbfs: -30.0, peak: 0.12, crest: 3.8, mean: 0.0001,
+        freq_hz: null, tone_hz: 2400, tone_dbfs: -61}]}));
+    check("data again: the values and the headings back (1 = yes)",
+          elements["pv-table"].innerHTML === table && elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
+}
 elements["pv-trig"].value = "free";
 fire(elements["pv-trig"], "change");
 m = last("preview");
@@ -474,6 +503,21 @@ deliver(JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), sr
 check("the engine's refusal shows under the button, in the error colour (1 = yes)",
       elements["out-counters-msg"].textContent === "output counters: no such stream open" &&
       /status-error/.test(elements["out-counters-msg"].className) ? 1 : 0, 1, 0);
+// GEN-22: the folded box's summary names its counters, not the device, its format or state (the diagram's lines)
+check(`GEN-22: the Output stream box's summary ("${elements["out-sum"].textContent}") names the counts above zero ` +
+      "but the packets, not the device (1 = yes)",
+      elements["out-sum"].textContent === "Output stream counters: discontinuities 1" &&
+      !elements["out-sum"].textContent.includes("test device") && !elements["out-sum"].textContent.includes("running") &&
+      elements["out-sum"].title === elements["out-sum"].textContent ? 1 : 0, 1, 0);
+{
+    const quiet = JSON.parse(stateMsg(stream("output", 2), srcs));
+    quiet.output.counters = Object.assign({}, counters, {discontinuities: 0, packets: 250});
+    deliver(JSON.stringify(quiet));
+    check(`GEN-22: with no count above zero but the packets: "${elements["out-sum"].textContent}" (1 = yes)`,
+          elements["out-sum"].textContent === "Output stream counters" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), srcs)),
+                                         {counters_message: "output counters: no such stream open"})));
+}
 
 // ---- replies under the diagram: refusals and warnings only (usability review 2.6) -----------------------------------
 const rs = JSON.parse(stateMsg(stream("output", 2), srcs));
@@ -1347,6 +1391,24 @@ console.log("replies by origin");
     check("page 9's pass-through refusal: not shown (1 = empty)", elements["d-pmsg"].textContent === "" ? 1 : 0, 1, 0);
     ro({"passthrough.message": 6}, pass("pass-through set"));
     check("this page's plain 'pass-through set': not shown (1 = empty)", elements["d-pmsg"].textContent === "" ? 1 : 0, 1, 0);
+    // GEN-10: the pass-through's live numbers in boxes of fixed width, so that its line keeps its length
+    const playing = over => {
+        const p = pass("");
+        Object.assign(p.passthrough, {state: "playing", latency_now_ms: 12.34, L: 480, headroom_ms: 2.0,
+                                      headroom_min_ms: 1.5, drift: -3, missing: 0, delta_measured: true}, over || {});
+        return p;
+    };
+    const widths = () => [...elements["d-pstate"].innerHTML.matchAll(/class="fw" style="width:(\d+)ch"/g)].map(m => m[1]);
+    ro({}, playing());
+    const pst = elements["d-pstate"];
+    check(`GEN-10: playing, the line's text ("${pst.textContent}") (1 = yes)`,
+          pst.textContent === "Latency 12.3 ms, L 480 frames, headroom 2.0 ms (least 1.5 ms), drift -3 frames, " +
+          "missing 0 frames" && pst.title === pst.textContent ? 1 : 0, 1, 0);
+    const w1 = widths();
+    check(`GEN-10: its six numbers in fixed-width boxes (widths ${w1.join(", ")} ch) (count)`, w1.length, 6, 0);
+    ro({}, playing({latency_now_ms: 105.5, L: 48000, headroom_ms: 10.25, drift: 1200, missing: 1234567}));
+    check(`GEN-10: other numbers, the same boxes (widths ${widths().join(", ")} ch) (1 = the same)`,
+          widths().join() === w1.join() ? 1 : 0, 1, 0);
     elements["src-dialog"].close();
     ro(undefined);
 }

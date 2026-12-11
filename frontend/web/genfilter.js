@@ -77,7 +77,11 @@ const GenFilter = (() => {
     const head = node("h2", {}, dlg);
     const titleEl = node("span", {id: "gf-title", textContent: "Filter"}, head);
     infoIcon("gf-about", ABOUT, head);
-    const appliedEl = node("p", {id: "gf-applied", className: "small value"}, dlg);
+    // The dialog's status lines keep their room while the blocks are typed in (ui_audit.md, GEN-18): the applied filter,
+    // the design and the note one line each, the roots' list two lines that scroll (style.css), the problems and the
+    // gateway's reply two lines each; every one always in the layout (never hidden), cut with an ellipsis or after its
+    // lines, its full text in its title (lineText below).
+    const appliedEl = node("p", {id: "gf-applied", className: "small value msg-line"}, dlg);
     // The plots first, then the block list, which scrolls within the dialog, so that the response stays in view while
     // the blocks are edited.
     const plotsEl = node("div", {className: "gf-plots"}, dlg);
@@ -98,8 +102,8 @@ const GenFilter = (() => {
         canvases[key] = node("canvas", {id: `gf-${key}`}, box);
     }
     const pzList = node("p", {id: "gf-pz-list", className: "small value gf-pz-list"}, plotsEl);
-    const designEl = node("p", {id: "gf-design", className: "small value"}, dlg);
-    const problemsEl = node("p", {id: "gf-problems", className: "small status-warning", hidden: true}, dlg);
+    const designEl = node("p", {id: "gf-design", className: "small value msg-line"}, dlg);
+    const problemsEl = node("p", {id: "gf-problems", className: "small msg-line-2 status-warning"}, dlg);
     const blocksEl = node("div", {id: "gf-blocks", className: "gf-blocks"}, dlg);
     const addRow = node("div", {className: "buttons gf-add"}, dlg);
     // The list takes the focus when the dialog opens (autofocus): the first focusable element would otherwise be the
@@ -109,14 +113,20 @@ const GenFilter = (() => {
     for (const k of KINDS) kindSel.add(new Option(KIND_NAMES[k], k));
     const addBtn = node("button", {type: "button", id: "gf-add", textContent: "Add"}, addRow);
     infoIcon("gf-kinds", KINDS_ABOUT, addRow);
-    const noteEl = node("p", {id: "gf-note", className: "small status-warning", hidden: true}, dlg);
-    const msgEl = node("p", {id: "gf-msg", className: "small"}, dlg);
+    const noteEl = node("p", {id: "gf-note", className: "small msg-line status-warning"}, dlg);
+    const msgEl = node("p", {id: "gf-msg", className: "small msg-line-2"}, dlg);
     const buttons = node("div", {className: "buttons dialog-buttons"}, dlg);
     const applyBtn = node("button", {type: "button", id: "gf-apply", textContent: "Apply"}, buttons);
     const revertBtn = node("button", {type: "button", id: "gf-revert", textContent: "Revert"}, buttons);
     const offBtn = node("button", {type: "button", id: "gf-off", textContent: "Off"}, buttons);
     const closeBtn = node("button", {type: "button", id: "gf-close", textContent: "Close"}, buttons);
     document.body.append(dlg);
+
+    // A status line's text, its full text as its title (the line cuts it); a selection in it stays (setText, plot.js).
+    function lineText(e, t) {
+        setText(e, t);
+        if (e.title !== t) e.title = t;
+    }
 
     // ---- the gateway's view of the slots -----------------------------------------------------------------------------
     const filters = () => (state && state.generator && state.generator.filters) || {};
@@ -201,17 +211,15 @@ const GenFilter = (() => {
     function showSlot() {
         if (slot === null) return;
         const a = applied(slot), t = summary(slot);
-        setText(appliedEl, `Applied: ${t.text}`);
-        appliedEl.className = "small value" + (t.warn ? " status-warning" : "");
+        lineText(appliedEl, `Applied: ${t.text}`);
+        appliedEl.className = "small value msg-line" + (t.warn ? " status-warning" : "");
         const r = reply(slot), kind = replyKind(r);
-        setText(msgEl, kind ? r : "");
-        msgEl.title = kind ? r : "";
-        msgEl.className = "small" + (kind ? " status-" + kind : "");
+        lineText(msgEl, kind ? r : "");
+        msgEl.className = "small msg-line-2" + (kind ? " status-" + kind : "");
         const notes = [];
         if (running()) notes.push("The measurement runs: its excitation's filter cannot change until it ends.");
         else if (canon(blocks()) !== canon(a ? a.blocks : [])) notes.push("Not applied.");
-        setText(noteEl, notes.join(" "));
-        noteEl.hidden = !notes.length;
+        lineText(noteEl, notes.join(" "));
         applyBtn.disabled = offBtn.disabled = running();
         revertBtn.disabled = canon(blocks()) === canon(a ? a.blocks : []);
     }
@@ -239,14 +247,13 @@ const GenFilter = (() => {
             if (m.taps) parts.push(`${m.taps} taps, delay ${Number(m.delay_ms.toPrecision(4))} ms`);
         } else if (m.ok) parts.push("No filter");
         if (!m.output) parts.push(`designed at ${m.fs / 1000} kHz: no output stream`);
-        setText(designEl, parts.join(", "));
+        lineText(designEl, parts.join(", "));
         // the FRA streams its swept and periodic excitations through the filter (Section 25.3)
         const probs = (m.problems || []).concat(m.ok && !m.streaming_ok ? [m.slot === "fra" ?
             "More than 1023 taps: the FRA's swept and periodic runs refuse it." :
             "More than 1023 taps: noise and sweeps refuse it."] : []);
-        setText(problemsEl, probs.join(" "));
-        problemsEl.className = "small " + (m.ok ? "status-warning" : "status-error");
-        problemsEl.hidden = !probs.length;
+        lineText(problemsEl, probs.join(" "));
+        problemsEl.className = "small msg-line-2 " + (m.ok ? "status-warning" : "status-error");
         draw();
     }
 
@@ -315,7 +322,7 @@ const GenFilter = (() => {
         drawPlot(plots.gd, "gd_ms", "ms");
         const v = view_ && view_.ok ? view_ : null;
         pzDrawn = PoleZero.draw(plots.pz, v, pzMode);
-        setText(pzList, PoleZero.list(v).join("\n"));
+        lineText(pzList, PoleZero.list(v).join("\n"));  // two lines of room that scroll (style.css), all in the title
     }
 
     // ---- opening and closing ---------------------------------------------------------------------------------------------
@@ -328,14 +335,35 @@ const GenFilter = (() => {
         return hd && hd.getBoundingClientRect ? Math.round(hd.getBoundingClientRect().bottom) + 8 : 8;
     }
 
+    // The page's other dialogs that are open (the Generator page's tone and source settings), which the editor never
+    // covers (ui_audit.md, GEN-20): their left and right edges. The editor is about as tall as the window, so only the
+    // columns they take count.
+    function others() {
+        let shown = [];
+        try { shown = Array.from(document.querySelectorAll("dialog[open]")); } catch (_) { shown = []; }
+        return shown.filter(d => d !== dlg && typeof d.getBoundingClientRect === "function")
+            .map(d => d.getBoundingClientRect()).filter(r => r.right > r.left);
+    }
+
+    // Beside its anchor as before (to its right, else to its left), unless that covers another open dialog: then to the
+    // right of that dialog, to its left, or at either edge of the window, the first of these that covers none; where
+    // none is free (a narrow window), the one that covers the least.
+    let lastAnchor = null;
     function place(anchor) {
+        if (anchor !== undefined) lastAnchor = anchor;
         const W = window.innerWidth || 1280, H = window.innerHeight || 800, top0 = topLimit();
         dlg.style.maxHeight = Math.max(200, H - top0 - 8) + "px";
         const w = dlg.getBoundingClientRect().width, h = dlg.getBoundingClientRect().height;
-        const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : null;
-        let left = r ? r.right + 12 : (W - w) / 2;
-        if (left + w > W - 8) left = r ? r.left - w - 12 : W - w - 8;
-        dlg.style.left = Math.round(Math.max(8, Math.min(left, W - w - 8))) + "px";
+        const r = lastAnchor && lastAnchor.getBoundingClientRect ? lastAnchor.getBoundingClientRect() : null;
+        let first = r ? r.right + 12 : (W - w) / 2;
+        if (first + w > W - 8) first = r ? r.left - w - 12 : W - w - 8;
+        const clamp = x => Math.round(Math.max(8, Math.min(x, W - w - 8)));
+        const obs = others();
+        const covered = x => obs.reduce((s, o) => s + Math.max(0, Math.min(x + w, o.right) - Math.max(x, o.left)), 0);
+        const tries = [first, ...obs.flatMap(o => [o.right + 12, o.left - w - 12]), 8, W - w - 8].map(clamp);
+        const free = tries.find(x => covered(x) === 0);
+        const left = free !== undefined ? free : tries.reduce((b, x) => (covered(x) < covered(b) ? x : b));
+        dlg.style.left = left + "px";
         dlg.style.top = Math.round(Math.max(top0, Math.min(r ? r.top : top0, H - h - 8))) + "px";
     }
 
@@ -352,8 +380,8 @@ const GenFilter = (() => {
         if (slot !== s) {
             clearTimeout(timer);
             view_ = null;
-            setText(designEl, "");
-            problemsEl.hidden = true;
+            lineText(designEl, "");
+            lineText(problemsEl, "");
         }
         slot = s;
         if (!edits[s]) {
@@ -365,7 +393,7 @@ const GenFilter = (() => {
         render();
         if (!dlg.open) dlg.show();
         ensurePlots();
-        place(anchor);
+        place(anchor || null);
         showSlot();
         lastSent = 0;
         schedulePreview();
@@ -410,6 +438,9 @@ const GenFilter = (() => {
         init(o) { if (o && o.send) sendFn = o.send; },
         update, view, open, close, summary, box, short: FilterBlocks.short,
         isOpen: () => dlg.open,
+        // placed again beside the element it was opened from, clear of the page's dialogs open now: the page calls it
+        // when it opens one of its own dialogs (GEN-20)
+        avoidDialogs: () => { if (dlg.open) place(); },
         openSlot: () => (dlg.open ? slot : null),
         dialog: dlg,
         // for the checks: the slot open, the blocks being edited and the previews asked for

@@ -47,9 +47,10 @@ class El {
         this.parentNode = null;
         this.listeners = {};
         this.dataset = {};
-        this.style = {};
+        this.style = {setProperty(k, v) { this[k] = String(v); }};
         this.id = a.id || "";
         this.className = a.class || "";
+        this.title = typeof a.title === "string" ? a.title : "";
         this.type = a.type || "";
         this.hidden = "hidden" in a;
         this.checked = "checked" in a;
@@ -83,6 +84,11 @@ class El {
         return {
             add: c => { if (!list().includes(c)) el.className = [...list(), c].join(" "); },
             remove: c => { el.className = list().filter(x => x !== c).join(" "); },
+            toggle: (c, on) => {
+                const want = on === undefined ? !list().includes(c) : Boolean(on);
+                el.className = want ? [...new Set([...list(), c])].join(" ") : list().filter(x => x !== c).join(" ");
+                return want;
+            },
             contains: c => list().includes(c),
         };
     }
@@ -362,8 +368,8 @@ check("MTR-28: a reading of the engine's meters with a value has no such title (
       1, 0);
 check("the channel lists offer both input channels",
       A.byId("mt-add-ch").options.length + rms.querySelector('[data-f="ch"]').options.length, 4, 0);
-check("the info line states channels, interval and Leq time (1 = yes)",
-      A.byId("mt-info").textContent === "2 input channels; interval 100 ms; Leq over 12.3 s" ? 1 : 0, 1, 0);
+check(`MTR-19: the info line says only how long Leq and Max (Fast) have run ("${A.byId("mt-info").textContent}"; 1 = yes)`,
+      A.byId("mt-info").textContent === "Leq and Max (Fast) over 12.3 s" ? 1 : 0, 1, 0);
 A.deliver(READOUT);
 check("peak frequency from the readout's spectrum (Hz, two digits)", shown(pf), 1000.00, 0.005);
 check("MTR-28: with a value the reason's title is empty (1 = yes)", whyOf(pf) === "" ? 1 : 0, 1, 0);
@@ -475,9 +481,47 @@ A.answer = true;
 A.byId("mt-reset").fire("click");
 check("Reset Leq and holds sends the reset (1 = yes)", A.last().type === "meters" && A.last().action === "reset" ? 1 : 0, 1, 0);
 A.deliver(metersMsg({}, {clipped: true, break: true}));
-check("the info line reports full scale and a break (1 = yes)",
-      A.byId("mt-info").textContent.includes("a channel reached full scale") &&
-      A.byId("mt-info").textContent.includes("a break in the data") ? 1 : 0, 1, 0);
+check("MTR-1: a break shows in its own cell, in the caution colour (1 = yes)",
+      A.byId("mt-break").textContent === "a break in the data" &&
+      /status-warning/.test(A.byId("mt-break").className) ? 1 : 0, 1, 0);
+check("MTR-1: the info line keeps its text, without the break or the clipping (1 = yes)",
+      A.byId("mt-info").textContent === "Leq and Max (Fast) over 12.3 s" ? 1 : 0, 1, 0);
+check("MTR-1: the clipping is said nowhere in the status strip (the header's badge says it) (1 = yes)",
+      !A.byId("mt-info").parentNode.textContent.includes("full scale") ? 1 : 0, 1, 0);
+clock += 2;
+A.deliver(metersMsg());
+clock += 2;
+A.deliver(metersMsg());
+A.ev("checkStale()");
+check("MTR-1: 4 s after the break, with intervals without one, its note is held (1 = shown)",
+      A.byId("mt-break").textContent === "a break in the data" ? 1 : 0, 1, 0);
+clock += 1.5;
+A.deliver(metersMsg());
+check("MTR-1: 5.5 s after it, the note goes, its cell kept (1 = empty)", A.byId("mt-break").textContent === "" ? 1 : 0, 1, 0);
+{
+    const style = pageHtml.slice(pageHtml.indexOf("<style>"), pageHtml.indexOf("</style>"));
+    const strip = (/\.meter-status-strip \{([^}]*)\}/.exec(style) || [])[1] || "";
+    const cells = A.byId("mt-info").parentNode.children.map(e => e.id || (e.dataset.snapshotMsg !== undefined ? "snapshot" : "?"));
+    check(`MTR-1: the strip is a grid of three columns of fixed width and rows of 16 px (1 = yes)`,
+          /display:\s*grid/.test(strip) && /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/.test(strip) &&
+          /grid-auto-rows:\s*16px/.test(strip) ? 1 : 0, 1, 0);
+    check(`MTR-1: six cells, one per kind (${cells.join(", ")}) (1 = yes)`,
+          cells.join() === "mt-info,mt-break,mt-units-warn,mt-msg,mt-harm-msg,snapshot" ? 1 : 0, 1, 0);
+    check("MTR-1: every cell one line cut with an ellipsis (1 = the strip's span rule)",
+          /\.meter-status-strip > span \{[^}]*white-space:\s*nowrap[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis/
+              .test(style) ? 1 : 0, 1, 0);
+    // MTR-7: the Units list's width holds its longest option. "Sound pressure (dB SPL, Pa)" measures 12.29 em of text
+    // at 14 px in Segoe UI, Segoe UI Variable and Selawik alike (fontTools, the fonts' advance widths); the list adds its
+    // padding, border and arrow, about 26 px (1.9 em), and Noto Sans is about 6 % wider (Section 9's table).
+    const w = /#mt-units \{\s*width:\s*([\d.]+)em;/.exec(style);
+    check("MTR-7: the Units list has a fixed width in em (em)", w ? parseFloat(w[1]) : NaN, 15, 0);
+    check("MTR-7: it holds the longest option in Noto Sans with the list's own parts (em, 12.29 x 1.06 + 1.9 <= width)",
+          Math.min(12.29 * 1.06 + 1.9, w ? parseFloat(w[1]) : 0), 12.29 * 1.06 + 1.9, 1e-9);
+    // MTR-8: Reset Leq and holds and its information icon in one group
+    const reset = A.byId("mt-reset"), icon = A.byId("mt-help-i");
+    check("MTR-8: Reset and its information icon share one inline group (1 = yes)",
+          reset.parentNode === icon.parentNode && /meter-group/.test(reset.parentNode.className) ? 1 : 0, 1, 0);
+}
 
 console.log("trend plot");
 const nTraces = () => A.ev("trend.traces.length");
@@ -492,12 +536,15 @@ const addTraceVia = (ch, reading, unit, weighting, time) => {
 };
 A.byId("mt-tr-reading").value = "level";
 A.byId("mt-tr-reading").fire("change");
-check("a sound level shows the weighting and time lists (1 = yes)",
-      !A.byId("mt-tr-weighting").hidden && !A.byId("mt-tr-time").hidden ? 1 : 0, 1, 0);
+check("a sound level shows the weighting and time lists (1 = yes)", !A.byId("mt-tr-level").hidden ? 1 : 0, 1, 0);
+check("MTR-27: labelled Weighting and Time, as a panel's settings (1 = yes)",
+      A.byId("mt-tr-level").querySelectorAll("label").map(l => l.textContent).join() === "Weighting,Time" &&
+      A.byId("mt-tr-weighting").parentNode === A.byId("mt-tr-level") &&
+      A.byId("mt-tr-time").parentNode === A.byId("mt-tr-level") ? 1 : 0, 1, 0);
 addTraceVia(0, "peak_freq", "Hz");
 check("Add trace: the peak frequency of channel 1 is a third trace", nTraces(), 3, 0);
-check("the other readings hide the weighting and time lists (1 = yes)",
-      A.byId("mt-tr-weighting").hidden && A.byId("mt-tr-time").hidden ? 1 : 0, 1, 0);
+check("the other readings hide the weighting and time lists with their labels (1 = yes)",
+      A.byId("mt-tr-level").hidden ? 1 : 0, 1, 0);
 const nRms = A.ev("trend.traces[0].vs.length");
 clock += 0.2;
 A.deliver(READOUT);
@@ -548,8 +595,9 @@ check("CSV: the first row starts at 0 s and rows run in time order (1 = yes)",
 check("CSV: a trace is named in words, quoted (1 = yes)",
       csv.some(r => r.includes('"Channel 1: sound level, Z weighting, Fast time weighting",-5.5,dBFS')) ? 1 : 0, 1, 0);
 A.byId("mt-tr-csv").fire("click");
-check("Save CSV hands the browser one file (1 = a Blob, and the message names it)",
-      A.blobs.length === 1 && A.byId("mt-tr-info").textContent.startsWith("Saved meters-trend-") ? 1 : 0, 1, 0);
+check("Save CSV hands the browser one file (1 = a Blob)", A.blobs.length === 1 ? 1 : 0, 1, 0);
+check("MTR-10: no plain confirmation 'Saved …': the trend's line is empty (1 = yes)",
+      A.byId("mt-tr-info").textContent === "" ? 1 : 0, 1, 0);
 A.byId("mt-tr-span").value = "300";
 A.byId("mt-tr-span").fire("change");
 check("a span of 5 min is stored and stated (1 = yes)",
@@ -589,10 +637,15 @@ check("Default panels brings back the four", B.panels().length, 4, 0);
 // ---- frozen and stale readings (usability review 3.1) ----------------------------------------------------------------
 A.deliver(Object.assign({}, READOUT, {hold: true}));
 const pfPanel = A.panels().find(p => titleOf(p) === "Ch 1 · Peak frequency");
-check("a readout reading says held while the main page's average is held (1 = yes)",
-      pfPanel && / held$/.test(unitOf(pfPanel)) ? 1 : 0, 1, 0);
+const heldMark = p => p.querySelector(".meter-held");
+check("MTR-9: a readout reading says held in its head's own slot, the unit unchanged (1 = yes)",
+      pfPanel && !heldMark(pfPanel).classList.contains("slot-hidden") && heldMark(pfPanel).textContent === "held" &&
+      unitOf(pfPanel) === "Hz" ? 1 : 0, 1, 0);
+check("MTR-9: the slot's title says why (1 = yes)", /average is held/.test(heldMark(pfPanel).title) ? 1 : 0, 1, 0);
 A.deliver(Object.assign({}, READOUT, {hold: false}));
-check("and not once it runs again (1 = yes)", pfPanel && !/held/.test(unitOf(pfPanel)) ? 1 : 0, 1, 0);
+check("and not once it runs again: the slot hidden by its visibility, kept in the head (1 = yes)",
+      pfPanel && heldMark(pfPanel).classList.contains("slot-hidden") && heldMark(pfPanel).parentNode &&
+      !/held/.test(unitOf(pfPanel)) ? 1 : 0, 1, 0);
 
 // ---- physical units (interfaces.md, Section 22.6; plan, Eqs. 75, 76 and 79) -----------------------------------------
 // A stand-in for the state's `calibration` (scm_client/calibrationweb.py, state()): input 1 has K = 2.5 V/FS and
@@ -720,9 +773,18 @@ addTraceC(0, "peak_freq", "Hz");
 check("in full scale the three levels share one axis, and the peak frequency joins (traces)", C.ev("trend.traces.length"),
       4, 0);
 choose("dbv");
-check("back in dBV the units shown are three: the third's trace is listed as not drawn (1 = yes)",
-      C.byId("mt-tr-list").innerHTML.includes("Ch 1 · Peak frequency (Hz; not drawn, the plot has two axes)") ? 1 : 0,
-      1, 0);
+{
+    const chip = C.byId("mt-tr-list").children.find(e => e.textContent.startsWith("Ch 1 · Peak frequency"));
+    check("MTR-11: back in dBV the third unit's trace keeps a chip of its usual text, 'Ch 1 · Peak frequency (Hz)' (1 = yes)",
+          chip && chip.textContent === "Ch 1 · Peak frequency (Hz)" ? 1 : 0, 1, 0);
+    check("MTR-11: in the disabled colour, the reason in its title (1 = yes)",
+          chip && /\bnot-drawn\b/.test(chip.className) &&
+          /Not drawn: the plot has two axes, in dBV and dBFS/.test(chip.title) ? 1 : 0,
+          1, 0);
+    const style = pageHtml.slice(pageHtml.indexOf("<style>"), pageHtml.indexOf("</style>"));
+    check("MTR-11: the chip list keeps room for two rows of chips (px)",
+          parseFloat((/\.trend-list \{[^}]*min-height:\s*(\d+)px/.exec(style) || [])[1]), 44, 0);
+}
 clock += 0.1;
 C.deliver(metersMsg({}, ch2));  // a value for channel 2's new trace, so that its axis has a range to draw
 cPlot.ctx.texts.length = 0;
@@ -912,6 +974,16 @@ check("Harmonics ticked: sent on with tone 0 and whole periods (1 = yes)",
       JSON.stringify(harmMsgs().at(-1).harmonics) === '{"on":true,"tone":0,"window":"periods"}' ? 1 : 0, 1, 0);
 check("  and kept with the page's settings (1 = yes)",
       JSON.parse(hstore["scm.meters.v1"]).harmonics.on === true ? 1 : 0, 1, 0);
+{
+    const rows = H.byId("mt-harm-table").querySelectorAll("tr");
+    const cells = rows.map(r => r.querySelectorAll("td").map(e => e.textContent).join("|"));
+    check(`MTR-16: before any meters message, the header and a row with the message (${cells.join(" / ")}) (1 = yes)`,
+          rows.length === 2 && rows[0].querySelectorAll("th").length === 10 && cells[1] === "Ch 1|waiting for the meters"
+          ? 1 : 0, 1, 0);
+    const heads = rows[0].querySelectorAll("th").map(e => e.textContent);
+    check(`MTR-16: each harmonic's column names its unit (${heads.slice(6).join(", ")}) (1 = yes)`,
+          heads.slice(6).join() === "2nd (dBc),3rd (dBc),4th (dBc),5th (dBc)" ? 1 : 0, 1, 0);
+}
 H.byId("mt-harm-tone").value = "2";
 H.byId("mt-harm-tone").fire("change");
 H.byId("mt-harm-window").value = "hann";
@@ -947,7 +1019,10 @@ check("a refusal from the engine shows beside the setting (1 = yes)",
       H.byId("mt-harm-msg").textContent === "harmonics refused: no meters" ? 1 : 0, 1, 0);
 H.deliver(metersMsg({harmonics: null}, {harmonics: null}));
 check("an engine without the readings: the table says so (1 = yes)",
-      H.byId("mt-harm-table").textContent === "This engine gives no harmonic readings." ? 1 : 0, 1, 0);
+      H.byId("mt-harm-table").querySelectorAll("tr").length === 3 &&
+      H.byId("mt-harm-table").querySelectorAll("th").length === 10 &&
+      rowsOf()[1].join("|") === "Ch 1|this engine gives no harmonic readings" &&
+      rowsOf()[2].join("|") === "Ch 2|this engine gives no harmonic readings" ? 1 : 0, 1, 0);
 const H2 = openPage(hstore);
 H2.socket.onopen();
 check("a reloaded page keeps the setting: ticked, tone 3, Hann, and sends it (1 = yes)",
@@ -1022,9 +1097,12 @@ console.log("replies by origin and kind");
     st("", {}, "harmonics refused: no meters");
     check("  and gone once meters arrive again (1 = empty; MTR-2)", R.byId("mt-harm-msg").textContent === "" ? 1 : 0, 1, 0);
     clock += 1;
-    st("", {"meters_harmonics.message": 12}, "harmonics refused: meters are off (code 80)");
-    check("the harmonics' refusal of this page's request: shown (1 = yes)",
-          R.byId("mt-harm-msg").textContent === "harmonics refused: meters are off (code 80)" ? 1 : 0, 1, 0);
+    // the gateway's words since MTR-4: the engine's "meters are off (code 80)" without its command code (meters.cpp,
+    // page_reply; gateway/checks/data/filter_meters.json)
+    st("", {"meters_harmonics.message": 12}, "harmonics refused: meters are off");
+    check("the harmonics' refusal of this page's request: shown, with no command code (1 = yes)",
+          R.byId("mt-harm-msg").textContent === "harmonics refused: meters are off" &&
+          R.byId("mt-harm-msg").title === "harmonics refused: meters are off" ? 1 : 0, 1, 0);
 }
 // MTR-18: the Units choice has an information icon, as on the other pages with units.
 console.log("the units' information icon, the stale clock from the connection, the readout's reasons");
@@ -1053,7 +1131,7 @@ check(`MTR-21: 3 s after connecting: "${S.byId("mt-info").textContent}" in the e
       /status-error/.test(S.byId("mt-info").className) ? 1 : 0, 1, 0);
 S.deliver(metersMsg());
 check("MTR-21: the first meters message clears it (1 = the info line, not in the error colour)",
-      /^2 input channels/.test(S.byId("mt-info").textContent) && !/status-error/.test(S.byId("mt-info").className) ? 1 : 0,
+      /^Leq and Max \(Fast\) over/.test(S.byId("mt-info").textContent) && !/status-error/.test(S.byId("mt-info").className) ? 1 : 0,
       1, 0);
 
 // MTR-28: readouts that stopped coming, and a lost connection.
@@ -1069,6 +1147,68 @@ S.socket.readyState = 3;
 S.ev("checkStale()");
 check(`MTR-28: the connection lost: "${whyOf(sPf)}" (1 = says the gateway is not reachable)`,
       whyOf(sPf) === "The gateway is not reachable" ? 1 : 0, 1, 0);
+
+// MTR-9: a panel's number fitted to the panel. The page sets the widths of the number's box and of its unit in
+// characters; the stylesheet's container query sizes the number from them. Model of that rule, with its constants read
+// from meters.html: size = clamp(12, (W - 6 - unit * 9.8) / (0.61 * num), 32) px; the row's width is then
+// num * 0.61 * size + 6 + unit * 9.8 px, which must fit the panel's 196 px of content at its least width (210 px
+// minus its padding and outline), for the cases the audit names.
+console.log("MTR-9: the value fitted to its panel; MTR-13: the trend's margins from its labels");
+{
+    const style = pageHtml.slice(pageHtml.indexOf("<style>"), pageHtml.indexOf("</style>"));
+    const valueRule = (/\.meter-value \{([^}]*)\}/.exec(style) || [])[1] || "";
+    const f = /clamp\((\d+)px, calc\(\(100cqi - (\d+)px - var\(--unit-ch, 0\) \* ([\d.]+)px\) \/ \(([\d.]+) \* var\(--num-ch, 8\)\)\), (\d+)px\)/
+        .exec(valueRule);
+    check("MTR-9: the value's size is the container query's rule, the panel its container (1 = yes)",
+          f && /\.meter \{[^}]*container-type:\s*inline-size/.test(style) ? 1 : 0, 1, 0);
+    const [lo, gap, unitPx, charEm, hi] = f ? f.slice(1).map(Number) : [12, 6, 9.8, 0.61, 32];
+    const size = (W, num, unit) => Math.min(hi, Math.max(lo, (W - gap - unit * unitPx) / (charEm * num)));
+    const row = (W, num, unit) => num * charEm * size(W, num, unit) + gap + unit * unitPx;
+    for (const [what, num, unit] of [["peak frequency, 2 decimals, Hz", 8, 2], ["RMS in dBFS, 4 decimals", 9, 4],
+                                     ["RMS in mPa, 4 decimals", 9, 3], ["sound level in dB SPL, 2 decimals", 7, 6]])
+        check(`MTR-9: ${what}: the row's width within 196 px (px; number ${size(196, num, unit).toFixed(1)} px)`,
+              Math.min(row(196, num, unit), 196), row(196, num, unit), 1e-9);
+    const P = openPage({});
+    P.socket.onopen();
+    P.deliver(metersMsg());
+    const rmsP = P.panels().find(p => titleOf(p) === "Ch 1 · RMS");
+    setting(rmsP, "digits", "4");
+    const box = rmsP.querySelector(".meter-value");
+    check(`MTR-9: RMS in dBFS with 4 decimals: the widths set (num ${box.style["--num-ch"]}, unit ${box.style["--unit-ch"]}; 1 = 9 and 4)`,
+          box.style["--num-ch"] === "9" && box.style["--unit-ch"] === "4" ? 1 : 0, 1, 0);
+    const pfP = P.panels().find(p => titleOf(p) === "Ch 1 · Peak frequency");
+    P.deliver(READOUT);
+    const pbox = pfP.querySelector(".meter-value");
+    check(`MTR-9: peak frequency with 2 decimals: the widths set (num ${pbox.style["--num-ch"]}, unit ${pbox.style["--unit-ch"]}; 1 = 8 and 2)`,
+          pbox.style["--num-ch"] === "8" && pbox.style["--unit-ch"] === "2" ? 1 : 0, 1, 0);
+    check("MTR-9: the stored layout does not keep the widths (1 = no 'chars')",
+          !Object.values(JSON.parse(P.ev("localStorage.getItem(STORE)")).panels).some(p => "chars" in p) ? 1 : 0, 1, 0);
+
+    // MTR-13: a trend of the peak frequency near 1000.005 Hz; its tick labels are wider than the 60 px margin left
+    // for the usual labels, and the margin follows them (labelMargin in plot.js: the widest label, 6 px to the plot,
+    // 4 px to the edge; 7.2 px a character where the stand-in canvas does not measure).
+    for (const id of P.ev("trend.traces.map(t => t.id)")) P.byId("mt-tr-list").fire("click", {target: {dataset: {remove: String(id)}}});
+    P.byId("mt-tr-ch").value = "0";
+    P.byId("mt-tr-reading").value = "peak_freq";
+    P.byId("mt-tr-reading").fire("change");
+    P.byId("mt-tr-add").fire("click");
+    for (const f1 of [1000.004, 1000.006, 1000.005]) {
+        clock += 0.2;
+        P.deliver(Object.assign({}, READOUT, {measurements: {spectrum: [{f1_hz: f1}], waveform: []}}));
+    }
+    const tp = P.byId("mt-tr-plot");
+    tp.ctx.texts.length = 0;
+    P.flush();
+    const labels = tp.ctx.texts.filter(t => /^1000\.\d+$/.test(t));
+    const widest = Math.max(...labels.map(t => t.length));
+    check(`MTR-13: the axis labels read ${labels.join(", ")}`, labels.length >= 2 ? 1 : 0, 1, 0);
+    check("MTR-13: the left margin holds the widest label (px, 7.2 a character + 10)", P.ev("trendPlot.m.l"),
+          Math.max(60, Math.ceil(widest * 7.2 + 10)), 0);
+    check("MTR-13: wider than the fixed 60 px it was (1 = yes)", P.ev("trendPlot.m.l") > 60 ? 1 : 0, 1, 0);
+    check("MTR-13: one axis: the right margin stays 16 px (px)", P.ev("trendPlot.m.r"), 16, 0);
+    check("MTR-13: labelMargin keeps the least margin for short labels (px)", P.ev("labelMargin(trendPlot, ['-20', '0'], 60)"),
+          60, 0);
+}
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

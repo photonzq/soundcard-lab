@@ -222,6 +222,23 @@ function sourceLevelLabel(kind) {
     return kind === "multitone" ? "Peak level of each tone (dBFS)" : "Peak level (dBFS)";
 }
 
+// The left or right margin of a plot that holds the widest of its tick labels `labels` (texts, or null for a line
+// without one), drawn in FONT 6 px from the plot area, with 4 px to the canvas's edge, and never less than `least`, so
+// that a long label such as "1000.005" or "-0.00004" is not cut by a fixed margin (ui_audit.md, MTR-13 and MAIN-17).
+// The page sets P.m.l or P.m.r from it before P.begin(); a label's width falls back to 7.2 px a character where the
+// canvas cannot measure (the checks' stand-ins).
+function labelMargin(P, labels, least) {
+    const c = P.ctx;
+    c.font = FONT;
+    let w = 0;
+    for (const t of labels) {
+        if (t === null || t === undefined) continue;
+        const m = c.measureText(String(t)), tw = m && m.width > 0 ? m.width : 7.2 * String(t).length;
+        if (tw > w) w = tw;
+    }
+    return Math.max(least, Math.ceil(w + 6 + 4));
+}
+
 function niceStep(range, n) {
     const raw = range / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
     return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;

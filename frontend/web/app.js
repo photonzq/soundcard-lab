@@ -253,15 +253,23 @@ function levelSteps() {
 function drawScope() {
     const P = scopePlot, c = P.ctx;
     refreshScopeX(); refreshScopeY();  // the heading stays in step with the side panel, the plot minimized or not
+    // the vertical range's box is cut with an ellipsis where its text is longer ("±0.002 V or FS"), the text its title
+    // (ui_audit.md, MAIN-20)
+    if ($("scope-y-val").title !== $("scope-y-val").textContent) $("scope-y-val").title = $("scope-y-val").textContent;
     if (!P.visible) return;
-    P.begin();
     const {ymin, ymax} = scopeYBounds(scopeFrame);
+    const yp = scopeAxisPrefix(ymin, ymax);  // the axis's labels in mV for a range of +-2 mV
+    const ystep = (ymax - ymin) / 8;
+    const yLabels = Array.from({length: 9}, (_, i) =>
+        i % 2 === 0 ? fmt((ymin + i * ystep) / yp.scale, ystep / yp.scale) : null);
+    // the left margin holds the widest label, at least the usual 60 px ("-0.00010" is wider; MAIN-17 (d))
+    P.m.l = labelMargin(P, yLabels, 60);
+    P.begin();
     lastScopeY = {ymin, ymax};
     levelSteps();
     const span = parseFloat($("span").value);
     const x0 = scopeFrame ? scopeFrame.x0 : -parseFloat($("tpos").value) * span;
     const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
-    const yp = scopeAxisPrefix(ymin, ymax);  // the axis's labels in mV for a range of +-2 mV
     scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp};
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
@@ -269,11 +277,7 @@ function drawScope() {
         const t = x0 + i * span / 10;
         P.gridX(X(t), i % 2 === 0 ? fmt(t * xs, span * xs / 10) : null);
     }
-    const ystep = (ymax - ymin) / 8;
-    for (let i = 0; i <= 8; i++) {
-        const v = ymin + i * ystep;
-        P.gridY(Y(v), i % 2 === 0 ? fmt(v / yp.scale, ystep / yp.scale) : null);
-    }
+    for (let i = 0; i <= 8; i++) P.gridY(Y(ymin + i * ystep), yLabels[i]);
     P.clip();
     // The zero lines, a grey a little darker than the grid, so that they guide the eye without drawing it: y = 0
     // whenever the vertical range holds it, and t = 0, the trigger time, when the scope triggers.
@@ -431,6 +435,18 @@ function drawPersist(P, X, f) {
 
 function persistFields() {
     showFields("pers", persistChoice() ? "on" : "");
+    persistCount();
+}
+
+// The persistence's count of traces in a box of its own in the scope's heading (interfaces.md, Section 24.5;
+// ui_audit.md, MAIN-3), while the persistence is on: "-" until its first picture comes, the number in a fixed-width box.
+function persistCount() {
+    const on = !!persistChoice(), el = $("scope-persist");
+    if (el.hidden !== !on) el.hidden = !on;
+    if (!on) return;
+    const pic = persistShown(), n = pic && !staleSince ? pic.records : null;
+    showIn(el, `persistence of ${fnum(n, 7, 0, false)} traces`);
+    el.title = `persistence of ${n === null ? "-" : n} traces`;
 }
 
 const WINDOW_ENBW = {rect: 1.0, hann: 1.5, blackmanharris: 2.004352935723232,
@@ -454,6 +470,7 @@ function updateSpecInfo() {
     } else {
         $("spec-info").textContent = "";
     }
+    $("spec-info").title = $("spec-info").textContent;  // cut with an ellipsis where the heading is short (MAIN-17)
 }
 
 function rtaFields() {
@@ -705,6 +722,7 @@ function drawSpectrogram() {
     if (sg.cap) {
         $("sgram-info").textContent = `channel ${sg.channel + 1}, a row every ${(sg.rowInterval * 1e3).toFixed(1)} ms, ` +
             `bin width ${sg.dx.toFixed(2)} Hz, ${span.toFixed(1)} s shown`;
+        $("sgram-info").title = $("sgram-info").textContent;
     }
 }
 
@@ -745,7 +763,46 @@ function send(obj) {
         return;
     }
     globalThis.ScmHeader?.notSent();  // not dropped in silence: the change did not reach the gateway (header.js)
+    notSentShown = true;  // kept until the user's next action, not replaced by "retrying" (below)
 }
+
+// ---- messages kept until the user's next action (ui_audit.md, MAIN-11, MAIN-12) -------------------------------------------
+// A refusal the page makes itself ("Tick at least one output.", "refused here: enter a valid value for …", "The tone
+// keeps at least one output; Stop switches it off.") stays on its line, in the error colour, until the user's next
+// click or key press on the page, instead of until the next state message rewrites the line; a field whose entry was
+// refused keeps that entry until then. A refusal the gateway keeps in its state for good (the reply to Reset counters)
+// is left out from the user's next action on, until the panel asks again. And "the gateway is not reachable; the last
+// change was not sent" stays in the header until the next action, instead of giving way to "…; retrying" at the next
+// attempt to connect.
+const actionNotes = new Map();    // line id -> the class the line takes back when its note goes
+const heldEntries = new Set();    // fields whose refused entry is kept (dataset.edited) until the next action
+const shownReplies = new Map();   // line id -> the stored reply shown now
+const passedReplies = new Map();  // line id -> the stored reply the user has moved on from
+let notSentShown = false;
+
+function actionNote(id, text, base) {
+    const el = $(id);
+    if (!actionNotes.has(id)) actionNotes.set(id, base);
+    el.textContent = text;
+    el.title = text;
+    el.className = base + " status-error";
+}
+
+function nextAction() {
+    for (const [id, base] of actionNotes) {
+        const el = $(id);
+        el.textContent = "";
+        el.title = "";
+        el.className = base;
+    }
+    actionNotes.clear();
+    for (const id of heldEntries) delete $(id).dataset.edited;
+    heldEntries.clear();
+    for (const [id, text] of shownReplies) if (text) passedReplies.set(id, text);
+    notSentShown = false;
+}
+document.addEventListener("pointerdown", nextAction, true);
+document.addEventListener("keydown", nextAction, true);
 
 // ---- data that stopped coming (usability review 3.1) ------------------------------------------------------------
 // The readouts come five times a second while the engine runs; when the gateway connection is lost, the engine is
@@ -769,24 +826,42 @@ function checkStale() {
     if (why && (!staleSince || why !== staleWhy)) {
         staleSince = staleSince || lastReadoutAt || Date.now();
         staleWhy = why;
-        $("peaks").textContent = staleText();
+        // the readouts keep their lines, rows and columns with "-" in every value (ui_audit.md, MAIN-6), and say since
+        // when in their titles and on the Measurements panel's source line
+        showPeaks(lastReadout, true);
+        $("peaks").title = staleText();
         $("scope-info").textContent = staleText();
-        $("m-wave").innerHTML = "";
-        $("m-spec").innerHTML = "";
+        $("scope-info").title = staleText();
+        persistCount();
+        if (lastReadout) showMeasurements(lastReadout, true);
         $("m-source").textContent = staleText();
-        if (why === "the gateway is not reachable") {  // the gateway's state is gone too: say nothing plays for sure
-            $("tone-state").textContent = "unknown: the gateway is not reachable";
-            $("src-state").textContent = "unknown: the gateway is not reachable";
-            $("tone-state").hidden = $("src-state").hidden = false;  // these say more than the summaries now
-        }
+        $("m-source").title = staleText();
+        unknownPlays();
         requestDraw();
     } else if (!why && staleSince) {
         staleSince = null;
         staleWhy = "";
+        persistCount();
         requestDraw();
     }
 }
 setInterval(checkStale, 1000);
+
+// While the gateway is not reachable its state is gone too: the folded tone and sources' summaries say "unknown" in the
+// plain colour instead of what played last (ui_audit.md, MAIN-12; interfaces.md, Section 8.3: the page stops claiming
+// that the tone or a source plays), since when in their titles; the sources' line is emptied.
+function unknownPlays() {
+    if (!(staleSince && staleWhy === "the gateway is not reachable")) return;
+    for (const id of ["sum-tone", "sum-sources"]) {
+        $(id).textContent = "unknown";
+        $(id).title = staleText();
+        $(id).className = "small";
+    }
+    $("tone-state").textContent = "unknown";
+    $("src-state").textContent = "";
+    $("src-state").title = "";
+    $("src-state").className = "small value msg-line-2";
+}
 
 // A number from a field, or a default when it holds none.
 function num(id, d) {
@@ -866,7 +941,7 @@ function streamReplyKind(text) {
 }
 
 // A reply line of the Input or the Output panel: the reply when it is this page's own and says something, then the
-// page's own note; coloured by the reply's kind.
+// page's own note; coloured by the reply's kind. The refresh's note has a line of its own (MAIN-4).
 function streamReply(id, m, path, note) {
     const t = own(m, path, m[path]), kind = streamReplyKind(t);
     const el = $(id);
@@ -897,14 +972,19 @@ function followScopeFields(m) {
 }
 
 function sendScope(action) {
+    // a field that holds no number (an entry refused here and kept until the next action, MAIN-11) sends the value the
+    // gateway has, not a default
+    const sc = state && state.scope ? state.scope : {};
+    const had = (k, d, k2 = 1) => (Number.isFinite(sc[k]) ? sc[k] * k2 : d);
     const m = {type: "scope", span: parseFloat($("span").value), mode: $("tmode").value, trigger: $("ttype").value,
-               level: num("tlevel", 0), channel: parseInt($("tchan").value || "0", 10),
+               level: num("tlevel", had("level", 0)), channel: parseInt($("tchan").value || "0", 10),
                slope: $("tslope").value, position: parseFloat($("tpos").value),
-               holdoff: num("tholdoff", 0) / 1000, hysteresis: num("thyst", 0),
-               low: num("twlow", -0.5), high: num("twhigh", 0.5), window_when: $("twwhen").value,
+               holdoff: num("tholdoff", had("holdoff", 0, 1000)) / 1000, hysteresis: num("thyst", had("hysteresis", 0)),
+               low: num("twlow", had("low", -0.5)), high: num("twhigh", had("high", 0.5)), window_when: $("twwhen").value,
                pulse_negative: $("tpneg").value === "1", pulse_condition: $("tpcond").value,
-               width_min: num("tpmin", 1) / 1000, width_max: num("tpmax", 2) / 1000,
-               gen_tone: parseInt($("tgtone").value, 10) || 0, gen_phase_deg: num("tgphase", 0),
+               width_min: num("tpmin", had("width_min", 1, 1000)) / 1000,
+               width_max: num("tpmax", had("width_max", 2, 1000)) / 1000,
+               gen_tone: parseInt($("tgtone").value, 10) || 0, gen_phase_deg: num("tgphase", had("gen_phase_deg", 0)),
                pixels: Math.max(100, Math.round(scopePlot.pw * scopePlot.dpr))};
     sentScopePixels = m.pixels;
     if (action) m.action = action;
@@ -958,6 +1038,7 @@ function averagingInputs() {
     showFields("avglen", lengthBy);
     $("avg-restart").hidden = average === "none";
     $("avg-sum").textContent = "Averaging: " + (AVG_TEXT[$("avg").value] || "");
+    $("avg-sum").title = $("avg-sum").textContent;  // one line, cut with an ellipsis (style.css; ui_audit.md, MAIN-5)
 }
 
 // The cross-spectrum's box: the channel pair and the noise line only while it is on, and the form and pair in its
@@ -972,6 +1053,7 @@ function crossFields(extra) {
     $("cross-sum").textContent = on ?
         `Cross-spectrum: ${form === "real" ? "real part" : "magnitude"}, channels ${a} and ${b}${extra || ""}` :
         "Cross-spectrum: off";
+    $("cross-sum").title = $("cross-sum").textContent;  // one line, cut with an ellipsis (MAIN-5)
 }
 
 function sendSpectrogram() {
@@ -1019,8 +1101,7 @@ function sendTone(on) {
     // The engine reads a mask of 0 as every channel, so a tone with no output ticked is not started; the page says so,
     // as it does for the sources.
     if (mask === 0 && on && document.querySelectorAll("#outs input").length > 0) {
-        $("tone-msg").textContent = "Tick at least one output.";
-        $("tone-msg").className = "small status-error";
+        actionNote("tone-msg", "Tick at least one output.", "small");
         return;
     }
     if (mask === 0) on = false;
@@ -1118,8 +1199,8 @@ function startSource() {
     const m = sourceMessage();
     // The engine reads a mask of 0 as every channel, so a source with no output ticked is not started.
     if (m.channels === 0 && document.querySelectorAll("#src-outs input").length > 0) {
-        $("src-state").textContent = "Tick at least one output.";
-        $("src-state").hidden = false;
+        // under the Start button, kept until the next action; the sources' state line is rewritten by every state
+        actionNote("src-msg", "Tick at least one output.", "small");
         return;
     }
     m.on = true;
@@ -1194,8 +1275,7 @@ function setOutputs(n) {
         cb.addEventListener("change", () => {
             if (state && state.tone.on && outputMask() === 0) {  // a playing tone keeps at least one output
                 cb.checked = true;
-                $("tone-msg").textContent = "The tone keeps at least one output; Stop switches it off.";
-                $("tone-msg").className = "small";
+                actionNote("tone-msg", "The tone keeps at least one output; Stop switches it off.", "small");
                 return;
             }
             if (state && state.tone.on) sendTone(true);
@@ -1226,8 +1306,32 @@ const isCard = d => !!d && (d.rate === 0 || String(d.id).startsWith("hw:"));
 
 function showProcessing(m) {
     const s = m.input, p = s ? s.processing : null;
-    $("in-panel").hidden = !s;
-    if (!s) return;
+    if (refreshAsked !== null && m.devices && m.devices.refreshes > refreshAsked.count) {
+        refreshNote = {text: `Device list refreshed: ${m.devices.inputs.length} inputs, ${m.devices.outputs.length} ` +
+                             "outputs.", at: Date.now(), panel: refreshAsked.panel};
+        refreshAsked = null;
+    }
+    // the refresh's note on a line of its own under the panel whose button asked, for 6 s (ui_audit.md, MAIN-4)
+    for (const panel of ["in", "out"]) {
+        const t = refreshNote && refreshNote.panel === panel && Date.now() - refreshNote.at < 6000 ? refreshNote.text : "";
+        $(`${panel}-refresh-note`).textContent = t;
+        $(`${panel}-refresh-note`).title = t;
+    }
+    streamReply("proc-reply", m, "input_message", "");
+    // The panel stays without an input stream, with its device list, so that an input can be chosen here
+    // (ui_audit.md, MAIN-20); its lines say there is none.
+    if (!s) {
+        $("in-line").textContent = "No input stream.";
+        $("proc-line").textContent = "";
+        $("proc-warning").hidden = true;
+        $("proc-changed").hidden = true;
+        if (procProblem) $("proc-fold").open = false;
+        procProblem = false;
+        $("proc-summary").textContent = "none";
+        $("proc-summary").className = "small";
+        $("proc-summary").title = "No input stream";
+        return;
+    }
     const exclusive = s.share_mode === "exclusive", linux = onLinux(m);
     let line;
     if (linux) line = exclusive ? "Exclusive mode: the engine opens the card directly, without PipeWire."
@@ -1254,13 +1358,6 @@ function showProcessing(m) {
     if (p && p.sysfx_changed)
         $("proc-changed-text").textContent = `Windows' audio enhancements for ${s.device} are switched off for every ` +
             "program until you restore them or the engine closes.";
-    if (refreshAsked !== null && m.devices && m.devices.refreshes > refreshAsked) {
-        refreshNote = {text: `Device list refreshed: ${m.devices.inputs.length} inputs, ${m.devices.outputs.length} ` +
-                             "outputs.", at: Date.now()};
-        refreshAsked = null;
-    }
-    const note = refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "";
-    streamReply("proc-reply", m, "input_message", note);
     // Folded to one line while nothing needs the user; open by itself when an effect appears or the setting is
     // changed. Between those changes the user's own opening or folding stands.
     const problem = on.length > 0 || !!(p && p.sysfx_changed);
@@ -1304,7 +1401,8 @@ function showFilter(m) {
     const f = m.filter;
     if (!f) return;
     $("filt-line").textContent = "Input filter: " + f.summary;
-    for (const el of document.querySelectorAll(".filtered-mark")) el.hidden = !f.active;
+    // each mark keeps its room in its heading, shown by its visibility, so that the heading does not shift (MAIN-20)
+    for (const el of document.querySelectorAll(".filtered-mark")) el.classList.toggle("slot-hidden", !f.active);
 }
 
 // The Mode lists' words on Linux, where shared mode goes through PipeWire, exclusive mode opens a card, and the input
@@ -1351,14 +1449,15 @@ function showDevices(m) {
     const linux = onLinux(m);
     showFilter(m);
     wordModes(linux);
+    const usedIn = fillDevices($("in-device"), dv.inputs, "input");  // also without a stream (MAIN-20)
     if (m.input) {
-        const used = fillDevices($("in-device"), dv.inputs, "input");
+        const used = usedIn;
         const p = m.input.processing;
         const mode = m.input.share_mode === "exclusive" ? "exclusive" : (p && p.raw_active ? "raw" : "default");
         if (document.activeElement !== $("in-mode")) $("in-mode").value = mode;
-        // the stream's rate, channels and format, as the Output panel gives them (interfaces.md, Section 17.6)
-        $("in-line").textContent = `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}, ` +
-            `${m.input.share_mode} mode.`;
+        // the stream's rate, channels and format, as the Output panel gives them (interfaces.md, Section 17.6); the
+        // mode is the Mode list's and the processing line's (ui_audit.md, MAIN-14)
+        $("in-line").textContent = `${m.input.rate} Hz, ${m.input.channels} channels, ${m.input.format}.`;
         // Raw is offered where the device states it (known for the device in use); exclusive where it accepts a format,
         // on Linux where a card of the list does.
         const exclusiveOk = linux ? m.input.share_mode === "exclusive" || dv.inputs.some(d => isCard(d) && d.exclusive)
@@ -1369,9 +1468,15 @@ function showDevices(m) {
         }
     }
     const out = m.output;
-    $("out-panel").hidden = !out;
+    const usedOut = fillDevices($("out-device"), dv.outputs, "output");  // also without a stream (MAIN-20)
+    streamReply("out-reply", m, "output_message", "");
+    if (!out) {
+        $("out-line").textContent = "No output stream.";
+        $("out-summary").textContent = "none";
+        $("out-summary").title = "No output stream";
+    }
     if (out) {
-        const used = fillDevices($("out-device"), dv.outputs, "output");
+        const used = usedOut;
         if (document.activeElement !== $("out-mode")) $("out-mode").value = out.share_mode;
         const exclusiveOk = linux ? out.share_mode === "exclusive" || dv.outputs.some(d => isCard(d) && d.exclusive)
                                   : !(used && !used.exclusive);
@@ -1379,8 +1484,6 @@ function showDevices(m) {
         $("out-line").textContent = `${out.rate} Hz, ${out.channels} channels, ${out.format}, ${out.share_mode} mode.`;
         $("out-summary").textContent = shortName(out.device) + " \u2014 " + out.share_mode;
         $("out-summary").title = out.device;  // the full endpoint name (usability review 4.7)
-        streamReply("out-reply", m, "output_message",
-                    refreshNote && Date.now() - refreshNote.at < 6000 ? " " + refreshNote.text : "");
     }
 }
 
@@ -1472,10 +1575,12 @@ function showSummaries(m) {
     $("sum-events").textContent = m.events && m.events.length ? `latest: ${m.events[m.events.length - 1].name}` : "none";
     for (const id of ["sum-display", "sum-scope", "sum-spectrum", "sum-spectrogram", "sum-measure", "sum-tone",
                       "sum-sources", "sum-engine", "sum-events"]) $(id).title = $(id).textContent;
+    unknownPlays();  // while the gateway is not reachable, what played last is not claimed (MAIN-12)
 }
 
 function showState(m) {
     state = m;
+    if (staleSince) checkStale();  // a state message: the gateway is reachable again (the summaries, MAIN-12)
     CalUnits.update(m);  // the calibration in force; a change redraws (unitsChanged)
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     showOffset(m);
@@ -1517,7 +1622,7 @@ function showState(m) {
         $("run").textContent = HOLD_TEXT[m.running !== false];
         requestDraw();  // the plots' "held" mark
     }
-    showReply("scope-msg", own(m, "scope.message", m.scope.message));
+    if (!actionNotes.has("scope-msg")) showReply("scope-msg", own(m, "scope.message", m.scope.message));
     showReply("persist-msg", m.persist && m.persist.on ? own(m, "persist.message", m.persist.message) : "");
     showReply("spec-msg", own(m, "spectrum.message", m.spectrum.message));
     const nin = m.input ? m.input.channels : 0;
@@ -1544,10 +1649,10 @@ function showState(m) {
     // the chosen source's reply: this page's own, a refusal or a warning only (ui_audit.md, MAIN-10, MAIN-13)
     const sr = genReply(m, `sources.${k}.message`, m.sources[k].message);
     if (sr.kind) ss += ` Source ${k + 1}: ${sr.text}.`;
+    if (ss === "No source plays.") ss = "";  // the summary says "none playing"; the line keeps its room (MAIN-4)
     $("src-state").textContent = ss;
     $("src-state").title = ss;
-    $("src-state").className = "small value" + (sr.kind ? " status-" + sr.kind : "");
-    $("src-state").hidden = ss === "No source plays.";  // the summary says "none playing"
+    $("src-state").className = "small value msg-line-2" + (sr.kind ? " status-" + sr.kind : "");
     const cur = m.sources[k];
     $("src-start").textContent = `${cur.on || cur.playing ? "Stop" : "Start"} source ${k + 1}`;
     $("src-bursts-sum").textContent = cur.burst_period > 0 ?
@@ -1569,16 +1674,25 @@ function showState(m) {
                        `${m.engine_live ? "the engine" : "the gateway's reference code (the engine publishes no results)"}</div>`;
     e += streamText(m.input, "Input") + streamText(m.output, "Output");
     if (m.input) {
-        const rows = Object.entries(m.input.counters).filter(([k, v]) => v !== 0 && k !== "packets")
+        // every counter, also at zero, so that the table keeps its rows as counts come and go (ui_audit.md, MAIN-6)
+        const rows = Object.entries(m.input.counters).filter(([k]) => k !== "packets")
             .map(([k, v]) => `<tr><td>${k.replace(/_/g, " ")}</td><td class="num">${v}</td></tr>`).join("");
         e += `<div>Input packets: ${fnum(m.input.counters.packets, 10, 0, false)}</div>`;
         if (rows) e += `<table class="counters">${rows}</table>`;
     }
     if (m.last_error) e += `<div class="status-error">${esc(m.last_error)}</div>`;
-    e += `<div>Accent colour from ${m.accent_source === "UISettings" ? "Windows settings" : "the fallback value"}</div>`;
     showIn($("engine"), e);
-    $("counters-msg").textContent = countersRefusal(own(m, "counters_message", m.counters_message));
-    $("counters-msg").title = $("counters-msg").textContent;
+    // where the pages' accent colour comes from, behind the information icon by the panel's title (MAIN-14)
+    const accent = `Accent colour from ${m.accent_source === "UISettings" ? "Windows settings" : "the fallback value"}`;
+    if ($("engine-about").textContent !== accent) $("engine-about").textContent = accent;
+    $("engine-about-i").hidden = false;
+    // the reply to Reset counters, a refusal only; once the user has moved on it stays away until the next Reset
+    // (MAIN-12): the gateway keeps it in its state for good
+    const cr = countersRefusal(own(m, "counters_message", m.counters_message));
+    const cshow = cr && passedReplies.get("counters-msg") !== cr ? cr : "";
+    shownReplies.set("counters-msg", cshow);
+    $("counters-msg").textContent = cshow;
+    $("counters-msg").title = cshow;
     $("counters-msg").className = "small status-error";
     showProcessing(m);
     showDevices(m);
@@ -1625,19 +1739,22 @@ let lastReadout = null;
 function unitsChanged() {
     scopeAuto = null;  // Auto's kept range was in the old units
     unitLabels();
-    if (lastReadout && !staleSince) { showPeaks(lastReadout); showMeasurements(lastReadout); }
+    // the readouts again in the new units; old data stay "-" (MAIN-6)
+    if (lastReadout) { showPeaks(lastReadout, !!staleSince); showMeasurements(lastReadout, !!staleSince); }
     if (state) showSummaries(state);
     requestDraw();
 }
 
-// The largest tone of each channel, its level in the units chosen.
-function showPeaks(m) {
+// The largest tone of each channel, its level in the units chosen. With `stale` (no data, checkStale) every line stays
+// with "-" for its values, so that the panel keeps its height (ui_audit.md, MAIN-6).
+function showPeaks(m, stale) {
     const bin = state && state.spectrum.bin_hz ? state.spectrum.bin_hz : 1;
     const dec = Math.max(0, Math.min(4, 2 - Math.floor(Math.log10(bin))));
-    showIn($("peaks"), (m.peaks || []).map(p =>
+    if (!stale) $("peaks").title = "";
+    showIn($("peaks"), ((m && m.peaks) || []).map(p =>
         `<p><span style="color: var(${TRACES[p.channel % TRACES.length]})">Channel ${p.channel + 1}</span>: largest ` +
-        `tone ${fnum(p.freq_hz, 5, dec, false)} Hz, ` +
-        `${fnum(p.level_dbfs == null ? null : p.level_dbfs + lvlOffset(p.channel), 3, 2, true)} ` +
+        `tone ${fnum(stale ? null : p.freq_hz, 5, dec, false)} Hz, ` +
+        `${fnum(stale || p.level_dbfs == null ? null : p.level_dbfs + lvlOffset(p.channel), 3, 2, true)} ` +
         `${lvlUnit(p.channel)}</p>`).join(""));
 }
 
@@ -1650,10 +1767,16 @@ function showReadout(m) {
     if (m.run_state === "stopped") si = "stopped";
     else if (m.run_state === "armed") si = "single: waiting for a trigger";
     else si = $("tmode").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
-    if (m.missed_frames) si += `, ${fnum(m.missed_frames, 6, 0, false)} frames missed by the gateway`;
-    const pic = persistShown();
-    if (pic) si += `, persistence of ${fnum(pic.records, 7, 0, false)} traces`;
+    // The scope's heading: the run state in a slot of fixed width (style.css), the persistence's count in a box of its
+    // own; the frames the gateway missed on their own line in the Scope panel, in the caution colour, until Reset
+    // counters starts them again (ui_audit.md, MAIN-3).
     showIn($("scope-info"), si);
+    $("scope-info").title = si;
+    persistCount();
+    const missed = m.missed_frames || 0;
+    showIn($("scope-missed"), missed > 0 ? `${fnum(missed, 6, 0, false)} frames missed by the gateway` : "");
+    $("scope-missed").title = missed > 0 ? `${missed} frames of the input missed by the gateway since its reader ` +
+        "started or Reset counters (Engine panel)" : "";
     // Averaging and, with the cross-spectrum on, how far noise the two channels do not share has gone down. The counts
     // and seconds sit in fixed-width boxes (interfaces.md, Section 9).
     const sp = state ? state.spectrum : null;
@@ -1677,6 +1800,7 @@ function showReadout(m) {
     const as = avgText((v, int, dec) => fnum(v, int, dec, false)), plain = avgText((v, int, dec) => fixedText(v, dec));
     showIn($("avg-state"), as);
     $("avg-sum").textContent = "Averaging: " + plain.replace(/^Linear: /, "linear, ").replace(/^./, ch => ch.toLowerCase());
+    $("avg-sum").title = $("avg-sum").textContent;
     lastHold = !!m.hold;
     $("avg-hold").textContent = lastHold ? "Continue averaging" : "Stop averaging";
     $("avg-hold").hidden = !!m.complete;  // a complete average takes no more segments: only Restart applies
@@ -1684,13 +1808,15 @@ function showReadout(m) {
     const nSeg = m.segments;
     // The uncorrelated cross-spectrum falls as 1 / sqrt(mEq), 5 dB per tenfold more independent averages.
     const mEq = m.equivalent_segments > 0 ? m.equivalent_segments : nSeg;
+    // the figures only: the rule (5 dB for every tenfold more frames, overlapping frames, shared noise) is the bubble's
+    // (ui_audit.md, MAIN-14)
     if (sp.cross !== "off" && nSeg > 0) {
-        ci = `Cross-spectrum of channels ${sp.pair[0] + 1} and ${sp.pair[1] + 1} (${sp.cross === "real" ? "real part" : "magnitude"}): ` +
-             `noise the two channels do not share is about ${fnum(5 * Math.log10(mEq), 2, 1, false)} dB below one channel's ` +
-             `own floor after ${fnum(mEq, 6, 0, false)} FFT frames (5 dB for every tenfold more; a little less with ` +
-             `overlapping segments). Noise they share stays.`;
+        ci = `Noise the two channels do not share: about ${fnum(5 * Math.log10(mEq), 2, 1, false)} dB below one channel's ` +
+             `own floor after ${fnum(mEq, 6, 0, false)} FFT frames.`;
     }
     showIn($("cross-info"), ci);
+    $("cross-info").title = ci ? `Noise the two channels do not share: about ${(5 * Math.log10(mEq)).toFixed(1)} dB ` +
+        `below one channel's own floor after ${Math.round(mEq)} FFT frames.` : "";
     if (ci) {
         crossFields(`; uncorrelated noise about ${(5 * Math.log10(mEq)).toFixed(1)} dB down`);
     }
@@ -1714,9 +1840,14 @@ function intermodRows(row, sp) {
         row("Third order, d3 (%)", sp, im(i => cell(i.d3_pct, 4)));
 }
 
-// The measurements of the readout as two tables, one column per input channel.
-function showMeasurements(m) {
-    const ms = m.measurements || {waveform: [], spectrum: []};
+// The measurements of the readout as two tables, one column per input channel. The tables keep their rows as the
+// signal changes (ui_audit.md, MAIN-6): a row per harmonic from 2 to the Harmonics setting plus one, "-" where none is
+// reported; a group of rows (dynamic range, intermodulation, multitone, crosstalk) kept once it has been shown; with
+// `stale` (no data, checkStale) every row and column stays with "-" in its cells.
+const keptGroups = new Set();
+function showMeasurements(m, stale) {
+    const ms0 = m.measurements || {waveform: [], spectrum: []};
+    const ms = stale ? {waveform: ms0.waveform.map(() => null), spectrum: ms0.spectrum.map(() => null)} : ms0;
     const n = Math.max(ms.waveform.length, ms.spectrum.length);
     const head = "<tr><th></th>" + Array.from({length: n}, (_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Channel ${c + 1}</th>`).join("") + "</tr>";
@@ -1752,14 +1883,18 @@ function showMeasurements(m) {
         vrow("Peak to peak", w, "pp", 4) + row("Crest factor", w, x => cell(x.crest, 3)) +
         row("Frequency (Hz)", w, x => cell(x.freq_hz, 2)) : "");
     const sp = ms.spectrum;
-    const h = k => x => { const e = x.harmonics.find(y => y.n === k); return e ? cell(e.dbc, 1) : "-"; };
-    // a row per harmonic the measurement reports, 2 up to the Harmonics setting (usability review 9), not 2 to 5
-    const nh = Math.max(1, ...sp.filter(x => x).map(x => Math.max(1, ...x.harmonics.map(y => y.n))));
+    const h = k => x => { const e = (x.harmonics || []).find(y => y.n === k); return e ? cell(e.dbc, 1) : "-"; };
+    // a row per harmonic up to the Harmonics setting H (the 2nd to the (H+1)-th, usability review 9), whatever the
+    // measurement reports (MAIN-6)
+    const nh = (state && state.measure && state.measure.harmonics > 0 ? state.measure.harmonics : 9) + 1;
     let harmonicRows = "";
     for (let k = 2; k <= nh; k++) harmonicRows += row(`Harmonic ${k} (dBc)`, sp, h(k));
     // The noise density in dB (densOffset, densUnit) and, in physical units, also as K 10^(L/20) in V/sqrt(Hz) or
     // Pa/sqrt(Hz), the plan's Table 55, with the row's prefix (nV/√Hz) and four significant figures; a channel left
     // in full scale shows FS/sqrt(Hz) there, in scientific notation as before.
+    for (const [group, has] of [["dynamic", x => x.dynamic_range_db != null], ["intermod", x => x.intermod],
+                                ["multitone", x => x.multitone], ["crosstalk", x => x.crosstalk]])
+        if (sp.some(x => x && has(x))) keptGroups.add(group);
     const dens = (x, c) => cell(x.noise_density_db == null ? null : x.noise_density_db + densOffset(c), 1);
     const densValue = (x, c) => x.noise_density_db == null ? null :
         linFactor(c) * Math.pow(10, x.noise_density_db / 20);
@@ -1780,28 +1915,34 @@ function showMeasurements(m) {
         (CalUnits.system() !== "fs" ? urow("Noise density", sp, c => linUnit(c) + "/√Hz", densLin, densValue) : "") +
         urow("Noise, A-weighted", sp, lvlUnit, lvl("noise_a_dbfs", 1)) +
         row("SNR, A-weighted (dB)", sp, x => cell(x.snr_a_db, 1)) +
-        (sp.some(x => x && x.dynamic_range_db != null) ?
+        (keptGroups.has("dynamic") ?
             row("Dynamic range, tone at -60 dBFS (dB)", sp, x => cell(x.dynamic_range_db, 1)) +
             row("Dynamic range, A-weighted (dB)", sp, x => cell(x.dynamic_range_a_db, 1)) : "") +
         harmonicRows +
-        (sp.some(x => x && x.intermod) ? intermodRows(row, sp) : "") +
-        (sp.some(x => x && x.multitone) ?
+        (keptGroups.has("intermod") ? intermodRows(row, sp) : "") +
+        (keptGroups.has("multitone") ?
             row("Multitone tones", sp, x => x.multitone ? String(x.multitone.tones) : "-") +
             row("Multitone TD+N (%)", sp, x => x.multitone ? cell(x.multitone.tdn_pct, 4) : "-") +
             row("Multitone TD+N (dB)", sp, x => x.multitone ? cell(x.multitone.tdn_db, 1) : "-") : "") +
-        (sp.some(x => x && x.crosstalk) ?
+        (keptGroups.has("crosstalk") ?
             row("Crosstalk (dB)", sp, x => x.crosstalk ? cell(x.crosstalk.db, 1) : "-") : "") : "");
+    if (stale) return;  // checkStale writes the source line: since when there have been no data
     const band = sp.find(x => x) ? sp.find(x => x).band_hz : null;
-    // Kept short: who computed the tables and their band. The units are in the Display summary and the Units list,
+    // Kept short: who computed the tables, and their band only where it is not the one set (the band's summary gives
+    // that; ui_audit.md, MAIN-14), with both in the title. The units are in the Display summary and the Units list,
     // whose tooltip names the calibration; the definitions are in the Measurements bubble.
-    $("m-source").textContent = (m.source === "engine" ? "By the engine" : "By the gateway") +
-        (band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz` : "");
+    const who = m.source === "engine" ? "By the engine" : "By the gateway";
+    const bandText = band ? `; band ${band[0].toFixed(1)} to ${band[1].toFixed(1)} Hz` : "";
+    const set = state && state.measure ? state.measure : null;
+    const asSet = band && set && Math.abs(band[0] - set.f_lo) < 0.05 && Math.abs(band[1] - set.f_hi) < 0.05;
+    $("m-source").textContent = who + (asSet ? "" : bandText);
+    $("m-source").title = who + bandText;
 }
 
 function connect() {
     ws = new WebSocket(`ws://${location.host}/ws`);
     ws.binaryType = "arraybuffer";
-    ws.onopen = () => { synced = false; };
+    ws.onopen = () => { synced = false; notSentShown = false; };
     ws.onmessage = ev => {
         if (typeof ev.data === "string") {
             const m = JSON.parse(ev.data);
@@ -1818,14 +1959,17 @@ function connect() {
         }
     };
     ws.onclose = () => {
-        globalThis.ScmHeader?.retrying();
+        if (!notSentShown) globalThis.ScmHeader?.retrying();  // "…; the last change was not sent" stays (MAIN-11)
         setTimeout(connect, 1000);
     };
 }
 
 // ---- controls -----------------------------------------------------------------------------------------------------------
 
-$("counters-reset").addEventListener("click", () => send({type: "counters", action: "reset", streams: "input"}));
+$("counters-reset").addEventListener("click", () => {
+    passedReplies.delete("counters-msg");  // the reply to this click shows, also when it repeats the last
+    send({type: "counters", action: "reset", streams: "input"});
+});
 ["persist", "persist-count"].forEach(id => $(id).addEventListener("change", () => {
     persistFields();
     sendPersist();
@@ -1840,7 +1984,15 @@ $("tmode").addEventListener("change", triggerFields);
 ["span", "tmode", "tlevel", "tchan", "tslope", "tpos", "tholdoff", "ttype", "thyst", "twlow", "twhigh", "twwhen", "tpneg",
  "tpcond", "tpmin", "tpmax", "tgtone", "tgphase"].forEach(id => $(id).addEventListener("change", () => {
     const bad = badFields(["tlevel", "thyst", "tholdoff", "twlow", "twhigh", "tpmin", "tpmax", "tgphase"].filter(f => f === id));
-    if (bad.length) { showReply("scope-msg", `refused here: enter a valid value for ${bad.join(", ")}`); return; }
+    if (bad.length) {
+        // the note and the entry stay until the user's next action, not until the next state (MAIN-11)
+        actionNote("scope-msg", `refused here: enter a valid value for ${bad.join(", ")}`, "small msg-line");
+        $(id).dataset.edited = "1";
+        heldEntries.add(id);
+        return;
+    }
+    delete $(id).dataset.edited;
+    heldEntries.delete(id);
     if (!state || state.scope.run_state === "running") scopeFrame = null;
     sendScope(); requestDraw();
 }));
@@ -1992,7 +2144,7 @@ $("out-device").addEventListener("change", () => sendOutput("device"));
 let refreshAsked = null, refreshNote = null;
 $("in-filters").addEventListener("click", () => window.open("/filters", "scm-filters"));  // Section 20.5
 for (const id of ["in-refresh", "out-refresh"]) $(id).addEventListener("click", () => {
-    refreshAsked = state && state.devices ? state.devices.refreshes : 0;
+    refreshAsked = {count: state && state.devices ? state.devices.refreshes : 0, panel: id === "in-refresh" ? "in" : "out"};
     send({type: "devices", action: "refresh"});
 });
 ["freq", "level"].forEach(id => $(id).addEventListener("change", () => { if (state && state.tone.on) sendTone(true); }));
