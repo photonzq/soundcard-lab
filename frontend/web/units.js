@@ -21,7 +21,7 @@ const CalUnits = (() => {
         fs: {label: "Full scale (dBFS, FS)", level: "dBFS", linear: "FS"},
         dbv: {label: "Volts (dBV, V)", level: "dBV", linear: "V"},
         dbu: {label: "Volts (dBu, V)", level: "dBu", linear: "V"},
-        spl: {label: "Sound pressure (dB SPL, Pa)", level: "dB SPL", linear: "Pa"},
+        spl: {label: "Pascals (dB SPL, Pa)", level: "dB SPL", linear: "Pa"},
     };
     let cal = null;  // the state message's `calibration`
     let wanted = "fs";  // the page's choice, kept even while the calibration in force does not allow it
@@ -133,11 +133,12 @@ const CalUnits = (() => {
     // line for the volume warning (one line, cut with ellipsis, the full text in its title), which keeps its room while
     // empty, so that the warning moves nothing. Without opts.warn a warning span goes after the list and shows only
     // while there is a warning.
-    // The list's width, fixed in em so that it does not change when "Sound pressure (dB SPL, Pa)" is offered or goes
-    // (ui_audit.md, SHR-4): 15 em at the list's own type size holds that longest option with the list's arrow and
-    // padding in Segoe UI (171 px of text at 14 px) and in a font up to about 6 % wider (Selawik, Noto Sans). In a
-    // form's column narrower than that (the .form grids' 150 px) the column decides (max-width), as it did before.
-    const LIST_WIDTH = "15em";
+    // The list's width, fixed in em so that it does not change when "Pascals (dB SPL, Pa)" is offered or goes
+    // (ui_audit.md, SHR-4): 11 em at the list's own type size holds that longest option (8.57 em of text in Segoe UI
+    // and Selawik) with the list's arrow and padding (about 1.9 em) in a font up to about 6 % wider (Noto Sans). In a
+    // form's column narrower than that (the .form grids' 150 px) the column decides (max-width); every option fits
+    // there since the shorter names (ui_fixes/select_fit.py measures them).
+    const LIST_WIDTH = "11em";
     function attach(sel, opts = {}) {
         select = sel;
         if (sel.style) {

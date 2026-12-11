@@ -13,9 +13,10 @@ let icMessage = null;     // the state message that brought it, for its reply's 
 let icTableShown = null;  // the table's markup as last written (rebuilt only when it changes)
 let icRouteKey = null;    // the microphone list as last written
 
-// A gain as the page writes it: one decimal and its sign, "+36.0 dB", "0.0 dB", "-12.0 dB"; a dash when not known.
+// A gain as the page writes it: one decimal and its sign, "+36.0 dB", "0.0 dB", "-12.0 dB"; "-" when not known
+// (interfaces.md, Section 9: a missing value is the hyphen-minus).
 function icDb(v) {
-    if (v === null || v === undefined || !isFinite(v)) return "—";
+    if (v === null || v === undefined || !isFinite(v)) return "-";
     const r = Math.round(v * 10) / 10;
     return (r > 0 ? "+" : "") + (r === 0 ? "0.0" : r.toFixed(1)) + " dB";
 }
@@ -29,11 +30,11 @@ function icSetting(c, mode) {
         if (c.set_by_engine) return "nearest available step";
         return "0 dB not confirmed";
     }
-    if (!c.writable) return c.place === "card" && mode === "pipewire" ? "set by PipeWire" : "—";
+    if (!c.writable) return c.place === "card" && mode === "pipewire" ? "set by PipeWire" : "-";
     const name = esc(c.name);
     if (c.steps && c.steps.length) {
         const known = c.value_step !== null && c.value_step !== undefined;
-        const opts = (known ? "" : '<option value="" selected disabled>—</option>') +
+        const opts = (known ? "" : '<option value="" selected disabled>-</option>') +
             c.steps.map((s, k) => `<option value="${s}"${k === c.value_step ? " selected" : ""}>${icDb(s)}</option>`).join("");
         return `<select data-ic="${c.index}" aria-label="${name}">${opts}</select>`;
     }
@@ -80,7 +81,7 @@ function icShowDialog(ic) {
     const sel = $("ic-route"), routes = ic && ic.mode === "pipewire" ? ic.routes || [] : [];
     sel.hidden = !routes.length;
     $("ic-mic").hidden = !!routes.length;
-    $("ic-mic").textContent = ic && ic.microphone ? ic.microphone : "—";
+    $("ic-mic").textContent = ic && ic.microphone ? ic.microphone : "-";
     if (routes.length && document.activeElement !== sel) {
         const key = JSON.stringify(routes.map(r => [r.name, r.description, r.available]));
         if (key !== icRouteKey) {

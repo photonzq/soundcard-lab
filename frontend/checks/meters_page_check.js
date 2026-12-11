@@ -234,7 +234,7 @@ function openPage(store) {
             o.textContent = text;
             return o;
         },
-        setTimeout: () => 0,
+        setTimeout: () => 0, clearTimeout: () => {},
         setInterval: () => 0,
         Date: FakeDate,
         Blob,
@@ -331,8 +331,8 @@ check("a trace's remove button: '×' titled 'Remove Ch 1 · LAF', not the Close 
       !A.byId("mt-tr-list").innerHTML.includes("&#xE8BB;") ? 1 : 0, 1, 0);
 {
     const p = A.panels()[0], set = p.querySelector(".meter-set"), rm = p.querySelector(".meter-close");
-    check(`a panel's buttons: 'Settings…' titled 'Settings', '×' titled 'Remove ${titleOf(p)}' (SHR-18; 1 = yes)`,
-          set.textContent === "Settings…" && set.title === "Settings" && rm.textContent === "×" &&
+    check(`a panel's buttons: the Settings glyph titled 'Settings', '×' titled 'Remove ${titleOf(p)}' (SHR-18; 1 = yes)`,
+          ["\uE713", "&#xE713;"].includes(set.textContent) && set.title === "Settings" && rm.textContent === "×" &&
           rm.title === `Remove ${titleOf(p)}` ? 1 : 0, 1, 0);
 }
 A.socket.onopen();
@@ -520,13 +520,13 @@ check("MTR-1: 5.5 s after it, the note goes, its cell kept (1 = empty)", A.byId(
     check("MTR-1: every cell one line cut with an ellipsis (1 = the strip's span rule)",
           /\.meter-status-strip > span \{[^}]*white-space:\s*nowrap[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis/
               .test(style) ? 1 : 0, 1, 0);
-    // MTR-7: the Units list's width holds its longest option. "Sound pressure (dB SPL, Pa)" measures 12.29 em of text
+    // MTR-7: the Units list's width holds its longest option. "Pascals (dB SPL, Pa)" measures 8.565 em of text
     // at 14 px in Segoe UI, Segoe UI Variable and Selawik alike (fontTools, the fonts' advance widths); the list adds its
     // padding, border and arrow, about 26 px (1.9 em), and Noto Sans is about 6 % wider (Section 9's table).
     const w = /#mt-units \{\s*width:\s*([\d.]+)em;/.exec(style);
-    check("MTR-7: the Units list has a fixed width in em (em)", w ? parseFloat(w[1]) : NaN, 15, 0);
-    check("MTR-7: it holds the longest option in Noto Sans with the list's own parts (em, 12.29 x 1.06 + 1.9 <= width)",
-          Math.min(12.29 * 1.06 + 1.9, w ? parseFloat(w[1]) : 0), 12.29 * 1.06 + 1.9, 1e-9);
+    check("MTR-7: the Units list has a fixed width in em (em)", w ? parseFloat(w[1]) : NaN, 11, 0);
+    check("MTR-7: it holds the longest option in Noto Sans with the list's own parts (em, 8.565 x 1.06 + 1.9 <= width)",
+          Math.min(8.565 * 1.06 + 1.9, w ? parseFloat(w[1]) : 0), 8.565 * 1.06 + 1.9, 1e-9);
     // MTR-8: Reset Leq and holds and its information icon in one group
     const reset = A.byId("mt-reset"), icon = A.byId("mt-help-i");
     check("MTR-8: Reset and its information icon share one inline group (1 = yes)",

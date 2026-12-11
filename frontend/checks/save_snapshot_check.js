@@ -37,7 +37,7 @@ function element(className) {
     return el;
 }
 const button = element(""), line = element("small");
-let answer = null, timers = 0;
+let answer = null, timers = [], cleared = 0;  // the timers save.js starts: [function, ms], kept to be fired here
 const sandbox = {
     console, String, Boolean, Promise,
     document: {
@@ -48,7 +48,8 @@ const sandbox = {
         if (answer instanceof Error) throw answer;
         return {json: async () => answer};
     },
-    setTimeout: () => { timers++; return timers; },
+    setTimeout: (fn, ms) => { timers.push([fn, ms]); return timers.length; },
+    clearTimeout: () => { cleared++; },
 };
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(WEB, "save.js"), "utf8"), sandbox, {filename: "save.js"});
@@ -65,15 +66,24 @@ vm.runInContext(fs.readFileSync(path.join(WEB, "save.js"), "utf8"), sandbox, {fi
     check("  not in the error colour, its class small kept (1 = yes)",
           yes(line.className === "small" && !line.classList.contains("status-error")), 1, 0);
     check("  the button usable again (1 = enabled)", yes(!button.disabled), 1, 0);
-    check("  no timer started: the line is not cleared after a time (timers)", timers, 0, 0);
+    check("  one timer started to clear the line (timers)", timers.length, 1, 0);
+    check("  after 5 s (ms)", timers.length ? timers[0][1] : NaN, 5000, 0);
+    timers[0][0]();
+    check("  when it fires, the line and its title are empty and keep their class (1 = yes)",
+          yes(line.textContent === "" && line.title === "" && line.className === "small"), 1, 0);
+    timers = [];
 
     answer = {message: "Took snap-20261210-162100 (meters).", level: "ok"};
     await button.fire("click");
     check(`a snapshot taken, not saved: its name alone ("${line.textContent}"; 1 = yes)`,
           yes(line.textContent === "Took snap-20261210-162100." && line.title === answer.message), 1, 0);
 
+    const clearedBefore = cleared;
     answer = {message: "Nothing to take: no trace has arrived yet.", level: "error"};
+    timers = [];
     await button.fire("click");
+    check("a refusal: no timer, it stays until the next snapshot (timers)", timers.length, 0, 0);
+    check("  a new snapshot cancels a clear still pending (clearTimeout calls)", cleared - clearedBefore, 1, 0);
     check("a refusal: the whole answer, in the error colour, the title the same (1 = yes)",
           yes(line.textContent === answer.message && line.title === answer.message &&
               line.classList.contains("status-error") && line.classList.contains("small")), 1, 0);

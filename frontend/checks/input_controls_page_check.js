@@ -187,8 +187,8 @@ check("row 3: with a Set button (1 yes)", yes(!!b3 && b3.text === "Set"), 1, 0);
 check('row 3: not on the microphone in use, so noted "(not on the microphone in use)" (1 yes)',
       yes(R[3][0].text === "Internal Mic Boost (not on the microphone in use)"), 1, 0);
 check('row 1: on the microphone in use, no note (1 yes)', yes(!/not on the microphone/.test(R[1][0].text)), 1, 0);
-check('row 4: not writable in card mode: setting "—", value "—" (1 yes)',
-      yes(R[4][3].text === "—" && R[4][2].text === "—"), 1, 0);
+check('row 4: not writable in card mode: setting "-", value "-" (1 yes)',
+      yes(R[4][3].text === "-" && R[4][2].text === "-"), 1, 0);
 check("the sources ok or not used: the three lines empty (characters)",
       E["ic-src-pipewire"].textContent.length + E["ic-src-codec"].textContent.length + E["ic-src-mixer"].textContent.length, 0, 0);
 check("the empty lines keep their room: visibility hidden, never hidden or display none (1 yes)",
@@ -399,7 +399,7 @@ check("the button is disabled (1 yes)", yes(E["ic-open"].disabled), 1, 0);
 check("the open dialog: no controls listed (1 yes)", yes(rows().length === 1 && rows()[0][0].text === "No controls are listed."), 1, 0);
 check("no source lines, their room kept (1 yes)",
       yes(["pipewire", "codec", "mixer"].every(p => E["ic-src-" + p].textContent === "" && E["ic-src-" + p].style.visibility === "hidden")), 1, 0);
-check("the microphone as a dash, the list hidden (1 yes)", yes(route.hidden && E["ic-mic"].textContent === "—"), 1, 0);
+check("the microphone as a dash, the list hidden (1 yes)", yes(route.hidden && E["ic-mic"].textContent === "-"), 1, 0);
 check("Refresh and the channels disabled (1 yes)", yes(E["ic-refresh"].disabled && E["ic-channels"].disabled), 1, 0);
 keydown({key: "Escape"});
 check("Escape shuts it (0 closed)", yes(E["ic-dialog"].open), 0, 0);

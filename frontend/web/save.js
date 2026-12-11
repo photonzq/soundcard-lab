@@ -6,8 +6,8 @@
 // The answer has one line on every page (the rule of [data-snapshot-msg] in style.css: one line tall also when empty,
 // cut with an ellipsis), with its full text as the line's title (ui_audit.md, MTR-3 and SHR-5). A snapshot taken reads
 // "Took snap-20261210-162038." on the line; the list of its traces and the folder it was saved to, which the gateway's
-// answer goes on to give, are in the title. The line is not cleared after a time: whether it should be is the user's
-// call (SHR-5).
+// answer goes on to give, are in the title. That line clears after 5 s (the user's choice, SHR-5); a refusal and any
+// other answer stay until the next snapshot, which also cancels a clear still pending.
 "use strict";
 
 const ScmSnapshot = (() => {
@@ -27,13 +27,20 @@ const ScmSnapshot = (() => {
         out.classList.toggle("status-error", Boolean(error));
     }
 
+    const CLEAR_MS = 5000;  // how long "Took <name>." stays on the line (SHR-5)
+    let clearTimer = 0;
+
     document.querySelectorAll("[data-snapshot]").forEach(b => b.addEventListener("click", async () => {
         const out = document.querySelector("[data-snapshot-msg]");
         b.disabled = true;
+        clearTimeout(clearTimer);
         try {
             const r = await fetch("/api/snapshot", {method: "POST"});
             const m = await r.json();
-            say(out, shortText(m.message, m.level), String(m.message || ""), m.level === "error");
+            const text = shortText(m.message, m.level);
+            say(out, text, String(m.message || ""), m.level === "error");
+            if (m.level !== "error" && /^Took \S+\.$/.test(text))
+                clearTimer = setTimeout(() => say(out, "", "", false), CLEAR_MS);
         } catch (e) {
             say(out, "The gateway is not reachable.", "The gateway is not reachable.", true);
         } finally {

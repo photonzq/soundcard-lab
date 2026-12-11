@@ -156,7 +156,7 @@ const sandbox = {
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
     ResizeObserver: class { observe() {} },
     requestAnimationFrame: cb => cb(),
-    setTimeout: () => {},
+    setTimeout: () => {}, clearTimeout: () => {},
     setInterval: fn => { intervals.push(fn); return intervals.length; },
     WebSocket: FakeSocket,
     Option,
@@ -252,6 +252,19 @@ check("this page's thru measuring: Cancel usable (0 = not greyed)", $("cancel").
 checkText("this page's thru measuring: the header's status line says measuring", pageState(), "measuring");
 checkText("and the line shows it while nothing is wrong", elements.status.textContent, "measuring");
 check("this page's thru measuring: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
+// IMP-28: an empty number field sends nothing and gets the gateway's value back
+socket.sent.length = 0;
+$("level").value = "";
+$("level").dispatch("change");
+check(`IMP-28: an empty stimulus peak sends no settings (${socket.sent.length} sent)`, socket.sent.length, 0, 0);
+checkText("IMP-28: and gets the gateway's value back", String($("level").value), "-20");
+$("points").value = "";
+$("points").dispatch("change");
+check(`IMP-28: an empty number of points sends no settings (${socket.sent.length} sent)`, socket.sent.length, 0, 0);
+$("points").value = "31";
+$("points").dispatch("change");
+checkText("IMP-28: a number is sent as before", JSON.stringify(socket.sent.at(-1) || {}),
+          JSON.stringify({type: "impedance", action: "settings", points: 31}));
 socket.sent.length = 0;
 $("cancel").click();
 checkText("this page's run: Cancel sends the page's cancel", socket.sent.map(m => `${m.type} ${m.action}`).join("; "),
@@ -525,6 +538,21 @@ deliver({type: "impedance_result", run: 3, measured_at: now, mode: "series", r: 
          params: {}, coherence: [1, 1, 1], h_re: [0.5, 0.5, 0.5], h_im: [0, 0, 0]});
 checkText("IMP-18: the |Z| readout's default names no equation the page does not show", $("abs-cursor").textContent,
           "dashed: uncorrected");
+// IMP-32: a click pins the cursor; the pointer leaving and moving keep it; another click releases it
+$("abs").dispatch("pointermove", {offsetX: 60, offsetY: 20});
+const atFollow = $("defs-at").textContent;
+check(`IMP-32: the cursor follows the pointer ("${atFollow}"; 1 = yes)`, /^\(values at .* Hz\)$/.test(atFollow) ? 1 : 0, 1, 0);
+$("abs").dispatch("click", {offsetX: 60, offsetY: 20});
+$("abs").dispatch("pointerleave");
+$("abs").dispatch("pointermove", {offsetX: 0, offsetY: 20});
+checkText("IMP-32: pinned by a click, it stays through the pointer leaving and moving", $("defs-at").textContent,
+          atFollow.replace(/\)$/, ", pinned)"));
+check(`IMP-32: the |Z| readout keeps its value ("${$("abs-cursor").textContent}"; 1 = yes)`,
+      / Hz: /.test($("abs-cursor").textContent) ? 1 : 0, 1, 0);
+$("abs").dispatch("click", {offsetX: 60, offsetY: 20});
+checkText("IMP-32: another click releases it at the pointer", $("defs-at").textContent, atFollow);
+$("abs").dispatch("pointerleave");
+checkText("IMP-32: released, the pointer leaving clears it", $("defs-at").textContent, "(values at the cursor)");
 check(`IMP-33: the result's time in 24 hours, hh:mm:ss ("${$("result-info").textContent}"; 1 = yes)`,
       /^Run 3 at \d\d:\d\d:\d\d · series mode/.test($("result-info").textContent) ? 1 : 0, 1, 0);
 const d0 = new Date((now - 200000) * 1000), two = n => String(n).padStart(2, "0");
@@ -594,7 +622,7 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     $("set-save").click();
     checkText("the next action on the panel (Save set): the failure gone, the gateway's reply shown",
               sets.textContent, LOAD_NONE);
-    deliver(stateMsg({said: {sets: ["Saved the calibration set bench.", "ok"]}, replies: {"impedance.messages.sets": 11}}));
+    deliver(stateMsg({said: {sets: ["Saved the fixture calibration set bench.", "ok"]}, replies: {"impedance.messages.sets": 11}}));
     checkText("the save's plain confirmation: the line empty", sets.textContent, "");
 
     console.log("the open findings: the icon after 'where', the input types, the greyed terms, the spot's stale values, " +
@@ -625,8 +653,8 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     // IMP-23: the greyed terms in the palette's disabled colour
     const css = fs.readFileSync(path.join(WEB, "impedance.css"), "utf8");
     check("IMP-23: impedance.css gives the greyed terms the disabled text colour (1 = yes)",
-          /\.imp-eq \[mathcolor="#A0A0A0" i\] \{ color: var\(--text-disabled\); \}/.test(css) &&
-          !/#A0A0A0;/i.test(css) ? 1 : 0, 1, 0);
+          /\.imp-eq \.imp-grey \{ color: var\(--text-disabled\); \}/.test(css) && !/#A0A0A0/i.test(css) &&
+          !/mathcolor=\\"#A0A0A0/i.test(fs.readFileSync(path.join(WEB, "impedance_equations.js"), "utf8")) ? 1 : 0, 1, 0);
     // IMP-31: the spot's values after Stop and while no data come
     deliver(stateMsg({spotOn: true}));
     deliver(spot({freq_hz: 1000}));

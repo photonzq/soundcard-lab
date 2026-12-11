@@ -1306,7 +1306,7 @@ static bool set_save(const std::string& name, const std::string& comment) {
     g_cfg.set_name = name;
     g_cfg.set_comment = comment;
     list_sets();
-    say(PN_SETS, "Saved the calibration set " + name + ".");
+    say(PN_SETS, "Saved the fixture calibration set " + name + ".");
     return true;
 }
 
@@ -1402,7 +1402,7 @@ static bool set_load(const std::string& name, bool keep_thru) {
         g_cfg.set_name = name;
         yyjson_val* c = oget(d, "comment");
         g_cfg.set_comment = c == nullptr ? "" : py_str(c);
-        say(PN_SETS, "Loaded the calibration set " + name + (keep_thru ? ", keeping the present thru." : ".") +
+        say(PN_SETS, "Loaded the fixture calibration set " + name + (keep_thru ? ", keeping the present thru." : ".") +
                          " Settings that differ from the present ones are marked at each step.");
     }
     yyjson_doc_free(doc);
@@ -1416,7 +1416,7 @@ static bool set_delete(const std::string& name) {
     if (!std::filesystem::remove(fs_path(path), ec))
         return fail(ec ? "the file " + path_name(path) + " could not be removed" : "there is no saved set " + name);
     list_sets();
-    say(PN_SETS, "Deleted the calibration set " + name + ".");
+    say(PN_SETS, "Deleted the fixture calibration set " + name + ".");
     return true;
 }
 
@@ -1445,7 +1445,7 @@ static bool set_import(yyjson_val* data, std::string name) {
     yyjson_mut_doc_free(d);
     if (!write_text(path, text)) return false;
     list_sets();
-    say(PN_SETS, "Imported the calibration set as " + name + "; load it to use it.");
+    say(PN_SETS, "Imported the fixture calibration set as " + name + "; load it to use it.");
     return true;
 }
 
@@ -1540,7 +1540,7 @@ yyjson_mut_val* impedance_trace(yyjson_mut_doc* d) {
              "Impedance, run " + std::to_string(g_device_run) + ", " + c.mode + " mode, corrected with " +
                  (used.empty() ? std::string("no step") : used) +
                  (a.skipped.empty() ? std::string() : " (skipped: " + join(a.skipped, ", ") + ")") +
-                 ", calibration set " + set_name);
+                 ", fixture calibration set " + set_name);
     jset_str(d, t, "unit", "");
     yyjson_mut_val* cl = yyjson_mut_arr(d);
     for (const char* col : cols) yyjson_mut_arr_add_str(d, cl, col);

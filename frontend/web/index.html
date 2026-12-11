@@ -323,10 +323,10 @@
                     <label for="avg">Mode</label>
                     <select id="avg">
                         <option value="linear:unbounded">Linear, until stopped</option>
-                        <option value="linear:count">Linear, number of FFT frames</option>
+                        <option value="linear:count" title="Linear, over a number of FFT frames">Linear, FFT frames</option>
                         <option value="linear:seconds">Linear, duration</option>
-                        <option value="exponential:count">Exponential, time constant in FFT frames</option>
-                        <option value="exponential:seconds">Exponential, time constant in seconds</option>
+                        <option value="exponential:count" title="Exponential, with a time constant in FFT frames">Exponential, FFT frames</option>
+                        <option value="exponential:seconds" title="Exponential, with a time constant in seconds">Exponential, seconds</option>
                         <option value="peak:unbounded">Peak hold</option>
                         <option value="none:unbounded" selected>None (latest FFT frame)</option>
                     </select>

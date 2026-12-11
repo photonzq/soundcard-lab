@@ -2,7 +2,8 @@
 // rendered once as MathML (notes/framework/impedance_plan.md, Section 8.1). Each mode's display form (Eq. 28 for the
 // series mode, Eq. 29 for the shunt mode) has every calibration parameter as its own term under the step that
 // measures it; a skipped step's term is greyed through \textcolor, which KaTeX's MathML output turns into a mathcolor
-// attribute. With four steps that may each be skipped, each mode has 16 forms, 32 in all, keyed by a mask (bit 0 thru,
+// attribute, written here as the class imp-grey, which impedance.css colours with the palette's disabled text colour
+// (ui_audit.md, IMP-23). With four steps that may each be skipped, each mode has 16 forms, 32 in all, keyed by a mask (bit 0 thru,
 // bit 1 open, bit 2 short, bit 3 load: set when the step is skipped). The browser draws MathML itself, so the page
 // needs no KaTeX script, style sheet or font while it runs.
 //
@@ -18,7 +19,8 @@ const OUT = path.join(__dirname, "..", "web", "impedance_equations.js");
 const GREY = "#A0A0A0";
 const STEPS = ["thru", "open", "short", "load"];
 
-const tex = (s, display = false) => katex.renderToString(s, {output: "mathml", displayMode: display, throwOnError: true});
+const tex = (s, display = false) => katex.renderToString(s, {output: "mathml", displayMode: display, throwOnError: true})
+    .replaceAll(`mathcolor="${GREY}"`, 'class="imp-grey"');
 // Text with $...$ spans rendered as inline MathML.
 const withMath = text => text.split("$").map((part, i) => i % 2 ? tex(part) : part).join("");
 

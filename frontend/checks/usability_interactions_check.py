@@ -230,8 +230,8 @@ async def meters_page(cdp, args, out):
                               "setTitle: document.querySelector('.meter-set').title, "
                               "rm: document.querySelector('.meter-close').textContent, "
                               "rmTitle: document.querySelector('.meter-close').title})"))
-    prc.check("a meter's buttons: 'Settings…' as text and '×' titled 'Remove …' (ui_audit.md, SHR-18)",
-              btn["set"] == "Settings…" and btn["setTitle"] == "Settings" and btn["rm"] == "×" and
+    prc.check("a meter's buttons: the Settings glyph and '×' titled 'Remove …' (ui_audit.md, SHR-18)",
+              btn["set"] == "\ue713" and btn["setTitle"] == "Settings" and btn["rm"] == "×" and
               btn["rmTitle"].startswith("Remove "), json.dumps(btn, ensure_ascii=False))
     drag = await js("[document.querySelector('.meter').draggable, document.querySelector('.meter-head').draggable]")
     prc.check("a meter moves by its head only (panel not draggable, head draggable)", drag == [False, True],

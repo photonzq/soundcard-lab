@@ -338,13 +338,14 @@ function addPanel(p, store = true) {
     el.className = "panel meter";
     el.dataset.id = panel.id;
     // Only the head moves the panel, so that the value below can be selected and copied (usability review 7). Its
-    // buttons: "Settings…" as text, and "×" with the title "Remove …" for removing the panel, as an item is removed
-    // on every page; the Close glyph is only for closing a plot panel (ui_audit.md, SHR-18).
+    // buttons: the Settings glyph (U+E713, titled "Settings"), which leaves the title its room, and "×" with the
+    // title "Remove …" for removing the panel, as an item is removed on every page; the Close glyph is only for
+    // closing a plot panel (ui_audit.md, SHR-18).
     el.innerHTML = `
         <div class="meter-head" draggable="true" title="Drag the head to move the panel">
             <span class="meter-title small"></span>
             <span class="meter-held small status-warning slot-hidden">held</span>
-            <span class="meter-buttons"><button type="button" class="meter-set" title="Settings">Settings…</button><button type="button" class="meter-close" title="Remove" aria-label="Remove">×</button></span>
+            <span class="meter-buttons"><button type="button" class="meter-set" title="Settings" aria-label="Settings">&#xE713;</button><button type="button" class="meter-close" title="Remove" aria-label="Remove">×</button></span>
         </div>
         <div class="meter-value"><span class="num">-</span><span class="unit small"></span></div>
         <canvas hidden></canvas>

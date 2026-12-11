@@ -420,5 +420,26 @@ check("FLT-12: the same-filter tick box on one line across the form (1 = yes)",
       /<label class="small f-oneline f-wide" title="The same filter on every channel"><input type="checkbox" id="f-same" checked> The same filter on every channel<\/label>/
           .test(html) && /\.form > \.f-wide \{ grid-column: 1 \/ -1; \}/.test(html) ? 1 : 0, 1, 0);
 
+// FLT-19: the descriptions per side, and the Gaussian FIR's Order row hidden
+elements["f-highpass-on"].checked = true;
+elements["f-highpass-type"].value = "butterworth";
+fire("f-highpass-type", "change");
+check("FLT-19: the high-pass Butterworth's description gives its undershoot, not a low-pass overshoot (1 = yes)",
+      /undershoots by 35 % of the step at order 4/.test(elements["f-highpass-desc"].textContent) &&
+          !/16 %/.test(elements["f-highpass-desc"].textContent) ? 1 : 0, 1, 0);
+elements["f-lowpass-on"].checked = true;
+elements["f-lowpass-type"].value = "butterworth";
+fire("f-lowpass-type", "change");
+check("FLT-19: the low-pass Butterworth's keeps its overshoot (1 = yes)",
+      /16 % at order 8/.test(elements["f-lowpass-desc"].textContent) ? 1 : 0, 1, 0);
+check("FLT-19: with Butterworth the Order row shows (1 = yes)",
+      !elements["f-lowpass-order"].hidden && !elements["f-lowpass-order-label"].hidden ? 1 : 0, 1, 0);
+elements["f-lowpass-type"].value = "gaussian";
+fire("f-lowpass-type", "change");
+check("FLT-19: with the Gaussian FIR the Order row is hidden, list and label (1 = yes)",
+      elements["f-lowpass-order"].hidden && elements["f-lowpass-order-label"].hidden ? 1 : 0, 1, 0);
+elements["f-lowpass-type"].value = "butterworth";
+fire("f-lowpass-type", "change");
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

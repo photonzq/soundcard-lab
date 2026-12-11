@@ -41,13 +41,13 @@ TIME_FRAMES_MAX = 1 << 20  # time responses are computed over at most this many 
 DEFAULT = {"highpass": {"on": False, "type": "butterworth", "order": 4, "corner_hz": 20.0},
            "lowpass": {"on": False, "type": "butterworth", "order": 8, "corner_hz": 20000.0}}
 PRESETS = {
-    "ac_1hz": {"label": "ac coupling at 1 Hz, first order (the corner of HP's analysers)",
+    "ac_1hz": {"label": "AC coupling, 1 Hz",
                "highpass": {"on": True, "type": "butterworth", "order": 1, "corner_hz": 1.0},
                "lowpass": {"on": False}},
-    "ac_4hz": {"label": "ac coupling at 4.1 Hz, second order (like the APx515's)",
+    "ac_4hz": {"label": "AC coupling, 4.1 Hz",
                "highpass": {"on": True, "type": "butterworth", "order": 2, "corner_hz": 4.1},
                "lowpass": {"on": False}},
-    "audio": {"label": "audio band, 20 Hz to 20 kHz (fourth- and eighth-order Butterworth)",
+    "audio": {"label": "Audio band, 20 Hz to 20 kHz",
               "highpass": {"on": True, "type": "butterworth", "order": 4, "corner_hz": 20.0},
               "lowpass": {"on": True, "type": "butterworth", "order": 8, "corner_hz": 20000.0}},
 }

@@ -8,7 +8,18 @@
 
 const $ = id => document.getElementById(id);
 const SIDES = ["highpass", "lowpass"];
-const DESCRIPTIONS = {
+// The types' descriptions, per side (ui_audit.md, FLT-19): a high-pass step undershoots where a low-pass step
+// overshoots (the numbers in scripts_archive/ui_fixes/filter_side_texts.py).
+const DESCRIPTIONS = {highpass: {
+    butterworth: "The flattest passband for its order, with a monotonic response. After a step, such as an offset that " +
+        "appears, the output falls through zero and undershoots by 35 % of the step at order 4 (21 % at order 2), and " +
+        "stays within 1 % of zero after about 1.9 periods of the corner (93 ms at 20 Hz). The usual band limit of an " +
+        "audio analyser.",
+    bessel: "The analog Bessel imitated by the bilinear transform: its response falls more gradually around the corner " +
+        "than the Butterworth's, so the passband just above the corner is lower. After a step the output still falls " +
+        "through zero and undershoots by 29 % at order 4 (16 % at order 2), and stays within 1 % of zero after about " +
+        "2.1 periods of the corner (106 ms at 20 Hz).",
+}, lowpass: {
     butterworth: "The flattest passband for its order, with a monotonic response; a step overshoots (16 % at order 8, " +
         "more near half the sample rate). The usual band limit of an audio analyser.",
     bessel: "The analog Bessel imitated by the bilinear transform: a nearly constant delay well below the sample rate, " +
@@ -19,7 +30,7 @@ const DESCRIPTIONS = {
         "filter's, about 14 dB down at twice the corner for order 8.",
     gaussian: "Low-pass only: a linear-phase FIR of Gaussian shape, with no overshoot and a constant delay. Its " +
         "stopband is gentle; at most 255 taps, so its corner must be at least about the sample rate over 240.",
-};
+}};
 // Why each preset is there, behind the information icon on the Preset list (ui_audit.md, FLT-13): the gateway names
 // the presets and gives their settings (filter.presets, filter.preset_settings), the page says why, as it describes
 // the types above. No commercial instrument is named.
@@ -73,9 +84,12 @@ function setForm(cfg) {
 function sideControls(side) {
     const on = $(`f-${side}-on`).checked, type = $(`f-${side}-type`).value;
     $(`f-${side}-type`).disabled = !on;
-    $(`f-${side}-order`).disabled = !on || type === "gaussian";
+    // the Gaussian FIR has no order: its row is hidden, and the corner's row moves up (FLT-19)
+    $(`f-${side}-order`).disabled = !on;
+    $(`f-${side}-order`).hidden = type === "gaussian";
+    $(`f-${side}-order-label`).hidden = type === "gaussian";
     $(`f-${side}-corner`).disabled = !on;
-    $(`f-${side}-desc`).textContent = DESCRIPTIONS[type] || "";
+    $(`f-${side}-desc`).textContent = DESCRIPTIONS[side][type] || "";
 }
 
 function timeWanted() {

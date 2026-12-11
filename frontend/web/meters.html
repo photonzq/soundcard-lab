@@ -11,10 +11,10 @@
 main.meters-main { flex-direction: column; overflow: hidden; }
 .meter-tools { flex: none; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .meter-group { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-/* The Units list as wide as its longest option, "Sound pressure (dB SPL, Pa)" (12.3 em of text in Segoe UI and
-   Selawik, with the list's arrow and padding; about 6 % more in Noto Sans), whatever the options offered now, so that a
+/* The Units list as wide as its longest option, "Pascals (dB SPL, Pa)" (8.57 em of text in Segoe UI and Selawik,
+   with the list's arrow and padding; about 6 % more in Noto Sans), whatever the options offered now, so that a
    calibration adding an option does not move the toolbar (ui_audit.md, MTR-7). */
-#mt-units { width: 15em; }
+#mt-units { width: 11em; }
 /* The status strip under the toolbar (ui_audit.md, MTR-1, MTR-5): two lines of three cells of fixed width, each kind of
    message in its own cell, cut with an ellipsis, its full text in its title, so that a message never moves another. */
 .meter-status-strip { flex: 1 0 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -31,10 +31,11 @@ main.meters-main { flex-direction: column; overflow: hidden; }
 .meter-head { display: flex; align-items: center; gap: 4px; cursor: grab; }
 .meter-head .meter-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meter-head .meter-held { flex: none; }  /* "held" in room of its own, hidden by its visibility (MTR-9) */
-/* The head's "Settings…" and "×" (ui_audit.md, SHR-18) in the small text, 22 px tall as the caption buttons were, so
-   that the head keeps its height; the title gives way with its ellipsis. */
+/* The head's Settings glyph and "×" (ui_audit.md, SHR-18), 22 px tall as the plot panels' caption buttons, so that
+   the head keeps its height: the glyph in the icon font, as on those buttons, the "×" in the small text. */
 .meter-buttons { flex: none; display: flex; gap: 4px; }
 .meter-buttons button, .trace-remove { font-size: 12px; line-height: 16px; min-width: 28px; }
+.meter-buttons .meter-set { font-family: var(--icons); font-size: 10px; }
 .meter-value { font-size: clamp(12px, calc((100cqi - 6px - var(--unit-ch, 0) * 9.8px) / (0.61 * var(--num-ch, 8))), 32px);
     line-height: 40px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 .meter-value .unit { font-size: 16px; margin-left: 6px; }

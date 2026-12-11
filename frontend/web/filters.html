@@ -89,9 +89,9 @@
         <div class="panel">
             <h2><label><input type="checkbox" id="f-highpass-on"> High-pass</label></h2>
             <div class="form">
-                <label for="f-highpass-type">Type<button type="button" class="info" id="f-highpass-desc-i" data-info="f-highpass-desc" aria-label="Information">&#xE946;</button><span id="f-highpass-desc" class="info-pop" popover="manual">The flattest passband for its order, with a monotonic response; a step overshoots (16 % at order 8, more near half the sample rate). The usual band limit of an audio analyser.</span></label>
+                <label for="f-highpass-type">Type<button type="button" class="info" id="f-highpass-desc-i" data-info="f-highpass-desc" aria-label="Information">&#xE946;</button><span id="f-highpass-desc" class="info-pop" popover="manual">The flattest passband for its order, with a monotonic response. After a step, such as an offset that appears, the output falls through zero and undershoots by 35 % of the step at order 4 (21 % at order 2), and stays within 1 % of zero after about 1.9 periods of the corner (93 ms at 20 Hz). The usual band limit of an audio analyser.</span></label>
                 <select id="f-highpass-type"></select>
-                <label for="f-highpass-order">Order</label>
+                <label for="f-highpass-order" id="f-highpass-order-label">Order</label>
                 <select id="f-highpass-order"></select>
                 <label for="f-highpass-corner" class="f-oneline" title="Corner, -3 dB (Hz)">Corner, -3 dB (Hz)</label>
                 <input type="number" id="f-highpass-corner" min="0.1" step="any" value="20">
@@ -102,7 +102,7 @@
             <div class="form">
                 <label for="f-lowpass-type">Type<button type="button" class="info" id="f-lowpass-desc-i" data-info="f-lowpass-desc" aria-label="Information">&#xE946;</button><span id="f-lowpass-desc" class="info-pop" popover="manual">The flattest passband for its order, with a monotonic response; a step overshoots (16 % at order 8, more near half the sample rate). The usual band limit of an audio analyser.</span></label>
                 <select id="f-lowpass-type"></select>
-                <label for="f-lowpass-order">Order</label>
+                <label for="f-lowpass-order" id="f-lowpass-order-label">Order</label>
                 <select id="f-lowpass-order"></select>
                 <label for="f-lowpass-corner" class="f-oneline" title="Corner, -3 dB (Hz)">Corner, -3 dB (Hz)</label>
                 <input type="number" id="f-lowpass-corner" min="0.1" step="any" value="20000">

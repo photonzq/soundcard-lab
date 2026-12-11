@@ -8,6 +8,7 @@ const $ = name => document.getElementById("imp-" + name);
 const STEPS = ["thru", "open", "short", "load"];
 const STEP_NAMES = {thru: "Thru", open: "Open", short: "Short", load: "Load", device: "device"};
 let socket, deviceState, imp = null, result = null, cursor = null, spot = null;
+let pinned = false;  // a click on a plot pinned the cursor (ui_audit.md, IMP-32)
 let status = {run: 0, phase: "idle", done: 0, total: 0, role: null};
 const SUPPRESSION = 8;     // the flag bit of a representation's value made unreliable by a large Q or D
 // The flag bits of interfaces.md, Section 13.1 (the gateway's kImpFlagNames), used by spot readings even before a
@@ -90,6 +91,20 @@ function send(m) {
 }
 function settings(m) { send({action: "settings", ...m}); }
 const num = el => Number(el.value);
+// A number field left empty, or holding text it cannot read (which it gives as empty), sends nothing: it would be
+// read as 0 and clamped. The field gets the gateway's value back and says why in the browser's validation bubble
+// at the field, which moves nothing on the page (ui_audit.md, IMP-28).
+function numberOk(el, current) {
+    if (el.value !== "" && Number.isFinite(Number(el.value))) return true;
+    if (current !== undefined && current !== null) el.value = String(current);
+    el.setCustomValidity?.("A number is needed: the field keeps its value.");
+    el.reportValidity?.();
+    const clear = () => el.setCustomValidity?.("");
+    el.addEventListener("input", clear, {once: true});
+    el.addEventListener("blur", clear, {once: true});
+    return false;
+}
+const SPEC_KEYS = {ohm: "ohm", c: "c_pf", l: "l_nh"};  // a resistor field's key in the gateway's settings
 const focused = el => document.activeElement === el;
 function setVal(el, v) { if (!focused(el) && v !== undefined && v !== null && String(el.value) !== String(v)) el.value = v; }
 
@@ -111,6 +126,7 @@ function showSpec(prefix, s) {
 for (const prefix of ["r", "std"]) {
     for (const part of ["ohm", "extra", "c", "l"]) {
         $(prefix + "-" + part).addEventListener("change", () => {
+            if (part !== "extra" && !numberOk($(prefix + "-" + part), imp?.cfg?.[prefix]?.[SPEC_KEYS[part]])) return;
             if (part === "extra") showSpec(prefix, specOf(prefix));
             settings({[prefix]: specOf(prefix)});
         });
@@ -128,10 +144,14 @@ $("input-type").addEventListener("change", () => {
     showPhantom($("input-type").value);
     settings({input_type: $("input-type").value});
 });
-$("level").addEventListener("change", () => settings({dbfs: num($("level"))}));
+$("level").addEventListener("change", () => {
+    if (numberOk($("level"), imp?.cfg?.dbfs)) settings({dbfs: num($("level"))});
+});
 for (const [id, key] of [["low", "low_hz"], ["high", "high_hz"], ["points", "points"], ["settle", "settle_ms"],
                          ["dwell", "dwell_ms"], ["spot-f", "spot_hz"], ["spot-tau", "spot_tau"]])
-    $(id).addEventListener("change", () => settings({[key]: num($(id))}));
+    $(id).addEventListener("change", () => {
+        if (numberOk($(id), imp?.cfg?.[key])) settings({[key]: num($(id))});
+    });
 $("interp").addEventListener("change", () => settings({interp: $("interp").value}));
 
 function channelOptions(select, count) {
@@ -315,7 +335,8 @@ function showDefinitions(mode, used) {
     });
     // "where", its information icon, then the values' frequency, which changes with the pointer: the icon stays put
     // (ui_audit.md, IMP-13)
-    put($("defs-at"), cursor !== null && result?.f?.length ? `(values at ${hz(result.f[cursor])})` : "(values at the cursor)");
+    put($("defs-at"), cursor !== null && result?.f?.length ?
+        `(values at ${hz(result.f[cursor])}${pinned ? ", pinned" : ""})` : "(values at the cursor)");
     const html = rows.join("");
     if ($("defs").innerHTML !== html) $("defs").innerHTML = html;
 }
@@ -447,7 +468,7 @@ function showProgress() {
 // impedance.spot.level. It is shown only when it answers this page's own request or is the gateway's own (replies.js;
 // Section 8.3; IMP-4), and only a refusal (level error) or a warning (level warning: other signals on the driven
 // outputs, points of too little signal); a plain confirmation at the level ok ("The thru is in (run 12).", "Spot
-// measurement started.", "Saved the calibration set X.") is not (IMP-17). Returns {text, kind} or null.
+// measurement started.", "Saved the fixture calibration set X.") is not (IMP-17). Returns {text, kind} or null.
 function panelReply(key) {
     if (!imp || !deviceState) return null;
     const spot = key === "spot";
@@ -749,32 +770,48 @@ function nearestFrequency(p, event) {
     for (let i = 1; i < f.length; i++) if (Math.abs(Math.log10(f[i]) - target) < Math.abs(Math.log10(f[best]) - target)) best = i;
     return best;
 }
+// The step at the pointer: on the complex plane the point nearest it on the screen, on the other plots the nearest
+// frequency.
+function cursorAt(name, p, event) {
+    if (name !== "nyquist") return nearestFrequency(p, event);
+    let best = null, bd = Infinity;
+    const re = result.z_re, im = result.z_im;
+    const xs = re.filter(Number.isFinite), ys = im.filter(Number.isFinite);
+    const rx = [Math.min(...xs), Math.max(...xs)], ry = [Math.min(...ys), Math.max(...ys)];
+    for (let i = 0; i < re.length; i++) {
+        if (!Number.isFinite(re[i]) || !Number.isFinite(im[i])) continue;
+        const dx = (re[i] - rx[0]) / ((rx[1] - rx[0]) || 1) * p.pw + p.m.l - event.offsetX;
+        const dy = (ry[1] - im[i]) / ((ry[1] - ry[0]) || 1) * p.ph + p.m.t - event.offsetY;
+        const d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
+// The cursor follows the pointer until a click pins it; then it stays, through moves and the pointer leaving, so that
+// its values can be selected and copied, until another click releases it at the pointer (ui_audit.md, IMP-32).
 for (const [name, p] of Object.entries(plots)) {
     p.canvas.addEventListener("pointermove", event => {
-        if (!result?.f?.length) return;
-        if (name === "nyquist") {
-            // the point nearest the pointer on the screen
-            let best = null, bd = Infinity;
-            const re = result.z_re, im = result.z_im;
-            const xs = re.filter(Number.isFinite), ys = im.filter(Number.isFinite);
-            const rx = [Math.min(...xs), Math.max(...xs)], ry = [Math.min(...ys), Math.max(...ys)];
-            for (let i = 0; i < re.length; i++) {
-                if (!Number.isFinite(re[i]) || !Number.isFinite(im[i])) continue;
-                const dx = (re[i] - rx[0]) / ((rx[1] - rx[0]) || 1) * p.pw + p.m.l - event.offsetX;
-                const dy = (ry[1] - im[i]) / ((ry[1] - ry[0]) || 1) * p.ph + p.m.t - event.offsetY;
-                const d = dx * dx + dy * dy;
-                if (d < bd) { bd = d; best = i; }
-            }
-            cursor = best;
-        } else cursor = nearestFrequency(p, event);
+        if (!result?.f?.length || pinned) return;
+        cursor = cursorAt(name, p, event);
         redraw();
     });
-    p.canvas.addEventListener("pointerleave", () => { cursor = null; redraw(); });
+    p.canvas.addEventListener("click", event => {
+        if (!result?.f?.length) return;
+        cursor = cursorAt(name, p, event);
+        pinned = !pinned && cursor !== null;
+        redraw();
+    });
+    p.canvas.addEventListener("pointerleave", () => {
+        if (pinned) return;
+        cursor = null;
+        redraw();
+    });
 }
 
 function showResult(m) {
     result = m.f?.length ? m : null;
     if (result && cursor !== null && cursor >= result.f.length) cursor = null;
+    if (!result || cursor === null) pinned = false;
     const info = $("result-info");
     if (result) {
         const t = clock(result.measured_at);
@@ -790,6 +827,7 @@ function showResult(m) {
 // ---- the spot mode -------------------------------------------------------------------------------------------------
 
 $("spot-start").addEventListener("click", () => {
+    if (!numberOk($("spot-f"), imp?.cfg?.spot_hz) || !numberOk($("spot-tau"), imp?.cfg?.spot_tau)) return;
     strip.length = 0;
     send({action: "spot_start", spot_hz: num($("spot-f")), spot_tau: num($("spot-tau"))});
     if (spot) {  // the last run's values are not the new run's: blank until its first reading (IMP-31)

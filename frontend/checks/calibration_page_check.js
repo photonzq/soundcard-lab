@@ -606,9 +606,9 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     U.attach(sel, {kinds: ["input"]});
     const before = sel.style.width;
     U.update({calibration: {name: "bench", outputs: [], inputs: [{channel: 0, k_v_per_fs: 2.0, fs_spl_db: 120}]}});
-    check(`SHR-4: the Units list's width (${sel.style.width}, at most ${sel.style.maxWidth}) stays as "Sound pressure ` +
-          `(dB SPL, Pa)" is offered (${sel.options.length} options) (1 = 15em, 100%)`,
-          sel.style.width === "15em" && before === "15em" && sel.style.maxWidth === "100%" && sel.options.length === 4 ? 1 : 0,
+    check(`SHR-4: the Units list's width (${sel.style.width}, at most ${sel.style.maxWidth}) stays as "Pascals ` +
+          `(dB SPL, Pa)" is offered (${sel.options.length} options) (1 = 11em, 100%)`,
+          sel.style.width === "11em" && before === "11em" && sel.style.maxWidth === "100%" && sel.options.length === 4 ? 1 : 0,
           1, 0);
 }
 {
