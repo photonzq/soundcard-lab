@@ -145,6 +145,14 @@ const sandbox = {
 vm.createContext(sandbox);
 for (const f of ["plot.js", "impedance_equations.js", "impedance.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+// The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
+// header's status and its own state (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads
+// last.
+const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
+vm.runInContext("(() => { const $ = id => document.getElementById(id);\n" + headerJs.slice(
+    headerJs.indexOf("    // ---- the status line"), headerJs.indexOf("    // ---- the current page")) + "})();",
+    sandbox, {filename: "header.js, the status line"});
+const pageState = () => (sandbox.ScmHeader.last || {}).pageState;
 const $ = name => elements["imp-" + name];
 const socket = sockets[sockets.length - 1];
 socket.fire("open");
@@ -195,6 +203,7 @@ checkText("the FRA page's run measuring after an earlier ok message: the page st
           $("message").textContent, "The FRA page's measurement holds the engine.");
 deliver(stateMsg({phase: "aligning"}));
 check("the FRA page's run aligning: Cancel greyed (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
+checkText("the FRA page's run aligning: the header shows no state of this page's", pageState(), "");
 check("the FRA page's run aligning: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
 deliver(stateMsg({phase: "analyzing"}));
 check("the FRA page's impulse run analyzing: Cancel greyed (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
@@ -202,6 +211,8 @@ check("the FRA page's impulse run analyzing: Measure device greyed (1 = yes)", $
 check("the FRA page's impulse run analyzing: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
 deliver(stateMsg({phase: "measuring", pending: "thru", message: "Measuring the thru: 21 steps."}));
 check("this page's thru measuring: Cancel usable (0 = not greyed)", $("cancel").disabled ? 1 : 0, 0, 0);
+checkText("this page's thru measuring: the header's status line says measuring", pageState(), "measuring");
+checkText("and the line shows it while nothing is wrong", elements.status.textContent, "measuring");
 check("this page's thru measuring: the steps' Measure buttons greyed (count of 4)", stepsDisabled(), 4, 0);
 socket.sent.length = 0;
 $("cancel").click();
@@ -209,6 +220,7 @@ checkText("this page's run: Cancel sends the page's cancel", socket.sent.map(m =
           "impedance cancel");
 deliver(stateMsg({phase: "complete"}));
 check("the run complete: Cancel greyed again (1 = yes)", $("cancel").disabled ? 1 : 0, 1, 0);
+checkText("the run complete: the header's page state gone", pageState(), "");
 check("the run complete: the steps' Measure buttons usable (count of 4 greyed)", stepsDisabled(), 0, 0);
 
 // ---- IMP-19: the progress bar ---------------------------------------------------------------------------------------

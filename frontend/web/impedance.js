@@ -385,9 +385,10 @@ function showStatus(m) {
 
 function showState() {
     const ins = deviceState?.input, outs = deviceState?.output;
-    // the header's status line: the gateway's warnings and errors only (header.js); before the first state it says it
-    // is connecting
-    globalThis.ScmHeader?.connection(socket, deviceState);
+    // the header's status line: the gateway's warnings and errors only (header.js), with "measuring" in front while
+    // this page's own sweep runs (a step or the device, imp.pending, while the engine aligns, measures or analyzes;
+    // not the FRA page's runs, not the spot reading); before the first state it says it is connecting
+    globalThis.ScmHeader?.connection(socket, deviceState, imp && imp.pending != null && fraBusy() ? "measuring" : "");
     const dev = $("devices");
     if (engineReady()) {
         dev.textContent = outs.device + " → " + ins.device + ", " + ins.rate + " Hz";
