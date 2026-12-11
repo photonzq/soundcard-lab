@@ -456,7 +456,8 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 
 | `type` | When | Fields |
 |---|---|---|
-| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `status_detail` (text, usually empty: what the status sums up, at present the counts of the breaks in the input; the pages put it in the status line's tooltip), `platform` (`windows` or `linux`: the platform the gateway was built for; the main page words its Input and Output panels from it, Section 27.5), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, the frequency played, `requested_freq_hz`, the frequency asked for, `lock_fft_bin`, `fft_bin`, the bin played while locked or null, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `delta` (the offset record: `frames`, `source` (`none`, `measured` or `hand`), `in_key` and `out_key` (the input's and the output's stream mapping name, generation and session when it was set), `stale` (true when either stream's key has changed since, so the offset belongs to other streams), `set_at` (seconds since 1970), `quality`, `ratio` (the peak over the next) and `coarse` (frames) of the last measurement, with `queue_ms` (the median output queue from the output ring's block records), `outside_ms` (fine minus coarse offset), `loop_ms` (their sum plus 4 ms for the two polls, framework_plan.md Eq. 41) and `crossover_hz` (Eq. 42 at a 45° margin), `measuring`, `message`, `rate` (Hz), and the measurement's settings `level_db`, `seconds`, `outputs` and `input`), `input_message` (the engine's reply to the page's last `input` request; "reopening the input" while a reopening waits for the engine), `output_message` (to the last `output` request), `counters_message` (the last reset of the streams' counters, with its time, or the engine's refusal), `request_message` (the last page request the gateway could not understand, with its time; the shared header shows it on every page), `meters_message` and `meters_interval` (the `meters` row), `impedance` (Section 13.1: `cfg`, the settings of the `impedance` message with `set_name` and `set_comment`; `steps`, per step `measured`, `skipped`, `measured_at`, `points`, `f_lo`, `f_hi`, `found` (its parameter at 1 kHz), `check` (why it lies outside its expected size, or empty), `differs` (the settings it was measured with that differ from the present ones); `used` (the steps in the correction); `pending` (the role of the sweep running, or null); `device` (`measured_at`, `run`, `differs`); `spot` (`on`, `message`, `demods`); `sets` (`name`, `comment`, `saved_at`, `mode`, `steps`); `message`, `level`; `input_types` and `limits`), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
+| `state` | once a second and after a change | `status` (text), `level` (`ok`, `warning` or `error`), `status_detail` (text, usually empty: what the status sums up, at present the counts of the breaks in the input; the pages put it in the status line's tooltip), `platform` (`windows` or `linux`: the platform the gateway was built for; the main page words its Input and Output panels from it, Section 27.5), `running`, `engine` (`pid`, `heartbeat_ms`, or null), `input` and `output` (the engine's first input and output stream: `slot`, `device`, `state`, `share_mode`, `wait_mode`, `rate`, `channels`, `format`, `buffer_frames`, `measured_rate_hz`, `session`, `counters` with the counters of the stream status record; or null), `tone` (`on`, `freq_hz`, the frequency played, `requested_freq_hz`, the frequency asked for, `lock_fft_bin`, `fft_bin`, the bin played while locked or null, `dbfs`, `channels`, `applied_dbfs`, the level after the engine's limit, `message`, the engine's reply), `scope` (the settings, with `run_state`: `running`, `armed` or `stopped`), `spectrum` (the settings, with `overlap`, `bin_hz`, `hop`, `target`, the count $N$ in force, 0 for an unbounded linear average, `hold` and `complete`), `engine_live` (true while the engine computes the scope and the spectrum; false when the gateway computes them with its reference code, for an engine without a results mapping), `measure` (the band and harmonics), `sources` (eight records with the settings of each source number and `on`, `playing` from code 43, `applied_db`, `info` and `message`), `spectrogram` (the settings, with `bin_hz`, `bins`, `row_interval_s` and `rows_averaged`), `events` (the newest engine events: `number`, `code`, `name`, `stream`, `index`, `session`, `arg0`, `arg1`), `accent_source` (`UISettings` or `fallback`), `last_error` (if the engine reports one), `delta` (the offset record: `frames`, `source` (`none`, `measured` or `hand`), `in_key` and `out_key` (the input's and the output's stream mapping name, generation and session when it was set), `stale` (true when either stream's key has changed since, so the offset belongs to other streams), `set_at` (seconds since 1970), `quality`, `ratio` (the peak over the next) and `coarse` (frames) of the last measurement, with `queue_ms` (the median output queue from the output ring's block records), `outside_ms` (fine minus coarse offset), `loop_ms` (their sum plus 4 ms for the two polls, framework_plan.md Eq. 41) and `crossover_hz` (Eq. 42 at a 45° margin), `measuring`, `message`, `rate` (Hz), and the measurement's settings `level_db`, `seconds`, `outputs` and `input`), `input_message` (the engine's reply to the page's last `input` request; "reopening the input" while a reopening waits for the engine), `output_message` (to the last `output` request), `counters_message` (the last reset of the streams' counters, with its time, or the engine's refusal), `request_message` (the last page request the gateway could not understand, with its time; only the page that sent it shows it, under the panel that sent it), `meters_message` and `meters_interval` (the `meters` row), `replies` (the origin of the stored replies, Section 8.3: an object whose keys are the replies' paths in this message and whose values are the number of the page connection whose request the reply answers; a reply the gateway made on its own has no key), `impedance` (Section 13.1: `cfg`, the settings of the `impedance` message with `set_name` and `set_comment`; `steps`, per step `measured`, `skipped`, `measured_at`, `points`, `f_lo`, `f_hi`, `found` (its parameter at 1 kHz), `check` (why it lies outside its expected size, or empty), `differs` (the settings it was measured with that differ from the present ones); `used` (the steps in the correction); `pending` (the role of the sweep running, or null); `device` (`measured_at`, `run`, `differs`); `spot` (`on`, `message`, `demods`); `sets` (`name`, `comment`, `saved_at`, `mode`, `steps`); `message`, `level`; `input_types` and `limits`), `devices` (`refreshes`, `inputs` and `outputs`: per endpoint `id`, `name`, `default`, `rate`, `channels`, `format`, `exclusive`, true if it accepts a format in exclusive mode, and `in_use`; Section 17.6). Each stream also carries `device_id`, its endpoint identifier, and `processing` (Section 17.4): `raw_supported`, `raw_active`, `effects_known`, `effects_on`, `effects_fixed` and `switched_off` (lists of effect names), `sysfx` (`not set`, `on` or `off`), `sysfx_changed`, `mode` (`raw`, `default` or `exclusive`) |
+| `page` | once, to each page connection as it opens, before its first `state` | `id`: the connection's number, which `replies` in the state names (Section 8.3); a page that connects again gets a new number |
 | `lockin` | at most ten times a second, when the engine has published a newer snapshot, to pages that show the `lockin` view | `demods` (eight records from the snapshot's rows, Section 16.3: `enabled`, `settled`, `overload`, `ref_missing`, `x`, `y`, `r`, `phase` (rad), `mean_x`, `mean_y`, `std_x`, `std_y`, `ref_hz`, `tau`, `poles`, `enbw`, `rate`, `index`, `generation`), `plls` (two records: `enabled`, `locked`, `freq_hz`, `phase_err` (rad rms), `amplitude` (FS), `bandwidth`, `channel`, `locked_s`), `stream` (the lock-in stream's mapping name), `rate` (Sa/s). The settings themselves travel in `state`, field `lockin`: `demods` (eight records with the fields of `settings` above and `on`), `plls` (two records with the fields of `pll_set` and `on`), `rate`, `history_s`, `history_frames` (the frames the history holds at the stream's rate, 0 before it is known), `history_kept` (the frames kept so far), `history_capped` (true when the frame cap shortens the history), `message` (the gateway's text for the last reply: ENBW, settling time and output rate after a `set`, otherwise the engine's reply), `messages` (the last reply per panel: `demod`, `pll`, `fast`, `ctl` and `stats`, which the page shows each in its own panel) and, in each demodulator record, `enbw` and `settle_s` of its last accepted `set`. The gateway stores a setting only when the engine accepts it; a refused one leaves the settings in force and its reply says so |
 | `impedance_result` | after a sweep of the device, a change of a setting or of a step, and to a page that newly shows the `impedance` view | `run`, `measured_at`, `mode`, `r`, `std`, `used`, `skipped`, `set_name`, `f`, `z_re`, `z_im` (the corrected impedance), `raw_re`, `raw_im` (Eq. 1 or 2 of impedance_plan.md with $R$ as entered), `h_re`, `h_im` (the measured ratio), `coherence`, `flags` (bits, `flag_names` names them), `rep` (the quantities of the plan's Eq. 27: `abs`, `phase_deg`, `rs`, `xs`, `cs`, `ls`, `gp`, `bp`, `cp`, `lp`, `rp`, `q`, `d`), `params` (real and imaginary parts of `r_eff`, `y`, `z_l`, `h_thru` per frequency); `f` is empty without a sweep |
 | `impedance_status` | when the FRA's status changes, to pages that show the `impedance` view | the fields of `fra_status` and `role`, the step or the device the run measures for this page (null for a run of the FRA page) |
@@ -641,10 +642,16 @@ The HTTP routes, all answering 404 for a name that is not there:
 | `GET /api/wav/NAME_STREAM.json` | A finished recording's stream as WAV (RF64 past 4 GB), exported beside the recording first if it has not been |
 | `POST /api/snapshot` | Takes a snapshot, as the `files` message's `snapshot` |
 
-Delete asks first in the page and removes the files from the disk; a recording that runs is not deleted. Checks:
-`frontend/checks/files_check.py` (the routes with aiohttp's test server and a gateway whose loop is not started,
-synthetic results and a stand-in recording: the CSVs against the signals, a snapshot's CSV and HDF5 files, the zips
-read back, the WAV, names that would leave the folder, Delete).
+Delete asks first in the page and removes the files from the disk; a recording that runs is not deleted. Its Delete
+stays in the row, disabled, with the title "Stop the recording first"; every row's last cell holds Zip and Delete in the
+text font, and the Size column is at least eleven characters wide, so the columns keep their widths while a recording
+grows or ends. The folder's lists are headed "Recordings" and "Saved snapshots". The recorder's warnings (missed frames,
+a stream ended by `engine stopped` or `stream reopened`) show in the caution colour, a `write error` and its message in
+the error colour. The page writes its lists and tables only when their content changed, and then only the nodes that
+changed. Checks also: `frontend/checks/files_page_check.js`. Checks: `frontend/checks/files_check.py` (the routes with
+aiohttp's test server and a gateway whose loop is not started, synthetic results and a stand-in recording: the CSVs
+against the signals, a snapshot's CSV and HDF5 files, the zips read back, the WAV, names that would leave the folder,
+Delete).
 
 WAV downloads, a recording's stream and an impulse response alike, are sent as `audio/wav`.
 
@@ -696,6 +703,11 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
    `details` element with an id, and the value of every control marked `data-persist` (restored with a `change`
    event, so the page acts on it). Controls the gateway sets at a page's first state message are not marked. The view-only controls are marked: on the main page the frequency axis, the vertical range, the bottom of the scale, the octave bands and their resolution, and the spectrogram's orientation, history, colour map and the top and bottom of its colour scale; on the generator page the preview's vertical range, frequency axis and spectrum bottom; on the Lock-in page the strip chart's quantity, the X-Y persistence and the fading; on the FRA page the smoothing and the phase wrap. A plot closed with its Close button goes through its Show box's change event, so that it is remembered as one closed with the box.
+7. **The lists' titles.** Every list (`<select>`) whose title the page does not set itself shows its selected option's
+   text as its title, so that a text cut by a narrow list can be read: `header.js` writes it when the user picks an
+   option (a `change` event on the document, in the capture phase) and once a second for a value a script set, and marks
+   such a list with `data-auto-title`. A title the page sets (units.js, the device lists) is never overwritten; once the
+   page has set one, the list is left to it until the page empties the title again.
 
 On the scope and spectrum page:
 
@@ -732,6 +744,26 @@ instruments and calibration frequency, each curve's rule and boost limit, and th
 the first edit until it is sent and a state message carries it (or the user puts the gateway's value back); a sent value
 that the state does not carry within three state messages gives way to the gateway's; New and Load drop the edits of the
 file's fields.
+
+**Replies by origin** (the user's decision on the UI audit, `ui_audit.md`, decision 4). A reply is shown only on the
+page whose request it answers, under the panel that sent the request, and only when it is a refusal or a warning. The
+gateway knows the connection each request comes from: it sends each page connection its number once, in a `page`
+message, as the connection opens, and it tags every reply it stores in the state with the number of the connection whose
+request it answers, in the state's `replies`: an object whose keys are the replies' paths and whose values are those
+numbers. A path names a field from the state's root by its keys joined by dots, an element of a list by its index from
+0: `tone.message`, `sources.2.message`, `tones.0.message`, `lockin.messages.demod`, `generator.filter_messages.source3`,
+`request_message`. The tag is set where the reply is made: while the gateway handles a page's request, every reply it
+stores takes that page's number, also a reply that repeats the text already stored; a reply that continues a run a page
+started (an FRA, impedance or sweep run, a recording, a calibration step) takes the number of the page that started it;
+a reply the gateway makes on its own (a stream that reopened, an engine that restarted) has no tag. A reply cleared to
+empty loses its tag. Replies the gateway sends in a message of their own (`fra_reply`, `sweep_reply`, the impedance
+service's, the calibration's, the generator filters') go to the requesting connection alone. A page shows a stored reply
+only when `replies` names its own number for that path, so a page that was just opened, reloaded or opened in a second
+window shows none of the replies made before; a state without `replies` (a gateway that does not tag) is shown as
+before. The pages and the header share the rule through `ScmReplies` (`replies.js`, loaded before the page's script):
+`ScmReplies.hello(m)` takes the `page` message, `ScmReplies.mine(state, path)` says whether a reply is the page's own.
+The shared header no longer shows `request_message`; the page that sent the request shows it under the panel that sent
+it, in the error colour.
 
 A message line keeps its room on every page (the user's rule: a message never moves another element unless the page is
 really out of room). A status, reply or warning line is always in the layout, one or two lines tall (`.msg-line` and
@@ -792,20 +824,22 @@ moved to the right of the trigger-time line when its label would cross it, and a
 brings it to the pointer; a drag keeps the level within the visible range.
 
 The plots of `plot.js` (main page, generator, FRA, meters) draw the y unit above the plot area at the axis, as the
-lock-in page does, with a top margin of 22 px, so that a wide top tick label such as "0.010" cannot touch it.
+lock-in page does, with a top margin of 18 px (20 px on the lock-in page), so that a wide top tick label such as "0.010"
+cannot touch it.
 
 Checks: `frontend/checks/header_check.js` (header.js in Node with stand-ins: the marked link, the indicators, the
 clipping hold with the badges switched by their class, the Stop reply and its title cleared, a folding box kept, the
-status line's rule for ok, warning and error with the page states and the lost connection; from the markup of the ten
-pages the same two-row outline with no element hidden by the attribute, and the stylesheet's reserved slots),
-`pages_header_check.py` (in a browser: the outline on every page, and with the longest status, both badges and a Stop
-reply written at once the header's height, `main`'s top, Stop output and every slot unchanged within 0.5 px; the fonts
-drawn, Section 9), `page_logic_check.js` (the summaries and the three readouts against known frames),
-`page_render_check.py` (the header, the readouts and a reload in a browser) and `usability_interactions_check.py` (the
-interactions of usability review Sections 5 to 9 in a browser, with the input only: Hold, a kept selection, the trigger
-level's step, the confirmation before an input reopening, Close and a view setting across a reload, the level labels,
-Escape, the lock-in's Hold of its statistics and the controller in degrees, the meters' Reset). The gate's dragging has
-been tried only by reading the code, for want of a measured impulse in the checks.
+status line's rule for ok, warning and error with the page states and the lost connection; the lists' titles (the
+selected text, a page's own title kept); from the markup of the ten pages the same two-row outline with no element
+hidden by the attribute, and the stylesheet's reserved slots), `pages_header_check.py` (in a browser: the outline on
+every page, and with the longest status, both badges and a Stop reply written at once the header's height, `main`'s top,
+Stop output and every slot unchanged within 0.5 px; the fonts drawn, Section 9), `page_logic_check.js` (the summaries
+and the three readouts against known frames), `page_render_check.py` (the header, the readouts and a reload in a
+browser) and `usability_interactions_check.py` (the interactions of usability review Sections 5 to 9 in a browser, with
+the input only: Hold, a kept selection, the trigger level's step, the confirmation before an input reopening, Close and
+a view setting across a reload, the level labels, Escape, the lock-in's Hold of its statistics and the controller in
+degrees, the meters' Reset). The gate's dragging has been tried only by reading the code, for want of a measured impulse
+in the checks.
 
 ### 8.4 Statistics the engine accumulates, and how each is reset
 
@@ -1212,7 +1246,7 @@ panels show settings, values and messages and a description is read only when wa
    | Lock-in | Output-to-input offset | The cross-correlation, quality and the peak ratio |
    | Lock-in | Fast demodulator, Controller, PLL | The fast filters, the controller's law, the PLL's loop, phase error, amplitude and lock |
    | FRA | Magnitude, Phase, Group delay | Single-channel $H$, $H_1$, $H_2$, the alignment delay, normalization, smoothing, the phase, the group delay |
-   | FRA | Coherence, Distortion, Distortion and Gain against level | γ², HD and THD of the stepped sine, the level sweep's figures |
+   | FRA | Coherence, Distortion | γ², HD and THD of the stepped sine (the level sweep's figures are on the Sweeps page, Section 26.4) |
    | FRA | Impulse response, Impulse gate | The regularized division, time zero, the gate and its spectrum |
    | Impedance | Fixture, Representation, At the cursor | $Z$ from $H_m$, the input type as a stand-in, the series and parallel values, $Q$, $D$, γ² and the flags |
    | Meters | Beside Reset Leq and holds | The weightings, the time weightings, $L_\mathrm{eq}$, Max, the interval readings and their dBFS |
@@ -1552,7 +1586,7 @@ cue when `wav=1` is given. A `fra` message with action `gate` takes the run ID, 
 the optional peak phase origin and a request revision. The gateway transforms that window off its event loop and
 returns `fra_gate` to the requesting socket. The other subscribers can choose their own gates without another
 hardware acquisition. The gateway keeps the newest gated response for snapshots and the Files page (`fra_gated`), and
-forgets it when a new impulse arrives. The broadband cross-spectral estimator in `xspectrum.h` is available to later modes. The page's loop margins, group delay and level sweep are in Section 21.
+forgets it when a new impulse arrives. The broadband cross-spectral estimator in `xspectrum.h` is available to later modes. The page's loop margins and group delay are in Section 21; its level sweep has moved to the Sweeps page (Section 26).
 
 ### 13.1 The impedance page
 
@@ -2600,6 +2634,11 @@ empties the traces; Save CSV writes every value as a file from the browser, one 
 with the panels in local storage, the values are not. With nothing stored, the plot shows the rms value and
 $L_\mathrm{AF}$ of channel 1.
 
+A reading from `readout` without a value shows "-" with the reason as its number's title (connecting, the gateway not
+reachable, no measurement yet or none since a time, no spectrum or trace or channel in the main page's measurements, a
+band with too few bins or no signal, or the reading missing). The stale note counts from the page's first connection.
+The Units choice has its information icon.
+
 ## 20. The input filter
 
 A high-pass and a low-pass that the engine applies in software to the input ahead of the measurements, set on a page of
@@ -2696,10 +2735,14 @@ message `filter_view`, to the page that asked or, after an apply or off, to ever
 low-pass `lowpass_overshoot_pct` and `lowpass_rise_s` (of the low-pass alone). The FRA result message has `filtered`.
 
 **The pages**: `/filters` is `frontend/web/filters.html` and `filters.js`, with the shared header (Section 8.3), whose
-links now include it. The main page's Input panel has a button Filters… that opens it in the window named
-`scm-filters`, and a line with the filter in force; the scope, spectrum and spectrogram show "filtered" in their heads
-while a filter is set. The lock-in page states that the lock-in reads the unfiltered input. The Record panel offers
-the filtered input (`--streams filtered`, `filtered,output`, `input,filtered` of `record.py`).
+links now include it. The main page's Input panel has a button Filters… that opens it in the window named `scm-filters`,
+and a line with the filter in force; the scope, spectrum and spectrogram show "filtered" in their heads while a filter
+is set. The lock-in page states that the lock-in reads the unfiltered input. The Record panel offers the filtered input
+(`--streams filtered`, `filtered,output`, `input,filtered` of `record.py`) while an input filter is on
+(`filter.active`), and the one the settings hold while it is chosen (Section 9.1). The Filters page's line of the filter
+in force reads "Applied: …" (the `summary`) while the same filter is edited for every channel, and "Input n: …" (that
+channel's `summary`, or "no filter") while one channel is chosen; the group delay's unit reads "s, log scale"; the
+Impulse and Step plots' captions sit behind information icons.
 
 ## 21. Loop margins and group delay on the FRA page
 
@@ -2857,6 +2900,14 @@ warning (the panel "Volume settings"). The output's Set K sends no level: the ga
 Tone on names an empty or out-of-range level instead of sending it ("refused here: enter output n's tone level, -60 to 0
 dBFS peak"), and Set K and Set send an input's reading only when the last reading is of that input.
 
+Missing values read "-". A curve's kind reads "Microphone file", "CSV file" or "FRA loopback", its range "20 Hz to 20
+kHz". A curve file is sent as `mic` when its name ends in `.cal` or it holds a sensitivity line as the gateway reads one
+("Sens Factor" or "Sensitivity" with a value in dB, on a line that is not a row of numbers), otherwise as `csv`; the
+gateway keeps the kind only as the curve's label. The volume panel names each open stream: its level in dB, "not
+readable" where the system gives none, "slider at 0" below -120 dB; "No streams." only without a stream. The plot's key
+names each input in its traces' colour on one line. The links read "Save CSV:", the import row is labelled "Import CSV",
+and the values are written through `setText`.
+
 ### 22.6 Units on the other pages
 
 Every page shows full-scale units until the user picks physical ones on that page; the choice is kept per page in the
@@ -2885,12 +2936,12 @@ the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds
 trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`,
 `ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`,
 `r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps
-behind information icons (Section 9.3). Two more readers of the raw input are corrected: a gated response of the swept
+behind information icons (Section 9.3). One more reader of the raw input is corrected: a gated response of the swept
 measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results
-are (`equaliser_corrected` marks it), and the level sweep reads each block through the input's equaliser, from a
-pre-roll of up to 0.2 s taken out of the settling time, so that its level and harmonics are those of the compensated
-input; clipping is still judged on the raw samples. The FRA page finds the loop margins on the gain in V/V once both
-factors are known, a loop gain being a ratio of voltages.
+are (`equaliser_corrected` marks it). The level sweep that read each block through the input's equaliser has moved from
+the frequency-response page to the Sweeps page, whose sweeper measures the raw or the filtered input, as chosen (Section
+26.3). The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of
+voltages.
 
 Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 

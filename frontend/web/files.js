@@ -26,8 +26,49 @@ function size(b) {
     return (b / 1e6).toFixed(1) + " MB";
 }
 
-function link(href, text) {
-    return `<a href="${esc(href)}" download>${esc(text)}</a>`;
+function link(href, text, title) {
+    return `<a href="${esc(href)}" download${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</a>`;
+}
+
+// The lists and tables are written again every second or every three seconds. So that the focus, a selection and a
+// click on a button survive (ui_audit.md, FIL-18), an element's content is written only when its HTML differs from
+// what was written last, and then only the nodes that changed, as showIn does in plot.js (which this page does not
+// load); an element holding the user's selection is left as it is until the selection goes.
+const written = new Map();
+function selectionIn(el) {
+    const s = typeof getSelection === "function" ? getSelection() : null;
+    if (!s || s.isCollapsed || !s.rangeCount || typeof el.contains !== "function") return false;
+    return el.contains(s.anchorNode) || el.contains(s.focusNode);
+}
+function morphNodes(a, b) {
+    const an = a.childNodes, bn = b.childNodes;
+    if (an.length !== bn.length) { a.replaceChildren(...Array.from(bn, n => n.cloneNode(true))); return; }
+    for (let i = 0; i < an.length; i++) {
+        const x = an[i], y = bn[i];
+        if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { a.replaceChild(y.cloneNode(true), x); continue; }
+        if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
+        if (x.nodeType !== 1) continue;
+        for (const at of Array.from(y.attributes)) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+        for (const at of Array.from(x.attributes)) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+        morphNodes(x, y);
+    }
+}
+function rebuild(el, html) {
+    if (written.get(el) === html || selectionIn(el)) return;
+    written.set(el, html);
+    const t = el.childNodes && typeof el.replaceChildren === "function" ? document.createElement("template") : null;
+    if (!t || !t.content) { el.innerHTML = html; return; }  // (the checks' stand-in elements)
+    t.innerHTML = html;
+    morphNodes(el, t.content);
+}
+
+// How a recorded stream ended (interfaces.md, Section 15.5): "complete" and "stopped" in the text colour, the engine
+// stopping or the stream reopening in the caution colour, a write error in the error colour; missed frames in the
+// caution colour (ui_audit.md, FIL-30).
+const ENDED_CLASS = {"engine stopped": "status-warning", "stream reopened": "status-warning", "write error": "status-error"};
+function endedHtml(ended) {
+    const cls = ENDED_CLASS[ended];
+    return cls ? `<span class="${cls}">${esc(ended)}</span>` : esc(ended);
 }
 
 // ---- snapshots ------------------------------------------------------------------------------------------------------
@@ -61,16 +102,16 @@ function showFiles(f) {
     msg.title = msg.textContent;
     msg.className = "small" + (f.level === "error" ? " status-error" : "");
     const LINE = 'style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px"';
-    $("snap-list").innerHTML = f.items.map(s => {
+    rebuild($("snap-list"), f.items.map(s => {
         const act = s.saved ? `<span class="small">saved</span>` :
             `<span><button data-act="save" data-id="${s.id}">Save</button> <button data-act="discard" data-id="${s.id}">Discard</button></span>`;
         const what = s.traces.map(t => t.key).join(", ");
         return `<div ${LINE}><span>${esc(s.name)}</span>${act}</div><div class="small">${esc(what)}</div>`;
-    }).join("");
+    }).join(""));
     $("snap-save-all").hidden = !f.items.some(s => !s.saved);
-    $("trace-links").innerHTML = f.available.length ?
+    rebuild($("trace-links"), f.available.length ?
         f.available.map(k => `<div>${link(`/api/trace/${k}.csv`, TRACE_NAMES[k] || k)}</div>`).join("") :
-        "No result has arrived yet.";
+        "No result has arrived yet.");
 }
 
 // ---- the data folder ------------------------------------------------------------------------------------------------
@@ -120,31 +161,37 @@ function showListing(d) {
     listing = d;
     $("dir").textContent = d.dir;
     $("dir").title = d.dir;
+    // The Size column has a fixed least width and the action column the same content in every row (Zip and Delete, the
+    // latter disabled while the recording runs), so that no column changes its width as a running recording grows or
+    // ends (ui_audit.md, FIL-7); the Streams cell says "recording" while it runs. The action cells keep the text font.
     const recs = d.recordings.map(r => {
         const streams = r.streams.map(s => {
             const ended = s.phase === "ended";
-            let t = `${s.stream}: ` + (ended ?
-                `${s.seconds !== null ? s.seconds.toFixed(2) + " s" : "length not recorded"}, ${s.sample_rate} Hz, ` +
-                `${s.channels} channels, ${s.ended}` +
-                (s.frames_missed ? `, ${s.frames_missed} frames missed` : "") : "recording");
-            return `<div>${esc(t)}${ended ? " " + wavLink(r.name, s) + h5Link(s) : ""}</div>`;
+            const t = `${esc(s.stream)}: ` + (ended ?
+                esc(`${s.seconds !== null ? s.seconds.toFixed(2) + " s" : "length not recorded"}, ${s.sample_rate} Hz, ` +
+                    `${s.channels} channels, `) + endedHtml(s.ended) +
+                (s.frames_missed ? `, <span class="status-warning">${esc(s.frames_missed)} frames missed</span>` : "") :
+                "recording");
+            return `<div>${t}${ended ? " " + wavLink(r.name, s) + h5Link(s) : ""}</div>`;
         }).join("");
-        const act = link(`/api/zip/recording/${r.name}`, "Zip of the raw files") +
-            (r.running ? "" : ` <button data-act="delete_recording" data-name="${esc(r.name)}">Delete</button>`);
-        return `<tr><td>${esc(r.name)}${r.running ? " <span class=\"small accent-text\">recording</span>" : ""}</td>` +
-               `<td class="small">${streams}</td><td class="num">${size(r.bytes)}</td><td class="num">${act}</td></tr>`;
+        const act = link(`/api/zip/recording/${r.name}`, "Zip", "Every file of this recording in one zip") + " " +
+            (r.running ? `<button data-act="delete_recording" data-name="${esc(r.name)}" disabled ` +
+                         `title="Stop the recording first">Delete</button>`
+                       : `<button data-act="delete_recording" data-name="${esc(r.name)}">Delete</button>`);
+        return `<tr><td>${esc(r.name)}</td>` +
+               `<td class="small">${streams}</td><td class="num">${size(r.bytes)}</td><td class="act">${act}</td></tr>`;
     });
-    $("rec-files").innerHTML = recs.length ? "<tr><th>Recording</th><th>Streams</th><th class=\"num\">Size</th><th></th></tr>" +
-        recs.join("") : "<tr><td class=\"small\">No recordings in this folder.</td></tr>";
+    rebuild($("rec-files"), recs.length ? "<tr><th>Recording</th><th>Streams</th><th class=\"num\">Size</th><th></th></tr>" +
+        recs.join("") : "<tr><td class=\"small\">No recordings in this folder.</td></tr>");
     const snaps = d.snapshots.map(s => {
         const files = s.files.map(f => link(`/api/download/snapshots/${s.name}/${f.file}`, f.file)).join(" ");
         const bytes = s.files.reduce((a, f) => a + f.bytes, 0);
         return `<tr><td>${esc(s.name)}</td><td class="small">${files}</td><td class="num">${size(bytes)}</td>` +
-               `<td class="num">${link(`/api/zip/snapshot/${s.name}`, "Zip")} ` +
+               `<td class="act">${link(`/api/zip/snapshot/${s.name}`, "Zip", "Every file of this snapshot in one zip")} ` +
                `<button data-act="delete_snapshot" data-name="${esc(s.name)}">Delete</button></td></tr>`;
     });
-    $("snap-files").innerHTML = snaps.length ? "<tr><th>Snapshot</th><th>Files</th><th class=\"num\">Size</th><th></th></tr>" +
-        snaps.join("") : "<tr><td class=\"small\">No saved snapshots in this folder.</td></tr>";
+    rebuild($("snap-files"), snaps.length ? "<tr><th>Snapshot</th><th>Files</th><th class=\"num\">Size</th><th></th></tr>" +
+        snaps.join("") : "<tr><td class=\"small\">No saved snapshots in this folder.</td></tr>");
 }
 
 async function refresh() {
@@ -168,7 +215,7 @@ function onFolderClick(ev) {
         showExports();
         return;
     }
-    if (!b || !b.dataset || !b.dataset.act) return;
+    if (!b || !b.dataset || !b.dataset.act || b.disabled) return;
     const what = b.dataset.act === "delete_recording" ? "recording" : "snapshot";
     if (!confirm(`Delete the ${what} ${b.dataset.name} and all its files from the disk? This cannot be undone.`)) return;
     send({type: "files", action: b.dataset.act, name: b.dataset.name});

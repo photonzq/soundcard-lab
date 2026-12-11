@@ -201,9 +201,9 @@ The original findings follow.
 All eight items are fixed and were looked at in renders at 1280 × 720 and 1600 × 1000; the rules are written in
 `interfaces.md` Section 9. What was done for each item:
 
-- **4.1:** a plot panel is at least about 200 px tall, and the column scrolls when the plots do not fit (the main
-  page's three plots still fit 720 px). Grid labels are thinned (16 px for y, clear by 6 px for x); on the generator
-  at 1280 × 720 the dBFS axis now reads 0, -40, -80, -120, -160.
+- **4.1:** a plot panel is at least about 180 px tall with its padding (170 px of plot, `.plot` in style.css), and the
+  column scrolls when the plots do not fit (the main page's three plots still fit 720 px). Grid labels are thinned (16
+  px for y, clear by 6 px for x); on the generator at 1280 × 720 the dBFS axis now reads 0, -40, -80, -120, -160.
 - **4.2:** a plot heading stays on one line, with an ellipsis for a long cursor readout. A resize sends the scope's
   settings only when its width changes.
 - **4.3:** the header wraps whole items. Replaced by the user's decision on the audit (`ui_audit.md`, decision 2): two
