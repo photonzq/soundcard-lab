@@ -36,7 +36,7 @@ message lines; each fix merged since adds its line to the finding, and the count
 |---|---|---|---|
 | Sweeps | 14 | 7 | 2 |
 | Filters | 13 | 5 | 4 |
-| Calibration | 10 | 10 | 6 |
+| Calibration | 13 | 8 | 5 |
 | Meters | 14 | 8 | 6 |
 | Files and Record | 17 | 5 | 8 |
 | Lock-in | 23 | 6 | 6 |
@@ -45,7 +45,7 @@ message lines; each fix merged since adds its line to the finding, and the count
 | Impedance | 25 | 6 | 7 |
 | Main | 9 | 5 | 6 |
 | Shared parts | 14 | 3 | 4 |
-| All | 171 | 63 | 54 |
+| All | 174 | 61 | 53 |
 
 ## The header's status, on every page
 
@@ -380,13 +380,14 @@ plan Section 37 (the volume warning kept on Linux).
   holds for its own USB microphone's input volume)"), against Section 8.3 (the reply under the panel that caused it, no
   plain confirmations). Fix: the gateway names the action and channel of each reply; the page puts it in a reserved
   line under that panel and shows only refusals and warnings.
-  **Partly fixed** in b12d41c, d2eaf2d. Only refusals and warnings, and only this page's; the line is still at the
-  bottom of the side column.
+  **Fixed** in b12d41c, d2eaf2d, dad3e8f. A reply per panel on a reserved line under it, by the gateway's level; no
+  line at the bottom of the side column.
 - **CAL-8.** Warnings show in the confirmation grey: "held at the level limit", "the sweep on the Sweeps page is using
   the tone" (returned as a success though interfaces Section 26.3 says the tone is refused then), "; the input clipped",
   the rate-change design failures, ", clipped" in the reading cell. Fix: the sweep case refused; a level with each reply
   (or the page's classification as `app.js:811-818`); "clipped" in the error colour.
-  **Partly fixed** in 8bf6301. "Held at the level limit", "clipped" and similar warnings are still grey.
+  **Fixed** in 8bf6301, dad3e8f. Warnings in the caution colour by the gateway's level; ", clipped" in the caution
+  colour.
 - **CAL-9.** The compensation line repeats the tick box ("Off.") and can be wrong ("On, but no input has a curve." while
   an input has a curve whose equaliser did not load); "Loaded on input 1, 2." Fix: a reserved line, empty while off,
   "Loaded on inputs 1 and 2", and "Input 2: curve, no equaliser loaded" in the caution colour with the reason as title.
@@ -412,6 +413,7 @@ plan Section 37 (the volume warning kept on Linux).
   the missing link to the curves' CSV remain.
 - **CAL-15.** A compensation, curve or file action rewrites the Filters page's reply to "applied: …" (`calibration.cpp:833-835`
   through `input_filter.cpp:1039`). Fix: reload the filters without touching their message.
+  **Fixed** in dad3e8f. The calibration's reloads leave the Filters page's reply and its tag alone.
 - **CAL-16, a wrong result.** Output "Set K" uses the level typed in the field, not the level that played
   (`calibration.js:70-71` sends `a_fs = 10^(typed/20)`): the engine holds a tone at its level limit, -6 dBFS by default
   (`engine_main.cpp:189`), so a tone typed at -3 dBFS plays at -6 dBFS, the warning shows grey at the far end of the
@@ -433,8 +435,8 @@ plan Section 37 (the volume warning kept on Linux).
 - **CAL-19.** Fields are not checked before sending (an empty or zero frequency silently becomes 1000 Hz; min and max not
   enforced), and the refusals name JSON keys ("refused: output, v_dmm and a_fs required", "refused: dbfs", "refused:
   negative shift count"). Fix: check on the page and say what is wrong next to the button in the labels' words.
-  **Partly fixed** in 8bf6301. Only the tone level is checked on the page, and refusals still name JSON keys ("output
-  and v_dmm required").
+  **Partly fixed** in 8bf6301, dad3e8f. Refusals in the page's words; the page still checks only the tone level before
+  sending.
 - **CAL-20.** A reply never clears: one from hours ago shows as current when the page is opened. Fix: show only replies to
   this page's own requests since it opened.
   **Fixed** in d2eaf2d. A page shows only the replies to its own requests since it connected.
