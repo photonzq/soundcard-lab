@@ -13,7 +13,8 @@
 // stand-in WebSocket that keeps what the page sends): the strip chart's y scale written with its SI prefix and unit,
 // as the axis is, in a box wide enough for every value of its list; the reference number's bounds, tones 1 to 4 and
 // PLLs 1 and 2 as the engine has them; and each panel's Set, Start, Measure and Restart, which check their fields
-// before they send, then clear "not applied: press Set", and name a field left empty instead of sending a default;
+// before they send, then clear "not applied: press …" (naming the panel's button: "Set demodulator", "Start PLL",
+// "Set fast demodulator", "Set controller"; LCK-26), and name a field left empty instead of sending a default;
 // and the lines and tables that hold still (ui_audit.md): the note's place (LCK-5), the rows kept with "-" while no data
 // come (LCK-7), the points' count in the Save CSV link's title (LCK-9), the states of the controller, the fast
 // demodulators and the PLLs apart from their numbers (LCK-11 to LCK-13), the statistics' heading (LCK-15), the output
@@ -546,22 +547,24 @@ checkText("tone 4: the demodulator's form no longer says not applied", text("li-
 
 // ---- each panel checks, sends, then clears (LCK-27); Restart's target (LCK-25) ----------------------------------------
 console.log("the page run whole: the panels' buttons check their fields, send, then clear the note");
-const NOT_APPLIED = "not applied: press Set";
+// The note names the panel's button (ui_audit.md, LCK-26).
+const NOT_APPLIED = "not applied: press Set demodulator";
 const forms = [
     {name: "fast demodulator", set: "li-f-set", pending: "li-f-pending", msg: "li-f-msg", field: "li-f-tau", good: 0.01,
-     action: "fast_set"},
+     action: "fast_set", note: "not applied: press Set fast demodulator"},
     {name: "controller", set: "li-c-set", pending: "li-c-pending", msg: "li-c-msg", field: "li-c-kp", good: 0.5,
-     action: "ctl_set"},
-    {name: "PLL", set: "li-pset", pending: "li-p-pending", msg: "li-p-msg", field: "li-pbw", good: 20, action: "pll_set"},
+     action: "ctl_set", note: "not applied: press Set controller"},
+    {name: "PLL", set: "li-pset", pending: "li-p-pending", msg: "li-p-msg", field: "li-pbw", good: 20, action: "pll_set",
+     note: "not applied: press Start PLL"},
 ];
 for (const f of forms) {
     typeIn(f.field, "");
-    checkText(`${f.name}: an edited field says so`, text(f.pending), NOT_APPLIED);
+    checkText(`${f.name}: an edited field says so`, text(f.pending), f.note);
     sentNow();
     pageEls[f.set].click();
     checkText(`${f.name}, a field left empty: the button sends nothing (no default in its place)`, sentText(sentNow()),
               "nothing");
-    checkText(`${f.name}, a field left empty: the note stays, nothing was applied`, text(f.pending), NOT_APPLIED);
+    checkText(`${f.name}, a field left empty: the note stays, nothing was applied`, text(f.pending), f.note);
     check(`${f.name}, a field left empty: the reply line names it ("${text(f.msg)}"; 1 = yes)`,
           text(f.msg) === `Enter a valid value for: ${pageLabels[f.field].textContent.trim()}.` ? 1 : 0, 1, 0);
     // the gateway's refusal of an earlier Set, in the error colour on the reply line, as showReplies writes it
@@ -722,6 +725,20 @@ check("LCK-5: the other panels' notes take the rest of their rows and never wrap
       /#li-p-pending, #li-f-pending, #li-c-pending \{ flex: 1 1 0; min-width: 0;/.test(styleCss) ? 1 : 0, 1, 0);
 typeIn("li-tau", 0.3);
 checkText("LCK-5: the note's full text is its title", pageEls["li-pending"].title, NOT_APPLIED);
+// LCK-26: each button names what it acts on; where a pair no longer fits one row of the side column, its second row is
+// a row of its own (.li-row2)
+for (const [id, label] of [["li-set", "Set demodulator"], ["li-off", "Demodulator off"], ["li-pset", "Start PLL"],
+                           ["li-poff", "Stop PLL"], ["li-f-set", "Set fast demodulator"],
+                           ["li-f-off", "Fast demodulator off"], ["li-c-set", "Set controller"],
+                           ["li-c-off", "Controller off"]]) {
+    const m = new RegExp(`<button id="${id}"[^>]*>([^<]*)</button>`).exec(pageHtml);
+    checkText(`LCK-26: the button ${id} names what it acts on`, m ? m[1] : "(missing)", label);
+}
+check("LCK-26: Auto phase and Restart on a row of their own under Set demodulator and Demodulator off (1 = yes)",
+      /Demodulator off<\/button><\/div>\s*<div class="buttons li-row2"><button id="li-auto"/.test(pageHtml) ? 1 : 0, 1, 0);
+check("LCK-26: Fast demodulator off on a row of its own, the note beside Set fast demodulator (1 = yes)",
+      /Set fast demodulator<\/button>\s*<span id="li-f-pending"[^>]*><\/span><\/div>\s*<div class="buttons li-row2"><button id="li-f-off"/
+          .test(pageHtml) ? 1 : 0, 1, 0);
 // a demodulator, a PLL, a fast demodulator and the controller that are on, as the gateway's state and snapshot give them
 const liveCfg = {rate: 100, means: 2, stats_window: 30,
     demods: Array.from({length: 8}, (_, j) => ({on: j === 0, input: "single", a: 0, b: 1, ref: "oscillator", ref_index: 0,
@@ -754,7 +771,7 @@ check("LCK-23: the output rate takes the heading's free room, so the Save CSV li
       /id="li-info" class="[^"]*\bshrink\b/.test(pageHtml) ? 1 : 0, 1, 0);
 checkText("LCK-15: the statistics' heading cell, the unit and the window", text("li-stats-head"), "Unit (30 s)");
 check("LCK-15: the rest in the cell's bubble (1 = yes)",
-      /over the last 30 s, the strip chart's time span, or since Clear or a Set/.test(text("li-stats-unit-help")) ? 1 : 0,
+      /over the last 30 s, the strip chart's time span, or since Clear or Set demodulator/.test(text("li-stats-unit-help")) ? 1 : 0,
       1, 0);
 const pllLine = () => pageEls["li-pll-read"].childNodes.map(p => p.textContent).join("|");
 const pllNumbers = () => pageEls["li-pll-read"].childNodes[0].childNodes[1].innerHTML;
@@ -924,7 +941,7 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
     chooseIn("li-demod", "1");
     check(`LCK-14: its form's note says what the form holds, not again that it was set before ("${text("li-msg")}"; 1 = yes)`,
           text("li-msg") === "The form shows the engine's reference frequency (1000.0000 Hz, as harmonic 1), filter and " +
-          "time constant; check the input, reference kind, harmonic and phase before Set." ? 1 : 0, 1, 0);
+          "time constant; check the input, reference kind, harmonic and phase before Set demodulator." ? 1 : 0, 1, 0);
     chooseIn("li-demod", "0");
     snapshotIn(liveSnap());
 

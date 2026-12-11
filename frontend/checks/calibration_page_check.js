@@ -236,13 +236,19 @@ check("the curves panel's plain confirmation (\"input 1: curve of 10 points read
 
 console.log("3. The outputs: the tone and the factor");
 const out0 = rowsOf("cal-outputs")[0];
-buttonIn(out0, "Tone on").fire("click");
+// CAL-11: one button per output row, "Start tone" or "Stop tone" from the state, as on the main page
+check("CAL-11: one tone button per row, 'Start tone' while tone 1 does not play there, no 'Tone on' or 'Off' (1 = yes)",
+      buttonIn(out0, "Start tone") && !buttonIn(out0, "Tone on") && !buttonIn(out0, "Off") ? 1 : 0, 1, 0);
+buttonIn(out0, "Start tone").fire("click");
 let m = last();
 check("tone on: output 1 at 1 kHz and -10 dBFS",
       m.type === "calibration" && m.action === "tone" && m.output === 0 && m.on === true && m.freq_hz === 1000 &&
       m.dbfs === -10 ? 1 : 0, 1, 0);
-buttonIn(out0, "Off").fire("click");
+deliver(state(CAL, {tone: {on: true, channels: 1, applied_dbfs: -10}}));
+check("CAL-11: tone 1 plays on output 1: its button reads 'Stop tone' (1 = yes)", buttonIn(out0, "Stop tone") ? 1 : 0, 1, 0);
+buttonIn(out0, "Stop tone").fire("click");
 check("tone off", last().action === "tone" && last().on === false ? 1 : 0, 1, 0);
+deliver(state(CAL));
 fieldIn(out0, 1).value = "0.5303";
 buttonIn(out0, "Set K").fire("click");
 m = last();
@@ -252,12 +258,12 @@ check("set_output sends the DMM's reading", m.action === "set_output" ? m.v_dmm 
 check("set_output sends no tone level, the gateway takes the one played (1 = no a_fs)", "a_fs" in m ? 0 : 1, 1, 0);
 fieldIn(out0, 0).value = "-3";
 buttonIn(out0, "Set K").fire("click");
-check("a level typed after Tone on is not sent with Set K (1 = no a_fs)",
+check("a level typed after Start tone is not sent with Set K (1 = no a_fs)",
       last().action === "set_output" && !("a_fs" in last()) ? 1 : 0, 1, 0);
 fieldIn(out0, 0).value = "";
 let sentBefore = page.sent.length;
-buttonIn(out0, "Tone on").fire("click");
-check("an empty level: Tone on sends nothing (count)", page.sent.length - sentBefore, 0, 0);
+buttonIn(out0, "Start tone").fire("click");
+check("an empty level: Start tone sends nothing (count)", page.sent.length - sentBefore, 0, 0);
 check("and the page names the field under the Outputs panel, as a refusal (1 = yes)",
       /^refused here: enter output 1's tone level, -60 to 0 dBFS peak$/.test(line("outputs").text) &&
       line("outputs").error ? 1 : 0, 1, 0);
@@ -267,10 +273,10 @@ deliver(state(CAL));
 check("the page's refusal stays through a state message (1 = yes)",
       /^refused here/.test(line("outputs").text) ? 1 : 0, 1, 0);
 fieldIn(out0, 0).value = "5";
-buttonIn(out0, "Tone on").fire("click");
-check("a level above 0 dBFS: Tone on sends nothing (count)", page.sent.length - sentBefore, 0, 0);
+buttonIn(out0, "Start tone").fire("click");
+check("a level above 0 dBFS: Start tone sends nothing (count)", page.sent.length - sentBefore, 0, 0);
 fieldIn(out0, 0).value = "-10";
-buttonIn(out0, "Tone on").fire("click");
+buttonIn(out0, "Start tone").fire("click");
 check("a valid level is sent again", last().action === "tone" ? last().dbfs : NaN, -10, 0);
 const HELD = "output 1: held at the level limit, -6.02 dBFS peak";
 deliver(state(Object.assign({}, CAL, {messages: msgs({outputs: {text: HELD, level: "warning", channel: 0}})})));
@@ -329,8 +335,12 @@ check("curve_settings: an empty limit is none (null)", m.boost_limit_db === null
 getById("cal-limit-0").value = "6";
 buttonIn(c0, "Apply").fire("click");
 check("curve_settings: a limit of 6 dB", last().boost_limit_db, 6, 0);
-buttonIn(c0, "Remove").fire("click");
-check("Remove clears the curve", last().action === "curve_settings" && last().clear === true ? 1 : 0, 1, 0);
+// SHR-18: removing an item is "×" with a title that names it
+check("SHR-18: the curve's remove button is '×', titled 'Remove input 1's curve' (1 = yes)",
+      buttonIn(c0, "\u00D7") && buttonIn(c0, "\u00D7").title === "Remove input 1's curve" && !buttonIn(c0, "Remove") ? 1 : 0,
+      1, 0);
+buttonIn(c0, "\u00D7").fire("click");
+check("× clears the curve", last().action === "curve_settings" && last().clear === true ? 1 : 0, 1, 0);
 
 console.log("6. The compensation and the file");
 getById("cal-comp-on").checked = false;
@@ -355,7 +365,7 @@ check("delete sends the file's name when confirmed", last().op === "delete" && l
 getById("cal-fcal").value = "997";
 getById("cal-fcal").fire("change");
 check("a new calibration frequency is sent as a setting", last().op === "settings" ? last().f_cal_hz : NaN, 997, 0);
-buttonIn(out0, "Tone on").fire("click");
+buttonIn(out0, "Start tone").fire("click");
 check("the tone then plays at the new frequency", last().freq_hz, 997, 0);
 
 console.log("7. Typed values survive the state messages; a new channel count rebuilds the rows");
@@ -463,7 +473,7 @@ check("Load: the loaded file's name replaces one typed and not saved", nameEl.va
 // level makes it a refusal (error colour) or a warning (caution colour), never a plain confirmation (level ok). The
 // page reads the level, not the words.
 console.log("9b. Replies by origin and level, each under its own panel");
-buttonIn(rowsOf("cal-outputs")[0], "Off").fire("click");  // a request sent: the outputs panel's own refusal goes
+buttonIn(rowsOf("cal-outputs")[0], "Start tone").fire("click");  // a request sent: the outputs panel's own refusal goes
 deliver({type: "page", id: 7});
 check("the page message is taken: this page is connection 7", vm.runInContext("ScmReplies.page", sandbox), 7, 0);
 const PATH = p => `calibration.messages.${p}.text`;
@@ -782,6 +792,44 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     deliver(state(CAL, {tone: {on: false, channels: 3}}));
     check("CAL-11: tone 1 off: both rows off (1 = yes)",
           getById("cal-out-tone-0").textContent === "off" && getById("cal-out-tone-1").textContent === "off" ? 1 : 0, 1, 0);
+    // CAL-11: one button per row from the state; a question before tone 1 moves from another output; Stop sent without
+    // the outputs, so that the gateway does not move tone 1 to the row whose Stop was pressed
+    const toneBtn = c => getById(`cal-out-btn-${c}`);
+    check(`CAL-11: tone 1 off: both buttons 'Start tone' ("${toneBtn(0).textContent}", "${toneBtn(1).textContent}") (1 = yes)`,
+          toneBtn(0).textContent === "Start tone" && toneBtn(1).textContent === "Start tone" ? 1 : 0, 1, 0);
+    deliver(state(CAL, {tone: {on: true, channels: 0}}));
+    check("CAL-11: tone 1 on every output: both buttons 'Stop tone' (1 = yes)",
+          toneBtn(0).textContent === "Stop tone" && toneBtn(1).textContent === "Stop tone" ? 1 : 0, 1, 0);
+    deliver(state(CAL, {tone: {on: true, channels: 2, applied_dbfs: -6.02}}));
+    check(`CAL-11: tone 1 on output 2: "${toneBtn(0).textContent}", "${toneBtn(1).textContent}" (1 = Start tone, Stop tone)`,
+          toneBtn(0).textContent === "Start tone" && toneBtn(1).textContent === "Stop tone" &&
+          /at -6\.02 dBFS peak/.test(toneBtn(1).title) ? 1 : 0, 1, 0);
+    fieldIn(rowsOf("cal-outputs")[0], 0).value = "-10";
+    page.confirms.length = 0;
+    page.answer = false;
+    let nTone = page.sent.length;
+    toneBtn(0).fire("click");
+    check(`CAL-11: Start tone on output 1 while tone 1 plays on output 2 asks first ("${page.confirms[0]}") (1 = yes)`,
+          page.confirms.length === 1 && page.confirms[0] === "Tone 1 plays on output 2. Move it to output 1?" ? 1 : 0, 1, 0);
+    check("CAL-11: declined: nothing sent (messages)", page.sent.length - nTone, 0, 0);
+    page.answer = true;
+    toneBtn(0).fire("click");
+    check("CAL-11: confirmed: tone 1 started on output 1 (1 = yes)",
+          page.sent.length === nTone + 1 && last().action === "tone" && last().on === true && last().output === 0 ? 1 : 0,
+          1, 0);
+    nTone = page.sent.length;
+    page.confirms.length = 0;
+    toneBtn(1).fire("click");
+    check("CAL-11: Stop tone on output 2: off sent at once, no question, no channels (the gateway keeps tone 1's " +
+          "outputs: gateway/checks/calibration_check.cpp) (1 = yes)",
+          page.sent.length === nTone + 1 && page.confirms.length === 0 && last().action === "tone" && last().on === false &&
+          !("channels" in last()) ? 1 : 0, 1, 0);
+    deliver(state(CAL, {tone: {on: false, channels: 2}}));
+    nTone = page.sent.length;
+    toneBtn(0).fire("click");
+    check("CAL-11: tone 1 off: Start tone asks nothing and starts it on output 1 (1 = yes)",
+          page.confirms.length === 0 && page.sent.length === nTone + 1 && last().on === true && last().output === 0 ? 1 : 0,
+          1, 0);
     // CAL-14: one name for sound pressure; a curve's CSV as the gateway serves it
     check("CAL-14: the import's option says 'Sound pressure (dB SPL)' (1 = yes)",
           html.includes('<option value="spl">Sound pressure (dB SPL)</option>') && !html.includes("Sound-pressure") ? 1 : 0, 1, 0);
@@ -815,7 +863,7 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
                 "enter the tolerance, 0.005 to 3 dB");
     getById("cal-fcal").value = "";
     fieldIn(o0, 0).value = "-10";
-    refusedHere("Tone on with an empty calibration frequency", () => buttonIn(o0, "Tone on").fire("click"), "outputs",
+    refusedHere("Start tone with an empty calibration frequency", () => buttonIn(o0, "Start tone").fire("click"), "outputs",
                 "enter the calibration frequency, 20 to 20000 Hz");
     refusedHere("Read with an empty calibration frequency", () => buttonIn(i0, "Read").fire("click"), "inputs",
                 "enter the calibration frequency, 20 to 20000 Hz");
@@ -844,16 +892,16 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
     let n0 = page.sent.length;
     getById("cal-load").fire("click");
     getById("cal-new").fire("click");
-    buttonIn(cr0, "Remove").fire("click");
-    check("CAL-24: nothing unsaved: Load, New and Remove ask nothing and are sent (questions, messages)",
+    buttonIn(cr0, "\u00D7").fire("click");
+    check("CAL-24: nothing unsaved: Load, New and × ask nothing and are sent (questions, messages)",
           page.confirms.length * 10 + (page.sent.length - n0), 3, 0);
     deliver(state(Object.assign({}, CAL, {unsaved: true})));
     check("CAL-24: changes no file holds: the flag shows (1 = yes)", flagShown() ? 1 : 0, 1, 0);
     n0 = page.sent.length;
     getById("cal-load").fire("click");
     getById("cal-new").fire("click");
-    buttonIn(cr0, "Remove").fire("click");
-    check(`CAL-24: unsaved, declined: Load, New and Remove ask and send nothing (${page.confirms.length} questions)`,
+    buttonIn(cr0, "\u00D7").fire("click");
+    check(`CAL-24: unsaved, declined: Load, New and × ask and send nothing (${page.confirms.length} questions)`,
           page.confirms.length === 3 && page.sent.length === n0 ? 1 : 0, 1, 0);
     check(`CAL-24: Load's question names what is lost ("${page.confirms[0]}") (1 = yes)`,
           page.confirms[0] === "Load the calibration old? The changes in the calibration bench that no file holds are lost." ? 1 : 0,

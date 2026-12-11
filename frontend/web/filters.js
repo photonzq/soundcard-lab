@@ -20,6 +20,14 @@ const DESCRIPTIONS = {
     gaussian: "Low-pass only: a linear-phase FIR of Gaussian shape, with no overshoot and a constant delay. Its " +
         "stopband is gentle; at most 255 taps, so its corner must be at least about the sample rate over 240.",
 };
+// Why each preset is there, behind the information icon on the Preset list (ui_audit.md, FLT-13): the gateway names
+// the presets and gives their settings (filter.presets, filter.preset_settings), the page says why, as it describes
+// the types above. No commercial instrument is named.
+const PRESET_WHY = {
+    ac_1hz: "The corner of classic analysers' AC coupling.",
+    ac_4hz: "Like the AC coupling of a current audio analyser.",
+    audio: "The audio band.",
+};
 let ws = null, state = null, view = null, ready = false, timer = 0, drag = null, hoverF = null, lastSent = 0;
 let hoverPlot = null;  // the plot the pointer is on ("mag", "phase" or "gd"), whose heading shows the cursor's readout
 let viewsReceived = 0;  // plot messages so far (for the checks)
@@ -101,7 +109,7 @@ function cornerProblems() {
 }
 
 // The reply line: the page's own refusal; or else a request of this page's that the gateway could not understand
-// (ui_audit.md, SHR-6), and the gateway's reply to this page's own Apply or All off (FLT-6) when its level
+// (ui_audit.md, SHR-6), and the gateway's reply to this page's own Apply or Switch off (FLT-6) when its level
 // (filter.level) makes it a refusal ("error": a channel's filter that could not be designed or loaded) or a warning,
 // each only when the state's replies name this page (replies.js). The colour is the level's, never read from the words
 // (interfaces.md, Section 8.3; ui_audit.md, FLT-5); the plain confirmations "applied: …" and "no filter", at the level
@@ -161,9 +169,32 @@ function setup(m) {
     $("f-lowpass-order").value = "8";
     const pre = $("f-preset");
     for (const [k, label] of Object.entries(f.presets)) pre.add(new Option(label, k));
+    presetBubble(f);
     setForm(appliedCfg());
     ready = true;
     schedulePreview();
+}
+
+// The Preset list's bubble: what each preset sets, from the gateway's settings, and why it is there (FLT-13).
+function presetBubble(f) {
+    const hz = v => (v >= 1000 ? `${+(v / 1000).toPrecision(4)} kHz` : `${+Number(v).toPrecision(4)} Hz`);
+    const side = (name, c) => (c && c.on ? `${name} ${f.types[c.type] || c.type}, order ${c.order}, at ${hz(c.corner_hz)}` :
+        `${name} off`);
+    const parts = ["A preset fills in the settings; Apply loads them."];
+    for (const [k, label] of Object.entries(f.presets || {})) {
+        const ps = (f.preset_settings || {})[k] || {};
+        parts.push(`${label}: ${side("high-pass", ps.highpass)}; ${side("low-pass", ps.lowpass)}.` +
+                   (PRESET_WHY[k] ? " " + PRESET_WHY[k] : ""));
+    }
+    $("f-preset-about").textContent = parts.join(" ");
+    $("f-preset-about-i").hidden = parts.length < 2;
+}
+
+// "Switch off" acts at once, unlike Apply (ui_audit.md, FLT-17): with one channel chosen it switches off that channel
+// alone and says so ("Switch off input 2"). It is the last button of its row, so its longer label moves nothing.
+function offLabel() {
+    const ch = channels(), text = ch ? `Switch off input ${ch[0] + 1}` : "Switch off";
+    if ($("f-off").textContent !== text) $("f-off").textContent = text;
 }
 
 function showState(m) {
@@ -181,6 +212,7 @@ function showState(m) {
     }
     const f = m.filter;
     showApplied();
+    offLabel();
     // The engine's line, one line of room (ui_audit.md, FLT-2): empty while the filter runs as applied (the line above
     // says which; that the lock-in reads the unfiltered input is in the panel's bubble), "Settling after the last
     // change." while it settles, and a filter set for another sample rate in the caution colour.
@@ -539,12 +571,14 @@ $("f-same").addEventListener("change", () => {
     $("f-preset").value = "";
     setForm(appliedCfg());
     showApplied();
+    offLabel();
     schedulePreview();
 });
 $("f-channel").addEventListener("change", () => {
     $("f-preset").value = "";
     setForm(appliedCfg());
     showApplied();
+    offLabel();
     schedulePreview();
 });
 $("f-preset").addEventListener("change", () => {

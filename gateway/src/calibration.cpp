@@ -1311,9 +1311,11 @@ bool do_action(const std::string& action, const Msg* m, std::string* say_out, st
         yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
         yyjson_mut_val* o = yyjson_mut_obj(d);
         jset_bool(d, o, "on", on);
-        jset_int(d, o, "channels", static_cast<int64_t>(1ull << out_ch));
         double dbfs = 0.0;
         if (on) {
+            // Tone 1 moves to this output only when it is started here; a stop leaves its outputs as they were
+            // (ui_audit.md, CAL-11), so that it starts again where it played.
+            jset_int(d, o, "channels", static_cast<int64_t>(1ull << out_ch));
             double fhz = g_cal.f_cal_hz;
             double tmp = 0.0;
             if (parse_json_num(mget(m, "freq_hz"), &tmp) && tmp != 0.0) fhz = tmp;

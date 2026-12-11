@@ -35,17 +35,17 @@ message lines; each fix merged since adds its line to the finding, and the count
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
 | Sweeps | 20 | 1 | 2 |
-| Filters | 18 | 1 | 3 |
-| Calibration | 23 | 1 | 2 |
+| Filters | 20 | 1 | 1 |
+| Calibration | 25 | 0 | 1 |
 | Meters | 26 | 1 | 1 |
 | Files and Record | 30 | 0 | 0 |
-| Lock-in | 32 | 1 | 2 |
+| Lock-in | 33 | 1 | 1 |
 | Generator | 22 | 0 | 3 |
 | FRA | 19 | 0 | 1 |
-| Impedance | 31 | 2 | 5 |
+| Impedance | 34 | 2 | 2 |
 | Main | 17 | 1 | 2 |
-| Shared parts | 14 | 3 | 4 |
-| All | 252 | 11 | 25 |
+| Shared parts | 15 | 3 | 3 |
+| All | 261 | 10 | 17 |
 
 ## The header's status, on every page
 
@@ -278,6 +278,7 @@ The page has no dialogs; Escape closes the information bubbles (rule 5 met).
   (fourth- and eighth-order Butterworth)", `input_filter.cpp:1297-1302`). Fix: "AC coupling, 1 Hz", "AC coupling, 4.1
   Hz", "Audio band, 20 Hz to 20 kHz", with the reasons behind an information icon. The labels name two commercial
   instruments; whether they should appear in the interface is the user's call.
+  **Fixed** in 4bb9a35. Short labels, the reasons behind an icon, no instrument named.
 - **FLT-14.** An empty corner field is sent as `null`, and the gateway silently keeps its default (20 Hz or 20 kHz): the
   page draws and applies a corner the user did not type, against Section 8.3. Fix: check every enabled corner (empty,
   below 0.1 Hz, above 0.45 times the rate) and name it instead of sending.
@@ -291,6 +292,7 @@ The page has no dialogs; Escape closes the information bubbles (rule 5 met).
 - **FLT-17.** "All off" acts at once unlike every other control, switches off only the selected channel despite its
   name, and leaves the form showing both sides on. Fix: "Switch off" (and "Switch off Input n"), with a title saying it
   acts now; or untick both sides and leave it to Apply. The user's call (plan Section 27.7).
+  **Fixed** in 4bb9a35. "Switch off" ("Switch off input n"), titled "Acts at once".
 - **FLT-18.** With a channel selected, `#f-applied` says "Applied: different on each channel" while the readouts show
   that channel's filter. Fix: "Input n: …".
   **Fixed** in 80e9c7c. "Input n: …" with a channel chosen.
@@ -398,9 +400,11 @@ plan Section 37 (the volume warning kept on Linux).
   on any row stops tone 1 wherever it plays and moves its output to that row (the page sends `channels` with Off). Fix:
   one button per row from `state.tone`, the played level in its title, a question before moving tone 1, Off sent
   without `channels`.
-  **Partly fixed** in b8f9eca. Each row shows "playing" or "off"; one button per row is the user's call (names table).
+  **Fixed** in b8f9eca, 4bb9a35. One Start tone or Stop tone per output, a question before tone 1 moves, Stop without
+  moving its outputs.
 - **CAL-12.** Each input row has "Set K", "Set" and "Set", and "Apply" is in two panels. Fix: "Set from calibrator",
   "Set from sensitivity" (or headers of the split table that say it).
+  **Fixed** in 4bb9a35. Moot: Sound pressure is a panel of its own whose columns name each Set.
 - **CAL-13.** Internal names and characters: an en dash for missing values (Section 9 asks for "-"); the curve kinds "mic",
   "csv", "loopback" as keys; "20–20k Hz"; "full scale +0.51 dBV" beside a column "Full-scale sine"; any file name with
   "mic" in it labelled a microphone file.
@@ -785,6 +789,8 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   **Fixed** in 4e29412.
 - **LCK-26.** Four "Set" and three "Off" buttons, two of each in the Feedback box; the PLL's "Stop" beside the header's
   "Stop output". A button names what it acts on (Section 8.3, usability review 6.6); the labels are the user's to decide.
+  **Fixed** in 4bb9a35. The buttons name what they act on (the user took the proposal); two rows where the names do
+  not fit one.
 - **LCK-27, a bug.** For the fast demodulator and the controller, the listener that clears "not applied: press Set" runs
   before the one that checks the fields, so an invalid Set clears the note though nothing was sent, and a valid Set after
   a refusal keeps it; the PLL's Start sends defaults for empty fields (1000 Hz, 10 Hz, …) without the "Enter a valid value
@@ -1109,7 +1115,10 @@ wider bound for Noto Sans).
 - **IMP-25.** "Input 1" and "input 2" are used for U1 and U2 in definitions, warnings and gateway texts ("Input 1 and input 2
   are swapped"), which is wrong when U2 is on channel 1; "the input used as U1 was 0" (numbered from 0), "the sample rate
   was 44100" (no unit), "input 2's type was mic" (a key).
+  **Fixed** in 4bb9a35. U1 and U2 for the roles in the page, its definitions and the gateway's texts; "44100 Hz";
+  "Mic".
 - **IMP-26.** Two "Save CSV", two "Export", generic "Start" and "Stop" for the spot.
+  **Fixed** in 4bb9a35.
 - **IMP-27.** Wording differs from the FRA page ("Drive peak (dBFS)" against "Stimulus peak (dBFS)", and others); "Measuring
   the Thru" capitalised.
 - **IMP-28.** Error texts show protocol names and Python error strings ("set_save: …", "settings: math domain error", "[Errno
@@ -1126,6 +1135,7 @@ wider bound for Noto Sans).
 - **IMP-33.** `si()` gives "1.0000e+6 GΩ" above about 1e14; the times depend on the browser's locale ("10:15:23 AM").
   **Fixed** in 2d8dad9. Prefixes up to T, the exponent beyond; 24-hour times and yyyy-mm-dd dates.
 - **IMP-34.** "Calibration" and "Calibration sets" here are not the Calibration page ("Fixture calibration" would separate them).
+  **Fixed** in 4bb9a35. "Fixture calibration", "Fixture calibration sets".
 - **IMP-35, a crash.** `hz(st.f_lo)` throws for an imported set whose frequencies are all null, which stops the page updating.
   **Fixed** in 4e29412.
 - **IMP-36.** Snapshot is greyed without a device sweep, unlike every other page.
@@ -1373,6 +1383,7 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
 - **SHR-16.** Page names differ between links, headings and window titles ("Filters" opens "Sound card input filter", "FRA"
   opens "Frequency response"; "Sound card" prefixes on four headings); the main page's long heading is a large part of
   SHR-1's width.
+  **Fixed** in 9dc323a. Each page's heading and window title are its link's name.
 - **SHR-17.** A lost connection is worded four ways ("Could not reach the gateway.", "No connection to the gateway", "The
   gateway is not reachable.", "the gateway is not reachable; retrying").
   **Fixed** in 8ee957d. One wording: "The gateway is not reachable" ("…; retrying", "…; the last change was not

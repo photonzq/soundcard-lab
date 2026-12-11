@@ -272,6 +272,14 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     }
     check("the pages with the shared header (sweeps.html among them)", pages.filter(p =>
         fs.readFileSync(path.join(WEB, p), "utf8").includes('class="page-links"')).length, 10, 0);
+    // Each page's heading and window title are its link's name (ui_audit.md, SHR-16).
+    for (const page of pages) {
+        const html = fs.readFileSync(path.join(WEB, page), "utf8");
+        const own = LINKS.find(l => l[0] === (page === "index.html" ? "/" : "/" + page.replace(/\.html$/, "")));
+        const h1 = (/<h1>([^<]*)<\/h1>/.exec(html) || [])[1], title = (/<title>([^<]*)<\/title>/.exec(html) || [])[1];
+        check(`${page}: heading and window title are the link's name ("${h1}", "${title}") (1 = yes)`,
+              own && h1 === own[2] && title === own[2] ? 1 : 0, 1, 0);
+    }
 
     // The same two rows on every page, each slot in the same place (interfaces.md, Section 8.3): row 1 the title, the
     // links, the output icon and Stop output; row 2 the status, both badges (off by their class) and the Stop reply.

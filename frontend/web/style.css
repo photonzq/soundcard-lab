@@ -921,6 +921,10 @@ dialog.gf-dialog .form {
     text-overflow: ellipsis;
 }
 #li-p-pending, #li-f-pending, #li-c-pending { flex: 1 1 0; min-width: 0; align-self: center; }
+/* The buttons name what they act on (ui_audit.md, LCK-26), so "Set demodulator", "Demodulator off", "Auto phase" and
+   "Restart" (about 394 px) and "Set fast demodulator" with "Fast demodulator off" (about 293 px) no longer fit one row
+   of the 289 px a side panel holds: their second rows are rows of their own, 6 px below the first. */
+.li-row2 { margin-top: 6px; }
 /* The state words of the PLLs, the fast demodulators and the controller (LCK-11, LCK-12, LCK-13): the PLL's at the end
    of its line, the others on a line of their own above the numbers, so that no boxed number moves as a state changes. */
 .li-state-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

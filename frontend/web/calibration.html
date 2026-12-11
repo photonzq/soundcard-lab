@@ -25,6 +25,9 @@
 .cal-cell-curve { width: 17em; }
 .cal-cell-tone { width: 4.5em; }
 .cal-csv-off { visibility: hidden; }  /* a curve's Save CSV keeps its room while the input has no curve */
+/* An output's one tone button (CAL-11) holds "Start tone" (about 75 px) and "Stop tone" in one width, so that the
+   row's "playing" or "off" beside it does not move when the label changes. */
+.cal-tone-btn { min-width: 6em; }
 </style>
 </head>
 <body>
@@ -56,7 +59,7 @@
 <main>
     <section class="plots">
         <section class="panel">
-            <h2>Outputs<button type="button" class="info" id="cal-out-about-i" data-info="cal-out-about" aria-label="Information">&#xE946;</button><span id="cal-out-about" class="info-pop" popover="manual">Play the tone at the calibration frequency, read its rms voltage with the DMM at the output's connector, type it and press Set K. The factor is K = √2 V / a, a being the tone's peak in FS (plan, Eq. 77). Choose a level in the DMM's best range. Beside the buttons, whether tone 1 plays on that output now. Full-scale sine is the rms level in dBV at the connector of a sine of full scale, from K.</span></h2>
+            <h2>Outputs<button type="button" class="info" id="cal-out-about-i" data-info="cal-out-about" aria-label="Information">&#xE946;</button><span id="cal-out-about" class="info-pop" popover="manual">Play the tone at the calibration frequency with Start tone, read its rms voltage with the DMM at the output's connector, type it and press Set K. The factor is K = √2 V / a, a being the tone's peak in FS (plan, Eq. 77). Choose a level in the DMM's best range. Start tone moves tone 1 to that output, asking first while it plays on another; Stop tone stops it wherever it plays and leaves its outputs as they are. Beside the button, whether tone 1 plays on that output now. Full-scale sine is the rms level in dBV at the connector of a sine of full scale, from K.</span></h2>
             <div class="cal-tables"><table class="cal-table">
                 <thead><tr><th>Output</th><th>Tone (dBFS peak)</th><th></th><th>DMM (V rms)</th><th></th><th>Factor</th><th>Full-scale sine</th></tr></thead>
                 <tbody id="cal-outputs"></tbody>
@@ -94,7 +97,7 @@
     </section>
     <aside>
         <section class="panel">
-            <h2>Calibration file<button type="button" class="info" id="cal-file-about-i" data-info="cal-file-about" aria-label="Information">&#xE946;</button><span id="cal-file-about" class="info-pop" popover="manual">A calibration holds for one state of the interface: one setting of its gains, knobs and modes. Save writes it to the data folder's calibration folder; Load puts a saved one in force. Its factors and offsets hold at the calibration frequency, where the curves are normalised to 0 dB. Each part exports and imports as CSV. Made with names the input, the output and the sample rate of the calibration's latest measurement. New, Load and a curve's Remove ask first while the calibration in force has changes that no file holds.</span></h2>
+            <h2>Calibration file<button type="button" class="info" id="cal-file-about-i" data-info="cal-file-about" aria-label="Information">&#xE946;</button><span id="cal-file-about" class="info-pop" popover="manual">A calibration holds for one state of the interface: one setting of its gains, knobs and modes. Save writes it to the data folder's calibration folder; Load puts a saved one in force. Its factors and offsets hold at the calibration frequency, where the curves are normalised to 0 dB. Each part exports and imports as CSV. Made with names the input, the output and the sample rate of the calibration's latest measurement. New, Load and removing a curve (×) ask first while the calibration in force has changes that no file holds.</span></h2>
             <div class="form">
                 <label for="cal-name">Name</label>
                 <input id="cal-name" type="text" maxlength="60">

@@ -4,8 +4,9 @@
 // (interfaces.md, Section 8.3; ui_audit.md, FLT-14), an empty corner or one outside 0.1 Hz to 0.45 times the sample rate
 // being named with its range on the reply line instead of being sent as null, which the gateway would replace with
 // its default corner. Also: the line of the filter in force for the channel chosen (FLT-18), the group delay's unit
-// (FLT-20) and the Impulse and Step headings with their captions behind information icons (FLT-11). No browser,
-// gateway or engine is used.
+// (FLT-20), the Impulse and Step headings with their captions behind information icons (FLT-11), the button that
+// switches the filter off at once named by what it acts on (FLT-17) and the presets' reasons behind the Preset list's
+// information icon (FLT-13). No browser, gateway or engine is used.
 //
 //     node frontend/checks/filters_page_check.js
 "use strict";
@@ -211,7 +212,7 @@ check("FLT-3: the same settings hide it by visibility, its room kept (1 = yes)",
       elements["f-diff"].style.visibility === "hidden" && !elements["f-diff"].hidden ? 1 : 0, 1, 0);
 
 // Replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, FLT-4, FLT-5, FLT-6, SHR-6): the reply
-// line shows the gateway's refusal of this page's own Apply or All off, and a request of this page's that the gateway
+// line shows the gateway's refusal of this page's own Apply or Switch off, and a request of this page's that the gateway
 // could not understand, each when the state's replies name this page's connection or do not tag it at all (the
 // gateway's own, such as a reload at a new rate; or a state without replies), never one tagged for another page or for
 // an HTTP route (-2); the plain confirmations "applied: …" and "no filter" are not shown.
@@ -286,10 +287,39 @@ check(`FLT-18: input 2 chosen, which has none: ("${applied()}") (1 = 'Input 2: n
 deliver(perChannel);
 check("FLT-18: the next state message keeps the chosen channel's line (1 = yes)", applied() === "Input 2: no filter" ? 1 : 0,
       1, 0);
+// FLT-17: the button that acts at once names what it switches off, and says in its title that it needs no Apply
+check(`FLT-17: input 2 chosen: the button reads 'Switch off input 2' ("${elements["f-off"].textContent}") (1 = yes)`,
+      elements["f-off"].textContent === "Switch off input 2" ? 1 : 0, 1, 0);
+let n0 = sent.length;
+fire("f-off", "click");
+m = last("off");
+check("FLT-17: Switch off input 2 sends off for input 2 alone, at once (1 = yes)",
+      sent.length === n0 + 1 && m && JSON.stringify(m.channels) === "[1]" ? 1 : 0, 1, 0);
 elements["f-same"].checked = true;
 fire("f-same", "change");
 check("FLT-18: back to the same filter on every channel: 'Applied: …' again (1 = yes)",
       applied() === "Applied: different on each channel" ? 1 : 0, 1, 0);
+check(`FLT-17: every channel: the button reads 'Switch off' ("${elements["f-off"].textContent}") (1 = yes)`,
+      elements["f-off"].textContent === "Switch off" ? 1 : 0, 1, 0);
+n0 = sent.length;
+fire("f-off", "click");
+m = last("off");
+check("FLT-17: Switch off sends off for every channel (no channels) (1 = yes)",
+      sent.length === n0 + 1 && m && !("channels" in m) ? 1 : 0, 1, 0);
+check("FLT-17: its title says it acts at once, without Apply (1 = yes)",
+      /<button type="button" id="f-off" title="Acts at once: switches the filter off without Apply">Switch off<\/button>/
+          .test(html) && !html.includes("All off") ? 1 : 0, 1, 0);
+
+// FLT-13: the presets' short labels come from the gateway; what each sets and why are in the Preset list's bubble,
+// written from the gateway's settings; no commercial instrument is named
+const presetText = elements["f-preset-about"].textContent;
+check(`FLT-13: the Preset list's bubble ("${presetText}") (1 = yes)`,
+      presetText === "A preset fills in the settings; Apply loads them. Audio band, 20 Hz to 20 kHz: high-pass " +
+      "Butterworth, order 4, at 20 Hz; low-pass Butterworth, order 8, at 20 kHz. The audio band." ? 1 : 0, 1, 0);
+check("FLT-13: its icon shown once the bubble is written (1 = yes)", elements["f-preset-about-i"].hidden ? 0 : 1, 1, 0);
+const filtersJs = fs.readFileSync(path.join(WEB, "filters.js"), "utf8");
+check("FLT-13: no commercial instrument named on the page (1 = yes)",
+      ![html, filtersJs].some(t => /APx|Audio Precision|HP's|Hewlett|Keysight|Agilent/.test(t)) ? 1 : 0, 1, 0);
 
 // FLT-20: the group delay's axis is logarithmic and its ticks read in s, ms and µs: its unit says "s, log scale".
 const gdTexts = [];
