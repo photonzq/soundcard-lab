@@ -848,7 +848,18 @@ grows past the window's bottom moves up, and one taller than the window scrolls.
 
 A page asks before it throws something away (usability review, Section 5), and names what is lost: on the Meters page Reset Leq and holds, Default panels and the trend's Clear; on the Files page Discard and Delete; on the main page a new input device or mode while the spectrum's average or the spectrogram holds something, and a new output while a tone or a source plays; closing the spectrogram while it has rows. The FRA page keeps the gate last applied for the next run, relative to the impulse's peak.
 
-One name for one thing (usability review, Section 6): the engine's tone 0 is "the tone generator" and "tone 1" where a number is asked for; a button names what it acts on where a page has several of a kind (Hold plots, Stop scope, Stop averaging, Start tone, Start source n); Save CSV and Save WAV download; a demodulator has one colour, from its number, in every plot, with its number in that colour in the tables as the key. A held plot says "held" at its top right in the caution colour; the Lock-in page's Hold freezes its strip chart, X-Y plot and statistics. A level's label says whether it is a peak or an rms level referred to a full-scale sine.
+One name for one thing (usability review, Section 6): the engine's tone 0 is "the tone generator" and "tone 1" where a
+number is asked for; a button names what it acts on where a page has several of a kind (Hold plots, Stop scope, Stop
+averaging, Start tone, Start source n; on the Lock-in page Set demodulator, Demodulator off, Start PLL, Stop PLL, Set
+fast demodulator, Fast demodulator off, Set controller, Controller off; on the Impedance page Save result CSV, Save spot
+CSV, Start spot, Stop spot, Export present steps, Export set; on the Calibration page one Start tone or Stop tone per
+output; on the Filters page Switch off, or Switch off input n while one channel is chosen; removing an item is "×" with
+a title "Remove …", the Calibration page's curves "Remove input n's curve"; the Lock-in page's demodulator buttons take
+two rows, Set demodulator and Demodulator off then Auto phase and Restart, and the fast demodulator's two, since the
+longer names do not fit one row of a side panel); Save CSV and Save WAV download; a demodulator has one colour, from its
+number, in every plot, with its number in that colour in the tables as the key. A held plot says "held" at its top right
+in the caution colour; the Lock-in page's Hold freezes its strip chart, X-Y plot and statistics. A level's label says
+whether it is a peak or an rms level referred to a full-scale sine.
 
 Values can be selected and copied (usability review, Section 7): the readouts go through `showIn` (`plot.js`, the same in `lockin.js`), which leaves a readout with a selection in it alone until the selection goes and otherwise writes only the text and attributes that changed. A meter panel moves by its head only. Escape anywhere on the generator page shuts its open dialog.
 
@@ -872,9 +883,10 @@ under the statistics table for the time span and Clear), held there until that p
 history's length is said in the header only. The forms that set what the gateway stores follow its settings at every
 state message, keeping a field the user is editing or has changed but not sent: on the Lock-in page the demodulator,
 PLL, fast-demodulator and controller forms (and the bank's output rate and means, which apply at the next Set), which
-say "not applied: press Set" while such edits are pending (one line, cut with an ellipsis, the full text as its title:
-in the rest of the PLL's, the fast demodulator's and the controller's button rows, and on a reserved line under the
-demodulator's buttons, whose row is full), mark the numbers that are on ("3 (on)") and take Enter as Set; on the
+say "not applied: press Set demodulator", "not applied: press Start PLL", "not applied: press Set fast demodulator" or
+"not applied: press Set controller" while such edits are pending (one line, cut with an ellipsis, the full text as its
+title: in the rest of the PLL's and the controller's button rows and of the Set fast demodulator row, and on a reserved
+line under the demodulator's buttons), mark the numbers that are on ("3 (on)") and take Enter as the panel's Set; on the
 generator page the open source and tone dialogs; on the Files page the snapshot format boxes and the Record panel's
 form. The Lock-in page's folded Feedback summary is built from the engine's snapshot (acting, held, at a limit, no tone,
 not started, off), shows the stale note when data stop coming; a reserved two-line line under the Feedback box names the
@@ -1361,14 +1373,14 @@ panels show settings, values and messages and a description is read only when wa
    changes its bubble in the same commit. A bubble is not placed inside an element whose text a script rewrites
    (`textContent` would remove the icon), such as the generator's level label.
 6. **Terse pages.** The user asked that text too verbose for the page be folded into the bubbles: visible text keeps
-   labels, values, short states and warnings, and explanations move behind an icon. So the Impedance page's notes
-   under the reference resistor and the load standard sit in icons on their labels; a step not measured says only
-   that (the stand-in rule is in the Calibration bubble); the symbols under the equation show each definition's name,
-   the full definitions in the bubble beside "where"; and the skipped steps' consequences are one warning line,
-   "Not used: …", whose bubble holds the list (`imp-warnings`). The lock-in's note that it reads the unfiltered input
-   ends the Demodulators bubble. The Calibration page explains each panel in its bubble (Section 22.5), and every
-   page's Units choice in its own. A bubble that holds a list or other block content is a `div`, not a `span` inside
-   a `p`: the HTML parser closes a `p` at a `ul`, which would put the list on the page.
+   labels, values, short states and warnings, and explanations move behind an icon. So the Impedance page's notes under
+   the reference resistor and the load standard sit in icons on their labels; a step not measured says only that (the
+   stand-in rule is in the Fixture calibration bubble); the symbols under the equation show each definition's name, the
+   full definitions in the bubble beside "where"; and the skipped steps' consequences are one warning line, "Not used:
+   …", whose bubble holds the list (`imp-warnings`). The lock-in's note that it reads the unfiltered input ends the
+   Demodulators bubble. The Calibration page explains each panel in its bubble (Section 22.5), and every page's Units
+   choice in its own. A bubble that holds a list or other block content is a `div`, not a `span` inside a `p`: the HTML
+   parser closes a `p` at a `ul`, which would put the list on the page.
 
 ## 10. Results computed by the engine: the results mapping
 
@@ -1705,30 +1717,35 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   the `fra` slot while a page shows the `fra` or the `impedance` view, and takes a result whose run it started from the
   impedance page. While any frequency-response run holds the engine (`fra_phase` is `aligning`, `measuring` or
   `analyzing`), the gateway refuses `measure`, `spot_start`, and (for another page's run) `cancel` without replacing or
-  cancelling it; the page greys Measure device, the steps' Measure buttons and Spot Start, enables Cancel only for its
+  cancelling it; the page greys Measure device, the steps' Measure buttons and Start spot, enables Cancel only for its
   own pending run, and drives the progress bar only from its own active run (`role` non-null and active phase). A step
-  is stored with the settings it was measured with: the sample rate, the input device, $U_1$, $U_2$, input 2's type, the
-  mode and $R$. The page marks a step whose settings differ from the present ones; it is kept and used (an imported step
-  whose timestamps or frequency bounds are `null` omits them). Each step's status takes three lines of fixed room, each
-  cut with an ellipsis: its state (measuring, when it was measured with its points and range, skipped or not measured),
-  the parameter it found, and its first warning, or in its place the gateway's reply to this page's request for the step
-  while that reply is a refusal or a warning; every line, the reply and every warning in full in the status's title. The
-  symbols under the equation call a step that is not used "skipped" or "not measured", as it is. Snapshot is offered
-  whatever has been measured and goes through `save.js` with its reply on a line of its own under the Save buttons, as
-  on every page: the gateway refuses it only when it has no result at all. An open or a short whose $|H|$ is on the
-  wrong side of the other's (the plan's Section 5.6) is refused with the reason.
+  is stored with the settings it was measured with: the sample rate, the input device, $U_1$, $U_2$, $U_2$'s input type,
+  the mode and $R$; a setting that differs is listed in the page's words: "the sample rate was 44100 Hz", "U1 was input
+  2", "U2's type was Mic", "the mode was series", "R was …", "unknown" for a value the step lacks. The page marks a step
+  whose settings differ from the present ones; it is kept and used (an imported step whose timestamps or frequency
+  bounds are `null` omits them). Each step's status takes three lines of fixed room, each cut with an ellipsis: its
+  state (measuring, when it was measured with its points and range, skipped or not measured), the parameter it found,
+  and its first warning, or in its place the gateway's reply to this page's request for the step while that reply is a
+  refusal or a warning; every line, the reply and every warning in full in the status's title. The symbols under the
+  equation call a step that is not used "skipped" or "not measured", as it is. Snapshot is offered whatever has been
+  measured and goes through `save.js` with its reply on a line of its own under the Save buttons, as on every page: the
+  gateway refuses it only when it has no result at all. An open or a short whose $|H|$ is on the wrong side of the
+  other's (the plan's Section 5.6) is refused with the reason ("U1 and U2 are swapped, or the fixture is wired for the …
+  mode"). U1 and U2 name the roles and "input n" a channel in every text of the page and the gateway, the definitions
+  under the equation included. The Fixture panel names the stimulus as the FRA page does: "Stimulus outputs", "Stimulus
+  peak (dBFS)".
 - **Replies.** The gateway keeps one reply per panel, each with its level (`ok` a plain confirmation, `warning` a reply
   taken with a reservation, `error` a refusal), in `impedance.messages` and `impedance.levels` under the panel's key,
   and the spot's in `impedance.spot.message` and `impedance.spot.level`: `device` is the Sweep panel's (Measure device,
   Cancel of any of this page's sweeps, the device's sweep's start, end and result, a `measure` whose role is none of the
   five, `clear` of the device); `thru`, `open`, `short` and `load` are each step's row (its Measure, its sweep's start,
-  failed or cancelled end and result, the swap check's refusal, `clear` of the step); `calibration` is the Calibration
-  panel's own line (a `settings` whose correction cannot be computed); `sets` is the calibration sets' panel (save,
-  load, delete, import); the spot's answers Start and Stop. Each is tagged in `replies` with the page whose request it
-  answers, a sweep's end and result with the page that started the sweep (Section 8.3). A sweep started while other
-  signals play on its driven outputs leaves the warning of Section 8.5 alone in its panel at the level `warning`, so
-  that it stays for the whole run; a device's sweep with points of too little signal is a `warning` too. `message` and
-  `level` keep the last reply of any panel, the whole text of a start with its warning included. The page shows each
+  failed or cancelled end and result, the swap check's refusal, `clear` of the step); `calibration` is the Fixture
+  calibration panel's own line (a `settings` whose correction cannot be computed); `sets` is the calibration sets' panel
+  (save, load, delete, import); the spot's answers Start and Stop. Each is tagged in `replies` with the page whose
+  request it answers, a sweep's end and result with the page that started the sweep (Section 8.3). A sweep started while
+  other signals play on its driven outputs leaves the warning of Section 8.5 alone in its panel at the level `warning`,
+  so that it stays for the whole run; a device's sweep with points of too little signal is a `warning` too. `message`
+  and `level` keep the last reply of any panel, the whole text of a start with its warning included. The page shows each
   reply on a reserved line under its panel (`.msg-line`, `.msg-line-2`, the full text as title), a step's in the third
   line of its row, only its own (Section 8.3) and only at the level `warning` or `error`. The progress of its own sweep
   ("Measuring the thru: 3 of 21 steps.") has a line of its own under the progress bar; the settings the device's sweep
@@ -1751,7 +1768,7 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   snapshot's demodulator 7 is then $H_m$, corrected as a sweep point at the tone's frequency and sent as
   `impedance_spot`. Stopping turns both demodulators off and the tone off, unless it played before the spot mode
   started. The lock-in page shows demodulators 7 and 8 while the spot mode runs. The page keeps the spot readings of the last hour, draws one quantity against time over a span of 30 s to 1 h, and saves them as CSV (every quantity from the latest ratio and from its mean, the spread of $|Z|$ and the flags, against time).
-- **Calibration sets.** A set is a JSON file `impedance_sets/<name>.json` in the data folder: `format`
+- **Fixture calibration sets.** A set is a JSON file `impedance_sets/<name>.json` in the data folder: `format`
   (`soundcard-impedance-calibration`), `version` (1), `name`, `comment`, `saved_at`, `settings` (the present settings
   when saved), `cfg` (the mode, the inputs, the input type, the outputs, the level, the sweep, `r`, `std`, `skip`,
   `interp`) and `steps` (per step null, or `f`, `re`, `im`, `coherence`, `measured_at`, `settings`, `run`). Names are
@@ -2910,7 +2927,12 @@ readouts are a table of six rows (Noise bandwidth, Settles (80 dB), At the high-
 Low-pass overshoot, Low-pass rise, 10 to 90 %) with a column for the applied filter and one for the filter being edited,
 each heading titled with its summary: Hz with 1 decimal, ms with 3, dB with 2, % with 2, "-" for none; the edited
 filter's problem on two reserved lines under it. The cursor's readout is in the heading of the plot under the pointer:
-Hz with 1 decimal, then "applied" and "being edited" with dB, degrees and ms in boxes.
+Hz with 1 decimal, then "applied" and "being edited" with dB, degrees and ms in boxes. The Preset list offers the
+gateway's `presets` by short labels ("AC coupling, 1 Hz", "AC coupling, 4.1 Hz", "Audio band, 20 Hz to 20 kHz"); the
+information icon on its label holds what each sets, written from `preset_settings` and `types`, and why it is there; no
+commercial instrument is named. The button beside Apply and Revert reads "Switch off", or "Switch off input n" while one
+channel is chosen, titled "Acts at once: switches the filter off without Apply"; it sends `off`, with `channels` only
+then.
 
 ## 21. Loop margins and group delay on the FRA page
 
@@ -3032,7 +3054,7 @@ download them.
 
 | Action | Fields | What the gateway does |
 |---|---|---|
-| `tone` | `output`, `freq_hz`, `dbfs`, `on` | Plays tone 0 on that output at the peak level (code 20) or stops it (code 21), for the DMM; refused while the Sweeps page's sweep plays tone 0 ("refused: the sweep on the Sweeps page is using the tone"; Section 26.3) |
+| `tone` | `output`, `freq_hz`, `dbfs`, `on` | Plays tone 0 on that output at the peak level (code 20), moving it there, or stops it (code 21) wherever it plays, leaving its outputs as they are, for the DMM; refused while the Sweeps page's sweep plays tone 0 ("refused: the sweep on the Sweeps page is using the tone"; Section 26.3) |
 | `read` | `input`, `freq_hz`, `seconds` | Takes a block of the raw input and measures the tone's rms in FS as the level sweep does (Section 21.2), in the third of an octave round `freq_hz`, so that hum or a louder line elsewhere is not taken for the tone; answers `x_rms_fs` and `level_dbfs` |
 | `set_output` | `output`, `v_dmm`, `a_fs` (optional) | $K_\mathrm{out} = \sqrt{2}\, V_\mathrm{DMM}/a$ (plan, Eq. 77); without `a_fs`, $a$ is the peak at which tone 1 plays on that output as the engine applied it (`tone.applied_dbfs`; a tone held at the level limit plays below the level asked for), and the reply adds ", from the tone's peak of -6.02 dBFS"; refused while the tone does not play on that output ("the tone does not play on output n; play it there and read the DMM first") or its applied level is unknown ("the level the tone plays at on output n is not known; play it again") |
 | `set_input` | `input`, `v_dmm`, `x_rms_fs` (optional) | $K_\mathrm{in} = V_\mathrm{DMM}/x_\mathrm{rms}$; without `x_rms_fs`, the last `read` of that input; refused with "read input n first" (and "; the last reading is of input m") when there is none or it is of another input |
@@ -3086,8 +3108,10 @@ input, the calibrator's level and its reading, or the microphone's sensitivity, 
 input, from the latest FRA result, a CSV or a microphone file; the range rule; the boost limit; a plot of the target and
 the equaliser); the compensation (on or off, the tolerance); and the volume settings against the file's, with the
 warning (the panel "Volume settings"). The output's Set K sends no level: the gateway takes the level the tone plays at.
-Tone on names an empty or out-of-range level instead of sending it ("refused here: enter output n's tone level, -60 to 0
-dBFS peak"), and Set K and Set send an input's reading only when the last reading is of that input.
+Each output row has one button, "Start tone" or "Stop tone" from the state's `tone` as on the main page, the level
+played in its title; Start tone asks first while tone 1 plays on another output ("Tone 1 plays on output 2. Move it to
+output 1?") and names an empty or out-of-range level instead of sending it ("refused here: enter output n's tone level,
+-60 to 0 dBFS peak"), and Set K and Set send an input's reading only when the last reading is of that input.
 
 Under each panel that sends requests a reserved line shows that panel's reply (Section 22.4) when the gateway's level
 makes it a refusal (error colour) or a warning (caution colour), only on the page that sent the request or for the
@@ -3105,10 +3129,10 @@ in its title, a curve's cell its kind and range with the rest in its title, and 
 `/calibration/curve-<input>.csv`. The volume panel shows the present volume, "Calibrated at: …" always (caution colour
 while they differ) and the warning, one line each. The compensation line is empty while off, "Loaded on inputs 1 and 2",
 and "Input n: curve, no equaliser loaded" in the caution colour. The file panel shows "not saved: press Save" while
-`unsaved` or a file field is typed and not saved, asks before New, Load and a curve's Remove only then, says in Delete's
-question that the file is removed, disables Load and Delete without files, and shows "Made with: <input>, <output>, 48
-kHz" from `devices`. A table without a stream says "No input stream." or "No output stream.". The import option reads
-"Sound pressure (dB SPL)".
+`unsaved` or a file field is typed and not saved, asks before New, Load and a curve's × (titled "Remove input n's
+curve") only then, says in Delete's question that the file is removed, disables Load and Delete without files, and shows
+"Made with: <input>, <output>, 48 kHz" from `devices`. A table without a stream says "No input stream." or "No output
+stream.". The import option reads "Sound pressure (dB SPL)".
 
 Missing values read "-". A curve's kind reads "Microphone file", "CSV file" or "FRA loopback", its range "20 Hz to 20
 kHz". A curve file is sent as `mic` when its name ends in `.cal` or it holds a sensitivity line as the gateway reads one

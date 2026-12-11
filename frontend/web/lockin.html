@@ -135,8 +135,8 @@
                 <label for="li-ratio">Ratio to</label>
                 <select id="li-ratio"><option value="-1">none</option></select>
             </div>
-            <div class="buttons"><button id="li-set" title="Sends these settings to the selected demodulator and switches it on">Set</button><button id="li-off" title="Switches the selected demodulator off">Off</button>
-                <button id="li-auto" title="Sets the phase offset to the mean phase over the statistics window, so that θ reads about 0 and Y about 0 in full-scale units; in volts or pascals θ then reads the phase of the input's equaliser at that frequency, 0 without one">Auto phase</button><button id="li-reset" title="Starts the selected demodulator's filters again from zero; its settings stay">Restart</button></div>
+            <div class="buttons"><button id="li-set" title="Sends these settings to the selected demodulator and switches it on">Set demodulator</button><button id="li-off" title="Switches the selected demodulator off">Demodulator off</button></div>
+            <div class="buttons li-row2"><button id="li-auto" title="Sets the phase offset to the mean phase over the statistics window, so that θ reads about 0 and Y about 0 in full-scale units; in volts or pascals θ then reads the phase of the input's equaliser at that frequency, 0 without one">Auto phase</button><button id="li-reset" title="Starts the selected demodulator's filters again from zero; its settings stay">Restart</button></div>
             <p id="li-pending" class="small status-warning msg-line"></p>
             <p id="li-msg" class="small"></p>
         </div>
@@ -201,8 +201,9 @@
                     <label for="li-f-tau">Time constant (s)</label>
                     <input id="li-f-tau" type="number" min="0" step="any" value="0.005">
                 </div>
-                <div class="buttons"><button id="li-f-set" title="Sends these settings to the selected fast demodulator and switches it on">Set</button><button id="li-f-off" title="Switches the selected fast demodulator off">Off</button>
+                <div class="buttons"><button id="li-f-set" title="Sends these settings to the selected fast demodulator and switches it on">Set fast demodulator</button>
                     <span id="li-f-pending" class="small status-warning"></span></div>
+                <div class="buttons li-row2"><button id="li-f-off" title="Switches the selected fast demodulator off">Fast demodulator off</button></div>
                 <div id="li-f-read" class="small value"></div>
                 <p id="li-f-msg" class="small"></p>
                 <h2>Controller<button type="button" class="info" id="li-ctl-help-i" data-info="li-ctl-help" aria-label="Information">&#xE946;</button><span id="li-ctl-help" class="info-pop info-math" popover="manual">At each block the output renders, the controller reads the newest fast output, forms the quantity <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>q</mi></mrow></math> (<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>X</mi></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>Y</mi></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>R</mi></mrow></math> or θ) and the error <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>e</mi><mo>&#x0003D;</mo><msub><mi>q</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">t</mi></mrow></msub><mo>&#x02212;</mo><mi>q</mi></mrow></math> (θ wrapped to ±180°), and sets the actuator <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>u</mi></mrow></math>, the tone's peak amplitude, phase or frequency: <math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>I</mi><mo>&#x02190;</mo><mi>I</mi><mo>&#x0002B;</mo><msub><mi>k</mi><mi>i</mi></msub><mspace width="0.167em" /><mi>e</mi><mspace width="0.167em" /><mi>&#x00394;</mi><mi>t</mi><mo>&#x0002C;</mo><mspace width="2em" /><mi>u</mi><mo>&#x0003D;</mo><msub><mi>u</mi><mn>0</mn></msub><mo>&#x0002B;</mo><msub><mi>k</mi><mi>p</mi></msub><mspace width="0.167em" /><mi>e</mi><mo>&#x0002B;</mo><mi>I</mi><mo>&#x0002C;</mo></mrow></math> with <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>u</mi><mn>0</mn></msub></mrow></math> the actuator's value when the controller started and <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x00394;</mi><mi>t</mi></mrow></math> the time between the fast outputs used, on the input's clock. <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>u</mi></mrow></math> is held within the limits, with the integral set back so that it does not wind up, and its change is limited to the slew limit times <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x00394;</mi><mi>t</mi></mrow></math>. <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>k</mi><mi>p</mi></msub></mrow></math> is in actuator units per unit of the quantity (FS peak per FS rms for the amplitude), <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>k</mi><mi>i</mi></msub></mrow></math> the same per second. Held: no valid fast output; not started: the tone's present value lies outside the limits.</span></h2>
@@ -234,7 +235,7 @@
                     <label for="li-c-slew" id="li-c-slew-label" title="The largest change of the tone's amplitude, phase or frequency per second; 0 sets no limit">Slew limit (FS peak per s, 0: none)</label>
                     <input id="li-c-slew" type="number" min="0" step="any" value="0">
                 </div>
-                <div class="buttons"><button id="li-c-set" title="Sends these settings to the controller and starts it">Set</button><button id="li-c-off" title="Stops the controller; the tone keeps its present value">Off</button>
+                <div class="buttons"><button id="li-c-set" title="Sends these settings to the controller and starts it">Set controller</button><button id="li-c-off" title="Stops the controller; the tone keeps its present value">Controller off</button>
                     <span id="li-c-pending" class="small status-warning"></span></div>
                 <div id="li-c-read" class="small value"></div>
                 <p id="li-c-msg" class="small"></p>
@@ -257,7 +258,7 @@
                 <label for="li-pmin">Minimum amplitude (FS rms)</label>
                 <input id="li-pmin" type="number" min="0" step="any" value="0.0001">
             </div>
-            <div class="buttons"><button id="li-pset">Start</button><button id="li-poff">Stop</button>
+            <div class="buttons"><button id="li-pset">Start PLL</button><button id="li-poff">Stop PLL</button>
                 <span id="li-p-pending" class="small status-warning"></span></div>
             <p id="li-p-msg" class="small"></p>
         </div>

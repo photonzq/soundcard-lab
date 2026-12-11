@@ -503,6 +503,16 @@ int main() {
               "refused: the tone does not play on output 1; play it there and read the DMM first");
     check_panel("set_output on an output the tone does not play on", "outputs",
                 "refused: the tone does not play on output 1; play it there and read the DMM first", "error", "0");
+    // Stop sent from another output's row stops tone 1 without moving it there (ui_audit CAL-11): its outputs stay
+    // as they were, output 2 (mask 2), so that it starts again where it played.
+    handle_cal(R"({"type":"calibration","action":"tone","output":0,"on":false})");
+    {
+        const GenTone* t0 = gen_tone_data(0);
+        check_bool("Stop from output 1's row: tone 1 off", t0 != nullptr && !t0->on, true);
+        check_num("Stop from output 1's row: tone 1's outputs kept (mask 2)", t0 ? static_cast<double>(t0->channels) : -1.0,
+                  2.0, 0.0);
+    }
+    check_panel("Stop from output 1's row", "outputs", "tone off", "ok", "0");
     handle_cal(R"({"type":"calibration","action":"tone","output":1,"on":false})");
     check_panel("the tone off", "outputs", "tone off", "ok", "1");
     handle_cal(R"({"type":"calibration","action":"set_output","output":1,"v_dmm":0.25})");

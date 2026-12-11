@@ -7,7 +7,7 @@
 // status in three lines (IMP-14), a skipped step named so in the definitions (IMP-29), Snapshot without a sweep (IMP-36),
 // the cursor readout's default (IMP-18), and numbers beyond the SI prefixes and times of day in 24 hours (IMP-33). Then
 // each panel's reply (interfaces.md, Section 13.1; ui_audit.md, IMP-2): on its own reserved line (the Sweep panel's,
-// the Calibration panel's, the sets', the spot's) or in its step's row, only this page's own (replies by origin), only
+// the Fixture calibration panel's, the sets', the spot's) or in its step's row, only this page's own (replies by origin), only
 // a refusal or a warning by the gateway's level, never in another panel; the progress on a line of its own, so that a
 // warning of other signals stays (IMP-3); the device's other settings with the result and the skipped-steps line kept
 // in its room (IMP-15); the Snapshot reply through save.js, not overwritten (IMP-5); a file that cannot be imported
@@ -508,7 +508,7 @@ deliver({type: "impedance_result", f: []});
 deliver(stateMsg());
 check("IMP-36: Snapshot usable without a device sweep, as on every other page (0 = not greyed)",
       $("snapshot").disabled ? 1 : 0, 0, 0);
-check("IMP-36: Save CSV and Save ZMA still wait for a sweep (1 = greyed)", $("csv").disabled && $("zma").disabled ? 1 : 0,
+check("IMP-36: Save result CSV and Save ZMA still wait for a sweep (1 = greyed)", $("csv").disabled && $("zma").disabled ? 1 : 0,
       1, 0);
 
 // ---- IMP-18, IMP-33: the cursor readout's default text, numbers beyond the prefixes, times ------------------------
@@ -580,14 +580,14 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     $("set-file").dispatch("change");
     await settle();
     check(`a file that is not JSON: named on the sets' line, in the error colour ("${sets.textContent}"; 1 = yes)`,
-          sets.textContent.startsWith("The file could not be read as a calibration set: ") &&
+          sets.textContent.startsWith("The file could not be read as a fixture calibration set: ") &&
           sets.classList.contains("status-error") && sets.title === sets.textContent ? 1 : 0, 1, 0);
     const failure = sets.textContent;
     for (let k = 0; k < 3; k++) deliver(stateMsg());
     for (const fn of intervals) fn();
     checkText("after three states and the 5-s refresh: still there", sets.textContent, failure);
     checkText("IMP-28: the page's own reason in its words, not the parser's", failure,
-              "The file could not be read as a calibration set: it is not JSON.");
+              "The file could not be read as a fixture calibration set: it is not JSON.");
     const LOAD_NONE = "The set was not loaded: there is no saved set nope";
     deliver(stateMsg({said: {sets: [LOAD_NONE, "error"]}, replies: {"impedance.messages.sets": 11}}));
     checkText("an older refusal of the sets in the state: the newer failure stays", sets.textContent, failure);
@@ -609,6 +609,20 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     check("IMP-22: 'Mic (3 kΩ)', 'Line (60 kΩ)', 'Instrument (1 MΩ)' (1 = yes)",
           /<option value="mic">Mic \(3 kΩ\)<\/option>\s*<option value="line">Line \(60 kΩ\)<\/option>\s*<option value="instrument">Instrument \(1 MΩ\)<\/option>/
               .test(html) && !html.includes("stated)") ? 1 : 0, 1, 0);
+    // IMP-26, IMP-27, IMP-34: the buttons name what they act on, the FRA page's words for the stimulus, and the
+    // fixture's calibration told from the Calibration page
+    const buttonText = id => (new RegExp(`<button id="imp-${id}"[^>]*>([^<]*)</button>`).exec(html) || [])[1];
+    for (const [id, label] of [["csv", "Save result CSV"], ["spot-csv", "Save spot CSV"], ["spot-start", "Start spot"],
+                               ["spot-stop", "Stop spot"], ["set-export", "Export set"],
+                               ["set-export-current", "Export present steps"]])
+        checkText(`IMP-26: the button imp-${id} names what it acts on`, buttonText(id) || "(missing)", label);
+    check("IMP-27: 'Stimulus outputs' and 'Stimulus peak (dBFS)', no 'Drive' (1 = yes)",
+          html.includes("<span>Stimulus outputs</span>") && />Stimulus peak \(dBFS\)<\/label>/.test(html) &&
+          !html.includes("Drive peak") ? 1 : 0, 1, 0);
+    check("IMP-34: the headings 'Fixture calibration' and 'Fixture calibration sets' (1 = yes)",
+          /<h2>Fixture calibration<button[^>]*id="imp-cal-help-i"/.test(html) &&
+          /<h2>Fixture calibration sets<button[^>]*id="imp-sets-help-i"/.test(html) &&
+          !/<h2>Calibration/.test(html) ? 1 : 0, 1, 0);
     // IMP-23: the greyed terms in the palette's disabled colour
     const css = fs.readFileSync(path.join(WEB, "impedance.css"), "utf8");
     check("IMP-23: impedance.css gives the greyed terms the disabled text colour (1 = yes)",

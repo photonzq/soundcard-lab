@@ -211,7 +211,7 @@ function stepStatus(s, st) {
             `, ${hz(st.f_lo)} to ${hz(st.f_hi)}` : "";
         measured = `measured${when ? " " + when : ""}, ${Number(st.points) || 0} points${range}`;
     }
-    // the stand-in rule of a step not measured is in the Calibration bubble
+    // the stand-in rule of a step not measured is in the Fixture calibration bubble
     const state = pending ? "measuring…" : measured || (st.skipped ? "skipped" : "not measured");
     const found = st.measured && st.found && !st.skipped ? st.found : "";
     const warnings = [];
@@ -262,7 +262,7 @@ function showCalibration() {
     // the line keeps its room while every step is used (ui_audit.md, IMP-15): hidden by its visibility only
     $("warn-line").style.visibility = notUsed.length ? "" : "hidden";
     if ($("warn-line").title !== line) $("warn-line").title = line;
-    // the Calibration panel's own reply line: a setting whose correction could not be computed
+    // the Fixture calibration panel's own reply line: a setting whose correction could not be computed
     const said = panelReply("calibration");
     showLine($("cal-message"), said?.text || "", said?.kind, "small msg-line");
 }
@@ -360,7 +360,7 @@ $("set-load").addEventListener("click", () => send({action: "set_load", name: $(
                                                     keep_thru: $("keep-thru").checked}));
 $("set-delete").addEventListener("click", () => {
     const name = $("set-list").value;
-    if (name && confirm(`Delete the calibration set ${name}? Its file in the data folder is removed.`))
+    if (name && confirm(`Delete the fixture calibration set ${name}? Its file in the data folder is removed.`))
         send({action: "set_delete", name});
 });
 $("set-export").addEventListener("click", () =>
@@ -378,7 +378,7 @@ $("set-file").addEventListener("change", async () => {
         send({action: "set_import", data, name});
     } catch (e) {
         // the reason in the page's words, not the browser's parser message (ui_audit.md, IMP-28)
-        setsLocal = "The file could not be read as a calibration set: it is not JSON.";
+        setsLocal = "The file could not be read as a fixture calibration set: it is not JSON.";
         showSetsMessage();
     }
 });
@@ -495,14 +495,15 @@ function showState() {
     setVal($("u2"), String(c.u2));
     setVal($("input-type"), c.input_type);
     showPhantom(c.input_type);
-    // The stated resistance of input 2's type enters the result only as a stand-in: for the open in the series mode,
-    // for the load in the shunt mode (Table 3). With that step used, the step measures input 2 itself, and the stated
-    // value is only compared with what it found (Section 5.7).
+    // The stated resistance of U2's input type enters the result only as a stand-in: for the open in the series mode,
+    // for the load in the shunt mode (Table 3). With that step used, the step measures U2's input itself, and the
+    // stated value is only compared with what it found (Section 5.7). U1 and U2 name the roles, "input n" a channel
+    // (ui_audit.md, IMP-25).
     const measuredBy = c.mode === "series" ? "open" : "load";
     const typeUsed = !imp.used.includes(measuredBy);
     put($("input-type-label"), typeUsed ? "Input U2's type" : "U2's type (unused)",
         typeUsed ? `Its stated resistance stands in for the ${measuredBy} step, which is not used.` :
-        `The ${measuredBy} step measures input 2 itself; the stated resistance is only compared with what it found.`);
+        `The ${measuredBy} step measures U2's input itself; the stated resistance is only compared with what it found.`);
     outputBoxes(Math.min(outs?.channels ?? 0, 32), c.outputs);
     setVal($("level"), c.dbfs);
     showSpec("r", c.r);

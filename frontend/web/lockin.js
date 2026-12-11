@@ -539,16 +539,20 @@ function sendDemod(action, extra) {
 // ---- the side forms follow the gateway (usability review 3.3) ----------------------------------------------------
 // Each form shows the gateway's settings of the selected demodulator, PLL, fast demodulator or the controller at every
 // state message; a field keeps the user's value while it has focus, and after a change until the panel's Set sends
-// it ("edited"); while such edits are pending the panel says so beside its Set. Choosing another number drops the
-// edits of the one before.
+// it ("edited"); while such edits are pending the panel says so beside its Set, naming the button (ui_audit.md,
+// LCK-26: a button names what it acts on). Choosing another number drops the edits of the one before.
 const FORMS = {
     demod: {fields: ["li-input", "li-a", "li-b", "li-ref", "li-refn", "li-freq", "li-harm", "li-phase", "li-poles",
-                     "li-tau", "li-periods", "li-ratio"], pending: "li-pending", set: "li-set"},
-    pll: {fields: ["li-pch", "li-pf", "li-pbw", "li-plock", "li-pmin"], pending: "li-p-pending", set: "li-pset"},
+                     "li-tau", "li-periods", "li-ratio"], pending: "li-pending", set: "li-set",
+            note: "not applied: press Set demodulator"},
+    pll: {fields: ["li-pch", "li-pf", "li-pbw", "li-plock", "li-pmin"], pending: "li-p-pending", set: "li-pset",
+          note: "not applied: press Start PLL"},
     fast: {fields: ["li-f-in", "li-f-ref", "li-f-tone", "li-f-freq", "li-f-harm", "li-f-phase", "li-f-poles",
-                    "li-f-tau"], pending: "li-f-pending", set: "li-f-set"},
+                    "li-f-tau"], pending: "li-f-pending", set: "li-f-set",
+           note: "not applied: press Set fast demodulator"},
     ctl: {fields: ["li-c-demod", "li-c-q", "li-c-act", "li-c-tone", "li-c-sp", "li-c-kp", "li-c-ki", "li-c-min",
-                   "li-c-max", "li-c-slew"], pending: "li-c-pending", set: "li-c-set"},
+                   "li-c-max", "li-c-slew"], pending: "li-c-pending", set: "li-c-set",
+          note: "not applied: press Set controller"},
 };
 
 function follow(id, value) {
@@ -565,7 +569,7 @@ function clearEdits(form) {
 function showPending(form) {
     const f = FORMS[form];
     const bank = form === "demod" && ($("li-rate").dataset.touched || $("li-means").dataset.touched);
-    const text = bank || f.fields.some(id => $(id).dataset.edited) ? "not applied: press Set" : "";
+    const text = bank || f.fields.some(id => $(id).dataset.edited) ? f.note : "";
     // one line in a place of its own, cut with an ellipsis where it is narrow, the full text as its title (LCK-5)
     if ($(f.pending).textContent !== text) {
         $(f.pending).textContent = text;
@@ -609,7 +613,8 @@ function loadDemod(j, fresh) {
         // of the table says (describe); this line says only what the form holds (ui_audit.md, LCK-14)
         if (!noteHeld("li-msg")) {
             $("li-msg").textContent = `The form shows the engine's reference frequency (${g(e.ref_hz, 8)} Hz, as ` +
-                "harmonic 1), filter and time constant; check the input, reference kind, harmonic and phase before Set.";
+                "harmonic 1), filter and time constant; check the input, reference kind, harmonic and phase before " +
+                "Set demodulator.";
             $("li-msg").title = $("li-msg").textContent;
             $("li-msg").className = "small";
         }
@@ -849,7 +854,7 @@ function showStats(m) {
     const head = `Unit (${w} s)`;
     if ($("li-stats-head").textContent !== head) $("li-stats-head").textContent = head;
     const about = `The unit of each row. The statistics are the engine's over the last ${w} s, the strip chart's ` +
-        "time span, or since Clear or a Set if that is shorter." +
+        "time span, or since Clear or Set demodulator if that is shorter." +
         (rotated ? " The deviations in V or Pa take X and Y as varying independently." : "");
     if ($("li-stats-unit-help").textContent !== about) $("li-stats-unit-help").textContent = about;
 }
@@ -1552,8 +1557,8 @@ for (const id of ["li-rate", "li-means"]) {
     $(id).addEventListener("change", () => { $(id).dataset.touched = "1"; showPending("demod"); });
     $(id).addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("li-set").click(); } });
 }
-// Each panel's Set (the PLL's Start) has one handler that checks the panel's fields, sends, and only then clears the
-// panel's "not applied: press Set" (usability review 2.8): a field left empty or out of bounds is named on the panel's
+// Each panel's Set (the PLL's Start PLL) has one handler that checks the panel's fields, sends, and only then clears
+// the panel's "not applied: press …" (usability review 2.8): a field left empty or out of bounds is named on the panel's
 // reply line and nothing is sent, so the note stays; once sent, a refusal comes back on that line.
 $("li-set").addEventListener("click", () => {
     if (sendDemod("set", {settings: settings()})) {
@@ -1769,7 +1774,8 @@ function ctlRead(c, cr) {
         tag.className = "status-error";
         head.title = tag.textContent;
         nums.append(htmlSpan(`${c.actuator} now ${fsci(c.output / as)} ${ACT_UNITS[c.actuator]}, limits ` +
-                    `${fsci(c.out_min / as)} to ${fsci(c.out_max / as)}; widen them or change the tone, then Set`));
+                    `${fsci(c.out_min / as)} to ${fsci(c.out_max / as)}; widen them or change the tone, then press ` +
+                    "Set controller"));
         return;
     }
     const [txt, cls] = staleSince ? ["no data", "status-error"] : c.no_tone ? ["no tone to act on", "status-error"] :

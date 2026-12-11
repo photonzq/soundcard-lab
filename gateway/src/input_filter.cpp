@@ -1311,7 +1311,9 @@ void filter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     jset_val(d, side_types, "highpass", sh);
     jset_val(d, side_types, "lowpass", sl);
     jset_val(d, f, "side_types", side_types);
-    // the presets (input_filter.py, PRESETS): their labels, and their settings as given (a side may be only "on")
+    // the presets (input_filter.py, PRESETS): their labels, and their settings as given (a side may be only "on"). The
+    // labels are short names (ui_audit.md, FLT-13); what each sets and why it is there are in the Filters page's
+    // bubble on its Preset list, and no commercial instrument is named.
     struct Preset {
         const char* key;
         const char* label;
@@ -1320,12 +1322,10 @@ void filter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         FilterSide lp;
     };
     static const Preset kPresets[] = {
-        {"ac_1hz", "ac coupling at 1 Hz, first order (the corner of HP's analysers)", {true, "butterworth", 1, 1.0},
-         true, {false, "", 0, 0.0}},
-        {"ac_4hz", "ac coupling at 4.1 Hz, second order (like the APx515's)", {true, "butterworth", 2, 4.1}, true,
-         {false, "", 0, 0.0}},
-        {"audio", "audio band, 20 Hz to 20 kHz (fourth- and eighth-order Butterworth)", {true, "butterworth", 4, 20.0},
-         false, {true, "butterworth", 8, 20000.0}},
+        {"ac_1hz", "AC coupling, 1 Hz", {true, "butterworth", 1, 1.0}, true, {false, "", 0, 0.0}},
+        {"ac_4hz", "AC coupling, 4.1 Hz", {true, "butterworth", 2, 4.1}, true, {false, "", 0, 0.0}},
+        {"audio", "Audio band, 20 Hz to 20 kHz", {true, "butterworth", 4, 20.0}, false,
+         {true, "butterworth", 8, 20000.0}},
     };
     yyjson_mut_val* presets = yyjson_mut_obj(d);
     yyjson_mut_val* preset_settings = yyjson_mut_obj(d);
