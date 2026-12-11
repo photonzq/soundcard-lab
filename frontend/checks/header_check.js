@@ -47,7 +47,7 @@ function node(props) {
 const links = ["/", "/generator", "/lockin", "/fra"].map(h => node({href: h}));
 const badge = () => node({className: "small status-error clip-badge off"});  // as in the pages' markup
 const ids = {"hdr-output": node({}), "hdr-clip-in": badge(), "hdr-clip-out": badge(),
-             "status": node({textContent: "connecting to the gateway", className: "status-error"})};
+             "status": node({textContent: "connecting to the gateway", className: ""})};
 const stopButton = node({}), stopMessage = node({});
 const off = id => ids[id].classList.contains("off") && !ids[id].hidden;  // off by its class, never by hidden
 const fold = node({id: "fold-tone", open: false});
@@ -192,8 +192,8 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     const H = sandbox.ScmHeader, line = ids.status;
     const shows = (text, cls, title) => line.textContent === text && line.className === cls &&
         line.title === (title === undefined ? text : title) ? 1 : 0;
-    check("before any call: the page's first text stays (1 = 'connecting to the gateway')",
-          shows("connecting to the gateway", "status-error", "") && H.last === null ? 1 : 0, 1, 0);
+    check("before any call: the page's first text stays, in the plain colour (1 = 'connecting to the gateway')",
+          shows("connecting to the gateway", "", "") && H.last === null ? 1 : 0, 1, 0);
     H.connection({readyState: 0}, null, "");
     check("socket still connecting: the line is left as it is (1 = yes)", line.textContent === "connecting to the gateway" ?
           1 : 0, 1, 0);
@@ -278,7 +278,7 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     // The outline lists each element's tag, id and classes by depth; the links inside the nav are checked above.
     console.log("the header's two rows on every page");
     const OUTLINE = ["header", "  h1", "  nav.page-links", "  div.header-end", "    span#hdr-output.output-icon.output-none",
-                     "    button.stop-engine", "  div.header-line", "    span#status.status-error",
+                     "    button.stop-engine", "  div.header-line", "    span#status",
                      "    span#hdr-clip-in.small.status-error.clip-badge.off",
                      "    span#hdr-clip-out.small.status-error.clip-badge.off", "    span.stop-message.small"];
     for (const page of pages) {

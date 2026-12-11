@@ -576,7 +576,10 @@ moving rows between a tone slot and a source slot are described in Section 25.5.
   block's first output), rows with the same text named together. A row with a warning there is drawn in the caution
   colour; plain confirmations are not shown.
 - **Preview.** The time plot and the spectrum of kinds 5 and 6, a folded box with the `preview` settings whose summary
-  states them, and a table of `out_readout` with a column per output.
+  states them, and a table of `out_readout` with a column per output. While the data are old the table keeps its rows
+  and columns with "-", and the headings drop "triggered" or "waiting for a trigger" and the bin width (the time plot
+  keeps "free running"). The Output stream box's summary reads "Output stream counters", followed by the counts above
+  zero other than packets as the table names them; the device and its format are the diagram's lines.
 
 The engine does not report its level limit yet (Section 15.4), so the sum block's tooltip says only that it is set when
 the engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
@@ -606,8 +609,11 @@ which downloads files of the data folder through the browser ([L1], [L2]). The g
   changing what the Meters page receives); with the whole `state` message except the events and `replies` as its
   settings. The newest 20 stay in a history in the gateway's memory; each is saved to the data folder when taken (by
   default) or later with Save, as `settings.json` (the time, the names of the traces, the formats and the settings), one
-  CSV per trace and, where h5py is installed, `snapshot.h5`. The Snapshot buttons on the main page and the generator
-  page (`save.js`) take one with `POST /api/snapshot`, which answers `message` and `level`.
+  CSV per trace and, where h5py is installed, `snapshot.h5`. The Snapshot buttons of the pages (`save.js`) take one with
+  `POST /api/snapshot`, which answers `message` and `level`. Each page shows the answer on its line marked
+  `data-snapshot-msg`, one line tall also when empty and cut with an ellipsis, the whole answer as the line's title: a
+  snapshot taken reads "Took snap-20261210-162038.", its traces and folder in the title; a refusal shows in full in the
+  error colour. The line is not cleared after a time.
 - **The lock-in history.** Whenever the engine publishes results, whether or not a page shows the lock-in, the
   gateway keeps the newest frames of the lock-in stream (Section 16.2) with their lock-in indices, for a length the
   lock-in page sets (`history_s`, 10 to 3600 s, 600 s at the start; `LOCKIN_HISTORY_S` and `LOCKIN_HISTORY_RANGE_S`
@@ -699,20 +705,20 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
 4. **The status line**, at the left of row 2, taking the room the badges and the reply leave, on one line cut with an
    ellipsis, its full text as its title. It shows trouble only: the gateway's `status` while its `level` is `warning` or
    `error`, in that level's colour, with `status_detail` in brackets in the title; and the page's own words about its
-   connection: "connecting to the gateway" until the first state, "the gateway is not reachable; retrying" while its
-   WebSocket is closed, "the gateway is not reachable; the last change was not sent" when a change could not be sent. No
-   other line of a page repeats that the gateway is not reachable, except a panel's line that answers a click there (the
-   Calibration, Filters, Files and Lock-in pages: "the gateway is not reachable; the last change was not sent") and old
-   data that say since when they are old ("no data since hh:mm:ss: the gateway is not reachable", below): the FRA page's
-   device line and message line and the Sweeps page's device line stay empty meanwhile. While all is well it is empty:
-   the gateway's "running" at the level `ok` is not shown. A page may put its own state in front: the Sweeps page
-   "sweeping" while the state's `sweep.running`, the FRA page "measuring" while its own run aligns, measures or
-   analyzes, the Impedance page "measuring" while its own sweep (a step or the device, `impedance.pending`) runs, but
-   not during the FRA page's runs or the spot reading; in the accent text colour while nothing is wrong, otherwise
-   before the trouble and in its colour ("sweeping · running, with breaks in the input"). The pages write it through
-   `ScmHeader` (header.js): `gateway(m, pageState)`, `connection(socket, m, pageState)`, `retrying()`, `notSent()`,
-   `status(text, level, pageState, detail)`; `ScmHeader.last` holds the last call for the checks. The page scripts call
-   it as `globalThis.ScmHeader?.…`, since they load before header.js.
+   connection: "connecting to the gateway", in the plain colour, until the first state, "the gateway is not reachable;
+   retrying" while its WebSocket is closed, "the gateway is not reachable; the last change was not sent" when a change
+   could not be sent. No other line of a page repeats that the gateway is not reachable, except a panel's line that
+   answers a click there (the Calibration, Filters, Files and Lock-in pages: "the gateway is not reachable; the last
+   change was not sent") and old data that say since when they are old ("no data since hh:mm:ss: the gateway is not
+   reachable", below): the FRA page's device line and message line and the Sweeps page's device line stay empty
+   meanwhile. While all is well it is empty: the gateway's "running" at the level `ok` is not shown. A page may put its
+   own state in front: the Sweeps page "sweeping" while the state's `sweep.running`, the FRA page "measuring" while its
+   own run aligns, measures or analyzes, the Impedance page "measuring" while its own sweep (a step or the device,
+   `impedance.pending`) runs, but not during the FRA page's runs or the spot reading; in the accent text colour while
+   nothing is wrong, otherwise before the trouble and in its colour ("sweeping · running, with breaks in the input").
+   The pages write it through `ScmHeader` (header.js): `gateway(m, pageState)`, `connection(socket, m, pageState)`,
+   `retrying()`, `notSent()`, `status(text, level, pageState, detail)`; `ScmHeader.last` holds the last call for the
+   checks. The page scripts call it as `globalThis.ScmHeader?.…`, since they load before header.js.
 5. **Its own connection.** `header.js` opens a WebSocket of its own and sends `views` with `scope`, `spectrum` and
    `spectrogram` false, so it receives the state messages and no traces, whatever the page's script does.
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
@@ -736,6 +742,28 @@ On the scope and spectrum page:
   pointer and each row's level in the nearest bin; on the spectrogram the frequency, the time before the newest
   row and the level of that bin in that row.
 - Minimized and maximized plots, and plots closed with the Show boxes, are kept across reloads.
+- The scope's heading holds its run state in a slot 13 em wide whatever it says, cut only where the heading is out of
+  room, its text as title; while persistence is on, its count stands in a box of its own ("persistence of 1234 traces",
+  "-" before the first picture). The input frames the gateway missed stand on a line of their own under the Scope
+  panel's buttons in the caution colour, empty while there are none; Reset counters starts that count again (Section
+  8.4). The spectrum's and spectrogram's heading lines give way with an ellipsis; a "filtered" mark keeps its room and
+  is shown by its visibility. The scope's left margin holds its widest tick label, at least 60 px.
+- Every reply and note line of the side panels keeps its room: the Spectrum panel's reply under its form; the device
+  list's refresh note on its own line under the panel whose Refresh asked, for 6 s; the sources' state line two lines,
+  empty when nothing plays. The Averaging and Cross-spectrum summaries are one line of fixed width, cut, with their text
+  as title; the cross-spectrum's line gives its figures only. The Measurements source line names the band only where it
+  differs from the band set.
+- The readout tables keep their rows: harmonics 2 to H+1 for the setting H, "-" where none is reported; the
+  dynamic-range, intermodulation, multitone and crosstalk rows stay once shown; the Engine panel lists every input
+  counter, also at zero. While the data are old, the largest tones and the tables keep their lines, rows and columns
+  with "-", since when in their titles. A refusal the page makes itself ("Tick at least one output.", "The tone keeps at
+  least one output; Stop switches it off.", "refused here: …" with its entry kept) stays in the error colour until the
+  user's next click or key press; meanwhile the scope's other fields send the gateway's value for a field that holds no
+  number. The Reset counters refusal is left out from the next action until Reset counters is pressed again. "…; the
+  last change was not sent" stays until the next action. While the gateway is not reachable, the tone's and sources'
+  summaries read "unknown" in the plain colour. The Input and Output panels stay without a stream, saying "No input
+  stream." / "No output stream."; the input's line gives the rate, channels and format; the Engine panel's information
+  icon holds the accent colour's source.
 
 On the frequency-response page, the impulse gate's edges are drawn on the impulse plot and can be dragged; the
 view holds still while an edge moves, the Start or End field follows, and releasing the edge applies the gate.
@@ -922,12 +950,14 @@ with its positions, so one of each per session is not a break.
 | Input stream counters: packets, gap events and frames, refused packets, discontinuities, time-stamp errors, silent packets, steps back, long gaps, repeats dropped, position corrections, the largest correction, packets dropped by the time rule | capture thread (ingest) | code 66 bit 0, `counters` `reset` `input`; the first repeat after it is reported again | Main page, Engine panel: Reset counters |
 | Output stream counters: packets, underruns, frames skipped, clipped samples | render thread (output) | code 66 bit 1, `counters` `reset` `output`; the first clip after it is reported again | Generator page, output box: Reset counters |
 
-Some figures are not reset because they are not accumulated statistics: the frames written, the sessions and the
-ring's write count (positions, which readers and the offset's stream keys rely on); the measured sample rate, an
-estimate over the stream's session that starts again with each session; a PLL's phase-error rms and time locked,
-which follow the loop and start again when it is set (code 54); and the fast demodulators and the controller, which
-keep no statistics (the controller's integral starts again with each `ctl_set`). The gateway's own count of frames it
-missed is not the engine's and is not covered here.
+Some figures are not reset because they are not accumulated statistics: the frames written, the sessions and the ring's
+write count (positions, which readers and the offset's stream keys rely on); the measured sample rate, an estimate over
+the stream's session that starts again with each session; a PLL's phase-error rms and time locked, which follow the loop
+and start again when it is set (code 54); and the fast demodulators and the controller, which keep no statistics (the
+controller's integral starts again with each `ctl_set`). The gateway's own count of the input frames its reader missed
+(the readout's `missed_frames`) is not the engine's; an input counters reset that the engine accepts starts it again at
+0 as well (`generator.cpp`, `counters_message`; `gen_check.cpp` part 5). The preview's count of missed output frames is
+not reset.
 
 ### 8.5 The FRA and the lock-in beside the generator's sources
 
@@ -1259,7 +1289,9 @@ the frequency response, the X-Y plot and the meters' trend keep their own axes.
    edges, 4 px between the rows of a settings form and below a panel title. The plot area's top margin, which holds the
    y unit, is 18 px on the main and generator pages and 20 px on the lock-in page; the left margin, 60 px, holds the y
    labels and grows to the widest label as measured plus 10 px where that needs more (the FRA page's impulse plot, the
-   Lock-in page's strip chart and X-Y plot); the bottom margin (30 px) holds the x labels and unit and stays.
+   Lock-in page's strip chart and X-Y plot, the main page's scope and the Meters page's trend, whose right axis likewise
+   holds its labels from 64 px; `labelMargin` in plot.js); the bottom margin (30 px) holds the x labels and unit and
+   stays.
 
 ### 9.3 Descriptions behind information icons
 
@@ -2733,6 +2765,16 @@ reachable, no measurement yet or none since a time, no spectrum or trace or chan
 band with too few bins or no signal, or the reading missing). The stale note counts from the page's first connection.
 The Units choice has its information icon.
 
+Reset Leq and holds and its icon form one group; the Units list is 15 em wide. Under the toolbar a status strip of two
+lines of three fixed cells holds the time Leq and Max (Fast) have run ("Leq and Max (Fast) over 12.3 s", or "no data
+since …" in the error colour), "a break in the data" (caution colour, held 5 s), the units warning, the interval or
+reset refusal, the harmonics refusal, and the Snapshot reply; each is cut, with its text as title. The input's clipping
+is the header's badge. A panel's "held" has its own slot in its head; its number's size follows the panel's width (a
+container query), up to 32 px. The harmonics table keeps its header and a row per channel, with any message in the
+channel's row, and its columns read "2nd (dBc)" to "5th (dBc)". The trend keeps room for two rows of chips; a trace
+without an axis keeps its chip in the disabled colour, the reason in its title. A sound level's lists are labelled
+Weighting and Time; Save CSV says nothing on success; the plot's margins hold its tick labels.
+
 ## 20. The input filter
 
 A high-pass and a low-pass that the engine applies in software to the input ahead of the measurements, set on a page of
@@ -3182,12 +3224,13 @@ warning that the pass-through can howl through the air.
 
 The pass-through plays from the inputs' rows of the block diagram (Section 25.5); the source dialog of the other rows
 has the kind "Control output", and "Pass-through of an input" only for a slot that already plays one. The dialog's
-fields of both kinds go to the gateway as they change, as the other kinds' do. For a pass-through: Input (hidden
-on an input's row), Signal (filtered or raw), Gain (dB) and Ramp, and a box with Margin (0.5, 1, 2 or 5 ms), Latency (ms, 0: the least), Gain
-limit (dB), the button "Set the pass-through" and the status line (latency, $L$, headroom and its smallest value, drift,
-missing frames), and the warning "Microphone and loudspeaker: the pass-through can howl." when `acoustic` is true. For a
-control output: Value (X, Y, R, the phase or the controller's output), Fast demodulator, Scale (FS per unit), Offset
-(FS) and Ramp. The explanations sit behind information icons.
+fields of both kinds go to the gateway as they change, as the other kinds' do. For a pass-through: Input (hidden on an
+input's row), Signal (filtered or raw), Gain (dB) and Ramp, and a box with Margin (0.5, 1, 2 or 5 ms), Latency (ms, 0:
+the least), Gain limit (dB), the button "Set the pass-through" and the status line (latency, $L$, headroom and its
+smallest value, drift, missing frames), its numbers in boxes of fixed width (ms with 1 decimal, frames as integers), the
+plain text as its title, and the warning "Microphone and loudspeaker: the pass-through can howl." when `acoustic` is
+true. For a control output: Value (X, Y, R, the phase or the controller's output), Fast demodulator, Scale (FS per
+unit), Offset (FS) and Ramp. The explanations sit behind information icons.
 
 ### 23.7 Checks
 
@@ -3356,13 +3399,13 @@ with the scope): the 32-byte header of Section 8 (`kind` 7, `channels`, `points`
 64-bit floats), then the bytes. The gateway forwards only pictures that carry its latest tag. The state message has
 `persist`: the settings, `message` (the engine's reply) and the latest picture's `records`, `skipped` and `dropped`.
 
-**Page.** The main page draws a picture only while it carries the page's latest `seq`, scaled to the plot from `x0`
-over $W\,dx$, in place of the newest trace. In the channel's colour a pixel's opacity is
-$b/255 = \sqrt{F h / h_\mathrm{max}}$; with the colour map (the spectrogram's) the share $s = (b/255)^2$ picks the
-colour and the opacity is $\min(1, s/0.2)$, so that pixels below a fifth of the brightest fade into the background.
-The controls sit in the scope's side panel, explained behind an information icon: Persistence (Off, 8, 32 or 128
-traces, 0.5, 2 or 10 s, Infinite), Counts (once per trace, per sample), Colouring (channel colour, colour map) and the
-button Clear persistence. The scope's line in its heading counts the traces.
+**Page.** The main page draws a picture only while it carries the page's latest `seq`, scaled to the plot from `x0` over
+$W\,dx$, in place of the newest trace. In the channel's colour a pixel's opacity is $b/255 = \sqrt{F h /
+h_\mathrm{max}}$; with the colour map (the spectrogram's) the share $s = (b/255)^2$ picks the colour and the opacity is
+$\min(1, s/0.2)$, so that pixels below a fifth of the brightest fade into the background. The controls sit in the
+scope's side panel, explained behind an information icon: Persistence (Off, 8, 32 or 128 traces, 0.5, 2 or 10 s,
+Infinite), Counts (once per trace, per sample), Colouring (channel colour, colour map) and the button Clear persistence.
+The scope's heading counts the traces in a box of its own beside the run state while persistence is on.
 
 ### 24.6 Checks
 
@@ -3622,12 +3665,17 @@ page's tone numbers still match; its settings open in the other dialog. With no 
 refused, the Kind list returns to what the row plays, and the row's message says why. The tone generator's dialog has
 no Kind list.
 
-As built, the editor also has Revert, which takes back the applied blocks. It keeps each slot's blocks being edited
-while the page is open, and blocks not changed there follow a filter that another page applies. `genfilter.js` builds
-the dialog when it loads, before the page's own script and `header.js`, so that `header.js` gives its icons their
-behaviour and Escape shuts the editor before the page's own dialogs. For the slot `fra`, Apply and Off are disabled
-while a measurement runs. The Add button and its information icon are in the page's markup, so that `header.js` gives
-the icon its behaviour, and `generator.js` moves them into the diagram at each build of it.
+As built, the editor also has Revert, which takes back the applied blocks. Its status lines keep their room: applied,
+design and note one line each, problems and the gateway's reply two lines each, the roots' list two lines that scroll;
+each stays in the layout, cut, with its text as title. It opens beside its filter box unless that covers an open
+settings dialog; then right of that dialog, left of it, or at either window edge, the first place that covers none, else
+the one that covers least. A settings dialog opened later moves it clear (`GenFilter.avoidDialogs`). It keeps each
+slot's blocks being edited while the page is open, and blocks not changed there follow a filter that another page
+applies. `genfilter.js` builds the dialog when it loads, before the page's own script and `header.js`, so that
+`header.js` gives its icons their behaviour and Escape shuts the editor before the page's own dialogs. For the slot
+`fra`, Apply and Off are disabled while a measurement runs. The Add button and its information icon are in the page's
+markup, so that `header.js` gives the icon its behaviour, and `generator.js` moves them into the diagram at each build
+of it.
 
 ### 25.6 Checks
 
@@ -3993,22 +4041,23 @@ change as the ninth results slot (layout version 3). The new columns:
 **As built (engine).** `meters_harmonics_set`, `meters_harmonics_reference` and `meters_harmonics_problem` in
 `engine/src/meters.h`; the meters add the sums of Section 26.2's fit frame by frame in `meters_feed`. Code 82 takes any
 nonzero `iargs[0]` as on and refuses with `result_code` 1 "no meters" (no live meters), 3 "tone out of range (0 to 3)",
-3 "window: 0 periods, 1 Hann" and 1 "meters are off (code 80)"; the last three only when switching on, so that
-switching off is accepted whenever the meters exist. The reply is "harmonics on" or "harmonics off". The engine keeps
-the setting, like the interval, across a reopen of the input. Before each poll the engine's main loop compares the
-reference tone's published phase (its index, phase and step) and $\Delta$ with those it gave the meters; on any change
-(a new frequency or level, any tone setting, a start, or a new $\Delta$) it gives them the new reference with the
-change's input index $n_0 + \lfloor\Delta\rfloor$ and the generator's ramp (`--ramp-ms`) as the span after it during
-which the tone still changes, and on a stop it tells them at once. The frames before a change keep the old reference;
-an interval that holds a change, or starts before the change plus the ramp, gives no reading, and a change the meters
-learn of only after reading its frames voids the interval under way. An interval also gives no reading when a break in
-the data falls into it or when it holds fewer than two periods. A tone played at another sample rate than the input's
-counts as not playing. Without a reading, columns 27 to 35 are 0; with one, a level or harmonic of zero amplitude, THD
-of zero, and a harmonic not read (at or above $0.49 f_s$) read $-999$, as a level of no signal does in Section 19.2;
-the phase lies in $(-180, 180]$ degrees. The readings come from the meters' input, the filtered stream when the input
-filter's stream exists (Section 20), not the raw one the lock-in reads. While they are on and the interval is being
-read, each frame costs one cosine and one sine, 231 multiply-adds for the sums all channels share and 21 per channel;
-while they are off, or the tone does not play, nothing (`meters_checks` counts the frames read).
+3 "window: 0 periods, 1 Hann" and 1 "meters are off (code 80)"; the last three only when switching on, so that switching
+off is accepted whenever the meters exist. The gateway shows the last without the command code, "harmonics refused:
+meters are off" (`meters.cpp`, `page_reply`). The reply is "harmonics on" or "harmonics off". The engine keeps the
+setting, like the interval, across a reopen of the input. Before each poll the engine's main loop compares the reference
+tone's published phase (its index, phase and step) and $\Delta$ with those it gave the meters; on any change (a new
+frequency or level, any tone setting, a start, or a new $\Delta$) it gives them the new reference with the change's
+input index $n_0 + \lfloor\Delta\rfloor$ and the generator's ramp (`--ramp-ms`) as the span after it during which the
+tone still changes, and on a stop it tells them at once. The frames before a change keep the old reference; an interval
+that holds a change, or starts before the change plus the ramp, gives no reading, and a change the meters learn of only
+after reading its frames voids the interval under way. An interval also gives no reading when a break in the data falls
+into it or when it holds fewer than two periods. A tone played at another sample rate than the input's counts as not
+playing. Without a reading, columns 27 to 35 are 0; with one, a level or harmonic of zero amplitude, THD of zero, and a
+harmonic not read (at or above $0.49 f_s$) read $-999$, as a level of no signal does in Section 19.2; the phase lies in
+$(-180, 180]$ degrees. The readings come from the meters' input, the filtered stream when the input filter's stream
+exists (Section 20), not the raw one the lock-in reads. While they are on and the interval is being read, each frame
+costs one cosine and one sine, 231 multiply-adds for the sums all channels share and 21 per channel; while they are off,
+or the tone does not play, nothing (`meters_checks` counts the frames read).
 
 **The gateway and the page.** The Meters page gets a Harmonics setting: on or off (off by default), the reference
 tone (tone 1 by default) and the window (whole periods by default), kept with the meters' other settings. The gateway

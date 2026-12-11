@@ -137,6 +137,35 @@ check("placed to the right of the dialog it was opened from, 12 px apart (left p
 check("  level with it (top px)", parseFloat(dlg.style.top), 200, 0);
 GF.open("tone1", "Tone 2", {getBoundingClientRect: () => ({left: 820, top: 200, right: 1300, bottom: 600})});
 check("  to its left where the window has no room on its right (left px)", parseFloat(dlg.style.left), 820 - 480 - 12, 0);
+{
+    // GEN-20: a settings dialog open at 512 to 900 px (the Generator page puts it right of the diagram), the editor
+    // opened from a filter box on the diagram at 300 to 420 px: right of the box it would cover the dialog, so it goes
+    // right of the dialog, 912 px; in a window too narrow for that, 12 px left of the dialog where that fits.
+    const settings = {getBoundingClientRect: () => ({left: 512, top: 150, right: 900, bottom: 650, width: 388, height: 500})};
+    sandbox.document.querySelectorAll = sel => (sel === "dialog[open]" ? [settings, dlg] : []);
+    const box = {getBoundingClientRect: () => ({left: 300, top: 260, right: 420, bottom: 300})};
+    GF.open("tone1", "Tone 2", box);
+    const L = () => parseFloat(dlg.style.left);
+    const clear = () => L() >= 900 || L() + 480 <= 512;
+    check("GEN-20: beside its box it would cover the settings dialog; it goes right of the dialog (left px)", L(), 912, 0);
+    yes("GEN-20: and covers no part of it", clear());
+    sandbox.window.innerWidth = 1300;
+    GF.open("tone1", "Tone 2", box);
+    check("GEN-20: a window of 1300 px has no room right of the dialog: the editor goes 12 px left of it, " +
+          "512 - 480 - 12 (left px)", L(), 20, 0);
+    yes("GEN-20: still clear of the dialog (the editor ends at 500 px, the dialog starts at 512)", clear());
+    sandbox.window.innerWidth = 1600;
+    // the settings dialog opened after the editor: the page asks the editor to move clear of it
+    sandbox.document.querySelectorAll = () => [];
+    GF.open("tone1", "Tone 2", box);
+    check("GEN-20: no other dialog open: beside its box as before (left px)", L(), 420 + 12, 0);
+    sandbox.document.querySelectorAll = sel => (sel === "dialog[open]" ? [settings, dlg] : []);
+    GF.avoidDialogs();
+    check("GEN-20: a dialog opened afterwards: avoidDialogs moves the editor right of it (left px)", L(), 912, 0);
+    sandbox.document.querySelectorAll = () => [];
+    GF.close();
+    GF.open("tone1", "Tone 2", anchor);
+}
 let m = lastOf("preview");
 yes("a preview is asked for at once, for slot tone1, with no blocks", m && m.slot === "tone1" && m.blocks.length === 0);
 yes("the applied line says none", byId("gf-applied").textContent === "Applied: none");
@@ -256,7 +285,7 @@ const mag = byId("gf-mag");
 GF.view(viewMsg());
 yes("the design line: '5 sections, 255 taps, delay 2.656 ms'", byId("gf-design").textContent ===
     "5 sections, 255 taps, delay 2.656 ms");
-yes("no problems shown", byId("gf-problems").hidden);
+yes("no problems shown, the line kept (GEN-18)", byId("gf-problems").textContent === "" && !byId("gf-problems").hidden);
 // each plot's trace joins its 600 points (599 lineTo); its grid lines add some more
 yes("the magnitude is drawn (at least 599 lineTo calls)", (mag.ctx.calls.lineTo || 0) >= 599);
 yes("the phase and group delay are drawn", (byId("gf-phase").ctx.calls.lineTo || 0) >= 599 &&
@@ -266,16 +295,36 @@ yes("a view of another slot is ignored", byId("gf-design").textContent.startsWit
 GF.view(viewMsg({taps: 2047, delay_ms: 21.3, streaming_ok: false,
                  problems: ["block 6 (graphic equaliser): the band at 19.95 kHz lies at or above 0.45 times the " +
                             "sample rate and is left out"]}));
-yes("problems and the streaming warning shown, as a warning", !byId("gf-problems").hidden &&
+yes("problems and the streaming warning shown, as a warning, on two reserved lines with the text as title",
+    !byId("gf-problems").hidden &&
     byId("gf-problems").textContent.includes("19.95 kHz") && byId("gf-problems").textContent.includes("1023 taps") &&
-    byId("gf-problems").className === "small status-warning");
+    byId("gf-problems").className === "small msg-line-2 status-warning" &&
+    byId("gf-problems").title === byId("gf-problems").textContent);
 GF.view(viewMsg({ok: false, summary: "refused", sections: 0, taps: 0, f: [], mag_db: [], phase_deg: [], gd_ms: [],
                  problems: ["block 2 (peaking): Q must lie between 0.1 and 100"]}));
-yes("a refused design: the reason in the error colour", byId("gf-problems").className === "small status-error" &&
+yes("a refused design: the reason in the error colour", byId("gf-problems").className === "small msg-line-2 status-error" &&
     byId("gf-problems").textContent.startsWith("block 2 (peaking)"));
 GF.view(viewMsg({output: false}));
 yes("without an output stream the design line says so", byId("gf-design").textContent.endsWith(
     "designed at 48 kHz: no output stream"));
+
+// GEN-18: the editor's status lines keep their room while the blocks are typed in: each in the layout (never hidden),
+// one line (.msg-line) or two (.msg-line-2), its full text as its title; the roots' list two lines that scroll.
+{
+    const RESERVED = {"gf-applied": "msg-line", "gf-design": "msg-line", "gf-note": "msg-line",
+                      "gf-problems": "msg-line-2", "gf-msg": "msg-line-2"};
+    for (const [id, cls] of Object.entries(RESERVED)) {
+        const e = byId(id);
+        yes(`GEN-18: ${id} on a reserved ${cls === "msg-line" ? "line" : "pair of lines"} (${cls}), never hidden, ` +
+            "its text as title", e && e.className.split(" ").includes(cls) && !e.hidden && e.title === e.textContent);
+    }
+    const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+    const pzRule = (/\n\.gf-pz-list \{([^}]*)\}/.exec(css) || [])[1] || "";
+    yes("GEN-18: the roots' list keeps two lines of room and scrolls within them", /height:\s*32px/.test(pzRule) &&
+        /overflow-y:\s*auto/.test(pzRule));
+    yes("GEN-18: no rule of a single line's height overrides the two-line ones (#gf-problems, #gf-msg)",
+        !/#gf-(problems|msg)\b[^{]*\{[^}]*min-height:\s*16px/.test(css));
+}
 
 // ---- the map of poles and zeros ------------------------------------------------------------------------------------------
 console.log("the map of poles and zeros");
@@ -304,6 +353,7 @@ yes("the blocks' roots listed: '1. High-pass: poles 20 Hz Q 0.541, 20 Hz Q 1.31;
     pzText.split("\n")[0] === "1. High-pass: poles 20 Hz Q 0.541, 20 Hz Q 1.31; zeros 0 Hz ×4");
 yes("  and '2. Notch: poles 50 Hz Q 30; zeros 50 Hz'", pzText.split("\n")[1] === "2. Notch: poles 50 Hz Q 30; zeros 50 Hz");
 yes("  and the FIR's zeros said to be left out", pzText.includes("The FIR's 254 zeros are left out of the map."));
+yes("GEN-18: the list's full text is its title", byId("gf-pz-list").title === pzText);
 const modeSel = byId("gf-pz-mode");
 check("the planes offered", modeSel.options.length, 5, 0);
 modeSel.value = "100";
@@ -342,7 +392,8 @@ yes("the gateway's copy of the blocks just applied leaves the block list as it i
     rows()[0] === rowBefore);
 yes("the applied line shows the state's summary", byId("gf-applied").textContent ===
     "Applied: high-pass 20 Hz (Butterworth, order 6); …");
-yes("'Not applied.' goes once the blocks are the applied ones", byId("gf-note").hidden);
+yes("'Not applied.' goes once the blocks are the applied ones, its line kept (GEN-18)",
+    byId("gf-note").textContent === "" && !byId("gf-note").hidden);
 yes("the gateway's plain confirmation 'applied: …' is not shown, its line kept (ui_audit.md, GEN-19)",
     byId("gf-msg").textContent === "" && !byId("gf-msg").hidden);
 // the row's filter box (Section 25.5): the applied blocks in short, then the sections, taps and delay
@@ -398,7 +449,7 @@ m = lastOf("off");
 yes("Off sends genfilter off for tone1", m && m.slot === "tone1");
 state.generator.filter_messages.tone1 = "refused: a streaming source plays";
 GF.update(state);
-yes("a refusal from the gateway in the error colour", byId("gf-msg").className === "small status-error" &&
+yes("a refusal from the gateway in the error colour", byId("gf-msg").className === "small msg-line-2 status-error" &&
     byId("gf-msg").textContent === "refused: a streaming source plays");
 // The slot's reply (interfaces.md, Section 8.3; ui_audit.md, decision 4, GEN-19): a refusal or a warning only, and
 // only when the state's replies name this page's connection or do not tag it (the gateway's own), never one tagged for another page or -2.
@@ -411,24 +462,25 @@ const gfSaid = (text, replies) => {
 };
 let gs = gfSaid("kept; loaded when the engine has an output stream");
 yes("'kept; loaded when the engine has an output stream': a warning, in the caution colour",
-    gs.text.startsWith("kept;") && gs.cls === "small status-warning");
+    gs.text.startsWith("kept;") && gs.cls === "small msg-line-2 status-warning");
 const LEFT = "applied: third-octave equaliser; block 1 (Graphic equaliser): the band at 20 kHz lies at or above 0.45 " +
     "times the sample rate and is left out";
 gs = gfSaid(LEFT);
-yes("'applied: …' with a band left out: a warning", gs.text === LEFT && gs.cls === "small status-warning");
+yes("'applied: …' with a band left out: a warning", gs.text === LEFT && gs.cls === "small msg-line-2 status-warning");
 for (const plain of ["off", "loaded for 48000 Hz: notch 50 Hz, Q 5", "every block bypassed: plays unfiltered"]) {
     gs = gfSaid(plain);
-    yes(`the plain '${plain}' is not shown`, gs.text === "" && gs.cls === "small");
+    yes(`the plain '${plain}' is not shown`, gs.text === "" && gs.cls === "small msg-line-2");
 }
 gs = gfSaid("not loaded at 44100 Hz: the design is not stable");
-yes("'not loaded at 44100 Hz: …' after a new rate: a refusal", gs.cls === "small status-error");
+yes("'not loaded at 44100 Hz: …' after a new rate: a refusal", gs.cls === "small msg-line-2 status-error");
 run('ScmReplies.hello({type: "page", id: 3})');
 check("the page message is taken: connection 3", run("ScmReplies.page"), 3, 0);
 const REF = "refused: a streaming source plays";
 gs = gfSaid(REF, {"generator.filter_messages.tone1": 8});
 yes("a refusal of page 8's request: not shown", gs.text === "");
 gs = gfSaid(REF, {"generator.filter_messages.tone1": 3});
-yes("the same refusal of this page's request: shown, error colour", gs.text === REF && gs.cls === "small status-error");
+yes("the same refusal of this page's request: shown, error colour", gs.text === REF &&
+    gs.cls === "small msg-line-2 status-error");
 gs = gfSaid(REF, {"generator.filter_messages.source2": 8});
 yes("another slot's tag leaves this slot's reply untagged, the gateway's own: shown", gs.text === REF);
 gs = gfSaid(REF, {});

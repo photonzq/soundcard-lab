@@ -92,7 +92,8 @@ function sourceState(src) {
     return "live";
 }
 
-// Once a second: the panels again (a value that stopped coming becomes "-"), and the toolbar's note.
+// Once a second: the panels again (a value that stopped coming becomes "-"), the toolbar's note, and the break's note
+// once its 5 s are over.
 function checkStale() {
     panels.forEach(render);
     const was = staleSince;
@@ -104,10 +105,25 @@ function checkStale() {
         $("mt-info").title = $("mt-info").textContent;
         $("mt-info").className = "small status-error";
     }
+    showBreak();
     if (staleSince !== was) {
         showHarmonics();
         scheduleTrend();
     }
+}
+
+// A break in the engine's data (a channel's `break` in a meters message): its own cell of the status strip, in the
+// caution colour, held for 5 s after the last interval that had one, so that a break seen for one interval is still
+// read (ui_audit.md, MTR-1). The clipping of the input is the header's "Input clipping", held the same 5 s, and is not
+// repeated here.
+const BREAK_HOLD_MS = 5000;
+let lastBreakAt = 0;
+function showBreak() {
+    const on = lastBreakAt > 0 && Date.now() - lastBreakAt < BREAK_HOLD_MS && !staleSince;
+    const text = on ? "a break in the data" : "";
+    const el = $("mt-break");
+    if (el.textContent !== text) el.textContent = text;
+    el.title = on ? `a break in the data, the last at ${new Date(lastBreakAt).toTimeString().slice(0, 8)}` : "";
 }
 
 function send(obj) {
@@ -120,8 +136,9 @@ function send(obj) {
 }
 
 function save() {
-    // the layout only: not the element, the history line or the SI prefix shown last (render), which belong to the view
-    const keep = panels.map(({id, el, hist, lastPrefix, ...p}) => p);  // eslint-disable-line no-unused-vars
+    // the layout only: not the element, the history line, the SI prefix shown last or the value's width in characters
+    // (render), which belong to the view
+    const keep = panels.map(({id, el, hist, lastPrefix, chars, ...p}) => p);  // eslint-disable-line no-unused-vars
     localStorage.setItem(STORE, JSON.stringify({interval: $("mt-interval").value, panels: keep,
                                                 harmonics: harmSetting(),
                                                 trend: {span: trend.span, traces: trend.traces.map(traceSpec)}}));
@@ -293,6 +310,12 @@ function valueBox(v, unit, digits) {
     return fnum(v, int, digits, signed);
 }
 
+// The width in characters of the box valueBox gives (fnum in plot.js), for the panel's fitted size (MTR-9).
+function valueChars(v, unit, digits) {
+    const [int, signed] = UNIT_WIDTH[unit] || [4, true];
+    return Math.max((signed ? 1 : 0) + int + (digits > 0 ? digits + 1 : 0), fixedText(v, digits).length);
+}
+
 // The SI prefix a panel's value is written with (units.js, CalUnits.prefix): {scale, unit}, the unit prefixed for V
 // and Pa and as it is for every other unit. The panel keeps the prefix it showed last while the value's magnitude stays
 // within 0.9 to 1100 of it, so that a value near 1 mV does not switch between mV and µV at every update. A missing
@@ -319,6 +342,7 @@ function addPanel(p, store = true) {
     el.innerHTML = `
         <div class="meter-head" draggable="true" title="Drag the head to move the panel">
             <span class="meter-title small"></span>
+            <span class="meter-held small status-warning slot-hidden">held</span>
             <span class="caption"><button type="button" class="meter-set" title="Settings" aria-label="Settings">&#xE713;</button><button type="button" class="meter-close" title="Close" aria-label="Close">&#xE8BB;</button></span>
         </div>
         <div class="meter-value"><span class="num">-</span><span class="unit small"></span></div>
@@ -450,17 +474,29 @@ function missingWhy(p) {
     return `The main page's measurements give no ${what} for channel ${p.ch + 1}`;
 }
 
+// A panel's value, its unit and its "held" (ui_audit.md, MTR-9): "held" in room of its own in the panel's head, shown by
+// its visibility, never added to the unit; the number's size fitted to the panel by the stylesheet's container query
+// (meters.html) from the widths of its box and its unit in characters, set here when they change.
 function render(p) {
     const v = valueOf(p), shown = shownUnit(p.unit, p.ch, p.reading), pre = panelPrefix(p, v, shown);
-    const num = p.el.querySelector(".meter-value .num");
-    showIn(num, valueBox(v === null ? null : v / pre.scale, shown, p.digits));  // a selection stays (review 7)
+    const num = p.el.querySelector(".meter-value .num"), scaled = v === null ? null : v / pre.scale;
+    showIn(num, valueBox(scaled, shown, p.digits));  // a selection stays (review 7)
     const why = v === null ? missingWhy(p) : "";
     if (num.title !== why) num.title = why;
     const held = v !== null && sourceState(READINGS[p.reading].src) === "held";
-    const unit = p.el.querySelector(".meter-value .unit");
-    setText(unit, (p.unit === "ratio" ? "" : pre.unit) + (held ? " held" : ""));
-    unit.className = "unit small" + (held ? " status-warning" : "");
-    unit.title = unitNote(p, held);
+    const unit = p.el.querySelector(".meter-value .unit"), unitText = p.unit === "ratio" ? "" : pre.unit;
+    setText(unit, unitText);
+    unit.title = unitNote(p, false);
+    const mark = p.el.querySelector(".meter-held");
+    mark.classList.toggle("slot-hidden", !held);
+    mark.title = held ? unitNote(p, true) : "";
+    const chars = `${valueChars(scaled, shown, p.digits)} ${unitText.length}`;
+    if (p.chars !== chars) {
+        p.chars = chars;
+        const box = p.el.querySelector(".meter-value");
+        box.style.setProperty("--num-ch", String(valueChars(scaled, shown, p.digits)));
+        box.style.setProperty("--unit-ch", String(unitText.length));
+    }
     drawHistory(p);
 }
 
@@ -537,11 +573,14 @@ function showMeters(m) {
         refillChannels();
         fillTrendUnits();  // the new trace's channel may have changed, and with it the units it is named in
     }
-    const c = m.channels.find(x => x.clipped);
-    showIn($("mt-info"), `${channels} input channel${channels === 1 ? "" : "s"}; interval ` +
-        `${(m.interval_s * 1000).toFixed(0)} ms; Leq over ${fnum(m.channels.length ? m.channels[0].leq_seconds : 0, 5, 1, false)} s` +
-        (c ? "; a channel reached full scale" : "") + (m.channels.some(x => x.break) ? "; a break in the data" : ""));
+    // what the toolbar's lists do not say: how long Leq and Max (Fast) have run since the reset (ui_audit.md, MTR-19);
+    // the channels and the interval are in the lists, a break has its own cell (showBreak), and the input's clipping
+    // is the header's badge (MTR-1)
+    showIn($("mt-info"), "Leq and Max (Fast) over " +
+        `${fnum(m.channels.length ? m.channels[0].leq_seconds : 0, 5, 1, false)} s`);
     $("mt-info").title = $("mt-info").textContent;
+    if (m.channels.some(x => x.break)) lastBreakAt = Date.now();
+    showBreak();
     onUpdate("meters");
     showHarmonics();
 }
@@ -561,6 +600,10 @@ function sendHarmonics() {
     showHarmonics();
 }
 
+// The table keeps its header and a row per channel whatever it has to say (ui_audit.md, MTR-16): a message for every
+// channel (before the first meters message, or from an engine without the readings) or for one channel (no reading
+// in the interval) goes in that channel's row, so that the table's height changes only with the number of channels.
+// Each harmonic's column names its unit.
 function showHarmonics() {
     const on = $("mt-harm-on").checked;
     $("mt-harm-tone").disabled = $("mt-harm-window").disabled = !on;
@@ -568,16 +611,19 @@ function showHarmonics() {
     if (!on) return;
     const chans = lastMeters ? lastMeters.channels : [];
     const table = $("mt-harm-table");
-    if (!chans.length) { showIn(table, "<tr><td>Waiting for the meters.</td></tr>"); return; }
-    if (chans.every(c => c.harmonics === null || c.harmonics === undefined)) {
-        showIn(table, "<tr><td>This engine gives no harmonic readings.</td></tr>");
-        return;
-    }
     const offInEngine = Boolean(lastState && lastState.meters_harmonics && lastState.meters_harmonics.on === false);
     const tone = `tone ${parseInt($("mt-harm-tone").value, 10) + 1}`;
     let html = "<tr><th>Channel</th><th class=\"num\">f (Hz)</th><th class=\"num\">Fundamental</th>" +
         "<th class=\"num\">Phase (°)</th><th class=\"num\">THD (dB)</th><th class=\"num\">THD (%)</th>" +
-        "<th class=\"num\">2nd</th><th class=\"num\">3rd</th><th class=\"num\">4th</th><th class=\"num\">5th (dBc)</th></tr>";
+        "<th class=\"num\">2nd (dBc)</th><th class=\"num\">3rd (dBc)</th><th class=\"num\">4th (dBc)</th>" +
+        "<th class=\"num\">5th (dBc)</th></tr>";
+    const said = text => Array.from({length: Math.max(1, chans.length || channels)}, (_, ch) =>
+        `<tr><td>Ch ${ch + 1}</td><td colspan="9">${text}</td></tr>`).join("");
+    if (!chans.length) { showIn(table, html + said("waiting for the meters")); return; }
+    if (chans.every(c => c.harmonics === null || c.harmonics === undefined)) {
+        showIn(table, html + said("this engine gives no harmonic readings"));
+        return;
+    }
     chans.forEach((c, ch) => {
         if (staleSince) {
             html += `<tr><td>Ch ${ch + 1}</td>${'<td class="num">-</td>'.repeat(9)}</tr>`;
@@ -694,13 +740,17 @@ function trendAxes() {
     return [...new Set(trend.traces.map(t => unitLabel(t.unit, t.ch, t.reading)))].slice(0, 2);
 }
 
+// A trace whose unit has no axis (a third unit, after a new choice of units) keeps a chip of the same length in the
+// disabled text colour, the reason in its title, so that the list does not wrap to another row for it (ui_audit.md,
+// MTR-11); the list's room for two rows is kept in meters.html.
 function renderTraceList() {
     const axes = trendAxes();
     $("mt-tr-list").innerHTML = trend.traces.map(t => {
         const u = unitLabel(t.unit, t.ch, t.reading), drawn = axes.includes(u);
-        const tip = longTitle(t) + (staysFs(t.unit, t.ch) ? `. ${staysFsWhy(t.ch)}` : "");
-        return `<span class="trace-chip" title="${tip}"><span class="swatch" style="background: var(${t.color})"></span>` +
-            `${title(t)} (${u}${drawn ? "" : "; not drawn, the plot has two axes"})<button type="button" ` +
+        const tip = longTitle(t) + (staysFs(t.unit, t.ch) ? `. ${staysFsWhy(t.ch)}` : "") +
+            (drawn ? "" : `. Not drawn: the plot has two axes, in ${axes[0]} and ${axes[1]}`);
+        return `<span class="trace-chip${drawn ? "" : " not-drawn"}" title="${tip}"><span class="swatch" ` +
+            `style="background: var(${t.color})"></span>${title(t)} (${u})<button type="button" ` +
             `data-remove="${t.id}" title="Remove" aria-label="Remove ${title(t)}" class="caption-glyph">&#xE8BB;</button></span>`;
     }).join("");
     const n = trend.traces.length;
@@ -780,13 +830,6 @@ function drawTrend() {
             if (v !== null) { const w = conv(v); a.lo = Math.min(a.lo, w); a.hi = Math.max(a.hi, w); }
         }
     }
-    P.m.r = axes.length > 1 ? 64 : 16;
-    P.begin();
-    const c = P.ctx;
-    // time before now, in seconds, or in minutes for spans of five minutes and more
-    const k = span >= 300 ? 60 : 1, xs = niceStep(span / k, 6);
-    const X = t => (t - t0) / span * P.pw;
-    for (let u = -Math.floor(span / k / xs + 1e-9) * xs; u <= 1e-9; u += xs) P.gridX(X(now + u * k), fmt(u, xs));
     // each unit's axis in 5 nice steps, kept while its traces still fit (niceRange in plot.js). An axis in V or Pa
     // takes the SI prefix of its range (units.js, CalUnits.prefix): its tick values and its unit are written in that
     // prefix, while its range and the traces stay in the units shown, so that the traces keep their shape. The range's
@@ -805,6 +848,17 @@ function drawTrend() {
         return out;
     };
     const tickText = (s, v) => fmt(v / s.scale, s.step / s.scale);  // decimals by the step, both in the prefix
+    // The margins from the tick labels as written (ui_audit.md, MTR-13): at least the 60 px on the left and 64 px on
+    // the right of the second axis, more for a label such as "1000.005" of a peak frequency.
+    const labelsOf = s => (s ? ticks(s).map(v => tickText(s, v)) : []);
+    P.m.l = labelMargin(P, labelsOf(scales[0]), 60);
+    P.m.r = axes.length > 1 ? labelMargin(P, labelsOf(scales[1]), 64) : 16;
+    P.begin();
+    const c = P.ctx;
+    // time before now, in seconds, or in minutes for spans of five minutes and more
+    const k = span >= 300 ? 60 : 1, xs = niceStep(span / k, 6);
+    const X = t => (t - t0) / span * P.pw;
+    for (let u = -Math.floor(span / k / xs + 1e-9) * xs; u <= 1e-9; u += xs) P.gridX(X(now + u * k), fmt(u, xs));
     if (scales[0]) for (const v of ticks(scales[0])) P.gridY(scales[0].Y(v), tickText(scales[0], v));
     P.frame(k === 60 ? "min" : "s", scales[0] ? scales[0].unit : axes.length ? axes[0].unit : "");
     if (scales[1]) {
@@ -863,7 +917,7 @@ function saveCsv() {
                  `${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    trendSay(`Saved ${a.download}.`);
+    trendSay("");  // the download is the answer: "Saved …" would be a plain confirmation (ui_audit.md, MTR-10)
 }
 
 // The unit list of a new trace: its values are the units in full-scale terms, its names the units shown for the
@@ -874,8 +928,8 @@ function fillTrendUnits() {
     s.innerHTML = "";
     unitsFor(reading, ch, keep).forEach(u => s.add(new Option(unitLabel(u, ch, reading), u)));
     if (r.units.includes(keep)) s.value = keep;
-    $("mt-tr-weighting").hidden = reading !== "level";
-    $("mt-tr-time").hidden = reading !== "level";
+    // a sound level's weightings, labelled as in a panel's settings, "Weighting" and "Time" (ui_audit.md, MTR-27)
+    $("mt-tr-level").hidden = reading !== "level";
 }
 
 // ---- controls -------------------------------------------------------------------------------------------------------

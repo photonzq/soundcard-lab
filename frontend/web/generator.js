@@ -76,7 +76,8 @@ function send(obj) {
 
 // ---- data that stopped coming (usability review 3.1) ------------------------------------------------------------
 // The preview comes several times a second while the output plays; when the gateway connection is lost, the output
-// stream is gone, or no preview came for 3 s, the plots say since when and the table empties.
+// stream is gone, or no preview came for 3 s, the plots say since when, the table keeps its rows with "-" in every
+// cell, and the headings drop what described the last data (ui_audit.md, GEN-15, GEN-16).
 let lastPreviewAt = 0, staleSince = null, staleWhy = "";
 
 function staleReason() {
@@ -93,7 +94,8 @@ function checkStale() {
     if (why && (!staleSince || why !== staleWhy)) {
         staleSince = staleSince || lastPreviewAt || Date.now();
         staleWhy = why;
-        $("pv-table").innerHTML = "";
+        outTable(lastReadout && lastReadout.channels ? lastReadout.channels : [], true);
+        staleHeadings();
         $("pv-meas-note").textContent = staleText();
         $("pv-meas-about-i").hidden = true;
         requestDraw();
@@ -938,7 +940,12 @@ function showDiagram(m) {
     diagRequest = own(m, "request_message", m.request_message);
     showDiagLines();
     if (m.output) {
-        $("out-sum").textContent = `Output stream: ${m.output.device}, ${m.output.state}`;
+        // The folded box's summary names what the box holds, the stream's counters, and the counts above zero other than
+        // the packets; the device, its format and its state are the diagram's device lines (ui_audit.md, GEN-22).
+        const oc = m.output.counters || {};
+        const counted = Object.keys(oc).filter(k => k !== "packets" && oc[k] > 0)
+            .map(k => `${k.replace(/_/g, " ")} ${oc[k]}`);  // as the table names them
+        $("out-sum").textContent = "Output stream counters" + (counted.length ? `: ${counted.join(", ")}` : "");
         $("out-sum").title = $("out-sum").textContent;
         $("out-counters-msg").textContent = countersRefusal(own(m, "counters_message", m.counters_message));
         $("out-counters-msg").title = $("out-counters-msg").textContent;
@@ -1136,16 +1143,28 @@ function passBox() {
     let sum = `Pass-through: ${p.state}`;
     if (p.state === "playing" && p.latency_now_ms !== null) sum += `, ${ms(p.latency_now_ms)}`;
     $("d-pass-sum").textContent = sum;
-    let t = "";
+    // The live numbers in boxes of fixed width (interfaces.md, Section 9; ui_audit.md, GEN-10), so that the line keeps
+    // its length while the pass-through plays: milliseconds with 1 decimal, frames as integers; the plain text is the
+    // line's title.
+    const msBox = v => `${fnum(v === null || v === undefined ? null : Number(v), 3, 1, false)} ms`;
+    let t = "", html = "";
     if (p.state === "playing") {
-        t = `Latency ${ms(p.latency_now_ms)}${p.delta_measured ? "" : " (offset not measured)"}, L ${p.L} frames, ` +
-            `headroom ${ms(p.headroom_ms)} (least ${ms(p.headroom_min_ms)}), drift ${p.drift} frames, ` +
-            `missing ${p.missing} frames`;
+        const parts = [["Latency ", msBox(p.latency_now_ms), ms(p.latency_now_ms)],
+                       [p.delta_measured ? "" : " (offset not measured)", "", ""],
+                       [", L ", `${fnum(p.L, 6, 0, false)} frames`, `${p.L} frames`],
+                       [", headroom ", msBox(p.headroom_ms), ms(p.headroom_ms)],
+                       [" (least ", msBox(p.headroom_min_ms), ms(p.headroom_min_ms)],
+                       ["), drift ", `${fnum(p.drift, 6, 0, true)} frames`, `${p.drift} frames`],
+                       [", missing ", `${fnum(p.missing, 8, 0, false)} frames`, `${p.missing} frames`]];
+        html = parts.map(([w, box]) => esc(w) + box).join("");
+        t = parts.map(([w, , plain]) => w + plain).join("");
     } else if (p.state === "refused") {
         t = `Refused: the latency set is below the least the interface allows plus the margin (least offset ` +
             `${p.least} frames)`;
+        html = esc(t);
     }
-    $("d-pstate").textContent = t;
+    showIn($("d-pstate"), html);
+    $("d-pstate").title = t;
     $("d-pstate").className = "value" + (p.state === "refused" || p.state === "rates differ" ? " status-error" : "");
     // the reply to this page's own pass-through settings, a refusal only ("pass-through set" is not shown)
     const pk = replyKind(own(state, "passthrough.message", p.message));
@@ -1192,6 +1211,8 @@ function openDialog(i) {
     dlg.style.left = Math.round(panel.right + 12) + "px";
     dlg.style.top = Math.round(Math.max(8, Math.min(block.top, window.innerHeight - h - 8))) + "px";
     showDialogs();
+    // an open filter editor moves clear of this dialog, which it would otherwise cover (ui_audit.md, GEN-20)
+    if (typeof GenFilter === "object" && GenFilter.avoidDialogs) GenFilter.avoidDialogs();
 }
 
 // The dialogs' buttons and state lines follow the gateway; their fields are left as the user typed them.
@@ -1554,10 +1575,13 @@ function readoutPrefix(ch, pu) {
     return {scale: pre.scale, unit: pre.unit, dec};
 }
 
-function showOutReadout(m) {
-    lastReadout = m;
-    const ch = m.channels || [], pu = previewUnits(), pre = readoutPrefix(ch, pu);
-    const cols = ch.length ? ch : Array.from({length: Math.max(1, pu.C)}, () => ({}));
+// The readout table: a column per output and the same rows always. With `stale` (no data, checkStale) every cell
+// reads "-" and the rows and columns stay as they were, so that the table keeps its height and the plots above do not
+// move (ui_audit.md, GEN-15); its unit and prefix stay those shown last.
+function outTable(ch, stale) {
+    const pu = previewUnits(), pre = readoutPrefix(stale ? [] : ch, pu);  // with no peak, the prefix shown last
+    const n = ch.length || Math.max(1, pu.C);
+    const cols = Array.from({length: n}, (_, c) => (stale ? {} : ch[c] || {}));
     const lin = (v, c) => times(v, pu.k(c) / pre.scale);  // a value in FS in the rows' unit, V with its prefix or FS
     const head = "<tr><th></th>" + cols.map((_, c) =>
         `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Out ${c + 1}</th>`).join("") + "</tr>";
@@ -1570,6 +1594,22 @@ function showOutReadout(m) {
         row(`DC (${pre.unit})`, (x, c) => cell(lin(x.mean, c), pre.dec + 1)) +
         row("Frequency (Hz)", x => cell(x.freq_hz, 2)) + row("Largest tone (Hz)", x => cell(x.tone_hz, 2)) +
         row(`Largest tone (${pu.unit})`, (x, c) => cell(plus(x.tone_dbfs, pu.off(c)), 2)));
+}
+
+// The headings while the data are old (ui_audit.md, GEN-16): no "triggered" or "waiting for a trigger", no bin width
+// or frames averaged, which described the last data; the time plot's heading keeps "free running", the setting.
+function staleHeadings() {
+    const ti = $("pv-trig").value === "free" ? "free running" : "";
+    showIn($("pt-info"), ti);
+    $("pt-info").title = ti;
+    showIn($("pf-info"), "");
+    $("pf-info").title = "";
+}
+
+function showOutReadout(m) {
+    lastReadout = m;
+    const ch = m.channels || [];
+    outTable(ch, false);
     showIn($("pv-meas-note"), ch.length ? `Measured over the newest ${fnum(m.seconds, 2, 2, false)} s of output.` : "");
     $("pv-meas-about-i").hidden = !ch.length;  // what the largest tone is: in the information bubble
     let ti = $("pv-trig").value === "free" ? "free running" : (m.triggered ? "triggered" : "waiting for a trigger");
@@ -1643,7 +1683,9 @@ function unitsChanged() {
     previewFields();
     showUnitsInfo();
     showDialogs();
-    if (lastReadout) showOutReadout(lastReadout);
+    // old data stay "-" in the new units (GEN-15); live ones are written again in them
+    if (staleSince) outTable(lastReadout && lastReadout.channels ? lastReadout.channels : [], true);
+    else if (lastReadout) showOutReadout(lastReadout);
     requestDraw();
 }
 
