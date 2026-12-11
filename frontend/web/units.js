@@ -92,6 +92,20 @@ const CalUnits = (() => {
         return o == null ? null : level - o;
     };
 
+    // The volume warning for the kinds of channel the page converts, or "": the gateway sends each direction apart
+    // (volume_input_ok, volume_input_message, volume_output_ok, volume_output_message), so that a page converting only
+    // inputs does not warn of the output's volume, nor one converting only outputs of the input's; both differing on a
+    // page with both kinds gives the gateway's text of both (volume_message). From a gateway without the parts, the
+    // text of both whatever the kinds.
+    function volumeWarning() {
+        if (!cal) return "";
+        if (!kinds.every(kind => typeof cal[`volume_${kind}_ok`] === "boolean"))
+            return cal.volume_ok === false ? cal.volume_message || "" : "";
+        const off = kinds.filter(kind => cal[`volume_${kind}_ok`] === false);
+        if (off.length > 1) return cal.volume_message || off.map(kind => cal[`volume_${kind}_message`]).join("; ");
+        return off.length ? cal[`volume_${off[0]}_message`] || "" : "";
+    }
+
     function render() {
         const off = offered();
         const sys = system();
@@ -107,9 +121,9 @@ const CalUnits = (() => {
             if (wanted !== sys) select.title += `; ${SYSTEMS[wanted].label} needs a calibration that has it`;
         }
         if (warn) {
-            const show = sys !== "fs" && cal && cal.volume_ok === false;
-            warn.hidden = !show;
-            warn.textContent = show ? cal.volume_message + "." : "";
+            const text = sys !== "fs" ? volumeWarning() : "";
+            warn.hidden = !text;
+            warn.textContent = text ? text + "." : "";
         }
     }
 
@@ -171,8 +185,9 @@ const CalUnits = (() => {
     // For an export's or a label's note: the calibration's name and the system in effect.
     function describe() {
         const sys = system();
+        const vol = volumeWarning().replace(/^The /, "the ");  // after a semicolon
         return sys === "fs" ? "full scale" : `${SYSTEMS[sys].label}, calibration ${cal?.name || "(unsaved)"}` +
-            (cal?.volume_ok === false ? `; ${cal.volume_message}` : "");
+            (vol ? `; ${vol}` : "");
     }
 
     return {P0, DBU, SYSTEMS, PREFIXES, prefix, withPrefix, attach, update, onChange, system, offered, factor, offset,

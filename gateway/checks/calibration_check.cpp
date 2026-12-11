@@ -1,6 +1,7 @@
 // Checks for the C++ calibration port (calibration_calc + calibration + wiring into input_filter, lockin, fra,
 // sweeper) against Python reference data (gateway/checks/data/calibration_calc.json) and the invariants of
 // frontend/checks/calibration_check.py and frontend/checks/calibration_gateway_check.py.
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -103,6 +104,7 @@ struct RecCmd {
 std::vector<RecCmd> g_cmds;
 std::vector<std::string> g_sent;
 double g_sine_amp = 0.25;
+double g_level_limit = 1.0;  // the stand-in engine's level limit for a tone (FS peak), as engine_main.cpp holds it
 
 void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& args, const std::vector<int64_t>& iargs,
               const char* text, CmdResult* out) {
@@ -110,8 +112,41 @@ void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& args, c
     *out = {};
     out->status = CS_DONE;
     out->result_code = 0;
-    if (args.size() > 1) out->results[1] = args[1];
+    if (args.size() > 1) out->results[1] = code == CMD_TONE_SET ? std::min(args[1], g_level_limit) : args[1];
 }
+
+bool sweep_plays_tone0() { return true; }
+
+// The state message's `calibration` field, read back (null when it does not parse; the caller frees it).
+yyjson_doc* cal_state_doc() {
+    yyjson_mut_doc* sd = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* sm = yyjson_mut_obj(sd);
+    calibration_state(sd, sm);
+    const std::string txt = json_text(sd, sm);
+    yyjson_mut_doc_free(sd);
+    return yyjson_read(txt.data(), txt.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
+}
+
+// One string or boolean of the state's `calibration` as text: "(absent)" when the state has no such field.
+std::string cal_state_text(const char* key) {
+    yyjson_doc* d = cal_state_doc();
+    yyjson_val* v = d ? yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "calibration"), key) : nullptr;
+    std::string out = "(absent)";
+    if (v && yyjson_is_str(v)) out = yyjson_get_str(v);
+    else if (v && yyjson_is_bool(v)) out = yyjson_get_bool(v) ? "true" : "false";
+    if (d) yyjson_doc_free(d);
+    return out;
+}
+
+// The reply to the last request (the state's calibration.message).
+std::string cal_message() { return cal_state_text("message"); }
+
+// The volume warning's opening words, per system (ui_audit CAL-4).
+#ifdef _WIN32
+const std::string kVolumeLead = "Windows' volume differs from the calibration's: ";
+#else
+const std::string kVolumeLead = "The system volume differs from the calibration's: ";
+#endif
 
 void send_hook(int, int, const std::string& text) { g_sent.push_back(text); }
 
@@ -372,6 +407,29 @@ int main() {
     check_bool("K_out stored", cal_k("output", 1, &kout), true);
     check_num("K_out value", kout, std::sqrt(2.0) * 0.5 / std::pow(10.0, -12.0 / 20.0), 1e-9);
 
+    // Without a_fs, K_out comes from the peak the tone plays at, as the engine applied it (ui_audit CAL-16): a tone
+    // asked at -3 dBFS and held at a level limit of 0.5 FS (-6.02 dBFS) gives K = sqrt(2) 0.5 V / 0.5 = sqrt(2) V/FS,
+    // not sqrt(2) 0.5 V / 10^(-3/20).
+    g_level_limit = 0.5;
+    handle_cal(R"({"type":"calibration","action":"tone","output":1,"dbfs":-3.0})");
+    g_level_limit = 1.0;
+    handle_cal(R"({"type":"calibration","action":"set_output","output":1,"v_dmm":0.5})");
+    check_bool("set_output without a_fs: K_out stored", cal_k("output", 1, &kout), true);
+    check_num("set_output without a_fs: K_out from the held peak, sqrt(2) 0.5 / 0.5", kout, std::sqrt(2.0), 1e-9);
+    check_str("set_output without a_fs: the reply names the peak used", cal_message(),
+              "output 2: K = 1.41421 V/FS, from the tone's peak of -6.02 dBFS");
+    double kout_other = 0.0;
+    handle_cal(R"({"type":"calibration","action":"set_output","output":0,"v_dmm":0.5})");
+    check_bool("set_output on an output the tone does not play on: no K_out", cal_k("output", 0, &kout_other), false);
+    check_str("set_output on an output the tone does not play on: refused", cal_message(),
+              "refused: the tone does not play on output 1; play it there and read the DMM first");
+    handle_cal(R"({"type":"calibration","action":"tone","output":1,"on":false})");
+    handle_cal(R"({"type":"calibration","action":"set_output","output":1,"v_dmm":0.25})");
+    check_bool("set_output with the tone off: K_out kept", cal_k("output", 1, &kout), true);
+    check_num("set_output with the tone off: K_out unchanged", kout, std::sqrt(2.0), 1e-9);
+    check_str("set_output with the tone off: refused", cal_message(),
+              "refused: the tone does not play on output 2; play it there and read the DMM first");
+
     handle_cal(R"({"type":"calibration","action":"set_input","input":1,"v_dmm":1.0})");
     double kin = 0.0;
     check_bool("K_in stored", cal_k("input", 1, &kin), true);
@@ -381,6 +439,31 @@ int main() {
     double lfs = 0.0;
     check_bool("L_FS from calibrator stored", cal_fs_spl(1, &lfs), true);
     check_num("L_FS from calibrator", lfs, 94.0 - 20.0 * std::log10(0.25), 0.01);
+
+    // The last reading is of input 2: it sets neither input 1's K nor its L_FS (ui_audit CAL-17).
+    {
+        double other = 0.0;
+        handle_cal(R"({"type":"calibration","action":"set_input","input":0,"v_dmm":1.0})");
+        check_bool("set_input on input 1 after a reading of input 2: no K_in", cal_k("input", 0, &other), false);
+        check_str("set_input on input 1 after a reading of input 2: refused", cal_message(),
+                  "refused: read input 1 first; the last reading is of input 2");
+        handle_cal(R"({"type":"calibration","action":"set_spl","input":0,"l_cal_db":94.0})");
+        check_bool("set_spl on input 1 after a reading of input 2: no L_FS", cal_fs_spl(0, &other), false);
+        check_str("set_spl on input 1 after a reading of input 2: refused", cal_message(),
+                  "refused: read input 1 first; the last reading is of input 2");
+    }
+
+    // While the Sweeps page's sweep plays tone 0, the Calibration page's tone is refused (interfaces.md, Section 26.3;
+    // ui_audit CAL-8): no command goes to the engine and the reply is a refusal.
+    {
+        calibration_set_sweep_hook_for_check(sweep_plays_tone0);
+        g_cmds.clear();
+        handle_cal(R"({"type":"calibration","action":"tone","output":0,"dbfs":-20.0})");
+        check_num("tone during a sweep: commands sent", static_cast<double>(g_cmds.size()), 0.0, 0.0);
+        check_str("tone during a sweep: refused", cal_message(),
+                  "refused: the sweep on the Sweeps page is using the tone");
+        calibration_set_sweep_hook_for_check(nullptr);
+    }
 
     handle_cal(R"({"type":"calibration","action":"set_sensitivity","input":1,"s_v_per_pa":0.02})");
     check_bool("L_FS from sensitivity stored", cal_fs_spl(1, &lfs), true);
@@ -500,8 +583,32 @@ int main() {
         check_bool("volume ok when unchanged", cal_volume_status(&vmsg), true);
         env.output_slot.volume_db = -10.0;
         check_bool("volume warning when output moved 4 dB", cal_volume_status(&vmsg), false);
-        check_bool("volume warning text", vmsg.find("Windows' volume differs") != std::string::npos, true);
+        // The opening names the system's volume: Windows' on Windows, the system's elsewhere (ui_audit CAL-4)
+        check_str("volume warning text", vmsg, kVolumeLead + "output -10.00 dB (calibrated at -6.00 dB)");
+        // Each direction apart in the state, so that a page converting only inputs does not warn of the output's
+        // volume (ui_audit MTR-6, MAIN-9); the combined fields stay
+        const std::string out_part = "output -10.00 dB (calibrated at -6.00 dB)";
+        check_str("state volume_input_ok, the output moved", cal_state_text("volume_input_ok"), "true");
+        check_str("state volume_input_message, the output moved", cal_state_text("volume_input_message"), "");
+        check_str("state volume_output_ok, the output moved", cal_state_text("volume_output_ok"), "false");
+        check_str("state volume_output_message, the output moved", cal_state_text("volume_output_message"),
+                  kVolumeLead + out_part);
+        check_str("state volume_ok, the output moved", cal_state_text("volume_ok"), "false");
+        check_str("state volume_message, the output moved", cal_state_text("volume_message"), kVolumeLead + out_part);
+        env.input_slot.volume_db = 3.0;
+        const std::string in_part = "input +3.00 dB (calibrated at +0.00 dB)";
+        check_str("state volume_input_ok, both moved", cal_state_text("volume_input_ok"), "false");
+        check_str("state volume_input_message, both moved", cal_state_text("volume_input_message"),
+                  kVolumeLead + in_part);
+        check_str("state volume_output_message, both moved", cal_state_text("volume_output_message"),
+                  kVolumeLead + out_part);
+        check_str("state volume_message, both moved", cal_state_text("volume_message"),
+                  kVolumeLead + in_part + "; " + out_part);
+        env.input_slot.volume_db = 0.0;
         env.output_slot.volume_db = -6.0;
+        check_str("state volume_input_ok, neither moved", cal_state_text("volume_input_ok"), "true");
+        check_str("state volume_output_ok, neither moved", cal_state_text("volume_output_ok"), "true");
+        check_str("state volume_message, neither moved", cal_state_text("volume_message"), "");
     }
 
     // 5d. File save / new / load / CSV export & import

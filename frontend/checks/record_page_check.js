@@ -124,6 +124,14 @@ check("a recording that would not fit with its export: the line in the warning c
 deliver(stateMsg({estimate: {bytes_per_s: null, streams: {}, free_bytes: null, free_seconds: null, seconds: null,
                              bytes: null, limit_seconds: null}}));
 check("no rate yet: the line says so (1 = yes)", $("rec-est").textContent.startsWith("Size: not known") ? 1 : 0, 1, 0);
+// Durations are rounded to whole seconds before they are split into minutes and seconds (ui_audit.md, FIL-28).
+for (const [s, text] of [[119.6, "2 min 0 s"], [3599.6, "1.0 h"], [59.96, "1 min 0 s"], [59.94, "59.9 s"],
+                         [2582.64, "43 min 3 s"]]) {
+    deliver(stateMsg({estimate: {bytes_per_s: 387200, streams: {}, free_bytes: 1e9, free_seconds: s, seconds: null,
+                                 bytes: null, limit_seconds: null}}));
+    check(`${s} s of free space reads "${text}" (1 = yes)`,
+          $("rec-est").textContent.endsWith(`room for about ${text}.`) ? 1 : 0, 1, 0);
+}
 $("rec-limit").value = "none";
 $("rec-limit").fire("change");
 $("rec-export").value = "none";
@@ -141,6 +149,46 @@ $("rec-start").fire("click");
 m = last();
 check("Record: a start message with the settings and the trimmed name (1 = yes)",
       m.action === "start" && m.name === "take 1" && m.seconds === 10 && m.pre === 0.5 && m.dir === "D:\\rec" ? 1 : 0, 1, 0);
+
+// A number field shown that is empty or out of range is named with its range, and nothing is sent (ui_audit.md,
+// FIL-20; interfaces.md, Section 8.3): no recording until stopped for an empty length, none without the limit asked for.
+const refusedWith = (what, text) => {
+    const n = sent.length;
+    $("rec-start").fire("click");
+    check(`Record with ${what} sends nothing (messages)`, sent.length - n, 0, 0);
+    check(`  and says "${text}" in the error colour (1 = yes)`,
+          $("rec-msg").textContent === text && $("rec-msg").className.includes("status-error") ? 1 : 0, 1, 0);
+};
+$("rec-seconds").value = "";
+refusedWith("an empty length", "Length (s): a number of at least 0.1");
+deliver(stateMsg());
+check("  the refusal stays through the next state message (1 = yes)",
+      $("rec-msg").textContent === "Length (s): a number of at least 0.1" ? 1 : 0, 1, 0);
+$("rec-seconds").value = "0";
+refusedWith("a length of 0", "Length (s): a number of at least 0.1");
+let nChange = sent.length;
+$("rec-seconds").fire("change");
+check("a change to a length of 0 is not stored either (messages)", sent.length - nChange, 0, 0);
+$("rec-seconds").value = "10";
+$("rec-limit").value = "size";
+$("rec-limit-gb").value = "";
+refusedWith("an empty size limit", "Stop at (GB): a number of at least 0.001");
+$("rec-limit-gb").value = "1";
+$("rec-pre").value = "-1";
+refusedWith("a start in the past of -1 s", "Start in the past (s): a number from 0 to 3600");
+$("rec-pre").value = "";
+$("rec-seconds").value = "";
+refusedWith("two fields wrong", "Length (s): a number of at least 0.1; Start in the past (s): a number from 0 to 3600");
+$("rec-limit").value = "none";
+$("rec-limit-gb").value = "";  // hidden with no size limit: not checked
+$("rec-seconds").value = "10";
+$("rec-pre").value = "0.5";
+$("rec-name").value = "take 2";
+$("rec-start").fire("click");
+m = last();
+check("with the fields right again Record sends the start (1 = yes)",
+      m.action === "start" && m.name === "take 2" && m.seconds === 10 && m.limit_gb === null && m.pre === 0.5 ? 1 : 0, 1, 0);
+check("  and the refusal is gone (1 = yes)", $("rec-msg").textContent === "" ? 1 : 0, 1, 0);
 
 deliver(stateMsg({
     running: [{pid: 4242, name: "take-1", dir: "D:\\rec", alive: true, streams: [
@@ -167,6 +215,25 @@ check("finished: an Export button for rec-a, the WAV's name for rec-b (1 = yes)"
 check("finished: a device name is escaped (1 = yes)", done.includes("Mic &lt;1&gt;") ? 1 : 0, 1, 0);
 check("finished box's summary counts them (1 = yes)",
       $("rec-done-sum").textContent === "Finished recordings: the newest 2 in D:\\rec" ? 1 : 0, 1, 0);
+
+// The exports' replies on their own line, under the start and stop replies (ui_audit.md, FIL-2).
+const expLine = () => $("rec-export-msg") || {textContent: "(no such line)", className: ""};
+check("no export reply: its line is empty (1 = yes)", expLine().textContent === "" ? 1 : 0, 1, 0);
+deliver(stateMsg({message: "Recording take-1 (process 4242) to D:\\rec.",
+                  export_message: "Export of rec-a_input to WAV failed: disk full", export_level: "error"}));
+check("an export's failure shows on its own line in the error colour (1 = yes)",
+      expLine().textContent === "Export of rec-a_input to WAV failed: disk full" &&
+      expLine().className.includes("status-error") ? 1 : 0, 1, 0);
+check("  and the start reply keeps its line, not in the error colour (1 = yes)",
+      $("rec-msg").textContent === "Recording take-1 (process 4242) to D:\\rec." &&
+      !$("rec-msg").className.includes("status-error") ? 1 : 0, 1, 0);
+deliver(stateMsg({export_message: "Wrote rec-a_input.wav (WAV, 4800 frames).", export_level: "ok"}));
+check("an export's success shows on that line in the text colour (1 = yes)",
+      expLine().textContent === "Wrote rec-a_input.wav (WAV, 4800 frames)." &&
+      !expLine().className.includes("status-error") ? 1 : 0, 1, 0);
+check("the panel puts the export line right after the reply line (1 = yes)",
+      root.innerHTML.indexOf('id="rec-export-msg"') > root.innerHTML.indexOf('id="rec-msg"') &&
+      root.innerHTML.indexOf('id="rec-export-msg"') < root.innerHTML.indexOf('id="rec-running"') ? 1 : 0, 1, 0);
 
 $("rec-running").fire("click", {target: {dataset: {act: "stop", pid: "4242"}}});
 m = last();

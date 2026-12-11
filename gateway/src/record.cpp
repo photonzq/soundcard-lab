@@ -58,6 +58,7 @@ std::set<std::string> g_starting;
 std::set<std::string> g_exporting;
 Json g_running{nullptr, yyjson_doc_free}, g_finished{nullptr, yyjson_doc_free};
 std::string g_message, g_level = "ok", g_listed_folder;
+std::string g_export_message, g_export_level = "ok";
 std::optional<uint64_t> g_free_bytes;
 double g_next_scan = 0;
 bool g_scanning = false;
@@ -73,6 +74,30 @@ void say(const std::string& text, bool error = false) {
     g_next_scan = 0;
     G->state_dirty = true;
 }
+
+// The exports answer on a line of their own (record.export_message), apart from the start and stop replies, because
+// several run at once. An export that starts while none runs begins a new set and clears the last set's line; within
+// a set an error stays, a later error is added to it, and another export's start or success does not replace it.
+void export_clear() {
+    g_export_message.clear();
+    g_export_level = "ok";
+    G->state_dirty = true;
+}
+
+void export_say(const std::string& text, bool error = false) {
+    if (g_export_level == "error" && !error) return;
+    g_export_message = g_export_level == "error" && !g_export_message.empty() ? g_export_message + " " + text : text;
+    g_export_level = error ? "error" : "ok";
+    g_next_scan = 0;
+    G->state_dirty = true;
+}
+
+// A sidecar's recording and stream ("rec-x_input" for "rec-x_input.json"), and the format an export writes.
+std::string export_label(const std::string& file) {
+    return file.ends_with(".json") ? file.substr(0, file.size() - 5) : file;
+}
+
+const char* export_kind(const std::string& fmt) { return fmt == "h5" ? "HDF5" : fmt == "rf64" ? "RF64" : "WAV"; }
 
 std::string str(yyjson_val* v, const char* key) {
     const char* s = yyjson_get_str(yyjson_obj_get(v, key));
@@ -407,9 +432,11 @@ std::string log_tail(const Job& job) {
 void export_sidecar(const std::string& folder, const std::string& file, const std::string& fmt) {
     const auto p = path_join(folder, file);
     if (g_exporting.contains(p)) return;
+    if (g_exporting.empty()) export_clear();  // a new set of exports
     g_exporting.insert(p);
-    say("Exporting " + file + ".");
-    gw_spawn([p, file, fmt] {
+    const std::string label = export_label(file), kind = export_kind(fmt);
+    export_say("Exporting " + label + " to " + kind + ".");
+    gw_spawn([p, file, fmt, label, kind] {
         gw_unlock();
         RecExport result;
         const auto safe = rec_local_file(path_parent(p), file);
@@ -419,10 +446,10 @@ void export_sidecar(const std::string& folder, const std::string& file, const st
         gw_lock();
         g_exporting.erase(p);
         if (ok) {
-            const auto kind = result.fmt == "h5" ? "HDF5" : result.fmt == "rf64" ? "RF64" : "WAV";
-            say("Wrote " + path_name(result.out) + " (" + kind + ", " + std::to_string(result.frames) + " frames).");
-        } else if (!ended) say(file + " is not a finished recording in " + path_parent(p) + ".", true);
-        else say("Export of " + file + " failed: " + result.error, true);
+            export_say("Wrote " + path_name(result.out) + " (" + export_kind(result.fmt) + ", " +
+                       std::to_string(result.frames) + " frames).");
+        } else if (!ended) export_say(label + " is not a finished recording in " + path_parent(p) + ".", true);
+        else export_say("Export of " + label + " to " + kind + " failed: " + result.error, true);
     });
 }
 
@@ -504,6 +531,8 @@ bool record_handle(const char* kind, const Msg* m) {
     const auto format = mstr(m, "export", "");
     if (format == "none" || format == "wav" || (format == "h5" && rec_hdf5_available())) g_settings.format = format;
     const auto action = mstr(m, "action", "");
+    // The user's next action ends the line of the last set of exports, once none runs (an export starts a new set).
+    if ((action == "start" || action == "stop" || action == "forget") && g_exporting.empty()) export_clear();
     if (action == "start") start_recording(trim(mstr(m, "name", "")));
     else if (action == "stop" || action == "forget") {
         int64_t pid = 0;
@@ -521,9 +550,10 @@ bool record_handle(const char* kind, const Msg* m) {
         const auto file = mstr(m, "file", "");
         const auto fmt = mstr(m, "format", "auto");
         std::string name, stream, ext;
-        if (!rec_file_parts(file, &name, &stream, &ext) || ext != ".json")
-            say("Choose a finished recording in " + g_settings.dir + ".", true);
-        else if (fmt == "h5" && !rec_hdf5_available()) say("HDF5 support is unavailable in this build.", true);
+        const bool named = rec_file_parts(file, &name, &stream, &ext) && ext == ".json";
+        if ((!named || (fmt == "h5" && !rec_hdf5_available())) && g_exporting.empty()) export_clear();
+        if (!named) export_say("Choose a finished recording in " + g_settings.dir + ".", true);
+        else if (fmt == "h5" && !rec_hdf5_available()) export_say("HDF5 support is unavailable in this build.", true);
         else export_sidecar(g_settings.dir, file, fmt == "rf64" || fmt == "h5" ? fmt : "auto");
     }
     return true;
@@ -593,6 +623,8 @@ void record_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     for (const auto& [pid, job] : g_exports) jset_str(d, exports, std::to_string(pid).c_str(), job.format);
     jset_str(d, record, "message", g_message);
     jset_str(d, record, "level", g_level);
+    jset_str(d, record, "export_message", g_export_message);
+    jset_str(d, record, "export_level", g_export_level);
     jset_str(d, record, "default_dir", recorder_default_dir());
     jset_bool(d, record, "hdf5", rec_hdf5_available());
     const Estimate e = estimate(g_settings);

@@ -505,6 +505,13 @@ static std::string state_message() {
     yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val* m = yyjson_mut_obj(d);
     jset_str(d, m, "type", "state");
+    // The platform the gateway was built for, so that the pages word the devices' modes for it (interfaces.md,
+    // Section 27): "windows" or "linux".
+#ifdef _WIN32
+    jset_str(d, m, "platform", "windows");
+#else
+    jset_str(d, m, "platform", "linux");
+#endif
     jset_str(d, m, "status", G->status);
     jset_str(d, m, "level", G->level);
     jset_bool(d, m, "running", G->running);

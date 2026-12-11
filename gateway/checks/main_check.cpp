@@ -951,12 +951,27 @@ static void check_gateway() {
     yyjson_doc_free(doc);
 }
 
+// The state names the platform the gateway was built for (interfaces.md, Section 27), which the main page words its
+// Input and Output panels from.
+static void check_platform() {
+    std::string text = gw_state_message();
+    yyjson_doc* sd = yyjson_read(text.data(), text.size(), 0);
+#ifdef _WIN32
+    const char* built = "windows";
+#else
+    const char* built = "linux";
+#endif
+    check_str("state.platform, the build's", sd ? Str(yyjson_doc_get_root(sd), "platform") : "", built);
+    if (sd) yyjson_doc_free(sd);
+}
+
 int main() {
     gw_init(30.0);
     gw_lock();  // every part's function runs with the lock held
     check_processing();
     check_measure();
     check_result_publication();
+    check_platform();
     check_gateway();
     gw_unlock();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
