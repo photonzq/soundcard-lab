@@ -200,6 +200,8 @@ aside {
     overflow: hidden;
 }
 .slot-hidden { visibility: hidden; }
+/* The units' volume warning (units.js): a reserved line across a .form grid, under the Units list. */
+.form > .units-line { grid-column: 1 / -1; margin: 0; }
 .msg-slot, [data-snapshot-msg] { min-height: 16px; }
 .msg-slot > p { margin: 0; }
 .summary-line {

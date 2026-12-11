@@ -116,6 +116,7 @@
                 </select>
                 <label for="units">Units<button type="button" class="info" id="units-about-i" data-info="units-about" aria-label="Information">&#xE946;</button><span id="units-about" class="info-pop" popover="manual">Full scale until physical units are chosen here; the choice is kept for this page. Volts need a channel's factor K, sound pressure its full-scale level, both set on the Calibration page; a channel without them stays in FS or dBFS, and its unit says so. The vertical range and the spectrum's and spectrogram's scales keep their places in their lists, shown as round values in the unit chosen. Ratios (dBc, THD, THD+N, SNR, the crest factor) do not change. The trigger levels and the tone and source levels stay in full scale, as the engine takes them.</span></label>
                 <span><select id="units"></select></span>
+                <p id="units-warn" class="small msg-line status-warning units-line"></p>
             </div>
             <div class="buttons"><button id="run" title="Freezes the scope, the spectrum and the spectrogram on this page; the engine goes on measuring">Hold plots</button><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
             <p class="small" data-snapshot-msg></p>

@@ -2221,7 +2221,7 @@ if (PANELS.includes(recalled("max"))) setMaximized(recalled("max"));
 
 // The units: full scale until the user picks physical ones here (units.js keeps the choice for this page), the input's
 // channels only, since the plots and readouts of this page are the input's (interfaces.md, Section 22.6).
-CalUnits.attach($("units"), {kinds: ["input"]});
+CalUnits.attach($("units"), {kinds: ["input"], warn: $("units-warn")});
 CalUnits.onChange(unitsChanged);
 
 averagingInputs();

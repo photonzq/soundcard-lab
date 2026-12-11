@@ -1134,9 +1134,16 @@ deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)),
 const warnEl = Object.values(elements).find(e => /units-warning/.test(e.className || ""));
 check("a Windows volume unlike the file's shows the warning (1 = shown, with the message)",
       warnEl && !warnEl.hidden && warnEl.textContent.includes("differs") ? 1 : 0, 1, 0);
+check("the warning is the reserved line #units-warn under the list, its full text in the title (1 = yes)",
+      warnEl === elements["units-warn"] && warnEl.title === warnEl.textContent ? 1 : 0, 1, 0);
+check("index.html reserves that line across the form's grid (1 = the units-line class)",
+      /<p id="units-warn" class="[^"]*\bunits-line\b[^"]*\bmsg-line\b|<p id="units-warn" class="[^"]*\bmsg-line\b[^"]*\bunits-line\b/.test(html) ? 1 : 0,
+      1, 0);
 
 // Back to full scale: everything reads as in index.html again.
 choose("fs");
+check("full scale again: the warning's line is emptied but keeps its room (1 = not hidden, no text)",
+      !warnEl.hidden && warnEl.textContent === "" ? 1 : 0, 1, 0);
 texts("scopePlot"); texts("specPlot");
 check("full scale again: channel 1 in dBFS (1 = yes)", run("lvlUnit(0)") === "dBFS" ? 1 : 0, 1, 0);
 check("full scale again: scope range +-1 FS (FS)", run("lastScopeY.ymax"), 1, 0);
