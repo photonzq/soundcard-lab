@@ -165,8 +165,10 @@ struct FilterEqualiserHooks {
 };
 void filter_set_equaliser_hooks(const FilterEqualiserHooks* hooks);  // kept by pointer
 // Every input channel's filter and equaliser loaded again (gateway.py, _filter_reload_all): the message, also kept as
-// the filter's message; "" without an engine or an input.
-std::string filter_reload_all();
+// the filter's message; "" without an engine or an input. With keep_message (the calibration's reload, ui_audit
+// CAL-15) the filter's message (filter.message, the Filters page's reply) stays as it was, and the text returned is
+// this reload's alone ("" when it said nothing).
+std::string filter_reload_all(bool keep_message = false);
 // What went wrong in the last reload alone (filt_problems), and its reset before a reload.
 const std::vector<std::string>& filter_problems();
 void filter_clear_problems();

@@ -967,7 +967,10 @@ static std::string load_channel(const FilterCfg* cfg, int c) {
 }
 
 // _filter_apply: design cfg (null: off) for the channels at the input's rate and load it; the text for the page.
-static std::string filter_apply(const FilterCfg* cfg, const std::vector<int>& chans) {
+// Where an equaliser makes each channel's load its own, parts (when given) gets each channel's text apart, so that a
+// reload can tell a channel's problem from another channel's "no filter" or "applied" in the joined text.
+static std::string filter_apply(const FilterCfg* cfg, const std::vector<int>& chans,
+                                std::vector<std::string>* parts = nullptr) {
     const double fs = filter_input_fs();
     if (!G->engine || fs <= 0.0 || chans.empty()) return "no engine or no input";
     int64_t mask = 0;
@@ -980,6 +983,7 @@ static std::string filter_apply(const FilterCfg* cfg, const std::vector<int>& ch
             const std::string s = load_channel(cfg, c);
             if (std::find(msgs.begin(), msgs.end(), s) == msgs.end()) msgs.push_back(s);
         }
+        if (parts != nullptr) *parts = msgs;
         return join(msgs);
     }
     if (cfg == nullptr || !(cfg->highpass.on || cfg->lowpass.on)) {
@@ -1009,9 +1013,10 @@ static std::string filter_apply(const FilterCfg* cfg, const std::vector<int>& ch
     return "applied: " + d->summary + (settle > 0 ? "; settles in " + fmt("%.3g", settle) + " s" : "");
 }
 
-std::string filter_reload_all() {
+std::string filter_reload_all(bool keep_message) {
     // Every input channel's filter and equaliser loaded again: after a change of the compensation, or a new rate or
-    // engine (interfaces.md, Section 22.2).
+    // engine (interfaces.md, Section 22.2). The calibration's reload keeps the Filters page's reply (keep_message;
+    // ui_audit CAL-15): the request was not the Filters page's, and the calibration's own reply says what went wrong.
     if (!G->engine || G->stream == nullptr) return "";
     if (g_eq != nullptr && g_eq->refresh_for_rate != nullptr) g_eq->refresh_for_rate();
     if (!G->engine || G->stream == nullptr) return "";
@@ -1029,17 +1034,22 @@ std::string filter_reload_all() {
             }
         if (!found) groups.push_back({cfg, {c}});
     }
-    std::vector<std::string> msgs;
-    for (auto& g : groups) msgs.push_back(filter_apply(g.first.get(), g.second));
     std::vector<std::string> said, problems;
-    for (const std::string& s : msgs) {
+    for (auto& g : groups) {
+        std::vector<std::string> parts;  // each channel's text where they load one at a time, else the group's
+        const std::string s = filter_apply(g.first.get(), g.second, &parts);
         if (!s.empty() && s != "no filter") said.push_back(s);
-        if (!s.empty() && s.compare(0, 7, "applied") != 0 && s != "no filter") problems.push_back(s);
+        if (parts.empty()) parts.push_back(s);
+        // a problem is a channel's text that is neither a load that worked ("applied") nor "no filter": judged per
+        // channel, since a group's joined text such as "no filter; applied: compensation, 6 biquads" is neither
+        for (const std::string& p : parts)
+            if (!p.empty() && p.compare(0, 7, "applied") != 0 && p != "no filter") problems.push_back(p);
     }
-    if (!said.empty()) g_message = join(said);
     // what went wrong in this reload alone, for the Calibration page's reply (a load that worked says "applied")
     g_problems = problems;
     G->state_dirty = true;
+    if (keep_message) return join(said);
+    if (!said.empty()) g_message = join(said);
     return g_message;
 }
 

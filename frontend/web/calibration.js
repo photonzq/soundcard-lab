@@ -2,63 +2,64 @@
 // The Calibration page (notes/framework/interfaces.md, Section 22.5): the calibration file, the streams' volume
 // settings, the factors of the outputs and inputs, the sound-pressure offsets, the response curves and the
 // compensation. Every action is a message {type: "calibration", action, ...} to the gateway; the state's `calibration`
-// field and the message `calibration_view` come back.
+// field, with each panel's reply in `calibration.messages`, and the message `calibration_view` come back.
 
 const $ = id => document.getElementById("cal-" + id);
 let socket, state = null, view = null;
 let builtIn = -1, builtOut = -1;
 const plot = new Plot($("plot"), 18, () => drawPlot(), {boxedAxes: true});
-// A refusal the page gives itself (a field it does not send), shown in place of the gateway's reply until the page
-// sends its next request.
-let pageNote = "";
+
+// The panels that send requests, each with its own reply line under it (interfaces.md, Sections 8.3 and 22.4;
+// ui_audit.md, CAL-7), and the panel of each action, as the gateway files its reply (calibration.cpp, panel_of). The
+// sound pressure's controls share the Inputs panel's table, and its reply has the second line under that panel.
+const PANELS = ["file", "outputs", "inputs", "spl", "curves", "compensation"];
+const PANEL_OF = {
+    tone: "outputs", set_output: "outputs", read: "inputs", set_input: "inputs", set_spl: "spl",
+    set_sensitivity: "spl", curve_from_fra: "curves", curve_csv: "curves", curve_settings: "curves",
+    compensation: "compensation", file: "file", import_csv: "file",
+};
+// One reserved line under a panel of the wide column, two under one of the side column (style.css, .msg-line and
+// .msg-line-2): cut with an ellipsis, the full text as title.
+const LINE_CLASS = {file: "msg-line-2", compensation: "msg-line-2"};
+// Per panel, a refusal the page gives itself (a field it does not send, a request it could not send), shown in place
+// of the gateway's reply until that panel sends its next request.
+const pageNotes = {};
 
 // True when the request went to the gateway.
 function send(m) {
+    const panel = PANEL_OF[m.action];
     if (socket?.readyState !== WebSocket.OPEN) {
-        refuseHere("the gateway is not reachable; the last change was not sent");
+        refuseHere(panel, "the gateway is not reachable; the last change was not sent");
         return false;
     }
-    pageNote = "";
+    delete pageNotes[panel];
     socket.send(JSON.stringify({type: "calibration", ...m}));
     return true;
 }
 
-function refuseHere(text) {
-    pageNote = "refused here: " + text;
-    showMessage();
+function refuseHere(panel, text) {
+    pageNotes[panel] = "refused here: " + text;
+    showMessages();
 }
 
-// What the gateway's reply is (calibration.cpp, do_action and calibration_handle; the tone's replies from
-// generator.cpp): "error" for a refusal, which starts with "refused", or one of the tone's refusals, which come without
-// it; "warning" for a reply taken with a reservation: the input clipped during a reading, the tone held at the level
-// limit, a curve file's sensitivity line used or its Sens Factor kept but not used, a compensation that an input's
-// filter could not take, and the gateway's own failure to design an input's equaliser again at a new sample rate
-// (calibration.cpp, cal_refresh_for_rate: "input 1: the input filter leaves no room for the equaliser", "no sections
-// left for the equaliser", "invalid curve or sample rate"); null for a plain confirmation ("output 1: K = 1.5 V/FS", "tone on", "saved bench", "settings
-// kept (save to write the file)", "input 1: curve settings applied"), which is not shown (interfaces.md, Section 8.3;
-// ui_audit.md, CAL-7, CAL-8).
-function calReplyKind(text) {
-    const t = text || "";
-    if (!t) return null;
-    if (/^refused|^no engine$|^frequency or level is not a number$|the change was not made/.test(t)) return "error";
-    if (/the input clipped|level limit|kept but not used|valid at the gain|leaves no room|no sections left|invalid curve/.test(t))
-        return "warning";
-    // the compensation's reply with an input's filter problem after "; " (calibration.cpp, reload_all_filters)
-    if (/^compensation (on|off)/.test(t) && /; .*(sections|refused|must|cannot|not stable|needs|no step-invariant)/.test(t))
-        return "warning";
-    return null;
-}
-
-// The reply line: the page's own refusal, or the gateway's reply to this page's own request (replies.js; CAL-20) when
-// it is a refusal or a warning.
-function showMessage() {
-    const said = state?.calibration?.message && ScmReplies.mine(state, "calibration.message") ?
-        state.calibration.message : "";
-    const kind = pageNote ? "error" : calReplyKind(said);
-    const text = pageNote || (kind ? said : "");
-    $("message").textContent = text;
-    $("message").title = text;
-    $("message").className = "small" + (kind ? " status-" + kind : "");
+// Each panel's reply line: the page's own refusal there, or the gateway's reply to this page's own request, or one the
+// gateway made on its own (replies.js; CAL-20), when the gateway's level makes it a refusal ("error", in the error
+// colour) or a reply taken with a reservation ("warning", in the caution colour: a tone held at the level limit, an
+// input that clipped, a curve file's sensitivity line; CAL-8). A plain confirmation ("ok") is not shown. The page reads
+// the level, not the words. A line with nothing to say stays empty and keeps its room.
+function showMessages() {
+    const msgs = state?.calibration?.messages;
+    for (const p of PANELS) {
+        const r = msgs?.[p];
+        const theirs = r?.text && (r.level === "error" || r.level === "warning") &&
+            ScmReplies.mine(state, `calibration.messages.${p}.text`) ? r : null;
+        const note = pageNotes[p];
+        const text = note || theirs?.text || "";
+        const level = note ? "error" : theirs?.level;
+        const el = $(p + "-msg");
+        put(el, text);
+        el.className = "small " + (LINE_CLASS[p] || "msg-line") + (level ? " status-" + level : "");
+    }
 }
 
 // The fields that the gateway also stores (the file's name, note, instruments and frequency, each curve's rule and
@@ -191,7 +192,7 @@ function buildOutputs(n) {
         td.append(button("Tone on", () => {
             const dbfs = fieldValue(lvl);
             if (dbfs === null) {
-                refuseHere(`enter output ${c + 1}'s tone level, -60 to 0 dBFS peak`);
+                refuseHere("outputs", `enter output ${c + 1}'s tone level, -60 to 0 dBFS peak`);
                 return;
             }
             send({action: "tone", output: c, on: true, freq_hz: fcal(), dbfs});
@@ -227,8 +228,11 @@ function buildInputs(n) {
                         "Uses this input's last reading, taken with the microphone in the calibrator"));
         const s = input("number", {min: 0, step: "any", id: `cal-in-s-${c}`});
         cell(tr, s);
-        cell(tr, button("Set", () => send({action: "set_sensitivity", input: c, s_v_per_pa: num(s.value) / 1000}),
-                        "Needs the input's factor K"));
+        // an empty field is sent as null, so that the gateway asks for the sensitivity rather than refusing a 0
+        cell(tr, button("Set", () => {
+            const mv = num(s.value);
+            send({action: "set_sensitivity", input: c, s_v_per_pa: mv === null ? null : mv / 1000});
+        }, "Needs the input's factor K"));
         cell(tr, span(`cal-in-spl-${c}`, "cal-cell-spl"));
         body.append(tr);
     }
@@ -303,8 +307,11 @@ function render() {
         put(document.getElementById(`cal-in-k-${c}`),
             k == null ? "-" : fk(k) + ", full scale " + fdb(20 * Math.log10(k / Math.SQRT2)) + "V");
         const r = cal.reading?.input === c ? cal.reading : null;
-        put(document.getElementById(`cal-in-read-${c}`), r ?
+        const readEl = document.getElementById(`cal-in-read-${c}`);
+        put(readEl, r ?
             `${r.level_dbfs.toFixed(3)} dBFS, ${r.x_rms_fs.toPrecision(6)} FS rms` + (r.clipped ? ", clipped" : "") : "-");
+        // a reading of an input that clipped in the caution colour, as its reply (ui_audit.md, CAL-8)
+        readEl.className = "small value cal-cell-read" + (r?.clipped ? " status-warning" : "");
         put(document.getElementById(`cal-in-spl-${c}`), e?.fs_spl_db == null ? "-" : e.fs_spl_db.toFixed(2) + " dB SPL");
         const cv = e?.curve;
         // Short in the table; the whole description in the cell's tooltip.
@@ -338,7 +345,7 @@ function render() {
     put($("volume"), (vol.length ? vol.join("; ") + "." : "No streams.") +
         (cal.volume_ok ? "" : " " + cal.volume_message + "."));
     $("volume").className = "small" + (cal.volume_ok ? "" : " status-warning");
-    showMessage();
+    showMessages();
 }
 
 function drawPlot() {

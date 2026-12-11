@@ -105,6 +105,7 @@ std::vector<RecCmd> g_cmds;
 std::vector<std::string> g_sent;
 double g_sine_amp = 0.25;
 double g_level_limit = 1.0;  // the stand-in engine's level limit for a tone (FS peak), as engine_main.cpp holds it
+bool g_refuse_filter = false;  // the stand-in engine refuses to apply a filter ("not stable")
 
 void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& args, const std::vector<int64_t>& iargs,
               const char* text, CmdResult* out) {
@@ -112,6 +113,11 @@ void cmd_hook(uint32_t code, uint32_t target, const std::vector<double>& args, c
     *out = {};
     out->status = CS_DONE;
     out->result_code = 0;
+    if (g_refuse_filter && code == CMD_FILTER_APPLY) {
+        out->result_code = 1;
+        std::snprintf(out->reply, sizeof(out->reply), "not stable");
+        return;
+    }
     if (args.size() > 1) out->results[1] = code == CMD_TONE_SET ? std::min(args[1], g_level_limit) : args[1];
 }
 
@@ -141,6 +147,51 @@ std::string cal_state_text(const char* key) {
 // The reply to the last request (the state's calibration.message).
 std::string cal_message() { return cal_state_text("message"); }
 
+// A field of a panel's reply, calibration.messages.<panel>.<field>, as text: "null" for null, a whole number in
+// digits, "(absent)" when the state has no such field.
+std::string cal_panel(const char* panel, const char* field) {
+    yyjson_doc* d = cal_state_doc();
+    yyjson_val* msgs = d ? yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "calibration"), "messages") : nullptr;
+    yyjson_val* v = msgs ? yyjson_obj_get(yyjson_obj_get(msgs, panel), field) : nullptr;
+    std::string out = "(absent)";
+    if (v && yyjson_is_str(v)) out = yyjson_get_str(v);
+    else if (v && yyjson_is_null(v)) out = "null";
+    else if (v && yyjson_is_int(v)) out = std::to_string(yyjson_get_sint(v));
+    if (d) yyjson_doc_free(d);
+    return out;
+}
+
+// One panel's reply (interfaces.md, Section 22.4; ui_audit CAL-7): its text (a text ending in "*" is a beginning),
+// its level and the channel it concerns ("null": none).
+void check_panel(const std::string& name, const char* panel, const std::string& text, const char* level,
+                 const char* channel) {
+    const std::string got = cal_panel(panel, "text");
+    const std::string field = std::string(": messages.") + panel + ".";
+    if (!text.empty() && text.back() == '*') {
+        const std::string head = text.substr(0, text.size() - 1);
+        const bool ok = got.compare(0, head.size(), head) == 0;
+        report(ok, name + field + "text begins", "\"" + got + "\"", "\"" + text + "\"", ok ? 0.0 : 1.0, 0.0);
+    } else {
+        check_str(name + field + "text", got, text);
+    }
+    check_str(name + field + "level", cal_panel(panel, "level"), level);
+    check_str(name + field + "channel", cal_panel(panel, "channel"), channel);
+}
+
+// The Filters page's reply, the state's filter.message (ui_audit CAL-15).
+std::string filter_message() {
+    yyjson_mut_doc* sd = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* sm = yyjson_mut_obj(sd);
+    filter_state(sd, sm);
+    const std::string txt = json_text(sd, sm);
+    yyjson_mut_doc_free(sd);
+    yyjson_doc* d = yyjson_read(txt.data(), txt.size(), 0);
+    yyjson_val* v = d ? yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(d), "filter"), "message") : nullptr;
+    const std::string out = v && yyjson_is_str(v) ? yyjson_get_str(v) : "(absent)";
+    if (d) yyjson_doc_free(d);
+    return out;
+}
+
 // The volume warning's opening words, per system (ui_audit CAL-4).
 #ifdef _WIN32
 const std::string kVolumeLead = "Windows' volume differs from the calibration's: ";
@@ -166,6 +217,13 @@ void handle_cal(const std::string& json) {
     Msg m = {};
     if (!msg_parse(json.data(), json.size(), &m)) return;
     calibration_handle("calibration", &m);
+    msg_free(&m);
+}
+
+void handle_filter(const std::string& json) {
+    Msg m = {};
+    if (!msg_parse(json.data(), json.size(), &m)) return;
+    filter_handle("filter", &m);
     msg_free(&m);
 }
 
@@ -400,12 +458,26 @@ int main() {
         check_num("tone mask == 2", static_cast<double>(g_cmds.back().iargs[0]), 2.0, 0.0);
         check_num("tone amp == 10^(-12/20)", g_cmds.back().args[1], std::pow(10.0, -12.0 / 20.0), 1e-12);
     }
+    // Each panel's reply in calibration.messages, with its level and channel (ui_audit CAL-7): the tone is the
+    // outputs panel's, a plain confirmation at the level ok
+    check_panel("tone on output 2", "outputs", "tone on", "ok", "1");
+    check_panel("at the start, nothing from the file panel", "file", "", "ok", "null");
 
+    // A reading of a tone that reaches full scale: the input clipped, a warning (ui_audit CAL-8)
+    g_sine_amp = 1.0;
     handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0})");
+    check_panel("a reading that clipped", "inputs", "input 2: *", "warning", "1");
+    check_bool("a reading that clipped: its reply says so",
+               cal_panel("inputs", "text").find("; the input clipped") != std::string::npos, true);
+    g_sine_amp = 0.25;
+    handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0})");
+    check_panel("read input 2", "inputs", "input 2: -12.04*", "ok", "1");
+    check_panel("read input 2: the outputs panel keeps its own reply", "outputs", "tone on", "ok", "1");
     handle_cal(R"({"type":"calibration","action":"set_output","output":1,"v_dmm":0.5,"a_fs":0.251188643150958})");
     double kout = 0.0;
     check_bool("K_out stored", cal_k("output", 1, &kout), true);
     check_num("K_out value", kout, std::sqrt(2.0) * 0.5 / std::pow(10.0, -12.0 / 20.0), 1e-9);
+    check_panel("set_output with a_fs", "outputs", "output 2: K = 2.81504 V/FS", "ok", "1");
 
     // Without a_fs, K_out comes from the peak the tone plays at, as the engine applied it (ui_audit CAL-16): a tone
     // asked at -3 dBFS and held at a level limit of 0.5 FS (-6.02 dBFS) gives K = sqrt(2) 0.5 V / 0.5 = sqrt(2) V/FS,
@@ -413,32 +485,47 @@ int main() {
     g_level_limit = 0.5;
     handle_cal(R"({"type":"calibration","action":"tone","output":1,"dbfs":-3.0})");
     g_level_limit = 1.0;
+    // The tone held at the level limit: a warning that names the level it plays at, told from the level the engine
+    // applied (ui_audit CAL-8)
+    check_panel("a tone held at the level limit", "outputs", "output 2: held at the level limit, -6.02 dBFS peak",
+                "warning", "1");
     handle_cal(R"({"type":"calibration","action":"set_output","output":1,"v_dmm":0.5})");
     check_bool("set_output without a_fs: K_out stored", cal_k("output", 1, &kout), true);
     check_num("set_output without a_fs: K_out from the held peak, sqrt(2) 0.5 / 0.5", kout, std::sqrt(2.0), 1e-9);
     check_str("set_output without a_fs: the reply names the peak used", cal_message(),
               "output 2: K = 1.41421 V/FS, from the tone's peak of -6.02 dBFS");
+    check_panel("set_output without a_fs", "outputs", "output 2: K = 1.41421 V/FS, from the tone's peak of -6.02 dBFS",
+                "ok", "1");
     double kout_other = 0.0;
     handle_cal(R"({"type":"calibration","action":"set_output","output":0,"v_dmm":0.5})");
     check_bool("set_output on an output the tone does not play on: no K_out", cal_k("output", 0, &kout_other), false);
     check_str("set_output on an output the tone does not play on: refused", cal_message(),
               "refused: the tone does not play on output 1; play it there and read the DMM first");
+    check_panel("set_output on an output the tone does not play on", "outputs",
+                "refused: the tone does not play on output 1; play it there and read the DMM first", "error", "0");
     handle_cal(R"({"type":"calibration","action":"tone","output":1,"on":false})");
+    check_panel("the tone off", "outputs", "tone off", "ok", "1");
     handle_cal(R"({"type":"calibration","action":"set_output","output":1,"v_dmm":0.25})");
     check_bool("set_output with the tone off: K_out kept", cal_k("output", 1, &kout), true);
     check_num("set_output with the tone off: K_out unchanged", kout, std::sqrt(2.0), 1e-9);
     check_str("set_output with the tone off: refused", cal_message(),
               "refused: the tone does not play on output 2; play it there and read the DMM first");
+    handle_cal(R"({"type":"calibration","action":"tone","output":1,"on":false})");
+    check_panel("Off again, for a tone that does not play: no older reply repeated", "outputs", "tone off", "ok", "1");
 
     handle_cal(R"({"type":"calibration","action":"set_input","input":1,"v_dmm":1.0})");
     double kin = 0.0;
     check_bool("K_in stored", cal_k("input", 1, &kin), true);
     check_num("K_in value", kin, 1.0 / (0.25 / std::sqrt(2.0)), 1e-3);
+    check_panel("set_input", "inputs", "input 2: K = *", "ok", "1");
 
     handle_cal(R"({"type":"calibration","action":"set_spl","input":1,"l_cal_db":94.0})");
     double lfs = 0.0;
     check_bool("L_FS from calibrator stored", cal_fs_spl(1, &lfs), true);
     check_num("L_FS from calibrator", lfs, 94.0 - 20.0 * std::log10(0.25), 0.01);
+    check_panel("set_spl: the sound pressure's own panel", "spl", "input 2: a full-scale sine is 106.04 dB SPL", "ok",
+                "1");
+    check_panel("set_spl: the inputs panel keeps its reply", "inputs", "input 2: K = *", "ok", "1");
 
     // The last reading is of input 2: it sets neither input 1's K nor its L_FS (ui_audit CAL-17).
     {
@@ -447,10 +534,14 @@ int main() {
         check_bool("set_input on input 1 after a reading of input 2: no K_in", cal_k("input", 0, &other), false);
         check_str("set_input on input 1 after a reading of input 2: refused", cal_message(),
                   "refused: read input 1 first; the last reading is of input 2");
+        check_panel("set_input on input 1 after a reading of input 2", "inputs",
+                    "refused: read input 1 first; the last reading is of input 2", "error", "0");
         handle_cal(R"({"type":"calibration","action":"set_spl","input":0,"l_cal_db":94.0})");
         check_bool("set_spl on input 1 after a reading of input 2: no L_FS", cal_fs_spl(0, &other), false);
         check_str("set_spl on input 1 after a reading of input 2: refused", cal_message(),
                   "refused: read input 1 first; the last reading is of input 2");
+        check_panel("set_spl on input 1 after a reading of input 2", "spl",
+                    "refused: read input 1 first; the last reading is of input 2", "error", "0");
     }
 
     // While the Sweeps page's sweep plays tone 0, the Calibration page's tone is refused (interfaces.md, Section 26.3;
@@ -462,12 +553,82 @@ int main() {
         check_num("tone during a sweep: commands sent", static_cast<double>(g_cmds.size()), 0.0, 0.0);
         check_str("tone during a sweep: refused", cal_message(),
                   "refused: the sweep on the Sweeps page is using the tone");
+        check_panel("tone during a sweep", "outputs", "refused: the sweep on the Sweeps page is using the tone", "error",
+                    "0");
         calibration_set_sweep_hook_for_check(nullptr);
     }
 
     handle_cal(R"({"type":"calibration","action":"set_sensitivity","input":1,"s_v_per_pa":0.02})");
     check_bool("L_FS from sensitivity stored", cal_fs_spl(1, &lfs), true);
     check_num("L_FS from sensitivity", lfs, cal_fs_spl_from_sensitivity(kin, 0.02), 1e-12);
+    check_panel("set_sensitivity", "spl", "input 2: a full-scale sine is *", "ok", "1");
+
+    // The refusals in the page's words, not the request's keys (ui_audit CAL-19), each in its panel with the channel
+    // it concerns (null where the request named none)
+    {
+        struct Refusal {
+            const char* request;
+            const char* panel;
+            const char* text;
+            const char* channel;
+        };
+        const Refusal refusals[] = {
+            {R"({"type":"calibration","action":"tone","on":true,"dbfs":-20.0})", "outputs",
+             "refused: the output is missing or not a whole number", "null"},
+            {R"({"type":"calibration","action":"tone","output":40,"on":true,"dbfs":-20.0})", "outputs",
+             "refused: the output must be one of 1 to 32", "null"},
+            {R"({"type":"calibration","action":"tone","output":0,"on":true})", "outputs",
+             "refused: output 1: the tone's level is not a number", "0"},
+            {R"({"type":"calibration","action":"set_output","output":0,"v_dmm":null})", "outputs",
+             "refused: output 1: enter the DMM's reading in V rms", "0"},
+            {R"({"type":"calibration","action":"read"})", "inputs",
+             "refused: the input is missing or not a whole number", "null"},
+            {R"({"type":"calibration","action":"read","input":5})", "inputs", "refused: there is no input 6", "5"},
+            {R"({"type":"calibration","action":"set_input","input":1})", "inputs",
+             "refused: input 2: enter the DMM's reading in V rms", "1"},
+            {R"({"type":"calibration","action":"set_spl","input":1})", "spl",
+             "refused: input 2: enter the calibrator's level in dB SPL", "1"},
+            {R"({"type":"calibration","action":"set_sensitivity","input":1,"s_v_per_pa":null})", "spl",
+             "refused: input 2: enter the microphone's sensitivity in mV/Pa", "1"},
+            {R"({"type":"calibration","action":"set_sensitivity","input":1,"s_v_per_pa":0})", "spl",
+             "refused: input 2: the sensitivity must be above 0", "1"},
+            {R"({"type":"calibration","action":"set_sensitivity","input":0,"s_v_per_pa":0.01})", "spl",
+             "refused: input 1: needs the input's factor K first", "0"},
+            {R"({"type":"calibration","action":"curve_csv","input":0,"source":"csv"})", "curves",
+             "refused: input 1: no curve file was sent", "0"},
+            {R"({"type":"calibration","action":"curve_csv","input":0,"text":"20 0\n"})", "curves",
+             "refused: input 1: a curve needs at least two lines of frequency and gain", "0"},
+            {R"({"type":"calibration","action":"curve_settings","input":0,"range_rule":"hold"})", "curves",
+             "refused: input 1 has no curve", "0"},
+            {R"({"type":"calibration","action":"curve_from_fra"})", "curves",
+             "refused: the input is missing or not a whole number", "null"},
+            {R"({"type":"calibration","action":"compensation","tolerance_db":10})", "compensation",
+             "refused: the tolerance must be 0.005 to 3 dB", "null"},
+            {R"({"type":"calibration","action":"import_csv","part":"factors"})", "file", "refused: no CSV file was sent",
+             "null"},
+            {R"({"type":"calibration","action":"import_csv","part":"other","text":""})", "file",
+             "refused: the import must be of factors or sound-pressure offsets", "null"},
+            {R"({"type":"calibration","action":"file","op":"load"})", "file", "refused: choose a saved calibration",
+             "null"},
+            {R"({"type":"calibration","action":"file","op":"delete"})", "file", "refused: choose a saved calibration",
+             "null"},
+            {R"({"type":"calibration","action":"file","op":"rename"})", "file",
+             "refused: the file operation must be new, save, load, delete or settings", "null"},
+        };
+        for (const Refusal& r : refusals) {
+            handle_cal(r.request);
+            check_panel(std::string("CAL-19 ") + r.request, r.panel, r.text, "error", r.channel);
+            check_str(std::string("CAL-19 ") + r.request + ": calibration.message, the last reply", cal_message(),
+                      r.text);
+        }
+        // An action that no panel sends: calibration.message alone, every panel's reply left as it was
+        handle_cal(R"({"type":"calibration","action":"nonsense"})");
+        check_str("an action no panel sends: calibration.message", cal_message(), "refused: unknown action 'nonsense'");
+        check_panel("an action no panel sends: the file panel's reply kept", "file",
+                    "refused: the file operation must be new, save, load, delete or settings", "error", "null");
+        check_panel("an action no panel sends: the spl panel's reply kept", "spl",
+                    "refused: input 1: needs the input's factor K first", "error", "0");
+    }
 
     // 5b. Curve CSV & equaliser & corrections
     g_sent.clear();
@@ -486,10 +647,22 @@ int main() {
     }
     check_bool("calibration_view sent after curve_csv",
                !g_sent.empty() && g_sent.back().find("\"type\":\"calibration_view\"") != std::string::npos, true);
+    // REW's example file has no sensitivity line: a plain confirmation
+    check_panel("curve_csv", "curves", "input 2: curve of 10 points read", "ok", "1");
+
+    // CAL-15: the Filters page's reply before the compensation's reload, here a refusal that changed nothing
+    handle_filter(R"({"type":"filter","action":"apply","channels":[1],"highpass":{"on":true,"order":12}})");
+    const std::string filter_before = filter_message();
+    check_str("CAL-15: the Filters page's reply before", filter_before, "the high-pass order must be 1 to 8");
 
     g_cmds.clear();
     handle_cal(R"({"type":"calibration","action":"compensation","on":true})");
     check_bool("compensation on", cal_compensation_on(), true);
+    check_panel("compensation on", "compensation", "compensation on: input 2, *", "ok", "null");
+    // the reload put input 2's equaliser in the engine without rewriting the Filters page's reply ("applied: ...")
+    check_str("CAL-15: a compensation action leaves filter.message as it was", filter_message(), filter_before);
+    check_panel("compensation on: the curves panel keeps its reply", "curves", "input 2: curve of 10 points read", "ok",
+                "1");
     check_bool("channel 1 has eq", cal_has_eq(1), true);
     std::vector<FilterRow> eqr;
     cal_eq_rows(1, &eqr);
@@ -506,6 +679,26 @@ int main() {
         check_num("compensation on: CMD_FILTER_APPLY under input 2 mask (2)", static_cast<double>(apply_ch1_count),
                   static_cast<double>(eqr.size()), 0.0);
     }
+
+    // What went wrong in the reload is a warning in the panel that asked, after "; ": the compensation's (as before)
+    // and now a curve's too, whose reload the Filters page's reply no longer carries (CAL-15). The settings sent are
+    // those in force, so that the equaliser stays as designed above.
+    g_refuse_filter = true;
+    handle_cal(R"({"type":"calibration","action":"compensation","on":true})");
+    check_panel("compensation on, the engine refusing the load", "compensation",
+                "compensation on: input 2, " + std::to_string(eqr.size()) + " biquads, *", "warning", "null");
+    check_bool("compensation on, the engine refusing the load: the reply ends with the engine's refusal",
+               cal_panel("compensation", "text").size() >= 21 &&
+                   cal_panel("compensation", "text").substr(cal_panel("compensation", "text").size() - 21) ==
+                       "; refused: not stable",
+               true);
+    handle_cal(R"({"type":"calibration","action":"curve_settings","input":1,"range_rule":"taper"})");
+    check_panel("curve settings, the engine refusing the load", "curves",
+                "input 2: curve settings applied; refused: not stable", "warning", "1");
+    check_str("the engine refusing the load: filter.message still as it was (CAL-15)", filter_message(), filter_before);
+    g_refuse_filter = false;
+    handle_cal(R"({"type":"calibration","action":"compensation","on":true})");
+    check_panel("compensation on again, the load taken", "compensation", "compensation on: input 2, *", "ok", "null");
 
     // FRA correction
     {
@@ -614,6 +807,7 @@ int main() {
     // 5d. File save / new / load / CSV export & import
     {
         handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"bench state 1","note":"check"})");
+        check_panel("save", "file", "saved bench state 1", "ok", "null");
         std::string csv_in;
         check_bool("csv_part inputs", cal_csv_part("inputs", &csv_in), true);
         std::string csv_c1;
@@ -623,6 +817,8 @@ int main() {
         double tmpk = 0.0;
         check_bool("after new: no K_in", cal_k("input", 1, &tmpk), false);
         check_bool("after new: csv_part curve-1 -> false", cal_csv_part("curve-1", &csv_c1), false);
+        check_panel("new", "file", "a new calibration", "ok", "null");
+        check_str("CAL-15: a new calibration leaves filter.message as it was", filter_message(), filter_before);
 
         handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"bench state 1"})");
         check_bool("after load: K_in restored", cal_k("input", 1, &tmpk), true);
@@ -631,6 +827,12 @@ int main() {
         cal_eq_rows(1, &eqr2);
         check_num("after load: eq biquads count matches", static_cast<double>(eqr2.size()),
                   static_cast<double>(eqr.size()), 0.0);
+        check_panel("load", "file", "loaded bench state 1", "ok", "null");
+        check_str("CAL-15: a file loaded, its equaliser with it, leaves filter.message as it was", filter_message(),
+                  filter_before);
+        handle_cal(R"({"type":"calibration","action":"curve_settings","input":1,"clear":true})");
+        check_panel("a curve removed", "curves", "input 2: curve removed", "ok", "1");
+        check_str("CAL-15: a curve removed leaves filter.message as it was", filter_message(), filter_before);
 
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
         yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
@@ -644,6 +846,7 @@ int main() {
         handle_cal(imp_msg);
         check_bool("import_csv inputs restored K_in", cal_k("input", 1, &tmpk), true);
         check_num("import_csv inputs K_in value", tmpk, kin, 1e-9);
+        check_panel("import_csv", "file", "factors imported", "ok", "null");
 
         // State lists saved file
         yyjson_mut_doc* sd = yyjson_mut_doc_new(nullptr);
@@ -722,6 +925,35 @@ int main() {
         if (bd) yyjson_doc_free(bd);
         handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"keys check"})");
         handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"format probe"})");
+    }
+
+    // 5f. An equaliser that cannot be designed again at the input's rate: the load that asks for it is refused (the
+    // file panel's error), and the gateway's own attempt at a new rate is the compensation panel's warning, naming the
+    // input (cal_refresh_for_rate; interfaces.md, Section 8.3: the gateway's own reply)
+    {
+        const std::string one_point =
+            std::string(R"({"format":")") + kCalFormat + R"(","name":"one point","note":"",)"
+            R"("created":"2026-01-01 00:00:00","f_cal_hz":1000.0,"devices":{},"volume":{},"instruments":"",)"
+            R"("compensation":{"on":true,"tolerance_db":0.1},"outputs":[],)"
+            R"("inputs":[{"channel":0,"k_v_per_fs":null,"v_dmm":null,"x_rms_fs":null,"fs_spl_db":null,)"
+            R"("l_cal_db":null,"s_v_per_pa":null,"date":null,"curve":{"source":"csv","file":"one.csv",)"
+            R"("points":[[1000.0,0.0]],"range_rule":"taper","boost_limit_db":null,)"
+            R"("sos":[[1.0,0.0,0.0,1.0,0.0,0.0]],"max_error_db":0.01,"fs":44100.0}}]})";
+        {
+            std::ofstream out(tmp_dir / "calibration" / "one point.json", std::ios::binary);
+            out << one_point;
+        }
+        handle_cal(R"({"type":"calibration","action":"file","op":"load","name":"one point"})");
+        check_panel("a load whose equaliser cannot be designed at 48 kHz", "file",
+                    "refused: input 1: invalid curve or sample rate", "error", "null");
+        cal_refresh_for_rate();  // as the gateway does after a new rate, on its own
+        check_panel("the gateway's own design again at the rate", "compensation",
+                    "input 1: invalid curve or sample rate", "warning", "0");
+        check_str("the gateway's own design again: calibration.message", cal_message(),
+                  "input 1: invalid curve or sample rate");
+        handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        handle_cal(R"({"type":"calibration","action":"file","op":"delete","name":"one point"})");
+        check_panel("deleted", "file", "deleted one point", "ok", "null");
     }
 
     calibration_set_test_env(nullptr);
