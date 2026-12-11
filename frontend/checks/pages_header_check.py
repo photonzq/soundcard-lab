@@ -106,6 +106,37 @@ def largest_change(before, after):
 def shot_name(path, suffix=""):
     return f"header{path.replace('/', '_') if path != '/' else '_main'}{suffix}.png"
 
+# The fonts the browser draws (interfaces.md, Section 9; ui_audit.md, "A fallback for the Windows fonts"): on Windows
+# a Segoe font, installed, for the text and the icons; elsewhere Selawik, served from fonts/ as "SCM Text" (the
+# protocol names a downloaded font by its own family name, so "Selawik"), and "SCM Icons", also from fonts/. Read with
+# the DevTools protocol's CSS.getPlatformFontsForNode, which lists the fonts that drew a node's own text.
+FONT_PROBES = (("header h1", "text"), (".form label", "text"), ("#hdr-output", "icons"), ("button.info", "icons"))
+
+
+async def platform_fonts_check(cdp, path):
+    """For each selector of FONT_PROBES, the first element on the page that the browser draws: the fonts of its text,
+    printed with where each came from and its glyph count, against the font this system should use."""
+    await cdp.call("DOM.enable")
+    await cdp.call("CSS.enable")
+    root = (await cdp.call("DOM.getDocument", depth=0))["root"]["nodeId"]
+    for selector, kind in FONT_PROBES:
+        fonts = []
+        for node in (await cdp.call("DOM.querySelectorAll", nodeId=root, selector=selector)).get("nodeIds", [])[:50]:
+            fonts = (await cdp.call("CSS.getPlatformFontsForNode", nodeId=node)).get("fonts", [])
+            if fonts:  # an element in a hidden panel draws nothing and reports no font
+                break
+        drawn = "; ".join(f"{f['familyName']} ({'downloaded' if f.get('isCustomFont') else 'installed'}, "
+                          f"{f.get('glyphCount', 0):g} glyphs)" for f in fonts) or "no element drawn"
+        if sys.platform == "win32":
+            want = "a Segoe font, installed"
+            ok = bool(fonts) and all(f["familyName"].startswith("Segoe") and not f.get("isCustomFont") for f in fonts)
+        else:
+            family = "Selawik" if kind == "text" else "SCM Icons"
+            want = f"{family}, downloaded"
+            most = max(fonts, key=lambda f: f.get("glyphCount", 0), default={})  # Greek letters come from system-ui
+            ok = most.get("familyName") == family and bool(most.get("isCustomFont"))
+        prc.check(f"{path}: {selector} drawn in {want}", ok, drawn)
+
 
 async def run(args, out):
     async with ClientSession() as http:
@@ -165,6 +196,7 @@ async def run(args, out):
             await cdp.shot(out / shot_name(path, "_filled"))
             await cdp.js(f"{RESTORE_JS}({json.dumps(lay['kept'])})")
             prc.check(f"{path}: no JavaScript errors", len(cdp.errors) == n_err, "; ".join(cdp.errors[n_err:n_err + 3]))
+            await platform_fonts_check(cdp, path)
         distinct = len({json.dumps(o) for o in outlines.values()})
         prc.check("all ten headers have the same outline", distinct == 1, f"{distinct} different outlines")
         task.cancel()

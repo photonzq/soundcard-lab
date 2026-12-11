@@ -1,4 +1,4 @@
-// Runs the page's script (web/colormaps.js and web/app.js) in Node against a stand-in for the browser's document,
+// Runs the page's script (web/colormaps.js, web/app.js and web/inputcontrols.js) in Node against a stand-in for the browser's document,
 // canvas and WebSocket, feeds it the gateway's messages (state, readout, scope, spectrum, spectrogram rows), and checks
 // that nothing fails and that the spectrogram paints the colours of its colour map. No browser is used; drawing calls
 // are recorded, not rendered.
@@ -130,6 +130,7 @@ const sandbox = {
         },
         querySelector: sel => selected[sel] || (selected[sel] = element("query " + sel)),
         documentElement: {},
+        addEventListener() {},  // inputcontrols.js: Escape shuts its dialog
     },
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
     ResizeObserver: class { observe() {} },
@@ -141,7 +142,7 @@ const sandbox = {
     confirm: text => { confirms.push(text); return true; },
 };
 vm.createContext(sandbox);
-for (const f of ["colormaps.js", "plot.js", "units.js", "app.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["colormaps.js", "plot.js", "units.js", "app.js", "inputcontrols.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const fire = id => (listeners[id] || []).forEach(fn => fn());
@@ -149,7 +150,8 @@ const fire = id => (listeners[id] || []).forEach(fn => fn());
 // The page's own elements: every id the script looks up must exist in index.html (the stand-in above creates any
 // element asked for, so a missing one would otherwise only show in a browser, as an error at load).
 const pageIds = new Set([...html.matchAll(/id="([\w-]+)"/g)].map(m => m[1]));
-const scriptIds = new Set([...fs.readFileSync(path.join(WEB, "app.js"), "utf8").matchAll(/\$\("([\w-]+)"\)/g)].map(m => m[1]));
+const scriptIds = new Set(["app.js", "inputcontrols.js"].flatMap(f =>
+    [...fs.readFileSync(path.join(WEB, f), "utf8").matchAll(/\$\("([\w-]+)"\)/g)].map(m => m[1])));
 const missingIds = [...scriptIds].filter(id => !pageIds.has(id));
 check(`ids the script uses that the page lacks${missingIds.length ? " (" + missingIds.join(", ") + ")" : ""}`,
       missingIds.length, 0, 0);
@@ -816,13 +818,20 @@ replied.measure.f_hi = 15000;
 deliver(JSON.stringify(replied));
 check("a scope refusal shows under the Scope panel (1 = shown, error colour)",
       !elements["scope-msg"].hidden && /status-error/.test(elements["scope-msg"].className) ? 1 : 0, 1, 0);
-check("a plain spectrum confirmation stays hidden (1 = hidden)", elements["spec-msg"].hidden ? 1 : 0, 1, 0);
+check("a plain spectrum confirmation is not shown, its line kept empty (1 = empty, not hidden)",
+      elements["spec-msg"].textContent === "" && !elements["spec-msg"].hidden ? 1 : 0, 1, 0);
+check("the reply lines keep one reserved line (1 = msg-line on scope-msg and spec-msg)",
+      /\bmsg-line\b/.test(elements["scope-msg"].className) && /\bmsg-line\b/.test(elements["spec-msg"].className) ?
+      1 : 0, 1, 0);
 replied.scope.message = "scope set; trigger tone silent";
 replied.spectrum.message = "spectrum set; cross-spectrum refused: cross pair: the same channel";
 deliver(JSON.stringify(replied));
 check("a scope warning shows in the caution colour (1 = yes)",
       !elements["scope-msg"].hidden && /status-warning/.test(elements["scope-msg"].className) ? 1 : 0, 1, 0);
-check("a cross-spectrum refusal shows under the Spectrum panel (1 = shown)", elements["spec-msg"].hidden ? 0 : 1, 1, 0);
+check("a cross-spectrum refusal shows under the Spectrum panel (1 = shown)",
+      elements["spec-msg"].textContent.includes("refused") && !elements["spec-msg"].hidden ? 1 : 0, 1, 0);
+check("its full text is the line's title (1 = yes)",
+      elements["spec-msg"].title === elements["spec-msg"].textContent ? 1 : 0, 1, 0);
 check("the band field follows the gateway's value (Hz)", parseFloat(elements["m-fhi"].value), 15000, 0);
 // ---- empty fields are named, not sent (usability review 2.8) -------------------------------------------------------
 const nTone = sent.filter(m => m.type === "tone").length;
@@ -1132,9 +1141,16 @@ deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)),
 const warnEl = Object.values(elements).find(e => /units-warning/.test(e.className || ""));
 check("a Windows volume unlike the file's shows the warning (1 = shown, with the message)",
       warnEl && !warnEl.hidden && warnEl.textContent.includes("differs") ? 1 : 0, 1, 0);
+check("the warning is the reserved line #units-warn under the list, its full text in the title (1 = yes)",
+      warnEl === elements["units-warn"] && warnEl.title === warnEl.textContent ? 1 : 0, 1, 0);
+check("index.html reserves that line across the form's grid (1 = the units-line class)",
+      /<p id="units-warn" class="[^"]*\bunits-line\b[^"]*\bmsg-line\b|<p id="units-warn" class="[^"]*\bmsg-line\b[^"]*\bunits-line\b/.test(html) ? 1 : 0,
+      1, 0);
 
 // Back to full scale: everything reads as in index.html again.
 choose("fs");
+check("full scale again: the warning's line is emptied but keeps its room (1 = not hidden, no text)",
+      !warnEl.hidden && warnEl.textContent === "" ? 1 : 0, 1, 0);
 texts("scopePlot"); texts("specPlot");
 check("full scale again: channel 1 in dBFS (1 = yes)", run("lvlUnit(0)") === "dBFS" ? 1 : 0, 1, 0);
 check("full scale again: scope range +-1 FS (FS)", run("lastScopeY.ymax"), 1, 0);

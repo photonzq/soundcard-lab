@@ -31,8 +31,11 @@ const inputOf = i => inputSlots.indexOf(i);  // the input a row plays, or -1 for
 // their left, and below them a narrow strip with the sum's and the limiter's symbols; then the rows of blocks, each with its filter box to its right and fed,
 // for an input's row, by a line from the input's symbol at the left edge; a bus per output channel to their right
 // running up from the rows through the sum block to its output; and the Add button's row above the excitation's.
-const G = {row: 62, bw: 230, bh: 54, fgap: 20, fw: 200, gap: 40, bus: 52, addH: 40, symH: 22, sumTop: 28, sumH: 26,
-           sumGrow: 64, rowGap: 12, right: 12, inLine: 30, inLeft: 42};
+// The geometry is fixed for each build from what does not change with the state (ui_audit.md, GEN-4 and GEN-5): a
+// block holds its head (On box, name, buttons) and two reserved summary lines, 70 px in all, and the rows stand 78 px
+// apart; the blocks' width bw is measured from the widest head at each build (headWidth), between bwMin and bwMax.
+const G = {row: 78, bw: 230, bwMin: 230, bwMax: 300, bh: 70, fgap: 20, fw: 200, gap: 40, bus: 52, addH: 40, symH: 22,
+           sumTop: 28, sumH: 26, sumGrow: 64, rowGap: 12, right: 12, inLine: 30, inLeft: 42};
 G.head = G.sumTop + G.sumH + G.rowGap;  // the first row's top
 const SPEAKER = "\uE767", MICROPHONE = "\uE720";  // glyphs of the Windows icon font, as in the header
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -51,7 +54,11 @@ const ROW_ADD = $("row-add-box");
 let svg = null, sumBox = null, sumLines = null, outLines = null, geo = null;
 let editing = null;  // the source number (0 to 7) whose dialog is open
 let toneIndex = 0;  // the tone the tone dialog edits: 0 for tone 1, 1 to 3 for tones 2 to 4
-let note = "";  // what the last refused action was, shown under the diagram
+let note = "";  // what the last refused action on this page was, shown on the refusals line under the diagram
+// The three lines under the diagram (ui_audit.md, GEN-1), each always one line tall: what plays; the refusals (the
+// page's note, then the engine's refusals by row); the warnings by row (the engine's replies taken with a
+// reservation, outputs whose factors differ, and the outputs a measurement shares while it plays).
+let diagPlaying = "", diagRefusals = [], diagWarnings = [];
 
 const timePlot = new Plot($("ptime"), 14, requestDraw);
 const freqPlot = new Plot($("pfreq"), 14, requestDraw);
@@ -449,7 +456,44 @@ const allMask = () => built > 0 ? (1 << built) - 1 : 0;
 const maskOf = r => (r.channels ? r.channels & allMask() : allMask()) || allMask();
 const unitsOf = r => blockUnits(maskOf(r));
 
-function buildDiagram(C, list) {
+// The blocks' width from their heads (ui_audit.md, GEN-5), as the page's fonts draw them: the widest name with its On
+// box (its scrollWidth, which a name cut with an ellipsis still reports in full; the name does not grow, style.css, so
+// that this is its own width and not the head's free space), the gap and the buttons beside it,
+// within the block's border and padding (bw less the head's clientWidth), one pixel more for rounding, and held
+// between G.bwMin and G.bwMax. A name wider than that is cut with an ellipsis before its buttons (style.css), so that
+// no button is ever cut. Null where nothing can be measured (no layout yet).
+function headWidth() {
+    let need = 0;
+    for (const i of shown) {
+        const r = rows[i];
+        if (!r) continue;
+        const name = r.lab.scrollWidth, buttons = r.btns.offsetWidth, inner = r.head.clientWidth;
+        if (!(name > 0) || !(buttons > 0) || !(inner > 0)) return null;
+        const gap = parseFloat(typeof getComputedStyle === "function" ? getComputedStyle(r.head).columnGap : NaN);
+        need = Math.max(need, G.bw - inner + name + (isFinite(gap) ? gap : 8) + buttons);
+    }
+    return need > 0 ? Math.min(G.bwMax, Math.max(G.bwMin, Math.ceil(need) + 1)) : null;
+}
+
+// A font that arrives after the diagram was built (a fallback or a web font loading late) can change the heads'
+// widths: the blocks are measured again and the diagram rebuilt only if their width changed.
+function refitBlocks() {
+    const w = headWidth();
+    if (w === null || w === G.bw) return;
+    G.bw = w;
+    if (state) {
+        builtRows = "";  // showDiagram rebuilds and fills the rows again
+        showDiagram(state);
+    } else buildDiagram(built, shown, false);
+}
+if (typeof document.fonts === "object" && document.fonts) {
+    if (document.fonts.ready && typeof document.fonts.ready.then === "function") document.fonts.ready.then(refitBlocks);
+    if (typeof document.fonts.addEventListener === "function") document.fonts.addEventListener("loadingdone", refitBlocks);
+}
+
+// The diagram for C outputs and the rows of list. Each build measures the rows' heads once (headWidth) and, if the
+// blocks' width differs from the one it was built with, builds once more with the new width (refit false).
+function buildDiagram(C, list, refit = true) {
     built = C;
     shown = list;
     builtRows = list.join(",");
@@ -475,6 +519,7 @@ function buildDiagram(C, list) {
             `${rowName(i)}: on or off`;
         on.disabled = i === FRA_ROW;
         lab.append(" " + rowName(i));
+        lab.title = rowName(i);  // the name in full where the ellipsis cuts it
         const btns = el("span", "block-buttons", head);
         const edit = el("button", null, btns);
         edit.textContent = i === FRA_ROW ? "FRA page…" : "Settings…";
@@ -485,7 +530,8 @@ function buildDiagram(C, list) {
             rm.setAttribute("aria-label", `Remove ${rowName(i)}`);
             rm.addEventListener("click", () => removeRow(i));
         }
-        const text = el("div", "small block-text", b);
+        // two reserved summary lines: what the row plays, and how much (sourceSummary)
+        const text = [el("div", "small block-text", b), el("div", "small block-text", b)];
         on.addEventListener("change", () => toggleRow(i, on));
         edit.addEventListener("click", () => openDialog(i));
         // the slot's filter (Section 25.5), on the row's wire; a click opens the filter editor beside it
@@ -506,7 +552,7 @@ function buildDiagram(C, list) {
             cb.addEventListener("change", () => route(i, j, cb));
             junctions.push(cb);
         }
-        rows[i] = {block: b, on, lab, text, junctions, box, fl};
+        rows[i] = {block: b, head, on, lab, btns, text, junctions, box, fl};
     }
     for (let j = 0; j < C; j++) {  // each output's symbol at the top of its bus
         const s = el("span", "small bus-label io-symbol", d);
@@ -553,6 +599,13 @@ function buildDiagram(C, list) {
     const out = el("div", "out-device", d);
     place(out, 0, 0, Math.max(geo.sumRight - geo.sumMinW - G.sumGrow - 12, 0), G.sumTop + G.sumH);
     outLines = [el("div", "small block-text", out), el("div", "small block-text", out)];
+    if (refit) {
+        const w = headWidth();
+        if (w !== null && w !== G.bw) {
+            G.bw = w;
+            buildDiagram(C, list, false);
+        }
+    }
 }
 
 function line(x1, y1, x2, y2, live) {
@@ -593,30 +646,40 @@ const WAVES = ["Square", "Triangle", "Sawtooth"];
 const WINDOW_NAMES = {rect: "rectangular", hann: "Hann", blackmanharris: "Blackman-Harris 4", flattop: "flat top",
                       blackmanharris7: "Blackman-Harris 7"};
 
-// A block's line in the diagram, its levels in the units of its first output (Section 22.6) and, after a dot, the
-// outputs those levels do not hold for.
-function sourceSummary(s, u = unitsOf(s)) {
+// A block's two lines in the diagram (ui_audit.md, GEN-4), [what, how much]: what it plays (the kind, shape,
+// frequency or range), and how much (its level in the units of its first output, Section 22.6, with the volts, the
+// phase and the bursts). The warning of outputs whose factors differ (u.note) goes to the warnings line under the
+// diagram. An input's row (inRow) says only whether its input is filtered or raw: the diagram shows which input feeds
+// it.
+function sourceSummary(s, u = unitsOf(s), inRow = false) {
     const dbfs = s.applied_db !== null && s.applied_db !== undefined ? s.applied_db : s.level_db;
     const lvl = levelText(dbfs, s.kind, u, s);
-    let t;
+    let what, much = lvl;
     switch (s.kind) {
-    case "wave": t = `${WAVES[s.sub] || WAVES[0]}, ${hz(s.freq)}, ${lvl}` + phaseText(s.phase_deg); break;
-    case "white": t = `White noise, ${lvl}`; break;
-    case "pink": t = `Pink noise, ${lvl}`; break;
-    case "periodic": t = `Periodic ${s.sub === 1 ? "pink" : "white"} noise, ${hz(s.freq)} to ${hz(s.freq2)}, ${lvl}`; break;
-    case "sweep": t = `Sweep, ${hz(s.freq)} to ${hz(s.freq2)} in ${s.length} s, ${lvl}`; break;
-    case "multitone": t = `Multitone, ${s.tones.length} tone${s.tones.length === 1 ? "" : "s"} at ${lvl}`; break;
-    case "mls": t = `Maximum-length sequence, order ${s.order}, ${lvl}`; break;
-    case "dc": t = `DC, ${u.volts ? voltText(s.value * u.k) : s.value + " FS"}`; break;
-    case "pass": t = `Pass-through of input ${Number(s.input) + 1} (${s.sub === 1 ? "raw" : "filtered"}), ` +
-        `${Number(s.gain_db).toFixed(1)} dB`; break;
-    case "control": t = (s.sub === 4 ? "Controller output" : `${CQ_NAMES[s.sub] || "X"} of fast demodulator ` +
-        `${Number(s.demod) + 1}`) + ` × ${s.scale} + ${s.offset} FS`; break;
-    default: t = s.kind;
+    case "wave": what = `${WAVES[s.sub] || WAVES[0]}, ${hz(s.freq)}`; much = lvl + phaseText(s.phase_deg); break;
+    case "white": what = "White noise"; break;
+    case "pink": what = "Pink noise"; break;
+    case "periodic": what = `Periodic ${s.sub === 1 ? "pink" : "white"} noise, ${hz(s.freq)} to ${hz(s.freq2)}`; break;
+    case "sweep": what = `Sweep, ${hz(s.freq)} to ${hz(s.freq2)} in ${s.length} s`; break;
+    case "multitone":
+        what = `Multitone, ${s.tones.length} tone${s.tones.length === 1 ? "" : "s"}`;
+        much = `${lvl} per tone`;
+        break;
+    case "mls": what = `Maximum-length sequence, order ${s.order}`; break;
+    case "dc": what = "DC"; much = u.volts ? voltText(s.value * u.k) : `${s.value} FS`; break;
+    case "pass":
+        what = inRow ? (s.sub === 1 ? "Raw" : "Filtered") :
+            `Pass-through of input ${Number(s.input) + 1}, ${s.sub === 1 ? "raw" : "filtered"}`;
+        much = `Gain ${Number(s.gain_db).toFixed(1)} dB`;
+        break;
+    case "control":
+        what = s.sub === 4 ? "Controller output" : `${CQ_NAMES[s.sub] || "X"} of fast demodulator ${Number(s.demod) + 1}`;
+        much = `× ${s.scale} + ${s.offset} FS`;
+        break;
+    default: what = s.kind; much = "";
     }
-    if (s.burst_period > 0) t += `, bursts of ${s.burst_on} s every ${s.burst_period} s`;
-    if (u.note) t += ` · ${u.note}`;
-    return t;
+    if (s.burst_period > 0) much += `${much ? ", b" : "B"}ursts of ${s.burst_on} s every ${s.burst_period} s`;
+    return [what, much];
 }
 
 // The tone's frequency: while it is locked to an FFT bin, to 0.001 Hz with the bin, since the snap moves it by at most
@@ -628,25 +691,25 @@ function toneFreq(t) {
 // A phase that is not 0, at output frame 0 (Section 8.6), so that two rows' relative phase can be read off.
 const phaseText = deg => deg ? `, ${Number(deg).toFixed(Number.isInteger(Number(deg)) ? 0 : 1)}°` : "";
 
+// A tone's two lines, as a source's: the sine and its frequency, then its level and phase.
 function xtoneSummary(t, u = unitsOf(t)) {
-    return `Sine, ${hz(t.freq_hz)}, ` +
-        levelText(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs, "sine", u) +
-        phaseText(t.phase_deg) + (u.note ? ` · ${u.note}` : "");
+    return [`Sine, ${hz(t.freq_hz)}`,
+            levelText(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs, "sine", u) +
+            phaseText(t.phase_deg)];
 }
 
+// The excitation's lines: whether the measurement plays it (aligning or measuring); its outputs are its crossings'
+// ticks, and its settings the FRA page's.
 function fraSummary(m) {
     const f = m.fra_out;
-    if (!f) return "Set on the FRA page";
-    const outs = [];
-    for (let j = 0; j < 32; j++) if (f.outputs >> j & 1) outs.push(j + 1);
-    return (f.playing ? "Playing the measurement's excitation" : "Plays while a measurement runs") +
-        ` on output${outs.length === 1 ? "" : "s"} ${outs.join(", ")}`;
+    if (!f) return ["Set on the FRA page", ""];
+    return [f.playing ? "Measuring" : "Idle", ""];
 }
 
 function toneSummary(t, u = unitsOf(t)) {
-    return `Sine, ${toneFreq(t)}, ` +
-        levelText(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs, "sine", u) +
-        phaseText(t.phase_deg) + (u.note ? ` · ${u.note}` : "");
+    return [`Sine, ${toneFreq(t)}`,
+            levelText(t.applied_dbfs !== null && t.applied_dbfs !== undefined ? t.applied_dbfs : t.dbfs, "sine", u) +
+            phaseText(t.phase_deg)];
 }
 
 // The rows (Section 25.5): Add takes a free tone slot, else a free source slot, and its settings open once the
@@ -733,7 +796,7 @@ function route(i, j, cb) {
     if (next === 0) {
         cb.checked = true;
         note = `${rowName(i)} keeps at least one output; its On box switches it off.`;
-        $("diag-state").textContent = note;
+        showDiagLines();
         return;
     }
     note = "";
@@ -743,38 +806,78 @@ function route(i, j, cb) {
     else send({type: "source", slot: i - 1, channels: next});
 }
 
+// A line of the diagram that is cut with an ellipsis where it does not fit: its text, and the same text in full as its
+// title.
+function lineText(e, t) {
+    setText(e, t);
+    if (e.title !== t) e.title = t;
+}
+
+// The three lines under the diagram, from what showDiagram found and the page's own note (ui_audit.md, GEN-1). Each
+// keeps its one line's height when empty (style.css), so that no message moves anything below it.
+function showDiagLines() {
+    lineText($("diag-playing"), diagPlaying);
+    lineText($("diag-refusals"), [note, ...diagRefusals].filter(x => x).join(" "));
+    lineText($("diag-warnings"), diagWarnings.join(" "));
+}
+
+// Messages of the rows, [row name, text] in the rows' order, as "Name: text.", the rows with the same text named
+// together ("Tone generator, Source 2: output 2 has no factor."), so that the line says each thing once.
+function grouped(pairs) {
+    const by = new Map();
+    for (const [who, text] of pairs) by.set(text, (by.get(text) || []).concat(who));
+    return [...by].map(([text, who]) => `${who.join(", ")}: ${text}.`);
+}
+
+// The page's own refusal note goes at the user's next action on the page (ui_audit.md, GEN-3): a press of the pointer
+// or of a key anywhere, caught before that action's own handler, so that a new refusal shows in its place.
+function clearNote() {
+    if (!note) return;
+    note = "";
+    showDiagLines();
+}
+document.addEventListener("pointerdown", clearNote, true);
+document.addEventListener("keydown", clearNote, true);
+
 function showDiagram(m) {
     const C = m.output ? m.output.channels : 0, list = shownRows(m);
     if (C !== built || list.join(",") !== builtRows) {
         buildDiagram(C, list);
         closeGoneDialogs();
     }
-    // The outputs the excitation shares with signals that play, and who plays there (the gateway's fra_out.shared),
-    // shown on the rows only while the measurement plays: the gateway lists them whatever the FRA's phase, and before
-    // a run the FRA page says what a run's response would contain.
+    // The outputs the excitation shares with signals that play (the gateway's fra_out.shared), marked only while the
+    // measurement plays: the gateway lists them whatever the FRA's phase. The rows that share and the excitation's own
+    // row take the caution colour; no text of the FRA's is written on this page (the user's decision: the FRA page says
+    // what the response contains).
     const shared = (m.fra_out && m.fra_out.playing && m.fra_out.shared) || {};
-    const sharing = new Map();  // signal name -> the shared outputs
-    for (const [out, names] of Object.entries(shared))
-        for (const n of names) sharing.set(n, (sharing.get(n) || []).concat(out));
+    const sharing = new Set();
+    for (const names of Object.values(shared)) for (const n of names) sharing.add(n);
+    const refusals = [], warnings = [];
     for (const i of shown) {
         const r = rows[i], rc = record(i), on = plays(i);
         showFilterBox(i);
         r.on.checked = on;
         r.lab.classList.toggle("accent-text", on);
-        let t = i === 0 ? toneSummary(rc) : i <= SOURCES ? sourceSummary(rc) : i === FRA_ROW ? fraSummary(m) :
-            xtoneSummary(rc);
-        // a block on outputs whose factors differ warns, as its levels hold for its first output only (Section 22.6)
-        let warn = i !== FRA_ROW && unitsOf(rc).note !== "";
-        if (i === FRA_ROW && Object.keys(shared).length) {
-            t += ` · shared with ${Object.entries(shared).map(([o, n]) => `${n.join(", ")} on output ${o}`).join("; ")}`;
-            warn = true;
-        } else if (sharing.has(sharedName(i))) {
-            t += ` · shares output ${sharing.get(sharedName(i)).join(", ")} with the FRA excitation`;
-            warn = true;
+        const lines = i === 0 ? toneSummary(rc) : i <= SOURCES ? sourceSummary(rc, unitsOf(rc), inputOf(i) >= 0) :
+            i === FRA_ROW ? fraSummary(m) : xtoneSummary(rc);
+        // The row's messages: the engine's refusal on the refusals line; on the warnings line its reply taken with a
+        // reservation (held at the level limit, ...) and, for a block on outputs whose factors differ, those outputs,
+        // as its levels hold for its first output only (Section 22.6). Plain confirmations are left out.
+        const warn = [];
+        if (i !== FRA_ROW) {
+            const kind = replyKind(rc.message);
+            if (kind === "error") refusals.push([rowName(i), rc.message]);
+            else if (kind === "warning") warn.push(rc.message);
+            const unitNote = unitsOf(rc).note;
+            if (unitNote) warn.push(unitNote);
         }
-        r.text.textContent = t;
-        r.text.title = t;
-        r.text.className = "small block-text" + (warn ? " status-warning" : "");
+        for (const w of warn) warnings.push([rowName(i), w]);
+        const caution = warn.length > 0 || sharing.has(sharedName(i)) ||
+            (i === FRA_ROW && Object.keys(shared).length > 0);
+        r.text.forEach((e, k) => {
+            lineText(e, lines[k]);
+            e.className = "small block-text" + (caution ? " status-warning" : "");
+        });
         const mask = maskOf(rc);
         r.junctions.forEach((cb, j) => { cb.checked = (mask >> j & 1) === 1; });
     }
@@ -784,17 +887,17 @@ function showDiagram(m) {
         sumLines[0].className = "small sum-clipped" + (clipped > 0 ? " status-warning" : "");
         sumBox.title = `Sum and level limit. Clipped samples since the stream opened: ${clipped}; the level limit ` +
             "is set when the engine starts";
-        outLines[0].textContent = o.device;
-        outLines[0].title = o.device;
-        outLines[1].textContent = `${o.rate} Hz, ${o.channels} channels, ${o.format}, ${o.share_mode}, ` +
-                                  `buffer ${o.buffer_frames} frames, ${o.state}`;
-        outLines[1].title = outLines[1].textContent;
+        // the device's name, then its state first and its format (ui_audit.md, GEN-8), each with its full text as title
+        const st = String(o.state || "");
+        lineText(outLines[0], o.device);
+        lineText(outLines[1], `${st ? st[0].toUpperCase() + st.slice(1) + " · " : ""}${o.rate} Hz, ${o.channels} ` +
+                              `channels, ${o.format}, ${o.share_mode}, buffer ${o.buffer_frames} frames`);
     } else {
         sumLines[0].textContent = "no output";
         sumLines[0].className = "small sum-clipped";
         sumBox.title = "No output stream";
-        outLines[0].textContent = "The engine has no output stream";
-        outLines[1].textContent = "";
+        lineText(outLines[0], "The engine has no output stream");
+        lineText(outLines[1], "");
     }
     drawWires();
     // Add: a free tone or source slot is left, or the reason it is not behind the icon beside the button; the inputs'
@@ -803,20 +906,13 @@ function showDiagram(m) {
         SOURCES + XTONES - inputSlots.length;
     $("row-add").disabled = full;
     $("row-add-full-i").hidden = !full;
+    // under the diagram: what plays; the refusals in the error colour; the warnings in the caution colour, each on a
+    // line of its own (usability review 2.6: plain confirmations such as "tone set" are left out)
     const playing = shown.filter(plays).map(rowName);
-    // the engine's replies about the rows shown that say something: a refusal in the error colour, a warning in the
-    // caution colour; plain confirmations ("tone set", "source off", ...) are left out (usability review 2.6)
-    const replies = shown.filter(i => i !== FRA_ROW).map(i => [rowName(i), record(i).message])
-        .map(([who, text]) => [who, text, replyKind(text)]).filter(([, , kind]) => kind);
-    const line = $("diag-state");
-    line.textContent = (note ? note + " " : "") + (playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.");
-    for (const [who, text, kind] of replies) {
-        const sp = document.createElement("span");
-        sp.className = kind === "error" ? "status-error" : "status-warning";
-        sp.textContent = ` ${who}: ${text}.`;
-        line.append(sp);
-    }
-    line.title = line.textContent;
+    diagPlaying = playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.";
+    diagRefusals = grouped(refusals);
+    diagWarnings = grouped(warnings);
+    showDiagLines();
     if (m.output) {
         $("out-sum").textContent = `Output stream: ${m.output.device}, ${m.output.state}`;
         $("out-sum").title = $("out-sum").textContent;
@@ -895,6 +991,7 @@ function kindFields() {
     if (inRow) for (const id of ["d-input", "d-input-lab"]) $(id).hidden = true;
     for (const o of $("d-kind").options) if (o.value === "pass") o.hidden = !inRow && kind !== "pass";
     sourceUnitLabels();
+    keepInside($("src-dialog"));  // a kind with more fields can take the dialog past the window's bottom
 }
 
 // The level's labels in dBV or dBu and in volts (Section 22.6), kept short; what they mean for each kind is in the
@@ -1115,21 +1212,39 @@ function showDialogs() {
     if (editing !== null) {
         const s = state.sources[editing], on = s.on || s.playing;
         $("d-start").textContent = on ? "Stop" : "Start";
-        let t = on ? `Playing: ${sourceSummary(s)}` : "Off";
+        let t = on ? "Playing" : "Off";
         if (s.kind === "multitone" && s.info) t += `, crest factor ${s.info.toFixed(2)}`;
         if (s.kind === "sweep" && s.info) t += `, ${s.info.toFixed(3)} s`;
         passBox();
-        if (s.message) t += ` (${s.message})`;
-        $("d-state").textContent = t;
+        dialogState("d-state", t, s.message);
         $("d-bursts-sum").textContent = s.burst_period > 0 ? `Bursts: ${s.burst_on} s on every ${s.burst_period} s` :
             "Bursts: off";
     }
     const t = curTone();
     if (toneIndex === 0) $("t-lock-bin").checked = !!t.lock_fft_bin;
     $("t-start").textContent = t.on ? "Stop" : "Start";
-    $("t-state").textContent = (t.on ? `Playing: ${toneIndex === 0 ? toneSummary(t) : xtoneSummary(t)}` :
-        (t.lock_fft_bin && t.fft_bin != null ? `Off (bin ${t.fft_bin}: ${Number(t.freq_hz).toFixed(3)} Hz)` : "Off")) +
-        (t.message ? ` (${t.message})` : "");
+    dialogState("t-state", (t.on ? "Playing" : "Off") +
+        (t.lock_fft_bin && t.fft_bin != null ? `, bin ${t.fft_bin}: ${Number(t.freq_hz).toFixed(3)} Hz` : ""), t.message);
+    for (const id of ["src-dialog", "tone-dialog"]) keepInside($(id));
+}
+
+// A dialog's state line (ui_audit.md, GEN-10 and GEN-12): "Playing" or "Off" with what the row's summary does not
+// say (a multitone's crest factor, a sweep's length, the bin a locked tone plays), and the engine's reply only when it
+// is a refusal (error colour) or taken with a reservation (caution colour), not a plain confirmation such as "source
+// set". Two lines are reserved for it (style.css), and its full text is its title.
+function dialogState(id, text, reply) {
+    const kind = replyKind(reply), t = text + (kind ? ` (${reply})` : "");
+    lineText($(id), t);
+    $(id).className = "small value" + (kind === "error" ? " status-error" : kind === "warning" ? " status-warning" : "");
+}
+
+// A dialog that has grown past the bottom of the window (a kind with more fields, Bursts or the pass-through box
+// unfolded, a longer state line) moves up, as far as 8 px below the window's top; one taller than the window scrolls
+// (style.css, ui_audit.md GEN-11).
+function keepInside(dlg) {
+    if (!dlg.open || typeof dlg.getBoundingClientRect !== "function") return;
+    const r = dlg.getBoundingClientRect(), H = window.innerHeight || 800;
+    if (r.bottom > H - 8) dlg.style.top = Math.round(Math.max(8, H - r.height - 8)) + "px";
 }
 
 // ---- the preview ---------------------------------------------------------------------------------------------------
@@ -1573,6 +1688,8 @@ $("d-start").addEventListener("click", () => {
     else if (dialogOk()) send(Object.assign(dialogMessage(), {on: true}));
 });
 $("d-burst").addEventListener("click", () => { if (dialogOk()) send(Object.assign(dialogMessage(), {burst: true})); });
+// Bursts or the pass-through's box unfolded makes the source dialog taller: it stays inside the window.
+["d-bursts", "d-pass"].forEach(id => $(id).addEventListener("toggle", () => keepInside($("src-dialog"))));
 $("d-close").addEventListener("click", () => $("src-dialog").close());
 $("d-pset").addEventListener("click", () => {
     if (!fieldNote("d-pmsg", badFields(["d-platency", "d-plimit"]))) return;

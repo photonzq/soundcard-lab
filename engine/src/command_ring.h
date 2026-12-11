@@ -70,6 +70,11 @@ enum CommandCode : uint32_t {
     // Devices (interfaces.md, Section 17.6).
     CMD_DEVICES_REFRESH = 63,  // list the endpoints again into the device list mapping
     CMD_OUTPUT_REOPEN = 64,    // iargs[0]: 0 shared, 2 exclusive; text: endpoint identifier (empty: the same one)
+    // The input's controls (interfaces.md, Section 28; input_controls.h).
+    CMD_INPUT_CONTROLS_REFRESH = 67,  // list the input's controls again, with PipeWire's tools and the codec's description
+    CMD_INPUT_CONTROL_SET = 68,       // iargs[0]: the control's index; args[0]: the gain in dB (nearest position)
+    CMD_INPUT_ROUTE_SET = 69,         // text: PipeWire's route name (shared input only)
+    CMD_INPUT_CHANNELS_SET = 75,      // iargs[0]: ChannelMap (0 LR, 1 LL, 2 RR, 3 RL)
     CMD_FRA_START = 70,
     CMD_FRA_CANCEL = 71,
     CMD_FRA_STATUS = 72,

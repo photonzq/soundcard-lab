@@ -812,10 +812,10 @@ function showReply(id, text) {
     const el = $(id), t = text || "";
     const refused = /out of range|refused|failed|no engine|unknown|not offered|no spectrum|no input/i.test(t);
     const warned = !refused && /;|not play|does not/i.test(t) && !/^[^;]*set; cross-spectrum (set|off)$/.test(t);
-    el.hidden = !(refused || warned);
+    // one reserved line whether or not it has text (msg-line), cut with an ellipsis, its full text as title
     el.textContent = refused || warned ? t : "";
     el.title = el.textContent;
-    el.className = "small " + (refused ? "status-error" : "status-warning");
+    el.className = "small msg-line " + (refused ? "status-error" : "status-warning");
 }
 
 // The scope's, the spectrum's and the band's fields follow the gateway's values whenever they are not being edited,
@@ -1520,6 +1520,8 @@ function showState(m) {
     $("counters-msg").title = $("counters-msg").textContent;
     showProcessing(m);
     showDevices(m);
+    // the input's gains and microphone (inputcontrols.js, loaded after this file; Section 28.7)
+    if (typeof showInputControls === "function") showInputControls(m);
     showSummaries(m);
     showIn($("events"), m.events.length ? m.events.slice().reverse().map(ev =>
         `<div>${ev.number}: ${esc(ev.name)}, stream ${ev.stream}, index ${ev.index}` +
@@ -2213,7 +2215,7 @@ if (PANELS.includes(recalled("max"))) setMaximized(recalled("max"));
 
 // The units: full scale until the user picks physical ones here (units.js keeps the choice for this page), the input's
 // channels only, since the plots and readouts of this page are the input's (interfaces.md, Section 22.6).
-CalUnits.attach($("units"), {kinds: ["input"]});
+CalUnits.attach($("units"), {kinds: ["input"], warn: $("units-warn")});
 CalUnits.onChange(unitsChanged);
 
 averagingInputs();

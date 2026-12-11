@@ -18,7 +18,7 @@
 #include "ring.h"
 #include "seqlock.h"
 
-constexpr uint32_t kLayoutVersion = 6;
+constexpr uint32_t kLayoutVersion = 7;
 constexpr char kMagicControl[8] = {'S', 'C', 'M', 'C', 'T', 'L', '0', '1'};
 constexpr char kMagicStream[8] = {'S', 'C', 'M', 'S', 'T', 'R', '0', '1'};
 constexpr uint64_t kPage = 4096;
@@ -115,7 +115,9 @@ struct StateFields {
     char results_mapping[64];  // name of the results mapping (results_layout.h), empty if there is none
     StreamStatus streams[kMaxStreams];
     char devices_mapping[64];  // name of the device list mapping (device_list.h), empty if there is none
+    char input_controls_mapping[64];  // name of the input controls mapping (input_controls.h), version 7
 };
+static_assert(sizeof(StateFields) == 5832, "the state fields of layout version 7 are 5832 bytes");
 
 // The state record: the fields behind a sequence count (seqlock.h).
 struct StateRecord {

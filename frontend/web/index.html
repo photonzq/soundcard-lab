@@ -51,7 +51,7 @@
     <aside>
         <div class="panel" id="in-panel" hidden>
             <details id="proc-fold">
-            <summary><h2>Input</h2> <span id="proc-summary" class="small"></span></summary>
+            <summary><h2>Input</h2> <span id="proc-summary" class="small"></span><span id="ic-summary" class="small"></span></summary>
             <div class="form">
                 <label for="in-device">Device</label>
                 <select id="in-device"></select>
@@ -63,6 +63,8 @@
                 </select>
             </div>
             <p id="in-line" class="small value"></p>
+            <p id="ic-line" class="small value">Gain: not reported</p>
+            <div class="buttons"><button id="ic-open" type="button" disabled>Gain and microphone&hellip;</button></div>
             <p id="proc-line" class="small"></p>
             <div id="proc-warning" class="proc-warning" hidden>
                 <p id="proc-effects" class="small"></p>
@@ -116,6 +118,7 @@
                 </select>
                 <label for="units">Units<button type="button" class="info" id="units-about-i" data-info="units-about" aria-label="Information">&#xE946;</button><span id="units-about" class="info-pop" popover="manual">Full scale until physical units are chosen here; the choice is kept for this page. Volts need a channel's factor K, sound pressure its full-scale level, both set on the Calibration page; a channel without them stays in FS or dBFS, and its unit says so. The vertical range and the spectrum's and spectrogram's scales keep their places in their lists, shown as round values in the unit chosen. Ratios (dBc, THD, THD+N, SNR, the crest factor) do not change. The trigger levels and the tone and source levels stay in full scale, as the engine takes them.</span></label>
                 <span><select id="units"></select></span>
+                <p id="units-warn" class="small msg-line status-warning units-line"></p>
             </div>
             <div class="buttons"><button id="run" title="Freezes the scope, the spectrum and the spectrogram on this page; the engine goes on measuring">Hold plots</button><button data-snapshot title="Keep every result with all settings; listed on the Files page">Snapshot</button></div>
             <p class="small" data-snapshot-msg></p>
@@ -251,14 +254,14 @@
                 <button id="scope-run">Stop scope</button><button id="scope-single" title="Takes one triggered trace and stops">Single trace</button><button id="persist-clear" data-pers="on" title="Starts the persistence picture again">Clear persistence</button>
             </div>
             <p id="scope-state" class="small value" hidden></p>
-            <p id="scope-msg" class="small" hidden></p>
-            <p id="persist-msg" class="small" hidden></p>
+            <p id="scope-msg" class="small msg-line"></p>
+            <p id="persist-msg" class="small msg-line"></p>
             </details>
         </div>
         <div class="panel">
             <details class="panel-fold" id="fold-spectrum" open>
             <summary><h2>Spectrum</h2> <span id="sum-spectrum" class="small"></span></summary>
-            <div class="msg-slot"><p id="spec-msg" class="small" hidden></p></div>
+            <div class="msg-slot"><p id="spec-msg" class="small msg-line"></p></div>
             <div class="form">
                 <label for="nfft">FFT length</label>
                 <select id="nfft">
@@ -585,10 +588,33 @@
         </div>
     </aside>
 </main>
+<dialog id="ic-dialog" class="floating ic-dialog" aria-labelledby="ic-title">
+    <h2><span id="ic-title">Gain and microphone</span><button type="button" class="info" id="ic-kinds-i" data-info="ic-kinds" aria-label="Information">&#xE946;</button><span id="ic-kinds" class="info-pop" popover="manual">The gains that act on the input before the program reads it, of three kinds. Analog: a gain ahead of the converter. It is real gain, raising the signal above the converter's noise, and it is offered here. Digital: a gain after the converter. It scales the samples and their noise alike and adds nothing, so the program keeps it at 0 dB. Unknown: the program cannot tell which kind it is (the card describes no codec, or the control sits on a converter with an analog input); it leaves it as it found it and offers it. The value is the control's gain in dB, and the total is the sum of the known values of the controls on the microphone in use. In shared mode PipeWire sets the card's controls itself, so the card's controls are shown and PipeWire's volume is what this dialog sets. The channels choose which of the stream's channels become In 1 and In 2 for everything that reads the input.</span></h2>
+    <div class="ic-sources">
+        <p id="ic-src-pipewire" class="small status-warning"></p>
+        <p id="ic-src-codec" class="small status-warning"></p>
+        <p id="ic-src-mixer" class="small status-warning"></p>
+    </div>
+    <table class="counters" id="ic-table"></table>
+    <div class="form">
+        <label for="ic-route">Microphone</label>
+        <span><select id="ic-route" hidden></select><span id="ic-mic" class="small"></span></span>
+        <label for="ic-channels">Channels</label>
+        <select id="ic-channels">
+            <option value="LR" selected>In 1 left, In 2 right</option>
+            <option value="LL">Both from left</option>
+            <option value="RR">Both from right</option>
+            <option value="RL">In 1 right, In 2 left</option>
+        </select>
+    </div>
+    <p id="ic-reply" class="small ic-reply"></p>
+    <div class="buttons dialog-buttons"><button id="ic-refresh" type="button">Refresh</button><button id="ic-close" type="button">Close</button></div>
+</dialog>
 <script src="/static/colormaps.js"></script>
 <script src="/static/plot.js"></script>
 <script src="/static/units.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/inputcontrols.js"></script>
 <script src="/static/save.js"></script>
 <script src="/static/header.js"></script>
 </body>

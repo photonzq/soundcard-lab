@@ -304,6 +304,7 @@ static void disconnect_engine(const std::string& why) {
     G->have_state = false;
     gen_engine_lost();
     genfilter_engine_lost();
+    incontrols_engine_lost();
     gw_set_status(why, "error");
 }
 
@@ -331,6 +332,7 @@ static void check_stream() {
     G->state = st;
     G->have_state = true;
     read_devices();
+    incontrols_check();
     int slot = gw_input_slot();
     if (slot < 0) {
         close_stream();
@@ -577,6 +579,7 @@ static std::string state_message() {
     fra_state(d, m);
     meters_state(d, m);
     filter_state(d, m);
+    incontrols_state(d, m);
     genfilter_state(d, m);
     sweep_state(d, m);
     impedance_state(d, m);
@@ -678,7 +681,8 @@ static void handle(const char* kind, const Msg* m) {
     } else if (std::strcmp(kind, "run") == 0) {
         G->running = mbool(m, "running", true);
     } else if (main_handle(kind, m) || preview_handle(kind, m) || gen_handle(kind, m) || lockin_handle(kind, m) ||
-               meters_handle(kind, m) || filter_handle(kind, m) || genfilter_handle(kind, m) || fra_handle(kind, m) ||
+               meters_handle(kind, m) || filter_handle(kind, m) || incontrols_handle(kind, m) ||
+               genfilter_handle(kind, m) || fra_handle(kind, m) ||
                sweep_handle(kind, m) || impedance_handle(kind, m) || calibration_handle(kind, m) ||
                files_handle(kind, m) || record_handle(kind, m)) {
     }
@@ -819,6 +823,7 @@ void gw_init(double fps) {
     fra_init();
     meters_init();
     filter_init();
+    incontrols_init();
     genfilter_init();
     sweep_init();
     impedance_init();

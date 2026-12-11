@@ -90,10 +90,15 @@ for (const prefix of ["r", "std"]) {
     }
 }
 $("mode").addEventListener("change", () => { drawSchematic($("mode").value); settings({mode: $("mode").value}); });
+// The phantom-power warning for a microphone input keeps its one line of room for the other types (visibility),
+// so that the R table below it never moves.
+function showPhantom(type) {
+    $("phantom").style.visibility = type === "mic" ? "" : "hidden";
+}
 $("u1").addEventListener("change", () => settings({u1: num($("u1"))}));
 $("u2").addEventListener("change", () => settings({u2: num($("u2"))}));
 $("input-type").addEventListener("change", () => {
-    $("phantom").hidden = $("input-type").value !== "mic";
+    showPhantom($("input-type").value);
     settings({input_type: $("input-type").value});
 });
 $("level").addEventListener("change", () => settings({dbfs: num($("level"))}));
@@ -405,7 +410,7 @@ function showState() {
     setVal($("u1"), String(c.u1));
     setVal($("u2"), String(c.u2));
     setVal($("input-type"), c.input_type);
-    $("phantom").hidden = c.input_type !== "mic";
+    showPhantom(c.input_type);
     // The stated resistance of input 2's type enters the result only as a stand-in: for the open in the series mode,
     // for the load in the shunt mode (Table 3). With that step used, the step measures input 2 itself, and the stated
     // value is only compared with what it found (Section 5.7).

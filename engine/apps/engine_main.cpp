@@ -27,6 +27,8 @@
 #include "gen_commands.h"
 #include "harmonics.h"
 #include "harmonics_command.h"
+#include "input_controls.h"
+#include "input_controls_platform.h"
 #include "live.h"
 #include "passthrough.h"
 #include "platform.h"
@@ -116,6 +118,10 @@ static const char* command_code_name(uint32_t code) {
     case CMD_GEN_FILTER_APPLY: return "GEN_FILTER_APPLY";
     case CMD_GEN_FILTER_OFF: return "GEN_FILTER_OFF";
     case CMD_HARMONICS_MEASURE: return "HARMONICS_MEASURE";
+    case CMD_INPUT_CONTROLS_REFRESH: return "INPUT_CONTROLS_REFRESH";
+    case CMD_INPUT_CONTROL_SET: return "INPUT_CONTROL_SET";
+    case CMD_INPUT_ROUTE_SET: return "INPUT_ROUTE_SET";
+    case CMD_INPUT_CHANNELS_SET: return "INPUT_CHANNELS_SET";
     case CMD_SHUTDOWN: return "SHUTDOWN";
     default: return "UNKNOWN";
     }
@@ -424,6 +430,8 @@ static FastLockin* g_fast = nullptr;
 static Controller* g_ctl = nullptr;
 // The pass-through (passthrough.h): made once, handed to every render stream; its input is the input stream's slot.
 static PassThrough* g_pass = nullptr;
+// The input's channel mapping (interfaces.md, Section 28.5): kept for the engine's run, handed to every input opened.
+static uint32_t g_channel_map = CHMAP_LR;
 
 static bool input_open(Input* in, EngineHost* host, const Options& o, const wchar_t* device, ShareMode share,
                        ProcessingMode processing, bool sysfx_held, char* err, size_t errlen) {
@@ -445,6 +453,7 @@ static bool input_open(Input* in, EngineHost* host, const Options& o, const wcha
         return false;
     }
     fast_restart(g_fast, static_cast<double>(in->ws.rate));  // its capture thread has not started yet
+    host->slots[in->slot].ingest.channel_map.store(g_channel_map, std::memory_order_relaxed);
     host->slots[in->slot].ingest.fast = g_fast;  // the fast demodulators run in this stream's capture thread
     in->share = share;
     in->processing = processing;
@@ -675,6 +684,26 @@ int main(int argc, char** argv) {
             std::printf("device list mapping: %s\n", err);
         }
     }
+    // The input's controls (interfaces.md, Section 28): the gains, their kinds, the microphones and the channel map.
+    SharedMapping ic_map;
+    std::memset(&ic_map, 0, sizeof(ic_map));
+    {
+        char ic_name[96];
+        std::snprintf(ic_name, sizeof(ic_name), "%s-inc-%u-%llu", plat_name_prefix(), host.pid,
+                      static_cast<unsigned long long>(host.start_utc_100ns));
+        if (shm_create(&ic_map, ic_name, input_controls_bytes(), err, sizeof(err))) {
+            input_controls_init(ic_map.base);
+            std::snprintf(host.state.input_controls_mapping, sizeof(host.state.input_controls_mapping), "%.63s", ic_name);
+        } else {
+            std::printf("input controls mapping: %s\n", err);
+        }
+    }
+    // List the input's controls: full at an open (the tools and the codec read again, the digital gains put at 0 dB),
+    // the values alone otherwise.
+    auto controls_update = [&](bool full, bool zero_digital) {
+        if (ic_map.base != nullptr)
+            input_controls_update(ic_map.base, in.slot >= 0 ? &in.ws : nullptr, g_channel_map, full, zero_digital);
+    };
     auto devices_mark = [&]() {
         if (dev_map.base != nullptr)
             device_list_mark(dev_map.base, in.slot >= 0 ? in.ws.id : nullptr, rslot >= 0 ? rs.id : nullptr);
@@ -901,6 +930,7 @@ int main(int argc, char** argv) {
     // ---- threads -------------------------------------------------------------------------------------------------
     if (in.slot >= 0) input_start(&in, &host);
     if (rslot >= 0) render_start();
+    controls_update(true, true);  // after the capture starts, so that the codec shows the converter that records
     std::printf("running; Ctrl+C or the SHUTDOWN command stops the engine\n");
     std::fflush(stdout);
     FraRunState last_fra_state = FRA_IDLE;
@@ -942,7 +972,7 @@ int main(int argc, char** argv) {
     PassConfig pass_cfg = {0.002, 0.0, 0.0, 0};
     double pass_gain_limit_db = 0.0;
     uint64_t last_beat[kClientSlots] = {}, beat_seen_ms[kClientSlots] = {};
-    uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0;
+    uint64_t since = 0, t_state = 0, t_clients = 0, t_effects = 0, t_volume = 0, controls_ticks = 0;
     VolumeSeen vol_in, vol_out;  // the last Windows volume settings read for the input and the output
     bool shutdown = false;
     FraRun fra;
@@ -974,6 +1004,7 @@ int main(int argc, char** argv) {
         if (in.slot >= 0) live_attach();
         pass_attach();
         devices_mark();
+        controls_update(true, true);
         host_publish_state(&host);
         return ok;
     };
@@ -2051,6 +2082,70 @@ int main(int argc, char** argv) {
                 r->results[0] = host_status(&host, in.slot)->sysfx_value;
                 break;
             }
+            case CMD_INPUT_CONTROLS_REFRESH: {
+                if (ic_map.base == nullptr) {
+                    fail(r, &status, 1, "no input controls mapping");
+                    break;
+                }
+                if (in.slot < 0) {
+                    controls_update(true, false);
+                    fail(r, &status, 1, "no input");
+                    break;
+                }
+                controls_update(true, true);
+                const InputControlsHeader* h = static_cast<const InputControlsHeader*>(ic_map.base);
+                r->results[0] = h->count;
+                r->results[1] = h->route_count;
+                reply(r, 0, "input controls listed");
+                break;
+            }
+            case CMD_INPUT_CONTROL_SET: {
+                if (ic_map.base == nullptr || in.slot < 0) {
+                    fail(r, &status, 1, "no input");
+                    break;
+                }
+                if (r->iargs[0] < 0 || r->iargs[0] >= kMaxInputControls) {
+                    fail(r, &status, 2, "no such control");
+                    break;
+                }
+                if (!std::isfinite(r->args[0])) {
+                    fail(r, &status, 2, "the gain is not a number");
+                    break;
+                }
+                char why[32];
+                double back = 0.0;
+                const int rc = input_control_set(ic_map.base, &in.ws, g_channel_map, static_cast<int>(r->iargs[0]),
+                                                 r->args[0], &back, why, sizeof(why));
+                r->results[0] = back;
+                if (rc != 0) fail(r, &status, rc, why);
+                else reply(r, 0, why);
+                break;
+            }
+            case CMD_INPUT_ROUTE_SET: {
+                if (ic_map.base == nullptr || in.slot < 0) {
+                    fail(r, &status, 1, "no input");
+                    break;
+                }
+                char name[64];
+                std::snprintf(name, sizeof(name), "%.*s", static_cast<int>(sizeof(r->text)), r->text);
+                char why[32];
+                const int rc = input_route_set(ic_map.base, &in.ws, g_channel_map, name, why, sizeof(why));
+                if (rc != 0) fail(r, &status, rc, why);
+                else reply(r, 0, why);
+                break;
+            }
+            case CMD_INPUT_CHANNELS_SET: {
+                const int64_t m = r->iargs[0];
+                if (m < 0 || m >= CHMAP_COUNT) {
+                    fail(r, &status, 2, "no such channel map");
+                    break;
+                }
+                g_channel_map = static_cast<uint32_t>(m);
+                if (in.slot >= 0) host.slots[in.slot].ingest.channel_map.store(g_channel_map, std::memory_order_relaxed);
+                controls_update(false, false);
+                reply(r, 0, in.slot >= 0 && in.ws.channels != 2 ? "kept; the input is not stereo" : "channels mapped");
+                break;
+            }
             case CMD_DEVICES_REFRESH: {
                 if (dev_map.base == nullptr) {
                     fail(r, &status, 1, "no device list");
@@ -2396,6 +2491,15 @@ int main(int argc, char** argv) {
         }
         if (t - t_volume >= 1000) {
             t_volume = t;  // the user or another program can move Windows' volume while the engine runs
+            // The input's controls: their values each second, PipeWire's state every fifth second while its tools
+            // answer; after a failure of theirs (shown in the status) only an open or code 67 runs them again, so that
+            // a tool that hangs does not hold this thread every few seconds.
+            bool tools_fine = true;
+            if (ic_map.base != nullptr) {
+                const int32_t pw = input_statuses(ic_map.base)[kSourcePipeWire].code;
+                tools_fine = pw == SRC_OK || pw == SRC_NOT_USED || pw == SRC_NOT_APPLIED || pw == SRC_BAD_OUTPUT;
+            }
+            controls_update(++controls_ticks % 5 == 0 && tools_fine, false);
             if (in.slot >= 0)
                 poll_volume(host_status(&host, in.slot), &in.ws, &vol_in, &host.control.events,
                             static_cast<uint32_t>(in.slot), ring_write_count(&host.slots[in.slot].views.ring));
@@ -2430,6 +2534,8 @@ int main(int argc, char** argv) {
     shm_close(&dir_map);
     shm_close(&cmd_map);
     if (dev_map.base != nullptr) shm_close(&dev_map);
+    input_controls_close();
+    if (ic_map.base != nullptr) shm_close(&ic_map);
     host_close(&host);
     plat_done();
     std::printf("stopped\n");

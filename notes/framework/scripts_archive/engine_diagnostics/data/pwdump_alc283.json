@@ -1,0 +1,188 @@
+[
+ {
+  "id": 36,
+  "type": "PipeWire:Interface:Metadata",
+  "props": {
+   "metadata.name": "default"
+  },
+  "metadata": [
+   {
+    "subject": 0,
+    "key": "default.audio.source",
+    "type": "Spa:String:JSON",
+    "value": {
+     "name": "alsa_input.pci-0000_00_1f.3.analog-stereo"
+    }
+   }
+  ]
+ },
+ {
+  "id": 42,
+  "type": "PipeWire:Interface:Device",
+  "info": {
+   "props": {
+    "device.api": "alsa",
+    "device.name": "alsa_card.pci-0000_00_1f.3",
+    "api.alsa.card": 0,
+    "device.description": "Built-in Audio"
+   },
+   "params": {
+    "EnumRoute": [
+     {
+      "index": 0,
+      "direction": "Input",
+      "name": "analog-input-internal-mic",
+      "description": "Internal Microphone",
+      "available": "no",
+      "devices": [
+       0
+      ],
+      "priority": 8900
+     },
+     {
+      "index": 1,
+      "direction": "Input",
+      "name": "analog-input-mic",
+      "description": "Microphone",
+      "available": "yes",
+      "devices": [
+       0
+      ],
+      "priority": 8700
+     },
+     {
+      "index": 2,
+      "direction": "Output",
+      "name": "analog-output-headphones",
+      "description": "Headphones",
+      "available": "yes",
+      "devices": [
+       6
+      ],
+      "priority": 9900
+     },
+     {
+      "index": 3,
+      "direction": "Output",
+      "name": "hdmi-output-0",
+      "description": "HDMI / DisplayPort",
+      "available": "no",
+      "devices": [
+       7,
+       8,
+       9
+      ],
+      "priority": 5900
+     },
+     {
+      "index": 4,
+      "direction": "Output",
+      "name": "hdmi-output-1",
+      "description": "HDMI / DisplayPort 2",
+      "available": "no",
+      "devices": [
+       10,
+       11,
+       12
+      ],
+      "priority": 5800
+     },
+     {
+      "index": 5,
+      "direction": "Output",
+      "name": "hdmi-output-2",
+      "description": "HDMI / DisplayPort 3",
+      "available": "no",
+      "devices": [
+       13,
+       14,
+       15
+      ],
+      "priority": 5700
+     }
+    ],
+    "Route": [
+     {
+      "index": 1,
+      "direction": "Input",
+      "name": "analog-input-mic",
+      "description": "Microphone",
+      "available": "yes",
+      "devices": [
+       0
+      ],
+      "device": 0,
+      "priority": 8700,
+      "props": {
+       "channelVolumes": [
+        1.0,
+        1.0
+       ],
+       "softVolumes": [
+        1.0,
+        1.0
+       ],
+       "volumeBase": 0.000501,
+       "volumeStep": 1.5e-05,
+       "mute": false
+      }
+     },
+     {
+      "index": 2,
+      "direction": "Output",
+      "name": "analog-output-headphones",
+      "description": "Headphones",
+      "available": "yes",
+      "devices": [
+       6
+      ],
+      "device": 6,
+      "priority": 9900,
+      "props": {
+       "channelVolumes": [
+        0.063997,
+        0.063997
+       ],
+       "softVolumes": [
+        1.0,
+        1.0
+       ],
+       "volumeBase": 1.0,
+       "volumeStep": 1.5e-05,
+       "mute": false
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": 48,
+  "type": "PipeWire:Interface:Node",
+  "info": {
+   "props": {
+    "node.name": "alsa_input.pci-0000_00_1f.3.analog-stereo",
+    "device.id": 42,
+    "api.alsa.pcm.card": 0,
+    "card.profile.device": 0,
+    "media.class": "Audio/Source"
+   },
+   "params": {
+    "Props": [
+     {
+      "volume": 1.0,
+      "channelVolumes": [
+       1.0,
+       1.0
+      ],
+      "softVolumes": [
+       1.0,
+       1.0
+      ],
+      "mute": false
+     }
+    ]
+   }
+  }
+ }
+]

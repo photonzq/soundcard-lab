@@ -902,7 +902,7 @@ setInterval(scheduleTrend, 1000);  // the time axis moves on while no values arr
 setInterval(checkStale, 1000);
 // The units of the readings (interfaces.md, Section 22.6): full scale until the user picks others here; the choice
 // takes effect once a state message brings a calibration that allows it, and unitsChanged redraws the page then.
-CalUnits.attach($("mt-units"), {kinds: ["input"]});
+CalUnits.attach($("mt-units"), {kinds: ["input"], warn: $("mt-units-warn")});
 CalUnits.onChange(unitsChanged);
 load();
 showHarmonics();

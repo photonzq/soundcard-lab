@@ -733,7 +733,13 @@ C.deliver(stateWith(calOf(2 * K1, LFS1, {volume_ok: false, volume_message: "Wind
 const warn = C.body.querySelector(".units-warning");
 check("the volume warning shows beside the units list (1 = yes)",
       warn && !warn.hidden && warn.textContent === "Windows' input volume differs from the file's." ? 1 : 0, 1, 0);
+check("it is written into the status strip's reserved cell, with the full text as its title (1 = yes)",
+      warn === C.byId("mt-units-warn") && warn.title === "Windows' input volume differs from the file's." ? 1 : 0, 1, 0);
+check("no element is added after the units list, so the toolbar keeps its items (1 = none)",
+      C.body.querySelectorAll(".units-warning").length === 1 ? 1 : 0, 1, 0);
 C.deliver(stateWith(calOf(null, null)));
+check("a calibration without K: the warning's cell is emptied but kept, not hidden (1 = yes)",
+      !warn.hidden && warn.textContent === "" && warn.title === "" ? 1 : 0, 1, 0);
 check("a calibration without K: the page falls back to full scale (1 = RMS in dBFS, list full scale alone)",
       unitOf(cRms) === "dBFS" && units.options.map(o => o.value).join() === "fs" ? 1 : 0, 1, 0);
 check("and its value is the full-scale one again (dBFS)", shown(cRms), 20 * Math.log10(0.5), 0.005);

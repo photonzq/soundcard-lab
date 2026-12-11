@@ -1676,14 +1676,9 @@ refreshStripY = scaleControl("li-y", {values: () => STRIP_SCALES, get: () => str
 $("li-span").addEventListener("change", sendStatsWindow);
 // The units (interfaces.md, Section 22.6): full scale until the user picks volts or sound pressure on this page;
 // units.js keeps the choice for the page and offers only what the calibration in force allows for the inputs.
-CalUnits.attach($("li-units"), {kinds: ["input"]});
-// units.js puts its warning about Windows' volume right after the select. In the Plots panel's grid of labels and
-// fields it would take a cell of its own and push the rows below it out of line, so it goes under the readout table
-// instead, beside the values it is about.
-{
-    const w = $("li-units").nextElementSibling;
-    if (w && w.classList && w.classList.contains("units-warning")) $("li-units-warn").append(w);
-}
+// The volume warning of units.js goes to its reserved line under the readout table, beside the values it is about,
+// not into the Plots panel's grid of labels and fields.
+CalUnits.attach($("li-units"), {kinds: ["input"], warn: $("li-units-warn")});
 // A new choice or a new calibration redraws at once: the readouts, the statistics (held ones too, with the factors of
 // the snapshot they came from) and the plots, whose automatic ranges start afresh in the new units. A fixed y scale
 // of the strip chart is a number in the linear unit it was set in (FS, V or Pa); in another unit the same number

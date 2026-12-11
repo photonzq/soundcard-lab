@@ -45,6 +45,7 @@ int main() {
     begin("StateFields", sizeof(StateFields));
     F(StateFields, stream_count); F(StateFields, last_error); F(StateFields, last_error_text);
     F(StateFields, results_mapping); F(StateFields, streams); F(StateFields, devices_mapping);
+    F(StateFields, input_controls_mapping);
     end();
     begin("StreamStatus", sizeof(StreamStatus));
     F(StreamStatus, in_use); F(StreamStatus, direction); F(StreamStatus, stream_state); F(StreamStatus, generation);

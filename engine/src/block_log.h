@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "sample.h"
+
 enum BlockFlags : uint32_t {
     BLK_DISCONTINUITY = 1u << 0,    // driver: AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY
     BLK_SILENT = 1u << 1,           // driver: AUDCLNT_BUFFERFLAGS_SILENT; written as zeros
@@ -24,6 +26,20 @@ enum BlockFlags : uint32_t {
 
 // Flags after which a reader must not join data across the record's start (phase and averages start again).
 constexpr uint32_t kBreakFlags = BLK_DISCONTINUITY | BLK_GAP | BLK_SESSION_START | BLK_SILENT | BLK_FILTER_BREAK;
+
+// Bits 10–12 carry the channel map applied to a stereo capture block. Zero preserves older block records,
+// which have no mapping metadata. These bits are independent of the discontinuity flags.
+constexpr uint32_t kBlockChannelMapShift = 10;
+constexpr uint32_t kBlockChannelMapMask = 7u << kBlockChannelMapShift;
+
+inline uint32_t block_channel_map_flags(uint32_t map) {
+    return map < CHMAP_COUNT ? (map + 1) << kBlockChannelMapShift : 0;
+}
+
+inline uint32_t block_channel_map(uint32_t flags) {
+    const uint32_t code = (flags & kBlockChannelMapMask) >> kBlockChannelMapShift;
+    return code > 0 && code <= CHMAP_COUNT ? code - 1 : CHMAP_COUNT;
+}
 
 struct BlockRecord {
     uint64_t first_index;      // engine index of the first frame (Eq. 3)

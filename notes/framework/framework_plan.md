@@ -344,6 +344,8 @@ records, takes $16\,384 \times 32\ \mathrm{B} = 512$ KiB.
 | 6 | `POSITION_CORRECTED` | Engine | The device position was off by no more than $g_\mathrm{tol}$ and was taken as jitter; the packet follows on |
 | 7 | `REPEAT_DROPPED` | Engine | A repeat of the previous packet was dropped; the record covers no frames |
 | 8 | `TIME_MISMATCH` | Engine | A packet whose position advance the time stamps cannot support was dropped as stale (Section 4); the record covers no frames, and the frames the device lost follow as a gap |
+| 9 | `FILTER_BREAK` | Engine | Filtered input starts a new piece when a filter changes or settles |
+| 10–12 | Channel map code | Engine | Stereo input and filtered blocks carry 1–4 for LR, LL, RR and RL. Zero means the record carries no map |
 
 **Counts across processes.** The counts are `std::atomic<uint64_t>` objects placed in the mapping. The engine checks at
 compile time that `std::atomic<uint64_t>::is_always_lock_free` holds [C2]. The C++ standard recommends that lock-free
@@ -6615,37 +6617,37 @@ OMTP), and at what level, has not been measured yet.
 **What it means for a control in the program.** A gain worth using is an analog one ahead of the converter, such as the
 boost of an analog microphone pin; a gain after it, or any gain on a digital microphone, only scales the samples and
 belongs at 0 dB. A card's mixer does not say which kind a control is in general; on an HD-Audio codec the pin's default
-configuration (its connection, `Digital` or not) and the node a control sits on tell it. The control and the display of
-the input's gain in the pages are planned from this finding.
+configuration (its connection, `Digital` or not) and the node a control sits on tell it. Section 37.9 describes
+how the engine uses this information to show and set the input's gain.
 
-### 37.9 The input's gains and the choice of microphone (planned)
+### 37.9 The input's gains and the choice of microphone
 
-Every level the program reports is the signal after the input's gains, so a gain the program neither sees nor sets
-makes each reading doubtful: on the test machine $+66$ dB stood in the input unseen (Section 37.8). This section plans
-how the program shows the input's gains, sets them, and lets a user at a distance choose the microphone and the
-channels, without logging in to the machine.
+Every level the program reports is the signal after the input's gains. On the test machine $+66$ dB of input gain
+went unreported (Section 37.8). The Input panel now shows those gains and lets the user set eligible controls,
+select the input, and map the channels from the browser.
 
-**Decided by the user.**
+**Design decisions and current behavior.**
 
 1. A digital gain stays at 0 dB: it scales the samples and their noise alike and spends the headroom. An analog gain
    ahead of the converter is real gain, and the program uses it and offers it.
-2. In shared mode the program sets PipeWire's input volume to the point where the card stands at 0 dB (the route's
-   base volume, `volumeBase`), so that PipeWire keeps it; in exclusive mode it writes the card's mixer directly.
+2. In Linux shared mode PipeWire owns the route's gain. Its base volume (`volumeBase`) provides the reference
+   for 0 dB. In exclusive mode the engine writes the card's mixer directly.
 3. When the program closes the input it leaves the gains as it set them.
-4. The controls go in a new dialog, non-modal (opened with `show()`), from a button in the Input fold of the side
-   panel; the fold's summary shows the microphone in use and the input's total gain.
+4. The Input fold has a **Gain and microphone…** button that opens a non-modal dialog. The fold shows the
+   microphone and known total gain on a line inside the panel. Its collapsed summary adds the known gain.
 5. Declaring a missing microphone pin is a step of setting up the machine, once (`engine/README.md`, Linux setup step
    4), not a control of the program: it needs root and a restart.
 6. The program is written for machines whose firmware describes their inputs correctly. A machine's own fault, such
    as the test machine's undeclared pin (Section 37.8), is fixed on that machine and shapes nothing in the program:
    no workaround, no special case, no default chosen for it.
-7. The engine reaches PipeWire through PipeWire's own tools, `pw-dump` and `wpctl`, run as separate processes: for
-   the route's base volume, the routes that are available, and the choice among them.
-8. A control whose kind the engine cannot tell is left as found, shown as of unknown kind with its value, and offered
-   like an analog one.
-9. On Windows the endpoint's level (interfaces, Section 22.1), which can add gain ($+16.25$ dB at a slider position of
-   0.875 on the Windows computer) and whose kind Windows does not state, is shown and offered in the same dialog;
-   the program never changes it on its own.
+7. The engine uses separate processes to reach PipeWire. It reads the source and routes with `pw-dump`, selects
+   a route with `pw-cli`, and sets volume with WirePlumber's `wpctl`.
+8. The engine displays controls of unknown kind with their readback. It leaves them as found when it controls
+   the mixer directly and offers them alongside the analog controls wherever they are independently writable.
+9. On Windows the endpoint's level (interfaces, Section 22.1) is shown in the same dialog. If Windows reports a
+   software-only level, shared capture sets it to 0 dB. Hardware-backed levels can add gain ($+16.25$ dB on the
+   Windows test computer). Their position relative to the ADC is unspecified, so they are offered as unknown and
+   changed only on request.
 10. The channel mapping applies to everything that reads the input: the scope, the meters, the recorder, the lock-in
     and the frequency response's reference and measured channels.
 
@@ -6659,24 +6661,36 @@ step size and its value. On an HD-Audio card it reads each control's kind from t
 | a pin whose default configuration says `Conn = Digital` | digital |
 | a pin with an analog connection (`1/8`, `Other Analog`, and the like) | analog |
 | a mixer or selector whose inputs are analog pins only | analog |
+| a mixer or selector whose inputs are digital pins only | digital |
 | a converter (`Audio Input`) whose every input leads to digital pins | digital |
 | a converter with an analog input | unknown: the HD-Audio specification leaves it to the codec whether the converter's input amplifier acts before or after the conversion |
 | any control of a card that is not HD-Audio (a USB device, for instance) | unknown |
 
-The microphone in use comes from the card's jack controls (`Mic Jack` and the like), and in shared mode from PipeWire's
-route in use. On the test machine this gives `Internal Mic Boost` digital, `Mic Boost` analog, and `Capture` digital
-with the front microphones and unknown with the headset (Section 37.8). On Windows the engine reads the endpoint's
-level as now (interfaces, Section 22.1), of unknown kind, and sets it only when the page asks.
+The microphone in use comes from the card's jack controls (`Mic Jack` and the like) in exclusive mode and from
+the route of the source linked to the engine's capture stream in PipeWire shared mode. On the test machine this
+gives `Internal Mic Boost` digital, `Mic Boost` analog, and `Capture` digital with the front microphones and
+unknown with the headset (Section 37.8). On Windows the engine reads the selected endpoint's level and uses
+its reported hardware support to identify the software-only case.
 
-**What the engine sets.** When it opens an input, and again when the page asks, the engine puts every digital control
-at its step nearest 0 dB and leaves the analog and unknown ones as it found them; the page sets an analog control to
-one of its steps. In shared mode PipeWire's volume moves its route's controls together and splits a total among them
-by its own rule, so the program sets the total (0 dB at the base volume, more with an analog boost) and shows the
-split as it reads it back from the mixer (Figure 95).
+**What the engine sets.** In Linux exclusive mode, opening the input, detecting a card or microphone change,
+or pressing **Refresh** sets known digital controls to their nearest available step to 0 dB. The engine reads
+back every capture channel. The analog and unknown controls with dB information can be set independently.
+On Windows, opening or refreshing a shared input applies the same unity policy to software-only endpoint
+gain. Exclusive capture bypasses that gain. Periodic readback reports digital gains whose unity setting
+cannot be confirmed.
+
+In Linux shared mode, opening the input, changing the source or route, or pressing **Refresh** targets the
+linear route volume $v = \min(1, v_0 \cdot 10^{G/20})$, with base volume $v_0$ and $G$ the sum in dB of the
+measured non-digital mixer gains on the active path, including controls of unknown kind. `wpctl` takes
+the cube root of $v$ on its user scale. PipeWire distributes the requested gain among the card's controls.
+The dialog displays the mixer readbacks. The engine reports known digital gains on the active path and
+reported PipeWire software gains when their unity setting cannot be confirmed. A manual route-gain request must read back as requested and keep the
+known digital and reported software gains at unity. If either check fails, the engine rejects the request
+and attempts to restore the previous volume of the same route (Figure 95).
 
 ![Figure 95](figures/framework_input_gains.png)
 
-*Figure 95. The chosen design: in exclusive mode the engine sets the card's mixer itself, in shared mode PipeWire's volume through PipeWire's tools; the kind of each control comes from the codec's description, and the dialog shows the gains and offers the analog ones. Drawing: `scripts_archive/fig_input_controls.py`.*
+*Figure 95. The Linux gain-control design. Exclusive mode offers individual analog and unknown mixer controls. Shared mode offers the combined PipeWire route gain and shows the individual mixer readbacks. The engine checks the digital gain in both modes. Drawing: `scripts_archive/fig_input_controls.py`.*
 
 Writing the card's mixer in shared mode as well would be simpler, but PipeWire puts its own route volume back at its
 next volume change, route change or restart (Figure 96). Setting the gains in exclusive mode only, with a warning in
@@ -6702,17 +6716,22 @@ gives no choice of route (Figure 99).
 
 *Figure 99. Set aside: PipeWire's base volume worked out from the card's mixer, which guesses PipeWire's rule and offers no choice of route. Drawing: `scripts_archive/fig_input_controls.py`.*
 
-**The choice of microphone.** In shared mode it is a choice among PipeWire's input routes that are available (on the
-test machine "Microphone" and "Internal Microphone"). In exclusive mode the driver itself switches by the jack's
-detection, and the dialog shows which microphone it uses; a choice there would need the driver's automatic switch
-turned off, a setting of the machine.
+**The choice of microphone.** In Linux shared mode the dialog lists the routes of the source linked to the
+engine. It allows selection among the available routes and reads back which one is active. Linux exclusive
+mode opens the selected ALSA capture device and follows the driver's jack selection. On Windows the Input
+panel selects the capture endpoint, and the dialog shows that endpoint's name and gain.
 
 **The choice of channels.** A headset's microphone is one channel on a two-channel stream, and the front microphones
 are two. The engine maps the stream's channels to In 1 and In 2 before anything else reads them: left and right as
 now, left on both, right on both, or swapped. Everything after it, the scope, the meters, the recorder, the lock-in
-and the frequency response, sees In 1 and In 2 as mapped, and a recording's settings name the mapping (Figure 100). A mapping
-for the display only would leave the recordings and the frequency response on the raw channels, so that they disagree
-with what the scope shows (Figure 101).
+and the frequency response, sees In 1 and In 2 as mapped (Figure 100). The mapping is kept across input reopens
+during the engine run. The first packet after a mapping change starts a new analysis piece. Streams with a
+channel count other than two keep their device order. The capture thread stores the map it applied in each
+stereo block record, and the filtered stream copies that metadata. The recording sidecar reports the map at
+its first frame in `channel_map` and lists the known spans in `channel_map_segments` when it finishes.
+This covers pre-roll and changes during recording. The recorder leaves spans with unavailable block metadata
+unlabelled. See [the recording sidecar contract](interfaces.md#155-the-recorder-process-and-what-it-offers-the-gateway-and-the-page).
+Figure 101 illustrates the separate display-only proposal.
 
 ![Figure 100](figures/framework_input_map.png)
 
@@ -6722,19 +6741,41 @@ with what the scope shows (Figure 101).
 
 *Figure 101. Set aside: the channels mapped for the display only. Drawing: `scripts_archive/fig_input_controls.py`.*
 
-**The commands and the contract.** The codes 66 to 69 are free, next to the device codes 60 to 65: the input's
-controls listed again, a control set to a step, the microphone chosen, and the channels mapped. The list goes into a
-mapping of its own, like the device list (Section 17.6 of the interfaces), and the contract gains its section when it is
-built.
+**The commands and the contract.** Code 67 refreshes the controls and reapplies the digital gain policy.
+Code 68 sets and reads back gain. Code 69 selects the PipeWire microphone route. Code 75 maps the stereo
+channels. The engine publishes the controls in a separate mapping, and the gateway exposes them in
+`input_controls`. See [interfaces, Section 28](interfaces.md#28-the-inputs-controls).
 
-**Checks.** On the Linux test machine: the input reopened in exclusive mode, then each digital control read back from
-the mixer at 0 dB; reopened in shared mode, then PipeWire's volume read back at the base volume; an analog step set
-and read back; the channel mapping seen on a tone in one channel. In a headless browser: the dialog drawn, its kinds
-and values matching the engine's list.
+**Verification.** On the Ubuntu test machine, exclusive capture reset `Internal Mic Boost` from +12 dB to
+0 dB and read back a changed analog `Mic Boost` step. In shared mode, a combined gain change from about
++54 to +42 dB moved `Mic Boost` from +24 to +12 dB at unity software gain. A +49 dB request introduced
+software gain and was rejected. The previous +54 dB route gain was read back after rollback. The headset
+route was available and was selected. PipeWire reported the internal microphone unavailable, and the engine
+refused that request.
 
-**Still open.** Which tool output the engine reads for each item (`pw-dump`'s JSON for the routes and the base
-volume, `wpctl` for setting the volume, or PipeWire's `pw-cli` for the route), settled when it is built and checked
-on the test machine.
+On Windows, the Surface microphone was reopened by endpoint identifier in exclusive mode. Its +16.25 dB
+hardware-backed endpoint level was read back as unknown kind. A software-only Windows endpoint remains a
+hardware check.
+
+**Choosing the microphone by software on the test machine.** Its two microphones are never available together:
+the HD-Audio driver switches between them by the jack (its automatic microphone switching, which gives the mixer no
+input selector), and PipeWire's route for the internal microphone is marked not available while the jack's microphone
+is plugged in. With the engine running shared and the headset plugged in, the internal microphone's route was forced
+with `pw-cli set-param <device> Route '{ index: 0, device: 0, save: false }'`. PipeWire accepted it and applied that
+route's gains (`Internal Mic Boost` $+36$ dB, `Mic Boost` 0 dB), but the converter that recorded stayed the
+headset's, 0x08 (stream tag 1; 0x11 stayed at 0): the sound still came from the headset, now without its analog
+boost, under the label "Internal Microphone". WirePlumber also moved the engine's capture stream from the
+microphone source to the output's monitor (`alsa_output…analog-stereo`), so that the engine recorded its own
+playback; the engine reported its PipeWire source as unreadable and kept the microphone in use from the card's jacks
+("Mic, in its jack"). Setting the headset's route back restored its gains and the stream's link to the microphone
+source; the engine's PipeWire reading came back with **Refresh**. So on this machine a route alone cannot choose the
+microphone, and the engine is right to refuse a route that PipeWire marks not available. Choosing either microphone
+whatever the jack says would need the driver's automatic switching off (the hint `auto_mic=no`, a setting of the
+machine made once with root), which gives the card an input selector, and engine support for that selector; neither
+is built. The engine regression checks cover all four
+stereo mappings against published samples. The recorder checks verify sidecar maps for pre-roll, changes
+within a recording, and filtered capture. The frontend check verifies the dialog and its messages against
+a stand-in gateway state.
 
 ## References
 

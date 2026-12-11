@@ -5,8 +5,8 @@
 // channel has its factor K in V/FS, sound pressure (dB SPL and Pa) where an input has L_FS, the level in dB SPL of a
 // full-scale sine. A channel without what the choice needs stays in full scale, and says so in its unit.
 //
-// A page loads this script after plot.js, calls CalUnits.attach(select, {kinds}) once, CalUnits.update(stateMessage)
-// with every state message, and CalUnits.onChange(redraw). The conversions:
+// A page loads this script after plot.js, calls CalUnits.attach(select, {kinds, warn}) once,
+// CalUnits.update(stateMessage) with every state message, and CalUnits.onChange(redraw). The conversions:
 //   a level in dBFS, a full-scale sine reading 0 dBFS:  L = L_dBFS + offset(ch)
 //       dBV: 20 log10(K / sqrt 2)    dBu: that + 2.2185 dB    dB SPL: L_FS
 //   a value in FS (a sample, an rms, an amplitude):    v = x * factor(ch)
@@ -26,7 +26,7 @@ const CalUnits = (() => {
     let cal = null;  // the state message's `calibration`
     let wanted = "fs";  // the page's choice, kept even while the calibration in force does not allow it
     let kinds = ["input"];
-    let select = null, warn = null, storeKey = null, lastOffered = "";
+    let select = null, warn = null, warnReserved = false, storeKey = null, lastOffered = "";
     const listeners = [];
 
     function entry(kind, ch) {
@@ -122,23 +122,35 @@ const CalUnits = (() => {
         }
         if (warn) {
             const text = sys !== "fs" ? volumeWarning() : "";
-            warn.hidden = !text;
-            warn.textContent = text ? text + "." : "";
+            const t = text ? text + "." : "";
+            if (warnReserved) warn.title = t;  // a reserved line keeps its room while empty and is cut with ellipsis
+            else warn.hidden = !text;
+            warn.textContent = t;
         }
     }
 
-    // select: a <select> the page provides; opts.kinds: ["input"], ["output"] or both. A warning span goes after it.
+    // select: a <select> the page provides; opts.kinds: ["input"], ["output"] or both; opts.warn: the page's reserved
+    // line for the volume warning (one line, cut with ellipsis, the full text in its title), which keeps its room while
+    // empty, so that the warning moves nothing. Without opts.warn a warning span goes after the list and shows only
+    // while there is a warning.
     function attach(sel, opts = {}) {
         select = sel;
         kinds = opts.kinds || ["input"];
         storeKey = "scm-ui:" + (location.pathname.replace(/\/+$/, "") || "/") + ":units";
         try { wanted = localStorage.getItem(storeKey) || "fs"; } catch (e) { wanted = "fs"; }
         if (!SYSTEMS[wanted]) wanted = "fs";
-        warn = document.createElement("span");
-        warn.className = "small status-warning units-warning";
+        warnReserved = !!opts.warn;
+        if (warnReserved) {
+            warn = opts.warn;
+            if (!/(^| )units-warning( |$)/.test(warn.className || ""))
+                warn.className = ((warn.className || "") + " units-warning").trim();
+        } else {
+            warn = document.createElement("span");
+            warn.className = "small status-warning units-warning";
+            warn.hidden = true;
+            sel.after(warn);
+        }
         warn.setAttribute("role", "status");
-        warn.hidden = true;
-        sel.after(warn);
         sel.addEventListener("change", () => {
             wanted = sel.value;
             try { localStorage.setItem(storeKey, wanted); } catch (e) { /* private mode: not kept */ }

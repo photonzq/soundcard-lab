@@ -224,6 +224,9 @@ const char* mime_type(const std::string& path) {
     if (ext == "png") return "image/png";
     if (ext == "csv") return "text/csv; charset=utf-8";
     if (ext == "md") return "text/markdown; charset=utf-8";
+    if (ext == "txt") return "text/plain; charset=utf-8";
+    if (ext == "woff2") return "font/woff2";
+    if (ext == "ttf") return "font/ttf";
     if (ext == "wav") return "audio/wav";
     if (ext == "zip") return "application/zip";
     return "application/octet-stream";
@@ -274,6 +277,8 @@ std::string http_query(mg_connection* conn, const char* name) {
 }
 
 // The page files (no-store, as the Python gateway serves them, so that an edited page is never shown from a cache).
+// The fonts in fonts/ (interfaces.md, Section 9) change only with a new release of the pages: a day's cache, so that
+// a page loaded on a system without the Windows fonts does not fetch them again each time.
 static int static_handler(mg_connection* conn, void*) {
     const mg_request_info* ri = mg_get_request_info(conn);
     std::string uri = ri->local_uri ? ri->local_uri : "";
@@ -282,7 +287,9 @@ static int static_handler(mg_connection* conn, void*) {
         http_not_found(conn);
         return 404;
     }
-    http_send_file(conn, g_web_dir + "/" + rel, "Cache-Control: no-store\r\n");
+    const bool is_font = rel.compare(0, 6, "fonts/") == 0;
+    http_send_file(conn, g_web_dir + "/" + rel,
+                   is_font ? "Cache-Control: max-age=86400\r\n" : "Cache-Control: no-store\r\n");
     return 200;
 }
 

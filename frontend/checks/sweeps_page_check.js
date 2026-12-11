@@ -626,7 +626,10 @@ R.deliver({type: "sweep_reply", action: "start", ok: true, run: 2, total: 10, me
            warning: "Other sources play on output 1."});
 yes("SWP-17: warning shown while measuring", !R.byId("sw-warning").hidden && R.byId("sw-warning").text !== "");
 R.deliver({type: "sweep_status", run: 2, phase: "complete", done: 10, total: 10, message: "Sweep complete."});
-yes("SWP-17: warning cleared when sweep completes", R.byId("sw-warning").hidden && R.byId("sw-warning").text === "");
+yes("SWP-17: warning cleared when sweep completes, its two lines kept",
+    !R.byId("sw-warning").hidden && R.byId("sw-warning").text === "");
+yes("SWP-6: the warning line reserves two lines in the markup (msg-line-2)",
+    /id="sw-warning" class="[^"]*\bmsg-line-2\b/.test(fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8")));
 
 // The header's status line (interfaces.md, Section 8.3; ui_audit.md, SWP-1): the gateway's warnings and errors only,
 // "sweeping" while the gateway's sweeper runs (state.sweep.running), not whenever the input stream runs.

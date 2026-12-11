@@ -24,7 +24,7 @@
 .imp-entries #imp-r-c, .imp-entries #imp-r-l, .imp-entries #imp-std-c, .imp-entries #imp-std-l { width: 4.5em; }
 
 .imp-schematic svg { display: block; width: 100%; max-width: 320px; height: auto; margin: 2px 0 6px; }
-.imp-schematic text { font: 12px "Segoe UI", sans-serif; fill: var(--text); }
+.imp-schematic text { font: 12px var(--sans); fill: var(--text); }  /* the page's text font (style.css) */
 .imp-schematic .wire { stroke: var(--text); stroke-width: 1.2; fill: none; }
 .imp-schematic .probe { stroke: var(--text2); stroke-width: 1; stroke-dasharray: 3 2; fill: none; }
 

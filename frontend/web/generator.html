@@ -39,7 +39,11 @@
         <p><label for="units">Units<button type="button" class="info" id="units-about-i" data-info="units-about" aria-label="Information">&#xE946;</button><span id="units-about" class="info-pop" popover="manual">Full scale (dBFS, FS) until volts are chosen here; the choice is kept for this page. In volts, a level shows as its rms in dBV or dBu at the output's connector, and in volts, with the factor K of the calibration in force; a source or tone converts with the first output it plays on. Levels can be typed in these units, and the page still sends dBFS and FS. The preview converts each output with its own factor when every output has one, and otherwise stays in full scale.</span></label> <select id="units"></select></p>
         <div id="diagram" class="diagram"></div>
         <div id="row-add-box" class="row-add"><button type="button" id="row-add">Add</button><button type="button" class="info" id="row-add-full-i" data-info="row-add-full" aria-label="Information" hidden>&#xE946;</button><span id="row-add-full" class="info-pop" popover="manual">Every tone slot (Tone 2 to 4) and every source slot not kept for an input (Source 1 to 6) has a row. Remove a row with its × button to add another.</span></div>
-        <p id="diag-state" class="small value"></p>
+        <div id="diag-state" class="diag-state">
+            <p id="diag-playing" class="small"></p>
+            <p id="diag-refusals" class="small status-error"></p>
+            <p id="diag-warnings" class="small status-warning"></p>
+        </div>
         <details id="out-box">
             <summary id="out-sum" class="summary-line">Output stream: none</summary>
             <table class="counters" id="out-table"></table>

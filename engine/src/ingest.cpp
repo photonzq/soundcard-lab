@@ -12,6 +12,8 @@ bool ingest_init(Ingest* in, Ring* ring, BlockRing* blocks, EventRing* events, S
     in->ring = ring;
     in->fast = nullptr;
     in->filter = nullptr;
+    in->channel_map.store(0, std::memory_order_relaxed);
+    in->applied_channel_map = 0;
     in->blocks = blocks;
     in->events = events;
     in->stream_id = 0;
@@ -87,9 +89,19 @@ static void start_session(Ingest* in, uint64_t p, uint64_t w, uint64_t qpc) {
     event_write(in->events, in->stream_id, EV_SESSION_START, w, qpc, in->session, p, 0, nullptr);
 }
 
+// The channel mapping of a two-channel piece, in place: 1 left on both, 2 right on both, 3 swapped.
+static void map_channels(sample_t* f, uint64_t frames, uint32_t map) {
+    for (uint64_t i = 0; i < frames; ++i, f += 2) {
+        const sample_t l = f[0], r = f[1];
+        if (map == CHMAP_LL) f[1] = l;
+        else if (map == CHMAP_RR) f[0] = r;
+        else if (map == CHMAP_RL) f[0] = r, f[1] = l;
+    }
+}
+
 // Write n frames at the current index. src is in device format, or null for gap/silent zeros. Publish each piece of
 // at most K frames before starting the next. A piece may cross the storage boundary and use two conversion spans.
-static void write_frames(Ingest* in, const uint8_t* src, uint64_t n) {
+static void write_frames(Ingest* in, const uint8_t* src, uint64_t n, uint32_t map) {
     Ring* r = in->ring;
     const uint64_t frame_bytes = uint64_t{format_bytes(in->format)} * in->channels;
     uint64_t w = ring_write_count(r);
@@ -101,9 +113,10 @@ static void write_frames(Ingest* in, const uint8_t* src, uint64_t n) {
             uint64_t contiguous = ring_contiguous(r, w + done);
             if (span > contiguous) span = contiguous;
             sample_t* dst = ring_frame(r, w + done);
-            if (src != nullptr)
+            if (src != nullptr) {
                 convert_to_samples(in->format, src, dst, span * in->channels);
-            else
+                if (map != 0) map_channels(dst, span, map);
+            } else
                 std::memset(dst, 0, static_cast<size_t>(span * in->channels) * sizeof(sample_t));
             if (src != nullptr) src += span * frame_bytes;
             done += span;
@@ -256,9 +269,10 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
         rec.qpc_100ns = 0;
         rec.frames = static_cast<uint32_t>(gap < 0xFFFFFFFFu ? gap : 0xFFFFFFFFu);
         rec.flags = BLK_GAP | session_flag | (in->refusal_pending ? BLK_AFTER_REFUSAL : 0u);
+        if (in->channels == 2) rec.flags |= block_channel_map_flags(in->applied_channel_map);
         session_flag = 0;
         blocks_append(in->blocks, &rec);  // published before the zeros, so readers find it with them
-        write_frames(in, nullptr, gap);
+        write_frames(in, nullptr, gap, 0);
         bump(&in->counters.gap_events);
         bump(&in->counters.gap_frames, gap);
         event_write(in->events, in->stream_id, EV_GAP, w, qpc_100ns, in->session, gap, in->refusal_pending ? 1 : 0, nullptr);
@@ -271,9 +285,14 @@ static int ingest_packet_core(Ingest* in, const void* data, uint32_t frames, uin
     rec.device_position = device_position;
     rec.qpc_100ns = qpc_100ns;
     rec.frames = frames;
-    rec.flags = flags | session_flag;
+    const uint32_t map = in->channels == 2 ? in->channel_map.load(std::memory_order_relaxed) : 0u;
+    // Adjacent samples from different physical channels must start a new analysis piece.
+    const uint32_t map_break = map != in->applied_channel_map ? BLK_DISCONTINUITY : 0u;
+    in->applied_channel_map = map;
+    rec.flags = flags | session_flag | map_break;
+    if (in->channels == 2) rec.flags |= block_channel_map_flags(map);
     blocks_append(in->blocks, &rec);
-    write_frames(in, (flags & BLK_SILENT) ? nullptr : static_cast<const uint8_t*>(data), frames);
+    write_frames(in, (flags & BLK_SILENT) ? nullptr : static_cast<const uint8_t*>(data), frames, map);
 
     bump(&in->counters.packets);
     bump(&in->counters.frames, frames);

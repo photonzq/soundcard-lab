@@ -98,6 +98,11 @@ struct Ingest {
     // A packet that does not fit its filtered ring (held by a lossless reader there) is refused like one that does
     // not fit the raw ring.
     InputFilter* filter;
+    // The channel mapping (input_controls.h, ChannelMap; interfaces.md Section 28.5): which of a two-channel device's
+    // channels become In 1 and In 2 in the ring. Set by the main thread, read once per piece by this thread; it acts
+    // on two-channel streams only.
+    std::atomic<uint32_t> channel_map;
+    uint32_t applied_channel_map;  // writer's mapping for the last accepted packet
 };
 
 // Set up for a stream; allocates the copy of the previous packet (the only allocation). gap_max is clamped to

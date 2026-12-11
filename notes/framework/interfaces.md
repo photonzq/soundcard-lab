@@ -106,7 +106,9 @@ Changes the engine core asks of the other parts:
   (`sweep_value` in `generator.cpp` applies neither the stop index with its ramp nor the burst gate), so a sweep can
   be neither ramped out nor gated in bursts. Until it does, the engine executable ends a stopped or replaced sweep by
   letting the sweep in progress finish with its fade and not repeat (Section 5), and code 42 has no effect on a sweep.
-- Every client: the control mapping's layout version is 6; version 6 added Windows' volume settings to the stream status
+- Every client: the control mapping's layout version is 7; version 7 added `input_controls_mapping` (64 bytes,
+  zero-terminated, Section 28) to the state record after `devices_mapping`, the state record being 5840 bytes;
+  version 6 added Windows' volume settings to the stream status
   after its reserved word (Section 22.1), a stream status being 688 bytes and the state record 5776 bytes. Version 3 added `time_mismatches` (64-bit unsigned, stale
   packets dropped by the capture's time rule; a packet that the rule writes after finding its reference off counts
   as none, and gives the event 24, `EV_TIME_REBASE`, with `arg0` its disagreement with the old reference in frames,
@@ -256,6 +258,10 @@ closing streams and for recordings (plan, Table 9) are added here when they are 
 | 62 | `SYSFX_RESTORE` | none (the engine's input) | none | `results[0]`: as for 61 | Puts the device's enhancements back as they were and reopens the input |
 | 63 | `DEVICES_REFRESH` | none | none | `results[0]`: endpoints listed | Lists the active endpoints again into the device list (Section 17.6), for example after a device was plugged in |
 | 64 | `OUTPUT_REOPEN` | none (the engine's output) | `iargs[0]`: 0 shared, 2 exclusive; `text`: an endpoint identifier, empty for the same endpoint | `results[0]`: the output's new stream slot | Closes the output and opens it again as asked, with the generator made again for its channels and rate, so every tone and source stops; if that fails, opens it as it was (`result_code` 6) |
+| 67 | `INPUT_CONTROLS_REFRESH` | none (the engine's input) | none | `results[0]`: controls listed; `results[1]`: microphones (routes) listed | Reads the input's controls again, with PipeWire's tools and the codec's description (Section 28.2) |
+| 68 | `INPUT_CONTROL_SET` | none (the engine's input) | `iargs[0]`: the control's index in the list; `args[0]`: the gain in dB, the nearest position taken | `results[0]`: the value read back, dB | Sets one control (Section 28.4) |
+| 69 | `INPUT_ROUTE_SET` | none (the engine's input) | `text`: PipeWire's route name | none | Chooses the microphone in shared mode (Section 28.4) |
+| 75 | `INPUT_CHANNELS_SET` | none (the engine's input) | `iargs[0]`: 0 In 1 left and In 2 right, 1 left on both, 2 right on both, 3 swapped | none | Maps the input's channels to In 1 and In 2 (Section 28.5) |
 | 99 | `SHUTDOWN` | none | none | none | Stops the streams and ends the engine |
 
 Amplitudes above the output's level limit are held at the limit, and the reply says so; for code 40 this applies to
@@ -536,29 +542,47 @@ diagram is drawn from `state` (`tone`, `sources`, `output`), and every change go
 so pages open side by side agree. Which rows the diagram shows, each row's filter box, and adding, removing and
 moving rows between a tone slot and a source slot are described in Section 25.5.
 
-- **Blocks.** The gateway's tone and sources 1 to 8 stand in a column, each with an On box (a `tone` or `source`
-  message with `on`), a Settings button and a line that states what the block plays. The settings open in a dialog
-  that is not modal, beside the diagram and level with its block, so the diagram and the preview stay in use; Close or
-  Escape shuts it, and one dialog is open at a time. A changed setting is sent at once: a block that plays changes
-  (the engine cross-fades, Section 6), and one that does not keeps it for its next start, which the diagram shows.
-  The dialog's fields are those of the main page's source panel, shown only where they apply (Section 9.1).
+- **Blocks.** The gateway's tone and sources 1 to 8 stand in a column, each with an On box (a `tone` or `source` message
+  with `on`), a Settings button and two lines under them: what the block plays (its kind, shape, frequency or range) and
+  how much (its level in the units chosen, Section 22.6, with the volts, its phase and its bursts); an input's row reads
+  "Filtered" or "Raw" over its gain, the FRA excitation's row "Measuring" while the measurement aligns or measures and
+  "Idle" otherwise. The geometry is fixed for each build from what does not change with the state: a block is 70 px high
+  and the rows stand 78 px apart; the blocks' width is that of the widest row head (On box, name, buttons) as the page's
+  fonts draw it, measured at each build and held between 230 and 300 px, the diagram being built once more when it
+  changed, and again when a font that arrives later changes it; a longer name is cut with an ellipsis before the
+  buttons, which are never cut. Every line of a block, a filter box and the output device is one line tall, cut with an
+  ellipsis where it does not fit, its full text as its title. The settings open in a dialog that is not modal, beside
+  the diagram and level with its block, so the diagram and the preview stay in use; Close or Escape shuts it, and one
+  dialog is open at a time. A changed setting is sent at once: a block that plays changes (the engine cross-fades,
+  Section 6), and one that does not keeps it for its next start, which the diagram shows. The dialog's fields are those
+  of the main page's source panel, shown only where they apply (Section 9.1).
 - **Routing.** One bus per output channel runs up to the right of the blocks to its output's symbol at the top (a
-  speaker and the output's number), with a check box where each block's wire crosses it: ticked, the block plays on that output (the `channels` mask; a mask of 0, every output, shows
-  every box ticked). A block keeps at least one output: unticking the last one is refused with a note, and its On box
-  switches it off.
-- **Sum and output.** Above the first row the buses pass through a narrow strip that spans only the buses: a
-  Σ for the sum, the limiter's clipped transfer characteristic as a bare curve (flat, rising, flat; IEC 60617 draws
-  it in a box) and the output stream's `clipped_samples`, with "Sum and level limit" in its tooltip; it widens to the
-  left if the count needs room. Above it are the outputs' symbols; the output device's name and
-  format stand at the diagram's top left. The wires of every block that plays, and of the buses it reaches from
-  its row up to the output, are drawn in the accent colour.
+  speaker and the output's number), with a check box where each block's wire crosses it: ticked, the block plays on that
+  output (the `channels` mask; a mask of 0, every output, shows every box ticked). A block keeps at least one output:
+  unticking the last one is refused with a note on the refusals line under the diagram, and its On box switches it off.
+- **Sum and output.** Above the first row the buses pass through a narrow strip that spans only the buses: a Σ for the
+  sum, the limiter's clipped transfer characteristic as a bare curve (flat, rising, flat; IEC 60617 draws it in a box)
+  and the output stream's `clipped_samples`, with "Sum and level limit" in its tooltip; it widens to the left if the
+  count needs room. Above it are the outputs' symbols; the output device's name and, under it, its state first and its
+  format ("Running · 48000 Hz, 2 channels, float32, shared, buffer 480 frames") stand at the diagram's top left. The
+  wires of every block that plays, and of the buses it reaches from its row up to the output, are drawn in the accent
+  colour.
+- **Under the diagram.** Three lines, always there and one line tall each, cut with an ellipsis, the full text as title:
+  what plays ("Playing: Tone generator, Source 3." or "Nothing plays."); the refusals in the error colour (first the
+  page's own note, such as a refused routing click or Add, which goes at the user's next press of the pointer or of a
+  key on the page, then the engine's refusals by row); the warnings in the caution colour (the engine's replies taken
+  with a reservation, such as "Tone generator: held at the level limit.", and outputs whose factors differ from a
+  block's first output), rows with the same text named together. A row with a warning there is drawn in the caution
+  colour; plain confirmations are not shown.
 - **Preview.** The time plot and the spectrum of kinds 5 and 6, a folded box with the `preview` settings whose summary
   states them, and a table of `out_readout` with a column per output.
 
-The engine does not report its level limit yet (Section 15.4), so the sum block's tooltip says only that it is set
-when the engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
-`generator_render_check.py` (headless Edge against a stand-in gateway, no engine), the output monitor in
-`processing_checks.py`, and `end_to_end_check.py --quiet-output` (the output stream open, nothing played).
+The engine does not report its level limit yet (Section 15.4), so the sum block's tooltip says only that it is set when
+the engine starts. Checks: `frontend/checks/generator_page_check.js` (the page in Node with stand-ins),
+`generator_render_check.py` (headless Edge against a stand-in gateway, no engine; it also counts the lines that the
+ellipsis cuts and the row buttons past their block's inner edge, and checks the three lines under the diagram at 16 px
+each), the output monitor in `processing_checks.py`, and `end_to_end_check.py --quiet-output` (the output stream open,
+nothing played).
 
 ### 8.2 The Files page and the data folder
 
@@ -688,6 +712,17 @@ the first edit until it is sent and a state message carries it (or the user puts
 that the state does not carry within three state messages gives way to the gateway's; New and Load drop the edits of the
 file's fields.
 
+A message line keeps its room on every page (the user's rule: a message never moves another element unless the page is
+really out of room). A status, reply or warning line is always in the layout, one or two lines tall (`.msg-line` and
+`.msg-line-2` of `style.css`), cut with an ellipsis where it is longer and with its full text as its title; a line with
+nothing to say is left empty, or hidden by its visibility when its text is fixed, and never taken out of the layout with
+`hidden`.
+
+On the generator page the source and tone dialogs' state lines say "Playing" or "Off" with what the row does not show (a
+multitone's crest factor, a sweep's length, the bin of a locked tone), and the engine's reply only when it is a refusal
+or a warning, in their colours; two lines are reserved for each, the rest cut, the full text as title. A dialog that
+grows past the window's bottom moves up, and one taller than the window scrolls.
+
 A page asks before it throws something away (usability review, Section 5), and names what is lost: on the Meters page Reset Leq and holds, Default panels and the trend's Clear; on the Files page Discard and Delete; on the main page a new input device or mode while the spectrum's average or the spectrogram holds something, and a new output while a tone or a source plays; closing the spectrogram while it has rows. The FRA page keeps the gate last applied for the next run, relative to the impulse's peak.
 
 One name for one thing (usability review, Section 6): the engine's tone 0 is "the tone generator" and "tone 1" where a number is asked for; a button names what it acts on where a page has several of a kind (Hold plots, Stop scope, Stop averaging, Start tone, Start source n); Save CSV and Save WAV download; a demodulator has one colour, from its number, in every plot, with its number in that colour in the tables as the key. A held plot says "held" at its top right in the caution colour; the Lock-in page's Hold freezes its strip chart, X-Y plot and statistics. A level's label says whether it is a peak or an rms level referred to a full-scale sine.
@@ -816,12 +851,15 @@ number; tone 1 (the engine's tone 0) is the main page's tone.
 
 **Pages.** The generator page has thirteen rows: tone 1, the eight sources, tones 2 to 4 and "FRA excitation". The
 excitation's On box shows whether the measurement plays and cannot be switched; its button opens the FRA page; its
-crossings set the outputs. While the measurement plays (`fra_out.playing`), a row whose signal shares an output with
-the excitation, and the excitation's own row, say so in the caution colour; the line under the diagram carries no FRA
-note (the FRA page has it), and when no measurement plays the rows say nothing of the FRA. The other rows stay usable
-during a measurement. The FRA page has a tick box per output ("Stimulus outputs", at least one ticked) and the shared
-outputs note under its message, worded by `fra_out.playing` ("Output 1 also plays tone 1: the response contains it."
-while playing, "…: a run's response would contain it." before), with a link to the generator page.
+crossings set the outputs. The excitation's row reads "Measuring" while the measurement plays (`fra_out.playing`) and
+"Idle" otherwise. While it plays, the rows whose signals share an output with the excitation, and the excitation's own
+row, are drawn in the caution colour, and no text of the FRA's is written under the diagram (the FRA page has it); when
+no measurement plays the rows say nothing of the FRA. The other rows stay usable during a measurement. The FRA page has
+a tick box per output ("Stimulus outputs", at least one ticked) and the shared outputs note under its message, worded by
+`fra_out.playing` ("Output 1 also plays tone 1: the response contains it." while playing, "…: a run's response would
+contain it." before), with a link to the generator page beside it; the note has two lines of room, kept while there is
+nothing to say, and names the inputs' pass-through rows "input 1" and "input 2" (the slots of `generator.inputs`), as
+the generator page does, rather than by their source numbers.
 
 **Limits.** A signal on another output can still reach the response input through the room (speakers to a microphone)
 or through crosstalk, which no rule in the engine sees; the coherence of a two-channel measurement shows it, a
@@ -924,7 +962,7 @@ colour has a source:
 | Generator page: blocks of the diagram | background `#FFFFFF`, outline `#29000000` | As the plot background and the plot frame above [U1] |
 | Generator page: wires and buses that carry nothing | `#29000000`, 1 px | WinUI light theme, `ControlStrokeColorSecondary` [U1], as the plot frame |
 | Generator page: wires and buses of what plays | the user's accent, dark shade 1 (`--accent-dark1`), 2 px | The accent fill colour above [U1], [U2] |
-| Window controls of the plot panels | The browser's own buttons showing the caption glyphs ChromeMinimize U+E921, ChromeMaximize U+E922, ChromeRestore U+E923 and ChromeClose U+E8BB of the Windows icon font, `"Segoe Fluent Icons", "Segoe MDL2 Assets"`, at 10 px; no colour of their own | Microsoft, Segoe Fluent Icons font [U9] |
+| Window controls of the plot panels | The browser's own buttons showing the caption glyphs ChromeMinimize U+E921, ChromeMaximize U+E922, ChromeRestore U+E923 and ChromeClose U+E8BB of the Windows icon font, `"Segoe Fluent Icons", "Segoe MDL2 Assets", "SCM Icons"` (`--icons`), at 10 px; no colour of their own | Microsoft, Segoe Fluent Icons font [U9]; Fluent UI System Icons [U12] |
 | Spectrogram colour maps | `viridis` (default), `magma`, `inferno`, `cividis`: 256 RGB entries each | Copied unchanged from matplotlib 3.10.6, `lib/matplotlib/_cm_listed.py` [U8], into `frontend/web/colormaps.js` by `frontend/tools/make_colormaps.py`; each value v (0 to 1) is shown as round(255 v). viridis, magma and inferno by N. J. Smith and S. van der Walt (viridis also E. Firing), released under CC0 [U6]; cividis by J. R. Nuñez, C. R. Anderton and R. S. Renslow, derived from viridis, released under CC0 [U7] |
 
 On this computer the accent read at start-up is `#0078D4`, with dark shades `#0067C0` and `#003E92`. Colours with
@@ -936,9 +974,27 @@ the top of `frontend/web/style.css`, and the accent variables `--accent`, `--acc
 Type sizes follow the Windows type ramp [U5]: text 14/20 epx (size/line height), small 12/16 for captions and axis
 labels, text semibold 14/20 for panel titles, display semibold 20/28 for the page title.
 
-The page uses the Windows system font: Segoe UI Variable is the system font of Windows [U5], so the font list is
-`"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`. Controls are the browser's own (buttons, fields, lists,
-check boxes), with the accent colour given to them through the CSS `accent-color` property and no other decoration.
+The page uses the Windows system font: Segoe UI Variable is the system font of Windows [U5], so the font list is `"Segoe
+UI Variable Text", "Segoe UI", "SCM Text", system-ui, sans-serif`, the variable `--sans` of `style.css`, which the
+Impedance page's schematic also takes. "SCM Text" is Selawik, Microsoft's open replacement for Segoe UI [U11], for
+systems without the Segoe fonts: the release's WOFF2 files of the regular, semibold and bold weights, unchanged, in
+`frontend/web/fonts/` with the licence beside them. Its `unicode-range` is Selawik's character map, all of which Segoe
+UI and Segoe UI Variable hold, so Windows never fetches it, and `font-display: block` keeps the text from being drawn
+first in another font. Over the text the ten pages show at first (10 611 characters, 528 labels), against Segoe UI
+Variable at optical size 14 with tabular figures and its kerning (Selawik has none), Selawik's regular is 0.32 % wider,
+its bold 0.25 % and its semibold 1.71 %, which is therefore drawn at 98.31 % (`size-adjust`); one label in twenty is
+still wider by 1.3 % (regular) or 1.1 % (semibold) or more, at most 4.8 %. Selawik's digits are tabular without a `tnum`
+feature. The metric overrides give it Segoe UI's ascent and descent, 2210 and 514 units of 2048 (Selawik's own are 2027
+and 431), and no line gap. Characters outside Selawik's map, among them the Greek letters and U+2212, come from the
+system's font. The figures come from `scripts_archive/ui_fixes/font_widths.py`. The icon glyphs take `"Segoe Fluent
+Icons", "Segoe MDL2 Assets", "SCM Icons"` (`--icons`): "SCM Icons" (`fonts/scm-icons.woff2`) holds the nine code points
+the pages use, each with the outline of a Fluent UI System Icons icon [U12] in the 16 px regular style: Info U+E946
+(`info`), Mute U+E74F (`speaker_mute`), Volume U+E767 (`speaker_2`), Microphone U+E720 (`mic`), ChromeMinimize U+E921
+(`line_horizontal_1`), ChromeMaximize U+E922 (`square`), ChromeRestore U+E923 (`square_multiple`), ChromeClose U+E8BB
+(`dismiss`) and Setting U+E713 (`settings`), with the Segoe icon fonts' metrics (2048 units per em, every advance 2048,
+ascent 2048, descent 0), built by `frontend/tools/make_icon_font.py`; its `unicode-range` is those nine. The gateway
+serves `fonts/` with `Cache-Control: max-age=86400`. Controls are the browser's own (buttons, fields, lists, check
+boxes), with the accent colour given to them through the CSS `accent-color` property and no other decoration.
 
 Every displayed value and all text inside the plots use a fixed-width font, on every page, so that digits keep their
 places as the values change: `"Cascadia Mono", Consolas, monospace` (Cascadia Mono is the monospaced font that
@@ -1079,9 +1135,9 @@ The user asked for the pages' descriptive text to sit behind an information icon
 panels show settings, values and messages and a description is read only when wanted.
 
 1. **The icon.** A button showing the Info glyph (U+E946) of the Windows icon font, Segoe Fluent Icons or Segoe MDL2
-   Assets, as the plot panels' window buttons do, but without the button's frame: about 14 px square, in the
-   secondary text colour and the accent colour under the pointer, with the keyboard focus ring kept. It sits after the
-   panel title, the folded box's summary or the line it explains.
+   Assets (or SCM Icons where neither is installed), as the plot panels' window buttons do, but without the button's
+   frame: about 14 px square, in the secondary text colour and the accent colour under the pointer, with the keyboard
+   focus ring kept. It sits after the panel title, the folded box's summary or the line it explains.
 2. **The bubble.** The browser's own popover element (`popover="manual"`), with its default frame and colours, in the
    small text of the type ramp, at most 340 px wide, placed below the icon, or above it where the window ends, and kept
    inside the window. It shows while the pointer rests on the icon or on the bubble, and while the icon has the
@@ -1711,6 +1767,19 @@ records of the span, as in Section 2) and `.json` (the sidecar: `phase` `recordi
 `ended`, `frames`, `last_index`, `frames_missed`, `missed` as pairs of first index and length, `block_records_lost`,
 `events` as the dictionaries of the engine's events, and `error`). `recorder.exe --export SIDECAR [--format
 auto|wav|rf64] [--out OUT]` writes a WAV or RF64 file of the samples beside them.
+
+For a stereo input or filtered recording, `channel_map` gives the map at `first_index` as `"LR"`, `"LL"`,
+`"RR"`, or `"RL"`. It is `null` when the mapping for that frame is unavailable. This includes the initial
+sidecar for a recording that begins at the write head before its first packet is published. The final
+sidecar includes `channel_map_segments`, a list of known spans with `first_index` (absolute engine index),
+`frames`, and `map`. Adjacent spans with the same map are combined, and segments are clipped to the
+recorded span. Missing or untagged block records leave holes in that list. The separate `missed` field
+continues to mark frames replaced with zeros by the recorder. The fields apply only to stereo input
+and filtered streams.
+
+For stereo capture, bits 10–12 of a block's `flags` encode the map. Code 0 means unavailable. Codes 1–4
+mean LR, LL, RR, and RL, respectively. These bits carry through to the filtered block log. The block record
+size and discontinuity flags retain their existing meaning.
 
 **Its status.** Once a second, `DIR/NAME.status.json`, and `PID.json` in the folder `soundcard-recorder` under
 `%LOCALAPPDATA%`, hold `pid`, `name`, `dir` and, for each stream, `file`, `frames`, `next_index`, `frames_missed`,
@@ -2766,7 +2835,7 @@ multiplied by $K_\mathrm{in} H_\mathrm{eq}(h f_r)$, the factor that the lock-in 
 them with $a = \sqrt{2}\, V/K_\mathrm{out}$; and the frequency-response page's gain in V/V (plan, Eq. 82) and the level
 sweep's axes in dBu. Exports carry both units and the calibration's name.
 
-As built: `frontend/web/units.js` holds each page's choice (full scale; volts with levels in dBV or dBu; sound pressure in dB SPL and Pa) in the browser's storage under `scm-ui:<page>:units`, offers only what the calibration in force allows, converts with `factor` (FS to V or Pa) and `offset` (dBFS to dBV, dBu or dB SPL), and shows beside the choice the volume warning of the kinds the page attached (`CalUnits.attach(select, {kinds})`): a page that converts only inputs (main page, Meters, Lock-in) warns only of the input's volume, the Generator only of the output's, the FRA and Sweeps pages of either, with the text of both when both differ; from a gateway without the split fields, the combined warning; a channel without what the choice needs stays in full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the gateway has not set (one on since before the gateway started, whose input it does not know), and the snapshot carries the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`, `ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`, `r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps behind information icons (Section 9.3). Two more readers of the raw input are corrected: a gated response of the swept measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results are (`equaliser_corrected` marks it), and the level sweep reads each block through the input's equaliser, from a pre-roll of up to 0.2 s taken out of the settling time, so that its level and harmonics are those of the compensated input; clipping is still judged on the raw samples. The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of voltages.
+As built: `frontend/web/units.js` holds each page's choice (full scale; volts with levels in dBV or dBu; sound pressure in dB SPL and Pa) in the browser's storage under `scm-ui:<page>:units`, offers only what the calibration in force allows, converts with `factor` (FS to V or Pa) and `offset` (dBFS to dBV, dBu or dB SPL), and shows the volume warning of the kinds the page attached (`CalUnits.attach(select, {kinds, warn})`) in the page's own reserved line `warn`, one line cut with ellipsis and its full text as the title, which keeps its room while empty so that the warning moves nothing (the main page, Sweeps and FRA: a line across the form's grid under the Units list, class `units-line`; Lock-in: the line under the readout table; Meters: a cell of the status strip under the toolbar; a page that passes no line, as the Generator still does, gets a span after the list): a page that converts only inputs (main page, Meters, Lock-in) warns only of the input's volume, the Generator only of the output's, the FRA and Sweeps pages of either, with the text of both when both differ; from a gateway without the split fields, the combined warning; a channel without what the choice needs stays in full scale and its unit says so. The lock-in's `cal` is also null for a demodulator the gateway has not set (one on since before the gateway started, whose input it does not know), and the snapshot carries the calibration's name as `calibration`. `frontend/scm_client/calexport.py` adds the calibration to every exported trace's info and, beside the full-scale values, columns or rows in physical units named by their unit (`ch1_V`, `ch1_Pa`, `ch1_dBV`, `ch1_dBu`, `ch1_dBSPL`, `rms (V)`, `L_AF (dB SPL)`, `gain_v_db`, `gain_pa_per_v_db`, `x_v`, `y_v`, `r_v`, `phase_v_rad`, `X1_V`); a channel without the factor gets empty values. The Calibration page explains its steps behind information icons (Section 9.3). Two more readers of the raw input are corrected: a gated response of the swept measurement's impulse is multiplied by $H_\mathrm{eq,response}/H_\mathrm{eq,reference}$ as the stepped sine's results are (`equaliser_corrected` marks it), and the level sweep reads each block through the input's equaliser, from a pre-roll of up to 0.2 s taken out of the settling time, so that its level and harmonics are those of the compensated input; clipping is still judged on the raw samples. The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of voltages.
 
 Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 
@@ -3280,23 +3349,27 @@ the gateway started, counts as having a filter.
 
 ### 25.5 The pages
 
-The Generator page's block diagram shows the rows of `generator.rows` (Section 25.4): the tone generator (tone 0)
-first, which stays a sine and cannot be removed, and the FRA excitation last, both always; between them the rows the
-user added and every other slot that plays or has a filter, so that nothing plays unseen. Each row has a filter box
-between its block and the output buses, on the row's wire, which is drawn through it in the accent colour while the
-row plays. The box reads "No filter", dimmed, or a short summary of the active blocks ("High-pass 20 Hz, peaking 1 kHz
-+6 dB") over a second line with the sections, the taps and the FIR's delay; it adds "(not loaded)" as a warning when
-the engine does not have the filter, says so when every block is bypassed, and warns of a filter the engine reports
-that the gateway does not know. A click on the box opens the filter editor for that slot beside it, a non-modal
-dialog: the block list (add a block of any kind, its fields, bypass, move up or down, remove), the response of the
-blocks being edited (magnitude, phase and group delay, from previews), the map of their poles and zeros with each
-block's roots listed under it, and Apply, Off and Close. The editor is `frontend/web/genfilter.js`, with the block
-list of `filterblocks.js` and the map of `polezero.js`, which the Generator page loads before it; its explanations
-sit behind information icons (Section 9.3). The map draws `roots` in one of five planes, chosen in its head: the
-s-plane in hertz with a logarithmic radius from 0.1 Hz at the centre to $f_s/2$ at the edge (the first), the s-plane
-with a linear radius of 100 Hz, 1 kHz or 10 kHz (roots beyond it counted), or the z-plane with the unit circle; poles
-are crosses, zeros circles, and roots on one place are drawn once with their count. Under it, one line per block,
-for example "1. High-pass: poles 20 Hz Q 0.541, 20 Hz Q 1.31; zeros 0 Hz ×4", and what the map leaves out. The dialogs and the FRA page have no filter line: the excitation's filter is set from its box.
+The Generator page's block diagram shows the rows of `generator.rows` (Section 25.4): the tone generator (tone 0) first,
+which stays a sine and cannot be removed, and the FRA excitation last, both always; between them the rows the user added
+and every other slot that plays or has a filter, so that nothing plays unseen. Each row has a filter box between its
+block and the output buses, on the row's wire, which is drawn through it in the accent colour while the row plays. The
+box reads "No filter", dimmed, or a short summary of the active blocks ("High-pass 20 Hz, peaking 1 kHz +6 dB") over a
+second line with the sections, the taps and the FIR's delay; its second line starts with "Not loaded" as a warning when
+the engine does not have the filter ("Not loaded · 2 sections, 255 taps, 2.66 ms"), so that the ellipsis never cuts the
+warning; the box says so when every block is bypassed, and warns of a filter the engine reports that the gateway does
+not know ("Filter of an earlier session", with "Off or Apply replaces it." in its title). Each line is cut with an
+ellipsis where the box is too narrow, and the box always has a title: the gateway's full summary (with "(not loaded)"),
+or what the box says. A click on the box opens the filter editor for that slot beside it, a non-modal dialog: the block
+list (add a block of any kind, its fields, bypass, move up or down, remove), the response of the blocks being edited
+(magnitude, phase and group delay, from previews), the map of their poles and zeros with each block's roots listed under
+it, and Apply, Off and Close. The editor is `frontend/web/genfilter.js`, with the block list of `filterblocks.js` and
+the map of `polezero.js`, which the Generator page loads before it; its explanations sit behind information icons
+(Section 9.3). The map draws `roots` in one of five planes, chosen in its head: the s-plane in hertz with a logarithmic
+radius from 0.1 Hz at the centre to $f_s/2$ at the edge (the first), the s-plane with a linear radius of 100 Hz, 1 kHz
+or 10 kHz (roots beyond it counted), or the z-plane with the unit circle; poles are crosses, zeros circles, and roots on
+one place are drawn once with their count. Under it, one line per block, for example "1. High-pass: poles 20 Hz Q 0.541,
+20 Hz Q 1.31; zeros 0 Hz ×4", and what the map leaves out. The dialogs and the FRA page have no filter line: the
+excitation's filter is set from its box.
 
 **The inputs' rows.** The rows of `generator.inputs` come first, named Input 1 and Input 2, one for each channel the
 input stream has and any other that plays, so that nothing plays unseen. Each input's row is fed by a straight line from
@@ -3816,6 +3889,139 @@ message saying so (Section 37.1 of the plan).
   exclusive (Section 27.3). Exclusive is offered while any card in the list accepts an exclusive format or exclusive
   mode is in use.
 
+## 28. The input's controls
+
+The gains that act on the engine's input, their kinds, the microphone in use and the input's channel mapping, shown
+on the page and set from it (framework plan, Section 37.9, with the user's decisions). The engine lists them into a
+mapping of its own; the gateway puts them into the state as `input_controls` and turns the page's requests into
+codes 67, 68, 69 and 75.
+
+### 28.1 The mapping
+
+The engine creates the mapping `<prefix>-inc-<pid>-<start>` (`engine/src/input_controls.h`) of 24576 bytes and
+writes its name into the state record's `input_controls_mapping` (64 bytes at 5768; the state fields are 5832 bytes
+and the state record 5840 from layout version 7). One writer, the engine's main thread; a reader copies from offset
+24 to the end under the sequence count at 16, as for the device list (Section 17.6).
+
+| Offset | Size | Content |
+|---|---|---|
+| 0 | 64 | Header: `magic` `SCMINC01`, `layout_version` 1, `capacity` 16, `seq`, `count` (controls, at 24), `route_count` (28), `updates` (32), `mode` (40: 0 none, 1 a card opened directly, 2 PipeWire's shared input, 3 Windows' endpoint), `channel_map` (44, Section 28.5), `base_volume` (48, PipeWire's route base volume, linear, NaN unknown), `route_volume` (56, PipeWire's route volume, linear, NaN unknown) |
+| 64 | 3 × 512 | The status of each outside source (Section 28.3), in the order PipeWire's tools, the codec's description, the card's mixer: `code` (32-bit signed), a reserved word, `tool` (56 bytes), `message` (448 bytes), UTF-8 and zero-terminated |
+| 1600 | 64 | The card read, for example `hw:CARD=PCH` |
+| 1664 | 96 | The microphone in use, in words, for example "Microphone" or "the headset microphone (Mic Jack on)" |
+| 1792 | 16 × 1216 | Controls: `name` (64), `kind` (0 unknown, 1 analog, 2 digital), `place` (0 a card's mixer element, 1 Windows' endpoint level, 2 PipeWire's volume), `writable`, `db_known`, `step_count`, `value_step`, `node` (the codec node, −1 unknown), `set_by_engine`, `min_db`, `max_db`, `value_db` (64-bit floats), `where` (64 bytes: what the kind was read from), `in_path` (it acts on the microphone in use), a reserved word, `step_db` (128 64-bit floats, the dB of each position, lowest first; none when `step_count` is 0) |
+| 21248 | 8 × 208 | Microphones, PipeWire's input routes: `name` (96), `description` (96), `available` (0 no, 1 yes, 2 unknown), `active`, `index`, `device` |
+
+The source codes are 0 not used, 1 ok, 2 missing, 3 timeout, 4 failed, 5 output not readable, 6 not applied.
+
+### 28.2 What the engine lists and sets
+
+The engine reads the controls after the input's capture starts (at start-up and after every reopen, code 60), on
+code 67 (which reapplies the digital-gain policy), and periodically with the volume fields (Section 22.1).
+
+- **A card opened directly (Linux, exclusive).** Every element of the card's mixer that acts on capture: a capture
+  volume, or a common volume with capture channels, as the boosts have. Its range and positions come from ALSA's dB
+  information. Its kind comes from the codec's description, `/proc/asound/card<n>/codec#<m>`, where each control is
+  listed under the node it acts on: a pin with `Conn = Digital` digital, a pin with another connection analog, a
+  mixer or selector whose inputs are analog pins analog, a converter (`Audio Input`) whose inputs all lead to digital
+  pins digital, a converter with an analog input unknown, and any control of a card without a codec description
+  unknown. A control on a converter takes the kind of the converter that records (a converter with a stream tag), since
+  the driver moves the recording to the converter of the microphone in use and carries the control across. The
+  microphone in use is the one whose jack control (`Mic Jack`, `Headset Mic Jack`, and the like) is on, or the
+  internal one. On opening, the engine puts every digital control at its position nearest 0 dB (`set_by_engine` 1)
+  and leaves the analog and unknown ones as it found them. Digital settings are read back on every capture channel.
+- **PipeWire's shared input (Linux, shared).** The engine resolves the source linked to its own capture stream,
+  reads that card's ALSA controls, and lists the source device's available microphone routes. PipeWire owns the
+  individual mixer controls. The dialog offers their combined route gain through "PipeWire volume" (place 2),
+  $20 \log_{10}(v / v_0)$ for route volume $v$ and base volume $v_0$. At open, route change or refresh the engine
+  targets $v_0 \cdot 10^{G/20}$, where $G$ is the sum of analog and unknown gains on the path. It verifies the
+  resulting digital settings using the ALSA readback and any software volumes reported by PipeWire. A requested
+  gain that cannot be verified or moves a known digital gain away from unity is refused. The engine attempts to
+  restore the previous gain on the same route. Exclusive mode offers independent control of the card's analog gain.
+- **Windows.** The device selector chooses a capture endpoint. Its level is read using `IAudioEndpointVolume`.
+  If Windows reports software-only volume, the engine sets it to unity in shared mode. Exclusive mode bypasses it.
+  Hardware-backed or unclassified endpoint levels are of unknown kind and change only on explicit request.
+
+### 28.3 Outside sources and what the user is told
+
+Every outside source has its status entry; a failure never stops the input, and its message says what failed, what
+the program did instead and how to fix it, in full sentences, never a bare "failed".
+
+- **PipeWire and WirePlumber tools**, `pw-dump` for readback, `pw-cli` for route selection and `wpctl` for volume,
+  run as separate processes found on the `PATH`, each with 3 s to
+  answer. Missing: "PipeWire's tool pw-dump was not found on this computer's PATH, so the program shows the card's
+  gains but cannot set PipeWire's volume or choose the microphone. Install PipeWire's tools: the package pipewire-bin
+  on Ubuntu and Debian, pipewire-utils on Fedora, pipewire on Arch, pipewire-tools on openSUSE." A time-out: the tool
+  "gave no answer within 3 s and was stopped", with the same consequence, and "check that PipeWire runs for this user:
+  systemctl --user status pipewire". An exit with an error: "ended with exit code N" or "was ended by signal N", the
+  first line of its error output in quotation marks, the consequence, and the same check. Output not readable: what
+  was missing from it (not JSON, no default source, the source's device or routes not found).
+- **The codec's description.** Missing or unreadable: the kinds of the card's controls are then unknown, and the
+  message says so and which file was read; a card without one (a USB device) is no failure, its controls being of
+  unknown kind by definition.
+- **The card's mixer.** A card that cannot be opened or has no capture controls: the message names the card and
+  ALSA's error text.
+
+### 28.4 Commands 67, 68 and 69
+
+The reply (at most 31 characters) is short; the detail is in the status entries. Result codes: 1 no input; 2 no such
+control or microphone; 3 the control is not writable in this mode (68) or the input is not PipeWire's (69); 4 not set,
+see the status. Code 68 takes the position nearest `args[0]` (a card's control), or sets the endpoint's level, or
+PipeWire's route volume to $v_0 \cdot 10^{\texttt{args[0]}/20}$, and reads the value back into `results[0]`. Code 69
+sets PipeWire's route of that name on the source's device (`pw-cli set-param <device> Route`), then lists again.
+Code 68 converts the linear PipeWire route volume to WirePlumber's cubic user scale before calling `wpctl set-volume`.
+
+### 28.5 The channel mapping
+
+Code 75 sets which of the stream's channels become In 1 and In 2: 0 left and right as the device gives them, 1 left on
+both, 2 right on both, 3 swapped. The capture thread applies it as it converts a packet into the input ring
+(`ingest.cpp`), so that everything reading the input, the scope, the spectrum, the meters, the recorder, the lock-in
+and the frequency response, sees In 1 and In 2 as mapped. It holds for the engine's run, across reopens, and is the
+header's `channel_map`. The first packet with a different mapping starts a new analysis piece. Inputs with a
+  channel count other than two keep the device's channel order.
+
+### 28.6 The gateway
+
+The state's `input_controls` is `null` when the engine gives no mapping, and otherwise:
+
+- `mode`: `"none"`, `"card"`, `"pipewire"` or `"endpoint"`; `card`, `microphone`; `channel_map`: `"LR"`, `"LL"`,
+  `"RR"` or `"RL"`; `base_volume` and `route_volume` (numbers or `null`); `updates`;
+- `total_db`: the sum of `value_db` over the controls with `in_path` and a known value, `null` when there is none;
+- `controls`: for each, `index`, `name`, `kind` (`"analog"`, `"digital"`, `"unknown"`), `place` (`"card"`,
+  `"endpoint"`, `"pipewire"`), `writable`, `in_path`, `set_by_engine` (booleans), `min_db`, `max_db`, `value_db`
+  (`null` when not known), `steps` (the list of dB values, possibly empty), `value_step` (`null` without steps),
+  `where`;
+- `routes`: for each, `name`, `description`, `available` (`"yes"`, `"no"`, `"unknown"`), `active`;
+- `sources`: for each of `"pipewire"`, `"codec"` and `"mixer"`, `part`, `status` (`"not_used"`, `"ok"`, `"missing"`,
+  `"timeout"`, `"failed"`, `"bad_output"`, `"not_applied"`), `tool`, `message`;
+- `message`: the reply to the page's last request.
+
+The page's message is `{"type": "input_controls", "action": ...}`: `"refresh"` (code 67); `"set"` with `index` and
+`db` (code 68); `"route"` with `name` (code 69); `"channels"` with `map` (code 75). The gateway refuses a request
+whose fields are missing or out of range with a message naming the field, and sends nothing.
+
+### 28.7 The page
+
+The Input fold of the side panel carries a line `#ic-line` with the input's total gain and the microphone in use, and
+a button `#ic-open`, "Gain and microphone…", which opens the non-modal dialog `#ic-dialog` (Escape and Close shut
+it). The dialog holds an information icon explaining the kinds; one line for each outside source whose status is not
+ok or not used (`#ic-src-pipewire`, `#ic-src-codec`, `#ic-src-mixer`, each with its room kept so that nothing moves); a
+table `#ic-table` of the controls (name, kind, value, and a choice of positions or a number for a writable analog or
+unknown control; the confirmed unity or nearest-step status for a digital one); the microphone `#ic-route` (a choice among the available routes in
+shared mode, the microphone in use as text otherwise); the channels `#ic-channels`; the reply `#ic-reply`; and the
+buttons `#ic-refresh` and `#ic-close`. The fold's summary adds the total gain.
+
+### 28.8 Checks
+
+`input_controls_checks` (engine diagnostics): the codec description and `pw-dump` output of the Linux test machine
+read into kinds, routes and volumes; the messages for each source status; on Linux, a missing tool, a tool ending with
+an error, a tool that does not answer, and output that is not JSON, each with its message. `input_controls_check`
+(gateway): the state's `input_controls` from a mapping written by the check, and the page's messages turned into
+commands, refusals included. `input_controls_page_check.js` checks the dialog's rows, choices and messages. The
+engine checks include resolving the linked PipeWire source and comparing the four capture channel maps against the
+published samples. Hardware checks read back the digital controls and an analog position with the ALSA card opened
+directly, and verify the microphone route and combined gain readback after switching to shared capture.
+
 ## References
 
 - [U1] Microsoft, WinUI (microsoft-ui-xaml), `controls/dev/CommonStyles/Common_themeresources_any.xaml`, light theme
@@ -3851,6 +4057,17 @@ message saying so (Section 37.1 of the plan).
   commit `43873f24f230a3825ce324b708fd7f32acdfd5ea` (MIT licence): in the `Light` dictionary, `HyperlinkButtonForeground`
   is `AccentTextFillColorPrimaryBrush` (line 20).
   https://github.com/microsoft/microsoft-ui-xaml/blob/43873f24f230a3825ce324b708fd7f32acdfd5ea/controls/dev/CommonStyles/HyperlinkButton_themeresources.xaml
+- [U11] Microsoft, Selawik 1.01: the release's `selawk.woff2`, `selawksb.woff2` and `selawkb.woff2`
+  (`Selawik_Release.zip`, tag 1.01, published 2015-12-08), shipped unchanged, and `LICENSE.txt` at commit
+  `89362e84731d1f5777fa078fd4d5ebbd339e4378`: SIL Open Font License 1.1, copyright 2015 Microsoft Corporation, with
+  Reserved Font Name Selawik.
+  https://github.com/microsoft/Selawik/releases/tag/1.01
+  https://github.com/microsoft/Selawik/blob/89362e84731d1f5777fa078fd4d5ebbd339e4378/LICENSE.txt
+- [U12] Microsoft, Fluent UI System Icons: `assets/Info/SVG/ic_fluent_info_16_regular.svg` and the files of the same
+  style of `Speaker Mute`, `Speaker 2`, `Mic`, `Line Horizontal 1`, `Square`, `Square Multiple`, `Dismiss` and
+  `Settings`, and `LICENSE` (MIT, copyright 2020 Microsoft Corporation), at commit
+  `e4d15eae757a9b04c9b22186c0b1806f7a7134cc` (the repository has no releases).
+  https://github.com/microsoft/fluentui-system-icons/tree/e4d15eae757a9b04c9b22186c0b1806f7a7134cc/assets
 - [X1] E. Rubiola, F. Vernotte, "The cross-spectrum experimental method", arXiv:1003.0113v1 (2010): Section 3
   (Eqs. (10) and (11)), Section 3.1 (5 dB per tenfold averaging), Section 3.2 (the hardware limit set by correlated
   noise), Section 6.2.1 (the magnitude estimator for uncorrelated noise), Section 6.6 (the real part with negative

@@ -132,6 +132,7 @@
                 <div class="fra-settings"><div class="form">
                     <label for="sw-units">Units<button type="button" class="info" id="sw-units-help-i" data-info="sw-units-help" aria-label="Information">&#xE946;</button><span id="sw-units-help" class="info-pop" popover="manual">Full scale until another unit is chosen here; the choice is kept for this page. Under volts the generator's levels are those at the first output ticked (its K), the received level at the response input and the reference level at the reference input (their K); the gain is in V/V. The level fields stay in dBFS, which is what the engine is sent.</span></label>
                     <select id="sw-units"></select>
+                    <p id="sw-units-warn" class="small msg-line status-warning units-line"></p>
                 </div></div>
                 <p id="sw-steps" class="small value"></p>
                 <div class="buttons">
@@ -142,7 +143,7 @@
             </form>
             <progress id="sw-progress" max="1" value="0" aria-label="Sweep progress"></progress>
             <p id="sw-message" class="small" role="status" aria-live="polite"></p>
-            <p id="sw-warning" class="small status-warning" role="status" hidden></p>
+            <p id="sw-warning" class="small status-warning msg-line-2" role="status"></p>
         </section>
     </aside>
     <section class="plots fra-plots" aria-label="Sweep results">
