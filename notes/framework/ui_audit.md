@@ -41,11 +41,11 @@ message lines; each fix merged since adds its line to the finding, and the count
 | Files and Record | 6 | 4 | 20 |
 | Lock-in | 12 | 5 | 18 |
 | Generator | 14 | 5 | 6 |
-| FRA | 11 | 3 | 6 |
+| FRA | 12 | 3 | 5 |
 | Impedance | 13 | 6 | 19 |
 | Main | 6 | 5 | 9 |
-| Shared parts | 12 | 3 | 6 |
-| All | 105 | 58 | 125 |
+| Shared parts | 13 | 3 | 5 |
+| All | 107 | 58 | 123 |
 
 ## The header's status, on every page
 
@@ -946,6 +946,7 @@ dialogs.
   rewritten at every state.
   **Partly fixed** in 043a92b. Validation messages stay, and the setup bubble is rewritten at every state.
 - **FRA-20.** `interfaces.md` still lists a level sweep on this page in Sections 9.3 item 5, 13 and 22.6.
+  **Fixed** in 168ae35. Sections 9.3, 13 and 22.6 now say the level sweep moved to the Sweeps page.
 
 ## Impedance page (impedance.html, impedance.js, impedance.css)
 
@@ -1276,6 +1277,8 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   **Fixed** in 8ee957d. "running, with breaks in the input"; the counts are in the status line's title.
 - **SHR-20.** The notes lag the code: interfaces 8.3 lists six pages; the plot's top margin is 22 px in 8.3 and 18 px in
   9.2 and `plot.js`; the minimum plot height is given as about 180, 200 and 170 px plus padding.
+  **Fixed** in 7786d3d, 168ae35. Section 8.3 lists the ten pages; the top margin reads 18 px (20 px on the lock-in
+  page); the minimum plot height reads about 180 px with padding everywhere.
 - **SHR-21.** `#cal-files` twice in `style.css`; `.fra-header { flex-wrap: wrap }` left from before 4.3; page-only rules in the
   shared stylesheet.
   **Partly fixed** in d9df225, 8ee957d. The duplicate rule and `.fra-header` are gone; page-only rules are still in
