@@ -34,18 +34,18 @@ message lines; each fix merged since adds its line to the finding, and the count
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 14 | 7 | 2 |
+| Sweeps | 20 | 1 | 2 |
 | Filters | 13 | 5 | 4 |
 | Calibration | 13 | 8 | 5 |
 | Meters | 14 | 8 | 6 |
 | Files and Record | 17 | 5 | 8 |
-| Lock-in | 23 | 6 | 6 |
+| Lock-in | 32 | 1 | 2 |
 | Generator | 16 | 5 | 4 |
-| FRA | 16 | 3 | 1 |
+| FRA | 19 | 0 | 1 |
 | Impedance | 25 | 6 | 7 |
 | Main | 9 | 5 | 6 |
 | Shared parts | 14 | 3 | 4 |
-| All | 174 | 61 | 53 |
+| All | 192 | 47 | 49 |
 
 ## The header's status, on every page
 
@@ -105,8 +105,8 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
   44100 Hz, input 48000 Hz"); while disconnected it repeats the header ("The gateway is not reachable."). Fix: one line
   with ellipsis and the names in the title; when the rates differ, only "Rates differ: output 44100 Hz, input 48000 Hz"
   in the caution colour; empty while the header says the gateway is unreachable. Checks: `sweeps_page_check.js:334`.
-  **Partly fixed** in f6aa968. The rate mismatch is still appended, and the line still repeats "not reachable" while
-  disconnected.
+  **Fixed** in f6aa968, 29ebefb. The rate mismatch on the warning line; the device line empty while the gateway is
+  unreachable.
 - **SWP-5.** `#sw-steps` is empty when invalid and wraps when long ("100 levels × 20 frequencies: 2000 steps, about
   28.0 min" is wider than the 306 px column). Fix: `min-height: 16px`, one line with ellipsis and a title, "-" when
   invalid, or the shorter "2000 steps (100 × 20), about 28.0 min". Checks: `sweeps_page_check.js:335-336, 362-363`.
@@ -138,7 +138,7 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
 - **SWP-10.** The stop rules' summary wraps to two lines ("Stop rules: clipping, THD+N > -20 dB, gain −3 dB, 1 V rms,
   0.1 W into 32 Ω") and uses U+2212 before a number (Section 9 asks for a hyphen-minus). Fix: one line with ellipsis and
   a title; "gain -3 dB".
-  **Partly fixed** in f6aa968. The summary is one line with a title; "gain −" still uses U+2212.
+  **Fixed** in f6aa968, 29ebefb. "gain -3 dB".
 - **SWP-11.** The units' volume warning appears as a whole row and moves the steps line, buttons and messages. Fix: a
   reserved line, or a caution mark on the Units select with the text as its title.
   **Fixed** in 0432049. The warning has its own reserved line under the Units list.
@@ -159,14 +159,15 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
 - **SWP-15 (Linux).** `.sweep-tools` is `nowrap` and can exceed the result bar in Noto Sans; the labels "Upper tone,
   start (Hz)" and "Lower tone, start (Hz)" wrap in the 153 px label column. Fix: as SWP-8, and shorter labels ("Upper
   tone, from (Hz)"). Checks: `sweeps_page_check.js:385, 388`.
-  **Partly fixed** in f6aa968. The long labels may still overflow in Noto Sans.
+  **Fixed** in f6aa968, 29ebefb. The labels fit their column ("Upper tone, start (Hz)" 132.9 px of about 136 px); the
+  proposed "from" is wider, so they stay.
 - **SWP-16.** The cursor readout repeats the curve's name ("1 kHz · -38.0 dBFS, 1 kHz: -38.02 dBFS") and is cut without
   a title. Fix: leave out what the curve's name says; the full text as the title. Checks: `sweeps_page_check.js:558-559`.
-  **Partly fixed** in f6aa968. The readout still repeats the curve's name.
+  **Fixed** in f6aa968, 29ebefb.
 - **SWP-17.** Stale messages: `#sw-warning` keeps "Other sources play on the stimulus outputs …" after the sweep; red
   field errors stay after the fields are corrected. Fix: clear the warning when the status leaves "measuring"; clear a
   field error once it no longer applies.
-  **Partly fixed** in d9df225, 043a92b. Red field errors stay after the fields are corrected.
+  **Fixed** in d9df225, 043a92b, 29ebefb. Field errors follow the fields and clear once fixed.
 - **SWP-18.** Two counts disagree: the progress bar counts steps passed (skipped by stop rules included), the result line
   only steps measured ("40 of 62 steps · complete" under a full bar). Fix: one count ("40 measured, 22 skipped by stop
   rules").
@@ -186,7 +187,7 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
 - **SWP-23.** Smaller faults: a restored "Filtered" input stays selected while its option is disabled (`sweeps.js:220-221`);
   Save CSV during a sweep writes the partial points without saying so (`sweeps.js:198, 544-553`); one Escape closes both
   a pinned bubble and the Plots dialog. The Plots dialog is non-modal and closes by Close and Escape (rule met).
-  **Partly fixed** in d9df225. Save CSV during a sweep still writes partial points without saying so.
+  **Fixed** in d9df225, 29ebefb. Save CSV's title says the points are partial while the sweep runs.
 
 ## Filters page (filters.html, filters.js)
 
@@ -694,12 +695,11 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   Demodulator panel shows "demodulator 8: ENBW …"; a refused offset typed on the main page shows in the offset box; with
   demodulator 4 selected the line reads "demodulator 1: …"; a reload shows an old reply. Fix: the reply with its index,
   connection and time; or the page shows only replies after its own request and for the selected number.
-  **Partly fixed** in d2eaf2d. Replies caused on other pages are not shown, and the demodulator's reply shows only for
-  the selected number; the PLL's and fast demodulator's replies are not matched to the selected number.
+  **Fixed** in d2eaf2d, 29ebefb. The PLL's and fast demodulator's replies by the selected number too.
 - **LCK-4.** `#li-filter-info` ("As set: ENBW 1.2345 Hz, settles to 99 % in 0.46 s", about 300 px in 306 px) wraps for
   larger values and always in Noto Sans, and goes away for a demodulator that is off. Fix: a form row after "Time constant
   (s)", "-" while off (usability review 2.2 wants it beside the time constant).
-  **Partly fixed** in b1cb8cf. The line is not a form row after the time constant, and it shows no "-" while off.
+  **Fixed** in b1cb8cf, 29ebefb. A form row after Time constant (s), "As set: -" while off.
 - **LCK-5.** "not applied: press Set" wraps in the four-button row (about 76 px left for about 125 px), so the first
   keystroke moves everything below by about 6 px (22 px in Noto Sans). Fix: one line with ellipsis in the row.
   **Fixed** in 2d8dad9. In the rest of the row for three panels, on a reserved line under the demodulator's full row.
@@ -718,13 +718,15 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   returns, pushes the heading's controls left and at 1280 px overflows onto the X-Y panel. The page's refusal test
   (`lockin.js:859`) matches any "no lock-in" or "not ". Fix: test only "refused:"; a statistics refusal on a reserved line
   under the statistics table.
+  **Fixed** in 29ebefb. Refused statistics requests marked by the gateway and shown under the statistics table; "no
+  lock-in" not shown.
 - **LCK-9.** The strip-chart heading is full at 1280 px (about 650 of 685 px): "  12345 points" shows only as an ellipsis,
   with no title, nothing in Noto Sans. Fix: drop the count or move it into the Save CSV link's title.
   **Fixed** in 2d8dad9. The count is in the Save CSV link's title.
 - **LCK-10.** The Feedback summary appends several kinds of message and wraps over 3-4 lines, changing at up to 10 Hz as the
   controller goes between "acting" and "at a limit", moving the PLL and Plots panels. Fix: one line with ellipsis and title,
   the decided state words (usability review 3.2) kept; the gateway/engine disagreement on its own reserved line.
-  **Partly fixed** in b1cb8cf. The disagreement between the gateway and the engine has no line of its own.
+  **Fixed** in b1cb8cf, 29ebefb. The disagreement on a reserved line under the Feedback box.
 - **LCK-11.** The controller line starts with a state tag of varying width ("acting; measured …", "held: no valid fast
   output; …"), which moves the boxed numbers and rewraps the 3 lines. Fix: the state on its own line.
   **Fixed** in 2d8dad9. The state on a line of its own above the numbers.
@@ -736,16 +738,16 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
 - **LCK-14.** The sync and units warnings share one paragraph with no reserved room; the sync message is said three times
   (here, in the table cell, in `#li-msg`) and its singular grammar breaks ("Demodulator 3 are on … Set them again").
   Fix: the per-demodulator state in its row; the volume warning on a reserved line (Section 22.6 "beside the choice").
-  **Partly fixed** in 0432049. The volume warning has its reserved line under the readouts; the sync message still has
-  no reserved room and is said three times.
+  **Fixed** in 0432049, 29ebefb. The sync message once, on a reserved line, with its grammar right.
 - **LCK-15.** The statistics header cell carries an explanation over 2-4 lines ("Unit; engine statistics over 30 s, or since
   Clear or Set if that is shorter; …"). Fix: "Unit (30 s)", the rest in the bubble.
   **Fixed** in 2d8dad9. "Unit (30 s)" with the rest in its bubble.
 - **LCK-16.** The offset box's summary ("Output-to-input offset: 1234.500 frames = 25.719 ms") goes to two lines once set;
   the loop line restates the Feedback box's in other words. Fix: one line with ellipsis; one wording.
-  **Partly fixed** in b1cb8cf. The two wordings of the loop are unchanged.
+  **Fixed** in b1cb8cf, 29ebefb. "Loop about 12.3 ms, crossover about 14 Hz." in both places.
 - **LCK-17.** Offset failures ("measurement failed: …", "not accepted: …") are grey; "measured …" stays after the streams
   reopen while the status says stale.
+  **Fixed** in d2eaf2d, 29ebefb.
 - **LCK-18 (Linux).** Thirteen icon glyphs are missing (twelve information icons and the output icon).
   **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
   render on Linux.
@@ -758,6 +760,7 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
 - **LCK-21.** Canvas text is clipped: y labels such as "0.0001005" at the 60 px margin; the stale line ("no data since …:
   the gateway is not reachable", about 375 px) on the 220 px X-Y and phasor canvases; "R (mV rms (1, 2), FS rms (3))" over
   "90°". Fix: margins from measured labels; shorter texts when they do not fit.
+  **Fixed** in 29ebefb. Margins from measured labels; stale texts that fit; units cut to fit.
 - **LCK-22, a units error.** With volts chosen, the y-scale box shows a base-unit number ("±0.002") under an axis in "mV rms"
   with labels -2 to 2: read as ±0.002 mV it is 1000 times off, and the control's title says the value is "in the unit
   above the plot". Fix: the value with its prefix and unit ("±2 mV").
@@ -783,6 +786,7 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   **Fixed** in 4e29412.
 - **LCK-28.** "the last change was not sent" goes to the header's status, where "…; retrying" overwrites it within a second.
   Fix: on the panel's reply line.
+  **Fixed** in 29ebefb. On the panel's reply line; the history length's change in the header only.
 - **LCK-29.** During "no data since …" the folded Feedback summary still says "acting" in green; after Clear, or with every
   demodulator off, the strip heading keeps the old count.
   **Fixed** in 4e29412.
@@ -794,8 +798,8 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   **Fixed** in 4e29412.
 - **LCK-32.** Wording: doubled names ("PLL 1: PLL started"), three empty-plot texts, "(Eq. 42 of the plan)" in a bubble,
   "(see the counters)" in the header.
-  **Partly fixed** in 8ee957d. "(see the counters)" is gone; the doubled names, the empty-plot texts and the plan's
-  equation number in a bubble remain.
+  **Partly fixed** in 8ee957d, 29ebefb. One empty-plot text; the doubled names are hidden as confirmations; the plan's
+  equation number in a bubble is the user's call.
 - **LCK-33.** The engine-only note can inherit the error colour of an earlier refusal.
   **Fixed** in 4e29412.
 - **LCK-34.** The history line grows by "(shortened by the gateway's frame limit)" and is rewritten every second.
@@ -977,7 +981,7 @@ dialogs.
   **Fixed** in f6aa968.
 - **FRA-8.** The device line takes 1 to 3 lines, appends the rate mismatch and turns the names caution-coloured, has no
   title. Fix: two clamped lines with title; the mismatch on the warning line of FRA-10.
-  **Partly fixed** in f6aa968. The rate mismatch is still appended in the caution colour.
+  **Fixed** in f6aa968, 29ebefb. The rate mismatch above Run; the device line without colour.
 - **FRA-9.** The filtered-input note moves the buttons by about 36 px, describes the last result received rather than the
   one shown, and never shows for the impulse methods (their messages carry `filter_corrected`, not `filtered`). Fix:
   " · filtered input" in the result text from the result shown.
@@ -999,8 +1003,7 @@ dialogs.
 - **FRA-15.** Lists cut in the 145 px column with no title ("Sound pressure (dB SPL, Pa)", "Full scale (dBFS, FS)",
   "Periodic speech-shaped noise", "Periodic white noise"); labels wrapping in the label column ("Phase relative to
   peak", "Taper per edge (ms)"); 8-character y labels ("-0.00005") cut at the 60 px margin of the impulse plot.
-  **Partly fixed** in 80e9c7c. The lists' selected texts are their titles; the wrapping labels and the impulse plot's
-  cut y labels remain.
+  **Fixed** in 80e9c7c, 29ebefb. The impulse plot's margin from its measured labels; the gate labels on one line.
 - **FRA-16.** "Peak 12.34 ms" and "Gate 55.00 ms, resolution 1/T about 18.2 Hz" are live numbers outside boxes.
   **Fixed** in 2d8dad9.
 - **FRA-17.** Names: "Input 1 / generator" and "Gain is relative to the generator." (Section 8.3 reserves "generator" for
@@ -1011,7 +1014,7 @@ dialogs.
 - **FRA-19.** Validation messages stay after the field is fixed; after a disconnection during which the engine restarted,
   the old engine's result stays as current (Save WAV then fetches a run that no longer exists); the setup bubble is
   rewritten at every state.
-  **Partly fixed** in 043a92b. Validation messages stay, and the setup bubble is rewritten at every state.
+  **Fixed** in 043a92b, 29ebefb.
 - **FRA-20.** `interfaces.md` still lists a level sweep on this page in Sections 9.3 item 5, 13 and 22.6.
   **Fixed** in 168ae35. Sections 9.3, 13 and 22.6 now say the level sweep moved to the Sweeps page.
 
