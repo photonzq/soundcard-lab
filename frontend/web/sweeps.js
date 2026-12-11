@@ -749,8 +749,7 @@ for (const item of plots) {
 }
 
 // The Units list: input and output channels both, since the gain is a ratio of the two.
-CalUnits.attach($("sw-units"), {kinds: ["input", "output"]});
-$("sw-units").nextElementSibling.style.gridColumn = "1 / -1";
+CalUnits.attach($("sw-units"), {kinds: ["input", "output"], warn: $("sw-units-warn")});
 CalUnits.onChange(redraw);
 
 showPlots();

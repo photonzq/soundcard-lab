@@ -996,9 +996,7 @@ el("export").addEventListener("click", () => {
 // The Units list (interfaces.md, Section 22.6): input and output channels both, since the gain is a ratio of the two.
 // A new choice, or a new calibration from the gateway, re-expresses the level fields and redraws every plot and the
 // result bar at once.
-CalUnits.attach(el("units"), {kinds: ["input", "output"]});
-// units.js puts its Windows-volume warning right after the list; in the form's grid it spans both columns
-el("units").nextElementSibling.style.gridColumn = "1 / -1";
+CalUnits.attach(el("units"), {kinds: ["input", "output"], warn: el("units-warn")});
 CalUnits.onChange(() => {
     showState();
     displayResult();
