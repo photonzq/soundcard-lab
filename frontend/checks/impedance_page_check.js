@@ -586,14 +586,74 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     for (let k = 0; k < 3; k++) deliver(stateMsg());
     for (const fn of intervals) fn();
     checkText("after three states and the 5-s refresh: still there", sets.textContent, failure);
-    deliver(stateMsg({said: {sets: ["set_load: no such set", "error"]}, replies: {"impedance.messages.sets": 11}}));
+    checkText("IMP-28: the page's own reason in its words, not the parser's", failure,
+              "The file could not be read as a calibration set: it is not JSON.");
+    const LOAD_NONE = "The set was not loaded: there is no saved set nope";
+    deliver(stateMsg({said: {sets: [LOAD_NONE, "error"]}, replies: {"impedance.messages.sets": 11}}));
     checkText("an older refusal of the sets in the state: the newer failure stays", sets.textContent, failure);
     checkText("the set's description line keeps its own text", $("set-info").textContent, "No set saved yet.");
     $("set-save").click();
     checkText("the next action on the panel (Save set): the failure gone, the gateway's reply shown",
-              sets.textContent, "set_load: no such set");
+              sets.textContent, LOAD_NONE);
     deliver(stateMsg({said: {sets: ["Saved the calibration set bench.", "ok"]}, replies: {"impedance.messages.sets": 11}}));
     checkText("the save's plain confirmation: the line empty", sets.textContent, "");
+
+    console.log("the open findings: the icon after 'where', the input types, the greyed terms, the spot's stale values, " +
+                "lines written only when they change");
+    // IMP-13: "where", its icon, then the frequency that changes with the pointer: the icon does not move
+    check("IMP-13: the icon sits right after 'where', before the text that changes (1 = yes)",
+          /<div class="small imp-defs-head">where<button type="button" class="info" id="imp-defs-help-i"[^>]*>&#xE946;<\/button><div id="imp-defs-help" class="info-pop" popover="manual"><\/div> <span id="imp-defs-at">\(values at the cursor\)<\/span><\/div>/
+              .test(html) ? 1 : 0, 1, 0);
+    checkText("IMP-13: the changing part alone in its span", $("defs-at").textContent, "(values at the cursor)");
+    // IMP-22: the input types' short texts
+    check("IMP-22: 'Mic (3 kΩ)', 'Line (60 kΩ)', 'Instrument (1 MΩ)' (1 = yes)",
+          /<option value="mic">Mic \(3 kΩ\)<\/option>\s*<option value="line">Line \(60 kΩ\)<\/option>\s*<option value="instrument">Instrument \(1 MΩ\)<\/option>/
+              .test(html) && !html.includes("stated)") ? 1 : 0, 1, 0);
+    // IMP-23: the greyed terms in the palette's disabled colour
+    const css = fs.readFileSync(path.join(WEB, "impedance.css"), "utf8");
+    check("IMP-23: impedance.css gives the greyed terms the disabled text colour (1 = yes)",
+          /\.imp-eq \[mathcolor="#A0A0A0" i\] \{ color: var\(--text-disabled\); \}/.test(css) &&
+          !/#A0A0A0;/i.test(css) ? 1 : 0, 1, 0);
+    // IMP-31: the spot's values after Stop and while no data come
+    deliver(stateMsg({spotOn: true}));
+    deliver(spot({freq_hz: 1000}));
+    const spotInfo = $("spot-info"), spotTableEl = $("spot-table");
+    check(`IMP-31: a live reading: values, no stale mark ("${spotInfo.textContent}") (1 = yes)`,
+          !spotTableEl.className.includes("imp-stale") && /100\.00 Ω/.test(spotTableEl.innerHTML) &&
+          spotInfo.textContent.startsWith("1.000 kHz, settled") ? 1 : 0, 1, 0);
+    deliver(stateMsg({spotOn: false}));
+    check(`IMP-31: after Stop the last reading is marked ("${spotInfo.textContent}") (1 = yes)`,
+          /^stopped; the last reading came at \d\d:\d\d:\d\d: 1\.000 kHz, settled/.test(spotInfo.textContent) &&
+          spotTableEl.className === "imp-readout imp-stale" && /100\.00 Ω/.test(spotTableEl.innerHTML) &&
+          !spotInfo.classList.contains("status-error") ? 1 : 0, 1, 0);
+    deliver(stateMsg({spotOn: true}));
+    deliver(spot({freq_hz: 1000}));
+    socket.readyState = 3;
+    socket.fire("close");
+    check(`IMP-31: the gateway gone: every value '-', since when and why ("${spotInfo.textContent}") (1 = yes)`,
+          /^no data since \d\d:\d\d:\d\d: the gateway is not reachable$/.test(spotInfo.textContent) &&
+          spotInfo.classList.contains("status-error") && !/Ω/.test(spotTableEl.innerHTML.replace(/<td>[^<]*<\/td>/g, "")) &&
+          spotTableEl.innerHTML.includes('<td class="num">-</td>') ? 1 : 0, 1, 0);
+    socket.readyState = 1;
+    deliver(stateMsg({spotOn: true}));
+    deliver(spot({freq_hz: 1000}));
+    check("IMP-31: readings again: live (1 = yes)",
+          spotInfo.textContent.startsWith("1.000 kHz") && !spotInfo.classList.contains("status-error") ? 1 : 0, 1, 0);
+    // IMP-38: the live lines written only when they change
+    let writes = 0;
+    const dev = $("devices");
+    let devText = dev.textContent;
+    Object.defineProperty(dev, "textContent", {get: () => devText, set: v => { writes++; devText = v; }, configurable: true});
+    deliver(stateMsg());
+    deliver(stateMsg());
+    deliver(stateMsg());
+    check("IMP-38: the devices line is not written again while it stays the same (writes)", writes, 0, 0);
+    const lab = $("input-type-label");
+    let labText = lab.textContent, labWrites = 0;
+    Object.defineProperty(lab, "textContent", {get: () => labText, set: v => { labWrites++; labText = v; }, configurable: true});
+    deliver(stateMsg());
+    deliver(stateMsg());
+    check("IMP-38: the input type's label is not written again while it stays the same (writes)", labWrites, 0, 0);
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;

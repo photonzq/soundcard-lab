@@ -178,6 +178,72 @@ check("the next Delete is asked, goes out, and the folder's note goes (1 = yes)"
       confirms.length === nAsked + 1 && sent.length === nSent + 1 && sent[nSent].action === "delete_snapshot" &&
       $("files-msg").textContent === "" ? 1 : 0, 1, 0);
 
+// ---- FIL-6, FIL-8, FIL-14, FIL-22, FIL-23 --------------------------------------------------------------------------------
+console.log("the folder's heading and line, the snapshot rows, the CSV links, the exports' progress");
+const panelHtml = (/<div class="plot-head"><h2>Data folder<\/h2>[\s\S]*?<\/table>\s*<\/div>/.exec(html) || [""])[0];
+check("FIL-6: the folder's heading and its line sit above the tables' scrolling box (1 = yes)",
+      /<p id="files-msg" class="small"><\/p>\s*<div id="files-tables" style="flex: 1; min-height: 0; overflow: auto">/
+          .test(panelHtml) && panelHtml.indexOf('id="rec-files"') > panelHtml.indexOf('id="files-tables"') ? 1 : 0, 1, 0);
+socket.onmessage({data: JSON.stringify({type: "state", files: Object.assign({}, FILES, {items: [
+    {id: 1, name: "snap-20261210-162038", saved: false, traces: [{key: "scope"}, {key: "spectrum"}]},
+    {id: 2, name: "snap-20261210-162040", saved: true, traces: [{key: "scope"}]}]})})});
+const snapRows = $("snap-list").innerHTML.split("</div>").filter(Boolean);
+check(`FIL-8: one row per snapshot, of a fixed height (${snapRows.length} rows) (1 = yes)`,
+      snapRows.length === 2 && snapRows.every(r => /height: 26px/.test(r)) ? 1 : 0, 1, 0);
+check("FIL-8: '2 results' with the names in its title, no line of keys (1 = yes)",
+      snapRows[0].includes('title="scope, spectrum">2 results</span>') && snapRows[1].includes('title="scope">1 result</span>') &&
+      !/<div class="small">/.test($("snap-list").innerHTML) ? 1 : 0, 1, 0);
+check("FIL-8: a saved snapshot's row says 'saved' in the buttons' place (1 = yes)",
+      snapRows[1].includes('<span class="small">saved</span>') && snapRows[0].includes('data-act="save"') ? 1 : 0, 1, 0);
+socket.onmessage({data: JSON.stringify({type: "state", files: Object.assign({}, FILES, {available: ["scope", "spectrum",
+    "measurements", "out_scope", "fra", "fra_gated", "lockin_stream", "meters"]})})});
+const linksText = $("trace-links").innerHTML.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
+check(`FIL-14: the CSV links by page, in the pages' names (${linksText}) (1 = yes)`,
+      $("trace-links").innerHTML.includes(">Scope</a>") && $("trace-links").innerHTML.includes(">Output in time</a>") &&
+      $("trace-links").innerHTML.includes(">Stepped sine</a>") && $("trace-links").innerHTML.includes(">Impulse gate</a>") &&
+      $("trace-links").innerHTML.includes(">History</a>") && /<div>Generator: <a /.test($("trace-links").innerHTML) &&
+      !/\(/.test(linksText) ? 1 : 0, 1, 0);
+check("FIL-14: the details in the links' titles (1 = yes)",
+      /href="\/api\/trace\/lockin_stream.csv" download title="The lock-in's history: X and Y/.test($("trace-links").innerHTML)
+          ? 1 : 0, 1, 0);
+const EXPORTS = {dir: "D:\\rec", hdf5: true, snapshots: [], recordings: [
+    {name: "rec-x", running: false, bytes: 8000, streams: [
+        {stream: "input", phase: "ended", seconds: 1, sample_rate: 1000, channels: 2, ended: "complete", frames_missed: 0,
+         sidecar: "rec-x_input.json", wav: false, h5: false, wav_exporting: false, h5_exporting: false,
+         wav_done: null, h5_done: null}]}]};
+const rowOf = () => $("rec-files").innerHTML;
+show(EXPORTS);
+check("FIL-22: no export runs: 'Export as WAV' and 'Export as HDF5' links (1 = yes)",
+      rowOf().includes(">Export as WAV</a>") && rowOf().includes(">Export as HDF5</a>") ? 1 : 0, 1, 0);
+let prevented = 0;
+const clickExport = kind => run("onFolderClick")({target: {dataset: {export: kind, side: "rec-x_input.json", name: "rec-x",
+                                                                     stream: "input"}},
+                                                  preventDefault: () => { prevented++; }});
+clickExport("wav");
+show(EXPORTS);  // (the page draws the row again after the click, in a timer the stand-in does not run)
+check("FIL-22: after the click the row shows the export's progress in the link's place (1 = yes)",
+      /WAV <span class="fw" style="width:3ch">-<\/span> %/.test(rowOf()) && !rowOf().includes(">Export as WAV</a>") &&
+      prevented === 0 ? 1 : 0, 1, 0);
+clickExport("wav");
+check("FIL-22: a second click while it runs is refused (the link not followed) (1 = yes)", prevented === 1 ? 1 : 0, 1, 0);
+const running = JSON.parse(JSON.stringify(EXPORTS));
+Object.assign(running.recordings[0].streams[0], {wav_exporting: true, wav_done: 0.4237, h5_exporting: true, h5_done: 0.5});
+show(running);
+check(`FIL-22, FIL-23: the share written from the listing, in fixed boxes (${rowOf().replace(/<[^>]*>/g, "")}) (1 = yes)`,
+      /WAV <span class="fw" style="width:3ch">42<\/span> %/.test(rowOf()) &&
+      /HDF5 <span class="fw" style="width:3ch">50<\/span> %/.test(rowOf()) ? 1 : 0, 1, 0);
+check("FIL-6: the progress is in the row, not on the folder's line (1 = yes)", $("files-msg").textContent === "" ? 1 : 0, 1, 0);
+show(EXPORTS);  // the WAV export, seen running, has stopped without its file
+check(`FIL-22: an export that ended without its file is said on the folder's line ("${$("files-msg").textContent}") (1 = yes)`,
+      $("files-msg").textContent === "The export of rec-x's input to WAV ended without its file." &&
+      /status-error/.test($("files-msg").className) && rowOf().includes(">Export as WAV</a>") ? 1 : 0, 1, 0);
+const done = JSON.parse(JSON.stringify(EXPORTS));
+Object.assign(done.recordings[0].streams[0], {wav: true, wav_done: 1});
+clickExport("wav");
+show(done);
+check("FIL-22: once written, the WAV link, and the note goes at the next action (1 = yes)",
+      rowOf().includes(">WAV</a>") && $("files-msg").textContent === "" ? 1 : 0, 1, 0);
+
 // ---- the folder's tables while the listing cannot be read: since when they are old (interfaces.md, Section 8.3) ----
 async function listingChecks() {
     sandbox.fetch = async () => { throw new TypeError("Failed to fetch"); };

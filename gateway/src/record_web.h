@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 
 #include "json.h"
@@ -12,6 +13,9 @@ bool record_web_delete(const Msg* message);
 void record_web_state(yyjson_mut_doc* d, yyjson_mut_val* files);
 // Called with the gateway lock, to keep this process's starts, exports and deletes consistent.
 bool record_busy(const std::string& folder, const std::string& name);
+// The Record panel's exports that run now (record.cpp): each sidecar's path (the folder joined with its file name) with
+// "wav" or "h5". Called with the gateway lock; the Files page's listing marks those streams as being exported.
+std::map<std::string, std::string> record_exports_now();
 // The snapshots' part of the listing (/api/files; the Files part, files_data.h): it appends the data folder's
 // snapshots to the array. Called without the gateway lock.
 typedef void (*RecordWebSnapshots)(yyjson_mut_doc* d, yyjson_mut_val* snapshots, const std::string& folder);

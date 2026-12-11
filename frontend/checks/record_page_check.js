@@ -97,7 +97,7 @@ function stateMsg(over) {
 }
 deliver(stateMsg());
 check("the fields follow the gateway's settings (1 = streams, pre, folder)",
-      $("rec-streams").value === "input,output" && $("rec-pre").value === 0.5 && $("rec-dir").value === "D:\\rec" ? 1 : 0, 1, 0);
+      $("rec-streams").value === "input,output" && String($("rec-pre").value) === "0.5" && $("rec-dir").value === "D:\\rec" ? 1 : 0, 1, 0);
 check("the box's summary states them (1 = yes)",
       $("rec-sum").textContent === "Recording: input and output, until stopped, from 0.5 s before the start, to D:\\rec" ? 1 : 0, 1, 0);
 
@@ -111,27 +111,51 @@ $("rec-export").value = "h5";
 $("rec-export").fire("change");
 check("the export format goes to the gateway, and the summary names it (1 = h5, 'then HDF5')",
       last().export === "h5" && $("rec-sum").textContent.includes("at most 1 GB, then HDF5") ? 1 : 0, 1, 0);
+// The estimate on two lines of fixed room (ui_audit.md, FIL-3): the size with the length and the rate, and the free
+// space with how long it lasts, its live numbers in boxes; or that it does not fit, in the caution colour. Each line is
+// one line (class msg-line) with its full text as its title; the rules are in the panel's information bubble.
+const plain = el => el.innerHTML.replace(/<[^>]*>/g, "");
+const est = () => ({size: plain($("rec-est-size")), free: plain($("rec-est-free")), sizeEl: $("rec-est-size"),
+                    freeEl: $("rec-est-free")});
+check("FIL-3: two estimate lines, each one line, in the panel before Record (1 = yes)",
+      $("rec-est-size") && $("rec-est-free") && /msg-line/.test($("rec-est-size").className) &&
+      /msg-line/.test($("rec-est-free").className) &&
+      root.innerHTML.indexOf('id="rec-est-free"') < root.innerHTML.indexOf('id="rec-start"') ? 1 : 0, 1, 0);
 deliver(stateMsg({estimate: {bytes_per_s: 387200, streams: {}, free_bytes: 1.2e11, free_seconds: 1.2e11 / 387200,
                              seconds: 2582.64, bytes: 1e9, limit_seconds: 2582.64},
                   settings: Object.assign({}, settingsIn, {limit_gb: 1, export: "h5"})}));
-check("the estimate line: size, length, rate, the export's share and the free space (1 = yes)",
-      $("rec-est").textContent === "About 1.00 GB for 43 min 3 s (387 kB/s); the size limit stops it after 43 min 3 s; " +
-      "the HDF5 file needs about the same again. 120.00 GB free on the folder's disk, room for about 86.1 h." ? 1 : 0, 1, 0);
+let e1 = est();
+check(`FIL-3: the size line ("${e1.size}") (1 = 'Size: 1.00 GB, 43 min 3 s (387 kB/s)')`,
+      e1.size === "Size: 1.00 GB, 43 min 3 s (387 kB/s)" && e1.sizeEl.title === e1.size ? 1 : 0, 1, 0);
+check(`FIL-3: the free line ("${e1.free}") (1 = 'Free: 120.00 GB, about 86.1 h', numbers in boxes)`,
+      e1.free === "Free: 120.00 GB, about 86.1 h" && e1.freeEl.title === e1.free &&
+      (e1.freeEl.innerHTML.match(/class="fw"/g) || []).length === 2 && !/status-/.test(e1.freeEl.className) ? 1 : 0, 1, 0);
+check("FIL-3: the rules are not on the lines but in the panel's bubble (1 = yes)",
+      !/size limit stops|needs about the same/.test(e1.size + e1.free) &&
+      /id="rec-about" class="info-pop"[^>]*>[^<]*size limit stops it/.test(root.innerHTML) &&
+      /<h2>Record<button type="button" class="info" id="rec-about-i" data-info="rec-about"/.test(root.innerHTML) ? 1 : 0, 1, 0);
 deliver(stateMsg({estimate: {bytes_per_s: 387200, streams: {}, free_bytes: 1.5e9, free_seconds: 3874,
                              seconds: 2582.64, bytes: 1e9, limit_seconds: 2582.64},
                   settings: Object.assign({}, settingsIn, {limit_gb: 1, export: "h5"})}));
-check("a recording that would not fit with its export: the line in the warning colour (1 = yes)",
-      $("rec-est").className.includes("status-warning") ? 1 : 0, 1, 0);
+e1 = est();
+check(`FIL-3: a recording that would not fit with its export ("${e1.free}") (1 = said, caution colour)`,
+      e1.free === "Does not fit: needs 2.00 GB with the HDF5 file, 1.50 GB free" &&
+      e1.freeEl.className.includes("status-warning") && e1.freeEl.className.includes("msg-line") ? 1 : 0, 1, 0);
 deliver(stateMsg({estimate: {bytes_per_s: null, streams: {}, free_bytes: null, free_seconds: null, seconds: null,
                              bytes: null, limit_seconds: null}}));
-check("no rate yet: the line says so (1 = yes)", $("rec-est").textContent.startsWith("Size: not known") ? 1 : 0, 1, 0);
+e1 = est();
+check(`no rate yet ("${e1.size}" / "${e1.free}") (1 = said, the free line '-')`,
+      e1.size.startsWith("Size: not known") && e1.free === "Free: -" ? 1 : 0, 1, 0);
+deliver(stateMsg({estimate: {bytes_per_s: 387200, streams: {}, free_bytes: 1.2e11, free_seconds: 3e5, seconds: null,
+                             bytes: null, limit_seconds: null}}));
+check(`no length: the size per hour ("${est().size}") (1 = yes)`,
+      est().size === "Size: 1.39 GB per hour (387 kB/s)" ? 1 : 0, 1, 0);
 // Durations are rounded to whole seconds before they are split into minutes and seconds (ui_audit.md, FIL-28).
 for (const [s, text] of [[119.6, "2 min 0 s"], [3599.6, "1.0 h"], [59.96, "1 min 0 s"], [59.94, "59.9 s"],
                          [2582.64, "43 min 3 s"]]) {
     deliver(stateMsg({estimate: {bytes_per_s: 387200, streams: {}, free_bytes: 1e9, free_seconds: s, seconds: null,
                                  bytes: null, limit_seconds: null}}));
-    check(`${s} s of free space reads "${text}" (1 = yes)`,
-          $("rec-est").textContent.endsWith(`room for about ${text}.`) ? 1 : 0, 1, 0);
+    check(`${s} s of free space reads "${text}" (1 = yes)`, est().free.endsWith(`about ${text}`) ? 1 : 0, 1, 0);
 }
 $("rec-limit").value = "none";
 $("rec-limit").fire("change");
@@ -206,8 +230,13 @@ deliver(stateMsg({
     message: "Recording take-1 (process 4242) to D:\\rec."}));
 const run = $("rec-running").innerHTML, done = $("rec-done").innerHTML;
 const runText = run.replace(/<[^>]*>/g, "");  // the numbers sit in fixed-width boxes
-check("running: take-1's two streams with their time, misses and queue (1 = yes)",
-      run.includes("take-1") && runText.includes("input: 2.0 s, 3 missed, queue 0.25 s") && runText.includes("output: 2.0 s, 0 missed") ? 1 : 0, 1, 0);
+check("running: take-1's two streams with their time, missed frames and queue (1 = yes; FIL-16)",
+      run.includes("take-1") && runText.includes("input: 2.0 s, 3 missed frames, queue 0.25 s") &&
+      runText.includes("output: 2.0 s, 0 missed frames") ? 1 : 0, 1, 0);
+check("FIL-16: the line's groups never break inside, the length in a box of 12 characters (1 = yes)",
+      run.includes('<span style="white-space: nowrap">input: <span class="fw" style="width:12ch">2.0 s</span></span>') &&
+      run.includes('<span style="white-space: nowrap">queue <span class="fw" style="width:5ch">0.25</span> s</span>') ? 1 : 0,
+      1, 0);
 check("running: one Stop button for take-1, a Forget button for the recorder that is gone (1 = yes)",
       (run.match(/data-act="stop" data-pid="4242"/g) || []).length === 1 && run.includes('data-act="forget" data-pid="99"') ? 1 : 0, 1, 0);
 check("running: a recorder still starting is listed (1 = yes)", run.includes("take-2") && run.includes("starting") ? 1 : 0, 1, 0);
@@ -261,15 +290,24 @@ deliver(stateMsg({
                 exported: null, exporting: false}]}));
 const run2 = $("rec-running").innerHTML, done2 = $("rec-done").innerHTML;
 check("FIL-30: 12 missed frames in the caution colour (1 = yes)",
-      /<span class="status-warning"><span class="fw"[^>]*>12<\/span> missed<\/span>/.test(run2) ? 1 : 0, 1, 0);
+      /<span class="status-warning"><span class="fw"[^>]*>12<\/span> missed frames<\/span>/.test(run2) ? 1 : 0, 1, 0);
 check("FIL-30: in the list above, 3 missed in the caution colour and 0 missed in the text colour (1 = yes)",
-      /<span class="status-warning"><span class="fw"[^>]*>3<\/span> missed<\/span>/.test(run) &&
+      /<span class="status-warning"><span class="fw"[^>]*>3<\/span> missed frames<\/span>/.test(run) &&
       !/status-warning"><span class="fw"[^>]*>0</.test(run) ? 1 : 0, 1, 0);
 check("FIL-30: a stream reopened in the caution colour (1 = yes)",
       run2.includes('<span class="status-warning">stream reopened</span>') ? 1 : 0, 1, 0);
-check("FIL-30: a write error and the disk's message in the error colour (1 = yes)",
-      run2.includes('<span class="status-error">write error</span>; <span class="status-error">disk full</span>') ? 1 : 0,
+check("FIL-30: a write error in the error colour (1 = yes)", run2.includes('<span class="status-error">write error</span>') ? 1 : 0,
       1, 0);
+check("FIL-16: the recorder's error on a line of its own, in the error colour, with its title (1 = yes)",
+      run2.includes('<div class="small msg-line status-error" title="disk full">disk full</div>') &&
+      !run2.includes("</span>; <span") ? 1 : 0, 1, 0);
+const long = runDurText => {
+    deliver(stateMsg({running: [{pid: 3, name: "long-1", dir: "D:\\rec", alive: true, streams: [
+        {file: "long-1_input", frames: 1, seconds: runDurText, frames_missed: 0, queue_seconds: 0, ended: null, error: null}]}]}));
+    return $("rec-running").innerHTML.replace(/<[^>]*>/g, "");
+};
+for (const [s, text] of [[59.94, "59.9 s"], [754.4, "12 min 34 s"], [100000, "27 h 46 min"], [3599.6, "1 h 0 min"]])
+    check(`FIL-16: a running length of ${s} s reads "${text}" (1 = yes)`, long(s).includes(`input: ${text}, `) ? 1 : 0, 1, 0);
 check("FIL-30: a finished recording's engine stop and missed frames in the caution colour (1 = yes)",
       done2.includes('<span class="status-warning">engine stopped</span>') &&
       done2.includes('<span class="status-warning">7 frames missed</span>') ? 1 : 0, 1, 0);
@@ -318,7 +356,33 @@ check("FIL-27: a state without a filter field counts as no filter (1 = none show
 deliver(stateMsg({message: "take-3 did not record: no engine", level: "error"}));
 check("an error reply is shown in the error colour (1 = yes)",
       $("rec-msg").className.includes("status-error") && $("rec-msg").textContent.includes("no engine") ? 1 : 0, 1, 0);
-check("the fields are not overwritten by later states (1 = the set time kept)", $("rec-length").value === "time" ? 1 : 0, 1, 0);
+// FIL-19: the form follows the gateway's settings for a field the user is not in and has not changed: a value the
+// page sent stays while the states carry it, and gives way to the gateway's when three states have not.
+deliver(stateMsg({settings: Object.assign({}, settingsIn, {seconds: 10})}));
+check("FIL-19: the set time the page sent, which the state carries, is kept (1 = yes)", $("rec-length").value === "time" ? 1 : 0,
+      1, 0);
+$("rec-pre").value = "2";
+$("rec-pre").fire("change");  // sent; the stand-in gateway keeps 0.5
+deliver(stateMsg({settings: Object.assign({}, settingsIn, {seconds: 10})}));
+check("FIL-19: a sent value the state does not carry yet stays (1 = 2 kept)", String($("rec-pre").value) === "2" ? 1 : 0, 1, 0);
+deliver(stateMsg({settings: Object.assign({}, settingsIn, {seconds: 10})}));
+deliver(stateMsg({settings: Object.assign({}, settingsIn, {seconds: 10})}));
+check(`FIL-19: after three states without it, the gateway's value (${$("rec-pre").value}) (1 = 0.5)`,
+      String($("rec-pre").value) === "0.5" ? 1 : 0, 1, 0);
+$("rec-pre").value = "1.5";
+$("rec-pre").fire("input");  // typed, not sent
+deliver(stateMsg({settings: Object.assign({}, settingsIn, {seconds: 10, pre: 0.25})}));
+check("FIL-19: a value typed and not sent is not overwritten by the state (1 = 1.5 kept)",
+      String($("rec-pre").value) === "1.5" ? 1 : 0, 1, 0);
+$("rec-pre").value = "0.25";
+$("rec-pre").fire("input");
+deliver(stateMsg({settings: Object.assign({}, settingsIn, {seconds: 10, pre: 0.25, streams: "output"})}));
+check("FIL-19: another window's change shows in a field not being edited (1 = streams 'output')",
+      $("rec-streams").value === "output" ? 1 : 0, 1, 0);
+deliver(stateMsg({settings: Object.assign({}, settingsIn, {seconds: 10, pre: 0.25, streams: "output", pre: 0.75})}));
+check("FIL-19: a field typed back to the gateway's value follows the gateway again (1 = 0.75)",
+      String($("rec-pre").value) === "0.75" ? 1 : 0, 1, 0);
+deliver(stateMsg({settings: Object.assign({}, settingsIn, {seconds: 10})}));
 
 // Replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, FIL-12): the panel keeps a
 // connection of its own, and shows the replies tagged with that connection's number, refusals and warnings only.
@@ -410,12 +474,12 @@ const TAKE9 = {pid: 9, name: "take-9", dir: "D:\\rec", alive: true, streams: [
 deliver(stateMsg({running: [TAKE9], starting: ["take-10"]}));
 const liveText = () => runningEl.innerHTML.replace(/<[^>]*>/g, "");
 check("connected: take-9's values in the running list (1 = yes)",
-      liveText().includes("input: 12.5 s, 3 missed, queue 0.10 s") && liveText().includes("starting") ? 1 : 0, 1, 0);
+      liveText().includes("input: 12.5 s, 3 missed frames, queue 0.10 s") && liveText().includes("starting") ? 1 : 0, 1, 0);
 socket.readyState = 3;
 socket.onclose();
 const staleTitle = (/title="([^"]*)"/.exec(runningEl.innerHTML) || [])[1] || "";
 check(`connection lost: every value "-" (${liveText()}) (1 = yes)`,
-      liveText().includes("input: - s, - missed, queue - s") && !liveText().includes("12.5") &&
+      liveText().includes("input: -, - missed frames, queue - s") && !liveText().includes("12.5") &&
       !liveText().includes("starting") && runningEl.innerHTML.includes('data-act="stop" data-pid="9"') ? 1 : 0, 1, 0);
 check(`  the line's title "${staleTitle}" says since when and why (1 = yes)`,
       /^no data since \d\d:\d\d:\d\d: the gateway is not reachable$/.test(staleTitle) ? 1 : 0, 1, 0);
@@ -438,13 +502,58 @@ check("a changed setting while unreachable: nothing sent, said on the reply line
 socket.readyState = 1;  // connected again
 deliver(stateMsg({running: [TAKE9]}));
 check("connected again: the running list's values are live (1 = yes)",
-      liveText().includes("input: 12.5 s, 3 missed") && !/title="no data/.test(runningEl.innerHTML) ? 1 : 0, 1, 0);
+      liveText().includes("input: 12.5 s, 3 missed frames") && !/title="no data/.test(runningEl.innerHTML) ? 1 : 0, 1, 0);
 check("  the note stays until the panel's next request (1 = yes)", notSentShown() ? 1 : 0, 1, 0);
 check("  the start pressed while unreachable leaves the name alone (1 = take-11 kept)",
       $("rec-name").value === "take-11" ? 1 : 0, 1, 0);
 $("rec-running").fire("click", {target: {dataset: {act: "stop", pid: "9"}}});
 check("the next Stop goes out and the note goes (1 = yes)",
       last().action === "stop" && last().pid === 9 && $("rec-msg").textContent === "" ? 1 : 0, 1, 0);
+
+// FIL-13: the options and labels without their explanations, which are in the panel's bubble and the list's title.
+console.log("the panel's texts, the folder and the start in the past");
+const exportList = (/<select id="rec-export"[^>]*>([\s\S]*?)<\/select>/.exec(root.innerHTML) || [])[1] || "";
+const optionTexts = [...exportList.matchAll(/<option value="(none|wav|h5)"[^>]*>([^<]*)</g)].map(m => m[2]);
+check(`FIL-13: the export options ("${optionTexts.join('", "')}") (1 = 'Nothing more', 'WAV', 'HDF5')`,
+      optionTexts.join("|") === "Nothing more|WAV|HDF5" ? 1 : 0, 1, 0);
+check("FIL-13: the export list's title says what each writes (1 = yes)",
+      /<select id="rec-export" title="[^"]*RF64 past 4 GB[^"]*block records[^"]*">/.test(root.innerHTML) ? 1 : 0, 1, 0);
+check("FIL-13: the name's label is 'Name', the default as placeholder (1 = yes)",
+      /<label for="rec-name">Name<\/label>/.test(root.innerHTML) && $("rec-name").placeholder === undefined &&
+      /id="rec-name" type="text" placeholder="rec-yyyymmdd-hhmmss"/.test(root.innerHTML) ? 1 : 0, 1, 0);
+// FIL-4, FIL-17: the default folder is the field's placeholder, the field empty while the default is in force, and the
+// summary names a folder only when it is another one.
+deliver(stateMsg({settings: Object.assign({}, settingsIn, {dir: "C:\\x", seconds: null, pre: 0})}));
+check(`FIL-17: the default folder in force: the field empty, the default its placeholder ("${$("rec-dir").placeholder}") (1 = yes)`,
+      $("rec-dir").value === "" && $("rec-dir").placeholder === "C:\\x" ? 1 : 0, 1, 0);
+check(`FIL-4: the summary does not name the default folder ("${$("rec-sum").textContent}") (1 = yes)`,
+      !$("rec-sum").textContent.includes("C:\\x") && !$("rec-sum").textContent.includes(" to ") ? 1 : 0, 1, 0);
+$("rec-dir").value = "";
+$("rec-dir").fire("change");
+check("FIL-17: an empty folder field is sent as empty, which the gateway takes as the default (1 = yes)",
+      last().type === "record" && last().dir === "" ? 1 : 0, 1, 0);
+for (let k = 0; k < 3; k++)  // the empty field sent waits up to three states for the gateway to carry it (FIL-19)
+    deliver(stateMsg({settings: Object.assign({}, settingsIn, {dir: "E:\\takes", seconds: null, pre: 0})}));
+check(`FIL-4: another folder is named ("${$("rec-sum").textContent}") (1 = yes)`,
+      $("rec-sum").textContent.endsWith(", to E:\\takes") && $("rec-dir").value === "E:\\takes" ? 1 : 0, 1, 0);
+// FIL-21: the start in the past at most as far back as the recorder reaches (record.pre_max_s), else 3600 s.
+deliver(stateMsg({pre_max_s: 10.6234, settings: Object.assign({}, settingsIn, {seconds: null, pre: 0})}));
+check(`FIL-21: the field's max follows the reach, rounded down to a tenth (${$("rec-pre").max}) (1 = 10.6)`,
+      String($("rec-pre").max) === "10.6" ? 1 : 0, 1, 0);
+$("rec-pre").value = "20";
+refusedWith("a start 20 s in the past, beyond the reach", "Start in the past (s): a number from 0 to 10.6");
+$("rec-pre").value = "5";
+$("rec-pre").fire("change");
+check(`FIL-21: within the reach the summary says it ("${$("rec-sum").textContent}") (1 = yes)`,
+      $("rec-sum").textContent.includes(", from 5 s before the start") ? 1 : 0, 1, 0);
+deliver(stateMsg({pre_max_s: 10.6234, settings: Object.assign({}, settingsIn, {seconds: null, pre: 30})}));
+deliver(stateMsg({pre_max_s: 10.6234, settings: Object.assign({}, settingsIn, {seconds: null, pre: 30})}));
+deliver(stateMsg({pre_max_s: 10.6234, settings: Object.assign({}, settingsIn, {seconds: null, pre: 30})}));
+check(`FIL-21: a setting beyond the reach (another window's) reads as far as it goes ("${$("rec-sum").textContent}") (1 = yes)`,
+      $("rec-sum").textContent.includes(", from 10.6 s before the start, as far as the ring reaches") ? 1 : 0, 1, 0);
+deliver(stateMsg({pre_max_s: null, settings: Object.assign({}, settingsIn, {seconds: null, pre: 30})}));
+check(`FIL-21: the reach not known: 3600 s as before (${$("rec-pre").max}) (1 = yes)`,
+      String($("rec-pre").max) === "3600" && $("rec-sum").textContent.includes(", from 30 s before the start") ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

@@ -804,16 +804,29 @@ int main() {
         check_str("state volume_message, neither moved", cal_state_text("volume_message"), "");
     }
 
-    // 5d. File save / new / load / CSV export & import
+    // 5d. File save / new / load / CSV export & import, with the unsaved flag of each (ui_audit.md, CAL-24): the factors
+    // and curves set above are changes no file holds; Save, New and Load leave none; a change, an import, a refused
+    // request (none) and a deletion of the file in force
     {
+        check_str("CAL-24: the factors and curves set above are unsaved", cal_state_text("unsaved"), "true");
         handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"bench state 1","note":"check"})");
         check_panel("save", "file", "saved bench state 1", "ok", "null");
+        check_str("CAL-24: after Save nothing is unsaved", cal_state_text("unsaved"), "false");
+        handle_cal(R"({"type":"calibration","action":"read","input":1,"freq_hz":1000.0,"seconds":1.0})");
+        handle_cal(R"({"type":"calibration","action":"tone","output":1,"on":false})");
+        handle_cal(R"({"type":"calibration","action":"set_input","input":"x","v_dmm":1.0})");
+        check_str("CAL-24: a reading, the tone and a refused request change nothing that is saved",
+                  cal_state_text("unsaved"), "false");
+        handle_cal(R"({"type":"calibration","action":"file","op":"settings","f_cal_hz":1000.0})");
+        check_str("CAL-24: the calibration frequency kept is unsaved", cal_state_text("unsaved"), "true");
+        handle_cal(R"({"type":"calibration","action":"file","op":"save","name":"bench state 1","note":"check"})");
         std::string csv_in;
         check_bool("csv_part inputs", cal_csv_part("inputs", &csv_in), true);
         std::string csv_c1;
         check_bool("csv_part curve-1", cal_csv_part("curve-1", &csv_c1), true);
 
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
+        check_str("CAL-24: a new calibration has nothing unsaved", cal_state_text("unsaved"), "false");
         double tmpk = 0.0;
         check_bool("after new: no K_in", cal_k("input", 1, &tmpk), false);
         check_bool("after new: csv_part curve-1 -> false", cal_csv_part("curve-1", &csv_c1), false);
@@ -828,10 +841,12 @@ int main() {
         check_num("after load: eq biquads count matches", static_cast<double>(eqr2.size()),
                   static_cast<double>(eqr.size()), 0.0);
         check_panel("load", "file", "loaded bench state 1", "ok", "null");
+        check_str("CAL-24: a calibration loaded has nothing unsaved", cal_state_text("unsaved"), "false");
         check_str("CAL-15: a file loaded, its equaliser with it, leaves filter.message as it was", filter_message(),
                   filter_before);
         handle_cal(R"({"type":"calibration","action":"curve_settings","input":1,"clear":true})");
         check_panel("a curve removed", "curves", "input 2: curve removed", "ok", "1");
+        check_str("CAL-24: a curve removed is unsaved", cal_state_text("unsaved"), "true");
         check_str("CAL-15: a curve removed leaves filter.message as it was", filter_message(), filter_before);
 
         handle_cal(R"({"type":"calibration","action":"file","op":"new"})");
@@ -847,6 +862,7 @@ int main() {
         check_bool("import_csv inputs restored K_in", cal_k("input", 1, &tmpk), true);
         check_num("import_csv inputs K_in value", tmpk, kin, 1e-9);
         check_panel("import_csv", "file", "factors imported", "ok", "null");
+        check_str("CAL-24: factors imported are unsaved", cal_state_text("unsaved"), "true");
 
         // State lists saved file
         yyjson_mut_doc* sd = yyjson_mut_doc_new(nullptr);

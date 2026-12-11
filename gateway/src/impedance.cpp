@@ -629,6 +629,12 @@ static std::filesystem::path fs_path(const std::string& utf8) {
     return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
 }
 
+// A file's name without its folder, for the replies (UTF-8).
+static std::string path_name(const std::string& path) {
+    const std::u8string name = fs_path(path).filename().u8string();
+    return std::string(name.begin(), name.end());
+}
+
 static std::string sets_folder() {
     return (g_folder_override.empty() ? record_folder() : g_folder_override) + "/impedance_sets";
 }
@@ -649,9 +655,11 @@ static bool set_path(const std::string& name, std::string* path) {
     return true;
 }
 
+// The file errors name the file, never its whole path, the system's error number or a library's text (ui_audit.md,
+// IMP-28): the sets' folder is the data folder's impedance_sets.
 static bool read_file(const std::string& path, std::string* out) {
     std::ifstream in(fs_path(path), std::ios::binary);
-    if (!in) return fail("[Errno 2] No such file or directory: '" + path + "'");
+    if (!in) return fail("the file " + path_name(path) + " could not be read");
     std::ostringstream ss;
     ss << in.rdbuf();
     *out = ss.str();
@@ -662,10 +670,10 @@ static bool write_text(const std::string& path, const std::string& text) {
     std::error_code ec;
     std::filesystem::create_directories(fs_path(path).parent_path(), ec);
     std::ofstream out(fs_path(path), std::ios::binary | std::ios::trunc);
-    if (!out) return fail("[Errno 13] Permission denied: '" + path + "'");
+    if (!out) return fail("the file " + path_name(path) + " could not be written in the data folder");
     out << text;
     out.close();
-    if (!out) return fail("[Errno 28] could not write '" + path + "'");
+    if (!out) return fail("the file " + path_name(path) + " could not be written in full");
     return true;
 }
 
@@ -777,7 +785,7 @@ static bool step_findings() {
     const char* deg = "\xC2\xB0";
     std::string found[IMP_STEPS];
     Cx h_thru = res.h_thru[0];
-    if (cabs(h_thru) == 0.0) return fail("math domain error");  // math.log10(0)
+    if (cabs(h_thru) == 0.0) return fail("the thru's ratio is 0; measure the thru again");  // its gain in dB: log10(0)
     found[IMP_THRU] = "gain ratio " + pyfmt("%+.3f", 20 * std::log10(cabs(h_thru))) + " dB, phase " +
                       pyfmt("%+.3f", std::atan2(h_thru.im, h_thru.re) * (180.0 / pi)) + deg;
     Cx y = res.p.y[0];
@@ -927,6 +935,17 @@ static bool fra_busy() {
     return ph == "aligning" || ph == "measuring" || ph == "analyzing";
 }
 
+// The warning of other sources on the driven outputs in this page's words (ui_audit.md, IMP-3): the generator's
+// warning for the FRA (gen_fra_warning: "Other sources are active on the driven output (WHERE). The response contains
+// them: check the Generator page.") keeps its list of outputs and sources, WHERE, and says what it means for the
+// impedance; a text without that list is passed on as it is.
+static std::string own_warning(const std::string& fra) {
+    const size_t a = fra.find('('), b = fra.find(").", a == std::string::npos ? 0 : a);
+    if (fra.empty() || a == std::string::npos || b == std::string::npos) return fra;
+    return "Other sources play on the outputs that drive the fixture (" + fra.substr(a + 1, b - a - 1) +
+           "), so the impedance measured includes them: see the Generator page.";
+}
+
 static bool measure(yyjson_val* role_v) {
     std::string role = role_v != nullptr && yyjson_is_str(role_v) ? yyjson_get_str(role_v) : "";
     bool known = false;
@@ -975,7 +994,7 @@ static bool measure(yyjson_val* role_v) {
         g_pending_u2 = g_cfg.u2;
         g_pending_page = gw_origin();
         gw_message("{\"type\":\"fra_outputs\",\"mask\":" + std::to_string(mask) + "}");
-        std::string warning = g_hooks.fra_warning ? g_hooks.fra_warning(mask) : std::string();
+        std::string warning = own_warning(g_hooks.fra_warning ? g_hooks.fra_warning(mask) : std::string());
         std::string what = role == "device" ? "the device" : "the " + role;
         const std::string started =
             "Measuring " + what + ": " + std::to_string(static_cast<int64_t>(r.results[1])) + " steps.";
@@ -1291,10 +1310,10 @@ static bool float_list(yyjson_val* v, const char* key, RVec* out) {
             const char* s = yyjson_get_str(e);
             char* end = nullptr;
             double x = std::strtod(s, &end);
-            if (end == s || *end != 0) return fail("could not convert string to float: '" + std::string(s) + "'");
+            if (end == s || *end != 0) return fail("a value in the file is not a number: '" + std::string(s) + "'");
             out->push_back(x);
         } else {
-            return fail("float() argument must be a string or a real number");
+            return fail("a value in the file is not a number");
         }
     }
     return true;
@@ -1354,6 +1373,8 @@ static bool apply_set(yyjson_val* d, bool keep_thru) {
 static bool set_load(const std::string& name, bool keep_thru) {
     std::string path, text;
     if (!set_path(name, &path)) return false;
+    std::error_code missing;
+    if (!std::filesystem::exists(fs_path(path), missing)) return fail("there is no saved set " + name);
     if (!read_file(path, &text)) return false;
     yyjson_doc* doc = yyjson_read(text.data(), text.size(), YYJSON_READ_ALLOW_INF_AND_NAN);
     if (doc == nullptr) return fail("the file is not JSON");
@@ -1374,12 +1395,8 @@ static bool set_delete(const std::string& name) {
     std::string path;
     if (!set_path(name, &path)) return false;
     std::error_code ec;
-#ifdef _WIN32
-    const char* missing = "[WinError 2] The system cannot find the file specified: '";  // Path.unlink's text there
-#else
-    const char* missing = "[Errno 2] No such file or directory: '";
-#endif
-    if (!std::filesystem::remove(fs_path(path), ec)) return fail(missing + path + "'");
+    if (!std::filesystem::remove(fs_path(path), ec))
+        return fail(ec ? "the file " + path_name(path) + " could not be removed" : "there is no saved set " + name);
     list_sets();
     say(PN_SETS, "Deleted the calibration set " + name + ".");
     return true;
@@ -1618,6 +1635,19 @@ void impedance_init() {
     server_route("/impedance/sets/", r_set_file);
 }
 
+// What a request that failed did not do, in the page's words (ui_audit.md, IMP-28): the reply begins with it, then the
+// reason, never with the protocol's name of the action.
+static std::string failed_what(const std::string& act) {
+    if (act == "settings") return "The correction could not be computed: ";
+    if (act == "measure") return "Not measured: ";
+    if (act == "clear") return "Not cleared: ";
+    if (act == "set_save") return "The set was not saved: ";
+    if (act == "set_load") return "The set was not loaded: ";
+    if (act == "set_delete") return "The set was not deleted: ";
+    if (act == "set_import") return "The set was not imported: ";
+    return "Not done: ";
+}
+
 bool impedance_handle(const char* kind, const Msg* m) {
     if (std::strcmp(kind, "impedance") != 0) return false;
     yyjson_val* actv = mget(m, "action");
@@ -1683,7 +1713,7 @@ bool impedance_handle(const char* kind, const Msg* m) {
     } else if (act == "hello") {
         send_result(m->page);
     }
-    if (!ok) say(fail_panel, act + ": " + g_err, "error");
+    if (!ok) say(fail_panel, failed_what(act) + g_err, "error");
     G->state_dirty = true;
     return true;
 }

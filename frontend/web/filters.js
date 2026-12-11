@@ -21,6 +21,7 @@ const DESCRIPTIONS = {
         "stopband is gentle; at most 255 taps, so its corner must be at least about the sample rate over 240.",
 };
 let ws = null, state = null, view = null, ready = false, timer = 0, drag = null, hoverF = null, lastSent = 0;
+let hoverPlot = null;  // the plot the pointer is on ("mag", "phase" or "gd"), whose heading shows the cursor's readout
 let viewsReceived = 0;  // plot messages so far (for the checks)
 
 function send(obj) {
@@ -99,27 +100,22 @@ function cornerProblems() {
     return out.join("; ");
 }
 
-// Whether the gateway's reply to Apply or All off is a refusal (input_filter.cpp: filter_apply, load_channel and the
-// design's problems: "no engine or no input", "refused: …", "switching off refused: …", "a section was refused: …",
-// "the low-pass corner must lie above the high-pass corner", "the Gaussian FIR needs a corner of at least 201 Hz at
-// this rate (255 taps)", "the high-pass cannot be designed", "no step-invariant Bessel low-pass …", "more sections than
-// the engine holds", "the design is not stable", "input 1: the filter and the equaliser need more than 16 sections").
-// Its plain confirmations, "applied: …" and "no filter", alone or one per input, are not shown (interfaces.md, Section
-// 8.3; ui_audit.md, FLT-4, FLT-5).
-const FILTER_REFUSED = /refused|must|cannot|no engine|more than|more sections|not stable|needs a corner|no step-invariant/;
-const filterRefused = t => !!t && (!/^(applied: |no filter$)/.test(t) || FILTER_REFUSED.test(t));
-
-// The reply line, in the error colour: the page's own refusal; or else a request of this page's that the gateway could
-// not understand (ui_audit.md, SHR-6) and the gateway's refusal of this page's own Apply or All off (FLT-6), each only
-// when the state's replies name this page (replies.js).
+// The reply line: the page's own refusal; or else a request of this page's that the gateway could not understand
+// (ui_audit.md, SHR-6), and the gateway's reply to this page's own Apply or All off (FLT-6) when its level
+// (filter.level) makes it a refusal ("error": a channel's filter that could not be designed or loaded) or a warning,
+// each only when the state's replies name this page (replies.js). The colour is the level's, never read from the words
+// (interfaces.md, Section 8.3; ui_audit.md, FLT-5); the plain confirmations "applied: …" and "no filter", at the level
+// "ok", are not shown (FLT-4).
 function showMsg() {
     const own = (t, path) => (t && ScmReplies.mine(state, path) ? t : "");
     const request = own(state && state.request_message, "request_message");
-    const reply = own(state && state.filter && state.filter.message, "filter.message");
-    const text = ownMsg || [request, filterRefused(reply) ? reply : ""].filter(Boolean).join(" ");
+    const f = state && state.filter, level = f && f.level;
+    const reply = level === "error" || level === "warning" ? own(f.message, "filter.message") : "";
+    const text = ownMsg || [request, reply].filter(Boolean).join(" ");
+    const kind = !text ? "" : ownMsg || request || level === "error" ? "error" : "warning";
     setText($("f-msg"), text);
     $("f-msg").title = text;
-    $("f-msg").className = "small" + (text ? " status-error" : "");
+    $("f-msg").className = "small" + (kind ? " status-" + kind : "");
 }
 
 // Whether the corners may be sent; if not, the reply line names them.
@@ -185,13 +181,18 @@ function showState(m) {
     }
     const f = m.filter;
     showApplied();
+    // The engine's line, one line of room (ui_audit.md, FLT-2): empty while the filter runs as applied (the line above
+    // says which; that the lock-in reads the unfiltered input is in the panel's bubble), "Settling after the last
+    // change." while it settles, and a filter set for another sample rate in the caution colour.
     const eng = Object.values(f.engine || {});
-    let e = "";
-    if (eng.some(c => c.other_rate)) e = "Set for another sample rate: off until the gateway designs it again.";
-    else if (f.active && eng.some(c => c.set && !c.settled)) e = "Settling after the last change.";
-    else if (f.active && eng.some(c => c.set)) e = "Running in the engine; the lock-in reads the unfiltered input.";
+    let e = "", warn = false;
+    if (eng.some(c => c.other_rate)) {
+        e = "Set for another sample rate: off until the gateway designs it again.";
+        warn = true;
+    } else if (f.active && eng.some(c => c.set && !c.settled)) e = "Settling after the last change.";
     setText($("f-engine"), e);
     $("f-engine").title = e;
+    $("f-engine").className = "small msg-line" + (warn ? " status-warning" : "");
     showMsg();
     showDiff();
 }
@@ -423,43 +424,69 @@ function interpAt(p, key, f) {
     return y0 === null || y1 === null ? null : y0 + u * (y1 - y0);
 }
 
-function hz(f) {
-    return f >= 1000 ? `${+(f / 1000).toPrecision(4)} kHz` : `${+f.toPrecision(4)} Hz`;
-}
+// Numbers in fixed formats (interfaces.md, Section 9; ui_audit.md, FLT-8, FLT-9): a frequency in Hz with one decimal,
+// a gain in dB with two (a minus only where negative, as fnum writes it), a phase in degrees with one, a time in ms with three, so that the readouts keep their
+// widths as the values change; "-" for a value that does not exist (fixedText of plot.js).
+const fHz = f => fixedText(f, 1) + " Hz";
+const fDb = v => (v === null || v === undefined || !isFinite(v) ? "-" : fixedText(v, 2) + " dB");
+const fMs = s => (s === null || s === undefined || !isFinite(s) ? "-" : fixedText(s * 1e3, 3) + " ms");
+const fPct = v => (v === null || v === undefined || !isFinite(v) ? "-" : fixedText(v, 2) + " %");
 
-function sec(s) {
-    return s === null || s === undefined ? "–" : s >= 1 ? `${s.toPrecision(3)} s` : s >= 1e-3 ? `${(s * 1e3).toPrecision(3)} ms`
-        : `${(s * 1e6).toPrecision(3)} µs`;
-}
+// The readouts' table (filters.html): six rows that are always there, a column for the applied filter and one for the
+// filter being edited, "-" where a value does not exist (no such side, no filter, a design with a problem); the edited
+// settings' problem on the reserved two lines under the table (ui_audit.md, FLT-8). Each column's heading carries that
+// filter's summary as its title.
+const READOUT_ROWS = [
+    ["enbw", p => (p.enbw_hz === null || p.enbw_hz === undefined ? "-" : fHz(p.enbw_hz))],
+    ["settle", p => fMs(p.settle_s)],
+    ["hp", p => fDb((p.gain_at_corner_db || {}).highpass)],
+    ["lp", p => fDb((p.gain_at_corner_db || {}).lowpass)],
+    ["over", p => fPct(p.lowpass_overshoot_pct)],
+    ["rise", p => fMs(p.lowpass_rise_s)],
+];
 
 function readouts() {
-    const rows = [];
-    const add = (k, v) => rows.push(`<span>${k}</span><span class="value">${v}</span>`);
-    for (const [name, part] of [["Applied", view && view.applied], ["Being edited", view && view.preview]]) {
-        if (!part) continue;
-        if (part.problems && part.problems.length) { add(name, `<span class="status-error">${part.problems.join("; ")}</span>`); continue; }
-        const p = part.plots;
-        if (!p) { add(name, "no filter"); continue; }
-        add(name, part.summary);
-        add("Noise bandwidth", p.enbw_hz !== null ? hz(p.enbw_hz) : "–");
-        add("Settles (80 dB)", sec(p.settle_s));
-        const g = Object.entries(p.gain_at_corner_db || {}).map(([s, v]) => `${s === "highpass" ? "high" : "low"}-pass ${v.toFixed(2)} dB`);
-        if (g.length) add("At the corners", g.join(", "));
-        if (p.lowpass_overshoot_pct !== undefined)
-            add("Low-pass step", `overshoot ${p.lowpass_overshoot_pct.toFixed(2)} %, rise (10 to 90 %) ${sec(p.lowpass_rise_s)}`);
+    for (const [col, part, head] of [["a", view && view.applied, "f-ro-applied"], ["e", view && view.preview, "f-ro-edited"]]) {
+        const p = part && !(part.problems && part.problems.length) ? part.plots : null;
+        for (const [row, value] of READOUT_ROWS) {
+            const el = $(`f-ro-${row}-${col}`), text = p ? value(p) : "-";
+            setText(el, text);
+            if (el.title !== text) el.title = text;
+        }
+        const title = part ? part.summary || "no filter" : "";
+        if ($(head).title !== title) $(head).title = title;
     }
-    showIn($("f-readouts"), rows.join(""));
-    // the hover readout in the magnitude plot's head
-    let cur = "";
+    const prob = view && view.preview && view.preview.problems && view.preview.problems.length ?
+        "Being edited: " + view.preview.problems.join("; ") : "";
+    setText($("f-problem"), prob);
+    if ($("f-problem").title !== prob) $("f-problem").title = prob;
+    cursorReadout();
+}
+
+// The cursor's readout, in the heading of the plot the pointer is on (Magnitude, Phase or Group delay; ui_audit.md,
+// FLT-9): the frequency, then for the applied filter and the one being edited (the legend's words) the gain, the phase
+// and the group delay there, each number in a fixed-width box; cut with an ellipsis, its plain text as the title.
+const CURSOR_IDS = {mag: "f-cursor", phase: "f-cursor-phase", gd: "f-cursor-gd"};
+function cursorReadout() {
+    let html = "";
     if (hoverF !== null) {
         const parts = traces().map((t, k) => {
-            const m = interpAt(t.p, "mag_db", hoverF), ph = interpAt(t.p, "phase_deg", hoverF), gd = interpAt(t.p, "group_delay_s", hoverF);
-            return m === null ? "" : `${k ? "edited" : "applied"} ${m.toFixed(2)} dB, ${wrap(ph).toFixed(1)}°, ${sec(gd)}`;
+            const m = interpAt(t.p, "mag_db", hoverF), ph = interpAt(t.p, "phase_deg", hoverF);
+            const gd = interpAt(t.p, "group_delay_s", hoverF);
+            if (m === null) return "";
+            return `${k ? "being edited" : "applied"} ${fnum(m, 3, 2, true)} dB, ` +
+                   `${fnum(ph === null ? null : wrap(ph), 3, 1, true)}°, ${fnum(gd === null ? null : gd * 1e3, 4, 3, false)} ms`;
         }).filter(Boolean);
-        cur = parts.length ? `${hz(hoverF)}: ${parts.join("; ")}` : "";
+        html = parts.length ? `${fnum(hoverF, 5, 1, false)} Hz: ${parts.join("; ")}` : "";
     }
-    setText($("f-cursor"), cur);
-    $("f-cursor").title = cur;
+    for (const [key, id] of Object.entries(CURSOR_IDS)) {
+        const el = $(id), mine = key === hoverPlot ? html : "", text = mine.replace(/<[^>]*>/g, "");
+        if (el.dataset.html !== mine) {
+            showIn(el, mine);
+            el.dataset.html = mine;
+        }
+        if (el.title !== text) el.title = text;
+    }
 }
 
 // ---- the cursors: hover readout, and dragging a corner -------------------------------------------------------------------
@@ -473,6 +500,7 @@ for (const key of ["mag", "phase", "gd"]) {
     const Pl = P[key];
     Pl.canvas.addEventListener("mousemove", ev => {
         hoverF = freqAtEvent(Pl, ev);
+        hoverPlot = hoverF === null ? null : key;
         if (drag && key === "mag" && hoverF !== null) {
             const lim = state && state.filter ? state.filter.limits : {min_corner_hz: 0.1, max_corner_fs: 0.45};
             const fs = view ? view.fs : 48000;
@@ -483,7 +511,7 @@ for (const key of ["mag", "phase", "gd"]) {
         }
         draw();
     });
-    Pl.canvas.addEventListener("mouseleave", () => { hoverF = null; draw(); });
+    Pl.canvas.addEventListener("mouseleave", () => { hoverF = null; hoverPlot = null; draw(); });
 }
 P.mag.canvas.addEventListener("mousedown", ev => {
     const ax = freqAxis(), r = P.mag.canvas.getBoundingClientRect();

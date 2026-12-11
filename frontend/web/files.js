@@ -15,11 +15,25 @@
 
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"]/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[ch]));
-const TRACE_NAMES = {scope: "Scope (the input's samples)", spectrum: "Spectrum", measurements: "Measurements",
-                     out_scope: "Output trace (generator page)", out_spectrum: "Output spectrum (generator page)",
-                     fra: "Frequency response (stepped sine)", fra_impulse: "Impulse response (swept)",
-                     fra_gated: "Frequency response (gated impulse)", lockin: "Lock-in demodulators",
-                     lockin_stream: "Lock-in history (X and Y over time)", meters: "Meters (the newest interval)"};
+// The current results as the pages name them, grouped by the page that shows them (ui_audit.md, FIL-14): the page's
+// link name, then each result's name on that page, with what it holds in the link's title.
+const TRACE_PAGES = [
+    ["Scope and spectrum", [
+        ["scope", "Scope", "The input's samples of the scope's trace shown, at full rate, with the time from the trigger"],
+        ["spectrum", "Spectrum", "The spectrum in dBFS, with the cross-spectrum's row while it is on"],
+        ["measurements", "Measurements", "The measurements of the main page, a row each"]]],
+    ["Generator", [
+        ["out_scope", "Output in time", "The generator page's preview of the output in time"],
+        ["out_spectrum", "Output spectrum", "The generator page's preview of the output's spectrum"]]],
+    ["FRA", [
+        ["fra", "Stepped sine", "The FRA page's stepped-sine result: gain, phase, coherence and distortion per frequency"],
+        ["fra_impulse", "Impulse response", "The impulse response of the FRA page's newest swept measurement"],
+        ["fra_gated", "Impulse gate", "The response of the gated impulse, the newest one a page asked for"]]],
+    ["Lock-in", [
+        ["lockin", "Demodulators", "The lock-in's newest snapshot: a row per demodulator"],
+        ["lockin_stream", "History", "The lock-in's history: X and Y of each demodulator that is on, against time"]]],
+    ["Meters", [["meters", "Meters", "The newest interval of the meters: a row per quantity, a column per input channel"]]],
+];
 // fmsg: the state message that brought fstate, for the replies' tags (replies.js)
 let ws = null, fstate = null, fmsg = null, optsSynced = false, listing = null;
 
@@ -125,7 +139,7 @@ function optsSummary(f) {
 // The Snapshots panel's reply line: the gateway's reply to this page's own request or its own (replies.js;
 // interfaces.md, Section 8.3; ui_audit.md, FIL-11), a refusal only: one at the level "error" (files.cpp: "Nothing to
 // take: no trace has arrived yet.", a save's failure), or "That snapshot is no longer in the history.", which Discard
-// gives at the level "ok". The plain confirmations ("Took snap-… (…), saved to ….", "Saved 3 snapshots.",
+// gives at the level "ok". The plain confirmations ("Took snap-… (11 results), saved.", "Saved 3 snapshots.",
 // "Discarded.") are not shown (FIL-12). The data folder's deletions answer on the folder's line (folderReply).
 function filesReply(m, f) {
     const t = f && f.message && ScmReplies.mine(m, "files.message") ? f.message : "";
@@ -161,66 +175,84 @@ function showFiles(f, m) {
     $("snap-opts-sum").title = $("snap-opts-sum").textContent;
     showSnapLine();
     showFolderLine();
-    const LINE = 'style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px"';
+    // One row per snapshot, of a fixed height (that of its buttons), so that Save giving way to "saved" moves nothing:
+    // its name, how many results it holds with their names in the title, and Save and Discard or "saved" (ui_audit.md,
+    // FIL-8).
+    const LINE = 'style="display: flex; align-items: center; gap: 8px; height: 26px; margin-top: 2px"';
     rebuild($("snap-list"), f.items.map(s => {
         const act = s.saved ? `<span class="small">saved</span>` :
             `<span><button data-act="save" data-id="${s.id}">Save</button> <button data-act="discard" data-id="${s.id}">Discard</button></span>`;
-        const what = s.traces.map(t => t.key).join(", ");
-        return `<div ${LINE}><span>${esc(s.name)}</span>${act}</div><div class="small">${esc(what)}</div>`;
+        const n = s.traces.length, what = s.traces.map(t => t.key).join(", ");
+        return `<div ${LINE}><span style="white-space: nowrap">${esc(s.name)}</span>` +
+               `<span class="small" style="flex: 1; white-space: nowrap" title="${esc(what)}">${n} result${n === 1 ? "" : "s"}</span>` +
+               `${act}</div>`;
     }).join(""));
     $("snap-save-all").hidden = !f.items.some(s => !s.saved);
-    rebuild($("trace-links"), f.available.length ?
-        f.available.map(k => `<div>${link(`/api/trace/${k}.csv`, TRACE_NAMES[k] || k)}</div>`).join("") :
+    // The links by the page that shows each result, in that page's words (FIL-14).
+    const have = new Set(f.available);
+    const groups = TRACE_PAGES.map(([page, list]) => [page, list.filter(([k]) => have.has(k))]).filter(([, l]) => l.length);
+    const named = new Set(TRACE_PAGES.flatMap(([, l]) => l.map(([k]) => k)));
+    const other = f.available.filter(k => !named.has(k));  // a result a newer gateway offers that this page does not name
+    if (other.length) groups.push(["Other", other.map(k => [k, k, ""])]);
+    rebuild($("trace-links"), groups.length ? groups.map(([page, list]) => `<div>${esc(page)}: ` +
+        list.map(([k, name, title]) => link(`/api/trace/${k}.csv`, name, title)).join(", ") + "</div>").join("") :
         "No result has arrived yet.");
 }
 
 // ---- the data folder ------------------------------------------------------------------------------------------------
 
-// A recording's WAV: a plain download once the export exists; before that the gateway first writes the WAV into the
-// data folder, which takes a while for a long recording, so the link says so and the page counts the seconds until
-// the listing shows the WAV (usability review 5.5), with the fraction written so far as the listing reports it.
-const exporting = new Map();  // sidecar -> {name, at}
+// A recording's WAV and HDF5 files: a plain download once the export exists; before that the gateway first writes the
+// file into the data folder, which takes a while for a long recording, so the link says so (usability review 5.5).
+// While an export runs, the gateway's or one this page asked for, its progress stands in the link's place, in the
+// recording's row (ui_audit.md, FIL-6, FIL-22, FIL-23): the share written so far, which the listing reads from the
+// export's temporary file, in a fixed box. A second click while it runs does nothing (the link is gone; the gateway
+// refuses a second request too), and an export that ends without its file is said on the folder's line.
+const KINDS = {wav: {label: "WAV", route: "wav", ext: ".wav"}, h5: {label: "HDF5", route: "h5", ext: ".h5"}};
+const exporting = new Map();  // "SIDECAR|wav" or "SIDECAR|h5" -> {name, stream, kind, at, seen}: this page's exports
+let exportFailed = "";  // the folder line's note of an export of this page's that ended without its file
 
-function wavLink(name, s) {
-    const href = `/api/wav/${s.sidecar}`;
-    if (s.wav) return link(href, "WAV");
-    const file = s.sidecar.replace(/\.json$/, ".wav");
-    return `<a href="${esc(href)}" download data-wav="${esc(s.sidecar)}" data-name="${esc(name)}" ` +
+function exportCell(name, s, kind) {
+    const k = KINDS[kind], href = `/api/${k.route}/${s.sidecar}`, file = s.sidecar.replace(/\.json$/, k.ext);
+    if (s[kind]) return link(href, k.label);
+    if (s[kind + "_exporting"] || exporting.has(s.sidecar + "|" + kind)) {
+        const done = s[kind + "_done"];
+        const pct = typeof done === "number" ? String(Math.floor(100 * done)) : "-";
+        return `<span style="white-space: nowrap" title="${esc(`Writing ${file} into the data folder; the download ` +
+               "starts when it is done")}">${k.label} <span class="fw" style="width:3ch">${pct}</span> %</span>`;
+    }
+    return `<a href="${esc(href)}" download data-export="${kind}" data-side="${esc(s.sidecar)}" ` +
+           `data-name="${esc(name)}" data-stream="${esc(s.stream)}" ` +
            `title="${esc(`Writes ${file} into the data folder first, then downloads it; a long recording takes a while`)}"` +
-           `>Export as WAV</a>`;
+           `>Export as ${k.label}</a>`;
 }
 
-// A recording's HDF5 file (the samples, the block records and the sidecar in one file): a plain download once it
-// exists, otherwise the gateway writes it first.
-function h5Link(s) {
-    if (!listing || !listing.hdf5) return "";
-    const href = `/api/h5/${s.sidecar}`;
-    if (s.h5) return " " + link(href, "HDF5");
-    const file = s.sidecar.replace(/\.json$/, ".h5");
-    return ` <a href="${esc(href)}" download title="${esc(`Writes ${file} into the data folder first, then downloads it; ` +
-           "a long recording takes a while")}">Export as HDF5</a>`;
+// The exports this page started, against the new listing: one whose file the listing shows is done; one the gateway
+// runs is seen; one that does not run and has no file, once seen or 5 s after the click, ended without it.
+function followExports() {
+    if (!listing || !exporting.size) return;
+    const streams = new Map();
+    for (const r of listing.recordings) for (const s of r.streams) streams.set(s.sidecar, s);
+    for (const [key, e] of [...exporting.entries()]) {
+        const s = streams.get(key.slice(0, key.lastIndexOf("|")));
+        if (!s || s[e.kind]) { exporting.delete(key); continue; }
+        if (s[e.kind + "_exporting"]) { e.seen = true; continue; }
+        if (e.seen || Date.now() - e.at > 5000) {
+            exporting.delete(key);
+            exportFailed = `The export of ${e.name}'s ${e.stream} to ${KINDS[e.kind].label} ended without its file.`;
+        }
+    }
 }
 
-// The WAV exports this page started and the listing does not show done yet, as a text ("" for none).
-function exportsText() {
-    if (listing) for (const r of listing.recordings) for (const s of r.streams) if (s.wav) exporting.delete(s.sidecar);
-    if (!exporting.size) return "";
-    const now = Date.now(), done = {};
-    if (listing) for (const r of listing.recordings) for (const s of r.streams) done[s.sidecar] = s.wav_done;
-    return [...exporting.entries()].map(([side, e]) =>
-        `Exporting ${e.name} to WAV in the data folder: ` +
-        (typeof done[side] === "number" ? `${Math.floor(100 * done[side])} % written, ` : "") +
-        `${Math.round((now - e.at) / 1000)} s so far; the download starts when the export is done.`).join(" ");
-}
-
-// The data folder's line (#files-msg, beside the folder's tables; two lines of room, cut with an ellipsis by
-// style.css, the full text as its title). In this order: the page's own note (a Delete that could not be sent); the
-// gateway's reply to this page's own deletion (files.folder_message; replies.js), a refusal only, at the level "error"
-// (record_web.cpp: "Choose a finished recording that is available to delete.", "No recording NAME in the data
-// folder.", "NAME is still recording; stop it first.", a removal that failed; files_data.cpp: "No snapshot NAME in the
-// data folder."), until the page's next action in the folder; since when the listing has not come, while it cannot be
-// read ("no data since hh:mm:ss: the gateway is not reachable"); the WAV exports the page started. The plain "Deleted
-// recording NAME (N files)." and "Deleted snapshot NAME." are not shown (ui_audit.md, FIL-10, FIL-12).
+// The data folder's line (#files-msg, beside the folder's tables and above them, out of their scroll; two lines of
+// room, cut with an ellipsis by style.css, the full text as its title). In this order: the page's own note (a Delete
+// that could not be sent); the gateway's reply to this page's own deletion (files.folder_message; replies.js), a
+// refusal only, at the level "error" (record_web.cpp: "Choose a finished recording that is available to delete.", "No
+// recording NAME in the data folder.", "NAME is still recording; stop it first.", a removal that failed;
+// files_data.cpp: "No snapshot NAME in the data folder."), until the page's next action in the folder; since when the
+// listing has not come, while it cannot be read ("no data since hh:mm:ss: the gateway is not reachable"); an export
+// this page asked for that ended without its file, until the next action in the folder. The plain "Deleted recording
+// NAME (N files)." and "Deleted snapshot NAME." are not shown (ui_audit.md, FIL-10, FIL-12); an export's progress is in
+// its recording's row.
 let listingAt = Date.now(), listingStale = null;  // when the last listing came; since when none has (null: it comes)
 let folderDismissed = null;  // a refusal shown when the user next acted in the folder (an export link), hidden since
 
@@ -232,12 +264,14 @@ function folderReply() {
 
 function showFolderLine() {
     const trouble = notes.folder || folderReply() ||
-        (listingStale !== null ? `no data since ${clock(listingStale)}: ${UNREACHABLE}` : "");
-    setLine($("files-msg"), trouble || exportsText(), "small" + (trouble ? " status-error" : ""));
+        (listingStale !== null ? `no data since ${clock(listingStale)}: ${UNREACHABLE}` : "") || exportFailed;
+    setLine($("files-msg"), trouble, "small" + (trouble ? " status-error" : ""));
 }
 
 function showListing(d) {
     listing = d;
+    followExports();
+    showFolderLine();
     $("dir").textContent = d.dir;
     $("dir").title = d.dir;
     // The Size column has a fixed least width and the action column the same content in every row (Zip and Delete, the
@@ -251,7 +285,8 @@ function showListing(d) {
                     `${s.channels} channels, `) + endedHtml(s.ended) +
                 (s.frames_missed ? `, <span class="status-warning">${esc(s.frames_missed)} frames missed</span>` : "") :
                 "recording");
-            return `<div>${t}${ended ? " " + wavLink(r.name, s) + h5Link(s) : ""}</div>`;
+            const files = ended ? " " + exportCell(r.name, s, "wav") + (d.hdf5 ? " " + exportCell(r.name, s, "h5") : "") : "";
+            return `<div>${t}${files}</div>`;
         }).join("");
         const act = link(`/api/zip/recording/${r.name}`, "Zip", "Every file of this recording in one zip") + " " +
             (r.running ? `<button data-act="delete_recording" data-name="${esc(r.name)}" disabled ` +
@@ -293,14 +328,26 @@ async function refresh() {
 // unreachable it asks nothing and says that the request was not sent.
 function onFolderClick(ev) {
     const b = ev.target;
-    if (b && b.dataset && b.dataset.wav) {  // the browser follows the link; the page notes the export meanwhile
-        exporting.set(b.dataset.wav, {name: b.dataset.name, at: Date.now()});
+    if (b && b.dataset && b.dataset.export) {  // the browser follows the link; the page follows the export meanwhile
+        const key = b.dataset.side + "|" + b.dataset.export;
+        if (exporting.has(key)) {  // asked already: no second export of the same file (FIL-22)
+            if (typeof ev.preventDefault === "function") ev.preventDefault();
+            return;
+        }
+        exporting.set(key, {name: b.dataset.name, stream: b.dataset.stream, kind: b.dataset.export, at: Date.now(),
+                            seen: false});
         folderDismissed = folderReply() || folderDismissed;  // the user's next action in the folder ends the refusal
         notes.folder = "";
+        exportFailed = "";
         showFolderLine();
+        // the progress in the link's place once the click is over (a link taken out of the page during its click would
+        // not be followed), and the listing again soon
+        setTimeout(() => { if (listing) showListing(listing); }, 0);
+        setTimeout(refresh, 1000);
         return;
     }
     if (!b || !b.dataset || !b.dataset.act || b.disabled) return;
+    exportFailed = "";
     if (!connected()) {
         notSent("folder");
         return;
@@ -365,4 +412,4 @@ if (typeof sessionStorage !== "undefined") {
 connect();
 refresh();
 setInterval(refresh, 3000);
-setInterval(() => { if (exporting.size) showFolderLine(); }, 1000);
+setInterval(() => { if (exporting.size) refresh(); }, 1000);  // an export's progress, every second while one runs

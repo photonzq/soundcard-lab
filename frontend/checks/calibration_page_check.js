@@ -172,12 +172,13 @@ console.log("1. Opening: the page asks for the calibration view");
 page.socket.emit("open");
 check("first message is views with calibration true", page.sent[0]?.type === "views" && page.sent[0]?.calibration === true ? 1 : 0, 1, 0);
 // ui_audit.md, CAL-7: each panel that sends requests has its reply on a reserved line under it, the last element of the
-// panel (the sound pressure's under the Inputs panel, whose table holds its controls); the line at the bottom of the
-// side column is gone. One line in the wide column, two in the side column (style.css, .msg-line and .msg-line-2).
+// panel (the sound pressure's under its own panel since CAL-1); the line at the bottom of the side column is gone.
+// One line in the wide column, two in the side column (style.css, .msg-line and .msg-line-2).
 {
     const sectionOf = h2 => (html.split(/<section\b/).find(s => s.includes("<h2>" + h2)) || "").replace(/\r\n/g, "\n");
     const lineTag = (p, cls) => `<p id="cal-${p}-msg" class="small ${cls}" role="status"></p>`;
-    for (const [h2, ids, cls] of [["Outputs", ["outputs"], "msg-line"], ["Inputs", ["inputs", "spl"], "msg-line"],
+    for (const [h2, ids, cls] of [["Outputs", ["outputs"], "msg-line"], ["Inputs", ["inputs"], "msg-line"],
+                                  ["Sound pressure", ["spl"], "msg-line"],
                                   ["Response curves", ["curves"], "msg-line"],
                                   ["Calibration file", ["file"], "msg-line-2"],
                                   ["Compensation", ["compensation"], "msg-line-2"]]) {
@@ -192,8 +193,8 @@ check("first message is views with calibration true", page.sent[0]?.type === "vi
           PANELS.filter(p => !line(p).kept).length, 0, 0);
 }
 // The explanations sit behind information icons (interfaces.md, Section 9.3), not in paragraphs on the page.
-check("an information icon in each of the seven panels' headings",
-      [...html.matchAll(/<h2>[^<]*<button type="button" class="info" id="cal-[\w-]+-about-i"/g)].length, 7, 0);
+check("an information icon in each of the eight panels' headings",
+      [...html.matchAll(/<h2>[^<]*<button type="button" class="info" id="cal-[\w-]+-about-i"/g)].length, 8, 0);
 check("no explanatory paragraphs left (only the Export line and the live readouts)",
       [...html.matchAll(/<p class="small">/g)].length, 1, 0);
 check("the page's scripts in order: plot.js, calibration.js, header.js",
@@ -213,9 +214,9 @@ check("no en dash for a missing value anywhere in the script (count of \\u2013 i
       (fs.readFileSync(path.join(WEB, "calibration.js"), "utf8").match(/–/g) || []).length, 0, 0);
 check("input 1's full-scale sine in dB SPL", /120\.00 dB SPL/.test(getById("cal-in-spl-0")?.textContent || "") ? 1 : 0, 1, 0);
 check("the reading shown on input 2", /-12\.500 dBFS/.test(getById("cal-in-read-1")?.textContent || "") ? 1 : 0, 1, 0);
-check(`input 1's curve summary: kind by name, range as "20 Hz to 20 kHz", biquads, error (CAL-13) ` +
+check(`input 1's curve summary, short: kind by name, range as "20 Hz to 20 kHz" (CAL-2, CAL-13) ` +
       `("${getById("cal-curve-0")?.textContent}")`,
-      getById("cal-curve-0")?.textContent === "Microphone file, 20 Hz to 20 kHz, 9 biquads, ±0.071 dB" ? 1 : 0, 1, 0);
+      getById("cal-curve-0")?.textContent === "Microphone file, 20 Hz to 20 kHz" ? 1 : 0, 1, 0);
 check("its tooltip gives the whole description",
       /10 points from 20 Hz to 20000 Hz; its equaliser has 9 biquads, within 0\.071 dB of the target over the curve's range/
           .test(getById("cal-curve-0")?.title || "") ? 1 : 0, 1, 0);
@@ -224,8 +225,9 @@ check("the curve's rule shown", getById("cal-rule-0")?.value === "hold" ? 1 : 0,
 check("the curve's boost limit shown", Number(getById("cal-limit-0")?.value), 6, 0);
 check("compensation box ticked", getById("cal-comp-on").checked ? 1 : 0, 1, 0);
 check("compensation says loaded on input 1", /Loaded on input 1/.test(getById("cal-comp-info").textContent) ? 1 : 0, 1, 0);
-check("the volume warning shown", /differs/.test(getById("cal-volume").textContent) ? 1 : 0, 1, 0);
-check("the warning in the warning colour", /status-warning/.test(getById("cal-volume").className) ? 1 : 0, 1, 0);
+check("CAL-3: the volume warning on its own line", /differs/.test(getById("cal-volume-warn").textContent) &&
+      !/differs/.test(getById("cal-volume").textContent) ? 1 : 0, 1, 0);
+check("CAL-3: the warning in the warning colour", /status-warning/.test(getById("cal-volume-warn").className) ? 1 : 0, 1, 0);
 check("the volume line names the input's level", /Input: \+16\.25 dB/.test(getById("cal-volume").textContent) ? 1 : 0, 1, 0);
 check("the files listed", getById("cal-files").options.length, 2, 0);
 check("the file's name in its field", getById("cal-name").value === "bench" ? 1 : 0, 1, 0);
@@ -286,7 +288,8 @@ check("set_input sends the DMM's reading", last().action === "set_input" ? last(
 // The last reading goes with a factor or an offset only when it is that input's (ui_audit CAL-17); the state's reading
 // is of input 2.
 check("set_input on input 2 sends input 2's reading (x_rms_fs)", last().x_rms_fs, 0.1678, 0);
-const setButtons = [...in1.walk()].filter(e => e.tagName === "BUTTON" && e.textContent === "Set");
+const spl1 = rowsOf("cal-spl")[1];  // the sound pressure's controls, in their own panel (CAL-1)
+const setButtons = [...spl1.walk()].filter(e => e.tagName === "BUTTON" && e.textContent === "Set");
 setButtons[0].fire("click");
 check("set_spl sends the calibrator's level (94 by default)", last().action === "set_spl" ? last().l_cal_db : NaN, 94, 0);
 check("set_spl on input 2 sends input 2's reading (level_dbfs)", last().level_dbfs, -12.5, 0);
@@ -295,16 +298,23 @@ fieldIn(in0, 0).value = "0.2";
 buttonIn(in0, "Set K").fire("click");
 check("set_input on input 1 sends no reading, the last being input 2's (1 = none)",
       last().action === "set_input" && last().input === 0 && !("x_rms_fs" in last()) ? 1 : 0, 1, 0);
-[...in0.walk()].filter(e => e.tagName === "BUTTON" && e.textContent === "Set")[0].fire("click");
+[...rowsOf("cal-spl")[0].walk()].filter(e => e.tagName === "BUTTON" && e.textContent === "Set")[0].fire("click");
 check("set_spl on input 1 sends no reading (1 = none)",
       last().action === "set_spl" && last().input === 0 && !("level_dbfs" in last()) ? 1 : 0, 1, 0);
-fieldIn(in1, 2).value = "12.5";
+fieldIn(spl1, 1).value = "12.5";
 setButtons[1].fire("click");
 check("set_sensitivity in V/Pa from mV/Pa", last().action === "set_sensitivity" ? last().s_v_per_pa : NaN, 0.0125, 1e-15);
-fieldIn(in1, 2).value = "";
+fieldIn(spl1, 1).value = "";
+sentBefore = page.sent.length;
 setButtons[1].fire("click");
-check("set_sensitivity with an empty field sends null, so that the gateway asks for the value (1 = null)",
-      last().action === "set_sensitivity" && last().s_v_per_pa === null ? 1 : 0, 1, 0);
+check("CAL-19: set_sensitivity with an empty field sends nothing and says so under the Sound pressure panel (1 = yes)",
+      page.sent.length === sentBefore &&
+      line("spl").text === "refused here: enter input 2's microphone sensitivity, above 0 mV/Pa" && line("spl").error
+          ? 1 : 0, 1, 0);
+fieldIn(spl1, 1).value = "12.5";
+setButtons[1].fire("click");
+check("CAL-19: with the field right it is sent again, and the page's refusal goes (1 = yes)",
+      last().action === "set_sensitivity" && line("spl").text === "" ? 1 : 0, 1, 0);
 
 console.log("5. The curves: from the FRA, settings, removal");
 const c0 = rowsOf("cal-curves")[0];
@@ -577,6 +587,21 @@ const volCal = (inOk, outOk, lead = LEAD) => ({name: "bench", outputs: [{channel
     volume_output_ok: outOk, volume_output_message: outOk ? "" : lead + OUT_PART});
 const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
 {
+    // SHR-4: the Units list has a fixed width that holds its longest option, the form's column deciding where narrower
+    const U = vm.runInContext(UNITS, vm.createContext({
+        document: {createElement: tag => new El(tag)}, location: {pathname: "/a-page"},
+        localStorage: {getItem: () => "fs", setItem() {}}, Option: sandbox.Option}));
+    const sel = new El("select");
+    sel.style = {};
+    U.attach(sel, {kinds: ["input"]});
+    const before = sel.style.width;
+    U.update({calibration: {name: "bench", outputs: [], inputs: [{channel: 0, k_v_per_fs: 2.0, fs_spl_db: 120}]}});
+    check(`SHR-4: the Units list's width (${sel.style.width}, at most ${sel.style.maxWidth}) stays as "Sound pressure ` +
+          `(dB SPL, Pa)" is offered (${sel.options.length} options) (1 = 15em, 100%)`,
+          sel.style.width === "15em" && before === "15em" && sel.style.maxWidth === "100%" && sel.options.length === 4 ? 1 : 0,
+          1, 0);
+}
+{
     const p = unitsPage(["input"]);
     p.U.update({calibration: volCal(true, false)});
     check("an input-only page in volts (Meters, main page), the output's volume moved: no warning (1 = hidden)",
@@ -652,7 +677,7 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
         CAL.inputs[0].curve, {source: "loopback", file: "", f_lo: 10, f_hi: 24000, biquads: 6, max_error_db: 0.05})})]});
     deliver(state(loop));
     check(`CAL-13: a curve from the FRA ("${getById("cal-curve-0").textContent}") (1 = 'FRA loopback, 10 Hz to 24 kHz')`,
-          getById("cal-curve-0").textContent === "FRA loopback, 10 Hz to 24 kHz, 6 biquads, ±0.050 dB" &&
+          getById("cal-curve-0").textContent === "FRA loopback, 10 Hz to 24 kHz" &&
           getById("cal-curve-0").title.startsWith("FRA loopback: 10 points") ? 1 : 0, 1, 0);
     deliver(state(CAL));
 
@@ -684,6 +709,185 @@ const shown = w => (w && !w.hidden ? w.textContent : "(hidden)");
           1, 0);
     check("CAL-14: the import row's list has a label (1 = yes)",
           /<label for="cal-import-part"[^>]*>Import CSV<\/label>\s*<select id="cal-import-part">/.test(html) ? 1 : 0, 1, 0);
+
+    console.log("12. The open findings: the split table, the cells, the volume, the compensation, the tone, the file");
+    deliver({type: "page", id: 7});
+    const headers = id => ((new RegExp(`<thead><tr>(.*?)</tr></thead>\\s*<tbody id="${id}">`).exec(html) || [])[1] || "")
+        .match(/<th>[^<]*<\/th>/g).map(t => t.replace(/<\/?th>/g, ""));
+    check(`CAL-1: the Inputs table holds volts only (${headers("cal-inputs").join(" | ")}) (1 = yes)`,
+          headers("cal-inputs").join("|") === "Input||Reading|DMM (V rms)||Factor|Full-scale sine" ? 1 : 0, 1, 0);
+    check(`CAL-1: a Sound pressure panel of its own (${headers("cal-spl").join(" | ")}) (1 = yes)`,
+          headers("cal-spl").join("|") === "Input|Calibrator (dB SPL)||Sensitivity (mV/Pa)||Full-scale sine" ? 1 : 0, 1, 0);
+    check("CAL-1: the headers may wrap, the cells have fixed widths (1 = yes)",
+          /\.cal-table th \{ white-space: normal; \}/.test(html) && /\.cal-cell-read \{ width: 11em; \}/.test(html) &&
+          /\.cal-cell-k \{ width: 7em; \}/.test(html) ? 1 : 0, 1, 0);
+    deliver(state(CAL));
+    check("CAL-1: the reading's cell holds the level, the rms in its title (1 = yes)",
+          getById("cal-in-read-1").textContent === "-12.500 dBFS" &&
+          getById("cal-in-read-1").title === "-12.500 dBFS, 0.167800 FS rms" ? 1 : 0, 1, 0);
+    check("CAL-2: the curve's cell is fixed (width, no min and max) and its title holds the rest (1 = yes)",
+          /\.cal-cell-curve \{ width: 17em; \}/.test(html) && !/min-width: 16em/.test(html) &&
+          /9 biquads, within 0\.071 dB/.test(getById("cal-curve-0").title) ? 1 : 0, 1, 0);
+    // CAL-13: the full-scale sine in its own column, beside the factor
+    check(`CAL-13: output 1's factor ("${getById("cal-out-k-0").textContent}") and full-scale sine ` +
+          `("${getById("cal-out-fs-0").textContent}") apart (1 = yes)`,
+          getById("cal-out-k-0").textContent === "1.50000 V/FS" && getById("cal-out-fs-0").textContent === "+0.51 dBV" &&
+          getById("cal-in-fs-0").textContent === "+3.01 dBV" && getById("cal-in-fs-1").textContent === "-" ? 1 : 0, 1, 0);
+    // CAL-3: the present volume, what the calibration was made at, and the warning, each on a line of its own
+    const vol = Object.assign({}, CAL, {volume: {input: {db: 0, mute: false}, output: {db: -11.56, mute: true}}});
+    deliver(state(vol));
+    check(`CAL-3: "${getById("cal-volume-cal").textContent}" always shown, in the caution colour while they differ (1 = yes)`,
+          getById("cal-volume-cal").textContent === "Calibrated at: input +0.00 dB; output -11.56 dB, muted" &&
+          /status-warning/.test(getById("cal-volume-cal").className) &&
+          getById("cal-volume").textContent === "Input: +16.25 dB; Output: -11.56 dB, muted." ? 1 : 0, 1, 0);
+    deliver(state(Object.assign({}, vol, {volume_ok: true})));
+    check("CAL-3: the same settings: the line in the text colour, the warning line empty and kept (1 = yes)",
+          getById("cal-volume-cal").textContent.startsWith("Calibrated at: input") &&
+          !/status-warning/.test(getById("cal-volume-cal").className) && getById("cal-volume-warn").textContent === "" &&
+          !getById("cal-volume-warn").hidden ? 1 : 0, 1, 0);
+    deliver(state(Object.assign({}, CAL, {volume_ok: true})));
+    check("CAL-3: a calibration without volume settings: 'Calibrated at: -' (1 = yes)",
+          getById("cal-volume-cal").textContent === "Calibrated at: -" ? 1 : 0, 1, 0);
+    // CAL-6: a placeholder that fits, and the saved files' list with a title
+    check("CAL-6: the instruments' placeholder is short (1 = yes)", /placeholder="DMM, calibrator, mic"/.test(html) ? 1 : 0, 1, 0);
+    check(`CAL-6: the saved files' list has a title ("${getById("cal-files").title}") (1 = the file chosen)`,
+          getById("cal-files").title === getById("cal-files").value && getById("cal-files").title !== "" ? 1 : 0, 1, 0);
+    // CAL-9: the compensation's line
+    const compText = () => getById("cal-comp-info").text();
+    const compWith = (comp, inputs) => deliver(state(Object.assign({}, CAL, {compensation: comp}, inputs ? {inputs} : {})));
+    compWith({on: false, tolerance_db: 0.1, loaded: []});
+    check(`CAL-9: off: the line empty ("${compText()}") (1 = yes)`, compText() === "" ? 1 : 0, 1, 0);
+    const curveOf = ch => Object.assign({}, CAL.inputs[0], {channel: ch});
+    compWith({on: true, tolerance_db: 0.1, loaded: [0, 1]}, [curveOf(0), curveOf(1)]);
+    check(`CAL-9: two inputs loaded ("${compText()}") (1 = 'Loaded on inputs 1 and 2')`,
+          compText() === "Loaded on inputs 1 and 2" ? 1 : 0, 1, 0);
+    deliver(state(Object.assign({}, CAL, {compensation: {on: true, tolerance_db: 0.1, loaded: [0]},
+                                          inputs: [curveOf(0), curveOf(1)],
+                                          messages: msgs({compensation: {text: "input 2: the filter and the equaliser " +
+                                                          "need more than 16 sections", level: "warning", channel: 1}})})));
+    const warnSpan = getById("cal-comp-info").children.find(c => c.className === "status-warning");
+    check(`CAL-9: a curve without an equaliser in the caution colour, the reason as its title ("${compText()}") (1 = yes)`,
+          compText().startsWith("Loaded on input 1; ") && warnSpan && warnSpan.textContent === "Input 2: curve, no equaliser loaded" &&
+          /more than 16 sections/.test(warnSpan.title) ? 1 : 0, 1, 0);
+    compWith({on: true, tolerance_db: 0.1, loaded: []}, [Object.assign({}, CAL.inputs[0], {curve: null})]);
+    check(`CAL-9: on without any curve ("${compText()}") (1 = yes)`, compText() === "On, but no input has a curve." ? 1 : 0, 1, 0);
+    // CAL-11: each output row says whether tone 1 plays there
+    deliver(state(CAL, {tone: {on: true, channels: 2, applied_dbfs: -6.02}}));
+    check(`CAL-11: tone 1 on output 2: rows "${getById("cal-out-tone-0").textContent}", "${getById("cal-out-tone-1").textContent}" (1 = off, playing)`,
+          getById("cal-out-tone-0").textContent === "off" && getById("cal-out-tone-1").textContent === "playing" &&
+          /at -6\.02 dBFS peak/.test(getById("cal-out-tone-1").title) ? 1 : 0, 1, 0);
+    deliver(state(CAL, {tone: {on: true, channels: 0}}));
+    check("CAL-11: tone 1 on every output (channels 0): both rows playing (1 = yes)",
+          getById("cal-out-tone-0").textContent === "playing" && getById("cal-out-tone-1").textContent === "playing" ? 1 : 0, 1, 0);
+    deliver(state(CAL, {tone: {on: false, channels: 3}}));
+    check("CAL-11: tone 1 off: both rows off (1 = yes)",
+          getById("cal-out-tone-0").textContent === "off" && getById("cal-out-tone-1").textContent === "off" ? 1 : 0, 1, 0);
+    // CAL-14: one name for sound pressure; a curve's CSV as the gateway serves it
+    check("CAL-14: the import's option says 'Sound pressure (dB SPL)' (1 = yes)",
+          html.includes('<option value="spl">Sound pressure (dB SPL)</option>') && !html.includes("Sound-pressure") ? 1 : 0, 1, 0);
+    deliver(state(CAL));
+    const csv0 = getById("cal-curve-csv-0"), csv1 = getById("cal-curve-csv-1");
+    check("CAL-14: Save CSV of input 1's curve, the gateway's route; input 2 without a curve keeps its room hidden (1 = yes)",
+          csv0 && csv0.href === "/calibration/curve-0.csv" && csv0.textContent === "Save CSV" && !/cal-csv-off/.test(csv0.className) &&
+          csv1 && /cal-csv-off/.test(csv1.className) ? 1 : 0, 1, 0);
+    // CAL-19: the fields checked before sending
+    const refusedHere = (what, act, panel, text) => {
+        const n = page.sent.length;
+        act();
+        check(`CAL-19: ${what}: nothing sent, "${line(panel).text}" (1 = yes)`,
+              page.sent.length === n && line(panel).text === "refused here: " + text && line(panel).error ? 1 : 0, 1, 0);
+    };
+    const o0 = rowsOf("cal-outputs")[0], i0 = rowsOf("cal-inputs")[0], s0 = rowsOf("cal-spl")[0], cr0 = rowsOf("cal-curves")[0];
+    fieldIn(o0, 1).value = "";
+    refusedHere("an empty output DMM field", () => buttonIn(o0, "Set K").fire("click"), "outputs",
+                "enter output 1's DMM reading, above 0 V rms");
+    fieldIn(i0, 0).value = "0";
+    refusedHere("an input DMM reading of 0", () => buttonIn(i0, "Set K").fire("click"), "inputs",
+                "enter input 1's DMM reading, above 0 V rms");
+    fieldIn(s0, 0).value = "150";
+    refusedHere("a calibrator of 150 dB SPL", () => [...s0.walk()].find(e => e.textContent === "Set").fire("click"), "spl",
+                "enter input 1's calibrator level, 40 to 140 dB SPL");
+    getById("cal-limit-0").value = "40";
+    refusedHere("a boost limit of 40 dB", () => buttonIn(cr0, "Apply").fire("click"), "curves",
+                "input 1's boost limit: empty for none, or 0 to 30 dB");
+    getById("cal-comp-tol").value = "5";
+    refusedHere("a tolerance of 5 dB", () => getById("cal-comp-apply").fire("click"), "compensation",
+                "enter the tolerance, 0.005 to 3 dB");
+    getById("cal-fcal").value = "";
+    fieldIn(o0, 0).value = "-10";
+    refusedHere("Tone on with an empty calibration frequency", () => buttonIn(o0, "Tone on").fire("click"), "outputs",
+                "enter the calibration frequency, 20 to 20000 Hz");
+    refusedHere("Read with an empty calibration frequency", () => buttonIn(i0, "Read").fire("click"), "inputs",
+                "enter the calibration frequency, 20 to 20000 Hz");
+    refusedHere("a calibration frequency of none, changed", () => getById("cal-fcal").fire("change"), "file",
+                "enter the calibration frequency, 20 to 20000 Hz");
+    getById("cal-fcal").value = "1000";
+    getById("cal-fcal").fire("change");
+    fieldIn(o0, 1).value = "0.5";
+    buttonIn(o0, "Set K").fire("click");
+    fieldIn(i0, 0).value = "0.2";
+    buttonIn(i0, "Set K").fire("click");
+    fieldIn(s0, 0).value = "94";
+    [...s0.walk()].find(e => e.textContent === "Set").fire("click");
+    getById("cal-limit-0").value = "";
+    buttonIn(cr0, "Apply").fire("click");
+    getById("cal-comp-tol").value = "0.1";
+    getById("cal-comp-apply").fire("click");
+    check("CAL-19: with the fields right again, every panel's refusal goes (1 = every line empty)", allEmpty() ? 1 : 0, 1, 0);
+    // CAL-24: the unsaved flag; New, Load and Remove ask only then; Delete says the file is removed; no file, no Load
+    for (let i = 0; i < 3; i++) deliver(state(CAL));
+    const flagShown = () => !/slot-hidden/.test(getById("cal-unsaved").className);
+    check("CAL-24: a calibration as saved: no flag (1 = yes)", flagShown() ? 0 : 1, 1, 0);
+    page.confirms.length = 0;
+    page.answer = false;
+    getById("cal-files").value = "old";
+    let n0 = page.sent.length;
+    getById("cal-load").fire("click");
+    getById("cal-new").fire("click");
+    buttonIn(cr0, "Remove").fire("click");
+    check("CAL-24: nothing unsaved: Load, New and Remove ask nothing and are sent (questions, messages)",
+          page.confirms.length * 10 + (page.sent.length - n0), 3, 0);
+    deliver(state(Object.assign({}, CAL, {unsaved: true})));
+    check("CAL-24: changes no file holds: the flag shows (1 = yes)", flagShown() ? 1 : 0, 1, 0);
+    n0 = page.sent.length;
+    getById("cal-load").fire("click");
+    getById("cal-new").fire("click");
+    buttonIn(cr0, "Remove").fire("click");
+    check(`CAL-24: unsaved, declined: Load, New and Remove ask and send nothing (${page.confirms.length} questions)`,
+          page.confirms.length === 3 && page.sent.length === n0 ? 1 : 0, 1, 0);
+    check(`CAL-24: Load's question names what is lost ("${page.confirms[0]}") (1 = yes)`,
+          page.confirms[0] === "Load the calibration old? The changes in the calibration bench that no file holds are lost." ? 1 : 0,
+          1, 0);
+    page.answer = true;
+    getById("cal-delete").fire("click");
+    check(`CAL-24: Delete's question says the file is removed ("${page.confirms.at(-1)}") (1 = yes)`,
+          page.confirms.at(-1) === "Delete the calibration old? Its file in the data folder is removed." &&
+          last().op === "delete" ? 1 : 0, 1, 0);
+    deliver(state(CAL));
+    typeInto(getById("cal-note"), "a note not saved");
+    check("CAL-24: a note typed and not saved shows the flag too (1 = yes)", flagShown() ? 1 : 0, 1, 0);
+    deliver(state(Object.assign({}, CAL, {files: []})));
+    check("CAL-24: no saved file: Load and Delete disabled (1 = yes)",
+          getById("cal-load").disabled && getById("cal-delete").disabled ? 1 : 0, 1, 0);
+    deliver(state(CAL));
+    check("CAL-24: files again: Load and Delete enabled (1 = yes)",
+          !getById("cal-load").disabled && !getById("cal-delete").disabled ? 1 : 0, 1, 0);
+    // CAL-25: the devices the calibration was made with, and a table without a stream
+    const devs = {input: {id: "a", name: "Mic (USB)", rate: 48000}, output: {id: "b", name: "Speakers (USB)", rate: 48000}};
+    deliver(state(Object.assign({}, CAL, {devices: devs})));
+    check(`CAL-25: "${getById("cal-made").textContent}" (1 = names and the rate)`,
+          getById("cal-made").textContent === "Made with: Mic (USB), Speakers (USB), 48 kHz" ? 1 : 0, 1, 0);
+    deliver(state(Object.assign({}, CAL, {devices: {input: devs.input, output: Object.assign({}, devs.output, {rate: 44100})}})));
+    check(`CAL-25: two rates ("${getById("cal-made").textContent}") (1 = each with its own)`,
+          getById("cal-made").textContent === "Made with: Mic (USB) (48 kHz), Speakers (USB) (44.1 kHz)" ? 1 : 0, 1, 0);
+    deliver(state(Object.assign({}, CAL, {devices: {}})));
+    check("CAL-25: none known: 'Made with: -' (1 = yes)", getById("cal-made").textContent === "Made with: -" ? 1 : 0, 1, 0);
+    deliver(state(CAL, {input: null, output: null}));
+    check(`CAL-25: no streams: a row saying so in each table ("${getById("cal-inputs").children[0]?.text()}") (1 = yes)`,
+          rowsOf("cal-inputs").length === 1 && getById("cal-inputs").children[0].text() === "No input stream." &&
+          getById("cal-spl").children[0].text() === "No input stream." &&
+          getById("cal-curves").children[0].text() === "No input stream." &&
+          getById("cal-outputs").children[0].text() === "No output stream." ? 1 : 0, 1, 0);
 
     console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
     process.exitCode = failed.length ? 1 : 0;

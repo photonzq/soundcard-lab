@@ -73,6 +73,16 @@ function hz(f) {
     return f >= 1000 ? (f / 1000).toPrecision(4) + " kHz" : f.toPrecision(4) + " Hz";
 }
 
+// A line or a heading written only where its text, title or class changed (ui_audit.md, IMP-38), so that a selection
+// in it survives the state messages and a screen reader is not given the same text again (setText is plot.js's).
+function put(el, text, title = text) {
+    setText(el, text);
+    if (el.title !== title) el.title = title;
+}
+function setClass(el, cls) {
+    if (el.className !== cls) el.className = cls;
+}
+
 // ---- the fixture's controls ---------------------------------------------------------------------------------------
 
 function send(m) {
@@ -251,7 +261,7 @@ function showCalibration() {
     if ($("warn-text").textContent !== line) $("warn-text").textContent = line;
     // the line keeps its room while every step is used (ui_audit.md, IMP-15): hidden by its visibility only
     $("warn-line").style.visibility = notUsed.length ? "" : "hidden";
-    $("warn-line").title = line;
+    if ($("warn-line").title !== line) $("warn-line").title = line;
     // the Calibration panel's own reply line: a setting whose correction could not be computed
     const said = panelReply("calibration");
     showLine($("cal-message"), said?.text || "", said?.kind, "small msg-line");
@@ -303,8 +313,9 @@ function showDefinitions(mode, used) {
         return `<tr${skipped ? ' class="imp-skipped"' : ""}><td class="imp-sym">${d.sym}</td><td>${shortWhat(d.what)}</td>` +
             `<td>${tail}</td><td class="imp-val">${value}</td></tr>`;
     });
-    const at = cursor !== null && result?.f?.length ? ` (values at ${hz(result.f[cursor])})` : " (values at the cursor)";
-    if ($("defs-at").textContent !== "where" + at) $("defs-at").textContent = "where" + at;
+    // "where", its information icon, then the values' frequency, which changes with the pointer: the icon stays put
+    // (ui_audit.md, IMP-13)
+    put($("defs-at"), cursor !== null && result?.f?.length ? `(values at ${hz(result.f[cursor])})` : "(values at the cursor)");
     const html = rows.join("");
     if ($("defs").innerHTML !== html) $("defs").innerHTML = html;
 }
@@ -324,11 +335,10 @@ function showSets() {
     const chosen = imp.sets.find(s => s.name === list.value);
     // a set's file may lack its mode or its time (the gateway passes them on as null): left out, not written as null
     const saved = chosen ? ago(chosen.saved_at) : "";
-    $("set-info").textContent = chosen ? `${chosen.mode ? chosen.mode + " mode, " : ""}` +
+    put($("set-info"), chosen ? `${chosen.mode ? chosen.mode + " mode, " : ""}` +
         `${(chosen.steps || []).join(", ") || "no step"}${saved ? ", saved " + saved : ""}` +
         `${chosen.comment ? ": " + chosen.comment : ""}` :
-        imp.sets.length ? "" : "No set saved yet.";
-    $("set-info").title = $("set-info").textContent;
+        imp.sets.length ? "" : "No set saved yet.");
     for (const id of ["set-load", "set-export", "set-delete"]) $(id).disabled = !chosen;
     if (!focused($("set-name")) && !$("set-name").value) $("set-name").value = imp.cfg.set_name || "";
     showSetsMessage();
@@ -367,7 +377,8 @@ $("set-file").addEventListener("change", async () => {
             .slice(0, 60);
         send({action: "set_import", data, name});
     } catch (e) {
-        setsLocal = "The file could not be read as a calibration set: " + e.message;
+        // the reason in the page's words, not the browser's parser message (ui_audit.md, IMP-28)
+        setsLocal = "The file could not be read as a calibration set: it is not JSON.";
         showSetsMessage();
     }
 });
@@ -464,17 +475,16 @@ function showState() {
     globalThis.ScmHeader?.connection(socket, deviceState, imp && imp.pending != null && fraBusy() ? "measuring" : "");
     const dev = $("devices");
     if (engineReady()) {
-        dev.textContent = outs.device + " → " + ins.device + ", " + ins.rate + " Hz";
-        dev.className = "small";
+        put(dev, outs.device + " → " + ins.device + ", " + ins.rate + " Hz");
+        setClass(dev, "small");
     } else {
-        dev.className = "small status-error";
-        dev.textContent = socket?.readyState !== WebSocket.OPEN ? "The gateway is not reachable." :
+        setClass(dev, "small status-error");
+        put(dev, socket?.readyState !== WebSocket.OPEN ? "The gateway is not reachable." :
             deviceState?.engine && !deviceState.fra_available ? "This engine offers no frequency response." :
             ins?.state !== "running" || outs?.state !== "running" ? "Open the input and the output from Scope and spectrum." :
             ins.rate !== outs.rate ? `The rates differ: output ${outs.rate} Hz, input ${ins.rate} Hz.` :
-            "Two input channels are required.";
+            "Two input channels are required.");
     }
-    dev.title = dev.textContent;
     channelOptions($("u1"), ins?.channels ?? 0);
     channelOptions($("u2"), ins?.channels ?? 0);
     if (!imp) return;
@@ -490,10 +500,9 @@ function showState() {
     // value is only compared with what it found (Section 5.7).
     const measuredBy = c.mode === "series" ? "open" : "load";
     const typeUsed = !imp.used.includes(measuredBy);
-    $("input-type-label").textContent = typeUsed ? "Input U2's type" : "U2's type (unused)";
-    $("input-type-label").title = typeUsed ? `Its stated resistance stands in for the ${measuredBy} step, which is ` +
-        "not used." : `The ${measuredBy} step measures input 2 itself; the stated resistance is only compared with ` +
-        "what it found.";
+    put($("input-type-label"), typeUsed ? "Input U2's type" : "U2's type (unused)",
+        typeUsed ? `Its stated resistance stands in for the ${measuredBy} step, which is not used.` :
+        `The ${measuredBy} step measures input 2 itself; the stated resistance is only compared with what it found.`);
     outputBoxes(Math.min(outs?.channels ?? 0, 32), c.outputs);
     setVal($("level"), c.dbfs);
     showSpec("r", c.r);
@@ -524,6 +533,7 @@ function showState() {
     const spotSaid = panelReply("spot");
     showLine($("spot-message"), spotSaid?.text || "", spotSaid?.kind, "small msg-line");
     $("spot-panel").hidden = !imp.spot.on && !spot;
+    showSpotState();
     const has = Boolean(result?.f?.length);
     // Snapshot takes every result the gateway has, as on every other page: the gateway refuses it only when it has none
     // at all (files.cpp, take_snapshot), so it does not wait for a device sweep (ui_audit.md, IMP-36)
@@ -636,8 +646,8 @@ function cursorLine(p, X) {
 function redraw() {
     const has = Boolean(result?.f?.length);
     const [k1, k2] = repKeys();
-    $("primary-title").textContent = NAMES[k1];
-    $("secondary-title").textContent = NAMES[k2];
+    setText($("primary-title"), NAMES[k1]);
+    setText($("secondary-title"), NAMES[k2]);
     const series = {
         abs: [result?.rep.abs, has ? result.raw_re.map((r, i) => Math.hypot(r, result.raw_im[i])) : null],
         phase: [result?.rep.phase_deg, has ? result.raw_re.map((r, i) => Math.atan2(result.raw_im[i], r) * 180 / Math.PI) : null],
@@ -651,7 +661,7 @@ function redraw() {
         if (!has) {
             p.frame(name === "nyquist" ? "Re Z (Ω)" : "Hz", name === "nyquist" ? "Im Z (Ω)" : units[name]);
             p.message("No measurement yet");
-            $(name + "-cursor").textContent = "";
+            put($(name + "-cursor"), "");
             continue;
         }
         const f = result.f;
@@ -670,9 +680,8 @@ function redraw() {
         if (cursor !== null) cursorLine(p, Math.round(p.m.l + xpos(f[cursor])));
         p.unclip();
         const key = name === "abs" ? "abs" : name === "phase" ? "phase_deg" : name === "primary" ? k1 : k2;
-        $(name + "-cursor").textContent = cursor !== null ? hz(f[cursor]) + ": " + quantity(key, result.rep[key][cursor]) +
-            (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : (raw ? "dashed: uncorrected" : "");
-        $(name + "-cursor").title = $(name + "-cursor").textContent;
+        put($(name + "-cursor"), cursor !== null ? hz(f[cursor]) + ": " + quantity(key, result.rep[key][cursor]) +
+            (raw ? "  (uncorrected " + quantity(key, raw[cursor]) + ")" : "") : (raw ? "dashed: uncorrected" : ""));
     }
     showCursorTable();
     if (imp) showDefinitions(imp.cfg.mode, imp.used);
@@ -701,9 +710,8 @@ function drawNyquist(p) {
         c.stroke();
     }
     p.unclip();
-    $("nyquist-cursor").textContent = cursor !== null ? hz(result.f[cursor]) + ": " + si(re[cursor], "Ω") + ", " +
-        si(im[cursor], "Ω") + " j" : "";
-    $("nyquist-cursor").title = $("nyquist-cursor").textContent;
+    put($("nyquist-cursor"), cursor !== null ? hz(result.f[cursor]) + ": " + si(re[cursor], "Ω") + ", " +
+        si(im[cursor], "Ω") + " j" : "");
 }
 
 function showCursorTable() {
@@ -769,12 +777,11 @@ function showResult(m) {
     const info = $("result-info");
     if (result) {
         const t = clock(result.measured_at);
-        info.textContent = `Run ${result.run} at ${t} · ${result.mode} mode · R ${si(result.r.ohm, "Ω", 4)} · corrected with ` +
+        put(info, `Run ${result.run} at ${t} · ${result.mode} mode · R ${si(result.r.ohm, "Ω", 4)} · corrected with ` +
             (result.used.length ? result.used.join(", ") : "no step") +
             (result.skipped.length ? ` · not used: ${result.skipped.join(", ")}` : "") +
-            (result.set_name ? ` · set ${result.set_name}` : "");
-    } else info.textContent = "Measure the device to see its impedance.";
-    info.title = info.textContent;
+            (result.set_name ? ` · set ${result.set_name}` : ""));
+    } else put(info, "Measure the device to see its impedance.");
     redraw();
     showState();
 }
@@ -784,6 +791,14 @@ function showResult(m) {
 $("spot-start").addEventListener("click", () => {
     strip.length = 0;
     send({action: "spot_start", spot_hz: num($("spot-f")), spot_tau: num($("spot-tau"))});
+    if (spot) {  // the last run's values are not the new run's: blank until its first reading (IMP-31)
+        spotAt = Date.now();
+        spotTable(spot, true);
+        setClass($("spot-table"), "imp-readout");
+        put($("spot-info"), "starting");
+        $("spot-info").classList.toggle("status-error", false);
+        $("spot-info").classList.toggle("status-warning", false);
+    }
 });
 $("spot-stop").addEventListener("click", () => send({action: "spot_stop"}));
 $("strip-q").addEventListener("change", () => drawStrip());
@@ -809,30 +824,60 @@ $("spot-csv").addEventListener("click", () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-function showSpot(m) {
-    spot = m;
-    strip.push([m.time, m]);
-    while (strip.length && strip[0][0] < m.time - KEEP_S) strip.shift();
+// The spot readings' table: the latest reading's values, or "-" for each while no data come (blank: true).
+function spotTable(m, blank) {
     const rows = [`<colgroup><col class="imp-sc-name"><col class="imp-sc-val"><col class="imp-sc-val"><col class="imp-sc-extra"></colgroup>` +
                   `<tr><td></td><td class="num">now</td><td class="num">mean</td><td></td></tr>`];
     for (const k of ["abs", "phase_deg", "rs", "xs", "cs", "ls", "rp", "cp", "lp", "q", "d"]) {
-        const extra = k === "abs" && m.spread_ohm !== null ? "± " + si(m.spread_ohm, "Ω", 3) : "";
-        rows.push(`<tr><td>${NAMES[k]}</td><td class="num">${quantity(k, m.now[k])}</td>` +
-                  `<td class="num">${quantity(k, m.mean[k])}</td><td class="num">${extra}</td></tr>`);
+        const extra = k === "abs" && m.spread_ohm !== null && !blank ? "± " + si(m.spread_ohm, "Ω", 3) : "";
+        rows.push(`<tr><td>${NAMES[k]}</td><td class="num">${blank ? "-" : quantity(k, m.now[k])}</td>` +
+                  `<td class="num">${blank ? "-" : quantity(k, m.mean[k])}</td><td class="num">${extra}</td></tr>`);
     }
-    const names = Object.entries(result?.flag_names || FLAG_NAMES).filter(([bit]) => m.flags & Number(bit)).map(([, n]) => n);
     showIn($("spot-table"), rows.join(""));
+}
+// The heading of the latest reading: its frequency, its state, the window and the flags.
+function spotText(m) {
+    const names = Object.entries(result?.flag_names || FLAG_NAMES).filter(([bit]) => m.flags & Number(bit)).map(([, n]) => n);
     const state = m.ref_missing ? "no tone" : m.overload ? "input overload" : m.settled ? "settled" : "settling";
+    return `${hz(m.freq_hz)}, ${state}, mean over ${m.window_s} s` + (names.length ? `, flags: ${names.join(", ")}` : "");
+}
+
+let spotAt = 0;  // when the latest spot reading came (ms since 1970), for the stale marks
+function showSpot(m) {
+    spot = m;
+    spotAt = Date.now();
+    strip.push([m.time, m]);
+    while (strip.length && strip[0][0] < m.time - KEEP_S) strip.shift();
+    spotTable(m, false);
+    setClass($("spot-table"), "imp-readout");
     // the heading keeps the classes impedance.html gives it (shrink cuts it with an ellipsis instead of pushing Span and
     // Save CSV aside); the full text is its title
     const info = $("spot-info"), bad = m.overload || m.ref_missing;
-    info.textContent = `${hz(m.freq_hz)}, ${state}, mean over ${m.window_s} s` +
-        (names.length ? `, flags: ${names.join(", ")}` : "");
-    info.title = info.textContent;
+    put(info, spotText(m));
     info.classList.toggle("status-error", Boolean(bad));
     info.classList.toggle("status-warning", !bad && !m.settled);
     $("spot-panel").hidden = false;
     drawStrip();
+}
+
+// The spot panel's values are never shown as live when they are not (interfaces.md, Section 8.3; ui_audit.md,
+// IMP-31): after Stop the last reading stays, in the disabled text colour, its heading saying that it stopped and when
+// the reading came; while the gateway is not reachable, or the spot mode runs and no reading has come for 3 s, every
+// value reads "-" and the heading says since when and why, in the error colour.
+const SPOT_STALE_MS = 3000;
+function showSpotState() {
+    if (!spot) return;
+    const info = $("spot-info"), at = clock(spotAt / 1000);
+    const lost = socket?.readyState !== WebSocket.OPEN || !deviceState;
+    const stopped = !lost && imp && !imp.spot.on;
+    const late = !lost && !stopped && Date.now() - spotAt > SPOT_STALE_MS;
+    if (!lost && !stopped && !late) return;  // live: showSpot wrote it
+    spotTable(spot, !stopped);
+    setClass($("spot-table"), "imp-readout" + (stopped ? " imp-stale" : ""));
+    put(info, stopped ? `stopped; the last reading came at ${at}: ${spotText(spot)}` :
+        `no data since ${at}` + (lost ? ": the gateway is not reachable" : ""));
+    info.classList.toggle("status-error", !stopped);
+    info.classList.toggle("status-warning", false);
 }
 
 function drawStrip() {
@@ -895,3 +940,4 @@ for (const l of [["r-label", "r"], ["std-label", "std"], ["u1-label", "u1"], ["u
 redraw();
 connect();
 setInterval(() => { if (imp) showCalibration(); }, 5000);  // the steps' ages
+setInterval(showSpotState, 1000);  // a spot reading that stops coming is marked (IMP-31)

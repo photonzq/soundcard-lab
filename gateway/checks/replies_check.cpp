@@ -676,15 +676,17 @@ static void check_tags() {
     expect("the thru's result leaves the open's row", "impedance.messages.open", uu, 3);
     request(3, R"({"type":"impedance","action":"settings","interp":"linear"})");
     expect("a setting from page 3 whose correction fails: the Calibration panel's reply",
-           "impedance.messages.calibration", "settings: math domain error", 3);
+           "impedance.messages.calibration",
+           "The correction could not be computed: the thru's ratio is 0; measure the thru again", 3);
     expect_field("a setting from page 3 whose correction fails", "impedance.levels.calibration", "error");
     request(5, R"({"type":"impedance","action":"clear","role":"thru"})");
     expect("the thru cleared from page 5", "impedance.messages.thru", "The thru reading was cleared.", 5);
     expect("the thru cleared from page 5: the Calibration panel's reply kept", "impedance.messages.calibration",
-           "settings: math domain error", 3);
+           "The correction could not be computed: the thru's ratio is 0; measure the thru again", 3);
     request(5, R"({"type":"impedance","action":"set_save","name":"../no","comment":""})");
     expect("a set's name refused, from page 5: the sets' reply", "impedance.messages.sets",
-           "set_save: a name of letters, digits, spaces, dots, dashes and underscores, up to 60 characters", 5);
+           "The set was not saved: a name of letters, digits, spaces, dots, dashes and underscores, up to 60 "
+           "characters", 5);
     expect_field("a set's name refused, from page 5", "impedance.levels.sets", "error");
     request(3, R"({"type":"impedance","action":"spot_start"})");
     expect("spot mode started from page 3", "impedance.message", "Spot measurement started.", 3);
@@ -697,7 +699,8 @@ static void check_tags() {
     expect("spot mode stopped from page 5: the spot's reply", "impedance.spot.message", "Spot measurement stopped.", 5);
     expect("the tone the spot mode stopped for page 5", "tone.message", "ok", 5);
     expect("the spot's replies leave the sets' reply", "impedance.messages.sets",
-           "set_save: a name of letters, digits, spaces, dots, dashes and underscores, up to 60 characters", 5);
+           "The set was not saved: a name of letters, digits, spaces, dots, dashes and underscores, up to 60 "
+           "characters", 5);
 
     // the origin a task keeps
     std::atomic<int> seen{-1};

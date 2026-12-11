@@ -111,7 +111,7 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "Took snap-20251210-155320 (fra, fra_gated, fra_impulse, lockin, lockin_stream, measurements, meters, out_scope, out_spectrum, scope, spectrum), saved to <DATA>\\snapshots\\snap-20251210-155320.",
+    "message": "Took snap-20251210-155320 (11 results), saved.",
     "level": "ok",
     "available": [
      "fra",
@@ -267,7 +267,7 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "Took snap-20251210-155320-2 (fra, fra_gated, fra_impulse, lockin, lockin_stream, measurements, meters, out_scope, out_spectrum, scope, spectrum), saved to <DATA>\\snapshots\\snap-20251210-155320-2.",
+    "message": "Took snap-20251210-155320-2 (11 results), saved.",
     "level": "ok",
     "available": [
      "fra",
@@ -424,7 +424,7 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "Took snap-20251210-155320-2 (fra, fra_gated, fra_impulse, lockin, lockin_stream, measurements, meters, out_scope, out_spectrum, scope, spectrum), saved to <DATA>\\snapshots\\snap-20251210-155320-2.",
+    "message": "Took snap-20251210-155320-2 (11 results), saved.",
     "level": "ok",
     "available": [
      "fra",
@@ -643,7 +643,7 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "Took snap-20251210-155320-3 (fra, fra_gated, fra_impulse, lockin, lockin_stream, measurements, meters, out_scope, out_spectrum, scope, spectrum).",
+    "message": "Took snap-20251210-155320-3 (11 results).",
     "level": "ok",
     "available": [
      "fra",
@@ -1365,7 +1365,7 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "Took snap-20251210-155320-4 (fra, fra_gated, fra_impulse, lockin, lockin_stream, measurements, meters, out_scope, out_spectrum, scope, spectrum).",
+    "message": "Took snap-20251210-155320-4 (11 results).",
     "level": "ok",
     "available": [
      "fra",
@@ -2264,7 +2264,7 @@
   },
   {
    "message": "POST",
-   "reply": "{\"message\": \"Took snap-20251210-155320-4 (fra, fra_gated, fra_impulse, lockin, lockin_stream, measurements, meters, out_scope, out_spectrum, scope, spectrum).\", \"level\": \"ok\"}",
+   "reply": "{\"message\": \"Took snap-20251210-155320-4 (11 results).\", \"level\": \"ok\"}",
    "state": {
     "items": [
      {
@@ -2525,7 +2525,7 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "Took snap-20251210-155320-4 (fra, fra_gated, fra_impulse, lockin, lockin_stream, measurements, meters, out_scope, out_spectrum, scope, spectrum).",
+    "message": "Took snap-20251210-155320-4 (11 results).",
     "level": "ok",
     "available": [
      "fra",
@@ -2870,7 +2870,7 @@
      "csv"
     ],
     "hdf5": false,
-    "message": "Took snap-20251210-155320-5 (fra, fra_gated, fra_impulse, lockin, lockin_stream, measurements, meters, out_scope, out_spectrum, scope, spectrum).",
+    "message": "Took snap-20251210-155320-5 (11 results).",
     "level": "ok",
     "available": [
      "fra",

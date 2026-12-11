@@ -12,10 +12,12 @@
     const root = document.getElementById("rec-panel");
     if (!root) return;
     const $r = id => document.getElementById(id);
-    let sock = null, rstate = null, recSynced = false;
+    let sock = null, rstate = null;
 
+    // The explanations sit behind the panel's information icon, not in the options and labels (interfaces.md, Section
+    // 9.3; ui_audit.md, FIL-13), and the estimate's rules with them (FIL-3).
     root.innerHTML = `
-        <h2>Record</h2>
+        <h2>Record<button type="button" class="info" id="rec-about-i" data-info="rec-about" aria-label="Information">&#xE946;</button><span id="rec-about" class="info-pop" popover="manual">Records the streams chosen into the folder as the engine delivers them: the 32-bit float samples (.f32), the block records (.blocks) and a sidecar (.json), always. When it ends the gateway can also save it as WAV, 32-bit float (RF64 past 4 GB), or as HDF5, one file with the samples, the block records and the sidecar; either needs about the recording's size again. A start in the past takes frames the engine's ring still holds, as far back as the recorder reaches (with the engine's default ring, about 10.6 s at 48 kHz). Size is what the recording writes, for its length or per hour, at the rate shown; a size limit stops it when it reaches that size. Free is the free space on the folder's disk and how long it lasts at that rate. A recording with a length or a size limit that would not fit, with its export, is not started. An empty folder is the default folder, ~/ the home folder; an empty name is rec- with the date and time.</span></h2>
         <details id="rec-box">
             <summary id="rec-sum" class="summary-line">Recording: input, until stopped</summary>
             <div class="form">
@@ -43,20 +45,20 @@
                 <label for="rec-limit-gb" data-reclimit="size">Stop at (GB)</label>
                 <input id="rec-limit-gb" data-reclimit="size" type="number" min="0.001" step="any" value="1">
                 <label for="rec-export">When it ends, also save as</label>
-                <select id="rec-export">
-                    <option value="none" selected>Nothing more (32-bit float samples and sidecar)</option>
-                    <option value="wav">WAV, 32-bit float (RF64 past 4 GB)</option>
-                    <option value="h5">HDF5 (samples, block records, sidecar)</option>
+                <select id="rec-export" title="Besides the raw files: WAV, 32-bit float (RF64 past 4 GB), or HDF5 (the samples, the block records and the sidecar in one file)">
+                    <option value="none" selected>Nothing more</option>
+                    <option value="wav">WAV</option>
+                    <option value="h5">HDF5</option>
                 </select>
                 <label for="rec-pre">Start in the past (s)</label>
                 <input id="rec-pre" type="number" min="0" max="3600" step="any" value="0">
                 <label for="rec-dir">Folder</label>
                 <input id="rec-dir" type="text">
-                <label for="rec-name">Name (empty: date and time)</label>
-                <input id="rec-name" type="text">
+                <label for="rec-name">Name</label>
+                <input id="rec-name" type="text" placeholder="rec-yyyymmdd-hhmmss">
             </div>
         </details>
-        <p id="rec-est" class="small"></p>
+        <div id="rec-est"><p id="rec-est-size" class="small msg-line">Size: -</p><p id="rec-est-free" class="small msg-line">Free: -</p></div>
         <div class="buttons"><button id="rec-start">Record</button></div>
         <p id="rec-msg" class="small"></p>
         <p id="rec-export-msg" class="small"></p>
@@ -83,6 +85,15 @@
         const t = Math.round(s);
         return t >= 3600 ? `${(t / 3600).toFixed(1)} h` : `${Math.floor(t / 60)} min ${t % 60} s`;
     };
+    // A running recording's length so far, in h, min and s (ui_audit.md, FIL-16): tenths of a second below a minute,
+    // whole seconds below an hour, then hours and minutes, in a box twelve characters wide ("999 h 59 min").
+    const runDur = s => {
+        if (s === null || s === undefined || !isFinite(s)) return "-";
+        if (Math.round(s * 10) < 600) return `${s.toFixed(1)} s`;
+        const t = Math.round(s);
+        return t < 3600 ? `${Math.floor(t / 60)} min ${t % 60} s` : `${Math.floor(t / 3600)} h ${Math.floor(t % 3600 / 60)} min`;
+    };
+    const nowrap = html => `<span style="white-space: nowrap">${html}</span>`;
     // How a stream ended (interfaces.md, Section 15.5): "complete" and "stopped" in the text colour, the engine
     // stopping or the stream reopening in the caution colour, a write error in the error colour (ui_audit.md, FIL-30).
     const ENDED_CLASS = {"engine stopped": "status-warning", "stream reopened": "status-warning",
@@ -152,16 +163,29 @@
     const NUMBER_FIELDS = [
         {id: "rec-seconds", label: "Length (s)", min: 0.1, max: null, shown: () => $r("rec-length").value === "time"},
         {id: "rec-limit-gb", label: "Stop at (GB)", min: 0.001, max: null, shown: () => $r("rec-limit").value === "size"},
-        {id: "rec-pre", label: "Start in the past (s)", min: 0, max: 3600, shown: () => true}];
+        {id: "rec-pre", label: "Start in the past (s)", min: 0, max: () => preTop(), shown: () => true}];
     function fieldProblems() {
         const out = [];
         for (const f of NUMBER_FIELDS) {
             if (!f.shown()) continue;
             const text = String($r(f.id).value).trim(), v = Number(text);
-            if (text === "" || !isFinite(v) || v < f.min || (f.max !== null && v > f.max))
-                out.push(`${f.label}: a number ` + (f.max === null ? `of at least ${f.min}` : `from ${f.min} to ${f.max}`));
+            const max = typeof f.max === "function" ? f.max() : f.max;
+            if (text === "" || !isFinite(v) || v < f.min || (max !== null && v > max))
+                out.push(`${f.label}: a number ` + (max === null ? `of at least ${f.min}` : `from ${f.min} to ${max}`));
         }
         return out.join("; ");
+    }
+
+    // How far back a start in the past reaches, from the gateway (record.pre_max_s: the ring's slack of the stream it
+    // has open, less the recorder's tenth of a second), rounded down to a tenth; null while it is not known. The field
+    // takes at most that, and 3600 s, the gateway's own limit, while it is not known (ui_audit.md, FIL-21).
+    function preReach() {
+        const r = rstate && rstate.pre_max_s;
+        return typeof r === "number" && isFinite(r) && r >= 0 ? Math.floor(r * 10 + 1e-9) / 10 : null;
+    }
+    function preTop() {
+        const r = preReach();
+        return r === null ? 3600 : r;
     }
 
     // The panel keeps a connection of its own, so its replies are those of that connection (replies.js): a reply to
@@ -193,6 +217,44 @@
         showMsg();
     }
 
+    // The form's fields that the gateway stores, and each one's value in a state's settings: a field follows it at every
+    // state while the user is not in it and has not changed it (edited), and keeps a value it sent until a state carries
+    // it or SENT_WAIT states have not (the gateway refused or changed it); then the gateway's value shows (interfaces.md,
+    // Section 8.3; ui_audit.md, FIL-19). The folder shows empty while it is the default, which is its placeholder; a
+    // length and a size limit that are off leave their fields as they are. null: leave the field alone.
+    const SENT_WAIT = 3;
+    const FORM = ["rec-streams", "rec-length", "rec-seconds", "rec-limit", "rec-limit-gb", "rec-export", "rec-pre", "rec-dir"];
+    function stateValues(rec) {
+        const c = rec.settings || {};
+        return {"rec-streams": c.streams, "rec-length": c.seconds ? "time" : "stop", "rec-seconds": c.seconds || null,
+                "rec-limit": c.limit_gb ? "size" : "none", "rec-limit-gb": c.limit_gb || null,
+                "rec-export": c.export || "none", "rec-pre": c.pre,
+                "rec-dir": c.dir === undefined || c.dir === null ? null : c.dir === rec.default_dir ? "" : c.dir};
+    }
+    function follow(el, value) {
+        if (value === null || value === undefined) return;
+        const v = String(value);
+        if (el.dataset.sent !== undefined) {
+            el.dataset.wait = String(Number(el.dataset.wait) - 1);
+            if (v !== el.dataset.sent && Number(el.dataset.wait) > 0) return;  // not carried yet
+            delete el.dataset.sent;
+            delete el.dataset.wait;
+        }
+        if (el.dataset.edited) {
+            if (document.activeElement === el || String(el.value) !== v) return;
+            delete el.dataset.edited;  // the user put the gateway's value back
+        }
+        if (document.activeElement !== el && String(el.value) !== v) el.value = v;
+    }
+    function markSent() {
+        for (const id of FORM) {
+            const el = $r(id);
+            delete el.dataset.edited;
+            el.dataset.sent = String(el.value);
+            el.dataset.wait = String(SENT_WAIT);
+        }
+    }
+
     function settings() {
         const pre = parseFloat($r("rec-pre").value), sec = parseFloat($r("rec-seconds").value);
         const gb = parseFloat($r("rec-limit-gb").value);
@@ -213,10 +275,16 @@
         let t = `Recording: ${STREAM_NAMES[s.streams]}, ` + (s.seconds ? `${s.seconds} s` : "until stopped");
         if (s.limit_gb) t += `, at most ${s.limit_gb} GB`;
         if (s.export !== "none") t += `, then ${EXPORT_NAMES[s.export]}`;
-        if (s.pre > 0) t += `, from ${s.pre} s before the start`;
-        if (s.dir) t += `, to ${s.dir}`;
-        $r("rec-sum").textContent = t;
-        $r("rec-sum").title = t;
+        // a start in the past as far back as the recorder reaches (ui_audit.md, FIL-21): the field holds more only when
+        // it came from another window or the stream changed, and the recorder then takes what its ring holds
+        const reach = preReach();
+        if (s.pre > 0) t += reach !== null && s.pre > reach ? `, from ${reach} s before the start, as far as the ring reaches`
+                                                            : `, from ${s.pre} s before the start`;
+        // the folder only when it is not the default one, whose path the field shows as its placeholder (FIL-4)
+        if (s.dir && s.dir !== (rstate && rstate.default_dir)) t += `, to ${s.dir}`;
+        // written only when it changed, as it is drawn again at every state (a selection in it stays)
+        if ($r("rec-sum").textContent !== t) $r("rec-sum").textContent = t;
+        if ($r("rec-sum").title !== t) $r("rec-sum").title = t;
     }
 
     // A recording's line: its name and its button, side by side (layout only), then a small line per stream.
@@ -237,18 +305,22 @@
             }
             for (const s of r.streams) {
                 const what = (s.file || "").split("_").pop();
+                // A stream's line in groups that never break inside (ui_audit.md, FIL-16): its length so far in h, min
+                // and s, its missed frames and its queue, each in a box; the line wraps only between the groups.
                 if (stale) {
-                    out.push(`<div class="small"${why}>${esc(what)}: ${box("-", 7)} s, ${box("-", 6)} missed, ` +
-                             `queue ${box("-", 5)} s</div>`);
+                    out.push(`<div class="small"${why}>${nowrap(`${esc(what)}: ${box("-", 12)}`)}, ` +
+                             `${nowrap(`${box("-", 6)} missed frames`)}, ${nowrap(`queue ${box("-", 5)} s`)}</div>`);
                     continue;
                 }
                 // missed frames and a stream that ended early in the caution colour, an error in the error colour
-                const missed = `${box(s.frames_missed || 0, 6)} missed`;
-                let st = s.ended ? endedHtml(s.ended) : `${box(fix(s.seconds, 1), 7)} s, ` +
-                    (s.frames_missed ? `<span class="status-warning">${missed}</span>` : missed) +
-                    `, queue ${box(fix(s.queue_seconds, 2), 5)} s`;
-                if (s.error) st += `; <span class="status-error">${esc(s.error)}</span>`;
-                out.push(`<div class="small">${esc(what)}: ${st}</div>`);
+                const missed = `${box(s.frames_missed || 0, 6)} missed frames`;
+                const st = s.ended ? nowrap(`${esc(what)}: ${endedHtml(s.ended)}`) :
+                    `${nowrap(`${esc(what)}: ${box(runDur(s.seconds), 12)}`)}, ` +
+                    nowrap(s.frames_missed ? `<span class="status-warning">${missed}</span>` : missed) +
+                    `, ${nowrap(`queue ${box(fix(s.queue_seconds, 2), 5)} s`)}`;
+                out.push(`<div class="small">${st}</div>`);
+                // the recorder's error on a line of its own, in the error colour, cut with an ellipsis, in full as title
+                if (s.error) out.push(`<div class="small msg-line status-error" title="${esc(s.error)}">${esc(s.error)}</div>`);
             }
         }
         for (const name of starting)
@@ -281,48 +353,48 @@
         root.querySelectorAll("[data-filtered]").forEach(o => { o.hidden = !filterOn && o.value !== chosen; });
     }
 
-    // What a recording started now would take, from the gateway's estimate (interfaces.md, Section 15.5).
+    // What a recording started now would take, from the gateway's estimate (interfaces.md, Section 15.5), on two lines
+    // of fixed room (ui_audit.md, FIL-3): its size, for its length or per hour, with the rate; and the free space on the
+    // folder's disk with how long it lasts, its live numbers in boxes, or, in the caution colour, that it does not fit
+    // with its export. Each line is cut with an ellipsis, its full text as its title; the rules are in the panel's
+    // information bubble.
+    function estimateLine(el, html, cls) {
+        rebuild(el, html);
+        const text = html.replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+        if (el.title !== text) el.title = text;
+        if (el.className !== cls) el.className = cls;
+    }
     function showEstimate(rec) {
-        const e = rec.estimate, out = $r("rec-est");
-        if (!e) { out.textContent = ""; out.title = ""; return; }
-        let t;
-        if (!e.bytes_per_s) {
-            t = "Size: not known until every stream chosen is open in the engine";  // the sentence ends below
-        } else {
-            const rate = `${bytes(e.bytes_per_s)}/s`;
-            t = e.seconds ? `About ${bytes(e.bytes)} for ${dur(e.seconds)} (${rate})` :
-                `About ${bytes(e.bytes_per_s * 3600)} per hour (${rate})`;
-            if (e.limit_seconds && (!rec.settings.seconds || e.limit_seconds < rec.settings.seconds))
-                t += `; the size limit stops it after ${dur(e.limit_seconds)}`;
-            if (rec.settings.export !== "none") t += `; the ${EXPORT_NAMES[rec.settings.export]} file needs about the same again`;
+        const e = rec.estimate;
+        let size = "Size: -", free = "Free: -", fits = true;
+        if (e && !e.bytes_per_s) size = "Size: not known until every stream chosen is open";
+        else if (e) {
+            const rate = `(${bytes(e.bytes_per_s)}/s)`;
+            size = e.seconds ? `Size: ${bytes(e.bytes)}, ${dur(e.seconds)} ${rate}` :
+                `Size: ${bytes(e.bytes_per_s * 3600)} per hour ${rate}`;
         }
-        if (e.free_bytes !== null && e.free_bytes !== undefined) {
-            t += `. ${bytes(e.free_bytes)} free on the folder's disk`;
-            if (e.free_seconds) t += `, room for about ${dur(e.free_seconds)}`;
+        if (e && e.free_bytes !== null && e.free_bytes !== undefined) {
+            const exp = rec.settings.export !== "none", need = e.bytes ? e.bytes * (exp ? 2 : 1) : 0;
+            fits = !need || need <= e.free_bytes;
+            free = !fits ? `Does not fit: needs ${bytes(need)}` + (exp ? ` with the ${EXPORT_NAMES[rec.settings.export]} file` : "") +
+                           `, ${bytes(e.free_bytes)} free` :
+                `Free: ${box((e.free_bytes / 1e9).toFixed(2), 7)} GB` + (e.free_seconds ? `, about ${box(dur(e.free_seconds), 10)}` : "");
         }
-        out.textContent = t + ".";
-        out.title = out.textContent;
-        const tooBig = e.bytes && e.free_bytes !== null && e.bytes * (rec.settings.export !== "none" ? 2 : 1) > e.free_bytes;
-        out.className = "small" + (tooBig ? " status-warning" : "");
+        estimateLine($r("rec-est-size"), esc(size), "small msg-line");
+        estimateLine($r("rec-est-free"), fits ? free : esc(free), "small msg-line" + (fits ? "" : " status-warning"));
     }
 
     function showRecord(rec) {
         rstate = rec;
-        if (!recSynced) {
-            const c = rec.settings;
-            $r("rec-streams").value = c.streams;
-            $r("rec-length").value = c.seconds ? "time" : "stop";
-            if (c.seconds) $r("rec-seconds").value = c.seconds;
-            $r("rec-pre").value = c.pre;
-            $r("rec-dir").value = c.dir;
-            $r("rec-limit").value = c.limit_gb ? "size" : "none";
-            if (c.limit_gb) $r("rec-limit-gb").value = c.limit_gb;
-            $r("rec-export").value = c.export || "none";
-            const h5 = $r("rec-export").querySelector('option[value="h5"]');
-            if (h5) h5.hidden = !rec.hdf5;  // HDF5 only where the gateway has h5py
-            recSynced = true;
-            fields();
-        }
+        // the form follows the gateway's settings at every state, field by field, except a field the user is in or
+        // has changed and not yet sent (ui_audit.md, FIL-19)
+        for (const [id, value] of Object.entries(stateValues(rec))) follow($r(id), value);
+        const h5 = $r("rec-export").querySelector('option[value="h5"]');
+        if (h5) h5.hidden = !rec.hdf5;  // HDF5 only where the gateway can write it
+        // the default folder as the empty field's placeholder (FIL-17); the start in the past at most as far as it reaches
+        if ($r("rec-dir").placeholder !== (rec.default_dir || "")) $r("rec-dir").placeholder = rec.default_dir || "";
+        if (String($r("rec-pre").max) !== String(preTop())) $r("rec-pre").max = String(preTop());
+        fields();
         showMsg();
         // the exports' replies on their own line, apart from the start and stop replies (interfaces.md, Section 15.5):
         // this panel's own, refusals and failures only ("Export of … failed: …", "Choose a finished recording in …");
@@ -366,7 +438,6 @@
     function connect() {
         sock = new WebSocket(`ws://${location.host}/ws`);
         sock.onopen = () => {
-            recSynced = false;
             // the state only; sent past send(), which answers the user's own requests
             sock.send(JSON.stringify({type: "views", scope: false, spectrum: false, spectrogram: false}));
         };
@@ -408,11 +479,13 @@
         }
         ownMsg = null;
         showMsg();
-        send(settings());
+        if (send(settings())) markSent();
     }
-    ["rec-streams", "rec-seconds", "rec-pre", "rec-dir", "rec-limit", "rec-limit-gb", "rec-export"].forEach(id =>
-        $r(id).addEventListener("change", changed));
-    $r("rec-length").addEventListener("change", changed);
+    FORM.forEach(id => {
+        $r(id).addEventListener("change", changed);
+        // typing in a field marks it as changed and not sent, so that the state does not overwrite it (FIL-19)
+        $r(id).addEventListener("input", () => { $r(id).dataset.edited = "1"; });
+    });
     // Record; the name is cleared once the recording has started (clearStartedName), so that the next one does not
     // reuse it.
     $r("rec-start").addEventListener("click", () => {
@@ -425,6 +498,7 @@
         showMsg();
         const name = $r("rec-name").value.trim();
         if (!send(Object.assign(settings(), {action: "start", name}))) return;
+        markSent();
         started = !name ? null : {name, pids: new Set(((rstate && rstate.running) || []).map(r => r.pid)),
                                   done: new Set(((rstate && rstate.finished) || []).map(f => f.name))};
     });

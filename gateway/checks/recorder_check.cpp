@@ -373,6 +373,36 @@ int main(int argc, char** argv) {
     G->stream = stream_open(engine.filtered.map.shm.name);
     gw_unlock();
 
+    // The Record panel's folder (ui_audit.md, FIL-17): "~/" stands for the home folder, an empty field for the default
+    // folder, and a path that is not absolute is refused, the folder kept, and starts nothing; and how far back a start
+    // in the past reaches (FIL-21): the open stream's slack, (C - K)/f_s less the recorder's tenth of a second.
+    {
+        const auto settings_dir = [] { return str(yyjson_obj_get(yyjson_doc_get_root(state().get()), "settings"), "dir"); };
+        message("{\"dir\":\"~/scm-check-folder\"}");
+        const auto in_home = settings_dir();
+        std::printf("     \"~/scm-check-folder\" -> %s\n", in_home.c_str());
+        check("FIL-17: ~/ stands for the home folder", in_home == path_join(home_dir(), "scm-check-folder"));
+        message("{\"dir\":\"relative-folder\",\"action\":\"start\",\"name\":\"refused\"}");
+        const auto st = state();
+        auto* rec = yyjson_doc_get_root(st.get());
+        std::printf("     message: %s (%s)\n", str(rec, "message").c_str(), str(rec, "level").c_str());
+        check("FIL-17: a relative folder is refused at the level error, the folder kept",
+              settings_dir() == in_home && str(rec, "level") == "error" &&
+                  str(rec, "message").starts_with("The folder must be a full path, such as "));
+        check("FIL-17: a start with a relative folder starts nothing",
+              yyjson_arr_size(yyjson_obj_get(rec, "starting")) == 0 && !path_exists("relative-folder"));
+        message("{\"dir\":\"\"}");
+        check("FIL-17: an empty folder field is the default folder", settings_dir() == recorder_default_dir());
+        gw_lock();
+        const auto* h = G->stream->v.hdr;
+        const double reach = (static_cast<double>(h->capacity_frames) - static_cast<double>(h->largest_write_frames) -
+                              static_cast<double>(G->stream->rate / 10)) / G->stream->rate;
+        gw_unlock();
+        const double said = yyjson_get_num(yyjson_obj_get(yyjson_doc_get_root(state().get()), "pre_max_s"));
+        std::printf("     pre_max_s %.6f, (C - K - f_s/10)/f_s %.6f\n", said, reach);
+        check("FIL-21: the state gives how far back a start reaches", reach > 0 && std::abs(said - reach) < 1e-12);
+    }
+
     const std::string dir = fs_text(folder);
     auto* json = yyjson_mut_doc_new(nullptr);
     auto* quoted_dir = yyjson_mut_strcpy(json, dir.c_str());
@@ -501,6 +531,38 @@ int main(int argc, char** argv) {
                                         .starts_with("Wrote automatic_output.wav (WAV, "));
     for (const char* f : {"slow_input.f32", "slow_input.json", "slow_input.wav", "broken_input.json"})
         path_unlink(path_join(dir, f));
+
+    // An export's progress in the listing (ui_audit.md, FIL-22, FIL-23): the share of the samples its temporary file
+    // holds while it runs (OUT.PID.SERIAL.tmp), which is not listed among the recording's files.
+    {
+        check("stand-in recording with exports' temporary files written",
+              write_bytes(path_join(dir, "partial_input.f32"), std::string(1000 * 8, '\0')) &&
+              write_bytes(path_join(dir, "partial_input.json"), sidecar("partial", 1000)) &&
+              write_bytes(path_join(dir, "partial_input.wav.4242.0.tmp"), std::string(2000, '\0')) &&
+              write_bytes(path_join(dir, "partial_input.h5.4242.1.tmp"), std::string(4000, '\0')));
+        const auto listed = get(port, "/api/files");
+        yyjson_doc* doc = yyjson_read(listed.body.data(), listed.body.size(), 0);
+        yyjson_val* row = nullptr;
+        size_t i, n;
+        yyjson_val* r;
+        yyjson_arr_foreach(yyjson_obj_get(yyjson_doc_get_root(doc), "recordings"), i, n, r)
+            if (str(r, "name") == "partial") row = r;
+        auto* s = yyjson_arr_get(yyjson_obj_get(row, "streams"), 0);
+        const double wav_done = yyjson_get_num(yyjson_obj_get(s, "wav_done"));
+        const double h5_done = yyjson_get_num(yyjson_obj_get(s, "h5_done"));
+        std::printf("     partial_input: wav_done %g, h5_done %g, wav %d, files %zu\n", wav_done, h5_done,
+                    yyjson_get_bool(yyjson_obj_get(s, "wav")), yyjson_arr_size(yyjson_obj_get(row, "files")));
+        check("FIL-22: the WAV export's share from its temporary file, 2000 of 8000 bytes", row && wav_done == 0.25 &&
+              !yyjson_get_bool(yyjson_obj_get(s, "wav")));
+        check("FIL-23: the HDF5 export's share from its temporary file, 4000 of 8000 bytes", row && h5_done == 0.5);
+        check("FIL-22: neither export runs in the gateway (stand-in files)",
+              yyjson_is_false(yyjson_obj_get(s, "wav_exporting")) && yyjson_is_false(yyjson_obj_get(s, "h5_exporting")));
+        check("the temporary files are not the recording's files", yyjson_arr_size(yyjson_obj_get(row, "files")) == 2);
+        yyjson_doc_free(doc);
+        for (const char* f : {"partial_input.f32", "partial_input.json", "partial_input.wav.4242.0.tmp",
+                              "partial_input.h5.4242.1.tmp"})
+            path_unlink(path_join(dir, f));
+    }
 
     message("{\"streams\":\"input\",\"seconds\":null,\"pre\":0,\"limit_gb\":null,\"export\":\"none\","
             "\"action\":\"start\",\"name\":\"manual\"}");

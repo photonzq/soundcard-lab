@@ -104,7 +104,8 @@ const last = action => sent.filter(m => m.type === "filter" && m.action === acti
 const msg = () => elements["f-msg"];
 
 // ---- the state ----------------------------------------------------------------------------------------------------
-const stateMsg = message => ({type: "state", status: "running", level: "ok", input: {channels: 2, rate: 48000},
+// The stand-in gateway gives each reply its level (filter.level; ui_audit.md, FLT-5), as input_filter.cpp does.
+const stateMsg = (message, level) => ({type: "state", status: "running", level: "ok", input: {channels: 2, rate: 48000},
     filter: {side_types: {highpass: ["butterworth", "bessel"], lowpass: ["butterworth", "bessel", "bessel_step", "gaussian"]},
              types: {butterworth: "Butterworth", bessel: "Bessel", bessel_step: "Bessel, step-invariant",
                      gaussian: "Gaussian FIR"},
@@ -112,7 +113,7 @@ const stateMsg = message => ({type: "state", status: "running", level: "ok", inp
              presets: {audio: "Audio band, 20 Hz to 20 kHz"},
              preset_settings: {audio: {highpass: {on: true, type: "butterworth", order: 4, corner_hz: 20},
                                        lowpass: {on: true, type: "butterworth", order: 8, corner_hz: 20000}}},
-             channels: {}, summary: "no filter", fs: 0, message: message || "", engine: {}}});
+             channels: {}, summary: "no filter", fs: 0, message: message || "", level: level || "ok", engine: {}}});
 
 console.log("filters page");
 run("ws").onopen();
@@ -162,7 +163,7 @@ fire("f-apply", "click");
 m = last("apply");
 check("Apply sends the corners typed (1 = yes)",
       m && m.highpass.corner_hz === 20 && m.lowpass.corner_hz === 20000 ? 1 : 0, 1, 0);
-deliver(stateMsg("refused: the low-pass corner must lie above the high-pass corner"));
+deliver(stateMsg("refused: the low-pass corner must lie above the high-pass corner", "error"));
 check("the gateway's reply shows on the line when the page has none (1 = yes)",
       msg().textContent.startsWith("refused:") && msg().className.includes("status-error") ? 1 : 0, 1, 0);
 
@@ -219,8 +220,8 @@ run("ws").readyState = 1;
 deliver({type: "page", id: 4});
 check("the page message is taken: this page is connection 4", run("ScmReplies.page"), 4, 0);
 fire("f-revert", "click");  // settings that a preview may send: the page's own refusal goes
-const flt = (message, replies, extra) => {
-    const s = Object.assign(stateMsg(message), extra || {});
+const flt = (message, replies, extra, level) => {
+    const s = Object.assign(stateMsg(message, level), extra || {});
     if (replies !== undefined) s.replies = replies;
     deliver(s);
     return {text: msg().textContent, error: msg().className.includes("status-error"), kept: !msg().hidden};
@@ -230,23 +231,28 @@ check("this page's plain 'applied: …; settles in …': not shown, the line kep
       fr.text === "" && fr.kept ? 1 : 0, 1, 0);
 fr = flt("no filter", {"filter.message": 4});
 check("this page's plain 'no filter': not shown (1 = yes; FLT-5)", fr.text === "" ? 1 : 0, 1, 0);
+fr = flt("refused: words that read like a refusal", {"filter.message": 4}, undefined, "ok");
+check("FLT-5: a reply at the level ok is not shown, whatever its words (1 = empty)", fr.text === "" ? 1 : 0, 1, 0);
+fr = flt("a reply taken with a reservation", {"filter.message": 4}, undefined, "warning");
+check("FLT-5: a reply at the level warning: shown in the caution colour (1 = yes)",
+      fr.text === "a reply taken with a reservation" && !fr.error && msg().className.includes("status-warning") ? 1 : 0, 1, 0);
 const NOSTABLE = "the design is not stable";
-fr = flt(NOSTABLE, {"filter.message": 4});
+fr = flt(NOSTABLE, {"filter.message": 4}, undefined, "error");
 check("this page's 'the design is not stable': shown, error colour (1 = yes; FLT-5)",
       fr.text === NOSTABLE && fr.error ? 1 : 0, 1, 0);
 const MIXED = "applied: compensation, 3 biquads; input 2: the filter and the equaliser need more than 16 sections";
-fr = flt(MIXED, {"filter.message": 4});
+fr = flt(MIXED, {"filter.message": 4}, undefined, "error");
 check("an input that could not load among applied ones: shown as a refusal (1 = yes)", fr.text === MIXED && fr.error ? 1 : 0,
       1, 0);
-fr = flt("refused: no input filter", {"filter.message": 9});
+fr = flt("refused: no input filter", {"filter.message": 9}, undefined, "error");
 check("a refusal of the Calibration page's compensation (page 9): not shown here (1 = empty; FLT-6)", fr.text === "" ? 1 : 0,
       1, 0);
-fr = flt("refused: no input filter", {});
+fr = flt("refused: no input filter", {}, undefined, "error");
 check("no tag in a tagging state (the gateway's own, a reload of the filters at a new rate): shown (1 = yes)",
       fr.text === "refused: no input filter" && fr.error ? 1 : 0, 1, 0);
-fr = flt("refused: no input filter", {"filter.message": -2});
+fr = flt("refused: no input filter", {"filter.message": -2}, undefined, "error");
 check("a reply tagged -2, a request over an HTTP route: not shown (1 = empty)", fr.text === "" ? 1 : 0, 1, 0);
-fr = flt("refused: no input filter");
+fr = flt("refused: no input filter", undefined, undefined, "error");
 check("a state without replies: shown as before (1 = yes)", fr.text === "refused: no input filter" ? 1 : 0, 1, 0);
 const REQ = "12:00:00: a filter request was not understood (ValueError: invalid literal for int() with base 10: 'x')";
 fr = flt("", {request_message: 4}, {request_message: REQ});
@@ -254,7 +260,7 @@ check("this page's request not understood: on the reply line, error colour (1 = 
       fr.text === REQ && fr.error ? 1 : 0, 1, 0);
 fr = flt("", {request_message: 2}, {request_message: REQ});
 check("page 2's request not understood: not shown here (1 = empty)", fr.text === "" ? 1 : 0, 1, 0);
-fr = flt(NOSTABLE, undefined, {request_message: REQ});
+fr = flt(NOSTABLE, undefined, {request_message: REQ}, "error");
 check("a state without replies: both, the request first (1 = yes)", fr.text === REQ + " " + NOSTABLE ? 1 : 0, 1, 0);
 deliver(stateMsg());
 // FLT-18: with one channel chosen, the line of the filter in force names that channel's filter, as the readouts do.
@@ -306,6 +312,83 @@ for (const [id, title, bubble] of [["f-imp-panel", "Impulse response", "f-imp-ab
     check(`FLT-11: ${title}: its bubble says what the plot shows, samples along the top (1 = yes)`,
           new RegExp(`id="${bubble}" class="info-pop" popover="manual">[^]*?samples along the top`).test(h) ? 1 : 0, 1, 0);
 }
+
+// FLT-2: the engine's line is one reserved line: empty while the filter runs as applied, "Settling …" while it settles,
+// a filter set for another sample rate in the caution colour.
+console.log("the engine's line, the readouts, the cursor's readout, one-line labels");
+const engineLine = engine => {
+    const s = stateMsg("");
+    s.filter.active = true;
+    s.filter.engine = {"0": Object.assign({set: true, settled: true, other_rate: false}, engine)};
+    deliver(s);
+    return {text: elements["f-engine"].textContent, cls: elements["f-engine"].className};
+};
+let el2 = engineLine({});
+check(`FLT-2: the filter running as applied: the engine's line empty ("${el2.text}") (1 = yes)`,
+      el2.text === "" && el2.cls === "small msg-line" ? 1 : 0, 1, 0);
+el2 = engineLine({settled: false});
+check("FLT-2: settling: 'Settling after the last change.' in the text colour (1 = yes)",
+      el2.text === "Settling after the last change." && !/status-/.test(el2.cls) ? 1 : 0, 1, 0);
+el2 = engineLine({other_rate: true});
+check("FLT-2: set for another rate: said in the caution colour on its one line (1 = yes)",
+      el2.text.startsWith("Set for another sample rate:") && el2.cls === "small msg-line status-warning" ? 1 : 0, 1, 0);
+check("FLT-2: the line is one reserved line in the markup (1 = yes)", /<p id="f-engine" class="small msg-line"><\/p>/.test(html) ? 1 : 0,
+      1, 0);
+
+// FLT-8: the readouts are a fixed table of six rows, a column per filter, numbers in fixed formats, "-" for none, and
+// the edited filter's problem on the two reserved lines under it.
+const roIds = [...html.matchAll(/id="f-ro-(\w+)-a"/g)].map(m => m[1]);
+check(`FLT-8: six rows in the markup (${roIds.join(", ")}) (1 = yes)`,
+      roIds.join(",") === "enbw,settle,hp,lp,over,rise" && /<p id="f-problem" class="small msg-line-2 status-error"><\/p>/.test(html)
+          ? 1 : 0, 1, 0);
+const F = [10, 100, 1000, 10000];
+const plotsA = {f: F, mag_db: [-40, -3.01, 0, -1], phase_deg: [170, 90, 0, -45], group_delay_s: [0.01, 0.002, 0.0005, 0.0001],
+                enbw_hz: 19980.4567, settle_s: 0.0005, gain_at_corner_db: {highpass: -3.0103, lowpass: -3},
+                lowpass_overshoot_pct: 0.34, lowpass_rise_s: 1.8e-5};
+deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA, summary: "high-pass 20 Hz (Butterworth, order 2)", plots: plotsA},
+         preview: {cfg: cfgB, summary: "high-pass 40 Hz", problems: ["the design is not stable"], plots: null}});
+const ro = id => elements[`f-ro-${id}`].textContent;
+check(`FLT-8: the applied column (${["enbw", "settle", "hp", "lp", "over", "rise"].map(r => ro(r + "-a")).join(" | ")}) (1 = fixed formats)`,
+      ro("enbw-a") === "19980.5 Hz" && ro("settle-a") === "0.500 ms" && ro("hp-a") === "-3.01 dB" && ro("lp-a") === "-3.00 dB" &&
+      ro("over-a") === "0.34 %" && ro("rise-a") === "0.018 ms" ? 1 : 0, 1, 0);
+check("FLT-8: the edited column with a problem: every row '-', the problem under the table (1 = yes)",
+      ["enbw", "settle", "hp", "lp", "over", "rise"].every(r => ro(r + "-e") === "-") &&
+      elements["f-problem"].textContent === "Being edited: the design is not stable" ? 1 : 0, 1, 0);
+check("FLT-8: each column's heading names its filter in its title (1 = yes)",
+      elements["f-ro-applied"].title === "high-pass 20 Hz (Butterworth, order 2)" && elements["f-ro-edited"].title === "high-pass 40 Hz"
+          ? 1 : 0, 1, 0);
+const noLp = Object.assign({}, plotsA, {gain_at_corner_db: {highpass: -3.0103}, lowpass_overshoot_pct: undefined, lowpass_rise_s: undefined});
+deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA, summary: "high-pass 20 Hz", plots: noLp},
+         preview: {cfg: cfgA, summary: "high-pass 20 Hz", problems: [], plots: noLp}});
+check("FLT-8: without a low-pass its rows read '-', the rows stay (1 = yes)",
+      ro("lp-a") === "-" && ro("over-e") === "-" && ro("rise-a") === "-" && ro("hp-e") === "-3.01 dB" &&
+      elements["f-problem"].textContent === "" ? 1 : 0, 1, 0);
+
+// FLT-9: the cursor's readout in the heading of the plot the pointer is on, in fixed formats, "being edited" as the legend.
+deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA, summary: "a", plots: plotsA},
+         preview: {cfg: cfgB, summary: "b", problems: [], plots: plotsA}});
+run("hoverF = 1000; hoverPlot = 'phase'; cursorReadout();");
+const curText = id => elements[id].innerHTML.replace(/<[^>]*>/g, "");
+check(`FLT-9: on the Phase plot, its heading reads it ("${curText("f-cursor-phase")}") (1 = yes)`,
+      curText("f-cursor-phase") === "1000.0 Hz: applied 0.00 dB, 0.0°, 0.500 ms; being edited 0.00 dB, 0.0°, 0.500 ms" &&
+      elements["f-cursor-phase"].title === curText("f-cursor-phase") && curText("f-cursor") === "" ? 1 : 0, 1, 0);
+check("FLT-9: the numbers in fixed-width boxes (1 = yes)",
+      (elements["f-cursor-phase"].innerHTML.match(/class="fw"/g) || []).length === 7 ? 1 : 0, 1, 0);
+run("hoverF = 100; hoverPlot = 'mag'; cursorReadout();");
+check(`FLT-9: on the Magnitude plot ("${curText("f-cursor")}") (1 = there, the Phase heading empty)`,
+      curText("f-cursor").startsWith("100.0 Hz: applied -3.01 dB, 90.0°, 2.000 ms; being edited") &&
+      curText("f-cursor-phase") === "" ? 1 : 0, 1, 0);
+run("hoverF = null; hoverPlot = null; cursorReadout();");
+check("FLT-9: the pointer gone: every heading's readout empty (1 = yes)",
+      curText("f-cursor") + curText("f-cursor-phase") + curText("f-cursor-gd") === "" ? 1 : 0, 1, 0);
+
+// FLT-12: the corner labels and the same-filter tick box on one line each (cut with an ellipsis, the text as title).
+check("FLT-12: the corner labels are one line, with their titles (1 = yes)",
+      (html.match(/<label for="f-(high|low)pass-corner" class="f-oneline" title="Corner, &minus;3 dB \(Hz\)">/g) || []).length === 2
+          ? 1 : 0, 1, 0);
+check("FLT-12: the same-filter tick box on one line across the form (1 = yes)",
+      /<label class="small f-oneline f-wide" title="The same filter on every channel"><input type="checkbox" id="f-same" checked> The same filter on every channel<\/label>/
+          .test(html) && /\.form > \.f-wide \{ grid-column: 1 \/ -1; \}/.test(html) ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

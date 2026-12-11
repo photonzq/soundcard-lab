@@ -133,8 +133,17 @@ const CalUnits = (() => {
     // line for the volume warning (one line, cut with ellipsis, the full text in its title), which keeps its room while
     // empty, so that the warning moves nothing. Without opts.warn a warning span goes after the list and shows only
     // while there is a warning.
+    // The list's width, fixed in em so that it does not change when "Sound pressure (dB SPL, Pa)" is offered or goes
+    // (ui_audit.md, SHR-4): 15 em at the list's own type size holds that longest option with the list's arrow and
+    // padding in Segoe UI (171 px of text at 14 px) and in a font up to about 6 % wider (Selawik, Noto Sans). In a
+    // form's column narrower than that (the .form grids' 150 px) the column decides (max-width), as it did before.
+    const LIST_WIDTH = "15em";
     function attach(sel, opts = {}) {
         select = sel;
+        if (sel.style) {
+            sel.style.width = LIST_WIDTH;
+            sel.style.maxWidth = "100%";
+        }
         kinds = opts.kinds || ["input"];
         storeKey = "scm-ui:" + (location.pathname.replace(/\/+$/, "") || "/") + ":units";
         try { wanted = localStorage.getItem(storeKey) || "fs"; } catch (e) { wanted = "fs"; }

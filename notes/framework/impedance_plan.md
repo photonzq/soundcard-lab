@@ -885,10 +885,13 @@ calibration must be repeated, and replaces the case of Figure 10 by a measured v
 
 ### 9.1 Steps I1 to I5 as built
 
-The formulas, the page, the calibration, the spot mode and the files are built: `frontend/scm_client/impedance.py`,
-`frontend/scm_client/impedanceweb.py`, `frontend/web/impedance.html`, `impedance.js` and `impedance.css`, with the
-equations written by `frontend/tools/make_impedance_equations.js`; `interfaces.md`, Section 13.1, gives the messages,
-the routes and the file of a calibration set. The build differs from the sections above in five points.
+The formulas, the page, the calibration, the spot mode and the files are built. The compiled gateway does every
+computation: `gateway/src/impedance_calc.cpp` (the formulas) and `gateway/src/impedance.cpp` (the service: settings,
+steps, sets, routes), ported from the Python gateway's `frontend/scm_client/impedance.py`, which the checks keep as
+their library, and `impedanceweb.py`, retired with that gateway. The page is `frontend/web/impedance.html`,
+`impedance.js` and `impedance.css`, with the equations written by `frontend/tools/make_impedance_equations.js`;
+`interfaces.md`, Section 13.1, gives the messages, the routes and the file of a calibration set. The build differs from
+the sections above in five points.
 
 - **A skipped step's stand-in, with the other steps measured.** Table 3 gives the stand-in; the steps that are used
   then solve for their own parameters with it in place. Every combination has a closed form except one: in the series
@@ -908,14 +911,20 @@ the routes and the file of a calibration set. The build differs from the section
   (`plot.js`) and the header with the other pages; moving the FRA page's run control into a module both pages load is
   left for later.
 
-**What is checked.** `frontend/checks/impedance_check.py` recovers simulated devices from 0.1 Ω to 1 MΩ to below
-$10^{-9}$ in both modes, with every element of Figure 6, for all 32 combinations of skipped steps on fixtures whose
-skipped elements equal their stand-ins; it checks a skipped short's error against its prediction, the interpolation,
-Eq. (27), the swap check, the flags and the files. `impedance_service_check.py` runs the gateway's side without the
-engine: the commands, the steps from simulated stepped sines, the refusal of a swapped step, the sets saved, loaded and
-imported, the files and the spot mode. `impedance_page_render_check.py` renders the page in a headless Edge against a
-simulated fixture. **Not checked yet:** nothing has been measured with the engine and a real fixture, so the conditions
-of Table 4 that name real parts, a meter, REW or LIMP are open, and so is the drift measurement above.
+**What is checked.** `frontend/checks/impedance_check.py` checks the formulas of `impedance.py`: it recovers simulated
+devices from 0.1 Ω to 1 MΩ to below $10^{-9}$ in both modes, with every element of Figure 6, for all 32 combinations of
+skipped steps on fixtures whose skipped elements equal their stand-ins; it checks a skipped short's error against its
+prediction, the interpolation, Eq. (27), the swap check, the flags and the files. `gateway/checks/impedance_check.cpp`
+checks the compiled gateway against the reference data the Python code wrote, now frozen
+(`gateway/checks/data/impedance_formulas.json` and `impedance_service.json`): every formula on the same inputs; the
+service without the engine (the commands, the steps from simulated stepped sines, the refusal of a swapped step, the
+sets saved, loaded and imported, the files and the spot mode); that a run in progress is not replaced; and each panel's
+reply with its level and the page it answers. `gateway/checks/replies_check.cpp` checks those replies' tags with the
+other parts'. `frontend/checks/impedance_page_check.js` runs the page's script in Node against stand-ins for the browser
+and the gateway: what the page shows and allows, each panel's reply line, the steps' status, the spot panel and its
+values after Stop or a lost connection. **Not checked yet:** nothing has been measured with the engine and a real
+fixture, so the conditions of Table 4 that name real parts, a meter, REW or LIMP are open, and so is the drift
+measurement above; no check renders the page in a browser.
 
 ## 10. Decisions
 
