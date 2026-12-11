@@ -689,15 +689,16 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    ellipsis, its full text as its title. It shows trouble only: the gateway's `status` while its `level` is `warning` or
    `error`, in that level's colour, with `status_detail` in brackets in the title; and the page's own words about its
    connection: "connecting to the gateway" until the first state, "the gateway is not reachable; retrying" while its
-   WebSocket is closed, "the gateway is not reachable; the last change was not sent" when a change could not be sent.
-   While all is well it is empty: the gateway's "running" at the level `ok` is not shown. A page may put its own state
-   in front: the Sweeps page "sweeping" while the state's `sweep.running`, the FRA page "measuring" while its own run
-   aligns, measures or analyzes, the Impedance page "measuring" while its own sweep (a step or the device,
-   `impedance.pending`) runs, but not during the FRA page's runs or the spot reading; in the accent text colour while
-   nothing is wrong, otherwise before the trouble and in its colour ("sweeping · running, with breaks in the input").
-   The pages write it through `ScmHeader` (header.js): `gateway(m, pageState)`, `connection(socket, m, pageState)`,
-   `retrying()`, `notSent()`, `status(text, level, pageState, detail)`; `ScmHeader.last` holds the last call for the
-   checks. The page scripts call it as `globalThis.ScmHeader?.…`, since they load before header.js.
+   WebSocket is closed, "the gateway is not reachable; the last change was not sent" when a change could not be sent. No
+   other line of a page repeats that the gateway is not reachable: the FRA page's device line and message line stay
+   empty meanwhile. While all is well it is empty: the gateway's "running" at the level `ok` is not shown. A page may
+   put its own state in front: the Sweeps page "sweeping" while the state's `sweep.running`, the FRA page "measuring"
+   while its own run aligns, measures or analyzes, the Impedance page "measuring" while its own sweep (a step or the
+   device, `impedance.pending`) runs, but not during the FRA page's runs or the spot reading; in the accent text colour
+   while nothing is wrong, otherwise before the trouble and in its colour ("sweeping · running, with breaks in the
+   input"). The pages write it through `ScmHeader` (header.js): `gateway(m, pageState)`, `connection(socket, m,
+   pageState)`, `retrying()`, `notSent()`, `status(text, level, pageState, detail)`; `ScmHeader.last` holds the last
+   call for the checks. The page scripts call it as `globalThis.ScmHeader?.…`, since they load before header.js.
 5. **Its own connection.** `header.js` opens a WebSocket of its own and sends `views` with `scope`, `spectrum` and
    `spectrogram` false, so it receives the state messages and no traces, whatever the page's script does.
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
@@ -782,22 +783,26 @@ One name for one thing (usability review, Section 6): the engine's tone 0 is "th
 
 Values can be selected and copied (usability review, Section 7): the readouts go through `showIn` (`plot.js`, the same in `lockin.js`), which leaves a readout with a selection in it alone until the selection goes and otherwise writes only the text and attributes that changed. A meter panel moves by its head only. Escape anywhere on the generator page shuts its open dialog.
 
-No page shows old data as if it were live (usability review, Section 3). The main page (readouts five times a
-second), the Lock-in page (snapshots ten times a second), the Meters page (meters messages and readouts) and the
-generator page (its preview) note when their data last came. When the gateway connection is lost, the engine is gone
-or nothing has come for a few update intervals (2 to 3 s), the plots say "no data since hh:mm:ss: reason" over their
-last picture in the error colour, the readouts and tables show that line or "-" instead of their last values, and the
-main page stops claiming that the tone or a source plays. On the Meters page a reading taken from the main page's
+No page shows old data as if it were live (usability review, Section 3). The main page (readouts five times a second),
+the Lock-in page (snapshots ten times a second), the Meters page (meters messages and readouts) and the generator page
+(its preview) note when their data last came. When the gateway connection is lost, the engine is gone or nothing has
+come for a few update intervals (2 to 3 s), the plots say "no data since hh:mm:ss: reason" over their last picture in
+the error colour, the readouts and tables show that line or "-" instead of their last values (the Lock-in page keeps
+every row of its readout and statistics tables, and its PLL, fast-demodulator and controller lines, with "-" for each
+value and the state "no data", since when and why in its title; a PLL line only for a PLL that was on), and the main
+page stops claiming that the tone or a source plays. On the Meters page a reading taken from the main page's
 measurements says "held" while that page's spectrum average is held or complete or its scope stopped, and the trend
-takes no point from a held or stale reading. A change made while the gateway is unreachable is said not to be sent.
-The forms that set what the gateway stores follow its settings at every state message, keeping a field the user is
-editing or has changed but not sent: on the Lock-in page the demodulator, PLL, fast-demodulator and controller forms
-(and the bank's output rate and means, which apply at the next Set),
-which say "not applied: press Set" while such edits are pending, mark the numbers that are on ("3 (on)") and take
-Enter as Set; on the generator page the open source and tone dialogs; on the Files page the snapshot format boxes.
-The Lock-in page's folded Feedback summary is built from the engine's snapshot (acting, held, at a limit, no tone, not
-started, off), shows the stale note when data stop coming, and warns when the gateway's settings and the engine disagree. While a frequency-response sweep owns
-the output, the generator's diagram says so and its On boxes wait.
+takes no point from a held or stale reading. A change made while the gateway is unreachable is said not to be sent. The
+forms that set what the gateway stores follow its settings at every state message, keeping a field the user is editing
+or has changed but not sent: on the Lock-in page the demodulator, PLL, fast-demodulator and controller forms (and the
+bank's output rate and means, which apply at the next Set), which say "not applied: press Set" while such edits are
+pending (one line, cut with an ellipsis, the full text as its title: in the rest of the PLL's, the fast demodulator's
+and the controller's button rows, and on a reserved line under the demodulator's buttons, whose row is full), mark the
+numbers that are on ("3 (on)") and take Enter as Set; on the generator page the open source and tone dialogs; on the
+Files page the snapshot format boxes. The Lock-in page's folded Feedback summary is built from the engine's snapshot
+(acting, held, at a limit, no tone, not started, off), shows the stale note when data stop coming, and warns when the
+gateway's settings and the engine disagree. While a frequency-response sweep owns the output, the generator's diagram
+says so and its On boxes wait.
 
 The engine's refusals name the setting at fault, for example "time constant must be above 0", "channel A not in the
 input", "amplitude limits: 0 to 1 FS", "overlap out of range" or, for a source, "1 to 4 tones". A reply holds at most
@@ -1109,9 +1114,14 @@ programs), ASCII wherever possible, and for the trigger level decimals that foll
   | Spectrum and spectrogram cursors | always Hz with 1 decimal; dBFS with 1 decimal; seconds with 2 decimals |
   | Averaging and missed-frame counts | integers in boxes of 6 digits; seconds of data with 1 decimal |
   | Lock-in table | R, X, Y in `sciText` in FS rms or as a ratio; in V or Pa as plain decimals of five significant digits with the row's SI prefix (Section 22.6); dB and degrees with 2 decimals; reference and ENBW in Hz with 4 |
-  | Lock-in PLL line | Hz with 4 decimals; phase error with 4; amplitude in dBFS with 2; locked time with 1 |
-  | Fast demodulators and controller | `fsci` for R, X, Y and the controller's values; dB and degrees with 2 |
-  | Frequency-response cursor | Hz with 1 decimal; each value with 2 decimals, signed, `-` where a point has none |
+  | Lock-in PLL line | Hz with 4 decimals; phase error with 4; amplitude in dBFS with 2; then the state at the end, "locked for" the time with 1 decimal, or "not locked" |
+  | Fast demodulators and controller | the state on a line of its own above the numbers; `fsci` for R, X, Y and the controller's values, "FS rms" once after R; dB and degrees with 2 |
+  | Frequency-response cursor | Hz with 1 decimal; each value with 2 decimals, signed, `-` where a point has none; the unit once, after the last value |
+  | Lock-in readouts' heading | output rate in Sa/s with 1 decimal |
+  | Frequency-response impulse | the peak in ms with 2 decimals, signed; the gate's length in ms with 2 and its resolution 1/T in Hz with 1 |
+  | Sweeps result line | the steps measured, the steps skipped by stop rules and the total, in boxes as wide as the total's digits |
+  | Impedance values | five significant digits with an SI prefix from f to T; beyond them the exponent, `1.0000e+15 Ω` |
+  | Times of day and dates | hh:mm:ss in 24 hours and yyyy-mm-dd, whatever the browser's language |
   | Meters panel | the panel's own decimals; integer digits by unit (dBFS and dB 3 signed, FS 1 signed, Hz 5, % 3) |
   | Files page | sizes always in MB with 1 decimal; a running recording's seconds, misses and queue in boxes |
   | Gateway messages on lock-in settings | ENBW in Hz with 4 decimals, settling time in s with 2, output rate with 1 |
@@ -1602,10 +1612,15 @@ interpolation, the flags, the swap check, the checks of each step, the CSV and Z
   impedance page. While any frequency-response run holds the engine (`fra_phase` is `aligning`, `measuring` or
   `analyzing`), the gateway refuses `measure`, `spot_start`, and (for another page's run) `cancel` without replacing or
   cancelling it; the page greys Measure device, the steps' Measure buttons and Spot Start, enables Cancel only for its
-  own pending run, and drives the progress bar only from its own active run (`role` non-null and active phase). A step is stored with the settings it was measured with: the sample rate, the input device, $U_1$,
-  $U_2$, input 2's type, the mode and $R$. The page marks a step whose settings differ from the present ones; it is
-  kept and used (an imported step whose timestamps or frequency bounds are `null` omits them). An open or a short whose $|H|$ is on the wrong side of the other's (the plan's Section 5.6) is
-  refused with the reason.
+  own pending run, and drives the progress bar only from its own active run (`role` non-null and active phase). A step
+  is stored with the settings it was measured with: the sample rate, the input device, $U_1$, $U_2$, input 2's type, the
+  mode and $R$. The page marks a step whose settings differ from the present ones; it is kept and used (an imported step
+  whose timestamps or frequency bounds are `null` omits them). Each step's status takes three lines of fixed room, each
+  cut with an ellipsis: its state (measuring, when it was measured with its points and range, skipped or not measured),
+  the parameter it found, and its first warning; every line and warning in full in the status's title. The symbols under
+  the equation call a step that is not used "skipped" or "not measured", as it is. Snapshot is offered whatever has been
+  measured, as on every page: the gateway refuses it only when it has no result at all. An open or a short whose $|H|$
+  is on the wrong side of the other's (the plan's Section 5.6) is refused with the reason.
 - **The correction.** A step is used when it is measured and not skipped; the stand-ins of the plan's Table 3 take the
   place of the others, and the page shows the equation (Eq. 28 or 29) with their terms greyed. The 32 equations, the
   symbols' definitions and the warnings are MathML written once by `frontend/tools/make_impedance_equations.js` with
@@ -2040,25 +2055,28 @@ frequency and phase error. Its plots are a strip chart of the lock-in stream ($X
 time) and optionally a polar plot of $X$ against $Y$. The gateway reads the snapshot at the readout rate and sends the
 lock-in stream to the page in binary chunks; the message kinds and fields are the front end's to define in Section 8.
 
-As built, the lock-in has its own page, `frontend/web/lockin.html` with `lockin.js`, served at `/lockin` and linked
-from the header of the scope and spectrum page. Both pages connect to the same gateway, so the settings are the same
-in both and the two can be open side by side; the lock-in page asks for the `lockin` view only and receives no scope,
-spectrum or spectrogram traces. Its messages are the `lockin` rows of Section 8. The page holds a readout table (one
-row per demodulator that is on: $R$ in FS rms and dBFS, $\theta$, $X$, $Y$, reference frequency, ENBW, input and
-reference, and the state in the status colours: settled, settling, overload or no reference), a line per PLL that is on
-(locked or not, frequency, phase error, amplitude, time locked), a strip chart of the time span set (30 s at first; at
-most 100 000 frames are kept, in a ring buffer of typed arrays, Section 9) ($R$, $X$ and $Y$, or $\theta$), with the
-time span and a Clear button in its header and, under it, the engine's statistics of each demodulator that is on (the
-mean and standard deviation of $X$ and $Y$, snapshot columns 5 to 8). The user set this layout: the statistics belong
-to the chart and follow it. The time span is also the engine's statistics window: a change sends `stats` with the new
-window (command 65), and the page shows the gateway's `stats_window`, so every open page and the engine agree. Clear
-empties the history of both plots and starts the engine's statistics again (`stats` with `reset`), without starting
-the filters again; a `set` also starts them again (the bank chooses its rate anew). Auto-phase uses the mean phase over
-the same window. Beside the strip chart is a square $X$-$Y$ plot with equal scales, whose trail has a persistence of its own (seconds, or 0 to keep everything until Clear) and fades with age linearly, exponentially or not at all, and below it a phasor diagram of each demodulator's present
-$R\angle\theta$ (circles of constant $R$, spokes every 30°, 0° along $+X$, angles anticlockwise), and a side column
-with one demodulator's settings (chosen by number; the controls that do not apply are disabled), the output rate, the
-PLL settings and the plot choices. Auto-phase writes the new offset into the phase field. The page's plot helpers are
-its own copy of those of `app.js`, so that the two pages change independently.
+As built, the lock-in has its own page, `frontend/web/lockin.html` with `lockin.js`, served at `/lockin` and linked from
+the header of the scope and spectrum page. Both pages connect to the same gateway, so the settings are the same in both
+and the two can be open side by side; the lock-in page asks for the `lockin` view only and receives no scope, spectrum
+or spectrogram traces. Its messages are the `lockin` rows of Section 8. The page holds a readout table (one row per
+demodulator that is on: $R$ in FS rms and dBFS, $\theta$, $X$, $Y$, reference frequency, ENBW, input and reference, and
+the state in the status colours: settled, settling, overload or no reference), a line per PLL that is on (frequency,
+phase error and amplitude, then its state at the end: locked with the time locked, or not locked), a strip chart of the
+time span set (30 s at first; at most 100 000 frames are kept, in a ring buffer of typed arrays, Section 9) ($R$, $X$
+and $Y$, or $\theta$), with the time span and a Clear button in its header (the count of points it holds in the title of
+its Save CSV link) and, under it, the engine's statistics of each demodulator that is on, whose unit column is headed
+"Unit (30 s)" with the window and its meaning in the bubble beside it (the mean and standard deviation of $X$ and $Y$,
+snapshot columns 5 to 8). The user set this layout: the statistics belong to the chart and follow it. The time span is
+also the engine's statistics window: a change sends `stats` with the new window (command 65), and the page shows the
+gateway's `stats_window`, so every open page and the engine agree. Clear empties the history of both plots and starts
+the engine's statistics again (`stats` with `reset`), without starting the filters again; a `set` also starts them again
+(the bank chooses its rate anew). Auto-phase uses the mean phase over the same window. Beside the strip chart is a
+square $X$-$Y$ plot with equal scales, whose trail has a persistence of its own (seconds, or 0 to keep everything until
+Clear) and fades with age linearly, exponentially or not at all, and below it a phasor diagram of each demodulator's
+present $R\angle\theta$ (circles of constant $R$, spokes every 30°, 0° along $+X$, angles anticlockwise), and a side
+column with one demodulator's settings (chosen by number; the controls that do not apply are disabled), the output rate,
+the PLL settings and the plot choices. Auto-phase writes the new offset into the phase field. The page's plot helpers
+are its own copy of those of `app.js`, so that the two pages change independently.
 
 ### 16.6 Feedback: fast demodulators and the controller
 
@@ -3789,29 +3807,34 @@ The frequency-response page loses its Level sweep method, its messages (`fra` wi
 `fra_level_status`, `fra_level_result`) and its plots; it keeps its other methods and the stepped sine's distortion
 plot. `frontend/scm_client/levelsweep.py`'s block measurement moves into the sweeper.
 
-**As built (page).** The setup panel holds Stimulus, Outputs (a box per output, kept in the browser), Response
-input, Reference input (None or an input), Input (Raw, Filtered), the levels (dBFS), Frequencies (One or Range, with
-Stop and Points per decade), Order ("Levels first", "Frequencies first", shown for a grid), Settle and Dwell (ms),
-Window, Harmonics up to ($K$), the THD+N reading (%), a folding box of the stop rules whose summary names those set,
-and Units; a line gives the count of steps and their time at settle and dwell plus 40 ms each (plan, Eq. 106); Run,
-Cancel and Save CSV; a progress bar, the gateway's message and its warning. The setup's fields, the inputs
-excepted, are kept across reloads. Above the plots stand the sweep's line, Against (Generator level, Received level, Reference level, Power into
-a load with its R, Frequency) and Plots…, a dialog that is not modal (Close or Escape shuts it) with a box per
-quantity, the received level, the gain and THD+N ticked at first, the choice kept. Each inner sweep has a colour of
-the page's six (`--ch1` to `--ch4`, `--cross`, `--marker`), named in a key above the plots; a quantity of several
-series draws them solid, dashed, dotted and dash-dot (harmonics 2 to 5; IMD, $d_2$, $d_3$). Every point has a dot,
-and a ring where the input clipped or a stop rule acted. The frequency and the power lie on logarithmic axes. A
-measured axis is drawn only while it rises within each inner sweep, and the steps left out are counted beside the key.
-The pointer reads the nearest point into the plot's head. The levels in the plots and the readings follow the units:
-the generator's at the first output ticked, the received and the reference levels at their inputs, the gain in V/V
-(`fra_math.js`, `levelAxisOffsets` and `fraGainScale`); the power uses the response input's $K$ and needs it. The
-readings beside the plots are one block per inner sweep. Save CSV writes `sweep-run-<run>.csv`: a row per point
-(`index`, `outer`, `level_dbfs`, `freq_hz`, `tone_low_hz`, `tone_high_hz`, `input_dbfs`, `gain_db`, `phase_deg`,
-`thdn_db`, `thdn_pct`, `thd_db`, `thd_pct`, `snr_db`, `noise_dbfs`, `hd2_dbc` to `hd<K>_dbc`, `imd_pct`, `d2_pct`,
-`d3_pct`, `ref_dbfs`, `clipped`, `break`, `stopped_by`, and in physical units the levels and the gain with the
-calibration's name), a blank line, and a row per readings record under its own heading. Every page's header has the
-link Sweeps after FRA (`header_check.js` checks the ten links of every page). `frontend/checks/sweeps_page_check.js`
-runs the page in Node against a stand-in document.
+**As built (page).** The setup panel holds Stimulus, Outputs (a box per output, kept in the browser), Response input,
+Reference input (None or an input), Input (Raw, Filtered), the levels (dBFS), Frequencies (One or Range, with Stop and
+Points per decade), Order ("Levels first", "Frequencies first", shown for a grid), Settle and Dwell (ms), Window,
+Harmonics up to ($K$), the THD+N reading (%), a folding box of the stop rules whose summary names those set, and Units
+(the stop rules and Units are held with the setup while a sweep runs); a line gives the count of steps and their time at
+settle and dwell plus 40 ms each (plan, Eq. 106); Run, Cancel and Save CSV; a progress bar, the gateway's message and
+its warning. The setup's fields, the inputs excepted, are kept across reloads. Above the plots stand the sweep's line
+(its run, stimulus and inputs, the steps measured and those skipped by stop rules of the total, which with the progress
+bar's steps passed give one count, and the phase), Against (Generator level, Received level, Reference level, Power into
+a load with its R, Frequency) and Plots…, a dialog that is not modal (Close or Escape shuts it) with a box per quantity,
+the received level, the gain and THD+N ticked at first, the choice kept. Each inner sweep has a colour of the page's six
+(`--ch1` to `--ch4`, `--cross`, `--marker`), named in a key above the plots that holds every inner sweep of the settings
+from the sweep's start and is built again only when the sweep or the units change; a quantity of several series draws
+them solid, dashed, dotted and dash-dot (harmonics 2 to 5; IMD, $d_2$, $d_3$). Every point has a dot, and a ring where
+the input clipped or a stop rule acted. The frequency and the power lie on logarithmic axes. A measured axis is drawn
+only while it rises within each inner sweep, and the steps left out are counted in a slot of their own at the key's
+right. A plot with nothing to draw says so in a short fixed text ("No points", "No reference input", "No K for input n
+(Calibration page)", "No load resistance", "No values for this quantity"), cut with an ellipsis to the plot's width; the
+gateway's message is in the message line only. The pointer reads the nearest point into the plot's head. The levels in
+the plots and the readings follow the units: the generator's at the first output ticked, the received and the reference
+levels at their inputs, the gain in V/V (`fra_math.js`, `levelAxisOffsets` and `fraGainScale`); the power uses the
+response input's $K$ and needs it. The readings beside the plots are one block per inner sweep. Save CSV writes
+`sweep-run-<run>.csv`: a row per point (`index`, `outer`, `level_dbfs`, `freq_hz`, `tone_low_hz`, `tone_high_hz`,
+`input_dbfs`, `gain_db`, `phase_deg`, `thdn_db`, `thdn_pct`, `thd_db`, `thd_pct`, `snr_db`, `noise_dbfs`, `hd2_dbc` to
+`hd<K>_dbc`, `imd_pct`, `d2_pct`, `d3_pct`, `ref_dbfs`, `clipped`, `break`, `stopped_by`, and in physical units the
+levels and the gain with the calibration's name), a blank line, and a row per readings record under its own heading.
+Every page's header has the link Sweeps after FRA (`header_check.js` checks the ten links of every page).
+`frontend/checks/sweeps_page_check.js` runs the page in Node against a stand-in document.
 
 ### 26.5 Checks
 
