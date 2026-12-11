@@ -299,7 +299,8 @@ function showState() {
             !inRun && !outRun ? "No input and no output stream running: open both from Scope and spectrum." :
             !inRun ? "No input stream running: open it from Scope and spectrum." :
             "No output stream running: open it from Scope and spectrum.";
-        devices.textContent = socket?.readyState !== WebSocket.OPEN ? "The gateway is not reachable." : missing;
+        // a lost connection is said once, by the header's status line (interfaces.md, Section 8.3; FRA-18)
+        devices.textContent = socket?.readyState !== WebSocket.OPEN ? "" : missing;
         devices.className = "small status-error";
     }
     devices.title = devices.textContent;
@@ -375,10 +376,11 @@ function displayResult() {
     drawImpulse();
 }
 
+// Returns whether the gate went to the gateway.
 function requestGate() {
-    if (!impulseSamples || socket?.readyState !== WebSocket.OPEN) return;
+    if (!impulseSamples || socket?.readyState !== WebSocket.OPEN) return false;
     const gate = el("gate-form");
-    if (!gate.reportValidity()) return;
+    if (!gate.reportValidity()) return false;
     const startMs = Number(el("gate-start").value), endMs = Number(el("gate-end").value);
     const peakMs = impulse.peak_frame * 1000 / impulse.sample_rate;
     lastGate = {start: startMs - peakMs, end: endMs - peakMs, taper: Number(el("gate-taper").value),
@@ -386,31 +388,46 @@ function requestGate() {
     socket.send(JSON.stringify({type: "fra", action: "gate", run: impulse.run, revision: ++gateRevision,
         start_ms: startMs, end_ms: endMs, taper_ms: Number(el("gate-taper").value), at_peak: el("at-peak").checked}));
     el("apply-gate").disabled = true;
+    return true;
 }
 
+// A new impulse response is fetched while the one shown stays, with its gate panel and its gated result, until the new
+// samples are here (ui_audit.md, FRA-12): the plots' column then changes once, not twice (gone, then back). The newer
+// impulse being fetched is `loadingImpulse`; a gate reply for the old one is no longer taken (the revision).
+let loadingImpulse = null;
 async function loadImpulse(data) {
     const controller = socket;
-    impulse = data;
-    impulseSamples = null;
-    gatedResult = undefined;
+    loadingImpulse = data;
     ++gateRevision;
-    displayResult();
     const url = "/fra/impulse/" + data.run;
+    let samples;
     try {
         const response = await fetch(url);
         if (!response.ok) throw new Error("The impulse recording is unavailable.");
-        const samples = new Float32Array(await response.arrayBuffer());
+        samples = new Float32Array(await response.arrayBuffer());
         if (samples.length !== data.end_frame - data.first_frame) throw new Error("Incomplete impulse recording.");
-        if (controller !== socket || impulse !== data) return;
-        impulseSamples = samples;
     } catch (error) {
-        if (controller === socket && impulse === data && impulseMode()) {
+        if (controller !== socket || loadingImpulse !== data) return;
+        // the new run has no impulse to show: the old one goes, with its gated result
+        loadingImpulse = null;
+        impulse = data;
+        impulseSamples = null;
+        gatedResult = undefined;
+        displayResult();
+        if (impulseMode()) {
             message.textContent = error.message;
             message.title = error.message;
             message.className = "small status-error";
         }
         return;
     }
+    if (controller !== socket || loadingImpulse !== data) return;
+    loadingImpulse = null;
+    impulse = data;
+    impulseSamples = samples;
+    // the old gated result stays on show until the new gate's reply replaces it (requestGate below); on the stepped
+    // method's view nothing of it shows, and the method's change asks for the new impulse's gate
+    if (!impulseMode()) gatedResult = undefined;
     const msPerFrame = 1000 / data.sample_rate;
     const first = data.first_frame * msPerFrame, end = data.end_frame * msPerFrame;
     const peak = data.peak_frame * msPerFrame;
@@ -425,10 +442,15 @@ async function loadImpulse(data) {
     const room = (Number(right.value) - Number(left.value)) / 2;
     el("gate-taper").value = g.taper === null ? Math.min(1, room) : Math.min(g.taper, room);
     el("gate-message").textContent = "";
+    el("gate-message").title = "";
     el("at-peak").checked = g.atPeak;
     fullImpulse = recallFull();
     displayResult();
-    if (impulseMode()) requestGate();
+    // an older run's gated result goes at once when no gate for this impulse could be asked for
+    if (impulseMode() && !requestGate() && gatedResult && gatedResult.run !== data.run) {
+        gatedResult = undefined;
+        displayResult();
+    }
 }
 
 function drawImpulse() {
@@ -501,7 +523,8 @@ function drawImpulse() {
     c.stroke();
     p.unclip();
     p.frame("ms", gain.unit);
-    el("impulse-info").textContent = "Peak " + (impulse.peak_frame * scale).toFixed(2) + " ms";
+    // the peak's time in a fixed-width box (interfaces.md, Section 9; ui_audit.md, FRA-16)
+    el("impulse-info").innerHTML = "Peak " + fnum(impulse.peak_frame * scale, 5, 2, true) + " ms";
     el("impulse-info").title = el("impulse-info").textContent;
     el("zoom").textContent = fullImpulse ? "Fit gate" : "Full record";
     el("zoom").title = fullImpulse ? "Shows the gate with 10 ms either side" : "Shows the whole impulse recording";
@@ -768,11 +791,11 @@ function redraw() {
             const val = traces.map((trace, i) => {
                 const value = trace[cursor];
                 const label = item.labels ? item.labels[i] : (dual && traces.length > 1 ? "H" + (i + 1) + " " : "");
-                return label + fnum(Number.isFinite(value) ? value : null, 4, 2, true) + " " + item.unit;
+                return label + fnum(Number.isFinite(value) ? value : null, 4, 2, true);
             });
             // fixed-width fields (interfaces.md, Section 9): hertz with one decimal, values with two, "-" where a
-            // point has no value
-            item.readout.innerHTML = fnum(frequencies[cursor], 5, 1, false) + " Hz, " + val.join(", ");
+            // point has no value; the unit once, after the last value, which all share (ui_audit.md, FRA-18)
+            item.readout.innerHTML = fnum(frequencies[cursor], 5, 1, false) + " Hz, " + val.join(", ") + " " + item.unit;
             item.readout.title = item.readout.textContent;
         } else { item.readout.innerHTML = ""; item.readout.title = ""; }
         p.unclip();
@@ -810,7 +833,7 @@ function connect() {
             const pid = m.engine?.pid ?? null;
             if (pid !== null && lastEnginePid !== null && pid !== lastEnginePid) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
-                impulse = impulseSamples = gatedResult = steppedResult = null;
+                impulse = impulseSamples = gatedResult = steppedResult = loadingImpulse = null;
                 displayResult();
             } else if (pid === null && deviceState?.engine?.pid != null) {
                 status = {run: 0, phase: "idle", done: 0, total: 0};
@@ -826,8 +849,11 @@ function connect() {
         else if (m.type === "fra_gate" && m.revision === gateRevision) {
             el("apply-gate").disabled = false;
             el("gate-message").className = m.error ? "small status-error" : "small";
-            el("gate-message").textContent = m.error || "Gate " + (m.end_ms - m.start_ms).toFixed(2) +
-                " ms, resolution 1/T about " + m.gate_resolution_hz.toFixed(1) + " Hz";
+            if (m.error) el("gate-message").textContent = m.error;
+            else  // the gate's length and resolution in fixed-width boxes (interfaces.md, Section 9; FRA-16)
+                el("gate-message").innerHTML = "Gate " + fnum(m.end_ms - m.start_ms, 4, 2, false) +
+                    " ms, resolution 1/T about " + fnum(m.gate_resolution_hz, 4, 1, false) + " Hz";
+            el("gate-message").title = el("gate-message").textContent;  // the line is cut with an ellipsis
             if (!m.error && impulse?.run === m.run) showResult(m);
         }
         else if (m.type === "fra_reply") {
@@ -848,7 +874,8 @@ function connect() {
     socket.addEventListener("close", () => {
         deviceState = null;
         pending = false;
-        showStatus({run: status.run, phase: "idle", done: 0, total: 0, message: "The gateway is not reachable; retrying."});
+        // the header's status line says that the gateway is not reachable; the message line does not repeat it (FRA-18)
+        showStatus({run: status.run, phase: "idle", done: 0, total: 0, message: ""});
         setTimeout(connect, 1000);
     });
 }
@@ -863,7 +890,8 @@ method.addEventListener("change", () => {
     cursor = null;
     showState();
     displayResult();
-    if (impulseMode() && !gatedResult && impulseSamples) requestGate();
+    // the impulse shown needs its gate applied when no gated result of its run is here yet (FRA-12)
+    if (impulseMode() && impulseSamples && (!gatedResult || gatedResult.run !== impulse.run)) requestGate();
 });
 el("gate-form").addEventListener("submit", event => { event.preventDefault(); requestGate(); });
 el("zoom").addEventListener("click", () => {
