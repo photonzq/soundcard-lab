@@ -456,20 +456,33 @@ function onUpdate(source) {
     trendSample(source);
 }
 
+// A reply line's text: the gateway's reply stored at `path`, when it answers this page's own request (replies.js;
+// interfaces.md, Section 8.3) and is a refusal (meters.cpp: "reset refused: …", "interval refused: …", "harmonics
+// refused: …"); "" otherwise. A refusal for want of meters ("… refused: no meters") goes once a meters message has
+// come after it (ui_audit.md, MTR-2). `line` keys when each text was first seen.
+const replySeen = {};
+function shownRefusal(line, m, path, text) {
+    const t = text && ScmReplies.mine(m, path) && /refused/.test(text) ? text : "";
+    if (!replySeen[line] || replySeen[line].text !== t) replySeen[line] = {text: t, at: Date.now()};
+    return /no meters$/.test(t) && lastMetersAt > replySeen[line].at ? "" : t;
+}
+
 function showState(m) {
     lastState = m;
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
-    // the engine's reply to the interval or the reset; a refusal in the error colour (usability review 2.4)
-    const msg = m.meters_message || "";
+    // the engine's reply to this page's own interval or reset (replies.js), a refusal only, in the error colour
+    // (usability review 2.4): "Leq and holds started again" is a plain confirmation and not shown, and a refusal for
+    // want of meters ("interval refused: no meters") goes once meters arrive again (ui_audit.md, MTR-2)
+    const msg = shownRefusal("mt-msg", m, "meters_message", m.meters_message);
     $("mt-msg").textContent = msg;
     $("mt-msg").title = msg;
-    $("mt-msg").className = "small" + (/refused/.test(msg) ? " status-error" : "");
+    $("mt-msg").className = "small" + (msg ? " status-error" : "");
     // the interval in force, also after a refusal or a change from another Meters page
     const sel = $("mt-interval"), v = m.meters_interval != null ? String(m.meters_interval) : null;
     if (v && document.activeElement !== sel && sel.value !== v && [...sel.options].some(o => o.value === v))
         sel.value = v;
-    // the harmonic readings' refusal by the engine, if any (Section 26.6)
-    const hm = (m.meters_harmonics && m.meters_harmonics.message) || "";
+    // the harmonic readings' refusal by the engine, if any, of this page's own request (Section 26.6)
+    const hm = shownRefusal("mt-harm-msg", m, "meters_harmonics.message", m.meters_harmonics && m.meters_harmonics.message);
     if ($("mt-harm-msg").textContent !== hm) { $("mt-harm-msg").textContent = hm; $("mt-harm-msg").title = hm; }
     showHarmonics();
     // the calibration in force: units.js offers what it allows and calls unitsChanged when the units shown change
@@ -586,7 +599,8 @@ function connect() {
     ws.onmessage = ev => {
         if (typeof ev.data !== "string") return;
         const m = JSON.parse(ev.data);
-        if (m.type === "state") showState(m);
+        if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
+        else if (m.type === "state") showState(m);
         else if (m.type === "meters") showMeters(m);
         else if (m.type === "readout") { lastReadout = m; lastReadoutAt = Date.now(); onUpdate("readout"); }
     };

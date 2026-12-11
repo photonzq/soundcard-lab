@@ -56,9 +56,10 @@ let editing = null;  // the source number (0 to 7) whose dialog is open
 let toneIndex = 0;  // the tone the tone dialog edits: 0 for tone 1, 1 to 3 for tones 2 to 4
 let note = "";  // what the last refused action on this page was, shown on the refusals line under the diagram
 // The three lines under the diagram (ui_audit.md, GEN-1), each always one line tall: what plays; the refusals (the
-// page's note, then the engine's refusals by row); the warnings by row (the engine's replies taken with a
-// reservation, outputs whose factors differ, and the outputs a measurement shares while it plays).
-let diagPlaying = "", diagRefusals = [], diagWarnings = [];
+// page's note, a request of this page's that the gateway could not understand, then the engine's refusals by row);
+// the warnings by row (the engine's replies taken with a reservation, outputs whose factors differ, and the outputs a
+// measurement shares while it plays).
+let diagPlaying = "", diagRequest = "", diagRefusals = [], diagWarnings = [];
 
 const timePlot = new Plot($("ptime"), 14, requestDraw);
 const freqPlot = new Plot($("pfreq"), 14, requestDraw);
@@ -124,10 +125,21 @@ function esc(t) {
 function replyKind(text) {
     const t = text || "";
     if (!t) return null;
-    if (/refused|out of range|no engine|not a number|using the output|using output|failed|no output|full|no such/i.test(t)) return "error";
+    // "not made": the gateway's "in use by the sweep on the Sweeps page; the change was not made" (generator.cpp)
+    if (/refused|out of range|no engine|not a number|not made|using the output|using output|failed|no output|full|no such/i.test(t))
+        return "error";
     if (/level limit|bursts kept|continuously|ended|not play/i.test(t)) return "warning";
     return null;
 }
+
+// A reply stored in the state, when it answers this page's own request (replies.js; interfaces.md, Section 8.3), or
+// "": a reply to another page's request, or one made before this page connected, is not shown here.
+const own = (m, path, text) => (text && m && ScmReplies.mine(m, path) ? text : "");
+// The path of a row's reply in the state: the tone generator's, a source's or tone 2 to 4's.
+const replyPath = i => i === 0 ? "tone.message" : i <= SOURCES ? `sources.${i - 1}.message` : `tones.${xk(i) - 1}.message`;
+// The reply to Reset counters (generator.cpp, counters_message): the engine's refusal ("output counters: …") only; the
+// plain "output counters reset at hh:mm:ss" is not shown (ui_audit.md, MAIN-8).
+const countersRefusal = t => (/^(input|output|input and output) counters: /.test(t || "") ? t : "");
 
 function cell(v, digits) {
     return v === null || v === undefined ? "-" : fixedText(Number(v), digits);
@@ -825,7 +837,7 @@ function lineText(e, t) {
 // keeps its one line's height when empty (style.css), so that no message moves anything below it.
 function showDiagLines() {
     lineText($("diag-playing"), diagPlaying);
-    lineText($("diag-refusals"), [note, ...diagRefusals].filter(x => x).join(" "));
+    lineText($("diag-refusals"), [note, diagRequest, ...diagRefusals].filter(x => x).join(" "));
     lineText($("diag-warnings"), diagWarnings.join(" "));
 }
 
@@ -870,12 +882,13 @@ function showDiagram(m) {
             i === FRA_ROW ? fraSummary(m) : xtoneSummary(rc);
         // The row's messages: the engine's refusal on the refusals line; on the warnings line its reply taken with a
         // reservation (held at the level limit, ...) and, for a block on outputs whose factors differ, those outputs,
-        // as its levels hold for its first output only (Section 22.6). Plain confirmations are left out.
+        // as its levels hold for its first output only (Section 22.6). Plain confirmations are left out, and so are
+        // the replies to another page's requests (replies.js; ui_audit.md, MAIN-10).
         const warn = [];
         if (i !== FRA_ROW) {
-            const kind = replyKind(rc.message);
-            if (kind === "error") refusals.push([rowName(i), rc.message]);
-            else if (kind === "warning") warn.push(rc.message);
+            const said = own(m, replyPath(i), rc.message), kind = replyKind(said);
+            if (kind === "error") refusals.push([rowName(i), said]);
+            else if (kind === "warning") warn.push(said);
             const unitNote = unitsOf(rc).note;
             if (unitNote) warn.push(unitNote);
         }
@@ -920,12 +933,15 @@ function showDiagram(m) {
     diagPlaying = playing.length ? `Playing: ${playing.join(", ")}.` : "Nothing plays.";
     diagRefusals = grouped(refusals);
     diagWarnings = grouped(warnings);
+    // a request of this page's that the gateway could not understand, on the refusals line (ui_audit.md, SHR-6)
+    diagRequest = own(m, "request_message", m.request_message);
     showDiagLines();
     if (m.output) {
         $("out-sum").textContent = `Output stream: ${m.output.device}, ${m.output.state}`;
         $("out-sum").title = $("out-sum").textContent;
-        $("out-counters-msg").textContent = m.counters_message || "";
+        $("out-counters-msg").textContent = countersRefusal(own(m, "counters_message", m.counters_message));
         $("out-counters-msg").title = $("out-counters-msg").textContent;
+        $("out-counters-msg").className = "small status-error";
         const c = m.output.counters;
         // the readouts through showIn (plot.js): a selection in them stays while values arrive (usability review 7)
         showIn($("out-table"), Object.keys(c).map(k =>
@@ -1130,7 +1146,11 @@ function passBox() {
     }
     $("d-pstate").textContent = t;
     $("d-pstate").className = "value" + (p.state === "refused" || p.state === "rates differ" ? " status-error" : "");
-    $("d-pmsg").textContent = p.message || "";
+    // the reply to this page's own pass-through settings, a refusal only ("pass-through set" is not shown)
+    const pk = replyKind(own(state, "passthrough.message", p.message));
+    $("d-pmsg").textContent = pk ? p.message : "";
+    $("d-pmsg").title = $("d-pmsg").textContent;
+    $("d-pmsg").className = "small" + (pk ? " status-" + pk : "");
     $("d-pass-warn").hidden = !(p.acoustic && $("d-kind").value === "pass");
 }
 
@@ -1224,7 +1244,7 @@ function showDialogs() {
         if (s.kind === "multitone" && s.info) t += `, crest factor ${s.info.toFixed(2)}`;
         if (s.kind === "sweep" && s.info) t += `, ${s.info.toFixed(3)} s`;
         passBox();
-        dialogState("d-state", t, s.message);
+        dialogState("d-state", t, own(state, `sources.${editing}.message`, s.message));
         $("d-bursts-sum").textContent = s.burst_period > 0 ? `Bursts: ${s.burst_on} s on every ${s.burst_period} s` :
             "Bursts: off";
     }
@@ -1232,7 +1252,8 @@ function showDialogs() {
     if (toneIndex === 0) $("t-lock-bin").checked = !!t.lock_fft_bin;
     $("t-start").textContent = t.on ? "Stop" : "Start";
     dialogState("t-state", (t.on ? "Playing" : "Off") +
-        (t.lock_fft_bin && t.fft_bin != null ? `, bin ${t.fft_bin}: ${Number(t.freq_hz).toFixed(3)} Hz` : ""), t.message);
+        (t.lock_fft_bin && t.fft_bin != null ? `, bin ${t.fft_bin}: ${Number(t.freq_hz).toFixed(3)} Hz` : ""),
+        own(state, toneIndex === 0 ? "tone.message" : `tones.${toneIndex - 1}.message`, t.message));
     for (const id of ["src-dialog", "tone-dialog"]) keepInside($(id));
 }
 
@@ -1635,7 +1656,8 @@ function connect() {
     ws.onmessage = ev => {
         if (typeof ev.data === "string") {
             const m = JSON.parse(ev.data);
-            if (m.type === "state") showState(m);
+            if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
+            else if (m.type === "state") showState(m);
             else if (m.type === "out_readout") showOutReadout(m);
             else if (m.type === "genfilter_view") GenFilter.view(m);
             else if (m.type === "generator_rows_reply") rowsReply(m);

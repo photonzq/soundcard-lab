@@ -35,6 +35,7 @@ const INPUT_TEXT = {single: "", difference: "-"};
 
 let ws = null;
 let delta = null, outChannels = 0;  // the gateway's offset record (state field delta) and the output's channels
+let lastState = null;  // the state message last shown, for its replies' origin (replies.js)
 let snap = null, cfg = null, loaded = -1, pllLoaded = -1, lastPhase = null, holding = false, drawPending = false;
 // The plots' history: a ring buffer of typed arrays, so that a new frame allocates nothing and dropping the oldest moves
 // nothing. t holds the lock-in time (s) of each slot, v the frame's ch values (X and Y of each demodulator) at
@@ -815,6 +816,7 @@ function sendStatsWindow() {
 }
 
 function showState(m) {
+    lastState = m;
     engineSeen = !!m.engine;
     globalThis.ScmHeader?.gateway(m);  // the header's status line: the gateway's warnings and errors only (header.js)
     if (m.lockin) cfg = m.lockin;
@@ -873,23 +875,30 @@ function fieldNote(id, bad) {
 // demodulators', the controller's, and under the strip chart only a refused statistics request. A refusal is shown in
 // the error colour where its Set was pressed. The selected demodulator's filter as last set stays beside its time
 // constant: the ENBW and the settling time to 99 %.
+// Only refusals are shown: the plain confirmations ("demodulator 1: ENBW …", "PLL 1: PLL started", "controller:
+// controller set", "statistics: statistics started again") are not (interfaces.md, Section 8.3; ui_audit.md, LCK-2),
+// and only the replies to this page's own requests (replies.js; LCK-3): the Impedance page's spot mode sets
+// demodulators 7 and 8, and their replies stay on that page.
 const isRefusal = t => /refused|out of range|no lock-in|no such|no output|not |failed|unknown/i.test(t || "");
 function reply(id, text, hint) {
     if (noteHeld(id)) return;  // the page's own note about a field stays a while
     const bad = isRefusal(text);
-    $(id).textContent = (text || "") + (bad && hint ? ` (${hint})` : "");
+    $(id).textContent = bad ? text + (hint ? ` (${hint})` : "") : "";
     $(id).title = $(id).textContent;
     $(id).className = "small" + (bad ? " status-error" : "");
 }
 
 function showReplies() {
     const msgs = cfg.messages || {};
+    const own = key => (msgs[key] && ScmReplies.mine(lastState, `lockin.messages.${key}`) ? msgs[key] : "");
     const j = demodIndex();
-    if (!engineOnly(j)) reply("li-msg", msgs.demod);
-    reply("li-p-msg", msgs.pll);
-    reply("li-f-msg", msgs.fast);
-    reply("li-c-msg", msgs.ctl);  // the engine's refusal names the setting at fault
-    $("li-stats-msg").textContent = isRefusal(msgs.stats) ? msgs.stats : "";
+    // the demodulator's reply only under the demodulator it names, the one selected (LCK-3)
+    const demod = own("demod");
+    if (!engineOnly(j)) reply("li-msg", demod.startsWith(`demodulator ${j + 1}:`) ? demod : "");
+    reply("li-p-msg", own("pll"));
+    reply("li-f-msg", own("fast"));
+    reply("li-c-msg", own("ctl"));  // the engine's refusal names the setting at fault
+    $("li-stats-msg").textContent = isRefusal(own("stats")) ? own("stats") : "";
     const d = cfg.demods[j];
     $("li-filter-info").textContent = d.on && d.enbw > 0 ?
         `As set: ENBW ${fixedText(d.enbw, 4)} Hz, settles to 99 % in ${fixedText(d.settle_s, 2)} s` : "";
@@ -941,9 +950,14 @@ function showDelta() {
         `time beyond the time stamps (${delta.outside_ms.toFixed(1)} ms) and the gateway's polls (4 ms).` : "";
     $("li-d-loop-about-i").hidden = !loop;
     if (!noteHeld("li-d-msg")) {  // the page's own note about a field of Measure or Set stays a while (fieldNote)
-        $("li-d-msg").textContent = delta.message || "";
-        $("li-d-msg").title = $("li-d-msg").textContent;
-        $("li-d-msg").className = "small";
+        // the reply to this page's own Measure or Set, a refusal or a failure only (ui_audit.md, LCK-2): the plain
+        // "offset set by hand: …", "measuring: a noise burst plays" (the state says "measuring") and "measured …
+        // frames (… ms); … ms beyond the time stamps" (the summary gives the value) are not shown (delta.cpp)
+        const said = delta.message && ScmReplies.mine(lastState, "delta.message") ? delta.message : "";
+        const shown = said && !/^(offset set by hand|measuring: |measured )/.test(said) ? said : "";
+        $("li-d-msg").textContent = shown;
+        $("li-d-msg").title = shown;
+        $("li-d-msg").className = "small" + (shown ? " status-error" : "");
     }
     for (const [id, key] of [["li-d-level", "level_db"], ["li-d-sec", "seconds"]])
         if (document.activeElement !== $(id) && delta[key] != null) $(id).value = delta[key];
@@ -1368,7 +1382,8 @@ function connect() {
     ws.onmessage = ev => {
         if (typeof ev.data === "string") {
             const m = JSON.parse(ev.data);
-            if (m.type === "state") showState(m);
+            if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
+            else if (m.type === "state") showState(m);
             else if (m.type === "lockin") showSnapshot(m);
         } else if (new DataView(ev.data).getUint32(0, true) === KIND_LOCKIN) {
             addFrames(ev.data);

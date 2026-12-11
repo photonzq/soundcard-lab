@@ -125,7 +125,7 @@ std::string meters_decode(const Result& res) {
 
 static uint64_t g_seen = 0;           // result number of the meters last sent (Section 19)
 static double g_interval = 0.1;
-static std::string g_message;         // the engine's reply to the last refused interval or to a reset
+static GwReply g_message;  // the engine's reply to the last refused interval or to a reset (reply.h)
 static const ResultsMap* g_results = nullptr;  // the results mapping g_seen counts in: a new one counts from 0
 static std::string g_results_name;
 
@@ -136,9 +136,9 @@ struct HarmSetting {
     int tone;
     std::string window;
     bool active;
-    std::string message;
+    GwReply message;  // a refusal of code 82 (reply.h): tagged when a page's request made it
 };
-static HarmSetting g_harm = {false, 0, "periods", false, ""};
+static HarmSetting g_harm = {false, 0, "periods", false, {}};
 
 struct HarmWant {
     bool on;
@@ -289,14 +289,14 @@ void meters_tick(double t) {
 }
 
 void meters_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
-    jset_str(d, m, "meters_message", g_message);
+    jset_reply(d, m, "meters_message", g_message, "meters_message");
     jset_num(d, m, "meters_interval", g_interval);
     yyjson_mut_val* h = yyjson_mut_obj(d);
     jset_bool(d, h, "on", g_harm.on);
     jset_int(d, h, "tone", g_harm.tone);
     jset_str(d, h, "window", g_harm.window);
     jset_bool(d, h, "active", g_harm.active);
-    jset_str(d, h, "message", g_harm.message);
+    jset_reply(d, h, "message", g_harm.message, "meters_harmonics.message");
     jset_val(d, m, "meters_harmonics", h);
 }
 

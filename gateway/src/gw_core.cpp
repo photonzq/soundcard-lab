@@ -95,7 +95,9 @@ void gw_set_engine(std::shared_ptr<EngineLink> engine) {
 }
 
 void gw_spawn(std::function<void()> fn) {
-    std::thread([fn]() {
+    const int origin = gw_origin();  // a task a page's request starts answers that page (reply.h)
+    std::thread([fn, origin]() {
+        const GwOrigin o(origin);
         gw_lock();
         fn();
         gw_unlock();
@@ -544,10 +546,10 @@ static std::string state_message() {
     jset_null(d, m, "output");
     jset_bool(d, m, "engine_live", G->results != nullptr);
     jset_str(d, m, "accent_source", G->accent_source);
-    jset_str(d, m, "counters_message", G->counters_message);
-    jset_str(d, m, "request_message", G->request_message);
-    jset_str(d, m, "input_message", G->input_message);
-    jset_str(d, m, "output_message", G->output_message);
+    jset_reply(d, m, "counters_message", G->counters_message, "counters_message");
+    jset_reply(d, m, "request_message", G->request_message, "request_message");
+    jset_reply(d, m, "input_message", G->input_message, "input_message");
+    jset_reply(d, m, "output_message", G->output_message, "output_message");
     yyjson_mut_val* evs = yyjson_mut_arr(d);
     size_t first = G->events.size() > 12 ? G->events.size() - 12 : 0;
     for (size_t i = first; i < G->events.size(); ++i) {
@@ -586,6 +588,7 @@ static std::string state_message() {
     calibration_state(d, m);
     files_state(d, m);
     record_state(d, m);
+    gw_replies_state(d, m);  // last: the tags of the replies the parts wrote above (interfaces.md, Section 8.3)
     std::string text = json_text(d, m);
     yyjson_mut_doc_free(d);
     return text;
@@ -660,6 +663,9 @@ static void pump() {
 // ---- page messages ----------------------------------------------------------------------------------------------------
 
 static void handle(const char* kind, const Msg* m) {
+    // Every reply stored while a page's request is handled answers that page (interfaces.md, Section 8.3); a message
+    // the gateway makes itself (page 0) while it handles a page's request belongs to that request.
+    const GwOrigin origin(m->page > 0 ? m->page : gw_origin());
     if (std::strcmp(kind, "views") == 0) {
         if (!page_open(m->page)) return;
         unsigned old = page_views(m->page), now = 0;
@@ -814,6 +820,7 @@ void gw_init(double fps) {
     G->results = nullptr;
     G->devices = nullptr;
     G->t_compact = mono_seconds();
+    gw_replies_reset();
     json_store_init(&G->store);
     read_accent();
     main_init();

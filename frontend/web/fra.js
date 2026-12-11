@@ -324,10 +324,13 @@ function showStatus(next) {
     // the step counts of a stepped run in fixed-width boxes (interfaces.md, Section 9), keyed on the phase and the
     // method, not on the engine's words; the impulse methods count phases, not steps, and their messages stay text.
     // The method cannot change during a run: the settings are disabled while it measures.
+    // At the end of a run the engine's "Measurement complete." repeats the result bar and is not shown (interfaces.md,
+    // Section 8.3; ui_audit.md, FRA-3); the points with too little signal stay, in the caution colour.
+    const said = next.phase === "complete" ? "" : next.message || "";
     if (next.phase === "measuring" && !impulseMode())
         message.innerHTML = "Measured " + fnum(next.done, 4, 0, false) + " of " + fnum(next.total, 4, 0, false) + " steps.";
-    else message.textContent = (next.message || "") + (missing ? " " + missing + " points had insufficient signal." : "");
-    message.className = "small" + (next.phase === "failed" ? " status-error" : "");
+    else message.textContent = [said, missing ? missing + " points had insufficient signal." : ""].filter(Boolean).join(" ");
+    message.className = "small" + (next.phase === "failed" ? " status-error" : missing && !said ? " status-warning" : "");
     message.title = message.textContent;
     showState();
 }
@@ -803,7 +806,8 @@ function connect() {
     socket.addEventListener("message", event => {
         if (typeof event.data !== "string") return;
         const m = JSON.parse(event.data);
-        if (m.type === "state") {
+        if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
+        else if (m.type === "state") {
             const fb = el("filtered");  // the filtered input is offered while a filter is set (Section 20.4)
             fb.disabled = !(m.filter && m.filter.active);
             if (fb.disabled) fb.checked = false;
@@ -836,7 +840,8 @@ function connect() {
             if (m.ok && m.action === "start" && m.run > status.run)
                 showStatus({run: m.run, phase: "aligning", done: 0, total: m.total, message: m.message});
             else if (m.ok && m.action === "cancel") {
-                message.textContent = m.message;
+                // "Cancellation requested." is a plain confirmation (FRA-3): the line is left for the run's end
+                message.textContent = "";
                 message.className = "small";
             } else if (!m.ok) {
                 message.textContent = m.message;

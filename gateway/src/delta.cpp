@@ -39,7 +39,12 @@ static const int64_t kDeltaSeed = 4321;
 
 static yyjson_mut_val* rec() { return store_obj(&G->store, "delta"); }
 
-static void set_message(const std::string& text) { jset_str(G->store.doc, rec(), "message", text); }
+// The measurement's reply, tagged with the page that asked for it (reply.h; a measurement keeps its page as a task the
+// request spawned).
+static void set_message(const std::string& text) {
+    jset_str(G->store.doc, rec(), "message", text);
+    gw_reply_tag("delta.message", text);
+}
 
 void delta_init() {
     yyjson_mut_doc* d = G->store.doc;
@@ -53,6 +58,7 @@ void delta_init() {
     jset_null(d, r, "ratio");
     jset_null(d, r, "coarse");
     jset_str(d, r, "message", "");
+    gw_reply_tag("delta.message", "");
     jset_bool(d, r, "measuring", false);
     jset_null(d, r, "queue_ms");
     jset_null(d, r, "outside_ms");

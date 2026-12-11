@@ -9,6 +9,7 @@
 const IC_SOURCES = [["pipewire", "PipeWire's tools"], ["codec", "The codec's description"], ["mixer", "The card's mixer"]];
 const IC_QUIET = ["ok", "not_used"];  // the statuses that show no line
 let icState = null;       // the state's input_controls as last received
+let icMessage = null;     // the state message that brought it, for its reply's origin (replies.js)
 let icTableShown = null;  // the table's markup as last written (rebuilt only when it changes)
 let icRouteKey = null;    // the microphone list as last written
 
@@ -99,15 +100,32 @@ function icShowDialog(ic) {
     ch.disabled = !ic;
     if (ic && ic.channel_map && document.activeElement !== ch) ch.value = ic.channel_map;
     $("ic-refresh").disabled = !ic;
-    const reply = ic ? ic.message || "" : "";
-    $("ic-reply").textContent = reply;
-    $("ic-reply").className = "small ic-reply" +
-        (/\bno\b|\bnot\b|refused|failed|missing|out of range/i.test(reply) ? " status-warning" : "");
+    // the reply to this page's own request only (replies.js), and only a refusal or a warning (Section 8.3)
+    const reply = ic && ScmReplies.mine(icMessage, "input_controls.message") ? ic.message || "" : "";
+    const kind = icReplyKind(reply);
+    $("ic-reply").textContent = kind ? reply : "";
+    $("ic-reply").title = $("ic-reply").textContent;
+    $("ic-reply").className = "small ic-reply" + (kind ? " status-" + kind : "");
+}
+
+// What a reply to the dialog's requests is (the gateway's input_controls.cpp, outcome and do_*; the engine's replies to
+// codes 67 to 69 and 75): "error" for a refusal ("Setting control 2 (Mic Boost) to 30 dB was refused: …", "… was not
+// done: …", "The gain was not set: …", "The microphone was not chosen: …", "The channels were not set: …", "The request
+// was not sent: …"), "warning" for "kept; the input is not stereo", null for a plain confirmation ("control set",
+// "microphone chosen", "channels mapped", "input controls listed", "The input's controls were listed again."), which is
+// not shown.
+function icReplyKind(text) {
+    const t = text || "";
+    if (!t) return null;
+    if (/^kept;/.test(t)) return "warning";
+    if (/\bnot (done|set|chosen|sent)\b|refused|failed/i.test(t)) return "error";
+    return null;
 }
 
 function showInputControls(m) {
     const ic = m.input_controls || null;
     icState = ic;
+    icMessage = m;
     const gain = ic ? (ic.total_db !== null && ic.total_db !== undefined ? "Gain " + icDb(ic.total_db) : "Gain: not known") : "";
     $("ic-line").textContent = ic ? gain + (ic.microphone ? ", " + ic.microphone : "") : "Gain: not reported";
     $("ic-summary").textContent = ic && ic.total_db !== null && ic.total_db !== undefined ? ", gain " + icDb(ic.total_db) : "";

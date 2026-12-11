@@ -20,6 +20,7 @@
 
 #include "engine_link.h"
 #include "json.h"
+#include "reply.h"
 #include "server.h"
 #include "stream_reader.h"
 
@@ -52,9 +53,11 @@ struct Gateway {
 
     JsonStore store;  // the settings (json.h)
     std::string accent, accent_dark1, accent_dark2, accent_source;
-    std::string request_message;   // the last page request that was not understood
-    std::string counters_message;  // the last reset of the streams' counters
-    std::string input_message, output_message;
+    // Replies (reply.h): the last page request that was not understood, the last reset of the streams' counters, the
+    // engine's replies to the last input and output requests.
+    GwReply request_message;
+    GwReply counters_message;
+    GwReply input_message, output_message;
     double t_compact;  // when the store was last compacted
 };
 
@@ -74,7 +77,8 @@ void gw_lock();
 void gw_unlock();
 // Publish the engine connection to the gateway and its out-of-band Stop handler. The caller holds the gateway lock.
 void gw_set_engine(std::shared_ptr<EngineLink> engine);
-// A task: fn runs on a thread of its own, holding the lock.
+// A task: fn runs on a thread of its own, holding the lock, with the origin of the code that spawned it (reply.h), so
+// that a task a page's request starts answers that page.
 void gw_spawn(std::function<void()> fn);
 void gw_sleep(double seconds);  // releases the lock while sleeping
 

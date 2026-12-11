@@ -24,7 +24,7 @@ struct File {
 };
 
 using Folder = std::map<std::string, std::vector<File>>;
-std::string g_message;
+GwReply g_message;  // a recording deletion's reply, tagged with the page that asked (reply.h)
 bool g_error = false;
 std::set<std::string> g_pending_deletes;
 RecordWebSnapshots g_snapshots = nullptr;
@@ -305,6 +305,6 @@ void record_web_clear_message() {
 
 void record_web_state(yyjson_mut_doc* d, yyjson_mut_val* files) {
     if (g_message.empty()) return;
-    jset_str(d, files, "message", g_message);
+    jset_reply(d, files, "message", g_message, "files.message");
     jset_str(d, files, "level", g_error ? "error" : "ok");
 }

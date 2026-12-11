@@ -94,7 +94,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "filters.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "replies.js", "filters.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = m => run("ws").onmessage({data: JSON.stringify(m)});
 const fire = (id, type) => ((listeners[id] || {})[type] || []).forEach(fn => fn({}));
@@ -206,6 +206,52 @@ check("FLT-3: settings unlike the applied filter show the line (1 = shown)",
 deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA}, preview: {cfg: cfgA}});
 check("FLT-3: the same settings hide it by visibility, its room kept (1 = yes)",
       elements["f-diff"].style.visibility === "hidden" && !elements["f-diff"].hidden ? 1 : 0, 1, 0);
+
+// Replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, FLT-4, FLT-5, FLT-6, SHR-6): the reply
+// line shows the gateway's refusal of this page's own Apply or All off, and a request of this page's that the gateway
+// could not understand, each only when the state's replies name this page's connection (or the state has none); the
+// plain confirmations "applied: …" and "no filter" are not shown.
+console.log("replies by origin and kind");
+run("ws").readyState = 1;
+deliver({type: "page", id: 4});
+check("the page message is taken: this page is connection 4", run("ScmReplies.page"), 4, 0);
+fire("f-revert", "click");  // settings that a preview may send: the page's own refusal goes
+const flt = (message, replies, extra) => {
+    const s = Object.assign(stateMsg(message), extra || {});
+    if (replies !== undefined) s.replies = replies;
+    deliver(s);
+    return {text: msg().textContent, error: msg().className.includes("status-error"), kept: !msg().hidden};
+};
+let fr = flt("applied: high-pass 20 Hz (Butterworth, order 4); settles in 0.192 s", {"filter.message": 4});
+check("this page's plain 'applied: …; settles in …': not shown, the line kept (1 = yes; FLT-4)",
+      fr.text === "" && fr.kept ? 1 : 0, 1, 0);
+fr = flt("no filter", {"filter.message": 4});
+check("this page's plain 'no filter': not shown (1 = yes; FLT-5)", fr.text === "" ? 1 : 0, 1, 0);
+const NOSTABLE = "the design is not stable";
+fr = flt(NOSTABLE, {"filter.message": 4});
+check("this page's 'the design is not stable': shown, error colour (1 = yes; FLT-5)",
+      fr.text === NOSTABLE && fr.error ? 1 : 0, 1, 0);
+const MIXED = "applied: compensation, 3 biquads; input 2: the filter and the equaliser need more than 16 sections";
+fr = flt(MIXED, {"filter.message": 4});
+check("an input that could not load among applied ones: shown as a refusal (1 = yes)", fr.text === MIXED && fr.error ? 1 : 0,
+      1, 0);
+fr = flt("refused: no input filter", {"filter.message": 9});
+check("a refusal of the Calibration page's compensation (page 9): not shown here (1 = empty; FLT-6)", fr.text === "" ? 1 : 0,
+      1, 0);
+fr = flt("refused: no input filter", {});
+check("no tag in a tagging state (a reload of the filters at a new rate): not shown (1 = empty)", fr.text === "" ? 1 : 0,
+      1, 0);
+fr = flt("refused: no input filter");
+check("a state without replies: shown as before (1 = yes)", fr.text === "refused: no input filter" ? 1 : 0, 1, 0);
+const REQ = "12:00:00: a filter request was not understood (ValueError: invalid literal for int() with base 10: 'x')";
+fr = flt("", {request_message: 4}, {request_message: REQ});
+check("this page's request not understood: on the reply line, error colour (1 = yes; SHR-6)",
+      fr.text === REQ && fr.error ? 1 : 0, 1, 0);
+fr = flt("", {request_message: 2}, {request_message: REQ});
+check("page 2's request not understood: not shown here (1 = empty)", fr.text === "" ? 1 : 0, 1, 0);
+fr = flt(NOSTABLE, undefined, {request_message: REQ});
+check("a state without replies: both, the request first (1 = yes)", fr.text === REQ + " " + NOSTABLE ? 1 : 0, 1, 0);
+deliver(stateMsg());
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

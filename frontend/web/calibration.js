@@ -28,11 +28,34 @@ function refuseHere(text) {
     showMessage();
 }
 
+// What the gateway's reply is (calibration.cpp, do_action and calibration_handle; the tone's replies from
+// generator.cpp): "error" for a refusal, which starts with "refused", or one of the tone's refusals, which come without
+// it; "warning" for a reply taken with a reservation: the input clipped during a reading, the tone held at the level
+// limit, a curve file's sensitivity line used or its Sens Factor kept but not used, a compensation that an input's
+// filter could not take; null for a plain confirmation ("output 1: K = 1.5 V/FS", "tone on", "saved bench", "settings
+// kept (save to write the file)", "input 1: curve settings applied"), which is not shown (interfaces.md, Section 8.3;
+// ui_audit.md, CAL-7, CAL-8).
+function calReplyKind(text) {
+    const t = text || "";
+    if (!t) return null;
+    if (/^refused|^no engine$|^frequency or level is not a number$|the change was not made/.test(t)) return "error";
+    if (/the input clipped|level limit|kept but not used|valid at the gain|leaves no room/.test(t)) return "warning";
+    // the compensation's reply with an input's filter problem after "; " (calibration.cpp, reload_all_filters)
+    if (/^compensation (on|off)/.test(t) && /; .*(sections|refused|must|cannot|not stable|needs|no step-invariant)/.test(t))
+        return "warning";
+    return null;
+}
+
+// The reply line: the page's own refusal, or the gateway's reply to this page's own request (replies.js; CAL-20) when
+// it is a refusal or a warning.
 function showMessage() {
-    const text = pageNote || state?.calibration?.message || "";
+    const said = state?.calibration?.message && ScmReplies.mine(state, "calibration.message") ?
+        state.calibration.message : "";
+    const kind = pageNote ? "error" : calReplyKind(said);
+    const text = pageNote || (kind ? said : "");
     $("message").textContent = text;
     $("message").title = text;
-    $("message").className = "small" + (/^refused/.test(text) ? " status-error" : "");
+    $("message").className = "small" + (kind ? " status-" + kind : "");
 }
 
 // The fields that the gateway also stores (the file's name, note, instruments and frequency, each curve's rule and
@@ -351,7 +374,8 @@ function connect() {
     socket.addEventListener("message", event => {
         if (typeof event.data !== "string") return;
         const m = JSON.parse(event.data);
-        if (m.type === "state") {
+        if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
+        else if (m.type === "state") {
             state = m;
             render();
         } else if (m.type === "calibration_view") {

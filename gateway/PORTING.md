@@ -101,6 +101,32 @@ server's sends to pages (`send_all`, `send_view`, `send_page`) never block.
   `gw_send_frame(view, data)` (cached for a page that starts showing the view) or `send_view` / `send_page`.
 - Text messages: `json_text(doc, obj)` sent with `send_all`, `send_view` or `send_page`.
 
+## Replies by origin
+
+A page shows a reply only when it answers that page's own request (`interfaces.md`, Section 8.3). The gateway's side is
+`src/reply.h`:
+
+- The server tells each page connection its number first, `{"type": "page", "id": N}`: `ws_ready` (`server.cpp`) queues
+  it before the page joins the pages, so that no state message or trace sent meanwhile can come before it.
+- The origin, the page whose request the running code answers, belongs to the thread (`gw_origin()`): `handle`
+  (`gw_core.cpp`) sets it for a page's message, and a message the gateway makes itself while it handles one (page 0)
+  keeps the request's; `gw_spawn` gives a task the origin of the code that spawned it; `GwOrigin` sets it for the code
+  that continues a run a page started (the impedance service's sweep, `g_pending_page`; a recording's exports,
+  `Job::page`). The main loop, the routes and the engine's own events have none. Since the origin belongs to the thread,
+  a request that waits in `gw_cmd` keeps its own, and the threads that run meanwhile keep theirs.
+- A reply a part keeps in a variable is a `GwReply`: assigning text tags it with the origin, the same text again
+  included, and empty text has no tag. The part's `*_state` writes it with `jset_reply(d, obj, key, reply, path)`,
+  where path is the field's place in the state message (`sources.2.message`).
+- A reply kept in the store (the scope's, the spectrum's and the persistence's, the lock-in's, the offset's) is tagged
+  where it is stored, with `gw_reply_tag(path, text)`.
+- The core adds the state's field `replies` last (`gw_replies_state`): every tagged path whose text in the message is
+  the text tagged and not empty, so that a reply replaced since by one stored without a tag loses the old tag.
+- A reply in a message of its own (`fra_reply`, `sweep_reply`, `generator_rows_reply`, `genfilter_view`, the input
+  filter's preview, the impedance service's `impedance_result` to `hello`) goes to `m->page` alone with `send_page`;
+  page 0, a request no page sent, goes to no page.
+- `checks/replies_check.cpp` checks the page message through the server on a loopback port, the tags through
+  `gw_handle`, and the direct replies through two connections.
+
 ## Numerical code
 
 - numpy and scipy become plain loops over `std::vector<double>` or `std::vector<float>`; the engine's `fft.h`

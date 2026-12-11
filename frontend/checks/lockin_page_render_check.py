@@ -96,9 +96,13 @@ async def run(args, out):
         await cdp.js(f"{SET}('li-tau', '0.05')")
         await cdp.js("document.getElementById('li-set').click()")
         await asyncio.sleep(2.5)
+        # the gateway's "demodulator 1: ENBW ..." is a plain confirmation and not shown (ui_audit.md, LCK-2): the filter
+        # as set is beside the time constant
         msg = await cdp.js("document.getElementById('li-msg').textContent")
-        print("  message:", msg)
-        check("set: the gateway's message names the ENBW", "ENBW" in msg, msg)
+        info = await cdp.js("document.getElementById('li-filter-info').textContent")
+        print("  message:", msg, "| filter:", info)
+        check("set: the filter as set names the ENBW, the plain confirmation is not on the reply line",
+              "ENBW" in info and "ENBW" not in msg, f"{info} | {msg}")
         await cdp.shot(out / "lockin_1_demodulator.png")
         if not args.silent:
             await cdp.js(f"{SET}('li-pf', '{args.freq * 1.01}')")

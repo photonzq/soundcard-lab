@@ -49,7 +49,7 @@ StreamHistory make_lockin_history() {
 
 // Made at start-up, so that the lock-in's state has the history's fields also before files_init.
 StreamHistory g_lockin_history = make_lockin_history();
-std::string g_message;
+GwReply g_message;  // the reply to the page's last request, tagged with its page (reply.h)
 std::string g_level = "ok";
 double (*g_clock)() = nullptr;
 FilesCheckTexts g_check = {nullptr, nullptr, nullptr, nullptr};
@@ -763,7 +763,11 @@ void take_snapshot() {
     const std::string state = g_check.state != nullptr ? *g_check.state : gw_state_message();
     auto doc = parse_mut(state);
     yyjson_mut_val* st = doc ? yyjson_mut_doc_get_root(doc.get()) : nullptr;
-    if (st != nullptr && yyjson_mut_is_obj(st)) yyjson_mut_obj_remove_key(st, "events");
+    if (st != nullptr && yyjson_mut_is_obj(st)) {
+        yyjson_mut_obj_remove_key(st, "events");
+        // the replies' origins name page connections, which mean nothing in a saved file (interfaces.md, 8.3)
+        yyjson_mut_obj_remove_key(st, "replies");
+    }
     std::vector<std::pair<std::string, Trace>> traces = files_traces(all_keys());
     SnapshotItem* item = history_add(&g_history, doc, st, std::move(traces), now_seconds());
     if (item->snap.traces.empty()) {
@@ -1008,7 +1012,7 @@ std::string files_snapshot_reply() {
     G->state_dirty = true;
     yyjson_mut_doc* d = yyjson_mut_doc_new(nullptr);
     yyjson_mut_val* o = yyjson_mut_obj(d);
-    yyjson_mut_obj_add_strncpy(d, o, "message", g_message.data(), g_message.size());
+    yyjson_mut_obj_add_strncpy(d, o, "message", g_message.text.data(), g_message.text.size());
     yyjson_mut_obj_add_strncpy(d, o, "level", g_level.data(), g_level.size());
     std::string text = py_json(o, -1);
     yyjson_mut_doc_free(d);
@@ -1047,7 +1051,7 @@ bool files_handle(const char* kind, const Msg* m) {
 void files_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     yyjson_mut_val* f = yyjson_mut_obj(d);
     history_state(d, f, g_history);
-    jset_str(d, f, "message", g_message);
+    jset_reply(d, f, "message", g_message, "files.message");
     jset_str(d, f, "level", g_level);
     yyjson_mut_val* keys = yyjson_mut_arr(d);
     for (const auto& k : traces_available()) yyjson_mut_arr_add_strncpy(d, keys, k.data(), k.size());

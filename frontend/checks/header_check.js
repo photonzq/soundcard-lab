@@ -169,9 +169,19 @@ check("no streams: both badges off (count of badges off)", (off("hdr-clip-in") ?
     advance(5100);
     deliver({type: "state", tone: {on: false}, sources: [], fra_phase: "idle", input: stream(0), output: stream(0),
              request_message: "12:00:00: a generator request was not understood (ValueError: bad number)"});
-    check("a request the gateway could not read: in the Stop reply's slot, with its title (1 = yes)",
-          stopMessage.textContent.includes("not understood") && stopMessage.title === stopMessage.textContent ? 1 : 0,
-          1, 0);
+    // the page that sent it shows it under its panel; the header shows it nowhere (interfaces.md, Section 8.3; SHR-6)
+    check("a request the gateway could not read: not in the Stop reply's slot nor the status line (1 = yes)",
+          !stopMessage.textContent.includes("not understood") && !stopMessage.title.includes("not understood") &&
+          !ids.status.textContent.includes("not understood") ? 1 : 0, 1, 0);
+    deliver({type: "state", tone: {on: false}, sources: [], fra_phase: "idle", input: stream(0), output: stream(0),
+             request_message: "12:00:00: a filter request was not understood (ValueError: bad number)",
+             replies: {request_message: 1}});
+    sockets[0].onmessage({data: JSON.stringify({type: "page", id: 1})});
+    check("not even when the state tags it with the header's own connection (1 = yes)",
+          !stopMessage.textContent.includes("not understood") ? 1 : 0, 1, 0);
+    const headerSrc = fs.readFileSync(path.join(__dirname, "..", "web", "header.js"), "utf8");
+    check("header.js reads no request_message and never calls ScmReplies.hello (1 = yes)",
+          !/m\.request_message|\.request_message\b/.test(headerSrc) && !/ScmReplies\.hello/.test(headerSrc) ? 1 : 0, 1, 0);
     fold.open = false;
     fold.fire("toggle");
     check("folding a box is remembered (1 = yes)", store["scm-ui:/generator:fold-tone"] === "0" ? 1 : 0, 1, 0);

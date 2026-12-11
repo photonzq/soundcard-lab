@@ -20,7 +20,7 @@ static std::string g_name;                 // the mapping open, empty when none 
 static std::vector<unsigned char> g_copy;  // the last complete copy, at the mapping's own offsets
 static bool g_have_copy = false;
 static uint64_t g_updates = 0;  // the list count of the last copy
-static std::string g_message;   // the reply to the page's last request
+static GwReply g_message;  // the reply to the page's last request (reply.h)
 
 // ---- the mapping --------------------------------------------------------------------------------------------------------
 
@@ -226,7 +226,7 @@ void incontrols_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         yyjson_mut_arr_append(sa, s);
     }
     jset_val(d, o, "sources", sa);
-    jset_str(d, o, "message", g_message);
+    jset_reply(d, o, "message", g_message, "input_controls.message");
     jset_val(d, m, "input_controls", o);
 }
 

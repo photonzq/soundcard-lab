@@ -530,6 +530,9 @@ static void say(const char* panel, const std::string& text) {
     }
     jset_str(d, msgs, panel, text);
     jset_str(d, c, "message", text);
+    // each tagged with the page whose request it answers (reply.h; interfaces.md, Section 8.3)
+    gw_reply_tag(std::string("lockin.messages.") + panel, text);
+    gw_reply_tag("lockin.message", text);
 }
 
 static std::string reply_of(const CmdResult& r) { return std::string(r.reply); }

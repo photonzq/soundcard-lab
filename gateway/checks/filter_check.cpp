@@ -771,7 +771,8 @@ static void message_checks(yyjson_val* ref) {
         yyjson_val* rerr = get(e, "request_error");
         if (rerr != nullptr && !yyjson_is_null(rerr)) {
             const std::string want = "a filter request was not understood (" + str(rerr) + ")";
-            const std::string got = G->request_message.size() > 10 ? G->request_message.substr(10) : G->request_message;
+            const std::string& line = G->request_message.text;
+            const std::string got = line.size() > 10 ? line.substr(10) : line;
             check_text(name + ": request line (after the time)", got, want);
         } else {
             check_text(name + ": request line", G->request_message, "");

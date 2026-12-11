@@ -127,7 +127,7 @@ const sandbox = {
     localStorage: {getItem: () => null, setItem() {}},
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "calibration.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "replies.js", "calibration.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 
 const deliver = m => page.socket.emit("message", {data: JSON.stringify(m)});
 const last = () => page.sent[page.sent.length - 1];
@@ -187,7 +187,8 @@ check("the warning in the warning colour", /status-warning/.test(getById("cal-vo
 check("the volume line names the input's level", /Input: \+16\.25 dB/.test(getById("cal-volume").textContent) ? 1 : 0, 1, 0);
 check("the files listed", getById("cal-files").options.length, 2, 0);
 check("the file's name in its field", getById("cal-name").value === "bench" ? 1 : 0, 1, 0);
-check("the reply shown", /curve of 10 points/.test(getById("cal-message").textContent) ? 1 : 0, 1, 0);
+check("a plain confirmation (\"input 1: curve of 10 points read\") is not shown, the line kept (1 = empty, not hidden)",
+      getById("cal-message").textContent === "" && !getById("cal-message").hidden ? 1 : 0, 1, 0);
 
 console.log("3. The outputs: the tone and the factor");
 const out0 = rowsOf("cal-outputs")[0];
@@ -225,9 +226,10 @@ check("a level above 0 dBFS: Tone on sends nothing (count)", page.sent.length - 
 fieldIn(out0, 0).value = "-10";
 buttonIn(out0, "Tone on").fire("click");
 check("a valid level is sent again", last().action === "tone" ? last().dbfs : NaN, -10, 0);
-deliver(state(CAL));
-check("the next request clears the page's refusal: the gateway's reply shows (1 = yes)",
-      getById("cal-message").textContent === CAL.message ? 1 : 0, 1, 0);
+deliver(state(Object.assign({}, CAL, {message: "held at the level limit"})));
+check("the next request clears the page's refusal: the gateway's warning shows, in the caution colour (1 = yes)",
+      getById("cal-message").textContent === "held at the level limit" &&
+      /status-warning/.test(getById("cal-message").className) ? 1 : 0, 1, 0);
 
 console.log("4. The inputs: the reading, the factor, the sound pressure");
 const in1 = rowsOf("cal-inputs")[1];
@@ -385,6 +387,48 @@ getById("cal-files").value = "old";
 getById("cal-load").fire("click");
 deliver(state(Object.assign({}, CAL, {name: "old"})));
 check("Load: the loaded file's name replaces one typed and not saved", nameEl.value === "old" ? 1 : 0, 1, 0);
+
+// Replies by origin and kind (interfaces.md, Section 8.3; ui_audit.md, decision 4, CAL-7, CAL-8, CAL-20): the page
+// shows the gateway's reply only when the state's replies name this page's connection, or when the state has no
+// replies; and only a refusal (error colour) or a warning (caution colour), never a plain confirmation.
+console.log("9b. Replies by origin and kind");
+buttonIn(rowsOf("cal-outputs")[0], "Off").fire("click");  // a request sent: the page's own refusal goes
+deliver({type: "page", id: 7});
+check("the page message is taken: this page is connection 7", vm.runInContext("ScmReplies.page", sandbox), 7, 0);
+const replyLine = (message, replies) => {
+    deliver(state(Object.assign({}, CAL, {message}), replies === undefined ? {} : {replies}));
+    const e = getById("cal-message");
+    return {text: e.textContent, error: /status-error/.test(e.className), warning: /status-warning/.test(e.className),
+            kept: !e.hidden};
+};
+const REFUSED = "refused: read input 1 first";
+let r = replyLine(REFUSED, {"calibration.message": 3});
+check("a refusal that answers page 3's request is not shown here (1 = empty, its line kept)",
+      r.text === "" && r.kept ? 1 : 0, 1, 0);
+r = replyLine(REFUSED, {"calibration.message": 7});
+check("the same refusal answering this page's request: shown, in the error colour (1 = yes)",
+      r.text === REFUSED && r.error ? 1 : 0, 1, 0);
+r = replyLine(REFUSED, {"tone.message": 7});
+check("a reply the gateway made on its own (no tag for its path): not shown (1 = empty)", r.text === "" ? 1 : 0, 1, 0);
+r = replyLine(REFUSED);
+check("a state without replies (a gateway that does not tag): shown as before (1 = yes)",
+      r.text === REFUSED && r.error ? 1 : 0, 1, 0);
+r = replyLine("output 1: K = 1.5 V/FS", {"calibration.message": 7});
+check("this page's plain confirmation \"output 1: K = 1.5 V/FS\": not shown (1 = empty, its line kept)",
+      r.text === "" && r.kept ? 1 : 0, 1, 0);
+const CLIPPED = "input 2: -0.100 dBFS at 1000.00 Hz, rms 0.69 FS; the input clipped";
+r = replyLine(CLIPPED, {"calibration.message": 7});
+check("this page's reading with the input clipped: a warning, in the caution colour (1 = yes)",
+      r.text === CLIPPED && r.warning ? 1 : 0, 1, 0);
+const COMP = "compensation on: input 1, 9 biquads, \u00b10.071 dB; input 1: the filter and the equaliser need more than 16 sections";
+r = replyLine(COMP, {"calibration.message": 7});
+check("the compensation with an input's filter problem: a warning (1 = yes)", r.text === COMP && r.warning ? 1 : 0, 1, 0);
+r = replyLine("compensation on: input 1, 9 biquads, \u00b10.071 dB", {"calibration.message": 7});
+check("the compensation without a problem: a plain confirmation, not shown (1 = empty)", r.text === "" ? 1 : 0, 1, 0);
+r = replyLine("no engine", {"calibration.message": 7});
+check("the tone's refusal that comes without \"refused\" (\"no engine\"): shown in the error colour (1 = yes)",
+      r.text === "no engine" && r.error ? 1 : 0, 1, 0);
+deliver(state(CAL));
 
 // ui_audit MTR-6, MAIN-9, CAL-4: the gateway sends each direction's volume apart, and a page warns only of the
 // directions it converts (units.js, run here as the other pages load it).

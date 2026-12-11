@@ -184,7 +184,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "units.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["plot.js", "replies.js", "units.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const last = type => sent.filter(m => m.type === type).pop();
@@ -467,8 +467,13 @@ check("Reset counters sends a counters reset for the output (1 = yes)",
       cr && cr.action === "reset" && cr.streams === "output" ? 1 : 0, 1, 0);
 deliver(JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), srcs)),
                                      {counters_message: "output counters reset at 12:00:00"})));
-check("the gateway's reply shows under the button (1 = yes)",
-      elements["out-counters-msg"].textContent === "output counters reset at 12:00:00" ? 1 : 0, 1, 0);
+check("the plain confirmation \"output counters reset at 12:00:00\" is not shown, its line kept (1 = empty)",
+      elements["out-counters-msg"].textContent === "" && !elements["out-counters-msg"].hidden ? 1 : 0, 1, 0);
+deliver(JSON.stringify(Object.assign(JSON.parse(stateMsg(stream("output", 2), srcs)),
+                                     {counters_message: "output counters: no such stream open"})));
+check("the engine's refusal shows under the button, in the error colour (1 = yes)",
+      elements["out-counters-msg"].textContent === "output counters: no such stream open" &&
+      /status-error/.test(elements["out-counters-msg"].className) ? 1 : 0, 1, 0);
 
 // ---- replies under the diagram: refusals and warnings only (usability review 2.6) -----------------------------------
 const rs = JSON.parse(stateMsg(stream("output", 2), srcs));
@@ -1265,6 +1270,82 @@ check("a tone held at the level limit: 'Playing (held at the level limit)' in th
 deliver(stL({on: true, lock_fft_bin: true, fft_bin: 21, freq_hz: 984.375, channels: 1, message: "tone set"}));
 check("a tone locked to a bin: 'Playing, bin 21: 984.375 Hz' (1 = yes)",
       elements["t-state"].textContent === "Playing, bin 21: 984.375 Hz" ? 1 : 0, 1, 0);
+// ---- replies by origin (interfaces.md, Section 8.3; ui_audit.md, decision 4, SHR-6, MAIN-8, MAIN-10) ----------------
+// A reply stored in the state shows only when the state's replies name this page's connection, or when the state has
+// no replies; a request of this page's that the gateway could not understand goes on the refusals line.
+console.log("replies by origin");
+{
+    deliver(JSON.stringify({type: "page", id: 6}));
+    check("the page message is taken: this page is connection 6", run("ScmReplies.page"), 6, 0);
+    const ro = (replies, over) => {
+        const s = JSON.parse(stateMsg(stream("output", 2), srcL, {on: false, channels: 1}));
+        Object.assign(s, over || {});
+        if (replies !== undefined) s.replies = replies;
+        deliver(JSON.stringify(s));
+    };
+    const refusals = () => elements["diag-refusals"].textContent;
+    ro({"sources.3.message": 9});
+    check("source 4's refusal of page 9's request: not on the refusals line, its line kept (1 = empty)",
+          refusals() === "" && !elements["diag-refusals"].hidden ? 1 : 0, 1, 0);
+    ro({"sources.3.message": 6});
+    check("the same refusal of this page's request: 'Source 4: refused: 1 to 4 tones.' (1 = yes)",
+          refusals() === "Source 4: refused: 1 to 4 tones." ? 1 : 0, 1, 0);
+    ro({});
+    check("a reply without a tag in a tagging state (made by the gateway on its own): not shown (1 = empty)",
+          refusals() === "" ? 1 : 0, 1, 0);
+    const xt = f => [{on: false, freq_hz: 2000, dbfs: -20, channels: 1, applied_dbfs: null, message: ""},
+                     {on: false, freq_hz: 3000, dbfs: -20, channels: 1, applied_dbfs: null, message: f},
+                     {on: false, freq_hz: 4000, dbfs: -20, channels: 1, applied_dbfs: null, message: ""}];
+    ro({"tones.1.message": 6}, {tones: xt("refused: output queue full")});
+    check("tone 3's refusal by its path tones.1.message: 'Tone 3: refused: output queue full.' (1 = yes)",
+          refusals() === "Tone 3: refused: output queue full." ? 1 : 0, 1, 0);
+    ro({"tones.1.message": 9}, {tones: xt("refused: output queue full")});
+    check("and of page 9's request: not shown (1 = empty)", refusals() === "" ? 1 : 0, 1, 0);
+    ro({"tones.1.message": 6}, {tones: xt("in use by the sweep on the Sweeps page; the change was not made")});
+    check("'in use by the sweep …; the change was not made' is a refusal (1 = on the refusals line)",
+          refusals() === "Tone 3: in use by the sweep on the Sweeps page; the change was not made." ? 1 : 0, 1, 0);
+    // a request the gateway could not understand (SHR-6): on this page's refusals line only when it is this page's
+    const REQ = "12:00:00: a source request was not understood (ValueError: invalid literal for int() with base 10: 'x')";
+    ro({request_message: 6}, {request_message: REQ});
+    check("this page's request not understood: on the refusals line, whose markup gives the error colour (1 = yes)",
+          refusals() === REQ ? 1 : 0, 1, 0);
+    ro({request_message: 9}, {request_message: REQ});
+    check("page 9's request not understood: not shown here (1 = empty)", refusals() === "" ? 1 : 0, 1, 0);
+    ro(undefined, {request_message: REQ});
+    check("a state without replies: shown, before the rows' refusals (1 = yes)",
+          refusals() === REQ + " Source 4: refused: 1 to 4 tones." ? 1 : 0, 1, 0);
+    // Reset counters: the main page's reset does not show under this page's button (MAIN-8)
+    ro({counters_message: 9}, {counters_message: "input counters: no such stream open"});
+    check("the main page's counters refusal: not under this page's Reset counters (1 = empty)",
+          elements["out-counters-msg"].textContent === "" ? 1 : 0, 1, 0);
+    ro({counters_message: 6}, {counters_message: "output counters: no such stream open"});
+    check("this page's counters refusal: shown (1 = yes)",
+          elements["out-counters-msg"].textContent === "output counters: no such stream open" ? 1 : 0, 1, 0);
+    // the source dialog's state line and the pass-through's reply
+    fire(settingsOf("Source 4"), "click");
+    ro({"sources.3.message": 9});
+    check("source 4's dialog with page 9's refusal: 'Off, crest factor 2.35' alone, no colour (1 = yes)",
+          elements["d-state"].textContent === "Off, crest factor 2.35" && !/status-/.test(elements["d-state"].className) ?
+          1 : 0, 1, 0);
+    ro({"sources.3.message": 6});
+    check("with this page's refusal: the refusal in the error colour (1 = yes)",
+          elements["d-state"].textContent === "Off, crest factor 2.35 (refused: 1 to 4 tones)" &&
+          /status-error/.test(elements["d-state"].className) ? 1 : 0, 1, 0);
+    const pass = message => ({passthrough: {margin_ms: 2, latency_ms: 0, gain_limit_db: 0, message, state: "off", L: null,
+        D: null, latency_now_ms: null, missing: 0, least: null, headroom_ms: null, headroom_min_ms: null, drift: null,
+        delta_measured: false, acoustic: false}});
+    ro({"passthrough.message": 6}, pass("refused: margin not in 0 to 50 ms"));
+    check("this page's pass-through refusal: under the pass-through's settings, error colour (1 = yes)",
+          elements["d-pmsg"].textContent === "refused: margin not in 0 to 50 ms" &&
+          /status-error/.test(elements["d-pmsg"].className) ? 1 : 0, 1, 0);
+    ro({"passthrough.message": 9}, pass("refused: margin not in 0 to 50 ms"));
+    check("page 9's pass-through refusal: not shown (1 = empty)", elements["d-pmsg"].textContent === "" ? 1 : 0, 1, 0);
+    ro({"passthrough.message": 6}, pass("pass-through set"));
+    check("this page's plain 'pass-through set': not shown (1 = empty)", elements["d-pmsg"].textContent === "" ? 1 : 0, 1, 0);
+    elements["src-dialog"].close();
+    ro(undefined);
+}
+
 // GEN-11: a dialog that grows past the window's bottom moves up, at most to 8 px below its top.
 fire(settingsOf("Source 1"), "click");
 const dlgS = elements["src-dialog"], rectS = dlgS.getBoundingClientRect;

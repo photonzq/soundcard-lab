@@ -167,7 +167,7 @@ const sandbox = {
     fetch: async () => ({ok: false}),
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "units.js", "fra_math.js", "fra.js"])
+for (const f of ["plot.js", "replies.js", "units.js", "fra_math.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
@@ -312,6 +312,40 @@ sockets[sockets.length - 1].readyState = 3;
 sockets[sockets.length - 1].fire("close");
 checkText("the connection lost: the one wording, in the error colour", line.textContent + "|" + line.className,
           "the gateway is not reachable; retrying|status-error");
+
+// ---- the page message and the run's plain confirmations (interfaces.md, Section 8.3; ui_audit.md, FRA-3) ----------
+// The FRA page keeps no reply in the state; it takes its connection's number like every page. "Cancellation
+// requested." and "Measurement complete." are plain confirmations; the points with too little signal stay, in the
+// caution colour; an end that is not a completion is said.
+console.log("the page message and the run's plain confirmations (FRA-3)");
+{
+    sockets[sockets.length - 1].fire("open");
+    deliver(stateMsg({pid: 200}));
+    deliver({type: "page", id: 14});
+    check("the page message is taken: this page is connection 14", vm.runInContext("ScmReplies.page", sandbox), 14, 0);
+    $("method").value = "stepped";
+    $("method").dispatch("change");
+    const line = () => ({text: $("message").textContent, cls: $("message").className});
+    deliver({type: "fra_reply", action: "start", ok: true, run: 9, total: 2, message: "Aligning output and input.", warning: ""});
+    checkText("the run starting: its progress text stays", line().text, "Aligning output and input.");
+    deliver({type: "fra_reply", action: "cancel", ok: true, message: "Cancellation requested.", run: null, total: null,
+             warning: ""});
+    checkText("the plain 'Cancellation requested.': not shown", line().text, "");
+    deliver({type: "fra_status", run: 9, phase: "cancelled", done: 1, total: 2, message: "Measurement cancelled."});
+    checkText("the run's end 'Measurement cancelled.': said", line().text, "Measurement cancelled.");
+    deliver({type: "fra_reply", action: "start", ok: true, run: 10, total: 2, message: "Aligning output and input.", warning: ""});
+    deliver({type: "fra_status", run: 10, phase: "failed", done: 0, total: 2, message: "No alignment signal found."});
+    check("a failed run: said in the error colour (1 = yes)",
+          line().text === "No alignment signal found." && /status-error/.test(line().cls) ? 1 : 0, 1, 0);
+    deliver({type: "fra_reply", action: "start", ok: true, run: 11, total: 2, message: "Aligning output and input.", warning: ""});
+    deliver({type: "fra_status", run: 11, phase: "complete", done: 2, total: 2, message: "Measurement complete."});
+    check("the plain 'Measurement complete.': not shown, the line kept (1 = yes)",
+          line().text === "" && !$("message").hidden && !/status-/.test(line().cls) ? 1 : 0, 1, 0);
+    deliver(Object.assign({}, steppedRes, {run: 12, rows: steppedRes.rows.map((r, k) => k === 1 ? [0, null] : r)}));
+    deliver({type: "fra_status", run: 12, phase: "complete", done: 2, total: 2, message: "Measurement complete."});
+    check("a complete run with a point of too little signal: that alone, in the caution colour (1 = yes)",
+          line().text === "1 points had insufficient signal." && /status-warning/.test(line().cls) ? 1 : 0, 1, 0);
+}
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exitCode = failed.length ? 1 : 0;

@@ -202,8 +202,8 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "sweeps.html"), "utf8");
-const scripts = ["plot.js", "units.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
-const sweepsJs = scripts[3][1];
+const scripts = ["plot.js", "replies.js", "units.js", "fra_math.js", "sweeps.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const sweepsJs = scripts.find(([f]) => f === "sweeps.js")[1];
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
 const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
@@ -427,9 +427,12 @@ P.deliver({type: "sweep_reply", action: "start", ok: true, message: "Sweep of 62
            warning: "Other sources play on the stimulus outputs (output 1: source 3). The measurement contains them."});
 yes("started: Run disabled, Cancel enabled, the warning shown",
     P.byId("sw-start").disabled && !P.byId("sw-cancel").disabled && !P.byId("sw-warning").hidden);
+yes("the plain 'Sweep of 62 steps started.' is not on the message line, kept empty (SWP-7)",
+    P.byId("sw-message").textContent === "" && !P.byId("sw-message").hidden);
 points.slice(0, 5).forEach((p, i) => P.deliver({type: "sweep_status", run: 1, phase: "measuring", done: i + 1,
                                                  total: 62, message: `Measured ${i + 1} steps.`, point: p}));
 check("progress: steps done", P.byId("sw-progress").value, 5, 0);
+yes("'Measured 5 steps.' repeats the bar and is not shown (SWP-7)", P.byId("sw-message").textContent === "");
 const lvlCtx = P.byId("sw-c-level").getContext();
 lvlCtx.rec.strokes.length = 0;
 P.ev("draw()");
@@ -439,9 +442,11 @@ P.click("sw-cancel");
 yes("Cancel sends the cancel", JSON.stringify(P.last("sweep")) === '{"type":"sweep","action":"cancel"}');
 P.deliver({type: "sweep_reply", action: "cancel", ok: true, message: "Cancelling the sweep.", run: null, total: null,
            warning: ""});
+yes("the plain 'Cancelling the sweep.' is not shown (SWP-7)", P.byId("sw-message").textContent === "");
 
 console.log("a finished grid: two inner sweeps of level");
 P.deliver({type: "sweep_status", run: 1, phase: "complete", done: 62, total: 62, message: "Sweep complete."});
+yes("the plain 'Sweep complete.' is not shown (SWP-7)", P.byId("sw-message").textContent === "");
 for (const id of ["sw-c-level", "sw-c-gain", "sw-c-thdn"]) P.byId(id).getContext().rec.strokes.length = 0;
 P.deliver(resultMsg());
 yes("done: Run enabled, Cancel disabled, Save CSV enabled",
@@ -660,6 +665,40 @@ S.socket.readyState = 3;
 S.socket.onclose();
 yes(`the connection lost: "${line.textContent}", in the error colour`,
     line.textContent === "the gateway is not reachable; retrying" && line.className === "status-error");
+
+// ---- the page message and the sweep's ends (interfaces.md, Section 8.3; ui_audit.md, decision 4, SWP-7) -------------
+// The Sweeps page keeps no reply in the state; it takes its connection's number like every page, and its message line
+// says only refusals, failures and warnings: a stop rule or Stop output that ended the sweep, a stimulus not put back.
+console.log("the page message and the sweep's ends");
+{
+    const T = openPage({});
+    T.socket.onopen();
+    T.deliver({type: "page", id: 8});
+    check("the page message is taken: this page is connection 8", T.ev("ScmReplies.page"), 8, 0);
+    const end = (phase, message) => {
+        T.deliver({type: "sweep_status", run: 1, phase, done: 10, total: 10, message});
+        return {text: T.byId("sw-message").textContent, cls: T.byId("sw-message").className};
+    };
+    const STOP = "Sweep complete: stopped by THD+N at -12 dBFS, 1000 Hz.";
+    let e = end("complete", STOP);
+    yes("a sweep a stop rule ended: said, in the caution colour", e.text === STOP && /status-warning/.test(e.cls));
+    e = end("cancelled", "Stopped by Stop output.");
+    yes("a sweep Stop output ended: said, in the caution colour", e.text === "Stopped by Stop output." &&
+        /status-warning/.test(e.cls));
+    e = end("cancelled", "Sweep cancelled.");
+    yes("the end of a cancelled sweep 'Sweep cancelled.': said, without a colour, as the FRA page's end",
+        e.text === "Sweep cancelled." && !/status-/.test(e.cls));
+    const BACK = "Sweep cancelled. The stimulus's settings could not be put back: refused: no output stream.";
+    e = end("cancelled", BACK);
+    yes("a stimulus whose settings could not be put back: in the error colour", e.text === BACK && /status-error/.test(e.cls));
+    e = end("failed", "The engine went away.");
+    yes("a failed sweep: in the error colour", e.text === "The engine went away." && /status-error/.test(e.cls));
+    T.deliver({type: "sweep_reply", action: "cancel", ok: false, message: "No sweep is running.", run: null, total: null,
+               warning: ""});
+    yes("a refused Cancel: in the error colour", T.byId("sw-message").textContent === "No sweep is running." &&
+        /status-error/.test(T.byId("sw-message").className));
+    yes("sweeps.js no longer says 'Starting the sweep…' on Run (SWP-7)", !/say\("Starting the sweep/.test(sweepsJs));
+}
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : `${passed} of ${passed} checks pass`);
 process.exit(failed.length ? 1 : 0);

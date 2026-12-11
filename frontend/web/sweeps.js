@@ -573,6 +573,21 @@ function say(text, kind) {
     m.className = "small" + (kind ? " " + kind : "");
 }
 
+// A sweep's status or reply on the message line (sweeper.cpp; interfaces.md, Section 8.3; ui_audit.md, SWP-7): a
+// refusal or a failure in the error colour, and so a stimulus whose settings could not be put back; a sweep that a stop
+// rule or Stop output ended ("Sweep complete: stopped by …", "Stopped by Stop output.") in the caution colour; the end
+// of a cancelled sweep ("Sweep cancelled.") without a colour, as the FRA page says "Measurement cancelled.". The plain
+// confirmations and the progress that the bar already shows ("Sweep of 31 steps started.", "Cancelling the sweep.",
+// "Sweep started.", "Measured 12 steps.", "Sweep complete.") leave the line empty.
+const SWEEP_PLAIN = /^(Sweep of \d+ steps? started\.|Cancelling the sweep\.|Sweep started\.|Measured \d+ steps?\.|Sweep complete\.)$/;
+function sweepSay(text, failed) {
+    const t = text || "";
+    if (failed || /could not be put back/.test(t)) say(t, "status-error");
+    else if (!t || SWEEP_PLAIN.test(t)) say("", "");
+    else if (/^Sweep complete: |^Stopped by Stop output/.test(t)) say(t, "status-warning");
+    else say(t, "");
+}
+
 function onStatus(m) {
     if (m.run < status.run) return;
     status = {run: m.run, phase: m.phase, done: m.done, total: m.total, message: m.message};
@@ -586,7 +601,7 @@ function onStatus(m) {
         if (!live.points.some(p => p.index === m.point.index)) live.points.push(m.point);
         live.total = m.total;
     }
-    say(m.message, m.phase === "failed" ? "status-error" : "");
+    sweepSay(m.message, m.phase === "failed");
     redraw();
 }
 
@@ -638,8 +653,8 @@ function onReply(m) {
         if (lastStart) lastStart.run = m.run;
         live = {run: m.run, settings: lastStart ? lastStart.settings : {}, points: [], total: m.total,
                 phase: "measuring", message: ""};
-        say(m.message, "");
-    } else say(m.message, m.ok ? "" : "status-error");
+        sweepSay(m.message, false);
+    } else sweepSay(m.message, !m.ok);
     showWarning(m.warning || "");
     redraw();
 }
@@ -653,7 +668,8 @@ function connect() {
     socket.onmessage = ev => {
         if (typeof ev.data !== "string") return;
         const m = JSON.parse(ev.data);
-        if (m.type === "state") {
+        if (m.type === "page") ScmReplies.hello(m);  // this connection's number (replies.js)
+        else if (m.type === "state") {
             deviceState = m;
             CalUnits.update(m);  // the calibration in force; a change of what it allows redraws at once
             if (followSweep(m.sweep)) redraw();
@@ -686,7 +702,7 @@ $("sw-start").addEventListener("click", () => {
     const order = nf === 1 ? "levels_inner" : nl === 1 ? "freqs_inner" : m.order;
     lastStart = {run: null, settings: {...m, levels_dbfs: levels, freqs_hz: freqs, order, sample_rate: fs}};
     pending = true;
-    say("Starting the sweep…", "");
+    say("", "");  // an earlier refusal goes; "Starting the sweep…" would only repeat the progress (SWP-7)
     showState();
     socket.send(JSON.stringify(m));
 });

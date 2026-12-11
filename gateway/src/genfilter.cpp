@@ -46,7 +46,8 @@ struct PendingView {
 };
 
 static std::vector<GfEntry> g_gf;
-static std::vector<std::pair<std::string, std::string>> g_messages;  // the last reply per slot, in first-reply order
+// the last reply per slot, in first-reply order, each tagged with the page whose request it answers (reply.h)
+static std::vector<std::pair<std::string, GwReply>> g_messages;
 static OutKey g_key = {false, "", 0, 0};
 static double g_rate = 0.0;  // the output's rate as last seen, for previews while there is no output stream
 static int64_t g_load = 0;
@@ -89,18 +90,18 @@ static void pop_entry(const std::string& slot) {
         }
 }
 
-static std::string message_of(const std::string& slot) {
+static GwReply message_of(const std::string& slot) {
     for (const auto& e : g_messages)
         if (e.first == slot) return e.second;
-    return "";
+    return GwReply();
 }
 
+// A reply in a message of its own goes to the page that asked alone (interfaces.md, Section 8.3). Pages are numbered
+// from 1, so page 0 is a request no page sent (a check's): it has no one to answer, and the reply goes to no page
+// (the Python gateway's _send_to sent it to every page).
 static void send_to(int page, const std::string& text) {
     if (g_record) g_sent.push_back(text);
-    if (page != 0)
-        send_page(page, text, false);
-    else
-        send_all(text, false);
+    if (page > 0) send_page(page, text, false);
 }
 
 void genfilter_record_sends(bool on) {
@@ -172,7 +173,10 @@ static std::string gf_say(const std::string& slot, const std::string& text) {
             e.second = text;
             found = true;
         }
-    if (!found) g_messages.push_back({slot, text});
+    if (!found) {
+        g_messages.push_back({slot, GwReply()});
+        g_messages.back().second = text;
+    }
     G->state_dirty = true;
     gw_log("generator filter %s: %s", slot.c_str(), text.c_str());
     return text;
@@ -541,7 +545,7 @@ void genfilter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
         jset_int(d, o, "taps", ds.length);
         jset_num(d, o, "delay_ms", ds.delay_ms);
         jset_bool(d, o, "streaming_ok", ds.streaming_ok);
-        jset_str(d, o, "message", message_of(e->slot));
+        jset_reply(d, o, "message", message_of(e->slot), "generator.filters." + e->slot + ".message");
         jset_bool(d, o, "loaded", e->key.valid && same_key(e->key, key));
         jset_num(d, o, "fs", ds.fs);
         if (g_bits_known)
@@ -552,7 +556,8 @@ void genfilter_state(yyjson_mut_doc* d, yyjson_mut_val* m) {
     }
     jset_val(d, g, "filters", filters);
     yyjson_mut_val* msgs = yyjson_mut_obj(d);
-    for (const auto& e : g_messages) jset_str(d, msgs, e.first.c_str(), e.second);
+    for (const auto& e : g_messages)
+        jset_reply(d, msgs, e.first.c_str(), e.second, "generator.filter_messages." + e.first);
     jset_val(d, g, "filter_messages", msgs);
     jset_val(d, g, "rows", str_list(d, gen_rows()));
     jset_val(d, g, "inputs", str_list(d, input_slots()));

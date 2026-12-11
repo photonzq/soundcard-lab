@@ -132,14 +132,11 @@
         out.setAttribute("aria-label", text);
         out.hidden = false;  // always shown
     }
-    let lastState = null, lastRequestMessage = "";
+    // A page request the gateway could not understand (the state's request_message) is not said here: the page that
+    // sent it shows it under the panel that sent it (interfaces.md, Section 8.3; ui_audit.md, SHR-6).
+    let lastState = null;
     function show(m) {
         lastState = m;
-        // a page request the gateway could not understand, said once on every page (usability review 2.8)
-        if (m.request_message && m.request_message !== lastRequestMessage) {
-            lastRequestMessage = m.request_message;
-            say(m.request_message, false);
-        }
         const now = Date.now();
         // what sends output: the tones by their numbers on the generator page, sources, the FRA, and a sweep of the
         // Sweeps page, which plays tone 1 or a source without marking them on
@@ -161,6 +158,8 @@
     function connect() {
         const ws = new WebSocket(`ws://${location.host}/ws`);
         ws.onopen = () => ws.send(JSON.stringify({type: "views", scope: false, spectrum: false, spectrogram: false}));
+        // this connection's own `page` message is left alone: the replies a page shows are those of the page's own
+        // connection (replies.js)
         ws.onmessage = ev => {
             if (typeof ev.data !== "string") return;
             const m = JSON.parse(ev.data);
