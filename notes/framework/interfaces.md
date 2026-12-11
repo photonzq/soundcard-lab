@@ -437,8 +437,8 @@ build, or the one the variable `SCM_GATEWAY_BIN` names.
 | `source` | `slot` (source number 0 to 7), `kind` (`white`, `pink`, `wave`, `dc`, `sweep`, `periodic`, `multitone`, `mls`, or `pass` and `control` with the fields of Section 23.5), `sub` (the sub-kind of code 40), `freq`, `freq2` (Hz), `level_db` (dBFS: a peak amplitude for the wave, the sweep, the multitone's tones and the sequence; an rms value referred to a full-scale sine, $\sigma = 10^{L/20}/\sqrt{2}$, for the noises), `value` (DC, FS), `duty` (0 to 1), `phase_deg`, `length` and `repeat` (s), `fade_ms` and `ramp_ms` (ms), `period` (frames), `order`, `seed`, `tones` (up to four pairs [frequency, level in dBFS]), `channels` (output mask), and then `on` (true: start or change; false: stop) or `burst` (true: set `burst_period` and `burst_on`, in s). The bursts change only with `burst`; the gateway stores them only when the on time lies above 0 and at most the period and the engine accepts them, keeps them for a source that does not play (they start with it), and sends them again (code 42) after every source set (code 40), because a set makes a new source in the engine without bursts |
 | `views` | `scope`, `spectrum`, `spectrogram`, `out_scope`, `out_spectrum`, `lockin`, `meters`, `impedance` (true or false): the traces this page shows; the gateway sends a page only these. A new page starts with the first three; `out_scope`, `out_spectrum`, `lockin`, `meters` and `impedance` are sent only to a page that asks for them, and a `views` message without such a field leaves it off. A view newly asked for gets its newest trace at once |
 | `run` | `running` (false: the gateway stops sending the scope, spectrum and spectrogram; the generator page's preview and the lock-in go on) |
-| `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the recording starts), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
-| `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message`, `level` |
+| `record` | the recorder (Section 15.5): `streams` (`input`, `output` or `input,output`), `seconds` (the length; null: until stopped), `pre` (s before the start, 0 to 3600), `dir` (the folder), `limit_gb` (a size limit in GB of $10^9$ bytes, turned into the length; null: none), `export` (`none`, `wav` or `h5`: what the gateway also writes when the recording ends), and then `action`: `start` with `name` (letters, digits, dots, hyphens and underscores; empty: `rec-` and the date and time; refused when a recording of that name, any of its stream files, sidecars, WAVs or its log, is in the folder or starting, so that none is overwritten; the page clears the name once the state shows that recording started, a recorder of that name in `running` whose `pid` was not listed when Record was pressed or a stream of that name in `finished` that was not, and not from the reply's text; a refused start leaves the name, and so does a name the user has changed since or is editing), `stop` or `forget` with `pid`, `export` with `file` (a finished sidecar's file name in `dir`) and `format` (`auto`, `wav` or `rf64`); without `action` the settings are only stored. The gateway answers in `state`, field `record`: `settings` (the four above), `running` (per recorder in the status folder: `pid`, `name`, `dir`, `alive`, false for a status file left by a process that no longer runs, and `streams` with the status fields of Section 15.5 and `seconds`), `starting` (names not registered yet), `finished` (the newest 12 finished sidecars in `dir`: `file`, `name`, `stream`, `device`, `started_utc`, `sample_rate`, `channels`, `frames`, `seconds`, `frames_missed`, `ended`, `error`, `exported`, the WAV's name or null, `exporting`), `message` and `level` (`ok` or `error`: the replies to `start`, `stop` and `forget`), `export_message` and `export_level` (the exports' replies, on a line of their own: an export that starts while none runs clears the line and says "Exporting NAME_STREAM to WAV." (or HDF5, RF64); an error ("Export of NAME_STREAM to WAV failed: …", "NAME_STREAM is not a finished recording in DIR.") stays until an export starts while none runs or the user's next `start`, `stop` or `forget`, and another export's start or success does not replace it; a success reads "Wrote NAME_STREAM.wav (WAV, N frames)."), `default_dir`, `estimate` (`bytes_per_s`, the data rate $R$ of the streams chosen or null while one is not open; `streams`, per stream `rate`, `channels`, `bytes_per_s`; `free_bytes` of the folder's disk; `free_seconds`; `seconds` and `bytes` of the recording when a length or a limit bounds it; `limit_seconds`), `hdf5` (true where the gateway has h5py), `exports` (per recorder process started here, the format it is exported in when it ends) |
+| `files` | the Files page (Section 8.2), `action`: `snapshot` (take one now), `save` or `discard` with `id` (a snapshot of the history), `save_all`, `options` with `autosave` (true: each snapshot is saved to the data folder when taken) and `formats` (a list of `csv` and `hdf5`), `delete_recording` or `delete_snapshot` with `name`. The gateway answers in `state`, field `files`: `items` (the history, newest first: `id`, `name`, `time_utc`, `saved`, the folder or null, `traces` with `key`, `title`, `points`), `autosave`, `formats`, `hdf5` (true where the gateway has h5py), `available` (the traces that `/api/trace` can give now), `message` and `level` (`ok` or `error`: the Snapshots panel's replies, to `snapshot`, `save`, `save_all` and `discard`; `POST /api/snapshot` answers with the same two), `folder_message` and `folder_level` (`ok` or `error`: the data folder's replies, to `delete_recording` and `delete_snapshot`, on a line of their own beside the folder's tables, Section 8.2; absent until the first deletion) |
 | `preview` | the generator page's preview of the output (Section 8.1): `span` (s, 0.0001 to 1), `trigger` (`auto`: a rising edge through `level` on output `channel`, free-running after a third of a second without one; `free`: the newest span), `channel` (output channel from 0), `level` (FS, −1 to 1), `nfft` (a power of two from 256 to 65536), `window` (as for the spectrum, and `blackmanharris7`), `average` (0: the latest FFT frame; N from 1 to 1000: an exponential average with a time constant of N frames), `pixels` (width of the time plot in device pixels). FFT frames overlap by half |
 | `lockin` | `action`: `set`, `off`, `autophase` or `reset` for demodulator `index` (0 to 7; codes 50 to 53), `pll_set` or `pll_off` for PLL `index` (0 or 1; codes 54 and 55); `rate` (the bank's output rate asked for, Sa/s, used at the next `set`); `means` (the bank's $K$, 1 or 2, used at the next `set`, kept in `state.lockin.means`; Section 16.7); `history_s` (the length of the lock-in history kept for download, s, 10 to 3600, Section 8.2; may come without `action`); `settings`, for `set`: `input` (`single` or `difference`), `a`, `b` (input channels from 0), `ref` (`oscillator`, `generator` or `pll`), `ref_index` (tone or PLL number from 0), `freq_hz` (oscillator), `harmonic`, `phase_deg`, `poles` (1 to 4, 0 synchronous mean), `tau` (s), `periods` (of the synchronous mean), `ratio_to` (demodulator from 0, −1 none); the statistics window is not a demodulator setting: the gateway sends its
 one `stats_window` with every `set`; `stats` with `window` (s, every demodulator's statistics window, kept as the state's
@@ -647,8 +647,20 @@ text font, and the Size column is at least eleven characters wide, so the column
 grows or ends. The folder's lists are headed "Recordings" and "Saved snapshots". The recorder's warnings (missed frames,
 a stream ended by `engine stopped` or `stream reopened`) show in the caution colour, a `write error` and its message in
 the error colour. The page writes its lists and tables only when their content changed, and then only the nodes that
-changed. Checks also: `frontend/checks/files_page_check.js`. Checks: `frontend/checks/files_check.py` (the routes with
-aiohttp's test server and a gateway whose loop is not started, synthetic results and a stand-in recording: the CSVs
+changed. Each panel answers on a reserved line of its own (Section 8.3): the Snapshots panel on the line under its
+buttons (`#snap-msg`, one line) with `files.message`, the data folder on the line beside its tables (`#files-msg`, two
+lines) with `files.folder_message`, and the Record panel on its own lines (Section 15.5). Each line shows only the
+replies to this page's own requests or the gateway's own, and only refusals (the level `error`, and Discard's "That
+snapshot is no longer in the history.", which comes at the level `ok`), cut with an ellipsis, the full text as its
+title. The folder's line shows, first to last: the page's note of a Delete that could not be sent; the gateway's refusal
+of this page's deletion, until the page's next Delete or an export link followed; while the listing cannot be read, "no
+data since hh:mm:ss: the gateway is not reachable" with the time of the last listing; and the progress of the WAV
+exports the page started. A click while the gateway is unreachable asks nothing, sends nothing and says "the gateway is
+not reachable; the last change was not sent" on the line of the panel clicked, until that panel's next request goes out.
+Checks also: `frontend/checks/files_page_check.js` (with the lost connection), `files_replies_check.js` (both reply
+lines by origin) and `record_page_check.js`; `gateway/checks/files_check.cpp`, `recorder_check.cpp` and
+`replies_check.cpp` check the folder's line, its level and its tag. Checks: `frontend/checks/files_check.py` (the routes
+with aiohttp's test server and a gateway whose loop is not started, synthetic results and a stand-in recording: the CSVs
 against the signals, a snapshot's CSV and HDF5 files, the zips read back, the WAV, names that would leave the folder,
 Delete).
 
@@ -689,15 +701,18 @@ and output clipping badges and Stop output's reply, each in room of its own, so 
    `error`, in that level's colour, with `status_detail` in brackets in the title; and the page's own words about its
    connection: "connecting to the gateway" until the first state, "the gateway is not reachable; retrying" while its
    WebSocket is closed, "the gateway is not reachable; the last change was not sent" when a change could not be sent. No
-   other line of a page repeats that the gateway is not reachable: the FRA page's device line and message line stay
-   empty meanwhile. While all is well it is empty: the gateway's "running" at the level `ok` is not shown. A page may
-   put its own state in front: the Sweeps page "sweeping" while the state's `sweep.running`, the FRA page "measuring"
-   while its own run aligns, measures or analyzes, the Impedance page "measuring" while its own sweep (a step or the
-   device, `impedance.pending`) runs, but not during the FRA page's runs or the spot reading; in the accent text colour
-   while nothing is wrong, otherwise before the trouble and in its colour ("sweeping · running, with breaks in the
-   input"). The pages write it through `ScmHeader` (header.js): `gateway(m, pageState)`, `connection(socket, m,
-   pageState)`, `retrying()`, `notSent()`, `status(text, level, pageState, detail)`; `ScmHeader.last` holds the last
-   call for the checks. The page scripts call it as `globalThis.ScmHeader?.…`, since they load before header.js.
+   other line of a page repeats that the gateway is not reachable, except a panel's line that answers a click there (the
+   Calibration, Filters and Files pages: "the gateway is not reachable; the last change was not sent") and old data that
+   say since when they are old ("no data since hh:mm:ss: the gateway is not reachable", below): the FRA page's device
+   line and message line stay empty meanwhile. While all is well it is empty: the gateway's "running" at the level `ok`
+   is not shown. A page may put its own state in front: the Sweeps page "sweeping" while the state's `sweep.running`,
+   the FRA page "measuring" while its own run aligns, measures or analyzes, the Impedance page "measuring" while its own
+   sweep (a step or the device, `impedance.pending`) runs, but not during the FRA page's runs or the spot reading; in
+   the accent text colour while nothing is wrong, otherwise before the trouble and in its colour ("sweeping · running,
+   with breaks in the input"). The pages write it through `ScmHeader` (header.js): `gateway(m, pageState)`,
+   `connection(socket, m, pageState)`, `retrying()`, `notSent()`, `status(text, level, pageState, detail)`;
+   `ScmHeader.last` holds the last call for the checks. The page scripts call it as `globalThis.ScmHeader?.…`, since
+   they load before header.js.
 5. **Its own connection.** `header.js` opens a WebSocket of its own and sends `views` with `scope`, `spectrum` and
    `spectrogram` false, so it receives the state messages and no traces, whatever the page's script does.
 6. **The layout kept across reloads**, in `localStorage` under `scm-ui:<path>:<id>`: the open state of every
@@ -753,29 +768,29 @@ number once, in a `page` message, as the connection opens, and it tags every rep
 number of the connection whose request it answers, in the state's `replies`: an object whose keys are the replies' paths
 and whose values are those numbers. A path names a field from the state's root by its keys joined by dots, an element of
 a list by its index from 0: `tone.message`, `sources.2.message`, `tones.0.message`, `lockin.messages.demod`,
-`generator.filter_messages.source3`, `request_message`. The tag is set where the reply is made: while the gateway
-handles a page's request, every reply it stores takes that page's number, also a reply that repeats the text already
-stored; a reply that continues a run a page started (an FRA, impedance or sweep run, a recording, a calibration step)
-takes the number of the page that started it; a reply to a request that came over an HTTP route (the Snapshot button's
-POST `/api/snapshot`) is tagged -2 (`kGwRouteOrigin`), a number that names no page, since the route's own answer carries
-it; a reply the gateway makes on its own (a source that ended, a filter, equaliser or generator filter that could not be
-loaded again at a new rate, a stream that reopened, an engine that restarted) has no tag. A reply cleared to empty loses
-its tag. Replies the gateway sends in a message of their own (`fra_reply` and `fra_gate`, `sweep_reply`, the impedance
-service's `impedance_result` to `hello`, the generator filters' `generator_rows_reply` and `genfilter_view`, the input
-filter's `filter_view` of a preview) go to the requesting connection alone, and a request that no page sent goes to no
-page. The calibration answers in the state (`calibration.message`); its `calibration_view` is the view's data and goes
-to every page that shows the view. A snapshot keeps the state without `replies`, whose page numbers mean nothing in a
-saved file. A page shows a stored reply when `replies` names its own number for that path, when `replies` has no key for
-the path (the gateway's own reply), or when the state has no `replies` or has `replies` null (a gateway that does not
-tag); it does not show a reply that `replies` tags with another number, -2 among them. So a page that was just opened,
-reloaded or opened in a second window shows none of the replies to requests made before, and every page shows the
-gateway's own. The pages share the rule through `ScmReplies` (`replies.js`, loaded before the page's scripts):
-`ScmReplies.hello(m)` takes the `page` message of the page's own connection, `ScmReplies.mine(state, path)` says whether
-a stored reply is shown on the page, and `ScmReplies.page` is the page's number, null before its `page` message. A panel
-that keeps a connection of its own (the Record panel, `record.js`) takes a tracker of its own from
-`ScmReplies.connection()`, with the same members, and gives it that connection's `page` message. The shared header keeps
-a connection of its own too; it takes no `page` message and shows no stored reply. In particular it no longer shows
-`request_message`: the page that sent the request shows it under the panel that sent it, in the error colour (the
+`generator.filter_messages.source3`, `files.folder_message`, `request_message`. The tag is set where the reply is made:
+while the gateway handles a page's request, every reply it stores takes that page's number, also a reply that repeats
+the text already stored; a reply that continues a run a page started (an FRA, impedance or sweep run, a recording, a
+calibration step) takes the number of the page that started it; a reply to a request that came over an HTTP route (the
+Snapshot button's POST `/api/snapshot`) is tagged -2 (`kGwRouteOrigin`), a number that names no page, since the route's
+own answer carries it; a reply the gateway makes on its own (a source that ended, a filter, equaliser or generator
+filter that could not be loaded again at a new rate, a stream that reopened, an engine that restarted) has no tag. A
+reply cleared to empty loses its tag. Replies the gateway sends in a message of their own (`fra_reply` and `fra_gate`,
+`sweep_reply`, the impedance service's `impedance_result` to `hello`, the generator filters' `generator_rows_reply` and
+`genfilter_view`, the input filter's `filter_view` of a preview) go to the requesting connection alone, and a request
+that no page sent goes to no page. The calibration answers in the state (`calibration.message`); its `calibration_view`
+is the view's data and goes to every page that shows the view. A snapshot keeps the state without `replies`, whose page
+numbers mean nothing in a saved file. A page shows a stored reply when `replies` names its own number for that path,
+when `replies` has no key for the path (the gateway's own reply), or when the state has no `replies` or has `replies`
+null (a gateway that does not tag); it does not show a reply that `replies` tags with another number, -2 among them. So
+a page that was just opened, reloaded or opened in a second window shows none of the replies to requests made before,
+and every page shows the gateway's own. The pages share the rule through `ScmReplies` (`replies.js`, loaded before the
+page's scripts): `ScmReplies.hello(m)` takes the `page` message of the page's own connection, `ScmReplies.mine(state,
+path)` says whether a stored reply is shown on the page, and `ScmReplies.page` is the page's number, null before its
+`page` message. A panel that keeps a connection of its own (the Record panel, `record.js`) takes a tracker of its own
+from `ScmReplies.connection()`, with the same members, and gives it that connection's `page` message. The shared header
+keeps a connection of its own too; it takes no `page` message and shows no stored reply. In particular it no longer
+shows `request_message`: the page that sent the request shows it under the panel that sent it, in the error colour (the
 Generator page on the refusals line under the diagram, the Filters page on its reply line; the main page's requests
 cannot fail to be understood).
 
@@ -803,19 +818,22 @@ come for a few update intervals (2 to 3 s), the plots say "no data since hh:mm:s
 the error colour, the readouts and tables show that line or "-" instead of their last values (the Lock-in page keeps
 every row of its readout and statistics tables, and its PLL, fast-demodulator and controller lines, with "-" for each
 value and the state "no data", since when and why in its title; a PLL line only for a PLL that was on), and the main
-page stops claiming that the tone or a source plays. On the Meters page a reading taken from the main page's
-measurements says "held" while that page's spectrum average is held or complete or its scope stopped, and the trend
-takes no point from a held or stale reading. A change made while the gateway is unreachable is said not to be sent. The
-forms that set what the gateway stores follow its settings at every state message, keeping a field the user is editing
-or has changed but not sent: on the Lock-in page the demodulator, PLL, fast-demodulator and controller forms (and the
-bank's output rate and means, which apply at the next Set), which say "not applied: press Set" while such edits are
-pending (one line, cut with an ellipsis, the full text as its title: in the rest of the PLL's, the fast demodulator's
-and the controller's button rows, and on a reserved line under the demodulator's buttons, whose row is full), mark the
-numbers that are on ("3 (on)") and take Enter as Set; on the generator page the open source and tone dialogs; on the
-Files page the snapshot format boxes. The Lock-in page's folded Feedback summary is built from the engine's snapshot
-(acting, held, at a limit, no tone, not started, off), shows the stale note when data stop coming, and warns when the
-gateway's settings and the engine disagree. While a frequency-response sweep owns the output, the generator's diagram
-says so and its On boxes wait.
+page stops claiming that the tone or a source plays. On the Files page the Record panel's running list keeps its names
+and buttons with "-" for each value, since when and why in each line's title, and the folder's line says since when the
+tables are old while the listing cannot be read. On the Meters page a reading taken from the main page's measurements
+says "held" while that page's spectrum average is held or complete or its scope stopped, and the trend takes no point
+from a held or stale reading. A change made while the gateway is unreachable is said not to be sent; the Files page says
+it on the line of the panel clicked (the Snapshots line, the folder's line, the Record panel's reply line), asks nothing
+and sends nothing. The forms that set what the gateway stores follow its settings at every state message, keeping a
+field the user is editing or has changed but not sent: on the Lock-in page the demodulator, PLL, fast-demodulator and
+controller forms (and the bank's output rate and means, which apply at the next Set), which say "not applied: press Set"
+while such edits are pending (one line, cut with an ellipsis, the full text as its title: in the rest of the PLL's, the
+fast demodulator's and the controller's button rows, and on a reserved line under the demodulator's buttons, whose row
+is full), mark the numbers that are on ("3 (on)") and take Enter as Set; on the generator page the open source and tone
+dialogs; on the Files page the snapshot format boxes. The Lock-in page's folded Feedback summary is built from the
+engine's snapshot (acting, held, at a limit, no tone, not started, off), shows the stale note when data stop coming, and
+warns when the gateway's settings and the engine disagree. While a frequency-response sweep owns the output, the
+generator's diagram says so and its On boxes wait.
 
 The engine's refusals name the setting at fault, for example "time constant must be above 0", "channel A not in the
 input", "amplitude limits: 0 to 1 FS", "overlap out of range" or, for a source, "1 to 4 tones". A reply holds at most
