@@ -24,7 +24,9 @@ struct File {
 };
 
 using Folder = std::map<std::string, std::vector<File>>;
-GwReply g_message;  // a recording deletion's reply, tagged with the page that asked (reply.h)
+// The data folder's reply (files.folder_message): a deletion's, of a recording or of a saved snapshot, tagged with the
+// page that asked (reply.h); g_error gives its level.
+GwReply g_folder_message;
 bool g_error = false;
 std::set<std::string> g_pending_deletes;
 RecordWebSnapshots g_snapshots = nullptr;
@@ -262,9 +264,7 @@ bool record_web_delete(const Msg* m) {
     const auto folder = record_folder(), name = mstr(m, "name", "");
     const auto id = path_join(folder, name);
     if (!rec_valid_name(name) || record_busy(folder, name) || !g_pending_deletes.insert(id).second) {
-        g_message = "Choose a finished recording that is available to delete.";
-        g_error = true;
-        G->state_dirty = true;
+        record_web_folder_say("Choose a finished recording that is available to delete.", true);
         return true;
     }
     gw_spawn([folder, name, id] {
@@ -289,22 +289,24 @@ bool record_web_delete(const Msg* m) {
         }
         gw_lock();
         g_pending_deletes.erase(id);
-        g_message = error.empty() ? "Deleted recording " + name + " (" + std::to_string(count) + " files)." : error;
-        g_error = !error.empty();
-        G->state_dirty = true;
+        // the task keeps the origin of the request that spawned it (gw_spawn), so the reply answers that page
+        record_web_folder_say(error.empty() ? "Deleted recording " + name + " (" + std::to_string(count) + " files)."
+                                            : error,
+                              !error.empty());
     });
     return true;
 }
 
 void record_web_set_snapshots_hook(RecordWebSnapshots fill) { g_snapshots = fill; }
 
-void record_web_clear_message() {
-    g_message.clear();
-    g_error = false;
+void record_web_folder_say(const std::string& text, bool error) {
+    g_folder_message = text;
+    g_error = error;
+    G->state_dirty = true;
 }
 
 void record_web_state(yyjson_mut_doc* d, yyjson_mut_val* files) {
-    if (g_message.empty()) return;
-    jset_reply(d, files, "message", g_message, "files.message");
-    jset_str(d, files, "level", g_error ? "error" : "ok");
+    if (g_folder_message.empty()) return;
+    jset_reply(d, files, "folder_message", g_folder_message, "files.folder_message");
+    jset_str(d, files, "folder_level", g_error ? "error" : "ok");
 }

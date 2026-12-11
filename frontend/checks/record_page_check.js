@@ -1,6 +1,7 @@
 // Runs the Record panel's script (web/record.js) in Node against a stand-in for the document and the WebSocket, feeds
 // it the gateway's state messages (field `record`), operates its controls, and checks the messages it sends and the
-// lists it shows. No browser and no gateway are used.
+// lists it shows; the name field cleared from the state once the recording started (ui_audit.md, FIL-12), and the lost
+// connection (FIL-24). No browser and no gateway are used.
 //
 //     node frontend/checks/record_page_check.js
 "use strict";
@@ -359,6 +360,91 @@ deliver(stateMsg());
 $("rec-box").open = true;
 $("rec-box").fire("toggle");
 check("the settings box's open state is kept for the session (1 = stored)", store["open:rec-box"] === "1" ? 1 : 0, 1, 0);
+
+// The name field is cleared from the state, once the recording it names has started (a recorder of that name in
+// `running` that was not listed at the press, or a finished stream of that name that was not), not from the reply's
+// text "Starting NAME …" (ui_audit.md, FIL-12).
+console.log("the name field, cleared from the state");
+const press = name => {
+    $("rec-name").value = name;
+    $("rec-start").fire("click");
+    return last();
+};
+const T5 = {pid: 5555, name: "take-5", dir: "D:\\rec", alive: true, streams: []};
+m = press("take-5");
+check("Record sends the name (1 = yes)", m.action === "start" && m.name === "take-5" ? 1 : 0, 1, 0);
+deliver(stateMsg({message: "Starting take-5 (process 5555).", starting: ["take-5"]}));
+check("'Starting take-5 (process 5555).' with take-5 still starting: the name stays (1 = yes)",
+      $("rec-name").value === "take-5" ? 1 : 0, 1, 0);
+deliver(stateMsg({message: "Recording take-5 (process 5555) to D:\\rec.", running: [T5]}));
+check("take-5 in the running list with a process not listed at the press: the name cleared (1 = yes)",
+      $("rec-name").value === "" ? 1 : 0, 1, 0);
+press("take-5");  // take-5 runs already (process 5555 listed at the press): the gateway refuses the name
+deliver(stateMsg({message: "A recording named take-5 is already in D:\\rec; choose another name.", level: "error",
+                  running: [T5]}));
+check("the same name again while take-5 runs: refused, the name stays to be corrected (1 = yes)",
+      $("rec-name").value === "take-5" ? 1 : 0, 1, 0);
+press("bad name!");
+deliver(stateMsg({message: "A name may hold letters, digits, dots, hyphens and underscores only.", level: "error",
+                  running: [T5]}));
+check("a refused name: it stays (1 = yes)", $("rec-name").value === "bad name!" ? 1 : 0, 1, 0);
+press("short-1");
+deliver(stateMsg({running: [T5], finished: [{file: "short-1_input.json", name: "short-1", stream: "input", device: "Mic",
+                  started_utc: "", sample_rate: 48000, channels: 2, frames: 480, seconds: 0.01, frames_missed: 0,
+                  ended: "complete", error: null, exported: null, exporting: false}]}));
+check("a recording so short that it is finished before it is listed as running: the name cleared (1 = yes)",
+      $("rec-name").value === "" ? 1 : 0, 1, 0);
+press("take-7");
+$("rec-name").value = "take-8";  // the user types the next name before the state comes
+deliver(stateMsg({running: [T5, {pid: 7777, name: "take-7", dir: "D:\\rec", alive: true, streams: []}]}));
+check("take-7 started after the user typed take-8: take-8 stays (1 = yes)", $("rec-name").value === "take-8" ? 1 : 0, 1, 0);
+deliver(stateMsg({running: [T5]}));
+$("rec-name").value = "";
+
+// While the gateway is unreachable a click says so on the panel's reply line and sends nothing, and the running list
+// shows "-" for its values with since when and why in each line's title (ui_audit.md, FIL-24; interfaces.md, 8.3).
+console.log("the lost connection");
+const NOT_SENT = "the gateway is not reachable; the last change was not sent";
+const TAKE9 = {pid: 9, name: "take-9", dir: "D:\\rec", alive: true, streams: [
+    {file: "take-9_input", frames: 4800, seconds: 12.5, frames_missed: 3, queue_seconds: 0.1, ended: null, error: null}]};
+deliver(stateMsg({running: [TAKE9], starting: ["take-10"]}));
+const liveText = () => runningEl.innerHTML.replace(/<[^>]*>/g, "");
+check("connected: take-9's values in the running list (1 = yes)",
+      liveText().includes("input: 12.5 s, 3 missed, queue 0.10 s") && liveText().includes("starting") ? 1 : 0, 1, 0);
+socket.readyState = 3;
+socket.onclose();
+const staleTitle = (/title="([^"]*)"/.exec(runningEl.innerHTML) || [])[1] || "";
+check(`connection lost: every value "-" (${liveText()}) (1 = yes)`,
+      liveText().includes("input: - s, - missed, queue - s") && !liveText().includes("12.5") &&
+      !liveText().includes("starting") && runningEl.innerHTML.includes('data-act="stop" data-pid="9"') ? 1 : 0, 1, 0);
+check(`  the line's title "${staleTitle}" says since when and why (1 = yes)`,
+      /^no data since \d\d:\d\d:\d\d: the gateway is not reachable$/.test(staleTitle) ? 1 : 0, 1, 0);
+const nLost = sent.length;
+const notSentShown = () => $("rec-msg").textContent === NOT_SENT && $("rec-msg").className.includes("status-error") &&
+    $("rec-msg").title === NOT_SENT;
+$("rec-name").value = "take-11";
+$("rec-start").fire("click");
+check("Record while unreachable: nothing sent, the reply line says so in the error colour (1 = yes)",
+      sent.length === nLost && notSentShown() ? 1 : 0, 1, 0);
+$("rec-msg").textContent = "";
+$("rec-running").fire("click", {target: {dataset: {act: "stop", pid: "9"}}});
+check("Stop while unreachable: nothing sent, said on the reply line (1 = yes)",
+      sent.length === nLost && notSentShown() ? 1 : 0, 1, 0);
+$("rec-msg").textContent = "";
+$("rec-pre").value = "1";
+$("rec-pre").fire("change");
+check("a changed setting while unreachable: nothing sent, said on the reply line (1 = yes)",
+      sent.length === nLost && notSentShown() ? 1 : 0, 1, 0);
+socket.readyState = 1;  // connected again
+deliver(stateMsg({running: [TAKE9]}));
+check("connected again: the running list's values are live (1 = yes)",
+      liveText().includes("input: 12.5 s, 3 missed") && !/title="no data/.test(runningEl.innerHTML) ? 1 : 0, 1, 0);
+check("  the note stays until the panel's next request (1 = yes)", notSentShown() ? 1 : 0, 1, 0);
+check("  the start pressed while unreachable leaves the name alone (1 = take-11 kept)",
+      $("rec-name").value === "take-11" ? 1 : 0, 1, 0);
+$("rec-running").fire("click", {target: {dataset: {act: "stop", pid: "9"}}});
+check("the next Stop goes out and the note goes (1 = yes)",
+      last().action === "stop" && last().pid === 9 && $("rec-msg").textContent === "" ? 1 : 0, 1, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);
