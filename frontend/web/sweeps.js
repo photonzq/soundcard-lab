@@ -454,7 +454,7 @@ function draw() {
             item.readout.textContent = `${(q.level_dbfs + u.output.db).toFixed(1)} ` +
                 `${u.output.unit}, ${fmtHz(q.freq_hz)}: ${Q.names[here.s]}${fixedText(here.v, 2)} ` +
                 `${Q.unit(u)}${extra}` +
-                (q.clipped ? ", clipped" : "") + (q.break ? ", a break in the input" : "") +
+                (q.clipped ? ", clipping" : "") + (q.break ? ", a break in the input" : "") +
                 (q.stopped_by ? `, stopped (${STOP_WORDS[q.stopped_by]})` : "");
             item.readout.title = item.readout.textContent;
         } else { item.readout.textContent = ""; item.readout.title = ""; }
@@ -528,12 +528,14 @@ function showKeys(r, u, folded) {
     let html = "Run a sweep to display its curves.";
     if (r) {
         const s = r.settings || {};
-        const stim = {tone: "tone", smpte: "SMPTE", din: "DIN", aes17: "AES17", ccif: "CCIF"}[s.stimulus] || s.stimulus;
+        // the words of the setup's lists, capitalised as labels (ui_audit.md, SWP-21)
+        const stim = {tone: "Tone", smpte: "SMPTE", din: "DIN", aes17: "AES17", ccif: "CCIF"}[s.stimulus] || s.stimulus;
+        const input = {raw: "Raw", filtered: "Filtered"}[s.input || "raw"] || s.input;
         const measured = r.points.length, total = r.total ?? measured, skipped = skippedSteps(r);
         const d = String(total).length;
-        html = `Sweep ${r.run} · ${stim} · input ${(s.response ?? 0) + 1}` +
+        html = `Sweep ${r.run} · ${stim} · Input ${(s.response ?? 0) + 1}` +
             (s.reference !== null && s.reference !== undefined ? `, reference ${s.reference + 1}` : "") +
-            ` (${s.input || "raw"}) · ${fnum(measured, d, 0, false)} of ${fnum(total, d, 0, false)} steps measured` +
+            ` (${input}) · ${fnum(measured, d, 0, false)} of ${fnum(total, d, 0, false)} steps measured` +
             (skipped ? `, ${fnum(skipped, d, 0, false)} skipped by stop rules` : "") +
             (r.phase && r.phase !== "measuring" ? ` · ${r.phase}` : "");
     }
@@ -576,8 +578,8 @@ function showReadings() {
         }
         if (rd.kind === "level") {
             rows.push(["Dynamic range", db(rd.dynamic_range_db)]);
-            rows.push(["Largest unclipped", lv(rd.largest_unclipped_dbfs, u.output)]);
-            if (rd.clipped_dbfs !== null) rows.push(["Clipped at", lv(rd.clipped_dbfs, u.output)]);
+            rows.push(["Largest without clipping", lv(rd.largest_unclipped_dbfs, u.output)]);
+            if (rd.clipped_dbfs !== null) rows.push(["Clipping at", lv(rd.clipped_dbfs, u.output)]);
         }
         if (rd.stopped_by) rows.push(["Stopped by", STOP_WORDS[rd.stopped_by] || rd.stopped_by]);
         html += `<div class="reading-block"><h3><span class="trace-chip"><span class="swatch" style="background: var(${

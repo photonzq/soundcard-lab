@@ -20,6 +20,11 @@
 .trace-chip .swatch { display: inline-block; width: 16px; height: 3px; }
 .sweep-tools { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; flex: none; }
 .sweep-tools input { width: 70px; }
+/* The setup's field column 138 px rather than the side column's 145 px (ui_audit.md, SWP-21): the label column is then
+   289 - 8 - 138 = 143 px (the 320 px side column less a 17 px scroll bar's room, the panel's border and padding, and the
+   8 px gap), so that "Start level, peak (dBFS)", 140 px in Segoe UI Variable at 14 px, stays on one line; the widest
+   list, "Frequencies first", needs about 130 px with its arrow. */
+.sweeps-main .fra-settings .form { grid-template-columns: 1fr 138px; }
 .stop-rules .form { grid-template-columns: 1fr 90px; }
 .stop-rules label input[type="checkbox"] { margin: 0 4px 0 0; vertical-align: middle; }
 .reading-block { margin-bottom: 8px; }
@@ -56,7 +61,7 @@
 <main class="sweeps-main fra-main">
     <aside>
         <section class="panel">
-            <h2>Sweep<button type="button" class="info" id="sw-help-i" data-info="sw-help" aria-label="Information">&#xE946;</button><span id="sw-help" class="info-pop" popover="manual">Each step sets the stimulus at its level (dBFS peak at the generator) and frequency, waits the settling time, takes a block of the dwell's length from the input and measures it: the fundamental and harmonics 2 to K coherently, by the engine's demodulator against the stimulus tone's phase; THD+N, the noise and the SNR from the spectrum of the same block (7-term Blackman-Harris window, the main page's measurement band); intermodulation for two tones. A list of levels and a list of frequencies make the steps, one inner sweep for each value of the outer list; at most 2000 steps. The stimulus's own settings are kept before the sweep and put back after it, except after Stop output.</span></h2>
+            <h2>Sweep<button type="button" class="info" id="sw-help-i" data-info="sw-help" aria-label="Information">&#xE946;</button><span id="sw-help" class="info-pop" popover="manual">Each step sets the stimulus at its level (dBFS peak at the generator) and frequency, waits the settling time, takes a block of the dwell's length from the input and measures it: the fundamental and harmonics 2 to K coherently, by the engine's demodulator against the stimulus tone's phase; THD+N, the noise and the SNR from the spectrum of the same block (window Blackman-Harris, 7 terms; the main page's measurement band); intermodulation for two tones. A list of levels and a list of frequencies make the steps, one inner sweep for each value of the outer list; at most 2000 steps. The stimulus's own settings are kept before the sweep and put back after it, except after Stop output.</span></h2>
             <p id="sw-devices" class="small">Waiting for the audio streams.</p>
             <form id="sw-form">
                 <fieldset id="sw-settings" class="fra-settings">
@@ -80,9 +85,9 @@
                             <option value="raw" selected>Raw</option>
                             <option value="filtered">Filtered</option>
                         </select>
-                        <label for="sw-lstart">Start level (dBFS)</label>
+                        <label for="sw-lstart">Start level, peak (dBFS)</label>
                         <input id="sw-lstart" type="number" min="-140" max="0" step="any" value="-60" required data-persist>
-                        <label for="sw-lstop">Stop level (dBFS)</label>
+                        <label for="sw-lstop">Stop level, peak (dBFS)</label>
                         <input id="sw-lstop" type="number" min="-140" max="0" step="any" value="0" required data-persist>
                         <label for="sw-lstep">Level step (dB)</label>
                         <input id="sw-lstep" type="number" min="0.1" max="60" step="any" value="2" required data-persist>
@@ -203,7 +208,7 @@
     </section>
     <aside class="sweep-readings">
         <section class="panel">
-            <h2>Readings<button type="button" class="info" id="sw-readings-help-i" data-info="sw-readings-help" aria-label="Information">&#xE946;</button><span id="sw-readings-help" class="info-pop" popover="manual">One block per inner sweep, computed by the gateway when the sweep ends. Gain: the small-signal gain, the median gain of the steps with an SNR above 40 dB. 1 dB compression: the generator's level (and the received level) where the gain has fallen 1 dB below it. At THD+N: the level where THD+N reaches the value set, going up. Least THD+N and its level. Dynamic range: 60 dB less THD+N at a step within 1 dB of -60 dBFS, or -L less THD+N at that step's level L. Largest unclipped: the highest step whose input stayed below 0.999 FS. Levels in the units chosen; the inner sweeps of frequency give the least THD+N and its frequency.</span></h2>
+            <h2>Readings<button type="button" class="info" id="sw-readings-help-i" data-info="sw-readings-help" aria-label="Information">&#xE946;</button><span id="sw-readings-help" class="info-pop" popover="manual">One block per inner sweep, computed by the gateway when the sweep ends. Gain: the small-signal gain, the median gain of the steps with an SNR above 40 dB. 1 dB compression: the generator's level (and the received level) where the gain has fallen 1 dB below it. At THD+N: the level where THD+N reaches the value set, going up. Least THD+N and its level. Dynamic range: 60 dB less THD+N at a step within 1 dB of -60 dBFS, or -L less THD+N at that step's level L. Largest without clipping: the highest step whose input stayed below 0.999 FS. Levels in the units chosen; the inner sweeps of frequency give the least THD+N and its frequency.</span></h2>
             <div id="sw-readings" class="small"><p>None yet.</p></div>
         </section>
     </aside>

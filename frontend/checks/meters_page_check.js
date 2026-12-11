@@ -325,6 +325,16 @@ check("its summary states the traces and the span (1 = yes)",
 check("each trace is listed with a remove button (1 = yes)",
       (A.byId("mt-tr-list").innerHTML.match(/data-remove=/g) || []).length === 2 &&
       A.byId("mt-tr-list").innerHTML.includes("Ch 1 · LAF (dBFS)") ? 1 : 0, 1, 0);
+check("a trace's remove button: '×' titled 'Remove Ch 1 · LAF', not the Close glyph (SHR-18; 1 = yes)",
+      A.byId("mt-tr-list").innerHTML.includes('title="Remove Ch 1 · LAF" aria-label="Remove Ch 1 · LAF" ' +
+                                              'class="trace-remove">×</button>') &&
+      !A.byId("mt-tr-list").innerHTML.includes("&#xE8BB;") ? 1 : 0, 1, 0);
+{
+    const p = A.panels()[0], set = p.querySelector(".meter-set"), rm = p.querySelector(".meter-close");
+    check(`a panel's buttons: 'Settings…' titled 'Settings', '×' titled 'Remove ${titleOf(p)}' (SHR-18; 1 = yes)`,
+          set.textContent === "Settings…" && set.title === "Settings" && rm.textContent === "×" &&
+          rm.title === `Remove ${titleOf(p)}` ? 1 : 0, 1, 0);
+}
 A.socket.onopen();
 const views = A.sent[0];
 check("on connecting it asks for the meters view and no traces (1 = yes)",

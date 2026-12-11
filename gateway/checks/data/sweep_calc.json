@@ -1372,7 +1372,7 @@
    "k_out": {
     "0": 4.0
    },
-   "refusal": "Step 3 (0 dBFS at 1000 Hz) would put 1 W into 8 ohm, above the limit of 0.5 W."
+   "refusal": "Step 3 (0 dBFS at 1000 Hz) would put 1 W into 8 Ω, above the limit of 0.5 W."
   },
   {
    "name": "within_limits",
@@ -1711,7 +1711,7 @@
       },
       "sample_rate": 48000.0,
       "phase": "complete",
-      "message": "Sweep complete: stopped by the input clipping at 0 dBFS, 1000 Hz.",
+      "message": "Sweep complete: stopped by clipping at 0 dBFS, 1000 Hz.",
       "total": 3,
       "points": [
        {
@@ -1834,7 +1834,7 @@
       "phase": "complete",
       "done": 3,
       "total": 3,
-      "message": "Sweep complete: stopped by the input clipping at 0 dBFS, 1000 Hz."
+      "message": "Sweep complete: stopped by clipping at 0 dBFS, 1000 Hz."
      }
     }
    ],

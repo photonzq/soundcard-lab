@@ -463,6 +463,10 @@ deliver(JSON.stringify(withProcessing(Object.assign({}, proc, {raw_active: true,
                                                                    mode: "raw"}))));
 check("while nothing changes, the user's opening stands (1 = open)", elements["proc-fold"].open ? 1 : 0, 1, 0);
 check("the mode dropdown shows the raw input (1 = yes)", elements["in-mode"].value === "raw" ? 1 : 0, 1, 0);
+check(`the folded panel and the line name the mode as the list does, Shared, raw (MAIN-19; "${
+      elements["proc-summary"].textContent}", "${elements["proc-line"].textContent}"; 1 = yes)`,
+      / \u2014 Shared, raw$/.test(elements["proc-summary"].textContent) &&
+      elements["proc-line"].textContent.startsWith("Mode: Shared, raw. ") ? 1 : 0, 1, 0);
 const noRaw = Object.assign({}, proc, {raw_supported: false});
 deliver(JSON.stringify(withProcessing(noRaw)));
 check("without a raw input the system-wide switch is offered (1 = shown)", elements["proc-sysfx"].hidden ? 0 : 1, 1, 0);
@@ -487,6 +491,11 @@ excl.input.share_mode = "exclusive";
 deliver(JSON.stringify(excl));
 check("exclusive mode hides the warning (1 = hidden)", elements["proc-warning"].hidden ? 1 : 0, 1, 0);
 check("the mode dropdown shows exclusive (1 = yes)", elements["in-mode"].value === "exclusive" ? 1 : 0, 1, 0);
+check(`the folded panel, the line and the Engine panel name the mode Exclusive (MAIN-19; "${
+      elements["proc-summary"].textContent}"; 1 = yes)`,
+      / \u2014 Exclusive$/.test(elements["proc-summary"].textContent) &&
+      elements["proc-line"].textContent.startsWith("Mode: Exclusive. ") &&
+      elements.engine.innerHTML.includes("; mode: Exclusive; ") ? 1 : 0, 1, 0);
 
 // The device dropdowns (Section 17.6).
 const devState = withProcessing(proc);
@@ -560,12 +569,14 @@ check(`Linux, shared: the processing line names PipeWire, not Windows (1 = yes; 
       elements["proc-line"].textContent.includes("PipeWire") && !elements["proc-line"].textContent.includes("Windows") ? 1 : 0,
       1, 0);
 check("Linux: the input's raw choice is hidden (1 = hidden)", modeOption("in-mode", "raw").hidden ? 1 : 0, 1, 0);
-check("Linux: the input's shared choice reads 'Shared (PipeWire)' (1 = yes)",
-      modeOption("in-mode", "default").text === "Shared (PipeWire)" ? 1 : 0, 1, 0);
-check("Linux: the exclusive choices read 'Exclusive (the card)' (1 = yes)",
-      modeOption("in-mode", "exclusive").text === "Exclusive (the card)" &&
-      modeOption("out-mode", "exclusive").text === "Exclusive (the card)" &&
-      modeOption("out-mode", "shared").text === "Shared (PipeWire)" ? 1 : 0, 1, 0);
+check("Linux: the shared choices read 'Shared', their titles naming PipeWire (MAIN-19; 1 = yes)",
+      modeOption("in-mode", "default").text === "Shared" && /PipeWire/.test(modeOption("in-mode", "default").title) &&
+      modeOption("out-mode", "shared").text === "Shared" && /PipeWire/.test(modeOption("out-mode", "shared").title) ?
+      1 : 0, 1, 0);
+check("Linux: the exclusive choices read 'Exclusive', their titles naming the card (MAIN-19; 1 = yes)",
+      modeOption("in-mode", "exclusive").text === "Exclusive" && /card/.test(modeOption("in-mode", "exclusive").title) &&
+      modeOption("out-mode", "exclusive").text === "Exclusive" &&
+      /card/.test(modeOption("out-mode", "exclusive").title) ? 1 : 0, 1, 0);
 check("Linux: exclusive is offered while a card accepts it, with PipeWire's default in use (1 = enabled)",
       modeOption("in-mode", "exclusive").disabled ? 0 : 1, 1, 0);
 check("Linux: the mode shows shared (1 = yes)", elements["in-mode"].value === "default" ? 1 : 0, 1, 0);
@@ -606,8 +617,16 @@ const winState = JSON.parse(JSON.stringify(devState));
 winState.platform = "windows";
 deliver(JSON.stringify(winState));
 check("Windows: the raw choice shown again (1 = shown)", modeOption("in-mode", "raw").hidden ? 0 : 1, 1, 0);
-check("Windows: the processing line speaks of Windows' processing (1 = yes)",
-      elements["proc-line"].textContent.startsWith("Shared mode with Windows' processing") ? 1 : 0, 1, 0);
+check(`Windows: the processing line names the mode as the list does and speaks of Windows' processing (MAIN-19; "${
+      elements["proc-line"].textContent}")`,
+      elements["proc-line"].textContent.startsWith("Mode: Shared. Windows processes this input") ? 1 : 0, 1, 0);
+{
+    // the Windows words, from index.html: one set of mode names, Shared, raw, Shared and Exclusive (MAIN-19)
+    const sel = html.slice(html.indexOf('<select id="in-mode">'), html.indexOf("</select>", html.indexOf('<select id="in-mode">')));
+    const words = [...sel.matchAll(/<option value="(\w+)"[^>]*>([^<]*)<\/option>/g)].map(m => `${m[1]}=${m[2]}`).join(", ");
+    check(`Windows: the input's Mode list reads Shared, raw; Shared; Exclusive (MAIN-19; ${words})`,
+          words === "raw=Shared, raw, default=Shared, exclusive=Exclusive" ? 1 : 0, 1, 0);
+}
 elements["in-device"].value = "{in-1}";
 fire("in-device");
 check("Windows: choosing an input sends the mode in the list, as before (1 = yes)",
@@ -932,6 +951,9 @@ deliver(JSON.stringify(st));
 check("this page's source refusal: in the sources' line, error colour (1 = yes)",
       line("src-state").text.includes(`Source ${kSrc + 1}: refused: output queue full.`) && line("src-state").error ? 1 : 0,
       1, 0);
+check(`MAIN-19: what plays, its level a peak, and the reply after a separator ("${line("src-state").text}"; 1 = yes)`,
+      line("src-state").text === `Source 3: square, -20.0 dBFS peak \u00b7 Source ${kSrc + 1}: refused: output queue full.` ?
+      1 : 0, 1, 0);
 st.sources[kSrc].message = "source set";
 deliver(JSON.stringify(st));
 check("this page's \"source set\": not shown (1 = yes)", !line("src-state").text.includes("source set") ? 1 : 0, 1, 0);
@@ -1491,6 +1513,12 @@ delete queryAll["#outs input"];
     check(`MAIN-12: connected, the summaries say what plays ("${elements["sum-tone"].textContent}", ` +
           `"${elements["sum-sources"].textContent}"; 1 = yes)`,
           /^Playing/.test(elements["sum-tone"].textContent) && /playing/.test(elements["sum-sources"].textContent) ? 1 : 0, 1, 0);
+    check(`MAIN-19: the tone's level says peak ("${elements["sum-tone"].textContent}"; 1 = yes)`,
+          / at -20\.0 dBFS peak$/.test(elements["sum-tone"].textContent) ? 1 : 0, 1, 0);
+    // (the stand-in's lists have no option texts, so the window shows by its value here)
+    check(`MAIN-19: the spectrum's summary: points, then a separator before the window, whose name holds a comma ("${
+          elements["sum-spectrum"].textContent}"; 1 = yes)`,
+          /^\d+ points \u00b7 \S/.test(elements["sum-spectrum"].textContent) ? 1 : 0, 1, 0);
     run("ws").readyState = 3;
     intervals.forEach(fn => fn());
     check(`MAIN-12: not reachable: both summaries "unknown", in the plain colour (1 = yes)`,

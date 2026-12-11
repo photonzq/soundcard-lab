@@ -1,6 +1,6 @@
 // The filter on a generator source and its editor (notes/framework/interfaces.md, Section 25.5; framework_plan.md,
 // Section 31): one dialog, not modal, opened from the filter boxes of the Generator page's rows (its tones, sources and
-// the FRA excitation, slot "fra"), and the text of those boxes (box). The page loads this script after plot.js and
+// the FRA stimulus, slot "fra"), and the text of those boxes (box). The page loads this script after plot.js and
 // before its own script, gives it a send function (init), every state message (update) and every genfilter_view
 // message (view), and opens the editor for a slot (open). The editor holds the slot's blocks being edited, in the
 // block list of filterblocks.js: a block of any kind is added, its fields set, bypassed, moved up or down and removed.
@@ -27,14 +27,14 @@ const GenFilter = (() => {
         "notch and the shelves: second-order sections of the Audio EQ Cookbook, with Q as there and the gain in dB " +
         "(the shelves' frequency is where they reach half their gain in dB). Graphic equaliser: a peaking section " +
         "per band at the base-10 centres of IEC 61260-1, 10 octave bands from 31.5 Hz or 31 third-octave bands from " +
-        "20 Hz, Q = √r/(r − 1) for the ratio r between neighbouring centres, so that neighbours cross where each is " +
+        "20 Hz, Q = √r/(r - 1) for the ratio r between neighbouring centres, so that neighbours cross where each is " +
         "at half its gain in dB; gains within ±18 dB, a band at 0 dB adds nothing, and a band at or above 0.45 fs " +
         "is left out. FIR from a response: a linear-phase FIR (as SciPy's firwin2, Hann window) through the points " +
         "given as frequency in Hz and level in dB, separated by commas, the level linear in dB against log " +
         "frequency and held beyond the first and last point; an odd number of taps L from 15 to 4095 delays " +
-        "everything by (L − 1)/(2 fs), and features narrower than about 2 fs/L are lost. A filter holds at most " +
+        "everything by (L - 1)/(2 fs), and features narrower than about 2 fs/L are lost. A filter holds at most " +
         "48 sections and 4095 taps; noise and sweeps take at most 1023 taps.";
-    const PHASE_ABOUT = "The FIR's constant delay, (L − 1)/(2 fs), is taken out of the phase, which would otherwise " +
+    const PHASE_ABOUT = "The FIR's constant delay, (L - 1)/(2 fs), is taken out of the phase, which would otherwise " +
         "turn by 360° every 1/delay hertz; the group delay includes it.";
     const PZ_ABOUT = "The poles (crosses) and zeros (circles) of the blocks being edited, exact from their sections. " +
         "In the s-plane each root z of the digital filter is shown at s = fs ln z divided by 2π, in hertz: across, " +
@@ -217,7 +217,7 @@ const GenFilter = (() => {
         lineText(msgEl, kind ? r : "");
         msgEl.className = "small msg-line-2" + (kind ? " status-" + kind : "");
         const notes = [];
-        if (running()) notes.push("The measurement runs: its excitation's filter cannot change until it ends.");
+        if (running()) notes.push("The measurement runs: the filter of its stimulus cannot change until it ends.");
         else if (canon(blocks()) !== canon(a ? a.blocks : [])) notes.push("Not applied.");
         lineText(noteEl, notes.join(" "));
         applyBtn.disabled = offBtn.disabled = running();

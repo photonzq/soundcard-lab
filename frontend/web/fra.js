@@ -122,7 +122,7 @@ function outputLevelText(levelDbfs, output) {
 // is the inverse). Each field keeps its level in dBFS; a new unit or a new first output re-expresses that level, so a
 // change of units never changes what is played. The fields' limits, kept in dBFS in the page, move with the values,
 // rounded outwards to the 0.01 dB shown, and what is sent is held inside the dBFS limits. The stimulus of the impulse
-// method stays in dBFS for the noise and MLS excitations, whose peak is not that of a sine. The external trigger's
+// method stays in dBFS for the noise and MLS stimuli, whose peak is not that of a sine. The external trigger's
 // level stays in FS: it is a threshold on the trigger input's samples.
 const levelFields = [
     {name: "level", fsText: "Stimulus peak", text: "Stimulus level"},
@@ -179,7 +179,7 @@ function channelOptions(input, count, defaultValue) {
 }
 
 // The stimulus outputs: a tick box per output channel, set from the gateway's shared setting (state.fra_out.outputs),
-// which the generator page's wiring of the FRA excitation also sets (interfaces.md, Section 8.5).
+// which the generator page's wiring of the FRA stimulus also sets (interfaces.md, Section 8.5).
 function outputBoxes(count) {
     const box = el("output");
     if (box.childElementCount !== count) {
@@ -213,8 +213,10 @@ function outputMask() {
 
 // Other signals on a driven output: allowed, and said, since the response then contains them. The gateway lists them
 // whatever the FRA's phase (fra_out.shared), so the note is worded by whether the measurement plays (fra_out.playing):
-// "Output 1 also plays tone 1: the response contains it." while it plays, "...: a run's response would contain it."
-// before; outputs that carry the same signals share one clause ("Outputs 1 and 2 also play source 5").
+// "Output 1 also plays the tone generator: the response contains it." while it plays, "...: a run's response would
+// contain it." before; outputs that carry the same signals share one clause ("Outputs 1 and 2 also play Source 5").
+// The signals go by the Generator page's names for its rows (ui_audit.md, GEN-23): the gateway's "tone 1" is "the tone
+// generator", "tone 2" to "tone 4" are "Tone 2" to "Tone 4", "source n" is "Source n", and a pass-through row "input n".
 function showShared() {
     const fo = deviceState?.fra_out;
     const entries = Object.entries(fo?.shared ?? {});
@@ -227,12 +229,15 @@ function showShared() {
         note.title = "";
         return;
     }
-    // the pass-through rows by the generator's names for them (Input 1, Input 2), not the gateway's slot names
+    // the rows by the generator's names for them, the pass-through rows as their inputs, not the gateway's slot names
     const inputs = deviceState?.generator?.inputs ?? [];
     const named = n => {
-        const m = /^source (\d+)$/.exec(n);
-        const c = m ? inputs.indexOf(`source${Number(m[1]) - 1}`) : -1;
-        return c >= 0 ? `input ${c + 1}` : n;
+        const m = /^(source|tone) (\d+)$/.exec(n);
+        if (!m) return n;
+        const k = Number(m[2]);
+        if (m[1] === "tone") return k === 1 ? "the tone generator" : `Tone ${k}`;
+        const c = inputs.indexOf(`source${k - 1}`);
+        return c >= 0 ? `input ${c + 1}` : `Source ${k}`;
     };
     const groups = [];
     for (const [out, names] of entries) {
@@ -324,7 +329,7 @@ function showState() {
         paired ? "Route the stimulus to the reference input and the DUT output to the response input." :
             swept ? "The generated waveform provides the reference. Time zero follows the stream clocks." :
             el("normalize").checked ? "The measured 1 kHz point is set to 0 dB and 0°." :
-                "Gain is relative to the generator. Phase is relative to the measured alignment delay.";
+                "Gain is relative to the stimulus. Phase is relative to the measured alignment delay.";
     if (el("reference-help").textContent !== helpText) el("reference-help").textContent = helpText;
     syncLevelFields();  // after the outputs and the method: the fields' unit depends on both
     fieldCheck();  // a new list of inputs can settle a field problem said before
@@ -394,7 +399,7 @@ function displayResult() {
     el("export").disabled = !data;
     if (data) {
         const input = data.reference >= 0 ? "Input " + (data.response + 1) + " / Input " + (data.reference + 1) :
-            "Input " + (data.response + 1) + (data.normalized ? " · normalized at 1 kHz" : " / generator");
+            "Input " + (data.response + 1) + (data.normalized ? " · normalized at 1 kHz" : " / stimulus");
         const external = swept && data.excitation === 6;
         const reference = data.reference >= 0 ? "recorded phase reference" :
             external ? "trigger phase reference" : "stimulus phase reference";

@@ -49,7 +49,7 @@ const FilterBlocks = (() => {
 
     // The active blocks in a few words each, for a filter box: "High-pass 20 Hz, peaking 1 kHz +6 dB".
     const hzText = f => !isFinite(f) ? "?" : f >= 1000 ? `${+(f / 1000).toPrecision(3)} kHz` : `${+f.toPrecision(3)} Hz`;
-    const dbText = g => !isFinite(g) ? "?" : `${g > 0 ? "+" : g < 0 ? "−" : ""}${+Math.abs(g).toPrecision(3)} dB`;
+    const dbText = g => !isFinite(g) ? "?" : `${g > 0 ? "+" : g < 0 ? "-" : ""}${+Math.abs(g).toPrecision(3)} dB`;
     const SHORT = {
         highpass: b => `high-pass ${hzText(b.corner_hz)}`,
         lowpass: b => `low-pass ${hzText(b.corner_hz)}`,
@@ -124,7 +124,7 @@ const FilterBlocks = (() => {
             };
             move(i - 1, "Up", "Move up");
             move(i + 1, "Down", "Move down");
-            const rm = node("button", {type: "button", textContent: "Remove"}, bh);
+            const rm = node("button", {type: "button", textContent: "\u00d7", title: `Remove block ${i + 1}`}, bh);
             rm.setAttribute("aria-label", `Remove block ${i + 1}`);
             rm.addEventListener("click", () => { o.blocks().splice(i, 1); render(); o.changed(); });
             const form = node("div", {className: "form gf-fields"}, row);
@@ -135,7 +135,7 @@ const FilterBlocks = (() => {
                 order = selField(form, b, "order", "Order",
                                  Array.from({length: MAX_ORDER}, (_, k) => [k + 1, String(k + 1)]));
                 gaussian();
-                numField(form, b, "corner_hz", "Corner, −3 dB (Hz)", {min: "0.1"});
+                numField(form, b, "corner_hz", "Corner, -3 dB (Hz)", {min: "0.1"});
             } else if (b.kind === "graphic") {
                 selField(form, b, "bands_per_octave", "Bands", [[1, "Octave"], [3, "Third-octave"]], () => {
                     b.gains_db = Array(BANDS[b.bands_per_octave].length).fill(0);

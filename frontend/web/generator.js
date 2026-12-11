@@ -433,7 +433,7 @@ const xtone = k => (state && state.tones && state.tones[k - 1]) ||
 const fraRecord = () => ({channels: state && state.fra_out ? state.fra_out.outputs : 1,
                           on: !!(state && state.fra_out && state.fra_out.playing)});
 const rowName = i => inputOf(i) >= 0 ? `Input ${inputOf(i) + 1}` : i === 0 ? "Tone generator" :
-    i <= SOURCES ? `Source ${i}` : i === FRA_ROW ? "FRA excitation" : `Tone ${xk(i) + 1}`;
+    i <= SOURCES ? `Source ${i}` : i === FRA_ROW ? "FRA stimulus" : `Tone ${xk(i) + 1}`;
 const record = i => i === 0 ? state.tone : i <= SOURCES ? state.sources[i - 1] : i === FRA_ROW ? fraRecord() :
     xtone(xk(i));
 const plays = i => i === 0 ? !!state.tone.on : i <= SOURCES ? !!(state.sources[i - 1].on || state.sources[i - 1].playing) :
@@ -549,8 +549,9 @@ function buildDiagram(C, list, refit = true) {
         edit.setAttribute("aria-label", rowName(i) + " settings");
         if (i !== 0 && i !== FRA_ROW && inputOf(i) < 0) {  // the tone generator, the excitation and the inputs stay
             const rm = el("button", "row-remove", btns);
-            rm.textContent = "×";
-            rm.setAttribute("aria-label", `Remove ${rowName(i)}`);
+            rm.textContent = "×";  // a removed item's "×", named in its title (ui_audit.md, SHR-18)
+            rm.title = `Remove ${rowName(i)}`;
+            rm.setAttribute("aria-label", rm.title);
             rm.addEventListener("click", () => removeRow(i));
         }
         // two reserved summary lines: what the row plays, and how much (sourceSummary)
@@ -666,8 +667,9 @@ function drawWires() {
 }
 
 const WAVES = ["Square", "Triangle", "Sawtooth"];
-const WINDOW_NAMES = {rect: "rectangular", hann: "Hann", blackmanharris: "Blackman-Harris 4", flattop: "flat top",
-                      blackmanharris7: "Blackman-Harris 7"};
+// The windows by the names of the lists (ui_audit.md, MAIN-19).
+const WINDOW_NAMES = {rect: "rectangular", hann: "Hann", blackmanharris: "Blackman-Harris, 4 terms",
+                      flattop: "flat top", blackmanharris7: "Blackman-Harris, 7 terms"};
 
 // A block's two lines in the diagram (ui_audit.md, GEN-4), [what, how much]: what it plays (the kind, shape,
 // frequency or range), and how much (its level in the units of its first output, Section 22.6, with the volts, the
@@ -1392,7 +1394,7 @@ function previewFields() {
     $("pv-sum").textContent = `Preview: ${span >= 1 ? span + " s" : span * 1000 + " ms"}, ` +
         (trig === "free" ? "free running" : `trigger on output ${parseInt(trig.split(":")[1], 10) + 1} at ` +
          (tc.key === "FS" ? `${cell(level, 2)} FS` : voltText(tc.show(level)))) +
-        `; FFT ${$("pv-nfft").value}, ${WINDOW_NAMES[$("pv-window").value]}, ` +
+        `; FFT ${$("pv-nfft").value}, ${WINDOW_NAMES[$("pv-window").value]}; ` +
         (avg > 0 ? `exponential average of ${avg}` : "no average");
     $("pv-sum").title = $("pv-sum").textContent;
 }
@@ -1584,7 +1586,7 @@ function outTable(ch, stale) {
     const cols = Array.from({length: n}, (_, c) => (stale ? {} : ch[c] || {}));
     const lin = (v, c) => times(v, pu.k(c) / pre.scale);  // a value in FS in the rows' unit, V with its prefix or FS
     const head = "<tr><th></th>" + cols.map((_, c) =>
-        `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Out ${c + 1}</th>`).join("") + "</tr>";
+        `<th class="num" style="color: var(${TRACES[c % TRACES.length]})">Output ${c + 1}</th>`).join("") + "</tr>";
     const row = (name, f) => `<tr><td>${name}</td>` + cols.map((x, c) => `<td class="num">${f(x, c)}</td>`).join("") +
         "</tr>";
     showIn($("pv-table"), head +

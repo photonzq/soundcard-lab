@@ -470,7 +470,7 @@ std::string sweep_stop_rule(const SweepStops& stops, const SweepPoint& rec, cons
 }
 
 const char* sweep_rule_words(const std::string& rule) {
-    if (rule == "clip") return "the input clipping";
+    if (rule == "clip") return "clipping";
     if (rule == "thdn") return "the THD+N limit";
     if (rule == "compression") return "the compression limit";
     return rule.c_str();
@@ -507,7 +507,7 @@ std::string sweep_output_limit_refusal(const SweepStops& stops, uint32_t outputs
                    sweep_fmt_g(max_v) + " V rms.";
         if (!std::isnan(max_w) && v * v / load > max_w)
             return where + " would put " + sweep_fmt_g(v * v / load, 4) + " W into " + sweep_fmt_g(load) +
-                   " ohm, above the limit of " + sweep_fmt_g(max_w) + " W.";
+                   " \xCE\xA9, above the limit of " + sweep_fmt_g(max_w) + " W.";  // the ohm sign, U+03A9
     }
     return "";
 }

@@ -329,6 +329,19 @@ yes(`explanations behind information icons: ${icons.length}, each with its bubbl
                                                      pop.className.split(" ").includes("info-pop"); }));
 yes("the dialog is not modal: sweeps.js never calls showModal, and the dialog floats",
     !/showModal/.test(sweepsJs) && P.byId("sw-plots-dialog").className === "floating");
+yes("the level fields say peak: 'Start level, peak (dBFS)', 'Stop level, peak (dBFS)' (SWP-21)",
+    pageHtml.includes('<label for="sw-lstart">Start level, peak (dBFS)</label>') &&
+    pageHtml.includes('<label for="sw-lstop">Stop level, peak (dBFS)</label>'));
+{
+    // the setup's label column: the side column's 289 px of content (320 px less a 17 px scroll bar's room, the panel's
+    // border and padding) less the field column and the 8 px gap, against "Start level, peak (dBFS)", 140 px in Segoe UI
+    // Variable at 14 px (measured from the font's advances, which match the rendered 132.9 px of "Upper tone, start (Hz)"
+    // within 0.1 px; other fonts differ by a few per cent)
+    const col = /\.sweeps-main \.fra-settings \.form \{ grid-template-columns: 1fr (\d+)px; \}/.exec(pageHtml);
+    const room = 289 - (col ? Number(col[1]) : 145) - 8;
+    check(`the setup's label column (${room} px) holds "Start level, peak (dBFS)" on one line (px over)`,
+          Math.max(0, 140 - room), 0, 0);
+}
 check("plots shown at first: received level, gain, THD+N", P.body.querySelectorAll("[data-quantity]")
     .filter(e => !e.hidden).length, 3, 0);
 
@@ -517,8 +530,8 @@ for (const [id, name] of [["sw-c-level", "received level"], ["sw-c-gain", "gain"
 }
 const keyText = P.byId("sw-key-chips").children.map(c => c.textContent);
 yes(`the key names the inner sweeps by frequency (${keyText.join(", ")})`, keyText.join("|") === "100 Hz|1 kHz");
-yes(`the result line ("${P.byId("sw-result-info").textContent}")`,
-    P.byId("sw-result-info").textContent === "Sweep 1 · tone · input 2, reference 1 (raw) · 62 of 62 steps measured · complete");
+yes(`the result line, its words capitalised as labels (SWP-21; "${P.byId("sw-result-info").textContent}")`,
+    P.byId("sw-result-info").textContent === "Sweep 1 · Tone · Input 2, reference 1 (Raw) · 62 of 62 steps measured · complete");
 const lt = lvlCtx.rec.texts;
 yes("the level plot's axes: dBFS across and up, ticks of the generator's level", lt.filter(t => t === "dBFS").length >= 2 &&
     lt.includes("-60") && lt.includes("0"));
@@ -528,6 +541,8 @@ yes("the readings: two blocks, by frequency", P.byId("sw-readings").querySelecto
 yes(`  with the compression point, the level at 1 % THD+N, the least THD+N and the dynamic range`,
     rd.includes("-4.43 dBFS") && rd.includes("-11.45 dBFS") && rd.includes("-10.13 dBFS") && rd.includes("-72.01 dB") &&
     rd.includes("102.30 dB") && rd.includes("0.0251 %"));
+yes("  clipping named one way: 'Largest without clipping', no 'unclipped' or 'Clipped' (SWP-21)",
+    rd.includes("Largest without clipping") && !/unclipped|Clipped/.test(rd));
 
 console.log("the Plots dialog");
 P.click("sw-plots-open");

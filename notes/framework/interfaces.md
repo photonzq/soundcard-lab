@@ -546,7 +546,7 @@ moving rows between a tone slot and a source slot are described in Section 25.5.
 - **Blocks.** The gateway's tone and sources 1 to 8 stand in a column, each with an On box (a `tone` or `source` message
   with `on`), a Settings button and two lines under them: what the block plays (its kind, shape, frequency or range) and
   how much (its level in the units chosen, Section 22.6, with the volts, its phase and its bursts); an input's row reads
-  "Filtered" or "Raw" over its gain, the FRA excitation's row "Measuring" while the measurement aligns or measures and
+  "Filtered" or "Raw" over its gain, the FRA stimulus's row "Measuring" while the measurement aligns or measures and
   "Idle" otherwise. The geometry is fixed for each build from what does not change with the state: a block is 70 px high
   and the rows stand 78 px apart; the blocks' width is that of the widest row head (On box, name, buttons) as the page's
   fonts draw it, measured at each build and held between 230 and 300 px, the diagram being built once more when it
@@ -849,17 +849,32 @@ grows past the window's bottom moves up, and one taller than the window scrolls.
 A page asks before it throws something away (usability review, Section 5), and names what is lost: on the Meters page Reset Leq and holds, Default panels and the trend's Clear; on the Files page Discard and Delete; on the main page a new input device or mode while the spectrum's average or the spectrogram holds something, and a new output while a tone or a source plays; closing the spectrogram while it has rows. The FRA page keeps the gate last applied for the next run, relative to the impulse's peak.
 
 One name for one thing (usability review, Section 6): the engine's tone 0 is "the tone generator" and "tone 1" where a
-number is asked for; a button names what it acts on where a page has several of a kind (Hold plots, Stop scope, Stop
-averaging, Start tone, Start source n; on the Lock-in page Set demodulator, Demodulator off, Start PLL, Stop PLL, Set
-fast demodulator, Fast demodulator off, Set controller, Controller off; on the Impedance page Save result CSV, Save spot
-CSV, Start spot, Stop spot, Export present steps, Export set; on the Calibration page one Start tone or Stop tone per
-output; on the Filters page Switch off, or Switch off input n while one channel is chosen; removing an item is "×" with
-a title "Remove …", the Calibration page's curves "Remove input n's curve"; the Lock-in page's demodulator buttons take
-two rows, Set demodulator and Demodulator off then Auto phase and Restart, and the fast demodulator's two, since the
-longer names do not fit one row of a side panel); Save CSV and Save WAV download; a demodulator has one colour, from its
-number, in every plot, with its number in that colour in the tables as the key. A held plot says "held" at its top right
-in the caution colour; the Lock-in page's Hold freezes its strip chart, X-Y plot and statistics. A level's label says
-whether it is a peak or an rms level referred to a full-scale sine.
+number is asked for; the signal a frequency-response measurement or a sweep plays is the stimulus on every page ("FRA
+stimulus" for the Generator page's row, "Stimulus" on the FRA and Sweeps pages, "Input 1 / stimulus" and "Gain is
+relative to the stimulus." on the FRA page, "Stimulus outputs" and "Stimulus peak (dBFS)" on the Impedance page, "Start
+level, peak (dBFS)" and "Stop level, peak (dBFS)" on the Sweeps page); a page that names the generator's signals uses
+the Generator page's names for its rows ("the tone generator", "Tone 2", "Source 5", "input 1" for a pass-through row;
+"Output 1" in its readout table); the two Blackman-Harris windows are "Blackman-Harris, 4 terms" and "Blackman-Harris, 7
+terms" in every list, summary and bubble, and an average counts "FFT frames"; the input's modes are "Exclusive",
+"Shared" and "Shared, raw", and the output's "Exclusive" and "Shared", wherever the main page names them, on Linux too
+(the lists' titles say PipeWire and the card); the Sweeps page names clipping one way (", clipping", "Largest without
+clipping", "Clipping at", "stopped by clipping") and writes a load in Ω; a button names what it acts on where a page has
+several of a kind (Hold plots, Stop scope, Stop averaging, Start tone, Start source n; on the Lock-in page Set
+demodulator, Demodulator off, Start PLL, Stop PLL, Set fast demodulator, Fast demodulator off, Set controller,
+Controller off; on the Impedance page Save result CSV, Save spot CSV, Start spot, Stop spot, Export present steps,
+Export set; on the Calibration page one Start tone or Stop tone per output; on the Filters page Switch off, or Switch
+off input n while one channel is chosen; removing an item is "×" with a title "Remove …", the Calibration page's curves
+"Remove input n's curve", a Generator row "Remove Tone 2", a meter panel "Remove Ch 1 · RMS", a trend trace and a filter
+block likewise; the Close glyph closes only a plot panel, and a settings button reads "Settings…"; the Lock-in page's
+demodulator buttons take two rows, Set demodulator and Demodulator off then Auto phase and Restart, and the fast
+demodulator's two, since the longer names do not fit one row of a side panel); Save CSV and Save WAV download; a
+demodulator has one colour, from its number, in every plot, with its number in that colour in the tables as the key. A
+held plot says "held" at its top right in the caution colour; the Lock-in page's Hold freezes its strip chart, X-Y plot
+and statistics. A level's label says whether it is a peak or an rms level referred to a full-scale sine, and so does a
+level the main page writes for the tone or a source ("-20.0 dBFS peak", "dBFS rms" for the noises, "dBFS peak per tone"
+for a multitone). Joined summaries are separated by " · " ("Source 3: square, -20.0 dBFS peak · Source 3: refused:
+output queue full.", "8192 points · Blackman-Harris, 7 terms"). Numbers in page text, the bubbles' plain-text formulas
+included, take the hyphen-minus; only MathML and the scale buttons' "−" keep U+2212.
 
 Values can be selected and copied (usability review, Section 7): the readouts go through `showIn` (`plot.js`, the same in `lockin.js`), which leaves a readout with a selection in it alone until the selection goes and otherwise writes only the text and attributes that changed. A meter panel moves by its head only. Escape anywhere on the generator page shuts its open dialog.
 
@@ -1020,17 +1035,19 @@ number; tone 1 (the engine's tone 0) is the main page's tone.
   message with `index` 1 to 3 sets them (no lock to an FFT bin; that stays tone 1's). Every reset of the tone (Stop
   output, a reopened output, the gateway stopping) also resets them.
 
-**Pages.** The generator page has thirteen rows: tone 1, the eight sources, tones 2 to 4 and "FRA excitation". The
-excitation's On box shows whether the measurement plays and cannot be switched; its button opens the FRA page; its
+**Pages.** The generator page has thirteen rows: tone 1, the eight sources, tones 2 to 4 and "FRA stimulus". The
+stimulus's On box shows whether the measurement plays and cannot be switched; its button opens the FRA page; its
 crossings set the outputs. The excitation's row reads "Measuring" while the measurement plays (`fra_out.playing`) and
 "Idle" otherwise. While it plays, the rows whose signals share an output with the excitation, and the excitation's own
 row, are drawn in the caution colour, and no text of the FRA's is written under the diagram (the FRA page has it); when
 no measurement plays the rows say nothing of the FRA. The other rows stay usable during a measurement. The FRA page has
 a tick box per output ("Stimulus outputs", at least one ticked) and the shared outputs note under its message, worded by
-`fra_out.playing` ("Output 1 also plays tone 1: the response contains it." while playing, "…: a run's response would
-contain it." before), with a link to the generator page beside it; the note has two lines of room, kept while there is
-nothing to say, and names the inputs' pass-through rows "input 1" and "input 2" (the slots of `generator.inputs`), as
-the generator page does, rather than by their source numbers.
+`fra_out.playing` ("Output 1 also plays the tone generator: the response contains it." while playing, "…: a run's
+response would contain it." before; the signals named by the generator page's names for its rows: the gateway's "tone 1"
+as "the tone generator", "tone 2" to "tone 4" as "Tone 2" to "Tone 4", "source n" as "Source n"), with a link to the
+generator page beside it; the note has two lines of room, kept while there is nothing to say, and names the inputs'
+pass-through rows "input 1" and "input 2" (the slots of `generator.inputs`), as the generator page does, rather than by
+their source numbers.
 
 **Limits.** A signal on another output can still reach the response input through the room (speakers to a microphone)
 or through crosstalk, which no rule in the engine sees; the coherence of a two-channel measurement shows it, a
@@ -2489,20 +2506,20 @@ input is open:
 
 1. A line says how the input is open: exclusive, shared and raw, or shared with Windows' processing, and whether the
    device offers a raw input.
-2. While `effects_on` is not empty on a shared input, a warning in the caution colour names the effects, says which
-   of them the stream cannot switch off, and offers: "Use the raw input" (where the device has one), "Use exclusive
-   mode", "Open Windows sound settings" and, only where the device has no raw input, "Switch enhancements off while
-   measuring…". The last asks first, in a confirmation that names the device and says that the setting applies to
-   every program using it until it is restored or the engine closes; a declined confirmation sends nothing.
+2. While `effects_on` is not empty on a shared input, a warning in the caution colour names the effects, says which of
+   them the stream cannot switch off, and offers: "Use Shared, raw" (where the device has one), "Use Exclusive", "Open
+   Windows sound settings" and, only where the device has no raw input, "Switch enhancements off while measuring…". The
+   last asks first, in a confirmation that names the device and says that the setting applies to every program using it
+   until it is restored or the engine closes; a declined confirmation sends nothing.
 3. While `sysfx_changed` is set, the panel says so permanently and offers "Restore Windows' setting".
 4. Its mode dropdown sets the input to shared and raw, shared with Windows' processing (for the comparison of
    Section 17.5) or exclusive; raw is not offered on a device that states no raw input, exclusive not on one that
    accepts no format in exclusive mode.
 5. The engine's reply to the last request is shown under the buttons.
-6. While no effect is on and the setting is not changed, the panel is folded to its title and a one-line summary,
-   the device and its mode ("Surface Stereo Microphones — shared, raw"). It opens by itself when an effect appears or
-   the setting is changed, with the effects named in the caution colour beside the title, and folds again when the
-   problem is gone; between those changes, the user's own opening or folding stands.
+6. While no effect is on and the setting is not changed, the panel is folded to its title and a one-line summary, the
+   device and its mode ("Surface Stereo Microphones — Shared, raw"). It opens by itself when an effect appears or the
+   setting is changed, with the effects named in the caution colour beside the title, and folds again when the problem
+   is gone; between those changes, the user's own opening or folding stands.
 
 The gateway asks the engine to restore the setting when the gateway stops, if it was the gateway that asked for the
 change; the engine restores it in any case when the client's heartbeat stops, when it shuts down, and at its next
@@ -2789,17 +2806,17 @@ against the engine and the gateway.
 
 The bottom of the page holds a trend plot in a folding box: chosen readings as traces against time. A trace is added
 from the box's own controls (channel, reading, the weighting and time weighting of a sound level, unit) or with a
-panel's "Add to trend" button, and removed with the cross beside its name. The plot takes at most six traces, in
-the six colours of Section 9 (`--ch1` to `--ch4`, `--cross` and `--marker`), on at most two vertical axes, one per
-unit, the first unit's on the left; it refuses a trace that would need a third unit, a seventh trace, or one already
-plotted, and says why. Each trace keeps the values of the last hour, stamped with the browser's clock when their
-message arrived: the engine's readings once per meters message, those from `readout` five times a second, whether
-or not the main page's traces have moved on. The plot shows the last 30 s, 1 min, 5 min, 15 min or 1 h; where
-several values fall in one pixel column it draws their lowest and highest, and a missing value leaves a gap. Clear
-empties the traces; Save CSV writes every value as a file from the browser, one row per value in time order
-(`time_utc`, `seconds` from the first value, the trace in words, `value`, `unit`). The traces and the span are kept
-with the panels in local storage, the values are not. With nothing stored, the plot shows the rms value and
-$L_\mathrm{AF}$ of channel 1.
+panel's "Add to trend" button, and removed with the "×" beside its name, titled "Remove <trace>"; a panel is removed
+with the "×" in its head and set with its "Settings…" button. The plot takes at most six traces, in the six colours of
+Section 9 (`--ch1` to `--ch4`, `--cross` and `--marker`), on at most two vertical axes, one per unit, the first unit's
+on the left; it refuses a trace that would need a third unit, a seventh trace, or one already plotted, and says why.
+Each trace keeps the values of the last hour, stamped with the browser's clock when their message arrived: the engine's
+readings once per meters message, those from `readout` five times a second, whether or not the main page's traces have
+moved on. The plot shows the last 30 s, 1 min, 5 min, 15 min or 1 h; where several values fall in one pixel column it
+draws their lowest and highest, and a missing value leaves a gap. Clear empties the traces; Save CSV writes every value
+as a file from the browser, one row per value in time order (`time_utc`, `seconds` from the first value, the trace in
+words, `value`, `unit`). The traces and the span are kept with the panels in local storage, the values are not. With
+nothing stored, the plot shows the rms value and $L_\mathrm{AF}$ of channel 1.
 
 A reading from `readout` without a value shows "-" with the reason as its number's title (connecting, the gateway not
 reachable, no measurement yet or none since a time, no spectrum or trace or channel in the main page's measurements, a
@@ -2943,7 +2960,7 @@ The reasons and the derivations are in `framework_plan.md`, Section 28.
 The page computes both from the response it shows, in `frontend/web/fra_math.js` (loaded before `fra.js`), with no
 message to the gateway. The response must not move by $180^\circ$ or more between neighbouring points.
 
-- **Loop margins**, a list in the Phase plot's head, kept across reloads: Off, Unstable at −180° (the response is the
+- **Loop margins**, a list in the Phase plot's head, kept across reloads: Off, Unstable at -180° (the response is the
   loop gain) or Unstable at 0° (the response is an injection ratio, minus the loop gain). From the first gain and phase
   rows (H1 with two inputs, or the single-channel response) the page finds every crossing of 0 dB and of the unstable
   phase (modulo $360^\circ$) between neighbouring points, by linear interpolation against $\log f$. It writes the least
@@ -3664,27 +3681,32 @@ loads of all slots go one after the other, each under a new load number. A load 
 `result_code` 3 waits for the next output stream or rate; one that met no output stream or a full queue (1, 4) is
 tried again at the next check, a quarter of a second later.
 
-**Rows** (Section 25.5). The gateway keeps the rows the user added, as it keeps its other generator settings. Two source slots are the inputs' rows: `source6` plays input 1 and `source7` input 2, each the pass-through of Section 23 (kind 11) from the start, from the filtered ring, at 0 dB, on the output of its number, set up but not playing (`on` false) until the user switches it on. A `source` message to them takes every setting but the kind and the input, which stay; Add never takes them, Remove and Convert are refused, and the offset measurement of Section 8 takes its free slot below them. **Page to
-gateway**: `{type: "generator_rows", action, slot, kind}` with `action` `add` (no `slot`), `remove` (the row's
-`slot`) or `convert` (the row's `slot` and the `kind` chosen: `sine` or a source kind of code 40). Add takes the
-first tone slot `tone1` to `tone3` that no row shows, as a sine, and otherwise the first such source slot with its
-kept settings; it is refused when every tone and source slot has a row ("every tone and source slot has a row"). Remove stops the slot if it plays (code 21 or
-41), sends code 96 if it has a filter, and drops it from the rows added; the slot keeps its settings, and `tone0` and
-`fra` cannot be removed ("the tone generator and the FRA excitation stay"), nor an input's row ("an input's row
-stays; its On box switches it off"); a slot that cannot be stopped or whose filter stays on keeps its row, and its
-message says "refused: it still plays, so the row stays" or "refused: its filter is still on, so the row stays".
-Convert of `tone0`, `fra` or an input's row is refused ("this row has no choice of kind"). Convert of a source slot to `sine`, or of a tone slot to a source kind, takes the first free
-slot of the other sort and, in one step: stops the old slot if it played; carries over the frequency, the level (a
-sine's peak in dBFS and a source's level in dBFS, as each defines it), the phase and the outputs (a tone has no ramp
-of its own to carry); gives a source its new kind, the kind's own sub-kind starting at its default when the kind
-changes; applies the old slot's blocks to the new slot and sends code 96 to the old one; starts the new slot if the old
-one played; and puts the new slot in the old one's place among the rows added. With no slot of that sort free it is
-refused, and the row's message (the tone's or the source's `message`) says why ("refused: no free tone slot (tones 2
-to 4); remove a row first", or the same with "source slot (sources 1 to 8)"). **Gateway to page**: the answer
-`{type: "generator_rows_reply", action, ok, slot, from, message}` to the asking page alone, `slot` being the row's
-slot after the action (the new one after a convert, the added one after an add), which the page then opens; and the
-state's field `generator` gains `rows`, the slots shown in their order (the inputs' slots, `tone0`, the rows added,
-every other slot that plays or has a filter, `fra`), `inputs`, the inputs' slots with input 1 first, `added`, the rows added, and `engine_slots`, the slots whose bit of code 43 is set
+**Rows** (Section 25.5). The gateway keeps the rows the user added, as it keeps its other generator settings. Two source
+slots are the inputs' rows: `source6` plays input 1 and `source7` input 2, each the pass-through of Section 23 (kind 11)
+from the start, from the filtered ring, at 0 dB, on the output of its number, set up but not playing (`on` false) until
+the user switches it on. A `source` message to them takes every setting but the kind and the input, which stay; Add
+never takes them, Remove and Convert are refused, and the offset measurement of Section 8 takes its free slot below
+them. **Page to gateway**: `{type: "generator_rows", action, slot, kind}` with `action` `add` (no `slot`), `remove` (the
+row's `slot`) or `convert` (the row's `slot` and the `kind` chosen: `sine` or a source kind of code 40). Add takes the
+first tone slot `tone1` to `tone3` that no row shows, as a sine, and otherwise the first such source slot with its kept
+settings; it is refused when every tone and source slot has a row ("every tone and source slot has a row"). Remove stops
+the slot if it plays (code 21 or 41), sends code 96 if it has a filter, and drops it from the rows added; the slot keeps
+its settings, and `tone0` and `fra` cannot be removed ("the tone generator and the FRA stimulus stay"), nor an input's
+row ("an input's row stays; its On box switches it off"); a slot that cannot be stopped or whose filter stays on keeps
+its row, and its message says "refused: it still plays, so the row stays" or "refused: its filter is still on, so the
+row stays". Convert of `tone0`, `fra` or an input's row is refused ("this row has no choice of kind"). Convert of a
+source slot to `sine`, or of a tone slot to a source kind, takes the first free slot of the other sort and, in one step:
+stops the old slot if it played; carries over the frequency, the level (a sine's peak in dBFS and a source's level in
+dBFS, as each defines it), the phase and the outputs (a tone has no ramp of its own to carry); gives a source its new
+kind, the kind's own sub-kind starting at its default when the kind changes; applies the old slot's blocks to the new
+slot and sends code 96 to the old one; starts the new slot if the old one played; and puts the new slot in the old one's
+place among the rows added. With no slot of that sort free it is refused, and the row's message (the tone's or the
+source's `message`) says why ("refused: no free tone slot (tones 2 to 4); remove a row first", or the same with "source
+slot (sources 1 to 8)"). **Gateway to page**: the answer `{type: "generator_rows_reply", action, ok, slot, from,
+message}` to the asking page alone, `slot` being the row's slot after the action (the new one after a convert, the added
+one after an add), which the page then opens; and the state's field `generator` gains `rows`, the slots shown in their
+order (the inputs' slots, `tone0`, the rows added, every other slot that plays or has a filter, `fra`), `inputs`, the
+inputs' slots with input 1 first, `added`, the rows added, and `engine_slots`, the slots whose bit of code 43 is set
 (null before the first status). A slot whose bit is set without a filter the gateway knows, such as one loaded before
 the gateway started, counts as having a filter.
 
@@ -4239,13 +4261,13 @@ message saying so (Section 37.1 of the plan).
 - `SIGINT` and `SIGTERM` stop the gateway as Ctrl+C does on Windows.
 - The data folder defaults to `soundcard-recordings` in the user's home, as on Windows.
 - The page's accent colour is the fallback of Section 9, since Linux has no system accent to read.
-- With `platform` `linux` in the state, the main page's Input and Output panels say "Shared mode through PipeWire." or
-  "Exclusive mode: the engine opens the card directly, without PipeWire.", their Mode lists offer "Shared (PipeWire)"
-  and "Exclusive (the card)" without the raw choice, a card chosen from the device list (mix rate 0 or an identifier
-  starting "hw:") is sent with exclusive mode and PipeWire's `default` with shared mode, and a mode chosen is sent with a
-  device it takes: `default` for shared, the card selected or else the first that accepts an exclusive format for
-  exclusive (Section 27.3). Exclusive is offered while any card in the list accepts an exclusive format or exclusive
-  mode is in use.
+- With `platform` `linux` in the state, the main page's Input and Output panels say "Mode: Shared. The input goes
+  through PipeWire." or "Mode: Exclusive. The engine opens the card directly, without PipeWire.", their Mode lists offer
+  "Shared" and "Exclusive", whose titles say PipeWire's default and the card, without the raw choice, a card chosen from
+  the device list (mix rate 0 or an identifier starting "hw:") is sent with exclusive mode and PipeWire's `default` with
+  shared mode, and a mode chosen is sent with a device it takes: `default` for shared, the card selected or else the
+  first that accepts an exclusive format for exclusive (Section 27.3). Exclusive is offered while any card in the list
+  accepts an exclusive format or exclusive mode is in use.
 
 ## 28. The input's controls
 

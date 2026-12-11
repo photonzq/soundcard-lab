@@ -218,7 +218,7 @@ function stateMsg(output, sources, tone) {
                              engine_slots: []}});
 }
 // Every row shown, in the order of the slot numbers the checks below use: the tone generator, sources 1 to 8, tones 2
-// to 4, the FRA excitation (Section 25.5).
+// to 4, the FRA stimulus (Section 25.5).
 const ALL_ROWS = ["tone0", ...Array.from({length: 8}, (_, k) => `source${k}`), "tone1", "tone2", "tone3", "fra"];
 // Source 3 (number 2) plays a square on output 2 only; source 5 (number 4) plays pink noise on every output (mask 0).
 const srcs = Array.from({length: 8}, (_, k) => source(k));
@@ -249,7 +249,7 @@ check("source 5's block reads 'Pink noise' over '-30.0 dBFS' (1 = yes)",
       lineOf(texts, 5).join("|") === "Pink noise|-30.0 dBFS" ? 1 : 0, 1, 0);
 check("each line's title is its full text (1 = yes)",
       texts.every(e => e.title === e.textContent) ? 1 : 0, 1, 0);
-check("the FRA excitation, the gateway sending no fra_out, reads 'Set on the FRA page' over an empty line (1 = yes)",
+check("the FRA stimulus, the gateway sending no fra_out, reads 'Set on the FRA page' over an empty line (1 = yes)",
       lineOf(texts, 12).join("|") === "Set on the FRA page|" ? 1 : 0, 1, 0);
 check("the output device's state first, then its format (1 = yes, the title the same)",
       texts[26].textContent === "test device" && texts[27].textContent ===
@@ -407,8 +407,8 @@ deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true, segm
     channels: [{rms_dbfs: -20.0, peak: 0.1, crest: Math.SQRT2, mean: 0, freq_hz: 1000, tone_hz: 1000, tone_dbfs: -20},
                {rms_dbfs: -30.0, peak: 0.12, crest: 3.8, mean: 0.0001, freq_hz: null, tone_hz: 2400, tone_dbfs: -61}]}));
 const table = elements["pv-table"].innerHTML;
-check("the readout table has a column per output and the rms of output 1 (1 = yes)",
-      table.includes("Out 1") && table.includes("Out 2") && table.includes("-20.00") ? 1 : 0, 1, 0);
+check("the readout table has a column per output, headed Output 1 and Output 2 (GEN-23), and the rms of output 1 (1 = yes)",
+      table.includes(">Output 1<") && table.includes(">Output 2<") && table.includes("-20.00") ? 1 : 0, 1, 0);
 check("the time plot's line says triggered (1 = yes)", elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
 check("the spectrum's line gives the bin width (1 = yes)", /^bin width 5\.859 Hz/.test(elements["pf-info"].textContent) ? 1 : 0,
       1, 0);
@@ -423,7 +423,7 @@ check("the spectrum's line gives the bin width (1 = yes)", /^bin width 5\.859 Hz
     check(`GEN-15: stale, the table keeps its rows (rows; ${rowsOfTable(table)} before)`, rowsOfTable(st), rowsOfTable(table), 0);
     check("GEN-15: and its columns, every cell '-' (1 = yes)",
           numCells(st).length === numCells(table).length && numCells(st).every(t => t === "-") &&
-          st.includes("Out 1") && st.includes("Out 2") ? 1 : 0, 1, 0);
+          st.includes(">Output 1<") && st.includes(">Output 2<") ? 1 : 0, 1, 0);
     check(`GEN-16: the time plot's heading drops "triggered" ("${elements["pt-info"].textContent}"; 1 = empty)`,
           elements["pt-info"].textContent === "" ? 1 : 0, 1, 0);
     check(`GEN-16: the spectrum's heading drops the bin width ("${elements["pf-info"].textContent}"; 1 = empty)`,
@@ -447,6 +447,8 @@ check("free running: the trigger level and its label hidden (1 = yes)",
       elements["pv-level"].hidden && labels.filter(l => l.htmlFor === "pv-level").every(l => l.hidden) ? 1 : 0, 1, 0);
 check("the preview box's summary states free running (1 = yes)",
       elements["pv-sum"].textContent.includes("free running") ? 1 : 0, 1, 0);
+check(`the summary names the window as the list does, 'Blackman-Harris, 7 terms' (MAIN-19; "${elements["pv-sum"].textContent}")`,
+      elements["pv-sum"].textContent.includes("; FFT 8192, Blackman-Harris, 7 terms; ") ? 1 : 0, 1, 0);
 check("the trigger choices: free running and outputs 1 and 2", elements["pv-trig"].options.length, 3, 0);
 
 // ---- no output stream --------------------------------------------------------------------------------------------------
@@ -560,7 +562,7 @@ check("an empty level in the dialog sends nothing (count of source messages)",
 check("and the dialog names the field (1 = yes)", /d-level|level/i.test(elements["d-msg"].textContent) ? 1 : 0, 1, 0);
 elements["d-level"].value = "-20";
 // ---- the FRA beside the tone and the sources (Section 8.5) --------------------------------------------------------------
-// Rows: 0 tone 1, 1 to 8 the sources, 9 to 11 tones 2 to 4, 12 the FRA excitation.
+// Rows: 0 tone 1, 1 to 8 the sources, 9 to 11 tones 2 to 4, 12 the FRA stimulus.
 const fraState = JSON.parse(stateMsg(stream("output", 2), srcs));
 fraState.fra_phase = "measuring";
 fraState.tones = [{on: false, freq_hz: 2000, dbfs: -20, channels: 0, applied_dbfs: null, message: ""},
@@ -582,7 +584,7 @@ check("while the measurement plays, source 5's row, which shares output 1, in th
 check("the FRA row reads 'Measuring', in the caution colour (1 = yes)",
       lineOf(textsF, 12).join("|") === "Measuring|" && /status-warning/.test(textsF[24].className) ? 1 : 0, 1, 0);
 // The user's decision (ui_audit.md, the FRA shown as running): no FRA text on this page, the FRA page has it; the
-// rows' caution colour alone marks the sharing ("Playing:" may name the diagram's own FRA excitation row).
+// rows' caution colour alone marks the sharing ("Playing:" may name the diagram's own FRA stimulus row).
 check("the lines under the diagram carry no text of the FRA's sharing while the measurement plays (1 = yes)",
       !/shared|Other sources|driven output|response contains/.test(diagLines.map(e => e.textContent).join(" ")) &&
       elements["diag-warnings"].textContent === "" ? 1 : 0, 1, 0);
@@ -1037,8 +1039,8 @@ const boxes = () => dg().filter(e => e.className === "block filter-box");
 const boxLines = k => boxes()[k].children.map(c => [c.textContent, c.className]);
 const settingsOf = name => dg().filter(e => e.tagName === "BUTTON" && e.attrs["aria-label"] === `${name} settings`)[0];
 const removeOf = name => dg().filter(e => e.className === "row-remove" && e.attrs["aria-label"] === `Remove ${name}`)[0];
-check("one row at first: the tone generator, and the FRA excitation below (1 = those two rows)",
-      rowNames().join("|") === "Tone generator|FRA excitation" ? 1 : 0, 1, 0);
+check("one row at first: the tone generator, and the FRA stimulus below (1 = those two rows)",
+      rowNames().join("|") === "Tone generator|FRA stimulus" ? 1 : 0, 1, 0);
 check("neither has a remove button (count)", dg().filter(e => e.className === "row-remove").length, 0, 0);
 check("a filter box per row (count)", boxes().length, 2, 0);
 check("a slot without a filter: 'No filter', dimmed (1 = yes)",
@@ -1046,7 +1048,7 @@ check("a slot without a filter: 'No filter', dimmed (1 = yes)",
 check("the Add button is in the diagram, enabled, its reason's icon hidden (1 = yes)",
       dg().includes(elements["row-add-box"]) && !elements["row-add"].disabled && elements["row-add-full-i"].hidden ? 1 : 0,
       1, 0);
-check("Add sits between the last row and the excitation's (top px: first row at 66, + 78)",
+check("Add sits between the last row and the stimulus's (top px: first row at 66, + 78)",
       parseFloat(elements["row-add-box"].style.top), 66 + 78, 0);
 let nR = sent.length;
 fire(elements["row-add"], "click");
@@ -1056,13 +1058,15 @@ check("Add sends generator_rows add (1 = yes)",
 deliver(JSON.stringify({type: "generator_rows_reply", action: "add", ok: true, slot: "tone1", message: ""}));
 check("the reply before the state shows the row: no dialog yet (1 = yes)", elements["tone-dialog"].open ? 0 : 1, 1, 0);
 deliver(JSON.stringify(rowsState(["tone0", "tone1", "fra"])));
-check("the new row shown, Tone 2, between the tone generator and the excitation (1 = yes)",
-      rowNames().join("|") === "Tone generator|Tone 2|FRA excitation" ? 1 : 0, 1, 0);
+check("the new row shown, Tone 2, between the tone generator and the stimulus (1 = yes)",
+      rowNames().join("|") === "Tone generator|Tone 2|FRA stimulus" ? 1 : 0, 1, 0);
 check("and its settings open at once, with Sine in its Kind list (1 = yes)",
       elements["tone-dialog"].open && elements["t-title"].textContent === "Tone 2" && !elements["t-kind"].hidden &&
       elements["t-kind"].value === "sine" ? 1 : 0, 1, 0);
 check("an added row has a remove button, the tone generator none (count)",
       dg().filter(e => e.className === "row-remove").length, 1, 0);
+check("the remove button: '×', titled 'Remove Tone 2' (SHR-18; 1 = yes)",
+      (r => r && r.textContent === "×" && r.title === "Remove Tone 2")(removeOf("Tone 2")) ? 1 : 0, 1, 0);
 fire(elements["row-add"], "click");
 deliver(JSON.stringify({type: "generator_rows_reply", action: "add", ok: true, slot: "source0", message: ""}));
 const filt = {source0: {blocks: [{kind: "highpass", bypass: false, type: "butterworth", order: 2, corner_hz: 20},
@@ -1076,7 +1080,7 @@ const filt = {source0: {blocks: [{kind: "highpass", bypass: false, type: "butter
                     sections: 0, parallel: 0, taps: 0, delay_ms: 0, streaming_ok: true, message: "", loaded: true}};
 deliver(JSON.stringify(rowsState(["tone0", "tone1", "source0", "fra"], {filters: filt})));
 check("Add again: Source 1 shown below Tone 2, and its settings open (1 = yes)",
-      rowNames().join("|") === "Tone generator|Tone 2|Source 1|FRA excitation" && elements["src-dialog"].open &&
+      rowNames().join("|") === "Tone generator|Tone 2|Source 1|FRA stimulus" && elements["src-dialog"].open &&
       !elements["tone-dialog"].open && elements["d-title"].textContent === "Source 1" ? 1 : 0, 1, 0);
 check("Add moved below the new row (top px: 66 + 3 x 78)", parseFloat(elements["row-add-box"].style.top), 66 + 3 * 78, 0);
 check("Source 1's box: the blocks in short, then the sections (1 = yes)",
@@ -1086,7 +1090,7 @@ check("Tone 2's box: 'Not loaded' first, as a warning, then its taps and delay (
       boxLines(1)[0][0] === "FIR from 2 points" && boxLines(1)[1][0] === "Not loaded · 255 taps, 2.66 ms" &&
       /status-warning/.test(boxLines(1)[1][1]) && boxes()[1].title === filt.tone1.summary + " (not loaded)" ? 1 : 0, 1, 0);
 check("every filter box has a title (1 = yes)", boxes().every(b => b.title !== "") ? 1 : 0, 1, 0);
-check("the excitation's box: every block bypassed, said dimmed (1 = yes)",
+check("the stimulus's box: every block bypassed, said dimmed (1 = yes)",
       boxLines(3)[0][0] === "All blocks bypassed" && /\bnone\b/.test(boxLines(3)[0][1]) && boxLines(3)[1][0] === "1 block" ?
       1 : 0, 1, 0);
 fire(boxes()[2], "click");
@@ -1101,7 +1105,7 @@ check("Escape shuts the editor first, the source dialog stays (1 = yes)",
       !run("GenFilter.isOpen()") && elements["src-dialog"].open ? 1 : 0, 1, 0);
 fire(boxes()[3], "click");
 gm = sent.filter(x => x.type === "genfilter").pop();
-check("the excitation's box: slot fra (1 = yes)", gm && gm.slot === "fra" && run("GenFilter.debug().slot") === "fra" ? 1 : 0,
+check("the stimulus's box: slot fra (1 = yes)", gm && gm.slot === "fra" && run("GenFilter.debug().slot") === "fra" ? 1 : 0,
       1, 0);
 fire(boxes()[0], "click");
 gm = sent.filter(x => x.type === "genfilter").pop();
@@ -1125,7 +1129,7 @@ deliver(JSON.stringify({type: "generator_rows_reply", action: "convert", ok: tru
 check("the reply shuts the source dialog (1 = yes)", elements["src-dialog"].open ? 0 : 1, 1, 0);
 deliver(JSON.stringify(rowsState(["tone0", "tone1", "tone2", "fra"])));
 check("the row is Tone 3 now, in Source 1's place, and its settings open (1 = yes)",
-      rowNames().join("|") === "Tone generator|Tone 2|Tone 3|FRA excitation" && elements["tone-dialog"].open &&
+      rowNames().join("|") === "Tone generator|Tone 2|Tone 3|FRA stimulus" && elements["tone-dialog"].open &&
       elements["t-title"].textContent === "Tone 3" ? 1 : 0, 1, 0);
 nR = sent.length;
 elements["t-kind"].value = "white";
@@ -1157,7 +1161,7 @@ check("Tone 3's remove button: generator_rows remove of tone2 (1 = yes)",
 fire(settingsOf("Tone 3"), "click");
 deliver(JSON.stringify(rowsState(["tone0", "tone1", "fra"])));
 check("the row gone from the state: gone from the diagram, and its open dialog shut (1 = yes)",
-      rowNames().join("|") === "Tone generator|Tone 2|FRA excitation" && !elements["tone-dialog"].open ? 1 : 0, 1, 0);
+      rowNames().join("|") === "Tone generator|Tone 2|FRA stimulus" && !elements["tone-dialog"].open ? 1 : 0, 1, 0);
 // a slot that plays without a row of its own is shown by the gateway; every slot shown: Add disabled
 const every = ["tone0", "tone1", "tone2", "tone3", ...Array.from({length: 8}, (_, k) => `source${k}`), "fra"];
 deliver(JSON.stringify(rowsState(every)));
@@ -1180,7 +1184,7 @@ const inState = (rows, on, inCh) => {
 const ROWS_IN = [...INPUTS, "tone0", "source0", "fra"];
 deliver(JSON.stringify(inState(ROWS_IN, false)));
 check("an input stream of two channels: Input 1 and Input 2 first, then the other rows (1 = yes)",
-      rowNames().join("|") === "Input 1|Input 2|Tone generator|Source 1|FRA excitation" ? 1 : 0, 1, 0);
+      rowNames().join("|") === "Input 1|Input 2|Tone generator|Source 1|FRA stimulus" ? 1 : 0, 1, 0);
 check("only Source 1 has a remove button; the inputs' rows stay (count)",
       dg().filter(e => e.className === "row-remove").length, 1, 0);
 const inLabels = () => dg().filter(e => e.className.split(" ").includes("in-label"));
@@ -1259,14 +1263,14 @@ check("Source 1's settings: Kind shown, the pass-through not offered in it (1 = 
 elements["src-dialog"].close();
 deliver(JSON.stringify(inState(ROWS_IN, false, 1)));
 check("an input stream of one channel: Input 1 only, and its line alone (1 = yes)",
-      rowNames().join("|") === "Input 1|Tone generator|Source 1|FRA excitation" &&
+      rowNames().join("|") === "Input 1|Tone generator|Source 1|FRA stimulus" &&
       inLabels().map(e => e.title).join("|") === "Input 1" ? 1 : 0, 1, 0);
 check("with one input the blocks keep the same left edge (px)", parseFloat(rowBlocks()[0].style.left), 42, 0);
 const inOverPlay = inState(ROWS_IN, false, 1);
 inOverPlay.sources[7] = Object.assign(inOverPlay.sources[7], {on: true, playing: true});
 deliver(JSON.stringify(inOverPlay));
 check("Input 2 playing without its channel: shown anyway, so that nothing plays unseen (1 = yes)",
-      rowNames().join("|") === "Input 1|Input 2|Tone generator|Source 1|FRA excitation" ? 1 : 0, 1, 0);
+      rowNames().join("|") === "Input 1|Input 2|Tone generator|Source 1|FRA stimulus" ? 1 : 0, 1, 0);
 const everyIn = [...INPUTS, "tone0", "tone1", "tone2", "tone3", ...Array.from({length: 6}, (_, k) => `source${k}`), "fra"];
 deliver(JSON.stringify(inState(everyIn, false)));
 check("every slot not kept for an input shown (13 rows): Add disabled, its reason's icon shown (1 = yes)",
