@@ -196,5 +196,16 @@ fire("f-apply", "click");
 check("FLT-15: Apply while disconnected says not sent (1 = yes)",
       msg().textContent === "the gateway is not reachable; the last change was not sent" ? 1 : 0, 1, 0);
 
+// FLT-3: the line that says the settings differ from the applied filter keeps its room (visibility, not hidden).
+const side = (on, corner) => ({on, type: "butterworth", order: 2, corner_hz: corner});
+const cfgA = {highpass: side(true, 20), lowpass: side(false, 20000)};
+const cfgB = {highpass: side(true, 40), lowpass: side(false, 20000)};
+deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA}, preview: {cfg: cfgB}});
+check("FLT-3: settings unlike the applied filter show the line (1 = shown)",
+      elements["f-diff"].style.visibility === "" && !elements["f-diff"].hidden ? 1 : 0, 1, 0);
+deliver({type: "filter_view", fs: 48000, applied: {cfg: cfgA}, preview: {cfg: cfgA}});
+check("FLT-3: the same settings hide it by visibility, its room kept (1 = yes)",
+      elements["f-diff"].style.visibility === "hidden" && !elements["f-diff"].hidden ? 1 : 0, 1, 0);
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

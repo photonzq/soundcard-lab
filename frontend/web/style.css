@@ -200,6 +200,18 @@ aside {
     overflow: hidden;
 }
 .slot-hidden { visibility: hidden; }
+/* A reserved warning line with a link the ellipsis never cuts (fra.js, showShared): two lines of room, the text cut
+   there, the link beside it. */
+.msg-line-link { display: flex; align-items: baseline; gap: 6px; min-height: 32px; }
+.msg-line-link > span {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+.msg-line-link > a { flex: none; }
 /* The units' volume warning (units.js): a reserved line across a .form grid, under the Units list. */
 .form > .units-line { grid-column: 1 / -1; margin: 0; }
 .msg-slot, [data-snapshot-msg] { min-height: 16px; }

@@ -712,6 +712,12 @@ the first edit until it is sent and a state message carries it (or the user puts
 that the state does not carry within three state messages gives way to the gateway's; New and Load drop the edits of the
 file's fields.
 
+A message line keeps its room on every page (the user's rule: a message never moves another element unless the page is
+really out of room). A status, reply or warning line is always in the layout, one or two lines tall (`.msg-line` and
+`.msg-line-2` of `style.css`), cut with an ellipsis where it is longer and with its full text as its title; a line with
+nothing to say is left empty, or hidden by its visibility when its text is fixed, and never taken out of the layout with
+`hidden`.
+
 On the generator page the source and tone dialogs' state lines say "Playing" or "Off" with what the row does not show (a
 multitone's crest factor, a sweep's length, the bin of a locked tone), and the engine's reply only when it is a refusal
 or a warning, in their colours; two lines are reserved for each, the rest cut, the full text as title. A dialog that
@@ -851,7 +857,9 @@ row, are drawn in the caution colour, and no text of the FRA's is written under 
 no measurement plays the rows say nothing of the FRA. The other rows stay usable during a measurement. The FRA page has
 a tick box per output ("Stimulus outputs", at least one ticked) and the shared outputs note under its message, worded by
 `fra_out.playing` ("Output 1 also plays tone 1: the response contains it." while playing, "…: a run's response would
-contain it." before), with a link to the generator page.
+contain it." before), with a link to the generator page beside it; the note has two lines of room, kept while there is
+nothing to say, and names the inputs' pass-through rows "input 1" and "input 2" (the slots of `generator.inputs`), as
+the generator page does, rather than by their source numbers.
 
 **Limits.** A signal on another output can still reach the response input through the room (speakers to a microphone)
 or through crosstalk, which no rule in the engine sees; the coherence of a two-channel measurement shows it, a

@@ -61,7 +61,7 @@
                 <label for="imp-level">Drive peak (dBFS)</label>
                 <input id="imp-level" type="number" min="-75" max="0" step="0.5" value="-20">
             </div>
-            <p id="imp-phantom" class="small status-warning" hidden>Phantom power (48 V) must be off on both inputs: it would drive the fixture through R and the device.</p>
+            <p id="imp-phantom" class="small status-warning msg-line" style="visibility: hidden">Phantom power (48 V) must be off on both inputs.<button type="button" class="info" id="imp-phantom-help-i" data-info="imp-phantom-help" aria-label="Information">&#xE946;</button><span id="imp-phantom-help" class="info-pop" popover="manual">Phantom power would drive the fixture through R and the device.</span></p>
             <table class="imp-entries">
                 <tr>
                     <td><span id="imp-r-label">Reference resistor R</span><button type="button" class="info" id="imp-r-help-i" data-info="imp-r-help" aria-label="Information">&#xE946;</button><span id="imp-r-help" class="info-pop" popover="manual">The resistor's value as entered is used only when the load step is skipped; with the load measured, the effective reference is solved from the load standard instead.</span></td>
