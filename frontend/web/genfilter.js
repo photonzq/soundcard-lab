@@ -134,27 +134,30 @@ const GenFilter = (() => {
         return {text: a.summary, warn: false};
     }
 
-    // A row's filter box: two lines, each {text, cls} with cls "none" (dimmed), "status-warning" or "", and the full
-    // summary as the box's title. The second line gives the sections, the taps and the FIR's delay.
+    // A row's filter box: two lines, each {text, cls} with cls "none" (dimmed), "status-warning" or "", and always a
+    // title, the full summary, for the lines that the box's width cuts with an ellipsis. The second line gives the
+    // sections, the taps and the FIR's delay, after "Not loaded" when the engine does not have the filter, so that the
+    // ellipsis never cuts the warning (ui_audit.md, GEN-6).
     function box(s) {
         const a = applied(s), eng = state && state.generator && state.generator.engine_slots;
         if (!a && Array.isArray(eng) && eng.includes(s))
-            return {lines: [{text: "Filter of an earlier session", cls: "status-warning"},
-                            {text: "Off or Apply replaces it", cls: ""}], title: ""};
-        if (!a) return {lines: [{text: "No filter", cls: "none"}, {text: "", cls: ""}], title: ""};
+            return {lines: [{text: "Filter of an earlier session", cls: "status-warning"}, {text: "", cls: ""}],
+                    title: "Filter of an earlier session: Off or Apply replaces it."};
+        if (!a) return {lines: [{text: "No filter", cls: "none"}, {text: "", cls: ""}], title: "No filter"};
         const n = a.blocks.length;
         if (!a.blocks.some(b => !b.bypass))
             return {lines: [{text: "All blocks bypassed", cls: "none"}, {text: `${n} block${n === 1 ? "" : "s"}`, cls: ""}],
-                    title: a.summary};
+                    title: a.summary || "All blocks bypassed"};
         const parts = [];
         if (a.sections) parts.push(`${a.sections} section${a.sections === 1 ? "" : "s"}`);
         if (a.taps) parts.push(`${a.taps} taps`, `${+Number(a.delay_ms).toPrecision(3)} ms`);
         let second = parts.join(", "), cls = "";
+        const first = FilterBlocks.short(a.blocks), title = a.summary || first;
         if (!a.loaded) {
-            second = (second ? second + " " : "") + "(not loaded)";
+            second = "Not loaded" + (second ? " · " + second : "");
             cls = "status-warning";
         }
-        return {lines: [{text: FilterBlocks.short(a.blocks), cls: ""}, {text: second, cls}], title: a.summary};
+        return {lines: [{text: first, cls: ""}, {text: second, cls}], title: a.loaded ? title : `${title} (not loaded)`};
     }
 
     // ---- the block list (filterblocks.js) -------------------------------------------------------------------------------

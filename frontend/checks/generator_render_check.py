@@ -5,8 +5,10 @@ The stand-in serves the real page files (frontend/web) and the accent colours as
 page over a WebSocket with synthetic messages: a state in which source 3 plays a square wave on output 2 and source 5
 pink noise on both outputs, the preview frames (kinds 5 and 6) that scm_client.monitor computes from one second of
 such output, and the output readout. Edge runs with a fresh temporary profile and its debugging port; the check reads
-the positions of the routing boxes against the wires they sit on, opens a source's settings dialog, collects console
-errors and uncaught exceptions, and saves a screenshot after each step.
+the positions of the routing boxes against the wires they sit on, the texts of the blocks and filter boxes that the
+ellipsis cuts, the rows' buttons against their blocks' edges and the three lines under the diagram (ui_audit.md, GEN-1
+to GEN-8), opens a source's settings dialog, collects console errors and uncaught exceptions, and saves a screenshot
+after each step.
 
     python frontend/checks/generator_render_check.py [--out DIR] [--width 1600] [--height 1000]"""
 import argparse
@@ -179,25 +181,15 @@ GEOMETRY = """(function () {
   const blocks = [...document.querySelectorAll('#diagram .block')].map(b => {
     const r = b.getBoundingClientRect(); return [r.left - d.left, r.top - d.top, r.width, r.height,
       b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1]; });
-  return {boxes, lines, blocks};
-})()"""
-
-
-# The diagram's top: the outputs' symbols' centres and bottom, the buses' x, the sum block, the first row and the
-# right edge of the output device's text.
-TOP = """(function () {
-  const d = document.getElementById('diagram').getBoundingClientRect();
-  const rel = r => [r.left - d.left, r.top - d.top, r.width, r.height];
-  const syms = [...document.querySelectorAll('#diagram .bus-label')].map(e => e.getBoundingClientRect());
-  const buses = [...document.querySelectorAll('#diagram .junction')].slice(0, syms.length).map(b => {
-    const r = b.getBoundingClientRect(); return r.left + r.width / 2 - d.left; });
-  const sum = rel(document.querySelector('#diagram .sum-block').getBoundingClientRect());
-  const firstRow = Math.min(...[...document.querySelectorAll('#diagram .block-head')].map(e =>
-    e.parentNode.getBoundingClientRect().top - d.top));
-  const dev = [...document.querySelectorAll('#diagram .out-device .block-text')].map(e => {
-    const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right - d.left; });
-  return {syms: syms.map(r => r.left + r.width / 2 - d.left), symBottom: Math.max(...syms.map(r => r.bottom - d.top)),
-          buses, sum, firstRow, devRight: Math.max(...dev, 0)};
+  // the lines that the ellipsis cuts (their overflow is hidden, so the blocks' own scroll sizes do not show them)
+  const cut = [...document.querySelectorAll('#diagram .block-text, #diagram .filter-text')]
+    .filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent);
+  // a row's buttons whose right edge passes its head's, the inner edge of its block (the block's overflow would cut
+  // them)
+  const past = [...document.querySelectorAll('#diagram .block-head button')].filter(b =>
+    b.getBoundingClientRect().right > b.closest('.block-head').getBoundingClientRect().right + 0.5)
+    .map(b => b.getAttribute('aria-label') || b.textContent);
+  return {boxes, lines, blocks, cut, past};
 })()"""
 
 
@@ -260,7 +252,7 @@ async def run(args, out, received):
               str(names[:3]))
         ins = await cdp.js("[...document.querySelectorAll('#diagram .in-label')].filter(e => /^Input /.test("
                            "e.title)).map(e => e.getBoundingClientRect().right)")
-        left = min(b[0] for b in blocks if abs(b[3] - 54) < 1)  # the rows' blocks, 54 px high (not the sum or output)
+        left = min(b[0] for b in blocks if abs(b[3] - 70) < 1)  # the rows' blocks, 70 px high (not the sum or output)
         check("two inputs' symbols, both left of the rows' blocks", len(ins) == 2 and max(ins) - await cdp.js(
             "document.getElementById('diagram').getBoundingClientRect().left") < left, f"{ins}, blocks at {left:.0f}")
         # Every box is centred on a horizontal wire and on a vertical bus, to within a pixel.
@@ -272,8 +264,21 @@ async def run(args, out, received):
                   default=math.inf) if hy and vx else math.inf
         check("each routing box sits on the crossing of its wire and its bus (largest offset, px)", off <= 1.0,
               f"{off:.2f}")
-        check("no block's text overflows its box", not any(b[4] for b in blocks),
-              ", ".join(str(i) for i, b in enumerate(blocks) if b[4]))
+        # Nothing overflows a block, no line of a block or filter box is cut with an ellipsis in this state, and no
+        # row's button reaches past its block's inner edge, where the block would cut it (GEN-4 to GEN-6, GEN-8).
+        over = [str(i) for i, b in enumerate(blocks) if b[4]]
+        check("no block's text overflows its box, none is cut with an ellipsis, and no button passes its block's edge",
+              not over and not g["cut"] and not g["past"],
+              "; ".join(x for x in ("blocks " + ", ".join(over) if over else "",
+                                     "cut: " + " | ".join(g["cut"]) if g["cut"] else "",
+                                     "buttons past their block: " + ", ".join(g["past"]) if g["past"] else "") if x))
+        # The three lines under the diagram (GEN-1): each one line, 16 px, tall, also the empty refusals and warnings.
+        diag = await cdp.js("['diag-playing', 'diag-refusals', 'diag-warnings'].map(id => {"
+                            " const e = document.getElementById(id); return [e.getBoundingClientRect().height,"
+                            " e.textContent]; })")
+        check("the three lines under the diagram 16 px tall each, empty or not, what plays said on the first",
+              len(diag) == 3 and all(abs(h - 16) < 0.5 for h, _ in diag) and diag[0][1].startswith("Playing: "),
+              ", ".join(f"{h:.1f} px '{t}'" for h, t in diag))
         live = await cdp.js("document.querySelectorAll('#diagram line.live').length")
         # sources 3 and 5 and input 1: three row wires, two segments on each output bus, and input 1's line
         check("wires of what plays drawn in the accent colour (8 segments)", live == 8, f"{live}")
@@ -289,11 +294,6 @@ async def run(args, out, received):
               f"row at {top['firstRow']:.0f}")
         check("the output device's lines end left of the sum block", top["devRight"] <= top["sum"][0],
               f"{top['devRight']:.0f} vs {top['sum'][0]:.0f}")
-        # The sum strip spans only the buses: 16 px past the first and the last, its count being short.
-        edge = max(abs(top["sum"][0] - (top["buses"][0] - 16)),
-                   abs(top["sum"][0] + top["sum"][2] - (top["buses"][-1] + 16))) if top["buses"] else 99
-        check("the sum strip spans only the buses, 16 px past the first and the last (largest offset, px)",
-              edge <= 1.0, f"{edge:.2f}, strip {top['sum'][0]:.0f}+{top['sum'][2]:.0f}")
         # The sum strip spans only the buses: 16 px past the first and the last, its count being short.
         edge = max(abs(top["sum"][0] - (top["buses"][0] - 16)),
                    abs(top["sum"][0] + top["sum"][2] - (top["buses"][-1] + 16))) if top["buses"] else 99
