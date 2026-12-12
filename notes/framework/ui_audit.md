@@ -30,7 +30,7 @@ open (the counts are in the section after the decisions).
 
 The first status was read from the code on main at 4840a72 (nothing rendered), after the bug fixes and the reserved
 message lines; each fix merged since adds its line to the finding, and the counts are taken again from those lines
-(`scripts_archive/ui_fixes/mark_audit_fixes.py`). The audit has 288 findings; IMP-24 was never used. The rendered pass at the end (REN-1 to REN-18) is counted apart; all its findings are open. The six still open
+(`scripts_archive/ui_fixes/mark_audit_fixes.py`). The audit has 288 findings; IMP-24 was never used. The rendered pass (REN-1 to REN-18) and the active pass (ACT-1 to ACT-12) at the end are counted apart; all thirty are fixed. The six still open
 are kept as they are by the user's choice: SWP-20, CAL-26, MTR-24, GEN-7 and MAIN-15 (the names section) and SHR-12.
 
 | Page | Fixed | Partly fixed | Open |
@@ -1521,7 +1521,7 @@ with every folded box open (`scripts_archive/ui_audit_render/render_pages.py`). 
 computer, its built-in microphones on the input and its speakers on the output. No measurement was run, so the
 results' panels were seen empty; the findings below are about what a user sees before and around a measurement. Each
 names the pages and window sizes where it was seen, what was seen, the cause where the code shows it, and a proposal.
-None is fixed yet: the user decides which to take.
+The user asked for all eighteen to be fixed; each ends with its fix.
 
 - **REN-1, a regression.** The time axes of the main page's scope (span 10 ms) and the Generator's output in time
   (5 ms) are labelled -1, 1, 3, 5, 7, 9 ms and -0.5, 0.5 … 4.5 ms, at both sizes: the trigger's 0 has a grid line but
@@ -1529,8 +1529,10 @@ None is fixed yet: the user decides which to take.
   $x_0 = -0.1 \cdot \mathrm{span}$, and every second line is labelled (`app.js:282-285`, `generator.js:1622-1625`).
   Proposal: grid lines at the multiples of span/10 counted from the trigger, labels on the even ones (0, 2, 4 … ms),
   whatever the trigger position.
+  **Fixed** in dbccc25. Grid lines on the multiples of a tenth of the span counted from the trigger, the even ones labelled: 0, 2, 4 … ms on the main page's scope and 0.0 to 4.0 ms on the Generator.
 - **REN-2.** The Filters page's phase plot is labelled 150, 50, -50, -150 degrees, without 0, at both sizes. Proposal:
   multiples of 90° (or of 45° for a small range), with 0 always labelled.
+  **Fixed** in dbccc25. Labels at multiples of 45°, 90° or 180°, eight lines at most: -180, -90, 0, 90, 180 for the default range.
 - **REN-3.** In both runs the input gave no usable samples, and four pages said so four ways, none of them why: the main
   page's levels -∞ and its spectrum and spectrogram "no data"; the header "running, with breaks in the input" at
   1100 px and nothing at 1536 px; the Meters page "no data since 13:21:50: nothing from the engine" (in red, twice:
@@ -1538,46 +1540,103 @@ None is fixed yet: the user decides which to take.
   programs would give exactly this. Proposal: one header status for an input that has given nothing or only zeros for
   2 s ("Input: silent, all samples zero; Windows' microphone access may be off"), and the plots saying "input silent"
   rather than "no data".
+  **Fixed** in 9c54a2b. The gateway starts a clock when every channel's newest quarter second is exactly zero and, after 2 s, says "input silent: every sample zero" in the header with the likely causes in its tooltip; the main page's empty plots then say "input silent". Checked in page_logic_check.js; not yet seen live, since the microphone gave sound in the later runs.
 - **REN-4.** The Generator's Preview settings cut their values at both sizes: "Blackman-Harris, 7 t…", "None (latest
   FFT fram…", "Output 1, rising edg…"; at 1100 px the preview's pane also scrolls sideways. Proposal: the settings
   column as wide as its longest value (about 200 px), or shorter option texts.
+  **Fixed** in cbbe00f. The Preview fields 210 px wide; every value shows whole.
 - **REN-5.** The Generator's output spectrum heading reads "ENBW 15.42 Hz,   1 FFT frames averaged": "frames" with 1,
   and a comma before a wide gap (`generator.js:1801`). Proposal: "1 FFT frame averaged", the parts joined by " · " as
   in the main page's spectrum heading.
+  **Fixed** in dbccc25. "FFT frames averaged 1", the count last in its box (left-aligned since e90f335, ACT-5).
 - **REN-6.** The y scale of the Generator's output in time and of the Lock-in's strip chart reads "y − Auto + Auto": the
   value box says Auto and so does the button beside it. The main page's scope shows the range in force ("±1 FS") and
   the button Auto. Proposal: the box shows the range in force, greyed while it follows the trace.
+  **Fixed** in dbccc25. The box shows the range in force, greyed, or "–" before any trace.
 - **REN-7.** At 1100 px an information icon touches the text after it: "Output in time ⓘx" (Generator) and "Strip
   chart ⓘSave CSV" (Lock-in). Proposal: the heading's usual gap after the icon.
+  **Fixed** in 9c54a2b. 3 px more after an icon in a heading: the gaps measured 9 and 15 px.
 - **REN-8.** The Lock-in's Demodulators table and its table of means under the strip chart show only their headings
   while no demodulator is set. Proposal: one line in the empty table, "No demodulator set: set one at the right."
+  **Fixed** in cbbe00f. The empty row and the hidden statistics table from the first paint, before any lock-in message.
 - **REN-9.** At 1100 px the Lock-in's Demodulators table scrolls sideways with its "Input, reference" and "State"
   columns out of view, and "no lock-in output yet" spills out of the X-Y plot's square and the phasor's circle.
   Proposal: the table's widest columns wrap at this width; the empty plots' text in two lines or shorter ("no output
   yet").
+  **Fixed** in 9c54a2b. Under 1300 px each demodulator's "Input, reference" and State go to a second line, so the table fits; the square plots' empty text wraps onto two lines.
 - **REN-10.** At 1100 px the Impedance page falls to one column whose fields sit at the far right, about 900 px from
   their labels, and its plots start below the first screen; at both sizes the reference resistor's "alone" list falls
   to a line of its own under the field. Proposal: in one column the form keeps its width (fields beside their labels);
   the list beside the Ω.
+  **Fixed** in cbbe00f. One-column forms keep their fields beside their labels; R's list beside the Ω (the label on one line since e90f335, ACT-11).
 - **REN-11.** At 1536 px the Impedance page's fixture calibration squeezes its legend ("where …") into a narrow column:
   each definition wraps to three or four lines and the list runs past the window; at the bottom of the left column
   "Start spot" and "Stop spot" are half cut. Proposal: the legend's two columns over the panel's whole width, or the
   legend behind its information icon.
+  **Fixed** in cbbe00f. The legend's definitions get 13 em and its values wrap. "Start spot" at the column's bottom is the column's scroll, not a fault.
 - **REN-12.** At 1100 px the Calibration page's Response curves table scrolls sideways: "Outside its range" is cut and
   the Boost limit, Apply and × are out of view; the target plot is cut at the right. Proposal: the curve's file and
   "From FRA" on a second line of the row at this width.
+  **Fixed** in 9c54a2b. The curve's file box behind a "Load file…" button, the curve's name 8 em, and narrower boxes and padding under 1300 px: the row fits.
 - **REN-13.** At 1100 px the Sweeps page's Run bar covers the last row of the settings column: the "Into (Ω)" field
   shows through behind Run, Cancel and Save CSV. Proposal: the bar with the panel's background and the column ending
   above it.
+  **Fixed** in 9c54a2b. The sticky button bar takes the panel's colour over the page's, opaque; nothing shows through.
 - **REN-14.** The Files page's snapshot links lose their underscores in the underline: "lockin_stream.csv" reads
   "lockin stream.csv". Proposal: `text-underline-offset` of 2 px on links, so the underscore shows.
+  **Fixed** in cbbe00f. Links underlined 3 px below the text; "lockin_stream.csv" shows its underscore.
 - **REN-15.** The Record panel's Folder and Name boxes cut their values at both sizes ("C:\Users\…\soundcar", the
   placeholder "rec-yyyymmdd-hhmms…"). Proposal: these two boxes on the panel's whole width with the label above, and
   the whole value as the title.
+  **Fixed** in cbbe00f. Folder and Name over the form's width, their labels above, the whole value as the title.
 - **REN-16.** On the FRA page "Normalize at 1 kHz"'s tick box sits in the middle of the field column, while the
   Stimulus outputs' boxes start at its left edge. Proposal: every tick box at the field column's left edge.
+  **Fixed** in cbbe00f. A tick box in a form starts at its field column's left edge.
 - **REN-17.** The Filters page's Readouts wrap their labels at 1536 px, and "Low-pass rise, 10 to 90 % (ms)" splits
   "%" from its number. Proposal: non-breaking spaces in "10 to 90 %" and "-3 dB", or a wider label column.
+  **Fixed** in cbbe00f. Non-breaking spaces keep "10 to 90 % (ms)" and each unit with its word.
 - **REN-18.** The Meters page repeats one message in two places: "no data since 13:21:50: nothing from the engine"
   under the toolbar and inside the trend plot. The user's rule is one place for each message. Proposal: only under the
   toolbar, the plot keeping "Waiting for values".
+  **Fixed** in cbbe00f. Said once, on the toolbar's line.
+
+## The active pass
+
+The rendered pass saw the pages before any measurement. At the user's request this pass drove them as a user would,
+with the engine and gateway built from the fixes above, the sound going from the Windows test computer's speakers to its
+microphones through the air (`scripts_archive/ui_audit_render/render_active.py`): the tone started; the Generator and
+the Meters seen with it; a lock-in demodulator set; a high-pass applied; a stepped sine of 12 points and a 1 s sweep on
+the FRA page; a level sweep of 6 steps; an impedance sweep of 10 points; then every page at 1100 x 760. Each finding was
+fixed on the same branch and the run repeated to see it fixed.
+
+- **ACT-1.** The FRA page showed the Impedance page's measurement (run 3, "Input 2 / Input 1", 20 Hz to 20 kHz,
+  800 ms/point) as its own result, beside settings that did not match it: the impedance service starts its sweeps on
+  the same FRA engine. **Fixed** in e90f335: the gateway keeps the runs the impedance service started and marks their
+  `fra_status` and `fra_result` with `"origin": "impedance"`; the FRA page keeps its own result and says "The Impedance
+  page is measuring (run N); its result is on that page." while it runs.
+- **ACT-2.** During a stepped sine the plots' frequency axis spanned only the points measured so far (100 to 500 Hz
+  after five steps) and rescaled with every step. **Fixed** in e90f335: while the run measures, the axis spans the band
+  it was started with.
+- **ACT-3.** "Measured 5 of 13 steps." for 12 points asked: the 13th is the 1 kHz reference of a normalized run.
+  **Fixed** in e90f335: "… steps: the points asked for and the 1 kHz reference."
+- **ACT-4.** The sweep's gated phase held the path's delay (16 ms through the air) and ran to -70 000°. **Fixed** in
+  e90f335: a new gate's phase is relative to the impulse's peak by default (the box stays for the user to clear); the
+  phase then stays within about -2000° over the band, what is left being the peak's position to a whole frame.
+- **ACT-5.** The Generator's "FFT frames averaged     1": the count's box, right-aligned, stood apart from its words
+  (from the REN-5 fix). **Fixed** in e90f335: that box left-aligned.
+- **ACT-6.** At 1100 px the Generator's "Output in time" heading cut "Save CSV". **Fixed** in e90f335: under 1300 px the
+  preview's headings wrap their scale controls to a second line.
+- **ACT-7.** The Meters page left a blank band of about 170 px between its four meters and the trend plot: the meters'
+  grid grew to fill the column. **Fixed** in e90f335: the grid is as tall as its cards, up to the room there is.
+- **ACT-8.** A meter's title "Ch 1 · Peak freque…" was cut. **Fixed** in e90f335: cards at least 230 px wide.
+- **ACT-9.** The Lock-in's X-Y plot drew the x axis's first label under the y axis's lowest at the corner. **Fixed** in
+  e90f335: the first bottom label starts at the corner, the last ends at the other.
+- **ACT-10.** The Filters page's impulse response of a 20 Hz high-pass showed 640 µs (32 frames), its unit spike at
+  t = 0 setting the scale, while the filter settles in 191 ms. **Fixed** in e90f335 and 2d97ba2: a first sample more
+  than ten times all that follows is a direct term; the gateway then judges the length by the tail (4000 frames, its
+  cap, for this filter; the reference data's case 4 updated) and the page scales to the tail, the spike clipped and its
+  value written in the free corner.
+- **ACT-11.** The REN-10 fix made "Reference resistor R" wrap to two lines on the Impedance page. **Fixed** in
+  e90f335: the label on one line, the field 4.5 em.
+- **ACT-12.** At 1100 px the Calibration curves' row still scrolled sideways by a few pixels. **Fixed** in e90f335:
+  narrower cell padding under 1300 px.
