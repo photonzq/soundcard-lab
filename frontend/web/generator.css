@@ -217,6 +217,10 @@ dialog.gf-dialog .form {
     grid-template-columns: auto 220px;
 }
 
+/* Preview settings: the fields as wide as their longest choice ("None (latest FFT frame)", "Blackman-Harris, 7 terms",
+   "Output 1, rising edge"), so that none is cut (ui_audit.md, REN-4); the labels take the rest. */
+.pv-form { grid-template-columns: minmax(0, 1fr) 210px; }
+
 .gf-block {
     margin-bottom: 8px;
 }
@@ -329,4 +333,10 @@ dialog.gf-dialog .form {
     display: flex;
     align-items: center;
     gap: 4px;
+}
+
+/* In a window under 1300 px the preview's headings wrap their scale controls and links to a second line rather than cut
+   them, the right column being too narrow for "Output in time" with both scales and Save CSV (ui_audit.md, ACT-6). */
+@media (max-width: 1300px) {
+    .plots > .panel.plot > .plot-head { flex-wrap: wrap; row-gap: 2px; }
 }

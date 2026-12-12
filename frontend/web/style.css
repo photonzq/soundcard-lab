@@ -393,6 +393,10 @@ button.info:focus-visible {
     outline-offset: 1px;
 }
 
+/* In a heading the icon keeps a little more room before what follows it (a scale, a link), so that its narrow glyph
+   does not read as joined to the next word (ui_audit.md, REN-7). */
+.plot-head > button.info { margin-right: 3px; }
+
 /* A bubble with equations (MathML, the browser's own rendering): wider, with the block equations spaced. */
 .info-pop.info-math { max-width: 460px; }
 .info-math math[display="block"] { margin: 6px 0; font-size: 14px; }
@@ -421,6 +425,9 @@ dialog.floating, .info-pop { border: 1px solid #707070; }
 }
 .info-pop:popover-open { display: block; }
 
+/* A scale's value box while Auto holds: the range in force, in the secondary text colour (ui_audit.md, REN-6). */
+.scale .auto-range { color: var(--text2); }
+
 canvas {
     flex: 1;
     min-height: 0;
@@ -445,6 +452,18 @@ canvas {
 .form input[type="checkbox"] {
     width: auto;
 }
+
+/* A count after its words, its box's room kept on the right, so that it does not stand apart from them (ACT-5). */
+.fw.fw-left { text-align: left; }
+
+/* A tick box in a form starts at its field column's left edge, as the tick-box groups do (ui_audit.md, REN-16). */
+.form > input[type="checkbox"] { justify-self: start; }
+
+/* A field whose value is long (a folder, a file name) takes the form's whole width, its label above it (REN-15). */
+.form > .span-2 { grid-column: 1 / -1; }
+
+/* Links underlined a little below the text, so that an underscore in a file name shows (ui_audit.md, REN-14). */
+a { text-underline-offset: 3px; }
 
 details {
     margin-top: 4px;
@@ -612,7 +631,9 @@ header .header-line > #status:not(:empty) { flex-basis: auto; }
     position: sticky;
     bottom: 0;
     z-index: 2;
-    background: var(--panel);
+    /* the panel's colour is translucent (over the page's): laid over the page's colour here, so that the fields
+       scrolled under the bar do not show through it (ui_audit.md, REN-13) */
+    background: linear-gradient(var(--panel), var(--panel)), var(--page);
     padding-block: 3px;
 }
 .page-links a[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: none; }

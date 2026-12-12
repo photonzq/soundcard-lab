@@ -558,8 +558,13 @@ check(`FIL-13: the export options ("${optionTexts.join('", "')}") (1 = 'Nothing 
 check("FIL-13: the export list's title says what each writes (1 = yes)",
       /<select id="rec-export" title="[^"]*RF64 past 4 GB[^"]*block records[^"]*">/.test(root.innerHTML) ? 1 : 0, 1, 0);
 check("FIL-13: the name's label is 'Name', the default as placeholder (1 = yes)",
-      /<label for="rec-name">Name<\/label>/.test(root.innerHTML) && $("rec-name").placeholder === undefined &&
-      /id="rec-name" type="text" placeholder="rec-yyyymmdd-hhmmss"/.test(root.innerHTML) ? 1 : 0, 1, 0);
+      /<label for="rec-name"[^>]*>Name<\/label>/.test(root.innerHTML) && $("rec-name").placeholder === undefined &&
+      /id="rec-name" [^>]*type="text" placeholder="rec-yyyymmdd-hhmmss"/.test(root.innerHTML) ? 1 : 0, 1, 0);
+// REN-15: the folder and the name over the form's whole width, their labels above them
+check("REN-15: Folder and Name take the form's whole width (1 = yes)",
+      /<label for="rec-dir" class="span-2">/.test(root.innerHTML) && /id="rec-dir" class="span-2"/.test(root.innerHTML) &&
+      /<label for="rec-name" class="span-2">/.test(root.innerHTML) && /id="rec-name" class="span-2"/.test(root.innerHTML) ?
+      1 : 0, 1, 0);
 // FIL-4, FIL-17: the default folder is the field's placeholder, the field empty while the default is in force, and the
 // summary names a folder only when it is another one.
 deliver(stateMsg({settings: Object.assign({}, settingsIn, {dir: "C:\\x", seconds: null, pre: 0})}));

@@ -586,9 +586,13 @@ static void time_responses(const FilterDesign& d, double fs, int64_t settle, Fil
     std::vector<double> st(hi.size());
     double cum = 0.0;
     for (size_t i = 0; i < hi.size(); ++i) st[i] = cum += hi[i];
-    // impulse: linear time until it stays below 1 % of its peak, at least 32 frames
-    double peak = 0.0;
+    // impulse: linear time until it stays below 1 % of its peak, at least 32 frames. A filter with a direct term (a
+    // high-pass: a first sample more than ten times all that follows) is judged by its tail's peak instead, so that the
+    // tail, the part that tells the filters apart, is shown (ui_audit.md, ACT-10).
+    double peak = 0.0, tail = 0.0;
+    for (size_t i = 1; i < hi.size(); ++i) tail = std::max(tail, std::fabs(hi[i]));
     for (double v : hi) peak = std::max(peak, std::fabs(v));
+    if (!hi.empty() && std::fabs(hi[0]) > 10.0 * tail && tail > 0.0) peak = tail;
     int64_t last = -1;
     for (size_t i = 0; i < hi.size(); ++i)
         if (std::fabs(hi[i]) > 0.01 * peak) last = static_cast<int64_t>(i);

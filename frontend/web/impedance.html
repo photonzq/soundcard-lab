@@ -67,16 +67,16 @@
             <table class="imp-entries">
                 <tr>
                     <td><span id="imp-r-label">Reference resistor R</span><button type="button" class="info" id="imp-r-help-i" data-info="imp-r-help" aria-label="Information">&#xE946;</button><span id="imp-r-help" class="info-pop" popover="manual">The resistor's value as entered is used only when the load step is skipped; with the load measured, the effective reference is solved from the load standard instead.</span></td>
-                    <td><input id="imp-r-ohm" type="number" min="0.001" step="any" value="100"> Ω</td>
-                </tr>
-                <tr>
-                    <td></td>
-                    <td><select id="imp-r-extra" aria-label="What R has besides its resistance">
+                    <td class="imp-r-cell"><input id="imp-r-ohm" type="number" min="0.001" step="any" value="100"> Ω
+                    <select id="imp-r-extra" aria-label="What R has besides its resistance">
                         <option value="none">alone</option>
                         <option value="c">∥ C</option>
                         <option value="l">+ L</option>
-                    </select>
-                    <input id="imp-r-c" type="number" min="0" step="any" value="0" aria-label="Capacitance in parallel with R"><span class="imp-unit" data-for="imp-r-c"> pF</span>
+                    </select></td>
+                </tr>
+                <tr>
+                    <td></td>
+                    <td><input id="imp-r-c" type="number" min="0" step="any" value="0" aria-label="Capacitance in parallel with R"><span class="imp-unit" data-for="imp-r-c"> pF</span>
                     <input id="imp-r-l" type="number" min="0" step="any" value="0" aria-label="Inductance in series with R"><span class="imp-unit" data-for="imp-r-l"> nH</span></td>
                 </tr>
             </table>

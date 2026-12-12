@@ -250,6 +250,11 @@ function levelSteps() {
     }
 }
 
+// The empty plots' text: "input silent" while the gateway says the input gives only zeros, "no data" otherwise
+// (ui_audit.md, REN-3).
+let inputSilent = false;
+const noDataText = () => (inputSilent ? "input silent" : "no data");
+
 function drawScope() {
     const P = scopePlot, c = P.ctx;
     refreshScopeX(); refreshScopeY();  // the heading stays in step with the side panel, the plot minimized or not
@@ -278,10 +283,11 @@ function drawScope() {
     scopeMap = {x0, span, ymin, ymax, xs, xUnit, yp};
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
-    for (let i = 0; i <= 10; i++) {
-        const t = x0 + i * span / 10;
-        P.gridX(X(t), i % 2 === 0 ? fmt(t * xs, span * xs / 10) : null);
-    }
+    // grid lines at the multiples of a tenth of the span counted from the trigger (t = 0), labels on the even ones,
+    // so that 0 is labelled whatever the trigger position (ui_audit.md, REN-1)
+    const tenth = span / 10;
+    for (let k = Math.ceil(x0 / tenth - 1e-9); k <= Math.floor((x0 + span) / tenth + 1e-9); k++)
+        P.gridX(X(k * tenth), k % 2 === 0 ? fmt(k * tenth * xs, tenth * xs) : null);
     for (let i = 0; i <= 8; i++) P.gridY(Y(ymin + i * ystep), yLabels[i]);
     P.clip();
     // The zero lines, a grey a little darker than the grid, so that they guide the eye without drawing it: y = 0
@@ -331,7 +337,7 @@ function drawScope() {
     P.unclip();
     if ($("tmode").value !== "free") drawOffscreenLevels(P);
     scopeCursor();
-    if (!scopeFrame) P.message("no data");
+    if (!scopeFrame) P.message(noDataText());
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(xUnit, yp.unit || sharedUnit(scopeUnitRows()));
@@ -612,7 +618,7 @@ function drawSpectrum() {
     }
     P.unclip();
     specCursor();
-    if (!specFrame) P.message("no data");
+    if (!specFrame) P.message(noDataText());
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     P.frame(ax.unit, sharedUnit(sc.rows));
@@ -826,7 +832,7 @@ function drawSpectrogram() {
         c.stroke();
     }
     sgCursor();
-    if (sg.count === 0) P.message("no data");
+    if (sg.count === 0) P.message(noDataText());
     if (state && state.running === false) P.held();
     if (staleSince) P.stale(staleText());
     if (waterfall) P.frame(ax.unit, timeAxis.unit);
@@ -1762,6 +1768,7 @@ function showSummaries(m) {
     $("sum-sources").textContent = playing ? `${playing} playing` : "none playing";
     $("sum-sources").className = "small" + (playing ? " accent-text" : "");
     $("sum-engine").textContent = m.status;
+    inputSilent = /^input silent\b/.test(m.status || "");
     $("sum-events").textContent = m.events && m.events.length ? `latest: ${m.events[m.events.length - 1].name}` : "none";
     for (const id of ["sum-display", "sum-scope", "sum-spectrum", "sum-spectrogram", "sum-measure", "sum-tone",
                       "sum-sources", "sum-engine", "sum-events"]) $(id).title = $(id).textContent;

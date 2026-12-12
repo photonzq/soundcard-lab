@@ -29,6 +29,21 @@ from scm_client.engine import Engine, EngineGone  # noqa: E402
 PAGES = ["/", "/generator", "/lockin", "/fra", "/sweeps", "/impedance", "/meters", "/files", "/filters", "/calibration"]
 SIZES = [(1536, 864), (1100, 760)]
 CDP = 9311
+# Measurements printed with each page's shots: the gaps between an information icon and what follows it (REN-7), and
+# whether the Sweeps page's Run bar covers a field of the settings column above it (REN-13).
+GAP = """(function (a, sel) { const x = document.getElementById(a); if (!x) return null;
+  let n = x.nextElementSibling; while (n && (n.offsetParent === null || n.classList.contains('info-pop'))) n = n.nextElementSibling;
+  if (sel) n = x.parentElement.querySelector(sel); if (!n) return null;
+  return Math.round(n.getBoundingClientRect().left - x.getBoundingClientRect().right); })"""
+COVER = """(() => { const bar = document.getElementById('sw-start').parentElement, b = bar.getBoundingClientRect();
+  const bg = getComputedStyle(bar).backgroundColor; let hidden = 0;
+  for (const f of bar.parentElement.querySelectorAll('input, select')) { const r = f.getBoundingClientRect();
+    if (r.height && r.bottom > b.top + 1 && r.top < b.bottom - 1) { const e = document.elementFromPoint(r.left + 4, (Math.max(r.top, b.top) + Math.min(r.bottom, b.bottom)) / 2);
+      if (e === f) hidden++; } }
+  return {bar_top: Math.round(b.top), background: bg, fields_showing_through_the_bar: hidden}; })()"""
+PROBES = {"/generator": {"gap after Output in time's icon (px)": GAP + "('pv-about-i', '.scales')"},
+          "/lockin": {"gap after Strip chart's icon (px)": GAP + "('li-stats-help-i', null)"},
+          "/sweeps": {"the Run bar": COVER}}
 
 
 def engine_pid():
@@ -91,6 +106,8 @@ async def run(args):
                     await asyncio.sleep(0.8)
                     if opened:
                         await shoot(cdp, out / f"{name}_{w}_open.png", True)
+                    for label, expr in PROBES.get(page, {}).items():
+                        print(f"  {name} at {w}: {label}: {await cdp.js(expr)}")
                     scroll = await cdp.js("document.documentElement.scrollHeight - innerHeight")
                     print(f"{name} at {w} x {h}: {opened} folded boxes, page longer than the window by {scroll} px; "
                           f"errors {cdp.errors or 'none'}")

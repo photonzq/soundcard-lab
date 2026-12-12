@@ -52,10 +52,10 @@
                 </select>
                 <label for="rec-pre">Start in the past (s)</label>
                 <input id="rec-pre" type="number" min="0" max="3600" step="any" value="0">
-                <label for="rec-dir">Folder</label>
-                <input id="rec-dir" type="text">
-                <label for="rec-name">Name</label>
-                <input id="rec-name" type="text" placeholder="rec-yyyymmdd-hhmmss">
+                <label for="rec-dir" class="span-2">Folder</label>
+                <input id="rec-dir" class="span-2" type="text">
+                <label for="rec-name" class="span-2">Name</label>
+                <input id="rec-name" class="span-2" type="text" placeholder="rec-yyyymmdd-hhmmss">
             </div>
         </details>
         <div id="rec-est"><p id="rec-est-size" class="small msg-line">Size: -</p><p id="rec-est-free" class="small msg-line">Free: -</p><p id="rec-est-file" class="small msg-line"></p></div>
@@ -418,6 +418,11 @@
         if (h5) h5.hidden = !rec.hdf5;  // HDF5 only where the gateway can write it
         // the default folder as the empty field's placeholder (FIL-17); the start in the past at most as far as it reaches
         if ($r("rec-dir").placeholder !== (rec.default_dir || "")) $r("rec-dir").placeholder = rec.default_dir || "";
+        // the whole folder and name as the fields' titles, for a value longer than the field (ui_audit.md, REN-15)
+        for (const id of ["rec-dir", "rec-name"]) {
+            const f = $r(id), t = f.value || f.placeholder;
+            if (f.title !== t) f.title = t;
+        }
         if (String($r("rec-pre").max) !== String(preTop())) $r("rec-pre").max = String(preTop());
         fields();
         showMsg();

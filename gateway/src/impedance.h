@@ -21,6 +21,10 @@ void impedance_on_fra_result(int64_t run, const std::vector<std::vector<double>>
 // fra_status message changes, with that message's text ({"type": "fra_status", "run", "phase", "done", "total",
 // "message"}); forwarded to the impedance page with the role.
 void impedance_on_fra_status(const std::string& status_json);
+// Whether the impedance service started this FRA run (the newest 32 runs it started are kept), so that the FRA part can
+// mark the run's status and result with "origin": "impedance" and the FRA page leave them to the Impedance page
+// (ui_audit.md, ACT-1).
+bool impedance_started_run(int64_t run);
 // A lock-in snapshot (gateway.py, _send_lockin: self.impedance.on_lockin), called by the lock-in part with each
 // snapshot it reads (at most ten times a second), whether or not a page shows the lock-in; null when none was read.
 // Fields used: demods[6].enabled, ref_hz, x, y, mean_x, mean_y, std_x, std_y, settled, overload, ref_missing.

@@ -366,6 +366,15 @@ function linTicks(r, n) {
     return out;
 }
 
+// Degrees at multiples of 45°, 90° or 180°, whichever gives no more than about eight lines, so that 0 is always one of
+// them (ui_audit.md, REN-2).
+function degreeTicks(r) {
+    const span = r.hi - r.lo, st = span > 720 ? 180 : span > 360 ? 90 : 45;
+    const out = [];
+    for (let v = Math.ceil(r.lo / st) * st; v <= r.hi + 1e-9; v += st) out.push({v, label: fmt(v, st)});
+    return out;
+}
+
 function wrap(d) {
     return $("f-wrap").checked && d !== null ? ((d + 180) % 360 + 360) % 360 - 180 : d;
 }
@@ -378,9 +387,16 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
     const tr = traces().filter(t => t.p[tKey]);
     if (!tr.length) { Pl.frame("s", yUnit); Pl.message("no time response"); return; }
     let t0 = Infinity, t1 = 0, lo = Infinity, hi = -Infinity;
+    // A linear plot whose first sample stands more than ten times above all that follows (a high-pass's direct term) is
+    // scaled to what follows, and that sample drawn clipped at the edge with its value beside it (ui_audit.md, ACT-10).
+    let spike = null;
     for (const t of tr) {
         t0 = Math.min(t0, t.p[tKey][0] || 1e-9); t1 = Math.max(t1, t.p[tKey][t.p[tKey].length - 1]);
-        for (const v of t.p[yKey]) if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+        const ys = t.p[yKey], rest = ys.slice(1).filter(v => v !== null);
+        const restMax = rest.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+        const skip = !log && ys.length > 2 && ys[0] !== null && restMax > 0 && Math.abs(ys[0]) > 10 * restMax;
+        if (skip) spike = spike === null || Math.abs(ys[0]) > Math.abs(spike) ? ys[0] : spike;
+        for (const v of skip ? rest : ys) if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     }
     const pad = 0.08 * (hi - lo || 1);
     const r = {lo: lo - pad, hi: hi + pad};
@@ -401,6 +417,11 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
     Pl.clip();
     for (const t of tr) line(Pl, t.p[tKey], t.p[yKey], X, Y, t.color, t.dash);
     Pl.unclip();
+    if (spike !== null) {  // the clipped first sample's value, four significant figures, in the plot's lower right
+        const c = Pl.ctx;  // corner, which the tail of a filter's impulse leaves free
+        c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "bottom";
+        c.fillText(`t = 0: ${Number(spike.toPrecision(4))} ${yUnit}, off scale`, Pl.m.l + Pl.pw - 6, Pl.m.t + Pl.ph - 4);
+    }
     Pl.frame(log ? "" : timeAxis.unit, "");
     samplesAxis(Pl, X, t0, t1, log, yUnit);
 }
@@ -445,7 +466,7 @@ function draw() {
     drawFreqPlot(P.phase, "phase_deg", "degrees", vals => {
         if (!vals.length) return {lo: -180, hi: 180};
         return {lo: Math.floor(Math.min(...vals) / 90) * 90 - 10, hi: Math.ceil(Math.max(...vals) / 90) * 90 + 10};
-    }, wrap, r => linTicks(r, 6));
+    }, wrap, r => degreeTicks(r));
     // the delay on a logarithmic axis, its ticks labelled in s, ms and µs (ui_audit.md, FLT-20)
     drawFreqPlot(P.gd, "group_delay_s", "s, log scale", vals => {
         const pos = vals.filter(v => v > -20);

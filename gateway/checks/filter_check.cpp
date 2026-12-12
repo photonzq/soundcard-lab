@@ -495,6 +495,9 @@ static void analysis_checks(yyjson_val* cases) {
         yyjson_mut_doc_free(md);
         char name[64];
         std::snprintf(name, sizeof(name), "analysis %zu at %g Hz ", i, fs);
+        // FILTER_CHECK_DUMP set: each analysis as the gateway gives it, one line each, for keeping the reference data
+        // up to date after a deliberate change (scripts_archive/ui_fixes/filter_analysis_reference.py)
+        if (std::getenv("FILTER_CHECK_DUMP")) std::printf("ANALYSIS_JSON %zu %s\n", i, t.c_str());
         check_json_text(name + text_of(get(e, "cfg")), t, get(e, "plots"), true, 1e-9);
     }
 }
