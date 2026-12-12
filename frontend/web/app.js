@@ -1768,12 +1768,27 @@ function showSummaries(m) {
     unknownPlays();  // while the gateway is not reachable, what played last is not claimed (MAIN-12)
 }
 
+// The input's clipped samples on a line of their own under the levels, which stays while the levels are rebuilt, with
+// the × that clears them: the input's counters reset (code 66 bit 0, as Reset counters in the Engine panel), which
+// zeroes every count of the input stream. The × is off while there is no count to clear.
+function showInputClips(input) {
+    const t = $("input-clips-text"), x = $("input-clips-clear");
+    if (!t || !x) return;
+    const n = input?.counters?.clipped_samples;
+    const text = `Clipped samples ${n ?? "-"}`;
+    if (t.textContent !== text) t.textContent = text;
+    const cls = n ? "status-error" : "";
+    if (t.className !== cls) t.className = cls;
+    x.disabled = !n;
+}
+
 // These readings follow capture even while Scope holds an older trace.
 let levelTimeout;
 function showInputLevels(input) {
     const box = $("input-levels");
     if (!box) return;
     clearTimeout(levelTimeout);
+    showInputClips(input);
     if (input?.state !== "running" || !input.levels?.length) {
         box.textContent = "Input levels unavailable";
         return;
@@ -1784,9 +1799,8 @@ function showInputLevels(input) {
         const room = peak === 0 ? "∞" : (-20 * Math.log10(peak)).toFixed(1);
         return `<tr><th>${i + 1}</th><td>${db(peak)}</td><td>${db(Math.SQRT2 * rms)}</td><td>${room}</td></tr>`;
     });
-    const clips = input.counters?.clipped_samples;
     box.innerHTML = `<table class="counters"><tr><th>Ch</th><th>Peak</th><th>RMS</th><th>Headroom</th></tr>${rows.join("")}</table>` +
-        `Raw · 250 ms · dBFS · headroom in dB<br><span class="${clips ? "status-error" : ""}">Clipped samples ${clips ?? "-"}</span>`;
+        "Raw · 250 ms · dBFS · headroom in dB";
 }
 
 function showState(m) {
@@ -2297,6 +2311,11 @@ function connect() {
 
 $("counters-reset").addEventListener("click", () => {
     passedReplies.delete("counters-msg");  // the reply to this click shows, also when it repeats the last
+    send({type: "counters", action: "reset", streams: "input"});
+});
+// the × beside the input's clipped samples: the same reset, its reply on the Engine panel's line
+$("input-clips-clear").addEventListener("click", () => {
+    passedReplies.delete("counters-msg");
     send({type: "counters", action: "reset", streams: "input"});
 });
 ["persist", "persist-count"].forEach(id => $(id).addEventListener("change", () => {

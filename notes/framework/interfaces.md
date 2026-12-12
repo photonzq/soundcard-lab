@@ -604,9 +604,11 @@ moving rows between a tone slot and a source slot are described in Section 25.5.
   output (the `channels` mask; a mask of 0, every output, shows every box ticked). A block keeps at least one output:
   unticking the last one is refused with a note on the refusals line under the diagram, and its On box switches it off.
 - **Sum and output.** Above the first row the buses pass through a narrow strip that spans only the buses: a Σ for the
-  sum, the limiter's clipped transfer characteristic as a bare curve (flat, rising, flat; IEC 60617 draws it in a box)
-  and the output stream's `clipped_samples`, with "Sum and level limit" in its tooltip; it widens to the left if the
-  count needs room. Above it are the outputs' symbols; the output device's name and, under it, its state first and its
+  sum and the limiter's clipped transfer characteristic as a bare curve (flat, rising, flat; IEC 60617 draws it in a
+  box), with no count: the curve is drawn in the error colour while the output clips, that is while the output
+  stream's `clipped_samples` has risen within the last 5 s (the rule of the header's clipping badge), and greyed
+  without an output stream; its tooltip, the strip's ("Sum and level limit: the output clips" or "does not clip")
+  and the strip's label say the same, and the count stays in the output stream's counters under the diagram. Above it are the outputs' symbols; the output device's name and, under it, its state first and its
   format ("Running · 48000 Hz, 2 channels, float32, shared, buffer 480 frames") stand at the diagram's top left. The
   wires of every block that plays, and of the buses it reaches from its row up to the output, are drawn in the accent
   colour.
@@ -1027,7 +1029,7 @@ with its positions, so one of each per session is not a break.
 | Meters: Leq, the largest Fast levels, peak, largest and smallest holds | processing thread (meters) | code 81, `meters` `action` `reset` | Meters page: Reset Leq and holds |
 | Lock-in statistics: mean and standard deviation of $X$ and $Y$ over the window | processing thread (lock-in bank) | code 65 with bit 0, `lockin` `stats` `reset` (Section 16.4); also a `set` | Lock-in page, strip chart: Clear (the window is the chart's time span) |
 | Lock-in filters (their state, and so the settling) | processing thread | code 53, `lockin` `reset` | Lock-in page: Restart |
-| Input stream counters: packets, clipped samples, gap events and frames, refused packets, discontinuities, time-stamp errors, silent packets, steps back, long gaps, repeats dropped, position corrections, the largest correction, packets dropped by the time rule | capture thread (ingest) | code 66 bit 0, `counters` `reset` `input`; the first repeat after it is reported again | Main page, Engine panel: Reset counters |
+| Input stream counters: packets, clipped samples, gap events and frames, refused packets, discontinuities, time-stamp errors, silent packets, steps back, long gaps, repeats dropped, position corrections, the largest correction, packets dropped by the time rule | capture thread (ingest) | code 66 bit 0, `counters` `reset` `input`; the first repeat after it is reported again | Main page, Engine panel: Reset counters; Input panel: the × beside the clipped samples |
 | Output stream counters: packets, underruns, frames skipped, clipped samples | render thread (output) | code 66 bit 1, `counters` `reset` `output`; the first clip after it is reported again | Generator page, output box: Reset counters |
 
 Some figures are not reset because they are not accumulated statistics: the frames written, the sessions and the ring's
@@ -5335,6 +5337,12 @@ The input panel keeps live levels visible while folded. When available, `state.i
 `{peak, rms}` pair in linear FS per mapped channel over the newest 250 ms before filtering. Peak is the
 largest absolute sample. The display converts RMS to sine-referenced dBFS and shows headroom as negative
 peak dBFS. The cumulative clip counter uses both int16 rails or absolute amplitude ≥ 0.99999 FS for other formats.
+It stands on a line of its own under the levels, which stays while the levels are rebuilt: "Clipped samples"
+and the count, in the error colour above zero, then a × that sends the input's counters reset (`counters`
+`reset` `input`, code 66 bit 0), as Reset counters in the Engine panel does, so that every count of the input
+stream returns to zero (the user's choice: one reset for all the input's counts); its reply shows on the
+Engine panel's line. The × is off while the count is zero or unknown, and the line reads "Clipped samples -"
+without an input stream.
 The generator preview gives null frequency, largest-tone frequency and largest-tone level for constant samples.
 
 ### 28.8 Checks
