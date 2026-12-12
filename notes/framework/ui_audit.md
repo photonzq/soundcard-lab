@@ -30,22 +30,23 @@ open (the counts are in the section after the decisions).
 
 The first status was read from the code on main at 4840a72 (nothing rendered), after the bug fixes and the reserved
 message lines; each fix merged since adds its line to the finding, and the counts are taken again from those lines
-(`scripts_archive/ui_fixes/mark_audit_fixes.py`). The audit has 288 findings; IMP-24 was never used.
+(`scripts_archive/ui_fixes/mark_audit_fixes.py`). The audit has 288 findings; IMP-24 was never used. The six still open
+are kept as they are by the user's choice: SWP-20, CAL-26, MTR-24, GEN-7 and MAIN-15 (the names section) and SHR-12.
 
 | Page | Fixed | Partly fixed | Open |
 |---|---|---|---|
-| Sweeps | 21 | 1 | 1 |
-| Filters | 20 | 1 | 1 |
+| Sweeps | 22 | 0 | 1 |
+| Filters | 22 | 0 | 0 |
 | Calibration | 25 | 0 | 1 |
-| Meters | 26 | 1 | 1 |
+| Meters | 27 | 0 | 1 |
 | Files and Record | 30 | 0 | 0 |
-| Lock-in | 33 | 1 | 1 |
-| Generator | 23 | 0 | 2 |
+| Lock-in | 35 | 0 | 0 |
+| Generator | 24 | 0 | 1 |
 | FRA | 20 | 0 | 0 |
-| Impedance | 35 | 2 | 1 |
-| Main | 18 | 1 | 1 |
-| Shared parts | 16 | 3 | 2 |
-| All | 267 | 10 | 11 |
+| Impedance | 38 | 0 | 0 |
+| Main | 19 | 0 | 1 |
+| Shared parts | 20 | 0 | 1 |
+| All | 282 | 0 | 6 |
 
 ## The header's status, on every page
 
@@ -155,7 +156,8 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
 - **SWP-14.** The Units select (145 px column) cuts its options ("Full scale (dBFS, FS)", "Sound pressure (dB SPL, Pa)")
   on Windows already, more in Noto Sans, and its title does not give the chosen option. Fix: a wider row or Units in the
   result bar; the option's text as the title.
-  **Partly fixed** in 80e9c7c. The list's selected text is its title; the list is still cut in its column.
+  **Fixed** in 80e9c7c, a8cb38d. Every option fits the list's room since the shorter names ("Pascals (dB SPL, Pa)" for
+  sound pressure; measured with ui_fixes/select_fit.py), and the selected text is its title.
 - **SWP-15 (Linux).** `.sweep-tools` is `nowrap` and can exceed the result bar in Noto Sans; the labels "Upper tone,
   start (Hz)" and "Lower tone, start (Hz)" wrap in the 153 px label column. Fix: as SWP-8, and shorter labels ("Upper
   tone, from (Hz)"). Checks: `sweeps_page_check.js:385, 388`.
@@ -177,6 +179,7 @@ while the FRA aligns or measures). The sweeps audit recommends (a) with (b). Che
   **Fixed** in 2d8dad9. The stop rules and Units are held with the setup while a sweep runs.
 - **SWP-20.** Curve colours repeat after six inner sweeps. Suggestion: a second cue (a point marker) per cycle; the
   user's call.
+  **Open.** Kept as it is: the user's choice (names section).
 - **SWP-21.** Names and units: "Start level (dBFS)" does not say peak (the FRA page says "Stimulus peak (dBFS)"; Section
   8.3); lower-case "tone", "raw", "input 2" in the result line; an en dash for missing values (Section 9 asks for "-");
   clipping named three ways; "ohm" from the gateway where the page writes "Ω"; the "other sources" warning worded unlike
@@ -303,6 +306,8 @@ The page has no dialogs; Escape closes the information bubbles (rule 5 met).
 - **FLT-19.** The high-pass's type descriptions describe a low-pass step ("16 % at order 8"); the Gaussian FIR's order
   select is disabled but keeps a number (Section 9.1 hides unused fields; hiding moves the corner row, by the user's own
   action). Fix: descriptions per side; hiding or keeping the order is the user's call.
+  **Fixed** in a8cb38d. Each side has its own descriptions (a high-pass step undershoots: 35 % at order 4 for the
+  Butterworth, 29 % for the Bessel); the Gaussian FIR's Order row is hidden.
 - **FLT-20.** The group delay's unit reads "log10 of the delay in s" while its ticks read "1 ms", "100 µs". Fix: no unit,
   or "s, log scale".
   **Fixed** in 80e9c7c. "s, log scale".
@@ -312,8 +317,8 @@ The page has no dialogs; Escape closes the information bubbles (rule 5 met).
 - **FLT-22 (header).** `#status` changes width and says "(see the counters)" about counters not on this page; a filter
   request the gateway did not understand is reported in the header's `.stop-message` on every page (usability review
   2.8 decided that; it conflicts with the rule that a message belongs to its page).
-  **Partly fixed** in 8ee957d. The status has its room and no "(see the counters)"; a request the gateway could not
-  read still shows in the Stop reply's slot on every page (SHR-6).
+  **Fixed** in 8ee957d, d2eaf2d. The status has its room and no "(see the counters)"; a request the gateway could not
+  read is answered under the sending page's panel, no more in the header (SHR-6).
 
 No offline check covers `filters.js` (`page_logic_check.js` has no Filters section); the checks that read the page are
 `all_pages_render_check.py:81-83`, `input_filter_end_to_end_check.py:207-213`, `info_icons_check.js`,
@@ -463,6 +468,7 @@ plan Section 37 (the volume warning kept on Linux).
   <output>, 48 kHz" in the file panel.
   **Fixed** in b8f9eca.
 - **CAL-26.** Two bubbles cite the plan ("(plan, Eq. 77)", "(plan, Eq. 79)"). The user's call.
+  **Open.** Kept as it is: the user's choice (names section).
 
 Rule 5: no dialogs; Escape closes the bubbles; Delete's `confirm()` is the decided cross-page pattern. Units: every
 field and readout has its unit.
@@ -568,9 +574,10 @@ meters' refusals in the toolbar; this keeps them there.
 - **MTR-24.** The three questions use the modal `confirm()`, which freezes the panels and the trend while open and stamps
   the queued messages at one time (a vertical cluster in the trend). Asking first was decided (usability review 5.1); a
   non-modal question is for the user to decide, for every page.
+  **Open.** Kept as it is: the user's choice (names section).
 - **MTR-25 (header).** `#status` changes width; `.stop-message` shows other pages' bad requests (usability review 2.8).
-  **Partly fixed** in 8ee957d. The status has its room; other pages' bad requests still show in the Stop reply's slot
-  (SHR-6).
+  **Fixed** in 8ee957d, d2eaf2d. The status has its room; another page's bad request is no more in the Stop reply's
+  slot (SHR-6).
 - **MTR-26.** `#mt-info` is rewritten with `innerHTML` ten times a second, so its Leq seconds cannot be copied. Fix: `showIn`.
   **Fixed** in 4840a72.
 - **MTR-27.** The trend tools' lists for a sound level read bare "A" and "Fast" (the panel settings label them "Weighting"
@@ -769,6 +776,10 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
 - **LCK-19 (Linux, not verified).** The MathML bubbles may need a math font on Linux (Windows has Cambria Math). Fix:
   `math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans Math", math }` and a math font on
   the machine; to be looked at in a render.
+  **Fixed** in 5013f39, ced3ece. math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", "Noto Sans
+  Math", math }; no math font shipped (the user's choice), one suggested for Linux in engine/README.md; seen in a
+  render on Linux (ui_fixes/math_render.py): with Noto Sans Math alone the formulas are drawn in one font but brackets
+  do not stretch.
 - **LCK-20.** Select texts are cut in the 150 px column ("one-period mean and one section" also on Windows, "4 poles
   (24 dB/oct)", "Exponential with age", "Sound pressure (dB SPL, Pa)"). Fix: the selected text as each select's title.
   **Fixed** in 80e9c7c. Every list's selected text is its title (header.js).
@@ -815,8 +826,8 @@ Rule 5: no `<dialog>`; Delete and Discard ask with `confirm()` (decided). Two ch
   **Fixed** in 4e29412.
 - **LCK-32.** Wording: doubled names ("PLL 1: PLL started"), three empty-plot texts, "(Eq. 42 of the plan)" in a bubble,
   "(see the counters)" in the header.
-  **Partly fixed** in 8ee957d, 29ebefb. One empty-plot text; the doubled names are hidden as confirmations; the plan's
-  equation number in a bubble is the user's call.
+  **Fixed** in 8ee957d, 29ebefb. One empty-plot text; the doubled names hidden as confirmations; the bubble's plan
+  equation number kept (the user's choice).
 - **LCK-33.** The engine-only note can inherit the error colour of an earlier refusal.
   **Fixed** in 4e29412.
 - **LCK-34.** The history line grows by "(shortened by the gateway's frame limit)" and is rewritten every second.
@@ -891,6 +902,7 @@ gateway never does while a source plays: the reason this fault went unseen).
 - **GEN-7.** The sum strip's clipped count grows left digit by digit and moves Σ and the limiter curve by half a digit
   each time; proportional digits; "no output" reaches about 10-15 px into the device box. A fixed box would make the
   strip wider than the buses with two outputs, against interfaces Section 8.1 (the user's call).
+  **Open.** Kept as it is: the user's choice (names section).
 - **GEN-8.** The output device's second line ("48000 Hz, 2 channels, float32, shared, buffer 480 frames, running", about
   360-400 px of 410) is cut at higher rates or exclusive mode, has no title, and has the state last.
   **Fixed** in 72eba46. The state comes first, with a title on both lines.
@@ -953,6 +965,7 @@ gateway never does while a source plays: the reason this fault went unseen).
   "Tone 2", "Source 5"); "Output 1" in the readout table; the gateway's warnings name the signals by the rows' names
   too (gen_slot_label), while the state field fra_out.shared keeps the slots' own names for the pages to translate.
 - **GEN-24 (Linux, to check).** The MathML bubbles need a math font on Linux.
+  **Fixed** in 5013f39, ced3ece. The math font list of LCK-19, with a math font suggested for Linux.
 - **GEN-25.** `generator_render_check.py` defines `TOP` twice and repeats the sum-strip check.
   **Fixed** in 72eba46. The duplicate `TOP` and sum-strip check are gone; the check passes (render run of 11 Dec).
 
@@ -1119,8 +1132,9 @@ wider bound for Noto Sans).
   **Fixed** in 80e9c7c, b8f9eca.
 - **IMP-23 (Linux).** The MathML equation and symbols need a math font with a MATH table (stretchy brackets, underbraces);
   the greyed terms use a fixed `#A0A0A0` instead of the palette's disabled colour.
-  **Partly fixed** in b8f9eca. The palette's disabled colour by a CSS rule; the equation generator still writes
-  #A0A0A0. A math font is the user's call.
+  **Fixed** in b8f9eca, a8cb38d, 5013f39, ced3ece. The greyed terms carry the class imp-grey, coloured with the
+  palette's disabled colour; the math font list of LCK-19, with a math font suggested for Linux (the brackets stretch
+  only with a full math font).
 - **IMP-25.** "Input 1" and "input 2" are used for U1 and U2 in definitions, warnings and gateway texts ("Input 1 and input 2
   are swapped"), which is wrong when U2 is on channel 1; "the input used as U1 was 0" (numbered from 0), "the sample rate
   was 44100" (no unit), "input 2's type was mic" (a key).
@@ -1134,7 +1148,8 @@ wider bound for Noto Sans).
   "the thru".
 - **IMP-28.** Error texts show protocol names and Python error strings ("set_save: …", "settings: math domain error", "[Errno
   2] No such file or directory: '<full path>'", which cannot wrap); empty fields are sent as 0 and clamped silently.
-  **Partly fixed** in b8f9eca. Plain error texts; empty fields are still sent as 0.
+  **Fixed** in b8f9eca, a8cb38d. Plain error texts; an empty or unreadable number field sends nothing, gets the
+  gateway's value back and says why in the browser's validation bubble.
 - **IMP-29.** A measured but skipped step is called "not measured" in the definitions.
   **Fixed** in 2d8dad9.
 - **IMP-30.** Spot flags are never named without a device sweep (the names come with the sweep's result).
@@ -1143,6 +1158,8 @@ wider bound for Noto Sans).
   after a result with no frequencies.
   **Fixed** in 4e29412, b8f9eca.
 - **IMP-32.** Values at the cursor vanish on leaving the plot and cannot be copied (a click to pin the cursor is a suggestion).
+  **Fixed** in a8cb38d. A click on a plot pins the cursor, so that its values stay and can be copied; another click
+  releases it.
 - **IMP-33.** `si()` gives "1.0000e+6 GΩ" above about 1e14; the times depend on the browser's locale ("10:15:23 AM").
   **Fixed** in 2d8dad9. Prefixes up to T, the exponent beyond; 24-hour times and yyyy-mm-dd dates.
 - **IMP-34.** "Calibration" and "Calibration sets" here are not the Calibration page ("Fixture calibration" would separate them).
@@ -1241,6 +1258,7 @@ by itself when an effect appears (17.3 item 6); stale data announced in the plot
 - **MAIN-15.** Four questions use the modal `confirm()` (output, input reopen, enhancements off, closing the spectrogram): the
   plots freeze while it is open, and the gateway may drop a page that stops reading for 5 s (likely, not tested). The
   question stays decided; its form is the user's call.
+  **Open.** Kept as it is: the user's choice (names section).
 - **MAIN-16 (Linux).** Missing icon glyphs: the output indicator, each plot's three window buttons (`&#xE921;`, `&#xE922;`,
   `&#xE8BB;`, which become three identical boxes), nine information icons, the GLYPH table in `app.js:1748`.
   **Fixed** in 31a6b95. The icons come from "SCM Icons" where the Segoe icon fonts are missing; not yet seen in a
@@ -1253,8 +1271,9 @@ by itself when an effect appears (17.3 item 6); stale data announced in the plot
   device lists have titles (4.7); (c) the plot headings' text does not shrink, and the spectrum cursor readout with two
   channels and the cross-spectrum (about 78 characters) is cut on Linux at 1280 px; (d) y labels such as "-0.00004" are cut
   at the 60 px margin; (e) the equation bubbles need a math font on Linux, to be looked at.
-  **Partly fixed** in e35f8c1, 3e4dfe2. (a), (c) and (d) done; (b) needs shorter option names and (e) a math font,
-  both the user's call.
+  **Fixed** in e35f8c1, 3e4dfe2, a8cb38d, 5013f39, ced3ece. (b) shorter option names where a closed list cut them
+  ("Linear, FFT frames", "Exponential, FFT frames", "Exponential, seconds", "Square, triangle, sawtooth"), each
+  keeping its meaning as its title; (e) the math font list, with a math font suggested for Linux (engine/README.md).
 - **MAIN-18 (Linux).** The Input and Output panels speak of Windows: with `raw_supported`, `raw_active` and `effects_known`
   false on Linux (interfaces Section 27.4) the panel says "Shared mode with Windows' processing (the device offers no raw
   input). Windows does not list this stream's effects." and the Mode list selects "Shared, Windows’ processing"; the device
@@ -1359,12 +1378,12 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   by one cell (on the lock-in page "Strip chart shows" moves into the field column), wraps the generator's paragraph and the
   meters' toolbar, names Windows' volume on Linux, and the Units select widens when "Sound pressure (dB SPL, Pa)" is added.
   Fix: each page passes a reserved element; `visibility` and a title; a fixed select width; "the system volume" on Linux.
-  **Partly fixed** in 8bf6301, 0432049, 58875a9, b8f9eca. The list is 15em wide; in the 150 px form columns (main
-  page, FRA, Sweeps, Lock-in) it is still capped.
+  **Fixed** in 8bf6301, 0432049, 58875a9, b8f9eca, a8cb38d. The Units list is 11 em wide and its longest option,
+  "Pascals (dB SPL, Pa)", fits also in the 150 px form columns.
 - **SHR-5.** The snapshot reply has no room, never clears, and lists every trace and the folder. Fix: one reserved line with
   title; the visible text "Took snap-20261210-162038."; whether it clears after 5 s is the user's call.
-  **Partly fixed** in e35f8c1, 4840a72, 3e4dfe2. One reserved line with title and a short text on every page; whether
-  it clears after 5 s is the user's call.
+  **Fixed** in e35f8c1, 4840a72, 3e4dfe2, a8cb38d. One reserved line with title and a short text on every page; "Took
+  <name>." clears after 5 s (the user's choice), a refusal stays.
 - **SHR-6.** A request one page sent and the gateway could not read is shown on every page (usability review 2.8 decided
   that), in the Stop reply's slot, in grey, again at every page load however old, and in Python's words ("(ValueError:
   invalid literal for int() with base 10: 'abc')"). Fix: the gateway answers the sending page alone (it knows the
@@ -1383,9 +1402,10 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
 - **SHR-10.** The Impedance schematic's text uses `"Segoe UI", sans-serif` of its own (`impedance.css:14`).
   **Fixed** in 31a6b95.
 - **SHR-11.** No `math` font rule for Linux.
-  **Open.** No rule added: MathML's own style sheet already sets `math { font-family: math }`; a shipped math font
-  (with a MATH table) is the user's call.
+  **Fixed** in 5013f39, ced3ece. The math font list of LCK-19; no math font shipped (the user's choice), one suggested
+  for Linux in engine/README.md.
 - **SHR-12.** The monospace font differs on Linux (optional fix above).
+  **Open.** Kept as it is: DejaVu Sans Mono on Linux, no overflow in the Linux renders (the user's choice).
 - **SHR-13.** One Escape closes both an information bubble and the dialog under it (generator, Sweeps): `header.js` listens in
   the bubbling phase without `preventDefault`. Fix: listen in the capture phase and prevent the event when a bubble closes.
   **Fixed** in d9df225.
@@ -1414,8 +1434,8 @@ to be confirmed in the browser). A fallback placed after "Segoe UI" and before `
   page); the minimum plot height reads about 180 px with padding everywhere.
 - **SHR-21.** `#cal-files` twice in `style.css`; `.fra-header { flex-wrap: wrap }` left from before 4.3; page-only rules in the
   shared stylesheet.
-  **Partly fixed** in d9df225, 8ee957d. The duplicate rule and `.fra-header` are gone; page-only rules are still in
-  `style.css`.
+  **Fixed** in d9df225, 8ee957d, 096e17e. The duplicate rule and .fra-header are gone; the rules one page uses live in
+  that page's stylesheet.
 
 ## Names and labels for the user to decide
 
