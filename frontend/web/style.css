@@ -393,6 +393,10 @@ button.info:focus-visible {
     outline-offset: 1px;
 }
 
+/* In a heading the icon keeps a little more room before what follows it (a scale, a link), so that its narrow glyph
+   does not read as joined to the next word (ui_audit.md, REN-7). */
+.plot-head > button.info { margin-right: 3px; }
+
 /* A bubble with equations (MathML, the browser's own rendering): wider, with the block equations spaced. */
 .info-pop.info-math { max-width: 460px; }
 .info-math math[display="block"] { margin: 6px 0; font-size: 14px; }
@@ -624,7 +628,9 @@ header .header-line > #status:not(:empty) { flex-basis: auto; }
     position: sticky;
     bottom: 0;
     z-index: 2;
-    background: var(--panel);
+    /* the panel's colour is translucent (over the page's): laid over the page's colour here, so that the fields
+       scrolled under the bar do not show through it (ui_audit.md, REN-13) */
+    background: linear-gradient(var(--panel), var(--panel)), var(--page);
     padding-block: 3px;
 }
 .page-links a[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: none; }

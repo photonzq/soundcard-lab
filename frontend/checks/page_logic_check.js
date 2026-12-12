@@ -2038,5 +2038,16 @@ console.log("the tone generator's level knob");
     run("setTimeout = globalThis.__setTimeout");
 }
 
+// REN-3: the empty plots name an input that gives only zeros, as the gateway's status says, and say "no data" again
+// once it gives anything else
+{
+    deliver(JSON.stringify(Object.assign({}, state0, {status: "input silent: every sample zero", level: "warning"})));
+    check(`REN-3: the empty plots' text while the input is silent ("${run("noDataText()")}"; 1 = 'input silent')`,
+          run("noDataText()") === "input silent" ? 1 : 0, 1, 0);
+    deliver(JSON.stringify(state0));
+    check(`REN-3: the empty plots' text once the input gives samples again ("${run("noDataText()")}"; 1 = 'no data')`,
+          run("noDataText()") === "no data" ? 1 : 0, 1, 0);
+}
+
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

@@ -73,12 +73,14 @@ table.li-read-table td:nth-child(10), table.li-read-table th:nth-child(10) {
 }
 table.li-read-table td:nth-child(11) { white-space: nowrap; }
 /* In a window under 1300 px the readout table would scroll sideways with its last columns out of view (ui_audit.md,
-   REN-9): the Unit and "Input, reference" columns narrow, cut with an ellipsis (their whole text in the cell's title),
-   and the State column to its longest word, so that the table fits the panel: 2.2em + 74ch + 5em + 5em + 6em. */
+   REN-9): each demodulator's "Input, reference" and State go to a second line under its values (lockin.js, the rows of
+   class li-sub), their columns are dropped, and the Unit column narrows to 5em, so that the table fits the panel:
+   2.2em + 74ch + 5em. */
 @media (max-width: 1300px) {
-    table.li-read-table { width: calc(18.2em + 74ch); }
+    table.li-read-table { width: calc(7.2em + 74ch); }
     table.li-read-table col:nth-child(9) { width: 5em !important; }
-    table.li-read-table col:nth-child(10) { width: 5em !important; }
-    table.li-read-table col:nth-child(11) { width: 6em !important; }
-    table.li-read-table td:nth-child(11) { overflow: hidden; text-overflow: ellipsis; }
+    table.li-read-table col:nth-child(10), table.li-read-table col:nth-child(11) { width: 0 !important; visibility: collapse; }
+    table.li-read-table th:nth-child(10), table.li-read-table th:nth-child(11),
+    table.li-read-table tr:not(.li-sub) > td:nth-child(10), table.li-read-table tr:not(.li-sub) > td:nth-child(11) { display: none; }
 }
+table.li-read-table tr.li-sub td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 2px; }

@@ -402,8 +402,23 @@ static void check_stream() {
                     static_cast<uint64_t>(extra_tm) + s.refused_packets;
     // The pages show the status only at "warning" or "error" (interfaces.md, Section 8.3), every page alike, so the
     // text names no part of one page; the counts go to status_detail, which the pages put in the status's tooltip.
+    // An input that has given only exact zeros for 2 s, on every channel: a device or a system that withholds the
+    // signal (Windows' microphone access off for desktop programs, a muted capture switch), which the stream's counters
+    // do not show (ui_audit.md, REN-3).
+    const double now_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const bool silent = G->input_silent_since >= 0.0 && now_s - G->input_silent_since >= 2.0;
+#ifdef _WIN32
+    static const char* const kSilentWhy = "Every sample of every input channel is exactly zero. Windows gives zeros when "
+        "microphone access is off for desktop programs (Settings, Privacy and security, Microphone), and a muted or "
+        "disabled input does the same.";
+#else
+    static const char* const kSilentWhy = "Every sample of every input channel is exactly zero. A muted capture switch "
+        "(alsamixer, F4 for the capture controls) or a disconnected input gives zeros.";
+#endif
     if (std::strcmp(state, "running") != 0)
         gw_set_status(std::string("input stream ") + state, "warning");
+    else if (silent)
+        gw_set_status("input silent: every sample zero", "warning", kSilentWhy);
     else if (warn)
         gw_set_status("running, with breaks in the input", "warning",
                       gw_input_breaks_text(s.gap_events, static_cast<uint64_t>(extra_disc), s.repeated_packets,
@@ -459,6 +474,7 @@ static void input_levels(yyjson_mut_doc* d, yyjson_mut_val* input, StreamMap* st
     std::vector<float> samples;
     if (end < frames || !stream_copy_range(stream, end - frames, end, &samples)) return;
     auto* levels = yyjson_mut_arr(d);
+    bool any_signal = false;
     for (uint32_t c = 0; c < stream->channels; ++c) {
         double peak = 0, squares = 0;
         for (size_t i = c; i < samples.size(); i += stream->channels) {
@@ -471,8 +487,14 @@ static void input_levels(yyjson_mut_doc* d, yyjson_mut_val* input, StreamMap* st
         jset_num(d, row, "peak", peak);
         jset_num(d, row, "rms", std::sqrt(squares / frames));
         yyjson_mut_arr_append(levels, row);
+        if (peak > 0.0) any_signal = true;
     }
     jset_val(d, input, "levels", levels);
+    // the silent input's clock (ui_audit.md, REN-3): started by a quarter second of zeros on every channel, cleared by
+    // any other sample
+    const double now_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (any_signal) G->input_silent_since = -1.0;
+    else if (G->input_silent_since < 0.0) G->input_silent_since = now_s;
 }
 
 static yyjson_mut_val* stream_info(yyjson_mut_doc* d, int slot, const StreamStatus& s) {

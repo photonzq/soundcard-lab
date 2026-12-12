@@ -1194,6 +1194,23 @@ function showReadouts(m) {
                        [v.unit, "", v.unit],
                        [desc, engineOnly(j) || deltaProblem(j) ? "status-warning" : "", desc], st];
         tb.appendChild(tableRow(cells, j));
+        // In a narrow window "Input, reference" and the state go on a line of their own under the values (lockin.css,
+        // REN-9): an empty cell under the number, then the two texts across the value columns.
+        if (typeof matchMedia === "function" && matchMedia("(max-width: 1300px)").matches) {
+            const sub = document.createElement("tr");
+            sub.className = "li-sub small";
+            const [descText, descCls, descTitle] = cells[9], [stText, stCls, stTitle] = cells[10];
+            const cellOf = (text, cls, title, span) => {
+                const td = document.createElement("td");
+                td.textContent = text;
+                if (cls) td.className = cls;
+                if (title) td.title = title;
+                if (span) td.colSpan = span;
+                return td;
+            };
+            sub.append(cellOf("", "", "", 0), cellOf(descText, descCls, descTitle, 6), cellOf(stText, stCls, stTitle, 2));
+            tb.appendChild(sub);
+        }
     }
     if (!any) {
         const tr = document.createElement("tr"), td = document.createElement("td");

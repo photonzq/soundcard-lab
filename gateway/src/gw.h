@@ -43,6 +43,9 @@ struct Gateway {
     // The input stream (the filtered one when the engine has it) and its reader.
     StreamMap* stream;
     StreamMap* level_stream = nullptr;  // own mapping of the unfiltered input
+    // Since when every channel of the input has given only exact zeros (input_levels), in seconds of the steady clock;
+    // negative while it gives anything else (ui_audit.md, REN-3).
+    double input_silent_since = -1.0;
     std::string stream_key;  // mapping name and generation of the input slot
     uint32_t stream_key_gen;
     StreamReader reader;
