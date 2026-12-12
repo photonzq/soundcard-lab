@@ -15,6 +15,12 @@ set DEPS=%USERPROFILE%\soundcard-deps
 set SRC=%DEPS%\src
 set OUT=%DEPS%\install
 set RT=-DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_BUILD_TYPE=Release
+rem No path of this computer in the libraries, which end up inside the gateway: HDF5's error messages name their source
+rem files (__FILE__), trimmed here to paths relative to the sources and the build folders; its embedded build
+rem information (install and build folders, flags) is left out below (HDF5_ENABLE_EMBEDDED_LIBINFO=OFF).
+set CFLAGS=/d1trimfile:%DEPS%\src\ /d1trimfile:%DEPS%\build\
+rem Fresh build folders, so that the flags apply to every file
+if exist "%DEPS%\build" rmdir /s /q "%DEPS%\build"
 
 cd /d "%SRC%" || exit /b 1
 if not exist zlib-1.3.1 tar -xzf zlib-1.3.1.tar.gz || exit /b 1
@@ -27,9 +33,12 @@ del /q "%OUT%\zlib\lib\zlib.lib" "%OUT%\zlib\bin\zlib.dll" 2>nul
 
 cmake -S hdf5-1.14.6 -B "%DEPS%\build\hdf5" -G Ninja %RT% -DCMAKE_INSTALL_PREFIX="%OUT%\hdf5" ^
   -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_STATIC_CRT_LIBS=ON -DBUILD_TESTING=OFF ^
+  -DHDF5_ENABLE_EMBEDDED_LIBINFO=OFF ^
   -DHDF5_BUILD_TOOLS=OFF -DHDF5_BUILD_EXAMPLES=OFF -DHDF5_BUILD_HL_LIB=OFF -DHDF5_BUILD_CPP_LIB=OFF ^
   -DHDF5_BUILD_FORTRAN=OFF -DHDF5_BUILD_JAVA=OFF -DHDF5_ENABLE_SZIP_SUPPORT=OFF ^
   -DHDF5_ENABLE_Z_LIB_SUPPORT=ON -DZLIB_USE_EXTERNAL=OFF -DZLIB_ROOT="%OUT%\zlib" ^
   -DZLIB_LIBRARY="%OUT%\zlib\lib\zlibstatic.lib" -DZLIB_INCLUDE_DIR="%OUT%\zlib\include" || exit /b 1
+rem HDF5 compiles its build settings (folders, flags, host) into the library: those of this computer are removed
+cmake -DFILE="%DEPS%\build\hdf5\src\H5build_settings.c" -DPREFIXES="%DEPS%" -P "%~dp0scrub_build_settings.cmake" || exit /b 1
 cmake --build "%DEPS%\build\hdf5" --target install || exit /b 1
 echo static zlib and HDF5 installed in %OUT%
