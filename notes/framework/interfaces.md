@@ -494,8 +494,10 @@ one `stats_window` with every `set`; `stats` with `window` (s, every demodulator
 | `out_readout` | five times a second, to pages that show `out_scope` or `out_spectrum` | `channels` (per output channel: the waveform measurements of Section 18 over the newest `seconds` of output, `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz` (from the crossings, with the preview spectrum's strongest line as the hint, as the main page's readout has it), with `peak`, the largest magnitude; and from the preview's spectrum `tone_hz` and `tone_dbfs`, the strongest line above 10 Hz as for `peaks` below), `seconds` (0.5 once that much output has been read), `triggered`, `segments` (FFT frames in the average), `missed_frames` (output frames the gateway's reader lost), `bin_hz`, `enbw_bins`. The preview's settings travel in `state`, field `preview`: the fields of the `preview` message, with `open` (true while the gateway reads the output ring for a page), `rate` and `bin_hz` while it is open |
 | `readout` | five times a second, to the connections that show the view `readout`, and built only while one does | `peaks` (per input channel, the largest tone above 10 Hz: `channel`, `freq_hz`, the power-weighted centre of its main lobe, and `level_dbfs`, the power in the main lobe divided by the window's equivalent noise bandwidth in bins), `triggered`, `run_state` (as in `state`), `missed_frames` (frames the gateway's reader lost since it started), `segments` (segments in the average), `target`, `complete`, `hold`, `data_seconds` (the continuous data the averaged segments span), `equivalent_segments`, `source` (`engine` or `gateway`), `measurements` (`waveform`: per input channel `mean`, `rms`, `ac_rms`, `max`, `min`, `pp`, `crest`, `rms_dbfs`, `freq_hz`; `spectrum`: per input channel `f1_hz`, `level_dbfs`, `harmonics` [`n`, `freq_hz`, `dbc`], `thd_pct`, `thd_db`, `thdn_pct`, `thdn_db`, `sinad_db`, `snr_db`, `enob`, `noise_dbfs`, `noise_density_db`, `noise_a_dbfs`, `snr_a_db`, `dynamic_range_db`, `dynamic_range_a_db`, `intermod` (None, or `method`, `f_low_hz`, `f_high_hz`, `level_low_dbfs`, `level_high_dbfs`, `imd_pct`, `imd_db`, `d2_pct`, `d3_pct`, `products` [`freq_hz`, `order`, `dbc`]), `band_hz`; Section 18) |
 | `fra_reply` | to the page that sent a `fra` `start` or `cancel` | `action`, `ok`, `message` (the engine's reply), `warning` (other signals on the driven outputs, Section 8.5), and after an accepted start `run` and `total` (the steps or stages), else null |
-| `fra_status` | when the measurement's status changes, to pages that show the `fra` view | `run`, `phase` (`idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; a run ends in one of the last three, which the engine keeps until the next start), `done`, `total`, `message` |
-| `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms`, `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized`, `filtered`, `rows` (the ten rows of Section 13, null where the engine has no value) |
+| `fra_status` | when the measurement's status changes, to pages that show the `fra` view | `run`, `phase` (`idle`, `aligning`, `measuring`, `analyzing`, `complete`, `cancelled` or `failed`; a run ends in one of the last three, which the engine keeps until the next start), `done`, `total`, `message`, and `origin` = `"impedance"` for a run the Impedance page started (the FRA page then only
+says that page is measuring, and keeps its own result; ui_audit.md, ACT-1) |
+| `fra_result` | after a stepped sine, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs`, `settle_ms`, `dwell_ms`, `offset_frames`, `sample_rate`, `output`, `response`, `reference`, `normalized`, `filtered`, `rows` (the rows of Section 13, null where the engine has no value), and `origin` =
+`"impedance"` for a run the Impedance page started, which the FRA page does not show as its own (ACT-1) |
 | `fra_impulse` | after a swept measurement, to pages that show the `fra` view, and to a page that newly shows it | `run`, `level_dbfs` (the peak as played), `low_hz`, `high_hz`, `sweep_s` (the length played, Section 13), `tail_s`, `first_frame`, `end_frame`, `peak_frame`, `sample_rate`, `output`, `response`, `reference`, `excitation`, `rms_dbfs` (the rms as played re a full-scale sine's, or null), `periods` (the periods averaged, 0 for a sweep), `level` (`peak` or `rms`, as asked); the samples come from `GET /fra/impulse/{run}` |
 | `fra_gate` | to the page that sent a `fra` `gate` | the fields of `fra_impulse`, with `method`, `start_ms`, `end_ms` and `taper_ms` as applied (on whole samples), `at_peak`, `gate_resolution_hz`, `rows` (frequency in Hz, magnitude in dB, phase in degrees), `unwrapped_phase_deg`, `snr_db` (the SNR in dB on the same frequencies, only when the impulse came with a noise impulse, Section 13) and `revision`; or `error` and `revision` |
 
@@ -1015,6 +1017,14 @@ each per stream session; the state's `status_detail` gives the counts ("3 gap ev
 pages put in the status line's tooltip, and the main page's Engine panel lists the counters themselves. The first packet
 of a session carries the driver's discontinuity flag in shared mode, and a stream's first time stamps may not yet agree
 with its positions, so one of each per session is not a break.
+
+The status says "input silent: every sample zero" (caution colour) when every channel of the running input has given
+only exact zeros for 2 s, from the gateway's own reading of the newest quarter second of the input (the `levels` of the
+state's `input`); `status_detail` names the likely causes for the platform: on Windows, microphone access switched off
+for desktop programs (Settings, Privacy and security, Microphone), or a muted or disabled input; on Linux, a muted
+capture switch or a disconnected input. Any non-zero sample clears it. A break in the input is said before it, and
+the stream's own state before both. While it holds, the main page's empty scope, spectrum and spectrogram say "input
+silent" rather than "no data" (ui_audit.md, REN-3).
 
 *Table 8.4. The engine's accumulated statistics, their reset and the control on the pages.*
 
@@ -1646,7 +1656,11 @@ label decades with compact engineering notation (100, 1k, 10k). Wider plots also
 Linear ticks use the decimal places required by the labelled interval, including fractional steps such as 0.25.
 Frequency cursors use absolute Hz with at least one decimal and additional places for closely spaced bins.
 
-Time axes choose one unit for the visible range. The impulse gate fields remain in ms at any zoom.
+Time axes choose one unit for the visible range. The impulse gate fields remain in ms at any zoom. The scope's and
+the generator preview's time grids lie on the multiples of a tenth of the span counted from the trigger, labelled
+on the even ones, so that the trigger's 0 is labelled whatever the trigger position (ui_audit.md, REN-1). A scale's
+value box shows, while Auto holds, the list's value at or above the range the trace takes, in the secondary text
+colour, or "–" before there is a trace, and never the word Auto beside the Auto button (REN-6).
 The Filters cursor shares one time unit for the applied and edited delays. Live voltage and pressure readouts
 use the prefix rules in Section 22.6. These choices only affect the displayed text.
 

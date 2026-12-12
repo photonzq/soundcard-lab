@@ -417,11 +417,10 @@ function drawTimePlot(Pl, tKey, yKey, log, yUnit) {
     Pl.clip();
     for (const t of tr) line(Pl, t.p[tKey], t.p[yKey], X, Y, t.color, t.dash);
     Pl.unclip();
-    if (spike !== null) {  // the clipped first sample's value, at the top (or bottom) edge beside it
-        const c = Pl.ctx;
-        c.fillStyle = cssVar("--text2"); c.textAlign = "left"; c.textBaseline = spike > 0 ? "top" : "bottom";
-        c.fillText(`t = 0: ${fmt(spike, Math.abs(spike) / 100)} ${yUnit}, off scale`, Pl.m.l + 6,
-                   spike > 0 ? Pl.m.t + 2 : Pl.m.t + Pl.ph - 2);
+    if (spike !== null) {  // the clipped first sample's value, four significant figures, in the plot's lower right
+        const c = Pl.ctx;  // corner, which the tail of a filter's impulse leaves free
+        c.fillStyle = cssVar("--text2"); c.textAlign = "right"; c.textBaseline = "bottom";
+        c.fillText(`t = 0: ${Number(spike.toPrecision(4))} ${yUnit}, off scale`, Pl.m.l + Pl.pw - 6, Pl.m.t + Pl.ph - 4);
     }
     Pl.frame(log ? "" : timeAxis.unit, "");
     samplesAxis(Pl, X, t0, t1, log, yUnit);
