@@ -244,9 +244,23 @@ function niceStep(range, n) {
     return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
 }
 
+// Scope and Generator label every other grid line. Include the offset for an asymmetric range.
+function yTickText(ymin, ystep, scale) {
+    const at = i => (ymin + i * ystep) / scale;
+    let step = 2 * ystep / scale;
+    for (let d = 0; d < 6 && Math.abs(Number(fmt(at(0), step)) - at(0)) > step * 1e-6; ++d)
+        step /= 10;
+    return i => fmt(at(i), step);
+}
+
+// Absolute Hz on cursors. Keep adjacent bins distinguishable even on a narrow sweep.
+function cursorHz(f, spacing) {
+    const decimals = Engineering.frequencyDecimals(spacing);
+    return fnum(f, 5, decimals, false) + " Hz";
+}
+
 function fmt(v, step) {
-    const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-    return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d);
+    return Engineering.tick(v, step);
 }
 
 // Fixed-width numbers (interfaces.md, Section 9): a live value goes in a box `width` characters of the monospaced font
@@ -404,6 +418,23 @@ function setField(el, v) {
     if (typeof Event === "function" && el.dispatchEvent) el.dispatchEvent(new Event("change"));
 }
 
+// The 2 and 5 ticks are at least log10(2) decades from the nearest major tick.
+// Reserve room for the decade before drawing those labels. Plot.roomX checks actual glyph widths.
+function logFrequencyLabel(f, pixelsPerDecade) {
+    const multiple = Math.round(f / 10 ** Math.floor(Math.log10(f) + 1e-10));
+    if (multiple !== 1 && (multiple !== 2 && multiple !== 5 || pixelsPerDecade < 130 && f !== 20)) return null;
+    return f >= 1000 ? Number((f / 1000).toPrecision(6)) + "k" : String(Number(f.toPrecision(6)));
+}
+
+function frequencyGrid(P, ax, vertical = false) {
+    const density = (vertical ? P.ph : P.pw) / Math.log10(ax.fmax / ax.fmin);
+    for (const t of ax.ticks) {
+        const label = ax.log ? logFrequencyLabel(t.f, density) : t.label;
+        if (vertical) P.gridY((1 - ax.frac(t.f)) * P.ph, label);
+        else P.gridX(ax.frac(t.f) * P.pw, label);
+    }
+}
+
 // A frequency axis from 0 (linear) or 20 Hz (logarithmic) to half the sample rate: range, position of a frequency as a
 // fraction of the axis, the frequency at a fraction, and the grid lines with their labels.
 function freqAxisOf(log, rate, df, fminOpt) {
@@ -411,7 +442,7 @@ function freqAxisOf(log, rate, df, fminOpt) {
     const fmin = log ? Math.max(fminOpt > 0 ? fminOpt : 20, df) : (fminOpt > 0 ? fminOpt : 0);
     const lmin = Math.log10(fmin), lmax = Math.log10(fmax);
     const ax = {
-        log, fmin, fmax,
+        log, fmin, fmax, unit: "Hz",
         frac: f => log ? (Math.log10(f) - lmin) / (lmax - lmin) : (f - fmin) / (fmax - fmin),
         at: u => log ? Math.pow(10, lmin + u * (lmax - lmin)) : fmin + u * (fmax - fmin),
         ticks: [],
@@ -421,14 +452,15 @@ function freqAxisOf(log, rate, df, fminOpt) {
             for (let k = 1; k <= 9; k++) {
                 const f = k * Math.pow(10, dec);
                 if (f < fmin * (1 - 1e-9) || f > fmax * (1 + 1e-9)) continue;
-                const labeled = k === 1 || (dec === 1 && k === 2);
-                ax.ticks.push({f, label: labeled ? (f >= 1000 ? (f / 1000) + "k" : String(f)) : null});
+                ax.ticks.push({f, label: logFrequencyLabel(f, Infinity)});
             }
         }
     } else {
         const st = niceStep(fmax - fmin, 10);
+        const scale = fmax >= 1000 && st >= 1 ? 1000 : 1;
+        if (scale === 1000) ax.unit = "kHz";
         for (let f = Math.ceil(fmin / st) * st; f <= fmax + 1e-9; f += st)
-            ax.ticks.push({f, label: f >= 1000 ? fmt(f / 1000, st / 1000) + "k" : fmt(f, st)});
+            ax.ticks.push({f, label: fmt(f / scale, st / scale)});
     }
     return ax;
 }

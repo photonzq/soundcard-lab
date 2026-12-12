@@ -4014,6 +4014,12 @@ loads unchanged.
 
 ### 29.6 Where the units appear
 
+The shared formatter in `frontend/web/units.js` selects engineering prefixes from femto through tera.
+Linear frequency and time axes use a common unit across ticks. Log frequency axes use compact labels.
+Cursor precision follows the spacing of nearby frequencies where available. The display rules in
+`interfaces.md`, Sections 9.2 and 22.6, preserve the units of editable settings, commands and exports.
+For a squared voltage or pressure density the display scale is the square of the amplitude prefix.
+
 Table 55 lists what each page shows once a calibration exists. On the frequency-response page, a single-channel
 response $H_\mathrm{FS}$, input over generator in full-scale units, becomes the device's gain in V/V with the two
 factors, and a two-channel one with the factors of the response and reference inputs:

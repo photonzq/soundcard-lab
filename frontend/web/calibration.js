@@ -542,7 +542,7 @@ function drawPlot() {
     for (let d = Math.floor(lo); d <= Math.ceil(hi); d++)
         for (const m of [1, 2, 5]) {
             const x = m * 10 ** d;
-            if (x >= f[0] && x <= f.at(-1)) p.gridX(xpos(x), m === 1 ? (x >= 1000 ? x / 1000 + "k" : String(x)) : null);
+            if (x >= f[0] && x <= f.at(-1)) p.gridX(xpos(x), logFrequencyLabel(x, p.pw / (hi - lo)));
         }
     for (let v = domain[0]; v <= domain[1] + dy / 100; v += dy) p.gridY(ypos(v), fmt(v, dy));
     p.clip();

@@ -140,7 +140,7 @@ const sandbox = {
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
     ResizeObserver: class { observe() {} },
     requestAnimationFrame: cb => cb(),
-    setTimeout: () => {},
+    setTimeout: () => {}, clearTimeout: () => {},
     setInterval: fn => { intervals.push(fn); return intervals.length; },  // run by the checks when they need it
     WebSocket: FakeSocket,
     Option: function (text, value) { this.text = text; this.value = value; },
@@ -701,6 +701,22 @@ fire("rta-on");
 check("unticking octave bands hides the resolution selector again (1 = hidden)", elements["rta-bands"].hidden ? 1 : 0, 1, 0);
 
 // ---- tight spectrum x-axis starting at 20 Hz -------------------------------------------------------------------------
+const linearHz = sandbox.freqAxisOf(false, 48000, 48000 / 8192);
+check("linear frequency uses a single kHz label and unscaled coordinates",
+      linearHz.unit === "kHz" && linearHz.at(0.5) === 12000 &&
+      linearHz.ticks.every(t => Number(t.label) === t.f / 1000) ? 1 : 0, 1, 0);
+check("narrow frequency range retains Hz", sandbox.freqAxisOf(false, 2000.1, 0.01, 999.95).unit === "Hz" ? 1 : 0, 1, 0);
+check("fractional tick spacing and rounded negative zero",
+      sandbox.fmt(1000.025, 0.025) === "1000.025" && sandbox.fmt(-1e-16, 0.0025) === "0.0000" ? 1 : 0, 1, 0);
+check("cursor distinguishes narrow bins", sandbox.cursorHz(1000.123, 0.001).includes("1000.123") ? 1 : 0, 1, 0);
+check("intermediate log labels yield to decades",
+      sandbox.logFrequencyLabel(5000, 70) === null && sandbox.logFrequencyLabel(5000, 180) === "5k" &&
+      sandbox.logFrequencyLabel(10000, 70) === "10k" ? 1 : 0, 1, 0);
+check("time axis chooses µs, ms and s",
+      run("[0.0002, 0.5, 2].map(s => Engineering.time(s).unit).join()") === "µs,ms,s" ? 1 : 0, 1, 0);
+check("squared spectral density applies the voltage prefix twice",
+      run("CalUnits.withPrefix(144e-18, 'V²/Hz').value"), 144, 1e-10);
+check("squared density label", run("CalUnits.prefix(144e-18, 'V²/Hz').unit") === "nV²/Hz" ? 1 : 0, 1, 0);
 const axLog = sandbox.freqAxisOf(true, 48000, 48000 / 8192);
 check("log spectrum axis starts at 20 Hz", axLog.fmin, 20, 0);
 check("log spectrum axis ends at Nyquist (Hz)", axLog.fmax, 24000, 0);
@@ -1373,8 +1389,8 @@ check("a value reaching 1000 takes the next prefix at once (RMS (mV), channel 1,
 elements.vrange.value = "0.001"; fire("vrange");  // +-2 mV: the list's last place, 1-2-5 steps below niceCeil(K) = 2 V
 let ylab = scopeYLabels();
 st = texts("scopePlot");
-check(`scope at +-2 mV: the axis's labels in mV (1 = -2.0 -1.0 0.0 1.0 2.0; "${ylab.join(" ")}")`,
-      ylab.join(" ") === "-2.0 -1.0 0.0 1.0 2.0" ? 1 : 0, 1, 0);
+check(`scope at +-2 mV: the axis's labels in mV (1 = -2 -1 0 1 2; "${ylab.join(" ")}")`,
+      ylab.join(" ") === "-2 -1 0 1 2" ? 1 : 0, 1, 0);
 check("and the unit above the axis reads mV (1 = yes)", st.includes("mV") && !st.includes("V") ? 1 : 0, 1, 0);
 check("the range drawn stays in volts for the trigger and its drag (V)", run("lastScopeY.ymax"), 0.002, 1e-15);
 check("the vertical range's texts take their own prefixes (1 = ±2 V, ±1 V, ±500 mV, ±2 mV)",
@@ -1412,8 +1428,8 @@ deliver(JSON.stringify(Object.assign(JSON.parse(JSON.stringify(baseState)), {cal
 prefixReadout([0.0006, 0.0016], -138);
 ylab = scopeYLabels();
 st = texts("scopePlot");
-check(`channel 2 in FS: the axis keeps plain numbers (1 = -0.0020 to 0.0020, Ch 1 V, Ch 2 FS; "${ylab.join(" ")}")`,
-      ylab.join(" ") === "-0.0020 -0.0010 0.0000 0.0010 0.0020" && st.includes("Ch 1 V, Ch 2 FS") ? 1 : 0, 1, 0);
+check(`channel 2 in FS: the axis keeps plain numbers (1 = -0.002 to 0.002, Ch 1 V, Ch 2 FS; "${ylab.join(" ")}")`,
+      ylab.join(" ") === "-0.002 -0.001 0.000 0.001 0.002" && st.includes("Ch 1 V, Ch 2 FS") ? 1 : 0, 1, 0);
 check("channel 2 in FS: the range's text in the plain units (1 = ±0.002 V or FS)",
       elements.vrange.options.find(o => o.value === "0.001").text === "±0.002 V or FS" ? 1 : 0, 1, 0);
 check("channel 2 in FS: the row takes mV for channel 1, each cell naming its unit (1 = 1.20 mV and 0.00160 FS)",

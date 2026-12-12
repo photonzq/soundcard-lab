@@ -149,7 +149,7 @@ function cell(v, digits) {
 }
 
 function hz(f) {
-    return f >= 1000 ? `${Number((f / 1000).toPrecision(4))} kHz` : `${Number(Number(f).toPrecision(4))} Hz`;
+    return Engineering.frequency(Number(f));
 }
 
 function db(v) {
@@ -1561,7 +1561,7 @@ function drawTime() {
     // the trace's first frame, so that the trace, drawn at its own fractional x0, keeps its crossing on t = 0 and the
     // axis stands still (as on the main page's scope).
     const x0 = -0.1 * span;
-    const xs = span >= 0.5 ? 1 : 1e3, xUnit = span >= 0.5 ? "s" : "ms";
+    const timeAxis = Engineering.time(span), xs = 1 / timeAxis.scale, xUnit = timeAxis.unit;
     const X = t => (t - x0) / span * P.pw;
     const Y = v => (ymax - v) / (ymax - ymin) * P.ph;
     for (let i = 0; i <= 10; i++) {
@@ -1604,16 +1604,6 @@ function drawTime() {
     P.frame(xUnit, pre.unit);
 }
 
-// The time plot's labels, on every second of its 8 grid lines from ymin in steps of ystep, divided by the prefix's
-// scale: with the decimals of the step (fmt), and one more when a label needs it, as the ranges of 5 times a power of
-// ten put labels at 2.5 times one (±5 mV: -2.5 mV, not -3).
-function yTickText(ymin, ystep, scale) {
-    const s = ystep / scale, at = i => (ymin + i * ystep) / scale;
-    let step = s;
-    for (let i = 0; i <= 8; i += 2) if (Math.abs(parseFloat(fmt(at(i), s)) - at(i)) > s * 1e-6) step = s / 10;
-    return i => fmt(at(i), step);
-}
-
 function drawFreq() {
     const P = freqPlot, c = P.ctx;
     if (!P.visible) return;
@@ -1623,7 +1613,7 @@ function drawFreq() {
     const pu = previewUnits(), top = spectrumTop(pu), bottom = top + parseFloat($("pv-bottom").value);
     const X = f => ax.frac(f) * P.pw;
     const Y = v => (top - v) / (top - bottom) * P.ph;
-    for (const t of ax.ticks) P.gridX(X(t.f), t.label);
+    frequencyGrid(P, ax);
     const dy = (top - bottom) > 100 ? 20 : 10;
     for (let v = top; v >= bottom; v -= dy) P.gridY(Y(v), fmt(v, dy));
     P.clip();
@@ -1641,7 +1631,7 @@ function drawFreq() {
     P.unclip();
     if (!specFrame) P.message(state && !state.output ? "no output stream" : "no data");
     if (staleSince && specFrame) P.stale(staleText());
-    P.frame("Hz", pu.unit);
+    P.frame(ax.unit, pu.unit);
 }
 
 function requestDraw() {

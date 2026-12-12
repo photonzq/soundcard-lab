@@ -202,8 +202,7 @@ function niceStep(range, n) {
 }
 
 function fmt(v, step) {
-    const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-    return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(d);
+    return Engineering.tick(v, step);
 }
 
 // The grid lines of an axis from lo to hi, `step` apart, each with its label: [[value, label], ...]. The values stay
@@ -1286,8 +1285,8 @@ function drawStrip() {
     P.m.l = labelMargin(P.ctx, yTicks.map(([, label]) => label));
     P.begin();
     const X = s => (s - t0) / (t1 - t0) * P.pw, Y = y => (hi - y) / (hi - lo) * P.ph;
-    const sx = niceStep(t1 - t0, 6);
-    for (let s = Math.ceil((t0 - t1) / sx) * sx; s <= 0; s += sx) P.gridX(X(t1 + s), fmt(s, sx));
+    const sx = niceStep(t1 - t0, 6), timeAxis = Engineering.time(t1 - t0);
+    for (let s = Math.ceil((t0 - t1) / sx) * sx; s <= 0; s += sx) P.gridX(X(t1 + s), fmt(s / timeAxis.scale, sx / timeAxis.scale));
     for (const [y, label] of yTicks) P.gridY(Y(y), label);
     P.clip();
     const c = P.ctx;
@@ -1316,7 +1315,7 @@ function drawStrip() {
         c.fillStyle = cssVar(colourOf(j));
         c.fillText(`${name[w]} ${j + 1}`, P.m.l + 8, P.m.t + 6 + 16 * k);
     });
-    P.frame("s (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on, ps));
+    P.frame(timeAxis.unit + " (0: latest)", show === "theta" ? "θ (°)" : plotUnit(on, ps));
     if (holding) P.held();
     if (staleSince) P.stale(...staleTexts());
     stripInfo(nh);

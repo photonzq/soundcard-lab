@@ -1220,8 +1220,8 @@ $E = N \sum_k w_k^2 / \left(\sum_k w_k\right)^2$, and is the same for every leng
 (`FftDialog.ENBW_BINS`, which keeps them to 16 digits). The example's ENBW is $3.7703 \times 48000/8192 = 3.7703
 \times 5.8594 = 22.09$ Hz. The hop $\mathrm{round}(N(1 - o))$ is the engine's own (at least 1 sample); the preview's
 overlap is fixed at 0.5 in the gateway (`gateway/src/preview.cpp`, `monitor_configure`), so its dialog says "(fixed)"
-and offers no overlap. Frequencies are shown with four significant digits (whole hertz from 10 kHz up) and times with
-three, in ms below 1 s.
+and offers no overlap. Frequencies are shown with four significant digits in Hz or kHz and times with
+three, using the time prefix for the interval.
 
 **Placement.** The dialog is placed beside the panel of the button it was opened from and kept inside the window, so
 that the panel's own settings stay in view: for the main page's side panel, to the left of the panel, over the plots
@@ -1583,7 +1583,7 @@ programs), ASCII wherever possible, and for the trigger level decimals that foll
   | Lock-in table | R, X, Y in `sciText` in FS rms or as a ratio; in V or Pa as plain decimals of five significant digits with the row's SI prefix (Section 22.6); dB and degrees with 2 decimals; reference and ENBW in Hz with 4 |
   | Lock-in PLL line | Hz with 4 decimals; phase error with 4; amplitude in dBFS with 2; then the state at the end, "locked for" the time with 1 decimal, or "not locked" |
   | Fast demodulators and controller | the state on a line of its own above the numbers; `fsci` for R, X, Y and the controller's values, "FS rms" once after R; dB and degrees with 2 |
-  | Frequency-response cursor | Hz with 1 decimal; each value with 2 decimals, signed, `-` where a point has none; the unit once, after the last value |
+  | Frequency-response cursor | Hz with at least 1 decimal, increasing precision for closely spaced points; each value with 2 decimals, signed, `-` where a point has none; the unit once, after the last value |
   | Lock-in readouts' heading | output rate in Sa/s with 1 decimal |
   | Frequency-response impulse | the peak in ms with 2 decimals, signed; the gate's length in ms with 2 and its resolution 1/T in Hz with 1 |
   | Sweeps result line | the steps measured, the steps skipped by stop rules and the total, in boxes as wide as the total's digits |
@@ -1639,6 +1639,16 @@ setting is shown only while it is used or applicable. Every part of the page fol
 4. **Remembered.** Whether a box is open is kept for the page's session, and opening a box never changes a setting.
 
 ### 9.2 Scale controls in the plot headings, and the spacing
+
+The shared display rules in `units.js` and `plot.js` keep the axis coordinates in base units. A linear spectrum
+uses one unit for its entire frequency axis, usually kHz. Sub-hertz tick spacing keeps Hz. Logarithmic axes
+label decades with compact engineering notation (100, 1k, 10k). Wider plots also label 2 and 5 within decades.
+Linear ticks use the decimal places required by the labelled interval, including fractional steps such as 0.25.
+Frequency cursors use absolute Hz with at least one decimal and additional places for closely spaced bins.
+
+Time axes choose one unit for the visible range. The impulse gate fields remain in ms at any zoom.
+The Filters cursor shares one time unit for the applied and edited delays. Live voltage and pressure readouts
+use the prefix rules in Section 22.6. These choices only affect the displayed text.
 
 The user asked for controls that set a plot's x and y scale in the free space of its heading, beside the window
 buttons, stepping 1, 2, 5, and for a tighter layout. The controls are on the plots with a time axis only: the main
@@ -3604,7 +3614,7 @@ message to the gateway. The response must not move by $180^\circ$ or more betwee
   crossing, the phase margin on the phase plot and the gain margin on the magnitude plot.
 - **Group delay**, a check box in the Phase plot's head, kept: a plot below the phase of
   $-(1/360^\circ)\, d\varphi/df$ for each estimator shown, by central differences with each phase step modulo
-  $360^\circ$, smoothed with the magnitude's smoothing selection, in ms, or in µs when its largest value is below 1 ms.
+  $360^\circ$, smoothed with the magnitude's smoothing selection, with one time unit chosen from the largest absolute delay.
   The cursor reads it.
 - The CSV is unchanged.
 
@@ -3831,7 +3841,7 @@ the frequency-response page to the Sweeps page, whose sweeper measures the raw o
 26.3). The FRA page finds the loop margins on the gain in V/V once both factors are known, a loop gain being a ratio of
 voltages.
 
-Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS, ratios and Hz take none. Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
+Values in volts or pascals, and their densities, show with SI prefixes (mV, µV, nV/√Hz, mPa) from `CalUnits.prefix` and `CalUnits.withPrefix` in `units.js`, which put the magnitude in [1, 1000): values shown together (an axis, the channels of a table row, a lock-in row's R, X and Y) share the prefix of the largest, and a live readout keeps its prefix while its magnitude stays from 0.9 of it up to the next prefix, so that it does not flicker below a decade and never shows four integer digits. dB units, FS and ratios take none. Frequency readouts use Hz or kHz according to context (Section 9.2). Fields the user types volts in stay in V, and the exports and everything sent to the gateway or the engine stay in base units. A scope axis shared by a converted channel and one left in full scale keeps plain numbers, since a prefix would scale the full-scale values too. The Generator page shows the rms of a square or pulse ($2a\sqrt{d(1-d)}$ for duty $d$), a triangle and a sawtooth ($a/\sqrt{3}$) and a maximum-length sequence ($a$) beside their peak $K a$, a square or pulse beside its peak to peak $2 K a$ (it runs from $-2ad$ to $2a(1-d)$), from the engine's waveforms (`engine/src/generator.cpp`, `wave_value`); it is the ideal waveform's rms, and the band-limited wave the engine plays is lower, by about 1 % at 1 kHz and 10 % at 10 kHz for a square at 48 kHz.
 
 ### 22.7 Checks
 

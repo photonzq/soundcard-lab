@@ -897,11 +897,12 @@ function drawTrend() {
     P.begin();
     const c = P.ctx;
     // time before now, in seconds, or in minutes for spans of five minutes and more
-    const k = span >= 300 ? 60 : 1, xs = niceStep(span / k, 6);
+    const timeAxis = Engineering.time(span);
+    const k = span >= 300 ? 60 : timeAxis.scale, xs = niceStep(span / k, 6);
     const X = t => (t - t0) / span * P.pw;
     for (let u = -Math.floor(span / k / xs + 1e-9) * xs; u <= 1e-9; u += xs) P.gridX(X(now + u * k), fmt(u, xs));
     if (scales[0]) for (const v of ticks(scales[0])) P.gridY(scales[0].Y(v), tickText(scales[0], v));
-    P.frame(k === 60 ? "min" : "s", scales[0] ? scales[0].unit : axes.length ? axes[0].unit : "");
+    P.frame(k === 60 ? "min" : timeAxis.unit, scales[0] ? scales[0].unit : axes.length ? axes[0].unit : "");
     if (scales[1]) {
         c.fillStyle = cssVar("--text2");
         c.textAlign = "left";

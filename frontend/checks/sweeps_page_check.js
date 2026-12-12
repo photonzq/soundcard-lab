@@ -643,7 +643,7 @@ console.log("the cursor");
 P.byId("sw-c-level").fire("pointermove", {offsetX: 400, offsetY: 100});
 yes(`SWP-16: the point under the pointer in the plot's head, without the curve's name ` +
     `("${P.byId("sw-p-level-cursor").textContent}")`,
-    /^-?\d+\.\d dBFS, (100 Hz|1 kHz): -?\d+\.\d\d dBFS$/.test(P.byId("sw-p-level-cursor").textContent));
+    /^-?\d+\.\d dBFS, (100\.0 Hz|1000\.0 Hz): -?\d+\.\d\d dBFS$/.test(P.byId("sw-p-level-cursor").textContent));
 yes("SWP-16: the readout's full text is its title", P.byId("sw-p-level-cursor").title ===
     P.byId("sw-p-level-cursor").textContent);
 P.byId("sw-c-level").fire("pointerleave");

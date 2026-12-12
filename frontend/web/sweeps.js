@@ -298,8 +298,7 @@ function curveName(r, outer, u) {
 }
 
 function fmtHz(f) {
-    if (f === null || f === undefined || !Number.isFinite(f)) return "-";
-    return f >= 1000 ? `${Number((f / 1000).toPrecision(4))} kHz` : `${Number(f.toPrecision(4))} Hz`;
+    return Engineering.frequency(f);
 }
 
 // The axis chosen, for a point: its value and the axis's unit and scale; null where the point has no value there.
@@ -351,8 +350,8 @@ function logTicks(x0, x1) {
     return ticks;
 }
 
-function tickText(v, unit) {
-    if (unit === "Hz") return v >= 1000 ? `${Number((v / 1000).toPrecision(3))}k` : String(Number(v.toPrecision(3)));
+function tickText(v, unit, density) {
+    if (unit === "Hz") return logFrequencyLabel(v, density);
     return String(Number(v.toPrecision(3)));
 }
 
@@ -398,7 +397,7 @@ function draw() {
         const dy = niceStep(Math.max(item.q === "gain" || item.q === "phase" ? 1 : 10, top - bottom + 0.2), 5);
         const lo = Math.floor((bottom - 0.1) / dy) * dy, hi = Math.ceil((top + 0.1) / dy) * dy;
         const ypos = v => p.ph * (hi - v) / (hi - lo);
-        if (ax.log) for (const v of logTicks(x0, x1)) p.gridX(xpos(v), tickText(v, ax.unit));
+        if (ax.log) for (const v of logTicks(x0, x1)) p.gridX(xpos(v), tickText(v, ax.unit, p.pw / Math.log10(x1 / x0)));
         else {
             const dx = niceStep(x1 - x0, p.pw < 360 ? 5 : 9);
             for (let v = Math.ceil(x0 / dx) * dx; v <= x1 + dx / 100; v += dx) p.gridX(xpos(v), fmt(v, dx));
@@ -448,11 +447,16 @@ function draw() {
             c.lineWidth = 1;
             c.beginPath(); c.moveTo(here.X, p.m.t); c.lineTo(here.X, p.m.t + p.ph); c.stroke();
             const q = here.p;
+            // A level sweep can repeat one frequency. Only distinct points constrain the precision.
+            const spacing = item.drawn.reduce((step, d) => {
+                const delta = Math.abs(d.p.freq_hz - q.freq_hz);
+                return delta > 0 ? Math.min(step, delta) : step;
+            }, Infinity);
             const extra = item.q === "thdn" && q.thdn_pct !== null ? `, ${fixedText(q.thdn_pct, 4)} %` :
                 item.q === "thd" && q.thd_pct !== null ? `, ${fixedText(q.thd_pct, 4)} %` : "";
             // the step's level and frequency, which name its curve too, so the curve's name is not repeated (SWP-16)
             item.readout.textContent = `${(q.level_dbfs + u.output.db).toFixed(1)} ` +
-                `${u.output.unit}, ${fmtHz(q.freq_hz)}: ${Q.names[here.s]}${fixedText(here.v, 2)} ` +
+                `${u.output.unit}, ${Engineering.cursorFrequency(q.freq_hz, spacing)}: ${Q.names[here.s]}${fixedText(here.v, 2)} ` +
                 `${Q.unit(u)}${extra}` +
                 (q.clipped ? ", clipping" : "") + (q.break ? ", a break in the input" : "") +
                 (q.stopped_by ? `, stopped (${STOP_WORDS[q.stopped_by]})` : "");
