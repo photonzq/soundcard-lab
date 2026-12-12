@@ -448,7 +448,7 @@ console.log("the rates' mismatch on the warning line (FRA-8), field problems and
     // FRA-15: the gate form's label column from the stylesheet: the side column's 289 px of content (320 px less a
     // 17 px scroll bar's room, the panel's border and padding) less the field column and the 8 px gap, against the
     // labels at 7.5 px a character, a generous average of the 14 px text in Segoe UI and Noto Sans (an estimate)
-    const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+    const css = fs.readFileSync(path.join(WEB, "fra.css"), "utf8");
     const col = /#fra-gate-form \.form \{ grid-template-columns: 1fr (\d+)px; \}/.exec(css);
     const room = 289 - (col ? Number(col[1]) : 150) - 8;
     const gateLabels = [...html.slice(html.indexOf('<form id="fra-gate-form">'), html.indexOf("</form>",

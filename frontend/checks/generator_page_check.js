@@ -4,8 +4,8 @@
 // of kinds 5 and 6, the output readout), operates its controls, and checks the diagram it builds, the messages it sends
 // and what it draws, and the dialogs' filter lines (the editor itself: genfilter_page_check.js). It also checks the
 // fixed geometry of the diagram (ui_audit.md, GEN-1 to GEN-8): the rows' two summary lines, the three lines under the
-// diagram, the blocks' width from their heads with a stand-in font's widths, and the rules of style.css that keep each
-// line one line tall. No browser and no engine are used; drawing calls are recorded, not rendered.
+// diagram, the blocks' width from their heads with a stand-in font's widths, and the rules of generator.css that keep
+// each line one line tall. No browser and no engine are used; drawing calls are recorded, not rendered.
 //
 //     node frontend/checks/generator_page_check.js
 "use strict";
@@ -274,24 +274,24 @@ check("under the diagram: 'Playing: Source 3, Source 5.', no refusal, no warning
 check("the three lines stay shown while empty, none hidden (1 = yes)", diagLines.every(e => !e.hidden) ? 1 : 0, 1, 0);
 check("in the markup, the three lines in #diag-state, the refusals in the error colour and the warnings in the caution " +
       "colour (1 = yes)", /<div id="diag-state" class="diag-state">\s*<p id="diag-playing" class="small"><\/p>\s*<p id="diag-refusals" class="small status-error"><\/p>\s*<p id="diag-warnings" class="small status-warning"><\/p>\s*<\/div>/.test(html) ? 1 : 0, 1, 0);
-// Each kind of line keeps one line's height whether or not it has text (style.css), and the rows' lines, the filter
-// boxes' lines and the dialogs' state lines are reserved and cut with an ellipsis.
-const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");  // no comments
+// Each kind of line keeps one line's height whether or not it has text (generator.css), and the rows' lines, the
+// filter boxes' lines and the dialogs' state lines are reserved and cut with an ellipsis.
+const css = fs.readFileSync(path.join(WEB, "generator.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");  // no comments
 const rule = sel => { const m = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\{([^}]*)\\}").exec(css);
                       return m ? m[1] : ""; };
 const has = (body, ...decls) => decls.every(dcl => body.split(";").map(s => s.trim()).includes(dcl));
-check("style.css: each line under the diagram 16 px tall, on one line, cut with an ellipsis, no margin (1 = yes)",
+check("generator.css: each line under the diagram 16 px tall, on one line, cut with an ellipsis, no margin (1 = yes)",
       has(rule(".diag-state > p"), "margin: 0", "height: 16px", "white-space: nowrap", "overflow: hidden",
           "text-overflow: ellipsis") ? 1 : 0, 1, 0);
-check("style.css: a row's summary line and a filter box's line at least 16 px, on one line, cut with an ellipsis " +
+check("generator.css: a row's summary line and a filter box's line at least 16 px, on one line, cut with an ellipsis " +
       "(1 = yes)", [".block-text", ".filter-text"].every(s => has(rule(s), "min-height: 16px",
           "white-space: nowrap", "overflow: hidden", "text-overflow: ellipsis")) ? 1 : 0, 1, 0);
 // The name shrinks and does not grow: grown, its scrollWidth would be the head's free space, not the name's width, and
 // each build would measure the blocks 1 px wider than the last.
-check("style.css: a row's name gives way with an ellipsis and does not grow, its buttons never shrink (1 = yes)",
+check("generator.css: a row's name gives way with an ellipsis and does not grow, its buttons never shrink (1 = yes)",
       has(rule(".block-head > .block-name"), "flex: 0 1 auto", "min-width: 0", "overflow: hidden", "white-space: nowrap",
           "text-overflow: ellipsis") && has(rule(".block-buttons"), "flex: none") ? 1 : 0, 1, 0);
-check("style.css: the dialogs' state lines 32 px, two lines at most (1 = yes)",
+check("generator.css: the dialogs' state lines 32 px, two lines at most (1 = yes)",
       has(rule("#d-state, #t-state"), "height: 32px", "-webkit-line-clamp: 2", "overflow: hidden") ? 1 : 0, 1, 0);
 const svg = all.find(e => e.tagName === "SVG");
 const lines = svg.children.filter(e => e.tagName === "LINE");

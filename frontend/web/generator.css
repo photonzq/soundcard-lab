@@ -1,0 +1,264 @@
+/* The Generator page (generator.html) with its filter editor (genfilter.js, filterblocks.js, polezero.js): the
+   rules that only this page uses. The rules that several pages share are in style.css, which the page loads
+   first (ui_audit.md, SHR-21). */
+
+/* The generator page: the block diagram beside the preview of the output. */
+main.generator > .diagram-panel {
+    flex: none;
+    max-width: 60%;  /* the whole diagram at 1280 px, without scrolling */
+    overflow: auto;
+    scrollbar-gutter: stable;  /* the vertical scrollbar's room always kept; generator.js adds it to the width */
+}
+
+.diagram {
+    position: relative;
+}
+
+.diagram svg {
+    position: absolute;
+    left: 0;
+    top: 0;
+}
+
+.block {
+    position: absolute;
+    box-sizing: border-box;
+    background: var(--plot);
+    border: 1px solid var(--frame);
+    padding: 4px 8px;
+    overflow: hidden;
+}
+
+.block-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.block-name, .block-title {
+    font-weight: 600;  /* text semibold of the type ramp [U5] */
+}
+
+/* A row's name, with its On box, is cut with an ellipsis before its buttons, which keep their width, so that no
+   button is ever cut (ui_audit.md, GEN-5); the blocks' width comes from the widest head (generator.js, headWidth).
+   It shrinks but does not grow, so that its scrollWidth is the name's own width, which headWidth measures; the head's
+   space-between keeps the buttons at the right. */
+.block-head > .block-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* A row's two summary lines and the output device's two lines: each one line tall, also when empty, cut with an
+   ellipsis, its full text in its title (generator.js). */
+.block-text {
+    min-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* A routing box sits on the crossing of a block's wire and an output's bus. */
+.junction {
+    position: absolute;
+    margin: 0;
+    transform: translate(-50%, -50%);
+}
+
+.bus-label {
+    position: absolute;
+    transform: translateX(-50%);
+}
+.in-label {  /* an input's symbol at the left end of its line (generator.js) */
+    position: absolute;
+    line-height: 18px;
+}
+/* The Generator diagram's inputs and outputs: a glyph of the Windows icon font (microphone, speaker) and the number. */
+.io-symbol { white-space: nowrap; }
+.io-glyph {
+    font-family: var(--icons);
+    font-size: 15px;
+    vertical-align: -3px;
+    margin-right: 2px;
+}
+/* The sum strip across the output buses: the sum's and the limiter's symbols and the clipped samples on one line;
+   positioned by its right edge, so that it widens to the left. */
+.sum-block {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 6px;
+    white-space: nowrap;
+}
+.sum-sign {  /* the sum's sigma, set apart from the limiter's curve and its count */
+    font-size: 15px;
+    margin-right: 12px;
+    line-height: 1;
+    flex: none;
+}
+/* the limiter's clipped transfer characteristic: in the strip's line, not placed like the wires' layer */
+.diagram .lim-sign { position: static; flex: none; margin-right: 3px; }  /* close to the clipped count */
+.lim-sign polyline { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.sum-clipped { white-space: nowrap; }
+/* The output device's name and format in the strip at the top left of the diagram. */
+.out-device {
+    position: absolute;
+    overflow: hidden;
+}
+.out-device .block-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The path of a block that plays in the accent fill colour; idle wires keep the plot frame's colour (.wire in
+   style.css). */
+.wire.live {
+    stroke: var(--accent-dark1);
+    stroke-width: 2;
+}
+
+/* The three lines under the diagram (generator.js, showDiagLines; ui_audit.md, GEN-1): what plays, the refusals, the
+   warnings, each one line tall whether or not it has text, cut with an ellipsis, its full text in its title. */
+.diag-state { margin-top: 4px; }
+.diag-state > p {
+    margin: 0;
+    height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#d-msg, #t-msg, #out-counters-msg { min-height: 16px; }
+/* A dialog's state line: two reserved lines, the rest cut, its full text in its title (ui_audit.md, GEN-10). */
+#d-state, #t-state {
+    height: 32px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+/* The filter editor of a generator slot (genfilter.js; interfaces.md, Section 25.5): layout only. It floats like the
+   generator's dialogs and scrolls when its blocks do not fit the window. */
+dialog.gf-dialog {
+    width: 580px;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    box-sizing: border-box;
+}
+
+/* Open, a column whose block list takes the height left and scrolls; the plots and the buttons stay in view. */
+dialog.gf-dialog[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+dialog.gf-dialog > * {
+    flex: none;
+}
+
+dialog.gf-dialog > .gf-blocks {
+    flex: 1 1 auto;
+    min-height: 120px;
+    overflow-y: auto;
+}
+
+dialog.gf-dialog .form {
+    grid-template-columns: auto 220px;
+}
+
+.gf-block {
+    margin-bottom: 8px;
+}
+
+.gf-block-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.gf-block-head .block-name {
+    margin-right: auto;
+}
+
+.gf-bands {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+    gap: 2px 4px;
+    margin-bottom: 4px;
+}
+
+.gf-band {
+    display: flex;
+    flex-direction: column;
+}
+
+.gf-band input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.gf-add {
+    align-items: center;
+    margin: 4px 0 8px;
+}
+
+.gf-plot {
+    display: flex;
+    flex-direction: column;
+}
+
+.gf-plot canvas {
+    flex: none;
+    height: 110px;
+}
+
+/* The map of poles and zeros (polezero.js): a taller canvas, so that its disk is not small, and the blocks' roots
+   listed under it. */
+.gf-plot.gf-pz canvas {
+    height: 240px;
+}
+
+.gf-plot.gf-pz .plot-head select {
+    margin-left: auto;
+}
+
+/* The roots' list keeps two lines of room whatever the number of blocks, and scrolls within them (ui_audit.md,
+   GEN-18); its full text is its title. The editor's other status lines take .msg-line and .msg-line-2 (genfilter.js). */
+.gf-pz-list {
+    white-space: pre-line;
+    margin: 2px 0 6px;
+    height: 32px;
+    overflow-y: auto;
+}
+
+/* The Generator page's rows (interfaces.md, Section 25.5): a row's Settings and remove buttons side by side; its filter
+   box, a button over the row's wire, with its two lines of text at the left and "No filter" dimmed; the Add button's
+   row below the others. Layout only, but for the dimmed text in the theme's disabled colour. */
+.block-buttons {
+    display: flex;
+    gap: 4px;
+    flex: none;  /* never shrunk: the name gives way (.block-head > .block-name) */
+}
+
+.filter-box {
+    text-align: left;
+}
+
+.filter-text {
+    min-height: 16px;  /* two line slots in every box, so that a first line alone stays where it is */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.filter-box .none {
+    color: var(--text-disabled);
+}
+
+.row-add {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}

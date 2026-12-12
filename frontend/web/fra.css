@@ -1,0 +1,32 @@
+/* The FRA page (fra.html): the rules that only this page uses. The rules that several pages share are in
+   style.css, which the page loads first; the FRA page's rules that the Sweeps or the Impedance page also takes
+   (.fra-settings, .fra-main, .fra-result-bar and others) are there too (ui_audit.md, SHR-21). */
+
+/* A reserved warning line with a link the ellipsis never cuts (fra.js, showShared): two lines of room, the text cut
+   there, the link beside it. */
+.msg-line-link { display: flex; align-items: baseline; gap: 6px; min-height: 32px; }
+.msg-line-link > span {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+.msg-line-link > a { flex: none; }
+
+.fra-main #fra-devices, .fra-main #fra-reference-warn { margin-bottom: 8px; }
+.fra-result-main { display: flex; align-items: baseline; gap: 4px; flex: 1 1 0; min-width: 0; }
+#fra-margins-info { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fra-result-bar #fra-legend { flex: none; white-space: nowrap; }
+.fra-h1 { color: var(--ch1); font-weight: 600; }
+.fra-h2 { color: var(--ch2); font-weight: 600; margin-left: 8px; }
+.fra-coherence-panel { flex: 0.65; }
+.fra-zoom { margin-left: auto; white-space: nowrap; }
+.fra-phase-mode { margin-left: auto; white-space: nowrap; }
+.fra-phase-mode input { vertical-align: middle; margin: 0 4px 0 0; }
+.fra-phase-controls { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; flex: none; }
+.fra-phase-controls .fra-phase-mode { margin-left: 0; }
+/* The impulse gate's labels on one line (ui_audit.md, FRA-15): its fields hold a few digits, so they take 100 px rather
+   than the side column's 150 px, which leaves room for "Phase relative to peak" and "Taper per edge (ms)". */
+#fra-gate-form .form { grid-template-columns: 1fr 100px; }

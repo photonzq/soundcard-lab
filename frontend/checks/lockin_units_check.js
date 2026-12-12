@@ -717,12 +717,12 @@ console.log("the page run whole: replies by origin and kind");
 }
 // ---- lines and tables that hold still (ui_audit.md, LCK-5, 7, 9, 11, 12, 13, 15, 23, 34) ---------------------------
 console.log("the page run whole: lines and tables that hold still (LCK-5, 7, 9, 11, 12, 13, 15, 23, 34)");
-const styleCss = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+const lockinCss = fs.readFileSync(path.join(WEB, "lockin.css"), "utf8");
 const pendTag = /<p id="li-pending" class="([^"]*)"/.exec(pageHtml);
 check("LCK-5: the demodulator's note has a reserved line of its own, not a place in the full button row (1 = yes)",
       pendTag && /\bmsg-line\b/.test(pendTag[1]) && !/<span id="li-pending"/.test(pageHtml) ? 1 : 0, 1, 0);
 check("LCK-5: the other panels' notes take the rest of their rows and never wrap them (flex: 1 1 0; 1 = yes)",
-      /#li-p-pending, #li-f-pending, #li-c-pending \{ flex: 1 1 0; min-width: 0;/.test(styleCss) ? 1 : 0, 1, 0);
+      /#li-p-pending, #li-f-pending, #li-c-pending \{ flex: 1 1 0; min-width: 0;/.test(lockinCss) ? 1 : 0, 1, 0);
 typeIn("li-tau", 0.3);
 checkText("LCK-5: the note's full text is its title", pageEls["li-pending"].title, NOT_APPLIED);
 // LCK-26: each button names what it acts on; where a pair no longer fits one row of the side column, its second row is
@@ -889,7 +889,7 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
           pageHtml.indexOf('id="li-tau"') < fi && fi < pageHtml.indexOf('for="li-periods"') &&
           formOpen > pageHtml.lastIndexOf("</div>", fi) ? 1 : 0, 1, 0);
     check("LCK-4: the row spans both columns of the form (1 = yes)",
-          /#li-filter-info \{ grid-column: 1 \/ -1;/.test(styleCss) ? 1 : 0, 1, 0);
+          /#li-filter-info \{ grid-column: 1 \/ -1;/.test(lockinCss) ? 1 : 0, 1, 0);
     chooseIn("li-demod", "0");
     stateM(lcfg2());
     checkText("LCK-4: demodulator 1, on: its filter as set", text("li-filter-info"),
@@ -912,8 +912,8 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
     check("LCK-8: the statistics' line is not in the strip chart's heading but under the statistics table (1 = yes)",
           !/li-stats-msg/.test(chartHead) && pageHtml.indexOf('id="li-stats-msg"') > pageHtml.indexOf('id="li-stats"') ?
           1 : 0, 1, 0);
-    check("LCK-8: its line's room reserved (min-height in style.css; 1 = yes)",
-          /#li-stats-msg \{\s*min-height: 16px;/.test(styleCss) ? 1 : 0, 1, 0);
+    check("LCK-8: its line's room reserved (min-height in lockin.css; 1 = yes)",
+          /#li-stats-msg \{\s*min-height: 16px;/.test(lockinCss) ? 1 : 0, 1, 0);
     stateM(lcfg2());
 
     // LCK-14: the sync line: said once, on a reserved line, singular and plural right

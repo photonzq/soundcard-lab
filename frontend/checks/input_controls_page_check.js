@@ -23,7 +23,7 @@ const yes = b => (b ? 1 : 0);
 
 // ---- the markup ---------------------------------------------------------------------------------------------------
 const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
-const css = fs.readFileSync(path.join(WEB, "style.css"), "utf8");
+const css = ["style.css", "index.css"].map(f => fs.readFileSync(path.join(WEB, f), "utf8")).join("\n");
 const src = fs.readFileSync(path.join(WEB, "inputcontrols.js"), "utf8");
 const attrsOf = text => Object.fromEntries([...text.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(m => [m[1], m[2] ?? true]));
 const tagOf = id => {
@@ -53,9 +53,9 @@ check("the bubble explains analog, digital, unknown and PipeWire's part in plain
           /PipeWire/.test(bubble[1])), 1, 0);
 check("the source lines and the reply carry no hidden attribute (count)",
       ["ic-src-pipewire", "ic-src-codec", "ic-src-mixer", "ic-reply"].filter(id => (tagOf(id) || {}).hidden).length, 0, 0);
-check("the stylesheet never puts them out of the layout (display: none on .ic-sources, #ic-src-*, .ic-reply; count)",
+check("the stylesheets never put them out of the layout (display: none on .ic-sources, #ic-src-*, .ic-reply; count)",
       [...css.matchAll(/([^{}]*)\{([^}]*)\}/g)].filter(m => /ic-src|ic-sources|ic-reply/.test(m[1]) && /display:\s*none/.test(m[2])).length, 0, 0);
-check("the stylesheet reserves their room (a fixed height for .ic-sources, a min-height for .ic-reply; 1 yes)",
+check("the stylesheets reserve their room (a fixed height for .ic-sources, a min-height for .ic-reply; 1 yes)",
       yes(/\.ic-sources\s*\{[^}]*\bheight:\s*\d+px/.test(css) && /\.ic-reply\s*\{[^}]*min-height/.test(css)), 1, 0);
 check("the script never opens the dialog as a modal one (showModal calls, count)", (src.match(/showModal\s*\(/g) || []).length, 0, 0);
 const order = ["app.js", "inputcontrols.js"].map(f => html.indexOf(`<script src="/static/${f}">`));

@@ -196,31 +196,12 @@ header {
     padding: 6px 8px 4px 8px;
 }
 
-/* The Files page's names (recordings, snapshots) are never broken at their hyphens (usability review 4.4). */
-#rec-files td:first-child, #snap-files td:first-child { white-space: nowrap; }
-/* The Files page's tables keep their columns while a recording grows (ui_audit.md, FIL-7): the Size column at least
-   eleven characters of the monospaced font ("12345.6 MB"), the action cells (Zip, Delete) in the text font, on one
-   line, at the right. */
-#rec-files td.num, #snap-files td.num { width: 11ch; }
-#rec-files td.act, #snap-files td.act { text-align: right; white-space: nowrap; }
-
 .status-ok { color: var(--ok); }
 .status-warning { color: var(--warning); }
 .status-error { color: var(--error); }
 .stop-engine { color: var(--error); font-weight: 600; }
 .accent-text { color: var(--accent-dark2); }
 [hidden] { display: none !important; }  /* the hidden attribute wins over the panels' display rules */
-/* Windows' processing of the input (interfaces.md Section 17.3): the caution colour labels the warning. */
-.proc-warning p, .proc-changed p { color: var(--warning); margin: 0.3em 0 0.6em; }
-.proc-buttons { flex-wrap: wrap; }
-/* Folding panels: the title and a one-line summary of what is in force. */
-#proc-fold > summary, #out-fold > summary, .panel-fold > summary {
-    cursor: default;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-#proc-fold > summary h2, #out-fold > summary h2, .panel-fold > summary h2 { display: inline; }
 /* The cursor readouts beside a plot's title: figures in columns of equal width, so that they do not jitter. */
 .cursor-readout { font-variant-numeric: tabular-nums; }
 
@@ -267,18 +248,6 @@ aside {
     overflow: hidden;
 }
 .slot-hidden { visibility: hidden; }
-/* A reserved warning line with a link the ellipsis never cuts (fra.js, showShared): two lines of room, the text cut
-   there, the link beside it. */
-.msg-line-link { display: flex; align-items: baseline; gap: 6px; min-height: 32px; }
-.msg-line-link > span {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-}
-.msg-line-link > a { flex: none; }
 /* The units' volume warning (units.js): a reserved line across a .form grid, under the Units list. */
 .form > .units-line { grid-column: 1 / -1; margin: 0; }
 .msg-slot { min-height: 16px; }
@@ -299,16 +268,12 @@ aside {
 }
 
 /* A plot panel is never less than about 180 px tall with its padding (usability review 4.1), so that three plots still
-   fit a 720 px window; a minimized one is only its heading. */
+   fit a 720 px window; a minimized one is only its heading (.plot.minimized in index.css). */
 .plot {
     flex: 1;
     min-height: 170px;
     display: flex;
     flex-direction: column;
-}
-
-.plot.minimized {
-    min-height: 0;
 }
 
 .plot-head {
@@ -332,8 +297,6 @@ aside {
     align-items: baseline;
     gap: 8px;
 }
-
-.plot-head .scales + .caption { margin-left: 0; }
 
 .scale {
     display: inline-flex;
@@ -361,23 +324,6 @@ aside {
     src: url("fonts/scm-icons.woff2") format("woff2");
     font-display: block;
     unicode-range: U+E713, U+E720, U+E74F, U+E767, U+E8BB, U+E921-E923, U+E946;
-}
-
-/* Window controls of the plot panels: the browser's own buttons showing the caption glyphs of the Windows icon font,
-   Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10) [U9]. */
-.plot-head .caption {
-    margin-left: auto;
-    display: flex;
-    gap: 4px;
-}
-
-/* The caption glyphs on the plot panels' window buttons; an item's removal is a "×" in the text font (ui_audit.md,
-   SHR-18). */
-.caption button {
-    font-family: var(--icons);
-    font-size: 10px;
-    line-height: 16px;
-    min-width: 28px;
 }
 
 /* Information icons (interfaces.md, Section 9.3): the Info glyph (U+E946) of the same icon font as a compact button
@@ -428,18 +374,6 @@ button.info:focus-visible {
 }
 .info-pop:popover-open { display: block; }
 
-.panel.minimized {
-    flex: none;
-}
-
-.panel.minimized canvas {
-    display: none;
-}
-
-.plots.maximized > .panel:not(.maxed) {
-    display: none;
-}
-
 canvas {
     flex: 1;
     min-height: 0;
@@ -482,7 +416,6 @@ details > .form {
 .fra-outputs label { white-space: nowrap; margin-right: 6px; }  /* the stimulus outputs' tick boxes */
 .fra-settings { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
 .fra-settings .form { grid-template-columns: 1fr 145px; }
-.fra-main #fra-devices, .fra-main #fra-reference-warn { margin-bottom: 8px; }
 #fra-devices, #fra-message, #sw-devices, #sw-message {
     min-height: 32px;
     display: -webkit-box;
@@ -498,26 +431,12 @@ details > .form {
 }
 .fra-main progress { display: block; width: 100%; margin-top: 12px; }
 .fra-result-bar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 2px 4px; min-width: 0; }
-.fra-result-main { display: flex; align-items: baseline; gap: 4px; flex: 1 1 0; min-width: 0; }
 #fra-result-info, #sw-result-info, #imp-result-info { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#fra-margins-info { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fra-result-bar #fra-legend { flex: none; white-space: nowrap; }
-.fra-h1 { color: var(--ch1); font-weight: 600; }
 /* A colour key: a name in the colour of its trace (the FRA distortion plot; usability review 6.4). */
 .trace-key-1 { color: var(--ch1); font-weight: 600; }
 .trace-key-2 { color: var(--ch2); font-weight: 600; }
 .trace-key-3 { color: var(--ch3); font-weight: 600; }
 .trace-key-4 { color: var(--ch4); font-weight: 600; }
-.fra-h2 { color: var(--ch2); font-weight: 600; margin-left: 8px; }
-.fra-coherence-panel { flex: 0.65; }
-.fra-zoom { margin-left: auto; white-space: nowrap; }
-.fra-phase-mode { margin-left: auto; white-space: nowrap; }
-.fra-phase-mode input { vertical-align: middle; margin: 0 4px 0 0; }
-.fra-phase-controls { margin-left: auto; display: inline-flex; align-items: baseline; gap: 6px; flex: none; }
-.fra-phase-controls .fra-phase-mode { margin-left: 0; }
-/* The impulse gate's labels on one line (ui_audit.md, FRA-15): its fields hold a few digits, so they take 100 px rather
-   than the side column's 150 px, which leaves room for "Phase relative to peak" and "Taper per edge (ms)". */
-#fra-gate-form .form { grid-template-columns: 1fr 100px; }
 @media (max-width: 720px) {
     .fra-main { display: block; }
     .fra-main aside { width: auto; margin-bottom: 12px; }
@@ -583,123 +502,11 @@ a {
 }
 .output-icon.output-none { color: var(--text-disabled); }
 
-/* The generator page: the block diagram beside the preview of the output. */
-main.generator > .diagram-panel {
-    flex: none;
-    max-width: 60%;  /* the whole diagram at 1280 px, without scrolling */
-    overflow: auto;
-    scrollbar-gutter: stable;  /* the vertical scrollbar's room always kept; generator.js adds it to the width */
-}
-
-.diagram {
-    position: relative;
-}
-
-.diagram svg {
-    position: absolute;
-    left: 0;
-    top: 0;
-}
-
-.block {
-    position: absolute;
-    box-sizing: border-box;
-    background: var(--plot);
-    border: 1px solid var(--frame);
-    padding: 4px 8px;
-    overflow: hidden;
-}
-
-.block-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.block-name, .block-title {
-    font-weight: 600;  /* text semibold of the type ramp [U5] */
-}
-
-/* A row's name, with its On box, is cut with an ellipsis before its buttons, which keep their width, so that no
-   button is ever cut (ui_audit.md, GEN-5); the blocks' width comes from the widest head (generator.js, headWidth).
-   It shrinks but does not grow, so that its scrollWidth is the name's own width, which headWidth measures; the head's
-   space-between keeps the buttons at the right. */
-.block-head > .block-name {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-/* A row's two summary lines and the output device's two lines: each one line tall, also when empty, cut with an
-   ellipsis, its full text in its title (generator.js). */
-.block-text {
-    min-height: 16px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-/* A routing box sits on the crossing of a block's wire and an output's bus. */
-.junction {
-    position: absolute;
-    margin: 0;
-    transform: translate(-50%, -50%);
-}
-
-.bus-label {
-    position: absolute;
-    transform: translateX(-50%);
-}
-.in-label {  /* an input's symbol at the left end of its line (generator.js) */
-    position: absolute;
-    line-height: 18px;
-}
-/* The Generator diagram's inputs and outputs: a glyph of the Windows icon font (microphone, speaker) and the number. */
-.io-symbol { white-space: nowrap; }
-.io-glyph {
-    font-family: var(--icons);
-    font-size: 15px;
-    vertical-align: -3px;
-    margin-right: 2px;
-}
-/* The sum strip across the output buses: the sum's and the limiter's symbols and the clipped samples on one line;
-   positioned by its right edge, so that it widens to the left. */
-.sum-block {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 6px;
-    white-space: nowrap;
-}
-.sum-sign {  /* the sum's sigma, set apart from the limiter's curve and its count */
-    font-size: 15px;
-    margin-right: 12px;
-    line-height: 1;
-    flex: none;
-}
-/* the limiter's clipped transfer characteristic: in the strip's line, not placed like the wires' layer */
-.diagram .lim-sign { position: static; flex: none; margin-right: 3px; }  /* close to the clipped count */
-.lim-sign polyline { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
-.sum-clipped { white-space: nowrap; }
-/* The output device's name and format in the strip at the top left of the diagram. */
-.out-device {
-    position: absolute;
-    overflow: hidden;
-}
-.out-device .block-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* Idle wires in the plot frame's colour; the path of a block that plays in the accent fill colour. */
+/* Idle wires in the plot frame's colour; the path of a block that plays in the accent fill colour (.wire.live in
+   generator.css). */
 .wire {
     stroke: var(--frame);
     stroke-width: 1;
-}
-
-.wire.live {
-    stroke: var(--accent-dark1);
-    stroke-width: 2;
 }
 
 /* The generator page's settings dialogs are not modal and float where the script places them. */
@@ -711,25 +518,6 @@ dialog.floating {
     box-sizing: border-box;
 }
 dialog.floating p { contain: inline-size; }
-/* The three lines under the diagram (generator.js, showDiagLines; ui_audit.md, GEN-1): what plays, the refusals, the
-   warnings, each one line tall whether or not it has text, cut with an ellipsis, its full text in its title. */
-.diag-state { margin-top: 4px; }
-.diag-state > p {
-    margin: 0;
-    height: 16px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-#d-msg, #t-msg, #out-counters-msg { min-height: 16px; }
-/* A dialog's state line: two reserved lines, the rest cut, its full text in its title (ui_audit.md, GEN-10). */
-#d-state, #t-state {
-    height: 32px;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-}
 
 dialog .form {
     grid-template-columns: auto 230px;
@@ -739,219 +527,6 @@ dialog .form {
     justify-content: flex-end;
     margin-top: 12px;
 }
-
-/* The main page's dialog of the input's controls (inputcontrols.js; interfaces.md, Section 28.7): layout only. The
-   outside sources' lines share a box of fixed height, five lines, that scrolls when their messages need more, and the
-   reply keeps its line, so that a message appearing or going moves nothing. */
-dialog.ic-dialog {
-    width: 600px;
-    max-width: calc(100vw - 16px);
-    box-sizing: border-box;
-}
-
-.ic-sources {
-    height: 80px;
-    overflow-y: auto;
-    margin-bottom: 6px;
-}
-
-.ic-sources p {
-    min-height: 16px;
-    margin: 0 0 2px 0;
-}
-
-#ic-table {
-    margin-bottom: 8px;
-}
-
-#ic-table td {
-    padding-bottom: 2px;
-}
-
-#ic-table .ic-num {
-    width: 6em;
-}
-
-.ic-reply {
-    min-height: 16px;
-}
-
-/* The filter editor of a generator slot (genfilter.js; interfaces.md, Section 25.5): layout only. It floats like the
-   generator's dialogs and scrolls when its blocks do not fit the window. */
-dialog.gf-dialog {
-    width: 580px;
-    max-height: calc(100vh - 16px);
-    overflow-y: auto;
-    box-sizing: border-box;
-}
-
-/* Open, a column whose block list takes the height left and scrolls; the plots and the buttons stay in view. */
-dialog.gf-dialog[open] {
-    display: flex;
-    flex-direction: column;
-}
-
-dialog.gf-dialog > * {
-    flex: none;
-}
-
-dialog.gf-dialog > .gf-blocks {
-    flex: 1 1 auto;
-    min-height: 120px;
-    overflow-y: auto;
-}
-
-dialog.gf-dialog .form {
-    grid-template-columns: auto 220px;
-}
-
-.gf-block {
-    margin-bottom: 8px;
-}
-
-.gf-block-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-bottom: 4px;
-}
-
-.gf-block-head .block-name {
-    margin-right: auto;
-}
-
-.gf-bands {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
-    gap: 2px 4px;
-    margin-bottom: 4px;
-}
-
-.gf-band {
-    display: flex;
-    flex-direction: column;
-}
-
-.gf-band input {
-    width: 100%;
-    box-sizing: border-box;
-}
-
-.gf-add {
-    align-items: center;
-    margin: 4px 0 8px;
-}
-
-.gf-plot {
-    display: flex;
-    flex-direction: column;
-}
-
-.gf-plot canvas {
-    flex: none;
-    height: 110px;
-}
-
-/* The map of poles and zeros (polezero.js): a taller canvas, so that its disk is not small, and the blocks' roots
-   listed under it. */
-.gf-plot.gf-pz canvas {
-    height: 240px;
-}
-
-.gf-plot.gf-pz .plot-head select {
-    margin-left: auto;
-}
-
-/* The roots' list keeps two lines of room whatever the number of blocks, and scrolls within them (ui_audit.md,
-   GEN-18); its full text is its title. The editor's other status lines take .msg-line and .msg-line-2 (genfilter.js). */
-.gf-pz-list {
-    white-space: pre-line;
-    margin: 2px 0 6px;
-    height: 32px;
-    overflow-y: auto;
-}
-
-/* The Generator page's rows (interfaces.md, Section 25.5): a row's Settings and remove buttons side by side; its filter
-   box, a button over the row's wire, with its two lines of text at the left and "No filter" dimmed; the Add button's
-   row below the others. Layout only, but for the dimmed text in the theme's disabled colour. */
-.block-buttons {
-    display: flex;
-    gap: 4px;
-    flex: none;  /* never shrunk: the name gives way (.block-head > .block-name) */
-}
-
-.filter-box {
-    text-align: left;
-}
-
-.filter-text {
-    min-height: 16px;  /* two line slots in every box, so that a first line alone stays where it is */
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-#cal-files { min-width: 10em; max-width: 100%; flex: 1 1 0; }  /* the Calibration page's saved files: not a sliver while empty, never wider than the panel */
-#cal-comp-tol { width: 6em; }
-
-/* Lock-in reserved message lines, stable summary lines, and fixed-layout readout/statistics tables. */
-#li-msg {
-    min-height: 32px;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    overflow: hidden;
-}
-#li-p-msg, #li-f-msg, #li-c-msg, #li-d-msg, #li-filter-info, #li-stats-msg {
-    min-height: 16px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-/* The selected demodulator's filter as set (LCK-4): a row of the form right after its time constant, across both
-   columns. The statistics' refusal (LCK-8): a reserved line under the statistics table, not in the chart's heading. */
-#li-filter-info { grid-column: 1 / -1; margin: 0; }
-#li-stats-msg { flex: none; }
-/* "not applied: press Set" (ui_audit.md, LCK-5): in the PLL's, the fast demodulator's and the controller's button rows
-   it takes the rest of the row, never a line of its own, cut with an ellipsis; the demodulator's row is full, so its
-   note has a reserved line under the buttons (#li-pending, .msg-line). The full text is the title. */
-#li-pending, #li-p-pending, #li-f-pending, #li-c-pending {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-#li-p-pending, #li-f-pending, #li-c-pending { flex: 1 1 0; min-width: 0; align-self: center; }
-/* The buttons name what they act on (ui_audit.md, LCK-26), so "Set demodulator", "Demodulator off", "Auto phase" and
-   "Restart" (about 394 px) and "Set fast demodulator" with "Fast demodulator off" (about 293 px) no longer fit one row
-   of the 289 px a side panel holds: their second rows are rows of their own, 6 px below the first. */
-.li-row2 { margin-top: 6px; }
-/* The state words of the PLLs, the fast demodulators and the controller (LCK-11, LCK-12, LCK-13): the PLL's at the end
-   of its line, the others on a line of their own above the numbers, so that no boxed number moves as a state changes. */
-.li-state-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The history line for Save CSV (LCK-34): one line; the note of the gateway's frame limit on a reserved line of its own. */
-#li-hist-info, #li-hist-cap { min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#li-refn-label {
-    min-height: 40px;
-    display: flex;
-    align-items: center;
-}
-#li-d-sum, #li-fb-sum {
-    display: inline-block;
-    max-width: calc(100% - 36px);
-    vertical-align: bottom;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-table.li-read-table, table.li-stats-table { table-layout: fixed; }
-table.li-read-table { min-width: 780px; }
-table.li-stats-table { min-width: 460px; }
-table.li-read-table td:nth-child(10), table.li-read-table th:nth-child(10) {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-table.li-read-table td:nth-child(11) { white-space: nowrap; }
 
 /* Calibration, Filters, and Files reserved message lines: two lines each here; the Record panel's estimate, the
    Filters page's engine line and the Calibration page's volume lines are one line each (.msg-line; ui_audit.md, FIL-3,
@@ -970,42 +545,5 @@ table.li-read-table td:nth-child(11) { white-space: nowrap; }
     text-overflow: ellipsis;
 }
 
-/* Main page reserved reply lines and fixed-width toggle buttons. */
-#m-msg, #tone-msg, #src-msg, #counters-msg, #proc-reply, #out-reply,
-#scope-msg, #persist-msg, #spec-msg {
-    min-height: 16px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-/* The scope's heading (ui_audit.md, MAIN-3): the run state in a slot of 13 em whatever it says, so that "triggered"
-   and "waiting for a trigger" do not move what follows ("single: waiting for a trigger" is 11.8 em in Segoe UI and
-   Selawik); it gives way only where the heading is out of room, cut with an ellipsis, its text in its title. The
-   persistence's count has a box of its own beside it (app.js). */
-.plot-head > #scope-info { flex: 0 1 13em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.plot-head > #scope-persist { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The spectrum's and the spectrogram's heading lines give way where the heading is out of room (MAIN-17 (c)). */
-.plot-head > #spec-info, .plot-head > #sgram-info { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The vertical range's box keeps its 9 characters; a longer text ("±0.002 V or FS") is cut there, its text in its
-   title, rather than run over the + button (MAIN-20). */
-#scope-y-val { overflow: hidden; text-overflow: ellipsis; }
-/* The averaging's and the cross-spectrum's summaries: one line of fixed width, cut with an ellipsis, their text in
-   their titles, so that their information icon stays where it is as the numbers change (MAIN-5). */
-#avg-sum, #cross-sum { display: inline-block; width: calc(100% - 40px); vertical-align: bottom; white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; }
+/* Toggle buttons of a fixed width on two pages: the main page's Run and the Lock-in page's Hold. */
 #run, #li-hold { min-width: 9.5em; }
-#scope-run { min-width: 7.5em; }
-#avg-hold { min-width: 9.5em; }
-#tone-toggle { min-width: 7em; }
-#src-start { min-width: 9.5em; }
-
-.filter-box .none {
-    color: var(--text-disabled);
-}
-
-.row-add {
-    position: absolute;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
