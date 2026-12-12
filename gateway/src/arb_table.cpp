@@ -519,7 +519,7 @@ bool arb_prepare(const ArbDecoded& dec, double device_fs, ArbRateMode rate_mode,
     return true;
 }
 
-bool arb_preset(const std::string& name, ArbDecoded* out) {
+bool arb_preset(const std::string& name, ArbDecoded* out, double fs) {
     *out = ArbDecoded{};
     out->sample_rate = 0.0;
     out->channels = 1;
@@ -574,13 +574,24 @@ bool arb_preset(const std::string& name, ArbDecoded* out) {
     if (name == "dim30" || name == "dim100") {
         // 3.15 kHz square wave through a single-pole low-pass at 30 kHz (DIM 30) or 100 kHz (DIM 100), plus a 15 kHz
         // sine at 1/4 amplitude. gcd(3150, 15000) = 150 Hz, so one 150 Hz cycle holds 21 square cycles and 100 sine
-        // cycles; N = 2560 samples corresponds to 150 Hz at 384 kHz, and harmonic playback at 150 Hz synthesises up
-        // to 0.45 fs at any sample rate without aliasing.
-        const size_t N = 2560;
+        // cycles. Every standard audio rate (44.1, 48, 88.2, 96, 176.4, 192, 384 kHz) is an exact multiple of 150 Hz,
+        // giving an exact N = fs / 150 native loop table with O(1) lookup per frame and zero render-thread overhead.
+        // For non-multiple rates (or fs <= 0), fall back to a 2560-sample rate-less cycle table played at 150 Hz.
+        size_t N = 2560;
+        double f_max = 192000.0;
+        if (fs >= 32000.0) {
+            const double cycles = fs / 150.0;
+            const double rounded = std::round(cycles);
+            if (std::fabs(cycles - rounded) < 1e-6 && rounded >= 64.0 && rounded <= static_cast<double>(kMaxArbTable)) {
+                N = static_cast<size_t>(rounded);
+                out->sample_rate = fs;
+                f_max = 0.495 * fs;
+            }
+        }
         const double fc = (name == "dim30") ? 30000.0 : 100000.0;
         const int kq = 21, ks = 100;
         std::vector<double> acc(N, 0.0);
-        for (int h = 1; static_cast<size_t>(h * kq) <= (N - 1) / 2; h += 2) {
+        for (int h = 1; static_cast<size_t>(h * kq) <= (N - 1) / 2 && 3150.0 * h < f_max; h += 2) {
             const double f = 3150.0 * h;
             const double r = f / fc;
             const double mag = 1.0 / std::sqrt(1.0 + r * r);
@@ -588,9 +599,12 @@ bool arb_preset(const std::string& name, ArbDecoded* out) {
             const double amp = (4.0 / (kPi * h)) * mag;
             for (size_t i = 0; i < N; ++i) acc[i] += amp * std::sin(2.0 * kPi * h * kq * i / N + ph);
         }
+        const bool include_sine = static_cast<size_t>(ks) <= (N - 1) / 2 && 15000.0 < f_max;
         out->samples.resize(N);
-        for (size_t i = 0; i < N; ++i)
-            out->samples[i] = static_cast<float>(acc[i] + 0.25 * std::sin(2.0 * kPi * ks * i / N));
+        for (size_t i = 0; i < N; ++i) {
+            const double s15 = include_sine ? 0.25 * std::sin(2.0 * kPi * ks * i / N) : 0.0;
+            out->samples[i] = static_cast<float>(acc[i] + s15);
+        }
         return true;
     }
     out->error = "unknown preset: " + name;

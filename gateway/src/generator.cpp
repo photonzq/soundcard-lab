@@ -839,8 +839,26 @@ void gen_source_message(const Msg* m) {
             if (out_fs > 0.0 && s.table_raw.samples.size() >= 2 && s.table_raw.sample_rate > 0.0 &&
                 std::fabs(out_fs - s.table_play_rate) > 0.5) {
                 ArbPrepared prep;
-                if (!arb_prepare(s.table_raw, out_fs, arb_rate_mode_parse(s.table_rate_mode), s.table_normalize,
-                                 kMaxArbTable, &prep)) {
+                const bool is_dim_preset = s.table_source == "preset" &&
+                                           (s.table_name == "dim30" || s.table_name == "dim100");
+                if (is_dim_preset) {
+                    ArbDecoded fresh;
+                    if (!arb_preset(s.table_name, &fresh, out_fs) ||
+                        !arb_prepare(fresh, out_fs, ARB_RATE_NATIVE, s.table_normalize, kMaxArbTable, &prep)) {
+                        s.message = "refused: " + (fresh.error.empty() ? prep.error : fresh.error);
+                        return;
+                    }
+                    s.table_raw = std::move(fresh);
+                    if (s.table_raw.sample_rate > 0.0) {
+                        s.sub = 1;
+                    } else {
+                        s.sub = 0;
+                        s.freq = 150.0;
+                    }
+                    prep.note = s.table_name == "dim30" ? "3.15 kHz square (30 kHz pole) + 15 kHz sine, 4:1"
+                                                        : "3.15 kHz square (100 kHz pole) + 15 kHz sine, 4:1";
+                } else if (!arb_prepare(s.table_raw, out_fs, arb_rate_mode_parse(s.table_rate_mode),
+                                        s.table_normalize, kMaxArbTable, &prep)) {
                     s.message = "refused: " + prep.error;
                     return;
                 }
@@ -1633,7 +1651,7 @@ int r_gen_table(mg_connection* conn, void*) {
         source_tag = existing_source;
         channel = existing_channel;
     } else if (mode == "preset") {
-        if (!arb_preset(preset_param, &dec)) {
+        if (!arb_preset(preset_param, &dec, device_fs)) {
             send_json_error(conn, 400, dec.error);
             return 400;
         }
@@ -1713,14 +1731,21 @@ int r_gen_table(mg_connection* conn, void*) {
     s.kind = "table";
     // If a long WAV/recording exceeds the cycle harmonic limit (4096 samples) while sub==0, default to native loop.
     if (s.sub == 0 && prep.samples.size() > kMaxArbHarmonicTable) s.sub = 1;
+    const bool is_dim = mode == "preset" && (preset_param == "dim30" || preset_param == "dim100");
     bool have_preset_freq = false;
     double preset_freq = 0.0;
-    if (mode == "preset" && (preset_param == "dim30" || preset_param == "dim100")) {
-        s.sub = 0;
-        s.freq = 150.0;
+    if (is_dim) {
         s.phase_deg = 0.0;
-        have_preset_freq = true;
-        preset_freq = 150.0;
+        if (dec.sample_rate > 0.0) {
+            // Exact native-rate 150 Hz cycle table: play sample-for-sample in a loop (O(1) per frame, zero CPU load).
+            s.sub = 1;
+            s.freq = 150.0;
+        } else {
+            s.sub = 0;
+            s.freq = 150.0;
+            have_preset_freq = true;
+            preset_freq = 150.0;
+        }
     }
     s.table_name = name;
     s.table_format = dec.format;
@@ -1737,8 +1762,9 @@ int r_gen_table(mg_connection* conn, void*) {
     s.table_crest = prep.crest;
     s.table_resampled = prep.resampled;
     s.table_note = prep.note;
-    if (have_preset_freq && s.table_note.empty())
-        s.table_note = "150 Hz cycle (3.15 kHz square + 15 kHz sine); 96 kHz+ recommended.";
+    if (is_dim && s.table_note.empty())
+        s.table_note = preset_param == "dim30" ? "3.15 kHz square (30 kHz pole) + 15 kHz sine, 4:1"
+                                               : "3.15 kHz square (100 kHz pole) + 15 kHz sine, 4:1";
     s.table_samples = std::move(prep.samples);
     s.table_raw = std::move(dec);
     s.table_load_id = 0;
@@ -1761,8 +1787,12 @@ int r_gen_table(mg_connection* conn, void*) {
             output_command_sent();
         }
     }
-    if (engine_warn.empty() && have_preset_freq && device_fs > 0.0 && device_fs < 88200.0)
-        engine_warn = "Output is under 96 kHz; DIM 30/100 needs 96-192 kHz for full square-wave bandwidth.";
+    if (engine_warn.empty() && is_dim && device_fs > 0.0) {
+        if (preset_param == "dim30" && device_fs < 88200.0)
+            engine_warn = "Output is under 96 kHz; DIM 30 needs 96 kHz+ for full 30 kHz square bandwidth.";
+        else if (preset_param == "dim100" && device_fs < 176400.0)
+            engine_warn = "Output is under 192 kHz; DIM 100 needs 192 kHz+ for full 100 kHz square bandwidth.";
+    }
     G->state_dirty = true;
     const int64_t cur_sub = s.sub;
     const double dur_s = s.table_play_rate > 0.0 ? static_cast<double>(s.table_len) / s.table_play_rate : 0.0;

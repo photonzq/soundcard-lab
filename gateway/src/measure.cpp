@@ -655,9 +655,9 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
     out.snr_a_db = p_noise_a > 0 ? db10(p1 * a_weighting_power(f1) / p_noise_a) : kNaN;
     out.dynamic_range_db = near_60 ? sinad_fs : kNaN;
     out.dynamic_range_a_db = near_60 && p_rest_a > 0 ? db10(0.5 / p_rest_a) : kNaN;
-    out.intermod = meas_intermod(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
-    out.multitone = meas_multitone_tdn(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
     out.dim = meas_dim(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
+    out.intermod = out.dim.valid ? MeasIntermod{} : meas_intermod(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
+    out.multitone = meas_multitone_tdn(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
     out.band_lo_hz = static_cast<double>(k_lo) * df;
     out.band_hi_hz = static_cast<double>(k_hi) * df;
     return out;

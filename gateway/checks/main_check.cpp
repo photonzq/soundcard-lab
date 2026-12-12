@@ -12,12 +12,14 @@
 // JSON object prints one line with the count of values that agree and the largest error, and a line for each value
 // that does not. At the end the count of failures; the exit code is 1 if any check failed.
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstring>
 #include <limits>
 #include <string>
 #include <vector>
 
+#include "arb_table.h"
 #include "fft.h"
 #include "gw.h"
 #include "main_page.h"
@@ -658,25 +660,35 @@ static void check_measure() {
         const double f = yyjson_get_num(yyjson_arr_get(v, 0));
         check_num("a_weighting_power(" + num_text(f) + ")", a_weighting_power(f), yyjson_get_num(yyjson_arr_get(v, 1)), 1e-300, 1e-13);
     }
-    // Dynamic intermodulation (DIM 30) on y = x + a2 x^2 + a3 x^3, oversampled 4x at fs = 192 kHz so products above
-    // Nyquist do not alias, analysed with nfft = 12800 (df = 15 Hz, rectangular window: every tone and product on a bin).
+    // Dynamic intermodulation (DIM 30) on y = x + a2 x^2 + a3 x^3:
+    // 1) Exact analytic check at 192 kHz (oversampled 4x, nfft = 12800, rect window): verifies d2_pct, d3_pct,
+    //    dim_pct and dim_db against closed-form harmonic-beating amplitudes.
+    // 2) Windowed off-bin check using the real arb_preset("dim30", &dec, 96000.0) waveform with Blackman-Harris
+    //    7-term window at nfft = 16384 (where 3.15 kHz is off-bin), verifying meas_spectrum detects DIM and
+    //    suppresses the conflicting IMD Power reading.
     {
         const double fs_dim = 192000.0, fc = 30000.0, aq = 0.6, as = 0.15, a2 = 1e-3, a3 = 1e-3;
         const uint32_t nfft = 12800, os = 4, nos = nfft * os;
         const double df = fs_dim / nfft;
+        const double pi = 3.14159265358979323846;
         std::vector<double> x(nos, 0.0), y(nos, 0.0), X(nos + 2, 0.0), work(nos, 0.0);
         std::vector<double> c_sq;
+        std::vector<std::pair<int, std::complex<double>>> Q;
         double xq_sq_sum = 0.0;
         for (int h = 1; h * 3150.0 < 0.5 * fs_dim; h += 2) {
             const double f = 3150.0 * h, r = f / fc;
-            const double cm = aq * (4.0 / (3.14159265358979323846 * h)) / std::sqrt(1.0 + r * r);
+            const double cm = aq * (4.0 / (pi * h)) / std::sqrt(1.0 + r * r);
             const double ph = -std::atan(r);
             c_sq.push_back(cm);
+            const std::complex<double> zm = std::polar(cm, ph);
+            const std::complex<double> qpos = zm / std::complex<double>(0.0, 2.0);
+            Q.push_back({h, qpos});
+            Q.push_back({-h, std::conj(qpos)});
             xq_sq_sum += 0.5 * cm * cm;  // E[x_q^2] = sum_m C_m^2 / 2
-            const double w = 2.0 * 3.14159265358979323846 * f / (fs_dim * os);
+            const double w = 2.0 * pi * f / (fs_dim * os);
             for (uint32_t t = 0; t < nos; ++t) x[t] += cm * std::sin(w * t + ph);
         }
-        const double ws = 2.0 * 3.14159265358979323846 * 15000.0 / (fs_dim * os);
+        const double ws = 2.0 * pi * 15000.0 / (fs_dim * os);
         for (uint32_t t = 0; t < nos; ++t) {
             x[t] += as * std::sin(ws * t);
             y[t] = x[t] + a2 * x[t] * x[t] + a3 * x[t] * x[t] * x[t];
@@ -689,21 +701,68 @@ static void check_measure() {
             const double re = X[2 * k] / nos, im = X[2 * k + 1] / nos;
             p[k] = 2.0 * (re * re + im * im);
         }
-        // Expected 2nd-order products at (5, 3, 7, 1, 9) fq +- fs have amplitude a2 * C_m * as.
+        // Expected 2nd-order products at (1, 3, 5, 7, 9) fq +- fs have amplitude a2 * C_m * as.
         double p2_ref = 0.0;
         for (int idx : {0, 1, 2, 3, 4}) {  // m = 1, 3, 5, 7, 9
             const double a = a2 * c_sq[idx] * as;
             p2_ref += 0.5 * a * a;
         }
+        // Expected 3rd-order products at |fs - n fq| (n = 2, 4, 6, 8) from 3 a3 x_q^2 x_s have amplitude 3 a3 as |S_n|.
+        double p3_ref = 0.0;
+        for (int n_ev : {2, 4, 6, 8}) {
+            std::complex<double> sn(0.0, 0.0);
+            for (const auto& a : Q)
+                for (const auto& b : Q)
+                    if (a.first + b.first == n_ev) sn += a.second * b.second;
+            const double amp3 = 3.0 * a3 * as * std::abs(sn);
+            p3_ref += 0.5 * amp3 * amp3;
+        }
         const double as_eff = as * (1.0 + 0.75 * a3 * as * as + 3.0 * a3 * xq_sq_sum);
         const double ps_ref = 0.5 * as_eff * as_eff;
+        const double d2_ref = 100.0 * std::sqrt(p2_ref / ps_ref);
+        const double d3_ref = 100.0 * std::sqrt(p3_ref / ps_ref);
+        const double dim_ref = 100.0 * std::sqrt((p2_ref + p3_ref) / ps_ref);
+        const double dim_db_ref = 10.0 * std::log10((p2_ref + p3_ref) / ps_ref);
         const MeasDim dm = meas_dim(p.data(), static_cast<uint32_t>(p.size()), fs_dim, nfft, 1.0, 1);
         check_int("dim30: detected (1 = yes)", dm.valid ? 1 : 0, 1);
         check_num("dim30: fq_hz", dm.fq_hz, 3150.0, 1e-6);
         check_num("dim30: fs_hz", dm.fs_hz, 15000.0, 1e-6);
-        check_num("dim30: d2_pct vs analytic", dm.d2_pct, 100.0 * std::sqrt(p2_ref / ps_ref), 1e-6);
+        check_num("dim30: d2_pct vs analytic", dm.d2_pct, d2_ref, 1e-6);
+        check_num("dim30: d3_pct vs analytic", dm.d3_pct, d3_ref, 1e-6);
+        check_num("dim30: dim_pct vs analytic", dm.dim_pct, dim_ref, 1e-6);
+        check_num("dim30: dim_db vs analytic", dm.dim_db, dim_db_ref, 1e-5);
         check_int("dim30: 9 products", static_cast<int64_t>(dm.products.size()), 9);
-        check_int("dim30: dim_pct > d2_pct (d3 present)", dm.dim_pct > dm.d2_pct && dm.d3_pct > 0.0 ? 1 : 0, 1);
+        // Windowed off-bin integration test using the real arb_preset("dim30", 96 kHz) table + BH7 at nfft = 16384.
+        ArbDecoded d30;
+        ArbPrepared p30;
+        check_int("dim30 preset at 96 kHz prepared (1 = ok)",
+                  arb_preset("dim30", &d30, 96000.0) &&
+                          arb_prepare(d30, 96000.0, ARB_RATE_NATIVE, true, 262144, &p30)
+                      ? 1
+                      : 0,
+                  1);
+        const uint32_t nw = 16384;
+        std::vector<float> sig(nw * 2);
+        for (uint32_t t = 0; t < sig.size(); ++t) {
+            const double xv = 0.5 * static_cast<double>(p30.samples[t % p30.samples.size()]);
+            sig[t] = static_cast<float>(xv + a2 * xv * xv + a3 * xv * xv * xv);
+        }
+        Spectrum spw;
+        spectrum_init(&spw, 96000.0, 1);
+        spectrum_configure(&spw, nw, window_code("blackmanharris7"), SPEC_LINEAR, LEN_UNBOUNDED, 0, 0.0, XS_OFF,
+                           false, 0, 0, 0.5);
+        const DataPiece pc{0, static_cast<uint64_t>(sig.size()), false};
+        spectrum_feed(&spw, 0, sig.data(), &pc, 1);
+        std::vector<double> pw;
+        check_int("dim30 BH7 off-bin: spectrum_power ready (1 = yes)", spectrum_power(&spw, &pw) ? 1 : 0, 1);
+        const MeasSpectrum msw = meas_spectrum(pw.data(), static_cast<uint32_t>(pw.size()), 96000.0, nw, spw.enbw_bins, 7);
+        check_int("dim30 BH7 off-bin: dim detected (1 = yes)", msw.dim.valid ? 1 : 0, 1);
+        check_int("dim30 BH7 off-bin: intermod suppressed (0 = no)", msw.intermod.valid ? 1 : 0, 0);
+        check_num("dim30 BH7 off-bin: fq_hz", msw.dim.fq_hz, 3150.0, 0.5);
+        check_num("dim30 BH7 off-bin: fs_hz", msw.dim.fs_hz, 15000.0, 0.5);
+        check_int("dim30 BH7 off-bin: dim_pct finite and positive (1 = yes)",
+                  msw.dim.dim_pct > 0.01 && msw.dim.dim_pct < 0.2 ? 1 : 0, 1);
+        spectrum_free(&spw);
         // Twin sine at 3150 + 15000 Hz without square harmonics must not trigger DIM.
         std::vector<double> p_twin(nfft / 2 + 1, 0.0);
         p_twin[static_cast<size_t>(std::llround(3150.0 / df))] = 0.18;

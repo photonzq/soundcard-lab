@@ -2221,10 +2221,30 @@ function showMeasurements(m, stale) {
         harmonicRows +
         (keptGroups.has("intermod") ? intermodRows(row, num, sp) : "") +
         (keptGroups.has("dim") ?
-            row("DIM", sp, num("%", 4, dm("dim_pct"))) +
-            row("DIM", sp, num("dB", 1, dm("dim_db"))) +
-            row("DIM d2", sp, num("%", 4, dm("d2_pct"))) +
-            row("DIM d3", sp, num("%", 4, dm("d3_pct"))) : "") +
+            row("DIM", sp, (x, c) => {
+                const cell = num("%", 4, dm("dim_pct"))(x, c);
+                cell.title = "Dynamic IM: RMS of 9 products (0.75-13.35 kHz) over 15 kHz sine" +
+                    (Number.isFinite(cell.v) ? ` (${+cell.v.toPrecision(10)} %)` : "");
+                return cell;
+            }) +
+            row("DIM", sp, (x, c) => {
+                const cell = num("dB", 1, dm("dim_db"))(x, c);
+                cell.title = "Dynamic IM in dB relative to the 15 kHz sine" +
+                    (Number.isFinite(cell.v) ? ` (${+cell.v.toPrecision(10)} dB)` : "");
+                return cell;
+            }) +
+            row("DIM d2", sp, (x, c) => {
+                const cell = num("%", 4, dm("d2_pct"))(x, c);
+                cell.title = "Even-order DIM (5 odd-square-harmonic beats with 15 kHz)" +
+                    (Number.isFinite(cell.v) ? ` (${+cell.v.toPrecision(10)} %)` : "");
+                return cell;
+            }) +
+            row("DIM d3", sp, (x, c) => {
+                const cell = num("%", 4, dm("d3_pct"))(x, c);
+                cell.title = "Odd-order DIM (4 even-difference square beats with 15 kHz)" +
+                    (Number.isFinite(cell.v) ? ` (${+cell.v.toPrecision(10)} %)` : "");
+                return cell;
+            }) : "") +
         (keptGroups.has("multitone") ?
             row("Multitone tones", sp, num("", 0, mt("tones"))) +
             row("Multitone TD+N", sp, num("%", 4, mt("tdn_pct"))) +

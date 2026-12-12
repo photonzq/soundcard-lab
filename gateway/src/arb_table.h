@@ -58,4 +58,6 @@ bool arb_prepare(const ArbDecoded& dec, double device_fs, ArbRateMode rate_mode,
                  ArbPrepared* out);
 
 // Built-in test presets ("half_sine", "sinc", "harm13", "damped_sine", "chirp_burst", "dim30", "dim100").
-bool arb_preset(const std::string& name, ArbDecoded* out);
+// When `fs` is a positive multiple of 150 Hz, "dim30" and "dim100" generate an exact native-rate one-cycle table
+// (sample_rate = fs) for O(1) playback; otherwise they fall back to a 2560-sample 150 Hz cycle table (sample_rate = 0).
+bool arb_preset(const std::string& name, ArbDecoded* out, double fs = 0.0);

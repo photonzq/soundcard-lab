@@ -925,6 +925,20 @@ check("MAIN-6: the intermodulation and dynamic-range rows, shown before, stay wi
       /<td class="mt-label">Dynamic range, tone at -60 dBFS \(dB\)<\/td><td class="num"><span class="mt-n">-<\/span>/
           .test(elements["m-spec"].innerHTML)
       ? 1 : 0, 1, 0);
+// Subsequent non-DIM readout: DIM rows stay with '-' (MAIN-6).
+deliver(JSON.stringify({type: "readout", peaks: [], triggered: true, missed_frames: 0, segments: 4, target: 0,
+    complete: false, hold: false, data_seconds: 1.0, source: "engine", run_state: "running",
+    measurements: {waveform: [], spectrum: [
+        {f1_hz: 1000, level_dbfs: -6, harmonics: [], thd_pct: 0, thd_db: -120, thdn_pct: 0.01, thdn_db: -80,
+         sinad_db: 80, snr_db: 80, enob: 13, noise_dbfs: -86, noise_density_db: -129, noise_a_dbfs: -88,
+         snr_a_db: 82, dynamic_range_db: null, dynamic_range_a_db: null, intermod: null, dim: null,
+         multitone: null, crosstalk: null, band_hz: [20, 20000]}
+    ]}}));
+check("MAIN-6: DIM rows stay with '-' after a non-DIM readout (1 = yes)",
+      /<td class="mt-label">DIM \(%\)<\/td><td class="num"[^>]*><span class="mt-n">-<\/span>/
+          .test(elements["m-spec"].innerHTML) &&
+      /<td class="mt-label">DIM \(dB\)<\/td><td class="num"[^>]*><span class="mt-n">-<\/span>/
+          .test(elements["m-spec"].innerHTML) ? 1 : 0, 1, 0);
 
 // ---- Reset counters in the Engine panel (command 66 through the gateway's counters message) ---------------------------
 fire("counters-reset");

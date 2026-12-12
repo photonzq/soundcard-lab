@@ -261,25 +261,36 @@ void check_resampling_and_prepare() {
         check(std::string("preset ") + p + " (1 = ok)", arb_preset(p, &pd) && pd.samples.size() >= 64, 1, 0);
     }
     {
-        ArbDecoded d30, d100;
-        check("dim30 preset length 2560", arb_preset("dim30", &d30) ? static_cast<double>(d30.samples.size()) : 0.0, 2560, 0);
-        check("dim100 preset length 2560", arb_preset("dim100", &d100) ? static_cast<double>(d100.samples.size()) : 0.0, 2560, 0);
-        // Verify bin 21 (3.15 kHz at 150 Hz cycle) and bin 100 (15 kHz) amplitudes (4:1 square-to-sine).
-        double c21 = 0.0, s21 = 0.0, c100 = 0.0, s100 = 0.0;
-        for (size_t i = 0; i < d30.samples.size(); ++i) {
-            const double a21 = 2.0 * kPi * 21.0 * i / d30.samples.size();
-            const double a100 = 2.0 * kPi * 100.0 * i / d30.samples.size();
-            c21 += d30.samples[i] * std::cos(a21);
-            s21 += d30.samples[i] * std::sin(a21);
-            c100 += d30.samples[i] * std::cos(a100);
-            s100 += d30.samples[i] * std::sin(a100);
-        }
-        const double amp21 = 2.0 * std::hypot(c21, s21) / d30.samples.size();
-        const double amp100 = 2.0 * std::hypot(c100, s100) / d30.samples.size();
-        const double r = 3150.0 / 30000.0;
-        check("dim30 bin 21 amplitude (4/pi / sqrt(1 + (3.15/30)^2))", amp21,
-              (4.0 / kPi) / std::sqrt(1.0 + r * r), 1e-5);
-        check("dim30 bin 100 amplitude (0.25)", amp100, 0.25, 1e-5);
+        auto bin_amp = [](const std::vector<float>& s, int bin) {
+            double c = 0.0, sn = 0.0;
+            for (size_t i = 0; i < s.size(); ++i) {
+                const double a = 2.0 * kPi * bin * i / s.size();
+                c += s[i] * std::cos(a);
+                sn += s[i] * std::sin(a);
+            }
+            return 2.0 * std::hypot(c, sn) / static_cast<double>(s.size());
+        };
+        // Rate-less fallback (fs = 0): 2560-sample 150 Hz cycle table.
+        ArbDecoded d30_0, d100_0;
+        check("dim30 fallback length 2560", arb_preset("dim30", &d30_0) ? static_cast<double>(d30_0.samples.size()) : 0.0, 2560, 0);
+        check("dim30 fallback sample_rate 0", d30_0.sample_rate, 0.0, 0);
+        check("dim100 fallback length 2560", arb_preset("dim100", &d100_0) ? static_cast<double>(d100_0.samples.size()) : 0.0, 2560, 0);
+        // Native-rate tables at 96 kHz (640 samples) and 192 kHz (1280 samples).
+        ArbDecoded d30_96, d100_192;
+        check("dim30 at 96 kHz length 640", arb_preset("dim30", &d30_96, 96000.0) ? static_cast<double>(d30_96.samples.size()) : 0.0, 640, 0);
+        check("dim30 at 96 kHz sample_rate", d30_96.sample_rate, 96000.0, 0);
+        check("dim100 at 192 kHz length 1280", arb_preset("dim100", &d100_192, 192000.0) ? static_cast<double>(d100_192.samples.size()) : 0.0, 1280, 0);
+        check("dim100 at 192 kHz sample_rate", d100_192.sample_rate, 192000.0, 0);
+        // Verify bin 21 (3.15 kHz), bin 100 (15 kHz), and bin 189 (9 * 3.15 = 28.35 kHz) 30 kHz vs 100 kHz roll-off.
+        const double r30_1 = 3150.0 / 30000.0, r30_9 = 28350.0 / 30000.0;
+        const double r100_9 = 28350.0 / 100000.0;
+        check("dim30 bin 21 amplitude (4/pi / sqrt(1 + (3.15/30)^2))", bin_amp(d30_96.samples, 21),
+              (4.0 / kPi) / std::sqrt(1.0 + r30_1 * r30_1), 1e-5);
+        check("dim30 bin 100 amplitude (0.25)", bin_amp(d30_96.samples, 100), 0.25, 1e-5);
+        check("dim30 bin 189 (28.35 kHz, 30 kHz pole)", bin_amp(d30_96.samples, 189),
+              (4.0 / (kPi * 9.0)) / std::sqrt(1.0 + r30_9 * r30_9), 1e-5);
+        check("dim100 bin 189 (28.35 kHz, 100 kHz pole)", bin_amp(d100_192.samples, 189),
+              (4.0 / (kPi * 9.0)) / std::sqrt(1.0 + r100_9 * r100_9), 1e-5);
     }
 
     // gen_source_command for kind = "table"

@@ -509,6 +509,7 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
     near_60 = level is not None and -61.0 <= level <= -59.0  # AES17: a tone at -60 dBFS
     dyn = {"dynamic_range_db": sinad_fs if near_60 else None,
            "dynamic_range_a_db": _db(0.5 / p_rest_a) if near_60 and p_rest_a > 0 else None}
+    dm = dim(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi)
     return {
         "f1_hz": f1, "level_dbfs": _db(2.0 * p1), "harmonics": hs,
         "thd_pct": 100.0 * math.sqrt(p_h / p1), "thd_db": _db(p_h / p1),
@@ -522,8 +523,8 @@ def spectrum(p, fs, nfft, enbw_bins, lobe, f_lo=20.0, f_hi=20000.0, harmonics=9)
         "noise_a_dbfs": _db(2.0 * p_noise_a) if p_noise_a > 0 else None,
         "snr_a_db": _db(p1 * float(a_weighting_power(f1)) / p_noise_a) if p_noise_a > 0 else None,
         **dyn,
-        "intermod": intermod(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
+        "intermod": None if dm is not None else intermod(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
         "multitone": multitone_tdn(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
-        "dim": dim(p, fs, nfft, enbw_bins, lobe, f_lo, f_hi),
+        "dim": dm,
         "band_hz": [k_lo * df, k_hi * df],
     }
