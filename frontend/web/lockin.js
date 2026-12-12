@@ -1138,6 +1138,16 @@ function showPlls(m) {
     showNodes($("li-pll-read"), pl);
 }
 
+// A value kept to `max` characters, its column's width less its space (interfaces.md, Section 9.4): its decimals,
+// fewer while it is too long, then scientific notation; [text, full value] for the cell and its tooltip.
+function lockinFit(v, dec, max) {
+    if (v === null || v === undefined || Number.isNaN(v)) return ["-", ""];
+    let d = dec, t = fixedText(v, d);
+    while (t.length > max && d > 0) t = fixedText(v, --d);
+    if (t.length > max) t = sciText(v, Math.max(0, max - 6 - (v < 0 ? 1 : 0)));
+    return [t, Number.isFinite(v) ? String(+v.toPrecision(10)) : ""];
+}
+
 // The readout table: one row per demodulator that is on, in the units chosen where its factor allows (demodUnits;
 // interfaces.md, Section 22.6), its unit with the row's SI prefix in the Unit column; and the output rate, with the
 // calibration whose factors are in use, in the panel's heading.
@@ -1157,11 +1167,13 @@ function showReadouts(m) {
         // significant digits (readoutValues); dB and degrees with 2 decimals, the reference and ENBW in hertz with 4
         // (interfaces.md, Section 9)
         const desc = describe(j);
-        const cells = [[`${j + 1}`, ""], [val(v.r), "num"], [val(fixedText(u.db(d.r), 2)), "num"],
-                       [val(fixedText(deg(u.phase(d.phase)), 2)), "num"], [val(v.x), "num"], [val(v.y), "num"],
-                       [val(fixedText(d.ref_hz, 4)), "num"],
-                       [val(fixedText(d.enbw, 4)), "num"],
-                       [v.unit, ""],
+        // the columns' room (lockin.html, less a character of space): R in dB 8, the phase 8, the reference 10, the ENBW
+        // 9; R, X and Y keep their own fixed width (sciText, 11 characters at most, or five significant digits)
+        const fit = (x, dec, max) => { const [t, full] = lockinFit(x, dec, max); return [val(t), "num", full]; };
+        const cells = [[`${j + 1}`, ""], [val(v.r), "num"], fit(u.db(d.r), 2, 8),
+                       fit(deg(u.phase(d.phase)), 2, 8), [val(v.x), "num"], [val(v.y), "num"],
+                       fit(d.ref_hz, 4, 10), fit(d.enbw, 4, 9),
+                       [v.unit, "", v.unit],
                        [desc, engineOnly(j) || deltaProblem(j) ? "status-warning" : "", desc], st];
         tb.appendChild(tableRow(cells, j));
     }
