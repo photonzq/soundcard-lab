@@ -3,6 +3,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <thread>
@@ -223,6 +224,70 @@ Reply get(int port, const char* uri) {
     return out;
 }
 
+// The sidecar's time (interfaces.md, Section 15.5): the clock's name, the anchors of the start and the end (each read
+// within 1 ms, the clock and UTC advancing alike between them, UTC near now), and the first frame's time. The synthetic
+// packets carry 10 000 x their first index at 1000 frames a second, so the first frame's clock is 10 000 x first_index
+// exactly, from the four packets of the span that carry a time (the first, at index 0, carries none).
+void check_time(yyjson_val* side, int64_t first_index) {
+    auto* t = yyjson_obj_get(side, "time");
+#ifdef _WIN32
+    const char* clock_name = "QueryPerformanceCounter";
+#else
+    const char* clock_name = "CLOCK_MONOTONIC";
+#endif
+    check("time: the packet clock named, in 100 ns, UTC from 1601",
+          yyjson_is_obj(t) && str(t, "clock") == clock_name && str(t, "units") == "100 ns" &&
+              str(t, "utc_epoch") == "1601-01-01T00:00:00Z");
+#ifdef _WIN32
+    check("time: synchronization not known on Windows (null)", yyjson_is_null(yyjson_obj_get(t, "synchronized")));
+#else
+    check("time: synchronization from adjtimex (true or false)", yyjson_is_bool(yyjson_obj_get(t, "synchronized")));
+#endif
+    auto* anchors = yyjson_obj_get(t, "anchors");
+    const size_t na = yyjson_arr_size(anchors);
+    check("time: anchors of the start and the end", na >= 2);
+    if (na < 2) return;
+    const auto at = [anchors](size_t i, size_t k) { return yyjson_get_uint(yyjson_arr_get(yyjson_arr_get(anchors, i), k)); };
+    bool close = true;
+    for (size_t i = 0; i < na; ++i) close = close && at(i, 2) < 10000;
+    check("time: each anchor read within 1 ms", close);
+    const double dclock = static_cast<double>(at(na - 1, 0)) - static_cast<double>(at(0, 0));
+    const double dutc = static_cast<double>(at(na - 1, 1)) - static_cast<double>(at(0, 1));
+    std::printf("     anchors %zu, start to end %.3f ms on the clock, %.3f ms in UTC\n", na, dclock / 1e4, dutc / 1e4);
+    check("time: the clock and UTC advance alike between the anchors (within 2 ms)", std::abs(dutc - dclock) < 20000);
+    const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
+                         std::chrono::system_clock::now().time_since_epoch()).count();
+    const double now_1601 = (static_cast<double>(now) / 1e6 + 11644473600.0) * 1e7;
+    check("time: the end's anchor is UTC now (within 60 s)", std::abs(now_1601 - static_cast<double>(at(na - 1, 1))) < 6e8);
+    const int64_t clock = yyjson_get_sint(yyjson_obj_get(t, "first_frame_clock_100ns"));
+    std::printf("     first frame on the clock %lld (10 000 x %lld), from %llu packets, UTC %s\n",
+                static_cast<long long>(clock), static_cast<long long>(first_index),
+                static_cast<unsigned long long>(yyjson_get_uint(yyjson_obj_get(t, "first_frame_packets"))),
+                str(t, "first_frame_utc").c_str());
+    check("time: the first frame's clock is 10 000 x first_index, from 4 packets",
+          clock == 10000 * first_index && yyjson_get_uint(yyjson_obj_get(t, "first_frame_packets")) == 4);
+    size_t nearest = 0;
+    for (size_t i = 1; i < na; ++i)
+        if (std::llabs(static_cast<int64_t>(at(i, 0)) - clock) < std::llabs(static_cast<int64_t>(at(nearest, 0)) - clock))
+            nearest = i;
+    const int64_t utc = static_cast<int64_t>(yyjson_get_uint(yyjson_obj_get(t, "first_frame_utc_100ns")));
+    check("time: the first frame's UTC is the nearest anchor's UTC plus the clock's difference",
+          utc - static_cast<int64_t>(at(nearest, 1)) == clock - static_cast<int64_t>(at(nearest, 0)));
+    const std::string text = str(t, "first_frame_utc");
+    check("time: the first frame's UTC as text, to the microsecond",
+          text.size() == 27 && text[10] == 'T' && text[19] == '.' && text.back() == 'Z');
+}
+
+// What one anchor costs: the mean over 100 000 (the recorder takes one a minute).
+void check_anchor_cost() {
+    const auto t0 = std::chrono::steady_clock::now();
+    uint64_t sink = 0;
+    for (int i = 0; i < 100000; ++i) sink += rec_time_anchor().half_gap_100ns;
+    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 1e5;
+    std::printf("     one anchor takes %.3f us (%llu)\n", us, static_cast<unsigned long long>(sink % 7));
+    check("time: one anchor takes under 50 us", us < 50.0);
+}
+
 void exercise_channel_maps(const std::string& folder) {
     Silence capture;
     if (!capture.create(name_prefix() + "-rec-maps-" + std::to_string(own_process_id()))) {
@@ -267,6 +332,7 @@ void exercise_channel_maps(const std::string& folder) {
     check("channel maps coalesce adjacent packets and clip to the recorded span",
           yyjson_arr_size(segments) == 3 && segment_is(0, 5, 15, "RR") && segment_is(1, 20, 10, "LL") &&
               segment_is(2, 40, 5, "RL"));
+    check_time(side, 5);
     rec_free(&r);
 
     StreamRecorder stopped{};
@@ -355,6 +421,7 @@ int main(int argc, char** argv) {
 #endif
     exercise_overrun(folder_text);
     exercise_channel_maps(folder_text);
+    check_anchor_cost();
 
     StandIn engine;
     if (!engine.init(name_prefix() + "-rec-check-" + std::to_string(own_process_id()))) {

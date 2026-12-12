@@ -404,6 +404,7 @@ static int record_main(std::vector<Option>* opts) {
             ", or recorder --stop " + std::to_string(pid));
         uint64_t ev_next = engine_event_count(eng);
         double t_status = 0.0;
+        double t_anchor = mono_seconds() + 60.0;  // an anchor of the packet clock against UTC every 60 s (Section 15.5)
         bool status_error = false;
         std::string how;
         for (;;) {
@@ -428,6 +429,12 @@ static int record_main(std::vector<Option>* opts) {
             }
             for (Recording& x : recs) rec_poll(x.r);
             double now = mono_seconds();
+            if (now >= t_anchor) {
+                t_anchor = now + 60.0;
+                const RecTimeAnchor a = rec_time_anchor();
+                for (Recording& x : recs)
+                    if (!rec_ended(x.r)) rec_add_anchor(x.r, a);
+            }
             if (now >= t_status) {
                 t_status = now + 1.0;
                 StateFields now_st;

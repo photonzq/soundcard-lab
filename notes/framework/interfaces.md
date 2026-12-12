@@ -2538,7 +2538,7 @@ console window.
 little-endian; frame $k$ is engine index first $+\,k$; missed frames are zeros), `.blocks` (the stream's 32-byte block
 records of the span, as in Section 2) and `.json` (the sidecar: `phase` `recording` or `ended`, `started_utc`,
 `stream` with `slot`, `direction`, `device`, `share_mode`, `wait_mode`, `session`, `generation`, `stream_mapping` and
-`pre_seconds`, then `sample_rate`, `channels`, `sample_format`, `first_index`, `stop_index`, `files`, and at the end
+`pre_seconds`, then `sample_rate`, `channels`, `sample_format`, `first_index`, `stop_index`, `files`, `time` (below, "Its absolute time"), and at the end
 `ended`, `frames`, `last_index`, `frames_missed`, `missed` as pairs of first index and length, `block_records_lost`,
 `events` as the dictionaries of the engine's events, and `error`). `recorder.exe --export SIDECAR [--format
 auto|wav|rf64] [--out OUT]` writes a WAV or RF64 file of the samples beside them.
@@ -2555,6 +2555,32 @@ and filtered streams.
 For stereo capture, bits 10–12 of a block's `flags` encode the map. Code 0 means unavailable. Codes 1–4
 mean LR, LL, RR, and RL, respectively. These bits carry through to the filtered block log. The block record
 size and discontinuity flags retain their existing meaning.
+
+**Its absolute time.** `started_utc` is the recorder's wall clock, to the second, when it opened the files, and no
+sample's time; the sidecar's `time` gives that. The block records' `qpc_100ns` are on the engine's packet clock
+(`CLOCK_MONOTONIC` on Linux, the performance counter on Windows, in 100-ns units; `engine/src/platform_*.cpp`,
+`plat_monotonic_100ns`), which counts from the machine's start and has no date. `time` holds `clock` (that clock's
+name), `units` (`100 ns`), `utc_epoch` (`1601-01-01T00:00:00Z`: UTC is counted in 100-ns units from then, as a Windows
+FILETIME and the engine's `plat_utc_100ns`), `synchronized` (whether the system keeps its clock synchronized, from
+`adjtimex` on Linux; null on Windows, where it is not known), `anchors`, and the first frame's time:
+`first_frame_clock_100ns` (on the packet clock), `first_frame_utc_100ns` and `first_frame_utc` (text to the
+microsecond), and `first_frame_packets` (how many packets gave it).
+
+- An anchor is `[clock, utc, half_gap]`: the packet clock and UTC read together, the clock's value the middle of two
+  reads around the UTC read, and half the time between those two, the anchor's uncertainty; the best of five tries.
+  The recorder takes one at the start, one every 60 s and one at the end, about 60 bytes of the sidecar each, 180 in
+  three hours. One costs 0.3 µs on the Linux test machine and 0.4 to 1.8 µs on the Windows test computer
+  (`gateway/checks/recorder_check.cpp`). On Linux the time service steers UTC and `CLOCK_MONOTONIC` alike, so their
+  difference changes only when the clock is stepped, which the anchors show; on Windows the performance counter is
+  never steered while UTC is, and the anchors follow the drift between them.
+- The first frame's packet-clock time is the mean, over the first 100 packets that carry a time, of each packet's time
+  less its frames from the first frame at the nominal rate: a hundred packets divide the packets' scatter by ten, while
+  a rate 19 ppm off adds about 10 µs over that second. Its UTC is the nearest anchor's UTC plus the packet clock's
+  difference from it. Any other frame's time follows from its index, with the block records near it or the rate.
+- What it does not hold: the time between the sound at the converter and the packet's time, a few milliseconds and the
+  device's own, which only a loopback measurement can find; and UTC itself is only as good as the time service, within
+  a few milliseconds on the Linux test machine (plan Section 41.5). The integers of 100-ns UTC pass $2^{53}$, so a
+  JavaScript reader takes `first_frame_utc`.
 
 **Its status.** Once a second, `DIR/NAME.status.json`, and `PID.json` in the folder `soundcard-recorder` under
 `%LOCALAPPDATA%`, hold `pid`, `name`, `dir` and, for each stream, `file`, `frames`, `next_index`, `frames_missed`,
