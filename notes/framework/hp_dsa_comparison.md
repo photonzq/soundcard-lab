@@ -132,6 +132,30 @@ lock-in with PLLs and feedback, calibrated sound pressure, recordings of hours s
 in memory, and, on a good interface, a 24-bit converter at up to 192 kHz against the 35670A's 16 bits at 262 kSa/s
 (SG10 PDF 320, PDF 27).
 
+## 6. Low-hanging items
+
+Several of the gaps need little new code, because what they compute is already there: the FRA's complex response, the
+spectrum's bins with its window's noise bandwidth, the engine's averaged cross-spectrum, the scope's trace. Table 2
+lists them, smallest first, with what each reuses. "Page" means a change to one page's script; "engine" or "gateway"
+means a new form of an existing computation there, with the page to show it.
+
+*Table 2. Gaps that build on what the program already computes.*
+
+| Item | Where | What it reuses | What it adds |
+|---|---|---|---|
+| Nyquist and Nichols plots of a response | FRA page | The gain and phase rows of every result | A plot kind beside Bode: imaginary against real part, and gain in dB against phase, with the critical point and margin lines |
+| Band-power marker | Main page | The spectrum's bins and the window's equivalent noise bandwidth (`FftDialog.enbwBins`) | The rms in a band chosen on the plot: the bins' powers summed and divided by the bandwidth in bins, in the units in force |
+| A stored trace, its difference and its ratio | FRA page, then the spectrum | The result the page holds | Store a result, show it under the next, and plot the difference in dB or the ratio; the core of trace math |
+| Slices of the spectrogram | Main page | The spectrogram's rows | At the cursor, that row's spectrum and that frequency's level against time |
+| Limit lines with pass and fail | FRA page | The magnitude row | An upper and a lower mask from a CSV file, the points outside marked, pass or fail per run |
+| Delay and correlation between two inputs | Engine and main page | The averaged complex cross-spectrum $G_{ab}$ of the cross-spectrum (`welch_cross`), which the row now gives only as its magnitude or real part | A third form of the cross row: the inverse transform of $G_{ab}$, optionally divided by $\lvert G_{ab} vert$ first (phase transform, which sharpens the peak for coloured signals), as correlation against lag; the page reads the peak's lag to a fraction of a frame (a parabola through the peak) as the delay in ms and its height as the correlation |
+| Rise time, overshoot, pulse width, duty cycle | Gateway (`measure.cpp`) and main page | The scope's trace and its measurements (mean, rms, peak to peak, crest factor) | 10 to 90 % rise and fall, overshoot in %, width at half height, duty cycle, in the measurements table |
+| Overload rejection in the spectrum average | Engine (`spectrum.cpp`) | The Welch segments | Segments holding a sample at or above 0.999 FS left out of the average and counted |
+
+Not among them: the adaptive stepped sine needs new logic in the engine's run (each step repeated or split on its SNR
+and phase), the curve fit a fitting method, and order tracking, the analysis of recordings and a standards-conforming
+octave filter bank are larger pieces still.
+
 ## Sources
 
 - DS15: Keysight 35670A Data Sheet, 5966-3064E, 21 May 2015,
