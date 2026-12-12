@@ -1389,10 +1389,15 @@ elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
 const scMv = elements["scope-cursor"].textContent.split(", ");
 check(`scope readout: the pointer's height in the axis's mV ("${scMv[1]}", mV)`, parseFloat(scMv[1]),
       (0.002 - (100 - T) / PH * 0.004) * 1e3, 0.05 + 1e-9);
-// Each channel keeps its full scale's resolution: 0.1 mV at 2 V/FS (one decimal), 0.01 mV at 0.5 V/FS (two).
+// Each channel keeps its full scale's resolution: 0.1 mV at 2 V/FS (one decimal), 0.01 mV at 0.5 V/FS (two), at most.
+// The stand-in traces lie far beyond the range of +-2 mV, so their values are fitted to the range's boxes (interfaces.md,
+// Section 9; ui_audit.md, LAY-1): fewer decimals, the box's width kept, the full value as its title.
 check(`and the channels' values in mV with it, no unit of their own ("${scMv.slice(2).join(", ")}") (1 = yes)`,
-      / mV$/.test(scMv[1]) && scMv.length === 4 && /^Ch 1 -?\d+\.\d$/.test(scMv[2]) &&
-      /^Ch 2 -?\d+\.\d\d$/.test(scMv[3]) ? 1 : 0, 1, 0);
+      / mV$/.test(scMv[1]) && scMv.length === 4 && /^Ch 1 -?\d+(\.\d)?$/.test(scMv[2]) &&
+      /^Ch 2 -?\d+(\.\d\d?)?$/.test(scMv[3]) ? 1 : 0, 1, 0);
+check("a value beyond its box's range is fitted in the box, its full value as the title (1 = yes)",
+      /<span class="fw" style="width:4ch" title="-?\d+\.\d+">-?\d+<\/span>/.test(elements["scope-cursor"].innerHTML) ? 1 : 0,
+      1, 0);
 elements.scope.dispatch("pointerleave", {});
 elements.tmode.value = "auto"; elements.ttype.value = "edge"; elements.tchan.value = "0";
 elements.tlevel.value = "0.0025";
@@ -1416,7 +1421,7 @@ check("channel 2 in FS: the row takes mV for channel 1, each cell naming its uni
 elements.scope.dispatch("pointermove", {clientX: 400, clientY: 100});
 const scMix = elements["scope-cursor"].textContent;
 check(`channel 2 in FS: the readout gives channel 1 in mV and channel 2 in FS ("${scMix}") (1 = yes)`,
-      /Ch 1 -?\d+\.\d+ mV/.test(scMix) && /Ch 2 -?\d+\.\d+ FS/.test(scMix) ? 1 : 0, 1, 0);
+      /Ch 1 -?\d+(\.\d+)? mV/.test(scMix) && /Ch 2 -?\d+(\.\d+)? FS/.test(scMix) ? 1 : 0, 1, 0);
 elements.scope.dispatch("pointerleave", {});
 elements.vrange.value = "1"; fire("vrange");
 calReadout();  // the readout the checks below read
