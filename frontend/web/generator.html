@@ -186,6 +186,7 @@
             <option value="multitone">Multitone</option>
             <option value="mls">Maximum-length sequence</option>
             <option value="table">Arbitrary waveform</option>
+            <option value="stream">File playback</option>
             <option value="dc">DC</option>
             <option value="pass">Pass-through of an input</option>
             <option value="control">Control output</option>
@@ -289,8 +290,8 @@
         <input id="d-order" data-kind="mls" type="number" min="2" max="20" step="1" value="16">
         <label for="d-seed" data-kind="white pink periodic">Seed</label>
         <input id="d-seed" data-kind="white pink periodic" type="number" min="1" step="1" value="1">
-        <label for="d-ramp" data-kind="wave white pink periodic multitone mls table dc pass control">Ramp (ms)</label>
-        <input id="d-ramp" data-kind="wave white pink periodic multitone mls table dc pass control" type="number" min="0" step="any"
+        <label for="d-ramp" data-kind="wave white pink periodic multitone mls table stream dc pass control">Ramp (ms)</label>
+        <input id="d-ramp" data-kind="wave white pink periodic multitone mls table stream dc pass control" type="number" min="0" step="any"
                value="10">
     </div>
     <div id="d-tbl-box" class="arb-box" data-kind="table" hidden>
@@ -328,6 +329,37 @@
         <canvas id="d-tbl-wave" class="arb-wave" width="320" height="54"></canvas>
         <p id="d-tbl-info" class="small value"></p>
         <p id="d-tbl-msg" class="small"></p>
+    </div>
+    <div id="d-str-box" class="arb-box" data-kind="stream" hidden>
+        <div class="form">
+            <label for="d-str-file">File<button type="button" class="info" id="d-str-file-help-i" data-info="d-str-file-help" aria-label="Information">&#xE946;</button><span id="d-str-file-help" class="info-pop" popover="manual">A WAV or RF64 file (PCM of 8 to 32 bits, or float) or a recording in the gateway's data folder, read from disk while it plays, so that its length is not limited. A file on this computer is sent to the gateway with Send and then plays as one of the folder's. The list gives each file's channels, rate and length.</span></label>
+            <span class="arb-row"><select id="d-str-file"></select><button type="button" id="d-str-refresh" title="Rescan the gateway's data folder">Refresh</button></span>
+            <label for="d-str-upload">From this computer</label>
+            <span class="arb-row"><input id="d-str-upload" type="file" accept=".wav,.rf64"><button type="button" id="d-str-send">Send</button></span>
+            <label for="d-str-ch">Channel</label>
+            <select id="d-str-ch"><option value="1" selected>Channel 1</option></select>
+            <label for="d-str-pair" id="d-str-pair-lab">Channel 2 on a new row<button type="button" class="info" id="d-str-pair-help-i" data-info="d-str-pair-help" aria-label="Information">&#xE946;</button><span id="d-str-pair-help" class="info-pop" popover="manual">For a file of two or more channels played from its first: Start gives its second channel a row of its own that plays with this one, on the next output. Each row then has its own outputs, gain and filter box on the diagram.</span></label>
+            <input id="d-str-pair" type="checkbox" checked>
+            <label for="d-str-with">Plays with<button type="button" class="info" id="d-str-with-help-i" data-info="d-str-with-help" aria-label="Information">&#xE946;</button><span id="d-str-with-help" class="info-pop" popover="manual">Rows that play together start in the same output frame and share Play, Pause, the position and Loop; each keeps its own outputs and gain. To play two files on two outputs, choose the second file on a row of its own and set it to play with the first. The first row's rate setting and Loop count for all.</span></label>
+            <select id="d-str-with"><option value="-1" selected>Its own transport</option></select>
+            <label for="d-str-gain">Gain (dB)</label>
+            <input id="d-str-gain" type="number" min="-60" max="20" step="0.5" value="0">
+            <label for="d-str-rate" id="d-str-rate-lab">Rate mismatch<button type="button" class="info" id="d-str-rate-help-i" data-info="d-str-rate-help" aria-label="Information">&#xE946;</button><span id="d-str-rate-help" class="info-pop" popover="manual">A file whose rate is not the output's: Resample converts it as it plays (a Kaiser-windowed sinc, about -90 dB of aliasing), Play natively plays it sample for sample at the output's rate (faster or slower, higher or lower), Refuse does not start it.</span></label>
+            <select id="d-str-rate">
+                <option value="resample" selected>Resample to output rate</option>
+                <option value="native">Play natively (no resample)</option>
+                <option value="refuse">Refuse if rate differs</option>
+            </select>
+            <label for="d-str-loop" id="d-str-loop-lab">Loop</label>
+            <input id="d-str-loop" type="checkbox">
+        </div>
+        <div class="arb-row stream-transport">
+            <button type="button" id="d-str-play">Play</button>
+            <input id="d-str-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Position">
+            <span id="d-str-pos" class="small value">0:00.0 / 0:00.0</span>
+        </div>
+        <p id="d-str-info" class="small value msg-line"></p>
+        <p id="d-str-msg" class="small msg-line"></p>
     </div>
     <details id="d-pass" data-kind="pass">
         <summary id="d-pass-sum">Pass-through: off</summary>

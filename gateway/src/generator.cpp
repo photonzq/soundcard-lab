@@ -928,9 +928,45 @@ static void stream_stop(int lead, const char* said) {
     G->state_dirty = true;
 }
 
+// A file of two or more channels started on its first channel with `stream_pair`: its second channel gets a row of its
+// own that plays with it, unless one plays that file with it already; the leading row takes the lowest of its outputs
+// and the new row the next one (the user's wiring, on the diagram, can change both).
+static void stream_pair(int lead) {
+    GenSource& l = g_sources[lead];
+    if (l.stream_channel != "1") return;
+    std::string label, why;
+    const std::string path = stream_resolve(l.stream_file, &label, &why);
+    StreamFileInfo info;
+    if (path.empty() || !stream_probe(path, &info) || info.channels < 2) return;
+    for (int k = 0; k < kGenInputSlot0; ++k)
+        if (k != lead && g_sources[k].kind == "stream" && stream_lead(k) == lead && g_sources[k].stream_file == l.stream_file)
+            return;
+    const int j = genfilter_free_source_slot();
+    if (j < 0 || j >= kGenInputSlot0) {
+        l.message = "no free row for the file's second channel; it plays its first";
+        return;
+    }
+    const uint32_t mask = gen_outputs_mask(l.channels), every = gen_outputs_mask(0);
+    const uint32_t low = mask & (~mask + 1u);
+    const uint32_t next = (low << 1) & every ? low << 1 : low;
+    GenSource& s = g_sources[j];
+    s.kind = "stream";
+    s.stream_file = l.stream_file;
+    s.stream_label = label;
+    s.stream_channel = "2";
+    s.stream_with = lead;
+    s.gain_db = l.gain_db;
+    s.ramp_ms = l.ramp_ms;
+    s.channels = next;
+    s.on = true;
+    s.message = "";
+    l.channels = low;
+    genfilter_show_source_row(j);
+}
+
 // A file playback row's page message, after its settings were read: on, off, or a change while its group plays
 // (routing and gain live; another file, channel or group restarts the group where it is).
-static void stream_row_message(int k, bool on_true, bool on_false) {
+static void stream_row_message(int k, bool on_true, bool on_false, bool pair) {
     GenSource& s = g_sources[k];
     const int lead = stream_lead(k);
     StreamRun& run = g_runs[lead];
@@ -947,8 +983,9 @@ static void stream_row_message(int k, bool on_true, bool on_false) {
         return;
     }
     if (on_true && !playing) {
+        if (pair && k == lead) stream_pair(lead);
         std::string why;
-        if (!stream_start(lead, 0.0, &why)) s.message = "refused: " + why;
+        if (!stream_start(lead, 0.0, &why)) g_sources[lead].message = "refused: " + why;
         return;
     }
     if (!playing) return;  // the settings are kept for its start
@@ -1066,7 +1103,7 @@ void gen_source_message(const Msg* m) {
     if (s.kind == "stream" && !burst) {
         yyjson_val* sv = mget(m, "on");
         stream_row_message(k, sv != nullptr && yyjson_is_bool(sv) && yyjson_get_bool(sv),
-                           sv != nullptr && yyjson_is_bool(sv) && !yyjson_get_bool(sv));
+                           sv != nullptr && yyjson_is_bool(sv) && !yyjson_get_bool(sv), mbool(m, "stream_pair", false));
         return;
     }
     if (s.kind != "stream" && g_runs[k].player) stream_forget(k, "replaced");  // the row became another kind
