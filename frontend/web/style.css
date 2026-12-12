@@ -757,3 +757,8 @@ canvas.side-plot { flex: none; height: 150px; }
 #sg-slices-box { flex: none; }
 #sg-slices-box .slices { display: flex; gap: 8px; height: 150px; }
 #sg-slices-box .slices canvas { flex: 1; min-width: 0; height: 100%; }
+
+/* The FRA page's Store, Compare and Limits row (framework_plan.md, Section 51): its lines cut with an ellipsis, so
+   that a longer verdict never moves the buttons. */
+.fra-tools { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.fra-tools .value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
