@@ -190,10 +190,39 @@ bool pw_parse(const char* json, size_t len, PwInfo* out, char* problem, size_t p
         }
     }
     if (node == nullptr) {
-        std::snprintf(problem, pn, "names the default source %s, which is not among its nodes", source);
+        if (linked >= 0)
+            std::snprintf(problem, pn, "does not list the node %d linked to the engine's capture stream", linked);
+        else
+            std::snprintf(problem, pn, "names the default source %s, which is not among its nodes", source);
         yyjson_doc_free(doc);
         return false;
     }
+    // The node the engine's capture stream is linked to must be a source; PipeWire falls back to an output's monitor
+    // when the microphone's source has no available route.
+    if (linked >= 0) {
+        yyjson_val* lp = path(node, "info", "props");
+        const char* cls = str_of(lp, "media.class");
+        if (cls == nullptr || std::strncmp(cls, "Audio/Source", 12) != 0) {
+            out->wrong_source = true;
+            put(out->linked_name, sizeof(out->linked_name), source);
+            put(out->linked_class, sizeof(out->linked_class), cls != nullptr ? cls : "no class");
+            const char* desc = str_of(lp, "node.description");
+            put(out->linked_description, sizeof(out->linked_description), desc != nullptr ? desc : source);
+            if (cls != nullptr && std::strcmp(cls, "Audio/Sink") == 0)
+                std::snprintf(problem, pn, "links the engine's capture stream to the monitor of the output %s",
+                              out->linked_description);
+            else
+                std::snprintf(problem, pn, "links the engine's capture stream to %s (%s), not to a source",
+                              out->linked_description, out->linked_class);
+            yyjson_doc_free(doc);
+            return false;
+        }
+    }
+    char words[200];
+    if (linked >= 0)
+        std::snprintf(words, sizeof(words), "the source %s linked to the engine's capture stream", source);
+    else
+        std::snprintf(words, sizeof(words), "the default source %s", source);
     put(out->node_name, sizeof(out->node_name), source);
     int_of(yyjson_obj_get(node, "id"), &out->node_id);
     yyjson_val* nprops = path(node, "info", "props");
@@ -208,7 +237,7 @@ bool pw_parse(const char* json, size_t len, PwInfo* out, char* problem, size_t p
         out->soft_unity = software_at_unity(props);
     }
     if (out->device_id < 0) {
-        std::snprintf(problem, pn, "gives the default source %s no device (not a card's input)", source);
+        std::snprintf(problem, pn, "gives %s no device (not a card's input)", words);
         yyjson_doc_free(doc);
         return false;
     }
@@ -222,7 +251,7 @@ bool pw_parse(const char* json, size_t len, PwInfo* out, char* problem, size_t p
         }
     }
     if (dev == nullptr) {
-        std::snprintf(problem, pn, "does not list the device %d of the default source %s", out->device_id, source);
+        std::snprintf(problem, pn, "does not list the device %d of %s", out->device_id, words);
         yyjson_doc_free(doc);
         return false;
     }
@@ -266,7 +295,7 @@ bool pw_parse(const char* json, size_t len, PwInfo* out, char* problem, size_t p
     }
     yyjson_doc_free(doc);
     if (out->nroutes == 0) {
-        std::snprintf(problem, pn, "lists no input route for the default source %s", source);
+        std::snprintf(problem, pn, "lists no input route for %s", words);
         return false;
     }
     return true;

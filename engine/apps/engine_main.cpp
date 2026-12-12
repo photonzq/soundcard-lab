@@ -2492,12 +2492,14 @@ int main(int argc, char** argv) {
         if (t - t_volume >= 1000) {
             t_volume = t;  // the user or another program can move Windows' volume while the engine runs
             // The input's controls: their values each second, PipeWire's state every fifth second while its tools
-            // answer; after a failure of theirs (shown in the status) only an open or code 67 runs them again, so that
-            // a tool that hangs does not hold this thread every few seconds.
+            // answer, including when their output was not usable or showed a source that is not a microphone; after a
+            // missing tool, a time-out or an error exit (shown in the status) only an open or code 67 runs them again,
+            // so that a tool that hangs does not hold this thread every few seconds.
             bool tools_fine = true;
             if (ic_map.base != nullptr) {
                 const int32_t pw = input_statuses(ic_map.base)[kSourcePipeWire].code;
-                tools_fine = pw == SRC_OK || pw == SRC_NOT_USED || pw == SRC_NOT_APPLIED || pw == SRC_BAD_OUTPUT;
+                tools_fine = pw == SRC_OK || pw == SRC_NOT_USED || pw == SRC_NOT_APPLIED || pw == SRC_BAD_OUTPUT ||
+                             pw == SRC_WRONG_SOURCE;  // read again, so that a microphone connected again is followed
             }
             controls_update(++controls_ticks % 5 == 0 && tools_fine, false);
             if (in.slot >= 0)

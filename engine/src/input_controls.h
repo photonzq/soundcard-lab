@@ -55,6 +55,7 @@ enum SourceStatus : int32_t {
     SRC_FAILED = 4,      // a tool ended with an error, or a file could not be read
     SRC_BAD_OUTPUT = 5,  // the output could not be read as expected
     SRC_NOT_APPLIED = 6, // a setting was sent but did not take (read back differs)
+    SRC_WRONG_SOURCE = 7,  // PipeWire connects the engine's input to something that is not a microphone's source
 };
 
 enum SourceIndex : uint32_t {

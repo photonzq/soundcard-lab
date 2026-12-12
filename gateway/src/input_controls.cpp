@@ -137,6 +137,7 @@ static const char* status_text(int32_t v) {
         case SRC_TIMEOUT: return "timeout";
         case SRC_BAD_OUTPUT: return "bad_output";
         case SRC_NOT_APPLIED: return "not_applied";
+        case SRC_WRONG_SOURCE: return "wrong_source";
         default: return "failed";  // SRC_FAILED, and a code this gateway does not know, so that the page shows it
     }
 }

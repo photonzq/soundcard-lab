@@ -285,8 +285,9 @@ static void state_checks(SharedMapping* map, const std::string& name) {
     static const char* const kModes[] = {"\"none\"", "\"card\"", "\"pipewire\"", "\"endpoint\""};
     static const char* const kMaps[] = {"\"LR\"", "\"LL\"", "\"RR\"", "\"RL\""};
     static const char* const kStatus[] = {"\"not_used\"", "\"ok\"", "\"missing\"", "\"timeout\"",
-                                          "\"failed\"", "\"bad_output\"", "\"not_applied\""};
-    for (uint32_t k = 0; k < 7; ++k) {
+                                          "\"failed\"", "\"bad_output\"", "\"not_applied\"",
+                                          "\"wrong_source\""};
+    for (uint32_t k = 0; k < 8; ++k) {
         seq_write_begin(&h->seq);
         h->mode = k % 4;
         h->channel_map = k % 4;

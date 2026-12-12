@@ -29,6 +29,12 @@ struct PwInfo {
     PwRoute routes[kMaxInputRoutes];
     int nroutes;
     int active;             // the index into routes of the route in use, -1 when none
+    // The engine's capture stream is linked to a node that is not a source (for example an output's monitor):
+    // pw_parse then returns false, with the node's name, class and description here.
+    bool wrong_source;
+    char linked_name[128];
+    char linked_class[48];         // media.class, for example "Audio/Sink" (its monitor)
+    char linked_description[128];  // node.description, for example "Built-in Audio Analog Stereo"
 };
 
 // With capture_pid, resolve the source linked to that process' capture stream. A zero PID reads the default

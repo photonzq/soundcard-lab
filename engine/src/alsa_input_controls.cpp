@@ -105,6 +105,26 @@ int run_pw_dump() {
         set_status(kSourcePipeWire, SRC_OK, "pw-dump", "");
         return g.pw.card;
     }
+    if (g.pw.wrong_source) {
+        // Not a fault of the tool: PipeWire records something other than a microphone for the engine. The card's
+        // gains do not act on that, so none are shown as the input's.
+        char msg[448];
+        if (std::strcmp(g.pw.linked_class, "Audio/Sink") == 0)
+            std::snprintf(msg, sizeof(msg),
+                          "PipeWire has connected the engine's input to the monitor of the output %s, so the program "
+                          "records that output's playback, not a microphone, and shows no input gains. This happens when "
+                          "the microphone's source has no available route, or when the monitor is chosen as the input. "
+                          "Choose an available microphone or plug one in; the program follows when one is connected.",
+                          g.pw.linked_description);
+        else
+            std::snprintf(msg, sizeof(msg),
+                          "PipeWire has connected the engine's input to %s (%s), which is not a microphone's source, so "
+                          "the program records that and shows no input gains. Connect the input to a microphone in the "
+                          "desktop's sound settings, or reopen the input.",
+                          g.pw.linked_description, g.pw.linked_class);
+        set_status(kSourcePipeWire, SRC_WRONG_SOURCE, "pw-dump", msg);
+        return -1;
+    }
     int first = -1;
     const int cards = count_cards(&first);
     char consequence[200];
@@ -500,6 +520,10 @@ void read_card(int card, bool shared) {
     if (shared) {
         if (g.pw_ok && g.pw.active >= 0)
             std::snprintf(g.mic_text, sizeof(g.mic_text), "%s", g.pw.routes[g.pw.active].description);
+        else if (!g.pw_ok && g.pw.wrong_source)
+            std::snprintf(g.mic_text, sizeof(g.mic_text), "%s%s, not a microphone",
+                          std::strcmp(g.pw.linked_class, "Audio/Sink") == 0 ? "the monitor of " : "",
+                          g.pw.linked_description);
         add_pipewire_record();
     }
 }
