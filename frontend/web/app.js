@@ -2184,7 +2184,8 @@ function showMeasurements(m, stale) {
     // Pa/sqrt(Hz), the plan's Table 55, with the row's prefix (nV/√Hz) and four significant figures; a channel left
     // in full scale shows FS/sqrt(Hz) there, in scientific notation as before.
     for (const [group, has] of [["dynamic", x => x.dynamic_range_db != null], ["intermod", x => x.intermod],
-                                ["multitone", x => x.multitone], ["crosstalk", x => x.crosstalk]])
+                                ["dim", x => x.dim], ["multitone", x => x.multitone],
+                                ["crosstalk", x => x.crosstalk]])
         if (sp.some(x => x && has(x))) keptGroups.add(group);
     const densValue = (x, c) => x.noise_density_db == null ? null :
         linFactor(c) * Math.pow(10, x.noise_density_db / 20);
@@ -2201,6 +2202,7 @@ function showMeasurements(m, stale) {
         });
     };
     const mt = k => x => x.multitone ? x.multitone[k] : null;
+    const dm = k => x => x.dim ? x.dim[k] : null;
     showIn($("m-spec"), sp.length ? head +
         row("Fundamental", sp, num("Hz", 3, key("f1_hz"))) + lrow("Level", sp, "level_dbfs", 2) +
         row("THD", sp, num("%", 4, key("thd_pct"))) + row("THD", sp, num("dB", 1, key("thd_db"))) +
@@ -2218,6 +2220,11 @@ function showMeasurements(m, stale) {
             row("Dynamic range, A-weighted", sp, num("dB", 1, key("dynamic_range_a_db"))) : "") +
         harmonicRows +
         (keptGroups.has("intermod") ? intermodRows(row, num, sp) : "") +
+        (keptGroups.has("dim") ?
+            row("DIM", sp, num("%", 4, dm("dim_pct"))) +
+            row("DIM", sp, num("dB", 1, dm("dim_db"))) +
+            row("DIM d2", sp, num("%", 4, dm("d2_pct"))) +
+            row("DIM d3", sp, num("%", 4, dm("d3_pct"))) : "") +
         (keptGroups.has("multitone") ?
             row("Multitone tones", sp, num("", 0, mt("tones"))) +
             row("Multitone TD+N", sp, num("%", 4, mt("tdn_pct"))) +

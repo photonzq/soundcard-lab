@@ -1713,6 +1713,15 @@ int r_gen_table(mg_connection* conn, void*) {
     s.kind = "table";
     // If a long WAV/recording exceeds the cycle harmonic limit (4096 samples) while sub==0, default to native loop.
     if (s.sub == 0 && prep.samples.size() > kMaxArbHarmonicTable) s.sub = 1;
+    bool have_preset_freq = false;
+    double preset_freq = 0.0;
+    if (mode == "preset" && (preset_param == "dim30" || preset_param == "dim100")) {
+        s.sub = 0;
+        s.freq = 150.0;
+        s.phase_deg = 0.0;
+        have_preset_freq = true;
+        preset_freq = 150.0;
+    }
     s.table_name = name;
     s.table_format = dec.format;
     s.table_source = source_tag;
@@ -1728,6 +1737,8 @@ int r_gen_table(mg_connection* conn, void*) {
     s.table_crest = prep.crest;
     s.table_resampled = prep.resampled;
     s.table_note = prep.note;
+    if (have_preset_freq && s.table_note.empty())
+        s.table_note = "150 Hz cycle (3.15 kHz square + 15 kHz sine); 96 kHz+ recommended.";
     s.table_samples = std::move(prep.samples);
     s.table_raw = std::move(dec);
     s.table_load_id = 0;
@@ -1750,6 +1761,8 @@ int r_gen_table(mg_connection* conn, void*) {
             output_command_sent();
         }
     }
+    if (engine_warn.empty() && have_preset_freq && device_fs > 0.0 && device_fs < 88200.0)
+        engine_warn = "Output is under 96 kHz; DIM 30/100 needs 96-192 kHz for full square-wave bandwidth.";
     G->state_dirty = true;
     const int64_t cur_sub = s.sub;
     const double dur_s = s.table_play_rate > 0.0 ? static_cast<double>(s.table_len) / s.table_play_rate : 0.0;
@@ -1782,6 +1795,7 @@ int r_gen_table(mg_connection* conn, void*) {
     jset_bool(d, o, "resampled", out_resamp);
     jset_str(d, o, "note", out_note);
     jset_int(d, o, "sub", cur_sub);
+    if (have_preset_freq) jset_num(d, o, "freq", preset_freq);
     if (!engine_warn.empty()) jset_str(d, o, "warning", engine_warn);
     yyjson_mut_val* arr = yyjson_mut_arr(d);
     for (double v : preview) yyjson_mut_arr_append(arr, yyjson_mut_real(d, v));

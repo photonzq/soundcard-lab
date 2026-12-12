@@ -229,6 +229,131 @@ MeasMultitone meas_multitone_tdn(const double* p, uint32_t n_bins, double fs, do
     return out;
 }
 
+// Dynamic intermodulation (DIM 30, DIM 100): 3.15 kHz square wave through a single pole at 30 or 100 kHz, plus a
+// 15 kHz sine at a quarter of its amplitude (framework_plan.md, Section 21, Table 33). Reads the nine products from
+// 0.75 to 13.35 kHz (5 fq - fs .. 9 fq - fs and fs - 4 fq .. fs - fq) and reports their root-sum-square over the
+// 15 kHz sine, together with d2 (the 5 products of odd square harmonics beating with fs) and d3 (the 4 products of
+// even differences of square harmonics beating with fs).
+MeasDim meas_dim(const double* p, uint32_t n_bins, double fs, double nfft, double enbw_bins, int lobe, double f_lo,
+                 double f_hi) {
+    MeasDim out{};
+    out.valid = false;
+    double df;
+    int64_t k_lo, k_hi;
+    band_limits(n_bins, fs, nfft, f_lo, f_hi, &df, &k_lo, &k_hi);
+    const int h = lobe;
+    const double f_top = std::min(f_hi, 0.5 * fs);
+    if (k_hi - k_lo < 6 * h + 6 || f_lo > 3150.0 - h * df || f_top < 15000.0 + h * df) return out;
+    // Require enough frequency resolution to separate 15000 Hz from 5 * 3150 = 15750 Hz (750 Hz gap).
+    if ((2 * h + 1) * df >= 750.0) return out;
+
+    const int64_t nb = k_hi - k_lo + 1;
+    const double p_band_max = p[k_lo + argmax(p + k_lo, nb)];
+    if (!(p_band_max > 0.0)) return out;
+    std::vector<double> sorted(p + k_lo, p + k_hi + 1);
+    std::sort(sorted.begin(), sorted.end());
+    const double med = nb % 2 ? sorted[nb / 2] : 0.5 * (sorted[nb / 2 - 1] + sorted[nb / 2]);
+
+    auto peak_in = [&](double f_a, double f_b) -> int64_t {
+        const int64_t ka = std::max<int64_t>(k_lo, static_cast<int64_t>(std::floor(f_a / df)));
+        const int64_t kb = std::min<int64_t>(k_hi, static_cast<int64_t>(std::ceil(f_b / df)));
+        if (ka > kb) return -1;
+        return ka + argmax(p + ka, kb - ka + 1);
+    };
+    const int64_t kq = peak_in(3050.0, 3250.0);
+    const int64_t ks = peak_in(14700.0, 15300.0);
+    if (kq < 0 || ks < 0 || std::llabs(ks - kq) <= 2 * h) return out;
+    if (med > 0.0 && (p[kq] < 100.0 * med || p[ks] < 100.0 * med)) return out;
+
+    const double pq = lobe_power(p, kq, h, k_lo, k_hi, enbw_bins);
+    const double ps = lobe_power(p, ks, h, k_lo, k_hi, enbw_bins);
+    if (!truthy(pq) || !truthy(ps)) return out;
+
+    auto centre = [&](int64_t k) {
+        double s = 0.0, m = 0.0;
+        for (int64_t i = k - h; i <= k + h; ++i) {
+            s += p[i];
+            m += static_cast<double>(i) * p[i];
+        }
+        return s > 0.0 ? m / s * df : static_cast<double>(k) * df;
+    };
+    const double fq = centre(kq);
+    const double fs_tone = centre(ks);
+    if (std::fabs(fq - 3150.0) > std::max(30.0, 2.0 * df) ||
+        std::fabs(fs_tone - 15000.0) > std::max(80.0, 2.0 * df))
+        return out;
+
+    // The 3.15 kHz fundamental must be near the top of the band (within 6 dB of the strongest bin), and the 15 kHz
+    // sine at roughly 1/4 of the square amplitude (-14 dB below fq fundamental, allowing +-14 dB DUT variation).
+    if (p[kq] < 0.25 * p_band_max) return out;
+    const double s_rel = db10(ps / pq);
+    if (std::isnan(s_rel) || s_rel < -28.0 || s_rel > 3.0) return out;
+
+    // Require the square wave's 3rd harmonic (~9450 Hz) and, when in band, 5th harmonic (~15750 Hz), so two pure
+    // sines at 3.15 kHz and 15 kHz are not mistaken for DIM.
+    const int64_t k3 = static_cast<int64_t>(round_half_even(3.0 * fq / df));
+    const double p3 = lobe_power(p, k3, h, k_lo, k_hi, enbw_bins);
+    if (!truthy(p3) || (med > 0.0 && p[k3] < 100.0 * med)) return out;
+    const double h3_rel = db10(p3 / pq);
+    if (std::isnan(h3_rel) || h3_rel < -22.0 || h3_rel > -3.0) return out;
+
+    if (5.0 * fq <= f_top - h * df) {
+        const int64_t k5 = static_cast<int64_t>(round_half_even(5.0 * fq / df));
+        if (std::llabs(k5 - ks) <= 2 * h) return out;
+        const double p5 = lobe_power(p, k5, h, k_lo, k_hi, enbw_bins);
+        if (!truthy(p5) || (med > 0.0 && p[k5] < 100.0 * med)) return out;
+        const double h5_rel = db10(p5 / pq);
+        if (std::isnan(h5_rel) || h5_rel < -28.0 || h5_rel > -6.0) return out;
+    }
+
+    const int64_t block[6] = {
+        kq,
+        static_cast<int64_t>(round_half_even(2.0 * fq / df)),
+        k3,
+        static_cast<int64_t>(round_half_even(4.0 * fq / df)),
+        static_cast<int64_t>(round_half_even(5.0 * fq / df)),
+        ks,
+    };
+    auto product = [&](double f) {
+        const int64_t k = static_cast<int64_t>(round_half_even(f / df));
+        for (int64_t kb : block)
+            if (std::llabs(k - kb) <= 2 * h) return kNaN;
+        return lobe_power(p, k, h, k_lo, k_hi, enbw_bins);
+    };
+
+    const struct { double f; int order; } specs[9] = {
+        {5.0 * fq - fs_tone, 2},   // 0.75 kHz
+        {fs_tone - 4.0 * fq, 3},   // 2.40 kHz
+        {6.0 * fq - fs_tone, 3},   // 3.90 kHz
+        {fs_tone - 3.0 * fq, 2},   // 5.55 kHz
+        {7.0 * fq - fs_tone, 2},   // 7.05 kHz
+        {fs_tone - 2.0 * fq, 3},   // 8.70 kHz
+        {8.0 * fq - fs_tone, 3},   // 10.20 kHz
+        {fs_tone - fq, 2},         // 11.85 kHz
+        {9.0 * fq - fs_tone, 2},   // 13.35 kHz
+    };
+    out.valid = true;
+    out.fq_hz = fq;
+    out.fs_hz = fs_tone;
+    out.level_q_dbfs = db10(2.0 * pq);
+    out.level_s_dbfs = db10(2.0 * ps);
+    double tot2 = 0.0, tot3 = 0.0;
+    for (const auto& sp : specs) {
+        const double pw = product(sp.f);
+        out.products.push_back({sp.f, sp.order, truthy(pw) ? db10(pw / ps) : kNaN});
+        if (truthy(pw)) {
+            if (sp.order == 2) tot2 += pw;
+            else tot3 += pw;
+        }
+    }
+    const double tot = tot2 + tot3;
+    out.d2_pct = 100.0 * std::sqrt(tot2 / ps);
+    out.d3_pct = 100.0 * std::sqrt(tot3 / ps);
+    out.dim_pct = 100.0 * std::sqrt(tot / ps);
+    out.dim_db = db10(tot / ps);
+    return out;
+}
+
 std::vector<MeasCrosstalk> meas_crosstalk(const double* p, uint32_t channels, uint32_t n_bins, double fs, double nfft,
                                           double enbw_bins, int lobe, double f_lo, double f_hi,
                                           double min_separation_db) {
@@ -532,6 +657,7 @@ MeasSpectrum meas_spectrum(const double* p, uint32_t n_bins, double fs, double n
     out.dynamic_range_a_db = near_60 && p_rest_a > 0 ? db10(0.5 / p_rest_a) : kNaN;
     out.intermod = meas_intermod(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
     out.multitone = meas_multitone_tdn(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
+    out.dim = meas_dim(p, n_bins, fs, nfft, enbw_bins, lobe, f_lo, f_hi);
     out.band_lo_hz = static_cast<double>(k_lo) * df;
     out.band_hi_hz = static_cast<double>(k_hi) * df;
     return out;
@@ -574,6 +700,29 @@ yyjson_mut_val* meas_multitone_json(yyjson_mut_doc* d, const MeasMultitone* m) {
     return o;
 }
 
+yyjson_mut_val* meas_dim_json(yyjson_mut_doc* d, const MeasDim* m) {
+    if (!m->valid) return yyjson_mut_null(d);
+    yyjson_mut_val* o = yyjson_mut_obj(d);
+    jset_num_or_null(d, o, "fq_hz", m->fq_hz);
+    jset_num_or_null(d, o, "fs_hz", m->fs_hz);
+    jset_num_or_null(d, o, "level_q_dbfs", m->level_q_dbfs);
+    jset_num_or_null(d, o, "level_s_dbfs", m->level_s_dbfs);
+    yyjson_mut_val* a = yyjson_mut_arr(d);
+    for (const MeasProduct& pr : m->products) {
+        yyjson_mut_val* q = yyjson_mut_obj(d);
+        jset_num(d, q, "freq_hz", pr.freq_hz);
+        jset_int(d, q, "order", pr.order);
+        jset_num_or_null(d, q, "dbc", pr.dbc);
+        yyjson_mut_arr_append(a, q);
+    }
+    jset_val(d, o, "products", a);
+    jset_num_or_null(d, o, "d2_pct", m->d2_pct);
+    jset_num_or_null(d, o, "d3_pct", m->d3_pct);
+    jset_num_or_null(d, o, "dim_pct", m->dim_pct);
+    jset_num_or_null(d, o, "dim_db", m->dim_db);
+    return o;
+}
+
 yyjson_mut_val* meas_crosstalk_json(yyjson_mut_doc* d, const MeasCrosstalk* m) {
     if (!m->valid) return yyjson_mut_null(d);
     yyjson_mut_val* o = yyjson_mut_obj(d);
@@ -612,6 +761,7 @@ yyjson_mut_val* meas_spectrum_json(yyjson_mut_doc* d, const MeasSpectrum* m) {
     jset_num_or_null(d, o, "dynamic_range_a_db", m->dynamic_range_a_db);
     jset_val(d, o, "intermod", meas_intermod_json(d, &m->intermod));
     jset_val(d, o, "multitone", meas_multitone_json(d, &m->multitone));
+    if (m->dim.valid) jset_val(d, o, "dim", meas_dim_json(d, &m->dim));
     yyjson_mut_val* band = yyjson_mut_arr(d);
     yyjson_mut_arr_append(band, yyjson_mut_real(d, m->band_lo_hz));
     yyjson_mut_arr_append(band, yyjson_mut_real(d, m->band_hi_hz));

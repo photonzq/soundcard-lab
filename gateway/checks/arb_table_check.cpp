@@ -255,10 +255,31 @@ void check_resampling_and_prepare() {
     check("prepare resampled flag is true", prep.resampled ? 1.0 : 0.0, 1.0, 0);
 
     // Presets
-    const char* presets[] = {"half_sine", "harm13", "sinc", "damped_sine", "chirp_burst"};
+    const char* presets[] = {"half_sine", "harm13", "sinc", "damped_sine", "chirp_burst", "dim30", "dim100"};
     for (const char* p : presets) {
         ArbDecoded pd;
         check(std::string("preset ") + p + " (1 = ok)", arb_preset(p, &pd) && pd.samples.size() >= 64, 1, 0);
+    }
+    {
+        ArbDecoded d30, d100;
+        check("dim30 preset length 2560", arb_preset("dim30", &d30) ? static_cast<double>(d30.samples.size()) : 0.0, 2560, 0);
+        check("dim100 preset length 2560", arb_preset("dim100", &d100) ? static_cast<double>(d100.samples.size()) : 0.0, 2560, 0);
+        // Verify bin 21 (3.15 kHz at 150 Hz cycle) and bin 100 (15 kHz) amplitudes (4:1 square-to-sine).
+        double c21 = 0.0, s21 = 0.0, c100 = 0.0, s100 = 0.0;
+        for (size_t i = 0; i < d30.samples.size(); ++i) {
+            const double a21 = 2.0 * kPi * 21.0 * i / d30.samples.size();
+            const double a100 = 2.0 * kPi * 100.0 * i / d30.samples.size();
+            c21 += d30.samples[i] * std::cos(a21);
+            s21 += d30.samples[i] * std::sin(a21);
+            c100 += d30.samples[i] * std::cos(a100);
+            s100 += d30.samples[i] * std::sin(a100);
+        }
+        const double amp21 = 2.0 * std::hypot(c21, s21) / d30.samples.size();
+        const double amp100 = 2.0 * std::hypot(c100, s100) / d30.samples.size();
+        const double r = 3150.0 / 30000.0;
+        check("dim30 bin 21 amplitude (4/pi / sqrt(1 + (3.15/30)^2))", amp21,
+              (4.0 / kPi) / std::sqrt(1.0 + r * r), 1e-5);
+        check("dim30 bin 100 amplitude (0.25)", amp100, 0.25, 1e-5);
     }
 
     // gen_source_command for kind = "table"
