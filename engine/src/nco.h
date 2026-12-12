@@ -51,3 +51,60 @@ inline void nco_cos_sin_exact(uint64_t a, double* c, double* s) {
     *c = std::cos(phi);
     *s = std::sin(phi);
 }
+
+// Keep phase in the original 64-bit accumulator. Only its projection onto the unit circle
+// is recurrent. Re-anchor at most 1024 samples apart, and immediately on a phase jump.
+// A varying step (e.g. feedback following a swept tone) uses the exact projection until
+// two consecutive increments agree, avoiding a second sin/cos pair on every sample.
+constexpr uint32_t kNcoReload = 1024;
+
+struct NcoRotator {
+    uint64_t theta, step;
+    double c, s, wc, ws;
+    uint32_t left;
+    enum State : uint8_t { EMPTY, HAVE_PHASE, HAVE_DELTA, ROTATING } state;
+};
+
+inline void nco_rotator_reset(NcoRotator* r) { *r = {}; }
+
+// Form the step from the nearest quarter turn. In particular a small negative step
+// must not round to a full turn before taking its sine. Axis-aligned steps are exact.
+inline void nco_rotation_step(uint64_t step, double* wc, double* ws) {
+    const uint64_t quadrant = (step + (uint64_t{1} << 61)) >> 62;
+    const auto remainder = static_cast<int64_t>(step - (quadrant << 62));
+    const double angle = static_cast<double>(remainder) * (kTwoPi / kTwoTo64);
+    const double c = std::cos(angle), s = std::sin(angle);
+    switch (quadrant) {
+    case 0: *wc = c;  *ws = s;  break;
+    case 1: *wc = -s; *ws = c;  break;
+    case 2: *wc = -c; *ws = -s; break;
+    default: *wc = s; *ws = -c; break;
+    }
+}
+
+inline void nco_cos_sin_rotating(NcoRotator* r, uint64_t a, double* c, double* s) {
+    const uint64_t delta = a - r->theta;  // modulo one turn, including wraparound
+    if (r->left && delta == r->step) {
+        const double next = r->c * r->wc - r->s * r->ws;
+        r->s = r->s * r->wc + r->c * r->ws;
+        r->c = next;
+        --r->left;
+    } else {
+        nco_cos_sin_exact(a, &r->c, &r->s);
+        if (r->state >= NcoRotator::HAVE_DELTA && delta == r->step) {
+            // left == 0 can also mean a periodic reload. Reuse the step across reloads.
+            if (r->state != NcoRotator::ROTATING) {
+                nco_rotation_step(delta, &r->wc, &r->ws);
+                r->state = NcoRotator::ROTATING;
+            }
+            r->left = kNcoReload - 1;
+        } else {
+            r->step = delta;
+            r->state = r->state == NcoRotator::EMPTY ? NcoRotator::HAVE_PHASE : NcoRotator::HAVE_DELTA;
+            r->left = 0;
+        }
+    }
+    r->theta = a;
+    *c = r->c;
+    *s = r->s;
+}

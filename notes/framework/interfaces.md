@@ -4230,15 +4230,16 @@ taken its trace. Bytes 152 to 215 of the buffer header hold `PersistResultInfo` 
 
 The engine publishes a picture at its next poll after a setting or a clear, and then at most at the rate of code 39,
 counted in seconds of capture, while traces are counted, and, with a length in seconds, while the picture still fades
-(until its brightest pixel lies below half a step). The encoding costs a square root per pixel: $1600 \times 800$
+(until its brightest pixel lies below half a step). The worst case costs a square root per pixel: $1600 \times 800$
 pixels of 8 channels at 10 pictures a second would be $10^8$ a second, so the gateway asks for the plot's size rather
 than the largest. Each picture is due one interval $1/r$ after the last one was due, $r$ being the rate of code 39, not
 one interval after the poll that published it, so that polls coarser than the interval do not stretch it; after a
 setting, a clear or a pause in the traces the schedule starts again from the next poll. The engine's main loop polls
 every 2 ms, kept to the millisecond on Windows by a high-resolution waitable timer (`plat_sleep_ms_precise`): a plain
 sleep there ends on the system timer's 15.625 ms tick, which held the scope's traces to about 64 a second and, with the
-schedule restarted at every picture, 30 pictures a second to 22. The encoding reads each channel's buffer of hits twice
-(8 bytes per pixel); for $1168 \times 219$ pixels and two channels it cost the engine about 4 to 7 % of a core at 30
+schedule restarted at every picture, 30 pictures a second to 22. The engine updates the channel peak and touched rows while adding
+hits. Uniform rescaling preserves the peak order. Encoding takes a single pass over that row range, zeroes
+untouched margins and skips empty groups of 16 pixels. The earlier two-pass encoder read 8 bytes per pixel twice; for $1168 \times 219$ pixels and two channels it cost the engine about 4 to 7 % of a core at 30
 pictures a second, 9 to 12 % at 60 and 21 % at 100 on the Windows computer.
 
 ### 24.5 The gateway and the page

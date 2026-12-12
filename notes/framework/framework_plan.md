@@ -632,7 +632,7 @@ Table 14 lists the files, those that exist and those planned.
 | `src/engine_host.cpp`, `.h` | Exists | The control mapping with up to eight stream slots, a stream mapping per slot, the set-up of a capture ingest or a render output in a slot, heartbeat and state record |
 | `src/wasapi_devices.cpp`, `.h` | Exists | Endpoints, mix format, device periods, formats accepted in exclusive mode |
 | `src/wasapi_stream.cpp`, `.h` | Exists | Opening a capture or render stream in exclusive or shared mode, event- or timer-driven; the capture loop, and the render loop with the detection of a late render thread (Section 18) |
-| `src/nco.h` | Exists | 64-bit integer oscillator and the interpolated cosine table |
+| `src/nco.h` | Exists | 64-bit integer oscillator, interpolated cosine table and periodically corrected lock-in rotator |
 | `src/generator.cpp`, `.h` | Exists | Output signals as functions of the output index: tones by direct digital synthesis, stepped sine and noise, with ramps; the kinds still to come are reserved (Section 18) |
 | `src/output.cpp`, `.h` | Exists | The output side of a stream: frames from the generator, the level limit, the output ring and its block records, and the skip after a late render thread |
 | `src/demod.cpp`, `.h` | Exists | Demodulation of a stretch of input against an exact reference phase, with a Hann window |
@@ -1919,8 +1919,11 @@ with LP the low-pass filter described below. For an input $x = A\cos(h\varphi + 
 $(A/2)\,e^{i(\theta - \varphi_0)} + (A/2)\,e^{-i(2h\varphi + \theta + \varphi_0)}$; the filter removes the second term,
 at twice the reference frequency, and the factor $\sqrt{2}$ makes $|Z| = A/\sqrt{2}$ the component's root-mean-square
 amplitude, as commercial lock-ins report it. $R = |Z|$ and the phase $\arg Z$ follow. The reference phase is a 64-bit
-phase whose sine and cosine are computed exactly in double precision, as for the generator's tones (Section 19), so
-the demodulator adds no error that a 24-bit converter could show.
+integer. For oscillator and generator references the bank computes the phase and increment once per packet,
+including the harmonic, fractional latency and offset. Between frames the phasor advances by a complex product
+in double precision. A changed increment, a reset or 1024 frames since the last correction brings the phasor
+back to the sine and cosine of the integer phase. The fast feedback mixers use the same recurrence. The PLL
+reference still takes its sine and cosine directly for each frame. Section 19's stimulus generation is unchanged.
 
 **The reference has four sources.** Table 36 lists them, and Figure 29 shows the demodulator with its inputs and
 reference sources.
@@ -2026,10 +2029,11 @@ lower, and reports the rate it uses.
 
 **Several demodulators run at once.** A bank of up to 8 demodulators on one capture stream serves a multitone stimulus
 (one demodulator per tone), harmonics of one reference ($h = 2, 3$ for distortion), several external sources at
-different frequencies, and the pairs the ratio needs. Each costs per input frame one sine and cosine in double
-precision, two multiplications and $n$ complex filter steps, about 25 ns by estimate; 8 demodulators at 192 kHz then
-take $8 \times 192\,000\ \mathrm{s^{-1}} \times 25\ \mathrm{ns} = 38$ ms per second, 3.8 % of one core, which the first
-build is to measure.
+different frequencies, and the pairs the ratio needs. The optional `simd_checks --time` diagnostic measures the whole bank
+separately from the oscillator. With eight demodulators, a cost of $t$ ns per input frame for **one** oscillator
+at 192 kHz uses $8 \times 192\,000 \times t \times 10^{-9}$ of a core. Thus 15.3 ns corresponds to 2.35 %
+and 2.5 ns to 0.384 %. The filter sections, decimation, statistics and delivery have separate costs.
+See `performance_review.md` for measurements of the processing loop.
 
 **A phase-locked loop follows an external reference.** Figure 31 shows the loop. Its oscillator's phase advances
 each frame by $\delta_0 + k_p e + k_i \sum e$ cycles, where $e$ is the phase error in radians, the angle of the
