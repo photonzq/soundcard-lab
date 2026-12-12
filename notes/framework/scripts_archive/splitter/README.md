@@ -1,0 +1,25 @@
+# Scripts of the side bars' separators, clipped text and the layout review
+
+The scripts behind interfaces.md, Sections 9, 9.4 (its other tables of values), 9.5 and 9.6, and ui_audit.md's layout
+review (LAY-1 to LAY-9). The patch scripts edit text in place, keep the line endings and stop if an expected passage is
+not found exactly once; run them from the repository's root, in the order listed. The two checks run a headless Edge
+with a fresh profile on the pages served from disk (no gateway, no engine), through `../knob/knob_shots.py`.
+
+| Script | What it does |
+|---|---|
+| `splitter_check.py` | Checks the movable separators on five pages: shown, nothing laid out while dragging, the width on release, kept across a reload, the limits, the keyboard, the double click, hidden in a narrow window. `python splitter_check.py <repository root>` |
+| `clip_titles_check.py` | Checks on every page that a cut text is shown whole on hover, a text field's value too, a fitting text loses the tooltip and a title of the page's own is kept. `python clip_titles_check.py <repository root>` |
+| `edit_splitter_pages.py` | `splitter.js` loaded on every page; the separator's rules in `style.css` |
+| `edit_splitter_contract.py` | `interfaces.md`, Section 9.5 |
+| `edit_clip_titles.py` | The hover rule for clipped text in `header.js` |
+| `edit_clip_contract.py` | `interfaces.md`, Section 9.6 |
+| `edit_layout_review.py` | `ui_audit.md`: the layout review's findings LAY-1 to LAY-9 |
+| `edit_fnum_fit.py` | `fnum` keeps its box's width, `fitText` fits the value (`plot.js`, `lockin.js`; LAY-1) |
+| `edit_fnum_checks.py` | `page_logic_check.js`: the scope cursor's checks for fitted values |
+| `edit_meters_digits.py` | The meters' digit size from fixed widths (LAY-2) |
+| `edit_meters_harm.py`, `edit_meters_harm_check.py` | The Meters harmonics table in a fixed layout, and its checks (LAY-3) |
+| `edit_imp_tables.py` | The Impedance spot and cursor tables sized for their values (LAY-4, LAY-5) |
+| `edit_fixed_values_tables.py` | `table.fixed-values` in `style.css`; the Generator readout and the stream counters tables (LAY-6, LAY-7) |
+| `edit_filters_readouts.py` | The Filters readouts' units in the row names, values fitted, and the checks (LAY-8) |
+| `edit_files_names.py`, `edit_files_check.py` | The Files tables in a fixed layout, long names cut with an ellipsis, and the check (LAY-9) |
+| `edit_layout_contract.py` | `interfaces.md`, Sections 9 and 9.4, for the above; `ui_audit.md`, LAY-1 to LAY-9 marked fixed |
