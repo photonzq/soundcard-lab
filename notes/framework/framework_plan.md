@@ -7315,9 +7315,9 @@ rms and the peak as played and the periods averaged.
   impulse was one period long with its peak 5.7 ms after the origin (16 ms in an earlier run) and stood 45 to 54 dB
   over its floor, the floor being the rms over the quarter period that lies half a period after the peak. Averaging 8
   periods lowered that floor by 8.5 dB, against $10\log_{10} 8 = 9.0$ dB for noise alone (10.2 dB in an earlier run).
-  The page's gate round the peak gave, for the 8-period noise run and for a synchronized sweep at the same rms, gains whose difference from
-  300 Hz to 5 kHz has a median of $-0.02$ dB, with 80 % of the bins within $\pm 1.2$ dB. On Linux the test machine
-  has no loopback path (Section 37.5), so this check was run on Windows only.
+  The page's gate round the peak gave, for the 8-period noise run and for a synchronized sweep at the same rms,
+  gains whose difference from 300 Hz to 5 kHz has a median of $-0.02$ dB, with 80 % of the bins within $\pm 1.2$ dB.
+  On Linux the test machine has no loopback path (Section 37.5), so this check was run on Windows only.
 
 ### 40.7 Choices made, which the user may change
 
