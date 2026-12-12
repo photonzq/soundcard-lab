@@ -19,6 +19,7 @@ static const size_t kSendQueue = 64;  // messages waiting for one page, about tw
 struct OutMsg {
     std::string data;
     bool binary;
+    int latest;  // the view whose newest frame this is (a newer one takes its place in the queue), or -1
 };
 
 struct Page {
@@ -29,7 +30,8 @@ struct Page {
     std::condition_variable cv;
     std::deque<OutMsg> queue;
     bool closing;
-    unsigned dropped;
+    unsigned dropped;   // messages not queued because the queue was full
+    unsigned replaced;  // frames replaced in the queue by a newer frame of their view before they went out
     std::thread writer;
     std::string partial;  // a text message arriving in several frames
 };
@@ -73,14 +75,26 @@ static void writer_loop(Page* p) {
     }
 }
 
-static void put(Page* p, const std::string& data, bool binary) {
+// A frame of a view that shows only its newest (`latest` >= 0) takes the place of one of the same view still waiting
+// in the page's queue, so that a slow connection gets the newest trace or picture next rather than a backlog of old
+// ones; every other message waits its turn.
+static void put(Page* p, const std::string& data, bool binary, int latest = -1) {
     std::lock_guard<std::mutex> lock(p->mu);
     if (p->closing) return;
+    if (latest >= 0) {
+        for (OutMsg& m : p->queue) {
+            if (m.latest == latest) {
+                m.data = data;
+                ++p->replaced;
+                return;
+            }
+        }
+    }
     if (p->queue.size() >= kSendQueue) {
         ++p->dropped;
         return;
     }
-    p->queue.push_back(OutMsg{data, binary});
+    p->queue.push_back(OutMsg{data, binary, latest});
     p->cv.notify_one();
 }
 
@@ -99,6 +113,18 @@ void send_page(int page, const std::string& data, bool binary) {
     std::lock_guard<std::mutex> lock(g_pages_mu);
     for (Page* p : g_pages)
         if (p->id == page) put(p, data, binary);
+}
+
+void send_view_latest(int view, const std::string& data) {
+    std::lock_guard<std::mutex> lock(g_pages_mu);
+    for (Page* p : g_pages)
+        if (p->views >> view & 1u) put(p, data, true, view);
+}
+
+void send_page_latest(int page, int view, const std::string& data) {
+    std::lock_guard<std::mutex> lock(g_pages_mu);
+    for (Page* p : g_pages)
+        if (p->id == page) put(p, data, true, view);
 }
 
 int page_count() {
@@ -158,6 +184,7 @@ static void ws_ready(mg_connection* conn, void*) {
     p->views = kDefaultViews;  // the lock-in and generator pages ask for their views
     p->closing = false;
     p->dropped = 0;
+    p->replaced = 0;
     {
         std::lock_guard<std::mutex> lock(g_pages_mu);
         p->id = g_next_page++;

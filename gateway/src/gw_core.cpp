@@ -204,7 +204,7 @@ void bin_append_f32s(std::string* s, const float* v, size_t n) { s->append(reint
 void gw_send_frame(int view, const std::string& data) {
     g_cached[view] = data;
     g_have_cached[view] = true;
-    if (view_wanted(view)) send_view(view, data, true);
+    if (view_wanted(view)) send_view_latest(view, data);
 }
 
 const std::string* gw_cached(int view) { return g_have_cached[view] ? &g_cached[view] : nullptr; }
@@ -733,7 +733,7 @@ static void handle(const char* kind, const Msg* m) {
         unsigned added = now & ~old;
         for (int v = 0; v < V_COUNT; ++v)  // the latest trace of a view just asked for, at once
             if ((added >> v & 1u) && v != V_SPECTROGRAM && gw_cached(v) != nullptr)
-                send_page(m->page, *gw_cached(v), true);
+                send_page_latest(m->page, v, *gw_cached(v));
         main_views_added(m->page, added);
         fra_views_added(m->page, added);
         sweep_views_added(m->page, added);

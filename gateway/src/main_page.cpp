@@ -12,6 +12,7 @@
 // them, its hold, and the scope's run state).
 #include "main_page.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -24,12 +25,16 @@
 #include "processing.h"
 #include "spectrum.h"
 #include "trigger.h"
+#include "zero_runs.h"
 
 static const double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 // Binary messages (interfaces.md, Section 8): kinds and flags of the header.
 enum { KIND_SCOPE = 1, KIND_SPECTRUM = 2, KIND_SPECTROGRAM = 3, KIND_PERSIST = 7 };
 enum { FLAG_MINMAX = 1, FLAG_CROSS = 2 };  // FLAG_CROSS, spectrum: the last row is the cross-spectrum of the pair
+// A persistence picture whose bytes are zero-run coded (zero_runs.h; interfaces.md, Section 24.5); a bit above the
+// engine's result flags, which the picture's message carries as they are.
+constexpr uint32_t FLAG_ZERO_RUNS = 1u << 8;
 static const int kScopePoints = 8192;           // the engine's scope slot holds this many values per channel
 static const double kAutoTimeoutS = 0.25;
 static const double kSpectrumPublishS = 1.0 / 30.0;  // the shortest time between two spectra the engine publishes
@@ -48,6 +53,7 @@ static_assert(WIN_BLACKMAN_HARRIS_7 == 4 && AVG_NONE == 3 && CROSS_REAL == 2, "s
 
 static uint64_t g_res_scope_n = 0, g_res_spec_n = 0, g_res_persist_n = 0;  // numbers of the results last read
 static Result g_scope_res, g_spec_res, g_scratch;
+static std::string g_coded;  // the latest persistence picture's zero-run coding, its buffer kept between pictures
 static bool g_have_scope_res = false, g_have_spec_res = false;
 // The persistence (Section 24.4): the picture's size and each channel's level range follow the page's plot; the tag
 // numbers the settings, so that a picture of older settings is not sent.
@@ -404,8 +410,14 @@ static void send_persist() {
     jset_int(SD(), c, "skipped", static_cast<int64_t>(info.skipped));
     jset_int(SD(), c, "dropped", static_cast<int64_t>(info.dropped));
     const uint32_t w = info.width, h = info.height;
-    std::string data = bin_header(KIND_PERSIST, g_scratch.h.channels, w * h, g_scratch.h.flags, g_scratch.h.x0,
-                                  g_scratch.h.dx);
+    // The bytes zero-run coded, unless the coding would be longer (a picture lit almost everywhere): one pass, once
+    // per picture for every page.
+    const size_t n = std::min(g_scratch.values.size(), static_cast<size_t>(g_scratch.h.channels) * w * h);
+    g_coded.clear();
+    zero_runs_append(&g_coded, g_scratch.values.data(), n);
+    const bool coded = g_coded.size() < n;
+    std::string data = bin_header(KIND_PERSIST, g_scratch.h.channels, w * h,
+                                  g_scratch.h.flags | (coded ? FLAG_ZERO_RUNS : 0u), g_scratch.h.x0, g_scratch.h.dx);
     // after the header: width, height, generation, flags, traces counted, the page's number for the settings
     bin_append_u32(&data, w);
     bin_append_u32(&data, h);
@@ -413,7 +425,10 @@ static void send_persist() {
     bin_append_u32(&data, info.flags);
     bin_append_f64(&data, static_cast<double>(info.records));
     bin_append_f64(&data, jnum(c, "seq", 0.0));
-    data.append(reinterpret_cast<const char*>(g_scratch.values.data()), g_scratch.values.size());
+    if (coded)
+        data.append(g_coded);
+    else
+        data.append(reinterpret_cast<const char*>(g_scratch.values.data()), n);
     gw_send_frame(V_PERSIST, data);
 }
 

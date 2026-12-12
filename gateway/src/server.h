@@ -30,6 +30,10 @@ const std::string& web_dir();
 void send_all(const std::string& data, bool binary);
 void send_view(int view, const std::string& data, bool binary);
 void send_page(int page, const std::string& data, bool binary);
+// The newest binary frame of a view that shows only its newest (scope, spectrum, persistence, output trace and
+// spectrum): it takes the place of a frame of the same view still waiting in a page's queue (interfaces.md, Section 8).
+void send_view_latest(int view, const std::string& data);
+void send_page_latest(int page, int view, const std::string& data);
 
 int page_count();
 bool view_wanted(int view);  // some open page shows the view
