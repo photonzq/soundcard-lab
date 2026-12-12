@@ -76,7 +76,7 @@
             e.preventDefault();
             sep.setPointerCapture(e.pointerId);
             sep.focus();
-            const lim = limits(), box = aside.getBoundingClientRect(), area = main.getBoundingClientRect();
+            const lim = limits(), box = aside.getBoundingClientRect(), area = main.getBoundingClientRect(), x0 = e.clientX;
             const edge = w => left ? box.left + w : box.right - w;  // the separator's position for a width w
             const guide = document.createElement("div");
             guide.className = "splitter-guide";
@@ -89,7 +89,9 @@
             document.body.appendChild(guide);
             document.body.classList.add("splitter-dragging");
             const move = ev => {
-                width = clamp(left ? ev.clientX - box.left : box.right - ev.clientX, lim);
+                // the width follows the pointer's movement from where it took the separator, so a grab anywhere on
+                // it does not make the side bar jump
+                width = clamp(box.width + (left ? ev.clientX - x0 : x0 - ev.clientX), lim);
                 place();
             };
             const end = (keep) => {

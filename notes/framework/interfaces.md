@@ -1434,6 +1434,11 @@ installed, Cambria Math on Windows. The program ships no math font (the user's c
 Noto Sans Math alone the formulas are drawn in one font but their brackets and braces do not stretch (ui_audit.md,
 LCK-19, IMP-23, SHR-11).
 
+The units' symbols outside Latin-1 (Ω, √, the minus of the formulas) are not in Selawik, the page's own text font
+for Linux: the browser takes them from the system's fonts, which on the Linux test machine (Ubuntu 24.04) are Noto
+Sans for text and DejaVu Sans Mono for values; both hold them, and a render there with the page's stylesheet showed
+"1.2346 kΩ", "µV/√Hz", "FS²/Hz" and "°" drawn in both fonts. A new symbol is to be checked the same way.
+
 Every displayed value and all text inside the plots use a fixed-width font, on every page, so that digits keep their
 places as the values change: `"Cascadia Mono", Consolas, monospace` (on Linux the system's monospaced font, DejaVu Sans
 Mono on Ubuntu, whose "0" is 2.8 % wider, kept so: the user's choice, SHR-12; Cascadia Mono is the monospaced font that

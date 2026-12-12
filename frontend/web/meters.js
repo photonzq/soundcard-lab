@@ -634,7 +634,7 @@ function showHarmonics() {
     const units = Array.from({length: n}, (_, ch) => CalUnits.offset(ch, "input") === null ? "dBFS" :
         CalUnits.levelUnit(ch, "input"));
     const shared = new Set(units).size === 1, slot = shared ? 0 : Math.max(...units.map(u => u.length)) + 1;
-    const widths = [6, 9, 8 + slot, 8, 8, 8, 7, 7, 7, 7];
+    const widths = [8, 9, 12 + slot, 8, 8, 8, 7, 7, 7, 7];  // the fundamental's 12 hold its heading's one long word
     table.style.width = `${widths.reduce((a, b) => a + b, 0)}ch`;
     const cols = "<colgroup>" + widths.map(w => `<col style="width: ${w}ch">`).join("") + "</colgroup>";
     const fund = shared ? `Fundamental (${units[0]})` : "Fundamental";

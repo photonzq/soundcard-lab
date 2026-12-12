@@ -89,7 +89,7 @@ async def page_checks(cdp, path):
                              "f.value = f.type === 'number' ? '123456789012345678901234567890' : LONG_V; return true;"
                              .replace("LONG_V", json.dumps(LONG)))
     if field:
-        b = await box(cdp, "[data-clip-field='1']")
+        b = await box(cdp, '[data-clip-field="1"]')
         await hover(cdp, b["x"], b["y"])
         t = await sc.js(cdp, "const f = document.querySelector('[data-clip-field=\"1\"]'); "
                              "return {title: f.title, value: f.value, cut: f.scrollWidth > f.clientWidth + 1};")
@@ -98,7 +98,7 @@ async def page_checks(cdp, path):
     if found:
         f = found[0]
         await sc.js(cdp, f"document.querySelector('[data-clip-test=\"{f['i']}\"]').textContent = 'ok'; return 0;")
-        b = await box(cdp, f"[data-clip-test='{f['i']}']")
+        b = await box(cdp, f'[data-clip-test="{f["i"]}"]')
         await hover(cdp, b["x"], b["y"])
         t = await sc.js(cdp, f"const el = document.querySelector('[data-clip-test=\"{f['i']}\"]'); "
                              "return {title: el.title, auto: el.dataset.clipTitle === undefined ? null : 1};")
@@ -107,7 +107,7 @@ async def page_checks(cdp, path):
         # the page's own title is kept
         await sc.js(cdp, f"const el = document.querySelector('[data-clip-test=\"{f['i']}\"]'); el.textContent = "
                          f"{json.dumps(LONG)}; el.title = 'the page\\'s own'; return 0;")
-        b = await box(cdp, f"[data-clip-test='{f['i']}']")
+        b = await box(cdp, f'[data-clip-test="{f["i"]}"]')
         await hover(cdp, b["x"], b["y"])
         own = await sc.js(cdp, f"return document.querySelector('[data-clip-test=\"{f['i']}\"]').title;")
         sc.check(f"{path}: a title of the page's own is kept on hover (1 = yes)", 1 if own == "the page's own" else 0,

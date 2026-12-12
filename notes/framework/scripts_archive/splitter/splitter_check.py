@@ -114,8 +114,9 @@ async def page_checks(http, cdp, path):
         after = await js(cdp, STATE)
         check(f"{name}: on release, the side bar 120 px wider (px)", after["asides"][i] - w0, 120, 1)
         check(f"{name}: and the guide line gone", after["guides"], 0, 0)
-        if c0:
-            check(f"{name}: the plots' canvas narrower by the same (px)", c0 - after["canvas"], 120, 2)
+        if c0:  # a page with two plots side by side (Lock-in) gives each part of the width
+            check(f"{name}: the plots' first canvas narrower, by up to the same (1 = yes; {c0 - after['canvas']} px)",
+                  1 if 0 < c0 - after["canvas"] <= 122 else 0, 1, 0)
         await cdp.call("Page.reload")
         await asyncio.sleep(2.0)
         again = await js(cdp, STATE)

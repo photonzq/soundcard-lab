@@ -527,9 +527,10 @@ check("IMP-36: Save result CSV and Save ZMA still wait for a sweep (1 = greyed)"
 console.log("the cursor readout's default, si() beyond the prefixes, the times (IMP-18, IMP-33)");
 const run = code => vm.runInContext(code, sandbox);
 checkText("IMP-33: 25 TΩ with its prefix", run("si(2.5e13, 'Ω')"), "25.000 TΩ");
-checkText("IMP-33: 1e15 Ω beyond the prefixes: the exponent, not '1.0000e+6 GΩ'", run("si(1e15, 'Ω')"), "1.0000e+15 Ω");
-checkText("IMP-33: -3e16 Ω", run("si(-3e16, 'Ω')"), "-3.0000e+16 Ω");
-checkText("IMP-33: 1e-18 F below the prefixes", run("si(1e-18, 'F')"), "1.0000e-18 F");
+// four significant figures in scientific notation, so that "-1.234e+16 Ω" keeps to a table column's 12 characters (LAY-4)
+checkText("IMP-33: 1e15 Ω beyond the prefixes: the exponent, not '1.0000e+6 GΩ'", run("si(1e15, 'Ω')"), "1.000e+15 Ω");
+checkText("IMP-33: -3e16 Ω", run("si(-3e16, 'Ω')"), "-3.000e+16 Ω");
+checkText("IMP-33: 1e-18 F below the prefixes", run("si(1e-18, 'F')"), "1.000e-18 F");
 checkText("IMP-33: 999.4 GΩ keeps its prefix", run("si(999.4e9, 'Ω')"), "999.40 GΩ");
 const keys = ["abs", "phase_deg", "rs", "xs", "cs", "ls", "gp", "bp", "cp", "lp", "rp", "q", "d"];
 deliver({type: "impedance_result", run: 3, measured_at: now, mode: "series", r: {ohm: 100}, used: ["thru"], skipped: [],

@@ -9,6 +9,7 @@ with a fresh profile on the pages served from disk (no gateway, no engine), thro
 |---|---|
 | `splitter_check.py` | Checks the movable separators on five pages: shown, nothing laid out while dragging, the width on release, kept across a reload, the limits, the keyboard, the double click, hidden in a narrow window. `python splitter_check.py <repository root>` |
 | `clip_titles_check.py` | Checks on every page that a cut text is shown whole on hover, a text field's value too, a fitting text loses the tooltip and a title of the page's own is kept. `python clip_titles_check.py <repository root>` |
+| `layout_shots.py` | Screenshots of the tables the layout review changed (the Generator readout, the Impedance spot readings, the Filters readouts, the Files recordings, the Meters harmonics), each with an ordinary row and one of values far too long, filled through the page's own functions; prints the cells whose content overflows (none). `python layout_shots.py <repository root> <out dir>` |
 | `edit_splitter_pages.py` | `splitter.js` loaded on every page; the separator's rules in `style.css` |
 | `edit_splitter_contract.py` | `interfaces.md`, Section 9.5 |
 | `edit_clip_titles.py` | The hover rule for clipped text in `header.js` |

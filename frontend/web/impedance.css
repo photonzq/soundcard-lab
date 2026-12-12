@@ -70,13 +70,13 @@
 #imp-spot-table td:not(.num), #imp-cursor-table td:not(.num) { font-family: var(--sans); }
 #imp-spot-table td, #imp-cursor-table td { padding: 1px 1ch 1px 0; }
 #imp-spot-table td.num, #imp-cursor-table td.num { overflow: hidden; }
-#imp-spot-table { width: calc(5em + 39ch); }
-#imp-cursor-table { width: 100%; min-width: calc(16.5em + 39ch); }
+#imp-spot-table { width: calc(5em + 42ch); }  /* 12 characters and two of space per value column */
+#imp-cursor-table { width: 100%; min-width: calc(16.5em + 42ch); }
 #imp-cursor-table td:nth-child(odd) { width: 5.5em; }
 #imp-cursor-table td.imp-flags-cell { overflow: hidden; text-overflow: ellipsis; }
 #imp-spot-table col.imp-sc-name { width: 5em; }
-#imp-spot-table col.imp-sc-val { width: 13ch; }
-#imp-spot-table col.imp-sc-extra { width: 13ch; }
+#imp-spot-table col.imp-sc-val { width: 14ch; }
+#imp-spot-table col.imp-sc-extra { width: 14ch; }
 .imp-spot { flex: none; display: flex; flex-direction: column; }
 .imp-spot table { align-self: flex-start; }
 .imp-spot canvas { flex: none; height: 130px; margin-top: 4px; }

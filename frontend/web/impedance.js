@@ -35,7 +35,9 @@ function si(v, unit, digits = 5) {
     if (v === null || v === undefined || !Number.isFinite(v)) return "-";
     const a = Math.abs(v);
     if (a >= 1e15 * 0.9995 || (a > 0 && a < 1e-15 * 0.9995)) {
-        const [m, e] = v.toExponential(digits - 1).split("e");
+        // one significant figure fewer in scientific notation, so that a negative value with its unit, "-1.234e+16 Ω",
+        // keeps to the 12 characters a table column holds (interfaces.md, Section 9.4; ui_audit.md, LAY-4)
+        const [m, e] = v.toExponential(Math.max(0, digits - 2)).split("e");
         return `${m}e${e[0]}${e.slice(1).padStart(2, "0")} ${unit}`;
     }
     const [s, p] = prefixFor(a);
