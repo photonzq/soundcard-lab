@@ -20,9 +20,12 @@ section or file):
   HP's analysers ..................... ../research_records/hp_dsa_findings.md (in notes/framework/)
   The eight rows the analysers added,
   for the 16 programs ................ ../research_records/dsa_rows_findings.md (in notes/framework/)
-The status of this program follows the engine and front end as committed up to the loop margins and the level sweep
-of Section 28 (the meters of Section 23 in full-scale units until the calibration exists; demodulation through the
-lock-in's amplitude and phase; impedance and component values on the Impedance page; the input filter).
+The status of this program follows the engine and front end as committed up to the engine's directory withdrawal
+and the persistence's frame-rate work (performance_review.md): the calibration of Section 29 (volts, the microphone
+and SPL, the loopback curve), demodulation through the lock-in's amplitude and phase, analysis at chosen frequencies
+through the lock-in's demodulators and the harmonic meters, the generator's bursts, the output-to-input offset measured
+on the Lock-in page, impedance and component values on the Impedance page, the input filter. A feature built in part
+counts as built, with what is left named in Table 29 of the plan, as for demodulation and minimum phase.
 """
 
 PROGRAM_GROUPS = [
@@ -42,7 +45,7 @@ AREAS = [
         ("Measurements on the trace",            "Y N P P  Y Y Y N N  N Y P  P N N N  P", "B"),
         ("Averaged FFT spectrum",                "Y Y Y Y  Y Y Y Y P  Y P Y  Y P N Y  Y", "B"),
         ("Fractional-octave bands",              "Y Y N Y  Y Y Y Y N  N N P  P Y N P  Y", "B"),
-        ("Zoom FFT or chosen frequencies",       "Y N P N  P P N N N  Y N P  N N N P  Y", "T"),
+        ("Zoom FFT or chosen frequencies",       "Y N P N  P P N N N  Y N P  N N N P  Y", "B"),
         ("Spectrogram or waterfall",             "Y P Y Y  Y Y Y Y N  Y Y N  Y Y N Y  Y", "B"),
         ("Frequency counter",                    "Y N Y Y  P P Y P N  Y P P  N P N N  P", "B"),
         ("True-RMS voltmeter",                   "Y Y Y P  Y P Y N N  N P Y  P P N P  P", "B"),
@@ -57,7 +60,7 @@ AREAS = [
         ("Multitone, periodic noise",            "Y Y P Y  N Y Y P Y  P P Y  N N N Y  Y", "B"),
         ("Maximum-length sequence",              "N Y N N  N N Y N N  N N N  Y N N Y  N", "B"),
         ("Arbitrary waveform",                   "Y N Y N  P Y Y Y N  Y P Y  N N N Y  Y", "E"),
-        ("Modulation and bursts",                "P N Y P  N Y Y N N  Y P P  P P N P  P", "E"),
+        ("Modulation and bursts",                "P N Y P  N Y Y N N  Y P P  P P N P  P", "B"),
         ("Tone locked to an FFT bin",            "P N Y Y  N N Y P N  N N Y  N N N Y  P", "B"),
         ("Dither, J-test, jitter signal",        "Y Y P Y  N P Y N P  N N Y  N N N N  N", "T"),
     ]),
@@ -86,7 +89,7 @@ AREAS = [
         ("Fractional-octave smoothing",          "N Y N Y  N N Y Y N  N N Y  Y N P Y  N", "B"),
         ("Decay views (waterfall, burst)",       "P Y N Y  N Y Y P N  N N P  N N N Y  P", "T"),
         ("Clock-drift correction",               "N N P Y  N N N N N  Y N N  N N N N  N", "T"),
-        ("Loopback calibration of the card",     "Y P P Y  N P P P Y  P N N  P N N Y  P", "T"),
+        ("Loopback calibration of the card",     "Y P P Y  N P P P Y  P N N  P N N Y  P", "B"),
         ("Curve fit, pole-zero synthesis",       "P N Y Y  N N N N N  N N N  P N N N  Y", "T"),
         ("Gain and phase margin",                "N N N N  N N N N N  N N N  N N N N  Y", "B"),
     ]),
@@ -96,14 +99,14 @@ AREAS = [
         ("Thiele-Small parameters",              "N Y N Y  N N N N N  N N Y  N N N Y  N", "T"),
     ]),
     ("Acoustics", [
-        ("Microphone and SPL calibration",       "Y Y Y Y  P Y Y Y P  N N Y  Y N P Y  Y", "T"),
+        ("Microphone and SPL calibration",       "Y Y Y Y  P Y Y Y P  N N Y  Y N P Y  Y", "B"),
         ("Room parameters (ISO 3382)",           "N Y N Y  N P Y Y N  N N P  N N N N  N", "T"),
         ("Speech intelligibility (STI)",         "N Y N P  N N Y Y N  N N N  N N N N  N", "T"),
         ("Equaliser design",                     "Y N N Y  N P N P N  N N N  P N Y N  N", "T"),
         ("Directivity and polar plots",          "N Y N N  N N N N N  N N N  N N N P  N", "T"),
     ]),
     ("Calibration, data, automation", [
-        ("Calibration in volts",                 "Y Y Y Y  Y Y Y P N  Y P Y  P N N Y  Y", "T"),
+        ("Calibration in volts",                 "Y Y Y Y  Y Y Y P N  Y P Y  P N N Y  Y", "B"),
         ("Recording, offline analysis",          "Y P Y Y  Y Y Y P P  Y P Y  P N N Y  Y", "B"),
         ("Export and import of results",         "Y Y Y Y  Y Y Y Y P  Y P Y  Y N P Y  Y", "B"),
         ("Automation interface",                 "N N Y P  Y Y Y Y N  Y N Y  Y N P Y  Y", "E"),
@@ -115,7 +118,7 @@ AREAS = [
         ("Reports lost input buffers",           "N N N P  N N Y N N  Y N Y  N Y N P  Y", "B"),
         ("Digital filters on the signal",        "Y N N N  Y P N N N  Y Y P  P N N N  P", "B"),
         ("Math on traces, user functions",       "Y Y Y Y  Y Y Y P P  Y Y Y  Y P N Y  Y", "T"),
-        ("Delay finder between signals",         "P Y P Y  Y Y P Y N  N N Y  Y Y P P  Y", "E"),
+        ("Delay finder between signals",         "P Y P Y  Y Y P Y N  N N Y  Y Y P P  Y", "B"),
         ("Long-term logging with alarms",        "Y P Y P  Y Y Y Y N  Y P N  P P N N  P", "T"),
         ("Limit lines, pass/fail",               "P N Y P  P Y P P N  P N Y  P N N P  Y", "T"),
         ("Automated test runs and reports",      "N N P P  P P Y N Y  P N Y  N N N P  Y", "T"),
