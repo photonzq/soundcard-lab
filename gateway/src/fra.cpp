@@ -481,9 +481,16 @@ bool fra_handle(const char* kind, const Msg* m) {
         int64_t a0 = 0, out_ch = 0, resp_ch = 0, ref_ch = 0;
         bool ok_args = true;
         if (swept) {
+            // iargs[0]: the periods averaged in bits 0 to 15, and bit 16 when `level` is "rms" (the level asked for is
+            // the excitation's rms re a full-scale sine's, not its peak; interfaces.md, Section 13)
             yyjson_val* rv = mget(m, "repeats");
             if (rv == nullptr) a0 = 4;
             else ok_args = parse_int_arg(rv, &a0);
+            ok_args = ok_args && a0 >= 0 && a0 <= 0xFFFF;
+            yyjson_val* lv = mget(m, "level");
+            if (lv != nullptr && !(yyjson_is_str(lv) && (mstr_is(m, "level", "rms") || mstr_is(m, "level", "peak"))))
+                ok_args = false;
+            if (ok_args && mstr_is(m, "level", "rms")) a0 |= int64_t{1} << 16;
         } else {
             ok_args = parse_int_arg(mget(m, "points"), &a0);
         }

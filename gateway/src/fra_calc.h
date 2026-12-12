@@ -20,6 +20,9 @@ struct FraImpulse {
     uint32_t output, response;
     int32_t reference;
     uint32_t excitation;
+    double rms_dbfs;      // the excitation's rms as played, dB re a full-scale sine's rms; NaN for the external trigger
+    uint32_t periods;     // periodic excitations: the periods averaged; 0 otherwise
+    bool level_rms;       // the level was asked for as the rms
     bool filtered;        // RESF_FILTERED on the impulse result
     bool has_unfilter;    // unfilter holds the input filter's H_response / H_reference as set during this run
     FilterRatio unfilter;

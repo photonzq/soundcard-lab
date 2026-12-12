@@ -23,6 +23,15 @@
 bool fra_sweep_deconvolve(const float* x, const float* y, uint32_t n, double fs, double f_lo, double f_hi,
                           uint32_t n_fft, double* ir, bool (*cancel)(void*) = nullptr, void* context = nullptr);
 
+// Periodic excitation (periodic noise or an MLS, period n frames): the impulse response from one period of the
+// stimulus x and one period of the response y, each the mean of the periods recorded in steady state, by the same
+// regularised division as fra_sweep_deconvolve but on the period's own n bins (any n, odd included), so that the
+// result is the circular impulse response: ir[j], j = 0 .. n - 1, the response j frames (modulo n) after the stimulus.
+// A response longer than the period folds onto its start (time aliasing). Returns false for invalid settings, an
+// invalid or silent reference, or insufficient memory.
+bool fra_periodic_deconvolve(const double* x, const double* y, uint32_t n, double fs, double f_lo, double f_hi,
+                             double* ir, bool (*cancel)(void*) = nullptr, void* context = nullptr);
+
 // The time, in seconds before the linear response, at which harmonic k's response lies, for an exponential sweep of
 // rate constant L (gen_sweep_frames).
 inline double fra_harmonic_delay(double L, uint32_t k) { return L * std::log(static_cast<double>(k)); }

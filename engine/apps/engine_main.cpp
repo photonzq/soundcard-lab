@@ -2218,9 +2218,13 @@ int main(int argc, char** argv) {
                 // Tones and sources may play beside the excitation (interfaces.md, Section 8.5); the gateway warns when
                 // they share its outputs. iargs[1]: the output channel, and in bits 32 to 63 a mask of outputs.
                 const auto order = r->args[7] >= 10 && r->args[7] <= 17 ? static_cast<uint32_t>(r->args[7]) : 0u;
+                // Command 73's iargs[0]: the periods averaged, and bit 16 set when the level is the rms (interfaces.md,
+                // Section 13); command 70's: the point count.
+                const int64_t count = swept ? (r->iargs[0] & 0xFFFF) : r->iargs[0];
                 FraSettings cfg = {r->args[0], r->args[1], r->args[2], r->args[3], r->args[4],
-                                         r->iargs[0], r->iargs[1], r->iargs[2], r->iargs[3], r->args[5] == 1.0,
-                                         swept, r->args[3], r->args[4], excitation, order, r->args[5], 0u};
+                                         count, r->iargs[1], r->iargs[2], r->iargs[3], r->args[5] == 1.0,
+                                         swept, r->args[3], r->args[4], excitation, order, r->args[5], 0u,
+                                         swept && ((r->iargs[0] >> 16) & 1) != 0};
                 {
                     const uint64_t packed = static_cast<uint64_t>(r->iargs[1]);
                     const uint32_t mask = static_cast<uint32_t>(packed >> 32);
@@ -2253,9 +2257,10 @@ int main(int argc, char** argv) {
                         DETAIL("requested: external trigger, %g to %g Hz, timeout %g s, tail %g s, trigger level %g FS",
                                cfg.low_hz, cfg.high_hz, cfg.sweep_s, cfg.tail_s, cfg.trigger_level);
                     else if (swept)
-                        DETAIL("requested: excitation %u, %g to %g Hz, %g dBFS, sweep %g s, tail %g s, order %u, "
-                               "%lld periods", excitation, cfg.low_hz, cfg.high_hz, cfg.level_dbfs, cfg.sweep_s,
-                               cfg.tail_s, order, static_cast<long long>(cfg.points));
+                        DETAIL("requested: excitation %u, %g to %g Hz, %g dBFS %s, sweep %g s, tail %g s, order %u, "
+                               "%lld periods averaged", excitation, cfg.low_hz, cfg.high_hz, cfg.level_dbfs,
+                               cfg.level_rms ? "rms" : "peak", cfg.sweep_s, cfg.tail_s, order,
+                               static_cast<long long>(cfg.points));
                     else
                         DETAIL("requested: stepped sine, %g to %g Hz, %g dBFS, %lld points, settle %g s, dwell %g s%s",
                                cfg.low_hz, cfg.high_hz, cfg.level_dbfs, static_cast<long long>(cfg.points),
