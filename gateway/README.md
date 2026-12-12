@@ -34,7 +34,7 @@ HDF5 C library (see "HDF5 exports" below); without it the gateway builds and run
 ## Starting
 
 ```text
-gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]
+gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--persist-rate 10] [--web DIR]
 ```
 
 - `--host`: the address the gateway listens on, 127.0.0.1 by default (this computer only). With `0.0.0.0` every device
@@ -42,7 +42,11 @@ gateway [--host 127.0.0.1] [--port 8765] [--fps 30] [--web DIR]
   trusted network only, or reach a gateway on 127.0.0.1 through an SSH tunnel
   (`ssh -L 8765:127.0.0.1:8765 <user>@<machine>`, then open `http://127.0.0.1:8765/`).
 - `--port`: the HTTP and WebSocket port, 8765 by default.
-- `--fps`: the rate at which traces are sent to the pages.
+- `--fps`: the rate at which traces are sent to the pages: the gateway's passes per second, each sending the newest
+  scope trace, spectrum and persistence picture that came since the pass before.
+- `--persist-rate`: the scope's persistence pictures per second at most, 0.5 to 100, 10 by default (the engine makes
+  them; interfaces.md, Section 24.3). A page gets at most one picture per pass, so a rate above `--fps` sends no more
+  pictures than `--fps` does.
 - `--web`: the folder of the pages. Without it the gateway takes `web/` beside the program, then `web/` one folder up
   (the package's layout), then the source tree's `frontend/web` when the build was configured with
   `GATEWAY_SOURCE_WEB=ON` (the default for development builds).
