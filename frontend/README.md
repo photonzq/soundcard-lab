@@ -10,6 +10,17 @@ what the engine gives the output device in time and in frequency. The interfaces
 the pages are specified in `notes/framework/interfaces.md`; the design is in `notes/framework/framework_plan.md`
 (Sections 7, 10 and 14).
 
+## Display settings
+
+The gear beside the output indicator opens **Display**. For a slower computer, try **15 frames/s** under
+**Plot redraws**. On a high-density screen, **Low-power drawing** also reduces the number of pixels the
+browser paints. Plot text and lines may look coarser. Choose **Automatic** and turn low-power drawing off
+to restore the defaults.
+
+The settings apply to all open tabs at the same gateway address and persist in this browser. They change
+how often the plots are drawn and the resolution of the canvases. Sampling, FFT length, lock-in output rate,
+readings and recorded data keep their own settings.
+
 ## What runs where
 
 | Part | File | Role |

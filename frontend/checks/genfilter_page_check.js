@@ -84,6 +84,7 @@ const sandbox = {
         querySelector: () => null,  // no information bubble is open
     },
     getComputedStyle: () => ({getPropertyValue: name => name}),  // a colour reads as its variable's name
+    requestAnimationFrame: cb => cb(),
     ResizeObserver: class { observe() {} },
     Option: function (text, value) { this.text = text; this.value = value; },
     setTimeout: (fn, ms) => { timers.push(fn); return timers.length; },
@@ -91,7 +92,7 @@ const sandbox = {
     Date: {now: () => clock},
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "replies.js", "units.js", "filterblocks.js", "polezero.js", "genfilter.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "filterblocks.js", "polezero.js", "genfilter.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 run("GenFilter").init({send: m => sent.push(JSON.parse(JSON.stringify(m)))});
 const GF = run("GenFilter");

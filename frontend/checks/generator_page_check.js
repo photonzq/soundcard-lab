@@ -93,6 +93,16 @@ function descendants(el) {
     for (const c of el.children) if (typeof c !== "string") { out.push(c); out.push(...descendants(c)); }
     return out;
 }
+// The HTML of the elements a page script built into el with createElement (generator.js builds its readout table so,
+// and then writes only the cells whose text changed): each tag with its class and style, then its text and children,
+// as the browser would serialise them, so that the checks read the table as they read markup.
+function htmlOf(el) {
+    if (typeof el === "string") return el;
+    const tag = el.tagName.toLowerCase(), style = Object.entries(el.style).map(([k, v]) => `${k}: ${v}`).join("; ");
+    const open = `<${tag}${el.className ? ` class="${el.className}"` : ""}${style ? ` style="${style}"` : ""}>`;
+    return tag === "col" ? open : `${open}${el._text}${el.children.map(htmlOf).join("")}</${tag}>`;
+}
+const innerHtmlOf = el => el.children.map(htmlOf).join("");
 
 // Elements of generator.html with an id: the selected option of every list, the value of every input, data-* of all.
 const html = fs.readFileSync(path.join(WEB, "generator.html"), "utf8");
@@ -184,7 +194,7 @@ const sandbox = {
     Option: function (text, value) { this.text = text; this.value = value; },
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "fftdialog.js", "knob.js", "filterblocks.js", "polezero.js", "genfilter.js", "generator.js"]) vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 const run = code => vm.runInContext(code, sandbox);
 const deliver = data => run("ws").onmessage({data});
 const last = type => sent.filter(m => m.type === type).pop();
@@ -406,7 +416,7 @@ deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true, segm
     bin_hz: 48000 / 8192, enbw_bins: 2.0,
     channels: [{rms_dbfs: -20.0, peak: 0.1, crest: Math.SQRT2, mean: 0, freq_hz: 1000, tone_hz: 1000, tone_dbfs: -20},
                {rms_dbfs: -30.0, peak: 0.12, crest: 3.8, mean: 0.0001, freq_hz: null, tone_hz: 2400, tone_dbfs: -61}]}));
-const table = elements["pv-table"].innerHTML;
+const table = innerHtmlOf(elements["pv-table"]);
 check("the readout table has a column per output, headed Output 1 and Output 2 (GEN-23), and the rms of output 1 (1 = yes)",
       table.includes(">Output 1<") && table.includes(">Output 2<") && table.includes("-20.00") ? 1 : 0, 1, 0);
 check("the time plot's line says triggered (1 = yes)", elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
@@ -419,7 +429,7 @@ check(`the spectrum's line gives points, bin and ENBW (1 = yes; "${elements["pf-
     const numCells = h => [...h.matchAll(/<td class="num">([^<]*)<\/td>/g)].map(m => m[1]);
     run("ws").readyState = 3;
     run("checkStale()");
-    const st = elements["pv-table"].innerHTML;
+    const st = innerHtmlOf(elements["pv-table"]);
     check(`GEN-15: stale, the table keeps its rows (rows; ${rowsOfTable(table)} before)`, rowsOfTable(st), rowsOfTable(table), 0);
     check("GEN-15: and its columns, every cell '-' (1 = yes)",
           numCells(st).length === numCells(table).length && numCells(st).every(t => t === "-") &&
@@ -437,7 +447,7 @@ check(`the spectrum's line gives points, bin and ENBW (1 = yes; "${elements["pf-
         freq_hz: 1000, tone_hz: 1000, tone_dbfs: -20}, {rms_dbfs: -30.0, peak: 0.12, crest: 3.8, mean: 0.0001,
         freq_hz: null, tone_hz: 2400, tone_dbfs: -61}]}));
     check("data again: the values and the headings back (1 = yes)",
-          elements["pv-table"].innerHTML === table && elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
+          innerHtmlOf(elements["pv-table"]) === table && elements["pt-info"].textContent === "triggered" ? 1 : 0, 1, 0);
 }
 elements["pv-trig"].value = "free";
 fire(elements["pv-trig"], "change");
@@ -1018,7 +1028,7 @@ deliver(JSON.stringify({type: "out_readout", seconds: 0.5, triggered: true, segm
     bin_hz: 48000 / 8192, enbw_bins: 2.0,
     channels: [{rms_dbfs: -20.0, peak: 0.1, crest: Math.SQRT2, mean: 0.01, freq_hz: 1000, tone_hz: 1000, tone_dbfs: -20},
                {rms_dbfs: -30.0, peak: 0.12, crest: 3.8, mean: 0, freq_hz: null, tone_hz: 2400, tone_dbfs: -61}]}));
-const tableV = elements["pv-table"].innerHTML;
+const tableV = innerHtmlOf(elements["pv-table"]);
 check("readout rows in dBV and in mV, the prefix of the largest peak: 'RMS (dBV)', 'Peak (mV)', 'DC (mV)' (1 = yes)",
       tableV.includes("RMS (dBV)") && tableV.includes("Peak (mV)") && tableV.includes("DC (mV)") &&
       !tableV.includes("FS") ? 1 : 0, 1, 0);
@@ -1042,17 +1052,17 @@ const readout = (p1, p2, mean) => deliver(JSON.stringify({type: "out_readout", s
     channels: [{rms_dbfs: -50.0, peak: p1, crest: Math.SQRT2, mean, freq_hz: 1000, tone_hz: 1000, tone_dbfs: -50},
                {rms_dbfs: -60.0, peak: p2, crest: Math.SQRT2, mean: 0, freq_hz: 1000, tone_hz: 1000, tone_dbfs: -60}]}));
 readout(0.00175, 0.001, 0.0000005);
-let tab = elements["pv-table"].innerHTML;
+let tab = innerHtmlOf(elements["pv-table"]);
 cells = rowCells(tab, "Peak (mV)");
 check("peaks of 2 x 0.00175 V and 1 x 0.001 V read '3.500' and '1.000' in mV (1 = yes)",
       cells[0] === "3.500" && cells[1] === "1.000" ? 1 : 0, 1, 0);
 check("a DC of 1 µV reads '0.0010' mV, against the 3.5 mV peak (1 = yes)",
       rowCells(tab, "DC (mV)")[0] === "0.0010" ? 1 : 0, 1, 0);
 readout(0.00046, 0.0004, 0);
-cells = rowCells(elements["pv-table"].innerHTML, "Peak (mV)");
+cells = rowCells(innerHtmlOf(elements["pv-table"]), "Peak (mV)");
 check("a peak falling to 0.92 mV keeps mV, '0.9200' (1 = yes)", cells[0] === "0.9200" ? 1 : 0, 1, 0);
 readout(0.0004, 0.0004, 0);
-tab = elements["pv-table"].innerHTML;
+tab = innerHtmlOf(elements["pv-table"]);
 cells = rowCells(tab, "Peak (µV)");
 check("a peak falling to 0.8 mV moves to µV, '800.0' and '400.0' (1 = yes)",
       cells[0] === "800.0" && cells[1] === "400.0" && !tab.includes("Peak (mV)") ? 1 : 0, 1, 0);
@@ -1091,7 +1101,7 @@ check("full scale: the range ±0.005 FS keeps its FS, the plot's unit FS (1 = ye
 check("its labels in FS with the decimals the 2.5 steps need: -0.0025 and 0.0050 (1 = yes)",
       tctx.texts.includes("-0.0025") && tctx.texts.includes("0.0050") ? 1 : 0, 1, 0);
 readout(0.0035, 0.001, 0);
-tab = elements["pv-table"].innerHTML;
+tab = innerHtmlOf(elements["pv-table"]);
 check("full scale: the readout's peak '0.0035' under 'Peak (FS)' and 'DC (FS)', no prefix (1 = yes)",
       rowCells(tab, "Peak (FS)")[0] === "0.0035" && tab.includes("DC (FS)") && !/mFS|\(mV\)|\(V\)/.test(tab) ? 1 : 0, 1, 0);
 // Volts with K = 0.05 V/FS on both outputs: full scale is 50 mV.

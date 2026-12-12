@@ -53,6 +53,7 @@ class El {
         this.title = typeof a.title === "string" ? a.title : "";
         this.type = a.type || "";
         this.hidden = "hidden" in a;
+        this.open = "open" in a;
         this.checked = "checked" in a;
         this.selected = "selected" in a;
         this.draggable = false;
@@ -196,7 +197,7 @@ function parseInto(root, html) {
 }
 
 const pageHtml = fs.readFileSync(path.join(WEB, "meters.html"), "utf8");
-const scripts = ["plot.js", "replies.js", "units.js", "meters.js", "histogram.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
+const scripts = ["display.js", "plot.js", "replies.js", "units.js", "meters.js", "histogram.js"].map(f => [f, fs.readFileSync(path.join(WEB, f), "utf8")]);
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.
 const headerJs = fs.readFileSync(path.join(WEB, "header.js"), "utf8");
@@ -221,7 +222,7 @@ function openPage(store) {
     FakeSocket.OPEN = 1;
     const sandbox = {
         console, JSON, Object, Array, Math, Number, String, parseFloat, parseInt, isFinite,
-        document: {getElementById: byId, createElement: tag => new El(tag), documentElement: body},
+        document: {addEventListener() {}, getElementById: byId, createElement: tag => new El(tag), documentElement: body},
         // the page asks before it throws something away (usability review 5.1): the questions are kept, and
         // page.answer is the reply
         confirm: text => { page.confirms.push(text); return page.answer; },
@@ -239,7 +240,7 @@ function openPage(store) {
         Date: FakeDate,
         Blob,
         URL: {createObjectURL: b => { page.blobs.push(b); return "blob:trend"; }, revokeObjectURL() {}},
-        ResizeObserver: class { observe() {} },
+        ResizeObserver: class { observe() {} unobserve() {} },
         requestAnimationFrame: cb => { page.frames.push(cb); return page.frames.length; },
         localStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }},
     };
@@ -255,7 +256,7 @@ function openPage(store) {
 }
 
 const titleOf = p => p.querySelector(".meter-title").textContent;
-const textOf = p => p.querySelector(".meter-value .num").textContent;
+const textOf = p => p.querySelector(".meter-value .num .fw").textContent;
 const shown = p => {  // the number a panel shows, or NaN for the dash of no value
     const t = textOf(p).replace("−", "-");
     return t === "–" ? NaN : parseFloat(t);
@@ -457,7 +458,8 @@ setting(rms, "history", true);
 check("History on: the canvas is shown (1 = yes)", !rms.querySelector("canvas").hidden ? 1 : 0, 1, 0);
 A.deliver(metersMsg({rms: 0.30}));
 A.deliver(metersMsg({rms: 0.32}));
-check("each new interval draws the line (lineTo calls for two points)",
+A.flush();
+check("two intervals in one frame draw both points (lineTo calls for two points)",
       rms.querySelector("canvas").ctx.calls.lineTo || 0, 1, 0);
 
 console.log("moving panels");
@@ -743,7 +745,7 @@ check("and keeps the full-scale unit as its value (1 = the stored layout still s
       JSON.parse(cstore["scm.meters.v1"]).panels[0].unit === "dBFS" ? 1 : 0, 1, 0);
 clock += 0.1;
 C.deliver(metersMsg({}, ch2));
-check("the history line keeps full-scale values (dBFS)", C.ev("panels[0].hist[panels[0].hist.length - 1]"),
+check("the history line keeps full-scale values (dBFS)", C.ev("panels[0].hist.at(-1)"),
       20 * Math.log10(0.5), 1e-9);
 check("the trend keeps full-scale values too (dBFS)", C.ev("trend.traces[0].vs[trend.traces[0].vs.length - 1]"),
       20 * Math.log10(0.5), 1e-9);
@@ -883,10 +885,7 @@ const addE = (ch, reading, unit, digits) => {
     return p;
 };
 // the width of a panel's fixed-width box, in characters of the monospaced font
-const boxWidth = p => {
-    const m = /width:(\d+)ch/.exec(p.querySelector(".meter-value .num").innerHTML);
-    return m ? parseInt(m[1], 10) : NaN;
-};
+const boxWidth = p => parseInt(p.querySelector(".meter-value .num .fw").style.width, 10);
 small(0.0008);
 // added in full scale, where a peak still offers dBFS (under physical units it offers its value alone)
 const eRmsV = addE(0, "rms", "FS", 4), ePeak = addE(0, "peak", "dBFS", 4), e2RmsV = addE(1, "rms", "FS", 4);
@@ -1344,6 +1343,23 @@ console.log("the histogram of the samples");
     H.byId("mt-hist-box").fire("toggle");
     check("the panel closed again: no histogram asked for (1 = none)", views().histogram === false ? 1 : 0, 1, 0);
 }
+
+console.log("series storage and reduction");
+const storage = A.ev(`(() => {
+    const d = new Series();
+    for (let i = 0; i < 1800; ++i) d.push(i, 2 * i);
+    d.dropBefore(1600);
+    for (let i = 1800; i < 2300; ++i) d.push(i, 2 * i);
+    const r = new Ring(3);
+    for (const v of [4, -3, 2, 1, null]) r.push(v);
+    return [d.length, d.t[d.a], d.v[d.b - 1], r.range().lo, r.range().hi, r.finite];
+})()`);
+check("trend keeps every sample after growth and compaction", storage[0], 700, 0);
+check("trend retains the first kept timestamp", storage[1], 1600, 0);
+check("trend retains the last value", storage[2], 4598, 0);
+check("history ring forgets its old minimum", storage[3], 1, 0);
+check("history ring forgets its old maximum", storage[4], 2, 0);
+check("history ring excludes missing readings", storage[5], 2, 0);
 
 console.log(failed.length ? `${failed.length} checks failed: ${failed.join("; ")}` : "all checks passed");
 process.exit(failed.length ? 1 : 0);

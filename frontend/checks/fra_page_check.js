@@ -158,6 +158,7 @@ const sandbox = {
     location: {host: "127.0.0.1:8765", pathname: "/fra", protocol: "http:"},
     localStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }},
     document: {
+        addEventListener() {},
         getElementById: id => elements[id] || element(id),
         createElement: tag => element("", {tagName: tag}),
         querySelector: () => null,
@@ -177,7 +178,7 @@ const sandbox = {
     fetch: async () => ({ok: false}),
 };
 vm.createContext(sandbox);
-for (const f of ["plot.js", "replies.js", "units.js", "fra_math.js", "fra.js"])
+for (const f of ["display.js", "plot.js", "replies.js", "units.js", "fra_math.js", "fra.js"])
     vm.runInContext(fs.readFileSync(path.join(WEB, f), "utf8"), sandbox, {filename: f});
 // The shared header's status line (web/header.js, its part "the status line"), through which the page writes the
 // header's status (interfaces.md, Section 8.3); it runs after the page's scripts, as header.js loads last.

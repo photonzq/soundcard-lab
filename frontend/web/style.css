@@ -718,3 +718,14 @@ table.fft-table button.fft-row { min-width: 72px; text-align: right; }
 
 /* Toggle buttons of a fixed width on two pages: the main page's Run and the Lock-in page's Hold. */
 #run, #li-hold { min-width: 9.5em; }
+
+/* The header's Display button (header.js, display.js; interfaces.md, Section 9.7): the Settings glyph of the icon font
+   on a button of the header's height, left of the output indicator. */
+button.hdr-icon {
+    font-family: var(--icons);
+    font-size: 16px;
+    min-width: 32px;
+    padding-left: 6px;
+    padding-right: 6px;
+    align-self: center;
+}

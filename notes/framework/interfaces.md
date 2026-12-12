@@ -1873,6 +1873,27 @@ from disk: each element that can cut its text, with a text far too long for it, 
 hover; a text field longer than it shows, its value; a text that fits again loses the title; and a title of the page's
 own is kept.
 
+### 9.7 Display settings shared by the pages
+
+The gear beside the output indicator opens a non-modal **Display** dialog. The settings apply immediately.
+Close, Escape or the gear closes it. They apply to the pages of the same browser origin (protocol, host
+and port). `display.js` reads `scm-display` in local storage and listens for changes from other tabs. If
+storage is unavailable, the current page can still use the settings.
+
+| Control | Stored value | Effect |
+|---|---|---|
+| Plot redraws | `redraw`, 0 (Automatic), 30, 20, 15 or 10 | Automatic draws changed plots on the next animation frame. A number limits the page's plot frames per second. |
+| Low-power drawing | `lowPower`, false by default | Limits each canvas to one pixel per CSS pixel. At a device pixel ratio of two this quarters the pixel count. |
+
+The limit applies to drawing. A message can still add a row to the spectrogram, samples to the lock-in
+history or a value to a meter trend. The scope's `pixels` setting follows the native width, independent of
+low-power drawing. Neither control changes sampling, recording or the engine's analysis settings.
+
+The Generator page suspends its output preview while hidden and requests it again on return. The Meters
+page requests the readout only when a panel or trend uses it. It keeps its meters and any open histogram
+active while hidden. The Lock-in page continues accepting frames while hidden, subject to Hold and the
+usual history limits. A return to the page refreshes the readouts from the newest snapshot.
+
 ## 10. Results computed by the engine: the results mapping
 
 The engine computes the oscilloscope traces and the spectra of a capture stream itself and publishes them in shared

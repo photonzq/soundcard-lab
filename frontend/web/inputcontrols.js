@@ -141,9 +141,11 @@ function showInputControls(m) {
     icState = ic;
     icMessage = m;
     const gain = ic ? (ic.total_db !== null && ic.total_db !== undefined ? "Gain " + icDb(ic.total_db) : "Gain: not known") : "";
-    $("ic-line").textContent = ic ? gain + (ic.microphone ? ", " + ic.microphone : "") : "Gain: not reported";
-    $("ic-summary").textContent = ic && ic.total_db !== null && ic.total_db !== undefined ? ", gain " + icDb(ic.total_db) : "";
-    $("ic-open").disabled = !ic;
+    // written only when changed: this runs at every state
+    const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+    put($("ic-line"), ic ? gain + (ic.microphone ? ", " + ic.microphone : "") : "Gain: not reported");
+    put($("ic-summary"), ic && ic.total_db !== null && ic.total_db !== undefined ? ", gain " + icDb(ic.total_db) : "");
+    if ($("ic-open").disabled !== !ic) $("ic-open").disabled = !ic;
     if ($("ic-dialog").open) icShowDialog(ic);
 }
 
