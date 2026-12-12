@@ -50,7 +50,16 @@ let pendingOpen = null;  // the slot whose settings open once its row is shown (
 // The Add button's box, from the page's markup: each build of the diagram clears it out of the document and puts it
 // back, so it is held here rather than looked up.
 const ROW_ADD = $("row-add-box");
-let svg = null, sumBox = null, sumLines = null, outLines = null, geo = null;
+let svg = null, sumBox = null, limSign = null, limTitle = null, outLines = null, geo = null;
+// The output's clipping state for the limiter's symbol, by the header badges' rule (header.js, HOLD_MS): clipping
+// while the output stream's count of clipped samples has risen within the last 5 s, so that a short overload is seen.
+const CLIP_HOLD_MS = 5000;
+const outClip = {last: null, at: -Infinity};  // at: the last rise
+function outputClipping(n, now) {
+    if (outClip.last !== null && n > outClip.last) outClip.at = now;
+    outClip.last = n;
+    return now - outClip.at <= CLIP_HOLD_MS;
+}
 let editing = null;  // the source number (0 to 7) whose dialog is open
 let toneIndex = 0;  // the tone the tone dialog edits: 0 for tone 1, 1 to 3 for tones 2 to 4
 let note = "";  // what the last refused action on this page was, shown on the refusals line under the diagram
@@ -643,8 +652,8 @@ function buildDiagram(C, list, refit = true) {
     d.append(ROW_ADD);
     ROW_ADD.style.left = X0 + "px";
     ROW_ADD.style.top = geo.addY + "px";
-    // the sum strip across the buses: a sigma for the sum, the limiter's clipped transfer characteristic and the
-    // clipped samples; its right edge stays put and it widens to the left
+    // the sum strip across the buses: a sigma for the sum and the limiter's clipped transfer characteristic, drawn in
+    // the error colour while the output clips (outputClipping) and greyed without an output stream; no count is shown
     const sum = el("div", "block sum-block", d);
     sum.style.top = geo.ySum + "px";
     sum.style.height = G.sumH + "px";
@@ -655,10 +664,11 @@ function buildDiagram(C, list, refit = true) {
     sigma.textContent = "\u03A3";
     sigma.title = "Sum of the rows routed to each output";
     const lim = svgEl("svg", {class: "lim-sign", width: 16, height: 12, viewBox: "0 0 16 12"}, sum);
-    svgEl("title", {}, lim).textContent = "Level limit on each output";
+    limTitle = svgEl("title", {}, lim);
+    limTitle.textContent = "Level limit on each output";
     svgEl("polyline", {points: "1,10 5,10 11,2 15,2"}, lim);  // flat, linear, flat: the clipped characteristic
     sumBox = sum;
-    sumLines = [el("span", "small sum-clipped", sum)];
+    limSign = lim;
     // the output device's name and format, left of the sum strip with room for it to widen by G.sumGrow
     const out = el("div", "out-device", d);
     place(out, 0, 0, Math.max(geo.sumRight - geo.sumMinW - G.sumGrow - 12, 0), G.sumTop + G.sumH);
@@ -1025,20 +1035,25 @@ function showDiagram(m) {
         });
     }
     if (m.output) {
-        const o = m.output, clipped = o.counters.clipped_samples;
-        put(sumLines[0], "textContent", String(clipped));
-        put(sumLines[0], "className", "small sum-clipped" + (clipped > 0 ? " status-warning" : ""));
-        put(sumBox, "title", `Sum and level limit. Clipped samples since the stream opened: ${clipped}; the level ` +
-            "limit is set when the engine starts");
+        const o = m.output, on = outputClipping(o.counters.clipped_samples, Date.now());
+        limSign.classList.toggle("status-error", on);
+        limSign.classList.toggle("no-output", false);
+        put(limTitle, "textContent", `Level limit on each output: ${on ? "clipping" : "not clipping"}`);
+        put(sumBox, "title", `Sum and level limit: ${on ? "the output clips" : "the output does not clip"}; the ` +
+            "level limit is set when the engine starts");
+        sumBox.setAttribute("aria-label", `Sum and level limit, ${on ? "clipping" : "not clipping"}`);
         // the device's name, then its state first and its format (ui_audit.md, GEN-8), each with its full text as title
         const st = String(o.state || "");
         lineText(outLines[0], o.device);
         lineText(outLines[1], `${st ? st[0].toUpperCase() + st.slice(1) + " · " : ""}${o.rate} Hz, ${o.channels} ` +
                               `channels, ${o.format}, ${o.share_mode === "exclusive" ? "Exclusive" : "Shared"}, buffer ${o.buffer_frames} frames`);
     } else {
-        put(sumLines[0], "textContent", "no output");
-        put(sumLines[0], "className", "small sum-clipped");
+        outClip.last = null;
+        limSign.classList.toggle("status-error", false);
+        limSign.classList.toggle("no-output", true);
+        put(limTitle, "textContent", "Level limit on each output: no output stream");
         put(sumBox, "title", "No output stream");
+        sumBox.setAttribute("aria-label", "Sum and level limit, no output stream");
         lineText(outLines[0], "The engine has no output stream");
         lineText(outLines[1], "");
     }
