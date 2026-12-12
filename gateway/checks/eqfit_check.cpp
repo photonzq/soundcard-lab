@@ -293,8 +293,26 @@ int main() {
                        "invalid input");
             const double x_diff = max_rel_diff(res.x, arr_num(yyjson_obj_get(jc, "x")));
             check_rel(tag + " x, within Python's spread", x_diff, std::max(kExactRel, kSpreadFactor * x_spread));
-            check_num(tag + " cost, within Python's spread", res.cost, cost_ref,
-                      std::max(1e-9 * cost_ref, kSpreadFactor * cost_spread));
+            // The residual is Python's own function: at Python's x it gives Python's cost. A cost found here below
+            // Python's by more than its spread is then a deeper minimum of the same function, not an error: the
+            // solver's path parts from Python's where the shelves' frequency and Q have a gradient of rounding noise
+            // alone (a shelf near 0 dB is flat whatever its frequency and Q), and it may end in another basin, as on
+            // Linux, whose C library rounds sin, cos, pow and log10 otherwise. Only a cost above the spread fails.
+            const std::vector<double> x_ref = arr_num(yyjson_obj_get(jc, "x"));
+            std::vector<double> r_ref;
+            shelf_residual(x_ref, &r_ref, &sp);
+            double cost_at_ref = 0.0;
+            for (double v : r_ref) cost_at_ref += 0.5 * v * v;
+            check_num(tag + " cost at Python's x, the same function", cost_at_ref, cost_ref,
+                      1e-9 * std::max(1.0, cost_ref));
+            const double cost_tol = std::max(1e-9 * cost_ref, kSpreadFactor * cost_spread);
+            const bool deeper = res.cost < cost_ref - cost_tol;
+            char cvb[32], crb[32];
+            std::snprintf(cvb, sizeof(cvb), "%.12g", res.cost);
+            std::snprintf(crb, sizeof(crb), "%.12g", cost_ref);
+            report(res.cost <= cost_ref + cost_tol,
+                   tag + (deeper ? " cost, below Python's: a deeper minimum" : " cost, not above Python's spread"),
+                   cvb, crb, std::max(0.0, res.cost - cost_ref), cost_tol);
             ++fits_total;
             if (res.nfev == nfev_ref) ++fits_same_nfev;
             std::printf("info %s: nfev %d, Python %d (perturbed runs %s); status %d, Python %d; x %s Python's "
@@ -302,6 +320,16 @@ int main() {
                         tag.c_str(), res.nfev, nfev_ref, nfev_runs.c_str(), res.status,
                         static_cast<int>(num(jc, "status")), x_diff <= kExactRel ? "as" : "apart from", x_diff,
                         x_spread);
+            // the two solutions as shelves: x holds log10 of the frequency, the gain in dB and log10 of Q per shelf
+            const auto shelves = [](const std::vector<double>& x) {
+                char b[160];
+                std::snprintf(b, sizeof(b), "low shelf %.1f Hz %+.2f dB Q %.2f, high shelf %.1f Hz %+.2f dB Q %.2f",
+                              std::pow(10.0, x[0]), x[1], std::pow(10.0, x[2]), std::pow(10.0, x[3]), x[4],
+                              std::pow(10.0, x[5]));
+                return std::string(b);
+            };
+            std::printf("info %s: here %s, cost %.6g; Python %s, cost %.6g\n", tag.c_str(), shelves(res.x).c_str(),
+                        res.cost, shelves(x_ref).c_str(), cost_ref);
         }
     }
 

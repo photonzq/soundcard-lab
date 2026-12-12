@@ -16,8 +16,11 @@
 // Each check prints ok or FAIL, its name, the value, the reference, the error and the tolerance; the count failed at the
 // end; the program exits 1 if any failed. Texts are compared whole; a difference prints the first position that differs.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -108,6 +111,103 @@ static std::string replace_all(std::string s, const std::string& from, const std
     return s;
 }
 
+// ---- the references in the platform's own form ---------------------------------------------------------------------
+// The references were written on Windows, where the gateway writes its text files with CRLF line ends and its paths
+// with backslashes, as the Python gateway did. Elsewhere it writes LF and slashes, so a reference is read there in
+// that form, and the texts are still compared whole; on Windows each reference is used as it is.
+
+static std::string native_eol(const std::string& ref) {
+#ifdef _WIN32
+    return ref;
+#else
+    return replace_all(ref, "\r\n", "\n");
+#endif
+}
+
+// A JSON text's paths: the escaped backslash of a Windows path as the slash of the others.
+static std::string native_json_paths(const std::string& ref) {
+#ifdef _WIN32
+    return ref;
+#else
+    return replace_all(ref, "\\\\", "/");
+#endif
+}
+
+// The snapshots' listing with each file's size in the platform's line ends: less one byte per CRLF of the file's text
+// in the reference's "files" where the gateway writes LF.
+static std::string native_listing(yyjson_val* listing, yyjson_val* files) {
+#ifdef _WIN32
+    (void)files;
+    return dumps(listing);
+#else
+    yyjson_mut_doc* md = yyjson_mut_doc_new(nullptr);
+    yyjson_mut_val* l = yyjson_val_mut_copy(md, listing);
+    yyjson_mut_arr_iter it = yyjson_mut_arr_iter_with(l);
+    yyjson_mut_val* s;
+    while ((s = yyjson_mut_arr_iter_next(&it)) != nullptr) {
+        yyjson_val* texts = get(files, yyjson_mut_get_str(yyjson_mut_obj_get(s, "name")));
+        yyjson_mut_arr_iter fi = yyjson_mut_arr_iter_with(yyjson_mut_obj_get(s, "files"));
+        yyjson_mut_val* f;
+        while ((f = yyjson_mut_arr_iter_next(&fi)) != nullptr) {
+            yyjson_val* text = get(texts, yyjson_mut_get_str(yyjson_mut_obj_get(f, "file")));
+            yyjson_mut_val* b = yyjson_mut_obj_get(f, "bytes");
+            if (text == nullptr || b == nullptr || !yyjson_mut_is_uint(b)) continue;
+            const std::string t = str(text);
+            uint64_t crlf = 0;
+            for (size_t k = 0; k + 1 < t.size(); ++k) crlf += t[k] == '\r' && t[k + 1] == '\n';
+            yyjson_mut_set_uint(b, yyjson_mut_get_uint(b) - crlf);
+        }
+    }
+    const std::string out = py_json(l, -1);
+    yyjson_mut_doc_free(md);
+    return out;
+#endif
+}
+
+// A text compared equal outside its numbers, each number within a relative tolerance and of the same kind (integer or
+// not), as impedance_check's check_layout: a last digit may differ where a value differs in its last bit, which the C
+// libraries' pow, exp and log10 make happen between platforms.
+static void check_text_numbers(const std::string& name, const std::string& v, const std::string& r, double tol) {
+    size_t i = 0, j = 0;
+    double worst = 0.0;
+    std::string wv, wr;
+    bool same = true;
+    auto starts_number = [](const std::string& s, size_t k) {
+        return k < s.size() && (std::isdigit(static_cast<unsigned char>(s[k])) ||
+                                (s[k] == '-' && k + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[k + 1]))));
+    };
+    while (same && i < v.size() && j < r.size()) {
+        if (starts_number(v, i) && starts_number(r, j)) {
+            char *ev = nullptr, *er = nullptr;
+            const double a = std::strtod(v.c_str() + i, &ev), b = std::strtod(r.c_str() + j, &er);
+            const size_t ni = static_cast<size_t>(ev - v.c_str()), nj = static_cast<size_t>(er - r.c_str());
+            const bool int_a = v.substr(i, ni - i).find_first_of(".eE") == std::string::npos;
+            const bool int_b = r.substr(j, nj - j).find_first_of(".eE") == std::string::npos;
+            const double e = int_a != int_b ? INFINITY : a == b ? 0.0 : std::fabs(a - b) / (std::fabs(b) + 1e-300);
+            if (e > worst) {
+                worst = e;
+                wv = v.substr(i, ni - i);
+                wr = r.substr(j, nj - j);
+            }
+            i = ni;
+            j = nj;
+        } else if (v[i] == r[j]) {
+            ++i;
+            ++j;
+        } else {
+            same = false;
+            wv = clip(v.substr(i > 10 ? i - 10 : 0));
+            wr = clip(r.substr(j > 10 ? j - 10 : 0));
+        }
+    }
+    same = same && i == v.size() && j == r.size();
+    char eb[32], tb[32];
+    std::snprintf(eb, sizeof(eb), "%.3g", same ? worst : INFINITY);
+    std::snprintf(tb, sizeof(tb), "%.3g", tol);
+    report(same && worst <= tol, name + " (equal outside the numbers)", wv.empty() ? "equal" : wv,
+           wr.empty() ? "equal" : wr, eb, tb);
+}
+
 // ---- HTTP ------------------------------------------------------------------------------------------------------------
 
 struct Reply {
@@ -180,7 +280,7 @@ static void check_csvs(int port, yyjson_val* csv, const std::string& round) {
             continue;
         }
         check_int(round + ": " + key + ".csv: HTTP status", r.status, 200);
-        check_text(round + ": " + key + ".csv", r.body, str(v));
+        check_text_numbers(round + ": " + key + ".csv", r.body, str(v), 1e-12);
     }
 }
 
@@ -510,7 +610,7 @@ static void check_snapshots(int port, yyjson_val* ref, const std::string& data, 
         std::string value = state_field("files", data_escaped);
         if (files_hdf5_available())  // the reference has no HDF5: compare without the fields that name it
             value = replace_all(replace_all(value, "\"hdf5\": true", "\"hdf5\": false"), ", \"hdf5\"]", "]");
-        check_text(label + ": the state's files record", value, dumps(get(step, "state")));
+        check_text(label + ": the state's files record", value, native_json_paths(dumps(get(step, "state"))));
     }
     // the files written into snapshots/
     yyjson_val* files = get(ref, "files");
@@ -525,7 +625,8 @@ static void check_snapshots(int port, yyjson_val* ref, const std::string& data, 
         yyjson_obj_foreach(v, j, m, fk, fv) {
             std::string text;
             read_file(path_join(dir, yyjson_get_str(fk)), &text);
-            check_text(std::string("snapshot ") + yyjson_get_str(k) + "/" + yyjson_get_str(fk), text, str(fv));
+            check_text(std::string("snapshot ") + yyjson_get_str(k) + "/" + yyjson_get_str(fk), text,
+                       native_eol(str(fv)));
         }
     }
     // the snapshots' part of the listing, without the times of the folders
@@ -547,7 +648,8 @@ static void check_snapshots(int port, yyjson_val* ref, const std::string& data, 
     });
     yyjson_mut_val* sorted = yyjson_mut_arr(md);
     for (yyjson_mut_val* s : items) yyjson_mut_arr_append(sorted, yyjson_mut_val_mut_copy(md, s));
-    check_text("listing: the snapshots (name, time, files, traces)", py_json(sorted, -1), dumps(get(ref, "listing")));
+    check_text("listing: the snapshots (name, time, files, traces)", py_json(sorted, -1),
+               native_listing(get(ref, "listing"), get(ref, "files")));
     yyjson_mut_doc_free(md);
     yyjson_doc_free(ld);
     // a snapshot's zip and downloads
@@ -561,12 +663,12 @@ static void check_snapshots(int port, yyjson_val* ref, const std::string& data, 
         yyjson_val *fk, *fv;
         yyjson_obj_foreach(v, j, m, fk, fv) {
             if (z.body.find(name + "/" + yyjson_get_str(fk)) == std::string::npos) ++missing;
-            if (z.body.find(str(fv)) == std::string::npos) ++missing;
+            if (z.body.find(native_eol(str(fv))) == std::string::npos) ++missing;
         }
         check_int("zip of " + name + ": entries named NAME/FILE or stored whole that are missing", missing, 0);
         const Reply d = http(port, "GET", "/api/download/snapshots/" + name + "/scope.csv");
         check_int("download of " + name + "/scope.csv: HTTP status", d.status, 200);
-        check_text("download of " + name + "/scope.csv: the file", d.body, str(get(v, "scope.csv")));
+        check_text("download of " + name + "/scope.csv: the file", d.body, native_eol(str(get(v, "scope.csv"))));
         check_text("download of " + name + "/scope.csv: sent as", d.attachment, "attachment; filename=\"scope.csv\"");
         break;  // one snapshot is enough
     }
@@ -669,8 +771,8 @@ static void check_calexport(yyjson_val* ref) {
         calexport_annotate(source_of(get(sources, src.c_str())), key, &t);
         std::string csv, error;
         const bool ok = trace_csv(t, &csv, &error);
-        check_text("calexport " + std::to_string(i + 1) + " " + key + " with " + src, ok ? csv : error,
-                   str(get(c, "csv")));
+        check_text_numbers("calexport " + std::to_string(i + 1) + " " + key + " with " + src, ok ? csv : error,
+                           str(get(c, "csv")), 1e-12);
     }
     yyjson_val* p;
     yyjson_arr_foreach(get(ref, "repr"), i, n, p)
