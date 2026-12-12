@@ -382,9 +382,13 @@ check(`FLT-8: the applied column (${["enbw", "settle", "hp", "lp", "over", "rise
       ro("enbw-a") === "19980.5" && ro("settle-a") === "0.500" && ro("hp-a") === "-3.01" && ro("lp-a") === "-3.00" &&
       ro("over-a") === "0.34" && ro("rise-a") === "0.018" ? 1 : 0, 1, 0);
 // LAY-8: the units in the rows' names, the values fitted to 10 characters
+// the names read with their non-breaking spaces (REN-17) as spaces
+const roHtml = html.replace(/&nbsp;/g, " ");
 check("LAY-8: each row's name carries its unit (1 = Hz, ms, dB, dB, %, ms)",
-      /Noise bandwidth \(Hz\)/.test(html) && /Settles to 80 dB \(ms\)/.test(html) && /high-pass corner \(dB\)</.test(html) &&
-      /low-pass corner \(dB\)</.test(html) && /overshoot \(%\)</.test(html) && /10 to 90 % \(ms\)</.test(html) ? 1 : 0, 1, 0);
+      /Noise bandwidth \(Hz\)/.test(roHtml) && /Settles to 80 dB \(ms\)/.test(roHtml) && /high-pass corner \(dB\)</.test(roHtml) &&
+      /low-pass corner \(dB\)</.test(roHtml) && /overshoot \(%\)</.test(roHtml) && /10 to 90 % \(ms\)</.test(roHtml) ? 1 : 0, 1, 0);
+check("REN-17: '10 to 90 %' and each unit kept with the word before it (1 = yes)",
+      /10&nbsp;to&nbsp;90&nbsp;%&nbsp;\(ms\)/.test(html) && /corner&nbsp;\(dB\)/.test(html) ? 1 : 0, 1, 0);
 check(`LAY-8: a settling time of 1234.5678 s fitted to 10 characters, a decimal dropped ("${run("fMs(1234.5678)")}"; ` +
       "1 = 1234567.80)", run("fMs(1234.5678)") === "1234567.80" ? 1 : 0, 1, 0);
 check("FLT-8: the edited column with a problem: every row '-', the problem under the table (1 = yes)",

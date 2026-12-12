@@ -326,7 +326,15 @@ function buildInputs(n) {
             send({action: "curve_csv", input: c, source: micFile(f.name, text) ? "mic" : "csv", file: f.name, text});
             file.value = "";
         });
-        cell(tr, file);
+        // the browser's file box hidden behind a button of the page's width, so that the row fits a narrow window (ui_audit.md,
+        // REN-12); the button opens the same file chooser
+        file.hidden = true;
+        file.setAttribute("aria-hidden", "true");
+        const pick = button("Load file\u2026", () => file.click(),
+                            "A curve from a file: CSV or TXT (frequency, dB), a microphone's CAL or FRD file");
+        const box = document.createElement("span");
+        box.append(pick, file);
+        cell(tr, box);
         const rule = document.createElement("select");
         rule.id = `cal-rule-${c}`;
         rule.append(new Option("Taper to 0 dB", "taper"), new Option("Hold the edge value", "hold"));

@@ -28,6 +28,9 @@
 .imp-entries td { padding: 2px 6px 2px 0; vertical-align: middle; }
 .imp-entries input[type="number"] { width: 6.5em; }
 .imp-entries #imp-r-c, .imp-entries #imp-r-l, .imp-entries #imp-std-c, .imp-entries #imp-std-l { width: 4.5em; }
+/* R's value, its unit and what it has besides on one line (ui_audit.md, REN-10); the C or L field on the next. */
+.imp-entries td.imp-r-cell { white-space: nowrap; }
+.imp-entries td.imp-r-cell input { width: 5.5em; }
 
 .imp-schematic svg { display: block; width: 100%; max-width: 320px; height: auto; margin: 2px 0 6px; }
 .imp-schematic text { font: 12px var(--sans); fill: var(--text); }  /* the page's text font (style.css) */
@@ -50,6 +53,10 @@
 .imp-defs td.imp-sym { text-align: right; font-size: 15px; white-space: nowrap; }
 .imp-defs td.imp-val { font-family: var(--mono); white-space: nowrap; min-width: 11em; }
 .imp-defs td:nth-child(3) { min-width: 9em; }
+/* The legend's definitions get the room and its value column wraps, so that a definition is not squeezed to three
+   or four lines (ui_audit.md, REN-11). */
+.imp-defs td:nth-child(2) { min-width: 13em; }
+.imp-defs td.imp-val, .imp-defs td:nth-child(3) { white-space: normal; min-width: 8em; }
 .imp-defs .imp-from { white-space: nowrap; }
 .imp-defs tr.imp-skipped td { color: var(--text-disabled); }
 /* The equation's greyed terms (impedance_equations.js marks them with the class imp-grey) in the palette's disabled
@@ -86,4 +93,6 @@
 @media (max-width: 1100px) {
     .imp-main { display: block; overflow-y: auto; }
     .imp-main aside, .imp-main aside.imp-cal { width: auto; margin-bottom: 6px; }
+    /* in one column the forms keep their fields beside their labels, not at the far right (ui_audit.md, REN-10) */
+    .imp-main aside .form { grid-template-columns: 13em 150px; justify-content: start; }
 }

@@ -1359,7 +1359,17 @@ function squareFrame(P, sq) {
 function squareMessage(P, sq, text) {
     const c = P.ctx;
     c.fillStyle = cssVar("--text-disabled"); c.textAlign = "center"; c.textBaseline = "middle";
-    c.fillText(text, sq.ox + sq.side / 2, sq.oy + sq.side / 2);
+    const x = sq.ox + sq.side / 2, y = sq.oy + sq.side / 2;
+    // a text wider than the square goes on two lines, split at the space nearest its middle (ui_audit.md, REN-9)
+    const words = text.split(" ");
+    if (words.length > 1 && c.measureText(text).width > sq.side - 8) {
+        let best = 1;
+        for (let i = 1; i < words.length; i++)
+            if (Math.abs(words.slice(0, i).join(" ").length - text.length / 2) <
+                Math.abs(words.slice(0, best).join(" ").length - text.length / 2)) best = i;
+        c.fillText(words.slice(0, best).join(" "), x, y - 8);
+        c.fillText(words.slice(best).join(" "), x, y + 8);
+    } else c.fillText(text, x, y);
 }
 
 // Colour of demodulator number k among those on: that of its first line in the strip chart.

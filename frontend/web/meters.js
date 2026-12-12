@@ -925,7 +925,7 @@ function drawTrend() {
     P.unclip();
     if (!trend.traces.length) P.message("No traces: choose a channel and a reading above, then Add trace");
     else if (scales.every(s => !s)) P.message("Waiting for values");
-    if (staleSince) P.stale(staleText());
+    // no data: said once, on the toolbar's line (mt-info), not again over the plot (ui_audit.md, REN-18)
 }
 
 // Every trace's values, one row per value in time order: the time in UTC, the seconds from the first value, the

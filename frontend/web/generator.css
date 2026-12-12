@@ -172,6 +172,10 @@ dialog.gf-dialog .form {
     grid-template-columns: auto 220px;
 }
 
+/* Preview settings: the fields as wide as their longest choice ("None (latest FFT frame)", "Blackman-Harris, 7 terms",
+   "Output 1, rising edge"), so that none is cut (ui_audit.md, REN-4); the labels take the rest. */
+.pv-form { grid-template-columns: minmax(0, 1fr) 210px; }
+
 .gf-block {
     margin-bottom: 8px;
 }

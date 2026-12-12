@@ -1069,7 +1069,8 @@ console.log("the page run whole: replies under the number selected (LCK-3), the 
           Object.assign(d, {enabled: false})))}}); histClear()`);
     const empty = ["strip:drawStrip", "polar:drawPolar", "phasor:drawPhasor"].map(pd => {
         const [plot, draw] = pd.split(":");
-        return drawOn(plot, 0, draw).filter(t => /output|demodulator on/.test(t.s)).map(t => t.s).join("|");
+        // a square too small for the text draws it on two lines (REN-9): its lines joined with a space
+        return drawOn(plot, 0, draw).filter(t => /output|demodulator on|lock-in/.test(t.s)).map(t => t.s).join(" ");
     });
     checkText("LCK-32: the three plots' text while they have nothing, one wording", empty.join(" / "),
               "no lock-in output yet / no lock-in output yet / no lock-in output yet");
